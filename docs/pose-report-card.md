@@ -59,7 +59,7 @@ Edit 2511 was re-run on 2026-11-28/29, and Rapid AIO on 20 cells on
 | Postures + Everyday | Qwen-Image 2.1 | 112/139 (81 %, Pruna) | 114/123 (93 %, Turbo) |
 | Postures + Everyday | Edit 2511 | 84/88 (95 %, Lightning) | 103/123 (84 %) |
 | Postures + Everyday | Fibo 2.0 | — | 110/123 (89 %) |
-| Sport | Qwen-Image 2.1 | 71/112 (63 %) | 88/93 (95 %) |
+| Sport | Qwen-Image 2.1 | 71/112 (63 %) | 91/93 (98 %) |
 | Sport | Edit 2511 | 56/64 (88 %) | 73/91 (80 %) |
 | Sport | Fibo 2.0 | — | 76/92 (83 %) |
 | Suggestive | Qwen-Image 2.1 | 24/26 (92 %) | 36/39 (92 %) |
@@ -69,7 +69,7 @@ Edit 2511 was re-run on 2026-11-28/29, and Rapid AIO on 20 cells on
 | Vacation | Edit 2511 | 35/35 (100 %) | 37/50 (74 %) |
 | Vacation | Fibo 2.0 | — | 43/51 (84 %) |
 
-Overall: Qwen-Image 2.1 Turbo 286/306 (93 %), Fibo 2.0 260/305 (85 %), Edit 2511 243/302 (80 %).
+Overall: Qwen-Image 2.1 Turbo 289/306 (94 %), Fibo 2.0 260/305 (85 %), Edit 2511 243/302 (80 %).
 
 - **Qwen-Image 2.1 Turbo is the best engine on poses now.** Pruna's worst rows (hands behind
   head 0/5, lounging on elbows 0/5, hurdle, slide, serve, swim) are 3/3 on Turbo, except lounging
@@ -90,18 +90,24 @@ Overall: Qwen-Image 2.1 Turbo 286/306 (93 %), Fibo 2.0 260/305 (85 %), Edit 2511
   were 0/5 in October: `sport_squat` is 3/3 now, `sport_forehand` 2/3 and `sport_pushup` 1/3.
 - **Fibo 2.0** sits between 2.1 Turbo and Edit 2511 overall; its weak rows are floor sits and stretches.
 
+### Corrected after v4.3.3
+
+Turbo's three `sport_jump_shot` stills were labelled wrong on 2026-11-23. Looked at again on
+2026-11-29, both feet are off the floor in all three, so the cell is 3/3, not 0/3, and the pose
+no longer moves from 2.1 to 2511 (v4.3.3 shipped that move).
+
 ## What the app does with it
 
 **Pick the best engine per pose** (on by default): a one-person clothed still whose pose is weak
 on the routed engine and held by another installed engine renders on that engine; never onto
 Qwen-Image 2.1, never an adult still. The app reads Fibo 2.0 as Qwen-Image 2.1 (its
-`fibo-2` column is not read yet). With this card (11 moves; 25 before
+`fibo-2` column is not read yet). With this card (10 moves, 11 in v4.3.3; 25 before
 Rapid AIO's re-runs, 35 on the 2026-11-23 card, October 15):
 
 | Picked engine | Poses that move |
 | --- | --- |
 | Edit 2511 | `carry`, `photograph`, `shrug`, `stairs`, `wave`, `sport_lunge`, `suggestive/phone`, `vacation/walk` → Rapid |
-| Qwen-Image 2.1 (and Fibo 2.0) | `sport_jump_shot` → 2511; `stairs` → Rapid |
+| Qwen-Image 2.1 (and Fibo 2.0) | `stairs` → Rapid |
 | Rapid AIO | `sport_pushup` → 2511 |
 
 Every move to Rapid AIO rests on a re-measured 3/3. Its re-runs took away 14 moves: `run`,
@@ -112,13 +118,14 @@ Every move to Rapid AIO rests on a re-measured 3/3. Its re-runs took away 14 mov
 Moves to 2511 try Lightning 8-step first; the card's column is the plain model. Lightning 8-step
 (`qwen-image-edit-2511-lightning-8`) was checked apart on 2026-11-29, on `sport_forehand`,
 `sport_jump_shot`, `sport_pushup` and `sport_squat`: 3/3 on each (12 stills on the same seeds, all
-seen by the second reviewer). That includes both poses that move to 2511. These scores are not in
+seen by the second reviewer). That includes the one pose that moves to 2511,
+`sport_pushup`. These scores are not in
 the card's data, and Lightning 4-step was not checked.
 
 **Pose packs** skip the layouts weak on the picked engine:
 
 - Rapid AIO: run, stretch, sport_block, sport_hurdle, sport_pullup, sport_pushup
-- Qwen-Image 2.1 and Fibo 2.0: lounge_elbows, run, stairs, sport_jump_shot, sport_pullup
+- Qwen-Image 2.1 and Fibo 2.0: lounge_elbows, run, stairs, sport_pullup
 - Edit 2511: carry, lounge_elbows, photograph, run, shrug, stairs, stretch, wave, sport_block, sport_dunk, sport_hurdle, sport_lunge, sport_pullup
 
 ## Worst poses per engine
@@ -130,7 +137,7 @@ the card's data, and Lightning 4-step was not checked.
 - **Rapid AIO (re-measured cells):** `run`, `stretch` and Vacation `dance` 0/3; `sport_block` 0/2;
   `sport_hurdle`, `sport_pushup`, Suggestive `dance` and `stretch`, and Vacation `climb` and
   `stretch` 1/3. Two Vacation `stretch` stills drew extra arms.
-- **Qwen-Image 2.1 Turbo:** `lounge_elbows` 1/3, `sport_jump_shot` 0/3.
+- **Qwen-Image 2.1 Turbo:** `lounge_elbows` 1/3.
 - **Edit 2511:** `lounge_elbows`, `sport_block`, `sport_lunge` and Vacation `stretch` 0/3;
   `carry`, `photograph`, `shrug`, `stretch`, `wave`, Suggestive `phone` and `stretch`, and Vacation
   `walk` 1/3; `sport_dunk`, `sport_hurdle` and Vacation `climb` 1/2.
@@ -208,7 +215,7 @@ the card's data, and Lightning 4-step was not checked.
 | `sport_forehand` | 3/3 (1/5) | 3/3 (2/2) | 3/3 | 2/3 (0/5) |
 | `sport_handstand` | 3/3 (1/4) | 3/3 (2/2) | **1/3** | 3/3 |
 | `sport_hurdle` | 3/3 (0/5) | **1/2** (2/2) | **0/2** | **1/3** (3/3) |
-| `sport_jump_shot` | **0/3** (2/5) | 3/3 (1/2) | 3/3 | 3/4 |
+| `sport_jump_shot` | 3/3 (2/5) | 3/3 (1/2) | 3/3 | 3/4 |
 | `sport_kick` | 3/3 (3/3) | 2/3 (2/2) | 3/3 | 3/3 |
 | `sport_lunge` | 3/3 (3/3) | **0/3** (2/2) | 3/3 | 3/3 (3/3) |
 | `sport_overhead` | 3/3 (3/3) | 3/3 (2/2) | 2/3 | 3/3 |
