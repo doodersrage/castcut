@@ -131,6 +131,25 @@ describe('gesture questions from the beat', () => {
     );
   });
 
+  it('asks for the arm across the chest, not overhead, for a cross-body stretch', () => {
+    const asked = gestureQuestions({
+      beat: 'stretches before a run, one arm pulled across the chest',
+      layout: 'stretch_cross:1',
+    });
+    assert.deepEqual(
+      asked.map(question => question.text),
+      ['Is one of her arms pulled across her chest?']
+    );
+    assert.deepEqual(
+      gestureQuestions({ beat: '', layout: 'stretch:1' }).map(question => question.id),
+      ['arms-up']
+    );
+    assert.deepEqual(
+      gestureQuestions({ beat: 'crosses her arms across her chest' }).map(question => question.id),
+      ['cross-arms']
+    );
+  });
+
   it('does not take a direction in the beat for an action', () => {
     const ids = (beat: string, layout = '') =>
       gestureQuestions({ beat, layout }).map(question => question.id);

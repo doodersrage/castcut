@@ -1716,3 +1716,73 @@ describe('two people standing', () => {
     assert.ok(gap('Lena and Rob, the two of them together, hand in hand on the pier.') < 0.1);
   });
 });
+
+describe('layouts drawn as their words say (2026-11-29)', () => {
+  const draw = (text: string, layout?: string) =>
+    synthesizeSceneStickFigures(text, 0, {
+      forcePeople: 1,
+      allowIntimate: false,
+      ...(layout ? { pose: { layout: layout as never } } : {}),
+    });
+  const CROSS = 'stretches before a run, one arm pulled across the chest';
+
+  it('draws one arm across the chest as its own layout, picked as a stretch or not', () => {
+    for (const layout of [undefined, 'stretch', 'stretch_cross']) {
+      const { intent, figures } = draw(CROSS, layout);
+      assert.equal(intent.social, 'stretch_cross');
+      const figure = figures[0]!;
+      const wrists = [figure.lWrist, figure.rWrist];
+      // Both hands at the chest, none overhead, and one past the middle of the body.
+      for (const wrist of wrists) {
+        assert.ok(wrist.y > figure.neck.y && wrist.y < figure.pelvis.y);
+      }
+      const across = (wrist: { x: number }, own: { x: number }, other: { x: number }) =>
+        Math.sign(wrist.x - figure.neck.x) === Math.sign(other.x - figure.neck.x) &&
+        Math.abs(wrist.x - own.x) > Math.abs(other.x - own.x);
+      assert.ok(
+        across(figure.lWrist, figure.lShoulder, figure.rShoulder) ||
+          across(figure.rWrist, figure.rShoulder, figure.lShoulder)
+      );
+    }
+    assert.equal(draw('a cross-body stretch before the run', 'stretch').intent.social, 'stretch_cross');
+  });
+
+  it('keeps the overhead stretch, and crossed arms, as they were', () => {
+    for (const text of [
+      'stretches both arms overhead',
+      'stretches at the barre, one arm overhead',
+      'stretches across the mat',
+    ]) {
+      const { intent, figures } = draw(text, 'stretch');
+      assert.equal(intent.social, 'stretch', text);
+      assert.ok(figures[0]!.lWrist.y < figures[0]!.head.y + 0.02, text);
+    }
+    assert.equal(draw('crosses her arms across her chest', 'cross_arms').intent.social, 'cross_arms');
+  });
+
+  it('reads sitting or standing as the words say, picked or not', () => {
+    const bases = (text: string) =>
+      ['read', undefined].map(layout => {
+        const { intent, figures } = draw(text, layout);
+        assert.equal(intent.social, 'read', text);
+        const figure = figures[0]!;
+        // A seat bends the knees up level with the hips.
+        return [intent.base, figure.lKnee.y - figure.lHip.y < 0.1 ? 'sit' : 'stand'];
+      });
+    for (const text of [
+      'reads a book, curled up in an armchair',
+      'She sits in an armchair reading a book',
+      'sitting on a bench reading a book',
+      'reading a book on the sofa',
+    ]) {
+      assert.deepEqual(bases(text), [['sit', 'sit'], ['sit', 'sit']], text);
+    }
+    for (const text of [
+      'stands by the window reading a book',
+      'stands beside a chair reading a book',
+      'reading a book on the train platform',
+    ]) {
+      assert.deepEqual(bases(text), [['stand', 'stand'], ['stand', 'stand']], text);
+    }
+  });
+});

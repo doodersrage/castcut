@@ -28,6 +28,8 @@ export const POSE_LAYOUT_CUES: Record<string, string> = {
   hair_touch: 'one hand raised touching the hair behind the ear, elbow up and out',
   shrug: 'both palms turned up at waist height, shoulders raised',
   look_back: 'body turned away, head and shoulders twisted back over one shoulder to look behind',
+  stretch_cross:
+    'one arm held straight across the chest, the other forearm hooked over it, pulling it in',
   stretch: 'both arms stretched high overhead, back long, up on the balls of the feet',
   lean_wall: 'one shoulder and hip leaning against a wall, one foot crossed over the other',
   rail: 'both forearms resting on a rail in front, upper body leaning forward onto it',

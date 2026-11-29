@@ -110,6 +110,19 @@ const SEATED_LEGS = {
 
 /** Solo everyday figures, plus proper solo drawings for gestures that used to fall through. */
 const SOLO_SPECS: Partial<Record<SocialLayout, JointSpec>> = {
+  // Cross-body shoulder stretch: the left arm straight across the chest, the right forearm
+  // hooked up outside its elbow, pulling it in.
+  stretch_cross: {
+    head: [0.5, 0.11],
+    neck: [0.5, 0.19],
+    lShoulder: [0.38, 0.22],
+    rShoulder: [0.62, 0.22],
+    lElbow: [0.53, 0.26],
+    rElbow: [0.64, 0.36],
+    lWrist: [0.7, 0.27],
+    rWrist: [0.57, 0.24],
+    ...STANDING_LEGS,
+  },
   // Floor, cross-legged: knees wide and low, ankles crossed in front, hands in the lap.
   sit_floor: {
     head: [0.5, 0.36],
@@ -434,6 +447,19 @@ const EAT_SEATED: JointSpec = {
   rElbow: [0.64, 0.5],
   lWrist: [0.44, 0.58],
   rWrist: [0.54, 0.33],
+  ...SEATED_LEGS,
+};
+
+/** Seated, both hands holding a book open at chest height, head bent to it. */
+const READ_SEATED: JointSpec = {
+  head: [0.5, 0.31],
+  neck: [0.5, 0.38],
+  lShoulder: [0.38, 0.41],
+  rShoulder: [0.62, 0.41],
+  lElbow: [0.35, 0.54],
+  rElbow: [0.65, 0.54],
+  lWrist: [0.45, 0.52],
+  rWrist: [0.55, 0.52],
   ...SEATED_LEGS,
 };
 
@@ -873,6 +899,10 @@ export function everydayFigures(input: {
   }
   if (layout === 'hands_behind_head' && base === 'lie') {
     return withCompanion(maybeMirror(jointFigure(HANDS_BEHIND_HEAD_LYING, seed, 3), seed));
+  }
+  // Standing, `read` keeps its own drawing (pose-guide.ts).
+  if (layout === 'read' && seated) {
+    return withCompanion(maybeMirror(jointFigure(READ_SEATED, seed, 3), seed));
   }
   if (layout === 'eat') {
     return withCompanion(

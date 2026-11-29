@@ -87,7 +87,7 @@ describe('applyPosePackToSlots', () => {
     assert.equal(skipped, 0);
     assert.deepEqual(
       slots.map(slot => slot.poseLayout),
-      ['sport_yoga_warrior', 'sport_squat', 'stretch', 'sport_cycle', 'sport_yoga_warrior', 'sport_squat']
+      ['sport_yoga_warrior', 'sport_squat', 'stretch_cross', 'sport_cycle', 'sport_yoga_warrior', 'sport_squat']
     );
     assert.deepEqual(
       slots.map(slot => slot.poseVariant),

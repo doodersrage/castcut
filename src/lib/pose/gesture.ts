@@ -186,6 +186,13 @@ const GESTURE_SPECS: readonly GestureSpec[] = [
     label: () => 'waving',
   },
   {
+    id: 'cross-stretch',
+    beat: /\barm\b[^.;]{0,30}\bacross (?:the|her|his|their) (?:chest|body)\b|\bcross[- ]body (?:arm |shoulder )?stretch/i,
+    layouts: ['stretch_cross'],
+    question: p => `Is one of ${p.possessive} arms pulled across ${p.possessive} chest?`,
+    label: () => 'one arm across the chest',
+  },
+  {
     id: 'arms-up',
     beat: /\b(both arms (?:up|overhead|raised|high)|arms (?:up|overhead|raised high)|throws? (?:both )?(?:her |his )?arms up|stretch(?:ing|es)? (?:both )?(?:her |his )?arms|arms stretched)\b(?! (?:out|wide|apart|forwards?|sideways|to (?:the|her|his|their) sides?)\b)/i,
     layouts: ['arms_up', 'stretch'],

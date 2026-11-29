@@ -262,6 +262,7 @@ export const SCENE_POSE_LAYOUT_IDS: readonly SocialLayout[] = [
   'shrug',
   'look_back',
   'stretch',
+  'stretch_cross',
   'lean_wall',
   'rail',
   'foot_up',
@@ -339,6 +340,7 @@ export type SocialLayout =
   | 'cross_arms'
   | 'pockets'
   | 'stretch'
+  | 'stretch_cross'
   | 'drink'
   | 'carry'
   | 'read'
@@ -445,6 +447,7 @@ const SOCIAL_SOLO_LAYOUTS: ReadonlySet<SocialLayout> = new Set([
   'cross_arms',
   'pockets',
   'stretch',
+  'stretch_cross',
   'drink',
   'carry',
   'read',
@@ -5291,21 +5294,21 @@ export function synthesizeSocialStickFigures(intent: PoseGuideIntent): StickSkel
   }
 
   if (layout === 'read') {
-    const seated = /\b(sit|seated|bench|couch|chair|booth)\b/i.test(intent.sceneText || '');
+    // Seated is drawn above (everydayFigures), from the words' posture (withLayoutAsWritten).
     const figure = uprightFigure(seed, {
       cx: 0.5,
-      base: seated ? 'sit' : 'stand',
+      base: 'stand',
       salt: 1,
       arms: 'hold',
       lean: 0.08,
     });
     // Head down toward book/page in hands.
-    figure.head = point(0.48, seated ? 0.26 : 0.16);
-    figure.neck = point(0.49, seated ? 0.34 : 0.24);
-    figure.lElbow = point(0.4, seated ? 0.48 : 0.4);
-    figure.rElbow = point(0.6, seated ? 0.48 : 0.4);
-    figure.lWrist = point(0.46, seated ? 0.54 : 0.46);
-    figure.rWrist = point(0.54, seated ? 0.54 : 0.46);
+    figure.head = point(0.48, 0.16);
+    figure.neck = point(0.49, 0.24);
+    figure.lElbow = point(0.4, 0.4);
+    figure.rElbow = point(0.6, 0.4);
+    figure.lWrist = point(0.46, 0.46);
+    figure.rWrist = point(0.54, 0.46);
     if (intent.people <= 1) {
       return [figure];
     }
@@ -5781,6 +5784,7 @@ const LAYOUT_EVIDENCE: Record<string, RegExp> = {
   shrug: /\bshrug\w*\b/i,
   look_back:
     /\b((look|glanc|peer|star)\w*\s+(back|behind|over)|over\s+(her|his|their)\s+shoulder)\b/i,
+  stretch_cross: /\b(stretch\w*|across\s+(?:the|her|his|their)\s+(?:chest|body))\b/i,
   stretch: /\b(stretch\w*|yawn\w*|arch(es|ing)?\s+(her|his)\s+back)\b/i,
   lean_wall:
     /\b(lean\w*|against\s+(a|the)\s+(\w+\s+)?(wall|door|pillar|tree|post|car|doorframe|counter))\b/i,
@@ -5985,16 +5989,49 @@ function withHandBySide(figure: StickSkeleton, side: 'l' | 'r'): StickSkeleton {
     : { ...figure, rWrist: nextWrist, rElbow: nextElbow };
 }
 
+/** One arm pulled across the chest: a stretch, but not the overhead one `stretch` draws. */
+const CROSS_STRETCH_RE =
+  /\b(?:an|one|her|his|their|the|each|right|left)\s+arm\b[^.;]*\bacross\s+(?:the|her|his|their)\s+(?:chest|body)\b|\bcross[- ]body\s+(?:arm\s+|shoulder\s+)?stretch/i;
+
+/** Read in a seat: a sitting verb, or in / on something to sit on. */
+const READ_SEATED_RE =
+  /\b(?:sit(?:s|ting)?|sat|seated|curl(?:s|ed) up|perch(?:es|ed|ing)?)\b|\b(?:in|on)\s+(?:a|an|the|her|his|their)\s+(?:[\w-]+\s+)?(?:arm)?(?:bench|couch|sofa|chair|booth|stool)\b/i;
+const READ_STANDING_RE = /\b(?:stands?|standing|stood)\b/i;
+
+/**
+ * Two layouts drawn as their words say, picked or read from the text (2026-11-29):
+ * - `stretch` draws both arms overhead, as its cue and its references do. A beat with one arm
+ *   across the chest went out with that drawing, and 18 of 36 stills had the arms wrong. It is
+ *   its own layout, so no overhead pose kept in the library or the references stands in for it.
+ * - `read` stood for "sits in an armchair reading", and always when it was picked.
+ */
+function withLayoutAsWritten(intent: PoseGuideIntent): PoseGuideIntent {
+  const text = intent.sceneText ?? '';
+  if (intent.intimate) return intent;
+  if (intent.social === 'stretch' && intent.people <= 1 && CROSS_STRETCH_RE.test(text)) {
+    return {
+      ...intent,
+      social: 'stretch_cross',
+      base: socialBaseForLayout('stretch_cross'),
+      label: relabel(intent, 'stretch_cross'),
+    };
+  }
+  if (intent.social === 'read' && (intent.base === 'stand' || intent.base === 'sit')) {
+    const seated =
+      !READ_STANDING_RE.test(text) && (intent.base === 'sit' || READ_SEATED_RE.test(text));
+    return { ...intent, base: seated ? 'sit' : 'stand' };
+  }
+  return intent;
+}
+
 function synthesizeSceneStickFiguresBase(
   text: string | null | undefined,
   fallbackIndex: number,
   options: SceneStickOptions | undefined,
   variant: number
 ): { intent: PoseGuideIntent; figures: StickSkeleton[] } {
-  const parsed = applyScenePoseSpec(
-    parsePoseGuideIntent(text, fallbackIndex, options),
-    options?.pose,
-    options
+  const parsed = withLayoutAsWritten(
+    applyScenePoseSpec(parsePoseGuideIntent(text, fallbackIndex, options), options?.pose, options)
   );
   const reseeded =
     variant > 0
