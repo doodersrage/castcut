@@ -9,6 +9,23 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.3.3] - 2026-11-29
+
+- e2e: gallery viewer tests keep to their own storage; the open picture stays
+- A take chosen on the board stays chosen once it has a short
+- Gallery viewer stays on its picture when the list changes
+- Pose report card: check the moves to Edit 2511
+- Pose report card: Rapid AIO re-run on the poses moved to it
+- Pose report card: Edit 2511 re-run on the fixed app
+- Plain Edit 2511 Day stills queue at full denoise
+- Pose report card for today's engines (POSE_PLAN phase 1)
+- Nude check skips locks; pose bench waits for each card cell's own still
+- Pose bench: lying cells on the lawn, graphs by prompt id, review page
+- Pose bench: a lone unmatched card cell takes the lone unmatched graph
+- Pose bench: card_report.py — eye labels to the pose report card
+- Pose bench: capture through today's Short; card sheets
+- Pose bench: the report card in one command (POSE_PLAN phase 1)
+
 ## [v4.3.2] - 2026-11-23
 
 - Anatomy check: a crop check per person, from the pose
