@@ -294,6 +294,7 @@ export function useDayPoseMissRedo(
           guideAspect: expectation.aspect,
           detected: detected.pose,
           customPose: isCustomPoseKey(expectation.poseKey) && !expectation.wordsOnly,
+          plannedPosture: expectation.plannedPosture,
         });
         // A words-only ground-sit redo: on her feet first, its limbs on a looser bar.
         if (expectation.wordsOnly) match = judgeWordsOnlyRedo(match);

@@ -15,7 +15,7 @@ import sharp from 'sharp';
 import { buildDayPoseGuide } from '../../src/lib/day/pose-guide-server';
 import { DAY_WIDE_CANVAS } from '../../src/lib/day/still-plan';
 import type { DaySlotId } from '../../src/lib/day/planner';
-import { planDaySlotPose } from '../../src/lib/day/slot-pose';
+import { planDaySlotPose, plannedSlotPosture } from '../../src/lib/day/slot-pose';
 import { DEFAULT_POSE_GUIDE_STYLE, poseGuideStyleForModel } from '../../src/lib/pose/guide-prompt';
 import { cardEntry } from './card-entry';
 
@@ -112,6 +112,11 @@ for (const [id, cell] of cells) {
     aspect: built.canvas.width / built.canvas.height,
     people: built.keypoints,
     beat,
+    plannedPosture: plannedSlotPosture({
+      slot: { poseLayout: cell.layout, sceneHints: beat },
+      dayMood: cell.mood,
+      headcount: built.figureCount,
+    }),
     checked: check === 'same',
     check,
   };

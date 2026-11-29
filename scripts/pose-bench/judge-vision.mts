@@ -31,6 +31,7 @@ import {
 } from '../../src/lib/pose/gesture';
 import { askGestureVision } from '../../src/lib/pose/gesture-vision-server';
 import { applyPostureAnswer, postureQuestion } from '../../src/lib/pose/posture-question';
+import type { PostureClass } from '../../src/lib/pose/posture';
 import {
   DEFAULT_MIN_POSE_MATCH,
   guidePostureContradictsWords,
@@ -55,6 +56,7 @@ type Target = {
   people: DetectedPose['people'];
   aspect: number;
   beat: string;
+  plannedPosture?: PostureClass | null;
   check: 'same' | 'different' | null;
 };
 const arg = (flag: string) => {
@@ -103,6 +105,7 @@ const plans = gold.flatMap(row => {
     guide: target.people,
     guideAspect: target.aspect,
     detected: row.detected,
+    plannedPosture: target.plannedPosture,
   });
   if (guidePostureContradictsWords(match, target.beat)) return [];
   const missed = match.score < DEFAULT_MIN_POSE_MATCH;

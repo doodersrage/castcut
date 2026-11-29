@@ -22,7 +22,10 @@ import {
   postureUnsure,
   postureWord,
   withoutEdgeJoints,
+  type PostureClass,
   type PostureRead,
+  postureGroupsAgree,
+  withPlannedPosture,
 } from '@/lib/pose/posture';
 
 type Point = { x: number; y: number };
@@ -294,6 +297,11 @@ export type PosturePair = {
    * vision model's posture question (`pose-posture-question.ts`).
    */
   unsure: boolean;
+  /**
+   * The guide's posture is its plan's (`plannedPosture`), its skeleton being unsure. Never a
+   * mismatch by itself: a still in another group is `unsure`, and the vision model is asked.
+   */
+  planned?: true;
 };
 
 export type PoseMatchResult = {
@@ -320,6 +328,8 @@ export type PoseMatchResult = {
   perPerson: Array<number | null>;
   /** For each guide person, the detected index it matched (or -1). */
   assignment: number[];
+  /** The lead's posture as planned, when the caller knows it (see `plannedPosture`). */
+  plannedPosture?: PostureClass;
   /** Per guide person: posture read of the guide and of its matched body. */
   posture: PosturePair[];
   /** Some guide person's matched body is in another posture: a miss whatever the angles say. */
@@ -425,6 +435,11 @@ export function scorePoseMatch(input: {
    * its limbs are judged too ({@link CUSTOM_POSE_MIN_LIMB_SCORE}).
    */
   customPose?: boolean;
+  /**
+   * The posture the lead's pose was planned in, when it is known (one person, clothed, not a
+   * custom pose: day/slot-pose.ts plannedSlotPosture). See {@link withPlannedPosture}.
+   */
+  plannedPosture?: PostureClass | null;
 }): PoseMatchResult {
   const method = input.method ?? POSE_SCORE_METHOD;
   const detectedAspect =
@@ -469,14 +484,22 @@ export function scorePoseMatch(input: {
   const jointPer = guide.map((_, g) => (pick(g) >= 0 ? (joint[g]![pick(g)] ?? null) : null));
   const limbPer = guide.map((_, g) => (pick(g) >= 0 ? (limb[g]![pick(g)]?.score ?? null) : null));
   const posture = guide.map((body, g): PosturePair => {
-    const guideRead = classifyPosture(body, input.guideAspect);
+    const { read: guideRead, planned } = withPlannedPosture(
+      classifyPosture(body, input.guideAspect),
+      g === 0 ? input.plannedPosture : null
+    );
     const c = pick(g);
     const stillRead = c >= 0 ? classifyPosture(seen[c]!, detectedAspect) : null;
     return {
       guide: guideRead,
       still: stillRead,
-      mismatch: stillRead ? postureMismatch(guideRead, stillRead) : false,
-      unsure: stillRead ? postureUnsure(guideRead, stillRead) : false,
+      mismatch: stillRead && !planned ? postureMismatch(guideRead, stillRead) : false,
+      unsure: !stillRead
+        ? false
+        : planned
+          ? !postureGroupsAgree(guideRead.group, stillRead.group)
+          : postureUnsure(guideRead, stillRead),
+      ...(planned ? { planned: true as const } : {}),
     };
   });
   const postureMiss = posture.some(pair => pair.mismatch);
@@ -519,6 +542,7 @@ export function scorePoseMatch(input: {
     extraPeople: Math.max(0, countProminentPeople(input.detected) - input.guide.length),
     perPerson: method === 'limb-angle' ? limbPer : jointPer,
     assignment: guide.map((_, g) => (pick(g) >= 0 ? candidates[pick(g)]!.index : -1)),
+    ...(input.plannedPosture ? { plannedPosture: input.plannedPosture } : {}),
     posture,
     postureMiss,
     ...(input.customPose === true ? { limbMiss } : {}),

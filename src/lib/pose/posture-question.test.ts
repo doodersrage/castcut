@@ -10,6 +10,7 @@ import {
   postureQuestion,
   wantsPostureQuestion,
 } from './posture-question';
+import { withPlannedPosture } from './posture';
 import { DEFAULT_MIN_POSE_MATCH, posturePairWords, scorePoseMatch } from './score';
 
 const W = 768;
@@ -200,5 +201,99 @@ describe('pose posture question: sat on the ground for a crouch', () => {
     });
     assert.ok(result.score < DEFAULT_MIN_POSE_MATCH);
     assert.equal(postureQuestion(result, 'woman', { body: SKI, aspect: SKI_ASPECT }), null);
+  });
+});
+
+describe('a planned posture (2026-11-29)', () => {
+  const planned = (
+    guide: NormalizedBody,
+    still: NormalizedBody,
+    plannedPosture?: Parameters<typeof scorePoseMatch>[0]['plannedPosture']
+  ) =>
+    scorePoseMatch({
+      guide: [guide],
+      guideAspect: W / H,
+      detected: { canvas: { width: W, height: H }, people: [still] },
+      plannedPosture,
+    });
+
+  it('asks, and never flags, when only the plan shows a clear still is in another posture', () => {
+    // The guide's own read is a guess, so today nothing is called and nothing is asked.
+    const today = planned(STANDING_CROPPED, LYING);
+    assert.equal(today.posture[0]!.guide.confident, false);
+    assert.equal(today.posture[0]!.still!.confident, true);
+    assert.equal(postureQuestion(today), null);
+
+    const result = planned(STANDING_CROPPED, LYING, 'standing');
+    assert.equal(result.postureMiss, false);
+    assert.equal(result.postureUnsure, true);
+    assert.equal(result.score, today.score);
+    assert.ok(result.score >= DEFAULT_MIN_POSE_MATCH);
+    const question = postureQuestion(result);
+    assert.match(question!.text, /^Is she standing on her feet/);
+    assert.equal(applyPostureAnswer(result, question, answer('yes')).postureMiss, false);
+    const missed = applyPostureAnswer(result, question, answer('no'));
+    assert.equal(missed.postureMiss, true);
+    assert.ok(missed.score < DEFAULT_MIN_POSE_MATCH);
+    assert.deepEqual(posturePairWords(missed), { guide: 'standing', still: 'lying on the back' });
+  });
+
+  it('asks nothing when the still is in the planned posture', () => {
+    const result = planned(STANDING_CROPPED, STANDING, 'standing');
+    assert.equal(result.postureUnsure, false);
+    assert.equal(postureQuestion(result), null);
+  });
+
+  it('leaves a guide whose skeleton reads clearly alone, even against the plan', () => {
+    const today = planned(LYING, STANDING);
+    const result = planned(LYING, STANDING, 'standing');
+    assert.equal(today.postureMiss, true);
+    assert.equal(result.postureMiss, true);
+    assert.deepEqual(result.posture, today.posture);
+    assert.equal(result.score, today.score);
+  });
+
+  it('asks for a squat unless the crouch-like pose is planned on the feet; a skier always', () => {
+    const label = (
+      guide: NormalizedBody,
+      aspect: number,
+      plannedPosture?: Parameters<typeof scorePoseMatch>[0]['plannedPosture']
+    ) =>
+      postureQuestion(
+        scorePoseMatch({
+          guide: [guide],
+          guideAspect: aspect,
+          detected: {
+            canvas: { width: Math.round(aspect * 1000), height: 1000 },
+            people: [guide],
+          },
+          plannedPosture,
+        }),
+        'woman',
+        { body: guide, aspect }
+      )?.label;
+    assert.equal(label(CROUCH, CROUCH_ASPECT), GROUND_SIT_LABEL);
+    assert.equal(label(CROUCH, CROUCH_ASPECT, 'crouching'), GROUND_SIT_LABEL);
+    assert.equal(label(CROUCH, CROUCH_ASPECT, 'kneeling'), GROUND_SIT_LABEL);
+    assert.notEqual(label(CROUCH, CROUCH_ASPECT, 'standing'), GROUND_SIT_LABEL);
+    // Drawn standing off its feet: sat on the ground is still the miss to ask about.
+    assert.equal(label(SKI, SKI_ASPECT, 'standing'), GROUND_SIT_LABEL);
+  });
+
+  it('keeps the skeleton’s kind of a posture in the same group', () => {
+    const read = {
+      posture: 'lying-front',
+      group: 'lying',
+      confident: false,
+      facing: 'unknown',
+      tiltDeg: 90,
+    } as const;
+    assert.deepEqual(withPlannedPosture(read, 'lying-back'), {
+      read: { ...read, confident: true },
+      planned: true,
+    });
+    assert.equal(withPlannedPosture(read, 'sitting').read.posture, 'sitting');
+    assert.equal(withPlannedPosture(read, null).planned, false);
+    assert.equal(withPlannedPosture({ ...read, confident: true }, 'sitting').planned, false);
   });
 });

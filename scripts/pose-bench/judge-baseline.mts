@@ -15,6 +15,7 @@
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { PostureClass } from '../../src/lib/pose/posture';
 import {
   DEFAULT_MIN_POSE_MATCH,
   guidePostureContradictsWords,
@@ -34,6 +35,7 @@ type Target = {
   people: DetectedPose['people'];
   aspect: number;
   beat: string;
+  plannedPosture?: PostureClass | null;
   check: 'same' | 'different' | null;
 };
 const dir = process.argv[2];
@@ -55,6 +57,7 @@ const stills = gold.flatMap(row => {
     guide: target.people,
     guideAspect: target.aspect,
     detected: row.detected,
+    plannedPosture: target.plannedPosture,
   });
   return [
     {

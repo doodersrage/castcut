@@ -4,6 +4,7 @@
  * disagree about the pose.
  */
 
+import { postureGroupsAgree, postureGroup, type PostureClass } from '@/lib/pose/posture';
 import { poseProfileForModel } from '@/lib/pose/pose-model-profile';
 import {
   dayPoseGuideFallbackIndex,
@@ -283,6 +284,68 @@ export function daySlotPoseLayout(input: Parameters<typeof planDaySlotPose>[0]):
     layout: intent.intimate || intent.social || intent.base || null,
     headcount: plan.headcount,
   };
+}
+
+/** A picked plain posture as the pose check names it. A lean or a jump can be in any. */
+const PICKED_POSTURE: Partial<Record<PoseGuideBase, PostureClass>> = {
+  stand: 'standing',
+  walk: 'standing',
+  run: 'standing',
+  reach: 'standing',
+  sit: 'sitting',
+  kneel: 'kneeling',
+  crouch: 'crouching',
+  lie: 'lying-back',
+};
+
+/** Poses whose words name a posture they aren't in ("a handstand against the wall"). */
+const OTHER_POSTURE_RE =
+  /\b(?:hand|head)stands?\b|\bupside[- ]down\b|\bplanks?\b|\b(?:push|pull|press)[- ]ups?\b/i;
+
+/** The posture a beat's own words state. Beats leave out who ("kneels on the grass"). */
+function beatPosture(beat: string): PostureClass | null {
+  if (!beat || OTHER_POSTURE_RE.test(beat)) return null;
+  switch (textLeadPosture(beat) ?? textLeadPosture(`They ${beat}`)) {
+    case 'stand':
+      return 'standing';
+    case 'sit':
+      return 'sitting';
+    case 'lie':
+      return 'lying-back';
+    case 'kneel':
+      if (/\b(?:crouch|squat)/i.test(beat)) return 'crouching';
+      return /\b(?:hands and knees|all fours)\b/i.test(beat) ? 'all-fours' : 'kneeling';
+    default:
+      return /^(?:(?:she|he|they) )?(?:walks|runs|strolls|jogs)\b/i.test(beat) ? 'standing' : null;
+  }
+}
+
+/**
+ * The posture a slot's pose is planned in, for the pose check (scorePoseMatch `plannedPosture`):
+ * the picked plain posture, else what the beat's words state. Null when neither says, when they
+ * disagree, and for what this wasn't measured on: adult moods, more than one person, a custom
+ * pose. Pure.
+ */
+export function plannedSlotPosture(
+  input: Pick<Parameters<typeof planDaySlotPose>[0], 'dayMood'> & {
+    slot: Pick<DaySlot, 'sceneHints' | 'poseLayout' | 'posePhoto'>;
+    headcount: number;
+  }
+): PostureClass | null {
+  if (
+    input.headcount !== 1 ||
+    input.slot.posePhoto?.people.length ||
+    isDayAdultMood(normalizeDayMood(input.dayMood))
+  ) {
+    return null;
+  }
+  const body = daySlotPoseOverride(input.slot.poseLayout)?.body;
+  const picked = body ? PICKED_POSTURE[body] : undefined;
+  // A picked lean or jump: the words don't settle it.
+  if (body && !picked) return null;
+  const said = beatPosture(input.slot.sceneHints?.trim() || '');
+  if (picked && said && !postureGroupsAgree(postureGroup(picked), postureGroup(said))) return null;
+  return picked ?? said;
 }
 
 const LYING_LAYOUTS: ReadonlySet<string> = new Set(['lie_side', 'lie_front', 'lounge_elbows']);

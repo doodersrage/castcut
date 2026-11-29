@@ -456,6 +456,29 @@ export function postureMismatch(guide: PostureRead, still: PostureRead): boolean
   return !postureGroupsAgree(guide.group, still.group);
 }
 
+/**
+ * A guide's read with the posture its plan states filled in where the skeleton's own read is a
+ * guess: a cross-legged floor sit drawn as "crouching?", a lie on the front as "lying-front?"
+ * called no miss and asked nothing, so a standing still passed (2026-11-29). In the same group
+ * the skeleton's kind of it is kept (on the front, not "lying"). A confident read stays.
+ */
+export function withPlannedPosture(
+  read: PostureRead,
+  planned: PostureClass | null | undefined
+): { read: PostureRead; planned: boolean } {
+  if (!planned || planned === 'unknown' || read.confident) return { read, planned: false };
+  const group = postureGroup(planned);
+  return {
+    read: {
+      ...read,
+      posture: read.group === group ? read.posture : planned,
+      group,
+      confident: true,
+    },
+    planned: true,
+  };
+}
+
 /** Coarse groups that are never a posture miss against each other (sorted `a|b`). */
 const COMPATIBLE_GROUPS = new Set(['low|seated']);
 

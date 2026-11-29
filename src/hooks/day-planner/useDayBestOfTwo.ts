@@ -206,6 +206,7 @@ export function useDayBestOfTwo(
           guideAspect: expectation.aspect,
           detected: detected.pose,
           customPose: isCustomPoseKey(expectation.poseKey),
+          plannedPosture: expectation.plannedPosture,
         });
         const { checkStillPoseVision } = await import('@/lib/pose/gesture-vision-client');
         const { match, realism } = await checkStillPoseVision({
