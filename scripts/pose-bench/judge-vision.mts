@@ -1,7 +1,8 @@
 /**
  * Pose bench (POSE_PLAN phase 2): the pose check with its vision step, on the gold set.
  *
- *   node --import tsx scripts/pose-bench/judge-vision.mts <gold-dir> --stills <ComfyUI output> [--ask]
+ *   node --import tsx scripts/pose-bench/judge-vision.mts <gold-dir> --stills <ComfyUI output> \
+ *     [--ask] [--side tune|final]
  *
  * Plans each still's questions as checkStillPoseVision does (the posture question, the beat's
  * gesture questions; nothing for a still that already missed). `--ask` puts them to the vision
@@ -10,7 +11,12 @@
  * only what is already answered is scored. Set PROMPT_DATA_DIR to a scratch folder: the app logs
  * its LLM usage there. Writes <gold-dir>/vision.json.
  *
- * The same limits as judge-baseline.mts: "wrong" is any miss, and unsure stills, stills whose
+ * `--side` scores one side of <gold-dir>/split.json only (whole poses, fixed before any tuning):
+ * tune on `tune`; `final` is for the last test. Each signal is also scored against the misses it
+ * is there to find (a still's `reasons`, the reviewer's): what it flags for another reason, or on
+ * a right still, is a false alarm.
+ *
+ * The same limits as judge-baseline.mts: in the first tables "wrong" is any miss, and unsure stills, stills whose
  * target isn't the one they were queued with, and ones Day doesn't judge are left out. A still
  * with questions and no answer passes, as in the app; they are counted.
  */
@@ -37,8 +43,11 @@ type Row = {
   engine: string;
   key: string;
   mood: string;
+  layout: string;
   file: string;
   label: 'right' | 'wrong' | 'unsure';
+  /** A wrong still's misses: posture, legs, arms, prop, facing, people, framing, broken. */
+  reasons?: string[];
   detected: DetectedPose;
 };
 type Target = {
@@ -65,7 +74,18 @@ const lines = <T,>(file: string) =>
     .split('\n')
     .filter(Boolean)
     .map(line => JSON.parse(line) as T);
-const gold = lines<Row>(join(dir, 'gold.jsonl'));
+const side = arg('--side');
+if (side !== undefined && side !== 'tune' && side !== 'final')
+  throw new Error('--side is tune or final');
+const tuned = side
+  ? new Set(
+      (JSON.parse(readFileSync(join(dir, 'split.json'), 'utf8')) as { tuneLayouts: string[] })
+        .tuneLayouts
+    )
+  : null;
+const gold = lines<Row>(join(dir, 'gold.jsonl')).filter(
+  row => !tuned || tuned.has(row.layout) === (side === 'tune')
+);
 const targets = JSON.parse(readFileSync(join(dir, 'targets.json'), 'utf8')) as Record<
   string,
   Target
@@ -152,6 +172,8 @@ const stills = plans.map(plan => {
     key: plan.row.key,
     mood: plan.row.mood,
     label: plan.row.label,
+    reasons: plan.row.reasons ?? [],
+    extraPeople: plan.match.extraPeople > 0,
     targetChecked: targets[`${plan.row.engine}|${plan.row.key}`]!.check === 'same',
     questions: plan.questions.length,
     unanswered: plan.questions.length > 0 && !answers,
@@ -208,6 +230,32 @@ for (const mood of ['everyday', 'sport', 'suggestive', 'vacation'])
     stills.filter(s => s.mood === mood)
   );
 
+// Each signal against the misses it is there to find.
+const TARGETS: Array<[string, string[], (s: Still) => boolean]> = [
+  ['skeleton → posture', ['posture'], s => s.skeleton],
+  ['posture question → posture', ['posture'], s => s.posture],
+  ['skeleton or question → posture', ['posture'], s => s.skeleton || s.posture],
+  ['gesture → arms or prop', ['arms', 'prop'], s => s.gesture],
+  ['extra person → people', ['people'], s => s.extraPeople],
+];
+console.log('each signal against its own misses:');
+for (const [name, reasons, flag] of TARGETS) {
+  const flagged = stills.filter(flag);
+  const due = stills.filter(s => s.reasons.some(reason => reasons.includes(reason)));
+  const hits = flagged.filter(s => due.includes(s)).length;
+  console.log(
+    `  ${name.padEnd(32)} precision ${pct(hits, flagged.length).padEnd(14)} recall ${pct(hits, due.length)}`
+  );
+}
+console.log('wrong stills the whole check flags, by what is wrong (for any reason it gives):');
+for (const reason of ['posture', 'legs', 'arms', 'prop', 'facing', 'people', 'framing', 'broken']) {
+  const due = stills.filter(s => s.reasons.includes(reason));
+  const asked = due.filter(s => s.questions > 0).length;
+  console.log(
+    `  ${reason.padEnd(8)} flagged ${pct(due.filter(s => s.flagged).length, due.length).padEnd(13)} asked anything ${pct(asked, due.length)}`
+  );
+}
+
 const cells = new Map<string, Still[]>();
 for (const s of stills) {
   const id = `${s.engine}|${s.key}`;
@@ -229,4 +277,7 @@ for (const list of cells.values()) {
 console.log(
   `cells: agrees with the eye on ${pct(agree, counted)}; weak cells found ${pct(weakFound, weak)}; calling every cell fine would agree on ${pct(counted - weak, counted)}`
 );
-writeFileSync(join(dir, 'vision.json'), JSON.stringify({ stills }, null, 1));
+writeFileSync(
+  join(dir, side ? `vision-${side}.json` : 'vision.json'),
+  JSON.stringify({ stills }, null, 1)
+);
