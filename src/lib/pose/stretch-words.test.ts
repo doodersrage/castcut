@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { stretchKind } from './stretch-words';
+import { CROSS_STRETCH_ARMS, CROSS_STRETCH_ARMS_FIBO, stretchKind } from './stretch-words';
 
 describe('stretchKind', () => {
   it('reads the arms a beat writes', () => {
@@ -11,6 +11,11 @@ describe('stretchKind', () => {
     assert.equal(stretchKind('stretching, right arm raised high overhead'), 'one-arm');
     assert.equal(stretchKind('stretching both arms overhead on a rooftop'), 'both-arms');
     assert.equal(stretchKind('stretching arms overhead mid-yawn'), 'both-arms');
+  });
+
+  it('reads its own cross-chest wording as one', () => {
+    assert.equal(stretchKind(CROSS_STRETCH_ARMS), 'across');
+    assert.equal(stretchKind(CROSS_STRETCH_ARMS_FIBO), 'across');
   });
 
   it('says nothing when the beat doesn’t, or writes two', () => {

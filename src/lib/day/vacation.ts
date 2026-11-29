@@ -6,7 +6,7 @@
  * don’t freeze every still. No kneeling-on-bed / hands-and-knees.
  */
 
-import { stretchKind } from '@/lib/pose/stretch-words';
+import { CROSS_STRETCH_ARMS, stretchKind } from '@/lib/pose/stretch-words';
 import { danceMoveWords } from '@/lib/pose/dance-move';
 import type { DaySlotId } from '@/lib/day/planner';
 import { dayPartOf, isLateDaySlot, type DayPart } from '@/lib/day/parts';
@@ -773,8 +773,7 @@ function stretchPoseClass(beat: string): string {
 
 /** The arms of the stretches that aren't both overhead, for the lines below. */
 const STRETCH_CLASS_ARMS: Record<string, string> = {
-  'STRETCHING-ACROSS':
-    'ONE arm held straight across the chest, the other forearm hooked over it and pulling it in',
+  'STRETCHING-ACROSS': CROSS_STRETCH_ARMS,
   'STRETCHING-ONE-ARM': 'ONE arm raised high overhead, the other arm low',
 };
 

@@ -1104,7 +1104,7 @@ describe('the arms of a solo stretch (2026-11-29)', () => {
 
   it('says the arms the Suggestive beat writes', () => {
     const recipe = (beat: string) => buildRapidSuggestiveRecipe({ beat, poseGuide: true })!;
-    assert.match(recipe(CROSS), /one arm straight across her chest/);
+    assert.match(recipe(CROSS), /one arm stretched straight out across the chest/);
     assert.doesNotMatch(recipe(CROSS), /overhead/);
     assert.match(recipe('stretching both arms overhead by the window'), /both arms overhead/);
     assert.match(recipe('stretching by the window, one arm overhead'), /stretching.*one arm overhead/);
@@ -1114,7 +1114,7 @@ describe('the arms of a solo stretch (2026-11-29)', () => {
 
   it('says the arms the Vacation beat writes', () => {
     const recipe = (beat: string) => buildRapidVacationRecipe({ beat, poseGuide: true })!;
-    assert.match(recipe(`STRETCHING on the sand, one arm pulled across her chest`), /one arm straight across her chest/);
+    assert.match(recipe(`STRETCHING on the sand, one arm pulled across her chest`), /one arm stretched straight out across the chest/);
     assert.doesNotMatch(recipe(`STRETCHING on the sand, one arm pulled across her chest`), /overhead/);
     assert.match(recipe('STRETCHING on the sand, one arm overhead'), /She stands stretching, one arm overhead/);
     // The wording the 2.1 rewrites look for stays as it was.

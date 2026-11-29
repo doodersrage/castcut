@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { CROSS_STRETCH_ARMS, CROSS_STRETCH_ARMS_FIBO } from '../pose/stretch-words';
 import { describe, it } from 'node:test';
 import { COMFY_IMAGE_MODELS } from '../comfy-models/client';
 import { installedComfyModels } from '../model/picker';
@@ -142,6 +143,11 @@ describe('Fibo 2.0 renderer', () => {
 
   it('writes references the way Fibo reads them', () => {
     assert.equal(toFibo2Prompt('Keep <image1>; partner from Image 2.'), 'Keep <image_1>; partner from <image_2>.');
+    // Fibo puts the shared cross-chest wording's arm out to the side (2026-11-29).
+    assert.equal(
+      toFibo2Prompt(`Pose: ${CROSS_STRETCH_ARMS}. She stands, ${CROSS_STRETCH_ARMS}.`),
+      `Pose: ${CROSS_STRETCH_ARMS_FIBO}. She stands, ${CROSS_STRETCH_ARMS_FIBO}.`
+    );
     assert.match(toFibo2Prompt('x', { poseMapImage: 3 }), /^<image_3> is only a stick-figure pose map.* x$/);
   });
 });

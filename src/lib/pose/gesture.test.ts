@@ -585,6 +585,7 @@ describe('the cross-chest stretch question (2026-11-29)', () => {
       'stretching by the track, her left arm across her chest',
       'one arm held straight across the chest, the other hand pulling it in at the elbow',
       'one straight arm pulled across the chest',
+      'one arm stretched straight out across the chest, the other hand pulling it in at the elbow',
       'a cross-body stretch by the track',
     ]) {
       assert.deepEqual(ids(beat, 'stretch_cross:1'), ['cross-stretch'], beat);

@@ -9,6 +9,7 @@
  * Pure; no browser or ComfyUI.
  */
 
+import { CROSS_STRETCH_ARMS } from '@/lib/pose/stretch-words';
 import type { NormalizedBody } from '@/lib/pose/library';
 import { DAY_CLOTHED_RECIPE_MARK } from '@/lib/prompt/recipe-mark';
 import { danceMoveWords } from '@/lib/pose/dance-move';
@@ -29,8 +30,7 @@ export const POSE_LAYOUT_CUES: Record<string, string> = {
   shrug: 'both palms turned up at waist height, shoulders raised',
   look_back: 'body turned away, head and shoulders twisted back over one shoulder to look behind',
   stretch_one: 'one arm stretched high overhead, the other arm low by the side, back long',
-  stretch_cross:
-    'one arm held straight across the chest, the other forearm hooked over it, pulling it in',
+  stretch_cross: CROSS_STRETCH_ARMS,
   stretch: 'both arms stretched high overhead, back long, up on the balls of the feet',
   lean_wall: 'one shoulder and hip leaning against a wall, one foot crossed over the other',
   rail: 'both forearms resting on a rail in front, upper body leaning forward onto it',

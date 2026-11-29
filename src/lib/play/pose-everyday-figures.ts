@@ -462,16 +462,19 @@ const EAT_SEATED: JointSpec = {
   ...SEATED_LEGS,
 };
 
-/** Seated, both hands holding a book open at chest height, head bent to it. */
+/**
+ * Seated, both hands together on an open book, head bent to it. With the wrists apart, Edit 2511
+ * lost the book on two of nine seeds; together, all nine kept it (2026-11-29, read by eye).
+ */
 const READ_SEATED: JointSpec = {
   head: [0.5, 0.31],
   neck: [0.5, 0.38],
   lShoulder: [0.38, 0.41],
   rShoulder: [0.62, 0.41],
-  lElbow: [0.35, 0.54],
-  rElbow: [0.65, 0.54],
-  lWrist: [0.45, 0.52],
-  rWrist: [0.55, 0.52],
+  lElbow: [0.36, 0.54],
+  rElbow: [0.64, 0.54],
+  lWrist: [0.475, 0.58],
+  rWrist: [0.525, 0.58],
   ...SEATED_LEGS,
 };
 

@@ -196,7 +196,7 @@ const GESTURE_SPECS: readonly GestureSpec[] = [
     id: 'cross-stretch',
     // The stretch itself: a forehand's "racket arm swung across the body" asked for it and flagged
     // all 14 right forehands (2026-11-29); "an arm across her chest" may only cover her.
-    beat: /\bstretch(?:es|ing)?\b[^.;]*\barm\b[^.;]{0,30}\bacross (?:the|her|his|their) (?:chest|body)\b|\barm (?:pulled|drawn|hugged|held straight|stretched straight) across (?:the|her|his|their) (?:chest|body)\b|\bcross[- ]body (?:arm |shoulder )?stretch/i,
+    beat: /\bstretch(?:es|ing)?\b[^.;]*\barm\b[^.;]{0,30}\bacross (?:the|her|his|their) (?:chest|body)\b|\barm (?:pulled|drawn|hugged|held straight|stretched straight(?: out)?) across (?:the|her|his|their) (?:chest|body)\b|\bcross[- ]body (?:arm |shoulder )?stretch/i,
     layouts: ['stretch_cross'],
     question: p => `Is one of ${p.possessive} arms pulled across ${p.possessive} chest?`,
     label: () => 'one arm across the chest',

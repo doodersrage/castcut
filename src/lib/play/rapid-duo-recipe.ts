@@ -10,7 +10,7 @@
  * Keep each placement concrete (who lies/sits/stands where, facing which way, what touches
  * what). Do not add "never …" locks: CFG 1 has no negative, and naming a thing summons it.
  */
-import { stretchKind } from '@/lib/pose/stretch-words';
+import { CROSS_STRETCH_ARMS, stretchKind } from '@/lib/pose/stretch-words';
 import { beatLiesDown } from '../prompt/beat-text';
 import { danceMoveWords } from '../pose/dance-move';
 import { herToHisHim, masculineClothes, swapDayPromptGender } from '@/lib/day/lead-gender';
@@ -47,7 +47,7 @@ import {
 
 /** The arms of each stretch, as the solo lines say them. */
 const STRETCH_ARMS = {
-  across: 'one arm straight across her chest, the other forearm hooked over it',
+  across: CROSS_STRETCH_ARMS,
   'one-arm': 'one arm overhead',
   'both-arms': 'both arms overhead',
 } as const;
