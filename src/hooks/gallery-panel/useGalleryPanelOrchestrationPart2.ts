@@ -92,16 +92,8 @@ export function useGalleryPanelOrchestrationPart2(
         lightbox: {
           resolvedLightbox: lightboxState.resolvedLightbox,
           closeLightbox: lightboxState.closeLightbox,
-          onIndexChange: index =>
-            lightboxState.setLightbox(previous =>
-              previous
-                ? {
-                    ...previous,
-                    index,
-                    title: lightboxState.lightboxPlaylist.titles[index] ?? previous.title,
-                  }
-                : previous
-            ),
+          // The list shown now, with its place in it.
+          onIndexChange: lightboxState.applyPlaylistState,
           onDownloadImage,
           slideChrome: lightboxSlideChrome,
           slideshowPlaying: lightboxState.slideshowPlaying,

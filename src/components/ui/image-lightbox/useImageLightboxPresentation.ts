@@ -44,6 +44,8 @@ export type ImageLightboxPresentation = {
   open: boolean;
   images: string[];
   index: number;
+  /** The shown picture's identity, the same wherever the list moves it. */
+  slideKey: string;
   displayIndex: number;
   previousIndex: number | null;
   slideDirection: 1 | -1;
@@ -133,7 +135,7 @@ export function useImageLightboxPresentation({
   const [baOpen, setBaOpen] = useState(false);
   const [baPosition, setBaPosition] = useState(50);
   const [dualMode, setDualMode] = useState(false);
-  const [dualIndex, setDualIndex] = useState<number | null>(null);
+  const [dualKey, setDualKey] = useState<string | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const [tutorialVisible, setTutorialVisible] = useState(false);
   const [preferFullRes, setPreferFullRes] = useState(false);
@@ -151,6 +153,23 @@ export function useImageLightboxPresentation({
   const open = Boolean(state && state.images.length > 0);
   const images = useMemo(() => state?.images ?? [], [state?.images]);
   const index = state?.index ?? 0;
+  // The picture, not its place: the list can change under the open viewer.
+  const slideKeys = useMemo(
+    () => state?.slideKeys ?? images.map((_, slide) => String(slide)),
+    [images, state?.slideKeys]
+  );
+  const slideKey = slideKeys[index] ?? String(index);
+  const dualPlace = dualKey === null ? -1 : slideKeys.indexOf(dualKey);
+  const dualIndex = dualPlace >= 0 ? dualPlace : null;
+  const setDualIndex = useCallback<Dispatch<SetStateAction<number | null>>>(
+    action =>
+      setDualKey(previousKey => {
+        const place = previousKey === null ? -1 : slideKeys.indexOf(previousKey);
+        const next = typeof action === 'function' ? action(place >= 0 ? place : null) : action;
+        return next === null ? null : (slideKeys[next] ?? null);
+      }),
+    [slideKeys]
+  );
   const transition = slideshow?.transition ?? 'slide';
   const transitionMs = resolveGallerySlideshowTransitionMs(transition);
   const midResUrl = images[displayIndex] ?? images[0];
@@ -273,17 +292,17 @@ export function useImageLightboxPresentation({
       setHistogram(null);
       setHistogramOpen(false);
       setHistogramError(null);
-      if (dualMode && dualIndex === index) {
-        setDualIndex(null);
+      if (dualMode && dualKey === slideKey) {
+        setDualKey(null);
       }
     });
-  }, [index, dualMode, dualIndex]);
+  }, [slideKey, dualMode, dualKey]);
 
   useEffect(() => {
     scheduleAfterCommit(() => {
       setNoteDraft(slideNote ?? '');
     });
-  }, [slideNote, index]);
+  }, [slideNote, slideKey]);
 
   useEffect(() => {
     scheduleAfterCommit(() => {
@@ -421,6 +440,7 @@ export function useImageLightboxPresentation({
     open,
     images,
     index,
+    slideKey,
     displayIndex,
     previousIndex,
     slideDirection,

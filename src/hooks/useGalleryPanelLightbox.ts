@@ -13,7 +13,11 @@ import {
 } from 'react';
 import type { ReadonlyURLSearchParams } from 'next/navigation';
 import type { ImageLightboxState } from '@/components/ui/ImageLightbox';
-import { buildLightboxStateFromPlaylist } from '@/lib/gallery/lightbox-state';
+import {
+  buildLightboxStateFromPlaylist,
+  followLightboxPicture,
+  type LightboxOwnAction,
+} from '@/lib/gallery/lightbox-state';
 import {
   buildGalleryLightboxPlaylist,
   galleryEntryLightboxUrls,
@@ -52,7 +56,8 @@ export type UseGalleryPanelLightboxOptions = {
 
 export type UseGalleryPanelLightboxResult = {
   lightbox: ImageLightboxState | null;
-  setLightbox: Dispatch<SetStateAction<ImageLightboxState | null>>;
+  /** Call before a viewer action that can take its picture out of the list. */
+  noteOwnAction: (action: LightboxOwnAction) => void;
   slideshowPlaying: boolean;
   setSlideshowPlaying: Dispatch<SetStateAction<boolean>>;
   slideshowFullscreen: boolean;
@@ -82,6 +87,7 @@ export function useGalleryPanelLightbox({
   pagination,
 }: UseGalleryPanelLightboxOptions): UseGalleryPanelLightboxResult {
   const [lightbox, setLightbox] = useState<ImageLightboxState | null>(null);
+  const [ownAction, noteOwnAction] = useState<LightboxOwnAction | null>(null);
   const [slideshowPlaying, setSlideshowPlaying] = useState(false);
   const [slideshowFullscreen, setSlideshowFullscreen] = useState(false);
   const [slideshowIntervalMs, setSlideshowIntervalMs] = useState<GallerySlideshowIntervalMs>(5000);
@@ -141,19 +147,35 @@ export function useGalleryPanelLightbox({
     if (!lightbox) {
       return null;
     }
-    return buildLightboxStateFromPlaylist(lightboxPlaylist, lightbox.index);
-  }, [lightbox, lightboxPlaylist]);
+    return followLightboxPicture(lightbox, lightboxPlaylist, {
+      ownAction,
+      inGallery: id => entries.some(entry => entry.id === id),
+    });
+  }, [entries, lightbox, lightboxPlaylist, ownAction]);
 
+  // The picture is gone: stay closed (it isn't reopened if it comes back), or stay on the next one.
   useEffect(() => {
-    if (!lightbox || lightboxPlaylist.images.length > 0) {
+    if (!lightbox) {
       return;
     }
-    scheduleAfterCommit(() => {
-      setLightbox(null);
-      setSlideshowPlaying(false);
-      setSlideshowFullscreen(false);
-    });
-  }, [lightbox, lightboxPlaylist.images.length]);
+    if (!resolvedLightbox) {
+      scheduleAfterCommit(() => {
+        if (document.fullscreenElement) {
+          void document.exitFullscreen?.().catch(() => undefined);
+        }
+        setLightbox(current => (current === lightbox ? null : current));
+        setSlideshowPlaying(false);
+        setSlideshowFullscreen(false);
+      });
+      return;
+    }
+    const shown = resolvedLightbox.slideKeys?.[resolvedLightbox.index];
+    if (shown !== lightbox.slideKeys?.[lightbox.index]) {
+      scheduleAfterCommit(() =>
+        setLightbox(current => (current === lightbox ? resolvedLightbox : current))
+      );
+    }
+  }, [lightbox, resolvedLightbox]);
 
   const openEntryLightbox = useCallback(
     (entry: ComfyGalleryEntry, imageIndex: number) => {
@@ -329,7 +351,7 @@ export function useGalleryPanelLightbox({
 
   return {
     lightbox,
-    setLightbox,
+    noteOwnAction,
     slideshowPlaying,
     setSlideshowPlaying,
     slideshowFullscreen,
