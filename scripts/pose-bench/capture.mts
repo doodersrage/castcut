@@ -64,9 +64,14 @@ const cardMood = arg('--mood', 'everyday')!;
 const extraShared = JSON.parse(arg('--shared', '{}')!) as Record<string, unknown>;
 /** Card mode: other beats for some layouts ({"wave": "sits on the steps and waves hello"}). */
 const beatsFor = JSON.parse(arg('--beats', '{}')!) as Record<string, string>;
+/** Card mode: other settings for some layouts, so two versions of the code play one place. */
+const settingsFor = JSON.parse(arg('--settings', '{}')!) as Record<string, string>;
 const cardEntry = (layout: string) => {
   const entry = entryOf(layout);
-  return beatsFor[layout] ? { ...entry, beat: beatsFor[layout] } : entry;
+  return {
+    beat: beatsFor[layout] ?? entry.beat,
+    setting: settingsFor[layout] ?? entry.setting,
+  };
 };
 /** Camera mode: a beat that states each Day pose (set PICKED_ONLY=1 to keep the neutral beats). */
 const POSE_BEATS: Record<string, string> = process.env.PICKED_ONLY
