@@ -5,7 +5,7 @@ The data is `src/lib/data/pose-engine-report.json`; Day's *Pick the best engine 
 and the pose packs read it (`src/lib/pose/pose-engine-report.ts`).
 
 Date: 2026-11-29. Qwen-Image 2.1 and Fibo 2.0 were measured on 2026-11-23 (POSE_PLAN phase 1);
-Edit 2511 was re-run on 2026-11-28/29. The 2026-10-05 card (Rapid AIO, Edit 2511 Lightning,
+Edit 2511 was re-run on 2026-11-28/29, and Rapid AIO on 17 cells on 2026-11-29. The 2026-10-05 card (Rapid AIO, Edit 2511 Lightning,
 Qwen-Image 2.1 Pruna) is this page's git history (491c52b3).
 
 !!! note "Edit 2511 was re-run (2026-11-28/29)"
@@ -25,7 +25,9 @@ Qwen-Image 2.1 Pruna) is this page's git history (491c52b3).
 
 - **Engines, as the app runs them today:** Qwen-Image 2.1 Turbo (`qwen-image-2.1-edit-turbo-8`),
   Qwen-Image-Edit 2511 (`qwen_image_edit_2511_fp8mixed`) and Bria Fibo 2.0 Edit Turbo. Rapid AIO
-  was not re-measured: its column is the October card's.
+  (`qwen-rapid-aio-edit`, the SFW v23 checkpoint) was re-measured only on the 17 cells the
+  2026-11-29 card moved to it: 51 stills on the same seeds, all seen by the second reviewer, who
+  changed 13 calls. The rest of its column is the October card's.
 - **Every cell of the card:** the 72 one-person layouts plus the 13 Suggestive and 17 Vacation
   mood rows (102 cells), each beat queued through today's Short in a browser on an isolated
   build (`scripts/pose-bench/card.sh`). A proxy captured each still's graph (nothing rendered
@@ -36,7 +38,8 @@ Qwen-Image 2.1 Pruna) is this page's git history (491c52b3).
   (`card_review.py`), and their call won. Unsure stills are not counted.
   In the re-run this covered the 213 new stills: the second reviewer saw 68 and changed 19.
 - In the tables: `right/judged` (the October card's tally for that engine in brackets — for 2.1
-  and 2511 a different model variant). **Bold** = weak (≤ 1/2 with at least two stills); an engine
+  and 2511 a different model variant). In the Rapid AIO column only re-measured cells have
+  brackets; a score without them is October's. **Bold** = weak (≤ 1/2 with at least two stills); an engine
   **holds** a pose when every still was right.
 
 ### Fixed while measuring
@@ -80,38 +83,46 @@ Overall: Qwen-Image 2.1 Turbo 286/306 (93 %), Fibo 2.0 260/305 (85 %), Edit 2511
 - **Edit 2511 is still the weakest of the three overall.** What is left is mostly pose misses. Some
   Everyday rows dropped against the first run (`lounge_elbows`, `stretch` and `carry` were 3/3,
   on one seed), so the drop can't be put down to denoise.
-- **Fibo 2.0** sits between the two overall; its weak rows are floor sits and stretches.
+- **Rapid AIO doesn't hold everything October said it did.** All 17 re-measured cells were 2/2 or
+  3/3 in October; 8 are 3/3 now and 9 are weak, 29/50 in all. They were picked because October
+  had them perfect, so this is no estimate of its other cells.
+- **Fibo 2.0** sits between 2.1 Turbo and Edit 2511 overall; its weak rows are floor sits and stretches.
 
 ## What the app does with it
 
 **Pick the best engine per pose** (on by default): a one-person clothed still whose pose is weak
 on the routed engine and held by another installed engine renders on that engine; never onto
 Qwen-Image 2.1, never an adult still. The app reads Fibo 2.0 as Qwen-Image 2.1 (its
-`fibo-2` column is not read yet). With this card (25 moves; the 2026-11-23
-card had 35, October 15):
+`fibo-2` column is not read yet). With this card (13 moves; 25 before
+Rapid AIO's re-run, 35 on the 2026-11-23 card, October 15):
 
 | Picked engine | Poses that move |
 | --- | --- |
-| Edit 2511 | `carry`, `photograph`, `run`, `shrug`, `stairs`, `stretch`, `wave`, `sport_block`, `sport_hurdle`, `sport_lunge`, `suggestive/dance`, `suggestive/phone`, `suggestive/stretch`, `vacation/climb`, `vacation/dance`, `vacation/stretch`, `vacation/walk` → Rapid |
-| Qwen-Image 2.1 (and Fibo 2.0) | `sport_jump_shot` → 2511; `run`, `stairs`, `suggestive/dance`, `vacation/dance` → Rapid |
+| Edit 2511 | `carry`, `photograph`, `shrug`, `stairs`, `wave`, `sport_lunge`, `suggestive/phone`, `vacation/walk` → Rapid |
+| Qwen-Image 2.1 (and Fibo 2.0) | `sport_jump_shot` → 2511; `stairs` → Rapid |
 | Rapid AIO | `sport_forehand`, `sport_pushup`, `sport_squat` → 2511 |
 
-All of Edit 2511's moves go to Rapid AIO, on the October card's numbers (Rapid AIO was not
-re-measured). Against the 2026-11-23 card, 16 moves are gone: 15 from Edit 2511, 13 of them mood
-rows, and `lounge_elbows` from 2.1 to 2511, which now misses it too. Six are new, all from Edit
-2511: `carry`, `photograph`, `shrug`, `stretch`, `vacation/climb` and `vacation/dance`.
+Every move to Rapid AIO rests on a re-measured 3/3. Its re-run took away 12 moves: `run`,
+`suggestive/dance` and `vacation/dance` (each from 2511 and from 2.1), and `stretch`,
+`sport_block`, `sport_hurdle`, `suggestive/stretch`, `vacation/climb` and `vacation/stretch` from
+2511. Rapid AIO's own three moves still rest on its October scores. Moves to 2511 try its
+Lightning models first; the card measured the plain model.
 
 **Pose packs** skip the layouts weak on the picked engine:
 
-- Rapid AIO: sport_forehand, sport_pullup, sport_pushup, sport_squat
+- Rapid AIO: run, stretch, sport_block, sport_forehand, sport_hurdle, sport_pullup, sport_pushup, sport_squat
 - Qwen-Image 2.1 and Fibo 2.0: lounge_elbows, run, stairs, sport_jump_shot, sport_pullup
 - Edit 2511: carry, lounge_elbows, photograph, run, shrug, stairs, stretch, wave, sport_block, sport_dunk, sport_hurdle, sport_lunge, sport_pullup
 
 ## Worst poses per engine
 
-- **Every engine measured here:** `run` (a walk on every still but one, on Edit 2511),
-  `stairs`, `sport_pullup` (feet on the ground or no bar), and the Suggestive and Vacation `dance`
+- **Every engine:** `run` (a walk on every still but one, on Edit 2511), `sport_pullup` (feet on
+  the ground or no bar; Rapid AIO's score is October's), and the Suggestive and Vacation `dance`
   beats (written for two people, on a solo cell).
+- **Every engine but Rapid AIO:** `stairs` (3/3 there).
+- **Rapid AIO (re-measured cells):** `run`, `stretch` and Vacation `dance` 0/3; `sport_block` 0/2;
+  `sport_hurdle`, Suggestive `dance` and `stretch`, and Vacation `climb` and `stretch` 1/3. Two
+  Vacation `stretch` stills drew extra arms.
 - **Qwen-Image 2.1 Turbo:** `lounge_elbows` 1/3, `sport_jump_shot` 0/3.
 - **Edit 2511:** `lounge_elbows`, `sport_block`, `sport_lunge` and Vacation `stretch` 0/3;
   `carry`, `photograph`, `shrug`, `stretch`, `wave`, Suggestive `phone` and `stretch`, and Vacation
@@ -126,7 +137,8 @@ rows, and `lounge_elbows` from 2.1 to 2511, which now misses it too. Six are new
   rates. A row at 1/3 or 1/2 can cross the line on one still.
 - Face distances in the JSON are the October card's (no face pass this time); they only break
   ties between engines that hold a pose.
-- Rapid AIO was not re-measured.
+- Rapid AIO was re-measured on 17 cells only; its other scores, and the three moves from it, are
+  October's.
 - 2.1's Everyday `lie_side` still is queued with a lying-on-the-back line ahead of the side-lying
   beat; the stills lay on their side anyway.
 
@@ -134,11 +146,11 @@ rows, and `lounge_elbows` from 2.1 to 2511, which now misses it too. Six are new
 
 ### Postures and Everyday
 
-| Pose | Qwen-Image 2.1 Turbo | Edit 2511 | Fibo 2.0 | Rapid AIO (Oct) |
+| Pose | Qwen-Image 2.1 Turbo | Edit 2511 | Fibo 2.0 | Rapid AIO |
 | --- | --- | --- | --- | --- |
 | `arms_up` | 3/3 (3/3) | 3/3 (2/2) | 3/3 | 3/3 |
 | `bend_pick` | 3/3 (2/5) | 3/3 (2/2) | 3/3 | 3/3 |
-| `carry` | 3/3 (3/3) | **1/3** (2/2) | 3/3 | 3/3 |
+| `carry` | 3/3 (3/3) | **1/3** (2/2) | 3/3 | 3/3 (3/3) |
 | `climb` | 3/3 (3/3) | 2/3 (2/2) | 3/3 | 3/3 |
 | `cook` | 3/3 (3/4) | 3/3 (2/2) | 3/3 | 3/3 |
 | `cross_arms` | 3/3 (3/3) | 3/3 (2/2) | 3/3 | 3/3 |
@@ -161,38 +173,38 @@ rows, and `lounge_elbows` from 2.1 to 2511, which now misses it too. Six are new
 | `lounge_elbows` | **1/3** (0/5) | **0/3** (2/3) | 3/3 | 3/4 |
 | `perch_edge` | 3/3 (3/3) | 3/3 (2/2) | 3/3 | 3/3 |
 | `phone` | 3/3 (3/3) | 3/3 (2/2) | 3/3 | 3/3 |
-| `photograph` | 3/3 (3/3) | **1/3** (2/2) | 3/3 | 3/3 |
+| `photograph` | 3/3 (3/3) | **1/3** (2/2) | 3/3 | 3/3 (3/3) |
 | `pockets` | 3/3 (2/5) | 3/3 (2/3) | 3/3 | 3/5 |
 | `point` | 3/3 (3/3) | 3/3 (2/2) | 3/3 | 3/3 |
 | `rail` | 3/3 (3/3) | 3/3 (2/2) | 3/3 | 3/3 |
 | `reach` | 3/3 (3/3) | 3/3 (2/2) | 3/3 | 3/3 |
 | `read` | 3/3 (3/3) | 3/3 (2/2) | 3/3 | 3/3 |
-| `run` | **0/3** (2/5) | **1/3** (2/2) | **0/3** | 3/3 |
+| `run` | **0/3** (2/5) | **1/3** (2/2) | **0/3** | **0/3** (3/3) |
 | `selfie` | 3/3 (3/3) | 3/3 (4/4) | 3/3 | 3/3 |
-| `shrug` | 3/3 (3/3) | **1/3** (2/2) | 3/3 | 3/3 |
+| `shrug` | 3/3 (3/3) | **1/3** (2/2) | 3/3 | 3/3 (3/3) |
 | `sit` | 3/3 (3/3) | 3/3 (2/2) | 3/3 | 3/3 |
 | `sit_floor` | 3/3 (3/3) | 3/3 (2/2) | **0/3** | 3/3 |
-| `stairs` | **0/3** (3/3) | **1/3** (2/2) | **0/3** | 3/3 |
+| `stairs` | **0/3** (3/3) | **1/3** (2/2) | **0/3** | 3/3 (3/3) |
 | `stand` | 3/3 (3/3) | 3/3 (2/2) | 3/3 | 3/3 |
-| `stretch` | 3/3 (3/3) | **1/3** (2/2) | **1/3** | 3/3 |
+| `stretch` | 3/3 (3/3) | **1/3** (2/2) | **1/3** | **0/3** (3/3) |
 | `walk` | 3/3 (3/3) | 3/3 (2/2) | 3/3 | 3/3 |
-| `wave` | 3/3 (3/3) | **1/3** (2/2) | 3/3 | 3/3 |
+| `wave` | 3/3 (3/3) | **1/3** (2/2) | 3/3 | 3/3 (3/3) |
 
 ### Sport
 
-| Pose | Qwen-Image 2.1 Turbo | Edit 2511 | Fibo 2.0 | Rapid AIO (Oct) |
+| Pose | Qwen-Image 2.1 Turbo | Edit 2511 | Fibo 2.0 | Rapid AIO |
 | --- | --- | --- | --- | --- |
-| `sport_block` | 3/3 (3/3) | **0/3** (2/2) | 3/3 | 3/3 |
+| `sport_block` | 3/3 (3/3) | **0/3** (2/2) | 3/3 | **0/2** (3/3) |
 | `sport_box` | 3/3 (4/5) | 3/3 (2/2) | 3/3 | 5/5 |
 | `sport_cycle` | 3/3 (3/3) | 3/3 (2/2) | 3/3 | 3/3 |
 | `sport_deadlift` | 3/3 (2/5) | 3/3 (2/2) | 3/3 | 3/3 |
 | `sport_dunk` | 3/3 (3/3) | **1/2** (2/3) | 3/3 | 3/4 |
 | `sport_forehand` | 3/3 (1/5) | 3/3 (2/2) | 3/3 | **0/5** |
 | `sport_handstand` | 3/3 (1/4) | 3/3 (2/2) | **1/3** | 3/3 |
-| `sport_hurdle` | 3/3 (0/5) | **1/2** (2/2) | **0/2** | 3/3 |
+| `sport_hurdle` | 3/3 (0/5) | **1/2** (2/2) | **0/2** | **1/3** (3/3) |
 | `sport_jump_shot` | **0/3** (2/5) | 3/3 (1/2) | 3/3 | 3/4 |
 | `sport_kick` | 3/3 (3/3) | 2/3 (2/2) | 3/3 | 3/3 |
-| `sport_lunge` | 3/3 (3/3) | **0/3** (2/2) | 3/3 | 3/3 |
+| `sport_lunge` | 3/3 (3/3) | **0/3** (2/2) | 3/3 | 3/3 (3/3) |
 | `sport_overhead` | 3/3 (3/3) | 3/3 (2/2) | 2/3 | 3/3 |
 | `sport_pitch` | 3/3 (3/4) | 2/3 (2/2) | 2/3 | 3/3 |
 | `sport_plank` | 3/3 (3/3) | 3/3 (2/2) | 3/3 | 3/3 |
@@ -216,9 +228,9 @@ rows, and `lounge_elbows` from 2.1 to 2511, which now misses it too. Six are new
 
 ### Suggestive and Vacation beats (mood rows)
 
-| Pose | Qwen-Image 2.1 Turbo | Edit 2511 | Fibo 2.0 | Rapid AIO (Oct) |
+| Pose | Qwen-Image 2.1 Turbo | Edit 2511 | Fibo 2.0 | Rapid AIO |
 | --- | --- | --- | --- | --- |
-| `suggestive/dance` | **0/3** (2/2) | **0/2** (2/2) | **0/3** | 2/2 |
+| `suggestive/dance` | **0/3** (2/2) | **0/2** (2/2) | **0/3** | **1/3** (2/2) |
 | `suggestive/drink` | 3/3 (2/2) | 2/3 (2/2) | 3/3 | 2/2 |
 | `suggestive/lean` | 3/3 (0/2) | 3/3 (2/2) | 3/3 | 2/2 |
 | `suggestive/lean_wall` | 3/3 (2/2) | 3/3 (2/2) | 3/3 | 2/2 |
@@ -227,12 +239,12 @@ rows, and `lounge_elbows` from 2.1 to 2511, which now misses it too. Six are new
 | `suggestive/lie_side` | 3/3 (2/2) | 3/3 (2/2) | 3/3 | 2/2 |
 | `suggestive/look_back` | 3/3 (2/2) | 3/3 (2/3) | **1/3** | 2/2 |
 | `suggestive/perch_edge` | 3/3 (2/2) | 2/3 (2/2) | 3/3 | 2/2 |
-| `suggestive/phone` | 3/3 (2/2) | **1/3** (2/2) | 3/3 | 2/2 |
+| `suggestive/phone` | 3/3 (2/2) | **1/3** (2/2) | 3/3 | 3/3 (2/2) |
 | `suggestive/sit` | 3/3 (2/2) | 3/3 (2/2) | 3/3 | 2/2 |
 | `suggestive/sit_floor` | 3/3 (2/2) | 3/3 (2/2) | **0/3** | 2/2 |
-| `suggestive/stretch` | 3/3 (2/2) | **1/3** (2/2) | 3/3 | 2/2 |
-| `vacation/climb` | 3/3 (1/3) | **1/2** (2/2) | 3/3 | 3/3 |
-| `vacation/dance` | **0/3** (3/3) | **0/3** (2/2) | **0/3** | 3/3 |
+| `suggestive/stretch` | 3/3 (2/2) | **1/3** (2/2) | 3/3 | **1/3** (2/2) |
+| `vacation/climb` | 3/3 (1/3) | **1/2** (2/2) | 3/3 | **1/3** (3/3) |
+| `vacation/dance` | **0/3** (3/3) | **0/3** (2/2) | **0/3** | **0/3** (3/3) |
 | `vacation/eat` | 3/3 (2/2) | 2/3 (2/2) | 3/3 | 2/2 |
 | `vacation/jump` | 3/3 (3/3) | 2/3 (2/2) | 3/3 | 3/3 |
 | `vacation/lie` | 3/3 (2/2) | 3/3 (2/2) | 3/3 | 2/2 |
@@ -245,6 +257,6 @@ rows, and `lounge_elbows` from 2.1 to 2511, which now misses it too. Six are new
 | `vacation/sport_cycle` | 3/3 (2/2) | 3/3 (2/2) | 3/3 | 2/2 |
 | `vacation/sport_kick` | 3/3 (2/2) | 3/3 (2/2) | 3/3 | 2/2 |
 | `vacation/sport_throw` | 3/3 (3/3) | 2/3 (2/2) | 3/3 | 3/3 |
-| `vacation/stretch` | 3/3 (2/2) | **0/3** (2/2) | **1/3** | 2/2 |
-| `vacation/walk` | 3/3 (3/3) | **1/3** (2/2) | 3/3 | 2/2 |
+| `vacation/stretch` | 3/3 (2/2) | **0/3** (2/2) | **1/3** | **1/3** (2/2) |
+| `vacation/walk` | 3/3 (3/3) | **1/3** (2/2) | 3/3 | 3/3 (2/2) |
 | `vacation/wave` | 3/3 (3/3) | 2/3 (2/2) | 3/3 | 2/2 |

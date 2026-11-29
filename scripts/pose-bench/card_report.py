@@ -8,8 +8,9 @@ Reads <work-dir>/card-index.json (card_sheet.py: still number → engine, key, s
 reviewer's <work-dir>/card-labels-review.json (same shape; their call wins). Unsure stills are
 not counted. Prints a table and writes <work-dir>/card-report.md; with --write it also updates
 src/lib/data/pose-engine-report.json: Qwen-Image 2.1 from Turbo, Edit 2511 from Edit 2511, Rapid
-AIO kept as the last card measured it, and a "fibo-2" column the app does not read yet. A cell's
-face distance is kept from the last card unless <work-dir>/card-faces.json gives one.
+AIO from its SFW edit model, and a "fibo-2" column the app does not read yet. Only cells with
+judged stills change: every other score is kept from the last card. So is a cell's face distance,
+unless <work-dir>/card-faces.json gives one.
 """
 import argparse, collections, datetime, json, os
 
@@ -19,6 +20,7 @@ FAMILY = {
     'qwen-image-2.1-edit-turbo-8': 'qwen-image-2.1',
     'qwen-image-edit-2511': 'qwen-edit-2511',
     'fibo-2-edit-turbo': 'fibo-2',
+    'qwen-rapid-aio-edit': 'rapid-aio',
 }
 
 ap = argparse.ArgumentParser()
