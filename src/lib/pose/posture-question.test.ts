@@ -307,7 +307,7 @@ describe('poses that only read as sitting (2026-11-29)', () => {
       guide: { ...pair.guide, posture: 'sitting' as const, group: 'seated' as const },
     })),
   };
-  const ask = (poseKey?: string, of = seated) =>
+  const ask = (poseKey?: string, of: typeof result = seated) =>
     postureQuestion(of, 'woman', { body: null, aspect: W / H, poseKey })?.text ?? null;
 
   it('asks a squat for a squat, and nothing of a jump', () => {
