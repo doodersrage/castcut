@@ -131,6 +131,34 @@ describe('gesture questions from the beat', () => {
     );
   });
 
+  it('does not take a direction in the beat for an action', () => {
+    const ids = (beat: string, layout = '') =>
+      gestureQuestions({ beat, layout }).map(question => question.id);
+    // Where she looks or faces, not a camera in her hands.
+    assert.deepEqual(ids('stands tall, full figure, looking at the camera'), []);
+    assert.deepEqual(ids('stands with hands on hips, facing the camera'), ['hands-hips']);
+    assert.deepEqual(ids('smiles into camera'), []);
+    assert.deepEqual(ids('holds a camera up to one eye'), ['camera']);
+    assert.deepEqual(ids('adjusts her camera by the river'), ['camera']);
+    assert.deepEqual(ids('looks down at the camera in her hands'), ['camera']);
+    assert.deepEqual(ids('photographing the harbour'), ['camera']);
+    // Which way a limb goes, not pointing something out.
+    assert.deepEqual(
+      ids('tennis serve: racket arm reaching straight up overhead, other arm pointing up, back arched'),
+      []
+    );
+    assert.deepEqual(ids('throwing arm cocked back, other arm pointing forward'), []);
+    assert.deepEqual(ids('one arm pointing at the map'), ['point']);
+    assert.deepEqual(ids('arm pointing up at the stars'), ['point']);
+    assert.deepEqual(ids('one arm extended straight out pointing into the distance'), ['point']);
+    assert.deepEqual(ids('points up the hill'), ['point']);
+    // Out to the sides isn't up.
+    assert.deepEqual(ids('holds warrior two on her yoga mat, arms stretched wide'), []);
+    assert.deepEqual(ids('stretches her arms out to the sides'), []);
+    assert.deepEqual(ids('stretches her arms after the run'), ['arms-up']);
+    assert.deepEqual(ids('wakes with arms stretched overhead'), ['arms-up']);
+  });
+
   it('asks about cooking and pointing in words the model can check', () => {
     assert.match(
       gestureQuestions({ beat: 'flipping pancakes at the stove, spatula mid-air' })[0]!.text,

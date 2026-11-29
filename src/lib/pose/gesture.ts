@@ -112,7 +112,8 @@ const GESTURE_SPECS: readonly GestureSpec[] = [
   },
   {
     id: 'camera',
-    beat: /\b(film camera|camera|photograph(?:ing|s)?|snap(?:ping|s)? a (?:photo|picture|shot)|taking (?:a )?(?:photo|picture)s?)\b/i,
+    // Not where she looks or faces ("looking at the camera": 9 right stills flagged, 2026-11-29).
+    beat: /\b(film camera|(?<!\b(?:at|into|to|towards?|facing|from|past|off) (?:the )?)camera|camera(?= in (?:her|his|their) hands?\b)|photograph(?:ing|s)?|snap(?:ping|s)? a (?:photo|picture|shot)|taking (?:a )?(?:photo|picture)s?)\b/i,
     layouts: ['photograph'],
     question: p => `Is ${p.subject} holding a camera up to ${p.possessive} eye or face?`,
     label: () => 'holding the camera up',
@@ -130,7 +131,8 @@ const GESTURE_SPECS: readonly GestureSpec[] = [
   },
   {
     id: 'point',
-    beat: /\bpoint(?:ing|s)?\b/i,
+    // Not which way a limb goes (a serve's "other arm pointing up"), unless it is at something.
+    beat: /(?<!\b(?:arm|leg|foot|feet|toe|knee|elbow)s? )\bpoint(?:ing|s)?\b|\bpoint(?:ing|s)?\b(?= (?:(?:up|down|out|over) )?(?:at|to|towards?)\b)/i,
     layouts: ['point'],
     question: p => `Is ${p.subject} pointing at something with an outstretched arm?`,
     label: () => 'pointing',
@@ -185,7 +187,7 @@ const GESTURE_SPECS: readonly GestureSpec[] = [
   },
   {
     id: 'arms-up',
-    beat: /\b(both arms (?:up|overhead|raised|high)|arms (?:up|overhead|raised high)|throws? (?:both )?(?:her |his )?arms up|stretch(?:ing|es)? (?:both )?(?:her |his )?arms|arms stretched)\b/i,
+    beat: /\b(both arms (?:up|overhead|raised|high)|arms (?:up|overhead|raised high)|throws? (?:both )?(?:her |his )?arms up|stretch(?:ing|es)? (?:both )?(?:her |his )?arms|arms stretched)\b(?! (?:out|wide|apart|forwards?|sideways|to (?:the|her|his|their) sides?)\b)/i,
     layouts: ['arms_up', 'stretch'],
     question: p => `Are ${p.possessive} arms raised above ${p.possessive} head?`,
     label: () => 'arms raised',
