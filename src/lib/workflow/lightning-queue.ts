@@ -357,7 +357,14 @@ export function forceFullDenoiseOnEmptyLatentSamplers(workflow: Record<string, u
   const typed = workflow as Record<string, WorkflowNodeRecord>;
   let patched = 0;
   for (const node of Object.values(typed)) {
-    if (!node?.inputs || typeof node.inputs.denoise !== 'number' || node.inputs.denoise >= 1) {
+    // Queue params carry denoise as a string ("0.78") on some engines; a link or an unresolved
+    // placeholder is not a number and is left alone.
+    const raw = node?.inputs?.denoise;
+    const denoise =
+      typeof raw === 'number' || (typeof raw === 'string' && raw.trim() !== '')
+        ? Number(raw)
+        : Number.NaN;
+    if (!node?.inputs || !Number.isFinite(denoise) || denoise >= 1) {
       continue;
     }
     const latentRef = node.inputs.latent_image;

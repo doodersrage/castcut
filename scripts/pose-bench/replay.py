@@ -100,7 +100,8 @@ for seed, row in plan:
     g = copy.deepcopy(graph)
     for node in g.values():
         for key in ('seed', 'noise_seed'):
-            if isinstance(node['inputs'].get(key), int):
+            # Some graphs (Edit 2511's) carry the seed as a string; a linked seed is a list.
+            if isinstance(node['inputs'].get(key), (int, str)):
                 node['inputs'][key] = seed
         if node['class_type'] == 'SaveImage':
             node['inputs']['filename_prefix'] = f"posebench-{row['engine']}-{row['mode']}-{row['target'].replace('/', '__')}-s{seed}"

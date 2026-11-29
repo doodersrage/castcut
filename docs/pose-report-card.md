@@ -7,6 +7,15 @@ and the pose packs read it (`src/lib/pose/pose-engine-report.ts`).
 Date: 2026-11-23 (POSE_PLAN phase 1). The 2026-10-05 card (Rapid AIO, Edit 2511 Lightning,
 Qwen-Image 2.1 Pruna) is this page's git history (491c52b3).
 
+!!! warning "Edit 2511's column needs a re-run (2026-11-28)"
+    **One seed, not three:** the bench didn't change seeds saved as text, so on 71 of Edit 2511's
+    102 cells (Everyday, Suggestive and Vacation) the three stills share one seed, and each cell
+    counts as one sample. Its Sport cells and both other engines measured here used seeds 11, 22
+    and 33. Fixed in `replay.py`.
+
+    **Broken mood pictures:** the cause is found and fixed in the app (below). The scores, and the
+    engine moves that rest on them, are still from before both fixes.
+
 ## How it was measured
 
 - **Engines, as the app runs them today:** Qwen-Image 2.1 Turbo (`qwen-image-2.1-edit-turbo-8`),
@@ -56,9 +65,12 @@ Overall: Qwen-Image 2.1 Turbo 286/306 (93 %), Fibo 2.0 260/305 (85 %), Edit 2511
   on elbows (1/3).
 - **Edit 2511 collapsed on Suggestive and Vacation.** 12 of its 30 mood cells came out as broken
   pictures on every seed (a lone face, a collage, a ghost image) — 36 of its 58 wrong mood stills.
-  On those moods the still starts from the face cutout at denoise 0.78–0.8, where Everyday
-  starts from the dressed plate at 0.92; that start is the suspect, not traced yet. The other 22
-  are pose misses. Edit 2511 also gives nearly the same picture on every seed.
+  The cause was partial denoise (0.78–0.8; Everyday 0.92) on an empty latent. The queue's
+  full-denoise guard ran only for Lightning and Rapid, and skipped a denoise saved as text. With
+  only denoise changed to 1 on the same graph and seed, all 12 cells came out as whole pictures
+  (9 in the right pose, by one reviewer). Of 14 cells that were right before, 13 stayed right
+  (`suggestive/perch_edge` did not), and Everyday `wave`, already wrong, drew her twice. The
+  other 22 are pose misses.
 - **Fibo 2.0** sits between the two; its weak rows are floor sits and stretches.
 
 ## What the app does with it

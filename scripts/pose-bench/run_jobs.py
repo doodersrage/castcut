@@ -42,7 +42,7 @@ for job in plan:
     rec = dict(job)
     for node in graph.values():
         if node['class_type'] == 'SaveImage':
-            node['inputs']['filename_prefix'] = 'posebench-x-' + job['key'].replace('|', '-').replace('~', '_')
+            node['inputs']['filename_prefix'] = 'posebench-x-' + job['key'].replace('|', '-').replace('/', '-').replace('~', '_')
     try:
         pid = call(a.comfy, '/prompt', {'prompt': graph, 'client_id': 'posebench'})['prompt_id']
     except urllib.error.HTTPError as e:
