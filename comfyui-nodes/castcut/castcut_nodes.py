@@ -103,6 +103,9 @@ FORESHORTENED_TORSO = 0.6
 BEND_FEET_DROP = 0.9
 BEND_LEG_FROM_VERTICAL_DEG = 35
 ALL_FOURS_KNEE_DROP = 0.5
+PIKE_NECK_DROP = 0.4
+PIKE_FEET_DROP = 0.7
+SEAT_THIGH_TO_SHIN = 0.85
 SIDE_SHOULDER_SHARE = 0.35
 CROUCH_KNEE_ANGLE_DEG = 115
 DROP_MARGIN = 0.12
@@ -272,6 +275,9 @@ def classify_posture(body, aspect):
             leg_from_vertical = _avg([_from_down_deg(leg["hip"], leg["ankle"]) for leg in full])
             if feet_drop >= BEND_FEET_DROP and leg_from_vertical <= BEND_LEG_FROM_VERTICAL_DEG:
                 return _read("bending", confident_tilt, facing, tilt)
+            # Hips well above both the neck and the feet (a downward dog): not lying.
+            if feet_drop >= PIKE_FEET_DROP and (neck["y"] - hip["y"]) / ref >= PIKE_NECK_DROP:
+                return _read("bending", False, facing, tilt)
             knee_drop = _avg([leg["knee"]["y"] - leg["hip"]["y"] for leg in full]) / ref
             shin_from_vertical = _avg([_from_down_deg(leg["knee"], leg["ankle"]) for leg in full])
             if knee_drop >= ALL_FOURS_KNEE_DROP and shin_from_vertical >= 55:
@@ -438,6 +444,24 @@ COMPATIBLE_GROUPS = {"low|seated"}
 
 def posture_groups_agree(a, b):
     return a == b or "|".join(sorted([a, b])) in COMPATIBLE_GROUPS
+
+
+def still_read_for_guide(guide, still, body, aspect):
+    """Where the guide sits, a stand whose thighs may come toward the camera is not sure."""
+    if guide["group"] != "seated" or still["posture"] != "standing" or not still["confident"]:
+        return still
+    p = _scaled(body, aspect)
+    ratios = []
+    for h, k, a in ((R_HIP, R_KNEE, R_ANKLE), (L_HIP, L_KNEE, L_ANKLE)):
+        hip, knee, ankle = p(h), p(k), p(a)
+        if not hip or not knee or not ankle:
+            continue
+        shin = _dist(knee, ankle)
+        if shin > 0:
+            ratios.append(_dist(hip, knee) / shin)
+    if ratios and max(ratios) < SEAT_THIGH_TO_SHIN:
+        return {**still, "confident": False}
+    return still
 
 
 def posture_mismatch(guide, still):
@@ -926,7 +950,13 @@ def score_pose_match(guide_people, guide_aspect, detected, method="limb-angle", 
     for g, body in enumerate(guide):
         guide_read = classify_posture(body, guide_aspect)
         c = pick(g)
-        still_read = classify_posture(seen[c], detected_aspect) if c >= 0 else None
+        still_read = (
+            still_read_for_guide(
+                guide_read, classify_posture(seen[c], detected_aspect), seen[c], detected_aspect
+            )
+            if c >= 0
+            else None
+        )
         posture.append(
             {
                 "guide": guide_read,

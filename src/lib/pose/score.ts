@@ -20,6 +20,7 @@ import {
   classifyPosture,
   postureMismatch,
   postureUnsure,
+  stillReadForGuide,
   postureWord,
   withoutEdgeJoints,
   type PostureClass,
@@ -489,7 +490,15 @@ export function scorePoseMatch(input: {
       g === 0 ? input.plannedPosture : null
     );
     const c = pick(g);
-    const stillRead = c >= 0 ? classifyPosture(seen[c]!, detectedAspect) : null;
+    const stillRead =
+      c >= 0
+        ? stillReadForGuide(
+            guideRead,
+            classifyPosture(seen[c]!, detectedAspect),
+            seen[c]!,
+            detectedAspect
+          )
+        : null;
     return {
       guide: guideRead,
       still: stillRead,
