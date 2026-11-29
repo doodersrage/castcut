@@ -3632,9 +3632,8 @@ async function seedTwoTakeJobs(page: Page, characterId: string) {
   }, characterId);
 }
 
-test('two takes for intimate stills: the switch, both takes on the card, pick one, swap back', async ({
-  page,
-}) => {
+/** A Day whose morning has two finished takes waiting for the pick. */
+async function openTwoTakesDay(page: Page) {
   await reportIntimateOn(page);
   await seedTwoTakeJobs(page, 'e2e-two-takes');
   await seedSettingsCacheOnNextLoad(page, {
@@ -3672,6 +3671,12 @@ test('two takes for intimate stills: the switch, both takes on the card, pick on
   });
   await gotoStable(page, '/day');
   await dismissBlockingOverlays(page);
+}
+
+test('two takes for intimate stills: the switch, both takes on the card, pick one, swap back', async ({
+  page,
+}) => {
+  await openTwoTakesDay(page);
 
   // The switch: under Advanced on an Intimate Day, off by default, outside the Quality preset.
   await openDayAdvanced(page);
@@ -3720,6 +3725,31 @@ test('two takes for intimate stills: the switch, both takes on the card, pick on
     'src',
     /e2e-take-a\.png/
   );
+  await expect(picked.getByRole('img', { name: /other take/ })).toHaveAttribute(
+    'src',
+    /e2e-take-b\.png/
+  );
+});
+
+// 2026-11-29: the board became a short while the pair waited, so its Scene kept the first take.
+// Picking the second was undone by the next sync ("Old take" / "New take" on the card).
+test('two takes: a pick, and a swap, made after the board became a short stay', async ({ page }) => {
+  await openTwoTakesDay(page);
+  const pair = page.getByTestId('day-two-takes-morning');
+  await expect(pair).toHaveAttribute('data-ready', 'true', { timeout: 30_000 });
+  await expect(page.locator('a[href*="script=script-"]').first()).toBeAttached({ timeout: 30_000 });
+
+  await pair.getByTestId('day-two-takes-morning-keep-second').click();
+  await expect(pair).toHaveCount(0);
+  await openDaySlotSheet(page, 'morning');
+  const picked = page.getByTestId('day-two-takes-picked');
+  const keptTake = picked.getByRole('img', { name: /kept take/ });
+  // Past the board's syncs into its short (SYNC_AFTER_MS, useDayShortSync.ts), and back.
+  await page.waitForTimeout(3_000);
+  await expect(keptTake).toHaveAttribute('src', /e2e-take-b\.png/);
+  await picked.getByTestId('day-two-takes-swap').click();
+  await page.waitForTimeout(3_000);
+  await expect(keptTake).toHaveAttribute('src', /e2e-take-a\.png/);
   await expect(picked.getByRole('img', { name: /other take/ })).toHaveAttribute(
     'src',
     /e2e-take-b\.png/

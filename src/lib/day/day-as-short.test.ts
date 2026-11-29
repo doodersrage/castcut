@@ -1,8 +1,14 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { parseScript } from '../script/parse';
-import { dayLengthSlotIds } from './planner';
-import type { DayToolCache } from '../play/settings';
+import {
+  dayLengthSlotIds,
+  restorePreviousDayTake,
+  upsertDaySlotStill,
+  type DaySlotStill,
+} from './planner';
+import { DEFAULT_SCENE_TOOL_CACHE, type DayToolCache } from '../play/settings';
+import { dayTwoTakesPickPatch, dayTwoTakesSwapPatch } from './two-takes';
 import {
   dayAsShort,
   momentRewritten,
@@ -14,8 +20,15 @@ import {
   dayBoardFromShort,
   slimDayBoard,
   shortEditClashes,
+  shortKeptTakeCachePatch,
 } from './day-as-short';
-import { createScene, sceneSlotAt, type SavedScene } from './scenes';
+import {
+  createScene,
+  keepSceneTake,
+  normalizeSavedScenes,
+  sceneSlotAt,
+  type SavedScene,
+} from './scenes';
 import { draftShots } from './script-shots';
 
 const day = {
@@ -216,6 +229,116 @@ describe('a Day as a short', () => {
       scene.fromDaySlot === 'morning' ? { ...scene, keptTakeId: 't2' } : scene
     );
     assert.equal(dayStillsFromShort(pair, second, link), null);
+  });
+
+  describe('a take chosen on a card stays chosen', () => {
+    // The board became a short while its pair waited: the Scene has both takes and keeps the
+    // first. Picking the second was undone by the next sync (the two-takes e2e, 1 run in 15).
+    const pending = {
+      slotId: 'morning',
+      status: 'completed',
+      imageUrl: '/t1.png',
+      promptId: 't1',
+      twoTakes: { promptId: 't2', status: 'completed', imageUrl: '/t2.png' },
+    } as unknown as DaySlotStill;
+    const withStill = (still: DaySlotStill) => ({ ...day, stills: [still] }) as DayToolCache;
+    const short = dayAsShort({ day: withStill(pending), castId: 'mara', leadName: 'Mara', now: 1 })!;
+    const link = { castId: 'mara', scriptId: short.script.id };
+    const keep = (scenes: SavedScene[], takeId: string | undefined, to = link) =>
+      shortKeptTakeCachePatch({
+        cache: { ...DEFAULT_SCENE_TOOL_CACHE, scenes },
+        slotId: 'morning',
+        takeId,
+        link: to,
+        now: 10,
+      })?.scenes;
+    const morningOf = (scenes: readonly SavedScene[]) =>
+      scenes.find(scene => scene.fromDaySlot === 'morning')!;
+    const applied = (still: DaySlotStill, patch: Partial<DaySlotStill>) =>
+      upsertDaySlotStill([still], { slotId: 'morning', ...patch })[0]!;
+    const resync = (still: DaySlotStill, scenes: SavedScene[]) =>
+      dayAsShort({
+        day: withStill(still),
+        castId: 'mara',
+        leadName: 'Mara',
+        now: 20,
+        existing: { script: short.script, scenes },
+      })!.scenes;
+
+    it('the second of two, then swapped back, through every sync', () => {
+      const pick = dayTwoTakesPickPatch(pending, 'second')!;
+      const picked = applied(pending, pick.patch);
+      const scenes = keep(short.scenes, pick.keptId)!;
+      assert.equal(morningOf(scenes).keptTakeId, 't2');
+      assert.equal(dayStillsFromShort(withStill(picked), scenes, link), null);
+      const synced = resync(picked, scenes);
+      assert.equal(morningOf(synced).keptTakeId, 't2');
+      assert.equal(dayStillsFromShort(withStill(picked), synced, link), null);
+
+      const swap = dayTwoTakesSwapPatch(picked)!;
+      const swapped = applied(picked, swap.patch);
+      const back = keep(synced, swap.keptId)!;
+      assert.equal(morningOf(back).keptTakeId, 't1');
+      assert.equal(dayStillsFromShort(withStill(swapped), resync(swapped, back), link), null);
+    });
+
+    it('the first of two: the Scene already keeps it, nothing is written', () => {
+      const pick = dayTwoTakesPickPatch(pending, 'first')!;
+      assert.equal(keep(short.scenes, pick.keptId), undefined);
+      const picked = applied(pending, pick.patch);
+      assert.equal(dayStillsFromShort(withStill(picked), resync(picked, short.scenes), link), null);
+    });
+
+    it('the old take kept over a redo', () => {
+      const redo = {
+        slotId: 'morning',
+        status: 'completed',
+        imageUrl: '/t3.png',
+        promptId: 't3',
+        previousTake: { imageUrl: '/t1.png', promptId: 't1' },
+      } as unknown as DaySlotStill;
+      const redone = resync(redo, short.scenes);
+      assert.equal(morningOf(redone).keptTakeId, 't3');
+      const restored = restorePreviousDayTake([redo], 'morning')[0]!;
+      const scenes = keep(redone, restored.promptId)!;
+      assert.equal(dayStillsFromShort(withStill(restored), resync(restored, scenes), link), null);
+    });
+
+    it('a take kept on Scene later wins, and the pair can still be swapped', () => {
+      const pick = dayTwoTakesPickPatch(pending, 'second')!;
+      const picked = applied(pending, pick.patch);
+      const onScene = keep(short.scenes, pick.keptId)!.map(scene =>
+        scene.fromDaySlot === 'morning' ? keepSceneTake(scene, 't1', 30) : scene
+      );
+      const still = dayStillsFromShort(withStill(picked), onScene, link)!.find(
+        entry => entry.slotId === 'morning'
+      )!;
+      assert.equal(still.promptId, 't1');
+      assert.deepEqual(still.previousTake, {
+        imageUrl: '/t2.png',
+        promptId: 't2',
+        kind: 'two-takes',
+      });
+      assert.equal(dayTwoTakesSwapPatch(still)?.keptId, 't2');
+    });
+
+    it('writes that Scene only, and only a take it has', () => {
+      const scenes = keep(short.scenes, 't2')!;
+      const before = morningOf(short.scenes);
+      const after = morningOf(scenes);
+      assert.deepEqual(after.takes, before.takes);
+      assert.deepEqual(after.slot, before.slot);
+      for (const scene of normalizeSavedScenes(short.scenes))
+        if (scene.id !== before.id)
+          assert.deepEqual(
+            scenes.find(entry => entry.id === scene.id),
+            scene
+          );
+      assert.equal(keep(short.scenes, 'not-there'), undefined);
+      assert.equal(keep(short.scenes, undefined), undefined);
+      assert.equal(keep(short.scenes, 't2', { ...link, scriptId: 'another' }), undefined);
+      assert.equal(keep(short.scenes, 't2', { ...link, castId: 'another' }), undefined);
+    });
   });
 
   it('brings the short’s kept takes back to the board, once, and leaves a rendering still alone', () => {

@@ -21,6 +21,7 @@ import {
   dayAsShort,
   dayShortFingerprint,
   shortEditClashes,
+  shortKeptTakeCachePatch,
   shortScenesUnedited,
 } from './day-as-short';
 import { shortShotScenes } from './short-render';
@@ -126,6 +127,20 @@ export function normalizeDayShortLink(raw: unknown): DayShortLink | undefined {
     syncedAt:
       typeof link.syncedAt === 'number' && Number.isFinite(link.syncedAt) ? link.syncedAt : 0,
   };
+}
+
+/** The take just chosen on a card, kept on its short's Scene too (shortKeptTakeCachePatch). */
+export function keepCardTakeOnShort(input: {
+  link: DayShortLink | undefined;
+  castId: string | undefined;
+  slotId: DaySlotId;
+  takeId: string | undefined;
+}): void {
+  const { link, slotId, takeId } = input;
+  if (!link || link.castId !== input.castId) return;
+  const cache = loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE);
+  const patch = shortKeptTakeCachePatch({ cache, slotId, takeId, link });
+  if (patch) saveToolSettings('scene', { ...cache, ...patch });
 }
 
 /**
