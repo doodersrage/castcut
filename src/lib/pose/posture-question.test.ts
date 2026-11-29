@@ -297,3 +297,28 @@ describe('a planned posture (2026-11-29)', () => {
     assert.equal(withPlannedPosture({ ...read, confident: true }, 'sitting').planned, false);
   });
 });
+
+describe('poses that only read as sitting (2026-11-29)', () => {
+  const result = match(KNEEL, STANDING_CROPPED);
+  const seated = {
+    ...result,
+    posture: result.posture.map(pair => ({
+      ...pair,
+      guide: { ...pair.guide, posture: 'sitting' as const, group: 'seated' as const },
+    })),
+  };
+  const ask = (poseKey?: string, of = seated) =>
+    postureQuestion(of, 'woman', { body: null, aspect: W / H, poseKey })?.text ?? null;
+
+  it('asks a squat for a squat, and nothing of a jump', () => {
+    assert.equal(ask('sport_squat:1'), 'Is she crouching or squatting down low?');
+    assert.equal(ask('jump:1'), null);
+  });
+
+  it('leaves real seats, other reads and missing keys alone', () => {
+    assert.equal(ask('sit:1'), 'Is she sitting down?');
+    assert.equal(ask('constructor'), 'Is she sitting down?');
+    assert.equal(ask(), 'Is she sitting down?');
+    assert.match(ask('jump:1', result)!, /^Is she kneeling/);
+  });
+});

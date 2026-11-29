@@ -204,13 +204,29 @@ function wantsGroundSitQuestion(
 }
 
 /**
+ * Drawn poses whose flat joints read as sitting and aren't: what to ask about instead, null for
+ * nothing. "Is she sitting down?" flagged two right jumps and a right squat (pose bench,
+ * 2026-11-29). A jump has its own question, both feet off the ground (gesture.ts).
+ */
+const READS_AS_SITTING: Record<string, 'crouching' | null> = {
+  jump: null,
+  sport_squat: 'crouching',
+};
+
+/**
  * The yes/no posture question for a match, or null when it isn't worth asking. With the lead's
- * `guide` body, a guide a seat on the ground looks like gets the on-its-feet question instead.
+ * `guide` body, a guide a seat on the ground looks like gets the on-its-feet question instead;
+ * with its `poseKey`, a pose that only reads as sitting isn't asked to sit.
  */
 export function postureQuestion(
   result: PoseMatchResult | null | undefined,
   lead: GestureLead = 'woman',
-  guide?: { body: NormalizedBody | null | undefined; aspect: number }
+  guide?: {
+    body: NormalizedBody | null | undefined;
+    aspect: number;
+    /** The guide's pose key ("jump:1") or layout. */
+    poseKey?: string | null;
+  }
 ): GestureQuestion | null {
   if (!result) return null;
   if (guide && wantsGroundSitQuestion(result, guide)) {
@@ -222,8 +238,11 @@ export function postureQuestion(
     };
   }
   if (!wantsPostureQuestion(result)) return null;
-  const posture = result.posture[0]!.guide.posture;
-  if (posture === 'unknown') return null;
+  const read = result.posture[0]!.guide.posture;
+  const layout = (guide?.poseKey ?? '').split(':')[0]!;
+  const posture =
+    read === 'sitting' && Object.hasOwn(READS_AS_SITTING, layout) ? READS_AS_SITTING[layout] : read;
+  if (!posture || posture === 'unknown') return null;
   return {
     id: POSTURE_QUESTION_ID,
     text: QUESTION[posture](PRONOUNS[lead]),

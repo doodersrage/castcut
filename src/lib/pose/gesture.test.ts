@@ -574,3 +574,28 @@ describe('drawn pose questions (2026-11-29)', () => {
     );
   });
 });
+
+describe('the cross-chest stretch question (2026-11-29)', () => {
+  it('asks about the stretch, not any arm across the body', async () => {
+    const { gestureQuestions } = await import('./gesture');
+    const ids = (beat: string, layout?: string) =>
+      gestureQuestions({ beat, layout }).map(question => question.id);
+    for (const beat of [
+      'stretches before a run, one arm pulled across the chest',
+      'stretching by the track, her left arm across her chest',
+      'one arm held straight across the chest, the other hand pulling it in at the elbow',
+      'one straight arm pulled across the chest',
+      'a cross-body stretch by the track',
+    ]) {
+      assert.deepEqual(ids(beat, 'stretch_cross:1'), ['cross-stretch'], beat);
+    }
+    assert.deepEqual(
+      ids(
+        'forehand: racket arm swung across the body at waist height, torso rotated, knees bent',
+        'sport_forehand:1'
+      ),
+      []
+    );
+    assert.deepEqual(ids('standing by the window in a sheet, an arm across her chest'), []);
+  });
+});

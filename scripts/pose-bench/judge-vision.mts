@@ -111,7 +111,11 @@ const plans = gold.flatMap(row => {
   const missed = match.score < DEFAULT_MIN_POSE_MATCH;
   const posture = missed
     ? null
-    : postureQuestion(match, 'woman', { body: target.people[0], aspect: target.aspect });
+    : postureQuestion(match, 'woman', {
+        body: target.people[0],
+        aspect: target.aspect,
+        poseKey: target.poseKey,
+      });
   const gesture = missed
     ? { questions: [], hands: [] }
     : planGestureCheck({
