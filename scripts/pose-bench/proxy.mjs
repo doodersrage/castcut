@@ -4,9 +4,13 @@
 // reads for "From a photo", face crops, mattes) run for real so the page carries on. Queue
 // deletes / interrupts are swallowed: the queue is shared.
 //
-//   CAPTURE_DIR=<dir> PROXY_PORT=47964 node scripts/pose-bench/proxy.mjs
+//   CAPTURE_DIR=<dir> PROXY_PORT=47964 [OBJECT_INFO=<file>] node scripts/pose-bench/proxy.mjs
+//
+// OBJECT_INFO=<a saved GET /object_info>: node lists are answered from it. ComfyUI takes over 4 s
+// to send its 20 MB list, longer while it runs anything; the app gives up at 8 s, and the graph
+// it builds depends on the list. Two versions compared get the same one.
 import http from 'node:http';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 
 const TARGET = { host: '127.0.0.1', port: Number(process.env.COMFY_PORT || 8188) };
@@ -25,6 +29,8 @@ let n = 0;
 const fake = [];
 const FAKE_DONE = process.env.FAKE_DONE || '';
 const done = new Set();
+const NODES = process.env.OBJECT_INFO ? readFileSync(process.env.OBJECT_INFO) : null;
+const nodeTypes = NODES ? JSON.parse(NODES.toString('utf8')) : null;
 http
   .createServer((req, res) => {
     const chunks = [];
@@ -49,8 +55,18 @@ http
         res.end('{}');
         return;
       }
+      const list =
+        NODES && req.method === 'GET' ? path.match(/^\/(?:api\/)?object_info(?:\/(.+))?$/) : null;
+      if (list) {
+        const type = list[1] ? decodeURIComponent(list[1]) : null;
+        const one = type && Object.hasOwn(nodeTypes, type) ? { [type]: nodeTypes[type] } : {};
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(type ? JSON.stringify(one) : NODES);
+        return;
+      }
       // A captured still reported finished (FAKE_DONE): its history says so, its output the picture.
-      const historyId = req.method === 'GET' ? path.match(/^\/(?:api\/)?history\/([\w-]+)$/)?.[1] : null;
+      const historyId =
+        req.method === 'GET' ? path.match(/^\/(?:api\/)?history\/([\w-]+)$/)?.[1] : null;
       if (historyId && done.has(historyId)) {
         const image = { filename: FAKE_DONE, subfolder: '', type: 'input' };
         res.writeHead(200, { 'content-type': 'application/json' });
