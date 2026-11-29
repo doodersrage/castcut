@@ -2357,6 +2357,58 @@ describe("comfyui runtime queue params", () => {
     assert.equal(sampler.inputs.denoise, 1);
   });
 
+  it("forces full denoise on a plain Edit 2511 empty-latent edit, not the player's own or img2img", async () => {
+    // Pose card 2026-11-23: Day's "0.78" (a string) reached plain 2511 and broke 12 mood poses.
+    const { injectPromptsWithFallbacks, resolvePlaceholderTokens } = await import("../comfyui/config"
+    );
+    const queue = (options: { override?: string; img2img?: boolean } = {}) => {
+      const injected = injectPromptsWithFallbacks(
+        {
+          "1": {
+            class_type: "UNETLoader",
+            inputs: { unet_name: "qwen_image_edit_2511_fp8mixed.safetensors" },
+          },
+          "120": options.img2img
+            ? { class_type: "VAEEncode", inputs: { pixels: ["121", 0], vae: ["3", 0] } }
+            : {
+                class_type: "EmptySD3LatentImage",
+                inputs: { width: 1536, height: 864, batch_size: 1 },
+              },
+          "8": {
+            class_type: "KSampler",
+            inputs: {
+              model: ["1", 0],
+              latent_image: ["120", 0],
+              steps: "15",
+              cfg: "3.2",
+              // As the app's own graphs have it; the queue fills it in as a string.
+              denoise: "{{DENOISE}}",
+              sampler_name: "euler",
+              scheduler: "beta",
+              seed: "1381311033",
+            },
+          },
+        },
+        {
+          positive: "edit",
+          negative: "",
+          params: { denoise: options.override ?? "0.78" },
+        },
+        resolvePlaceholderTokens(),
+        {
+          model: "qwen-image-edit-2511",
+          directWorkflowPatching: true,
+          samplerOverrides: options.override ? { denoise: options.override } : {},
+        },
+      );
+      const sampler = injected.workflow["8"] as { inputs: { denoise: unknown } };
+      return Number(sampler.inputs.denoise);
+    };
+    assert.equal(queue(), 1);
+    assert.equal(queue({ override: "0.6" }), 0.6);
+    assert.equal(queue({ img2img: true }), 0.78);
+  });
+
   it("applies selected style LoRAs on Edit-2511 Lightning after the Lightning LoRA", async () => {
     const { injectPromptsWithFallbacks, resolvePlaceholderTokens } = await import("../comfyui/config"
     );

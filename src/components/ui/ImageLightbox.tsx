@@ -91,6 +91,7 @@ export default function ImageLightbox({
     open,
     images,
     index,
+    slideKey,
     displayIndex,
     previousIndex,
     currentImageLoaded,
@@ -172,6 +173,7 @@ export default function ImageLightbox({
   } = useImageLightboxStage({
     open,
     index,
+    slideKey,
     imagesLength: images.length,
     mediaKinds: state?.mediaKinds,
     slideshow,

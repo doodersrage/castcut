@@ -32,6 +32,27 @@ describe("workflow-lightning-queue", () => {
     assert.equal(nodes["4"]!.inputs.denoise, 0.6);
   });
 
+  it("reads a denoise the graph carries as a string, and leaves a link or a placeholder alone", () => {
+    const sampler = (denoise: unknown) => ({
+      class_type: "KSampler",
+      inputs: { denoise, latent_image: ["120", 0] },
+    });
+    const workflow: Record<string, unknown> = {
+      "1": sampler("0.78"),
+      "2": sampler("1"),
+      "3": sampler(["9", 0]),
+      "4": sampler("{{DENOISE}}"),
+      "5": sampler(""),
+      "120": { class_type: "EmptySD3LatentImage", inputs: {} },
+    };
+    assert.equal(forceFullDenoiseOnEmptyLatentSamplers(workflow), 1);
+    const nodes = workflow as Record<string, { inputs: { denoise: unknown } }>;
+    assert.deepEqual(
+      ["1", "2", "3", "4", "5"].map(id => nodes[id]!.inputs.denoise),
+      [1, "1", ["9", 0], "{{DENOISE}}", ""],
+    );
+  });
+
   it("keeps ModelSamplingAuraFlow for lightning models", () => {
     const workflow = {
       "1": { class_type: "UNETLoader", inputs: { unet_name: "qwen.safetensors" } },

@@ -1677,6 +1677,8 @@ export function galleryEntryDownloadUrls(entry: ComfyGalleryEntry): {
 }
 
 export type GalleryLightboxPlaylist = {
+  /** Which picture each slide is (galleryLightboxSlideKey), wherever the list moves it. */
+  slideKeys: string[];
   /** Mid-res proxy URLs for in-lightbox display. */
   images: string[];
   /** Grid-thumb proxy URLs (usually already cached) for blur-up placeholders. */
@@ -1692,10 +1694,16 @@ export type GalleryLightboxPlaylist = {
   mediaKinds: ComfyOutputMediaKind[];
 };
 
+/** A slide's identity: its Gallery entry and which of that entry's pictures it is. */
+export function galleryLightboxSlideKey(entryId: string, imageIndex: number): string {
+  return `${entryId}#${imageIndex}`;
+}
+
 export function buildGalleryLightboxPlaylist(
   entries: readonly ComfyGalleryEntry[],
   titleLength = 120
 ): GalleryLightboxPlaylist {
+  const slideKeys: string[] = [];
   const images: string[] = [];
   const thumbImages: string[] = [];
   const originalImages: string[] = [];
@@ -1717,6 +1725,7 @@ export function buildGalleryLightboxPlaylist(
     // Day / Story prompts all open with the same edit boilerplate — title with the beat.
     const title = (galleryCardCaption(entry.prompt) || entry.prompt).slice(0, titleLength);
     for (let i = 0; i < urls.length; i += 1) {
+      slideKeys.push(galleryLightboxSlideKey(entry.id, i));
       images.push(urls[i]!);
       thumbImages.push(thumbs[i] ?? urls[i]!);
       originalImages.push(stripGalleryViewWidthParam(originals[i] ?? urls[i]!));
@@ -1728,6 +1737,7 @@ export function buildGalleryLightboxPlaylist(
   }
 
   return {
+    slideKeys,
     images,
     thumbImages,
     originalImages,

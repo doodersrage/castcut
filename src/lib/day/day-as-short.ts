@@ -19,6 +19,7 @@ import {
 } from './planner';
 import { slotDayPart } from './parts';
 import {
+  keepSceneTake,
   keptTakeOf,
   normalizeSavedScenes,
   sceneFromDaySlot,
@@ -584,6 +585,39 @@ export function shortSceneCachePatch(input: {
 }
 
 /**
+ * A take the player chose on a card (a pick of two, a swap, the old take kept) as its Scene's kept
+ * take, in Scene's settings: what to save, or null. Saved with the choice itself. The Scene has
+ * both takes, so neither is new to dayAsShort, and its old kept take came straight back onto the
+ * card (dayStillsFromShort), the choice undone. A take chosen on Scene later is still the one kept.
+ * Null too for a take the Scene doesn't have: dayAsShort adds that one, kept. Pure.
+ */
+export function shortKeptTakeCachePatch(input: {
+  cache: SceneToolCache;
+  slotId: DaySlotId;
+  takeId: string | undefined;
+  link: { castId: string; scriptId: string };
+  now?: number;
+}): Pick<SceneToolCache, 'scenes'> | null {
+  const now = input.now ?? Date.now();
+  const takeId = input.takeId?.trim();
+  if (!takeId) return null;
+  const scenes = normalizeSavedScenes(
+    scenesWithWorking(input.cache, now) ?? input.cache.scenes ?? [],
+    now
+  );
+  const scene = scenes.find(
+    entry =>
+      entry.fromScript?.scriptId === input.link.scriptId &&
+      entry.castId === input.link.castId &&
+      entry.fromDaySlot === input.slotId
+  );
+  const take = scene?.takes.find(entry => entry.id === takeId || entry.promptId === takeId);
+  if (!scene || !take || scene.keptTakeId === take.id) return null;
+  const kept = keepSceneTake(scene, take.id, Math.max(now, scene.updatedAt + 1));
+  return { scenes: upsertScene(scenes, kept) };
+}
+
+/**
  * Board edits written into the Scenes that the short's script never took (Step 5f part 3c): its
  * script kept as it is (chosen over the board's edits) — each Scene back to its moment as the
  * script has it. Null when none. Pure.
@@ -738,6 +772,12 @@ export function dayStillsFromShort(
               previousTake: {
                 imageUrl: shown,
                 ...(before.promptId ? { promptId: before.promptId } : {}),
+                // The other of a picked pair, kept on Scene: still the pair, to swap at will.
+                ...(before.previousTake?.kind === 'two-takes' &&
+                next.promptId &&
+                before.previousTake.promptId === next.promptId
+                  ? { kind: 'two-takes' as const }
+                  : {}),
               },
             }
           : {}),

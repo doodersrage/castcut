@@ -59,6 +59,7 @@ import {
   isBooguTurboModel,
   isEditCapableModel,
   isFlux1FamilyModel,
+  isQwenEditModel,
   isQwenRapidAioModel,
   resolveDistilledQueueDenoise,
 } from '../model/denoise-defaults';
@@ -1901,11 +1902,21 @@ export function injectPromptsWithFallbacks(
       force: true,
       mutateInPlace: true,
     }).workflow;
-    // App-supplied denoise (Day pose unlock 0.78–0.92) on a reference edit's empty latent
-    // renders sepia and crunchy; an explicit sidebar override is still the user's call.
+    // As below; every distilled model, Qwen Edit or not.
     if (!userDenoiseOverride?.toString().trim()) {
       forceFullDenoiseOnEmptyLatentSamplers(nextWorkflow);
     }
+  } else if (
+    distilledModelId &&
+    isQwenEditModel(distilledModelId) &&
+    !resolveUserSamplerDenoiseOverride(
+      options?.samplerOverrides ?? loadSettingsCache().shared.modelSamplerOverrides
+    )
+  ) {
+    // App-supplied denoise (Day pose unlock 0.78–0.92) on a reference edit's empty latent
+    // renders sepia and crunchy, or as a lone face or a collage (plain Edit 2511, 2026-11-28);
+    // an explicit sidebar override is still the user's call.
+    forceFullDenoiseOnEmptyLatentSamplers(nextWorkflow);
   }
 
   injected = {

@@ -256,6 +256,7 @@ export function useGalleryPanelOrchestrationCore({
     setCompareOpen: ui.setCompareOpen,
     setFilter,
     applyPlaylistState: lightboxState.applyPlaylistState,
+    noteOwnAction: lightboxState.noteOwnAction,
   });
 
   const { galleryCardActionsRef, bulkExperimentHandlers } = useGalleryPanelActions({

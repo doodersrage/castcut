@@ -18,6 +18,8 @@ export type UseImageLightboxStageOptions = {
   imagesLength: number;
   mediaKinds?: ComfyOutputMediaKind[];
   slideshow?: ImageLightboxSlideshowOptions;
+  /** The picture shown: zoom resets when it changes, not when its place in the list does. */
+  slideKey: string;
   onIndexChange: (index: number) => void;
   canGoNext: boolean;
   canGoPrevious: boolean;
@@ -60,6 +62,7 @@ export function useImageLightboxStage(
   const {
     open,
     index,
+    slideKey,
     imagesLength,
     mediaKinds,
     slideshow,
@@ -131,7 +134,7 @@ export function useImageLightboxStage(
     scheduleAfterCommit(() => {
       resetZoom();
     });
-  }, [index, resetZoom]);
+  }, [slideKey, resetZoom]);
 
   useEffect(() => {
     if (!open) {

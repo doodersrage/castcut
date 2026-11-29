@@ -10,6 +10,7 @@ import {
   type ComfyGalleryEntry,
   type ComfyGalleryFilter,
 } from '@/lib/gallery/comfyui-gallery';
+import type { LightboxOwnAction } from '@/lib/gallery/lightbox-state';
 import type { ImageLightboxState } from '@/components/ui/image-lightbox/types';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 
@@ -30,6 +31,7 @@ export type UseGalleryLightboxBindingsOptions = {
   setCompareOpen: Dispatch<SetStateAction<boolean>>;
   setFilter: Dispatch<SetStateAction<ComfyGalleryFilter>>;
   applyPlaylistState: (index: number, extras?: { playing?: boolean; fullscreen?: boolean }) => void;
+  noteOwnAction: (action: LightboxOwnAction) => void;
 };
 
 export type UseGalleryLightboxBindingsResult = {
@@ -54,6 +56,7 @@ export function useGalleryLightboxBindings({
   setCompareOpen,
   setFilter,
   applyPlaylistState,
+  noteOwnAction,
 }: UseGalleryLightboxBindingsOptions): UseGalleryLightboxBindingsResult {
   const onDownloadImage = useCallback(
     async (displayIndex: number) => {
@@ -84,6 +87,7 @@ export function useGalleryLightboxBindings({
         setCompareOpen,
         setFilter,
         applyPlaylistState,
+        noteOwnAction,
       }),
     [
       applyPlaylistState,
@@ -91,6 +95,7 @@ export function useGalleryLightboxBindings({
       entryIdsWithDerivatives,
       handleReviewRating,
       lightboxEntries,
+      noteOwnAction,
       removeEntry,
       resolvedLightbox,
       router,

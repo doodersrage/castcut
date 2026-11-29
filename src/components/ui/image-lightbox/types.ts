@@ -4,6 +4,11 @@ import type { ComfyOutputMediaKind } from '@/lib/comfyui/outputs';
 export type ImageLightboxState = {
   images: string[];
   index: number;
+  /**
+   * Which picture each slide is, parallel to `images`: zoom, notes and the compare pair stay with
+   * the picture when the list changes under it. Without them a slide is its place in the list.
+   */
+  slideKeys?: string[];
   title?: string;
   /** Optional per-image titles; falls back to `title` when omitted. */
   titles?: string[];

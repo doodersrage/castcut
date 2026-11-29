@@ -37,6 +37,7 @@ import {
   type ComfyGalleryEntry,
   type ComfyGalleryFilter,
 } from '@/lib/gallery/comfyui-gallery';
+import type { LightboxOwnAction } from '@/lib/gallery/lightbox-state';
 import { confirmAction } from '@/components/ui/ConfirmDialog';
 import { hasLocalStoredWorkflow } from '@/lib/gallery/comfyui-gallery';
 import { replayOutcomeLabel } from '@/lib/gallery/provenance';
@@ -60,6 +61,7 @@ export type BuildGalleryLightboxSlideChromeArgs = {
   setCompareOpen: (open: boolean) => void;
   setFilter: (updater: (previous: ComfyGalleryFilter) => ComfyGalleryFilter) => void;
   applyPlaylistState: (index: number) => void;
+  noteOwnAction: (action: LightboxOwnAction) => void;
 };
 
 export function buildGalleryLightboxSlideChrome({
@@ -76,8 +78,9 @@ export function buildGalleryLightboxSlideChrome({
   removeEntry,
   setRequeueStatus,
   setCompareOpen,
-  setFilter,
+  setFilter: applyFilter,
   applyPlaylistState,
+  noteOwnAction,
 }: BuildGalleryLightboxSlideChromeArgs): ImageLightboxSlideChrome | null {
   if (!resolvedLightbox) {
     return null;
@@ -87,6 +90,12 @@ export function buildGalleryLightboxSlideChrome({
     return null;
   }
   const { entry } = resolved;
+  // These can take the picture out of the list: the viewer then goes on to another one.
+  const noteChanged = () => noteOwnAction({ entryId: entry.id, kind: 'changed' });
+  const setFilter: typeof applyFilter = updater => {
+    noteChanged();
+    applyFilter(updater);
+  };
   const isVideo = galleryEntryPrimaryMediaKind(entry) === 'video';
   const completed = entry.status === 'completed';
   const qp = entry.queueParams;
@@ -140,8 +149,14 @@ export function buildGalleryLightboxSlideChrome({
       : null,
     rating: entry.reviewRating ?? null,
     favorite: Boolean(entry.favorite),
-    onRate: rating => handleReviewRating(entry, rating),
-    onToggleFavorite: () => toggleFavorite(entry.id),
+    onRate: rating => {
+      noteChanged();
+      handleReviewRating(entry, rating);
+    },
+    onToggleFavorite: () => {
+      noteChanged();
+      toggleFavorite(entry.id);
+    },
     showImprove: completed && !isVideo,
     showCompose: completed && !isVideo,
     showInpaint: completed && !isVideo,
@@ -265,6 +280,7 @@ export function buildGalleryLightboxSlideChrome({
       : undefined,
     note: entry.reviewNote ?? '',
     onNoteChange: note => {
+      noteChanged();
       setGalleryReviewNote(entry.id, note);
       setRequeueStatus(note.trim() ? 'Review note saved' : 'Review note cleared');
     },
@@ -335,6 +351,7 @@ export function buildGalleryLightboxSlideChrome({
       ) {
         return;
       }
+      noteOwnAction({ entryId: entry.id, kind: 'removed' });
       removeEntry(entry.id);
       setRequeueStatus('Removed from gallery');
     },

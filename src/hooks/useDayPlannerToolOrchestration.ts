@@ -48,6 +48,7 @@ import { findGalleryEntryForStill, recordFixAreaInGallery } from '@/lib/edit/fix
 import { comfyViewUrlForStill, isComfyViewUrl } from '@/lib/comfyui/still-comfy-url';
 import { notePoseTakeOutcomes, notePoseTakePair } from '@/lib/pose/outcome-stats';
 import { dayLooksWrongAvailable, dayLooksWrongTakeIds } from '@/lib/day/looks-wrong';
+import { keepCardTakeOnShort } from '@/lib/day/scene-links';
 import { dayTwoTakesMark, dayTwoTakesPickPatch, dayTwoTakesSwapPatch } from '@/lib/day/two-takes';
 import {
   dayStillFixAreaPatch,
@@ -324,6 +325,13 @@ export function useDayPlannerToolOrchestration(variant: DayEngineVariant = 'day'
   // old take kept beside it until one of the two is chosen.
   const { updateToolSettings } = core;
   const activeCharacterId = core.shared.activeCharacterId;
+  // Before the card changes: the board reads its short's kept takes back as soon as it does.
+  const shortLink = core.toolSettings.shortLink;
+  const keepOnShort = useCallback(
+    (slotId: DaySlotId, takeId: string | undefined) =>
+      keepCardTakeOnShort({ link: shortLink, castId: activeCharacterId, slotId, takeId }),
+    [activeCharacterId, shortLink]
+  );
   const redoSlotSameSeed = useCallback(
     async (slotId: string) => {
       const slot = slots.find(entry => entry.id === slotId);
@@ -338,6 +346,7 @@ export function useDayPlannerToolOrchestration(variant: DayEngineVariant = 'day'
       const swap = dayTwoTakesSwapPatch(shown);
       if (swap) {
         notePoseTakePair(swap.keptId, swap.otherId);
+        keepOnShort(slotId, swap.keptId);
         const next = upsertDaySlotStill(stillsRef.current, swap.patch);
         stillsRef.current = next;
         updateToolSettings(dayStillsCachePatch(next, activeCharacterId));
@@ -349,10 +358,11 @@ export function useDayPlannerToolOrchestration(variant: DayEngineVariant = 'day'
         notePoseTakePair(shown.previousTake.promptId, shown.promptId);
       }
       const next = restorePreviousDayTake(stillsRef.current, slotId);
+      keepOnShort(slotId, next.find(entry => entry.slotId === slotId)?.promptId);
       stillsRef.current = next;
       updateToolSettings(dayStillsCachePatch(next, activeCharacterId));
     },
-    [activeCharacterId, stillsRef, updateToolSettings]
+    [activeCharacterId, keepOnShort, stillsRef, updateToolSettings]
   );
   const dropPreviousTake = useCallback(
     (slotId: DaySlotId) => {
@@ -397,11 +407,12 @@ export function useDayPlannerToolOrchestration(variant: DayEngineVariant = 'day'
       notePoseTakePair(pick.keptId, pick.otherId);
       recordGalleryPlayerVerdict([pick.keptId], 'kept');
       recordGalleryPlayerVerdict([pick.otherId], 'passed-over');
+      keepOnShort(slotId, pick.keptId);
       const next = upsertDaySlotStill(stillsRef.current, pick.patch);
       stillsRef.current = next;
       updateToolSettings(dayStillsCachePatch(next, activeCharacterId));
     },
-    [activeCharacterId, stillsRef, updateToolSettings]
+    [activeCharacterId, keepOnShort, stillsRef, updateToolSettings]
   );
   const twoTakesMarks: Record<string, string> = {};
   for (const still of core.stills) {
