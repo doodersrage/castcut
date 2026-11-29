@@ -47,7 +47,7 @@ import { putAppKv, seedSettingsCacheOnNextLoad } from '../../e2e/helpers/idb';
 import { isolateServerStorage } from '../../e2e/helpers/storage';
 import { dayDressPlateRequestKey } from '../../src/lib/day/dress-plate';
 import { normalizeFootwear } from '../../src/lib/wardrobe/footwear';
-import { cardEntry, PLACE } from './card-entry';
+import { cardEntry as entryOf, PLACE } from './card-entry';
 
 const arg = (flag: string, fallback?: string) => {
   const index = process.argv.indexOf(flag);
@@ -62,6 +62,12 @@ const mode = arg('--mode', 'joints') as 'joints' | 'photo' | 'camera' | 'duo' | 
  */
 const cardMood = arg('--mood', 'everyday')!;
 const extraShared = JSON.parse(arg('--shared', '{}')!) as Record<string, unknown>;
+/** Card mode: other beats for some layouts ({"wave": "sits on the steps and waves hello"}). */
+const beatsFor = JSON.parse(arg('--beats', '{}')!) as Record<string, string>;
+const cardEntry = (layout: string) => {
+  const entry = entryOf(layout);
+  return beatsFor[layout] ? { ...entry, beat: beatsFor[layout] } : entry;
+};
 /** Camera mode: a beat that states each Day pose (set PICKED_ONLY=1 to keep the neutral beats). */
 const POSE_BEATS: Record<string, string> = process.env.PICKED_ONLY
   ? {}

@@ -6,6 +6,7 @@
  * don’t freeze every still. No kneeling-on-bed / hands-and-knees.
  */
 
+import { stretchKind } from '@/lib/pose/stretch-words';
 import { danceMoveWords } from '@/lib/pose/dance-move';
 import type { DaySlotId } from '@/lib/day/planner';
 import { dayPartOf, isLateDaySlot, type DayPart } from '@/lib/day/parts';
@@ -760,6 +761,23 @@ export const RELAXING_UPRIGHT_RE =
  * Lead pose class from a beat (SEATED, MID-STRIDE, …), in any case. "kicking off heels on the
  * bed…" is not the KICKING class — it got the roundhouse-kick directive.
  */
+/** A stretch's pose class: the arms it writes, both overhead when it doesn't say. */
+function stretchPoseClass(beat: string): string {
+  const kind = stretchKind(beat);
+  return kind === 'across'
+    ? 'STRETCHING-ACROSS'
+    : kind === 'one-arm'
+      ? 'STRETCHING-ONE-ARM'
+      : 'STRETCHING';
+}
+
+/** The arms of the stretches that aren't both overhead, for the lines below. */
+const STRETCH_CLASS_ARMS: Record<string, string> = {
+  'STRETCHING-ACROSS':
+    'ONE arm held straight across the chest, the other forearm hooked over it and pulling it in',
+  'STRETCHING-ONE-ARM': 'ONE arm raised high overhead, the other arm low',
+};
+
 export function vacationPoseClassFromBeat(beat: string | null | undefined): string {
   const text = beat?.trim() ?? '';
   // Any case: the Suggestive and Everyday pools write these leads in lower case ("dancing with
@@ -771,6 +789,7 @@ export function vacationPoseClassFromBeat(beat: string | null | undefined): stri
         /^(SEATED|MID-STRIDE|RECLINING|RELAXING|DANCING|CLIMBING|WAVING|PERCHED|STRETCHING|KICKING|PADDLING|PEDALING|TOSSING|JUMPING|REACHING|SWIMMING)\b/i
       );
   const cls = lead?.[1]?.toUpperCase() ?? 'OTHER';
+  if (cls === 'STRETCHING') return stretchPoseClass(text);
   return cls === 'RELAXING' && RELAXING_UPRIGHT_RE.test(text) ? 'SEATED' : cls;
 }
 
@@ -785,6 +804,8 @@ const VACATION_UPRIGHT_BODY_UNLOCK = new Set([
   'DANCING',
   'REACHING',
   'STRETCHING',
+  'STRETCHING-ACROSS',
+  'STRETCHING-ONE-ARM',
   'CLIMBING',
   'JUMPING',
   'KICKING',
@@ -824,7 +845,7 @@ export function suggestiveUnlockPoseClass(beat: string | null | undefined): stri
     );
   if (seatedLead && !uprightCue) return 'OTHER';
   if (/\b(danc(?:e|es|ing)|hips?\s+mid-?sway|mid-?sway)\b/i.test(hay)) return 'DANCING';
-  if (/\b(stretch(?:es|ing)?)\b/i.test(hay)) return 'STRETCHING';
+  if (/\b(stretch(?:es|ing)?)\b/i.test(hay)) return stretchPoseClass(hay);
   if (/\b(mid-?stride|mid-?step|walking\s+barefoot)\b/i.test(hay)) return 'MID-STRIDE';
   if (
     /\b(twist(?:ing|s)?|zip(?:ping|s|ped)?|unzip(?:ping|s|ped)?|over\s+(?:an?\s+|the\s+)?shoulder|look(?:ing)?\s+back)\b/i.test(
@@ -953,6 +974,9 @@ export function vacationStanceDirective(poseClass: string | null | undefined): s
       return 'RECLINING = LYING DOWN stretched along a lounge/chaise/daybed/sofa/towel — hips and back ON that surface, knees bent or one knee raised — NOT sitting upright reading, NOT perched on the edge, NOT standing beside the furniture';
     case 'REACHING':
       return 'REACHING = one arm stretched high or out with torso elongated and clear weight shift — never square-on standing with both arms hanging at her sides';
+    case 'STRETCHING-ACROSS':
+    case 'STRETCHING-ONE-ARM':
+      return `STRETCHING = ${STRETCH_CLASS_ARMS[poseClass ?? '']}, with a clear weight shift — never square-on standing with arms at her sides`;
     case 'STRETCHING':
       return 'STRETCHING = arms overhead or wide with an arched torso and weight shift — never square-on standing with arms at her sides';
     case 'SEATED':
@@ -1008,7 +1032,7 @@ export function buildDayVacationKeepPoseUnlock(poseClass?: string | null): strin
                     ? 'CRITICAL: Image 1 is a standing fashion plate — the output MUST show her SEATED with hips on a seat and knees bent. Standing on both feet means the edit FAILED. '
                     : cls === 'RECLINING' || cls === 'RELAXING'
                       ? 'CRITICAL: Image 1 is a standing fashion plate — the output MUST show her LYING DOWN on the lounge/towel. Standing beside it means the edit FAILED. '
-                      : cls === 'REACHING' || cls === 'STRETCHING'
+                      : cls === 'REACHING' || cls === 'STRETCHING' || cls === 'STRETCHING-ONE-ARM'
                         ? 'CRITICAL: Image 1 is a standing fashion plate — the output MUST show an arm stretched high with clear weight shift. Arms hanging at her sides means the edit FAILED. '
                         : '';
   return (
@@ -1212,6 +1236,18 @@ function clothedFaceBreakLeadsFor(
       image1: `Image 1 = face likeness only — invent FULL BODY reaching matching Image 3 (one arm high, weight shift); never a planted fashion stand; ${outfitImage1}.`,
     };
   }
+  const stretchArms = STRETCH_CLASS_ARMS[cls];
+  if (stretchArms) {
+    return {
+      preamble:
+        'Edit Image 1. Image 1 is a FACE CROP only — keep facial likeness only. ' +
+        identityLock +
+        `Invent a FULL BODY stretch from Image 3: ${stretchArms}, weight on one hip — never arms at her sides. CRITICAL: a square-on fashion stand means the edit FAILED. ` +
+        outfitFrom +
+        ' Follow the beat action and SETTING.',
+      image1: `Image 1 = face likeness only — invent FULL BODY stretching matching Image 3 (${stretchArms}); never a planted fashion stand; ${outfitImage1}.`,
+    };
+  }
   if (cls === 'STRETCHING') {
     return {
       preamble:
@@ -1302,19 +1338,21 @@ export function buildDayVacationPromptLocks(input: {
             ? ' BODY: WAVING — one arm raised HIGH overhead, torso half-turned, weight on one leg — NEVER both arms hanging at her sides, NEVER a planted square-on fashion stand.'
             : poseClass === 'REACHING'
               ? ' BODY: REACHING — one arm stretched HIGH, torso elongated, clear weight shift — NEVER both arms hanging at her sides, NEVER a planted fashion stand.'
-              : poseClass === 'STRETCHING'
-                ? ' BODY: STRETCHING — both arms overhead, arched torso, weight on one hip — NEVER arms at her sides, NEVER a planted fashion stand.'
-                : poseClass === 'CLIMBING'
-                  ? ' BODY: CLIMBING — one foot up on a step, hands on the rail — NEVER flat-footed square-on with arms at her sides.'
-                  : poseClass === 'JUMPING'
-                    ? ' BODY: JUMPING — both feet off the ground mid-air with knees tucked and arms overhead — NEVER a planted T-pose or fashion stand.'
-                    : poseClass === 'KICKING'
-                      ? ' BODY: KICKING — roundhouse/side kick with one leg locked straight nearly horizontal at hip height, arms flung wide — NEVER both feet planted fashion-stand or a yoga tree pose.'
-                      : poseClass === 'TOSSING'
-                        ? ' BODY: TOSSING — throwing arm cocked behind the head or follow-through with object in flight, clear weight shift — NEVER arms-at-sides stand.'
-                        : poseClass === 'SEATED' || poseClass === 'PERCHED'
-                          ? ' BODY: SEATED — hips on the seat, knees bent — NEVER standing on both feet with arms at her sides.'
-                          : '';
+              : STRETCH_CLASS_ARMS[poseClass]
+                ? ` BODY: STRETCHING — ${STRETCH_CLASS_ARMS[poseClass]}, weight on one hip — NEVER arms at her sides, NEVER a planted fashion stand.`
+                : poseClass === 'STRETCHING'
+                  ? ' BODY: STRETCHING — both arms overhead, arched torso, weight on one hip — NEVER arms at her sides, NEVER a planted fashion stand.'
+                  : poseClass === 'CLIMBING'
+                    ? ' BODY: CLIMBING — one foot up on a step, hands on the rail — NEVER flat-footed square-on with arms at her sides.'
+                    : poseClass === 'JUMPING'
+                      ? ' BODY: JUMPING — both feet off the ground mid-air with knees tucked and arms overhead — NEVER a planted T-pose or fashion stand.'
+                      : poseClass === 'KICKING'
+                        ? ' BODY: KICKING — roundhouse/side kick with one leg locked straight nearly horizontal at hip height, arms flung wide — NEVER both feet planted fashion-stand or a yoga tree pose.'
+                        : poseClass === 'TOSSING'
+                          ? ' BODY: TOSSING — throwing arm cocked behind the head or follow-through with object in flight, clear weight shift — NEVER arms-at-sides stand.'
+                          : poseClass === 'SEATED' || poseClass === 'PERCHED'
+                            ? ' BODY: SEATED — hips on the seat, knees bent — NEVER standing on both feet with arms at her sides.'
+                            : '';
   return {
     poseClass,
     keepUnlock: buildDayVacationKeepPoseUnlock(poseClass),

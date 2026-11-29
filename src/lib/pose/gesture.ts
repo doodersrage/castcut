@@ -186,6 +186,13 @@ const GESTURE_SPECS: readonly GestureSpec[] = [
     label: () => 'waving',
   },
   {
+    id: 'one-arm-up',
+    beat: /\bstretch(?:es|ing)?\b[^.;]*\bone arm (?:\w+ ){0,2}overhead\b/i,
+    layouts: ['stretch_one'],
+    question: p => `Is one of ${p.possessive} arms raised above ${p.possessive} head?`,
+    label: () => 'one arm overhead',
+  },
+  {
     id: 'cross-stretch',
     beat: /\barm\b[^.;]{0,30}\bacross (?:the|her|his|their) (?:chest|body)\b|\bcross[- ]body (?:arm |shoulder )?stretch/i,
     layouts: ['stretch_cross'],

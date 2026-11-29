@@ -141,6 +141,13 @@ describe('gesture questions from the beat', () => {
       ['Is one of her arms pulled across her chest?']
     );
     assert.deepEqual(
+      gestureQuestions({
+        beat: 'stretches at the barre, one arm overhead',
+        layout: 'stretch_one:1',
+      }).map(question => question.text),
+      ['Is one of her arms raised above her head?']
+    );
+    assert.deepEqual(
       gestureQuestions({ beat: '', layout: 'stretch:1' }).map(question => question.id),
       ['arms-up']
     );

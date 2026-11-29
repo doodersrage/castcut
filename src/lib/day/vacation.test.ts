@@ -17,6 +17,7 @@ import {
   pickDayVacationScenePair,
   suggestiveUnlockPoseClass,
   vacationPoseClassFromBeat,
+  vacationStanceDirective,
 } from './vacation';
 
 const NON_STAND_POSE_RE =
@@ -239,7 +240,7 @@ describe('day-vacation', () => {
       suggestiveUnlockPoseClass(
         'stretching in thin sleepwear by the window — one arm overhead'
       ),
-      'STRETCHING'
+      'STRETCHING-ONE-ARM'
     );
     assert.equal(
       daySuggestivePoseNeedsBodyUnlock(
@@ -371,6 +372,36 @@ describe('vacation pose class from the beat lead', () => {
       'RELAXING in a lit pool at night — floating on her back with arms out',
     ]) {
       assert.equal(vacationPoseClassFromBeat(beat), 'RELAXING', beat);
+    }
+  });
+});
+
+describe('stretch pose classes (2026-11-29)', () => {
+  it('names the arms the beat writes, in both moods', () => {
+    const cross = 'stretching before a run, one arm pulled across the chest';
+    const oneArm = 'stretching at the barre, one arm overhead';
+    for (const classOf of [vacationPoseClassFromBeat, suggestiveUnlockPoseClass]) {
+      assert.equal(classOf(cross), 'STRETCHING-ACROSS');
+      assert.equal(classOf(oneArm), 'STRETCHING-ONE-ARM');
+      assert.equal(classOf('stretching both arms overhead'), 'STRETCHING');
+      assert.equal(classOf('stretching by the window'), 'STRETCHING');
+    }
+  });
+
+  it('never says another stretch, and still unlocks the body', () => {
+    for (const [cls, says, not] of [
+      ['STRETCHING-ACROSS', /across the chest/, /overhead/],
+      ['STRETCHING-ONE-ARM', /ONE arm raised high overhead/, /both arms|across the chest/i],
+      ['STRETCHING', /arms overhead/, /across the chest/],
+    ] as const) {
+      assert.equal(dayVacationPoseNeedsBodyUnlock(cls), true);
+      const directive = vacationStanceDirective(cls);
+      assert.match(directive, says);
+      assert.doesNotMatch(directive, not);
+      const leads = buildDayVacationClothedFaceBreakLeads(cls, 'cast');
+      const text = `${leads.preamble} ${leads.image1}`;
+      assert.match(text, /stretch/i);
+      assert.doesNotMatch(text, not);
     }
   });
 });
