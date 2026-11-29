@@ -540,3 +540,37 @@ describe('a two-shot read as the lead’s', () => {
     assert.equal(leadsOwnText(solo), solo);
   });
 });
+
+describe('drawn pose questions (2026-11-29)', () => {
+  const ask = async (beat: string, layout: string, lead?: 'man') =>
+    (await import('./gesture')).gestureQuestions({ beat, layout, lead });
+
+  it('asks what a drawn pose shows when the beat names no action', async () => {
+    assert.deepEqual(
+      (await ask('tying a lace, one foot on the bench', 'foot_up:1')).map(q => q.text),
+      ['Is one of her feet resting on a step, bench or ledge?']
+    );
+    assert.deepEqual(
+      (await ask('clearing a hurdle at the track', 'sport_hurdle:1', 'man')).map(q => q.text),
+      ['Is he jumping over a hurdle?']
+    );
+    assert.deepEqual(await ask('walks up the steps of a brownstone', 'stairs:1'), []);
+    assert.deepEqual(await ask('standing by the window', 'stand:1'), []);
+    assert.deepEqual(await ask('standing by the window', 'constructor'), []);
+  });
+
+  it('keeps the beat’s own question when it is the drawn one, and two at most', async () => {
+    assert.deepEqual(
+      (await ask('waving hello across the plaza', 'wave:1')).map(q => q.id),
+      ['wave']
+    );
+    assert.deepEqual(
+      (await ask('one arm raised high with an open palm', 'wave:1')).map(q => q.id),
+      ['pose-wave']
+    );
+    assert.deepEqual(
+      (await ask('jumps, pointing at the sky, phone in hand', 'jump:1')).map(q => q.id),
+      ['pose-jump', 'point']
+    );
+  });
+});

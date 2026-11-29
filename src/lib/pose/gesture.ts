@@ -265,6 +265,49 @@ const GESTURE_SPECS: readonly GestureSpec[] = [
 ];
 
 /**
+ * What shows in a drawn pose whose beat need not name an action ("one foot up on the bench"):
+ * asked by the drawn layout. Only poses whose question held up on the pose bench's tuning stills
+ * (2026-11-29: 12 of 18 wrong stills caught, 0 of 82 right ones flagged; few wrong ones each, and
+ * the questions were written after seeing them). Left out: ones that flagged right stills, and
+ * the stairs, whose direction the model doesn't see (1 of 8).
+ */
+const POSE_QUESTIONS: Record<string, { question: (p: Pronouns) => string; label: string }> = {
+  foot_up: {
+    question: p => `Is one of ${p.possessive} feet resting on a step, bench or ledge?`,
+    label: 'resting one foot up on a step, bench or ledge',
+  },
+  jump: {
+    question: p => `Are both of ${p.possessive} feet off the ground?`,
+    label: 'in mid-air, both feet off the ground',
+  },
+  wave: {
+    question: p => `Is one of ${p.possessive} arms raised high with an open palm?`,
+    label: 'raising one arm high with an open palm',
+  },
+  shrug: {
+    question: p => `Are both of ${p.possessive} palms turned up at about waist height?`,
+    label: 'turning both palms up at waist height',
+  },
+  sport_hurdle: {
+    question: p => `Is ${p.subject} jumping over a hurdle?`,
+    label: 'jumping over the hurdle',
+  },
+  sport_lunge: {
+    question: p =>
+      `Is ${p.subject} in a deep lunge, with one foot forward and ${p.possessive} back knee near the ground?`,
+    label: 'in a deep lunge',
+  },
+  sport_skate: {
+    question: p => `Are both of ${p.possessive} feet on a skateboard?`,
+    label: 'on the skateboard with both feet',
+  },
+  sport_swim: {
+    question: p => `Is ${p.subject} swimming, with ${p.possessive} body flat in the water?`,
+    label: 'swimming, body flat in the water',
+  },
+};
+
+/**
  * A sentence about other people — the room around her, not what she does: "Locals sip coffee at
  * tables" asked her to hold a cup in 32 episode stills of her photographing the café.
  */
@@ -335,8 +378,9 @@ export const MAX_STILL_VISION_QUESTIONS = MAX_GESTURE_QUESTIONS + 1;
  * The yes/no checks for a still's beat: actions the beat states, in order of how specific they
  * are (a selfie before a phone, a camera before a phone), at most {@link MAX_GESTURE_QUESTIONS}.
  * A drink counts only when it's in hand ("mug in hand", "sipping", "clinking glasses" — not
- * "coffee at her elbow"). With no beat words the drawn layout alone picks the question. Empty
- * for beats with no visible action (a walk, a lie-down, a kiss).
+ * "coffee at her elbow"). With no beat words the drawn layout alone picks the question. A drawn
+ * pose in {@link POSE_QUESTIONS} whose action the beat doesn't name is asked about first. Empty
+ * when neither has anything to ask (a walk, a lie-down, a kiss).
  */
 export function gestureQuestions(input: {
   beat?: string | null;
@@ -361,12 +405,16 @@ export function gestureQuestions(input: {
   // The action the guide draws is the beat's main one: ask only that ("waving …, coffee in the
   // other hand" asks about the wave). A guide that draws no action leaves up to two to ask.
   const drawn = stated.find(spec => spec.layouts.includes(layout));
-  const picked = drawn ? [drawn] : stated.slice(0, MAX_GESTURE_QUESTIONS);
-  return picked.map(spec => ({
-    id: spec.id,
-    text: spec.question(pronouns, beat),
-    label: spec.label(beat),
-  }));
+  const pose = drawn || !Object.hasOwn(POSE_QUESTIONS, layout) ? null : POSE_QUESTIONS[layout]!;
+  const picked = drawn ? [drawn] : stated.slice(0, MAX_GESTURE_QUESTIONS - (pose ? 1 : 0));
+  return [
+    ...(pose ? [{ id: `pose-${layout}`, text: pose.question(pronouns), label: pose.label }] : []),
+    ...picked.map(spec => ({
+      id: spec.id,
+      text: spec.question(pronouns, beat),
+      label: spec.label(beat),
+    })),
+  ];
 }
 
 // ── Vision question ──────────────────────────────────────────────────────────────────────
@@ -831,7 +879,9 @@ export function gestureFixNudge(
   // "cooking" miss the two-person dance cue ("the two people face each other…").
   // (When the guide draws a gesture, that is the one asked about — gestureQuestions.)
   const key = (layout ?? '').split(':')[0]!;
-  const cue = GESTURE_SPECS.some(item => item.layouts.includes(key)) ? poseLayoutCue(key) : null;
+  const own =
+    Object.hasOwn(POSE_QUESTIONS, key) || GESTURE_SPECS.some(item => item.layouts.includes(key));
+  const cue = own ? poseLayoutCue(key) : null;
   const subject = PRONOUNS[lead].subject;
   return `GESTURE (missed last time): ${subject} must be visibly ${missed}${cue ? ` — ${cue}` : ''}.`;
 }
