@@ -246,6 +246,7 @@ describe('day best of two — score adapter', () => {
 
 describe('day best of two — one job (Castcut node pack)', () => {
   const rule = {
+      missesMayAct: true,
     enabled: true,
     autoReview: false,
     poseKey: 'kneel:1',
@@ -260,6 +261,8 @@ describe('day best of two — one job (Castcut node pack)', () => {
     assert.equal(bestOfTwoAsOneJob({ ...rule, autoReview: true }), false);
     assert.equal(bestOfTwoAsOneJob({ ...rule, poseKey: 'stand:1' }), false);
     assert.equal(bestOfTwoAsOneJob({ ...rule, keepsATake: true }), false);
+    // The pack picks by the full score, a pose miss included: two jobs until a miss may act.
+    assert.equal(bestOfTwoAsOneJob({ ...rule, missesMayAct: undefined }), false);
   });
 
   const jobLanded: DaySlotStill = { ...landed, bestOfTwoJob: true };

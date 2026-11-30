@@ -582,6 +582,20 @@ export function scorePoseMatch(input: {
  */
 export const CUSTOM_POSE_MIN_LIMB_SCORE = 0.75;
 
+/**
+ * A take's pose score for choosing between two takes: how close its limbs are to the guide. A
+ * miss counts only when {@link POSE_MISS_MAY_ACT}. With nobody found there is nothing to compare,
+ * so the score stands.
+ */
+export function poseTakeRankScore(
+  match: Pick<PoseMatchResult, 'score' | 'method' | 'limbScore' | 'assignment'>,
+  missesMayAct = POSE_MISS_MAY_ACT
+): number {
+  if (missesMayAct || match.method !== 'limb-angle') return match.score;
+  if (match.assignment.every(index => index < 0)) return match.score;
+  return Math.round(limbVerdictScore(match.limbScore, false) * 100) / 100;
+}
+
 /** The pose key of a custom pose's guide (`photo:1`, `photo:2` — photoPoseKey). */
 export function isCustomPoseKey(poseKey: string | null | undefined): boolean {
   return /^photo:\d/.test(poseKey ?? '');
@@ -624,6 +638,14 @@ export const JOINT_DISTANCE_MIN_POSE_MATCH = 0.6;
 export const LIMB_ANGLE_MIN_POSE_MATCH = 0.5;
 export const DEFAULT_MIN_POSE_MATCH =
   POSE_SCORE_METHOD === 'limb-angle' ? LIMB_ANGLE_MIN_POSE_MATCH : JOINT_DISTANCE_MIN_POSE_MATCH;
+
+/**
+ * May a pose miss act on its own: redo or reroll a take, or lose it a Best of two? Not now. On
+ * held-out stills (2026-11-30, reviewed by eye) 17 of 61 flags were right (28 %; a check needs
+ * 70 % to redo) and 44 of 293 right stills were flagged, 41 of those by the posture question. A
+ * miss is still recorded and shown. Turn it back on only after a pass on new held-out stills.
+ */
+export const POSE_MISS_MAY_ACT: boolean = false;
 
 /** Top of the miss band for a posture or gesture miss (one never scores above this). */
 export const POSE_MISS_SCORE_CAP = Math.round(LIMB_ANGLE_MIN_POSE_MATCH * 0.8 * 100) / 100;

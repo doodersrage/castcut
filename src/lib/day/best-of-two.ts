@@ -16,7 +16,7 @@
 import { castcutViewUrl, type CastcutBestOfTwoReport } from '@/lib/castcut/nodes';
 import type { DaySlotStill } from '@/lib/day/planner';
 import type { NormalizedBody } from '@/lib/pose/library';
-import { scorePoseMatch, type DetectedPose } from '@/lib/pose/score';
+import { POSE_MISS_MAY_ACT, scorePoseMatch, type DetectedPose } from '@/lib/pose/score';
 
 /**
  * Pose-guide layouts (the first part of a guide's pose key, `layout:people`) that Day stills miss
@@ -255,7 +255,9 @@ export function bestOfTwoFailedPatch(
 /**
  * Queue this take as Best of two in ONE job (the Castcut node pack)? Same rules as queueing the
  * second take today — the switch on, Auto-review off, a hard-pose guide, a fresh take (not a
- * same-seed redo or the second take of an old-style pair) — plus the pack being installed.
+ * same-seed redo or the second take of an old-style pair) — plus the pack being installed. The
+ * pack picks by the full pose score, so it waits until a pose miss may act: until then both takes
+ * are separate jobs and the app picks (poseTakeRankScore).
  */
 export function bestOfTwoAsOneJob(input: {
   enabled: boolean;
@@ -264,8 +266,11 @@ export function bestOfTwoAsOneJob(input: {
   /** A same-seed redo or a kept take rides along: never batched. */
   keepsATake: boolean;
   packInstalled: boolean;
+  /** Defaults to {@link POSE_MISS_MAY_ACT}. */
+  missesMayAct?: boolean;
 }): boolean {
   return (
+    (input.missesMayAct ?? POSE_MISS_MAY_ACT) &&
     input.enabled &&
     !input.autoReview &&
     input.packInstalled &&

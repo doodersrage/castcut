@@ -46,6 +46,7 @@ import { SAME_SHOT_MAX_DIFF } from '@/lib/search/image-similarity';
 import { pictureGreyDifference } from '@/lib/search/image-similarity-client';
 import { buildDayEndPoseEditPrompt, DAY_END_POSE_EDIT_NEGATIVE } from '@/lib/day/end-pose';
 import { resolveCastPlatePrepareModel } from '@/lib/cast/plate-prepare';
+import { poseMissRedoInEffect } from '@/lib/day/pose-redo';
 import { normalizeDayThread } from '@/lib/day/thread';
 import { useWorkspaceMode } from '@/hooks/useWorkspaceMode';
 import { isLeanWorkspaceMode } from '@/lib/app/workspace-mode';
@@ -1644,7 +1645,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     redoPoseMisses: toolSettings.redoPoseMisses === true,
     setRedoPoseMisses: (next: boolean) => updateToolSettings({ redoPoseMisses: next }),
     // Advisory by default (FINISHING_PLAN Phase 4): a pose miss is redone only when opted in.
-    poseMissRedo: toolSettings.poseMissRedo === true,
+    poseMissRedo: poseMissRedoInEffect(toolSettings.poseMissRedo),
     setPoseMissRedo: (next: boolean) => updateToolSettings({ poseMissRedo: next }),
     bestOfTwoHardPoses: toolSettings.bestOfTwoHardPoses === true,
     setBestOfTwoHardPoses: (next: boolean) => updateToolSettings({ bestOfTwoHardPoses: next }),

@@ -26,6 +26,7 @@ import {
   limbVerdictScore,
   parseOpenPoseJson,
   poseAllowsEitherSeat,
+  poseTakeRankScore,
   scoreBodyMatch,
   scorePoseMatch,
   type DetectedPose,
@@ -38,6 +39,7 @@ import {
 import { buildDetectorInputs, parseComfyViewRef } from './detect-server';
 import { parseRoleplayScenes } from '../story/roleplay';
 import { poseGuidePromptBlock } from './guide-prompt';
+import { realismRankedScore } from '../still/realism';
 
 function figure(base: 'stand' | 'sit' | 'lie' | 'crouch' | 'walk', cx = 0.5): StickSkeleton {
   return synthesizeStickSkeleton(
@@ -228,6 +230,35 @@ describe('pose-score matching', () => {
     assert.ok(soloJoint.score < 0.55);
     assert.equal(solo.detectedPeople, 1);
     assert.match(describePoseMatch(solo), /1 of 2 people found/);
+  });
+});
+
+describe('ranking two takes', () => {
+  const take = (score: number, limbScore: number, assignment = [0]) => ({
+    score,
+    limbScore,
+    assignment,
+    method: 'limb-angle' as const,
+  });
+
+  it('goes by how close the limbs are, not by a miss', () => {
+    // A called miss with the closer limbs beats a pass whose limbs are further off.
+    assert.ok(poseTakeRankScore(take(0.36, 0.9)) > poseTakeRankScore(take(0.8, 0.6)));
+    assert.equal(poseTakeRankScore(take(0.8, 0.6)), 0.8);
+  });
+
+  it('counts a miss once misses may act, and leaves a take with nobody in it last', () => {
+    assert.equal(poseTakeRankScore(take(0.36, 0.9), true), 0.36);
+    assert.equal(poseTakeRankScore(take(0, 0, [-1])), 0);
+  });
+
+  it('still puts a computer-made take under any that is not', () => {
+    const made = realismRankedScore(
+      poseTakeRankScore(take(0.95, 0.9)),
+      { rating: 1, computerMade: true },
+      DEFAULT_MIN_POSE_MATCH
+    );
+    assert.ok(made < poseTakeRankScore(take(0.2, 0.1)));
   });
 });
 

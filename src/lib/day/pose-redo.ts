@@ -12,7 +12,7 @@
  * the same way, once (a new seed) — "Redone — looked computer-made" on the card.
  */
 
-import { DEFAULT_MIN_POSE_MATCH } from '@/lib/pose/score';
+import { DEFAULT_MIN_POSE_MATCH, POSE_MISS_MAY_ACT } from '@/lib/pose/score';
 import { GROUND_SIT_REDO_MARK, GROUND_SIT_REDOING_MARK } from '@/lib/pose/ground-sit-words';
 import { REALISM_REDO_MARK, REALISM_REDOING_MARK } from '@/lib/still/realism';
 
@@ -78,7 +78,17 @@ export function notePoseRedoTake(
   return { ...ledger, [slotId]: { ...entry, redoTake: take } };
 }
 
-/** Should this still be queued again for its pose? (Call after {@link notePoseRedoTake}.) */
+/**
+ * Is "Redo a pose miss" in effect? The player's saved choice, but only while pose misses may act
+ * at all ({@link POSE_MISS_MAY_ACT}). The choice itself is left as saved.
+ */
+export function poseMissRedoInEffect(
+  saved: boolean | undefined,
+  missesMayAct = POSE_MISS_MAY_ACT
+): boolean {
+  return missesMayAct && saved === true;
+}
+
 /**
  * Whether a pose check missed: its score under the bar. What a take records, whether or not it
  * is redone — M6 D12: the check stored "will redo" instead, so a miss once the redo was used up
@@ -91,6 +101,7 @@ export function poseCheckMissed(
   return typeof score === 'number' && Number.isFinite(score) && score < minPoseMatch;
 }
 
+/** Should this still be queued again for its pose? (Call after {@link notePoseRedoTake}.) */
 export function poseRedoDecision(input: {
   enabled: boolean;
   /** A pose miss is redone (the player's opt-in); without it only the look is. */
