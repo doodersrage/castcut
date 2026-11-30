@@ -35,6 +35,7 @@ import type { PostureClass } from '../../src/lib/pose/posture';
 import {
   DEFAULT_MIN_POSE_MATCH,
   guidePostureContradictsWords,
+  poseAllowsEitherSeat,
   scorePoseMatch,
   type DetectedPose,
 } from '../../src/lib/pose/score';
@@ -58,6 +59,8 @@ type Target = {
   beat: string;
   plannedPosture?: PostureClass | null;
   check: 'same' | 'different' | null;
+  /** False when Day sends it without its guide: the app has nothing to check it against. */
+  judged?: boolean;
 };
 const arg = (flag: string) => {
   const at = process.argv.indexOf(flag);
@@ -100,12 +103,13 @@ const saved = new Map(
 
 const plans = gold.flatMap(row => {
   const target = targets[`${row.engine}|${row.key}`]!;
-  if (target.check === 'different' || row.label === 'unsure') return [];
+  if (target.check === 'different' || target.judged === false || row.label === 'unsure') return [];
   const match = scorePoseMatch({
     guide: target.people,
     guideAspect: target.aspect,
     detected: row.detected,
     plannedPosture: target.plannedPosture,
+    eitherSeat: poseAllowsEitherSeat(target.poseKey, target.beat),
   });
   if (guidePostureContradictsWords(match, target.beat)) return [];
   const missed = match.score < DEFAULT_MIN_POSE_MATCH;

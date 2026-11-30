@@ -25,6 +25,7 @@ import {
   limbMissWords,
   limbVerdictScore,
   parseOpenPoseJson,
+  poseAllowsEitherSeat,
   scoreBodyMatch,
   scorePoseMatch,
   type DetectedPose,
@@ -227,6 +228,41 @@ describe('pose-score matching', () => {
     assert.ok(soloJoint.score < 0.55);
     assert.equal(solo.detectedPeople, 1);
     assert.match(describePoseMatch(solo), /1 of 2 people found/);
+  });
+});
+
+describe('a pose that fits standing or seated', () => {
+  const canvas = { width: 512, height: 768 };
+  const score = (guide: 'stand' | 'sit', still: 'stand' | 'sit' | 'lie', eitherSeat?: boolean) =>
+    scorePoseMatch({
+      guide: [normalized(figure(guide))],
+      guideAspect: 512 / 768,
+      detected: { canvas, people: [normalized(figure(still))] },
+      ...(eitherSeat === undefined ? {} : { eitherSeat }),
+    });
+
+  it('passes a seated pair only when either fits', () => {
+    assert.equal(score('stand', 'sit').postureMiss, true);
+    assert.equal(score('stand', 'sit', false).postureMiss, true);
+    const either = score('stand', 'sit', true);
+    assert.equal(either.postureMiss, false);
+    assert.equal(either.postureUnsure, false);
+    assert.ok(either.score >= DEFAULT_MIN_POSE_MATCH);
+  });
+
+  it('still misses a lying one', () => {
+    assert.equal(score('stand', 'lie').postureMiss, true);
+    assert.equal(score('stand', 'lie', true).postureMiss, true);
+  });
+
+  it('is the two-person toast, unless the words state a posture', () => {
+    assert.equal(poseAllowsEitherSeat('toast:2', 'clinks glasses in a toast with him'), true);
+    assert.equal(poseAllowsEitherSeat('toast:2', null), true);
+    assert.equal(poseAllowsEitherSeat('toast:2', 'stands at the bar and toasts with him'), false);
+    assert.equal(poseAllowsEitherSeat('toast:2', 'sitting at a table, they toast'), false);
+    assert.equal(poseAllowsEitherSeat('toast:1', 'raises a glass'), false);
+    assert.equal(poseAllowsEitherSeat('high_five:2', 'gives him a high five'), false);
+    assert.equal(poseAllowsEitherSeat(undefined, undefined), false);
   });
 });
 

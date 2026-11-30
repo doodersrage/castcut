@@ -441,6 +441,8 @@ export function scorePoseMatch(input: {
    * custom pose: day/slot-pose.ts plannedSlotPosture). See {@link withPlannedPosture}.
    */
   plannedPosture?: PostureClass | null;
+  /** Standing and sitting both fit this pose ({@link poseAllowsEitherSeat}): neither misses. */
+  eitherSeat?: boolean;
 }): PoseMatchResult {
   const method = input.method ?? POSE_SCORE_METHOD;
   const detectedAspect =
@@ -499,15 +501,21 @@ export function scorePoseMatch(input: {
             detectedAspect
           )
         : null;
+    // An unread still isn't asked about either: the question would be "are they standing?".
+    const seatFree =
+      input.eitherSeat === true &&
+      STANDING_OR_SEATED.has(guideRead.group) &&
+      (!stillRead || stillRead.group === 'unknown' || STANDING_OR_SEATED.has(stillRead.group));
     return {
       guide: guideRead,
       still: stillRead,
-      mismatch: stillRead && !planned ? postureMismatch(guideRead, stillRead) : false,
-      unsure: !stillRead
-        ? false
-        : planned
-          ? !postureGroupsAgree(guideRead.group, stillRead.group)
-          : postureUnsure(guideRead, stillRead),
+      mismatch: stillRead && !planned && !seatFree ? postureMismatch(guideRead, stillRead) : false,
+      unsure:
+        !stillRead || seatFree
+          ? false
+          : planned
+            ? !postureGroupsAgree(guideRead.group, stillRead.group)
+            : postureUnsure(guideRead, stillRead),
       ...(planned ? { planned: true as const } : {}),
     };
   });
@@ -719,6 +727,21 @@ const WORD_POSTURES: ReadonlyArray<
   [/\b(?:sits|sitting|seated|perche[sd]|perching|straddl\w*)\b/i, 'sitting'],
   [/\b(?:stands|standing)\b/i, 'standing'],
 ];
+
+const STANDING_OR_SEATED: ReadonlySet<string> = new Set(['upright', 'seated']);
+
+/**
+ * A two-person toast is drawn standing, but fits "standing or across a table"
+ * (pose-everyday-figures.ts). On engines that drop the drawing nothing else asks for either:
+ * Fibo sat the pair at a rooftop table in 3 of 3 right stills, and all 3 were called misses
+ * (2026-11-30). Words that state a posture are still held to it.
+ */
+export function poseAllowsEitherSeat(
+  poseKey: string | null | undefined,
+  words: string | null | undefined
+): boolean {
+  return poseKey === 'toast:2' && !WORD_POSTURES.some(([re]) => re.test(words ?? ''));
+}
 
 function postureGroup(posture: string): string {
   return posture.startsWith('lying') ? 'lying' : posture;

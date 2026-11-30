@@ -5,7 +5,9 @@
  *   node --import tsx scripts/pose-bench/pose-targets.mts <gold-dir> --input <ComfyUI input>
  *
  * Reads <gold-dir>/gold.jsonl, writes <gold-dir>/targets.json (engine|key → pose key, people,
- * aspect). Each rebuilt guide is compared with the guide its stills were queued with, by file tag
+ * aspect). A row may carry its own `setting`, `camera` (the Camera row's pick) and `companions`;
+ * without a `setting` it is a report card cell (card-entry.ts), alone. `judged: false` marks a cell
+ * Day sends without its guide and so never pose-checks (planTakePoseGuide). Each rebuilt guide is compared with the guide its stills were queued with, by file tag
  * and pixel by pixel. Engines whose graphs drop the guide (Qwen-Image 2.1, Fibo 2.0) have none to
  * compare: they go through the same code, marked `checked: false`.
  */
@@ -17,6 +19,8 @@ import { DAY_WIDE_CANVAS } from '../../src/lib/day/still-plan';
 import type { DaySlotId } from '../../src/lib/day/planner';
 import { planDaySlotPose, plannedSlotPosture } from '../../src/lib/day/slot-pose';
 import { DEFAULT_POSE_GUIDE_STYLE, poseGuideStyleForModel } from '../../src/lib/pose/guide-prompt';
+import { planTakePoseGuide } from '../../src/lib/day/take-plan';
+import type { PoseCameraChoice } from '../../src/lib/pose/camera-shot';
 import { cardEntry } from './card-entry';
 
 type Gold = {
@@ -28,6 +32,9 @@ type Gold = {
   slotId: DaySlotId;
   cardBeat: string;
   guide: string | null;
+  setting?: string;
+  camera?: PoseCameraChoice | null;
+  companions?: boolean;
 };
 const dir = process.argv[2];
 const at = process.argv.indexOf('--input');
@@ -54,18 +61,22 @@ let same = 0;
 let tagOnly = 0;
 let unchecked = 0;
 for (const [id, cell] of cells) {
-  const { beat, setting } = cardEntry(cell.layout);
+  const { beat, setting } = cell.setting
+    ? { beat: cell.cardBeat, setting: cell.setting }
+    : cardEntry(cell.layout);
   if (beat !== cell.cardBeat) throw new Error(`${id}: the beat changed since its capture`);
+  const slot = {
+    id: cell.slotId,
+    poseLayout: cell.layout,
+    sceneHints: beat,
+    location: setting,
+    ...(cell.camera ? { poseCamera: cell.camera } : {}),
+  } as never;
   const plan = planDaySlotPose({
-    slot: {
-      id: cell.slotId,
-      poseLayout: cell.layout,
-      sceneHints: beat,
-      location: setting,
-    } as never,
+    slot,
     dayMood: cell.mood,
     intimateMix: 'solo',
-    allowCompanions: false,
+    allowCompanions: cell.companions === true,
     model: cell.engine,
   });
   const built = await buildDayPoseGuide(cell.slotId, plan.sceneText, cell.engine, {
@@ -106,6 +117,19 @@ for (const [id, cell] of cells) {
       bad.push(`${id}: ${tagOk ? 'same tag' : `${tag} ≠ ${cell.guide}`}, pixels off ${diff}`);
     }
   } else unchecked += 1;
+  // The bench's people: a woman, and with companions her boyfriend.
+  const unguided = planTakePoseGuide({
+    slot,
+    stillModel: cell.engine,
+    dayMood: cell.mood as never,
+    intimateEnabled: false,
+    intimateMix: 'solo',
+    allowCompanions: cell.companions === true,
+    skippedForIdentity: false,
+    wordsOnlyRedo: false,
+    partnerNoun: plan.headcount > 1 ? 'man' : null,
+    leadNoun: 'woman',
+  }).skip;
   targets[id] = {
     poseKey: built.poseKey,
     tag,
@@ -118,6 +142,7 @@ for (const [id, cell] of cells) {
       headcount: built.figureCount,
     }),
     checked: check === 'same',
+    ...(unguided ? { judged: false } : {}),
     check,
   };
 }
