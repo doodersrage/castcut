@@ -693,6 +693,91 @@ describe('browser-storage', () => {
       assert.equal(journaled().length, 0);
     });
 
+    // Two saves of one key, the second sent before the first has landed (the Short's Scenes, then
+    // its link, 3 ms apart). Each put waits to be settled, in the order they were sent.
+    async function twoSavesOfOneKey() {
+      currentAppDb = makeFakeAppDb();
+      const db = currentAppDb;
+      const puts: Array<{ land: () => void; fail: () => void }> = [];
+      db.kv.put = record =>
+        new Promise<void>((resolve, reject) => {
+          puts.push({
+            land: () => {
+              db.store.set(record.key, record.value);
+              resolve();
+            },
+            fail: () => reject(new Error('quota exceeded')),
+          });
+        });
+      const page = installFakeWindow();
+      installFakeTimers();
+      const mod = await import('./browser-storage');
+      mod.resetBrowserStorageCache();
+      await mod.initBrowserStorage();
+      const settle = () => new Promise(resolve => setImmediate(resolve));
+      for (const theme of ['first', 'second']) {
+        mod.writeBrowserValue('comfyui-settings-v4', { updatedAt: puts.length + 2, theme });
+        void mod.flushBrowserStorageNow();
+        await settle();
+      }
+      assert.equal(puts.length, 2);
+      const hide = () => {
+        for (const listener of page.listeners.pagehide ?? []) listener();
+      };
+      const journaled = () =>
+        [...page.localStorage._data.entries()]
+          .filter(([key]) => key.startsWith(mod.UNSAVED_JOURNAL_PREFIX))
+          .flatMap(([, value]) => JSON.parse(value).writes);
+      return { puts, settle, hide, journaled };
+    }
+    const SECOND = [{ key: 'comfyui-settings-v4', value: { updatedAt: 3, theme: 'second' } }];
+
+    it('an earlier save of the key landing leaves the later one to journal', async () => {
+      const { puts, settle, hide, journaled } = await twoSavesOfOneKey();
+      puts[0]!.land();
+      await settle();
+      hide();
+      assert.deepEqual(journaled(), SECOND);
+      puts[1]!.land();
+      await settle();
+      assert.deepEqual(journaled(), []);
+    });
+
+    it('an earlier save of the key landing keeps the journal of the later one', async () => {
+      const { puts, settle, hide, journaled } = await twoSavesOfOneKey();
+      hide();
+      assert.deepEqual(journaled(), SECOND);
+      puts[0]!.land();
+      await settle();
+      assert.deepEqual(journaled(), SECOND);
+      puts[1]!.land();
+      await settle();
+      assert.deepEqual(journaled(), []);
+    });
+
+    it('an earlier save of the key failing says nothing of the later one', async () => {
+      const { puts, settle, hide, journaled } = await twoSavesOfOneKey();
+      puts[0]!.fail();
+      await settle();
+      hide();
+      assert.deepEqual(journaled(), SECOND);
+      puts[1]!.land();
+      await settle();
+      assert.deepEqual(journaled(), []);
+      hide();
+      assert.deepEqual(journaled(), [], 'nothing left to journal');
+    });
+
+    it('the later save failing keeps it journaled', async () => {
+      const { puts, settle, hide, journaled } = await twoSavesOfOneKey();
+      hide();
+      puts[0]!.land();
+      await settle();
+      puts[1]!.fail();
+      await settle();
+      assert.deepEqual(journaled(), SECOND);
+    });
+
     it('nothing pending, nothing journaled', async () => {
       const { journal } = await pageThatHides(() => {});
       assert.equal(journal.length, 0);

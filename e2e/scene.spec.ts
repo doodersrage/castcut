@@ -3,7 +3,7 @@ import path from 'node:path';
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { ensureAuthenticated } from './helpers/auth';
-import { replaceGalleryIdb, seedSettingsCacheOnNextLoad } from './helpers/idb';
+import { editStoredTools, replaceGalleryIdb, seedSettingsCacheOnNextLoad } from './helpers/idb';
 import { closeDaySheets, openDaySlotSheet } from './helpers/day';
 import { gotoStable } from './helpers/navigation';
 import { dismissBlockingOverlays } from './helpers/overlays';
@@ -3377,33 +3377,12 @@ test('Short and its short stay in step: kept takes back, beats out', async ({ pa
   await expect(page.getByTestId('script-reading')).toBeVisible({ timeout: 60_000 });
 
   // On Scene, the night's Scene gets a take, kept (as a run would) — written with no app page open.
-  await page.goto('/manifest.json');
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve, reject) => {
-        const request = indexedDB.open('comfy-prompt-studio-v1');
-        request.onerror = () => reject(request.error);
-        request.onsuccess = () => {
-          const db = request.result;
-          const store = db.transaction('kv', 'readwrite').objectStore('kv');
-          const get = store.get('comfy-prompt-tool-settings-tools-v1');
-          get.onsuccess = () => {
-            const row = get.result;
-            const scenes = row.value.tools.scene.scenes as Array<Record<string, unknown>>;
-            const night = scenes.find(scene => scene.fromDaySlot === 'night')!;
-            night.takes = [{ id: 'night-take', promptId: 'night-take', imageUrl: '/icon.svg', at: Date.now() }];
-            night.keptTakeId = 'night-take';
-            row.value.updatedAt = Date.now();
-            const put = store.put(row);
-            put.onsuccess = () => {
-              db.close();
-              resolve();
-            };
-            put.onerror = () => reject(put.error);
-          };
-        };
-      })
-  );
+  await editStoredTools(page, tools => {
+    const scenes = tools.scene!.scenes as Array<Record<string, unknown>>;
+    const night = scenes.find(scene => scene.fromDaySlot === 'night')!;
+    night.takes = [{ id: 'night-take', promptId: 'night-take', imageUrl: '/icon.svg', at: Date.now() }];
+    night.keptTakeId = 'night-take';
+  });
 
   // Back on Short: the night shows that take, and the line says they're in step.
   await gotoStable(page, `/day?character=${CAST}`);
@@ -5130,33 +5109,12 @@ test('a Short moment edited on its Scene shows on the board', async ({ page }) =
   await expect(page.getByTestId('day-short-sync').first()).toContainText('stay in step', { timeout: 30_000 });
 
   // On Scene (written with no app page open): the morning's beat changed.
-  await page.goto('/manifest.json');
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve, reject) => {
-        const request = indexedDB.open('comfy-prompt-studio-v1');
-        request.onerror = () => reject(request.error);
-        request.onsuccess = () => {
-          const db = request.result;
-          const store = db.transaction('kv', 'readwrite').objectStore('kv');
-          const get = store.get('comfy-prompt-tool-settings-tools-v1');
-          get.onsuccess = () => {
-            const row = get.result;
-            const scenes = row.value.tools.scene.scenes as Array<Record<string, unknown>>;
-            const morning = scenes.find(scene => scene.fromDaySlot === 'morning')!;
-            morning.slot = { ...(morning.slot as object), sceneHints: 'reads the paper on the porch' };
-            morning.updatedAt = Date.now();
-            row.value.updatedAt = Date.now();
-            const put = store.put(row);
-            put.onsuccess = () => {
-              db.close();
-              resolve();
-            };
-            put.onerror = () => reject(put.error);
-          };
-        };
-      })
-  );
+  await editStoredTools(page, tools => {
+    const scenes = tools.scene!.scenes as Array<Record<string, unknown>>;
+    const morning = scenes.find(scene => scene.fromDaySlot === 'morning')!;
+    morning.slot = { ...(morning.slot as object), sceneHints: 'reads the paper on the porch' };
+    morning.updatedAt = Date.now();
+  });
   await gotoStable(page, `/day?character=${CAST}`);
   await dismissBlockingOverlays(page);
   await expect(page.getByTestId('day-progress-scene-morning').first()).toContainText('reads the paper', {

@@ -208,8 +208,8 @@ export function useStoryPoseCheck(
           ...(faceMatch ? { faceMatch } : {}),
           ...(realismVerdict ? { realism: { imageUrl, rating: realismVerdict.rating } } : {}),
         };
-        // Keep the scores on the take too, then show a clearly better earlier take (fewer
-        // misses, or a much closer pose) unless the player picked this one.
+        // Keep the scores on the take too, then show a clearly better earlier take
+        // (take-scoring.ts) unless the player picked this one.
         const checked = {
           ...latest,
           ...checks,
