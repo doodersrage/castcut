@@ -266,10 +266,11 @@ For a whole script — a half-hour episode is 200–350 shots — without clicki
 Under the limits, **Episode**:
 
 - **Keep the best take by its checks** — after each take and its checks (Auto-review, face match,
-  the outfit, the place), the run keeps the Scene's best take: one with no check missed, then the
-  best face and pose scores, then the newest. A pose or action miss is advisory: said on the kept
-  take and listed to check, never a reason to render it again (the pose check was right on fewer
-  than half the misses it found in review). Turn **Auto-review** on for
+  the outfit, the place), the run keeps the Scene's best take: one with no check missed, then
+  the fewest room or anatomy warnings, then the best face score, then the newest. A pose or action
+  miss is advisory: said on the kept take and listed to check, never a reason to render it again
+  or to keep another take (the pose check was right on fewer than half the misses it found in
+  review). Turn **Auto-review** on for
   it to judge more than the face and the pose; with no checks at all it keeps the newest take.
   Switching it on with the limits at their defaults fits them to the script: a take per Scene and
   its redos, up to a day.

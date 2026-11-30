@@ -10,6 +10,7 @@ import {
   takeCheckMisses,
   takeChecksSkipped,
 } from './episode-run';
+import { POSE_MISS_MAY_ACT } from '../pose/score';
 
 const take = (id: string, at: number, extra = {}) => ({ id, promptId: id, imageUrl: `/${id}.png`, at, ...extra });
 
@@ -30,9 +31,33 @@ describe('episode run: which take to keep', () => {
       d: { face: 1, pose: 1, at: 1 },
     };
     const scene = { takes: [take('a', 1), take('b', 2), take('c', 3), take('d', 4, { review: 'rejected' as const })] };
-    const pick = bestSceneTake(scene, id => checks[id] as never);
+    const pick = bestSceneTake(scene, id => checks[id] as never, true);
     assert.equal(pick?.take.id, 'c');
     assert.deepEqual(pick?.misses, []);
+    // Pose misses only advise: the better face is kept, and its pose miss still said.
+    const advised = bestSceneTake(scene, id => checks[id] as never);
+    assert.equal(advised?.take.id, 'b');
+    assert.deepEqual(advised?.misses, []);
+    assert.deepEqual(advised?.advisories, ['the pose may have missed']);
+  });
+
+  it('a pose or action miss, or a closer pose, never chooses the take', () => {
+    assert.equal(POSE_MISS_MAY_ACT, false, 'the app runs this way');
+    const keep = (a: object, b: object) =>
+      bestSceneTake({ takes: [take('a', 1), take('b', 2)] }, id => (id === 'a' ? a : b) as never);
+    const clean = { face: 0.6, pose: 0.95, at: 1 };
+    const missed = { face: 0.6, pose: 0.2, poseMiss: true, gestureMiss: 'holding the cup', at: 1 };
+    const pick = keep(clean, missed);
+    assert.equal(pick?.take.id, 'b', 'alike but for the pose and the action: the newest');
+    assert.deepEqual(pick?.advisories, [
+      'the pose may have missed',
+      'the action may be off (holding the cup)',
+    ]);
+    assert.equal(keep({ ...missed, face: 0.8 }, clean)?.take.id, 'a', 'the better face');
+    assert.equal(keep(missed, { ...clean, faceMiss: true })?.take.id, 'a', 'a face miss counts');
+    // The room and the anatomy still choose, before the face score.
+    assert.equal(keep(missed, { ...clean, face: 0.9, roomMiss: 'a bar' })?.take.id, 'a');
+    assert.equal(keep(missed, { ...clean, face: 0.9, anatomyMiss: true })?.take.id, 'a');
   });
 
   it('a pose or gesture miss is advisory: said, never a miss to try again for (Phase 4)', () => {
@@ -43,9 +68,11 @@ describe('episode run: which take to keep', () => {
       'the pose may have missed',
       'the action may be off (holding the cup)',
     ]);
-    // Between two takes otherwise alike, the one without the advisory is kept.
-    const pick = bestSceneTake({ takes: [take('a', 1), take('b', 2)] }, id =>
-      (id === 'b' ? checks : { face: 0.6, at: 1 }) as never
+    // When misses may act: of two takes otherwise alike, the one without the advisory is kept.
+    const pick = bestSceneTake(
+      { takes: [take('a', 1), take('b', 2)] },
+      id => (id === 'b' ? checks : { face: 0.6, at: 1 }) as never,
+      true
     );
     assert.deepEqual([pick?.take.id, pick?.misses, pick?.advisories], ['a', [], []]);
   });

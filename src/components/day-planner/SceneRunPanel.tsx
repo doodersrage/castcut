@@ -299,7 +299,7 @@ export default function SceneRunPanel({
           </legend>
           <label
             className="flex items-center gap-1"
-            title="After each take and its checks (Auto-review, face and pose), keep the best of the Scene's takes — the run doesn't wait for you"
+            title="After each take and its checks (Auto-review, the face, the outfit), keep the best of the Scene's takes — the run doesn't wait for you"
           >
             <input
               type="checkbox"
