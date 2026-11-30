@@ -476,7 +476,12 @@ function attachBrowserStorageFlushListeners(): void {
 export const UNSAVED_JOURNAL_PREFIX = 'castcut-unsaved-writes-v1:';
 /** A journal past this (a huge settings blob) keeps what fits; localStorage holds about 5 MB. */
 const UNSAVED_JOURNAL_MAX_CHARS = 1_500_000;
-const inFlightKeys = new Set<string>();
+/**
+ * Keys being written to IndexedDB, each with its latest write. Saves of one key overlap, and only
+ * the latest says it has landed: an earlier one landing left the last edit out of the journal.
+ */
+const inFlightKeys = new Map<string, number>();
+let lastPersist = 0;
 /** Keys whose last IndexedDB write failed (quota, say): journaled too, until a write lands. */
 const failedKeys = new Set<string>();
 let journalKey: string | null = null;
@@ -488,7 +493,7 @@ type UnsavedJournal = {
 };
 
 function journalUnsavedWrites(): void {
-  const keys = new Set([...dirtyKeys, ...inFlightKeys, ...failedKeys]);
+  const keys = new Set([...dirtyKeys, ...inFlightKeys.keys(), ...failedKeys]);
   if (keys.size === 0) {
     return;
   }
@@ -651,11 +656,16 @@ async function persistDirtyBrowserKeys(): Promise<void> {
   if (keys.length === 0) {
     return;
   }
+  lastPersist += 1;
+  const persist = lastPersist;
   for (const key of keys) {
-    inFlightKeys.add(key);
+    inFlightKeys.set(key, persist);
   }
   const saved = await Promise.all(keys.map(key => persistBrowserKey(key)));
   keys.forEach((key, index) => {
+    if (inFlightKeys.get(key) !== persist) {
+      return;
+    }
     inFlightKeys.delete(key);
     if (saved[index]) {
       failedKeys.delete(key);
