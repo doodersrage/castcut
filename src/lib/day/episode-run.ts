@@ -1,12 +1,14 @@
 /**
  * An episode run's choices (Part 19 G1): which of a Scene's takes to keep, from what the page's
  * checks recorded on each take's Gallery entry (pose, face, outfit, place, gesture, marks, a clip
- * that cuts away or has no sound). A take with no miss passes; among passing takes the best face
- * and pose scores win, then the newest. When none passes the least-bad is the one kept if the run
+ * that cuts away or has no sound). A take with no miss passes; among passing takes the fewest
+ * advisories that count (not pose or action while POSE_MISS_MAY_ACT is off), then the best face
+ * score, win, then the newest. When none passes the least-bad is the one kept if the run
  * runs out of redos — noted on the take and listed for review. Pure.
  */
 
 import type { GalleryPlayChecks } from '../gallery/comfyui-gallery-entry';
+import { POSE_MISS_MAY_ACT } from '../pose/score';
 import type { SavedScene, SceneTake } from './scenes';
 
 /**
@@ -94,12 +96,15 @@ export type EpisodeTakePick = {
 
 /**
  * The take to keep: never a rejected one; a take its outfit check passed, then one never looked
- * at, then an undressed one (takeIsBare); then fewest misses, then the higher face + pose score, then the newest. Null when the Scene
- * has no take to keep.
+ * at, then an undressed one (takeIsBare); then fewest misses, then fewest advisories, then the
+ * higher face score, then the newest. Pose and action advisories, and the pose score, count only
+ * with `missesMayAct`; they are said on the take either way. Null when the Scene has no take to
+ * keep.
  */
 export function bestSceneTake(
   scene: Pick<SavedScene, 'takes'>,
-  checksOf: (promptId: string) => GalleryPlayChecks | undefined
+  checksOf: (promptId: string) => GalleryPlayChecks | undefined,
+  missesMayAct = POSE_MISS_MAY_ACT
 ): EpisodeTakePick | null {
   // A preview (run-tier.ts) is the animatic's draft, never the Scene's kept take.
   const takes = scene.takes.filter(take => take.review !== 'rejected' && take.tier !== 'preview');
@@ -111,11 +116,16 @@ export function bestSceneTake(
         take,
         misses: [...takeCheckMisses(checks), ...takeChecksSkipped(checks, allChecks)],
         advisories: takeCheckAdvisories(checks),
+        counted: takeCheckAdvisories(
+          missesMayAct || !checks
+            ? checks
+            : { ...checks, poseMiss: undefined, gestureMiss: undefined }
+        ).length,
         checked: Boolean(checks),
         bare: takeIsBare(checks),
         // Dressed, then not looked at, then undressed.
         dress: takeIsBare(checks) ? 2 : checks && CHECK_KINDS[0]!.ran(checks) ? 0 : 1,
-        score: (checks?.face ?? 0) + (checks?.pose ?? 0),
+        score: (checks?.face ?? 0) + (missesMayAct ? (checks?.pose ?? 0) : 0),
         order,
       };
     })
@@ -123,7 +133,7 @@ export function bestSceneTake(
       (a, b) =>
         a.dress - b.dress ||
         a.misses.length - b.misses.length ||
-        a.advisories.length - b.advisories.length ||
+        a.counted - b.counted ||
         b.score - a.score ||
         b.take.at - a.take.at ||
         b.order - a.order
