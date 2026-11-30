@@ -287,9 +287,13 @@ export async function reloadGalleryFromDb(): Promise<void> {
   }
 }
 
+/**
+ * The old localStorage copy, without removed entries: it's read whenever the Gallery is empty, so
+ * removing the last picture listed it again.
+ */
 function readLegacyLocalStorageGallery(): ComfyGalleryEntry[] {
   const parsed = readBrowserValue<unknown>(COMFYUI_GALLERY_KEY);
-  return Array.isArray(parsed) ? (parsed as ComfyGalleryEntry[]) : [];
+  return Array.isArray(parsed) ? filterOutDeletedGalleryEntries(parsed as ComfyGalleryEntry[]) : [];
 }
 
 function writeLegacyLocalStorageGallery(entries: ComfyGalleryEntry[]): void {

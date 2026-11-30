@@ -44,7 +44,7 @@ import { capGalleryEntriesForLocalStorage } from './cap';
 import { loadCharacters, looksOf } from '../character/os';
 import { galleryEntryMatchesLook } from './look-filter';
 import { collectGalleryProtectedEntryIds, collectGalleryReferencedEntryIds } from './protected-ids';
-import { rememberGalleryDeletedIds } from './deleted-ids';
+import { filterOutDeletedGalleryEntries, rememberGalleryDeletedIds } from './deleted-ids';
 import { addToTrash, galleryEntryTrashItem } from './trash';
 import { galleryEntryCorpus } from '../search/embedding-rank';
 import {
@@ -294,9 +294,13 @@ export function resolveGalleryPageSize(pageSize: GalleryPageSize, totalItems: nu
 
 export const COMFYUI_GALLERY_VIEW_KEY = 'comfyui-gallery-view-v1';
 
+/**
+ * The old localStorage copy, without removed entries: it's read whenever the Gallery is empty, so
+ * removing the last picture listed it again.
+ */
 function readLegacyLocalStorageGallery(): ComfyGalleryEntry[] {
   const parsed = readBrowserValue<unknown>(COMFYUI_GALLERY_KEY);
-  return Array.isArray(parsed) ? (parsed as ComfyGalleryEntry[]) : [];
+  return Array.isArray(parsed) ? filterOutDeletedGalleryEntries(parsed as ComfyGalleryEntry[]) : [];
 }
 
 export function loadComfyGallery(): ComfyGalleryEntry[] {
