@@ -77,7 +77,7 @@ Optional fallback: repo secret `GHCR_TOKEN` (classic PAT with `write:packages`).
 
 ## README screenshots
 
-`docs/screenshots/*.png` (`film`, `day`, `phone-day`, `cast`, `story`, `pose-editor`) are retaken by a script rather than by hand. Start the app, then run:
+`docs/screenshots/*.png` (`film`, `day`, `phone-day`, `cast`, `story`, `phone-scene`, `cut`, `pose-editor`) are retaken by a script rather than by hand. Start the app, then run:
 
 ```bash
 npm run screenshots                                   # against http://127.0.0.1:47832

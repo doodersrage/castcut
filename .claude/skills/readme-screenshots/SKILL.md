@@ -6,7 +6,7 @@ description: Retake Castcut's README/docs screenshots, or take any UI screenshot
 # Screenshots and UI probes
 
 `npm run screenshots` (`scripts/screenshots.mts`) retakes `docs/screenshots/*.png`: `film`,
-`day`, `phone-day`, `cast`, `story` and `pose-editor`. It seeds a demo install (the Cast "Nora",
+`day`, `phone-day`, `cast`, `story`, `phone-scene`, `cut` and `pose-editor`. It seeds a demo install (the Cast "Nora",
 a four-slot Day, a three-scene Story) from `public/samples/`, so no renders are needed.
 
 ```bash
