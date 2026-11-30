@@ -43,6 +43,32 @@ const SECOND_PERSON_RE = new RegExp(
   'i'
 );
 
+/** Relations: whoever "her boyfriend" or "a friend" is, it isn't the lead. */
+const RELATION_NOUNS =
+  '(?:stranger|friend|brother|sister|mother|father|mom|dad|partner|lover|boyfriend|girlfriend|husband|wife|neighbou?r|companion|colleague|co-?worker|boss|grand(?:mother|father|ma|pa)|aunt|uncle|cousin|son|daughter)';
+
+/**
+ * Someone's body part: "her boyfriend's shoulder", "another woman's hand". Not their things ("her
+ * boyfriend's jacket"), nor a thing named after a part ("her friend's back porch", "hand
+ * luggage"). Not "the woman's hand" or "a man's hand": Story calls the lead that.
+ */
+const THEIR_BODY_PART = `(?:(?:her|his|their|another)\\s+(?:[a-z-]+\\s+){0,2}${PERSON_NOUNS}|(?:a|an|the|one)\\s+(?:[a-z-]+\\s+){0,2}${RELATION_NOUNS})[’']s\\s+(?:(?:left|right|upper|lower|bare|broad|strong)\\s+)?(?:shoulders?|hands?|arms?|chest|waist|laps?|knees?|neck|back|cheek|face|head)\\b(?!-|\\s+(?:of\\s+drawers|bags?|luggage|towels?|cream|mirror|chairs?|rests?|bands?|warmers?|porch|yard|gardens?|door|seats?|rooms?|pack|office|scar(?:f|ves)|phones?|mask|brace|pads?|pillows?|tattoos?))`;
+
+/**
+ * Contact with someone's body: they must be in the picture, though the possessive alone isn't a
+ * person here ("the man's coat"). "Head on her boyfriend's shoulder", "holds her boyfriend's
+ * hand" and "sits on her boyfriend's lap" were planned as her alone (2026-11-30).
+ */
+const CONTACT_RE = new RegExp(
+  `\\b(?:(?:hold|grab|grip|touch|clutch|clasp|squeeze|take|stroke|kiss)(?:e?s)?|holding|grabbing|gripping|touching|clutching|clasping|squeezing|taking|stroking|kissing)\\s+(?:on\\s*to\\s+)?${THEIR_BODY_PART}` +
+    `|\\b(?:head|cheek|chin|face|hands?|arms?|legs?|feet|lean(?:s|ing)?|rest(?:s|ing)?|sit(?:s|ting)?|seated|l(?:ies|ying)|sleep(?:s|ing)?|perche[sd]|perching|nestle[sd]?|nestling|snuggle[sd]?|snuggling)(?:\\s+[a-z-]+){0,3}?\\s+(?:on|onto|against|around|over|across|in|into)\\s+${THEIR_BODY_PART}`,
+  'i'
+);
+
+/** Contact that isn't happening in the picture: a photo, a memory, a wish, or "not …". */
+const UNREAL_CONTACT_RE =
+  /\b(?:(?:photos?|photographs?|pictures?|paintings?|drawings?|sketch(?:es)?|portraits?|posters?|videos?|statues?|memor(?:y|ies)|dreams?) (?:of|showing|with)|remember(?:s|ing)?|imagin(?:es|ing)|dream(?:s|ing) (?:of|about)|think(?:s|ing) (?:of|about)|miss(?:es|ing)|wish(?:es|ing)?|long(?:s|ing) (?:for|to)|not|never|without|no longer)\b[^.,;!?]*/gi;
+
 /** The scene says she is alone. */
 const ALONE_RE =
   /\b(?:alone|by (?:her|him|them)sel(?:f|ves)|on (?:her|his) own|no one else|nobody else|empty (?:room|street|station|platform|carriage))\b/i;
@@ -64,7 +90,10 @@ export function storySceneNamesSecondPerson(text: string | null | undefined): bo
   if (countPoseGuidePeople(scene, { sexVocabulary: false }) >= 2) return false;
   const present = scene.replace(ABSENT_PERSON_RE, ' ');
   return (
-    SECOND_PERSON_RE.test(present) || ROLE_ACTING_RE.test(present) || ROLE_PLACED_RE.test(present)
+    SECOND_PERSON_RE.test(present) ||
+    ROLE_ACTING_RE.test(present) ||
+    ROLE_PLACED_RE.test(present) ||
+    CONTACT_RE.test(present.replace(UNREAL_CONTACT_RE, ' '))
   );
 }
 

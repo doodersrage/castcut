@@ -60,6 +60,28 @@ describe('Day beat headcount', () => {
     }
   });
 
+  it('plans the person whose shoulder, hand or lap she touches, only with companions on', () => {
+    const headcount = (sceneHints: string, dayMood: string, allowCompanions: boolean) =>
+      planDaySlotPose({
+        slot: { id: 'morning', sceneHints, location: 'a park bench by a pond' },
+        dayMood,
+        intimateMix: 'solo',
+        allowCompanions,
+        model: 'qwen-image-edit-2511',
+      }).headcount;
+    for (const beat of [
+      "sits on a bench with her head on her boyfriend's shoulder",
+      "holds her boyfriend's hand",
+      "sits on her boyfriend's lap",
+    ]) {
+      for (const mood of ['everyday', 'sport', 'suggestive', 'vacation']) {
+        assert.equal(headcount(beat, mood, true), 2, `${mood}: ${beat}`);
+        assert.equal(headcount(beat, mood, false), 1, `${mood}, alone: ${beat}`);
+      }
+    }
+    assert.equal(headcount("wears her boyfriend's jacket on the pier", 'everyday', true), 1);
+  });
+
   it('adds nobody for a Setting or a sex verb on a clothed beat with companions on', () => {
     const headcount = (beat: string, location: string, dayMood: string) =>
       planDaySlotPose({
