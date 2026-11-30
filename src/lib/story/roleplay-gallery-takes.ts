@@ -11,6 +11,7 @@ import {
   MAX_ROLEPLAY_STILL_TAKES,
   MAX_ROLEPLAY_CLIP_TAKES,
 } from './roleplay';
+import { POSE_MISS_MAY_ACT } from '../pose/score';
 import { betterTakeIndex, type TakeThresholds } from '../queue/take-scoring';
 import { REALISM_COMPUTER_MADE_AT_OR_BELOW } from '../still/realism';
 
@@ -267,12 +268,13 @@ export function pinRoleplayStillTakePatch(
 }
 
 /**
- * After a take's checks land: switch to a clearly better earlier take (fewer pose / face
- * misses, or a much better pose match), unless the player picked the shown take. Null = keep.
+ * After a take's checks land: switch to a clearly better earlier take (fewer misses — see
+ * take-scoring.ts for what counts), unless the player picked the shown take. Null = keep.
  */
 export function autoPickRoleplayStillTakePatch(
   beat: RoleplayStoryBeat,
-  thresholds: TakeThresholds
+  thresholds: TakeThresholds,
+  missesMayAct = POSE_MISS_MAY_ACT
 ): Partial<RoleplayStoryBeat> | null {
   if (beat.stillTakePinned) {
     return null;
@@ -283,17 +285,21 @@ export function autoPickRoleplayStillTakePatch(
   }
   const best = betterTakeIndex(
     takes.map(take => ({
+      pose: take.poseMatch?.score,
       // An extra person (a clone of the lead, a stranger) or a computer-made look is a miss
       // whatever the angles scored.
-      pose:
+      wrong:
         (take.poseMatch?.extraPeople ?? 0) > 0 ||
         (take.realism && take.realism.rating <= REALISM_COMPUTER_MADE_AT_OR_BELOW)
-          ? 0
-          : take.poseMatch?.score,
+          ? true
+          : take.poseMatch
+            ? false
+            : undefined,
       face: take.faceMatch?.similarity,
     })),
     roleplayStillTakeIndex(beat),
-    thresholds
+    thresholds,
+    missesMayAct
   );
   if (best === null) {
     return null;

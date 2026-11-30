@@ -25,6 +25,7 @@ import {
   describePoseMatch,
   POSE_LIBRARY_MIN_SCORE,
   POSE_MISMATCH_NUDGE,
+  POSE_MISS_MAY_ACT,
   limbMissWords,
   posturePairWords,
   guidePostureContradictsWords,
@@ -478,8 +479,8 @@ export function useDaySlotQualityGate(
           },
         ].slice(-6);
         attemptsRef.current[target.id] = attempts;
-        // Out of rerolls: if an earlier attempt was clearly better (fewer pose / face misses
-        // or a much closer pose, and no worse a review), put it back instead of the last one.
+        // Out of rerolls: if an earlier attempt was clearly better (take-scoring.ts: fewer misses
+        // that count, and no worse a review), put it back instead of the last one.
         const restoreIndex =
           decision.action === 'flag'
             ? betterTakeIndex(
@@ -524,9 +525,12 @@ export function useDaySlotQualityGate(
         } else if (decision.action === 'flag' && restored) {
           const pct = (value: number | null | undefined) =>
             value == null ? '—' : `${Math.round(value * 100)}%`;
+          const [check, was, now] = POSE_MISS_MAY_ACT
+            ? ['pose', restored.scores.pose, poseMatch?.score]
+            : ['face', restored.scores.face, faceMatch];
           setQualityStatus(
-            `${target.label}: kept an earlier take — pose match ${pct(restored.scores.pose)} vs ${pct(
-              poseMatch?.score
+            `${target.label}: kept an earlier take — ${check} match ${pct(was)} vs ${pct(
+              now
             )} on the last try.${
               shownDecision.action === 'flag'
                 ? ` Still worth a look: ${shownDecision.reasons.join(', ')}.`
