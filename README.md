@@ -10,6 +10,14 @@ Formerly shipped as Prompt Studio / `llm-prompt-studio`. Package and GitHub repo
 
 **Make a character, give her a day, cut the film — locally, with ComfyUI.** One consistent person across every still and clip.
 
+## About
+
+Castcut is a free, open-source filmmaking workbench that runs on your own computer, with [ComfyUI](https://github.com/comfyanonymous/ComfyUI) making the pictures and clips. Create a character once, and Castcut keeps their face, look and voice through the whole film: plan a Short or write a script, direct each shot, keep the best takes, then cut, subtitle and finish the film in the same app.
+
+- **Local-first** — your projects and media stay on your machine or your own server, unless you set it up to use an outside service.
+- **Made for films, not single pictures** — characters, places, scripts, takes and the edit are kept together.
+- **You decide** — checks point out likely problems, and you can switch takes yourself. Licensing for what you make is up to you: check the licenses of the models you use.
+
 ### How it works
 
 1. **Cast** — create a character once: a face plate, traits, a voice, her home and workplace.
@@ -28,7 +36,7 @@ Formerly shipped as Prompt Studio / `llm-prompt-studio`. Package and GitHub repo
 
 **Consistency:** one face (the Cast plate), one dressed plate per outfit, and the Cast's own places — set a photo of a real room and stills set there are built around it.
 
-**Poses and camera:** a 3D pose editor (drag a hand or foot, start from Stand / Sit / Kneel / Lie down / Walk, or a real pose read from a photo) and one Camera row — height, direction, shot, lens — on every Day slot, Story beat and Scene. A pose check redoes a still that missed the pose.
+**Poses and camera:** a 3D pose editor (drag a hand or foot, start from Stand / Sit / Kneel / Lie down / Walk, or a real pose read from a photo) and one Camera row — height, direction, shot, lens — on every Short moment, Story beat and Scene. A pose check flags stills that may have missed the pose, for you to look at.
 
 **Docs:** [doodersrage.github.io/castcut](https://doodersrage.github.io/castcut/) — [Install](https://doodersrage.github.io/castcut/install/) · [Your first film](https://doodersrage.github.io/castcut/first-film/) · [Models](https://doodersrage.github.io/castcut/models/) · [Finishing tools](https://doodersrage.github.io/castcut/finishing-tools/)
 
@@ -40,19 +48,19 @@ On Linux, prefer the **`.deb`** (system WebKit, snappier UI) — details in [doc
 
 | | |
 | --- | --- |
-| ![Film: the film so far, its Cast lead and the steps](docs/screenshots/film.png) | ![Day: four stills of one character from morning to night, ready to cut](docs/screenshots/day.png) |
-| **Film** — your film so far, its lead, and the steps: Cast → Outfit → Short → Cut. | **Short** — one character from morning to night, stills in a reel, then **Cut film**. |
-| ![Story: a reel of scenes picked one at a time](docs/screenshots/story.png) | ![Cut: Day and Story mixed into one cut, with the monitor and options](docs/screenshots/cut.png) |
+| ![Film: the film so far, its Cast lead and the steps](docs/screenshots/film.png) | ![Short: four stills of one character from morning to night, ready to cut](docs/screenshots/day.png) |
+| **Film** — your film so far, its lead, and the steps: Cast → Outfit → Short → Cut. | **Short** — one character from morning to night, its moments as cards, then **Open Cut**. |
+| ![Story: a reel of scenes picked one at a time](docs/screenshots/story.png) | ![Cut: Short and Story mixed into one cut, with the monitor and options](docs/screenshots/cut.png) |
 | **Story** — pick what happens next; each scene becomes a still (and a clip). | **Cut** — mix Short, Story and Scenes; watch it, set the shape, music and titles, then cut. |
 | ![Cast page: the Bible tab's Appearance traits for one character](docs/screenshots/cast.png) | ![3D pose editor: a figure over the Cast's picture, with the Camera panel](docs/screenshots/pose-editor.png) |
 | **Cast** — the Bible tab's Appearance: sex, ethnicity, age, height, body and hair, used in every picture. | **3D pose editor** — drag a hand or foot, start from a quick pose, set the camera. |
 
 <p align="center">
-  <img src="docs/screenshots/phone-day.png" alt="Day on a phone: the same stills and Cut film" width="260">
+  <img src="docs/screenshots/phone-day.png" alt="Short on a phone: the same stills, ready to cut" width="260">
   &nbsp;&nbsp;
   <img src="docs/screenshots/phone-scene.png" alt="Scene on a phone: the kept take on the card and a strip of takes" width="260">
 </p>
-<p align="center"><b>Mobile Studio</b> (<code>/m</code>) — the same film loop on a phone: Day, and a Scene with its takes.</p>
+<p align="center"><b>Mobile Studio</b> (<code>/m</code>) — the same film loop on a phone: Short, and a Scene with its takes.</p>
 
 ## Quick start
 
@@ -97,7 +105,7 @@ The classic prompt and image tools (Generate, Format, Pet, Fantasy, Topics, Vari
 
 | Job | Engines |
 | --- | --- |
-| **Stills** | Qwen-Image 2.1 Turbo (the default for Cast, Scene and Day stills when installed — about 3× faster than Edit 2511), Qwen-Image-2512 / Qwen-Image-Edit 2511 (the fallback when 2.1 isn't installed), Qwen-Image 2.1 Noct-Q / Noct-Q Fast, Qwen Rapid AIO (SFW / NSFW), Bria Fibo 2.0 Edit Turbo, FLUX.2 Klein |
+| **Stills** | Qwen-Image 2.1 Turbo (the default for Cast, Scene and Short stills when installed — about 3× faster than Edit 2511), Qwen-Image-2512 / Qwen-Image-Edit 2511 (the fallback when 2.1 isn't installed), Qwen-Image 2.1 Noct-Q / Noct-Q Fast, Qwen Rapid AIO (SFW / NSFW), Bria Fibo 2.0 Edit Turbo, FLUX.2 Klein |
 | **Clips** | LTX-2.5 (talking clips, sound), MiniMax-H3 (longer clips, two people), WAN 2.2 Rapid AIO, Wan 2.1 Phantom (a new shot with a Cast member) |
 | **Finishing** | SeedVR2, RIFE, WAN 2.2 T2V low-noise 14B, Wan Animate 2 (Copy moves, the Director), Wan-Dancer, InfiniteTalk, Qwen-Edit Relight, WAN 2.2 Fun VACE (Restyle, Remove or replace), WAN-Move (Motion brush) |
 | **Music & sound** | ACE-Step 1.5 (scores, music by scene), LTX-2.5 (Make a sound) |
@@ -135,4 +143,4 @@ left for someone to dig out of the branch history.
 
 ## License
 
-[MIT](./LICENSE) © 2026 Robert McDowell. Third-party model weights you download (e.g. via Hugging Face) remain under their own licenses. Day and Story's real-world reference poses are skeletons only — read from openly licensed photos (CC0, public domain, CC BY, CC BY-SA), projected from the CMU Graphics Lab Motion Capture Database, or mapped from the COCO 2017 person keypoint annotations; no photo ships with the app. See [the pose reference credits](docs/pose-reference-credits.md); the harvesters are in [scripts/pose-refs](scripts/pose-refs/README.md). The 3D pose editor's bodies are Blender Studio's *Human Base Meshes* (CC0), rigged for Castcut — see [public/pose-3d/LICENSE.md](public/pose-3d/LICENSE.md).
+[MIT](./LICENSE) © 2026 Robert McDowell. Third-party model weights you download (e.g. via Hugging Face) remain under their own licenses. Short and Story's real-world reference poses are skeletons only — read from openly licensed photos (CC0, public domain, CC BY, CC BY-SA), projected from the CMU Graphics Lab Motion Capture Database, or mapped from the COCO 2017 person keypoint annotations; no photo ships with the app. See [the pose reference credits](docs/pose-reference-credits.md); the harvesters are in [scripts/pose-refs](scripts/pose-refs/README.md). The 3D pose editor's bodies are Blender Studio's *Human Base Meshes* (CC0), rigged for Castcut — see [public/pose-3d/LICENSE.md](public/pose-3d/LICENSE.md).
