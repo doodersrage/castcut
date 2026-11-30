@@ -18,6 +18,9 @@
  *            `<pose>~<camera>` — pose a Day pose id (stand, sit, walk, look_back, arms_up …),
  *            camera one of CAMERA_PICKS below (low, high, three_quarter, back, waist, closeup,
  *            auto). The camera bench (camera-bench.sh).
+ *   card   — the pose report card's cells (below). --beats, --settings and --cameras change a
+ *            layout's beat, place and Camera row pick; --companions allows a second person, the
+ *            same stored invented partner duo mode uses (clothed couples).
  *   duo    — Intimate Day, duo mix: each id is a two-person sex layout (DUO_BEATS below), played
  *            with a stored invented partner face (DUO_PARTNER_FACE, already in ComfyUI's input).
  *            The intimate duo bench (placement of the two bodies).
@@ -66,6 +69,10 @@ const extraShared = JSON.parse(arg('--shared', '{}')!) as Record<string, unknown
 const beatsFor = JSON.parse(arg('--beats', '{}')!) as Record<string, string>;
 /** Card mode: other settings for some layouts, so two versions of the code play one place. */
 const settingsFor = JSON.parse(arg('--settings', '{}')!) as Record<string, string>;
+/** Card mode: a Camera row pick for some layouts ({"stairs": {"direction": "back"}}). */
+const camerasFor = JSON.parse(arg('--cameras', '{}')!) as Record<string, Record<string, string>>;
+/** Card mode: companions allowed, with the bench's stored invented partner (clothed couples). */
+const companions = mode === 'card' && process.argv.includes('--companions');
 const cardEntry = (layout: string) => {
   const entry = entryOf(layout);
   return {
@@ -246,6 +253,7 @@ const slots = ids.map((id, index) => {
     slot.sceneHints = entry.beat;
     slot.sceneHintsTyped = entry.beat;
     slot.location = entry.setting;
+    if (camerasFor[id]) slot.poseCamera = camerasFor[id];
   }
   if (mode === 'camera') {
     const [pose, camera] = id.split('~');
@@ -282,8 +290,8 @@ const dayTool = {
   dayLength: length,
   dayMood: mode === 'duo' ? 'intimate' : mode === 'card' ? cardMood : 'everyday',
   intimateMix: mode === 'duo' ? 'duo' : 'solo',
-  allowCompanions: false,
-  ...(mode === 'duo'
+  allowCompanions: companions,
+  ...(mode === 'duo' || companions
     ? {
         partnerCharacterId: 'new:man',
         partnerStandIn: {
