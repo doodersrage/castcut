@@ -262,7 +262,8 @@ test('Director: a move from your own video becomes a beat and renders with the r
 
   await d('render').click();
   await expect(page.getByTestId('day-director')).toBeHidden({ timeout: 60_000 });
-  expect(body).toContain('AVI ');
+  // The panel closes as the upload starts: wait for the upload itself.
+  await expect.poll(() => body, { timeout: 30_000 }).toContain('AVI ');
   expect(body).toContain('moves as the person in her reference video does, then turns around');
 });
 
@@ -329,7 +330,8 @@ test('Director: continues a finished clip from its last frame, filmed at 24 fps'
   await d('beat-2-remove').click();
   await d('render').click();
   await expect(page.getByTestId('day-director')).toBeHidden({ timeout: 60_000 });
-  expect(body).toContain('name="continueClip"');
+  // The panel closes as the upload starts: wait for the upload itself.
+  await expect.poll(() => body, { timeout: 30_000 }).toContain('name="continueClip"');
   expect(body).toContain('/e2e-clip.mp4');
   // The driving video at 24 fps (the AVI's microseconds per frame).
   const perFrame = Math.round(1e6 / 24);
