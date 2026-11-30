@@ -58,6 +58,57 @@ export async function putAppKv(page: Page, entries: Record<string, unknown>): Pr
 }
 
 /**
+ * Changes the stored tool settings as another page would, with no app page open: leaves for a
+ * static file, then edits the tools row. A write the page left unfinished is in its unsaved-writes
+ * journal (src/lib/storage/browser-storage.ts), which the app replays before it changes anything.
+ * An edit of the older row, stamped now, beat that journal: the Short's new link was dropped and
+ * the board made a second Short. So a newer journaled row is the one edited. `edit` runs in the
+ * page: it can use nothing from outside itself.
+ */
+export async function editStoredTools(
+  page: Page,
+  edit: (tools: Record<string, Record<string, unknown>>) => void
+): Promise<void> {
+  await page.goto('/manifest.json');
+  await page.evaluate(async source => {
+    const key = 'comfy-prompt-tool-settings-tools-v1';
+    type Tools = { updatedAt?: number; tools: Record<string, Record<string, unknown>> };
+    const journaled: Tools[] = [];
+    for (const name of Object.keys(localStorage)) {
+      if (!name.startsWith('castcut-unsaved-writes-v1:')) continue;
+      const journal = JSON.parse(localStorage.getItem(name) ?? '{}') as {
+        writes?: Array<{ key: string; value?: Tools }>;
+      };
+      for (const write of journal.writes ?? [])
+        if (write.key === key && write.value) journaled.push(write.value);
+    }
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open('comfy-prompt-studio-v1');
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        const tx = db.transaction('kv', 'readwrite');
+        const store = tx.objectStore('kv');
+        const get = store.get(key);
+        get.onsuccess = () => {
+          const value = [get.result.value as Tools, ...journaled].reduce((newest, entry) =>
+            (entry.updatedAt ?? 0) > (newest.updatedAt ?? 0) ? entry : newest
+          );
+          (new Function(`return (${source})`)() as (tools: Tools['tools']) => void)(value.tools);
+          value.updatedAt = Date.now();
+          store.put({ key, value });
+        };
+        tx.oncomplete = () => {
+          db.close();
+          resolve();
+        };
+        tx.onerror = tx.onabort = () => reject(tx.error ?? new Error('tools edit failed'));
+      };
+    });
+  }, edit.toString());
+}
+
+/**
  * Seed settings after auth. Tool slices live in the tools sidecar — writing only
  * `comfy-prompt-tool-settings-v1.tools` loses to an empty IDB sidecar on hydrate.
  */
