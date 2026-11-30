@@ -131,6 +131,60 @@ describe('gesture questions from the beat', () => {
     );
   });
 
+  it('asks for the arm across the chest, not overhead, for a cross-body stretch', () => {
+    const asked = gestureQuestions({
+      beat: 'stretches before a run, one arm pulled across the chest',
+      layout: 'stretch_cross:1',
+    });
+    assert.deepEqual(
+      asked.map(question => question.text),
+      ['Is one of her arms pulled across her chest?']
+    );
+    assert.deepEqual(
+      gestureQuestions({
+        beat: 'stretches at the barre, one arm overhead',
+        layout: 'stretch_one:1',
+      }).map(question => question.text),
+      ['Is one of her arms raised above her head?']
+    );
+    assert.deepEqual(
+      gestureQuestions({ beat: '', layout: 'stretch:1' }).map(question => question.id),
+      ['arms-up']
+    );
+    assert.deepEqual(
+      gestureQuestions({ beat: 'crosses her arms across her chest' }).map(question => question.id),
+      ['cross-arms']
+    );
+  });
+
+  it('does not take a direction in the beat for an action', () => {
+    const ids = (beat: string, layout = '') =>
+      gestureQuestions({ beat, layout }).map(question => question.id);
+    // Where she looks or faces, not a camera in her hands.
+    assert.deepEqual(ids('stands tall, full figure, looking at the camera'), []);
+    assert.deepEqual(ids('stands with hands on hips, facing the camera'), ['hands-hips']);
+    assert.deepEqual(ids('smiles into camera'), []);
+    assert.deepEqual(ids('holds a camera up to one eye'), ['camera']);
+    assert.deepEqual(ids('adjusts her camera by the river'), ['camera']);
+    assert.deepEqual(ids('looks down at the camera in her hands'), ['camera']);
+    assert.deepEqual(ids('photographing the harbour'), ['camera']);
+    // Which way a limb goes, not pointing something out.
+    assert.deepEqual(
+      ids('tennis serve: racket arm reaching straight up overhead, other arm pointing up, back arched'),
+      []
+    );
+    assert.deepEqual(ids('throwing arm cocked back, other arm pointing forward'), []);
+    assert.deepEqual(ids('one arm pointing at the map'), ['point']);
+    assert.deepEqual(ids('arm pointing up at the stars'), ['point']);
+    assert.deepEqual(ids('one arm extended straight out pointing into the distance'), ['point']);
+    assert.deepEqual(ids('points up the hill'), ['point']);
+    // Out to the sides isn't up.
+    assert.deepEqual(ids('holds warrior two on her yoga mat, arms stretched wide'), []);
+    assert.deepEqual(ids('stretches her arms out to the sides'), []);
+    assert.deepEqual(ids('stretches her arms after the run'), ['arms-up']);
+    assert.deepEqual(ids('wakes with arms stretched overhead'), ['arms-up']);
+  });
+
   it('asks about cooking and pointing in words the model can check', () => {
     assert.match(
       gestureQuestions({ beat: 'flipping pancakes at the stove, spatula mid-air' })[0]!.text,
@@ -484,5 +538,65 @@ describe('a two-shot read as the lead’s', () => {
   it('leaves a text without the two-shot opening as it is', () => {
     const solo = 'Lena wipes a counter. Rob leans in the doorway, arms crossed.';
     assert.equal(leadsOwnText(solo), solo);
+  });
+});
+
+describe('drawn pose questions (2026-11-29)', () => {
+  const ask = async (beat: string, layout: string, lead?: 'man') =>
+    (await import('./gesture')).gestureQuestions({ beat, layout, lead });
+
+  it('asks what a drawn pose shows when the beat names no action', async () => {
+    assert.deepEqual(
+      (await ask('tying a lace, one foot on the bench', 'foot_up:1')).map(q => q.text),
+      ['Is one of her feet resting on a step, bench or ledge?']
+    );
+    assert.deepEqual(
+      (await ask('clearing a hurdle at the track', 'sport_hurdle:1', 'man')).map(q => q.text),
+      ['Is he jumping over a hurdle?']
+    );
+    assert.deepEqual(await ask('walks up the steps of a brownstone', 'stairs:1'), []);
+    assert.deepEqual(await ask('standing by the window', 'stand:1'), []);
+    assert.deepEqual(await ask('standing by the window', 'constructor'), []);
+  });
+
+  it('keeps the beat’s own question when it is the drawn one, and two at most', async () => {
+    assert.deepEqual(
+      (await ask('waving hello across the plaza', 'wave:1')).map(q => q.id),
+      ['wave']
+    );
+    assert.deepEqual(
+      (await ask('one arm raised high with an open palm', 'wave:1')).map(q => q.id),
+      ['pose-wave']
+    );
+    assert.deepEqual(
+      (await ask('jumps, pointing at the sky, phone in hand', 'jump:1')).map(q => q.id),
+      ['pose-jump', 'point']
+    );
+  });
+});
+
+describe('the cross-chest stretch question (2026-11-29)', () => {
+  it('asks about the stretch, not any arm across the body', async () => {
+    const { gestureQuestions } = await import('./gesture');
+    const ids = (beat: string, layout?: string) =>
+      gestureQuestions({ beat, layout }).map(question => question.id);
+    for (const beat of [
+      'stretches before a run, one arm pulled across the chest',
+      'stretching by the track, her left arm across her chest',
+      'one arm held straight across the chest, the other hand pulling it in at the elbow',
+      'one straight arm pulled across the chest',
+      'one arm stretched straight out across the chest, the other hand pulling it in at the elbow',
+      'a cross-body stretch by the track',
+    ]) {
+      assert.deepEqual(ids(beat, 'stretch_cross:1'), ['cross-stretch'], beat);
+    }
+    assert.deepEqual(
+      ids(
+        'forehand: racket arm swung across the body at waist height, torso rotated, knees bent',
+        'sport_forehand:1'
+      ),
+      []
+    );
+    assert.deepEqual(ids('standing by the window in a sheet, an arm across her chest'), []);
   });
 });

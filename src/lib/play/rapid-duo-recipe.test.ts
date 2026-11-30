@@ -1098,3 +1098,29 @@ describe('a two-person moment away from the bed that names no furniture', () => 
     );
   });
 });
+
+describe('the arms of a solo stretch (2026-11-29)', () => {
+  const CROSS = 'stretches before a run, one arm pulled across the chest';
+
+  it('says the arms the Suggestive beat writes', () => {
+    const recipe = (beat: string) => buildRapidSuggestiveRecipe({ beat, poseGuide: true })!;
+    assert.match(recipe(CROSS), /one arm stretched straight out across the chest/);
+    assert.doesNotMatch(recipe(CROSS), /overhead/);
+    assert.match(recipe('stretching both arms overhead by the window'), /both arms overhead/);
+    assert.match(recipe('stretching by the window, one arm overhead'), /stretching.*one arm overhead/);
+    // Unsaid: as it was.
+    assert.match(recipe('stretching by the window in a slip'), /one arm overhead, hip cocked/);
+  });
+
+  it('says the arms the Vacation beat writes', () => {
+    const recipe = (beat: string) => buildRapidVacationRecipe({ beat, poseGuide: true })!;
+    assert.match(recipe(`STRETCHING on the sand, one arm pulled across her chest`), /one arm stretched straight out across the chest/);
+    assert.doesNotMatch(recipe(`STRETCHING on the sand, one arm pulled across her chest`), /overhead/);
+    assert.match(recipe('STRETCHING on the sand, one arm overhead'), /She stands stretching, one arm overhead/);
+    // The wording the 2.1 rewrites look for stays as it was.
+    assert.match(
+      recipe('STRETCHING on the sand at sunrise'),
+      /She stands stretching both arms overhead, weight on one leg\./
+    );
+  });
+});

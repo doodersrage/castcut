@@ -190,7 +190,8 @@ export type DayToolCache = {
    * Opt-in, off by default: a pose miss (the pose check above, or Auto-review's) is redone once.
    * Without it the miss is advisory — recorded on the take, shown in Needs a look, never redone:
    * on the reviewed T5 set the pose check was right on 18 of 40 findings (44%), under
-   * FINISHING_PLAN Phase 4's 70% bar for a check that rerolls (2026-11-14).
+   * FINISHING_PLAN Phase 4's 70% bar for a check that rerolls (2026-11-14). Kept as saved but not
+   * acted on while POSE_MISS_MAY_ACT (pose/score.ts) is off.
    */
   poseMissRedo?: boolean;
   /**

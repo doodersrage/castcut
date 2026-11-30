@@ -20,7 +20,13 @@ import {
   isDayHardPose,
 } from '@/lib/day/best-of-two';
 import { dayTwoTakesJudged, dayTwoTakesPending } from '@/lib/day/two-takes';
-import { DEFAULT_MIN_POSE_MATCH, scorePoseMatch, isCustomPoseKey } from '@/lib/pose/score';
+import {
+  DEFAULT_MIN_POSE_MATCH,
+  poseAllowsEitherSeat,
+  poseTakeRankScore,
+  scorePoseMatch,
+  isCustomPoseKey,
+} from '@/lib/pose/score';
 import { realismRankedScore } from '@/lib/still/realism';
 import { fetchCastcutBestOfTwoReport } from '@/lib/castcut/report-client';
 import { dayStillShownImage, dayStillsCachePatch, upsertDaySlotStill } from '@/lib/day/planner';
@@ -199,13 +205,17 @@ export function useDayBestOfTwo(
           setStatus(`Best of two off: ${detected.reason}`);
           return;
         }
-        // A take that keeps the posture but drops the beat's gesture (or whose unread posture the
-        // vision model says is wrong) scores in the miss band, so the pair prefers the other.
+        // The Gallery keeps the whole check's score; the pair is ranked on poseTakeRankScore below.
         const scored = scorePoseMatch({
           guide: expectation.keypoints,
           guideAspect: expectation.aspect,
           detected: detected.pose,
           customPose: isCustomPoseKey(expectation.poseKey),
+          plannedPosture: expectation.plannedPosture,
+          eitherSeat: poseAllowsEitherSeat(
+            expectation.poseKey,
+            expectation.beat ?? target.sceneHints
+          ),
         });
         const { checkStillPoseVision } = await import('@/lib/pose/gesture-vision-client');
         const { match, realism } = await checkStillPoseVision({
@@ -222,7 +232,7 @@ export function useDayBestOfTwo(
         });
         recordGalleryPlayChecks(still.promptId, { pose: match.score });
         // The pair's ranking: a computer-made take sits below any take that isn't.
-        const score = realismRankedScore(match.score, realism, DEFAULT_MIN_POSE_MATCH);
+        const score = realismRankedScore(poseTakeRankScore(match), realism, DEFAULT_MIN_POSE_MATCH);
         // The still may have moved on while DWPose ran (a requeue, a pick by hand).
         const current = stillsRef.current.find(entry => entry.slotId === target.id);
         if (!current || bestOfTwoTakeId(current) !== take) return;

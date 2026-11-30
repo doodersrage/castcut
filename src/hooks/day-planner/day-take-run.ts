@@ -126,8 +126,10 @@ import {
   daySlotPoseOverride,
   pickedStillCamera,
   planDaySlotPose,
+  plannedSlotPosture,
   plannedDaySlotPoseKey,
 } from '@/lib/day/slot-pose';
+import type { PostureClass } from '@/lib/pose/posture';
 import { notePoseTakeQueued, takeKeptSeed } from '@/lib/pose/outcome-stats';
 
 import { probeImageUrlDimensions } from '@/lib/storage/browser-image-dimensions';
@@ -242,6 +244,8 @@ export type DayPoseGuideExpectation = {
    * the ground) and judged against it posture first (ground-sit-redo.ts judgeWordsOnlyRedo).
    */
   wordsOnly?: string;
+  /** The posture the pose was planned in, when known (slot-pose.ts plannedSlotPosture). */
+  plannedPosture?: PostureClass;
 };
 
 /**
@@ -1356,12 +1360,18 @@ export async function runDayTake(
             sceneText: [queueTarget.sceneHints, queueTarget.location].filter(Boolean).join(' · '),
           });
         }
+        const plannedPosture = plannedSlotPosture({
+          slot: queueTarget,
+          dayMood,
+          headcount: poseBuild.figureCount,
+        });
         poseExpectation = {
           keypoints: poseBuild.keypoints,
           aspect: poseBuild.canvas.width / poseBuild.canvas.height,
           style: poseBuild.stylePreference,
           poseKey: poseBuild.poseKey,
           beat: queueTarget.sceneHints,
+          ...(plannedPosture ? { plannedPosture } : {}),
         };
         const uploaded = await steps.upload(poseFile, stillModel);
         poseGuideFilename = uploaded?.filename?.trim() || undefined;

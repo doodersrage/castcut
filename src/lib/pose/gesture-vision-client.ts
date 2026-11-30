@@ -65,6 +65,7 @@ export async function checkStillPoseVision(input: {
   const posture = postureQuestion(match, input.lead, {
     body: input.guide[0],
     aspect: input.guideAspect,
+    poseKey: input.poseKey,
   });
   const plan = input.gesture === false ? { questions: [], hands: [] } : planGestureCheck(input);
   const questions = [...(posture ? [posture] : []), ...plan.questions];

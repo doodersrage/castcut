@@ -18,6 +18,9 @@
  *            `<pose>~<camera>` — pose a Day pose id (stand, sit, walk, look_back, arms_up …),
  *            camera one of CAMERA_PICKS below (low, high, three_quarter, back, waist, closeup,
  *            auto). The camera bench (camera-bench.sh).
+ *   card   — the pose report card's cells (below). --beats, --settings and --cameras change a
+ *            layout's beat, place and Camera row pick; --companions allows a second person, the
+ *            same stored invented partner duo mode uses (clothed couples).
  *   duo    — Intimate Day, duo mix: each id is a two-person sex layout (DUO_BEATS below), played
  *            with a stored invented partner face (DUO_PARTNER_FACE, already in ComfyUI's input).
  *            The intimate duo bench (placement of the two bodies).
@@ -47,8 +50,7 @@ import { putAppKv, seedSettingsCacheOnNextLoad } from '../../e2e/helpers/idb';
 import { isolateServerStorage } from '../../e2e/helpers/storage';
 import { dayDressPlateRequestKey } from '../../src/lib/day/dress-plate';
 import { normalizeFootwear } from '../../src/lib/wardrobe/footwear';
-import { BUILT_IN_POSE_PACKS } from '../../src/lib/day/pose-packs';
-import { POSE_LAYOUT_CUES } from '../../src/lib/pose/coaching';
+import { cardEntry as entryOf, PLACE } from './card-entry';
 
 const arg = (flag: string, fallback?: string) => {
   const index = process.argv.indexOf(flag);
@@ -63,6 +65,21 @@ const mode = arg('--mode', 'joints') as 'joints' | 'photo' | 'camera' | 'duo' | 
  */
 const cardMood = arg('--mood', 'everyday')!;
 const extraShared = JSON.parse(arg('--shared', '{}')!) as Record<string, unknown>;
+/** Card mode: other beats for some layouts ({"wave": "sits on the steps and waves hello"}). */
+const beatsFor = JSON.parse(arg('--beats', '{}')!) as Record<string, string>;
+/** Card mode: other settings for some layouts, so two versions of the code play one place. */
+const settingsFor = JSON.parse(arg('--settings', '{}')!) as Record<string, string>;
+/** Card mode: a Camera row pick for some layouts ({"stairs": {"direction": "back"}}). */
+const camerasFor = JSON.parse(arg('--cameras', '{}')!) as Record<string, Record<string, string>>;
+/** Card mode: companions allowed, with the bench's stored invented partner (clothed couples). */
+const companions = mode === 'card' && process.argv.includes('--companions');
+const cardEntry = (layout: string) => {
+  const entry = entryOf(layout);
+  return {
+    beat: beatsFor[layout] ?? entry.beat,
+    setting: settingsFor[layout] ?? entry.setting,
+  };
+};
 /** Camera mode: a beat that states each Day pose (set PICKED_ONLY=1 to keep the neutral beats). */
 const POSE_BEATS: Record<string, string> = process.env.PICKED_ONLY
   ? {}
@@ -109,70 +126,6 @@ export const CAMERA_PICKS: Record<string, Record<string, string> | null> = {
   waist: { shot: 'waist' },
   closeup: { shot: 'head' },
 };
-/** A card cell's beat and setting: a pose pack's entry for the layout, else its coaching cue. */
-function cardEntry(layout: string): { beat: string; setting: string } {
-  for (const pack of BUILT_IN_POSE_PACKS) {
-    for (const entry of pack.entries as Array<{
-      layout?: string;
-      beat?: string;
-      setting?: string;
-    }>) {
-      if (entry.layout === layout && entry.beat)
-        return { beat: entry.beat, setting: lyingSetting(entry.beat, entry.setting || PLACE) };
-    }
-  }
-  const cue = POSE_LAYOUT_CUES[layout] ?? SPORT_CUE_FALLBACK[layout];
-  if (!cue) throw new Error(`card: no beat for ${layout}`);
-  return {
-    beat: cue,
-    setting: layout.startsWith('sport_')
-      ? (SPORT_SETTINGS[layout] ?? 'a sports ground')
-      : lyingSetting(cue, PLACE),
-  };
-}
-/**
- * The app reads PLACE as a plaza, where there is nowhere to lie (scene/surface.ts): a lying beat
- * there is queued as sitting on a bench. Lying cells get the lawn alone.
- */
-function lyingSetting(beat: string, setting: string): string {
-  return setting === PLACE && /\b(?:lie|lies|lying)\b/i.test(beat) ? PARK_LAWN : setting;
-}
-/** Where each sport is played (cells with no pose pack entry). */
-const SPORT_SETTINGS: Record<string, string> = {
-  sport_block: 'a martial arts gym',
-  sport_box: 'a boxing gym',
-  sport_dunk: 'an outdoor basketball court',
-  sport_forehand: 'a tennis court',
-  sport_serve: 'a tennis court',
-  sport_handstand: 'a gymnastics hall',
-  sport_hurdle: 'an outdoor running track',
-  sport_jump_shot: 'an indoor basketball court',
-  sport_kick: 'a football pitch',
-  sport_lunge: 'a gym floor',
-  sport_overhead: 'a weight room',
-  sport_pitch: 'a baseball diamond',
-  sport_pullup: 'a gym with a pull-up bar',
-  sport_pushup: 'a gym floor',
-  sport_putt: 'a golf green',
-  sport_skate: 'a skate park',
-  sport_ski: 'a snowy ski slope',
-  sport_slide: 'a baseball diamond',
-  sport_spike: 'a beach volleyball court',
-  sport_stick: 'a hockey rink',
-  sport_swim: 'a swimming pool',
-  sport_swing: 'a golf driving range',
-  sport_throw: 'an athletics field',
-};
-/** Plain postures with no coaching cue: the app's own posture words (still-prompt.ts). */
-const SPORT_CUE_FALLBACK: Record<string, string> = {
-  crouch: 'crouches low on the plaza, knees deeply bent',
-  kneel: 'kneels on the grass',
-  lean: 'leans with her shoulder and hip against a lamp post beside her',
-  lie: 'lies on her back on the grass, whole body horizontal',
-  reach: 'reaches up high with one arm toward a branch',
-  run: 'runs across the plaza mid-stride, one foot off the ground',
-};
-
 const ids = arg('--ids')!.split(',').filter(Boolean);
 const outDir = arg('--out')!;
 const captureDir = arg('--capture')!;
@@ -214,8 +167,6 @@ const BEATS = [
   'catches her breath in the sun',
   'unwinds for a moment',
 ];
-const PLACE = 'a sunny city park lawn beside a wide paved plaza';
-const PARK_LAWN = 'a sunny city park lawn';
 const SLOT_IDS: Record<number, string[]> = {
   2: ['morning', 'night'],
   3: ['morning', 'afternoon', 'night'],
@@ -302,6 +253,7 @@ const slots = ids.map((id, index) => {
     slot.sceneHints = entry.beat;
     slot.sceneHintsTyped = entry.beat;
     slot.location = entry.setting;
+    if (camerasFor[id]) slot.poseCamera = camerasFor[id];
   }
   if (mode === 'camera') {
     const [pose, camera] = id.split('~');
@@ -338,8 +290,8 @@ const dayTool = {
   dayLength: length,
   dayMood: mode === 'duo' ? 'intimate' : mode === 'card' ? cardMood : 'everyday',
   intimateMix: mode === 'duo' ? 'duo' : 'solo',
-  allowCompanions: false,
-  ...(mode === 'duo'
+  allowCompanions: companions,
+  ...(mode === 'duo' || companions
     ? {
         partnerCharacterId: 'new:man',
         partnerStandIn: {

@@ -10,6 +10,7 @@
  * Keep each placement concrete (who lies/sits/stands where, facing which way, what touches
  * what). Do not add "never …" locks: CFG 1 has no negative, and naming a thing summons it.
  */
+import { CROSS_STRETCH_ARMS, stretchKind } from '@/lib/pose/stretch-words';
 import { beatLiesDown } from '../prompt/beat-text';
 import { danceMoveWords } from '../pose/dance-move';
 import { herToHisHim, masculineClothes, swapDayPromptGender } from '@/lib/day/lead-gender';
@@ -43,6 +44,13 @@ import {
   DAY_CLOTHED_RECIPE_MARK,
   RAPID_VACATION_RECIPE_MARK,
 } from '../prompt/recipe-mark';
+
+/** The arms of each stretch, as the solo lines say them. */
+const STRETCH_ARMS = {
+  across: CROSS_STRETCH_ARMS,
+  'one-arm': 'one arm overhead',
+  'both-arms': 'both arms overhead',
+} as const;
 
 /** Scissoring words in a beat — the still renders the missionary pose instead (Rapid can't draw it). */
 export const RAPID_SCISSORS_FALLBACK_RE =
@@ -1273,7 +1281,10 @@ function suggestivePlacement(beat: string): string {
     return `She walks mid-step${lookBack}.`;
   }
   if (/\bstretch/.test(b)) {
-    return `She stands stretching${lean ? ` in ${lean === 'the doorframe' ? 'the doorway' : `front of ${lean}`}` : ''}, one arm overhead, hip cocked${lookBack}.`;
+    const where = lean
+      ? ` in ${lean === 'the doorframe' ? 'the doorway' : `front of ${lean}`}`
+      : '';
+    return `She stands stretching${where}, ${STRETCH_ARMS[stretchKind(b) ?? 'one-arm']}, hip cocked${lookBack}.`;
   }
   if (lean) {
     return `She stands leaning on ${lean}, weight on one hip${lookBack}.`;
@@ -1491,7 +1502,9 @@ function vacationPlacement(beat: string): string | null {
     case 'DANCING':
       return `She dances, ${danceMoveWords(beat)}.`;
     case 'STRETCHING':
-      return 'She stands stretching both arms overhead, weight on one leg.';
+      return `She stands stretching${
+        { across: ', ', 'one-arm': ', ', 'both-arms': ' ' }[stretchKind(beat) ?? 'both-arms']
+      }${STRETCH_ARMS[stretchKind(beat) ?? 'both-arms']}, weight on one leg.`;
     case 'JUMPING':
       return 'She jumps mid-air, knees tucked up, both feet off the ground.';
     case 'TOSSING':

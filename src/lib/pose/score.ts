@@ -20,9 +20,13 @@ import {
   classifyPosture,
   postureMismatch,
   postureUnsure,
+  stillReadForGuide,
   postureWord,
   withoutEdgeJoints,
+  type PostureClass,
   type PostureRead,
+  postureGroupsAgree,
+  withPlannedPosture,
 } from '@/lib/pose/posture';
 
 type Point = { x: number; y: number };
@@ -294,6 +298,11 @@ export type PosturePair = {
    * vision model's posture question (`pose-posture-question.ts`).
    */
   unsure: boolean;
+  /**
+   * The guide's posture is its plan's (`plannedPosture`), its skeleton being unsure. Never a
+   * mismatch by itself: a still in another group is `unsure`, and the vision model is asked.
+   */
+  planned?: true;
 };
 
 export type PoseMatchResult = {
@@ -320,6 +329,8 @@ export type PoseMatchResult = {
   perPerson: Array<number | null>;
   /** For each guide person, the detected index it matched (or -1). */
   assignment: number[];
+  /** The lead's posture as planned, when the caller knows it (see `plannedPosture`). */
+  plannedPosture?: PostureClass;
   /** Per guide person: posture read of the guide and of its matched body. */
   posture: PosturePair[];
   /** Some guide person's matched body is in another posture: a miss whatever the angles say. */
@@ -425,6 +436,13 @@ export function scorePoseMatch(input: {
    * its limbs are judged too ({@link CUSTOM_POSE_MIN_LIMB_SCORE}).
    */
   customPose?: boolean;
+  /**
+   * The posture the lead's pose was planned in, when it is known (one person, clothed, not a
+   * custom pose: day/slot-pose.ts plannedSlotPosture). See {@link withPlannedPosture}.
+   */
+  plannedPosture?: PostureClass | null;
+  /** Standing and sitting both fit this pose ({@link poseAllowsEitherSeat}): neither misses. */
+  eitherSeat?: boolean;
 }): PoseMatchResult {
   const method = input.method ?? POSE_SCORE_METHOD;
   const detectedAspect =
@@ -469,14 +487,36 @@ export function scorePoseMatch(input: {
   const jointPer = guide.map((_, g) => (pick(g) >= 0 ? (joint[g]![pick(g)] ?? null) : null));
   const limbPer = guide.map((_, g) => (pick(g) >= 0 ? (limb[g]![pick(g)]?.score ?? null) : null));
   const posture = guide.map((body, g): PosturePair => {
-    const guideRead = classifyPosture(body, input.guideAspect);
+    const { read: guideRead, planned } = withPlannedPosture(
+      classifyPosture(body, input.guideAspect),
+      g === 0 ? input.plannedPosture : null
+    );
     const c = pick(g);
-    const stillRead = c >= 0 ? classifyPosture(seen[c]!, detectedAspect) : null;
+    const stillRead =
+      c >= 0
+        ? stillReadForGuide(
+            guideRead,
+            classifyPosture(seen[c]!, detectedAspect),
+            seen[c]!,
+            detectedAspect
+          )
+        : null;
+    // An unread still isn't asked about either: the question would be "are they standing?".
+    const seatFree =
+      input.eitherSeat === true &&
+      STANDING_OR_SEATED.has(guideRead.group) &&
+      (!stillRead || stillRead.group === 'unknown' || STANDING_OR_SEATED.has(stillRead.group));
     return {
       guide: guideRead,
       still: stillRead,
-      mismatch: stillRead ? postureMismatch(guideRead, stillRead) : false,
-      unsure: stillRead ? postureUnsure(guideRead, stillRead) : false,
+      mismatch: stillRead && !planned && !seatFree ? postureMismatch(guideRead, stillRead) : false,
+      unsure:
+        !stillRead || seatFree
+          ? false
+          : planned
+            ? !postureGroupsAgree(guideRead.group, stillRead.group)
+            : postureUnsure(guideRead, stillRead),
+      ...(planned ? { planned: true as const } : {}),
     };
   });
   const postureMiss = posture.some(pair => pair.mismatch);
@@ -519,6 +559,7 @@ export function scorePoseMatch(input: {
     extraPeople: Math.max(0, countProminentPeople(input.detected) - input.guide.length),
     perPerson: method === 'limb-angle' ? limbPer : jointPer,
     assignment: guide.map((_, g) => (pick(g) >= 0 ? candidates[pick(g)]!.index : -1)),
+    ...(input.plannedPosture ? { plannedPosture: input.plannedPosture } : {}),
     posture,
     postureMiss,
     ...(input.customPose === true ? { limbMiss } : {}),
@@ -540,6 +581,20 @@ export function scorePoseMatch(input: {
  * all 7 wrong and 33/72 partly, with 3 right flagged.
  */
 export const CUSTOM_POSE_MIN_LIMB_SCORE = 0.75;
+
+/**
+ * A take's pose score for choosing between two takes: how close its limbs are to the guide. A
+ * miss counts only when {@link POSE_MISS_MAY_ACT}. With nobody found there is nothing to compare,
+ * so the score stands.
+ */
+export function poseTakeRankScore(
+  match: Pick<PoseMatchResult, 'score' | 'method' | 'limbScore' | 'assignment'>,
+  missesMayAct = POSE_MISS_MAY_ACT
+): number {
+  if (missesMayAct || match.method !== 'limb-angle') return match.score;
+  if (match.assignment.every(index => index < 0)) return match.score;
+  return Math.round(limbVerdictScore(match.limbScore, false) * 100) / 100;
+}
 
 /** The pose key of a custom pose's guide (`photo:1`, `photo:2` — photoPoseKey). */
 export function isCustomPoseKey(poseKey: string | null | undefined): boolean {
@@ -583,6 +638,14 @@ export const JOINT_DISTANCE_MIN_POSE_MATCH = 0.6;
 export const LIMB_ANGLE_MIN_POSE_MATCH = 0.5;
 export const DEFAULT_MIN_POSE_MATCH =
   POSE_SCORE_METHOD === 'limb-angle' ? LIMB_ANGLE_MIN_POSE_MATCH : JOINT_DISTANCE_MIN_POSE_MATCH;
+
+/**
+ * May a pose miss act on its own: redo or reroll a take, or lose it a Best of two? Not now. On
+ * held-out stills (2026-11-30, reviewed by eye) 17 of 61 flags were right (28 %; a check needs
+ * 70 % to redo) and 44 of 293 right stills were flagged, 41 of those by the posture question. A
+ * miss is still recorded and shown. Turn it back on only after a pass on new held-out stills.
+ */
+export const POSE_MISS_MAY_ACT: boolean = false;
 
 /** Top of the miss band for a posture or gesture miss (one never scores above this). */
 export const POSE_MISS_SCORE_CAP = Math.round(LIMB_ANGLE_MIN_POSE_MATCH * 0.8 * 100) / 100;
@@ -686,6 +749,21 @@ const WORD_POSTURES: ReadonlyArray<
   [/\b(?:sits|sitting|seated|perche[sd]|perching|straddl\w*)\b/i, 'sitting'],
   [/\b(?:stands|standing)\b/i, 'standing'],
 ];
+
+const STANDING_OR_SEATED: ReadonlySet<string> = new Set(['upright', 'seated']);
+
+/**
+ * A two-person toast is drawn standing, but fits "standing or across a table"
+ * (pose-everyday-figures.ts). On engines that drop the drawing nothing else asks for either:
+ * Fibo sat the pair at a rooftop table in 3 of 3 right stills, and all 3 were called misses
+ * (2026-11-30). Words that state a posture are still held to it.
+ */
+export function poseAllowsEitherSeat(
+  poseKey: string | null | undefined,
+  words: string | null | undefined
+): boolean {
+  return poseKey === 'toast:2' && !WORD_POSTURES.some(([re]) => re.test(words ?? ''));
+}
 
 function postureGroup(posture: string): string {
   return posture.startsWith('lying') ? 'lying' : posture;

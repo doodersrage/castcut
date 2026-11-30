@@ -31,6 +31,7 @@
  * the prompt as VGL JSON (`edit_instruction` + description) changed none of 6 — plain is kept.
  */
 
+import { CROSS_STRETCH_ARMS, CROSS_STRETCH_ARMS_FIBO } from '@/lib/pose/stretch-words';
 import {
   isNudePrompt,
   isPoseGuideFilename,
@@ -204,8 +205,8 @@ export function fibo2PoseMapLine(image: number): string {
 }
 
 /**
- * The 2.1 prompt in Fibo's words: `<image1>` → `<image_1>` (Fibo's reference syntax), and a pose
- * map named first when one is attached (`poseMapImage`, 1-based).
+ * The 2.1 prompt in Fibo's words: `<image1>` → `<image_1>` (Fibo's reference syntax), a
+ * cross-chest stretch said the way Fibo draws it (stretch-words.ts), and a pose map named first when one is attached (`poseMapImage`, 1-based).
  */
 export function toFibo2Prompt(
   prompt: string,
@@ -213,7 +214,8 @@ export function toFibo2Prompt(
 ): string {
   const text = prompt
     .replace(/<image([1-9])>/g, '<image_$1>')
-    .replace(/\b[Ii]mage ([1-9])\b/g, '<image_$1>');
+    .replace(/\b[Ii]mage ([1-9])\b/g, '<image_$1>')
+    .replaceAll(CROSS_STRETCH_ARMS, CROSS_STRETCH_ARMS_FIBO);
   const map = options.poseMapImage;
   return map && map > 0 ? `${fibo2PoseMapLine(map)} ${text}` : text;
 }

@@ -306,6 +306,13 @@ miss to render again (keep-best ranks it after real misses). **Redo a pose miss*
 `poseMissRedo`, off) brings the redo and the reroll back. A look that is computer-made is still
 redone once.
 
+**2026-11-30: the opt-in is paused** (`POSE_MISS_MAY_ACT`, `src/lib/pose/score.ts`). The whole check
+was tested once on held-out stills labelled by eye (377 judged, 84 wrong): 17 of 61 flags were right
+(28 %), it caught 17 of 84 (20 %) and flagged 44 of 293 right stills, 41 of those from the posture
+question. The gesture questions were right on 4 of 4 flags, too few to count (the rule needed 10).
+A pose miss still shows everywhere, but never redoes or rerolls a take, and Best of two ranks takes
+by how close their limbs are, not by a miss. Those stills are used up: a later claim needs new ones.
+
 ## Same room (FINISHING_PLAN Phase 4, 2026-11-14)
 
 T5's place misses were "same place rendered as different rooms" — the kind of place right, the

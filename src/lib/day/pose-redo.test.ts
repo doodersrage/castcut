@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import {
   notePoseRedoTake,
   poseCheckMissed,
+  poseMissRedoInEffect,
   poseRedoDecision,
   poseRedoMark,
   poseRedoTakeId,
@@ -21,6 +22,20 @@ const base = {
 };
 
 describe('day pose redo', () => {
+  it('a saved "Redo a pose miss" waits while pose misses may not act', () => {
+    assert.equal(poseMissRedoInEffect(true), false);
+    assert.equal(poseMissRedoInEffect(true, true), true);
+    assert.equal(poseMissRedoInEffect(false, true), false);
+    assert.equal(poseMissRedoInEffect(undefined, true), false);
+    // Flagged, not redone — and a computer-made take still is.
+    const paused = { ...base, redoPose: poseMissRedoInEffect(true) };
+    assert.deepEqual(poseRedoDecision(paused), { redo: false, skip: 'advisory' });
+    assert.deepEqual(poseRedoDecision({ ...paused, realismMiss: true }), {
+      redo: true,
+      reason: 'realism',
+    });
+  });
+
   it('redoes a missed pose once the switch is on', () => {
     assert.deepEqual(poseRedoDecision(base), { redo: true, reason: 'pose' });
     assert.deepEqual(poseRedoDecision({ ...base, enabled: false }), { redo: false, skip: 'off' });

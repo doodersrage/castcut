@@ -87,7 +87,7 @@ export const BUILT_IN_POSE_PACKS: readonly PosePack[] = [
         setting: 'busy gym floor',
       },
       {
-        layout: 'stretch',
+        layout: 'stretch_cross',
         beat: 'stretches before a run, one arm pulled across the chest',
         setting: 'park path in the morning',
       },
@@ -149,7 +149,7 @@ export const BUILT_IN_POSE_PACKS: readonly PosePack[] = [
         setting: 'living room with the music up',
       },
       {
-        layout: 'stretch',
+        layout: 'stretch_one',
         beat: 'stretches at the barre, one arm overhead',
         setting: 'ballet studio with a barre',
       },

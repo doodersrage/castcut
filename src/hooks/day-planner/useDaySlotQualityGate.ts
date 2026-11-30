@@ -28,6 +28,7 @@ import {
   limbMissWords,
   posturePairWords,
   guidePostureContradictsWords,
+  poseAllowsEitherSeat,
   scorePoseMatch,
   type PoseMatchResult,
   isCustomPoseKey,
@@ -259,6 +260,11 @@ export function useDaySlotQualityGate(
                 guideAspect: expectation.aspect,
                 detected: detected.pose,
                 customPose: isCustomPoseKey(expectation.poseKey) && !expectation.wordsOnly,
+                plannedPosture: expectation.plannedPosture,
+                eitherSeat: poseAllowsEitherSeat(
+                  expectation.poseKey,
+                  expectation.beat ?? target.sceneHints
+                ),
               });
               // A words-only ground-sit redo: on her feet first, its limbs on a looser bar.
               if (expectation.wordsOnly) poseMatch = judgeWordsOnlyRedo(poseMatch);

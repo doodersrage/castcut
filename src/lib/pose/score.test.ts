@@ -25,6 +25,8 @@ import {
   limbMissWords,
   limbVerdictScore,
   parseOpenPoseJson,
+  poseAllowsEitherSeat,
+  poseTakeRankScore,
   scoreBodyMatch,
   scorePoseMatch,
   type DetectedPose,
@@ -37,6 +39,7 @@ import {
 import { buildDetectorInputs, parseComfyViewRef } from './detect-server';
 import { parseRoleplayScenes } from '../story/roleplay';
 import { poseGuidePromptBlock } from './guide-prompt';
+import { realismRankedScore } from '../still/realism';
 
 function figure(base: 'stand' | 'sit' | 'lie' | 'crouch' | 'walk', cx = 0.5): StickSkeleton {
   return synthesizeStickSkeleton(
@@ -227,6 +230,70 @@ describe('pose-score matching', () => {
     assert.ok(soloJoint.score < 0.55);
     assert.equal(solo.detectedPeople, 1);
     assert.match(describePoseMatch(solo), /1 of 2 people found/);
+  });
+});
+
+describe('ranking two takes', () => {
+  const take = (score: number, limbScore: number, assignment = [0]) => ({
+    score,
+    limbScore,
+    assignment,
+    method: 'limb-angle' as const,
+  });
+
+  it('goes by how close the limbs are, not by a miss', () => {
+    // A called miss with the closer limbs beats a pass whose limbs are further off.
+    assert.ok(poseTakeRankScore(take(0.36, 0.9)) > poseTakeRankScore(take(0.8, 0.6)));
+    assert.equal(poseTakeRankScore(take(0.8, 0.6)), 0.8);
+  });
+
+  it('counts a miss once misses may act, and leaves a take with nobody in it last', () => {
+    assert.equal(poseTakeRankScore(take(0.36, 0.9), true), 0.36);
+    assert.equal(poseTakeRankScore(take(0, 0, [-1])), 0);
+  });
+
+  it('still puts a computer-made take under any that is not', () => {
+    const made = realismRankedScore(
+      poseTakeRankScore(take(0.95, 0.9)),
+      { rating: 1, computerMade: true },
+      DEFAULT_MIN_POSE_MATCH
+    );
+    assert.ok(made < poseTakeRankScore(take(0.2, 0.1)));
+  });
+});
+
+describe('a pose that fits standing or seated', () => {
+  const canvas = { width: 512, height: 768 };
+  const score = (guide: 'stand' | 'sit', still: 'stand' | 'sit' | 'lie', eitherSeat?: boolean) =>
+    scorePoseMatch({
+      guide: [normalized(figure(guide))],
+      guideAspect: 512 / 768,
+      detected: { canvas, people: [normalized(figure(still))] },
+      ...(eitherSeat === undefined ? {} : { eitherSeat }),
+    });
+
+  it('passes a seated pair only when either fits', () => {
+    assert.equal(score('stand', 'sit').postureMiss, true);
+    assert.equal(score('stand', 'sit', false).postureMiss, true);
+    const either = score('stand', 'sit', true);
+    assert.equal(either.postureMiss, false);
+    assert.equal(either.postureUnsure, false);
+    assert.ok(either.score >= DEFAULT_MIN_POSE_MATCH);
+  });
+
+  it('still misses a lying one', () => {
+    assert.equal(score('stand', 'lie').postureMiss, true);
+    assert.equal(score('stand', 'lie', true).postureMiss, true);
+  });
+
+  it('is the two-person toast, unless the words state a posture', () => {
+    assert.equal(poseAllowsEitherSeat('toast:2', 'clinks glasses in a toast with him'), true);
+    assert.equal(poseAllowsEitherSeat('toast:2', null), true);
+    assert.equal(poseAllowsEitherSeat('toast:2', 'stands at the bar and toasts with him'), false);
+    assert.equal(poseAllowsEitherSeat('toast:2', 'sitting at a table, they toast'), false);
+    assert.equal(poseAllowsEitherSeat('toast:1', 'raises a glass'), false);
+    assert.equal(poseAllowsEitherSeat('high_five:2', 'gives him a high five'), false);
+    assert.equal(poseAllowsEitherSeat(undefined, undefined), false);
   });
 });
 

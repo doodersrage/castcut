@@ -73,6 +73,14 @@ const ALL_FOURS_KNEE_DROP = 0.5;
 const SIDE_SHOULDER_SHARE = 0.35;
 /** Crouching: hip–knee–ankle angle under this on every read leg. */
 const CROUCH_KNEE_ANGLE_DEG = 115;
+/**
+ * Hips this far above both the neck and the feet (of the body): folded over them, as in a
+ * downward dog — no one lies like that. On the pose bench's tuning stills (2026-11-29) four right
+ * downward dogs read as lying (neck 0.60–0.79 below the hips, feet 1.10–1.33); of the other 124
+ * bodies read as lying, references included, the nearest are 0.22 and 0.28.
+ */
+const PIKE_NECK_DROP = 0.4;
+const PIKE_FEET_DROP = 0.7;
 /** Standing between ±this of a seated / kneeling cut-off reads as not confident. */
 const DROP_MARGIN = 0.12;
 
@@ -235,6 +243,9 @@ export function classifyPosture(body: NormalizedBody, aspect: number): PostureRe
       const legFromVertical = avg(full.map(leg => fromDownDeg(leg.hip, leg.ankle!)));
       if (feetDrop >= BEND_FEET_DROP && legFromVertical <= BEND_LEG_FROM_VERTICAL_DEG) {
         return read('bending', confidentTilt, facing, tilt);
+      }
+      if (feetDrop >= PIKE_FEET_DROP && (neck.y - hip.y) / ref >= PIKE_NECK_DROP) {
+        return read('bending', false, facing, tilt);
       }
       const kneeDrop = avg(full.map(leg => leg.knee!.y - leg.hip.y)) / ref;
       const shinFromVertical = avg(full.map(leg => fromDownDeg(leg.knee!, leg.ankle!)));
@@ -447,6 +458,40 @@ function lyingKind(
 }
 
 /**
+ * Seated on an edge facing the camera, both thighs come toward it and the knees hang well below
+ * the hips: it reads as a stand. Both thighs shorter than this much of their shins may be that.
+ * On the pose bench's tuning stills (2026-11-29) 14 right seats read as a sure stand, at 0.67–0.94
+ * (median 0.76), and the one really standing at 1.05; 1 of 370 upright stills is under this.
+ */
+const SEAT_THIGH_TO_SHIN = 0.85;
+
+/**
+ * The still's read against its guide's: where the guide sits, a stand whose thighs may come
+ * toward the camera is not sure (the vision model is asked). Every other read stays as it is —
+ * a drawn standing guide can have short thighs too, and must stay sure to catch a seated still.
+ */
+export function stillReadForGuide(
+  guide: PostureRead,
+  still: PostureRead,
+  body: NormalizedBody,
+  aspect: number
+): PostureRead {
+  if (guide.group !== 'seated' || still.posture !== 'standing' || !still.confident) return still;
+  const ratios = [
+    [R_HIP, R_KNEE, R_ANKLE],
+    [L_HIP, L_KNEE, L_ANKLE],
+  ].flatMap(([h, k, a]) => {
+    const [hip, knee, ankle] = [body[h!], body[k!], body[a!]];
+    if (!hip || !knee || !ankle) return [];
+    const shin = Math.hypot((ankle.x - knee.x) * aspect, ankle.y - knee.y);
+    return shin > 0 ? [Math.hypot((knee.x - hip.x) * aspect, knee.y - hip.y) / shin] : [];
+  });
+  return ratios.length > 0 && Math.max(...ratios) < SEAT_THIGH_TO_SHIN
+    ? { ...still, confident: false }
+    : still;
+}
+
+/**
  * Do two posture reads disagree enough to call the still a miss? Only confident reads in
  * different coarse groups, and never seated against low (a squat, a kneel sitting back on the
  * heels and a seat on the floor read alike from 2D).
@@ -454,6 +499,29 @@ function lyingKind(
 export function postureMismatch(guide: PostureRead, still: PostureRead): boolean {
   if (!guide.confident || !still.confident) return false;
   return !postureGroupsAgree(guide.group, still.group);
+}
+
+/**
+ * A guide's read with the posture its plan states filled in where the skeleton's own read is a
+ * guess: a cross-legged floor sit drawn as "crouching?", a lie on the front as "lying-front?"
+ * called no miss and asked nothing, so a standing still passed (2026-11-29). In the same group
+ * the skeleton's kind of it is kept (on the front, not "lying"). A confident read stays.
+ */
+export function withPlannedPosture(
+  read: PostureRead,
+  planned: PostureClass | null | undefined
+): { read: PostureRead; planned: boolean } {
+  if (!planned || planned === 'unknown' || read.confident) return { read, planned: false };
+  const group = postureGroup(planned);
+  return {
+    read: {
+      ...read,
+      posture: read.group === group ? read.posture : planned,
+      group,
+      confident: true,
+    },
+    planned: true,
+  };
 }
 
 /** Coarse groups that are never a posture miss against each other (sorted `a|b`). */

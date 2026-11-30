@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { countPoseGuidePeople } from '../day/pose-guide';
 import { storyPoseForcePeople, storySceneNamesSecondPerson } from './scene-people';
 
 describe('Story scene people', () => {
@@ -35,6 +36,53 @@ describe('Story scene people', () => {
       'standing near the baker counter with a paper bag',
       undefined as unknown as string,
     ]) {
+      assert.equal(storySceneNamesSecondPerson(text), false, text);
+    }
+  });
+
+  it('counts someone she touches, named by their body part', () => {
+    for (const text of [
+      "sits on a bench with her head on her boyfriend's shoulder",
+      'sits on a bench with her head on her boyfriend’s shoulder',
+      "leans her head against her mother's shoulder on the train",
+      "holds her boyfriend's hand",
+      "holding on to her husband's arm as they cross the ice",
+      "sits on her boyfriend's lap",
+      "rests a hand on an old friend's arm",
+      "one arm around her husband's waist",
+      "stands with her hand on another woman's shoulder",
+      "sleeps on the sofa, her cheek against her mother's chest",
+    ]) {
+      assert.equal(storySceneNamesSecondPerson(text), true, text);
+    }
+  });
+
+  it('not their things, a picture or a thought of them, or the lead herself', () => {
+    for (const text of [
+      "wears her boyfriend's jacket over her shoulders",
+      "rests her head on her boyfriend's jacket",
+      "holds her boyfriend's hand luggage",
+      "puts her hand in her boyfriend's coat pocket",
+      "sits on her cousin's back porch",
+      "sits in her brother's arm chair",
+      "leans against her father's chest of drawers",
+      "walks into her friend's house",
+      "looks at her friend's photo",
+      "looks at a photo of her head on her boyfriend's shoulder",
+      "smiles at a framed picture of herself holding her boyfriend's hand",
+      "remembers holding her boyfriend's hand",
+      "dreaming of resting her head on her husband's shoulder",
+      "wishes she was holding her sister's hand",
+      "sits alone, thinking of her head on her boyfriend's shoulder",
+      "not holding her boyfriend's hand",
+      "walks home without holding her boyfriend's hand",
+      // Story names the lead like this too.
+      "A cup rests in the woman's hand.",
+      "A ring sits on a woman's hand.",
+      'rests her head on his shoulder',
+    ]) {
+      // Not just left to the counter: it reads one person too.
+      assert.equal(countPoseGuidePeople(text, { sexVocabulary: false }), 1, text);
       assert.equal(storySceneNamesSecondPerson(text), false, text);
     }
   });

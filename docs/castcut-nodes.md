@@ -9,6 +9,9 @@ of as separate ComfyUI calls. Everything works without it.
 | **Cut-outs** (Isolate on white, plates) repair the matte and composite onto the fill in the same job.                                                                                                                                                | The matte comes back to the app, is repaired there and composited in a second step.                  |
 | **Longer talking clips** (1.8.0): each MiniMax-H3 part with a line is heard (Whisper, `CastcutTranscribe`) and rendered again on another seed if it said more than its line — about 1 in 10 did. The Whisper model (~290 MB) downloads on first use. | A part that says more than its line is kept; render the clip again by hand.                          |
 
+**Best of two runs as two jobs for now, with or without the pack.** The pack counts a pose miss
+when it picks a take. The pose check isn't reliable enough for that yet, so the app picks instead.
+
 The pack is one Python file, `castcut_nodes.py`, using only what ComfyUI already has (numpy,
 Pillow). It adds five nodes under the _Castcut_ category: Pose Score, Pick Best, Face Distance,
 Mask Repair and Report.

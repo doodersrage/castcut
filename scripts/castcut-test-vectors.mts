@@ -114,6 +114,38 @@ function jitter(body: NormalizedBody, amount: number): NormalizedBody {
   );
 }
 
+/** A body on a square frame from named joints (0–1). */
+const joints = (points: Record<number, [number, number]>): NormalizedBody =>
+  Array.from({ length: 18 }, (_, i) => (points[i] ? { x: points[i]![0], y: points[i]![1] } : null));
+
+/** Upright and facing the camera, the knees at `knee`: short thighs are a seat's. */
+const facingCamera = (knee: number) =>
+  joints({
+    0: [0.5, 0.14],
+    1: [0.5, 0.22],
+    2: [0.44, 0.22],
+    5: [0.56, 0.22],
+    8: [0.46, 0.46],
+    9: [0.46, knee],
+    10: [0.46, 0.86],
+    11: [0.54, 0.46],
+    12: [0.54, knee],
+    13: [0.54, 0.86],
+  });
+
+const DOWNWARD_DOG = joints({
+  0: [0.22, 0.72],
+  1: [0.28, 0.62],
+  2: [0.27, 0.61],
+  5: [0.29, 0.63],
+  8: [0.5, 0.36],
+  9: [0.68, 0.53],
+  10: [0.86, 0.7],
+  11: [0.51, 0.37],
+  12: [0.69, 0.54],
+  13: [0.87, 0.71],
+});
+
 function syntheticPoseCases(): Array<Omit<PoseCase, 'expected'>> {
   const out: Array<Omit<PoseCase, 'expected'>> = [];
   const bases: Base[] = ['stand', 'walk', 'sit', 'crouch', 'kneel', 'lie'];
@@ -226,6 +258,23 @@ function syntheticPoseCases(): Array<Omit<PoseCase, 'expected'>> {
       guide: { aspect: 512 / 768, people: [figure('lie')] },
       openpose: frame([jitter(figure('sit'), 0.008)]),
       customPose: true,
+    },
+    // A seat facing the camera (thighs short) isn't a sure stand; a real stand is (2026-11-29).
+    {
+      id: 'synthetic:sit-vs-seat-facing-camera',
+      guide: { aspect: 512 / 768, people: [figure('sit')] },
+      openpose: frame([facingCamera(0.6)], 768, 768),
+    },
+    {
+      id: 'synthetic:sit-vs-stand-facing-camera',
+      guide: { aspect: 512 / 768, people: [figure('sit')] },
+      openpose: frame([facingCamera(0.66)], 768, 768),
+    },
+    // Hips above both the neck and the feet: bending, not lying.
+    {
+      id: 'synthetic:lie-vs-downward-dog',
+      guide: { aspect: 512 / 768, people: [figure('lie')] },
+      openpose: frame([DOWNWARD_DOG], 768, 768),
     },
     {
       id: 'synthetic:joint-distance-method',

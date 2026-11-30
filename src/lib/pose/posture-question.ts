@@ -81,6 +81,7 @@ import type { NormalizedBody } from '@/lib/pose/library';
 import {
   bodyReferenceLength,
   classifyPosture,
+  postureGroup,
   postureWord,
   type PostureClass,
 } from '@/lib/pose/posture';
@@ -123,7 +124,9 @@ const QUESTION: Record<Exclude<PostureClass, 'unknown'>, (p: Pronouns) => string
 /**
  * Is the posture question worth asking for this match? The lead's guide posture is a confident
  * read, the still's matched body is read but not confidently, and the check hasn't already
- * missed (a confident mismatch, a gesture miss, nobody found).
+ * missed (a confident mismatch, a gesture miss, nobody found). A guide posture that is its plan's
+ * (the skeleton unsure) never calls a miss, so a still clearly in another group is asked about
+ * too: on 186 such pairs the model said "no" to 184, and to none of 13 right stills (2026-11-29).
  */
 export function wantsPostureQuestion(result: PoseMatchResult | null | undefined): boolean {
   if (!result || result.method !== 'limb-angle') return false;
@@ -134,7 +137,7 @@ export function wantsPostureQuestion(result: PoseMatchResult | null | undefined)
     lead.guide.confident &&
     lead.guide.posture !== 'unknown' &&
     lead.still &&
-    !lead.still.confident
+    (!lead.still.confident || (lead.planned && lead.unsure))
   );
 }
 
@@ -191,17 +194,39 @@ function wantsGroundSitQuestion(
   if (result.method !== 'limb-angle') return false;
   if (result.postureMiss || result.score < LIMB_ANGLE_MIN_POSE_MATCH) return false;
   if (!result.posture[0]?.still) return false;
-  return groundSitLookalike(guide.body, guide.aspect) !== null;
+  const lookalike = groundSitLookalike(guide.body, guide.aspect);
+  if (lookalike !== 'crouch') return lookalike !== null;
+  // A pose planned on the feet isn't a crouch, however its skeleton reads: a walk carrying a bag
+  // drew like one, and right stills were asked for a squat (10 flagged, 2026-11-29). Off balance
+  // (a skier) is planned on the feet, and still asked.
+  const planned = result.plannedPosture ? postureGroup(result.plannedPosture) : null;
+  return !planned || planned === 'low' || planned === 'seated';
 }
 
 /**
+ * Drawn poses whose flat joints read as sitting and aren't: what to ask about instead, null for
+ * nothing. "Is she sitting down?" flagged two right jumps and a right squat (pose bench,
+ * 2026-11-29). A jump has its own question, both feet off the ground (gesture.ts).
+ */
+const READS_AS_SITTING: Record<string, 'crouching' | null> = {
+  jump: null,
+  sport_squat: 'crouching',
+};
+
+/**
  * The yes/no posture question for a match, or null when it isn't worth asking. With the lead's
- * `guide` body, a guide a seat on the ground looks like gets the on-its-feet question instead.
+ * `guide` body, a guide a seat on the ground looks like gets the on-its-feet question instead;
+ * with its `poseKey`, a pose that only reads as sitting isn't asked to sit.
  */
 export function postureQuestion(
   result: PoseMatchResult | null | undefined,
   lead: GestureLead = 'woman',
-  guide?: { body: NormalizedBody | null | undefined; aspect: number }
+  guide?: {
+    body: NormalizedBody | null | undefined;
+    aspect: number;
+    /** The guide's pose key ("jump:1") or layout. */
+    poseKey?: string | null;
+  }
 ): GestureQuestion | null {
   if (!result) return null;
   if (guide && wantsGroundSitQuestion(result, guide)) {
@@ -213,8 +238,11 @@ export function postureQuestion(
     };
   }
   if (!wantsPostureQuestion(result)) return null;
-  const posture = result.posture[0]!.guide.posture;
-  if (posture === 'unknown') return null;
+  const read = result.posture[0]!.guide.posture;
+  const layout = (guide?.poseKey ?? '').split(':')[0]!;
+  const posture =
+    read === 'sitting' && Object.hasOwn(READS_AS_SITTING, layout) ? READS_AS_SITTING[layout] : read;
+  if (!posture || posture === 'unknown') return null;
   return {
     id: POSTURE_QUESTION_ID,
     text: QUESTION[posture](PRONOUNS[lead]),

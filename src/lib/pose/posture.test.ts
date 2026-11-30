@@ -7,6 +7,7 @@ import {
   classifyPosture,
   postureMismatch,
   postureUnsure,
+  stillReadForGuide,
   withoutEdgeJoints,
   type PostureRead,
 } from './posture';
@@ -96,5 +97,76 @@ describe('pose posture class', () => {
     assert.equal(postureMismatch(read('lying-back', 'lying'), read('sitting', 'seated', false)), false);
     assert.equal(postureUnsure(read('lying-back', 'lying'), read('sitting', 'seated', false)), true);
     assert.equal(postureUnsure(read('lying-back', 'lying'), read('lying-side', 'lying', false)), false);
+  });
+});
+
+describe('a seat on an edge, facing the camera (2026-11-29)', () => {
+  /** Upright, legs straight down: only where the knees are along them changes. */
+  const facing = (knee: number): NormalizedBody =>
+    body({
+      0: [0.5, 0.14],
+      1: [0.5, 0.22],
+      2: [0.44, 0.22],
+      5: [0.56, 0.22],
+      8: [0.46, 0.46],
+      11: [0.54, 0.46],
+      9: [0.46, knee],
+      12: [0.54, knee],
+      10: [0.46, 0.86],
+      13: [0.54, 0.86],
+    });
+
+  it('is not sure of a stand when both thighs come toward the camera', () => {
+    const guide = classifyPosture(figure('sit'), 512 / 768);
+    const seat = stillReadForGuide(guide, classifyPosture(facing(0.6), 1), facing(0.6), 1);
+    assert.equal(seat.posture, 'standing');
+    assert.equal(seat.confident, false);
+    assert.equal(postureMismatch(guide, seat), false);
+    assert.equal(postureUnsure(guide, seat), true);
+  });
+
+  it('still reads a real stand, and one lifted knee, as sure', () => {
+    const guide = classifyPosture(figure('sit'), 512 / 768);
+    const read = (seen: NormalizedBody) =>
+      stillReadForGuide(guide, classifyPosture(seen, 1), seen, 1);
+    const stand = read(facing(0.66));
+    assert.equal(stand.confident, true);
+    assert.equal(postureMismatch(guide, stand), true);
+    const oneShort = facing(0.66);
+    oneShort[9] = { x: 0.46, y: 0.6 };
+    assert.equal(read(oneShort).confident, true);
+  });
+
+  it('leaves the read alone where the guide does not sit', () => {
+    const standing = classifyPosture(figure('stand'), 512 / 768);
+    const still = classifyPosture(facing(0.6), 1);
+    assert.equal(still.confident, true);
+    assert.equal(stillReadForGuide(standing, still, facing(0.6), 1), still);
+  });
+});
+
+describe('a downward dog (2026-11-29)', () => {
+  it('is not read as lying, and says nothing sure', () => {
+    const dog = classifyPosture(
+      body({
+        0: [0.22, 0.72],
+        1: [0.28, 0.62],
+        2: [0.27, 0.61],
+        5: [0.29, 0.63],
+        8: [0.5, 0.36],
+        11: [0.51, 0.37],
+        9: [0.68, 0.53],
+        12: [0.69, 0.54],
+        10: [0.86, 0.7],
+        13: [0.87, 0.71],
+      }),
+      1
+    );
+    assert.equal(dog.posture, 'bending');
+    assert.equal(dog.confident, false);
+  });
+
+  it('a body lying flat still reads as lying', () => {
+    assert.equal(classifyPosture(figure('lie'), 512 / 768).group, 'lying');
   });
 });

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { storyPoseSceneText, dayClothedGuideContradictsBeat, daySlotPoseLayout, planDaySlotPose, plannedDaySlotPoseKey } from './slot-pose';
+import { storyPoseSceneText, dayClothedGuideContradictsBeat, daySlotPoseLayout, planDaySlotPose, plannedDaySlotPoseKey, plannedSlotPosture } from './slot-pose';
 
 describe('plannedDaySlotPoseKey', () => {
   it('names the layout the slot plan draws, without drawing it', () => {
@@ -138,3 +138,53 @@ describe('a script shot at a table is drawn seated (2026-11-11 live run)', () =>
   });
 });
 
+
+describe('plannedSlotPosture', () => {
+  const planned = (
+    sceneHints: string,
+    options: { poseLayout?: string; dayMood?: string; headcount?: number; posePhoto?: unknown } = {}
+  ) =>
+    plannedSlotPosture({
+      slot: {
+        sceneHints,
+        ...(options.poseLayout ? { poseLayout: options.poseLayout } : {}),
+        ...(options.posePhoto ? { posePhoto: options.posePhoto as never } : {}),
+      },
+      dayMood: options.dayMood ?? 'everyday',
+      headcount: options.headcount ?? 1,
+    });
+
+  it('reads a beat with or without who it is about', () => {
+    assert.equal(planned('sits cross-legged on the rug with a mug'), 'sitting');
+    assert.equal(planned('She sits cross-legged on the rug with a mug'), 'sitting');
+    assert.equal(planned('He kneels on the grass'), 'kneeling');
+    assert.equal(planned('kneels on the grass'), 'kneeling');
+    assert.equal(planned('lies on her stomach on the bed'), 'lying-back');
+    assert.equal(planned('walks down the street carrying a tote bag'), 'standing');
+    assert.equal(planned('crouches low on the plaza, knees deeply bent'), 'crouching');
+    assert.equal(planned('walks in and sits down at the bar'), 'sitting');
+  });
+
+  it('says nothing when the words don’t, or name a posture the pose isn’t in', () => {
+    assert.equal(planned(''), null);
+    assert.equal(planned('reads a book, curled up in an armchair'), null);
+    assert.equal(planned('practises a handstand against the wall'), null);
+  });
+
+  it('takes the picked posture, unless the words say another', () => {
+    assert.equal(planned('enjoys the sun', { poseLayout: 'sit' }), 'sitting');
+    assert.equal(planned('enjoys the sun', { poseLayout: 'run' }), 'standing');
+    assert.equal(planned('lies back on the grass', { poseLayout: 'stand' }), null);
+    // Seated and low count as one posture for the check: the pick stands.
+    assert.equal(planned('kneels on the grass', { poseLayout: 'sit' }), 'sitting');
+    assert.equal(planned('stands by the door', { poseLayout: 'lean' }), null);
+  });
+
+  it('is for one clothed person in a pose the app planned', () => {
+    const beat = 'sits on the sofa';
+    assert.equal(planned(beat, { dayMood: 'suggestive' }), 'sitting');
+    assert.equal(planned(beat, { dayMood: 'intimate' }), null);
+    assert.equal(planned(beat, { headcount: 2 }), null);
+    assert.equal(planned(beat, { posePhoto: { aspect: 1, people: [[]] } }), null);
+  });
+});

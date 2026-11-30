@@ -13,6 +13,7 @@ import {
   type DaySlot,
 } from '@/lib/day/planner';
 import { summarizePlayChecks } from '@/lib/play/checks-readiness';
+import { POSE_MISS_MAY_ACT } from '@/lib/pose/score';
 
 export type DayQualitySwitches = {
   /** Default on — loosen the plate's grip on stance when the beat needs a different body. */
@@ -332,9 +333,13 @@ export default function DayAdvancedDrawer({
           {onPoseMissRedoChange ? (
             <SwitchButton
               checked={poseMissRedo === true}
-              disabled={busy || (!redoPoseMisses && !autoReviewStills)}
+              disabled={busy || !POSE_MISS_MAY_ACT || (!redoPoseMisses && !autoReviewStills)}
               data-testid="day-pose-miss-redo"
-              title="Queue a still that missed its pose once more, with the pose spelled out (Auto-review rerolls it). Off by default: the pose check was right on fewer than half of the misses it found in review, so a miss is only flagged."
+              title={
+                POSE_MISS_MAY_ACT
+                  ? 'Queue a still that missed its pose once more, with the pose spelled out (Auto-review rerolls it). Off by default: the pose check was right on fewer than half of the misses it found in review, so a miss is only flagged.'
+                  : 'Paused: in its last test most of the misses the pose check found were stills that were fine. A miss is flagged for a look, never redone. Your choice is kept for when this comes back.'
+              }
               onChange={onPoseMissRedoChange}
             >
               Redo a pose miss
@@ -346,8 +351,8 @@ export default function DayAdvancedDrawer({
             data-testid="day-best-of-two"
             title={
               autoReviewStills
-                ? 'Auto-review is on and already rerolls stills that missed their pose — this takes over when Auto-review is off.'
-                : 'Lying, kneeling, floor, climbing and bending stills get a second take with a new seed; the one whose pose reads closer to the guide (DWPose) is kept and the other shown beside it. Never more than two.'
+                ? 'Auto-review is on and checks each still itself — this takes over when Auto-review is off.'
+                : 'Lying, kneeling, floor, climbing and bending stills get a second take with a new seed; the one whose limbs read closer to the guide (DWPose) is kept and the other shown beside it. Never more than two.'
             }
             onChange={onBestOfTwoHardPosesChange}
           >
@@ -407,7 +412,7 @@ export default function DayAdvancedDrawer({
           {checksLine}
         </p>
       ) : null}
-      {bestOfTwoHardPoses && !autoReviewStills ? (
+      {POSE_MISS_MAY_ACT && bestOfTwoHardPoses && !autoReviewStills ? (
         <CastcutNodesHint testId="day-best-of-two-castcut-hint">
           Best of two runs as two jobs here — with the Castcut nodes both takes render in one job.
         </CastcutNodesHint>

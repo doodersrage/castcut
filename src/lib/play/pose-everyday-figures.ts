@@ -110,6 +110,31 @@ const SEATED_LEGS = {
 
 /** Solo everyday figures, plus proper solo drawings for gestures that used to fall through. */
 const SOLO_SPECS: Partial<Record<SocialLayout, JointSpec>> = {
+  // One arm stretched high overhead, the other low by the side.
+  stretch_one: {
+    head: [0.5, 0.17],
+    neck: [0.5, 0.25],
+    lShoulder: [0.39, 0.28],
+    rShoulder: [0.61, 0.26],
+    lElbow: [0.35, 0.41],
+    rElbow: [0.62, 0.14],
+    lWrist: [0.34, 0.53],
+    rWrist: [0.57, 0.04],
+    ...STANDING_LEGS,
+  },
+  // Cross-body shoulder stretch: the left arm straight across the chest, the right forearm
+  // hooked up outside its elbow, pulling it in.
+  stretch_cross: {
+    head: [0.5, 0.11],
+    neck: [0.5, 0.19],
+    lShoulder: [0.38, 0.22],
+    rShoulder: [0.62, 0.22],
+    lElbow: [0.53, 0.26],
+    rElbow: [0.64, 0.36],
+    lWrist: [0.7, 0.27],
+    rWrist: [0.57, 0.24],
+    ...STANDING_LEGS,
+  },
   // Floor, cross-legged: knees wide and low, ankles crossed in front, hands in the lap.
   sit_floor: {
     head: [0.5, 0.36],
@@ -434,6 +459,35 @@ const EAT_SEATED: JointSpec = {
   rElbow: [0.64, 0.5],
   lWrist: [0.44, 0.58],
   rWrist: [0.54, 0.33],
+  ...SEATED_LEGS,
+};
+
+/**
+ * Seated, both hands together on an open book, head bent to it. With the wrists apart, Edit 2511
+ * lost the book on two of nine seeds; together, all nine kept it (2026-11-29, read by eye).
+ */
+const READ_SEATED: JointSpec = {
+  head: [0.5, 0.31],
+  neck: [0.5, 0.38],
+  lShoulder: [0.38, 0.41],
+  rShoulder: [0.62, 0.41],
+  lElbow: [0.36, 0.54],
+  rElbow: [0.64, 0.54],
+  lWrist: [0.475, 0.58],
+  rWrist: [0.525, 0.58],
+  ...SEATED_LEGS,
+};
+
+/** Seated, one arm raised high with an open hand, the other hand on the thigh. */
+const WAVE_SEATED: JointSpec = {
+  head: [0.5, 0.29],
+  neck: [0.5, 0.37],
+  lShoulder: [0.38, 0.4],
+  rShoulder: [0.62, 0.39],
+  lElbow: [0.35, 0.54],
+  rElbow: [0.71, 0.27],
+  lWrist: [0.42, 0.66],
+  rWrist: [0.74, 0.12],
   ...SEATED_LEGS,
 };
 
@@ -873,6 +927,11 @@ export function everydayFigures(input: {
   }
   if (layout === 'hands_behind_head' && base === 'lie') {
     return withCompanion(maybeMirror(jointFigure(HANDS_BEHIND_HEAD_LYING, seed, 3), seed));
+  }
+  // Standing, these keep their own drawings (pose-guide.ts).
+  if (seated && (layout === 'read' || layout === 'wave')) {
+    const spec = layout === 'read' ? READ_SEATED : WAVE_SEATED;
+    return withCompanion(maybeMirror(jointFigure(spec, seed, 3), seed));
   }
   if (layout === 'eat') {
     return withCompanion(
