@@ -84,7 +84,9 @@ scenes.
 
 - **Continuity** — the next still keeps the outfit, hair, place and light unless the scene changes them.
 - **Pose variety** — the writer is told which poses the last scenes used.
-- **Takes** — each re-render is a take; a clearly worse new take never replaces a better one.
+- **Takes** — each re-render is a take; a new take that does clearly worse in the checks (the face, extra
+  people, a computer-made look) doesn't replace a better one. A pose miss is advice only: it never
+  changes which take shows. Tap a take to pick it yourself.
 - **Close camera picks** — on the Qwen-Image 2.1 engines a **Waist up** or **Head & shoulders**
   pick (Pose… → Camera) is cut from the still around her face, as on
   [Short](guide-day.md#the-pose-editor); the pose check looks at the cut, and the card says when a

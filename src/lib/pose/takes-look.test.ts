@@ -19,31 +19,33 @@ import {
 } from '../story/roleplay';
 import { normalizeRoleplayLibrarySnapshot } from '../story/roleplay-library';
 import { betterTakeIndex, isClearlyBetterTake } from '../queue/take-scoring';
+import { REALISM_COMPUTER_MADE_AT_OR_BELOW } from '../still/realism';
+import { POSE_MISS_MAY_ACT } from './score';
 
 const T = { minPose: 0.6, minFace: 0.5 };
 
-describe('which take is better', () => {
+describe('which take is better (pose misses may act)', () => {
   it('prefers fewer misses, then a clearly closer pose, never a worse review', () => {
-    assert.ok(isClearlyBetterTake({ pose: 0.7 }, { pose: 0.4 }, T), 'miss vs no miss');
-    assert.ok(!isClearlyBetterTake({ pose: 0.72 }, { pose: 0.65 }, T), 'both fine, small gap');
-    assert.ok(isClearlyBetterTake({ pose: 0.85 }, { pose: 0.65 }, T), 'both fine, big gap');
+    assert.ok(isClearlyBetterTake({ pose: 0.7 }, { pose: 0.4 }, T, true), 'miss vs no miss');
+    assert.ok(!isClearlyBetterTake({ pose: 0.72 }, { pose: 0.65 }, T, true), 'both fine, small gap');
+    assert.ok(isClearlyBetterTake({ pose: 0.85 }, { pose: 0.65 }, T, true), 'both fine, big gap');
     assert.ok(
-      !isClearlyBetterTake({ pose: 0.9, overall: 2.5 }, { pose: 0.4, overall: 4 }, T),
+      !isClearlyBetterTake({ pose: 0.9, overall: 2.5 }, { pose: 0.4, overall: 4 }, T, true),
       'worse review never wins'
     );
-    assert.ok(isClearlyBetterTake({ pose: 0.7, face: 0.6 }, { pose: 0.7, face: 0.3 }, T), 'face');
-    assert.ok(!isClearlyBetterTake({}, { pose: 0.2 }, T), 'unmeasured never wins');
+    assert.ok(isClearlyBetterTake({ pose: 0.7, face: 0.6 }, { pose: 0.7, face: 0.3 }, T, true), 'face');
+    assert.ok(!isClearlyBetterTake({}, { pose: 0.2 }, T, true), 'unmeasured never wins');
   });
 
   it('picks the best earlier take, or none', () => {
-    assert.equal(betterTakeIndex([{ pose: 0.8 }, { pose: 0.3 }, { pose: 0.35 }], 2, T), 0);
-    assert.equal(betterTakeIndex([{ pose: 0.62 }, { pose: 0.9 }, { pose: 0.3 }], 2, T), 1);
-    assert.equal(betterTakeIndex([{ pose: 0.3 }, { pose: 0.7 }], 1, T), null);
-    assert.equal(betterTakeIndex([{ pose: 0.3 }], 0, T), null);
+    assert.equal(betterTakeIndex([{ pose: 0.8 }, { pose: 0.3 }, { pose: 0.35 }], 2, T, true), 0);
+    assert.equal(betterTakeIndex([{ pose: 0.62 }, { pose: 0.9 }, { pose: 0.3 }], 2, T, true), 1);
+    assert.equal(betterTakeIndex([{ pose: 0.3 }, { pose: 0.7 }], 1, T, true), null);
+    assert.equal(betterTakeIndex([{ pose: 0.3 }], 0, T, true), null);
   });
 });
 
-describe('Story best take', () => {
+describe('Story best take (pose misses may act)', () => {
   const match = (imageUrl: string, score: number) => ({
     imageUrl,
     score,
@@ -71,7 +73,7 @@ describe('Story best take', () => {
     const checked = { ...beat(), ...checks, stillTakes: withRoleplayTakeChecks(beat(), '/b.png', checks) };
     assert.equal(checked.stillTakes[1]?.poseMatch?.score, 0.35);
     assert.equal(checked.stillTakes[0]?.poseMatch?.score, 0.82, 'earlier score kept');
-    const patch = autoPickRoleplayStillTakePatch(checked, T);
+    const patch = autoPickRoleplayStillTakePatch(checked, T, true);
     assert.ok(patch);
     assert.equal(patch.stillTakeIndex, 0);
     assert.equal(patch.imageUrl, '/a.png');
@@ -88,7 +90,7 @@ describe('Story best take', () => {
     } as RoleplayStoryBeat;
     pinned.stillTakes = withRoleplayTakeChecks(pinned, '/b.png', checks);
     assert.equal(pinned.stillTakePinned, true);
-    assert.equal(autoPickRoleplayStillTakePatch(pinned, T), null);
+    assert.equal(autoPickRoleplayStillTakePatch(pinned, T, true), null);
     const retry = beginRoleplayStillRetryPatch(pinned);
     assert.equal(retry.stillTakePinned, false);
   });
@@ -103,7 +105,99 @@ describe('Story best take', () => {
       imageUrl: undefined,
       stillStatus: 'running',
     });
-    assert.equal(autoPickRoleplayStillTakePatch(busy, T), null);
+    assert.equal(autoPickRoleplayStillTakePatch(busy, T, true), null);
+  });
+});
+
+describe('which take is better (pose misses only advise)', () => {
+  it('a pose miss or a closer pose changes nothing', () => {
+    assert.equal(POSE_MISS_MAY_ACT, false, 'the app runs this way');
+    assert.ok(!isClearlyBetterTake({ pose: 0.9 }, { pose: 0.1 }, T), 'miss vs no miss');
+    assert.ok(!isClearlyBetterTake({ pose: 1, face: 0.7 }, { pose: 0.6, face: 0.7 }, T));
+    assert.equal(betterTakeIndex([{ pose: 0.9 }, { pose: 0.1 }], 1, T), null);
+  });
+
+  it('a face miss still counts, whatever the pose, but never on a worse review', () => {
+    const good = { pose: 0.1, face: 0.7 };
+    const bad = { pose: 0.9, face: 0.3 };
+    assert.ok(isClearlyBetterTake(good, bad, T));
+    assert.ok(!isClearlyBetterTake(bad, good, T));
+    assert.ok(!isClearlyBetterTake({ ...good, overall: 2 }, { ...bad, overall: 4 }, T));
+    assert.ok(isClearlyBetterTake({ ...good, overall: 4 }, { ...bad, overall: 4 }, T));
+  });
+
+  it('a check only one take had decides nothing', () => {
+    assert.ok(!isClearlyBetterTake({ pose: 0.9 }, { pose: 0.9, face: 0.3 }, T), 'face unmeasured');
+    assert.ok(
+      !isClearlyBetterTake({ face: 0.7 }, { pose: 0.9, face: 0.7, wrong: true }, T),
+      'people unchecked'
+    );
+  });
+
+  it('extra people or a computer-made look still count', () => {
+    const right = { pose: 0.1, wrong: false };
+    assert.ok(isClearlyBetterTake(right, { pose: 0.9, wrong: true }, T));
+    assert.ok(!isClearlyBetterTake({ pose: 0.9, wrong: true }, right, T));
+  });
+
+  it('between equals, the better review; never one with more misses', () => {
+    const now = { face: 0.2, wrong: true, overall: 2 };
+    const one = { face: 0.7, wrong: false, overall: 3 };
+    const two = { ...one, overall: 4 };
+    assert.equal(betterTakeIndex([one, two, now], 2, T), 1);
+    assert.equal(betterTakeIndex([two, one, now], 2, T), 0);
+    assert.equal(betterTakeIndex([one, { ...two, wrong: true }, now], 2, T), 0);
+  });
+});
+
+describe('Story best take (pose misses only advise)', () => {
+  type Take = NonNullable<RoleplayStoryBeat['stillTakes']>[number];
+  const take = (id: string, score: number, patch: Partial<Take> = {}, extraPeople = 0): Take => ({
+    promptId: id,
+    imageUrl: `/${id}.png`,
+    stillStatus: 'completed',
+    poseMatch: {
+      imageUrl: `/${id}.png`,
+      score,
+      expectedPeople: 1,
+      detectedPeople: 1,
+      ...(extraPeople ? { extraPeople } : {}),
+    },
+    ...patch,
+  });
+  const pick = (earlier: Take, newest: Take) =>
+    autoPickRoleplayStillTakePatch(
+      {
+        id: 'b',
+        at: 1,
+        title: 'Beat',
+        blurb: 'on the pier',
+        ...newest,
+        stillTakes: [earlier, newest],
+        stillTakeIndex: 1,
+      },
+      T
+    )?.stillTakeIndex ?? null;
+  const face = (id: string, similarity: number) => ({
+    faceMatch: { imageUrl: `/${id}.png`, similarity },
+  });
+  const look = (id: string, rating: number) => ({ realism: { imageUrl: `/${id}.png`, rating } });
+
+  it('keeps the newest take over a pose miss', () => {
+    assert.equal(pick(take('a', 0.9), take('b', 0.1)), null);
+  });
+
+  it('switches for the face, extra people or a computer-made look', () => {
+    assert.equal(pick(take('a', 0.1, face('a', 0.7)), take('b', 0.9, face('b', 0.2))), 0);
+    assert.equal(pick(take('a', 0.1), take('b', 0.9, {}, 1)), 0);
+    assert.equal(
+      pick(take('a', 0.1), take('b', 0.9, look('b', REALISM_COMPUTER_MADE_AT_OR_BELOW))),
+      0
+    );
+  });
+
+  it('never switches to a take with someone extra', () => {
+    assert.equal(pick(take('a', 0.9, {}, 1), take('b', 0.1)), null);
   });
 });
 

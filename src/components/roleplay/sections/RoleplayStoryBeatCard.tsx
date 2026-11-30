@@ -721,8 +721,8 @@ export function RoleplayStoryBeatCard({
               className="type-caption text-[var(--text-muted)]"
               data-testid="story-take-autopicked"
             >
-              Showing take {roleplayStillTakeIndex(beat) + 1} of {takes.length} — it matched the
-              pose / Cast better than the newest. Tap another take to pick it yourself.
+              Showing take {roleplayStillTakeIndex(beat) + 1} of {takes.length} — it did better in
+              the checks than the newest. Tap another take to pick it yourself.
             </p>
           ) : null}
           {poseMatch ? (
