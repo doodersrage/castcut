@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
+import { withNudeDuoLeadBodyLine } from '../day/still-prompt';
+import { POSE_GUIDE_OPENPOSE_EDIT_PROMPT_LINE, poseGuideStyleLockLine } from '../pose/guide-prompt';
 import { groundSitRedoWords } from '../pose/ground-sit-words';
+import { applyQueuePromptSteering } from '../queue/prompt-prep';
 import { describe, it } from 'node:test';
 import {
   clampQwenImage21MultiReferenceCfg,
@@ -201,6 +204,32 @@ describe('Qwen-Image 2.1: two-person pose maps', () => {
     assert.equal(
       withoutDroppedReferences('Face from <image1>. Map <image2> shows it. Outfit from <image3>.', [2], [1, 3]),
       'Face from <image1>. Outfit from <image2>.'
+    );
+  });
+
+  it("keeps the sentence the queue's Rapid cues were joined to, and still drops the cues", () => {
+    // Live 2026-12-01: the cues name the dropped map, and took "never paste that photo" with them.
+    const body = withNudeDuoLeadBodyLine('Two adults.', false, 'fourth');
+    const steered = applyQueuePromptSteering({
+      tool: 'day',
+      model: 'qwen-rapid-aio-edit-nsfw',
+      realismMode: 'realistic',
+      positive: `MOOD: raunchy duo. HEADCOUNT LOCK: exactly TWO adults. ${POSE_GUIDE_OPENPOSE_EDIT_PROMPT_LINE} ${poseGuideStyleLockLine('realistic')} ${body}`,
+    }).positive;
+    assert.match(steered, /plain wall into the scene, [^.]*Image 3/, 'the queue still joins them');
+    const out = withoutDroppedReferences(toQwenImage21Prompt(steered), [3], [1, 2, 4]);
+    assert.match(out, /exactly as in the <image3>\. The underwear there[^.]*never paste that photo or its plain wall into the scene\./);
+    assert.doesNotMatch(out, /keypoint skeleton|finished photograph only|matches the beat and/);
+  });
+
+  it('drops a sentence that names the dropped picture itself, cues or not', () => {
+    assert.equal(
+      withoutDroppedReferences(
+        'Face from <image1>. Match <image3>, clean continuous tones, even gradients, body pose matches <image3> exactly',
+        [3],
+        [1, 2]
+      ),
+      'Face from <image1>.'
     );
   });
 });
