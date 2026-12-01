@@ -9,6 +9,36 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.3.4] - 2026-12-01
+
+- H3 talking clips say their line, not the voice sample or gibberish
+- README: an About section, current wording and new screenshots
+- Gallery: removing the last picture no longer leaves its card
+- e2e: the Director tests wait for their upload
+- Scene runs: pose and action misses don't choose the take
+- Auto-review and Story: pose misses don't choose the take
+- e2e: edits to stored tools start from the newest save
+- Saves: an earlier save landing no longer hides a later one
+- People count: someone she touches is in the picture
+- Pose misses only advise: no redo, no say in Best of two
+- Pose check: a seated toast isn't a miss when nothing asks for standing
+- Pose bench: capture takes cameras and clothed couples for card cells
+- Pose bench: the capture proxy can answer node lists from a saved one
+- Pose bench: capture takes other settings for a card cell (--settings)
+- Cross-chest stretch and reading: wording and drawing that hold up
+- Pose check tests: fix a type error in the squat and jump test
+- Pose check: ask about the stretch, the squat and the jump themselves
+- Pose check: a seat facing the camera, a downward dog
+- Pose check: ask what a drawn pose shows
+- Pose guides: a picked pose keeps its seat; every stretch says its arms
+- Pose guides: read sits when its words do; a stretch across the chest
+- Pose check: a direction in the beat is not an action to ask about
+- Pose check: use the planned posture where the target's skeleton is unsure
+- Pose report card: Turbo's jump shot is right, so it stays on 2.1
+- Pose bench: score each signal against the misses it is there to find
+- Pose bench: the pose check with its vision step on the labelled stills
+- Pose bench: measure today's pose check against the labelled stills
+
 ## [v4.3.3] - 2026-11-29
 
 - e2e: gallery viewer tests keep to their own storage; the open picture stays
