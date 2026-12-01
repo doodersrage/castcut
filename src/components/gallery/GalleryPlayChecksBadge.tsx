@@ -17,6 +17,7 @@ export default function GalleryPlayChecksBadge({ entry }: { entry: ComfyGalleryE
     checks.partnerFace != null ? `partner ${Math.round(checks.partnerFace * 100)}%` : null,
     typeof checks.clipCutAt === 'number' ? 'cut' : null,
     checks.clipSilent ? 'silent' : null,
+    checks.clipSpeechMiss ? 'speech' : null,
     checks.marksMissing ? 'marks' : null,
     checks.outfitMiss ? 'outfit' : null,
     checks.placeMiss ? 'place' : null,

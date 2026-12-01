@@ -23,6 +23,7 @@ export function entryPlayChecks(
   const {
     clipCutAt: _cut,
     clipSilent: _silent,
+    clipSpeechMiss: _speech,
     clipLineEnd: _lineEnd,
     clipTalks: _talks,
     clipTalksAt: _talksAt,
@@ -43,6 +44,7 @@ export function galleryNeedsLookReasons(
       ? `cuts to another shot at ${checks.clipCutAt.toFixed(1)} s`
       : '',
     checks.clipSilent ? 'no sound' : '',
+    checks.clipSpeechMiss ? checks.clipSpeechMiss : '',
     checks.marksMissing ? `marks: ${checks.marksMissing}` : '',
     checks.outfitMiss ? `wearing ${checks.outfitMiss}, not the planned outfit` : '',
     checks.placeMiss ? `in ${checks.placeMiss}, not the planned place` : '',
