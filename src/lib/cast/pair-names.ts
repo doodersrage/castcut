@@ -104,3 +104,44 @@ export function pairNamesByHair(
   }
   return null;
 }
+
+/**
+ * How a talking shot's two people are named: `speaker` only when hair tells two of the same sex
+ * apart (else the clip says "She" / "He"), and who the line is said to.
+ *
+ * `byHair` is off with a kept voice. Live (2026-12-01, three stills, one mirrored, blind): on the
+ * plain model the partner's line was theirs in 5 of 6 clips against 2 of 6, the lead's in 4 of 4
+ * against 3 of 4; in a kept voice (the reference model) only 2 of 4, one of them with made-up
+ * words after it.
+ *
+ * The listener is the partner's own sex. A woman talking to a woman was told of "the man beside
+ * her", whoever the partner was: one clip of four drew a man in another room. Unknown, as
+ * before: the lead's opposite when listening, "He" when speaking.
+ */
+export function pairInShot(input: {
+  lead: PairPerson | null | undefined;
+  leadNoun: 'woman' | 'man';
+  partner: PairPerson | null | undefined;
+  partnerNoun: 'woman' | 'man' | 'person' | undefined;
+  partnerSpeaks: boolean;
+  byHair: boolean;
+}): { speaker?: string; listener: string } {
+  const { leadNoun } = input;
+  const partnerNoun =
+    input.partnerNoun === 'woman' || input.partnerNoun === 'man'
+      ? input.partnerNoun
+      : leadNoun === 'man' && !input.partnerSpeaks
+        ? 'woman'
+        : 'man';
+  const names =
+    input.byHair && input.partnerNoun === leadNoun
+      ? pairNamesByHair(input.lead, input.partner, leadNoun)
+      : null;
+  if (names) {
+    return input.partnerSpeaks
+      ? { speaker: names.partner, listener: names.lead }
+      : { speaker: names.lead, listener: names.partner };
+  }
+  const [speaks, listens] = input.partnerSpeaks ? [partnerNoun, leadNoun] : [leadNoun, partnerNoun];
+  return { listener: `the ${listens} beside ${speaks === 'man' ? 'him' : 'her'}` };
+}

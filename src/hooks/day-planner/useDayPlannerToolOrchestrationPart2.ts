@@ -4,7 +4,7 @@ import { withCameraMove, type ClipCameraMove } from '@/lib/video/camera-move';
 import { inSpokenLanguage, normalizeDubLanguage, requestDubLines } from '@/lib/day/dub';
 import { holdJobCompletionEmail } from '@/lib/server/job-completion-email';
 import { castAccent, pronounceForCast, withAccent } from '@/lib/cast/speech';
-import { pairNamesByHair } from '@/lib/cast/pair-names';
+import { pairInShot } from '@/lib/cast/pair-names';
 import { previouslyOnShots } from '@/lib/play/series';
 import { stillIsWide, widenStillForFilm } from '@/lib/film/widen-client';
 import { isH3Model } from '@/lib/engine/h3-renderer';
@@ -59,7 +59,7 @@ import { resolveDayClipEngine } from '@/hooks/day-planner/useDayEndPose';
 import { activeDayEndPose, dayEndPoseSupported, type DayEndPose } from '@/lib/day/end-pose';
 import { fetchComfyObjectInfoNodeTypesCached } from '@/lib/comfyui/object-info-cache';
 import { resolveQueueInputImageFilename } from '@/lib/queue/input-image';
-import { dayPartnerNoun } from '@/lib/day/partner';
+import { dayPartnerNoun, inventedDayPartner } from '@/lib/day/partner';
 import { applyCutShotEdits, cutPosterPick, type KeyedShot } from '@/lib/film/cut-plan';
 import { bringBackSetAsideDayPatch, dayEpisodeSnapshot } from '@/lib/day/episode-snapshot';
 import { dayPosterSubtitle, loadPlaySeriesStore, nextDayFilmTitleCard } from '@/lib/play/series';
@@ -485,8 +485,12 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
         const partnerSays = leadLine ? '' : normalizeSpokenLine(slot.partnerLine);
         const spokenLine = leadLine || partnerSays;
         const partnerId = partnerSays ? toolSettings.partnerCharacterId?.trim() || '' : '';
-        const partnerWho: 'He' | 'She' =
-          dayPartnerNoun(getCharacter(partnerId) ?? {}) === 'woman' ? 'She' : 'He';
+        const partnerCast = getCharacter(toolSettings.partnerCharacterId?.trim() || undefined);
+        // "A woman (same face all day)" has no Cast record: the pick itself says it.
+        const partnerNoun = partnerCast
+          ? dayPartnerNoun(partnerCast)
+          : inventedDayPartner(toolSettings.partnerCharacterId)?.noun;
+        const partnerWho: 'He' | 'She' = partnerNoun === 'woman' ? 'She' : 'He';
         const voiceOf = partnerSays && partnerId ? partnerId : shared.activeCharacterId;
         const videoModel = resolveDayClipEngine({
           stillPromptId: still?.promptId,
@@ -681,32 +685,23 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
         // else the partner just off camera — not the lens (the flagship, 2026-11-16).
         const sceneHasPartner = Boolean(toolSettings.partnerCharacterId?.trim());
         const twoShot = stillPromptPeople(parentEntry?.prompt) >= 2;
-        // Two women or two men in the shot: "she" could be either, and MiniMax-H3 gave the
-        // partner's line to the lead — told apart by their hair, when it differs.
-        const partnerCast = sceneHasPartner
-          ? getCharacter(toolSettings.partnerCharacterId ?? '')
-          : null;
-        const pairNames =
-          speaking &&
-          !conversation &&
-          isH3Model(videoModel) &&
-          framing !== 'close' &&
-          (twoShot || partnerSays) &&
-          dayPartnerNoun(partnerCast ?? {}) === (manLead ? 'man' : 'woman')
-            ? pairNamesByHair(character, partnerCast, manLead ? 'man' : 'woman')
-            : null;
-        const speakerName = partnerSays ? pairNames?.partner : pairNames?.lead;
-        const listenerName = partnerSays ? pairNames?.lead : pairNames?.partner;
+        const { speaker: speakerName, listener: listenerNoun } = pairInShot({
+          lead: character,
+          leadNoun: manLead ? 'man' : 'woman',
+          partner: partnerCast,
+          partnerNoun,
+          partnerSpeaks: Boolean(partnerSays),
+          // Tested on MiniMax-H3's plain model only: with a kept voice it fell short (pairInShot).
+          byHair:
+            speaking &&
+            !conversation &&
+            isH3Model(videoModel) &&
+            framing !== 'close' &&
+            !castVoiceSampleFor(voiceOf).videoVoiceSample,
+        });
         const talkingListener =
           twoShot || partnerSays
-            ? {
-                noun: listenerName
-                  ? listenerName
-                  : partnerSays
-                    ? `the ${manLead ? 'man' : 'woman'} beside ${partnerWho === 'He' ? 'him' : 'her'}`
-                    : `the ${manLead ? 'woman' : 'man'} beside ${manLead ? 'him' : 'her'}`,
-                inFrame: true,
-              }
+            ? { noun: listenerNoun, inFrame: true }
             : sceneHasPartner
               ? { noun: 'the person they are talking to', inFrame: false }
               : undefined;
@@ -744,7 +739,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
                     heldGesture: stillHeldGesture(parentEntry?.prompt),
                     ...(stillBody ? { limbs: stillBody.limbs } : {}),
                     ...(talkingListener ? { listener: talkingListener } : {}),
-                    ...(speakerName ? { speakerName } : {}),
+                    ...(speakerName && talkingListener?.inFrame ? { speakerName } : {}),
                     ...(isH3Model(videoModel) ? { lively: true } : {}),
                   }),
             // He speaks; she, beside him, listens (her mouth stays shut — one voice).
@@ -766,7 +761,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
                 ? manLead
                   ? 'The man'
                   : 'The woman'
-                : speakerName
+                : speakerName && talkingListener?.inFrame
                   ? `${speakerName.charAt(0).toUpperCase()}${speakerName.slice(1)}`
                   : partnerSays
                     ? partnerWho
