@@ -4,6 +4,7 @@ import { withCameraMove, type ClipCameraMove } from '@/lib/video/camera-move';
 import { inSpokenLanguage, normalizeDubLanguage, requestDubLines } from '@/lib/day/dub';
 import { holdJobCompletionEmail } from '@/lib/server/job-completion-email';
 import { castAccent, pronounceForCast, withAccent } from '@/lib/cast/speech';
+import { pairNamesByHair } from '@/lib/cast/pair-names';
 import { previouslyOnShots } from '@/lib/play/series';
 import { stillIsWide, widenStillForFilm } from '@/lib/film/widen-client';
 import { isH3Model } from '@/lib/engine/h3-renderer';
@@ -680,12 +681,30 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
         // else the partner just off camera — not the lens (the flagship, 2026-11-16).
         const sceneHasPartner = Boolean(toolSettings.partnerCharacterId?.trim());
         const twoShot = stillPromptPeople(parentEntry?.prompt) >= 2;
+        // Two women or two men in the shot: "she" could be either, and MiniMax-H3 gave the
+        // partner's line to the lead — told apart by their hair, when it differs.
+        const partnerCast = sceneHasPartner
+          ? getCharacter(toolSettings.partnerCharacterId ?? '')
+          : null;
+        const pairNames =
+          speaking &&
+          !conversation &&
+          isH3Model(videoModel) &&
+          framing !== 'close' &&
+          (twoShot || partnerSays) &&
+          dayPartnerNoun(partnerCast ?? {}) === (manLead ? 'man' : 'woman')
+            ? pairNamesByHair(character, partnerCast, manLead ? 'man' : 'woman')
+            : null;
+        const speakerName = partnerSays ? pairNames?.partner : pairNames?.lead;
+        const listenerName = partnerSays ? pairNames?.lead : pairNames?.partner;
         const talkingListener =
           twoShot || partnerSays
             ? {
-                noun: partnerSays
-                  ? `the ${manLead ? 'man' : 'woman'} beside ${partnerWho === 'He' ? 'him' : 'her'}`
-                  : `the ${manLead ? 'woman' : 'man'} beside ${manLead ? 'him' : 'her'}`,
+                noun: listenerName
+                  ? listenerName
+                  : partnerSays
+                    ? `the ${manLead ? 'man' : 'woman'} beside ${partnerWho === 'He' ? 'him' : 'her'}`
+                    : `the ${manLead ? 'woman' : 'man'} beside ${manLead ? 'him' : 'her'}`,
                 inFrame: true,
               }
             : sceneHasPartner
@@ -725,6 +744,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
                     heldGesture: stillHeldGesture(parentEntry?.prompt),
                     ...(stillBody ? { limbs: stillBody.limbs } : {}),
                     ...(talkingListener ? { listener: talkingListener } : {}),
+                    ...(speakerName ? { speakerName } : {}),
                     ...(isH3Model(videoModel) ? { lively: true } : {}),
                   }),
             // He speaks; she, beside him, listens (her mouth stays shut — one voice).
@@ -746,11 +766,13 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
                 ? manLead
                   ? 'The man'
                   : 'The woman'
-                : partnerSays
-                  ? partnerWho
-                  : manLead
-                    ? 'He'
-                    : 'She'
+                : speakerName
+                  ? `${speakerName.charAt(0).toUpperCase()}${speakerName.slice(1)}`
+                  : partnerSays
+                    ? partnerWho
+                    : manLead
+                      ? 'He'
+                      : 'She'
             );
           }
           // Dub: the line (and reply) said in the slot's language (day-dub.ts).

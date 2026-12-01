@@ -1335,6 +1335,11 @@ export function talkingClipPrompt(input: {
    */
   listener?: { noun: string; inFrame: boolean };
   /**
+   * The speaker beside someone of the same sex ("the woman with red hair", pairNamesByHair): "She"
+   * could be either of them. Only in a shot kept wide, with the listener in frame.
+   */
+  speakerName?: string;
+  /**
    * Talking the way people do — hands, shoulders, head and face moving with the words — instead of
    * LTX's held-still hold (it walked her off when let move). MiniMax-H3 holds its place without
    * it; held still, the flagship's talking shots were "very stiff with just the head or mouth
@@ -1368,7 +1373,11 @@ export function talkingClipPrompt(input: {
       : armsUp === 1 || input.heldGesture
         ? `${her} raised arm`
         : '';
+  const named = input.listener?.inFrame ? input.speakerName?.trim() : '';
+  const Who = named ? `${named.charAt(0).toUpperCase()}${named.slice(1)}` : who;
   const says = `${spokenLineVerb(input.tone, who)} "${line}"`;
+  // The name goes right before how the line is said, where H3's (S1) lands beside it.
+  const wideSays = named ? `${named} ${says}` : says;
   // How the body moves while talking: held still for LTX, alive for H3 (lively).
   const moves = input.lively
     ? `${she} talks the way people really do — ${her} hands gesture with the words, ${her} head, shoulders and face move with what ${she} says, ${she} shifts ${her} weight —`
@@ -1409,10 +1418,10 @@ export function talkingClipPrompt(input: {
       // pavement on 6 of 6 standing replays (coffee, fountain, harbor) and on a standing, waving
       // still whose face size read "mid"; a hold without posture words kept her standing 8 of 8.
       seated
-        ? `${who} stays where ${she} is, in the same pose as the first frame — sitting or lying, ${she} stays that way —${except ? except.slice(1) : ''} and ${says}`
-        : `${who} keeps exactly the pose and position of the first frame${except} and ${says}`,
+        ? `${Who} stays where ${she} is, in the same pose as the first frame — sitting or lying, ${she} stays that way —${except ? except.slice(1) : ''} and ${wideSays}`
+        : `${Who} keeps exactly the pose and position of the first frame${except} and ${wideSays}`,
       input.listener
-        ? `${who} says it to ${input.listener.inFrame ? input.listener.noun : `${input.listener.noun}, just off camera`}, looking at them, not into the lens.`
+        ? `${Who} says it to ${input.listener.inFrame ? input.listener.noun : `${input.listener.noun}, just off camera`}, looking at them, not into the lens.`
         : '',
       seated
         ? `${Her} lips move with every word; ${moves} ${she} stays in place, and does not stand up, walk away or turn around.`

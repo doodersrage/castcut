@@ -12,17 +12,21 @@ import {
   conversationSpeakers,
   SPOKEN_LINE_TONES,
   spokenLineVerb,
+  talkingClipPrompt,
 } from '../video/ltx25-renderer';
 import {
   H3_GUIDE_NODE,
   H3_REF_NODE,
   H3_NO_SPEECH_TAIL,
   H3_REQUIRED_NODE,
+  h3Dialogue,
   h3OneSpeaks,
   h3PartPrompt,
   h3ReplaySource,
+  h3VoiceLinePrompt,
   H3_FILES,
   isH3ClipGraph,
+  withH3Dialogue,
   withH3PartSpeaker,
 } from './h3-renderer';
 
@@ -630,5 +634,64 @@ describe('a draft clip from the queue (videoDraft)', () => {
     const draft = sides({ videoDraft: 'on' });
     assert.ok(draft.length >= 2 && draft.every(expression => expression.includes('* 768 /')), draft.join(' | '));
     assert.ok(sides({}).every(expression => !expression.includes('* 768 /')));
+  });
+});
+
+describe('two of the same sex in one shot: the speaker is named by hair', () => {
+  const names = { speaker: 'the woman with dark brown hair', other: 'the woman with red hair' };
+  const prompt = (over: Partial<Parameters<typeof talkingClipPrompt>[0]> = {}) =>
+    talkingClipPrompt({
+      line: 'Wait... wait!',
+      speaker: 'She',
+      framing: 'wide',
+      lively: true,
+      listener: { noun: names.other, inFrame: true },
+      speakerName: names.speaker,
+      ...over,
+    });
+  const graph = (text: string) => ({
+    '10': { class_type: 'MiniMaxH3ImageToVideo', inputs: { prompt: text, length: 124 } },
+  });
+
+  it('on the plain model: her name beside (S1), and who she says it to', () => {
+    for (const seated of [false, true]) {
+      const text = prompt({ seated });
+      assert.match(text, /The woman with dark brown hair (?:keeps exactly|stays where)/);
+      assert.match(text, /The woman with dark brown hair says it to the woman with red hair,/);
+      const said = h3Dialogue(text, 'She', true)!;
+      assert.match(
+        said,
+        /the woman with dark brown hair \(S1\), on-screen, says clearly <d>\[English\] Wait\.\.\. wait!<\/d>/
+      );
+    }
+  });
+
+  it('in a kept voice: one name at the line, the same all through', () => {
+    const said = h3VoiceLinePrompt(prompt())!;
+    assert.match(
+      said,
+      /and at 00:00\.500, the woman with dark brown hair \(S1\) says clearly in the voice referenced from <Audio 1>/
+    );
+    assert.match(said, /reference for the woman with dark brown hair \(S1\)/);
+    assert.match(said, /the woman with dark brown hair's lips stay closed/);
+    assert.doesNotMatch(said, /the woman \(S1\)|hair at 00:00|the woman's lips/);
+  });
+
+  it('made longer: the name is left as it was, once', () => {
+    const text = prompt();
+    const longer = h3ReplaySource(withH3Dialogue(graph(text)) as never)!;
+    assert.equal(longer['10']!.inputs!.prompt, text);
+  });
+
+  it('keeps "She" without a name, with the listener out of frame, and close up', () => {
+    for (const over of [
+      { speakerName: undefined },
+      { listener: { noun: 'the person they are talking to', inFrame: false } },
+      { framing: 'close' as const },
+    ]) {
+      const text = prompt(over);
+      assert.doesNotMatch(text, /dark brown hair/);
+      assert.match(h3VoiceLinePrompt(text)!, /the woman \(S1\) says clearly/);
+    }
   });
 });
