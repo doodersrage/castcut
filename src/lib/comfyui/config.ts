@@ -20,7 +20,9 @@ import {
   H3_REF_NODE,
   H3_REQUIRED_NODE,
   withH3Conversation,
+  withH3Dialogue,
   withH3VoiceAnchor,
+  withH3VoiceLine,
 } from '../engine/h3-renderer';
 import {
   convertImage21WorkflowToFibo2,
@@ -2168,17 +2170,18 @@ export function injectPromptsWithFallbacks(
       if (converted.converted) {
         // A talking clip speaks in the Cast's kept voice (M11 T16) when this ComfyUI has the
         // reference model and its guide node; otherwise the clip invents one, as before.
-        // The kept voice's clip, else its sample alone (a voice from the player's recording).
-        // One speaker anchors on the voice's sound alone when there is one: the reference model
-        // takes the voice clip's picture too, and an audition rendered from a base-layer plate put
-        // her in a bra and a man in his underwear into the flagship's clips (2026-11-15). The
-        // conversation keeps its clips (two voices need telling apart).
+        // One speaker anchors on the kept voice clip's sound (cleaner than the 5 s sample, see
+        // h3VoiceLinePrompt), else its sample (a voice from the player's recording) — never the
+        // clip's picture: an audition rendered from a base-layer plate put her in a bra and a man
+        // in his underwear into the flagship's clips (2026-11-15). The conversation keeps its
+        // clips (two voices need telling apart).
         // The line read in the kept voice (the voice engine) anchors before any sample or clip.
         const voiceRead = input.params?.videoVoiceRead?.trim();
-        const sampleOnly = voiceRead || input.params?.videoVoiceSample?.trim();
-        const voiceClip = sampleOnly ? undefined : input.params?.videoVoiceClip?.trim();
+        const voiceSample = input.params?.videoVoiceSample?.trim();
         const conversationClip = input.params?.videoVoiceClip?.trim();
-        const voiceAudio = voiceClip ? undefined : sampleOnly;
+        const readsClipSound =
+          !nodeTypes || (nodeTypes.has('LoadVideo') && nodeTypes.has('GetVideoComponents'));
+        const voiceSound = readsClipSound || !voiceSample ? conversationClip : undefined;
         const refModel = !nodeTypes || (nodeTypes.has(H3_REF_NODE) && nodeTypes.has(H3_GUIDE_NODE));
         // Two people talking (M11 T21): the line in the lead's voice, the reply in the partner's.
         const speakers = input.params?.videoConversation?.split('|').map(noun => noun.trim());
@@ -2207,24 +2210,38 @@ export function injectPromptsWithFallbacks(
                 },
               })
             : null;
+        const voiceWho = input.params?.videoVoiceWho === 'He' ? { who: 'He' as const } : {};
         const anchored =
           !conversation &&
           !speakers &&
-          (voiceClip || voiceAudio) &&
+          (voiceRead || voiceSound || voiceSample) &&
           input.params?.videoSpeech === 'on' &&
           refModel
-            ? withH3VoiceAnchor(converted.workflow, {
-                // The sample says what the voice clip says ("Hi, I'm Slyne. This is what I sound
-                // like."): named as words never said — two of the flagship's lines came out as it.
-                ...(voiceClip
-                  ? { voiceClip, clipWords: input.params?.videoVoiceClipWords?.trim() }
-                  : voiceRead
-                    ? { voiceAudio: voiceRead, readLine: true }
-                    : { voiceAudio, clipWords: input.params?.videoVoiceClipWords?.trim() }),
-                ...(input.params?.videoVoiceWho === 'He' ? { who: 'He' as const } : {}),
-              })
+            ? voiceRead
+              ? withH3VoiceAnchor(converted.workflow, {
+                  voiceAudio: voiceRead,
+                  readLine: true,
+                  ...voiceWho,
+                })
+              : withH3VoiceLine(converted.workflow, {
+                  // The words are the clip's: never sent with the sample, which says others.
+                  ...(voiceSound
+                    ? { voiceSound, clipWords: input.params?.videoVoiceClipWords?.trim() }
+                    : { voiceAudio: voiceSample }),
+                  ...voiceWho,
+                })
             : null;
-        injected = { ...injected, workflow: conversation ?? anchored ?? converted.workflow };
+        // No voice to speak in (none kept, or no reference model): the plain model, its line in H3's
+        // dialogue syntax all the same — without it 6 of 6 clips said the line twice or made words
+        // up (2026-11-30); with it 6 of 6 said the line alone.
+        const plain =
+          !speakers && input.params?.videoSpeech === 'on'
+            ? withH3Dialogue(
+                converted.workflow,
+                input.params?.videoVoiceWho === 'He' ? 'He' : 'She'
+              )
+            : converted.workflow;
+        injected = { ...injected, workflow: conversation ?? anchored ?? plain };
         onLtx25 = true;
       }
     }

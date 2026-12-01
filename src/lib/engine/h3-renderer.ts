@@ -325,7 +325,7 @@ export function isH3ClipGraph(graph: Record<string, WorkflowNode | undefined>): 
 
 /** What a reference-model prompt adds that a part must not carry on: its tags, dialogue, sound. */
 const H3_REFERENCE_SENTENCE =
-  /<(?:Picture|Video|Audio) \d+>|<d>|\(S[12]\)|overall_soundscape:|non_diegetic_music:|silently keeps? looking|The camera never cuts or moves/;
+  /<(?:Picture|Video|Audio) \d+>|<d>|\(S[12]\)|overall_soundscape:|non_diegetic_music:|silently keeps? looking|The camera never cuts or moves|\b\d\d:\d\d\.\d{3}\b/;
 
 /**
  * A clip rendered on H3's reference model (a kept voice, two people talking: withH3VoiceAnchor,
@@ -333,12 +333,13 @@ const H3_REFERENCE_SENTENCE =
  * read as LTX before, its parts lost H3, the voices and the dialogue fixes. The start (and end)
  * frame come back from the guides that pinned them; the prompt keeps its action and place, not
  * the voice tags, the dialogue or the sound lines (each part says its own). The graph as it is
- * when it is already a first/last-frame graph; null when it is neither.
+ * when it is already a first/last-frame graph, its line (withH3Dialogue) back in quotes, which
+ * is how the parts tell that it speaks and leave its line out; null when it is neither.
  */
 export function h3ReplaySource(
   source: Record<string, WorkflowNode | undefined>
 ): Record<string, WorkflowNode | undefined> | null {
-  if (isH3ClipGraph(source)) return source;
+  if (isH3ClipGraph(source)) return withoutH3Dialogue(source);
   const graph = JSON.parse(JSON.stringify(source)) as Workflow;
   const entries = Object.entries(graph);
   const ref = entries.find(([, node]) => node?.class_type === H3_REF_NODE);
@@ -351,7 +352,15 @@ export function h3ReplaySource(
   const first = pinned(0) ?? old['ref_images.ref_image_1'];
   if (!isRef(first)) return null;
   const last = pinned(-1);
-  const prompt = String(old.prompt ?? '')
+  // Only the shot's description of a sectioned prompt (h3VoiceLinePrompt); a line of two sentences
+  // goes as one, or its second was left in the parts' prompt and said again.
+  const whole = String(old.prompt ?? '');
+  const prompt = (
+    whole.match(
+      /(?:^|\n)detailed_description:\s*(?:\[Shot 1\]\s*)?([\s\S]*?)\n\noverall_soundscape:/
+    )?.[1] ?? whole
+  )
+    .replace(/<d>[^<]*<\/d>/g, '<d></d>')
     .split(/(?<=[.!?])\s+/)
     .filter(sentence => !H3_REFERENCE_SENTENCE.test(sentence))
     .join(' ')
@@ -570,17 +579,22 @@ const DIALOGUE_LANGUAGE =
  * the soundscape alone 0 of 3. In this syntax all 3 said the line once and stopped (Whisper).
  * Null when the prompt has no line.
  */
-export function h3Dialogue(prompt: string, who: 'She' | 'He' = 'She'): string | null {
+export function h3Dialogue(
+  prompt: string,
+  who: 'She' | 'He' = 'She',
+  /** Every tone's verb ({@link SAID_LINE}), not only "says" close to its line. */
+  everyTone = false
+): string | null {
   // "says, …", "says clearly, …" (Day's talking clips), "says softly …", "says clearly in Spanish, …".
-  const quoted = prompt.match(/\bsays\b([^"]{0,32})"([^"]+)"/);
+  const quoted = prompt.match(everyTone ? SAID_LINE : /\b(says\b[^"]{0,32})"([^"]+)"/);
   const words = quoted?.[2]?.trim();
   if (!quoted || !words) return null;
-  const how = quoted[1]!.replace(/[,\s]+$/, '').trimEnd();
+  const how = quoted[1]!.replace(/[,\s]+$/, '');
   const language = how.match(DIALOGUE_LANGUAGE)?.[1] ?? 'English';
   const line = /[.?!…]$/.test(words) ? words : `${words}.`;
   const place = prompt.match(/\bfirst frame \(([^)]+)\)/)?.[1]?.trim();
   const pronoun = who === 'He' ? 'he' : 'she';
-  const said = `${prompt.slice(0, quoted.index)}(S1), on-screen, says${how} <d>[${language}] ${line}</d>${prompt.slice(quoted.index! + quoted[0].length)}`;
+  const said = `${prompt.slice(0, quoted.index)}(S1), on-screen, ${how} <d>[${language}] ${line}</d>${prompt.slice(quoted.index! + quoted[0].length)}`;
   return [
     said.trim(),
     `${who} says it once; after the line ${pronoun} silently keeps looking, lips closed, until the shot ends.`,
@@ -606,9 +620,113 @@ export function withH3Dialogue<T extends Record<string, WorkflowNode | undefined
   if (!id || !node) return graph;
   const prompt = String(node.inputs?.prompt ?? '');
   if (/<d>\[/.test(prompt)) return graph;
-  const said = h3Dialogue(prompt, who);
+  const said = h3Dialogue(prompt, who, true);
   if (!said) return graph;
   return { ...graph, [id]: { ...node, inputs: { ...node.inputs, prompt: said } } };
+}
+
+/** {@link withH3Dialogue} undone: the line in quotes, without what followed it. */
+function withoutH3Dialogue<T extends Record<string, WorkflowNode | undefined>>(graph: T): T {
+  const id = Object.keys(graph).find(key => graph[key]?.class_type === H3_REQUIRED_NODE);
+  const node = id ? graph[id] : undefined;
+  const prompt = String(node?.inputs?.prompt ?? '');
+  if (!id || !node || !/<d>\[/.test(prompt)) return graph;
+  const plain = prompt
+    .replace(/\(S1\), on-screen, ([^<"]*?) <d>\[[^\]]*\] ([^<]*)<\/d>/, '$1, "$2"')
+    .replace(/\s*(?:She|He) says it once; after the line [\s\S]*$/, '')
+    .trim();
+  return { ...graph, [id]: { ...node, inputs: { ...node.inputs, prompt: plain } } };
+}
+
+/** How a spoken line is said (spokenLineVerb, every tone), then the line in quotes. */
+const SAID_LINE =
+  /\b((?:says|leans in and whispers|laughs and says|snaps|gasps and says|shouts|sings)\b[^".!?]{0,90})"([^"]+)"/;
+
+/** A time in H3's own form: "00:01.900". */
+function h3Time(seconds: number): string {
+  return `00:${seconds.toFixed(3).padStart(6, '0')}`;
+}
+
+/** Seconds a line takes to say: 2.5 words a second, or 4 characters of a script without spaces. */
+function h3LineSeconds(line: string): number {
+  const unspaced = line.match(/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/g)?.length ?? 0;
+  return Math.max(line.trim().split(/\s+/).length / 2.5, unspaced / 4);
+}
+
+/**
+ * One speaker's line in a kept voice, in MiniMax's full-reference format (its six sections, the
+ * recording a voice-timbre reference only) with the line and the quiet after it on the timeline.
+ * Live (2026-11-30, ten of the user's 5 s talking clips, whisper-small): a short line left spare
+ * seconds, and H3 filled them with the recording's own words ("This is what I sound like") or
+ * gibberish. Clips with the line and nothing else, on a seed not used to choose this: 9 of 10 with
+ * the voice clip's sound and 7 of 10 with the 5 s sample, against 3 of 10 before; the six sections
+ * without the times did no better than before. It never names the recording's words, which H3 has
+ * no negative prompt to leave out. The user heard no wrong voice in either (9 clips each). Null when
+ * the prompt has no line.
+ */
+export function h3VoiceLinePrompt(
+  source: string,
+  who: 'She' | 'He' = 'She',
+  frames: number = H3_MIN_FRAMES
+): string | null {
+  // The timeline says what the long clip's tail did.
+  const prompt = source.replace(H3_LONG_TALK_TAIL, '').replace(/ {2,}/g, ' ').trim();
+  const quoted = prompt.match(SAID_LINE);
+  const words = quoted?.[2]?.trim();
+  if (!quoted || quoted.index === undefined || !words) return null;
+  const how = quoted[1]!.replace(/[,\s]+$/, '');
+  const language = how.match(DIALOGUE_LANGUAGE)?.[1] ?? 'English';
+  const line = /[.?!…]$/.test(words) ? words : `${words}.`;
+  const noun = who === 'He' ? 'man' : 'woman';
+  const place = prompt.match(/\bfirst frame \(([^)]+)\)/)?.[1]?.trim();
+  // "She says …" starts its sentence: the time and the speaker take its subject's place.
+  const head = prompt.slice(0, quoted.index).replace(/(^|[.!?]\s+)(?:She|He)\s+$/, '$1');
+  const at = !head.trim() || /[.!?]\s*$/.test(head) ? 'At' : 'at';
+  const rest = prompt
+    .slice(quoted.index + quoted[0].length)
+    .replace(/^ to them\b/, '')
+    .trim();
+  // At the end at least ~1.2 s stay quiet: 10–14 word lines still came out whole (12 of 12).
+  const clipSeconds = (Number.isFinite(frames) ? frames : H3_MIN_FRAMES) / H3_FPS;
+  const end = h3Time(
+    Math.min(clipSeconds - (H3_MIN_FRAMES / H3_FPS - 4), 0.5 + 0.6 + h3LineSeconds(line))
+  );
+  return [
+    `subject_definitions:\n<Audio 1> is the voice-timbre reference for the ${noun} (S1).`,
+    `summary:\n[audio reference] The target video is one continuous shot in which the ${noun} (S1) says one line. <Audio 1> guides only the sound of the voice.`,
+    `retention_analysis:\n<Audio 1>: reference - the target speaker follows <Audio 1>'s voice timbre and delivery without copying the original signal.`,
+    `detailed_description:\n${[
+      `[Shot 1] ${head}${at} ${h3Time(0.5)}, the ${noun} (S1) ${how} in the voice referenced from <Audio 1>, <d>[${language}] ${line}</d>`,
+      rest,
+      `The line ends by ${end}. From ${end} to the end of the video, the ${noun}'s lips stay closed in a quiet pause, breathing softly, and only the room tone is heard. ${who} silently keeps looking, lips closed, until the shot ends.`,
+    ]
+      .filter(Boolean)
+      .join(' ')}`,
+    `overall_soundscape: the quiet natural sound of ${place ? `the ${place}` : 'the place'} — soft room tone and gentle ambience, no voices.`,
+    'non_diegetic_music: N/A',
+  ].join('\n\n');
+}
+
+/**
+ * A first talking clip with one speaker, in their kept voice ({@link h3VoiceLinePrompt}) — the
+ * voice clip's sound (`voiceSound`), else the sample (`voiceAudio`). With no line to put on the
+ * timeline, as {@link withH3VoiceAnchor}.
+ */
+export function withH3VoiceLine(
+  source: Workflow,
+  input: { voiceSound?: string; voiceAudio?: string; clipWords?: string; who?: 'She' | 'He' }
+): Workflow | null {
+  const h3 = Object.values(source).find(node => node?.class_type === H3_REQUIRED_NODE);
+  const graph = withH3VoiceAnchor(source, input);
+  const node = Object.values(graph ?? {}).find(other => other?.class_type === H3_REF_NODE);
+  if (!h3 || !node?.inputs) return graph;
+  const said = h3VoiceLinePrompt(
+    String(h3.inputs?.prompt ?? ''),
+    input.who,
+    Number(h3.inputs?.length)
+  );
+  if (said) node.inputs.prompt = said;
+  return graph;
 }
 
 /** What the voice reference is for: its sound only, and — when known — the words it says, never said. */
@@ -647,6 +765,8 @@ export function withH3VoiceAnchor(
      * 235 / 188 with the clip; the user: "Sounds just like her".
      */
     voiceAudio?: string;
+    /** Or the voice clip's sound alone, as <Audio 1>: never its picture (withH3VoiceLine). */
+    voiceSound?: string;
     /**
      * What the voice clip says (Whisper, cast/voice-anchor-server.ts): named as words she never
      * says. Live (2026-11-03): 1 of 12 talking clips said the clip's own "This is what I sound
@@ -677,7 +797,8 @@ export function withH3VoiceAnchor(
   if (!h3?.[1]?.inputs || !unet?.inputs || !audioVae) return null;
   const voiceClip = input.voiceClip?.trim();
   const voiceAudio = input.voiceAudio?.trim();
-  if (!voiceClip && !voiceAudio) return null;
+  const voiceSound = input.voiceSound?.trim();
+  if (!voiceClip && !voiceSound && !voiceAudio) return null;
   const [id, node] = h3;
   const old = node.inputs!;
   unet.inputs.unet_name = H3_REF_FILES.transformer;
@@ -694,6 +815,10 @@ export function withH3VoiceAnchor(
     graph.h3voiceparts = { class_type: 'GetVideoComponents', inputs: { video: ['h3voice', 0] } };
     refs['ref_videos.ref_video_1'] = ['h3voiceparts', 0];
     refs['ref_video_audios.ref_video_audio_1'] = ['h3voiceparts', 1];
+  } else if (voiceSound) {
+    graph.h3voice = { class_type: 'LoadVideo', inputs: { file: voiceSound } };
+    graph.h3voiceparts = { class_type: 'GetVideoComponents', inputs: { video: ['h3voice', 0] } };
+    refs['ref_audios.ref_audio_1'] = ['h3voiceparts', 1];
   } else {
     graph.h3voice = { class_type: 'LoadAudio', inputs: { audio: voiceAudio } };
     refs['ref_audios.ref_audio_1'] = ['h3voice', 0];

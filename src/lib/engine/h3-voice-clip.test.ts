@@ -7,13 +7,19 @@ import {
   resolveQueueParams,
 } from '../comfyui/config';
 import { buildWorkflowScaffoldForModel } from '../workflow/scaffold';
-import { conversationClipPrompt, conversationSpeakers } from '../video/ltx25-renderer';
+import {
+  conversationClipPrompt,
+  conversationSpeakers,
+  SPOKEN_LINE_TONES,
+  spokenLineVerb,
+} from '../video/ltx25-renderer';
 import {
   H3_GUIDE_NODE,
   H3_REF_NODE,
   H3_NO_SPEECH_TAIL,
   H3_REQUIRED_NODE,
   h3OneSpeaks,
+  h3PartPrompt,
   h3ReplaySource,
   H3_FILES,
   isH3ClipGraph,
@@ -65,7 +71,7 @@ describe('a new talking clip speaks in the Cast’s kept voice (M11 T16)', () =>
     const nodes = talkingClip({ videoVoiceClip: 'castcut-voice-anchor.mp4' });
     const ref = nodes.find(node => node.class_type === H3_REF_NODE);
     assert.ok(ref, 'on the reference model');
-    assert.match(String(ref.inputs.prompt), /<Video 1> with its sound <Audio 1> is \(S1\), speaking: \(S1\) speaks/);
+    assert.match(String(ref.inputs.prompt), /<Audio 1> is the voice-timbre reference for the woman \(S1\)\./);
     assert.ok(nodes.some(node => node.class_type === 'LoadVideo' && node.inputs.file === 'castcut-voice-anchor.mp4'));
     const pins = nodes.filter(node => node.class_type === H3_GUIDE_NODE);
     assert.deepEqual(pins.map(pin => pin.inputs.frame_idx), [0]);
@@ -76,6 +82,221 @@ describe('a new talking clip speaks in the Cast’s kept voice (M11 T16)', () =>
     const without = talkingClip({ videoVoiceClip: 'v.mp4' }, [H3_REQUIRED_NODE, 'LoadImage']);
     assert.ok(without.some(node => node.class_type === H3_REQUIRED_NODE));
     assert.ok(!without.some(node => node.class_type === H3_REF_NODE));
+  });
+});
+
+describe('one speaker in a kept voice: the line on the timeline, the voice as sound only', () => {
+  const refOf = (
+    params: Record<string, unknown>,
+    positive?: string,
+    nodeTypes?: string[]
+  ): { graph: Record<string, Node>; inputs: Record<string, unknown>; prompt: string } => {
+    const graph = talkingGraph(params, nodeTypes, positive);
+    const inputs = Object.values(graph).find(node => node.class_type === H3_REF_NODE)!.inputs;
+    return { graph, inputs, prompt: String(inputs.prompt) };
+  };
+  const both = {
+    videoVoiceSample: 'sample.wav',
+    videoVoiceClip: 'clip.mp4',
+    videoVoiceClipWords: "Hi, I'm Nora.",
+  };
+
+  it('takes the short clip’s sound before the 5 s sample, never its picture', () => {
+    for (const params of [both, { videoVoiceClip: 'clip.mp4' }]) {
+      const { graph, inputs } = refOf(params);
+      const [from, output] = inputs['ref_audios.ref_audio_1'] as [string, number];
+      assert.equal(output, 1);
+      assert.equal(graph[from]!.class_type, 'GetVideoComponents');
+      const [video] = graph[from]!.inputs.video as [string, number];
+      assert.equal(graph[video]!.inputs.file, 'clip.mp4');
+      assert.ok(!Object.keys(inputs).some(key => /^ref_(?:videos?|video_audios|images)\./.test(key)));
+      // The clip's picture output is read by nothing.
+      const reads = Object.values(graph).flatMap(node => Object.values(node.inputs));
+      assert.ok(!reads.some(value => Array.isArray(value) && value[0] === from && value[1] === 0));
+    }
+  });
+
+  it('takes the sample when there is no clip, or no node to read its sound', () => {
+    const only = refOf({ videoVoiceSample: 'sample.wav' });
+    const nodes = [H3_REQUIRED_NODE, H3_REF_NODE, H3_GUIDE_NODE, 'LoadImage', 'LoadAudio'];
+    for (const { graph, inputs, prompt } of [only, refOf(both, undefined, nodes)]) {
+      const [from] = inputs['ref_audios.ref_audio_1'] as [string, number];
+      assert.equal(graph[from]!.inputs.audio, 'sample.wav');
+      assert.match(prompt, /voice-timbre reference/);
+    }
+  });
+
+  it('never names a recording’s words', () => {
+    for (const params of [both, { ...both, videoVoiceClip: undefined }]) {
+      assert.doesNotMatch(refOf(params).prompt, /Nora|its words|never says/);
+    }
+    // No line to put on the timeline: the sample is not told another recording's words either.
+    assert.doesNotMatch(
+      refOf({ videoVoiceSample: 'sample.wav', videoVoiceClipWords: "Hi, I'm Nora." }, 'She waves.')
+        .prompt,
+      /Nora/
+    );
+  });
+
+  it('is in MiniMax’s six sections, in order, the line timed and then a quiet pause', () => {
+    const { prompt } = refOf(
+      both,
+      'One continuous shot. She looks at the man and says clearly, "Why? We are early." to them Her lips move with every word. The place stays as in the first frame (dim cafe).'
+    );
+    assert.deepEqual(prompt.match(/^[a-z_]+:/gm), [
+      'subject_definitions:',
+      'summary:',
+      'retention_analysis:',
+      'detailed_description:',
+      'overall_soundscape:',
+      'non_diegetic_music:',
+    ]);
+    assert.doesNotMatch(prompt.match(/retention_analysis:\n(.*)/)![1]!, /\(S\d\)/);
+    assert.match(
+      prompt,
+      /and at 00:00\.500, the woman \(S1\) says clearly in the voice referenced from <Audio 1>, <d>\[English\] Why\? We are early\.<\/d> Her lips move/
+    );
+    // 4 words: 0.5 s in, 0.6 s to spare, 2.5 words a second.
+    assert.match(prompt, /The line ends by 00:02\.700\. From 00:02\.700 to the end of the video, the woman's lips stay closed/);
+    assert.match(prompt, /overall_soundscape: the quiet natural sound of the dim cafe/);
+    assert.doesNotMatch(prompt, /says it once|Only \(S1\) speaks/);
+    assert.equal(prompt.match(/<d>/g)?.length, 1);
+  });
+
+  it('a man, a dubbed line and a line that starts its sentence', () => {
+    const { prompt } = refOf(
+      { ...both, videoVoiceWho: 'He' },
+      'He leans in. He says clearly in Spanish, "Hola" The camera holds.'
+    );
+    assert.match(
+      prompt,
+      /He leans in\. At 00:00\.500, the man \(S1\) says clearly in Spanish in the voice referenced from <Audio 1>, <d>\[Spanish\] Hola\.<\/d> The camera holds\./
+    );
+    assert.match(prompt, /He silently keeps looking, lips closed/);
+  });
+
+  it('gives a long line all but the end of the clip, and one without spaces its own pace', () => {
+    const long = Array.from({ length: 20 }, () => 'word').join(' ');
+    assert.match(refOf(both, `She says, "${long}"`).prompt, /The line ends by 00:04\.000\./);
+    const longer = refOf({ ...both, videoFrames: 160 }, `She says, "${long}"`);
+    assert.ok(Number(longer.inputs.length) > 210);
+    assert.match(longer.prompt, /The line ends by 00:0[7-9]\.\d{3}\./);
+    const japanese = refOf(both, 'She says clearly in Japanese, "今日は本当にいい天気ですね"').prompt;
+    assert.match(japanese, /<d>\[Japanese\]/);
+    assert.match(japanese, /The line ends by 00:04\.000\./);
+  });
+
+  it('every tone of a spoken line', () => {
+    for (const { id: tone } of SPOKEN_LINE_TONES) {
+      for (const who of ['She', 'He'] as const) {
+        const positive = `${who} looks into the camera and ${spokenLineVerb(tone, who)} "Hi there." The camera holds.`;
+        const { prompt } = refOf({ ...both, videoVoiceWho: who }, positive);
+        assert.match(prompt, /<d>\[English\] Hi there\.<\/d> The camera holds\./, `${tone} ${who}`);
+        assert.match(prompt, /camera and at 00:00\.500, the (?:wo)?man \(S1\) /, `${tone} ${who}`);
+        assert.doesNotMatch(prompt, /"/, `${tone} ${who}`);
+      }
+    }
+  });
+
+  it('a reading of the line (the voice engine) keeps its own wording', () => {
+    const { inputs, prompt } = refOf({ ...both, videoVoiceRead: 'read.wav' });
+    assert.ok(inputs['ref_audios.ref_audio_1']);
+    assert.match(prompt, /^<Audio 1> is her voice: \(S1\) speaks in exactly that voice/);
+    assert.doesNotMatch(prompt, /subject_definitions|Nora/);
+    // Not tested on a reading: a tone with no "says" by its line stays in quotes there.
+    const whisper = `She ${spokenLineVerb('whisper')} "Hi there."`;
+    assert.match(refOf({ ...both, videoVoiceRead: 'read.wav' }, whisper).prompt, /whisper, "Hi there\."/);
+  });
+
+  it('made longer, leaves its line, its times and its sections out', () => {
+    const scene = 'The place stays as in the first frame (dim cafe). The camera holds.';
+    for (const line of ['Hi there.', 'Why? We are early. Sit down!']) {
+      const { graph } = refOf(both, `She leans in. She says clearly, "${line}" Her lips move with every word. ${scene}`);
+      const replay = h3ReplaySource(graph)!;
+      const h3 = Object.values(replay).find(node => node?.class_type === H3_REQUIRED_NODE)!;
+      const prompt = String(h3.inputs!.prompt);
+      assert.match(prompt, /^She leans in\./);
+      assert.match(prompt, /\(dim cafe\)\./);
+      assert.doesNotMatch(
+        prompt,
+        /Hi there|We are early|Sit down|<|\(S1\)|\[Shot|\d\d:\d\d|_|summary:|lips stay closed|silently/
+      );
+      const gone = Object.values(replay).map(node => node?.class_type);
+      assert.ok(!gone.includes('LoadVideo') && !gone.includes('GetVideoComponents'));
+      for (const node of Object.values(replay)) {
+        for (const value of Object.values(node?.inputs ?? {})) {
+          if (Array.isArray(value) && typeof value[0] === 'string') assert.ok(replay[value[0]]);
+        }
+      }
+    }
+  });
+
+  it('a clip rendered before, its line in two sentences, leaves both out too', () => {
+    const { graph } = refOf({ ...both, videoVoiceRead: 'read.wav' }, 'She says, "Why? We are early." The camera holds.');
+    const replay = h3ReplaySource(graph)!;
+    const h3 = Object.values(replay).find(node => node?.class_type === H3_REQUIRED_NODE)!;
+    assert.doesNotMatch(String(h3.inputs!.prompt), /We are early|<\/?d>/);
+  });
+});
+
+describe('a talking clip with no kept voice (the plain model)', () => {
+  const promptOf = (
+    params: Record<string, unknown>,
+    nodeTypes?: string[],
+    positive?: string
+  ): string =>
+    String(
+      talkingClip(params, nodeTypes, positive).find(node =>
+        [H3_REQUIRED_NODE, H3_REF_NODE].includes(node.class_type)
+      )!.inputs.prompt
+    );
+
+  // 2026-11-30: 6 of 6 such clips said the line twice or made words up; with it, 6 of 6 were clean.
+  it('says its line in the dialogue syntax, once', () => {
+    const prompt = promptOf({});
+    assert.match(prompt, /\(S1\), on-screen, says <d>\[English\] Hi there\.<\/d>/);
+    assert.match(prompt, /She says it once/);
+    assert.match(prompt, /Only \(S1\) speaks\./);
+    assert.equal(prompt.match(/<d>/g)?.length, 1);
+    const his = promptOf({ videoVoiceWho: 'He' }, undefined, 'He says, "Hi there."');
+    assert.match(his, /He says it once; after the line he silently/);
+  });
+
+  // Voiced, 9 of the 10 tones other than natural were not found, and said only the sample (2026-12-01).
+  it('in every tone; made longer, as it was written', () => {
+    for (const { id: tone } of SPOKEN_LINE_TONES) {
+      for (const who of ['She', 'He'] as const) {
+        const verb = spokenLineVerb(tone, who);
+        const positive = `${who} looks into the camera and ${verb} "Hi there." The camera holds.`;
+        const graph = talkingGraph({ videoVoiceWho: who }, undefined, positive);
+        const prompt = String(
+          Object.values(graph).find(node => node.class_type === H3_REQUIRED_NODE)!.inputs.prompt
+        );
+        assert.ok(
+          prompt.includes(`(S1), on-screen, ${verb.replace(/,$/, '')} <d>[English] Hi there.</d>`),
+          prompt
+        );
+        const replay = Object.values(h3ReplaySource(graph)!).find(
+          node => node?.class_type === H3_REQUIRED_NODE
+        )!;
+        assert.ok(String(replay.inputs!.prompt).includes(`and ${verb} "Hi there."`), tone);
+        assert.doesNotMatch(String(replay.inputs!.prompt), /<d>|\(S1\)|says it once/);
+      }
+    }
+  });
+
+  it('also when this ComfyUI lacks the reference model for a kept voice', () => {
+    const prompt = promptOf({ videoVoiceSample: 'v.wav' }, [H3_REQUIRED_NODE, 'LoadImage']);
+    assert.match(prompt, /<d>\[English\] Hi there\.<\/d>/);
+  });
+
+  it('not a clip with no line, a conversation, or twice on a kept voice', () => {
+    assert.doesNotMatch(promptOf({ videoSpeech: undefined }, undefined, 'She waves.'), /<d>/);
+    assert.doesNotMatch(
+      promptOf({ videoConversation: 'woman|man' }, [H3_REQUIRED_NODE, 'LoadImage']),
+      /Only \(S1\) speaks/
+    );
+    assert.equal(promptOf({ videoVoiceSample: 'v.wav' }).match(/<d>/g)?.length, 1);
   });
 });
 
@@ -108,31 +329,32 @@ describe('LTX talking clips speak in the kept voice (M11 T17)', () => {
 });
 
 describe('a recorded voice (sound only) on MiniMax-H3', () => {
-  it('anchors on the sample; with a voice clip too, still the sample — never the clip’s picture', () => {
+  it('anchors on the sample; with a voice clip too, on the clip’s sound — never its picture', () => {
     const nodes = talkingClip({ videoVoiceSample: 'castcut-voice.wav' });
     const ref = nodes.find(node => node.class_type === H3_REF_NODE);
     assert.ok(ref);
-    assert.match(String(ref.inputs.prompt), /^<Audio 1> is her voice: \(S1\) speaks in exactly that voice/);
+    assert.match(String(ref.inputs.prompt), /<Audio 1> is the voice-timbre reference for the woman \(S1\)\./);
     assert.ok(nodes.some(node => node.class_type === 'LoadAudio' && node.inputs.audio === 'castcut-voice.wav'));
     assert.ok(!nodes.some(node => node.class_type === 'LoadVideo'));
     // The flagship (2026-11-15): the voice clips, auditions rendered from base-layer plates, put
     // her in a bra and a man in his underwear into the clips. The sound alone carries the voice.
     const both = talkingClip({ videoVoiceSample: 'castcut-voice.wav', videoVoiceClip: 'clip.mp4' });
-    assert.ok(!both.some(node => node.class_type === 'LoadVideo'));
-    assert.ok(both.some(node => node.class_type === 'LoadAudio' && node.inputs.audio === 'castcut-voice.wav'));
+    const said = both.find(node => node.class_type === H3_REF_NODE)!;
+    assert.ok(!Object.keys(said.inputs).some(key => /^ref_(?:videos?|video_audios|images)\./.test(key)));
+    assert.ok(both.some(node => node.class_type === 'LoadVideo' && node.inputs.file === 'clip.mp4'));
+    assert.ok(!both.some(node => node.class_type === 'LoadAudio'));
   });
 });
 
 describe('the voice clip’s own words are never said', () => {
-  it('names what the kept clip says as words she never says; without them, as before', () => {
+  // Naming them ("its words (…) are not hers to say") did not keep them out, on either recording
+  // (2026-11-30): H3 has no negative prompt. The timeline does, so they are left unsaid.
+  it('are not in the prompt, known or not', () => {
     const ref = (params: Record<string, unknown>) =>
       String(talkingClip(params).find(node => node.class_type === H3_REF_NODE)!.inputs.prompt);
     const told = ref({ videoVoiceClip: 'clip.mp4', videoVoiceClipWords: 'This is what I sound like.' });
-    assert.match(
-      told,
-      /<Audio 1> is only how her voice sounds: its words \("This is what I sound like\."\) are not hers to say — she never says them\./
-    );
-    assert.match(ref({ videoVoiceClip: 'clip.mp4' }), /<Audio 1> is only how her voice sounds, not what she says\./);
+    assert.doesNotMatch(told, /what I sound like|its words|never says/);
+    assert.equal(ref({ videoVoiceClip: 'clip.mp4' }), told);
   });
 });
 
@@ -226,7 +448,7 @@ describe('a part of a two-person talking clip (M11 T21)', () => {
   });
 
   it('gives the part both voices, hers first, and the start frame as Picture 1', () => {
-    const graph = talkingGraph({}, undefined, part);
+    const graph = h3ReplaySource(talkingGraph({}, undefined, part))!;
     const out = withH3PartSpeaker(graph as never, {
       first: her,
       second: him,
@@ -281,8 +503,37 @@ describe('a clip on the reference model is made longer on H3', () => {
       }
     }
     // A first/last-frame graph is replayed as it is.
-    const plain = talkingGraph({});
+    const plain = talkingGraph({ videoSpeech: undefined }, undefined, 'She waves.');
     assert.equal(h3ReplaySource(plain), plain);
+  });
+});
+
+describe('a plain talking clip made longer', () => {
+  const replayed = (positive: string, params: Record<string, unknown> = {}) => {
+    const graph = talkingGraph(params, undefined, positive);
+    const before = JSON.stringify(graph);
+    const replay = h3ReplaySource(graph)!;
+    assert.equal(JSON.stringify(graph), before, 'the source graph is left alone');
+    return String(
+      Object.values(replay).find(node => node?.class_type === H3_REQUIRED_NODE)!.inputs!.prompt
+    );
+  };
+
+  it('gets its line back in quotes: read as a clip that speaks, and not said again', () => {
+    for (const [positive, params] of [
+      ['She leans in. She says, "Hi there." The camera holds.', {}],
+      ['He leans in. He says clearly, "Hi there" The camera holds.', { videoVoiceWho: 'He' }],
+      ['She leans in. She says clearly in Spanish, "Hi there." The camera holds.', {}],
+    ] as Array<[string, Record<string, unknown>]>) {
+      const prompt = replayed(positive, params);
+      assert.doesNotMatch(prompt, /<d>|\(S1\)|overall_soundscape|non_diegetic_music|says it once/);
+      // What Make longer asks of the first clip (extend-server.ts firstSpeaks).
+      assert.match(prompt, /\bsays\b[^"]{0,24}"[^"]+"/);
+      assert.match(prompt, /The camera holds\./);
+      const part = h3PartPrompt(prompt, { beat: 'She sits down.' });
+      assert.doesNotMatch(part, /Hi there|<d>|\(S1\)/);
+      assert.match(part, /She sits down\./);
+    }
   });
 });
 
@@ -297,17 +548,18 @@ describe('the partner saying his line in his own voice (a script two-shot)', () 
         'He says, "It\'s leaning toward you." The woman beside him listens and does not speak.'
       ).find(node => node.class_type === H3_REF_NODE)!.inputs.prompt
     );
-    assert.match(prompt, /<Audio 1> is only how his voice sounds: its words \("Hello there\."\) are not his to say — he never says them\./);
+    assert.match(prompt, /<Audio 1> is the voice-timbre reference for the man \(S1\)\./);
+    assert.doesNotMatch(prompt, /Hello there/);
     assert.match(prompt, /The woman beside him listens and does not speak\./);
-    assert.match(prompt, /He says it once/);
-    assert.doesNotMatch(prompt, /She says it once/);
+    assert.match(prompt, /the man's lips stay closed[^.]*\. He silently keeps looking/);
+    assert.doesNotMatch(prompt, /\b(?:She|woman's)\b/);
   });
 });
 
 describe('the voice sample’s own words are never said either (the flagship, 2026-11-15)', () => {
   // Anchored on the sound alone, two of its lines came out as the sample's "Hi, I'm Sline. This
-  // is what I sound like."
-  it('names them on the sound anchor too', () => {
+  // is what I sound like." Named as never said, it still was (2026-11-30).
+  it('are not in the prompt of a clip on the sound anchor either', () => {
     const prompt = String(
       talkingClip({
         videoVoiceSample: 'castcut-voice.wav',
@@ -315,8 +567,8 @@ describe('the voice sample’s own words are never said either (the flagship, 20
         videoVoiceClipWords: "Hi, I'm Slyne. This is what I sound like.",
       }).find(node => node.class_type === H3_REF_NODE)!.inputs.prompt
     );
-    assert.match(prompt, /^<Audio 1> is her voice/);
-    assert.match(prompt, /its words \("Hi, I'm Slyne\. This is what I sound like\."\) are not hers to say/);
+    assert.match(prompt, /<Audio 1> is the voice-timbre reference/);
+    assert.doesNotMatch(prompt, /Slyne|what I sound like/);
   });
 });
 
