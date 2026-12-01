@@ -70,13 +70,13 @@ describe('what the hearing says', () => {
     assert.equal(singleLineSaidTwice(bursts, 'What?'), true);
     assert.equal(
       clipSpeechMiss({ heard: true, wrong: true, transcript: 'What, '.repeat(200), lineEndSec: 2.1 }),
-      'may say its line, or part of it, again'
+      'may say its line again, or something more after it'
     );
   });
 });
 
 describe('the speech warning', () => {
-  const clipSpeechMissed = 'may say its line, or part of it, again';
+  const clipSpeechMissed = 'may say its line again, or something more after it';
   const checked = mergeGalleryPlayChecks({ clipSilent: false, at: 1 }, { clipSpeechMiss: clipSpeechMissed });
 
   it('shows in Needs a look and Findings, and goes when a later hearing is right', () => {

@@ -23,7 +23,7 @@ export type GalleryPlayChecks = {
   clipLineEnd?: number;
   /**
    * What a talking clip got wrong against its line, heard as it landed (clip/speech-check.ts):
-   * 'says its line again', 'says “…”'. Advisory: said, never redone or trimmed.
+   * 'may say its line again, or something more after it', 'may say “…”'. Advisory: said, never redone or trimmed.
    */
   clipSpeechMiss?: string;
   /** A clip meant to say nothing that still talks after the run's retries: Cut plays it quiet. */

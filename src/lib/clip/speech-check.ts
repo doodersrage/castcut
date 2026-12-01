@@ -53,8 +53,11 @@ export function clipSpeechMiss(
 ): string | undefined {
   if (!hearing?.heard) return undefined;
   if (!hearing.wrong) return '';
-  // Heard again by its sound: Whisper loops on a short line ("What, what, what…"), so not its words.
-  if (typeof hearing.lineEndSec === 'number') return 'may say its line, or part of it, again';
+  // By its sound: Whisper loops on a short line ("What, what, what…"), so not its words. More
+  // speech after the line is the line again or made-up words; the sound can't tell which (live
+  // 2026-12-01, the user's clips: 7 of 7 bad ones flagged, six with made-up words; 2 of 31 good).
+  if (typeof hearing.lineEndSec === 'number')
+    return 'may say its line again, or something more after it';
   const said = hearing.transcript?.replace(/\s+/g, ' ').trim() ?? '';
   if (!said) return 'may not say its line';
   return `may say “${said.length > 80 ? `${said.slice(0, 80).trimEnd()}…` : said}” instead of its line alone`;
