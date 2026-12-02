@@ -98,20 +98,20 @@ shot toward that one instead of the film's middle (it stays as shot). A clip's *
 
 ## Editing keys
 
-| Key           | Does                                                                                   |
-| ------------- | -------------------------------------------------------------------------------------- |
-| Space · K / L | Pause / play                                                                           |
-| J             | Back a shot                                                                            |
-| ← → · , .     | Previous / next shot · one frame back / on                                             |
-| S             | Split the clip at the playhead                                                         |
-| I / O         | Trim the clip's in / out point to the playhead                                         |
-| F             | Freeze frame — the clip's frame held 2 s after it                                      |
-| D             | Duplicate · Alt+← → move the shot · Delete leave it out · Ctrl+Z undo                  |
-| T / Shift+T   | Try the shot's next / earlier take in place · Enter keeps it · Escape goes back        |
-| M · [ ]       | Drop a marker at the playhead · jump to the marker (or review comment) before / after  |
-| Shift+← →     | A second back / on · Home / End: the start / the end                                   |
-| + − · \       | Zoom the timeline in / out · fit the cut to it                                         |
-| Shift-click   | Pick several shots: Delete (or **Leave them out**) leaves them all out · Escape clears |
+| Key         | Does                                                                                   |
+| ----------- | -------------------------------------------------------------------------------------- |
+| Space       | Pause / play                                                                           |
+| J · K · L   | Shuttle: play in reverse · stop · play forward — press J or L again for 2×, then 4×    |
+| ← → · , .   | Previous / next shot · one frame back / on                                             |
+| S           | Split the clip at the playhead                                                         |
+| I / O       | Trim the clip's in / out point to the playhead                                         |
+| F           | Freeze frame — the clip's frame held 2 s after it                                      |
+| D           | Duplicate · Alt+← → move the shot · Delete leave it out · Ctrl+Z undo                  |
+| T / Shift+T | Try the shot's next / earlier take in place · Enter keeps it · Escape goes back        |
+| M · [ ]     | Drop a marker at the playhead · jump to the marker (or review comment) before / after  |
+| Shift+← →   | A second back / on · Home / End: the start / the end                                   |
+| + − · \     | Zoom the timeline in / out · fit the cut to it                                         |
+| Shift-click | Pick several shots: Delete (or **Leave them out**) leaves them all out · Escape clears |
 
 Dragging a still's hold edge or a clip's end **snaps** to the playhead, your markers, the music's
 beats and the edges of the shots before it (a line shows where); hold **Alt** to drag freely.
@@ -133,6 +133,13 @@ Both snap as edge drags do (playhead, markers, beats, shot edges; a slip snaps b
 started) — hold **Alt** to drag freely — and each is one **Ctrl+Z**. A
 [continuous take](guide-scene.md#continuous-take)'s join is never moved: its clips can't be slipped
 and its cut can't be rolled, and the status line says so.
+
+**J · K · L** shuttle the monitor: **L** plays forward, and each press goes faster (2×, then 4×);
+**J** does the same in reverse; **K** stops, and the speed you picked before comes back. A
+badge by the speed says which way and how fast. Reverse is silent, and shows fewer frames than
+the film has: the clips are sought frame by frame, which a browser does at about 12–15 frames a
+second (a clip with few keyframes — a seek backwards decodes from the last one). Going back a shot
+is **←**.
 
 The monitor's time is timecode — hours:minutes:seconds:frames at 30 frames a second, the film's
 rate — so **,** and **.** step one frame of it. Beside it, a **level meter** shows the sound as it
