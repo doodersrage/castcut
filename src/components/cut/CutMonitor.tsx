@@ -6,6 +6,7 @@
  */
 
 import { useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import { FILM_FPS } from '@/lib/video/film-fps';
 import type { SubtitleStyle } from '@/lib/video/subtitle-style';
 import { Button } from '@/components/ui/Button';
 import CutLevelMeter from '@/components/cut/CutLevelMeter';
@@ -216,7 +217,7 @@ export default function CutMonitor({
         <span
           className="type-caption tabular-nums text-[var(--text-muted)]"
           data-testid="cut-preview-time"
-          title="Hours:minutes:seconds:frames, at 30 frames a second — , and . step one frame"
+          title={`Hours:minutes:seconds:frames, at ${FILM_FPS} frames a second — , and . step one frame`}
         >
           {formatCutTimecode(time)} / {formatCutTimecode(total)}
         </span>

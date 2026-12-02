@@ -134,7 +134,7 @@ started) — hold **Alt** to drag freely — and each is one **Ctrl+Z**. A
 [continuous take](guide-scene.md#continuous-take)'s join is never moved: its clips can't be slipped
 and its cut can't be rolled, and the status line says so.
 
-The monitor's time is timecode — hours:minutes:seconds:frames at 30 frames a second, the film's
+The monitor's time is timecode — hours:minutes:seconds:frames at 24 frames a second, the film's
 rate — so **,** and **.** step one frame of it. Beside it, a **level meter** shows the sound as it
 plays: left and right loudness bars, a peak mark that holds, the loudest peak in dB, and a light
 that stays red once the sound clips (click it to clear). Keep peaks under −1 dB.

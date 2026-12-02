@@ -1,8 +1,9 @@
 import 'server-only';
 /**
- * Smooth motion for a cut: a clip made at 16 / 24 fps gets the frames in between drawn by RIFE
- * (ComfyUI core FrameInterpolate, rife_v4.26) — twice the frames, the same length — so the 30 fps
- * film moves smoothly instead of repeating frames. Clips at the film's rate or more are left as they are.
+ * Smooth motion for a cut: a clip made below the film's rate (FILM_FPS), such as 16 fps, gets the
+ * frames in between drawn by RIFE (ComfyUI core FrameInterpolate, rife_v4.26) — twice the frames,
+ * the same length — so it moves smoothly instead of repeating frames. Clips at the film's rate or
+ * more are left as they are.
  */
 
 import { execFile } from 'node:child_process';
