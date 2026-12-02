@@ -118,6 +118,12 @@ import {
   normalizeFilmResolution,
   type FilmResolutionPreset,
 } from './resolution';
+import {
+  filmEncodeCacheKey,
+  filmPieceCacheLimitBytes,
+  keepFilmEncode,
+  takeCachedFilmEncode,
+} from './film-piece-cache';
 
 export {
   FILM_RESOLUTION_PRESETS,
@@ -126,6 +132,11 @@ export {
 } from './resolution';
 
 export type FilmServerEncodeOptions = {
+  /**
+   * Take the encode from the rendered-piece cache when the same command, over the same files, was
+   * rendered before, and keep it there when not (film-piece-cache.ts). Long-form pieces only.
+   */
+  cacheEncode?: boolean;
   resolution?: FilmResolutionPreset;
   /** Crossfade seconds between shots (0 = hard cut). */
   crossfadeSec?: number;
@@ -319,6 +330,20 @@ export async function resolveFfmpegBinary(): Promise<string | null> {
     ffmpegCached = null;
     return null;
   }
+}
+
+const ffmpegVersions = new Map<string, Promise<string>>();
+
+/** The ffmpeg build's first `-version` line (the piece cache keys on it). */
+function ffmpegVersionOf(ffmpeg: string): Promise<string> {
+  let version = ffmpegVersions.get(ffmpeg);
+  if (!version) {
+    version = runCapture(ffmpeg, ['-version'])
+      .then(out => out.stdout.split('\n')[0]?.trim() || 'unknown')
+      .catch(() => 'unknown');
+    ffmpegVersions.set(ffmpeg, version);
+  }
+  return version;
 }
 
 export async function isServerFilmEncodeAvailable(): Promise<boolean> {
@@ -1951,8 +1976,23 @@ export async function encodeFilmPlaylistServer(
       }
     }
 
-    options.onProgress?.(0.55, 'Encoding MP4…');
-    await runCapture(ffmpeg, args);
+    // A long film's piece: from the cache when this exact render was made before.
+    const cacheKey =
+      options.cacheEncode && !stemLabels?.length && filmPieceCacheLimitBytes() > 0
+        ? await filmEncodeCacheKey({
+            args,
+            workDir,
+            outputPath,
+            ffmpegVersion: await ffmpegVersionOf(ffmpeg),
+          }).catch(() => null)
+        : null;
+    if (cacheKey && (await takeCachedFilmEncode({ key: cacheKey, outputPath }))) {
+      options.onProgress?.(0.9, 'Taken from the cache (unchanged since it was last rendered)');
+    } else {
+      options.onProgress?.(0.55, 'Encoding MP4…');
+      await runCapture(ffmpeg, args);
+      if (cacheKey) await keepFilmEncode({ key: cacheKey, outputPath });
+    }
     // Just a part, and chapter marks (film-finish.ts): times as the monitor showed them, moved
     // past a recap the monitor doesn't show.
     const leadShots = Math.max(0, Math.min(localFiles.length, Math.floor(options.leadShots ?? 0)));
@@ -2273,6 +2313,8 @@ export async function encodeFilmLongFormServer(
         shots.slice(start, end),
         {
           ...options,
+          // A recut renders only the pieces whose shots changed (film-piece-cache.ts).
+          cacheEncode: true,
           // The whole-film layers wait for the last pass.
           audioBedUrl: undefined,
           sound: options.sound
