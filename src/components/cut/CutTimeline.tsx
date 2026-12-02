@@ -37,6 +37,7 @@ import { nearestSnap } from '@/lib/film/cut-markers';
 import {
   cutRollBlocked,
   cutSlipBlocked,
+  cutTrimBlocked,
   rollCutPoint,
   slipCutClip,
   type CutTrimShot,
@@ -326,6 +327,21 @@ export default function CutTimeline({
       base: 0,
       value: 0,
     });
+  };
+
+  /** A continuous take's join isn't trimmed: say why and start no drag (true when refused). */
+  const refuseTrim = (
+    event: ReactPointerEvent<HTMLElement>,
+    key: string,
+    edge: 'start' | 'end'
+  ): boolean => {
+    const shot = trimShotOf(key);
+    const why = shot ? cutTrimBlocked(shot, edge) : '';
+    if (!why) return false;
+    event.stopPropagation();
+    event.preventDefault();
+    onNote?.(why);
+    return true;
   };
 
   // An edge drag follows the pointer on the window (not the handle: the block may re-render
@@ -829,6 +845,7 @@ export default function CutTimeline({
                             if (before) startRoll(event, before, key);
                             return;
                           }
+                          if (refuseTrim(event, key, 'start')) return;
                           startEdge(event, {
                             kind: 'trimStart',
                             key,
@@ -857,6 +874,7 @@ export default function CutTimeline({
                             if (after) startRoll(event, key, after);
                             return;
                           }
+                          if (refuseTrim(event, key, 'end')) return;
                           startEdge(event, {
                             kind: 'trimEnd',
                             key,

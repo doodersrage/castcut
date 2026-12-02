@@ -76,6 +76,23 @@ export function cutRollBlocked(before: CutTrimShot, after: CutTrimShot): string 
   return '';
 }
 
+/**
+ * Why a clip's edge can't be trimmed ('' when it can): a continuous take's out point (chainOut)
+ * and the next clip's in point (chainIn) are the frame-exact join, so neither edge moves.
+ */
+export function cutTrimBlocked(
+  shot: Pick<CutTrimShot, 'chainIn' | 'chainOut'>,
+  edge: 'start' | 'end'
+): string {
+  if (edge === 'end' && shot.chainOut) {
+    return 'This clip’s end is a continuous take’s join: the next shot starts on its last frame, so its end stays where it is.';
+  }
+  if (edge === 'start' && shot.chainIn) {
+    return 'This clip’s start is a continuous take’s join: it starts on the frame the shot before ended on, so its start stays where it is.';
+  }
+  return '';
+}
+
 /** Why a shot can't be slipped ('' when it can). */
 export function cutSlipBlocked(shot: CutTrimShot): string {
   if (shot.kind !== 'clip')

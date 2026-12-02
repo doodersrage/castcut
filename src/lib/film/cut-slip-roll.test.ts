@@ -6,6 +6,7 @@ import {
   cutRollRange,
   cutRollStepCentis,
   cutSlipRange,
+  cutTrimBlocked,
   rollCutPoint,
   slipCutClip,
   type CutTrimResult,
@@ -185,5 +186,15 @@ describe('slipCutClip', () => {
       assert.equal(result.ok, false);
       assert.match(result.ok ? '' : result.reason, why);
     }
+  });
+});
+
+describe('cutTrimBlocked', () => {
+  it('a continuous take’s join edges stay; its other edges trim as usual', () => {
+    assert.match(cutTrimBlocked({ chainOut: true }, 'end'), /continuous take/);
+    assert.match(cutTrimBlocked({ chainIn: true }, 'start'), /continuous take/);
+    assert.equal(cutTrimBlocked({ chainOut: true }, 'start'), '');
+    assert.equal(cutTrimBlocked({ chainIn: true }, 'end'), '');
+    assert.equal(cutTrimBlocked({}, 'end'), '');
   });
 });
