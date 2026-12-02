@@ -141,7 +141,7 @@ the film has: the clips are sought frame by frame, which a browser does at about
 second (a clip with few keyframes — a seek backwards decodes from the last one). Going back a shot
 is **←**.
 
-The monitor's time is timecode — hours:minutes:seconds:frames at 30 frames a second, the film's
+The monitor's time is timecode — hours:minutes:seconds:frames at 24 frames a second, the film's
 rate — so **,** and **.** step one frame of it. Beside it, a **level meter** shows the sound as it
 plays: left and right loudness bars, a peak mark that holds, the loudest peak in dB, and a light
 that stays red once the sound clips (click it to clear). Keep peaks under −1 dB.
@@ -159,7 +159,7 @@ between, then the rest — one Undo takes it all back. With less than 1½ s left
 
 Under the monitor: **Safe** shows where Shorts, Reels and TikTok put their own buttons and
 captions (vertical; a feed's bars on square; the title-safe frame on widescreen), **Loop** repeats
-the shot under the playhead, the **speed** plays at 0.5×–2×, and **⛶** goes full screen.
+the shot under the playhead, the **speed** plays at 0.5×–4×, and **⛶** goes full screen.
 
 **Make longer…** carries the clip under the playhead on in the same shot (+4, +8 or +15 s); the longer clip takes its place when it has rendered.
 
