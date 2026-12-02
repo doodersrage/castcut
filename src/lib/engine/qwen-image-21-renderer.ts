@@ -395,6 +395,14 @@ export function isMultiPersonPoseGuide(filename: string): boolean {
 }
 
 /**
+ * Where the queue's Rapid cues begin on the sentence they were joined to: prompt-prep's
+ * appendUniqueCsv takes its full stop ("…into the scene, clean continuous tones, …"). A cue
+ * already in the prompt is left out, so any of the first ones can lead.
+ */
+const JOINED_RAPID_CUES_RE =
+  /, (?:clean continuous tones|smooth natural skin texture|even gradients|finished photograph only —)/;
+
+/**
  * Remove the sentences that point at dropped references ("Match the two bodies in the second
  * image (pose map)."), then renumber <imageN> for the references that remain.
  */
@@ -412,9 +420,19 @@ export function withoutDroppedReferences(
         sentence.includes(`<image${slot}>`) ||
         new RegExp(`\\b${ordinals[slot - 1]} image\\b`, 'i').test(sentence)
     );
+  // The Rapid cues name the dropped map ("body pose matches the beat and <image3> exactly"). Only
+  // they go: the sentence before them went too, and with it "never paste that photo or its plain
+  // wall into the scene" (27 of 41 of the user's nude duos, 2026-12-01).
+  const withoutJoinedCues = (sentence: string) => {
+    if (!mentionsDropped(sentence)) return sentence;
+    const cues = sentence.search(JOINED_RAPID_CUES_RE);
+    const own = cues > 0 ? sentence.slice(0, cues) : '';
+    return own.trim() && !mentionsDropped(own) ? `${own}.` : '';
+  };
   const kept = prompt
     .split(/(?<=[.!?])\s+|\n+/)
-    .filter(sentence => sentence.trim() && !mentionsDropped(sentence));
+    .map(withoutJoinedCues)
+    .filter(sentence => sentence.trim());
   const renumbered = kept.join(' ').replace(/<image([1-9])>/g, (match, n: string) => {
     const index = keptSlots.indexOf(Number(n));
     return index >= 0 ? `<image${index + 1}>` : match;
