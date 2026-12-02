@@ -1464,11 +1464,16 @@ export function reinforceIntimateStillPrompt(
   // Skip when a compact recipe already shipped (avoid bloat / false matches on pose-lock copy),
   // and on solo beats: every line here stages a partner.
   if (!compactRecipe && !solo) {
+    // Not the Day brief's own warning ("never a solo nude pin-up with one leg against the wall"):
+    // read as a request, it stood every such duo at the wall, kneeling beats too, and drew a third
+    // person (2026-12-01, two beats x 8 seeds: 5 of 16 stills, 0 of 16 without the stance). Only
+    // that warning — "she never looks away as he holds her against the wall" does ask for it.
+    const staged = next.replace(/\bnever a solo nude pin-up\b[^.;]*/gi, '');
     if (
       /\b(lean(?:s|ing)?\s+against|press(?:es|ed|ing)?\s+(?:her|him|them)\s+back|elevator).{0,80}\b(wall|elevator)\b/i.test(
-        next
+        staged
       ) ||
-      (/\bagainst(?:\s+the)?(?:\s+[\w'-]+){0,3}\s+wall\b/i.test(next) &&
+      (/\bagainst(?:\s+the)?(?:\s+[\w'-]+){0,3}\s+wall\b/i.test(staged) &&
         !/when the beat is a wall press|wall press standing|standing wall press/i.test(next))
     ) {
       if (
