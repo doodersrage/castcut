@@ -230,3 +230,27 @@ describe('the lines start from 0, silence before the first (2026-11-17)', () => 
     assert.match(filter, /aresample=async=1:first_pts=0,[^;]*\[speech\]/);
   });
 });
+
+describe('the film temp folder', () => {
+  it('is made when it is not there, for a file written straight into it (fresh container)', async () => {
+    const os = await import('node:os');
+    const fs = await import('node:fs/promises');
+    const path = await import('node:path');
+    const { filmTempOsDir, readyFilmTempOsDir } = await import('./server-encode');
+    const before = process.env.TMPDIR;
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'castcut-temp-'));
+    process.env.TMPDIR = tmp;
+    try {
+      const dir = filmTempOsDir();
+      assert.equal(dir, path.join(tmp, 'prompt-studio-film'));
+      await assert.rejects(fs.writeFile(path.join(dir, 'a.mp4'), 'x'), { code: 'ENOENT' });
+      assert.equal(await readyFilmTempOsDir(), dir);
+      await fs.writeFile(path.join(dir, 'a.mp4'), 'x');
+      assert.equal(await readyFilmTempOsDir(), dir, 'and again when it is');
+    } finally {
+      if (before === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = before;
+      await fs.rm(tmp, { recursive: true, force: true });
+    }
+  });
+});

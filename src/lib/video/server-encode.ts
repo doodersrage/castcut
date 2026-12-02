@@ -2616,3 +2616,14 @@ export function filmPlaylistFingerprint(
 export function filmTempOsDir(): string {
   return path.join(/* turbopackIgnore: true */ os.tmpdir(), 'prompt-studio-film');
 }
+
+/**
+ * {@link filmTempOsDir}, made if it isn't there, for a file written straight into it. Others make
+ * a folder inside it, which makes it too; a fresh temp folder (a container restart) had none,
+ * and hearing a clip failed with ENOENT until something else had made it (2026-12-01).
+ */
+export async function readyFilmTempOsDir(): Promise<string> {
+  const dir = filmTempOsDir();
+  await fs.mkdir(/* turbopackIgnore: true */ dir, { recursive: true });
+  return dir;
+}
