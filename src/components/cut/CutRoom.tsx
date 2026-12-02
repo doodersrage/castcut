@@ -77,6 +77,7 @@ import { useCutPreview } from '@/hooks/useCutPreview';
 import { CUT_KEYS, useCutKeys } from '@/hooks/useCutKeys';
 import { useCutSelection } from '@/hooks/useCutSelection';
 import { useCutTransport } from '@/hooks/useCutTransport';
+import { useCutAudition, useCutAuditionMonitor } from '@/hooks/useCutAudition';
 import FilmCutShotList from '@/components/FilmCutShotList';
 import FilmRecutPanel from '@/components/character/FilmRecutPanel';
 import { Button, ButtonLink } from '@/components/ui/Button';
@@ -183,15 +184,19 @@ export default function CutRoom() {
   const hash = useSyncExternalStore(subscribeHash, readHash, () => '');
   const shownPanel: CutPanel =
     pickedPanel ?? (hash === '#cut-continuity-section' ? 'continuity' : 'shots');
+  // Auditioning a shot's takes: the monitor plays the take on trial; nothing is saved till kept.
+  const audition = useCutAudition(vm);
   const preview = useCutPreview({
-    shots: vm.previewShots,
-    value: vm.options,
+    shots: audition.trial?.shots ?? vm.previewShots,
+    value: audition.trial ? { ...vm.options, shotEdits: audition.trial.edits } : vm.options,
     titleCard,
     live: true,
     solo,
   });
   const transport = useCutTransport(preview);
   const { activeKey, shotRange, splitAt, clipPoint, activeIsClip, pick, step } = transport;
+  useCutAuditionMonitor(audition, preview);
+  const activeTakeCount = activeKey ? vm.auditionTakesFor(activeKey).length : 0;
   // A shot's feeling, for Music by scene (the button below, and the episode autopilot's cut).
   const { shotStates, shotBeatText } = vm;
   const feelingOf = useCallback(
@@ -259,7 +264,7 @@ export default function CutRoom() {
       ].sort((a, b) => a - b),
     [vm.options.markers, review.notes]
   );
-  useCutKeys({ vm, preview, transport, selection, markTimes, order });
+  useCutKeys({ vm, preview, transport, selection, audition, markTimes, order });
   // Face match marks on Day shots (measured on Day; keys without the "day:" prefix there).
   const dayIdentity = useDayShotIdentity(vm.dayStills, vm.dayCast?.name);
   const { mounted, pickOnly, pickAnimatic, setScenesScript } = vm;
@@ -806,6 +811,28 @@ export default function CutRoom() {
                             size="sm"
                             variant="ghost"
                             className="px-2 text-xs"
+                            disabled={busy || !activeKey || activeTakeCount < 2}
+                            aria-pressed={audition.key !== null && audition.key === activeKey}
+                            data-testid="cut-try-takes"
+                            title={
+                              activeKey && activeTakeCount < 2
+                                ? 'This shot has no other take to try (its Scene’s takes and the ones it had before)'
+                                : 'Try the shot’s other takes in place, looping it with a second either side (T, Shift+T); Enter keeps one, Esc goes back'
+                            }
+                            onClick={() =>
+                              activeKey &&
+                              audition.step(activeKey, 1, {
+                                loop: preview.loop,
+                                playing: preview.playing,
+                              })
+                            }
+                          >
+                            Try takes
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="px-2 text-xs"
                             disabled={busy || !splitAt}
                             data-testid="cut-split"
                             title="Cut the clip under the playhead in two, where the playhead is"
@@ -887,6 +914,73 @@ export default function CutRoom() {
                             </p>
                           ) : null}
                         </div>
+                        {audition.key ? (
+                          <div
+                            className="flex flex-wrap items-center gap-2 rounded-[var(--radius-md)] border border-[var(--accent)] px-2 py-1"
+                            role="status"
+                            data-testid="cut-audition"
+                          >
+                            <span className="type-caption text-[var(--text-primary)]">
+                              <span data-testid="cut-audition-count">
+                                Take {audition.index + 1} of {audition.count}
+                              </span>
+                              {audition.index === 0 ? ' — the one it has' : ''}
+                              {audition.trimNote ? ` — ${audition.trimNote}` : ''}
+                            </span>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="px-2 text-xs"
+                              aria-label="The take before"
+                              data-testid="cut-audition-prev"
+                              onClick={() =>
+                                audition.key &&
+                                audition.step(audition.key, -1, {
+                                  loop: preview.loop,
+                                  playing: preview.playing,
+                                })
+                              }
+                            >
+                              ‹
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="px-2 text-xs"
+                              aria-label="The next take"
+                              data-testid="cut-audition-next"
+                              onClick={() =>
+                                audition.key &&
+                                audition.step(audition.key, 1, {
+                                  loop: preview.loop,
+                                  playing: preview.playing,
+                                })
+                              }
+                            >
+                              ›
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              className="px-2 text-xs"
+                              data-testid="cut-audition-keep"
+                              title="Use this take here (Enter) — Ctrl+Z puts the earlier one back"
+                              onClick={() => void audition.keep()}
+                            >
+                              {audition.index === 0 ? 'Done' : 'Use this take'}
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="px-2 text-xs"
+                              data-testid="cut-audition-cancel"
+                              title="Back to the take it had (Esc)"
+                              onClick={audition.cancel}
+                            >
+                              Back to the one it had
+                            </Button>
+                          </div>
+                        ) : null}
                       </div>
                       {vm.extras.some(
                         extra => extra.kind === 'bridge' && extra.status !== 'ready'

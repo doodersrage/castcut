@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 import { CUT_TIMELINE_ZOOM_EVENT } from '@/components/cut/CutTimeline';
 import type { useCutPreview } from '@/hooks/useCutPreview';
+import type { CutAudition } from '@/hooks/useCutAudition';
 import type { CutSelection } from '@/hooks/useCutSelection';
 import type { CutTransport } from '@/hooks/useCutTransport';
 import type { useCutRoom } from '@/hooks/useCutRoom';
@@ -23,6 +24,8 @@ export const CUT_KEYS: ReadonlyArray<readonly [string, string]> = [
   ['I / O', 'trim in / out'],
   ['F', 'freeze frame'],
   ['D', 'duplicate'],
+  ['T / Shift + T', 'try the next / earlier take'],
+  ['Enter · Esc', 'keep the take · back to the one it had'],
   ['Delete', 'leave it out / back in'],
   ['M', 'marker'],
   ['[ ]', 'previous / next marker'],
@@ -46,6 +49,7 @@ export function useCutKeys(input: {
   preview: ReturnType<typeof useCutPreview>;
   transport: CutTransport;
   selection: CutSelection;
+  audition: CutAudition;
   /** Your markers and the review comments' moments, in film order. */
   markTimes: number[];
   /** The shot list keys in their shown order. */
@@ -55,6 +59,7 @@ export function useCutKeys(input: {
   const { preview, markTimes, order } = input;
   const { activeKey, clipPoint, splitAt, step } = input.transport;
   const { selected, clear: clearSelection, leaveOut } = input.selection;
+  const { audition } = input;
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
@@ -91,6 +96,23 @@ export function useCutKeys(input: {
       if (event.key === 'Home' || event.key === 'End') {
         event.preventDefault();
         preview.seek(event.key === 'Home' ? 0 : preview.total);
+        return;
+      }
+      // An audition: Escape goes back to the take it had, Enter keeps the one on trial.
+      if (event.key === 'Escape' && audition.key) {
+        event.preventDefault();
+        audition.cancel();
+        return;
+      }
+      if (
+        event.key === 'Enter' &&
+        audition.key &&
+        !mod &&
+        !(target instanceof HTMLButtonElement) &&
+        !(target instanceof HTMLAnchorElement)
+      ) {
+        event.preventDefault();
+        void audition.keep();
         return;
       }
       if (event.key === 'Escape' && selected.length) {
@@ -190,6 +212,15 @@ export function useCutKeys(input: {
           void freezeFrame(clipPoint.key, clipPoint.fileSec);
           return;
         }
+        // T / Shift+T: the shot's next / earlier take, on trial in place.
+        if (key === 't' && (audition.key ?? activeKey)) {
+          event.preventDefault();
+          audition.step(audition.key ?? activeKey!, event.shiftKey ? -1 : 1, {
+            loop: preview.loop,
+            playing: preview.playing,
+          });
+          return;
+        }
         if (key === 'd' && activeKey) {
           event.preventDefault();
           duplicate(activeKey);
@@ -215,6 +246,7 @@ export function useCutKeys(input: {
   }, [
     markTimes,
     selected,
+    audition,
     clearSelection,
     leaveOut,
     activeKey,

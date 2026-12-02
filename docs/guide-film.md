@@ -107,6 +107,7 @@ shot toward that one instead of the film's middle (it stays as shot). A clip's *
 | I / O         | Trim the clip's in / out point to the playhead                                         |
 | F             | Freeze frame — the clip's frame held 2 s after it                                      |
 | D             | Duplicate · Alt+← → move the shot · Delete leave it out · Ctrl+Z undo                  |
+| T / Shift+T   | Try the shot's next / earlier take in place · Enter keeps it · Escape goes back        |
 | M · [ ]       | Drop a marker at the playhead · jump to the marker (or review comment) before / after  |
 | Shift+← →     | A second back / on · Home / End: the start / the end                                   |
 | + − · \       | Zoom the timeline in / out · fit the cut to it                                         |
@@ -443,3 +444,5 @@ Once you **edit a shot** (trim, hold, framing, speed, caption, overlay…), **sa
 - **Keep this one**: it stays on the take it was cut with.
 
 **Pin** / **Unpin** on a card does the same by hand: unpinned, the shot follows its source again. If a pinned shot's scene is deleted or its take let go, the shot keeps playing the take it was cut with and says its source is gone; unpin it to let it leave the film. Ctrl+Z undoes any of these.
+
+**Try takes** (or **T**) auditions the picked shot's takes in place: its Scene's other takes, newest first (not the ones you rejected, nor quick preview drafts), then the takes it had before. The monitor loops the shot with about a second of the shots either side and plays each take as you step through them — **T** or **›** the next, **Shift+T** or **‹** the one before. A clip's trim is fitted to each take as **Use it here** fits it, and the bar says what happened to it. Nothing is saved while you try: **Enter** (**Use this take**) keeps the one playing — pinned, with **Back to the earlier take** offered, and one **Ctrl+Z** puts the take it had back — and **Escape** (**Back to the one it had**) leaves the shot as it was, the monitor's loop and play state with it. A shot with no other take can't be auditioned (the button says so); Day and Story shots have only the takes they had before.

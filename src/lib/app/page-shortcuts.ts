@@ -17,6 +17,10 @@ const PAGES: Array<{ match: RegExp; page: string; keys: PageShortcut[] }> = [
       { keys: 'Shift+← → · Home / End', does: 'A second back / on · the start / the end' },
       { keys: 'S · I / O', does: 'Split at the playhead · trim in / out to it' },
       { keys: 'F · D', does: 'Freeze frame · duplicate the shot' },
+      {
+        keys: 'T / Shift+T · Enter · Esc',
+        does: 'Try the next / earlier take · keep it · go back',
+      },
       { keys: 'Alt+← → · Delete', does: 'Move the shot · leave it out / back in' },
       { keys: 'M · [ ]', does: 'Drop a marker · jump to the marker before / after' },
       { keys: '+ − · \\', does: 'Zoom the timeline · fit the cut' },
