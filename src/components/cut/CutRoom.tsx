@@ -1711,6 +1711,7 @@ export default function CutRoom() {
                   onSeek={preview.seek}
                   onPick={pick}
                   onChange={shotEdits => vm.setOptions({ ...vm.options, shotEdits })}
+                  onNote={vm.note}
                   onMusicKeys={keys =>
                     vm.setOptions({
                       ...vm.options,

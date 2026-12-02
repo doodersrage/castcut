@@ -119,6 +119,21 @@ Moving the pointer over the shots **skims**: the monitor shows that moment and t
 put. A clip block shows frames along it, and the clip-sound and narration lanes show their
 waveforms.
 
+**Slip** and **Roll** (the switch above the timeline; **Trim** is the usual edge drags):
+
+- **Slip**: drag a clip to play an earlier or later part of it — drag right for earlier, left for
+  later. Its length and place in the cut stay; it stops at the clip's own start and end. A still
+  has nothing to slip, and a clip whose length isn't known yet can't be slipped.
+- **Roll**: drag a cut (a shot's edge) to move it — the shot before ends later as the next one
+  starts later, or both sooner. The film's length doesn't change, so the music stays in sync. It
+  stops where either shot runs out (a clip's own end, half a second left, a still's longest or
+  shortest hold). A cut beside a still steps in tenths of a second, the still's hold.
+
+Both snap as edge drags do (playhead, markers, beats, shot edges; a slip snaps back to where it
+started) — hold **Alt** to drag freely — and each is one **Ctrl+Z**. A
+[continuous take](guide-scene.md#continuous-take)'s join is never moved: its clips can't be slipped
+and its cut can't be rolled, and the status line says so.
+
 The monitor's time is timecode — hours:minutes:seconds:frames at 24 frames a second, the film's
 rate — so **,** and **.** step one frame of it. Beside it, a **level meter** shows the sound as it
 plays: left and right loudness bars, a peak mark that holds, the loudest peak in dB, and a light
