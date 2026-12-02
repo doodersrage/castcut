@@ -131,8 +131,9 @@ waveforms.
 
 Both snap as edge drags do (playhead, markers, beats, shot edges; a slip snaps back to where it
 started) — hold **Alt** to drag freely — and each is one **Ctrl+Z**. A
-[continuous take](guide-scene.md#continuous-take)'s join is never moved: its clips can't be slipped
-and its cut can't be rolled, and the status line says so.
+[continuous take](guide-scene.md#continuous-take)'s join is never moved: its clips can't be slipped,
+its cut can't be rolled, and in **Trim** the edges at the join (the first clip's end, the next
+one's start) don't drag — the status line says so. Their other edges trim as usual.
 
 **J · K · L** shuttle the monitor: **L** plays forward, and each press goes faster (2×, then 4×);
 **J** does the same in reverse; **K** stops, and the speed you picked before comes back. A

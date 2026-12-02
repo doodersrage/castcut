@@ -1988,6 +1988,90 @@ test('a server run whose takes are not here yet: Cut says so and links to Scene'
   await expect(page.getByTestId('cut-server-run-pending')).toHaveCount(0);
 });
 
+// A continuous take's join stays frame-exact in Trim mode too: neither edge of it is dragged.
+test('trim: a continuous take’s join edges stay put, and the status says why', async ({ page }) => {
+  const clip = readFileSync(join(__dirname, 'fixtures', 'talk-2s.mp4'));
+  await page.route('**/e2e-media/*.mp4', route =>
+    route.fulfill({ status: 200, contentType: 'video/mp4', body: clip })
+  );
+  const scene = (id: string, name: string, clipUrl: string, extra: Record<string, unknown> = {}) => ({
+    id,
+    castId: CAST,
+    name,
+    slot: { id: `slot-${id}`, label: name, location: 'hallway' },
+    takes: [
+      {
+        id: `${id}-t`,
+        promptId: `${id}-t`,
+        imageUrl: thumb,
+        clipUrl,
+        at: 1,
+        ...(extra.chainFrom ? { chainFrom: extra.chainFrom } : {}),
+      },
+    ],
+    keptTakeId: `${id}-t`,
+    createdAt: id === 'ct-a' ? 1 : 2,
+    updatedAt: 1,
+    ...(extra.continuousTake ? { continuousTake: true } : {}),
+  });
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: CAST },
+    characters: {
+      version: 1,
+      characters: [{ id: CAST, name: 'Rae', version: 1, updatedAt: Date.now() }],
+      removedIds: [],
+    },
+    tools: {
+      scene: {
+        scenes: [
+          scene('ct-a', 'Walks in', '/e2e-media/ct-a.mp4'),
+          scene('ct-b', 'Walks on', '/e2e-media/ct-b.mp4', {
+            continuousTake: true,
+            chainFrom: { sceneId: 'ct-a', clipUrl: '/e2e-media/ct-a.mp4', atSec: 1.2 },
+          }),
+        ],
+      },
+    },
+  });
+  await gotoStable(page, '/cut?from=scenes');
+  await dismissBlockingOverlays(page);
+  const first = page.getByTestId('cut-timeline-shot-scenes:ct-a');
+  const second = page.getByTestId('cut-timeline-shot-scenes:ct-b');
+  await expect(second).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('cut-preview-building')).toHaveCount(0, { timeout: 15_000 });
+  const width = async (block: typeof first) => (await block.boundingBox())!.width;
+  await expect.poll(async () => Math.round(await width(second))).toBeGreaterThan(40);
+  const before = [await width(first), await width(second)];
+  // `at`: where on the handle to grab (the two handles at a join sit side by side).
+  const dragBy = async (target: import('@playwright/test').Locator, dx: number, at = 0.5) => {
+    await target.scrollIntoViewIfNeeded();
+    const box = (await target.boundingBox())!;
+    const x = box.x + box.width * at;
+    const y = box.y + box.height / 2;
+    await page.keyboard.down('Alt');
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    for (let step = 1; step <= 6; step++) await page.mouse.move(x + (dx * step) / 6, y);
+    await page.mouse.up();
+    await page.keyboard.up('Alt');
+  };
+
+  // The first clip's end is the join: not trimmed, and the status line says why.
+  await dragBy(page.getByTestId('cut-timeline-trim-end-scenes:ct-a'), -30, 0.25);
+  await expect(page.getByTestId('cut-status')).toContainText('continuous take');
+  // The next clip's start is the same join.
+  await dragBy(page.getByTestId('cut-timeline-trim-start-scenes:ct-b'), 30, 0.75);
+  await expect(page.getByTestId('cut-status')).toContainText('its start stays where it is');
+  expect(Math.round(await width(first))).toBe(Math.round(before[0]!));
+  expect(Math.round(await width(second))).toBe(Math.round(before[1]!));
+  await expect(page.getByTestId('cut-undo')).toBeDisabled();
+
+  // Their other edges trim as before: the second clip's end.
+  await dragBy(page.getByTestId('cut-timeline-trim-end-scenes:ct-b'), -30);
+  await expect.poll(async () => width(second), { timeout: 10_000 }).toBeLessThan(before[1]! - 3);
+  await expect(page.getByTestId('cut-undo')).toBeEnabled();
+});
+
 // The render queue runs on the server: a version lined up renders with the page closed, and a
 // page opened later shows it ready to download (skipped without ffmpeg).
 test('render queue: a version renders on the server with the page closed', async ({
