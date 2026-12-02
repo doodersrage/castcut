@@ -1039,6 +1039,9 @@ export function mergeGalleryPlayChecks(
   if ('clipCutAt' in checks) merged.clipCutAt = checks.clipCutAt;
   if ('clipSilent' in checks) merged.clipSilent = checks.clipSilent;
   if ('clipLineEnd' in checks) merged.clipLineEnd = checks.clipLineEnd;
+  if ('clipSpeechMiss' in checks) {
+    merged.clipSpeechMiss = checks.clipSpeechMiss?.trim() || undefined;
+  }
   if ('clipTalks' in checks) merged.clipTalks = checks.clipTalks;
   if ('clipTalksAt' in checks) merged.clipTalksAt = checks.clipTalksAt;
   if ('marksMissing' in checks) merged.marksMissing = checks.marksMissing?.trim() || undefined;

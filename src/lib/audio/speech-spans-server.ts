@@ -25,7 +25,7 @@ import {
   type LineSpan,
 } from './line-fit';
 import { fetchFilmShotBytes } from '../video/shot-fetch';
-import { filmTempOsDir, resolveFfmpegBinary } from '../video/server-encode';
+import { readyFilmTempOsDir, resolveFfmpegBinary } from '../video/server-encode';
 
 const RATE = 16000;
 
@@ -95,7 +95,7 @@ async function pauseAfterLine(input: {
 }): Promise<number | null> {
   const baseUrl = comfyBaseUrl();
   if (!(await resolveComfyNode(baseUrl, [COMFY_TRANSCRIBE_NODE]))) return null;
-  const dir = filmTempOsDir();
+  const dir = await readyFilmTempOsDir();
   const source = path.join(dir, `castcut-line-${randomUUID()}.mp4`);
   try {
     await fs.writeFile(/* turbopackIgnore: true */ source, input.bytes);

@@ -19,7 +19,7 @@ import {
   transcribeInComfy,
 } from '../comfyui/comfy-utility-graph-server';
 import { fetchFilmShotBytes } from '../video/shot-fetch';
-import { filmTempOsDir, resolveFfmpegBinary } from '../video/server-encode';
+import { readyFilmTempOsDir, resolveFfmpegBinary } from '../video/server-encode';
 import {
   lineHeardWrong,
   loudestWindow,
@@ -111,7 +111,7 @@ export async function hearClip(input: {
     // A one-sentence line said twice can be heard as once by Whisper: its sound says so.
     const ffmpeg = await resolveFfmpegBinary();
     if (ffmpeg) {
-      const file = path.join(filmTempOsDir(), `castcut-hear-${randomUUID()}.mp4`);
+      const file = path.join(await readyFilmTempOsDir(), `castcut-hear-${randomUUID()}.mp4`);
       try {
         await fs.writeFile(/* turbopackIgnore: true */ file, fetched.buffer);
         const samples = await monoSamples(ffmpeg, file);
@@ -127,7 +127,7 @@ export async function hearClip(input: {
     // Loudness first: a quiet clip holds no voice and needs no ComfyUI call.
     const ffmpeg = await resolveFfmpegBinary();
     if (!ffmpeg) return { heard: false, wrong: false };
-    const file = path.join(filmTempOsDir(), `castcut-hear-${randomUUID()}.mp4`);
+    const file = path.join(await readyFilmTempOsDir(), `castcut-hear-${randomUUID()}.mp4`);
     try {
       await fs.writeFile(/* turbopackIgnore: true */ file, fetched.buffer);
       loudest = await loudestDb(ffmpeg, file);

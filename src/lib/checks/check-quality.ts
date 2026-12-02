@@ -15,6 +15,7 @@ export const CONTINUITY_RULE_LABELS: Record<ContinuityRule, string> = {
   'marks-missing': 'Marks check',
   'clip-cuts': 'Clip cuts midway',
   'clip-silent': 'Talking clip silent',
+  'clip-speech': 'Talking clip says the wrong thing',
   'adult-withheld': 'Adult check',
   'looks-wrong': 'Your Looks wrong',
   'outfit-miss': 'Outfit check',

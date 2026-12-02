@@ -15,6 +15,7 @@ export type ContinuityRule =
   | 'marks-missing'
   | 'clip-cuts'
   | 'clip-silent'
+  | 'clip-speech'
   | 'adult-withheld'
   | 'looks-wrong'
   /** Auto-review saw another outfit than the planned one (M7 T2). */
@@ -240,6 +241,15 @@ export function findingsForGalleryEntry(
       'Clip check',
       'A talking clip with no sound',
       'Add the voice, or make the clip again.'
+    );
+  }
+  if (checks?.clipSpeechMiss?.trim()) {
+    add(
+      'clip-speech',
+      'warns',
+      'Clip check',
+      `The clip ${checks.clipSpeechMiss.trim()}`,
+      'Listen to it; if it is wrong, make the clip again.'
     );
   }
   if (entry.playerVerdict?.verdict === 'looks-wrong') {

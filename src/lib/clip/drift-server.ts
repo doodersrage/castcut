@@ -14,7 +14,7 @@ import {
 } from '../llm/request-options';
 import { resolveVisionModel } from '../vision/model-auto';
 import { fetchFilmShotBytes } from '../video/shot-fetch';
-import { filmTempOsDir, resolveFfmpegBinary } from '../video/server-encode';
+import { readyFilmTempOsDir, resolveFfmpegBinary } from '../video/server-encode';
 import { CLIP_DRIFT_PROMPT, CLIP_DRIFT_SYSTEM, parseClipDrift, type ClipDrift } from './drift';
 
 /** The middle look: a clip pinned to end on its still can drift and snap back (10D). */
@@ -70,7 +70,7 @@ export async function clipDrift(input: {
     requestOrigin: input.requestOrigin,
   }).catch(() => null);
   if (!fetched?.buffer.byteLength) return null;
-  const file = path.join(filmTempOsDir(), `castcut-drift-${randomUUID()}.mp4`);
+  const file = path.join(await readyFilmTempOsDir(), `castcut-drift-${randomUUID()}.mp4`);
   try {
     await fs.writeFile(/* turbopackIgnore: true */ file, fetched.buffer);
     const [first, middle, last] = await Promise.all([

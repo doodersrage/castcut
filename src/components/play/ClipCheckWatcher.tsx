@@ -3,11 +3,27 @@
 import { useEffect } from 'react';
 import { COMFYUI_GALLERY_UPDATED_EVENT } from '@/lib/gallery/comfyui-gallery-storage-meta';
 import { clipCheckApplies } from '@/lib/gallery/needs-look';
+import { clipLineToHear, clipSpeechMiss } from '@/lib/clip/speech-check';
+
+/** A Scene run hears its own clips (and animates wrong ones again): hearing them here too is twice. */
+async function sceneRunActive(): Promise<boolean> {
+  const [{ loadToolSettings }, { DEFAULT_SCENE_TOOL_CACHE }, { normalizeSceneRun }] =
+    await Promise.all([
+      import('@/lib/settings/cache'),
+      import('@/lib/play/settings'),
+      import('@/lib/day/scene-run'),
+    ]);
+  const run = normalizeSceneRun(loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE).run);
+  // Not 'handed' (Queue all): that run hears nothing.
+  return run?.state === 'running';
+}
 
 /**
  * Checks each clip as it lands (2026-10-14): a hard cut inside it (MiniMax-H3 cut a talking clip
  * to a face close-up mid-line) and, for an MP4, whether it has sound. Uses the film check's server
  * probe; the reading goes on the Gallery entry, where Needs a look and the card badge show it.
+ * A talking clip with one line is then heard against it (Whisper on ComfyUI, /api/clip/hear):
+ * Short and Story clips animated one at a time weren't (2026-12-01). It only says so.
  * Clips already in the Gallery when the app opens are left alone, and so are Cut's films.
  */
 export default function ClipCheckWatcher() {
@@ -16,9 +32,17 @@ export default function ClipCheckWatcher() {
     const seen = new Set<string>();
     let baselined = false;
     let running = false;
-    const scan = async () => {
-      if (cancelled || running) return;
+    // A clip that lands while a scan is busy (hearing one takes a while) is scanned for after it:
+    // left to the next Gallery change, the second of two clips was never checked (2026-12-01).
+    let again = false;
+    const scan = async (): Promise<void> => {
+      if (cancelled) return;
+      if (running) {
+        again = true;
+        return;
+      }
       running = true;
+      again = false;
       try {
         const gallery = await import('@/lib/gallery/comfyui-gallery');
         const entries = gallery.loadComfyGallery();
@@ -73,10 +97,36 @@ export default function ClipCheckWatcher() {
             ...(typeof probe.cutAtSec === 'number' ? { clipCutAt: probe.cutAtSec } : {}),
             clipSilent: silent,
           });
+          if (!expectSpeech || silent || cancelled) continue;
+          if (await sceneRunActive().catch(() => true)) continue;
+          const { loadCharacters } = await import('@/lib/character/os');
+          const line = clipLineToHear(
+            entry,
+            loadCharacters().flatMap(cast => cast.speech?.pronunciations ?? [])
+          );
+          if (!line) continue;
+          const heard = await fetch('/api/clip/hear', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify({
+              clipUrl: url,
+              line,
+              entryId: entry.id,
+              ...(entry.comfyUrl ? { comfyUrl: entry.comfyUrl } : {}),
+            }),
+          })
+            .then(answer => (answer.ok ? answer.json() : null))
+            .catch(() => null);
+          const miss = clipSpeechMiss(heard);
+          if (miss !== undefined) {
+            gallery.recordGalleryPlayChecks(entry.promptId, { clipSpeechMiss: miss });
+          }
         }
       } finally {
         running = false;
       }
+      if (again && !cancelled) return scan();
     };
     void scan();
     const onUpdate = () => void scan();
