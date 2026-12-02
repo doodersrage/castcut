@@ -32,9 +32,17 @@ export default function ClipCheckWatcher() {
     const seen = new Set<string>();
     let baselined = false;
     let running = false;
-    const scan = async () => {
-      if (cancelled || running) return;
+    // A clip that lands while a scan is busy (hearing one takes a while) is scanned for after it:
+    // left to the next Gallery change, the second of two clips was never checked (2026-12-01).
+    let again = false;
+    const scan = async (): Promise<void> => {
+      if (cancelled) return;
+      if (running) {
+        again = true;
+        return;
+      }
       running = true;
+      again = false;
       try {
         const gallery = await import('@/lib/gallery/comfyui-gallery');
         const entries = gallery.loadComfyGallery();
@@ -118,6 +126,7 @@ export default function ClipCheckWatcher() {
       } finally {
         running = false;
       }
+      if (again && !cancelled) return scan();
     };
     void scan();
     const onUpdate = () => void scan();
