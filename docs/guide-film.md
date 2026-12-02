@@ -118,7 +118,7 @@ Moving the pointer over the shots **skims**: the monitor shows that moment and t
 put. A clip block shows frames along it, and the clip-sound and narration lanes show their
 waveforms.
 
-The monitor's time is timecode — hours:minutes:seconds:frames at 30 frames a second, the film's
+The monitor's time is timecode — hours:minutes:seconds:frames at 24 frames a second, the film's
 rate — so **,** and **.** step one frame of it. Beside it, a **level meter** shows the sound as it
 plays: left and right loudness bars, a peak mark that holds, the loudest peak in dB, and a light
 that stays red once the sound clips (click it to clear). Keep peaks under −1 dB.

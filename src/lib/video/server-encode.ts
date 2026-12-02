@@ -1089,7 +1089,7 @@ export function buildFilterComplex(input: {
     );
     videoLabel = 'vlogo';
   }
-  // A review copy: REVIEW and the film's timecode (30 fps, as Cut's monitor counts it), top left,
+  // A review copy: REVIEW and the film's timecode (FILM_FPS, as Cut's monitor counts it), top left,
   // over everything — reviewers quote the exact frame, and a copy that gets out is marked.
   if (input.reviewBurnIn && font) {
     const size = Math.round(Math.min(width, height) * 0.035);
