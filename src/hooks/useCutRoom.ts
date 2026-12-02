@@ -212,6 +212,7 @@ import {
   type FindingDecisionKind,
 } from '@/lib/checks/finding-decisions';
 import { probeMediaDurationSec } from '@/lib/film/cut-media';
+import { cutAuditionTakes } from '@/lib/film/cut-audition';
 import { packageAsVersion, packageVersions } from '@/lib/film/cut-package';
 import {
   applyExportProfile,
@@ -2014,9 +2015,12 @@ export function useCutRoom() {
     },
     [savedScenes]
   );
-  /** Point a shot at other media (a Gallery render, another take): undoable, and Back works. */
+  /**
+   * Point a shot at other media (a Gallery render, another take): undoable, and Back works.
+   * `statusText` replaces the usual status line (a take kept from an audition says which).
+   */
   const relink = useCallback(
-    async (key: string, media: RelinkMedia) => {
+    async (key: string, media: RelinkMedia, statusText?: string): Promise<boolean> => {
       const durationSec =
         media.kind === 'clip' ? await probeMediaDurationSec(media.url, 'video') : null;
       const before = stateRef.current;
@@ -2026,15 +2030,37 @@ export function useCutRoom() {
         media,
         { durationSec, current: shotsRef.current.find(shot => shot.key === key) }
       );
-      if (!result.changed) return;
+      if (!result.changed) return false;
       commitEdit(
         { options: { ...before.options, shotEdits: result.edits }, extras: result.extras },
         true,
         false
       );
-      setStatus('Relinked — the shot plays the new media. Undo puts the old one back.');
+      setStatus(
+        statusText ?? 'Relinked — the shot plays the new media. Undo puts the old one back.'
+      );
+      return true;
     },
     [commitEdit]
+  );
+  /**
+   * The takes to audition on a shot (cut-audition.ts): the one it plays first, then its Scene's
+   * other takes and the takes it had before.
+   */
+  const auditionTakesFor = useCallback(
+    (key: string): RelinkMedia[] => {
+      const current = shotsRef.current.find(shot => shot.key === key);
+      if (!current?.url) return [];
+      const { source, key: id } = splitCutRoomKey(cutSourceKeyOf(key));
+      const scene = source === 'scenes' ? savedScenes.find(entry => entry.id === id) : undefined;
+      const pin = stateRef.current.options.shotEdits?.shots?.[key]?.pin;
+      return cutAuditionTakes({
+        current,
+        ...(scene ? { sceneTakes: scene.takes } : {}),
+        ...(pin ? { pin } : {}),
+      });
+    },
+    [savedScenes]
   );
   const relinkFromGallery = useCallback(
     async (key: string, entry: ComfyGalleryEntry) => {
@@ -3728,6 +3754,7 @@ export function useCutRoom() {
     recheckMedia,
     relinkTakesFor,
     relink,
+    auditionTakesFor,
     relinkFromGallery,
     setTrackMuted,
     setEffect,

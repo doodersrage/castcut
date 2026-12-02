@@ -517,6 +517,93 @@ test('missing media: a gone file is listed, and relinking to another take fixes 
   );
 });
 
+// Audition takes in place: T tries a Scene shot's other takes while the monitor loops it;
+// Escape changes nothing, Enter keeps one as a single Undo step.
+test('audition: T tries a shot’s takes in place, Esc goes back, Enter keeps one, Undo reverts', async ({
+  page,
+}) => {
+  const takeA = '/wardrobe-thumbs/bottom-aqua-baggy-jeans.webp';
+  const takeB = '/wardrobe-thumbs/bottom-aqua-cargo-jeans.webp';
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: CAST },
+    characters: {
+      version: 1,
+      characters: [{ id: CAST, name: 'Rae', version: 1, updatedAt: Date.now() }],
+      removedIds: [],
+    },
+    tools: {
+      scene: {
+        scenes: [
+          {
+            id: 'scene-au',
+            castId: CAST,
+            name: 'Kitchen',
+            slot: { id: 'morning', label: 'Morning', location: 'kitchen' },
+            takes: [
+              { id: 'au-a', promptId: 'au-a', imageUrl: takeA, at: 1 },
+              { id: 'au-r', promptId: 'au-r', imageUrl: '/e2e-rejected.png', review: 'rejected', at: 2 },
+              { id: 'au-b', promptId: 'au-b', imageUrl: takeB, at: 3 },
+              { id: 'au-c', promptId: 'au-c', imageUrl: thumb, at: 4 },
+            ],
+            keptTakeId: 'au-c',
+            createdAt: 1,
+            updatedAt: 4,
+          },
+        ],
+      },
+    },
+  });
+  await gotoStable(page, '/cut?from=scenes');
+  await dismissBlockingOverlays(page);
+  const card = page.locator('[data-testid="cut-shot-pick-scenes:scene-au"] img');
+  await expect(card).toHaveAttribute('src', thumb, { timeout: 30_000 });
+  await expect(page.getByTestId('cut-preview-building')).toHaveCount(0, { timeout: 15_000 });
+  await page.getByTestId('cut-shot-pick-scenes:scene-au').click();
+  const tryTakes = page.getByTestId('cut-try-takes');
+  await expect(tryTakes).toBeEnabled();
+
+  // The button starts it: the newest other take, three to try (the rejected one left out).
+  await tryTakes.click();
+  const bar = page.getByTestId('cut-audition');
+  await expect(page.getByTestId('cut-audition-count')).toHaveText('Take 2 of 3');
+  await expect(page.getByTestId('cut-preview-loop')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('cut-preview-play')).toHaveText('Pause');
+  // T moves on, Shift+T back, round the list.
+  await page.locator('body').click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press('t');
+  await expect(page.getByTestId('cut-audition-count')).toHaveText('Take 3 of 3');
+  await page.keyboard.press('t');
+  await expect(page.getByTestId('cut-audition-count')).toHaveText('Take 1 of 3');
+  await page.keyboard.press('Shift+T');
+  await expect(page.getByTestId('cut-audition-count')).toHaveText('Take 3 of 3');
+  // Nothing is saved while trying: the card still shows the take it had, no pin.
+  await expect(card).toHaveAttribute('src', thumb);
+  await expect(page.getByTestId('cut-pin-scenes:scene-au-back')).toHaveCount(0);
+
+  // Escape: back to the take it had, the loop off and the monitor paused as before.
+  await page.keyboard.press('Escape');
+  await expect(bar).toHaveCount(0);
+  await expect(card).toHaveAttribute('src', thumb);
+  await expect(page.getByTestId('cut-preview-loop')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByTestId('cut-preview-play')).toHaveText('Play');
+
+  // T, T, Enter: take 3 (the first one) is kept, pinned, with the way back offered.
+  await page.keyboard.press('t');
+  await expect(page.getByTestId('cut-audition-count')).toHaveText('Take 2 of 3');
+  await page.keyboard.press('t');
+  await expect(page.getByTestId('cut-audition-count')).toHaveText('Take 3 of 3');
+  await page.keyboard.press('Enter');
+  await expect(bar).toHaveCount(0);
+  await expect(card).toHaveAttribute('src', takeA, { timeout: 15_000 });
+  await expect(page.getByTestId('cut-pin-scenes:scene-au-back')).toBeVisible();
+  await expect(page.getByText(/Take 3 of 3 is used here/)).toBeVisible();
+
+  // One Undo puts the take it had back.
+  await page.keyboard.press('Control+z');
+  await expect(card).toHaveAttribute('src', thumb, { timeout: 15_000 });
+  await expect(page.getByTestId('cut-pin-scenes:scene-au-back')).toHaveCount(0);
+});
+
 // M4 F4: mute and solo per track; a muted track is saved with the cut and said.
 test('tracks: mute and solo in the monitor, and a muted track is kept with the cut', async ({
   page,
