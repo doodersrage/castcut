@@ -71,6 +71,18 @@ export async function registerNode(
     runWatchTimer.unref?.();
   }
 
+  // Cut's render queue (cut-render-queue-server.ts): what was waiting, or rendering when the
+  // server stopped, renders again without waiting for a Cut page to open.
+  if (process.env.PROMPT_DATA_DIR?.trim()) {
+    const rendersTimer = setTimeout(() => {
+      // Through its route: the queue is Play's, and this file is shared.
+      void postInstrumentationRoute('/api/cut/renders/resume').catch(error =>
+        console.warn('[cut-renders] resume failed', error)
+      );
+    }, 30_000);
+    rendersTimer.unref?.();
+  }
+
   // Scene runs the server was rendering when it stopped (FINISHING_PLAN Phase 3): picked up
   // again once the app is up — each waits for the take it had in flight, never queues a second.
   if (process.env.PROMPT_DATA_DIR?.trim() && process.env.CASTCUT_SERVER_RUNS !== 'off') {

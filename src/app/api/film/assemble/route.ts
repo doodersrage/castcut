@@ -1,22 +1,9 @@
 import fs from 'node:fs/promises';
-import {
-  normalizeFilmChapters,
-  normalizeFilmLoudnessTarget,
-  normalizeFilmRange,
-} from '@/lib/video/film-finish';
-import { normalizeSubtitleStyle } from '@/lib/video/subtitle-style';
-import { normalizeContentCredentialsRequest } from '@/lib/video/content-credentials';
 import { NextResponse } from 'next/server';
 import { resolvePromptDataDir } from '@/lib/prompt/data-paths';
-import { normalizeOverlayCorner } from '@/lib/video/cut-overlay';
-import { normalizeCutSound } from '@/lib/video/cut-sound';
-import { normalizeFilmCredits, normalizeFilmTitleCard } from '@/lib/video/polish';
-import { loadStoredLut, type StoredLut } from '@/lib/video/cut-lut';
-import { normalizeMusicLevel, normalizeVoiceLevel } from '@/lib/audio/mix-levels';
 import { apiError, apiJson, apiMethodNotAllowed, apiOptions } from '@/lib/api/response';
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
-import { parseFilmPlaylistShots } from '@/lib/video/film-shot-parse';
 import {
   getFilmAssembleJob,
   readFilmAssembleOutput,
@@ -24,6 +11,7 @@ import {
   startFilmAssembleJob,
 } from '@/lib/video/assemble-jobs';
 import { isServerFilmEncodeAvailable } from '@/lib/video/server-encode';
+import { parseFilmAssembleRequest } from '@/lib/video/assemble-request';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -108,69 +96,16 @@ export async function POST(request: Request) {
     return apiError('Invalid JSON body.', 400);
   }
 
-  const shots = parseFilmPlaylistShots(body.shots);
-  if (shots.length === 0) {
+  const input = parseFilmAssembleRequest(body, {
+    requestOrigin: new URL(request.url).origin,
+    userId: isAuthEnabled() ? (resolveRequestUser(request)?.id ?? null) : null,
+  });
+  if (!input) {
     return apiError('Include at least one shot with url and kind.', 400);
   }
 
   try {
-    const job = await startFilmAssembleJob({
-      shots,
-      resolution: typeof body.resolution === 'string' ? body.resolution : undefined,
-      crossfadeSec: typeof body.crossfadeSec === 'number' ? body.crossfadeSec : undefined,
-      audioBedUrl: typeof body.audioBedUrl === 'string' ? body.audioBedUrl : undefined,
-      stillMotion: body.stillMotion === true,
-      captions: body.captions === true,
-      subtitles: body.subtitles === true,
-      titleCard: normalizeFilmTitleCard(body.titleCard),
-      musicLevel: normalizeMusicLevel(body.musicLevel),
-      voiceLevel: normalizeVoiceLevel(body.voiceLevel),
-      look: typeof body.look === 'string' ? body.look : undefined,
-      lookStrength: typeof body.lookStrength === 'number' ? body.lookStrength : undefined,
-      matchShots: body.matchShots === true,
-      followFaces: body.followFaces !== false,
-      smoothMotion: body.smoothMotion === true,
-      sharpen: body.sharpen === true,
-      subtitleStyle: normalizeSubtitleStyle(body.subtitleStyle),
-      logo:
-        body.logo &&
-        typeof body.logo === 'object' &&
-        typeof (body.logo as { url?: unknown }).url === 'string'
-          ? {
-              url: String((body.logo as { url: string }).url)
-                .trim()
-                .slice(0, 4_000_000),
-              corner: normalizeOverlayCorner((body.logo as { corner?: unknown }).corner, 'br'),
-            }
-          : null,
-      sound: normalizeCutSound(body.sound),
-      range: normalizeFilmRange(body.range),
-      chapters: normalizeFilmChapters(body.chapters),
-      leadShots:
-        typeof body.leadShots === 'number' && Number.isInteger(body.leadShots) && body.leadShots > 0
-          ? Math.min(50, body.leadShots)
-          : 0,
-      loudness: normalizeFilmLoudnessTarget(body.loudness),
-      stems: body.stems === true,
-      subtitleTrack: body.subtitleTrack === true,
-      contentCredentials: normalizeContentCredentialsRequest(body.contentCredentials),
-      master: body.master === true,
-      reviewBurnIn: body.reviewBurnIn === true,
-      matchTo:
-        typeof body.matchTo === 'number' && Number.isInteger(body.matchTo) && body.matchTo >= 0
-          ? body.matchTo
-          : null,
-      // A LUT that doesn't read is dropped, not an error (the film renders without it).
-      lut:
-        loadStoredLut(body.lut) && typeof (body.lut as { name?: unknown }).name === 'string'
-          ? (body.lut as StoredLut)
-          : null,
-      credits: normalizeFilmCredits(
-        Array.isArray(body.credits) ? body.credits.map(String).join('\n') : ''
-      ),
-      requestOrigin: new URL(request.url).origin,
-      userId: isAuthEnabled() ? (resolveRequestUser(request)?.id ?? null) : null,
-    });
+    const job = await startFilmAssembleJob(input);
     return apiJson({ ok: true, job }, { status: 202 });
   } catch (error) {
     return apiError(error instanceof Error ? error.message : 'Could not start film encode.', 503);

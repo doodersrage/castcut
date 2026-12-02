@@ -1,29 +1,47 @@
 'use client';
 
 import { Button } from '@/components/ui/Button';
-import type { QueuedRender } from '@/hooks/useCutRoom';
+import {
+  cutRenderDownloadUrl,
+  cutRenderKeptUntil,
+  type CutRender,
+} from '@/lib/film/cut-render-queue';
 import { EXPORT_PROFILES, type ExportProfileId } from '@/lib/film/export-profiles';
 
-const STATUS: Record<QueuedRender['status'], string> = {
+const STATUS: Record<CutRender['status'], string> = {
   waiting: 'Waiting',
-  running: 'Rendering…',
-  done: 'Downloaded',
-  error: 'Failed — see above',
+  running: 'Rendering',
+  done: 'Ready',
+  error: 'Failed',
 };
 
+const day = (at: number) =>
+  new Date(at).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+
+const size = (bytes?: number) =>
+  bytes === undefined
+    ? ''
+    : bytes >= 1e9
+      ? ` · ${(bytes / 1e9).toFixed(1)} GB`
+      : ` · ${Math.max(1, Math.round(bytes / 1e6))} MB`;
+
 /**
- * Cut → Export: the render queue. Line up a version per profile and the ProRes master; they
- * render one after another with the cut as it is when each starts, and download as they finish
- * (not kept on the Cast). It runs while this page is open.
+ * Cut → Export: the render queue. Line up a version per profile, the ProRes master or an
+ * audio-described one: each is the cut as it is when added, rendered on the server one after
+ * another (useCutRenders) — the page can be closed. They wait in the data folder's cut-renders/
+ * to be downloaded, for a week (not kept on the Cast).
  */
 export default function CutRenderQueue({
   queue,
+  keepMs,
   disabled,
   onQueue,
   onRemove,
   onClear,
 }: {
-  queue: readonly QueuedRender[];
+  queue: readonly CutRender[];
+  /** How long a finished render is kept on the server. */
+  keepMs?: number;
   disabled?: boolean;
   onQueue: (item: {
     label: string;
@@ -41,8 +59,10 @@ export default function CutRenderQueue({
         Render queue{queue.length ? ` · ${queue.length}` : ''}
       </summary>
       <p className="type-caption text-[var(--text-muted)]">
-        Line up versions; they render one after another and download as each finishes — keep this
-        page open.
+        Line up versions of the cut as it is now. They render on the server one after another, so
+        this page can be closed; reopen Cut to download them. Finished files are kept in the
+        server’s data folder (cut-renders) for {Math.round((keepMs ?? 7 * 864e5) / 864e5)} days, or
+        until you remove them.
       </p>
       <div className="flex flex-wrap gap-1" role="group" aria-label="Add to the render queue">
         {EXPORT_PROFILES.map(profile => (
@@ -87,14 +107,47 @@ export default function CutRenderQueue({
               data-testid="cut-queue-item"
               data-status={entry.status}
             >
-              <span>{entry.label}</span>
-              <span className="flex items-center gap-2 text-[var(--text-muted)]">
+              <span className="min-w-0">
+                <span className="font-medium">{entry.label}</span>
+                <span className="block text-[var(--text-muted)]" data-testid="cut-queue-progress">
+                  {entry.status === 'running'
+                    ? `${entry.progress || 'Rendering'} · ${Math.round(entry.ratio * 100)}%`
+                    : entry.status === 'error'
+                      ? entry.error || 'The encode failed.'
+                      : entry.status === 'done'
+                        ? `${entry.extension === 'mov' ? 'MOV' : 'MP4'}${size(entry.byteLength)} · kept until ${day(cutRenderKeptUntil(entry, keepMs) ?? entry.createdAt)}`
+                        : entry.progress || 'Waiting'}
+                </span>
+              </span>
+              <span className="flex shrink-0 items-center gap-2 text-[var(--text-muted)]">
                 {STATUS[entry.status]}
-                {entry.status === 'waiting' ? (
+                {entry.status === 'done' ? (
+                  <>
+                    <a
+                      className="underline"
+                      href={cutRenderDownloadUrl(entry.id, 'film')}
+                      download
+                      data-testid="cut-queue-download"
+                    >
+                      Download
+                    </a>
+                    {entry.hasStems ? (
+                      <a
+                        className="underline"
+                        href={cutRenderDownloadUrl(entry.id, 'stems')}
+                        download
+                      >
+                        Stems
+                      </a>
+                    ) : null}
+                  </>
+                ) : null}
+                {entry.status !== 'running' ? (
                   <Button
                     size="sm"
                     variant="underline"
                     aria-label={`Take ${entry.label} out of the queue`}
+                    data-testid="cut-queue-remove"
                     onClick={() => onRemove(entry.id)}
                   >
                     Remove

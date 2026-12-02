@@ -13,7 +13,13 @@ import type { CutSoundOptions } from '@/lib/video/cut-sound';
 import { frameCutStills, prepareCutShots } from './cut-media';
 import { framingAspect, type FilmCutLength } from './cut-plan';
 import { filmDownloadFilename, type FilmPlaylistShot } from '../media/kind';
-import { assembleFilmBlob, stampAssembledFilm, type AssembleFilmProgress } from '../video/assemble';
+import {
+  assembleFilmBlob,
+  filmAssembleRequestBody,
+  stampAssembledFilm,
+  type AssembleFilmOptions,
+  type AssembleFilmProgress,
+} from '../video/assemble';
 import type { FilmResolutionPreset } from '../video/resolution';
 import type { FilmTitleCard } from '../video/polish';
 import { cutRecipeFrom, type CutRecipe } from '../video/cut-recipe';
@@ -22,7 +28,99 @@ import type { StoredLut } from '../video/cut-lut';
 
 export * from '../video/assemble';
 
-export async function assembleAndStampFilm(input: {
+/** The cut timed, its stills framed, and the encode's options (a cut, or a queued render's). */
+async function prepareFilmForEncode(input: AssembleAndStampFilmInput) {
+  input.onProgress?.({ ratio: 0.01, label: 'Timing the cut…' });
+  const prepared = await prepareCutShots(input.shots, {
+    length: input.length,
+    beatSnap: input.beatSnap,
+    ...(input.sceneBreaks ? { sceneBreaks: true } : {}),
+    audioBedUrl: input.audioBedUrl,
+    crossfadeSec: input.crossfadeSec,
+    titleCard: Boolean(input.titleCard?.title?.trim()),
+    captions: input.captions,
+  });
+  // Waist-up / chest-up stills: cropped around the face before either encoder sees them.
+  const framed = await frameCutStills(prepared.shots, framingAspect(input.resolution));
+  if (framed.notes.length > 0) prepared.notes.push(...framed.notes);
+  const options: AssembleFilmOptions = {
+    onProgress: input.onProgress,
+    preferServer: input.preferServer,
+    resolution: input.resolution,
+    crossfadeSec: input.crossfadeSec,
+    audioBedUrl: input.audioBedUrl,
+    stillMotion: input.stillMotion,
+    captions: input.captions,
+    subtitles: input.subtitles,
+    titleCard: input.titleCard,
+    musicLevel: input.musicLevel,
+    voiceLevel: input.voiceLevel,
+    look: input.look,
+    lookStrength: input.lookStrength,
+    matchShots: input.matchShots,
+    followFaces: input.followFaces,
+    smoothMotion: input.smoothMotion,
+    sharpen: input.sharpen,
+    subtitleStyle: input.subtitleStyle,
+    logo: input.logo,
+    sound: input.sound,
+    ...(input.range ? { range: input.range } : {}),
+    ...(input.chapters?.length ? { chapters: input.chapters } : {}),
+    ...(input.leadShots ? { leadShots: input.leadShots } : {}),
+    ...(input.loudness ? { loudness: input.loudness } : {}),
+    ...(input.stems ? { stems: true } : {}),
+    ...(input.subtitleTrack ? { subtitleTrack: true } : {}),
+    ...(input.contentCredentials ? { contentCredentials: input.contentCredentials } : {}),
+    ...(input.master ? { master: true } : {}),
+    ...(input.reviewBurnIn ? { reviewBurnIn: true } : {}),
+    ...(input.matchTo != null ? { matchTo: input.matchTo } : {}),
+    ...(input.credits?.length ? { credits: input.credits } : {}),
+    ...(input.lut ? { lut: input.lut } : {}),
+  };
+  return { prepared, framed, options };
+}
+
+/** The download's name: the Cast's film, a part's seconds or "-master" after it. */
+function filmFilename(input: AssembleAndStampFilmInput, extension: string): string {
+  const base = filmDownloadFilename(input.characterName, extension);
+  if (input.range) {
+    return base.replace(
+      /(\.[a-z0-9]+)$/i,
+      `-part-${Math.round(input.range.fromSec)}s-${Math.round(input.range.toSec)}s$1`
+    );
+  }
+  return input.master ? base.replace(/(\.[a-z0-9]+)$/i, '-master$1') : base;
+}
+
+/**
+ * Line the cut up in Cut's render queue (on the server, /api/cut/renders): timed and framed here,
+ * then a snapshot the server renders when its turn comes — the page can be closed.
+ */
+export async function queueCutFilmRender(
+  input: AssembleAndStampFilmInput & { label: string }
+): Promise<{ id: string; cutNotes: string[] }> {
+  const { prepared, framed, options } = await prepareFilmForEncode(input);
+  const response = await fetch('/api/cut/renders', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+    body: JSON.stringify({
+      label: input.label,
+      filename: filmFilename(input, 'x').replace(/\.x$/, ''),
+      request: filmAssembleRequestBody(framed.shots, options),
+    }),
+  });
+  const json = (await response.json().catch(() => null)) as {
+    render?: { id?: string };
+    error?: string;
+  } | null;
+  if (!response.ok || !json?.render?.id) {
+    throw new Error(json?.error || `The render queue didn’t take it (HTTP ${response.status}).`);
+  }
+  return { id: json.render.id, cutNotes: prepared.notes };
+}
+
+export type AssembleAndStampFilmInput = {
   shots: FilmPlaylistShot[];
   characterId: string;
   characterName: string;
@@ -91,7 +189,9 @@ export async function assembleAndStampFilm(input: {
   /** The film's LUT as the cut keeps it (cut-lut.ts). */
   lut?: StoredLut | null;
   onProgress?: (progress: AssembleFilmProgress) => void;
-}): Promise<{
+};
+
+export async function assembleAndStampFilm(input: AssembleAndStampFilmInput): Promise<{
   filename: string;
   blob: Blob;
   persisted: boolean;
@@ -112,53 +212,8 @@ export async function assembleAndStampFilm(input: {
   /** Whether the film was signed with Content Credentials (when asked). */
   contentCredentials?: ContentCredentialsResult;
 }> {
-  input.onProgress?.({ ratio: 0.01, label: 'Timing the cut…' });
-  const prepared = await prepareCutShots(input.shots, {
-    length: input.length,
-    beatSnap: input.beatSnap,
-    ...(input.sceneBreaks ? { sceneBreaks: true } : {}),
-    audioBedUrl: input.audioBedUrl,
-    crossfadeSec: input.crossfadeSec,
-    titleCard: Boolean(input.titleCard?.title?.trim()),
-    captions: input.captions,
-  });
-  // Waist-up / chest-up stills: cropped around the face before either encoder sees them.
-  const framed = await frameCutStills(prepared.shots, framingAspect(input.resolution));
-  if (framed.notes.length > 0) prepared.notes.push(...framed.notes);
-  const assembled = await assembleFilmBlob(framed.shots, {
-    onProgress: input.onProgress,
-    preferServer: input.preferServer,
-    resolution: input.resolution,
-    crossfadeSec: input.crossfadeSec,
-    audioBedUrl: input.audioBedUrl,
-    stillMotion: input.stillMotion,
-    captions: input.captions,
-    subtitles: input.subtitles,
-    titleCard: input.titleCard,
-    musicLevel: input.musicLevel,
-    voiceLevel: input.voiceLevel,
-    look: input.look,
-    lookStrength: input.lookStrength,
-    matchShots: input.matchShots,
-    followFaces: input.followFaces,
-    smoothMotion: input.smoothMotion,
-    sharpen: input.sharpen,
-    subtitleStyle: input.subtitleStyle,
-    logo: input.logo,
-    sound: input.sound,
-    ...(input.range ? { range: input.range } : {}),
-    ...(input.chapters?.length ? { chapters: input.chapters } : {}),
-    ...(input.leadShots ? { leadShots: input.leadShots } : {}),
-    ...(input.loudness ? { loudness: input.loudness } : {}),
-    ...(input.stems ? { stems: true } : {}),
-    ...(input.subtitleTrack ? { subtitleTrack: true } : {}),
-    ...(input.contentCredentials ? { contentCredentials: input.contentCredentials } : {}),
-    ...(input.master ? { master: true } : {}),
-    ...(input.reviewBurnIn ? { reviewBurnIn: true } : {}),
-    ...(input.matchTo != null ? { matchTo: input.matchTo } : {}),
-    ...(input.credits?.length ? { credits: input.credits } : {}),
-    ...(input.lut ? { lut: input.lut } : {}),
-  });
+  const { prepared, framed, options } = await prepareFilmForEncode(input);
+  const assembled = await assembleFilmBlob(framed.shots, options);
   if ((input.range || input.master) && assembled.encodePath !== 'server') {
     throw new Error(
       input.master
@@ -179,17 +234,7 @@ export async function assembleAndStampFilm(input: {
       );
     }
   }
-  const filename = input.range
-    ? filmDownloadFilename(input.characterName, assembled.extension).replace(
-        /(\.[a-z0-9]+)$/i,
-        `-part-${Math.round(input.range.fromSec)}s-${Math.round(input.range.toSec)}s$1`
-      )
-    : input.master
-      ? filmDownloadFilename(input.characterName, assembled.extension).replace(
-          /(\.[a-z0-9]+)$/i,
-          '-master$1'
-        )
-      : filmDownloadFilename(input.characterName, assembled.extension);
+  const filename = filmFilename(input, assembled.extension);
   // A part is a review copy, a master a handoff file: downloaded, not kept on the Cast or in the
   // Gallery.
   if (input.range || input.master || input.keep === false) {

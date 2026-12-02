@@ -1987,3 +1987,73 @@ test('a server run whose takes are not here yet: Cut says so and links to Scene'
   await expect(page.getByTestId('cut-sources')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('cut-server-run-pending')).toHaveCount(0);
 });
+
+// The render queue runs on the server: a version lined up renders with the page closed, and a
+// page opened later shows it ready to download (skipped without ffmpeg).
+test('render queue: a version renders on the server with the page closed', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(240_000);
+  const info = await page.request.get('/api/film/assemble');
+  test.skip(!((await info.json()) as { available?: boolean }).available, 'no ffmpeg on this server');
+  await seed(page, false);
+  await gotoStable(page, '/cut');
+  await dismissBlockingOverlays(page);
+  await page.getByTestId('cut-tab-options').click();
+  // The queue folds away while it's empty.
+  await page.getByTestId('cut-render-queue').locator('summary').click();
+  await expect(page.getByTestId('cut-queue-review')).toBeEnabled({ timeout: 30_000 });
+  await page.getByTestId('cut-queue-review').click();
+  await expect(page.getByTestId('cut-status')).toContainText('page can be closed', {
+    timeout: 60_000,
+  });
+  const queued = (await (await page.request.get('/api/cut/renders')).json()) as {
+    renders: Array<{ id: string; label: string; status: string; filename: string }>;
+  };
+  const mine = queued.renders.find(entry => entry.label === 'Review copy');
+  expect(mine).toBeTruthy();
+  expect(mine!.filename).toMatch(/^rae-film-/);
+  await page.close();
+
+  // Nobody watching: the server renders it.
+  const later = await browser.newPage();
+  await isolateServerStorage(later);
+  await ensureAuthenticated(later);
+  await expect
+    .poll(
+      async () => {
+        const list = (await (await later.request.get('/api/cut/renders')).json()) as {
+          renders: Array<{ id: string; status: string; error?: string }>;
+        };
+        const entry = list.renders.find(item => item.id === mine!.id);
+        return entry?.status === 'error' ? `error: ${entry.error}` : entry?.status;
+      },
+      { timeout: 180_000, intervals: [1000] }
+    )
+    .toBe('done');
+
+  // Cut opened again: ready, with how long it is kept and a download.
+  await seed(later, false);
+  await gotoStable(later, '/cut');
+  await dismissBlockingOverlays(later);
+  await later.getByTestId('cut-tab-options').click();
+  const item = later.getByTestId('cut-queue-item').filter({ hasText: 'Review copy' });
+  await expect(item).toHaveAttribute('data-status', 'done', { timeout: 30_000 });
+  await expect(item.getByTestId('cut-queue-progress')).toContainText('kept until');
+  const file = await later.request.get(
+    (await item.getByTestId('cut-queue-download').getAttribute('href'))!
+  );
+  expect(file.status()).toBe(200);
+  expect(file.headers()['content-type']).toBe('video/mp4');
+  expect(file.headers()['content-disposition']).toContain(`${mine!.filename}.mp4`);
+  expect((await file.body()).byteLength).toBeGreaterThan(1000);
+
+  // Removed: the file goes with it.
+  await item.getByTestId('cut-queue-remove').click();
+  await expect(item).toHaveCount(0);
+  expect(
+    (await later.request.get(`/api/cut/renders?id=${mine!.id}&download=film`)).status()
+  ).toBe(404);
+  await later.close();
+});

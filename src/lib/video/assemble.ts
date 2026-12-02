@@ -411,6 +411,46 @@ async function probeSize(shots: FilmPlaylistShot[]): Promise<{ width: number; he
   return { width: 1024, height: 1024 };
 }
 
+/** The `/api/film/assemble` request for these shots and options (also a queued render's). */
+export function filmAssembleRequestBody(
+  shots: FilmPlaylistShot[],
+  options?: AssembleFilmOptions
+): Record<string, unknown> {
+  return {
+    shots,
+    resolution: options?.resolution ?? '720p',
+    crossfadeSec: options?.crossfadeSec ?? 0,
+    audioBedUrl: options?.audioBedUrl,
+    stillMotion: options?.stillMotion === true,
+    captions: options?.captions === true,
+    subtitles: options?.subtitles === true,
+    titleCard: normalizeFilmTitleCard(options?.titleCard),
+    musicLevel: options?.musicLevel,
+    voiceLevel: options?.voiceLevel,
+    look: options?.look,
+    lookStrength: options?.lookStrength,
+    matchShots: options?.matchShots === true,
+    followFaces: options?.followFaces !== false,
+    smoothMotion: options?.smoothMotion === true,
+    sharpen: options?.sharpen === true,
+    subtitleStyle: options?.subtitleStyle,
+    logo: options?.logo ?? undefined,
+    sound: options?.sound ?? undefined,
+    ...(options?.range ? { range: options.range } : {}),
+    ...(options?.chapters?.length ? { chapters: options.chapters } : {}),
+    ...(options?.leadShots ? { leadShots: options.leadShots } : {}),
+    ...(options?.loudness ? { loudness: options.loudness } : {}),
+    ...(options?.stems ? { stems: true } : {}),
+    ...(options?.subtitleTrack ? { subtitleTrack: true } : {}),
+    ...(options?.contentCredentials ? { contentCredentials: options.contentCredentials } : {}),
+    ...(options?.master ? { master: true } : {}),
+    ...(options?.reviewBurnIn ? { reviewBurnIn: true } : {}),
+    ...(options?.matchTo != null ? { matchTo: options.matchTo } : {}),
+    ...(options?.credits?.length ? { credits: options.credits } : {}),
+    ...(options?.lut ? { lut: options.lut } : {}),
+  };
+}
+
 async function assembleFilmBlobOnServer(
   shots: FilmPlaylistShot[],
   options?: AssembleFilmOptions
@@ -436,39 +476,7 @@ async function assembleFilmBlobOnServer(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'same-origin',
-      body: JSON.stringify({
-        shots,
-        resolution: options?.resolution ?? '720p',
-        crossfadeSec: options?.crossfadeSec ?? 0,
-        audioBedUrl: options?.audioBedUrl,
-        stillMotion: options?.stillMotion === true,
-        captions: options?.captions === true,
-        subtitles: options?.subtitles === true,
-        titleCard: normalizeFilmTitleCard(options?.titleCard),
-        musicLevel: options?.musicLevel,
-        voiceLevel: options?.voiceLevel,
-        look: options?.look,
-        lookStrength: options?.lookStrength,
-        matchShots: options?.matchShots === true,
-        followFaces: options?.followFaces !== false,
-        smoothMotion: options?.smoothMotion === true,
-        sharpen: options?.sharpen === true,
-        subtitleStyle: options?.subtitleStyle,
-        logo: options?.logo ?? undefined,
-        sound: options?.sound ?? undefined,
-        ...(options?.range ? { range: options.range } : {}),
-        ...(options?.chapters?.length ? { chapters: options.chapters } : {}),
-        ...(options?.leadShots ? { leadShots: options.leadShots } : {}),
-        ...(options?.loudness ? { loudness: options.loudness } : {}),
-        ...(options?.stems ? { stems: true } : {}),
-        ...(options?.subtitleTrack ? { subtitleTrack: true } : {}),
-        ...(options?.contentCredentials ? { contentCredentials: options.contentCredentials } : {}),
-        ...(options?.master ? { master: true } : {}),
-        ...(options?.reviewBurnIn ? { reviewBurnIn: true } : {}),
-        ...(options?.matchTo != null ? { matchTo: options.matchTo } : {}),
-        ...(options?.credits?.length ? { credits: options.credits } : {}),
-        ...(options?.lut ? { lut: options.lut } : {}),
-      }),
+      body: JSON.stringify(filmAssembleRequestBody(shots, options)),
     });
     if (!startRes.ok) {
       const errBody = (await startRes.json().catch(() => null)) as { error?: string } | null;

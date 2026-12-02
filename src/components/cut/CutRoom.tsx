@@ -1351,7 +1351,8 @@ export default function CutRoom() {
                           </Button>
                           <CutRenderQueue
                             queue={vm.renderQueue}
-                            disabled={!preview.loaded}
+                            keepMs={vm.renderKeepMs}
+                            disabled={!preview.loaded || vm.assembling}
                             onQueue={vm.enqueueRender}
                             onRemove={vm.removeQueuedRender}
                             onClear={vm.clearFinishedRenders}
