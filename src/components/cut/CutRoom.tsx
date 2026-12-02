@@ -7,7 +7,6 @@
  */
 
 import { FILM_PRESET_SIZE, filmResolutionForCutOptions } from '@/lib/video/resolution';
-import { STILL_MOTION_FPS } from '@/lib/video/polish';
 import CutPartRender from '@/components/cut/CutPartRender';
 import CutFoley from '@/components/cut/CutFoley';
 import { cutChangesSince } from '@/lib/film/cut-changes';
@@ -45,7 +44,7 @@ import CutContinuity from '@/components/cut/CutContinuity';
 import { shotStateSummary } from '@/lib/film/shot-state';
 import CutShotPin from '@/components/cut/CutShotPin';
 import { detectTempoBpmFromUrl } from '@/lib/film/cut-media';
-import CutTimeline, { CUT_TIMELINE_ZOOM_EVENT } from '@/components/cut/CutTimeline';
+import CutTimeline from '@/components/cut/CutTimeline';
 import CutGalleryPicker from '@/components/cut/CutGalleryPicker';
 import CutMissingMedia from '@/components/cut/CutMissingMedia';
 import CutEffects from '@/components/cut/CutEffects';
@@ -75,6 +74,9 @@ import { useCutReviewNotes } from '@/hooks/useCutReviewNotes';
 import { useCutAutopilot } from '@/components/cut/useCutAutopilot';
 import CutGeneratePanel from '@/components/cut/CutGeneratePanel';
 import { useCutPreview } from '@/hooks/useCutPreview';
+import { CUT_KEYS, useCutKeys } from '@/hooks/useCutKeys';
+import { useCutSelection } from '@/hooks/useCutSelection';
+import { useCutTransport } from '@/hooks/useCutTransport';
 import FilmCutShotList from '@/components/FilmCutShotList';
 import FilmRecutPanel from '@/components/character/FilmRecutPanel';
 import { Button, ButtonLink } from '@/components/ui/Button';
@@ -95,12 +97,7 @@ import {
 import { isGalleryClipEntry } from '@/lib/story/roleplay-film';
 import { CUT_SOURCES, cutSourceFromParam, splitCutRoomKey } from '@/lib/film/cut-room';
 import { useDayShotIdentity } from '@/hooks/useDayPlannerShotIdentity';
-import {
-  applyCutShotEdits,
-  moveCutShot,
-  orderedCutShots,
-  withCutShotEdit,
-} from '@/lib/film/cut-plan';
+import { applyCutShotEdits, orderedCutShots, withCutShotEdit } from '@/lib/film/cut-plan';
 import { continueDayAsStoryHref } from '@/lib/day/story-seed';
 import { resolveQueueFailureGuideLabel } from '@/lib/queue/failure-playbook';
 import { isMobileStudioPath, toMobileStudioHref } from '@/lib/app/mobile-studio';
@@ -115,28 +112,6 @@ function subscribeHash(onChange: () => void): () => void {
   return () => window.removeEventListener('hashchange', onChange);
 }
 const readHash = () => window.location.hash;
-
-/** The Cut's keys, for its shortcuts list (handled in the room and its timeline). */
-const CUT_KEYS: ReadonlyArray<readonly [string, string]> = [
-  ['Space · K / L', 'pause / play'],
-  ['J', 'back a shot'],
-  ['← →', 'previous / next shot'],
-  [', .', 'one frame back / on'],
-  ['Shift + ← →', 'a second back / on'],
-  ['Home / End', 'start / end'],
-  ['Alt + ← →', 'move the shot'],
-  ['S', 'split at the playhead'],
-  ['I / O', 'trim in / out'],
-  ['F', 'freeze frame'],
-  ['D', 'duplicate'],
-  ['Delete', 'leave it out / back in'],
-  ['M', 'marker'],
-  ['[ ]', 'previous / next marker'],
-  ['+ − \\', 'zoom'],
-  ['Shift-click', 'pick several'],
-  ['Alt while dragging an edge', 'no snapping'],
-  ['Ctrl + Z', 'undo'],
-];
 
 export default function CutRoom() {
   const vm = useCutRoom();
@@ -215,7 +190,8 @@ export default function CutRoom() {
     live: true,
     solo,
   });
-  const activeKey = preview.keyAt(preview.time);
+  const transport = useCutTransport(preview);
+  const { activeKey, shotRange, splitAt, clipPoint, activeIsClip, pick, step } = transport;
   // A shot's feeling, for Music by scene (the button below, and the episode autopilot's cut).
   const { shotStates, shotBeatText } = vm;
   const feelingOf = useCallback(
@@ -238,14 +214,6 @@ export default function CutRoom() {
       cancelled = true;
     };
   }, [bedUrl, beatSec?.url]);
-  /** The shot under the playhead, as a loop range. */
-  const shotRange = (() => {
-    const loaded = preview.loaded;
-    if (!loaded || !activeKey) return null;
-    const index = loaded.keys.indexOf(activeKey);
-    const item = loaded.timeline.items.find(entry => entry.shot === index);
-    return item ? { from: item.startSec, to: item.startSec + item.durSec } : null;
-  })();
   // The subtitle track (M4 F5): each shot on the monitor's timeline, its subtitle and window.
   const subtitleRows = useMemo((): CutSubtitleRow[] => {
     const loaded = preview.loaded;
@@ -277,250 +245,21 @@ export default function CutRoom() {
     });
   }, [preview.loaded, vm.options.shotEdits]);
 
-  // Split at the playhead: the clip under it, where in its file the playhead is.
-  const splitAt = (() => {
-    const loaded = preview.loaded;
-    if (!loaded || !activeKey) return null;
-    const index = loaded.keys.indexOf(activeKey);
-    const item = loaded.timeline.items.find(entry => entry.shot === index);
-    if (!item || item.kind !== 'clip') return null;
-    const local = preview.time - item.startSec;
-    if (local < 0.4 || local > item.durSec - 0.4) return null;
-    // A sped-up / slowed clip moves `speed` file seconds per cut second.
-    return {
-      key: activeKey,
-      fileSec: item.fromSec + local * (item.speed ?? 1),
-      // Where the clip stops playing (file seconds): how much is left for a ramp.
-      endFileSec: item.fromSec + item.durSec * (item.speed ?? 1),
-    };
-  })();
-  // Where the playhead is in the clip under it (for I / O: trim in / out there).
-  const clipPoint = (() => {
-    const loaded = preview.loaded;
-    if (!loaded || !activeKey) return null;
-    const index = loaded.keys.indexOf(activeKey);
-    const item = loaded.timeline.items.find(entry => entry.shot === index);
-    if (!item || item.kind !== 'clip') return null;
-    const local = Math.max(0, preview.time - item.startSec);
-    return { key: activeKey, fileSec: item.fromSec + local * (item.speed ?? 1) };
-  })();
-  const activeIsClip = clipPoint !== null;
   const ordered = orderedCutShots(vm.previewShots, vm.options.shotEdits);
   const order = ordered.map(shot => shot.key);
-  const pick = useCallback(
-    (key: string) => {
-      preview.seekToKey(key);
-      document
-        .querySelector(`[data-testid="cut-shot-${CSS.escape(key)}"]`)
-        ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    },
-    [preview]
-  );
-  /** The shot before / after the one under the playhead (left-out shots skipped). */
-  const step = useCallback(
-    (delta: -1 | 1) => {
-      const keys = preview.loaded?.keys.filter((key): key is string => Boolean(key)) ?? [];
-      if (keys.length === 0) return;
-      const at = activeKey ? keys.indexOf(activeKey) : -1;
-      const next = keys[Math.max(0, Math.min(keys.length - 1, at + delta))];
-      if (next) preview.seekToKey(next);
-    },
-    [activeKey, preview]
-  );
-  // Keys: Space play / pause, ← → shots, Alt+← → move the shot, Delete leave it out / back in,
-  // Ctrl+Z / Ctrl+Shift+Z undo / redo, S split, I / O trim in / out at the playhead, J / K / L
-  // back a shot / pause / play, , . one frame, D duplicate. Not while typing in a field.
-  const { undo, redo, setOptions, options, split, duplicate, freezeFrame } = vm;
   // Shift- / Ctrl-clicked shots: Delete leaves them all out (Escape clears).
-  const [selected, setSelected] = useState<string[]>([]);
+  const selection = useCutSelection({ options: vm.options, setOptions: vm.setOptions, order });
+  const { selected } = selection;
   // Your markers and the review comments' moments, in film order ([ and ] jump between them).
   const markTimes = useMemo(
     () =>
       [
-        ...normalizeCutMarkers(options.markers).map(marker => marker.timeSec),
+        ...normalizeCutMarkers(vm.options.markers).map(marker => marker.timeSec),
         ...review.notes.flatMap(note => (note.timeSec !== undefined ? [note.timeSec] : [])),
       ].sort((a, b) => a - b),
-    [options.markers, review.notes]
+    [vm.options.markers, review.notes]
   );
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (
-        target &&
-        (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))
-      ) {
-        return;
-      }
-      const mod = event.ctrlKey || event.metaKey;
-      if (mod && event.key.toLowerCase() === 'z') {
-        event.preventDefault();
-        if (event.shiftKey) redo();
-        else undo();
-        return;
-      }
-      if (mod && event.key.toLowerCase() === 'y') {
-        event.preventDefault();
-        redo();
-        return;
-      }
-      if (event.key === ' ' && !(target instanceof HTMLButtonElement)) {
-        event.preventDefault();
-        if (preview.playing) preview.pause();
-        else preview.play();
-        return;
-      }
-      // Shift+← →: a second; Home / End: the start and the end.
-      if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && event.shiftKey && !mod) {
-        event.preventDefault();
-        preview.seek(preview.time + (event.key === 'ArrowLeft' ? -1 : 1));
-        return;
-      }
-      if (event.key === 'Home' || event.key === 'End') {
-        event.preventDefault();
-        preview.seek(event.key === 'Home' ? 0 : preview.total);
-        return;
-      }
-      if (event.key === 'Escape' && selected.length) {
-        setSelected([]);
-        return;
-      }
-      // [ ]: the marker (or review comment) before / after the playhead.
-      if ((event.key === '[' || event.key === ']') && !mod) {
-        event.preventDefault();
-        const next =
-          event.key === '['
-            ? [...markTimes].reverse().find(t => t < preview.time - 0.05)
-            : markTimes.find(t => t > preview.time + 0.05);
-        if (next !== undefined) preview.seek(next);
-        return;
-      }
-      // + − zoom the timeline, \ fits the cut to it.
-      if (
-        (event.key === '+' || event.key === '=' || event.key === '-' || event.key === '\\') &&
-        !mod
-      ) {
-        event.preventDefault();
-        window.dispatchEvent(
-          new CustomEvent(CUT_TIMELINE_ZOOM_EVENT, {
-            detail: event.key === '-' ? 'out' : event.key === '\\' ? 'fit' : 'in',
-          })
-        );
-        return;
-      }
-      if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && !mod) {
-        event.preventDefault();
-        const delta = event.key === 'ArrowLeft' ? -1 : 1;
-        if (event.altKey && activeKey) {
-          setOptions({
-            ...options,
-            shotEdits: { ...options.shotEdits, order: moveCutShot(order, activeKey, delta) },
-          });
-        } else {
-          step(delta);
-        }
-        return;
-      }
-      if (!mod && !event.altKey) {
-        const key = event.key.toLowerCase();
-        if (key === 'm') {
-          event.preventDefault();
-          setOptions({
-            ...options,
-            markers: addCutMarker(options.markers, preview.time, crypto.randomUUID().slice(0, 8)),
-          });
-          return;
-        }
-        if (key === 's' && splitAt) {
-          event.preventDefault();
-          split(splitAt.key, splitAt.fileSec);
-          return;
-        }
-        if ((key === 'i' || key === 'o') && clipPoint) {
-          event.preventDefault();
-          setOptions({
-            ...options,
-            shotEdits: withCutShotEdit(
-              options.shotEdits,
-              order,
-              clipPoint.key,
-              key === 'i'
-                ? { trimStartSec: clipPoint.fileSec > 0.05 ? clipPoint.fileSec : undefined }
-                : { trimEndSec: clipPoint.fileSec }
-            ),
-          });
-          return;
-        }
-        if (key === 'k') {
-          event.preventDefault();
-          preview.pause();
-          return;
-        }
-        if (key === 'l') {
-          event.preventDefault();
-          preview.play();
-          return;
-        }
-        if (key === 'j') {
-          event.preventDefault();
-          preview.pause();
-          step(-1);
-          return;
-        }
-        if (key === ',' || key === '.') {
-          event.preventDefault();
-          preview.pause();
-          preview.seek(Math.max(0, preview.time + (key === ',' ? -1 : 1) / STILL_MOTION_FPS));
-          return;
-        }
-        if (key === 'f' && clipPoint) {
-          event.preventDefault();
-          void freezeFrame(clipPoint.key, clipPoint.fileSec);
-          return;
-        }
-        if (key === 'd' && activeKey) {
-          event.preventDefault();
-          duplicate(activeKey);
-          return;
-        }
-      }
-      if ((event.key === 'Delete' || event.key === 'Backspace') && selected.length > 1) {
-        event.preventDefault();
-        let shotEdits = options.shotEdits;
-        for (const key of selected) {
-          shotEdits = withCutShotEdit(shotEdits, order, key, { include: false });
-        }
-        setOptions({ ...options, shotEdits });
-        setSelected([]);
-        return;
-      }
-      if ((event.key === 'Delete' || event.key === 'Backspace') && activeKey) {
-        event.preventDefault();
-        const included = options.shotEdits?.shots?.[activeKey]?.include !== false;
-        setOptions({
-          ...options,
-          shotEdits: withCutShotEdit(options.shotEdits, order, activeKey, { include: !included }),
-        });
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [
-    markTimes,
-    selected,
-    activeKey,
-    clipPoint,
-    duplicate,
-    freezeFrame,
-    options,
-    order,
-    preview,
-    redo,
-    setOptions,
-    split,
-    splitAt,
-    step,
-    undo,
-  ]);
+  useCutKeys({ vm, preview, transport, selection, markTimes, order });
   // Face match marks on Day shots (measured on Day; keys without the "day:" prefix there).
   const dayIdentity = useDayShotIdentity(vm.dayStills, vm.dayCast?.name);
   const { mounted, pickOnly, pickAnimatic, setScenesScript } = vm;
@@ -1857,15 +1596,7 @@ export default function CutRoom() {
                       : []),
                   ]}
                   selected={selected}
-                  onSelect={(key, add) =>
-                    setSelected(list =>
-                      add
-                        ? list.includes(key)
-                          ? list.filter(entry => entry !== key)
-                          : [...(list.length ? list : activeKey ? [activeKey] : []), key]
-                        : []
-                    )
-                  }
+                  onSelect={(key, add) => selection.toggle(key, add, activeKey)}
                   onSkim={preview.skim}
                   markers={[
                     ...normalizeCutMarkers(vm.options.markers).map(marker => ({
@@ -1907,18 +1638,11 @@ export default function CutRoom() {
                       variant="secondary"
                       disabled={busy}
                       data-testid="cut-selection-leave-out"
-                      onClick={() => {
-                        let shotEdits = vm.options.shotEdits;
-                        for (const key of selected) {
-                          shotEdits = withCutShotEdit(shotEdits, order, key, { include: false });
-                        }
-                        vm.setOptions({ ...vm.options, shotEdits });
-                        setSelected([]);
-                      }}
+                      onClick={selection.leaveOut}
                     >
                       Leave them out
                     </Button>
-                    <Button size="sm" variant="ghost" onClick={() => setSelected([])}>
+                    <Button size="sm" variant="ghost" onClick={selection.clear}>
                       Clear
                     </Button>
                   </div>
