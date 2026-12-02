@@ -83,6 +83,7 @@ export default function CutMonitor({
   subtitleStyle = 'classic',
   rate,
   onRate,
+  shuttle,
   looping,
   onLoop,
   onExportFrame,
@@ -111,6 +112,8 @@ export default function CutMonitor({
   /** Playback speed (1 = as it plays) and its picker. */
   rate?: number;
   onRate?: (rate: number) => void;
+  /** The J / L shuttle while it runs: its way and speed. */
+  shuttle?: { dir: 1 | -1; speed: number } | null;
   /** Looping the shot under the playhead, and the switch. */
   looping?: boolean;
   onLoop?: () => void;
@@ -283,6 +286,17 @@ export default function CutMonitor({
             Loop
           </Button>
         ) : null}
+        {shuttle ? (
+          <span
+            className="type-caption tabular-nums font-medium text-[var(--accent)]"
+            role="status"
+            aria-label={`Shuttle: ${shuttle.dir < 0 ? 'reverse' : 'forward'} at ${shuttle.speed}×`}
+            title="J / L: faster each press · K stops"
+            data-testid="cut-preview-shuttle"
+          >
+            {shuttle.dir < 0 ? '◀◀' : '▶▶'} {shuttle.speed}×
+          </span>
+        ) : null}
         {onRate ? (
           <select
             value={String(rate ?? 1)}
@@ -291,7 +305,7 @@ export default function CutMonitor({
             data-testid="cut-preview-rate"
             onChange={event => onRate(Number(event.target.value))}
           >
-            {[0.5, 1, 1.5, 2].map(value => (
+            {[0.5, 1, 1.5, 2, 4].map(value => (
               <option key={value} value={value}>
                 {value}×
               </option>

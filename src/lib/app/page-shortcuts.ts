@@ -11,8 +11,8 @@ const PAGES: Array<{ match: RegExp; page: string; keys: PageShortcut[] }> = [
     match: /^\/cut(?:\/|$)/,
     page: 'Cut',
     keys: [
-      { keys: 'Space · K / L', does: 'Pause / play' },
-      { keys: 'J', does: 'Back a shot' },
+      { keys: 'Space', does: 'Pause / play' },
+      { keys: 'J · K · L', does: 'Play in reverse · stop · play forward (again: 2×, then 4×)' },
       { keys: '← → · , .', does: 'Previous / next shot · one frame back / on' },
       { keys: 'Shift+← → · Home / End', does: 'A second back / on · the start / the end' },
       { keys: 'S · I / O', does: 'Split at the playhead · trim in / out to it' },

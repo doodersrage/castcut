@@ -13,8 +13,8 @@ import { STILL_MOTION_FPS } from '@/lib/video/polish';
 
 /** The Cut's keys, for its shortcuts list (handled in the room and its timeline). */
 export const CUT_KEYS: ReadonlyArray<readonly [string, string]> = [
-  ['Space · K / L', 'pause / play'],
-  ['J', 'back a shot'],
+  ['Space', 'pause / play'],
+  ['J · K · L', 'reverse · stop · forward (again: 2×, 4×)'],
   ['← →', 'previous / next shot'],
   [', .', 'one frame back / on'],
   ['Shift + ← →', 'a second back / on'],
@@ -38,7 +38,7 @@ export const CUT_KEYS: ReadonlyArray<readonly [string, string]> = [
 /**
  * The Cut room's keys: Space play / pause, ← → shots, Alt+← → move the shot, Delete leave it out /
  * back in, Ctrl+Z / Ctrl+Shift+Z undo / redo, S split, I / O trim in / out at the playhead,
- * J / K / L back a shot / pause / play, , . one frame, F freeze, D duplicate, M marker, [ ] the
+ * J / K / L shuttle (reverse / stop / forward; again: 2×, then 4×), , . one frame, F freeze, D duplicate, M marker, [ ] the
  * marker before / after, + − \ zoom. Not while typing in a field.
  */
 export function useCutKeys(input: {
@@ -190,15 +190,10 @@ export function useCutKeys(input: {
           preview.pause();
           return;
         }
-        if (key === 'l') {
+        // L / J: shuttle forward / in reverse, faster on each press (cut-shuttle.ts).
+        if (key === 'l' || key === 'j') {
           event.preventDefault();
-          preview.play();
-          return;
-        }
-        if (key === 'j') {
-          event.preventDefault();
-          preview.pause();
-          step(-1);
+          preview.shuttleBy(key === 'l' ? 1 : -1);
           return;
         }
         if (key === ',' || key === '.') {

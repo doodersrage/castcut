@@ -56,6 +56,8 @@ import {
   type PreviewTimeline,
 } from '@/lib/film/cut-preview';
 import type { FilmPlaylistShot } from '@/lib/media/kind';
+import { cutShuttleTimeAt, nextCutShuttle, type CutShuttle } from '@/lib/film/cut-shuttle';
+import { FILM_FPS } from '@/lib/video/film-fps';
 import { playMetered, resumeCutMeter } from '@/lib/film/cut-meter';
 import { loadStoredLut, lutFitMatrix } from '@/lib/video/cut-lut';
 import {
@@ -303,6 +305,10 @@ export function useCutPreview(input: {
   const [rate, setRateState] = useState(1);
   const rateRef = useRef(1);
   const loopRef = useRef<{ from: number; to: number } | null>(null);
+  // J / L shuttle (cut-shuttle.ts): its way and speed while it runs, and the speed to go back to.
+  const shuttleRef = useRef<CutShuttle | null>(null);
+  const [shuttle, setShuttleState] = useState<CutShuttle | null>(null);
+  const shuttleRateRef = useRef(1);
   const [loop, setLoopState] = useState<{ from: number; to: number } | null>(null);
   // Skimming: the frame under the pointer, the playhead kept where it was.
   const skimRef = useRef<number | null>(null);
@@ -918,7 +924,8 @@ export function useCutPreview(input: {
   );
   /** Keep the clips and the music where the clock is (play / pause / seek). */
   const syncMedia = useCallback(
-    (t: number, running: boolean) => {
+    /** `exact`: seek each clip to the frame (reverse shuttle), not only when it drifts 0.3 s. */
+    (t: number, running: boolean, exact = false) => {
       if (!loaded) return;
       // Mute / solo (M4 F4): each track's gain, 0 or 1.
       const gain = {
@@ -956,7 +963,15 @@ export function useCutPreview(input: {
               1,
               Math.max(0, normalizeVoiceLevel(value.voiceLevel) * own * keyed * gain.clips)
             );
-        if (Math.abs(video.currentTime - target) > 0.3) video.currentTime = target;
+        // In reverse, the next frame is asked for once the last one is there: a seek asked for
+        // every frame cancels the one before (measured: ~35 asked a second, 0.3–2 shown).
+        if (
+          exact
+            ? !video.seeking && Math.abs(video.currentTime - target) > 0.5 / FILM_FPS
+            : Math.abs(video.currentTime - target) > 0.3
+        ) {
+          video.currentTime = target;
+        }
         if (running && video.paused && t < loaded.timeline.totalSec)
           void playMetered(video).catch(() => undefined);
         if (!running && !video.paused) video.pause();
@@ -1096,6 +1111,15 @@ export function useCutPreview(input: {
 
   /** Every playing medium at the monitor's speed (pitch kept). */
   const applyRate = useCallback((value: number) => setMediaRate(mediaRef.current, value), []);
+  /** The shuttle stops: the speed it started from comes back. */
+  const endShuttle = useCallback(() => {
+    if (!shuttleRef.current) return;
+    shuttleRef.current = null;
+    setShuttleState(null);
+    rateRef.current = shuttleRateRef.current;
+    setRateState(shuttleRateRef.current);
+    applyRate(shuttleRateRef.current);
+  }, [applyRate]);
   // The clock: draw every frame while playing.
   useEffect(() => {
     if (!loaded || !playing) return;
@@ -1103,32 +1127,45 @@ export function useCutPreview(input: {
     const tick = () => {
       const started = clock.current;
       if (!started) return;
-      let t = started.from + ((performance.now() - started.startedAt) / 1000) * rateRef.current;
-      const range = loopRef.current;
-      if (range && t >= range.to) {
-        t = range.from;
+      // Reverse (J): media can't play backwards, so each clip is sought frame by frame, silent.
+      const dir = shuttleRef.current?.dir ?? 1;
+      const at = cutShuttleTimeAt({
+        from: started.from,
+        elapsedSec: (performance.now() - started.startedAt) / 1000,
+        rate: rateRef.current,
+        dir,
+        totalSec: loaded.timeline.totalSec,
+        loop: loopRef.current,
+      });
+      const t = at.t;
+      if (at.wrapped) {
         clock.current = { startedAt: performance.now(), from: t };
         syncMedia(t, false);
       }
-      if (t >= loaded.timeline.totalSec) {
-        timeRef.current = loaded.timeline.totalSec;
-        setTime(loaded.timeline.totalSec);
+      if (at.ended) {
+        timeRef.current = t;
+        setTime(t);
         setPlaying(false);
         clock.current = null;
-        syncMedia(loaded.timeline.totalSec, false);
-        draw(loaded.timeline.totalSec);
+        endShuttle();
+        syncMedia(t, false);
+        draw(t);
         return;
       }
       timeRef.current = t;
       setTime(t);
-      syncMedia(t, true);
-      applyRate(rateRef.current);
+      if (dir > 0) {
+        syncMedia(t, true);
+        applyRate(rateRef.current);
+      } else {
+        syncMedia(t, false, true);
+      }
       draw(t);
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [applyRate, draw, loaded, playing, syncMedia]);
+  }, [applyRate, draw, endShuttle, loaded, playing, syncMedia]);
 
   // The frame under the playhead once (re)built, and when the look changes.
   useEffect(() => {
@@ -1144,6 +1181,11 @@ export function useCutPreview(input: {
   const setRate = useCallback(
     (value: number) => {
       const next = Math.max(0.25, Math.min(4, value));
+      // Picked by hand while the shuttle runs: it plays forward at that speed from here.
+      if (shuttleRef.current) {
+        shuttleRef.current = null;
+        setShuttleState(null);
+      }
       // The clock restarts from where it is, at the new speed.
       if (clock.current) clock.current = { startedAt: performance.now(), from: timeRef.current };
       rateRef.current = next;
@@ -1160,6 +1202,7 @@ export function useCutPreview(input: {
   }, []);
   const play = useCallback(() => {
     if (!loaded) return;
+    endShuttle();
     const range = loopRef.current;
     const from =
       range && (timeRef.current < range.from || timeRef.current >= range.to)
@@ -1171,12 +1214,44 @@ export function useCutPreview(input: {
     // The live meters' audio bus starts on this click (browsers wait for a gesture).
     resumeCutMeter();
     setPlaying(true);
-  }, [loaded]);
+  }, [endShuttle, loaded]);
   const pause = useCallback(() => {
     setPlaying(false);
     clock.current = null;
+    endShuttle();
     syncMedia(timeRef.current, false);
-  }, [syncMedia]);
+  }, [endShuttle, syncMedia]);
+  /**
+   * J (−1) / L (+1): play that way at 1×; again, 2×, then 4× (cut-shuttle.ts). The other way, or
+   * from a stop, starts at 1×. K (pause) stops it and the speed picked before comes back.
+   */
+  const shuttleBy = useCallback(
+    (dir: 1 | -1) => {
+      if (!loaded) return;
+      const running = clock.current ? shuttleRef.current : null;
+      if (!shuttleRef.current) shuttleRateRef.current = rateRef.current;
+      const next = nextCutShuttle(running, dir);
+      shuttleRef.current = next;
+      setShuttleState(next);
+      rateRef.current = next.speed;
+      setRateState(next.speed);
+      const total = loaded.timeline.totalSec;
+      const range = loopRef.current;
+      let from = timeRef.current;
+      if (dir > 0) {
+        if (range && (from < range.from || from >= range.to)) from = range.from;
+        else if (from >= total) from = 0;
+        applyRate(next.speed);
+      } else if (range && (from <= range.from || from > range.to)) {
+        from = Math.max(range.from, range.to - 0.001);
+      }
+      clock.current = { startedAt: performance.now(), from };
+      resumeCutMeter();
+      if (dir < 0) syncMedia(from, false, true);
+      setPlaying(true);
+    },
+    [applyRate, loaded, syncMedia]
+  );
   // A seek before the preview has loaded (a review comment's time clicked right after opening
   // Cut) is kept and made once it has — it was clamped to 0 and lost.
   const pendingSeekRef = useRef<number | null>(null);
@@ -1334,6 +1409,9 @@ export function useCutPreview(input: {
     keyAt,
     rate,
     setRate,
+    /** J / L shuttle while it runs (null: playing or stopped as usual). */
+    shuttle,
+    shuttleBy,
     loop,
     setLoop,
     skim,

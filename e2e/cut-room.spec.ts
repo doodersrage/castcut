@@ -709,6 +709,69 @@ test('slip and roll: a rolled cut keeps the length, a slipped clip keeps its pla
   await expect.poll(total).toBe(length);
 });
 
+// J / K / L shuttle: L forward 1× → 2× → 4×, J the same in reverse, K stops (the speed picked
+// before comes back).
+test('shuttle: L plays faster each press, J plays in reverse, K stops', async ({ page }) => {
+  await seed(page, false);
+  await gotoStable(page, '/cut');
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('cut-timeline-shot-day:afternoon')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('cut-preview-building')).toHaveCount(0, { timeout: 15_000 });
+  const badge = page.getByTestId('cut-preview-shuttle');
+  const play = page.getByTestId('cut-preview-play');
+  const rate = page.getByTestId('cut-preview-rate');
+  const seconds = async () => {
+    const [h, m, s, f] = ((await page.getByTestId('cut-preview-time').textContent()) ?? '')
+      .split(' / ')[0]!
+      .trim()
+      .split(':')
+      .map(Number);
+    return h! * 3600 + m! * 60 + s! + f! / 24;
+  };
+  await page.locator('body').click({ position: { x: 5, y: 5 } });
+
+  await page.keyboard.press('l');
+  await expect(badge).toHaveText('▶▶ 1×');
+  await expect(play).toHaveText('Pause');
+  await page.keyboard.press('l');
+  await expect(badge).toHaveText('▶▶ 2×');
+  await expect(rate).toHaveValue('2');
+  await page.keyboard.press('l');
+  await expect(badge).toHaveText('▶▶ 4×');
+  await page.keyboard.press('l');
+  await expect(badge).toHaveText('▶▶ 4×');
+  // K: stopped, back at the speed it had.
+  await page.keyboard.press('k');
+  await expect(badge).toHaveCount(0);
+  await expect(play).toHaveText('Play');
+  await expect(rate).toHaveValue('1');
+
+  // J from the end: the playhead runs back, 1× then 2×.
+  await page.keyboard.press('End');
+  const end = await seconds();
+  await page.keyboard.press('j');
+  await expect(badge).toHaveText('◀◀ 1×');
+  await expect.poll(seconds).toBeLessThan(end - 0.3);
+  await page.keyboard.press('j');
+  await expect(badge).toHaveText('◀◀ 2×');
+  // L the other way starts over at 1× forward.
+  await page.keyboard.press('l');
+  await expect(badge).toHaveText('▶▶ 1×');
+  await page.keyboard.press('k');
+  await expect(badge).toHaveCount(0);
+
+  // J at the start has nowhere to go: it stops there.
+  await page.keyboard.press('Home');
+  await page.keyboard.press('j');
+  await expect(badge).toHaveCount(0);
+  await expect(play).toHaveText('Play');
+  expect(await seconds()).toBe(0);
+  // Back a shot is ← (J no longer does it).
+  await page.keyboard.press('End');
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(seconds).toBeLessThan(end - 0.5);
+});
+
 // M4 F4: mute and solo per track; a muted track is saved with the cut and said.
 test('tracks: mute and solo in the monitor, and a muted track is kept with the cut', async ({
   page,

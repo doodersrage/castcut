@@ -653,6 +653,7 @@ export default function CutRoom() {
                     onSeek={preview.seek}
                     rate={preview.rate}
                     onRate={preview.setRate}
+                    shuttle={preview.shuttle}
                     looping={preview.loop !== null}
                     onLoop={() => preview.setLoop(preview.loop ? null : shotRange)}
                     onExportFrame={() =>
