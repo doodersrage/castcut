@@ -642,6 +642,9 @@ function withoutH3Dialogue<T extends Record<string, WorkflowNode | undefined>>(g
 const SAID_LINE =
   /\b((?:says|leans in and whispers|laughs and says|snaps|gasps and says|shouts|sings)\b[^".!?]{0,90})"([^"]+)"/;
 
+/** The speaker's name right before how the line is said (talkingClipPrompt's speakerName). */
+const NAMED_SPEAKER = /\bthe ((?:woman|man) with [a-z -]{3,40} hair)\s+$/;
+
 /** A time in H3's own form: "00:01.900". */
 function h3Time(seconds: number): string {
   return `00:${seconds.toFixed(3).padStart(6, '0')}`;
@@ -677,10 +680,13 @@ export function h3VoiceLinePrompt(
   const how = quoted[1]!.replace(/[,\s]+$/, '');
   const language = how.match(DIALOGUE_LANGUAGE)?.[1] ?? 'English';
   const line = /[.?!…]$/.test(words) ? words : `${words}.`;
-  const noun = who === 'He' ? 'man' : 'woman';
   const place = prompt.match(/\bfirst frame \(([^)]+)\)/)?.[1]?.trim();
-  // "She says …" starts its sentence: the time and the speaker take its subject's place.
-  const head = prompt.slice(0, quoted.index).replace(/(^|[.!?]\s+)(?:She|He)\s+$/, '$1');
+  // "She says …" starts its sentence: the time and the speaker take its subject's place. So does
+  // a speaker named by hair ("… and the woman with red hair says …"), who keeps that name throughout.
+  const before = prompt.slice(0, quoted.index).replace(/(^|[.!?]\s+)(?:She|He)\s+$/, '$1');
+  const named = before.match(NAMED_SPEAKER);
+  const head = named ? before.slice(0, named.index) : before;
+  const noun = named?.[1] ?? (who === 'He' ? 'man' : 'woman');
   const at = !head.trim() || /[.!?]\s*$/.test(head) ? 'At' : 'at';
   const rest = prompt
     .slice(quoted.index + quoted[0].length)
