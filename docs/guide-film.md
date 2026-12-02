@@ -197,8 +197,15 @@ film's running timecode burned in at the top left, so reviewers can quote the ex
 copy that gets out is marked. A ProRes master never carries it.
 
 **Render queue** (under **Cut film**): add a version per profile (**+ Review copy**, **+ Vertical
-social**, …) and **+ ProRes master**; they render one after another with the cut as it is when each
-starts, and download as they finish — not kept on the Cast. Keep the page open while it runs.
+social**, …), **+ ProRes master** or **+ Audio-described**. Each is the cut as it is when you add it
+— edit on, and the versions already lined up don't change. Cut gets it ready (a second or two; an
+audio-described one longer, while its descriptions are read) and hands it to the server, which
+renders them one after another, after any film you are cutting. From then on **the page can be
+closed**: the server carries on, and if it restarts, a render it was making starts again. Reopen
+Cut to see how far each has got; one this page watched finish downloads by itself, the rest have
+**Download** (and **Stems**). It needs the server encode (ffmpeg). Finished files wait in the
+server's data folder, under `cut-renders/`, for **7 days** after they finish, then are removed;
+**Remove** or **Clear finished** removes them sooner. They aren't kept on the Cast.
 
 **Since the last cut** (under **Cut film**, after a film is made): what changed in the edit since —
 shots left out, put back, moved or trimmed, new takes, colour, the look, the music, text — for

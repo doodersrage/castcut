@@ -163,6 +163,19 @@ export function getFilmAssembleJob(id: string): FilmAssembleJob | null {
   return { ...publicJob, ...(stemsZip ? { hasStems: true } : {}) };
 }
 
+/** Whether an encode is queued or running (Cut's render queue waits for it to finish). */
+export function filmAssembleBusy(): boolean {
+  return [...jobs.values()].some(job => job.status === 'queued' || job.status === 'running');
+}
+
+/**
+ * Forget a finished job whose film has been moved elsewhere (Cut's render queue keeps its own):
+ * its bytes leave memory, and the file it pointed at is not touched.
+ */
+export function forgetFilmAssembleJob(id: string): void {
+  jobs.delete(id.trim());
+}
+
 /** A finished job's stems .zip, while it is held (null: none, or gone). */
 export function readFilmAssembleStems(id: string): Buffer | null {
   const job = jobs.get(id.trim());

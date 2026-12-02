@@ -25,12 +25,17 @@ import {
   DEFAULT_FILM_CUT_OPTIONS,
   type FilmCutOptionsValue,
 } from '@/components/FilmCutOptionsControls';
+import { useCutRenders } from '@/hooks/useCutRenders';
 import { useCachedSettings } from '@/hooks/useCachedSettings';
 import { usePromptResultActions } from '@/hooks/usePromptResultActions';
 import { BROWSER_STORAGE_HEALTH_EVENT } from '@/lib/storage/browser-storage';
 import { castVoiceIsBase, castVoiceOf, takeCastVoiceFromClip } from '@/lib/cast/voice';
 import { baseVoiceLine, speakerSeed, stillLineOf } from '@/lib/film/still-lines';
-import { assembleAndStampFilm, downloadFilmBlob } from '@/lib/film/character-film-assemble-lazy';
+import {
+  assembleAndStampFilm,
+  downloadFilmBlob,
+  queueCutFilmRender,
+} from '@/lib/film/character-film-assemble-lazy';
 import {
   applyCharacterRecord,
   getCharacter,
@@ -286,13 +291,6 @@ function subscribeGallery(onStoreChange: () => void): () => void {
 function unprefixed(shots: KeyedShot[]): KeyedShot[] {
   return shots.map(shot => ({ ...shot, key: splitCutRoomKey(shot.key).key }));
 }
-
-/** A render waiting in Cut's render queue (useCutRoom enqueueRender). */
-export type QueuedRender = {
-  id: string;
-  label: string;
-  status: 'waiting' | 'running' | 'done' | 'error';
-};
 
 export function useCutRoom() {
   const cut = useCachedSettings('cut', DEFAULT_CUT_TOOL_CACHE);
@@ -2540,6 +2538,8 @@ export function useCutRoom() {
     return out;
   }, [beats, previewShots, savedScenes, slots]);
 
+  const renders = useCutRenders();
+  const refreshRenders = renders.refresh;
   const cutNow = useCallback(
     /** `part`: just that part of the film (monitor seconds) — a review copy, not kept. */
     async (
@@ -2547,7 +2547,9 @@ export function useCutRoom() {
       part?: FilmRange,
       master = false,
       /** The options for this render only (a queued profile); the cut keeps its own. */
-      over?: FilmCutOptionsValue
+      over?: FilmCutOptionsValue,
+      /** Line it up in the render queue (on the server) under this name, instead of cutting now. */
+      queueAs?: string
     ) => {
       // Muted tracks (M4 F4) are left out of the encode, and the status says so.
       const { options: cutOptions, left: mutedLeft } = withMutedTracksLeftOut(
@@ -2974,7 +2976,7 @@ export function useCutRoom() {
                 })
             : [];
         setStatus('Checking shots…');
-        const result = await assembleAndStampFilm({
+        const assembleInput: Parameters<typeof assembleAndStampFilm>[0] = {
           source: cutRoomRecipeSource(sources),
           shots: recap.length ? [...(recap as KeyedShot[]), ...picked] : picked,
           characterId: cast?.id ?? '',
@@ -3053,7 +3055,16 @@ export function useCutRoom() {
           ...(master ? { master: true } : {}),
           ...(over ? { keep: false } : {}),
           onProgress: progress => setStatus(progress.label),
-        });
+        };
+        if (queueAs) {
+          await queueCutFilmRender({ ...assembleInput, label: queueAs });
+          setStatus(
+            `${queueAs} is in the render queue — it renders on the server, so this page can be closed; it waits there to download.`
+          );
+          void refreshRenders();
+          return true;
+        }
+        const result = await assembleAndStampFilm(assembleInput);
         downloadFilmBlob(result.blob, result.filename);
         if (result.stemsZip) {
           downloadFilmBlob(
@@ -3210,16 +3221,15 @@ export function useCutRoom() {
       story.toolSettings,
       storyName,
       updateDay,
+      refreshRenders,
     ]
   );
 
   /**
-   * The render queue: exports lined up to run one after another — a profile's version, the
-   * ProRes master, a part — while you work on. Each is a hand-off file, downloaded, not kept on
-   * the Cast; it renders with the cut as it is when its turn comes.
+   * The render queue: exports lined up — a profile's version, the ProRes master, an
+   * audio-described one — each a snapshot of the cut as it is now, rendered on the server one
+   * after another (useCutRenders), the page open or not. Hand-off files, not kept on the Cast.
    */
-  const [renderQueue, setRenderQueue] = useState<QueuedRender[]>([]);
-  const queueRuns = useRef(new Map<string, () => Promise<boolean | undefined>>());
   const enqueueRender = useCallback(
     (item: {
       label: string;
@@ -3229,43 +3239,17 @@ export function useCutRoom() {
       /** Options for this render only (an audio-described version). */
       extra?: Partial<FilmCutOptionsValue>;
     }) => {
-      const id = `q${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
-      queueRuns.current.set(id, () => {
-        const now = stateRef.current.options;
-        return cutNow([], item.part, item.master === true, {
-          ...(item.profile ? applyExportProfile(now, item.profile) : now),
-          ...item.extra,
-        });
-      });
-      setRenderQueue(list => [...list, { id, label: item.label, status: 'waiting' }]);
+      const now = stateRef.current.options;
+      void cutNow(
+        [],
+        item.part,
+        item.master === true,
+        { ...(item.profile ? applyExportProfile(now, item.profile) : now), ...item.extra },
+        item.label
+      );
     },
     [cutNow]
   );
-  const removeQueuedRender = useCallback((id: string) => {
-    queueRuns.current.delete(id);
-    setRenderQueue(list => list.filter(entry => entry.id !== id || entry.status === 'running'));
-  }, []);
-  const clearFinishedRenders = useCallback(() => {
-    setRenderQueue(list =>
-      list.filter(entry => entry.status === 'waiting' || entry.status === 'running')
-    );
-  }, []);
-  // One at a time: the next waiting render starts when nothing else is cutting.
-  useEffect(() => {
-    if (assembling || renderQueue.some(entry => entry.status === 'running')) return;
-    const next = renderQueue.find(entry => entry.status === 'waiting');
-    const run = next ? queueRuns.current.get(next.id) : undefined;
-    if (!next || !run) return;
-    const mark = (status: QueuedRender['status']) =>
-      setRenderQueue(list =>
-        list.map(entry => (entry.id === next.id ? { ...entry, status } : entry))
-      );
-    mark('running');
-    void run()
-      .then(ok => mark(ok ? 'done' : 'error'))
-      .catch(() => mark('error'))
-      .finally(() => queueRuns.current.delete(next.id));
-  }, [assembling, renderQueue]);
 
   /** Cut film: the pre-cut check first (flagged / missed stills, then the files themselves). */
   const cutFilm = useCallback(async () => {
@@ -3794,10 +3778,11 @@ export function useCutRoom() {
     cutMaster: () => cutNow([], undefined, true),
     /** The options the last film was rendered with (this session) — "changed since". */
     lastCutOptions: lastOutput?.options ?? null,
-    renderQueue,
+    renderQueue: renders.renders,
+    renderKeepMs: renders.keepMs,
     enqueueRender,
-    removeQueuedRender,
-    clearFinishedRenders,
+    removeQueuedRender: renders.remove,
+    clearFinishedRenders: renders.clearFinished,
     ramp,
     newTake,
     takeBusy,

@@ -34,3 +34,9 @@ export async function stitchSelectedGalleryVideos(
 ): ReturnType<typeof Assemble.stitchSelectedGalleryVideos> {
   return (await load()).stitchSelectedGalleryVideos(...args);
 }
+
+export async function queueCutFilmRender(
+  ...args: Parameters<typeof Assemble.queueCutFilmRender>
+): ReturnType<typeof Assemble.queueCutFilmRender> {
+  return (await load()).queueCutFilmRender(...args);
+}

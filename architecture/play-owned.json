@@ -12,6 +12,8 @@
   "src/app/api/clip/remove/route.ts",
   "src/app/api/clip/restyle/route.ts",
   "src/app/api/clip/sound-effect/route.ts",
+  "src/app/api/cut/renders/resume/route.ts",
+  "src/app/api/cut/renders/route.ts",
   "src/app/api/day-event/route.ts",
   "src/app/api/day-premise/route.ts",
   "src/app/api/director/video-pose/route.ts",

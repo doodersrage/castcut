@@ -1,0 +1,298 @@
+/**
+ * Server: Cut's render queue (cut-render-queue.ts) — kept in the data folder's `cut-renders/`, run
+ * one after another in the server process, whether or not a Cut page is open.
+ *
+ * - `queue.json`: the entries.
+ * - `<id>.json`: an entry's snapshot (the encode request, as `/api/film/assemble` takes it), kept
+ *   until it has rendered.
+ * - `<id>.mp4` / `<id>.mov`, `<id>-stems.zip`: what it made, kept for CUT_RENDER_KEEP_MS (a week)
+ *   after it finished, or until removed in Cut.
+ *
+ * A render waits while another film encode runs (a Cut film, a reel), so two never fight over the
+ * CPU. A restart starts a render that was running again from its snapshot.
+ */
+
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { resolvePromptDataDir } from '../prompt/data-paths';
+import {
+  filmAssembleBusy,
+  forgetFilmAssembleJob,
+  getFilmAssembleJob,
+  readFilmAssembleStems,
+  startFilmAssembleJob,
+  type FilmAssembleJob,
+  type StartFilmAssembleInput,
+} from '../video/assemble-jobs';
+import {
+  cutRendersAfterRestart,
+  expiredCutRenders,
+  isCutRenderId,
+  newCutRenderId,
+  nextCutRender,
+  normalizeCutRenders,
+  type CutRender,
+} from './cut-render-queue';
+
+export type CutRenderQueueDeps = {
+  /** The folder the queue lives in. */
+  dir: () => string;
+  start: (input: StartFilmAssembleInput) => Promise<{ id: string }>;
+  job: (id: string) => FilmAssembleJob | null;
+  stems: (id: string) => Buffer | null;
+  busy: () => boolean;
+  forget: (id: string) => void;
+  /** The data folder a job's outputRelativePath is under. */
+  dataDir: () => string;
+  pollMs: number;
+  now: () => number;
+};
+
+const defaultDeps: CutRenderQueueDeps = {
+  dir: () => path.join(/* turbopackIgnore: true */ resolvePromptDataDir(), 'cut-renders'),
+  start: startFilmAssembleJob,
+  job: getFilmAssembleJob,
+  stems: readFilmAssembleStems,
+  busy: filmAssembleBusy,
+  forget: forgetFilmAssembleJob,
+  dataDir: () => resolvePromptDataDir(),
+  pollMs: 1000,
+  now: () => Date.now(),
+};
+
+const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+export type CutRenderQueue = ReturnType<typeof createCutRenderQueue>;
+
+export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
+  let list: CutRender[] | null = null;
+  let pumping: Promise<void> | null = null;
+  let closed = false;
+  let saving: Promise<void> = Promise.resolve();
+
+  const file = (name: string) => path.join(/* turbopackIgnore: true */ deps.dir(), name);
+  const indexFile = () => file('queue.json');
+  const requestFile = (id: string) => file(`${id}.json`);
+
+  async function load(): Promise<CutRender[]> {
+    if (list) return list;
+    const raw = await fs
+      .readFile(indexFile(), 'utf8')
+      .then(text => JSON.parse(text) as unknown)
+      .catch(() => []);
+    // Read once per process: anything left running went with the last one.
+    list = cutRendersAfterRestart(normalizeCutRenders(raw));
+    return list;
+  }
+
+  /** Written one at a time, through a temporary file (never half a list). */
+  function save(): Promise<void> {
+    const snapshot = JSON.stringify(list ?? [], null, 1);
+    saving = saving.then(async () => {
+      await fs.mkdir(deps.dir(), { recursive: true });
+      const tmp = `${indexFile()}.tmp`;
+      await fs.writeFile(tmp, snapshot);
+      await fs.rename(tmp, indexFile());
+    });
+    return saving.catch(() => undefined);
+  }
+
+  function patch(id: string, change: Partial<CutRender>): CutRender | null {
+    const at = list?.findIndex(entry => entry.id === id) ?? -1;
+    if (!list || at < 0) return null;
+    const next: CutRender = { ...list[at]!, ...change };
+    list = [...list.slice(0, at), next, ...list.slice(at + 1)];
+    return next;
+  }
+
+  async function removeFiles(entry: CutRender): Promise<void> {
+    const names = [
+      `${entry.id}.json`,
+      `${entry.id}.mp4`,
+      `${entry.id}.mov`,
+      `${entry.id}-stems.zip`,
+    ];
+    await Promise.all(names.map(name => fs.rm(file(name), { force: true }).catch(() => undefined)));
+  }
+
+  /** Finished renders past their week (or past the cap) go, files and all. */
+  async function sweep(): Promise<void> {
+    const current = await load();
+    const gone = new Set(expiredCutRenders(current, deps.now()));
+    if (gone.size === 0) return;
+    for (const entry of current) if (gone.has(entry.id)) await removeFiles(entry);
+    list = current.filter(entry => !gone.has(entry.id));
+    await save();
+  }
+
+  /** Move a finished job's film into the queue's folder (copy when it is on another disk). */
+  async function keepOutput(entry: CutRender, job: FilmAssembleJob): Promise<void> {
+    const extension = job.extension === 'mov' ? 'mov' : 'mp4';
+    const target = file(`${entry.id}.${extension}`);
+    if (!job.outputRelativePath) throw new Error('The encode finished without a film.');
+    const source = path.join(/* turbopackIgnore: true */ deps.dataDir(), job.outputRelativePath);
+    await fs.mkdir(deps.dir(), { recursive: true });
+    await fs.rename(source, target).catch(async () => {
+      await fs.copyFile(source, target);
+      await fs.rm(source, { force: true }).catch(() => undefined);
+    });
+    const stems = deps.stems(job.id);
+    if (stems) await fs.writeFile(file(`${entry.id}-stems.zip`), stems);
+    const { size } = await fs.stat(target);
+    patch(entry.id, {
+      status: 'done',
+      ratio: 1,
+      progress: 'Ready to download',
+      finishedAt: deps.now(),
+      extension,
+      byteLength: size,
+      ...(stems ? { hasStems: true } : {}),
+    });
+  }
+
+  async function runOne(entry: CutRender): Promise<void> {
+    patch(entry.id, { status: 'running', ratio: 0, progress: 'Starting…', startedAt: deps.now() });
+    await save();
+    let jobId: string | null = null;
+    try {
+      const input = JSON.parse(
+        await fs.readFile(requestFile(entry.id), 'utf8')
+      ) as StartFilmAssembleInput;
+      const started = await deps.start({
+        ...input,
+        requestOrigin: entry.origin ?? input.requestOrigin,
+        userId: entry.userId ?? null,
+      });
+      jobId = started.id;
+      for (;;) {
+        await wait(deps.pollMs);
+        const job = deps.job(jobId);
+        if (!job) throw new Error('The encode was lost on the server.');
+        if (job.status === 'error') throw new Error(job.error || 'The film encode failed.');
+        if (job.status === 'completed') {
+          await keepOutput(entry, job);
+          break;
+        }
+        patch(entry.id, { ratio: job.ratio, progress: job.label });
+      }
+    } catch (error) {
+      patch(entry.id, {
+        status: 'error',
+        ratio: 0,
+        progress: 'Failed',
+        error: error instanceof Error ? error.message : 'The film encode failed.',
+        finishedAt: deps.now(),
+      });
+    } finally {
+      if (jobId) deps.forget(jobId);
+      // The snapshot has served: the film (or the reason it failed) is what's kept.
+      await fs.rm(requestFile(entry.id), { force: true }).catch(() => undefined);
+      await save();
+    }
+  }
+
+  /** Run what waits, one at a time, until nothing does. */
+  function pump(): Promise<void> {
+    pumping ??= (async () => {
+      try {
+        for (;;) {
+          if (closed) return;
+          const next = nextCutRender(await load());
+          if (!next) return;
+          // Another film encode first (a Cut film the page is waiting on).
+          if (deps.busy()) {
+            if (next.progress !== 'Waiting for the film being cut to finish') {
+              patch(next.id, { progress: 'Waiting for the film being cut to finish' });
+            }
+            await wait(deps.pollMs * 2);
+            continue;
+          }
+          await runOne(next);
+        }
+      } finally {
+        pumping = null;
+      }
+    })();
+    return pumping;
+  }
+
+  async function get(id: string): Promise<CutRender | null> {
+    if (!isCutRenderId(id)) return null;
+    return (await load()).find(entry => entry.id === id) ?? null;
+  }
+
+  return {
+    /** Line a render up: its snapshot is written first, then it waits its turn. */
+    async add(input: {
+      label: string;
+      filename: string;
+      request: StartFilmAssembleInput;
+      userId: string | null;
+      origin?: string;
+    }): Promise<CutRender> {
+      const current = await load();
+      const id = newCutRenderId(deps.now());
+      await fs.mkdir(deps.dir(), { recursive: true });
+      await fs.writeFile(requestFile(id), JSON.stringify(input.request));
+      const entry: CutRender = {
+        id,
+        label: input.label.trim().slice(0, 80) || 'Film',
+        filename: input.filename,
+        status: 'waiting',
+        ratio: 0,
+        progress: 'Waiting',
+        createdAt: deps.now(),
+        userId: input.userId,
+        ...(input.origin ? { origin: input.origin } : {}),
+      };
+      list = [...current, entry];
+      await save();
+      void pump();
+      return entry;
+    },
+
+    /** The queue as it stands (and the next render started, if one waits). */
+    async list(): Promise<CutRender[]> {
+      await sweep();
+      const current = await load();
+      if (nextCutRender(current)) void pump();
+      return current;
+    },
+
+    get,
+
+    /** A waiting or finished render, with its files; a running one can't be taken out. */
+    async remove(id: string): Promise<'removed' | 'running' | 'missing'> {
+      const current = await load();
+      const entry = current.find(item => item.id === id);
+      if (!entry) return 'missing';
+      if (entry.status === 'running') return 'running';
+      list = current.filter(item => item.id !== id);
+      await save();
+      await removeFiles(entry);
+      return 'removed';
+    },
+
+    /** Where a finished render's film (or stems) is, to stream it. */
+    async filePath(id: string, which: 'film' | 'stems'): Promise<string | null> {
+      const entry = await get(id);
+      if (!entry || entry.status !== 'done') return null;
+      if (which === 'stems') return entry.hasStems ? file(`${id}-stems.zip`) : null;
+      return file(`${id}.${entry.extension ?? 'mp4'}`);
+    },
+
+    /** For tests: let the running render finish. */
+    idle: () => pumping ?? Promise.resolve(),
+
+    /** For tests: start nothing more (as a process that has gone would). */
+    close: () => {
+      closed = true;
+    },
+  };
+}
+
+/** The server's one queue (on globalThis: a dev reload still finds it). */
+export function cutRenderQueue(): CutRenderQueue {
+  const holder = globalThis as { __castcutCutRenders?: CutRenderQueue };
+  return (holder.__castcutCutRenders ??= createCutRenderQueue());
+}
