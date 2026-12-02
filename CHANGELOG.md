@@ -9,6 +9,17 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.4.0] - 2026-12-02
+
+- Cut: Trim leaves a continuous take's join where it is
+- Cut: the render queue runs on the server, the page open or not
+- Cut: J / K / L shuttle
+- Cut: slip and roll trims on the timeline
+- Cut: audition a shot's takes in place
+- Cut: the room's keys, transport and selection in their own hooks
+- Cut: the timecode text says 24 frames a second
+- Release: the desktop build gets a 4 GB heap
+
 ## [v4.3.5] - 2026-12-02
 
 - The clip watcher scans again for a clip that lands while it is busy
