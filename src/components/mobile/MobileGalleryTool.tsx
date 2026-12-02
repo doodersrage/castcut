@@ -155,7 +155,7 @@ export default function MobileGalleryTool() {
         <p className="text-sm text-[var(--text-secondary)]">
           {filmMode
             ? watchCharacter
-              ? `${watchCharacter.name} — play Day films, then jump back into the reel.`
+              ? `${watchCharacter.name} — play Short films, then jump back into the reel.`
               : 'Your shorts, cut.'
             : 'Everything you’ve made. Tap a picture to rate it.'}
         </p>

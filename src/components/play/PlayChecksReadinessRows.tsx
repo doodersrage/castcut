@@ -64,7 +64,7 @@ function Row({
             </a>
             {onInstall
               ? ' with ComfyUI-Manager (ComfyUI restarts)'
-              : ' in ComfyUI, restart it, then reload Day / Story'}
+              : ' in ComfyUI, restart it, then reload Short / Story'}
           </>
         ) : null}
         {check.command ? <CommandLine command={check.command} note={check.note} /> : null}

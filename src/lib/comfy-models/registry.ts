@@ -236,7 +236,7 @@ export const COMFY_IMAGE_MODELS: ComfyImageModelDefinition[] = [
     comfyNode: 'CLIP Text Encode (Flux)',
     comfyClass: 'Flux2Klein9B',
     description:
-      '4-step distilled 9B Klein — fast T2I/edit. Good for single-person stills, edits and Compose; auto hand/limb anatomy cues on queue. Two-person Day/Story scenes often grow an extra person when bodies overlap — use Qwen Rapid AIO Edit for those. Complex anatomy → Klein 9B Base or UltraReal.',
+      '4-step distilled 9B Klein — fast T2I/edit. Good for single-person stills, edits and Compose; auto hand/limb anatomy cues on queue. Two-person Short/Story scenes often grow an extra person when bodies overlap — use Qwen Rapid AIO Edit for those. Complex anatomy → Klein 9B Base or UltraReal.',
     profile: 'flux_klein',
     referenceTokenLimit: 512,
     limitsByDetail: PROFILE_LIMITS.flux_klein,
@@ -353,7 +353,7 @@ export const COMFY_IMAGE_MODELS: ComfyImageModelDefinition[] = [
     comfyNode: 'Load Checkpoint',
     comfyClass: 'QwenImage',
     description:
-      'Phr00t Rapid AIO SFW edit merge (v23). Load Checkpoint + TextEncodeQwenImageEditPlus — euler_a/simple, 4–8 steps, cfg 1 (baked Lightning LoRAs — never raise CFG). Day/Story plate + Image 3 pose guides.',
+      'Phr00t Rapid AIO SFW edit merge (v23). Load Checkpoint + TextEncodeQwenImageEditPlus — euler_a/simple, 4–8 steps, cfg 1 (baked Lightning LoRAs — never raise CFG). Short/Story plate + Image 3 pose guides.',
     profile: 'qwen_edit_instruction',
     referenceTokenLimit: 512,
     limitsByDetail: PROFILE_LIMITS.qwen_edit_instruction,

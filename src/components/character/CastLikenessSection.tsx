@@ -91,7 +91,7 @@ export default function CastLikenessSection({
   return (
     <ToolSection
       title="Likeness"
-      description={`How much each look's Day stills have looked like ${character.name} (face match). A line that falls after a plate change or an engine switch is the moment to re-make the plate.`}
+      description={`How much each look's Short stills have looked like ${character.name} (face match). A line that falls after a plate change or an engine switch is the moment to re-make the plate.`}
       data-testid="cast-likeness-section"
     >
       <div className="space-y-5">
@@ -274,8 +274,8 @@ export default function CastLikenessSection({
           </div>
         ) : null}
         <p className="type-caption text-[var(--text-muted)]">
-          Dashed line: where Day cards start warning ({Math.round(DAY_IDENTITY_BARS.warn * 100)}%).
-          Grey lines: a plate was replaced.
+          Dashed line: where Short&apos;s cards start warning (
+          {Math.round(DAY_IDENTITY_BARS.warn * 100)}%). Grey lines: a plate was replaced.
         </p>
       </div>
     </ToolSection>

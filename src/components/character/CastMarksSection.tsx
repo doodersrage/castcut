@@ -32,7 +32,7 @@ export default function CastMarksSection({
   return (
     <ToolSection
       title="Marks"
-      description="Tattoos, scars, moles, freckles, glasses — kept in every Day still where that part of them shows (an arm tattoo stays out under long sleeves). A plate made from the description shows them too."
+      description="Tattoos, scars, moles, freckles, glasses — kept in every Short still where that part of them shows (an arm tattoo stays out under long sleeves). A plate made from the description shows them too."
       data-testid="cast-marks-section"
     >
       <CastMarksEditor

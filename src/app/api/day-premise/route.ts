@@ -63,7 +63,7 @@ export async function POST(request: Request) {
     });
     return apiJson({ beats });
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Day from an idea failed.';
+    const message = error instanceof Error ? error.message : 'A short from an idea failed.';
     return apiError(
       message,
       /first|no slots|needs the LLM|needs adult content/i.test(message) ? 400 : 500

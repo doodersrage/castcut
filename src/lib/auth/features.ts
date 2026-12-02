@@ -20,7 +20,7 @@ export const APP_FEATURES = [
   {
     id: 'play',
     label: 'Film',
-    description: 'Film loop — Cast, Look, Outfit, Day, and Cut',
+    description: 'Film loop — Cast, Look, Outfit, Short, and Cut',
   },
   {
     id: 'nsfw-generator',

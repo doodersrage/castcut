@@ -43,7 +43,7 @@ export default function CastRelationshipsSection({
   return (
     <ToolSection
       title="People in their life"
-      description="Who the rest of your Cast are to them. Two-person Day stills say it, so a sister isn't drawn as a date — and family never plays the partner in Suggestive, Date night or the adult moods."
+      description="Who the rest of your Cast are to them. Two-person Short stills say it, so a sister isn't drawn as a date — and family never plays the partner in Suggestive, Date night or the adult moods."
       data-testid="cast-relationships-section"
     >
       <div className="space-y-2">

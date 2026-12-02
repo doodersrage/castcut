@@ -103,7 +103,7 @@ export default function CastFirstPlatePanel({
             href={href(`/day?character=${id}`)}
             data-testid="play-campaign-first-plate-day"
           >
-            Plan the Day
+            Plan the short
           </ButtonLink>
           <ButtonLink
             size="sm"

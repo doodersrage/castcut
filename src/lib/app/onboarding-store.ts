@@ -56,12 +56,12 @@ const ALL_ONBOARDING_STEPS: Omit<OnboardingStep, 'done'>[] = [
   },
   {
     id: 'first-play-campaign',
-    label: 'Start a film on Film (Look → Outfit → Day)',
+    label: 'Start a film on Film (Look → Outfit → Short)',
     href: '/play',
   },
   {
     id: 'first-film-cut',
-    label: 'Cut your first film on Day',
+    label: 'Cut your first film on Short',
     href: '/day',
   },
   {

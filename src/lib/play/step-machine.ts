@@ -535,7 +535,7 @@ export function canEnterPlayStep(
   if (stepId === 'roleplay' && progress.storyLocked) {
     return {
       ok: false,
-      reason: 'Finish a Day — every still rendered — before opening Story.',
+      reason: 'Finish a short — every still rendered — before opening Story.',
     };
   }
   // Story can open without a Cast lead after unlock; other desks need a character.
@@ -596,7 +596,7 @@ export function resumePlayAction(artifacts: PlayArtifacts = {}): PlayNextAction 
     return {
       label: 'Save film to Cast',
       href: resolvePlayStepHref('save', characterId, pack),
-      reason: 'The film is cut — keep a copy with the Cast (on Day).',
+      reason: 'The film is cut — keep a copy with the Cast (on Short).',
     };
   }
 
@@ -661,8 +661,8 @@ export function resumePlayAction(artifacts: PlayArtifacts = {}): PlayNextAction 
         href: dayHref,
         reason:
           keeps > 0
-            ? 'Outfit kept — queue Day stills and Cut film.'
-            : 'Film started — queue Day stills and Cut film.',
+            ? 'Outfit kept — queue Short stills and Cut film.'
+            : 'Film started — queue Short stills and Cut film.',
       };
     }
   }
@@ -735,7 +735,7 @@ function dayPhaseAction(input: {
       reason:
         input.completedClips > 0
           ? 'Clips ready — Cut film.'
-          : 'All Day stills ready — Cut film (Animate first for a motion reel).',
+          : 'All Short stills ready — Cut film (Animate first for a motion reel).',
     };
   }
   if (input.dayPhase === 'animate') {
@@ -747,7 +747,7 @@ function dayPhaseAction(input: {
   }
   if (input.completedStills > 0 && input.completedStills < slotCount) {
     return {
-      label: `Finish Day · ${input.completedStills} of ${slotCount}`,
+      label: `Finish the short · ${input.completedStills} of ${slotCount}`,
       href,
       reason: `${input.completedStills} stills ready — queue the rest or Cut film.`,
     };
@@ -756,8 +756,8 @@ function dayPhaseAction(input: {
     label: 'Continue to Short',
     href,
     reason: input.keepReason
-      ? 'Outfit kept — queue Day stills and Cut film.'
-      : 'Film started — queue Day stills and Cut film.',
+      ? 'Outfit kept — queue Short stills and Cut film.'
+      : 'Film started — queue Short stills and Cut film.',
   };
 }
 
@@ -792,18 +792,18 @@ export function resolvePlayStall(artifacts: PlayArtifacts = {}): PlayFunnelStall
     return {
       stepId: 'cut',
       stepLabel: FUNNEL_STEP_LABELS.cut,
-      reason: 'Try-ons saved — Cut film in Day to close the loop (Story is optional).',
+      reason: 'Try-ons saved — Cut film in Short to close the loop (Story is optional).',
       daysSinceCampaignStart,
     };
   }
 
   const stepId = progress.resumeStepId;
   const reasons: Record<PlayCampaignStepId, string> = {
-    character: 'Pick a Cast character and start the Day.',
-    moodboard: 'Plan Day slots and queue stills before Cut film.',
-    fitting: 'Queue try-ons in Outfit and Keep a plate before Day.',
-    day: 'Plan Day slots and queue stills before Cut film.',
-    roleplay: 'Optional — cut in Day instead, or run a Story beat then Cut film.',
+    character: 'Pick a Cast character and start the short.',
+    moodboard: 'Plan the moments in Short and queue stills before Cut film.',
+    fitting: 'Queue try-ons in Outfit and Keep a plate before Short.',
+    day: 'Plan the moments in Short and queue stills before Cut film.',
+    roleplay: 'Optional — cut in Short instead, or run a Story beat then Cut film.',
   };
 
   return {

@@ -33,7 +33,7 @@ export default function FilmRecutPanel({
         data-testid="film-recut-unavailable"
       >
         Re-cut, Export for an editor and Share for review need a film cut in 2.6 or later — cut this
-        Day again to get them.
+        short again to get them.
       </p>
     );
   }

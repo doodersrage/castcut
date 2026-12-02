@@ -69,7 +69,7 @@ export default function CastPlacesSection({
   return (
     <ToolSection
       title="Places"
-      description="Their home and workplace look the same in every Day still set there — same walls, floors and furniture, room to room."
+      description="Their home and workplace look the same in every Short still set there — same walls, floors and furniture, room to room."
       data-testid="cast-places-section"
     >
       <div className="space-y-5">

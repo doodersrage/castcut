@@ -141,14 +141,14 @@ export default function CharacterAppearanceSection({
       );
       return;
     }
-    setStatus('Saved — Day, Look and Outfit use this from the next still.');
+    setStatus('Saved — Short, Look and Outfit use this from the next still.');
   };
 
   const startOver = async () => {
     if (
       !(await confirmAction({
         title: `Start ${character.name} over from scratch?`,
-        body: "Every look's plate is cleared (they stay in Earlier plates) and the next plate is rendered fresh from the traits — a new face, so Day and Story pictures will look different.",
+        body: "Every look's plate is cleared (they stay in Earlier plates) and the next plate is rendered fresh from the traits — a new face, so Short and Story pictures will look different.",
         confirmLabel: 'Start over',
         tone: 'danger',
       }))
@@ -177,8 +177,8 @@ export default function CharacterAppearanceSection({
       title="Appearance"
       description={
         hasPicture
-          ? 'How this person looks in every picture — Day, Look, Outfit. Leave a trait unset to let the picture decide. The bible below is for Story.'
-          : 'How this person looks in every picture — Day, Look, Outfit. Unset traits are picked once at random. The bible below is for Story.'
+          ? 'How this person looks in every picture — Short, Look, Outfit. Leave a trait unset to let the picture decide. The bible below is for Story.'
+          : 'How this person looks in every picture — Short, Look, Outfit. Unset traits are picked once at random. The bible below is for Story.'
       }
       data-testid="cast-appearance-section"
     >
@@ -219,7 +219,7 @@ export default function CharacterAppearanceSection({
           data-testid="cast-appearance-from-bible"
         >
           This description is the Story bible&apos;s look (an older version copied it here), so
-          story details can end up in Day and Look pictures. Pick the traits and save to describe
+          story details can end up in Short and Look pictures. Pick the traits and save to describe
           only the body.
         </p>
       ) : null}
@@ -324,7 +324,7 @@ export default function CharacterAppearanceSection({
       ) : null}
       {!draft.sex ? (
         <p className="mt-2 type-caption text-[var(--text-muted)]">
-          Set Sex so Day and Story say “he” or “she” — the picture alone can&apos;t tell the
+          Set Sex so Short and Story say “he” or “she” — the picture alone can&apos;t tell the
           wording.
         </p>
       ) : null}

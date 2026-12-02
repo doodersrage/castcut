@@ -3,7 +3,7 @@
 About ten minutes, once ComfyUI and the models are in. Open **Film** (`/play`).
 
 !!! tip "Just want to see it work?"
-    **Make a starter film** creates a Cast lead, opens Day with the stills already queueing,
+    **Make a starter film** creates a Cast lead, opens Short with the stills already queueing,
     and lands on Cut. If ComfyUI is offline, **Use demo stills** lets you practise the cut.
 
 ## 1. Create a character
@@ -29,7 +29,7 @@ Queue a try-on and **Keep** the one you like. It becomes the dressed plate for e
 
 ## 3. Plan the day
 
-**Day** shows four slots, morning to night.
+**Short** shows four slots, morning to night.
 
 1. Pick a **Mood** in the plan bar — Everyday, Sport, Vacation, Suggestive…
 2. **Suggest moments** writes a place and a moment for each slot. Edit any of them.
@@ -46,7 +46,7 @@ talking clip, lip-synced, in her voice.
 
 ## 5. Cut
 
-Open **Cut** (the tab after Story, or **Open Cut →** on Day). Watch the cut with ▶, then:
+Open **Cut** (the tab after Story, or **Open Cut →** on Short). Watch the cut with ▶, then:
 
 - **Shots** — drag to reorder, trim, frame, leave a shot out
 - **Shape** — widescreen, vertical (Reels / Shorts) or square
@@ -63,6 +63,6 @@ The film lands in the Gallery and on the Cast page.
 -   __Polish it__ — sharpen clips, relight stills, add your own voice. [:octicons-arrow-right-24: Finishing tools](finishing-tools.md)
 -   __Tell a story__ — scene by scene with the LLM. [:octicons-arrow-right-24: Story](guide-story.md)
 -   __Make her more yours__ — voice, places, marks. [:octicons-arrow-right-24: Cast](guide-cast.md)
--   __Tomorrow__ — **Same look, new Day** on the finished film.
+-   __Tomorrow__ — **Same look, new short** on the finished film.
 
 </div>

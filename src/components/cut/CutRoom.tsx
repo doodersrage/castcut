@@ -164,7 +164,7 @@ export default function CutRoom() {
     vm.options.titles === true
       ? {
           title: vm.sources.includes('day')
-            ? vm.dayCast?.name || 'Day'
+            ? vm.dayCast?.name || 'Short'
             : vm.sources.includes('story')
               ? vm.storyName
               : vm.sceneCast?.name || 'Scenes',
@@ -620,7 +620,7 @@ export default function CutRoom() {
             <p className="type-body mt-3 text-[var(--text-muted)]" data-testid="cut-empty">
               Nothing to cut yet. Make stills on{' '}
               <a className="underline" href={href('/day')}>
-                Day
+                Short
               </a>{' '}
               or{' '}
               <a className="underline" href={href('/story')}>
@@ -1845,7 +1845,7 @@ export default function CutRoom() {
                     variant="secondary"
                     data-testid="cut-start-tomorrow"
                   >
-                    Start tomorrow on Day
+                    Start tomorrow in Short
                   </ButtonLink>
                 ) : null}
                 {vm.cutDone.withStory ? (

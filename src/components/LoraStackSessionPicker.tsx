@@ -511,7 +511,7 @@ export default function LoraStackSessionPicker({
                           className="block text-3xs ui-status-danger"
                           data-testid="lora-row-changes-face"
                         >
-                          Changes faces — left out of Day and Story
+                          Changes faces — left out of Short and Story
                         </span>
                       ) : null}
                     </span>

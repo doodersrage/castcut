@@ -24,7 +24,7 @@ export function SettingsOverviewAboutSection() {
             className="mt-3 text-sm text-[var(--text-secondary)]"
             data-testid="settings-pose-reference-credits"
           >
-            Day and Story&rsquo;s real poses are skeletons read from openly licensed photos (CC0,
+            Short and Story&rsquo;s real poses are skeletons read from openly licensed photos (CC0,
             public domain, CC BY and CC BY-SA), motion capture and keypoint annotations — no photo
             ships with Castcut. A few two-person poses no source had are Castcut&rsquo;s own
             drawings.{' '}

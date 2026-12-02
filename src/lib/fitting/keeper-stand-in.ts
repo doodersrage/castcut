@@ -123,13 +123,13 @@ export function keeperStandInStatus(input: {
 export function keeperStandInLine(state: KeeperStandInState | null | undefined): string | null {
   switch (state) {
     case 'rendering':
-      return 'Rendering her standing in this outfit — Day and Story use the posed picture until it is ready.';
+      return 'Rendering her standing in this outfit — Short and Story use the posed picture until it is ready.';
     case 'ready':
-      return 'Day and Story start from her standing picture in this outfit.';
+      return 'Short and Story start from her standing picture in this outfit.';
     case 'failed':
-      return "The standing picture didn't render — Day and Story use the posed picture.";
+      return "The standing picture didn't render — Short and Story use the posed picture.";
     case 'offer':
-      return 'This Keep is posed, and Day and Story start from it — make a standing picture of her in this outfit for them.';
+      return 'This Keep is posed, and Short and Story start from it — make a standing picture of her in this outfit for them.';
     default:
       return null;
   }
@@ -143,13 +143,13 @@ export function keeperStandInLine(state: KeeperStandInState | null | undefined):
 export function keeperStandInDayLine(state: KeeperStandInState | null | undefined): string | null {
   switch (state) {
     case 'rendering':
-      return 'Rendering her standing in the kept outfit — Day uses the posed Keep until it is ready.';
+      return 'Rendering her standing in the kept outfit — Short uses the posed Keep until it is ready.';
     case 'ready':
-      return 'Day starts from her standing picture in the kept outfit.';
+      return 'Short starts from her standing picture in the kept outfit.';
     case 'failed':
-      return "Her standing picture didn't render — Day uses the posed Keep.";
+      return "Her standing picture didn't render — Short uses the posed Keep.";
     case 'offer':
-      return 'The kept outfit is posed, and Day starts from that pose — make a standing picture.';
+      return 'The kept outfit is posed, and Short starts from that pose — make a standing picture.';
     default:
       return null;
   }

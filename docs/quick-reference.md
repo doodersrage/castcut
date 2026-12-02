@@ -10,7 +10,7 @@ Castcut has three levels:
 
 | Level | What it is for | Where |
 | --- | --- | --- |
-| **Film** (default) | Everyday filmmaking — Cast, Look & Outfit, Day / Story, Gallery and Cut | Film dock: Film · Day · Outfit · Story, the rest under More (the same on a phone) |
+| **Film** (default) | Everyday filmmaking — Cast, Look & Outfit, Short / Story, Gallery and Cut | Film dock: Film · Short · Outfit · Story, the rest under More (the same on a phone) |
 | **Studio** | More control — prompts, references, model settings, every tool | Sidebar groups; the film in progress stays at the top of the sidebar with its next step and **Back to Film** |
 | **More tools** (inside Studio) | Specialist tools, workflow graphs, integrations | Studio's *More tools* group, ⌘K, Settings → All settings |
 
@@ -25,7 +25,7 @@ Switch in **Profile → Appearance**. Older saved modes map over: Simple → Fil
 | Film | `/play` | `?character=` · `#lookpack=` |
 | Look | `/moodboard` | `?character=` |
 | Outfit | `/fitting` | `?character=&wardrobe=` |
-| Day | `/day` | `?character=` · `?from=look` |
+| Short | `/day` | `?character=` · `?from=look` |
 | Story | `/story` | `?character=` · `?from=look` |
 | Cast films | `/characters/<id>` | `?media=films` |
 | Phone Film hub | `/m/film` | Same campaign as `/play` |

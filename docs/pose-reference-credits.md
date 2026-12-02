@@ -1,6 +1,6 @@
 # Pose reference credits
 
-Castcut's real-world reference poses (the "real pose" variants of Day / Story poses) are
+Castcut's real-world reference poses (the "real pose" variants of Short / Story poses) are
 skeletons — joint positions only — from three openly licensed sources: photographs read
 with DWPose (one credit line each below), the CMU Graphics Lab Motion Capture Database
 (clips projected through a camera) and the COCO 2017 person keypoint annotations (the

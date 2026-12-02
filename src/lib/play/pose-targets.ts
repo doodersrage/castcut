@@ -72,11 +72,11 @@ export function applyPoseToStoryBeat(beatKey: string, pose: PhotoPose): void {
 export const PLAY_POSE_TARGET_GROUPS: PoseTargetGroup[] = [
   {
     id: 'day',
-    heading: 'Use for a Day slot',
-    pickerLabel: 'Day slot',
+    heading: 'Use for a moment in Short',
+    pickerLabel: 'Moment in Short',
     options: daySlotPoseTargets,
     apply: applyPoseToDaySlot,
-    doneText: 'Day slot will draw this pose.',
+    doneText: 'The moment will draw this pose.',
     href: '/day',
   },
   {

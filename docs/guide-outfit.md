@@ -1,6 +1,6 @@
 # Outfit
 
-Dress the Cast once; every clothed still on Day and Story starts from that **dressed plate**.
+Dress the Cast once; every clothed still on Short and Story starts from that **dressed plate**.
 Open **Outfit** (`/fitting`).
 
 The page: who's trying on (and their plate) on the left, the try-on in the middle with
@@ -11,7 +11,7 @@ Gallery** — and the rest waits, faded.
 
 ## Pick the clothes
 
-**Choose…** opens the clothing sheet (the same one on Day and Story):
+**Choose…** opens the clothing sheet (the same one on Short and Story):
 
 | Tab | Use it for |
 | --- | --- |
@@ -72,10 +72,10 @@ The box *The prompt will open with* shows the pose in words. The models follow t
 more than the drawing, so check it before you queue.
 
 A custom pose whose camera is **Waist up** or **Head & shoulders** is cut from the try-on around
-her face on the Qwen-Image 2.1 engines (as on Day); the back view stays full length. A camera
+her face on the Qwen-Image 2.1 engines (as on Short); the back view stays full length. A camera
 closer than full body leaves her feet out of frame, so no shoe pass runs.
 
 ## Then
 
-**Continue to Day**. Changing the plate, clothes, shoes or engine later dresses her again
+**Continue to Short**. Changing the plate, clothes, shoes or engine later dresses her again
 (about a minute, once).

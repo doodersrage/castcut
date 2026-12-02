@@ -1,21 +1,21 @@
 # Short
 
 A short film: a handful of moments, each a still, then a clip — a day in the Cast's life, or one
-event. Open **Short** (`/day`; it was called **Day** until v3.9, and Castcut still calls a plan of
-moments a _Day_ on the page). For more moments than a Day holds, or a story with lines, **Make it a
+event. Open **Short** (`/day`; it was called **Day** until v3.9). The page holds one plan of moments — _a short_ —
+and its script on Script is _its script_. For more moments than a short holds, or a story with lines, **Make it a
 short →** writes it as a script (below).
 
 ## The page
 
-Top to bottom, the way a Day is made:
+Top to bottom, the way a short is made:
 
 | Part | What's in it |
 | --- | --- |
 | **Idea** | Start from words: one idea box with **Write it** (the short as moments here: a title, a beat and a place each, all close together in time — one stretch of the story, not a tour of the day) and **Write it as a script →** (scenes with lines, any length, on [Script](guide-scene.md#script)); a short or one event; **Import a script… (on Script)** |
 | **Plan bar** | Stills (2, 3, 4, 6, 8 — or − and + for any count from 2 to 12) · **Time** (every moment at one time of day — a short is one stretch of time, so its stills cut together; *Mixed* when they differ) · Mood · People · Weather · Quality · Advanced (the clip engine is in there too) |
 | **Slot cards** | One per moment, all the same size — tap a card to open its **slot sheet**; hover for **Retry**, **Animate** and **Edit** |
-| **Its short** | Once the Day has a short: in step or not, how its run is going, **Its script →** · **Cut this short →** · **Its next short →** |
-| **Action bar** | Kept at the bottom of the screen: how far the Day is (**Ready to cut · 3 of 4 stills**, **Details** for what's checked and left out) · Suggest moments · Quick stills for the rest · **Render the short** (stills, or animate the lines or every moment) · **This Day as a script →** (before it has a short) · Animate all · **Open Cut →** — quick stills with Queue, or the short with its checks, best takes and cut with Render the short |
+| **As a script** | Once the short has its script: in step or not, how its run is going, **Its script →** · **Cut this short →** · **Its next short →** |
+| **Action bar** | Kept at the bottom of the screen: how far the short is (**Ready to cut · 3 of 4 stills**, **Details** for what's checked and left out) · Suggest moments · Quick stills for the rest · **Render the short** (stills, or animate the lines or every moment) · **These moments as a script →** (before it has its script) · Animate all · **Open Cut →** — quick stills with Queue, or the short with its checks, best takes and cut with Render the short |
 | **Reel** | The finished stills and clips, from the first frame |
 
 Keys on the board (not while typing): **← →** the slot before / after, **Enter** opens it,
@@ -34,7 +34,7 @@ slots and **Esc** closes it.
 
 **Playful** — shown next to People when the mood is Intimate. On, the adult beats turn into crude
 sexual comedy: wardrobe fails, slapstick, accidental flashes (what used to be the Raunchy mood — a
-Day saved as Raunchy opens as Intimate with Playful on). Continue as a story then starts Story
+short saved as Raunchy opens as Intimate with Playful on). Continue as a story then starts Story
 silly / raunchy.
 
 **People** — Solo, Mixed or Duo. Duo adds a partner (another Cast member, or one made up).
@@ -47,7 +47,7 @@ silly / raunchy.
 
 !!! tip "Write it as a script"
     Typed an idea? **Write it as a script →** takes it to Scene's [Write an episode](guide-scene.md#script)
-    as a short script — a scene per moment, starting from the Day's number and as many as you like
+    as a short script — a scene per moment, starting from the short's number of moments and as many as you like
     there (2–40) — then planned, rendered and cut like an episode, by hand or with **Make the whole
     episode for me** ([Make an episode](guide-episode.md)). The mood goes with it — Everyday,
     Vacation, Sport and Suggestive set its tone, and the script keeps the mood, so its Scenes are
@@ -57,30 +57,30 @@ silly / raunchy.
     character over 21, the script's Scenes held to the same adult checks as Intimate's stills.
     Without that setting, Intimate stays on the board.
 
-!!! tip "This Day as a script"
-    **This Day as a script →** copies the Day into a script: a scene for each moment with a place, a
+!!! tip "These moments as a script"
+    **These moments as a script →** copies the short into a script: a scene for each moment with a place, a
     beat or a line (its place and time as the heading, the lead saying the line), each with its
     Scene — the moment's still as its kept take. It opens on Script: storyboard it, add moments,
-    give others lines, run it and cut it like an episode. The Day itself is left as it is.
+    give others lines, run it and cut it like an episode. The short itself is left as it is.
 
-    Every Short is a script: the first change you make to a Day — Write it, a beat, a
-    template — makes its short by itself, a moment later. An older Day with moments gets its short the first time
-    you open it (once — a short you delete on Script isn't made back by opening Short).
+    Every short has its script: the first change you make to a short — Write it, a beat, a
+    template — makes its script by itself, a moment later. An older short with moments gets its script the first time
+    you open it (once — a script you delete on Script isn't made back by opening Short).
 
-    The short is the record: a moment changed on its Scene — a beat, a line, its time — is
+    The script is the record: a moment changed on its Scene — a beat, a line, its time — is
     changed on the board too when you open Short. (The script's own words edited on Script are
     still Script's: the board stops writing until you choose, as below.)
 
-    A Day has one short, and once made the two stay in step by themselves (_Its short: “…” — the
+    A short has one script, and once made the two stay in step by themselves (_Its script: “…” — the
     board and its Scenes stay in step_): a take kept on a moment's Scene — by Render the short's run,
     or by hand — becomes that moment's still on the board (the one before stays as **Back to the
     last take**), and the board's edits (Suggest moments, One event, a beat, a template) go into the
-    short's Scenes a moment later, each keeping its takes and kept take; a new moment gets a
+    script's Scenes a moment later, each keeping its takes and kept take; a new moment gets a
     Scene. The link reads **Its script →**. Once the script itself is changed on Scene (shots
     planned, a line added), it is Scene's: the board's edits stay on the board, and **Copy again
-    (a new short)** starts a new one. Making the short then asks first: **Use it as it is** or
-    **Copy again**. In Cut, a Day with a short is in once — through Short; the Scenes source
-    leaves that short's Scenes out while Short is on. A Cast keeps 12 scripts:
+    (a new script)** starts a new one. Making the short then asks first: **Use it as it is** or
+    **Copy again**. In Cut, a short with its script is in once — through Short; the Scenes source
+    leaves that script's Scenes out while Short is on. A Cast keeps 12 scripts:
     at 12, Short won't make another (it would drop one) — archive one on Script first. Keeping a
     13th script on Scene asks too, naming the one it would drop.
 
@@ -109,7 +109,7 @@ silly / raunchy.
 | **Time of day** | Morning · Afternoon · Evening · Night — this moment's own; its light, its setting's suggestions and its script scene follow it |
 | **Setting · Beat** | Where she is and what she does |
 | **Pose** | The pose the beat matched — **Change pose**, **Try another**, **From a photo…**, **Edit joints** (the pose editor, below) |
-| **Camera** | **Height** (low, eye level, high, overhead), **Direction** (front, three-quarter, side, back — from where she faces), **Shot** (full body, knees up, waist up, head & shoulders) and **Lens** (wide, normal, long). Each is *auto* until you pick it: auto keeps the camera Day picks for the slot. A pose posed in the 3D editor brings its own camera, and the row says **From the pose** |
+| **Camera** | **Height** (low, eye level, high, overhead), **Direction** (front, three-quarter, side, back — from where she faces), **Shot** (full body, knees up, waist up, head & shoulders) and **Lens** (wide, normal, long). Each is *auto* until you pick it: auto keeps the camera Short picks for the slot. A pose posed in the 3D editor brings its own camera, and the row says **From the pose** |
 | **Clothing** | This slot's outfit and shoes |
 | **Line** | What she says in the clip — *Suggest a line* writes one |
 | **Narration** | Voice-over heard over the shot in the film — *Suggest a narration* writes one |
@@ -119,8 +119,8 @@ silly / raunchy.
 
 **Light** (under the pose, in a slot's sheet — Scene has the same) picks how the shot is lit: soft
 window light, golden hour, overcast, hard noon sun, blue hour, night by the place's own lights,
-neon, candlelight, backlit, or low-key. It replaces Day's own light for the time of day in the
-still's prompt; "by the time of day" leaves it to Day. The storyboard and call sheet show it.
+neon, candlelight, backlit, or low-key. It replaces Short's own light for the time of day in the
+still's prompt; "by the time of day" leaves it to Short. The storyboard and call sheet show it.
 
 ### Blocking
 
@@ -164,23 +164,23 @@ Kneel, Lie down, Walk, **More poses…**, **Real poses…**), a partner (**Add p
 *Partner* tabs, **Swap sides**, each with a **Woman** / **Man** body) and **Show her picture**
 work as before.
 
-Saving keeps the 18 skeleton points every Day tool reads — the pose map, the words, the pose
+Saving keeps the 18 skeleton points every Short tool reads — the pose map, the words, the pose
 check — and the 3D body and its camera alongside, so reopening the editor puts the body back
 exactly.
 
 **The camera reaches the still.** The still's prompt gets one line from it — *"Camera: a low
 angle looking up at her, three-quarter view, waist-up shot, legs out of frame, wide-angle
-lens."* — in place of the camera Day would pick for that slot, and the framing words that
+lens."* — in place of the camera Short would pick for that slot, and the framing words that
 would argue with it ("full body in frame", Qwen-Image 2.1's candid three-quarter camera, an
 edit's "keep the camera framing") are left out. Which camera wins: a custom pose's own camera
-(posed in the 3D editor), then the slot's **Camera** row, then Day's own. A pose with no camera
+(posed in the 3D editor), then the slot's **Camera** row, then Short's own. A pose with no camera
 of its own opens in the editor through the slot's Camera row. Story scenes take the same row and
 line; on Outfit a custom pose's camera is said in words. A pose
-made elsewhere (a Day pose, a real pose, My poses, *From a photo*) opens as the body read from
+made elsewhere (a Short pose, a real pose, My poses, *From a photo*) opens as the body read from
 its points; check a foreshortened limb and flip it if it reads the wrong way.
 
 **Waist up** and **Head & shoulders** on the Qwen-Image 2.1 engines are cut from the still:
-2.1 draws a close pick thigh-up at best, whatever the prompt says, so once a Day take lands it is
+2.1 draws a close pick thigh-up at best, whatever the prompt says, so once a Short take lands it is
 cropped around her face to the shot and enlarged back to the still's size (a second or two, no
 re-render), and that is what the slot shows — Face finish, the pose check and the other checks
 look at the cut. A take with no face to find (her back to the camera), a lying pose, a
@@ -281,4 +281,4 @@ Each opens in a new tab with a **Print / save as PDF** button; nothing is upload
 
 ## When it's done
 
-**Open Cut →** — the film is cut on its own page, see [Cut a film](guide-film.md). **Same look, new Day** starts tomorrow.
+**Open Cut →** — the film is cut on its own page, see [Cut a film](guide-film.md). **Same look, new short** starts tomorrow.

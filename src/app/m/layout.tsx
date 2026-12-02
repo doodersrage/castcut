@@ -5,7 +5,7 @@ import MobileStudioShell from '@/components/mobile/MobileStudioShell';
 export const metadata: Metadata = {
   title: 'Castcut Film',
   description:
-    'Phone-first film loop: Film hub → Look → Outfit → Day → Story. Stills and clips, Cut film, and Save to Cast on the phone. Desk handoff is optional.',
+    'Phone-first film loop: Film hub → Look → Outfit → Short → Story. Stills and clips, Cut film, and Save to Cast on the phone. Desk handoff is optional.',
   manifest: '/manifest-mobile.json',
   appleWebApp: {
     capable: true,

@@ -557,7 +557,7 @@ export default function MobileSceneToolSections({ vm, page, runner }: Props) {
             className="!min-h-11 flex-1 justify-center"
             disabled={busy || queueBlocked || inFlight}
             data-testid="scene-queue-take"
-            title="Render this shot (Day's still engine, its checks and finishes)"
+            title="Render this shot (Short's still engine, its checks and finishes)"
             onClick={() => void queueSlot(slot, { byPlayer: true })}
           >
             {queueLabel}
@@ -775,7 +775,7 @@ export default function MobileSceneToolSections({ vm, page, runner }: Props) {
           </div>
         ) : (
           <p className="type-caption text-[var(--text-muted)]" data-testid="scene-send-day-none">
-            {character?.name ?? 'This Cast'} has no Day yet — open Day with them first.
+            {character?.name ?? 'This Cast'} has no short yet — open Short with them first.
           </p>
         )}
       </SideSheet>

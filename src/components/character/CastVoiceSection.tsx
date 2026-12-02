@@ -146,7 +146,7 @@ export default function CastVoiceSection({
   return (
     <ToolSection
       title="Voice"
-      description="What they sound like in talking clips (a line on a Day slot or Story scene). Hear four voices and keep one — every later talking clip speaks in it."
+      description="What they sound like in talking clips (a line on a moment in Short or a Story scene). Hear four voices and keep one — every later talking clip speaks in it."
       data-testid="cast-voice-section"
     >
       <div className="space-y-3">
@@ -223,7 +223,7 @@ export default function CastVoiceSection({
               });
               setNote(
                 next
-                  ? `${next} accent — auditions use it, and Day and Story talking clips are told it.${voice ? ' Hear other voices to keep one that has it.' : ''}`
+                  ? `${next} accent — auditions use it, and Short and Story talking clips are told it.${voice ? ' Hear other voices to keep one that has it.' : ''}`
                   : 'No accent — each voice speaks as it comes.'
               );
               refresh();

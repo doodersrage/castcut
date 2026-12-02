@@ -127,7 +127,7 @@ export default function FittingActionRow({
               bumpPlayCampaignStep({ characterId: character.id, stepId: 'day' });
             }}
           >
-            Skip outfit · Day
+            Skip outfit · Short
           </ButtonLink>
         ) : null}
         <details className="w-full">
@@ -152,9 +152,9 @@ export default function FittingActionRow({
                 variant="ghost"
                 disabled
                 data-testid="fitting-continue-story-locked"
-                title="Finish a Day first — every still rendered"
+                title="Finish a short first — every still rendered"
               >
-                Story · after a full Day
+                Story · after a full short
               </Button>
             )}
             {character ? (

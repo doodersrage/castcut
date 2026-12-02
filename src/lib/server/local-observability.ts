@@ -442,17 +442,17 @@ export function summarizePlayFunnel(counters = loadLocalObservability()): {
   } else if (cutRate != null && cutRate >= 0.5) {
     headline = 'Most films you start get cut.';
   } else if (starts > 0 && cuts === 0) {
-    headline = 'Film started — Cut film in Day to close the loop.';
+    headline = 'Film started — Cut film in Short to close the loop.';
   } else if (cuts > 0 && saves === 0) {
     headline = 'Film cut — Save to Cast to stamp a studio copy.';
   } else if (keeps > 0 && cuts === 0) {
-    headline = 'Keepers saved — Continue in Day and Cut film.';
+    headline = 'Keepers saved — Continue in Short and Cut film.';
   } else if (sourced > 0) {
-    headline = `${dayCuts} Day · ${roleplayCuts} Story cut${roleplayCuts === 1 ? '' : 's'}.`;
+    headline = `${dayCuts} Short · ${roleplayCuts} Story cut${roleplayCuts === 1 ? '' : 's'}.`;
   } else if (cuts > 0) {
     headline = `${cuts} film cut${cuts === 1 ? '' : 's'} · ${saves} save${saves === 1 ? '' : 's'} to Cast.`;
   } else if (starter > 0) {
-    headline = `${starter} starter film${starter === 1 ? '' : 's'} — queue Day stills next.`;
+    headline = `${starter} starter film${starter === 1 ? '' : 's'} — queue Short stills next.`;
   } else if (welcome > 0) {
     headline = 'Welcome seen — try Make a starter film.';
   }

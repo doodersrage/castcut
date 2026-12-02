@@ -856,7 +856,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
 
       <div className="space-y-2" data-testid="day-slot-board">
         <TaskRequirementsCard
-          task="This Day"
+          task="This short"
           testId="day-task-requirements"
           input={{
             model: shared.model,
@@ -1215,7 +1215,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
         />
         {sampleWatch ? (
           <p className="type-caption text-[var(--text-muted)]" data-testid="day-sample-cut-hint">
-            Sample reel — queue your own Day when Comfy is ready.
+            Sample reel — queue your own short when Comfy is ready.
           </p>
         ) : null}
         {firstCutCelebrate ? (
@@ -1577,7 +1577,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={platePreviewUrl || plate?.imageUrl}
-              alt="Day plate"
+              alt="Short plate"
               className="max-h-48 w-full rounded-xl border border-[var(--border-subtle)] object-contain"
               data-testid="mobile-day-plate-preview"
               data-source={plate?.source}

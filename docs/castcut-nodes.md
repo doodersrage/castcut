@@ -5,7 +5,7 @@ of as separate ComfyUI calls. Everything works without it.
 
 | With the pack                                                                                                                                                                                                                                        | Without it                                                                                           |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| **Best of two for hard poses** (Day) renders both takes in one job: one model load, one encode, the pose check runs inside ComfyUI and the closer take is saved as the still, the other beside it.                                                   | Best of two queues the second take after the first and checks each one with a separate ComfyUI call. |
+| **Best of two for hard poses** (Short) renders both takes in one job: one model load, one encode, the pose check runs inside ComfyUI and the closer take is saved as the still, the other beside it.                                                   | Best of two queues the second take after the first and checks each one with a separate ComfyUI call. |
 | **Cut-outs** (Isolate on white, plates) repair the matte and composite onto the fill in the same job.                                                                                                                                                | The matte comes back to the app, is repaired there and composited in a second step.                  |
 | **Longer talking clips** (1.8.0): each MiniMax-H3 part with a line is heard (Whisper, `CastcutTranscribe`) and rendered again on another seed if it said more than its line — about 1 in 10 did. The Whisper model (~290 MB) downloads on first use. | A part that says more than its line is kept; render the clip again by hand.                          |
 
@@ -32,7 +32,7 @@ which version (_Missing_, _Installed v1.4.0_, _Outdated_), and offers one way to
   wget, Windows PowerShell (incl. the portable build), git, comfy-cli and Docker. Then restart
   ComfyUI and click **Check again**.
 
-The Best of two switch on Day and the Play checks list in Settings link to the card when the
+The Best of two switch on Short and the Play checks list in Settings link to the card when the
 pack is missing.
 
 ### When ComfyUI-Manager says no
@@ -120,7 +120,7 @@ through the render queue:
   graph a still was made with from its PNG; the pack sends only that text, not the ~1.5 MB file.
 - **1.4.0: is it being used?** The Castcut nodes card shows what the pack answered since ComfyUI
   started (per check, with the average time) and how often the app had to fall back to the
-  queue — run a Day and look there.
+  queue — run a short and look there.
 
 - **1.5.0: Open in ComfyUI opens the graph.** The still's graph is staged in the pack's
   `example_workflows/` folder, which ComfyUI serves as templates, and the link opens it straight

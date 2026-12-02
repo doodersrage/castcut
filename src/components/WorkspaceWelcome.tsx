@@ -139,7 +139,7 @@ export default function WorkspaceWelcome() {
             type="button"
             variant="secondary"
             data-testid="welcome-goal-film"
-            title="A sample lead (Nova) and a ready Day — queue it to see the whole path"
+            title="A sample lead (Nova) and a ready short — queue it to see the whole path"
             onClick={() => choose('film')}
           >
             Try a starter film

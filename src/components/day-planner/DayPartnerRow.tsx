@@ -164,7 +164,7 @@ export default function DayPartnerRow({
               variant="secondary"
               disabled={busy}
               data-testid="day-partner-keep-cast"
-              title="Make this partner a Cast member: the same face on later Days, and they can lead their own"
+              title="Make this partner a Cast member: the same face in later shorts, and they can lead their own"
               onClick={() => {
                 onKeepPartnerAsCast();
               }}

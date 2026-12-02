@@ -234,7 +234,7 @@ export default function RoleplayStoryReel({
                 data-testid="roleplay-day-opening-use"
                 onClick={dayOpening.use}
               >
-                Start from today’s Day ({dayOpening.count}{' '}
+                Start from today’s short ({dayOpening.count}{' '}
                 {dayOpening.count === 1 ? 'still' : 'stills'})
               </Button>
               <p className="type-caption text-[var(--text-muted)]">

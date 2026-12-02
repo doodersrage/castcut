@@ -69,7 +69,7 @@ export default function CharacterHomeActionRow({
             data-testid="character-home-day"
             onClick={() => go(`/day?character=${character.id}`)}
           >
-            Day
+            Short
           </Button>
           <Button
             size="sm"

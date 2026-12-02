@@ -1349,12 +1349,14 @@ export function sendSceneToDayPatch(
   const live = owner === scene.castId;
   const parked = live ? undefined : day.parkedDays?.[scene.castId];
   if (!live && !parked) {
-    return { error: 'This Cast has no Day yet — open Day with them first, then send the scene.' };
+    return {
+      error: 'This Cast has no short yet — open Short with them first, then send the scene.',
+    };
   }
   const source = live ? day : parked!;
   const slots = normalizeDaySlots(source.slots, source.dayLength);
   if (!slots.some(slot => slot.id === slotId)) {
-    return { error: 'That Day has no such slot.' };
+    return { error: 'That short has no such moment.' };
   }
   const shot = daySlotPatchFromScene(scene);
   const nextSlots = slots.map(slot => (slot.id === slotId ? { ...slot, ...shot } : slot));

@@ -27,8 +27,8 @@ export default function DaySetAsideBanner({
       data-testid="day-set-aside"
     >
       <p className="type-caption text-[var(--text-primary)]">
-        Opened {aside.reason} again. The Day you had ({count} still{count === 1 ? '' : 's'}) is kept
-        aside.
+        Opened {aside.reason} again. The short you had ({count} still{count === 1 ? '' : 's'}) is
+        kept aside.
       </p>
       <span className="flex gap-2">
         <Button
@@ -37,7 +37,7 @@ export default function DaySetAsideBanner({
           data-testid="day-set-aside-back"
           onClick={onBringBack}
         >
-          Bring back the Day you had
+          Bring back the short you had
         </Button>
         <Button size="sm" variant="ghost" data-testid="day-set-aside-dismiss" onClick={onDismiss}>
           Keep this one

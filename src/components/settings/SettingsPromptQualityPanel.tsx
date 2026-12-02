@@ -45,7 +45,7 @@ const POSE_GUIDE_STYLE_OPTIONS: Array<{
     id: 'openpose',
     label: 'OpenPose',
     description:
-      'Day and Story send Image 3 as a standard OpenPose keypoint map — the pose format Qwen Image Edit understands natively, with head direction and position-based lead mapping.',
+      'Short and Story send Image 3 as a standard OpenPose keypoint map — the pose format Qwen Image Edit understands natively, with head direction and position-based lead mapping.',
   },
   {
     id: 'openpose-hands',
@@ -277,8 +277,8 @@ export default function SettingsPromptQualityPanel({
             {samplerPresetEffect(toolsQuality)}
           </p>
           <p className="type-caption text-[var(--text-muted)]" data-testid="sampler-preset-scope">
-            Day and Story pick their own canvas size and steps for each engine — the sampler preset
-            and size defaults here apply to the Prompt tool, Outfit and batch queues.
+            Short and Story pick their own canvas size and steps for each engine — the sampler
+            preset and size defaults here apply to the Prompt tool, Outfit and batch queues.
           </p>
         </div>
 

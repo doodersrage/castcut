@@ -102,10 +102,10 @@ test('a keeper can be picked for Day and Story', async ({ page }) => {
   await dismissBlockingOverlays(page);
   const prefer = page.getByTestId('cast-media-prefer-keeper');
   await expect(prefer).toHaveCount(2, { timeout: 60_000 });
-  await expect(prefer.filter({ hasText: 'Day uses this' })).toHaveCount(0);
+  await expect(prefer.filter({ hasText: 'Short uses this' })).toHaveCount(0);
   await prefer.nth(1).click();
-  await expect(prefer.filter({ hasText: 'Day uses this' })).toHaveCount(1);
+  await expect(prefer.filter({ hasText: 'Short uses this' })).toHaveCount(1);
   await expect(prefer.nth(1)).toHaveAttribute('aria-pressed', 'true');
   await prefer.nth(1).click();
-  await expect(prefer.filter({ hasText: 'Day uses this' })).toHaveCount(0);
+  await expect(prefer.filter({ hasText: 'Short uses this' })).toHaveCount(0);
 });

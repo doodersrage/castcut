@@ -1,7 +1,7 @@
 {
   "name": "Castcut",
   "short_name": "Castcut",
-  "description": "Local character films with ComfyUI — Cast → Moodboard → Day → Cut.",
+  "description": "Local character films with ComfyUI — Cast → Moodboard → Short → Cut.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0c0c10",

@@ -373,7 +373,7 @@ export function galleryPickPurposeLabel(target: GalleryHandoffPayload['target'])
     case 'fitting':
       return 'Outfit plate';
     case 'day':
-      return 'Day reference';
+      return 'Short reference';
     case 'moodboard':
       return 'Look tile';
     case 'cast':
@@ -410,7 +410,7 @@ export function galleryPickActionLabel(target: GalleryHandoffPayload['target']):
     case 'fitting':
       return 'Use for Outfit';
     case 'day':
-      return 'Use for Day';
+      return 'Use for Short';
     case 'moodboard':
       return 'Use for Look';
     case 'cast':

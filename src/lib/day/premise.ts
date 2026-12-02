@@ -396,7 +396,7 @@ export async function requestDayPremiseBeats(input: {
     error?: string;
   };
   if (!response.ok || !Array.isArray(data.beats)) {
-    throw new Error(data.error ?? 'Day from an idea failed.');
+    throw new Error(data.error ?? 'A short from an idea failed.');
   }
   return data.beats;
 }

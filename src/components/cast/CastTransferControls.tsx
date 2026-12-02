@@ -169,7 +169,7 @@ export function CastImportButton() {
               const parts = [
                 `${result.character.name} added to the Cast`,
                 result.stories ? 'with its story' : '',
-                result.dayPlan ? 'and its Day plan' : '',
+                result.dayPlan ? 'and its short' : '',
                 result.scenes ? `and ${result.scenes} scene${result.scenes === 1 ? '' : 's'}` : '',
               ].filter(Boolean);
               setNote(

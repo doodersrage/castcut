@@ -98,7 +98,7 @@ export default function PlayPersistenceTriad({ compact = false }: PlayPersistenc
           <span className="font-medium text-[var(--text-primary)]">This session’s look</span>
           {' — '}
           {sessionLook
-            ? 'Look pack on this device for Outfit / Day handoff'
+            ? 'Look pack on this device for Outfit / Short handoff'
             : 'Extract look to stage one'}
         </li>
         <li>
