@@ -9,6 +9,16 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.3.5] - 2026-12-02
+
+- The clip watcher scans again for a clip that lands while it is busy
+- Hearing a clip makes the film temp folder first
+- The speech warning says "again, or something more": the sound can't tell
+- Name by hair only without a kept voice; the listener is the partner's sex
+- Talking clips are heard as they land, and a wrong one is flagged
+- Two of the same sex in a Short clip: the speaker is named by hair
+- Two-person adult stills: no false wall pose, and the body photo rule stays
+
 ## [v4.3.4] - 2026-12-01
 
 - H3 talking clips say their line, not the voice sample or gibberish
