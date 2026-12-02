@@ -604,6 +604,111 @@ test('audition: T tries a shot’s takes in place, Esc goes back, Enter keeps on
   await expect(page.getByTestId('cut-pin-scenes:scene-au-back')).toHaveCount(0);
 });
 
+// Slip and roll: a roll moves a cut and keeps the film's length; a slip moves which part of a
+// clip plays and keeps its length and place. Each is one Undo step.
+test('slip and roll: a rolled cut keeps the length, a slipped clip keeps its place, undo', async ({
+  page,
+}) => {
+  const clip = readFileSync(join(__dirname, 'fixtures', 'talk-2s.mp4'));
+  await page.route('**/e2e-media/talk-2s.mp4', route =>
+    route.fulfill({ status: 200, contentType: 'video/mp4', body: clip })
+  );
+  const clipStill = (slotId: string) => ({
+    slotId,
+    status: 'completed',
+    imageUrl: thumb,
+    promptId: `sr-${slotId}`,
+    clipStatus: 'completed',
+    clipUrl: '/e2e-media/talk-2s.mp4',
+    clipPromptId: `sr-${slotId}-clip`,
+  });
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: CAST },
+    characters: {
+      version: 1,
+      characters: [{ id: CAST, name: 'Rae', version: 1, updatedAt: Date.now() }],
+      removedIds: [],
+    },
+    tools: {
+      day: {
+        stillsCharacterId: CAST,
+        slots: [
+          { id: 'morning', label: 'Morning', location: 'kitchen', sceneHints: 'pours coffee' },
+          { id: 'afternoon', label: 'Afternoon', location: 'park', sceneHints: 'waves' },
+          { id: 'evening', label: 'Evening', location: 'porch', sceneHints: 'sits' },
+        ],
+        stills: [
+          clipStill('morning'),
+          clipStill('afternoon'),
+          { slotId: 'evening', status: 'completed', imageUrl: thumb, promptId: 'sr-e' },
+        ],
+      },
+    },
+  });
+  await gotoStable(page, '/cut');
+  await dismissBlockingOverlays(page);
+  const morning = page.getByTestId('cut-timeline-shot-day:morning');
+  const afternoon = page.getByTestId('cut-timeline-shot-day:afternoon');
+  await expect(afternoon).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('cut-preview-building')).toHaveCount(0, { timeout: 15_000 });
+  const total = async () =>
+    ((await page.getByTestId('cut-preview-time').textContent()) ?? '').split(' / ')[1]?.trim();
+  const width = async (block: typeof morning) => (await block.boundingBox())!.width;
+  // A clip is 2 s: its block's width says how many px a second is.
+  await expect.poll(async () => Math.round(await width(morning))).toBeGreaterThan(40);
+  const pps = ((await width(morning)) + 2) / 2;
+  // Drags with Alt held: no snapping, so the amount is the pointer's.
+  const dragBy = async (target: import('@playwright/test').Locator, dx: number) => {
+    // The mouse only reaches what is in the window.
+    await target.scrollIntoViewIfNeeded();
+    const box = (await target.boundingBox())!;
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.keyboard.down('Alt');
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    for (let step = 1; step <= 6; step++) await page.mouse.move(x + (dx * step) / 6, y);
+    await page.mouse.up();
+    await page.keyboard.up('Alt');
+  };
+
+  // Trim the afternoon clip's start, so the cut between them has room to roll back.
+  await dragBy(page.getByTestId('cut-timeline-trim-start-day:afternoon'), 0.8 * pps);
+  await expect.poll(async () => width(afternoon), { timeout: 10_000 }).toBeLessThan(pps * 1.5);
+  await expect(page.getByTestId('cut-preview-building')).toHaveCount(0, { timeout: 15_000 });
+  const length = await total();
+  const morningWidth = await width(morning);
+  const afternoonWidth = await width(afternoon);
+
+  // Roll the cut 0.4 s sooner: morning ends sooner, afternoon starts sooner, the film the same.
+  await page.getByTestId('cut-timeline-mode-roll').click();
+  await dragBy(page.getByTestId('cut-timeline-trim-end-day:morning'), -0.4 * pps);
+  await expect(page.getByText(/Rolled the cut −0\.\d\d s — the film’s length is unchanged/)).toBeVisible();
+  await expect.poll(async () => width(morning)).toBeLessThan(morningWidth - 0.2 * pps);
+  await expect.poll(async () => width(afternoon)).toBeGreaterThan(afternoonWidth + 0.2 * pps);
+  await expect(page.getByTestId('cut-preview-building')).toHaveCount(0, { timeout: 15_000 });
+  await expect.poll(total).toBe(length);
+  // One Undo puts both back.
+  await page.locator('body').click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => Math.round(await width(morning))).toBe(Math.round(morningWidth));
+  await expect.poll(async () => Math.round(await width(afternoon))).toBe(Math.round(afternoonWidth));
+
+  // Slip the afternoon clip right (an earlier part plays): its length and place stay.
+  await page.getByTestId('cut-timeline-mode-slip').click();
+  const afternoonX = (await afternoon.boundingBox())!.x;
+  await dragBy(afternoon, 0.5 * pps);
+  await expect(page.getByText(/Slipped the clip −0\.\d\d s — an earlier part plays/)).toBeVisible();
+  await expect(page.getByTestId('cut-preview-building')).toHaveCount(0, { timeout: 15_000 });
+  await expect.poll(total).toBe(length);
+  expect(Math.abs((await width(afternoon)) - afternoonWidth)).toBeLessThan(2);
+  expect(Math.abs((await afternoon.boundingBox())!.x - afternoonX)).toBeLessThan(2);
+  // A still has nothing to slip: it says so, and nothing changes.
+  await page.getByTestId('cut-timeline-shot-day:evening').click();
+  await expect(page.getByText(/Only a clip can be slipped/)).toBeVisible();
+  await expect.poll(total).toBe(length);
+});
+
 // M4 F4: mute and solo per track; a muted track is saved with the cut and said.
 test('tracks: mute and solo in the monitor, and a muted track is kept with the cut', async ({
   page,

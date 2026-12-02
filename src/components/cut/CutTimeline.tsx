@@ -31,8 +31,16 @@ import {
   type CutShotEdits,
 } from '@/lib/film/cut-plan';
 import { Button } from '@/components/ui/Button';
+import { SegmentedControl } from '@/components/ui/ToolPageShell';
 import { clipFrames } from '@/lib/video/filmstrip-client';
 import { nearestSnap } from '@/lib/film/cut-markers';
+import {
+  cutRollBlocked,
+  cutSlipBlocked,
+  rollCutPoint,
+  slipCutClip,
+  type CutTrimShot,
+} from '@/lib/film/cut-slip-roll';
 
 type Drag =
   | { kind: 'hold'; key: string; startX: number; base: number; value: number }
@@ -55,7 +63,19 @@ type Drag =
       value: number;
       max: number;
       scale: number;
-    };
+    }
+  /** Roll the cut point between `key` and `after`: `value` cut seconds (+ later). */
+  | { kind: 'roll'; key: string; after: string; startX: number; base: 0; value: number }
+  /** Slip a clip: `value` file seconds (+ a later part of it plays). */
+  | { kind: 'slip'; key: string; startX: number; base: 0; value: number; scale: number };
+
+/** What dragging on the timeline does: trim (an edge), slip (a clip's body) or roll (a cut). */
+export type CutTimelineMode = 'trim' | 'slip' | 'roll';
+const MODES: ReadonlyArray<{ id: CutTimelineMode; label: string }> = [
+  { id: 'trim', label: 'Trim' },
+  { id: 'slip', label: 'Slip' },
+  { id: 'roll', label: 'Roll' },
+];
 
 const round = (value: number) => Math.round(value * 10) / 10;
 
@@ -135,6 +155,7 @@ export default function CutTimeline({
   onPick,
   onChange,
   onMusicKeys,
+  onNote,
 }: {
   loaded: CutPreviewLoaded | null;
   /** Every shot key in the shown order (left-out shots included) — reorders keep them. */
@@ -180,6 +201,8 @@ export default function CutTimeline({
   onChange: (next: CutShotEdits) => void;
   /** The music's level points (the line on the music lane, cut-sound.ts). */
   onMusicKeys?: (keys: CutLevelKey[]) => void;
+  /** A line for the room's status: what a slip or roll did, or why it can't. */
+  onNote?: (text: string) => void;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(800);
@@ -193,6 +216,7 @@ export default function CutTimeline({
     setDragState(next);
   };
   const [dragging, setDragging] = useState<string | null>(null);
+  const [mode, setMode] = useState<CutTimelineMode>('trim');
   // A block is draggable (to move it) once pressed on its body — not on an edge.
   const [armed, setArmed] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
@@ -249,10 +273,64 @@ export default function CutTimeline({
 
   const commit = (key: string, patch: CutShotEdit) =>
     onChange(withCutShotEdit(edits, order, key, patch));
+  /** Several shots' edits as one change (one Undo step). */
+  const commitAll = (patches: ReadonlyArray<{ key: string; patch: CutShotEdit }>) => {
+    let next = edits;
+    for (const { key, patch } of patches) next = withCutShotEdit(next, order, key, patch);
+    if (next) onChange(next);
+  };
+  /** A shot on the timeline as slip and roll read it (cut-slip-roll.ts). */
+  const trimShotOf = (key: string): CutTrimShot | null => {
+    const index = loaded?.keys.indexOf(key) ?? -1;
+    const item = index >= 0 ? items.find(entry => entry.shot === index) : undefined;
+    const shot = index >= 0 ? loaded?.shots[index] : undefined;
+    if (!item || !shot || (item.kind !== 'clip' && item.kind !== 'still')) return null;
+    return {
+      key,
+      kind: item.kind,
+      fromSec: item.fromSec,
+      durSec: item.durSec,
+      ...(item.speed ? { speed: item.speed } : {}),
+      clipSec: loaded?.clipSecs[index] ?? null,
+      ...(shot.chainIn ? { chainIn: true } : {}),
+      ...(shot.chainOut ? { chainOut: true } : {}),
+    };
+  };
+  /** The shot key before / after a shot on the timeline (title and credits are not shots). */
+  const neighbourOf = (key: string, delta: -1 | 1): string | null => {
+    const at = items.findIndex(item => item.shot >= 0 && loaded?.keys[item.shot] === key);
+    const other = at >= 0 ? items[at + delta] : undefined;
+    return other && other.shot >= 0 ? (loaded?.keys[other.shot] ?? null) : null;
+  };
+  /** Start rolling the cut between `before` and `after`, or say why it can't be. */
+  const startRoll = (event: ReactPointerEvent<HTMLElement>, before: string, after: string) => {
+    const a = trimShotOf(before);
+    const b = trimShotOf(after);
+    if (!a || !b) return;
+    const why =
+      cutRollBlocked(a, b) ||
+      (holdsLocked && (a.kind === 'still' || b.kind === 'still')
+        ? 'Fit to the music sets the stills’ holds, so a cut next to a still can’t be rolled.'
+        : '');
+    if (why) {
+      event.stopPropagation();
+      event.preventDefault();
+      onNote?.(why);
+      return;
+    }
+    startEdge(event, {
+      kind: 'roll',
+      key: before,
+      after,
+      startX: event.clientX,
+      base: 0,
+      value: 0,
+    });
+  };
 
   // An edge drag follows the pointer on the window (not the handle: the block may re-render
   // under it), with the latest handlers.
-  const startEdge = (event: ReactPointerEvent<HTMLSpanElement>, next: Drag) => {
+  const startEdge = (event: ReactPointerEvent<HTMLElement>, next: Drag) => {
     event.stopPropagation();
     event.preventDefault();
     setDrag(next);
@@ -271,6 +349,39 @@ export default function CutTimeline({
     const drag = dragRef.current;
     if (!drag) return;
     let delta = (event.clientX - drag.startX) / pps;
+    if (drag.kind === 'roll') {
+      const a = trimShotOf(drag.key);
+      const b = trimShotOf(drag.after);
+      if (!a || !b) return;
+      // The cut snaps to the playhead, a marker, a beat or another shot's edge (Alt: free);
+      // nothing else moves.
+      const cutAt = items.find(item => item.shot >= 0 && loaded?.keys[item.shot] === drag.key);
+      if (cutAt && !event.altKey) {
+        const edgeAt = cutAt.startSec + cutAt.durSec;
+        const targets = [
+          ...(snapTimes ?? []),
+          ...items.flatMap(other => [other.startSec, other.startSec + other.durSec]),
+        ].filter(t => Math.abs(t - edgeAt) > 0.001);
+        const best = nearestSnap(edgeAt + delta, targets, SNAP_PX / pps);
+        setSnapAt(best);
+        if (best != null) delta = best - edgeAt;
+      } else {
+        setSnapAt(null);
+      }
+      const result = rollCutPoint(a, b, delta, { holdsLocked });
+      setDrag({ ...drag, value: result.ok ? result.deltaSec : 0 });
+      return;
+    }
+    if (drag.kind === 'slip') {
+      const shot = trimShotOf(drag.key);
+      if (!shot) return;
+      // Dragged right, the clip's strip slides right: an earlier part plays. Near where it was,
+      // it snaps back there (Alt: free).
+      const free = event.altKey || Math.abs(delta) > SNAP_PX / pps;
+      const result = slipCutClip(shot, free ? -delta * drag.scale : 0);
+      setDrag({ ...drag, value: result.ok ? result.deltaSec : 0 });
+      return;
+    }
     // An end edge snaps to the playhead, a marker, a beat or an earlier shot's edge (Alt: free).
     // Later shots move with it, so their edges are no target.
     if (drag.kind !== 'trimStart' && !event.altKey) {
@@ -314,6 +425,32 @@ export default function CutTimeline({
     const drag = dragRef.current;
     setSnapAt(null);
     if (!drag) return;
+    if (drag.kind === 'roll' || drag.kind === 'slip') {
+      setDrag(null);
+      const a = trimShotOf(drag.key);
+      const b = drag.kind === 'roll' ? trimShotOf(drag.after) : null;
+      if (!a || drag.value === 0) return;
+      const result =
+        drag.kind === 'roll'
+          ? b
+            ? rollCutPoint(a, b, drag.value, { holdsLocked })
+            : null
+          : slipCutClip(a, drag.value);
+      if (!result) return;
+      if (!result.ok) {
+        onNote?.(result.reason);
+        return;
+      }
+      if (!result.patches.length) return;
+      commitAll(result.patches);
+      const by = `${result.deltaSec > 0 ? '+' : '−'}${Math.abs(result.deltaSec).toFixed(2)} s`;
+      onNote?.(
+        drag.kind === 'roll'
+          ? `Rolled the cut ${by} — the film’s length is unchanged. Ctrl+Z undoes it.`
+          : `Slipped the clip ${by} — ${result.deltaSec > 0 ? 'a later' : 'an earlier'} part plays, its length and place unchanged. Ctrl+Z undoes it.`
+      );
+      return;
+    }
     if (drag.kind === 'hold') commit(drag.key, { holdSec: drag.value });
     else if (drag.kind === 'trimEnd')
       commit(drag.key, {
@@ -339,9 +476,23 @@ export default function CutTimeline({
     <div className="space-y-1" data-testid="cut-timeline">
       <div className="flex items-center justify-between gap-2">
         <span className="type-caption text-[var(--text-muted)]">
-          Click to jump · drag a shot to move it · drag its edge to hold or trim
+          {mode === 'slip'
+            ? 'Slip: drag a clip to play an earlier or later part of it — its length and place stay (Alt: no snapping)'
+            : mode === 'roll'
+              ? 'Roll: drag a cut — the shot before ends later as the next starts later; the film’s length stays (Alt: no snapping)'
+              : 'Click to jump · drag a shot to move it · drag its edge to hold or trim'}
         </span>
         <span className="flex items-center gap-1">
+          <SegmentedControl
+            aria-label="What dragging does"
+            value={mode}
+            onChange={setMode}
+            options={MODES.map(entry => ({
+              value: entry.id,
+              label: entry.label,
+              testId: `cut-timeline-mode-${entry.id}`,
+            }))}
+          />
           <Button
             variant="icon"
             className="h-7 w-7"
@@ -447,15 +598,17 @@ export default function CutTimeline({
               const slot = next ? next.startSec - item.startSec : item.durSec;
               const key = item.shot >= 0 ? (loaded?.keys[item.shot] ?? null) : null;
               const live = drag && key && drag.key === key ? drag : null;
+              // A roll moves the next shot's start too.
+              const rolledIn = drag?.kind === 'roll' && key && drag.after === key ? drag.value : 0;
               // While an edge is dragged, the block shows its new length.
               const shownSlot = live
-                ? live.kind === 'hold'
-                  ? slot + (live.value - live.base)
-                  : live.kind === 'trimEnd'
+                ? live.kind === 'slip'
+                  ? slot
+                  : live.kind === 'hold' || live.kind === 'roll' || live.kind === 'trimEnd'
                     ? slot + (live.value - live.base)
                     : slot - (live.value - live.base)
-                : slot;
-              const left = item.startSec * pps;
+                : slot - rolledIn;
+              const left = (item.startSec + rolledIn) * pps;
               const blockWidth = Math.max(10, shownSlot * pps - 2);
               if (item.kind === 'title' || !key) {
                 return (
@@ -512,8 +665,28 @@ export default function CutTimeline({
                 transitionPicker,
                 <div
                   key={key}
-                  draggable={!disabled && !drag && armed === key}
-                  onPointerDown={() => setArmed(key)}
+                  draggable={!disabled && !drag && mode === 'trim' && armed === key}
+                  onPointerDown={event => {
+                    if (mode === 'trim') {
+                      setArmed(key);
+                      return;
+                    }
+                    if (mode !== 'slip' || disabled || event.button !== 0) return;
+                    const shot = trimShotOf(key);
+                    const why = shot ? cutSlipBlocked(shot) : '';
+                    if (why) {
+                      onNote?.(why);
+                      return;
+                    }
+                    startEdge(event, {
+                      kind: 'slip',
+                      key,
+                      startX: event.clientX,
+                      base: 0,
+                      value: 0,
+                      scale: item.speed ?? 1,
+                    });
+                  }}
                   onPointerUp={() => setArmed(null)}
                   onDragStart={event => {
                     // Pressing an edge holds / trims — not a move of the whole block.
@@ -600,38 +773,62 @@ export default function CutTimeline({
                   <span className="pointer-events-none absolute inset-x-0 bottom-0 truncate bg-black/60 px-1 text-3xs text-white">
                     {item.kind === 'clip' ? '▶ ' : ''}
                     {loaded?.shots[item.shot]?.title}
-                    {live ? ` · ${live.value} s` : ''}
+                    {live
+                      ? live.kind === 'slip' || live.kind === 'roll'
+                        ? ` · ${live.kind} ${live.value > 0 ? '+' : ''}${live.value.toFixed(2)} s`
+                        : ` · ${live.value} s`
+                      : ''}
                   </span>
                   {/* Edges: a still's hold, a clip's in and out points. */}
-                  {!disabled && item.kind === 'still' && !holdsLocked ? (
+                  {!disabled &&
+                  item.kind === 'still' &&
+                  (mode === 'roll'
+                    ? neighbourOf(key, 1) !== null
+                    : mode === 'trim' && !holdsLocked) ? (
                     <span
                       role="separator"
                       aria-label={`Hold of ${loaded?.shots[item.shot]?.title}`}
-                      title="Drag to hold this still longer or shorter"
+                      title={
+                        mode === 'roll'
+                          ? 'Drag to roll the cut after this still'
+                          : 'Drag to hold this still longer or shorter'
+                      }
                       className="absolute bottom-0 right-0 top-5 w-2 cursor-ew-resize bg-white/0 hover:bg-white/50 group-hover:bg-white/25"
                       data-testid={`cut-timeline-hold-${key}`}
                       onClick={event => event.stopPropagation()}
-                      onPointerDown={event =>
-                        startEdge(event, {
-                          kind: 'hold',
-                          key,
-                          startX: event.clientX,
-                          base: item.durSec,
-                          value: item.durSec,
-                        })
-                      }
+                      onPointerDown={event => {
+                        const next = mode === 'roll' ? neighbourOf(key, 1) : null;
+                        if (next) startRoll(event, key, next);
+                        else
+                          startEdge(event, {
+                            kind: 'hold',
+                            key,
+                            startX: event.clientX,
+                            base: item.durSec,
+                            value: item.durSec,
+                          });
+                      }}
                     />
                   ) : null}
-                  {!disabled && item.kind === 'clip' ? (
+                  {!disabled && item.kind === 'clip' && mode !== 'slip' ? (
                     <>
                       <span
                         role="separator"
                         aria-label={`Start of ${loaded?.shots[item.shot]?.title}`}
-                        title="Drag to trim the start"
+                        title={
+                          mode === 'roll'
+                            ? 'Drag to roll the cut before this shot'
+                            : 'Drag to trim the start'
+                        }
                         className="absolute bottom-0 left-0 top-5 w-2 cursor-ew-resize hover:bg-white/50 group-hover:bg-white/25"
                         data-testid={`cut-timeline-trim-start-${key}`}
                         onClick={event => event.stopPropagation()}
-                        onPointerDown={event =>
+                        onPointerDown={event => {
+                          if (mode === 'roll') {
+                            const before = neighbourOf(key, -1);
+                            if (before) startRoll(event, before, key);
+                            return;
+                          }
                           startEdge(event, {
                             kind: 'trimStart',
                             key,
@@ -640,17 +837,26 @@ export default function CutTimeline({
                             value: item.fromSec,
                             max: item.fromSec + item.durSec * (item.speed ?? 1) - MIN_CLIP_TRIM_SEC,
                             scale: item.speed ?? 1,
-                          })
-                        }
+                          });
+                        }}
                       />
                       <span
                         role="separator"
                         aria-label={`End of ${loaded?.shots[item.shot]?.title}`}
-                        title="Drag to trim the end"
+                        title={
+                          mode === 'roll'
+                            ? 'Drag to roll the cut after this shot'
+                            : 'Drag to trim the end'
+                        }
                         className="absolute bottom-0 right-0 top-5 w-2 cursor-ew-resize hover:bg-white/50 group-hover:bg-white/25"
                         data-testid={`cut-timeline-trim-end-${key}`}
                         onClick={event => event.stopPropagation()}
-                        onPointerDown={event =>
+                        onPointerDown={event => {
+                          if (mode === 'roll') {
+                            const after = neighbourOf(key, 1);
+                            if (after) startRoll(event, key, after);
+                            return;
+                          }
                           startEdge(event, {
                             kind: 'trimEnd',
                             key,
@@ -660,8 +866,8 @@ export default function CutTimeline({
                             min: item.fromSec + MIN_CLIP_TRIM_SEC,
                             max: clipFull,
                             scale: item.speed ?? 1,
-                          })
-                        }
+                          });
+                        }}
                       />
                     </>
                   ) : null}

@@ -3824,6 +3824,8 @@ export function useCutRoom() {
     problems,
     resolveProblems,
     status,
+    /** Put a line in the status (a timeline slip or roll says what it did, or why it can't). */
+    note: setStatus,
     error,
     guideHref,
     lastFilmEntryId,
