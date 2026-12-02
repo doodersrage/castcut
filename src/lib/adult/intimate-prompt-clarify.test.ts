@@ -338,4 +338,31 @@ describe('a one-person scene gets no two-person locks', () => {
     const out = reinforceIntimateStillPrompt(clip);
     assert.doesNotMatch(out, /Two adults|partner|sex act|Cross-person/i);
   });
+
+  describe('the wall stance', () => {
+    const WARNING =
+      'DUO VISIBLE: partner head and torso share the frame mid-contact with Cast — never omit or crop the partner; never a solo nude pin-up with one leg against the wall and nobody else in frame.';
+    const still = (beat: string) =>
+      `POSE FIRST: mandatory body pose and sex/action from the beat only: ${beat} Both adults mid-sex, partner visible. ${WARNING}`;
+
+    it('is not read from the brief\'s own "never … one leg against the wall"', () => {
+      // Live 2026-12-01: a kneeling beat also got it, and 5 of 16 stills drew a third person (0 of 16 without it).
+      const out = reinforceIntimateStillPrompt(still('Nora, kneeling, works diligently.'));
+      assert.doesNotMatch(out, /STANDING upright sex against the wall|Same facing only/);
+      assert.ok(out.includes('one leg against the wall'), 'the warning itself stays');
+    });
+
+    it('is kept for a beat that asks for the wall, even after a "never"', () => {
+      for (const beat of [
+        'He takes Nora against the wall.',
+        'Nora never looks away as he holds her against the bathroom wall.',
+      ]) {
+        assert.match(
+          reinforceIntimateStillPrompt(still(beat)),
+          /STANDING upright sex against the wall|Rear wall press/,
+          beat
+        );
+      }
+    });
+  });
 });
