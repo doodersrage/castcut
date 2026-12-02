@@ -294,6 +294,9 @@ jobs:
       - name: Next.js standalone (desktop flags)
         run: npm run build
         env:
+          # Node's default heap ran out in the type check on macos-latest (~7 GB) for v4.3.5, twice
+          # (2026-12-02); Linux, Windows and the image built. 4 GB leaves room for the rest.
+          NODE_OPTIONS: --max-old-space-size=4096
           NEXT_PUBLIC_PROMPT_DESKTOP: 'true'
           NEXT_PUBLIC_PROMPT_NSFW_GENERATOR_ENABLED: 'true'
           PROMPT_NSFW_GENERATOR_ENABLED: 'true'
