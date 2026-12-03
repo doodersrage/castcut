@@ -1,9 +1,18 @@
 'use client';
 
+import { useCallback, useMemo } from 'react';
 import ScriptBiblePanel from '@/components/day-planner/ScriptBiblePanel';
 import { setScriptBiblePatch, setScriptReadNotesPatch } from '@/lib/day/scene-scripts';
 import ScriptReadPanel from '@/components/day-planner/ScriptReadPanel';
 import TableReadPanel from '@/components/day-planner/TableReadPanel';
+import ScriptCostPanel from '@/components/day-planner/ScriptCostPanel';
+import { scriptMasterMarks } from '@/lib/day/scene-cost';
+import { clipSecondsOn } from '@/lib/day/animatic-review';
+import { resolveDayClipEngine } from '@/hooks/day-planner/useDayEndPose';
+import { loadComfyGallery } from '@/lib/gallery/comfyui-gallery';
+import { typicalRenderMs } from '@/lib/queue/eta';
+import { loadSettingsCache } from '@/lib/settings/cache';
+import type { PlannedShot } from '@/lib/day/script-shots';
 import { tableReadVoices } from '@/lib/day/table-read';
 import { castVoiceIsBase, castVoiceOf } from '@/lib/cast/voice';
 import ScriptSceneEditor from '@/components/day-planner/ScriptSceneEditor';
@@ -78,6 +87,34 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
   // The lead's sex: a part not in the Cast reads in the other one (the table read).
   const leadSexRaw = cast.find(member => member.id === castId)?.sex;
   const leadSex = leadSexRaw === 'woman' || leadSexRaw === 'man' ? leadSexRaw : undefined;
+  // Item 5: each covered scene's master and its cuts; what is done; this machine's times.
+  const sceneById = useMemo(() => new Map(scenes.map(scene => [scene.id, scene])), [scenes]);
+  const masters = useMemo(
+    () =>
+      scriptMasterMarks(open?.shots, shot =>
+        Boolean(shot.madeSceneId && sceneById.get(shot.madeSceneId)?.fromDaySlot)
+      ),
+    [open?.shots, sceneById]
+  );
+  const shotDone = useCallback(
+    (shot: PlannedShot) => Boolean(shot.madeSceneId && sceneById.get(shot.madeSceneId)?.keptTakeId),
+    [sceneById]
+  );
+  const gallery = useMemo(() => loadComfyGallery(), []);
+  const stillSec = useMemo(() => typicalRenderMs(gallery) / 1000, [gallery]);
+  const mood = open?.mood;
+  const clipSec = useCallback(
+    (shot: PlannedShot) =>
+      clipSecondsOn(
+        resolveDayClipEngine({
+          dayMood: mood,
+          sharedModel: loadSettingsCache().shared.model,
+          speaking: Boolean(shot.line),
+        }),
+        gallery
+      ),
+    [gallery, mood]
+  );
   return (
     <>
       {open && openParsed ? (
@@ -185,6 +222,38 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
               if (patch) update(patch);
             }}
           />
+          {/* What it will cost (Script brief item 5): masters, times, Fit to a time budget. */}
+          {openParsed ? (
+            <ScriptCostPanel
+              key={`cost-${open.id}`}
+              scenes={openParsed.scenes}
+              shots={open.shots}
+              masters={masters}
+              done={shotDone}
+              stillSec={stillSec}
+              clipSec={clipSec}
+              onLeaveOut={shotIds => {
+                const gone = new Set(shotIds);
+                const kept = (open.shots ?? []).filter(shot => !gone.has(shot.id));
+                const { shots: _all, ...rest } = open;
+                const next = {
+                  ...rest,
+                  ...(kept.length ? { shots: kept } : {}),
+                  updatedAt: Date.now(),
+                };
+                update({
+                  scripts: (cache.scripts ?? []).map(script =>
+                    script.id === open.id ? next : script
+                  ),
+                });
+                setReimportUndo({
+                  before: open,
+                  applied: next,
+                  label: `${shotIds.length} nice-to-have shot${shotIds.length === 1 ? '' : 's'} left out.`,
+                });
+              }}
+            />
+          ) : null}
           {/* The table read (Script brief item 4): the script as sound, here — kept voices, stand-ins. */}
           {openParsed?.scenes.length ? (
             <TableReadPanel
@@ -450,6 +519,14 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
                         : {})}
                     />
                     <SceneScriptShots
+                      masterMark={shotId => {
+                        const marks = masters.get(scene.id);
+                        return marks?.master === shotId
+                          ? 'master'
+                          : marks?.cuts.has(shotId)
+                            ? 'cut'
+                            : undefined;
+                      }}
                       coverage={sceneCov ? coverageSummary(sceneCov.counts) : ''}
                       findings={sceneCov?.findings}
                       onDecide={(id, kind) =>

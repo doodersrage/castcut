@@ -202,6 +202,19 @@ whole episode — and **Make the whole episode for me**, which does every step b
   **Pause** / **Go on** and **Stop**; the time so far and the whole beside them. The lines are read
   by the **voice engine** only (never queued in ComfyUI): without it the read goes on as text,
   each line up for its length, and says so.
+- **What it will cost** (under the open script's name, once shots are planned) — how long the
+  script still takes to render, scene by scene and in all: a still each (at the time a still
+  takes on this machine, from its queue history), a shot cut from its scene's master with its
+  detail pass (about 90 s), and the clips you choose under **Animate** (nothing, the shots with a
+  line, every shot — at the clip engine's typical time). A shot whose Shot has a kept take is
+  done and costs nothing. In the shot list, a covered scene's master says **Master** and the
+  shots cut from it **Cut from the master** — only a covered moment (Short's **Cover this moment**)
+  has a master today; a scene written here renders each shot on its own. **Fit to a time
+  budget**: give the minutes, **Fit to it**, and it proposes the **Nice to have** shots to leave
+  out, scene by scene (the costliest scene first), saying whether that fits; **Leave them out**
+  removes those planned shots and **Undo** puts them back. It never proposes a must-have, a shot
+  with no priority said, a master, or a shot already made into a Shot — mark the shots it could do
+  without (each shot's priority) for it to have something to leave out.
 - **Animatic with the lines read →** (once shots are planned) — the same as a film: Cut opens on
   the script's animatic with **Read the lines on stills** on, and **Cut film** reads every
   planned shot's line over its kept take or, for a shot not made yet, its card.
