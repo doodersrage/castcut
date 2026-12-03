@@ -449,6 +449,66 @@ describe('browser-storage', () => {
     assert.equal(mod.isBrowserStorageReady(), true);
   });
 
+  it('a raw localStorage key is left where it is, and an old IndexedDB copy never overwrites it', async () => {
+    // An older version moved the key into IndexedDB with its first value ("v1"); the page has
+    // since written "v2" straight to localStorage.
+    currentAppDb = makeFakeAppDb();
+    currentAppDb.store.set('wardrobe-kit-recent-ids', ['v1']);
+    currentAppDb.store.set('castcut-server-run-seq:run-a', 3);
+    const { localStorage } = installFakeWindow();
+    localStorage.setItem('wardrobe-kit-recent-ids', JSON.stringify(['v2']));
+    localStorage.setItem('castcut-server-run-seq:run-a', '9');
+    localStorage.setItem('plate-check-v1', '{"a":1}');
+    installFakeTimers();
+    const mod = await import('./browser-storage');
+    mod.resetBrowserStorageCache();
+
+    await mod.initBrowserStorage();
+    await flushTimers();
+
+    assert.equal(localStorage.getItem('wardrobe-kit-recent-ids'), JSON.stringify(['v2']));
+    assert.equal(localStorage.getItem('castcut-server-run-seq:run-a'), '9');
+    // Never moved: still in localStorage, and no IndexedDB copy is made of it.
+    assert.equal(localStorage.getItem('plate-check-v1'), '{"a":1}');
+    assert.equal(currentAppDb.store.has('plate-check-v1'), false);
+    // The old copies are dropped, so a later load can't put them back either.
+    assert.equal(currentAppDb.store.has('wardrobe-kit-recent-ids'), false);
+    assert.equal(currentAppDb.store.has('castcut-server-run-seq:run-a'), false);
+  });
+
+  it('a raw localStorage key an older version moved away is put back from its IndexedDB copy', async () => {
+    currentAppDb = makeFakeAppDb();
+    currentAppDb.store.set('castcut.poseLibrary.v1', [{ id: 'p1' }]);
+    currentAppDb.store.set('comfy-gallery-manage-v1', '1');
+    const { localStorage } = installFakeWindow();
+    installFakeTimers();
+    const mod = await import('./browser-storage');
+    mod.resetBrowserStorageCache();
+
+    await mod.initBrowserStorage();
+    await flushTimers();
+
+    assert.equal(localStorage.getItem('castcut.poseLibrary.v1'), JSON.stringify([{ id: 'p1' }]));
+    assert.equal(localStorage.getItem('comfy-gallery-manage-v1'), '1');
+    assert.equal(currentAppDb.store.has('castcut.poseLibrary.v1'), false);
+    assert.equal(currentAppDb.store.has('comfy-gallery-manage-v1'), false);
+  });
+
+  it('an ordinary legacy localStorage key is still moved into IndexedDB', async () => {
+    currentAppDb = makeFakeAppDb();
+    const { localStorage } = installFakeWindow();
+    localStorage.setItem('some-legacy-key', JSON.stringify({ a: 1 }));
+    installFakeTimers();
+    const mod = await import('./browser-storage');
+    mod.resetBrowserStorageCache();
+
+    await mod.initBrowserStorage();
+    await flushTimers();
+
+    assert.deepEqual(currentAppDb.store.get('some-legacy-key'), { a: 1 });
+    assert.deepEqual(mod.readBrowserValue('some-legacy-key'), { a: 1 });
+  });
+
   it('initBrowserStorage is idempotent: a second call while ready resolves immediately without re-reading appDb', async () => {
     currentAppDb = makeFakeAppDb();
     installFakeWindow();
