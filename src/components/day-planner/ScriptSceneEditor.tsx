@@ -149,8 +149,7 @@ export default function ScriptSceneEditor({
           Cancel
         </Button>
         <span className="type-caption text-[var(--text-muted)]">
-          Its shots, and the Shots and takes made from them, stay with it; a shot whose line changed
-          is flagged.
+          Its shots and their takes stay with it; a shot whose line changed is flagged.
         </span>
       </div>
     </div>

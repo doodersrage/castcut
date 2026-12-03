@@ -171,7 +171,7 @@ export default function SceneScripts(props: SceneScriptsProps) {
                     {new Date(entry.archivedAt).toLocaleDateString()} · {entry.scenes} scene
                     {entry.scenes === 1 ? '' : 's'}
                     {entry.shots ? ` · ${entry.shots} planned shots` : ''}
-                    {linked ? ` · ${linked} Shot${linked === 1 ? '' : 's'} made from it` : ''}
+                    {linked ? ` · ${linked} made` : ''}
                   </span>
                   <Button
                     size="sm"

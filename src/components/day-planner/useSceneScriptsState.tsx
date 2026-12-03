@@ -494,7 +494,7 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
     setDraft(null);
     setError(null);
     setOpenId(script.id);
-    setShelfNote(`“${script.name}” is back, with its planned shots and Shots.`);
+    setShelfNote(`“${script.name}” is back, with its planned shots and the shots made from them.`);
     refreshArchived();
   };
 
