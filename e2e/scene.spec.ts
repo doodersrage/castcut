@@ -3174,7 +3174,9 @@ test('removing the kept take asks first, removed takes restore, and deleting a s
   await expect(takes).toHaveCount(2, { timeout: 60_000 });
 });
 
-test('Open as Scene from a Day slot copies its shot and take', async ({ page }) => {
+// A board with no short (its short deleted on Script: opening Short doesn't make another) still
+// gets a copy. A short's moment opens as its own Scene (next test).
+test('Open as Scene from a board with no short copies its shot and take', async ({ page }) => {
   await stubComfyQueue(page);
   await seedSettingsCacheOnNextLoad(page, {
     shared: { activeCharacterId: CAST },
@@ -3182,6 +3184,7 @@ test('Open as Scene from a Day slot copies its shot and take', async ({ page }) 
     tools: {
       day: {
         stillsCharacterId: CAST,
+        shortLinkedFor: [CAST],
         isolateSubject: false,
         dayMood: 'everyday',
         slots: ['morning', 'afternoon', 'evening', 'night'].map(id => ({
@@ -3207,6 +3210,48 @@ test('Open as Scene from a Day slot copies its shot and take', async ({ page }) 
   await expect(page.getByTestId('day-slot-beat')).toHaveValue('laughing at the rail');
   await expect(page.getByTestId('scene-time-evening')).toHaveAttribute('aria-checked', 'true');
   await expect(page.getByTestId('scene-take')).toHaveCount(1);
+});
+
+// Scene brief item 3 (2026-12-03): a short's moment opens as its own Scene — the one its short
+// keeps for the card, the same takes and kept take — not a copy.
+test("Open as Scene on a short's moment opens its own Scene, not a copy", async ({ page }) => {
+  await stubComfyQueue(page);
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: CAST },
+    characters: cast,
+    tools: {
+      day: {
+        stillsCharacterId: CAST,
+        isolateSubject: false,
+        dayMood: 'everyday',
+        slots: [
+          { id: 'morning', label: 'Morning', location: 'small kitchen', sceneHints: 'making coffee' },
+          { id: 'evening', label: 'Evening', location: 'rooftop bar', sceneHints: 'laughing at the rail' },
+        ],
+        stills: [{ slotId: 'evening', promptId: 'day-evening', imageUrl: '/icon.svg', status: 'completed' }],
+      },
+    },
+  }, { once: true });
+  await gotoStable(page, `/day?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  // Its short is made as Short opens (every short has its script).
+  await expect(page.getByTestId('day-short-sync')).toBeVisible({ timeout: 60_000 });
+  const own = async () => {
+    const tool = JSON.parse((await storedSceneTool(page)) || '{}') as {
+      scenes?: Array<{ id: string; fromDaySlot?: string; castId: string }>;
+    };
+    const mine = (tool.scenes ?? []).filter(scene => scene.castId === CAST);
+    return { count: mine.length, evening: mine.find(scene => scene.fromDaySlot === 'evening')?.id ?? '' };
+  };
+  await expect.poll(async () => (await own()).evening, { timeout: 30_000 }).not.toBe('');
+  const before = await own();
+  await openDaySlotSheet(page, 'evening');
+  await page.getByTestId('day-slot-open-as-scene').click();
+  await expect(page).toHaveURL(new RegExp(`/scene\\?.*scene=${before.evening}`), { timeout: 60_000 });
+  await expect(page.getByTestId('day-slot-location')).toHaveValue('rooftop bar', { timeout: 60_000 });
+  // Its take is the moment's (the still kept on it), and no Scene was copied.
+  await expect(page.getByTestId('scene-take')).toHaveCount(1);
+  expect((await own()).count).toBe(before.count);
 });
 
 // The script-driven Short: a Day's moments copied into a script with a Scene each, the still its

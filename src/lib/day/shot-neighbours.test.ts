@@ -59,3 +59,16 @@ describe('the shots either side of a shot', () => {
     assert.deepEqual(shotScriptOrder(b, [...scenes, other], [script])?.map(scene => scene.id), ['a', 'b', 'c']);
   });
 });
+
+describe("a short's moment opened on Scene (Scene brief item 3)", () => {
+  it('is its own Scene: the one its short keeps for the card; none for a board with no short', async () => {
+    const { shortMomentSceneOf } = await import('./scene-links');
+    const card = { ...shot('card', 'int-bar-night', 'b1', 1), fromDaySlot: 'evening' } as SavedScene;
+    const copy = { ...shot('copy', '', '', 2), fromScript: undefined, fromDaySlot: undefined } as unknown as SavedScene;
+    const day = { shortLink: { castId: 'mara', scriptId: 'sc', fingerprint: '', syncedAt: 0 } };
+    assert.equal(shortMomentSceneOf(day, 'evening', 'mara', [copy, card])?.id, 'card');
+    assert.equal(shortMomentSceneOf({}, 'evening', 'mara', [copy, card]), undefined);
+    assert.equal(shortMomentSceneOf(day, 'evening', 'tomas', [copy, card]), undefined);
+    assert.equal(shortMomentSceneOf(day, 'morning', 'mara', [copy, card]), undefined);
+  });
+});
