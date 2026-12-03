@@ -170,12 +170,21 @@ export function shotsToPrepare(
 export function scriptRunProgress(
   run: SceneRun | null | undefined,
   scriptId: string
-): { state: SceneRunState; done: number; of: number; flagged: number; failed: number } | null {
+): {
+  state: SceneRunState;
+  done: number;
+  of: number;
+  flagged: number;
+  failed: number;
+  /** The server renders it: the page can be closed. */
+  onServer: boolean;
+} | null {
   if (!run || run.scriptId !== scriptId) return null;
   const included = run.items.filter(item => item.include);
   const outcomes = run.outcomes ?? {};
   return {
     state: run.state,
+    onServer: run.onServer === true,
     done: included.filter(item => outcomes[item.sceneId]).length,
     of: included.length,
     flagged: Object.keys(run.flagged ?? {}).length,

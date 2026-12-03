@@ -25,6 +25,11 @@ export type EpisodeAutopilot = {
   wideStills?: boolean;
   /** One room a scene: each script scene's empty room rendered once, every shot set in it. */
   oneRoom?: boolean;
+  /**
+   * Rendered by the server (run-loop-server.ts): stills, their checks and their clips go on with
+   * the page closed. A server that can't take it (no server storage) leaves it to the page.
+   */
+  onServer?: boolean;
 };
 
 export const DEFAULT_EPISODE_AUTOPILOT: EpisodeAutopilot = {
@@ -82,5 +87,6 @@ export function autopilotRun(run: SceneRun, pilot: EpisodeAutopilot): SceneRun {
     maxMinutes: 24 * 60,
     // Unattended: a reload (a restart, a crash) goes on by itself.
     resumeOnReload: true,
+    ...(pilot.onServer ? { onServer: true } : {}),
   };
 }
