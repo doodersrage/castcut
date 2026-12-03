@@ -135,8 +135,11 @@ is made.
 **Templates** (at the top) keeps a day's plan to start another from: **Save this day as a template**
 keeps every slot's place, beat, line, reply, narration, camera, light and story state, and the
 mood — never the outfits, the Cast or the stills. **Use** puts a template's plan on the slots (Undo
-takes it back); the stills already made stay until you make them again. Templates are kept in this
-browser.
+takes it back); the stills already made stay until you make them again. Templates are kept on the
+server with the rest of your studio, so they are on every computer and the phone: one saved or
+deleted on one shows on the others. Templates saved in a browser before this were kept there only;
+the first time that browser opens Castcut they go up to the server and join any already there, none
+lost.
 
 ## The pose editor
 

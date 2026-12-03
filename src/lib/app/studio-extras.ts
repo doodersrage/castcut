@@ -609,6 +609,16 @@ export function foldLegacyNamespacesIntoExtras(
   return next;
 }
 
+/**
+ * Records a browser may hold that were kept only in it before they synced: Short's templates
+ * (browser-only until 2026-12). Taking the server's copy whole would replace them, so a browser
+ * holding any merges instead (and pushes them up), however empty it looks otherwise.
+ */
+export function holdsUnsyncedRecords(extras?: StudioExtrasPayload | null): boolean {
+  const templates = (extras as Record<string, unknown> | null | undefined)?.dayTemplates;
+  return Array.isArray(templates) && templates.length > 0;
+}
+
 /** True when this browser has no looks, recipes, or workflow library yet. */
 export function localStudioExtrasLooksEmpty(extras?: StudioExtrasPayload | null): boolean {
   if (!extras) {
@@ -646,7 +656,8 @@ export function extrasForEmptyStartup(
   local: StudioExtrasPayload,
   server: StudioExtrasPayload
 ): { apply: StudioExtrasPayload; ownRecords: boolean } {
-  if (localStudioExtrasLooksEmpty(local)) return { apply: server, ownRecords: false };
+  if (localStudioExtrasLooksEmpty(local) && !holdsUnsyncedRecords(local))
+    return { apply: server, ownRecords: false };
   return { apply: withMergedRecordLists(server, local), ownRecords: true };
 }
 

@@ -21,6 +21,7 @@ import { loadPlayMetrics, savePlayMetrics, type PlayMetrics } from './metrics';
 import { loadMyPosePacks, replaceMyPosePacks } from '../pose/my-pose-packs';
 import type { PosePack } from '../day/pose-packs';
 import { loadAllDirections, replaceDirections } from '../director/store';
+import { loadDayTemplates, replaceDayTemplates } from '../day/day-templates';
 
 export const PLAY_STUDIO_EXTRAS_SECTION: StudioExtrasSection = {
   collect: () => ({
@@ -32,6 +33,8 @@ export const PLAY_STUDIO_EXTRAS_SECTION: StudioExtrasSection = {
     myPosePacks: loadMyPosePacks(),
     /** The Director's saved directions (every Cast member). */
     directorDirections: loadAllDirections(),
+    /** Short's templates: on every device and the phone. */
+    dayTemplates: loadDayTemplates(),
   }),
   apply: (payload: StudioExtrasPayload) => {
     const fittingSavedGarments = payload.fittingSavedGarments as SavedFittingGarment[] | undefined;
@@ -49,6 +52,12 @@ export const PLAY_STUDIO_EXTRAS_SECTION: StudioExtrasSection = {
     }
     if (Array.isArray(payload.directorDirections)) {
       replaceDirections(payload.directorDirections);
+    }
+    // Short's templates, merged record by record before they get here (record-list-sync); ones
+    // kept only in this browser before they synced are merged in on its first pull
+    // (holdsUnsyncedRecords), so an empty list here means every one was deleted.
+    if (Array.isArray(payload.dayTemplates)) {
+      replaceDayTemplates(payload.dayTemplates);
     }
     const playMetrics = payload.playMetrics as PlayMetrics | undefined;
     if (playMetrics) {

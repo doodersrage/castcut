@@ -126,6 +126,43 @@ describe('studio-extras merge', () => {
     assert.equal(fresh.apply, server);
   });
 
+  it("Short's templates kept only in this browser survive its first pull, merged with the server's", () => {
+    const tpl = (id: string, savedAt: number) => ({
+      id,
+      name: id,
+      savedAt,
+      slots: [{ id: 'morning', label: 'Morning' }],
+    });
+    const server = {
+      updatedAt: 200,
+      navFavorites: ['/scene'],
+      dayTemplates: [tpl('from-phone', 2)],
+    } as StudioExtrasPayload;
+    // Otherwise empty (no Cast, recipes or workflows), so it would have taken the server's whole.
+    const local = { updatedAt: 1, dayTemplates: [tpl('kept-here', 1)] } as StudioExtrasPayload;
+    assert.equal(localStudioExtrasLooksEmpty(local), true);
+    const { apply, ownRecords } = extrasForEmptyStartup(local, server);
+    assert.equal(ownRecords, true);
+    assert.deepEqual(
+      ((apply as Record<string, unknown>).dayTemplates as Array<{ id: string }>)
+        .map(entry => entry.id)
+        .sort(),
+      ['from-phone', 'kept-here']
+    );
+    assert.deepEqual(apply.navFavorites, ['/scene']);
+    // A server from before templates synced (no list): the browser's own are kept to push up.
+    const older = extrasForEmptyStartup(local, { updatedAt: 200 });
+    assert.deepEqual(
+      ((older.apply as Record<string, unknown>).dayTemplates as Array<{ id: string }>).map(
+        entry => entry.id
+      ),
+      ['kept-here']
+    );
+    // With no templates of its own, a browser still takes the server's copy as it is.
+    const fresh = extrasForEmptyStartup({ updatedAt: 1, dayTemplates: [] } as StudioExtrasPayload, server);
+    assert.equal(fresh.apply, server);
+  });
+
   it('carries play metrics and campaign state through merge', () => {
     const playMetrics: PlayMetrics = {
       version: 1,
