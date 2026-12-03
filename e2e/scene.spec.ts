@@ -359,7 +359,7 @@ test('keep a take, the Director from it, and the kept take in Cut', async ({ pag
   await expect(page).toHaveURL(/\/cut\?from=scenes/, { timeout: 60_000 });
   await dismissBlockingOverlays(page);
   const source = page.getByTestId('cut-source-scenes');
-  await expect(source).toContainText('Scenes · 1 shot', { timeout: 60_000 });
+  await expect(source).toContainText('Scripts and shots · 1 shot', { timeout: 60_000 });
   await expect(source).toHaveAttribute('aria-checked', 'true');
   await shot(page, 'scene-cut-source');
 });
@@ -1092,10 +1092,12 @@ test('a script is seen as a storyboard: kept takes and cards, a card makes its S
   await page.getByTestId('script-animatic').click();
   await expect(page).toHaveURL(/\/cut\?from=script&script=script-board/, { timeout: 60_000 });
   await dismissBlockingOverlays(page);
-  await expect(page.getByTestId('cut-source-script')).toHaveAttribute('aria-checked', 'true', {
+  // The script alone (Scene brief item 4): its made shots and, for the rest, the animatic's cards.
+  await expect(page.getByTestId('cut-source-scenes')).toHaveAttribute('aria-checked', 'true', {
     timeout: 60_000,
   });
-  await expect(page.getByTestId('cut-source-scenes')).toHaveAttribute('aria-checked', 'false');
+  await expect(page.getByTestId('cut-script-script-board')).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByTestId('cut-source-script')).toHaveCount(0);
   await expect(page.getByTestId('cut-animatic')).toBeVisible();
   const list = page.getByTestId('cut-shot-list');
   await expect(list.locator('[data-testid^="cut-shot-script:"]')).toHaveCount(2);
@@ -1103,7 +1105,8 @@ test('a script is seen as a storyboard: kept takes and cards, a card makes its S
   await expect(page.getByTestId('cut-shot-script:int-kitchen-morning.2')).toBeVisible();
   // The script's coverage, said in Cut too, linking back to the script.
   const coverage = page.getByTestId('cut-script-coverage');
-  await expect(coverage).toContainText('Script “Board test”: 2 planned · 2 made · 1 kept · 0 in the Cut');
+  // Its kept shot is in the cut now (the script plays its made shots): one in the Cut.
+  await expect(coverage).toContainText('Script “Board test”: 2 planned · 2 made · 1 kept · 1 in the Cut');
   await expect(coverage.getByRole('link')).toHaveAttribute('href', '/script?script=script-board');
   await shot(page, 'cut-animatic');
 });
@@ -3267,11 +3270,12 @@ test('This Day as a script: a scene per moment, its still kept, the Day unchange
   expect(again.scripts?.filter(entry => entry.name === 'Scene Cast’s short')).toHaveLength(1);
   expect((again.scenes ?? []).filter(scene => scene.fromScript?.scriptId === script!.id)).toHaveLength(3);
 
-  // Cut on its Scenes only: the short's kept one (the evening), not the Cast's others.
+  // Cut on its script only: the short's kept one (the evening) and cards for the two moments not
+  // rendered yet — not the Cast's other Scenes.
   await gotoStable(page, `/cut?from=scenes&character=${CAST}&script=${script!.id}`);
   await dismissBlockingOverlays(page);
   await expect(page.getByTestId('cut-scenes-script')).toContainText('Scene Cast’s short', { timeout: 60_000 });
-  await expect(page.getByTestId('cut-source-scenes')).toContainText('1 shot');
+  await expect(page.getByTestId('cut-source-scenes')).toContainText('3 shots');
   await page.getByTestId('cut-scenes-script-all').click();
   await expect(page.getByTestId('cut-scenes-script')).toHaveCount(0);
 });
@@ -3343,8 +3347,9 @@ test('a short sent to Cut by the router shows its own Scenes only', async ({ pag
   await expect(page.getByTestId('cut-scenes-script')).toContainText('Scene Cast’s short', {
     timeout: 60_000,
   });
-  // The short's one kept Scene (the evening), not the earlier short's too.
-  await expect(page.getByTestId('cut-source-scenes')).toContainText('1 shot');
+  // The short's one kept Scene (the evening) and a card for its other moment — not the earlier
+  // short's too.
+  await expect(page.getByTestId('cut-source-scenes')).toContainText('2 shots');
 });
 
 // The board on the script road: a Day with a short and the short stay one — the short's kept
@@ -3432,11 +3437,12 @@ test('Short and its short stay in step: kept takes back, beats out', async ({ pa
   // The kept take survives the sync.
   expect(await dayStills()).toContain('"night":"night-take"');
 
-  // In Cut once: through Short — the Scenes source doesn't bring the short's in again.
+  // In Cut once: the short plays as its script (Scene brief item 4) — no Short source beside it.
   await gotoStable(page, `/cut?character=${CAST}`);
   await dismissBlockingOverlays(page);
-  await expect(page.getByTestId('cut-source-day')).toContainText('1 shot', { timeout: 60_000 });
-  await expect(page.getByTestId('cut-source-scenes')).toContainText('no shots yet');
+  await expect(page.getByTestId('cut-source-scenes')).toHaveAttribute('aria-checked', 'true', { timeout: 60_000 });
+  await expect(page.getByTestId('cut-source-day')).toHaveCount(0);
+  await expect(page.getByTestId('cut-scripts').locator('[aria-checked="true"]').first()).toBeVisible();
 });
 
 // Any number of moments on the board (2–12): the one-tap lengths, then − and + in between and

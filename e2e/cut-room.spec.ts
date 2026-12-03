@@ -1275,7 +1275,8 @@ test('a short packaged with its media restores on an empty machine: script, Scen
   await gotoStable(page, `/cut?from=scenes&character=${CAST}&script=${SCRIPT}`);
   await dismissBlockingOverlays(page);
   await expect(page.getByTestId('cut-scenes-script')).toContainText('Rae’s short', { timeout: 60_000 });
-  await expect(page.getByTestId('cut-source-scenes')).toContainText('1 shot');
+  // Its kept shot and a card for the moment not rendered yet (an unfinished script plays whole).
+  await expect(page.getByTestId('cut-source-scenes')).toContainText('2 shots');
   const download = page.waitForEvent('download');
   await page.getByTestId('cut-tab-package').click();
   await page.getByTestId('cut-package-full').click();
@@ -1313,7 +1314,7 @@ test('a short packaged with its media restores on an empty machine: script, Scen
     await expect(elsewhere.getByTestId('cut-scenes-script')).toContainText('Rae’s short', {
       timeout: 60_000,
     });
-    await expect(elsewhere.getByTestId('cut-source-scenes')).toContainText('1 shot');
+    await expect(elsewhere.getByTestId('cut-source-scenes')).toContainText('2 shots');
     await expect(
       elsewhere.locator('[data-testid^="cut-shot-pick-scenes:"] img').first()
     ).toHaveAttribute('src', /\/api\/gallery\/media\/pkg-[0-9a-f]+/, { timeout: 30_000 });
