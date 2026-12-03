@@ -537,3 +537,19 @@ describe('animating the kept takes after a Final (the page’s Animate, after th
     assert.deepEqual(nextRunStep(still, scenes, 10), { kind: 'done', reason: 'finished' });
   });
 });
+
+describe('one run mode (Scene brief item 5, 2026-12-03)', () => {
+  it('every run made from a script renders on the server; a run stored before keeps its mode', async () => {
+    const { runFromScript, normalizeSceneRun } = await import('./scene-run');
+    const run = runFromScript({
+      script: { id: 's', castId: 'mara', name: 'S', source: 'INT. KITCHEN - DAY\n\nShe waits.\n', createdAt: 1, updatedAt: 1, schemaVersion: 1 } as never,
+      scenes: [],
+      now: 1,
+    });
+    assert.equal(run.onServer, true);
+    assert.equal(normalizeSceneRun(run)?.onServer, true);
+    // Stored by an earlier release with no say: it renders on the page, as it did.
+    const { onServer: _was, ...old } = run;
+    assert.equal(normalizeSceneRun(old)?.onServer, undefined);
+  });
+});
