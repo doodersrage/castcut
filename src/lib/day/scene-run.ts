@@ -930,3 +930,41 @@ export function animateKeptRun(run: SceneRun, now = Date.now()): SceneRun {
     { at: now, event: 'prepared', detail: 'to animate the kept takes' }
   );
 }
+
+/**
+ * A short's chosen kept takes animated after its animatic was watched (Short's Animate the ticked
+ * moments): a run over just those Scenes that renders no stills — each kept take with no clip
+ * gets its clip, heard and checked — on the server, then the short is cut again with its clips.
+ */
+export function animateChosenRun(
+  run: SceneRun,
+  sceneIds: readonly string[],
+  now = Date.now()
+): SceneRun {
+  const chosen = new Set(sceneIds);
+  const base = animateKeptRun(run, now);
+  // Picked one by one: every chosen take is animated, line or not.
+  const { animateOnly: _only, ...auto } = base.auto ?? { redo: 0 };
+  return withRunLog(
+    {
+      ...base,
+      items: run.items
+        .filter(item => chosen.has(item.sceneId))
+        .map(item => ({ ...item, include: true })),
+      auto: {
+        ...auto,
+        keep: true,
+        animate: true,
+        redo: base.auto?.redo ?? 0,
+        cutWhenDone: true,
+      },
+      onServer: true,
+      resumeOnReload: true,
+    },
+    {
+      at: now,
+      event: 'prepared',
+      detail: `${chosen.size} kept take${chosen.size === 1 ? '' : 's'} to animate`,
+    }
+  );
+}

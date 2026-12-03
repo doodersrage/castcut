@@ -29,7 +29,7 @@ import { loadCharacters } from '../character/os';
 import { loadLocations } from '../location/records';
 import { loadDayBoard } from './day-board-client';
 import { autopilotRun, type EpisodeAutopilot } from './episode-autopilot';
-import { normalizeSceneRun, runFromScript } from './scene-run';
+import { animateChosenRun, normalizeSceneRun, runFromScript } from './scene-run';
 import {
   addScriptPatch,
   setScriptCastPatch,
@@ -310,4 +310,29 @@ export function saveDayAsShort(input: {
       syncedAt: editedOnScene && !wrote ? (input.link?.syncedAt ?? 0) : script.updatedAt,
     },
   };
+}
+
+/**
+ * Animate the short's chosen kept takes (Short's review before animating, after its animatic):
+ * a run over just those Scenes, on the server, that makes their clips and cuts the short again.
+ * One run at a time on Scene, as Make the short: one listed, going or paused is never replaced.
+ */
+export function startShortAnimate(input: {
+  scriptId: string;
+  sceneIds: readonly string[];
+}): { runId: string } | { error: string } {
+  if (!input.sceneIds.length) return { error: 'Tick a moment to animate first.' };
+  const cache = loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE);
+  const current = cache.run ? normalizeSceneRun(cache.run) : null;
+  if (current && ['prepared', 'running', 'paused', 'handed'].includes(current.state)) {
+    return {
+      error: `A run is ${current.state === 'prepared' ? 'listed' : current.state === 'paused' ? 'paused' : 'going'} on Scene (“${current.label}”) — finish or cancel it there first.`,
+    };
+  }
+  const script = loadSceneScriptStore().scripts.find(entry => entry.id === input.scriptId);
+  if (!script) return { error: 'Its script is gone.' };
+  const scenes = normalizeSavedScenes(cache.scenes);
+  const run = animateChosenRun(runFromScript({ script, scenes, skipKept: true }), input.sceneIds);
+  saveToolSettings('scene', { ...cache, run });
+  return { runId: run.id };
 }

@@ -59,7 +59,7 @@ import {
   type SavedScene,
 } from './scenes';
 import { runTierEngine } from './run-tier';
-import { resolveRenderingTakes, type SceneToolCache } from './scenes';
+import { resolveRenderingTakes, sceneWorkingPatch, type SceneToolCache } from './scenes';
 import {
   adultGateWhy,
   adultGateWithheldMessage,
@@ -355,6 +355,9 @@ export async function runSceneRunOnServer(
     const animateOnce = async (direction?: string, holdShot?: boolean): Promise<boolean> => {
       const scene = sceneOf(sceneId);
       if (!scene || !deps.animate) return false;
+      // Its kept take on the card (as the page opens a Scene): the still the clip is filed on.
+      const working = sceneWorkingPatch(scene);
+      state.sceneTool = { ...state.sceneTool, ...working, activeSceneId: sceneId };
       const chain = deps.chainStart
         ? await deps.chainStart(scene, state.sceneTool.scenes ?? [scene]).catch(() => undefined)
         : undefined;
@@ -554,7 +557,17 @@ export async function runSceneRunOnServer(
       setRun(ahead.promptId ? { ...rest, current: ahead } : rest);
     }
     const latest = runOf()!;
-    const step = nextRunStep(latest, state.sceneTool.scenes ?? [], now());
+    const allScenes = state.sceneTool.scenes ?? [];
+    // A kept take with no clip, on a run that animates (Short's Animate the ticked moments): its
+    // clip is made here, no new still.
+    const step = nextRunStep(
+      latest,
+      allScenes,
+      now(),
+      deps.animate
+        ? scene => keptTakeNeedsClip(latest, scene, allScenes, { serverAnimates: true })
+        : undefined
+    );
     if (step.kind === 'done') {
       const { current: _current, ahead: _ahead, ...rest } = latest;
       setRun(
@@ -571,6 +584,12 @@ export async function runSceneRunOnServer(
     if (!scene) {
       setRun(withRunOutcome(latest, sceneId, 'skipped', 'the Scene is gone', now()));
       emit();
+      continue;
+    }
+    if (step.kind === 'animate') {
+      await animateKept(sceneId, scene.name);
+      setRun(withRunOutcome(runOf()!, sceneId, 'landed', `${scene.name}: animated`, now()));
+      emit({ scene: sceneOf(sceneId) });
       continue;
     }
 

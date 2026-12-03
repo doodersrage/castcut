@@ -8,10 +8,21 @@ import { Button } from '@/components/ui/Button';
 import { useDayShortSync } from '@/components/day-planner/useDayShortSync';
 import type { EpisodeAutopilot } from '@/lib/day/episode-autopilot';
 import { DEFAULT_SCENE_TOOL_CACHE } from '@/lib/play/settings';
-import { loadToolSettings } from '@/lib/settings/cache';
+import { loadSettingsCache, loadToolSettings } from '@/lib/settings/cache';
 import { normalizeSceneRun, scriptRunProgress } from '@/lib/day/scene-run';
+import {
+  animaticReady,
+  animateEstimate,
+  chosenAnimateScenes,
+  clipSecondsOn,
+  shortAnimaticShots,
+} from '@/lib/day/animatic-review';
+import { startShortAnimate } from '@/lib/day/scene-links';
+import { resolveDayClipEngine } from '@/hooks/day-planner/useDayEndPose';
+import { loadComfyGallery } from '@/lib/gallery/comfyui-gallery';
+import { formatEta } from '@/lib/queue/eta';
 import { loadSceneScriptStore } from '@/lib/day/scene-script-store-client';
-import { sceneScriptPartners, sceneScriptRooms } from '@/lib/day/scenes';
+import { normalizeSavedScenes, sceneScriptPartners, sceneScriptRooms } from '@/lib/day/scenes';
 import { shortReadiness, type ShortReadinessItem } from '@/lib/day/short-readiness';
 import type { CharacterRecord } from '@/lib/character/os';
 import type { DayToolCache } from '@/lib/play/settings';
@@ -53,7 +64,10 @@ export function useDayShort(input: {
   const [error, setError] = useState<string | null>(null);
   /** Make the short's clips: none (a talking animatic), the moments with a line, or all. */
   // Every shot animated, in real time as near as it gets (Step 5d, the user: by default).
-  const [animate, setAnimate] = useState<EpisodeAutopilot['animate']>('all');
+  // Stills first: the animatic is watched, then the moments to animate are picked (review below).
+  const [animate, setAnimate] = useState<EpisodeAutopilot['animate']>('none');
+  /** Moments left as stills in the review before animating (their slot ids). */
+  const [stillsOnly, setStillsOnly] = useState<ReadonlySet<string>>(new Set());
   // One room a scene (2026-11-11): asked for — it trades the pose map for the room.
   const [oneRoom, setOneRoom] = useState(false);
   /** The short and the board both changed the same moments since: which to go on with. */
@@ -81,6 +95,45 @@ export function useDayShort(input: {
   const progress = storedRun && link ? scriptRunProgress(storedRun, link.scriptId) : null;
   // Done while Short was closed (the server rendered it), its cut still asked for: the run's
   // controls mount once more, and Cut cuts the short (useSceneRunStart).
+  // The review before animating: the short's stills kept, a clip still to make, no run going.
+  const shots =
+    storedRun !== undefined && ours && link
+      ? shortAnimaticShots(
+          normalizeSavedScenes(loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE).scenes),
+          link.scriptId,
+          slots
+        )
+      : [];
+  const reviewing =
+    !startedHere && !(progress && LIVE_RUN.has(progress.state)) && animaticReady(shots);
+  const estimate = reviewing
+    ? animateEstimate(shots, shot =>
+        clipSecondsOn(
+          resolveDayClipEngine({
+            dayMood: toolSettings.dayMood,
+            sharedModel: loadSettingsCache().shared.model,
+            speaking: shot.line,
+          }),
+          loadComfyGallery()
+        )
+      )
+    : null;
+  const animateChosen = () => {
+    if (!link) return;
+    const result = startShortAnimate({
+      scriptId: link.scriptId,
+      sceneIds: chosenAnimateScenes(shots, stillsOnly),
+    });
+    if ('error' in result) {
+      setError(result.error);
+      return;
+    }
+    setError(null);
+    const url = new URL(window.location.href);
+    url.searchParams.set('start', result.runId);
+    window.history.replaceState(window.history.state, '', url);
+    setStartedHere(result.runId);
+  };
   const cutPending =
     progress?.state === 'done' && storedRun?.auto?.cutWhenDone === true && Boolean(castId);
   const go = (render: boolean, how: { fresh?: boolean; asIs?: boolean } = {}) => {
@@ -150,6 +203,22 @@ export function useDayShort(input: {
     linked,
     runHere,
     startedHere,
+    review: reviewing
+      ? {
+          shots,
+          estimate: estimate!,
+          stillsOnly,
+          toggle: (slotId: string) =>
+            setStillsOnly(previous => {
+              const next = new Set(previous);
+              if (next.has(slotId)) next.delete(slotId);
+              else next.add(slotId);
+              return next;
+            }),
+          animate: animateChosen,
+          chosen: chosenAnimateScenes(shots, stillsOnly).length,
+        }
+      : null,
     sync,
     progress,
     animate,
@@ -225,6 +294,67 @@ export function DayShortBarActions({ short, busy }: { short: DayShortView; busy?
         </label>
       </ActionMenu>
     </span>
+  );
+}
+
+/**
+ * Before animating: the short's stills are kept — watch them as a talking animatic first (Cut,
+ * the lines read on the stills), then pick the moments to animate, with how long it takes.
+ */
+function AnimaticReview({ short }: { short: DayShortView }) {
+  const review = short.review!;
+  const moments = [
+    ...new Map(review.shots.filter(shot => !shot.clip).map(shot => [shot.slotId, shot])).values(),
+  ];
+  const watch = `${short.cutPath}${short.cutPath.includes('?') ? '&' : '?'}readLines=1`;
+  return (
+    <div className="space-y-1.5" data-testid="day-short-animatic">
+      <p className="type-caption">
+        Its stills are kept.{' '}
+        <a className="ui-text-link" href={watch} data-testid="day-short-animatic-watch">
+          Watch the animatic →
+        </a>{' '}
+        <span className="text-[var(--text-muted)]">
+          (Cut, its lines read over the stills) before any clip is made.
+        </span>
+      </p>
+      <p className="type-caption text-[var(--text-muted)]" data-testid="day-short-animate-estimate">
+        Animating takes about {formatEta(review.estimate.lines.sec)} for the lines (
+        {review.estimate.lines.count} clip{review.estimate.lines.count === 1 ? '' : 's'}), about{' '}
+        {formatEta(review.estimate.all.sec)} for every moment ({review.estimate.all.count} clip
+        {review.estimate.all.count === 1 ? '' : 's'}) — more when a clip is redone.
+      </p>
+      <div
+        className="flex flex-wrap items-center gap-x-3 gap-y-1"
+        role="group"
+        aria-label="Moments to animate"
+      >
+        {moments.map(shot => (
+          <label key={shot.slotId} className="flex items-center gap-1 text-sm">
+            <input
+              type="checkbox"
+              checked={!review.stillsOnly.has(shot.slotId)}
+              data-testid={`day-short-animate-moment-${shot.slotId}`}
+              onChange={() => review.toggle(shot.slotId)}
+            />
+            {shot.label}
+            {shot.line ? (
+              <span className="type-caption text-[var(--text-muted)]">· a line</span>
+            ) : null}
+          </label>
+        ))}
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={review.chosen === 0}
+          data-testid="day-short-animate-go"
+          title="Animate the ticked moments on the server (this page can be closed); the unticked stay stills. Cut cuts the short again when they're done."
+          onClick={review.animate}
+        >
+          Animate {review.chosen} shot{review.chosen === 1 ? '' : 's'}
+        </Button>
+      </div>
+    </div>
   );
 }
 
@@ -337,6 +467,7 @@ export function DayShortPanel({
         ) : null}
       </div>
       <ShortReadinessLine items={readiness} />
+      {short.review ? <AnimaticReview short={short} /> : null}
       {linked ? (
         <p className="type-caption" data-testid="day-short-sync">
           <span className="font-medium">Its short: “{sync.scriptName}”</span>
