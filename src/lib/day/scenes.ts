@@ -274,6 +274,7 @@ export const SCENE_OUTFIT_FIELDS = [
   'plateOriginalFilename',
   'plateCharacterId',
   'plateIsolateSourceKey',
+  'plateIsolateFailedKey',
 ] as const;
 
 export type SceneOutfit = Partial<Record<(typeof SCENE_OUTFIT_FIELDS)[number], string>>;

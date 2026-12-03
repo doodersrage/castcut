@@ -206,6 +206,7 @@ export async function runServerTake(
     isolateSubject: toolSettings.isolateSubject,
     referenceIsolated: toolSettings.referenceIsolated,
     plateIsolateSourceKey: toolSettings.plateIsolateSourceKey,
+    plateIsolateFailedKey: toolSettings.plateIsolateFailedKey,
     plateImageUrl: toolSettings.plateImageUrl,
     plateImageFilename: toolSettings.plateImageFilename,
     plateOriginalUrl: toolSettings.plateOriginalUrl,

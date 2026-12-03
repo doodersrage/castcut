@@ -188,6 +188,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
         ...swapped,
         referenceIsolated: false,
         plateIsolateSourceKey: undefined,
+        plateIsolateFailedKey: undefined,
         plateCharacterId: undefined,
         plateImageUrl: undefined,
         plateImageFilename: undefined,

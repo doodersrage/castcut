@@ -112,7 +112,7 @@ async function stubComfy(page: Page) {
   return queued;
 }
 
-async function seedPinnedDay(page: Page, engine: string | undefined) {
+async function seedPinnedDay(page: Page, engine: string | undefined, isolateSubject = false) {
   await seedSettingsCacheOnNextLoad(page, {
     shared: { activeCharacterId: 'e2e-pin' },
     characters: {
@@ -134,7 +134,7 @@ async function seedPinnedDay(page: Page, engine: string | undefined) {
       day: {
         activeSlotId: 'morning',
         stillsCharacterId: 'e2e-pin',
-        isolateSubject: false,
+        isolateSubject,
         slots: ['morning', 'afternoon', 'evening', 'night'].map(id => ({
           id,
           label: id[0]!.toUpperCase() + id.slice(1),
@@ -179,4 +179,30 @@ test('a moment pinned to Qwen-Image 2.1 renders on 2.1 (the pin is honoured, not
   await expect.poll(() => stillModels(queued).length, { timeout: 60_000 }).toBeGreaterThan(0);
   // 2.1 queues on the Rapid AIO edit graph and is converted at runtime (resolveModelForQueueTool).
   expect(stillModels(queued).at(-1)).toMatch(/^qwen-image-2\.1|^qwen-rapid-aio-edit/);
+});
+
+// Isolate on white with no cut-out to be had (2026-12-03: a Docker install whose ComfyUI has no
+// background-removal model — the server's local matte can't load there): the take goes with the
+// photo as it is, and says why, instead of waiting for ever for a cut-out ("take wasn't queued").
+test('Isolate on white with no matte to be had: the take queues with the photo as it is', async ({
+  page,
+}) => {
+  const queued = await stubComfy(page);
+  await page.route('**/api/isolate-subject', route =>
+    route.fulfill({
+      status: 500,
+      json: {
+        error:
+          'ComfyUI has no background-removal model (put birefnet.safetensors in its models/background_removal folder) and this server cannot run the local one',
+      },
+    })
+  );
+  await seedPinnedDay(page, undefined, true);
+  await gotoStable(page, '/day?character=e2e-pin');
+  await dismissBlockingOverlays(page);
+  await openDaySlotSheet(page, 'morning');
+  await page.getByTestId('day-slot-queue').click();
+  await expect.poll(() => stillModels(queued).length, { timeout: 60_000 }).toBeGreaterThan(0);
+  // Never held back for a cut-out that won't come.
+  await expect(page.getByText(/Wait for the cut-out/)).toHaveCount(0);
 });

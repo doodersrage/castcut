@@ -16,7 +16,6 @@ import {
 import {
   collectIsolateSourceUrls,
   isolateSubjectOnWhite,
-  ISOLATE_QUEUE_BLOCKED_MESSAGE,
   loadImageBlobFromUrls,
   normalizeIsolateSubject,
 } from '@/lib/edit/isolate-subject';
@@ -29,6 +28,7 @@ type DayPlateIsolateCacheFields = Pick<
   | 'isolateSubject'
   | 'referenceIsolated'
   | 'plateIsolateSourceKey'
+  | 'plateIsolateFailedKey'
   | 'plateImageUrl'
   | 'plateImageFilename'
   | 'plateOriginalUrl'
@@ -60,6 +60,7 @@ export function useDayPlateIsolate(input: {
       isolateSubject: toolSettings.isolateSubject,
       referenceIsolated: toolSettings.referenceIsolated,
       plateIsolateSourceKey: toolSettings.plateIsolateSourceKey,
+      plateIsolateFailedKey: toolSettings.plateIsolateFailedKey,
       plateImageUrl: toolSettings.plateImageUrl,
       plateImageFilename: toolSettings.plateImageFilename,
       plateOriginalUrl: toolSettings.plateOriginalUrl,
@@ -70,6 +71,7 @@ export function useDayPlateIsolate(input: {
       toolSettings.plateImageFilename,
       toolSettings.plateImageUrl,
       toolSettings.plateIsolateSourceKey,
+      toolSettings.plateIsolateFailedKey,
       toolSettings.plateOriginalFilename,
       toolSettings.plateOriginalUrl,
       toolSettings.referenceIsolated,
@@ -170,6 +172,7 @@ export function useDayPlateIsolate(input: {
         let queueFilename = uploadedOriginalFilename;
         let queueUrl = durableOriginal;
         let isolated = false;
+        let failed = false;
 
         if (!shouldIsolate) {
           const originalDurable = await persistOwnedPlateImage({
@@ -221,11 +224,12 @@ export function useDayPlateIsolate(input: {
             isolated = true;
           } catch (err) {
             isolated = false;
+            failed = true;
             setIsolateStatus(null);
+            // Not a block: takes go on with the photo as it is (2026-12-03 — a Docker install
+            // whose ComfyUI has no background-removal model had every take refused).
             setError(
-              err instanceof Error
-                ? `${err.message} ${ISOLATE_QUEUE_BLOCKED_MESSAGE}`
-                : ISOLATE_QUEUE_BLOCKED_MESSAGE
+              `The plate couldn't be cut out (${err instanceof Error ? err.message : 'no matte'}) — takes use the photo as it is, background and all.`
             );
             const originalDurable = await persistOwnedPlateImage({
               mediaId: sessionPlateMediaId('day'),
@@ -244,6 +248,7 @@ export function useDayPlateIsolate(input: {
           isolateSubject: shouldIsolate,
           referenceIsolated: isolated,
           plateIsolateSourceKey: sourceKey,
+          plateIsolateFailedKey: failed ? sourceKey : undefined,
           plateCharacterId: characterId?.trim() || undefined,
           plateOriginalFilename: uploadedOriginalFilename,
           plateOriginalUrl: durableOriginal,

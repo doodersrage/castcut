@@ -342,6 +342,8 @@ export type DayPlateIsolateCache = {
   isolateSubject?: boolean;
   referenceIsolated?: boolean;
   plateIsolateSourceKey?: string;
+  /** The plate whose cut-out failed: queued as it is (not pending). */
+  plateIsolateFailedKey?: string;
   plateImageUrl?: string;
   plateImageFilename?: string;
   plateOriginalUrl?: string;
@@ -417,6 +419,8 @@ export function dayPlateIsolatePending(input: {
     return false;
   }
   const sourceKey = dayPlateSourceKey(input.basePlate);
+  // Its cut-out failed (no matte to be had): the photo goes as it is, not held for ever.
+  if ((input.cache.plateIsolateFailedKey?.trim() || '') === sourceKey) return false;
   return !(
     input.cache.referenceIsolated === true &&
     (input.cache.plateIsolateSourceKey?.trim() || '') === sourceKey &&
