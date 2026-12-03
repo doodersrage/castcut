@@ -273,6 +273,12 @@ export type DayToolCache = {
   /** Fingerprint of the source plate the isolate override was built from. */
   plateIsolateSourceKey?: string;
   /**
+   * The source plate whose cut-out failed (no matte to be had: ComfyUI without a background-
+   * removal model, and no local model on this server). Takes then use that photo as it is — never
+   * left waiting for a cut-out that won't come. A new plate is tried again.
+   */
+  plateIsolateFailedKey?: string;
+  /**
    * The Cast the isolated plate was built for. Without it a plate isolated before any still
    * existed had no owner, was dropped as stale on every Day load, and was isolated again.
    */

@@ -182,6 +182,29 @@ describe('resolveDayPlateForIsolate', () => {
   });
 });
 
+describe('a plate whose cut-out failed (2026-12-03)', () => {
+  it('is no longer pending: takes go with the photo as it is; another plate is tried again', () => {
+    const basePlate = { source: 'keeper' as const, imageUrl: 'https://example.com/keep.png', isolated: false };
+    const key = dayPlateSourceKey(basePlate);
+    assert.equal(
+      dayPlateIsolatePending({ basePlate, isolateSubject: true, cache: { plateIsolateFailedKey: key } }),
+      false
+    );
+    // Its cut-out failed for another plate: this one is still waited for.
+    assert.equal(
+      dayPlateIsolatePending({ basePlate, isolateSubject: true, cache: { plateIsolateFailedKey: 'another' } }),
+      true
+    );
+    // The photo it queues is the original, not a cut-out.
+    const queued = resolveDayPlateForIsolate({
+      basePlate,
+      isolateSubject: true,
+      cache: { plateIsolateFailedKey: key, plateIsolateSourceKey: key, referenceIsolated: false },
+    });
+    assert.equal(queued?.imageUrl, 'https://example.com/keep.png');
+  });
+});
+
 describe('resolveDayQueueIdentityPlate', () => {
   it('keeps Outfit Keep as Image 1 when present (outfit fidelity)', () => {
     const character = characterWithKeepers(['keep-b']);

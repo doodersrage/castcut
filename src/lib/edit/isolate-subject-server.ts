@@ -6,6 +6,10 @@ import { compositeThroughMask, imageAlreadyOnFill, repairSubjectMask } from './i
 import { comfyCastcutCutout, comfySubjectMask } from './isolate-matte-comfy-server';
 
 const ISOLATE_MODEL_ID = 'Xenova/modnet';
+
+/** No cut-out to be had: ComfyUI offered none, and this server can't run the local model. */
+export const LOCAL_MATTE_UNAVAILABLE =
+  'ComfyUI has no background-removal model (put birefnet.safetensors in its models/background_removal folder) and this server cannot run the local one';
 const ISOLATE_DTYPES = ['q8', 'uint8', 'fp32'] as const;
 
 type CutoutRaw = {
@@ -51,7 +55,11 @@ function rgbaFromCutout(raw: CutoutRaw): {
 async function getSegmenter(): Promise<(source: Blob) => Promise<CutoutRaw>> {
   if (!segmenterPromise) {
     segmenterPromise = (async () => {
-      const { env, pipeline } = await import('@huggingface/transformers');
+      // The local matte (MODNet) needs onnxruntime-node — in the desktop app, not in the Docker
+      // image (Alpine: the package ships glibc builds only). Said plainly, with what to do.
+      const { env, pipeline } = await import('@huggingface/transformers').catch(() => {
+        throw new Error(LOCAL_MATTE_UNAVAILABLE);
+      });
       env.allowLocalModels = false;
       env.allowRemoteModels = true;
       let lastError: Error | null = null;
