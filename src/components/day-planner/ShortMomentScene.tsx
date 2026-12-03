@@ -1,12 +1,14 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { Button } from '@/components/ui/Button';
 import type { DayShortLink } from '@/lib/day/scene-links';
-import { scenePagePath } from '@/lib/day/scene-links';
+import { coverShortMoment, scenePagePath } from '@/lib/day/scene-links';
 import { DEFAULT_SCENE_TOOL_CACHE } from '@/lib/play/settings';
 import { loadToolSettings } from '@/lib/settings/cache';
 import { normalizeSavedScenes } from '@/lib/day/scenes';
 import { loadSceneScriptStore } from '@/lib/day/scene-script-store-client';
+import { SCENE_SCRIPTS_CHANGED_EVENT } from '@/lib/day/scene-script-store';
 import { shortMomentHasMore, shortMomentsOf, type ShortMoment } from '@/lib/day/short-moments';
 import { cueAsName } from '@/lib/day/script-shots';
 import type { DaySlotId } from '@/lib/day/planner';
@@ -29,8 +31,16 @@ export function useShortMoments(
   flagged: Record<string, string>;
 } {
   const scriptId = castId && link?.castId === castId ? link.scriptId : '';
+  // Its script changed here (Cover this moment, Script in another tab): read again.
+  const [scriptsSeen, setScriptsSeen] = useState(0);
+  useEffect(() => {
+    const read = () => setScriptsSeen(n => n + 1);
+    window.addEventListener(SCENE_SCRIPTS_CHANGED_EVENT, read);
+    return () => window.removeEventListener(SCENE_SCRIPTS_CHANGED_EVENT, read);
+  }, []);
   return useMemo(() => {
     void stamp;
+    void scriptsSeen;
     const none = { bySlot: {}, moments: [], leadSpeakers: [], flagged: {} };
     if (!scriptId || typeof window === 'undefined') return none;
     const script = loadSceneScriptStore().scripts.find(entry => entry.id === scriptId);
@@ -54,12 +64,13 @@ export function useShortMoments(
       .filter(([, id]) => id === castId)
       .map(([speaker]) => speaker.toUpperCase());
     return { bySlot: out, moments, leadSpeakers, flagged };
-  }, [castId, scriptId, stamp]);
+  }, [castId, scriptId, stamp, scriptsSeen]);
 }
 
 /**
  * Under a Short card: the moment as a scene — its lines by speaker, its shots with the take kept
- * on each (a shot opens its Scene). Shown only when there is more than the card says already.
+ * on each (a shot opens its Scene). Shown only when there is more than the card says already; a
+ * moment that is one shot offers Cover this moment (its wide, a close, a reaction).
  */
 export default function ShortMomentScene({
   moment,
@@ -73,7 +84,13 @@ export default function ShortMomentScene({
   /** Kept takes the run listed to check, by Scene id: why. */
   flagged?: Readonly<Record<string, string>>;
 }) {
-  if (!moment || !shortMomentHasMore(moment, leadSpeakers)) return null;
+  if (!moment) return null;
+  if (!shortMomentHasMore(moment, leadSpeakers)) {
+    const scriptId = moment.shots[0]?.scene?.fromScript?.scriptId;
+    return scriptId && moment.shots.length === 1 ? (
+      <CoverMoment moment={moment} scriptId={scriptId} leadSpeakers={leadSpeakers} />
+    ) : null;
+  }
   const toCheck = moment.shots.filter(entry => entry.scene && flagged[entry.scene.id]).length;
   const sceneHref = (sceneId: string) =>
     `${scenePagePath()}?${new URLSearchParams({ character: castId, scene: sceneId }).toString()}`;
@@ -152,6 +169,40 @@ export default function ShortMomentScene({
             })}
           </ol>
         </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** Cover this moment: the one-shot moment planned as its wide, a close and a reaction. */
+function CoverMoment({
+  moment,
+  scriptId,
+  leadSpeakers,
+}: {
+  moment: ShortMoment;
+  scriptId: string;
+  leadSpeakers: readonly string[];
+}) {
+  const [error, setError] = useState<string | null>(null);
+  const slot = moment.daySlot ?? moment.sceneId;
+  return (
+    <div className="border-t border-[var(--border-subtle)] px-3 py-1.5">
+      <Button
+        variant="link"
+        size="sm"
+        data-testid={`short-cover-${slot}`}
+        title="Plan this moment as two or three shots — its wide, a close on her, a reaction on whoever else speaks — cut together in order; Render the short makes them"
+        onClick={() =>
+          setError(coverShortMoment({ scriptId, sceneId: moment.sceneId, leadSpeakers }))
+        }
+      >
+        Cover this moment
+      </Button>
+      {error ? (
+        <p className="type-caption text-[var(--text-muted)]" role="status">
+          {error}
+        </p>
       ) : null}
     </div>
   );
