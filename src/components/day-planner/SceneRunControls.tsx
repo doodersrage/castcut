@@ -138,7 +138,7 @@ export default function SceneRunControls({
       ) : null}
       {run.state === 'handed' ? (
         <p className="type-caption text-[var(--text-muted)]" data-testid="scene-run-handed-note">
-          Every take is in ComfyUI’s queue — this page can close. Each lands on its own Scene.
+          Every take is in ComfyUI’s queue — this page can close. Each lands on its own Shot.
         </p>
       ) : null}
       <details data-testid="scene-run-log">

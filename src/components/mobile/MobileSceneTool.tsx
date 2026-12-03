@@ -22,6 +22,6 @@ export default function MobileSceneTool() {
       delete root.dataset.phoneTargets;
     };
   }, []);
-  if (!vm.mounted) return <SavedDataWait label="Opening your scene" />;
+  if (!vm.mounted) return <SavedDataWait label="Opening your shot" />;
   return <MobileSceneToolSections vm={vm} page={page} runner={runner} />;
 }

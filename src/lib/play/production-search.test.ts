@@ -19,7 +19,7 @@ describe('production search (M9 T1)', () => {
     const scenes = productionSearchResults('cafe', data, matchScore);
     assert.deepEqual(
       scenes.map(result => [result.group, result.label, result.href]),
-      [['Scenes', '6A CAFE · Establishing', '/scene?character=cast-mara&scene=scene-1']]
+      [['Shots', '6A CAFE · Establishing', '/scene?character=cast-mara&scene=scene-1']]
     );
     assert.equal(scenes[0]!.subtitle, 'Mara · cafe');
     const script = productionSearchResults('consistency', data, matchScore);

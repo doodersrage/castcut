@@ -69,7 +69,7 @@ export default function SceneList<T extends SceneListItem>({
   if (!scenes.some(scene => scene.fromScript)) {
     return (
       <PortraitTileStrip
-        label="Scenes"
+        label="Shots"
         className="min-w-0 flex-1"
         value={activeId}
         testIdPrefix="scene-list-item"
@@ -90,7 +90,7 @@ export default function SceneList<T extends SceneListItem>({
       <div className="flex flex-wrap items-center gap-2">
         {sources.length > 1 ? (
           <SelectInput
-            aria-label="Which Scenes"
+            aria-label="Which Shots"
             className="w-auto max-w-[18rem]"
             value={source}
             data-testid="scene-list-source"
@@ -164,9 +164,7 @@ export default function SceneList<T extends SceneListItem>({
         </ul>
       ) : (
         <p className="type-caption text-[var(--text-muted)]" data-testid="scene-list-none">
-          {filter === 'flagged'
-            ? 'Nothing here needs a look.'
-            : 'Every Scene here has a kept take.'}
+          {filter === 'flagged' ? 'Nothing here needs a look.' : 'Every Shot here has a kept take.'}
         </p>
       )}
     </div>

@@ -167,7 +167,7 @@ export default function CutRoom() {
             ? vm.dayCast?.name || 'Short'
             : vm.sources.includes('story')
               ? vm.storyName
-              : vm.sceneCast?.name || 'Scenes',
+              : vm.sceneCast?.name || 'Shots',
         }
       : null;
   // The monitor: the cut rebuilt a moment after each edit, the playhead kept.
@@ -491,9 +491,9 @@ export default function CutRoom() {
             data-testid="cut-server-run-pending"
           >
             A run rendered on the server has takes this browser hasn&apos;t brought in yet — the
-            Scenes here are as they were before it.{' '}
+            Shots here are as they were before it.{' '}
             <a className="underline" href={href('/scene')}>
-              Open Scene
+              Open Shot
             </a>{' '}
             to bring them in, then come back to cut.
           </p>
@@ -546,7 +546,7 @@ export default function CutRoom() {
               data-testid="cut-scenes-script"
             >
               <span className="type-caption text-[var(--text-muted)]">
-                Scenes from “{vm.scenesScript.name}” only, in script order
+                Shots from “{vm.scenesScript.name}” only, in script order
               </span>
               <Button
                 size="sm"
@@ -555,7 +555,7 @@ export default function CutRoom() {
                 data-testid="cut-scenes-script-all"
                 onClick={() => vm.setScenesScript(null)}
               >
-                Every Scene
+                Every Shot
               </Button>
             </div>
           ) : null}
@@ -581,7 +581,7 @@ export default function CutRoom() {
               data-testid="cut-animatic"
             >
               <span className="type-caption text-[var(--text-muted)]">
-                An animatic: each planned shot plays as its Scene&apos;s kept take, or a card, for
+                An animatic: each planned shot plays as its Shot&apos;s kept take, or a card, for
                 its planned length.
               </span>
               {vm.animaticScripts.length > 1 ? (
@@ -821,7 +821,7 @@ export default function CutRoom() {
                             data-testid="cut-try-takes"
                             title={
                               activeKey && activeTakeCount < 2
-                                ? 'This shot has no other take to try (its Scene’s takes and the ones it had before)'
+                                ? 'This shot has no other take to try (its Shot’s takes and the ones it had before)'
                                 : 'Try the shot’s other takes in place, looping it with a second either side (T, Shift+T); Enter keeps one, Esc goes back'
                             }
                             onClick={() =>
@@ -1106,7 +1106,7 @@ export default function CutRoom() {
                                   : source === 'story'
                                     ? 'Story'
                                     : source === 'scenes'
-                                      ? 'Scene'
+                                      ? 'Shot'
                                       : source === 'script'
                                         ? 'Animatic'
                                         : 'Added';

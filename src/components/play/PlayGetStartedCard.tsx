@@ -61,14 +61,14 @@ export default function PlayGetStartedCard({
           <p className="type-heading">
             {tool === 'day'
               ? scene
-                ? 'Scene needs a Cast lead'
+                ? 'Shot needs a Cast lead'
                 : 'Short needs a Cast lead'
               : 'Outfit needs a Cast lead'}
           </p>
           <p className="type-caption mt-1 text-[var(--text-secondary)]">
             {tool === 'day'
               ? scene
-                ? 'Pick the character this scene is of — scenes are kept per Cast. Or let a starter film create one.'
+                ? 'Pick the character this shot is of — shots are kept per Cast. Or let a starter film create one.'
                 : 'Pick the character this day follows — or let a starter film create one and plan the day for you.'
               : 'Try-ons dress a Cast lead and are saved to them — pick one, or let a starter film create one.'}
           </p>
@@ -77,7 +77,7 @@ export default function PlayGetStartedCard({
         <>
           <p className="type-heading">Add a plate for this Cast</p>
           <p className="type-caption mt-1 text-[var(--text-secondary)]">
-            {scene ? 'Scene takes' : 'Short stills'} keep the face and outfit from a plate — Keep a
+            {scene ? 'Shot takes' : 'Short stills'} keep the face and outfit from a plate — Keep a
             try-on in Outfit, or pick a look plate in Setup.
           </p>
         </>

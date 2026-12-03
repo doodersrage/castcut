@@ -297,7 +297,7 @@ test('a new scene: the shot, its pose camera, and a take queued on Day’s engin
   await expect(page.getByTestId('scene-empty')).toBeVisible({ timeout: 60_000 });
   await page.getByTestId('scene-new').click();
   await expect(page.getByTestId('scene-shot')).toBeVisible();
-  await expect(page.getByTestId('scene-name')).toHaveValue('Scene 1');
+  await expect(page.getByTestId('scene-name')).toHaveValue('Shot 1');
   // Not a Day: no length, one shot.
   await expect(page.getByTestId('scene-plan-bar')).toBeVisible();
   await expect(page.getByTestId('day-length')).toHaveCount(0);
@@ -359,7 +359,7 @@ test('keep a take, the Director from it, and the kept take in Cut', async ({ pag
   await expect(page).toHaveURL(/\/cut\?from=scenes/, { timeout: 60_000 });
   await dismissBlockingOverlays(page);
   const source = page.getByTestId('cut-source-scenes');
-  await expect(source).toContainText('Scenes · 1 shot', { timeout: 60_000 });
+  await expect(source).toContainText('Shots · 1 shot', { timeout: 60_000 });
   await expect(source).toHaveAttribute('aria-checked', 'true');
   await shot(page, 'scene-cut-source');
 });
@@ -1085,7 +1085,7 @@ test('a script is seen as a storyboard: kept takes and cards, a card makes its S
   await expect(planned).toContainText('She sits down.');
   await expect(planned).toContainText('Planned');
   await planned.click();
-  await expect(planned).toContainText('Scene made', { timeout: 30_000 });
+  await expect(planned).toContainText('Shot made', { timeout: 30_000 });
   await shot(page, 'scene-storyboard');
 
   // M9 T4: the board as an animatic in Cut — the kept take, then a timed card.
@@ -1636,7 +1636,7 @@ test('a script scene is drafted into shots and a shot is made a Scene', async ({
 
   await page.getByTestId('script-shot-make-int-kitchen-morning~2').click();
   await expect(lead).toHaveAttribute('data-status', 'made');
-  await expect(page.getByTestId('script-shot-status-int-kitchen-morning~2')).toHaveText('Scene made');
+  await expect(page.getByTestId('script-shot-status-int-kitchen-morning~2')).toHaveText('Shot made');
   // Opened on Scene, named for the shot.
   await page.getByTestId('script-shot-open-int-kitchen-morning~2').click();
   await expect(page).toHaveURL(/\/scene\?/, { timeout: 30_000 });
@@ -1747,7 +1747,7 @@ test('a new version of a script is reviewed, and a removed scene keeps its made 
   );
   const office = page.getByTestId('script-reimport-row-int-office-day');
   await expect(office).toHaveAttribute('data-status', 'removed');
-  await expect(office).toContainText('1 shot made into Scenes stay');
+  await expect(office).toContainText('1 shot made into Shots stay');
   // Drop the office's planned shot; the made one stays whatever.
   await page.getByTestId('script-reimport-drop-int-office-day').check();
   await page.getByTestId('script-reimport-apply').click();
@@ -1831,7 +1831,7 @@ test('a run is prepared from a script: its Scenes made, listed within limits, no
   await openScriptPage(page, `character=${CAST}&script=script-run`);
   await page.getByTestId('script-prepare-run').click({ timeout: 60_000 });
   await expect(page.getByTestId('script-prepare-note')).toContainText(
-    '3 planned shots made into Scenes'
+    '3 planned shots made into Shots'
   );
   // Prepared on Script, the run is set and started on Scene.
   await page.getByTestId('script-open-run').click();
@@ -1929,7 +1929,7 @@ test('a run is prepared from a script: its Scenes made, listed within limits, no
   }
   await roof.locator('summary').click();
   await page.getByTestId('script-prepare-run-ext-roof-night').click();
-  await expect(page.getByTestId('script-prepare-note')).toContainText('Every planned shot is a Scene already');
+  await expect(page.getByTestId('script-prepare-note')).toContainText('Every planned shot is a Shot already');
   await page.getByTestId('script-open-run').click();
   await expect(page.getByTestId('scene-run-summary')).toContainText('1 take, one at a time', { timeout: 30_000 });
   expect(queued).toHaveLength(0);
@@ -3107,7 +3107,7 @@ test('a take says how it was made, and when its Gallery entry is gone', async ({
   const dialog = page.getByTestId('scene-take-provenance');
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText('How take 1 was made');
-  await expect(page.getByTestId('scene-take-provenance-still-made-with')).toContainText('Scene');
+  await expect(page.getByTestId('scene-take-provenance-still-made-with')).toContainText('Shot');
   await expect(page.getByTestId('scene-take-provenance-still-model')).toContainText('qwen-e2e-model');
   await expect(page.getByTestId('scene-take-provenance-still-seed')).toContainText('777');
   await expect(page.getByTestId('scene-take-provenance-still-size')).toContainText('832 × 1216');
@@ -3221,7 +3221,7 @@ test('Open as Scene from a board with no short copies its shot and take', async 
   await page.getByTestId('day-slot-open-as-scene').click();
 
   await expect(page).toHaveURL(/\/scene/, { timeout: 60_000 });
-  await expect(page.getByTestId('scene-name')).toHaveValue('Scene 1', { timeout: 60_000 });
+  await expect(page.getByTestId('scene-name')).toHaveValue('Shot 1', { timeout: 60_000 });
   await expect(page.getByTestId('day-slot-location')).toHaveValue('rooftop bar');
   await expect(page.getByTestId('day-slot-beat')).toHaveValue('laughing at the rail');
   await expect(page.getByTestId('scene-time-evening')).toHaveAttribute('aria-checked', 'true');
@@ -3856,7 +3856,7 @@ test('Render the short: Short’s moments run here on Short, the kept ones left 
   await dismissBlockingOverlays(page);
   await page.getByTestId('day-make-short').first().click({ timeout: 30_000 });
   // A paused run on Scene is left alone.
-  await expect(page.getByTestId('day-as-short-error').first()).toContainText('paused on Scene');
+  await expect(page.getByTestId('day-as-short-error').first()).toContainText('paused on Shot');
   await expect(page).toHaveURL(/\/day/);
 
   await seedSettingsCacheOnNextLoad(page, {
@@ -4301,9 +4301,9 @@ test('queue: the Scene page’s jobs are labelled Scene, not Day', async ({ page
   await gotoStable(page, '/queue');
   await dismissBlockingOverlays(page);
   const batch = page.getByTestId('queue-batch');
-  await expect(batch).toContainText('Scene · 2 jobs', { timeout: 30_000 });
-  await expect(batch.getByText('Scene · Kitchen · Scene Cast').first()).toBeVisible();
-  await expect(batch.getByRole('link', { name: 'Open in Scene' }).first()).toHaveAttribute(
+  await expect(batch).toContainText('Shot · 2 jobs', { timeout: 30_000 });
+  await expect(batch.getByText('Shot · Kitchen · Scene Cast').first()).toBeVisible();
+  await expect(batch.getByRole('link', { name: 'Open in Shot' }).first()).toHaveAttribute(
     'href',
     `/scene?character=${CAST}`
   );

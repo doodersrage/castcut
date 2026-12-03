@@ -454,7 +454,7 @@ export function mergedShot(
   const second = sceneShots[at];
   if (!first || !second) return { refused: 'There is no shot before it to merge into.' };
   if (first.madeSceneId && second.madeSceneId) {
-    return { refused: 'Both shots are Scenes already — remove one of the Scenes first.' };
+    return { refused: 'Both shots are made into Shots already — remove one of the Shots first.' };
   }
   if (first.line && second.line && first.speaker !== second.speaker) {
     return { refused: 'Different people speak in them — keep them as two shots.' };

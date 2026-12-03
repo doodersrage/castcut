@@ -25,7 +25,7 @@ export const MOBILE_STUDIO_TABS: MobileStudioTab[] = [
   { id: 'day', href: '/m/day', label: 'Short', hint: 'Plan a short' },
   { id: 'fitting', href: '/m/fitting', label: 'Outfit', hint: 'Try clothes on' },
   { id: 'story', href: '/m/story', label: 'Story', hint: 'What happens next' },
-  { id: 'scene', href: '/m/scene', label: 'Scene', hint: 'One shot, exactly as you want it' },
+  { id: 'scene', href: '/m/scene', label: 'Shot', hint: 'One shot, exactly as you want it' },
   { id: 'cut', href: '/m/cut', label: 'Cut', hint: 'Put the film together' },
   { id: 'capture', href: '/m', label: 'Cast', hint: 'Cast → Short → Cut' },
   { id: 'gallery', href: '/m/gallery', label: 'Gallery', hint: 'Everything you’ve made' },

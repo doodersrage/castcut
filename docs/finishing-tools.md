@@ -47,7 +47,7 @@ Queue, Animate and Play another.
 Open a finished clip's **⋯** menu in the Gallery → **Clip**: **Sharpen & smooth**,
 **Make more realistic**, [**Restyle…**](#restyle), [**Remove or replace…**](#remove) and
 [**Change the background…**](#background).
-Short, Scene and Story's card menus have **Restyle…** too. A finished still's **⋯** → **Make it move** has
+Short, Shot and Story's card menus have **Restyle…** too. A finished still's **⋯** → **Make it move** has
 [**Direct a move…**](#director). The new clip is kept next to the original. One clip job runs
 at a time.
 

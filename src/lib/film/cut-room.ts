@@ -29,7 +29,7 @@ export const CUT_SOURCES: { id: CutSource; label: string; href: string }[] = [
   { id: 'day', label: 'Short', href: '/day' },
   { id: 'story', label: 'Story', href: '/story' },
   // The Cast's scenes (day/scenes.ts): each scene's kept take, its clip when it has one.
-  { id: 'scenes', label: 'Scenes', href: '/scene' },
+  { id: 'scenes', label: 'Shots', href: '/scene' },
   // A script's planned shots as an animatic (M9 T4, film/animatic.ts): each its Scene's kept take,
   // else a timed card. Only when picked, and on its own — the Scenes it plays are its shots.
   { id: 'script', label: 'Script animatic', href: '/scene' },

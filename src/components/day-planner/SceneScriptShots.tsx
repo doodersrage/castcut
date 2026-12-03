@@ -39,7 +39,7 @@ function shotStatus(shot: PlannedShot, scenes: readonly SavedScene[]) {
       tone: '',
     };
   }
-  return { scene, label: 'Scene made', tone: '' };
+  return { scene, label: 'Shot made', tone: '' };
 }
 
 /**
@@ -101,7 +101,7 @@ export default function SceneScriptShots({
     if (made) {
       const ok = await confirmAction({
         title: 'Remove this shot from the list?',
-        body: 'Its Scene and takes stay on the Scene page.',
+        body: 'Its Shot and takes stay on the Shot page.',
         confirmLabel: 'Remove shot',
         tone: 'danger',
       });
@@ -145,7 +145,7 @@ export default function SceneScriptShots({
               <span className={`type-caption ${status.tone}`}>{status.label}</span>
               {status.scene ? (
                 <Button size="sm" variant="ghost" onClick={() => onOpenScene(status.scene!.id)}>
-                  Open scene
+                  Open shot
                 </Button>
               ) : null}
               <Button
@@ -316,7 +316,7 @@ export default function SceneScriptShots({
                     data-testid={`script-shot-open-${shot.id}`}
                     onClick={() => onOpenScene(status.scene!.id)}
                   >
-                    Open scene
+                    Open shot
                   </Button>
                 ) : (
                   <Button
@@ -325,7 +325,7 @@ export default function SceneScriptShots({
                     data-testid={`script-shot-make-${shot.id}`}
                     onClick={() => onMake(shot, index)}
                   >
-                    Make it a Scene
+                    Make it a Shot
                   </Button>
                 )}
                 <select
@@ -480,7 +480,7 @@ export default function SceneScriptShots({
           <Button
             size="sm"
             variant="ghost"
-            title="Make this scene's planned shots into Scenes and list a run over them alone — nothing renders yet"
+            title="Make this scene's planned shots into Shots and list a run over them alone — nothing renders yet"
             data-testid={`script-prepare-run-${scene.id}`}
             onClick={onPrepareRun}
           >

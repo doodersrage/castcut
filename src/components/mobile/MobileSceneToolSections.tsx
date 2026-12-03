@@ -236,7 +236,7 @@ export default function MobileSceneToolSections({ vm, page, runner }: Props) {
     <div className="space-y-4" data-testid="scene-phone">
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="type-heading truncate">Scene</h1>
+          <h1 className="type-heading truncate">Shot</h1>
           <p className="type-caption truncate text-[var(--text-muted)]">
             One shot, exactly as you want it
           </p>
@@ -260,7 +260,7 @@ export default function MobileSceneToolSections({ vm, page, runner }: Props) {
         <div className="flex items-center gap-2">
           {scenesInOrder.length > 0 ? (
             <PortraitTileStrip
-              label="Scenes"
+              label="Shots"
               className="min-w-0 flex-1"
               value={active?.id ?? ''}
               testIdPrefix="scene-list-item"
@@ -296,8 +296,8 @@ export default function MobileSceneToolSections({ vm, page, runner }: Props) {
         {!active ? (
           <p className="type-caption text-[var(--text-muted)]" data-testid="scene-empty">
             {character
-              ? `No scene open for ${character.name}. New starts one — or open a moment of a short as a scene (its sheet → Open as Scene).`
-              : 'Pick a Cast lead (Setup) — scenes are kept per Cast.'}
+              ? `No shot open for ${character.name}. New starts one — or open a moment of a short as a shot (its sheet → Open as Shot).`
+              : 'Pick a Cast lead (Setup) — shots are kept per Cast.'}
           </p>
         ) : null}
       </section>
@@ -310,7 +310,7 @@ export default function MobileSceneToolSections({ vm, page, runner }: Props) {
                 key={active.id}
                 defaultValue={active.name}
                 maxLength={60}
-                aria-label="Scene name"
+                aria-label="Shot name"
                 data-testid="scene-name"
                 className="!min-h-11 min-w-0 flex-1"
                 onBlur={event => renameScene(active.id, event.target.value)}
@@ -324,7 +324,7 @@ export default function MobileSceneToolSections({ vm, page, runner }: Props) {
                   className="!min-h-11 shrink-0"
                   disabled={inFlight}
                   data-testid="scene-delete"
-                  title="Delete this scene (its takes stay in the Gallery)"
+                  title="Delete this shot (its takes stay in the Gallery)"
                   onClick={() => setConfirmDelete(true)}
                 >
                   Delete
@@ -431,7 +431,7 @@ export default function MobileSceneToolSections({ vm, page, runner }: Props) {
             />
           </section>
           <TaskRequirementsCard
-            task="This scene"
+            task="This shot"
             testId="scene-task-requirements"
             input={{
               model: shared.model,
@@ -495,14 +495,14 @@ export default function MobileSceneToolSections({ vm, page, runner }: Props) {
                 loading={page.continuing}
                 loadingLabel="Reading its last frame"
                 data-testid="scene-continue"
-                title="A new scene that starts where this clip ends: its last frame becomes the new scene's kept take, with the same people, outfit and place — write what happens next and Animate it."
+                title="A new shot that starts where this clip ends: its last frame becomes the new shot's kept take, with the same people, outfit and place — write what happens next and Animate it."
                 onClick={() => {
                   void page.continueScene().then(error => {
                     if (error) page.setNote(error);
                   });
                 }}
               >
-                Continue scene
+                Continue shot
               </Button>
             ) : null}
             {/* Phone-sized: the select and the switches are 44 px tap targets. */}
@@ -750,7 +750,7 @@ export default function MobileSceneToolSections({ vm, page, runner }: Props) {
         open={sheet === 'engine'}
         onClose={() => setSheet(null)}
         title="Engine"
-        description="Model, quality and LoRAs for this scene's takes."
+        description="Model, quality and LoRAs for this shot's takes."
         testId="scene-engine-sheet"
       >
         {views.engineControls}

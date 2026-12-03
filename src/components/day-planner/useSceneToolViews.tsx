@@ -229,7 +229,7 @@ export function useSceneToolViews(vm: Vm, page: Page) {
         clip && clipUrlIsVideo(clip, { promptId: take.clipPromptId }) ? 'video' : 'image',
       ],
       index: 0,
-      title: page.active?.name ?? 'Scene',
+      title: page.active?.name ?? 'Shot',
     });
   };
 

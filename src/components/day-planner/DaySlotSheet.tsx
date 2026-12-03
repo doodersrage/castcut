@@ -143,10 +143,10 @@ export default function DaySlotSheet({
               size="sm"
               variant="ghost"
               data-testid="day-slot-open-as-scene"
-              title="This moment's shot on the Scene page — the same shot as here: its takes and kept take, an edit in either place shows in both"
+              title="This moment's shot on the Shot page — the same shot as here: its takes and kept take, an edit in either place shows in both"
               onClick={onOpenAsScene}
             >
-              Open as Scene
+              Open as Shot
             </Button>
           ) : null}
           {footerExtra}

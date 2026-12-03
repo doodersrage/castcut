@@ -281,7 +281,7 @@ export default function FilmDirector() {
             ) : (
               <p className="type-caption text-[var(--text-muted)]" data-testid="director-next-none">
                 <span className="font-medium text-[var(--text-secondary)]">What next:</span> nothing
-                waiting on you — every Scene has a kept take, no job failed and nothing is flagged.
+                waiting on you — every Shot has a kept take, no job failed and nothing is flagged.
               </p>
             )}
             {snoozed ? (
@@ -299,10 +299,10 @@ export default function FilmDirector() {
             ) : null}
           </ToolSection>
 
-          <ToolSection title="Scenes and takes" data-testid="director-scenes">
+          <ToolSection title="Shots and takes" data-testid="director-scenes">
             <Stats>
               <Stat
-                label="Scenes"
+                label="Shots"
                 value={overview.scenes.total}
                 href={go(scene)}
                 testId="director-scenes-total"
@@ -387,7 +387,7 @@ export default function FilmDirector() {
                     testId="director-script-shots"
                   />
                   <Stat
-                    label="Made into Scenes"
+                    label="Made into Shots"
                     value={overview.script.made}
                     href={go(scene)}
                     testId="director-script-made"
@@ -411,7 +411,7 @@ export default function FilmDirector() {
               <p className="type-caption text-[var(--text-muted)]">
                 No script yet — import one on the{' '}
                 <Link className="underline" href={go(scene)}>
-                  Scene page
+                  Shot page
                 </Link>
                 .
               </p>
@@ -494,8 +494,8 @@ export default function FilmDirector() {
               </div>
             ) : (
               <p className="type-caption text-[var(--text-muted)]">
-                No run. On the Scene page, open a script and Prepare a run to render its Scenes one
-                at a time.
+                No run. On the Shot page, open a script and Prepare a run to render its Shots one at
+                a time.
               </p>
             )}
           </ToolSection>

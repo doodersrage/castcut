@@ -621,7 +621,7 @@ export async function runSceneRunOnServer(
     const sceneId = step.sceneId;
     const scene = sceneOf(sceneId);
     if (!scene) {
-      setRun(withRunOutcome(latest, sceneId, 'skipped', 'the Scene is gone', now()));
+      setRun(withRunOutcome(latest, sceneId, 'skipped', 'the Shot is gone', now()));
       emit();
       continue;
     }

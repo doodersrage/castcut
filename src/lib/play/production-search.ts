@@ -49,7 +49,7 @@ export function productionSearchResults(
         label: scene.name,
         subtitle: [castName(scene.castId), scene.slot?.location].filter(Boolean).join(' · '),
         href: `/scene?character=${encodeURIComponent(scene.castId)}&scene=${encodeURIComponent(scene.id)}`,
-        group: 'Scenes',
+        group: 'Shots',
       },
       scene.name
     );

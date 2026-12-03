@@ -51,7 +51,7 @@ const TOOL_LABEL: Record<string, string> = {
   fantasy: 'Fantasy',
   roleplay: 'Story',
   day: 'Short',
-  scene: 'Scene',
+  scene: 'Shot',
   fitting: 'Outfit',
   moodboard: 'Look',
   refine: 'Refine',

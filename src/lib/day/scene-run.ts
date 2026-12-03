@@ -233,7 +233,7 @@ export function runEndNotice(
     ? {
         done: true,
         // A failed Scene is not one done: "4 of 5 Scenes, 1 failed" (2026-11-12).
-        text: `“${run.label}” is done — ${failed ? `${done - failed} of ${done}` : done} Scene${done === 1 ? '' : 's'}${failed ? `, ${failed} failed` : ''}${flagged ? `, ${flagged} to check` : ''}.`,
+        text: `“${run.label}” is done — ${failed ? `${done - failed} of ${done}` : done} Shot${done === 1 ? '' : 's'}${failed ? `, ${failed} failed` : ''}${flagged ? `, ${flagged} to check` : ''}.`,
       }
     : { done: false, text: `“${run.label}” stopped: ${run.stopReason ?? 'paused'}` };
 }
@@ -281,7 +281,7 @@ export function runFromScript(input: {
     onServer: true,
     state: 'prepared',
     position: 0,
-    log: [{ at: now, event: 'prepared', detail: `${items.length} Scenes from “${label}”` }],
+    log: [{ at: now, event: 'prepared', detail: `${items.length} Shots from “${label}”` }],
     createdAt: now,
     updatedAt: now,
   };
@@ -838,7 +838,7 @@ export function pausedNotQueued(
   const why =
     (reason ?? '').replace(/\s+/g, ' ').trim().slice(0, 140) ||
     'no take appeared on the card within 5 minutes';
-  const name = sceneName.replace(/\s+/g, ' ').trim().slice(0, 50) || 'The Scene';
+  const name = sceneName.replace(/\s+/g, ' ').trim().slice(0, 50) || 'The Shot';
   const tries = notQueuedTries(run, sceneId) + 1;
   const { current: _current, ...rest } = run;
   const failed = tries >= RUN_NOT_QUEUED_TRIES;

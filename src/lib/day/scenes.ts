@@ -612,9 +612,9 @@ export function nextSceneName(
 ): string {
   const taken = new Set(scenesForCast(scenes, castId).map(scene => scene.name));
   for (let n = 1; n < 1000; n += 1) {
-    if (!taken.has(`Scene ${n}`)) return `Scene ${n}`;
+    if (!taken.has(`Shot ${n}`)) return `Shot ${n}`;
   }
-  return 'Scene';
+  return 'Shot';
 }
 
 /** What a scene shows as in a list: its name, then where and what. */
@@ -650,7 +650,7 @@ export function createScene(input: {
   return {
     id: input.id ?? newSceneId(now),
     castId: input.castId.trim(),
-    name: input.name.trim().slice(0, 60) || 'Scene',
+    name: input.name.trim().slice(0, 60) || 'Shot',
     slot: sceneSlotOf(input.slot ? [input.slot] : []),
     ...moodFieldsOf(input.mood ?? {}),
     ...(input.outfit ? { outfit: sceneOutfitOf(input.outfit) } : {}),
@@ -1356,7 +1356,7 @@ export function sendSceneToDayPatch(
   const parked = live ? undefined : day.parkedDays?.[scene.castId];
   if (!live && !parked) {
     return {
-      error: 'This Cast has no short yet — open Short with them first, then send the scene.',
+      error: 'This Cast has no short yet — open Short with them first, then send the shot.',
     };
   }
   const source = live ? day : parked!;
@@ -1720,7 +1720,7 @@ export function continuedSceneName(
   castId: string,
   name: string
 ): string {
-  const base = `${name.replace(/, continued(?: \d+)?$/, '').trim() || 'Scene'}, continued`.slice(
+  const base = `${name.replace(/, continued(?: \d+)?$/, '').trim() || 'Shot'}, continued`.slice(
     0,
     60
   );

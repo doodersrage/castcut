@@ -67,7 +67,7 @@ export default function SceneScriptReimport({
         body: [
           `${counts.changed} changed, ${counts.new} new, ${counts.removed} removed.`,
           removedWithShots.length
-            ? 'Shots of removed scenes that became Scenes stay, listed as no longer in the script.'
+            ? 'Shots made from removed scenes stay, listed as no longer in the script.'
             : '',
         ]
           .filter(Boolean)
@@ -160,7 +160,7 @@ export default function SceneScriptReimport({
                       {row.status === 'removed'
                         ? [
                             row.made
-                              ? `${row.made} shot${row.made === 1 ? '' : 's'} made into Scenes stay`
+                              ? `${row.made} shot${row.made === 1 ? '' : 's'} made into Shots stay`
                               : '',
                             planned && !drop.has(row.oldId!)
                               ? `${planned} planned shot${planned === 1 ? '' : 's'} kept`

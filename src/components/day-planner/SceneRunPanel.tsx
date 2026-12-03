@@ -148,12 +148,12 @@ export default function SceneRunPanel({
             : ''}
           {plan.left.length ? ` · ${plan.left.length} past the limits` : ''}
           {plan.gone.length
-            ? ` · ${plan.gone.length} Scene${plan.gone.length === 1 ? '' : 's'} gone`
+            ? ` · ${plan.gone.length} Shot${plan.gone.length === 1 ? '' : 's'} gone`
             : ''}
           {run.animatePreviews
             ? ''
             : run.tier === 'preview'
-              ? ' · drafts for the animatic: unchecked, never kept — reject one in its Scene to change it before the Final.'
+              ? ' · drafts for the animatic: unchecked, never kept — reject one in its Shot to change it before the Final.'
               : run.auto?.keep
                 ? ' · it keeps the best take by its checks; any it isn’t sure of are listed for you.'
                 : ' · it never keeps a take: you choose.'}
@@ -257,7 +257,7 @@ export default function SceneRunPanel({
               data-testid="scene-run-skip-kept"
               onChange={event => set({ skipKept: event.target.checked })}
             />
-            Leave out Scenes with a kept take
+            Leave out Shots with a kept take
           </label>
           <label
             className="flex items-center gap-1"
@@ -294,7 +294,7 @@ export default function SceneRunPanel({
           </legend>
           <label
             className="flex items-center gap-1"
-            title="After each take and its checks (Auto-review, the face, the outfit), keep the best of the Scene's takes — the run doesn't wait for you"
+            title="After each take and its checks (Auto-review, the face, the outfit), keep the best of the Shot's takes — the run doesn't wait for you"
           >
             <input
               type="checkbox"
@@ -351,7 +351,7 @@ export default function SceneRunPanel({
           </label>
           <label
             className="flex items-center gap-1"
-            title="Animate the kept take with the page's Animate (a talking clip when the shot has a line) before the next Scene"
+            title="Animate the kept take with the page's Animate (a talking clip when the shot has a line) before the next Shot"
           >
             <input
               type="checkbox"
@@ -504,7 +504,7 @@ export default function SceneRunPanel({
               >
                 <input
                   type="checkbox"
-                  aria-label={`Include ${scene?.name ?? 'this Scene'}`}
+                  aria-label={`Include ${scene?.name ?? 'this Shot'}`}
                   checked={item.include}
                   disabled={disabled || run.state === 'running' || !scene}
                   onChange={event =>
@@ -570,7 +570,7 @@ export default function SceneRunPanel({
             onClick={() =>
               void confirmAction({
                 title: 'Discard this run?',
-                body: 'Its Scenes stay, with their takes. Only the run’s list goes.',
+                body: 'Its Shots stay, with their takes. Only the run’s list goes.',
                 confirmLabel: 'Discard run',
               }).then(ok => {
                 if (ok) onChange(null);

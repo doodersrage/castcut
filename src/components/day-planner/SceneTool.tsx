@@ -26,6 +26,6 @@ export default function SceneTool() {
   const vm = useDayPlannerToolOrchestration('scene');
   const page = useScenePage(vm);
   const runner = useSceneRun(vm, page);
-  if (!vm.mounted) return <SavedDataWait label="Opening your scene" />;
+  if (!vm.mounted) return <SavedDataWait label="Opening your shot" />;
   return <SceneToolSections vm={vm} page={page} runner={runner} />;
 }

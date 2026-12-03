@@ -52,7 +52,7 @@ export function useDayOpenAsScene(input: {
       }
       const scene = openDaySlotAsScene({ day, slotId, castId });
       if (!scene) {
-        setError('Could not open that moment as a scene.');
+        setError('Could not open that moment as a shot.');
         return;
       }
       router.push(scenePagePath());
