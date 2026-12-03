@@ -384,6 +384,16 @@ differences: shots are joined with a hard cut where one piece meets the next (cr
 piece are kept), and stems are not made at this length. A 600-shot, 20-minute test film rendered
 in under two minutes on the server (stills and short clips; real clips take longer).
 
+**A recut renders only what changed.** Each piece is kept once it's rendered (in the data folder,
+under `film-cache/`). When you cut again, a piece whose shots and settings are all as they were
+comes from there; only the pieces with a change are rendered again. The music, ambience, effects
+and loudness are still done over the whole film each time. A piece from the cache is the same
+file a fresh render makes, so the film — every join included — is exactly what cutting from
+nothing gives. On a 10-minute film of real talking clips (120 shots, 1080p, look, LUT, matched
+colour, subtitles), changing one shot took 56 s instead of 99 s. The cache keeps the most
+recently used 4 GB (set `CASTCUT_FILM_CACHE_GB` to change it; `0` turns it off). Films of 40
+shots or fewer are rendered in one pass, as before — about 10–15 s a minute of film.
+
 ## Widen stills
 
 Pictures made in Castcut are portrait (3:4). In a wide (16:9) cut they sit in the middle with black
