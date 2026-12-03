@@ -164,7 +164,7 @@ export default function SceneList<T extends SceneListItem>({
         </ul>
       ) : (
         <p className="type-caption text-[var(--text-muted)]" data-testid="scene-list-none">
-          {filter === 'flagged' ? 'Nothing here needs a look.' : 'Every Shot here has a kept take.'}
+          {filter === 'flagged' ? 'Nothing here needs a look.' : 'Every shot here has a kept take.'}
         </p>
       )}
     </div>

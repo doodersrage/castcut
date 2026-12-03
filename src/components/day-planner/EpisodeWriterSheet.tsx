@@ -533,7 +533,7 @@ export default function EpisodeWriterSheet({
                 </label>
                 <p className="type-caption text-[var(--text-muted)]">
                   Keeps the script, confirms Who&apos;s who, plans every scene&apos;s shots, makes
-                  them Shots and renders each — keeping the best take by its checks — then cuts the
+                  them shots and renders each — keeping the best take by its checks — then cuts the
                   film. Hours for a half hour: keep this page open (overnight is fine).
                 </p>
                 {autopilotOn ? (

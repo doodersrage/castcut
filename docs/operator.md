@@ -186,7 +186,7 @@ desktop or `npm` install, the same backups and checks apply around installing th
    node scripts/upgrade-check.mjs --compare before.json after.json
    ```
 
-   _Nothing went down_ and exit code 0 is the pass. Then open a Shot with takes, Cut (the shots
+   _Nothing went down_ and exit code 0 is the pass. Then open a shot with takes, Cut (the shots
    play, **Versions** lists yours), Film Director and Queue.
 
 **Rolling back**, when a count went down or something is wrong:

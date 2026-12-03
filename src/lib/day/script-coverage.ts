@@ -150,7 +150,7 @@ export function coverageFindings(input: {
     add(
       'coverage-kept',
       `${coverage.made} shot${coverage.made === 1 ? '' : 's'} made, none kept`,
-      'Keep a take in one of its Shots — Cut uses the kept take.'
+      'Keep a take in one of its shots — Cut uses the kept take.'
     );
   }
   return out;

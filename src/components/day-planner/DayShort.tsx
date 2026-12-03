@@ -450,7 +450,7 @@ export function DayShortPanel({
             size="sm"
             disabled={busy}
             data-testid="day-as-short"
-            title="Copy these moments into a script on Script — a Shot each, any still its kept take — without rendering"
+            title="Copy these moments into a script on Script — a shot each, any still its kept take — without rendering"
             onClick={() => short.go(false)}
           >
             These moments as a script →
@@ -478,7 +478,7 @@ export function DayShortPanel({
         <p className="type-caption" data-testid="day-short-sync">
           <span className="font-medium">Its script: “{sync.scriptName}”</span>
           <span className="text-[var(--text-muted)]">
-            {' — the board and its Shots stay in step.'}
+            {' — the board and its shots stay in step.'}
           </span>
           {sync.cardless ? (
             <span
@@ -531,7 +531,7 @@ export function DayShortPanel({
             className="ui-text-link type-caption"
             href={short.cutPath}
             data-testid="day-cut-short"
-            title="Cut on this short's Shots only, in its order"
+            title="Cut on this short's shots only, in its order"
           >
             Cut this short →
           </a>

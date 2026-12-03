@@ -101,7 +101,7 @@ export default function SceneScriptShots({
     if (made) {
       const ok = await confirmAction({
         title: 'Remove this shot from the list?',
-        body: 'Its Shot and takes stay on the Shot page.',
+        body: 'Its shot and takes stay on the Shot page.',
         confirmLabel: 'Remove shot',
         tone: 'danger',
       });
@@ -325,7 +325,7 @@ export default function SceneScriptShots({
                     data-testid={`script-shot-make-${shot.id}`}
                     onClick={() => onMake(shot, index)}
                   >
-                    Make it a Shot
+                    Make it a shot
                   </Button>
                 )}
                 <select
@@ -480,7 +480,7 @@ export default function SceneScriptShots({
           <Button
             size="sm"
             variant="ghost"
-            title="Make this scene's planned shots into Shots and list a run over them alone — nothing renders yet"
+            title="Make this scene's planned shots into shots and list a run over them alone — nothing renders yet"
             data-testid={`script-prepare-run-${scene.id}`}
             onClick={onPrepareRun}
           >

@@ -366,7 +366,7 @@ cross). Above it:
 **Transcript** is also the dialogue pass: each line shows who says it and whether its sound is
 there — **Talking clip**, **Voice-over**, or **No sound yet** (a line on a still, heard once the shot
 is animated). Tick **Only the lines with no sound yet** to work through them; **Fix the line** opens
-it where it is written (the moment's sheet in Short, the Shot, the Story) — change it and Animate again,
+it where it is written (the moment's sheet in Short, the shot, the Story) — change it and Animate again,
 and it is said in the Cast's voice, lip-synced.
 
 **Dialogue list** (under **Cut film**) lists every line said on screen and every voice-over, shot by
@@ -401,7 +401,7 @@ sides, unless **Widen stills to 16:9** is on (Format): each still is filled out 
 continuing its scene — the person and everything in the picture stay as they are. It's one render
 per still (about 10 s), kept, so the next cut — or the next version of a long episode — reuses it.
 
-Stills are shot 16:9 to begin with: **Frame · 16:9** (Short's and Shot's advanced settings, the
+Stills are shot 16:9 to begin with: **Frame · 16:9** (Short's and shot's advanced settings, the
 default) renders each still on a wide canvas, its pose drawn wide too, so two people stand across
 the frame instead of in its middle third. Cut sees a still is already wide and leaves it as it is;
 so does Animate. **Frame · Portrait** shoots tall stills — more of the picture on one person, for a
@@ -475,7 +475,7 @@ the short again.
 
 ## When a shot gets a new take
 
-A shot in Cut comes from its source: a Shot's kept take, a moment's still in Short or a Story beat. As long as you haven't touched it, it **follows its source**: keep another take in Shot, or redo the moment in Short, and Cut shows the new one.
+A shot in Cut comes from its source: a shot's kept take, a moment's still in Short or a Story beat. As long as you haven't touched it, it **follows its source**: keep another take in Shot, or redo the moment in Short, and Cut shows the new one.
 
 Once you **edit a shot** (trim, hold, framing, speed, caption, overlay…), **save a version** or **cut the film**, the shot is **pinned** to the take it was cut with. A new take in its source no longer replaces it. The shot's card says **New take available** instead:
 
@@ -485,4 +485,4 @@ Once you **edit a shot** (trim, hold, framing, speed, caption, overlay…), **sa
 
 **Pin** / **Unpin** on a card does the same by hand: unpinned, the shot follows its source again. If a pinned shot's scene is deleted or its take let go, the shot keeps playing the take it was cut with and says its source is gone; unpin it to let it leave the film. Ctrl+Z undoes any of these.
 
-**Try takes** (or **T**) auditions the picked shot's takes in place: its Shot's other takes, newest first (not the ones you rejected, nor quick preview drafts), then the takes it had before. The monitor loops the shot with about a second of the shots either side and plays each take as you step through them — **T** or **›** the next, **Shift+T** or **‹** the one before. A clip's trim is fitted to each take as **Use it here** fits it, and the bar says what happened to it. Nothing is saved while you try: **Enter** (**Use this take**) keeps the one playing — pinned, with **Back to the earlier take** offered, and one **Ctrl+Z** puts the take it had back — and **Escape** (**Back to the one it had**) leaves the shot as it was, the monitor's loop and play state with it. A shot with no other take can't be auditioned (the button says so); Short and Story shots have only the takes they had before.
+**Try takes** (or **T**) auditions the picked shot's takes in place: its shot's other takes, newest first (not the ones you rejected, nor quick preview drafts), then the takes it had before. The monitor loops the shot with about a second of the shots either side and plays each take as you step through them — **T** or **›** the next, **Shift+T** or **‹** the one before. A clip's trim is fitted to each take as **Use it here** fits it, and the bar says what happened to it. Nothing is saved while you try: **Enter** (**Use this take**) keeps the one playing — pinned, with **Back to the earlier take** offered, and one **Ctrl+Z** puts the take it had back — and **Escape** (**Back to the one it had**) leaves the shot as it was, the monitor's loop and play state with it. A shot with no other take can't be auditioned (the button says so); Short and Story shots have only the takes they had before.

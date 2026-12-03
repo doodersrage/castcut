@@ -233,7 +233,7 @@ export function runEndNotice(
     ? {
         done: true,
         // A failed Scene is not one done: "4 of 5 Scenes, 1 failed" (2026-11-12).
-        text: `“${run.label}” is done — ${failed ? `${done - failed} of ${done}` : done} Shot${done === 1 ? '' : 's'}${failed ? `, ${failed} failed` : ''}${flagged ? `, ${flagged} to check` : ''}.`,
+        text: `“${run.label}” is done — ${failed ? `${done - failed} of ${done}` : done} shot${done === 1 ? '' : 's'}${failed ? `, ${failed} failed` : ''}${flagged ? `, ${flagged} to check` : ''}.`,
       }
     : { done: false, text: `“${run.label}” stopped: ${run.stopReason ?? 'paused'}` };
 }
@@ -281,7 +281,7 @@ export function runFromScript(input: {
     onServer: true,
     state: 'prepared',
     position: 0,
-    log: [{ at: now, event: 'prepared', detail: `${items.length} Shots from “${label}”` }],
+    log: [{ at: now, event: 'prepared', detail: `${items.length} shots from “${label}”` }],
     createdAt: now,
     updatedAt: now,
   };

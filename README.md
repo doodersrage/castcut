@@ -26,7 +26,7 @@ Castcut is a free, open-source filmmaking workbench that runs on your own comput
 4. **Story** *(optional)* — the LLM offers four next scenes; pick one or write your own. An **Outline** shows screen time, acts and the story's emotional arc, with notes from the LLM and branches.
 5. **Shot** *(optional)* — one shot, exactly as you want it: setting, beat, line, pose and camera. Render takes, ★ keep the best, then make it move.
 6. **Script** *(optional, its own page)* — import a screenplay (Fountain or plain text), or **Write an episode** from a premise with the LLM; plan each scene's shots and render them all in a **run**.
-7. **Cut** — the film's own step: watch the cut, drag the shots into order, trim and frame them, mix Short, Story and Shots, add music (or **Score this film**), subtitles, narration and titles; export vertical, square or widescreen, or for an editor.
+7. **Cut** — the film's own step: watch the cut, drag the shots into order, trim and frame them, mix scripts (a short is one), shots and Story, add music (or **Score this film**), subtitles, narration and titles; export vertical, square or widescreen, or for an editor.
 
 **Whole episodes:** write a half-hour script from a premise, then let an **episode run** render every shot unattended — it keeps the best take by its checks, redoes the ones that fail, can animate each kept take, and lists the few it wasn't sure of for you. Cut renders long films in pieces, lays **Music by scene** under the lines, and can **read the lines on stills** in each speaker's voice for a talking animatic — each line directed from the script (an LLM turns its note and moment into how it's said) and acted, with the scene's sound. The optional **voice engine** (Qwen3-TTS, Settings → Inference engine, or `--profile voice` in Docker) reads a line in a second or two instead of a minute, and lets go of the GPU when it's done.
 
@@ -36,7 +36,7 @@ Castcut is a free, open-source filmmaking workbench that runs on your own comput
 
 **Consistency:** one face (the Cast plate), one dressed plate per outfit, and the Cast's own places — set a photo of a real room and stills set there are built around it.
 
-**Poses and camera:** a 3D pose editor (drag a hand or foot, start from Stand / Sit / Kneel / Lie down / Walk, or a real pose read from a photo) and one Camera row — height, direction, shot, lens — on every Short moment, Story beat and Shot. A pose check flags stills that may have missed the pose, for you to look at.
+**Poses and camera:** a 3D pose editor (drag a hand or foot, start from Stand / Sit / Kneel / Lie down / Walk, or a real pose read from a photo) and one Camera row — height, direction, shot, lens — on every Short moment, Story beat and shot. A pose check flags stills that may have missed the pose, for you to look at.
 
 **Docs:** [doodersrage.github.io/castcut](https://doodersrage.github.io/castcut/) — [Install](https://doodersrage.github.io/castcut/install/) · [Your first film](https://doodersrage.github.io/castcut/first-film/) · [Models](https://doodersrage.github.io/castcut/models/) · [Finishing tools](https://doodersrage.github.io/castcut/finishing-tools/)
 
@@ -51,7 +51,7 @@ On Linux, prefer the **`.deb`** (system WebKit, snappier UI) — details in [doc
 | ![Film: the film so far, its Cast lead and the steps](docs/screenshots/film.png) | ![Short: four stills of one character from morning to night, ready to cut](docs/screenshots/day.png) |
 | **Film** — your film so far, its lead, and the steps: Cast → Outfit → Short → Cut. | **Short** — one character from morning to night, its moments as cards, then **Open Cut**. |
 | ![Story: a reel of scenes picked one at a time](docs/screenshots/story.png) | ![Cut: Short and Story mixed into one cut, with the monitor and options](docs/screenshots/cut.png) |
-| **Story** — pick what happens next; each scene becomes a still (and a clip). | **Cut** — mix Short, Story and Shots; watch it, set the shape, music and titles, then cut. |
+| **Story** — pick what happens next; each scene becomes a still (and a clip). | **Cut** — mix scripts, shots and Story; watch it, set the shape, music and titles, then cut. |
 | ![Cast page: the Bible tab's Appearance traits for one character](docs/screenshots/cast.png) | ![3D pose editor: a figure over the Cast's picture, with the Camera panel](docs/screenshots/pose-editor.png) |
 | **Cast** — the Bible tab's Appearance: sex, ethnicity, age, height, body and hair, used in every picture. | **3D pose editor** — drag a hand or foot, start from a quick pose, set the camera. |
 
@@ -60,7 +60,7 @@ On Linux, prefer the **`.deb`** (system WebKit, snappier UI) — details in [doc
   &nbsp;&nbsp;
   <img src="docs/screenshots/phone-scene.png" alt="Shot on a phone: the kept take on the card and a strip of takes" width="260">
 </p>
-<p align="center"><b>Mobile Studio</b> (<code>/m</code>) — the same film loop on a phone: Short, and a Shot with its takes.</p>
+<p align="center"><b>Mobile Studio</b> (<code>/m</code>) — the same film loop on a phone: Short, and a shot with its takes.</p>
 
 ## Quick start
 

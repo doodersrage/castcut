@@ -114,7 +114,7 @@ export async function buildCutPackage(input: {
       'Import it in Castcut: Cut → Versions → Import a package. It comes in as a version.',
       ...(input.short
         ? [
-            `It carries its short, “${input.short.script.name}”: the script, ${input.short.scenes.length} Shot${input.short.scenes.length === 1 ? '' : 's'} with their takes, and its Cast — added beside what is there.`,
+            `It carries its short, “${input.short.script.name}”: the script, ${input.short.scenes.length} shot${input.short.scenes.length === 1 ? '' : 's'} with their takes, and its Cast — added beside what is there.`,
           ]
         : []),
       input.full
