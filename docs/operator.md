@@ -159,7 +159,7 @@ desktop or `npm` install, the same backups and checks apply around installing th
      --username <you> --password <yours> --token <PROMPT_API_TOKEN, if set> --out before.json
    ```
 
-   It only reads: Casts and looks, Scenes, takes, kept takes, scripts, planned shots, Cut versions
+   It only reads: Casts and looks, Shots, takes, kept takes, scripts, planned shots, Cut versions
    and edits, Short moments, Gallery entries (completed, films, kept copies) and history. Data is per
    user with sign-in on — run it for each user who matters.
 
@@ -186,7 +186,7 @@ desktop or `npm` install, the same backups and checks apply around installing th
    node scripts/upgrade-check.mjs --compare before.json after.json
    ```
 
-   _Nothing went down_ and exit code 0 is the pass. Then open a Scene with takes, Cut (the shots
+   _Nothing went down_ and exit code 0 is the pass. Then open a Shot with takes, Cut (the shots
    play, **Versions** lists yours), Film Director and Queue.
 
 **Rolling back**, when a count went down or something is wrong:

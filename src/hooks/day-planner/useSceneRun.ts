@@ -243,7 +243,7 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
       const run = runRef.current;
       if (!run) return;
       const nameOf = (id: string) =>
-        pageRef.current.castScenes.find(scene => scene.id === id)?.name ?? 'A Scene';
+        pageRef.current.castScenes.find(scene => scene.id === id)?.name ?? 'A Shot';
       const next = settleHandedRun(run, loadComfyGallery(), nameOf);
       if (next !== run) save(next);
     };
@@ -561,14 +561,14 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
                 ? 'the time limit was reached'
                 : run.animatePreviews
                   ? 'every preview in it has been animated'
-                  : 'every Scene in it has had its take';
+                  : 'every Shot in it has had its take';
           save(withRunLog({ ...run, state: 'done' }, { at: Date.now(), event: 'done', detail }));
           return;
         }
         const sceneId = step.sceneId;
         const scene = pageRef.current.castScenes.find(entry => entry.id === sceneId);
         if (!scene) {
-          save(withRunOutcome(run, sceneId, 'skipped', 'the Scene is gone'));
+          save(withRunOutcome(run, sceneId, 'skipped', 'the Shot is gone'));
           continue;
         }
 
@@ -593,7 +593,7 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
                   state: 'paused',
                   stopReason: `Couldn’t open ${scene.name} — a take may be rendering on the card.`,
                 },
-                { at: Date.now(), sceneId, event: 'paused', detail: 'could not open the Scene' }
+                { at: Date.now(), sceneId, event: 'paused', detail: 'could not open the Shot' }
               )
             );
             return;

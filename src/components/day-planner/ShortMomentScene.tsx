@@ -152,7 +152,7 @@ export default function ShortMomentScene({
                       href={sceneHref(entry.scene.id)}
                       data-flagged={why ? 'true' : undefined}
                       className={`flex h-10 w-14 items-center justify-center overflow-hidden rounded-[var(--radius-sm)] bg-[var(--bg-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)] ${why ? 'ring-2 ring-[var(--tint-warning-border)]' : ''}`}
-                      aria-label={`${label} — open on Scene`}
+                      aria-label={`${label} — open on Shot`}
                       title={label}
                     >
                       {thumb}
@@ -160,7 +160,7 @@ export default function ShortMomentScene({
                   ) : (
                     <span
                       className="flex h-10 w-14 items-center justify-center rounded-[var(--radius-sm)] border border-dashed border-[var(--border-subtle)]"
-                      aria-label={`${label} — not made into a Scene yet`}
+                      aria-label={`${label} — not made into a Shot yet`}
                       title={label}
                     >
                       {thumb}

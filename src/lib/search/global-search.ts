@@ -18,7 +18,7 @@ export type GlobalSearchResult = {
     | 'Adult presets'
     // A feature's own records (registerGlobalSearchSource): the production's (M9 T1).
     | 'Cast'
-    | 'Scenes'
+    | 'Shots'
     | 'Scripts'
     | 'Locations'
     | 'Cut versions';

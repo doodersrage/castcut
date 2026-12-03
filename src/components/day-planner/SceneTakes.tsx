@@ -279,7 +279,7 @@ export function SceneTakeList({ page, strip = false }: { page: Page; strip?: boo
                         : 'ui-text-link type-caption'
                     }
                     aria-label={`Remove take ${index + 1}`}
-                    title="Remove from the scene (it stays in the Gallery)"
+                    title="Remove from the shot (it stays in the Gallery)"
                     data-testid={`scene-take-remove-${index}`}
                     onClick={() => void removeTake(take.id)}
                   >

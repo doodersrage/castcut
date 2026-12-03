@@ -50,10 +50,10 @@ export default function ScriptTool() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="type-caption text-[var(--text-muted)]">
                 {run.state === 'running'
-                  ? 'A run is rendering on Scene.'
+                  ? 'A run is rendering on Shot.'
                   : run.state === 'done'
-                    ? 'The last run is done — its takes are on Scene.'
-                    : 'A run is ready on Scene.'}
+                    ? 'The last run is done — its takes are on Shot.'
+                    : 'A run is ready on Shot.'}
               </p>
               <ButtonLink
                 href={sceneHref('')}

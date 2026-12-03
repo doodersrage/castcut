@@ -344,7 +344,7 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
     if (!dropped) return cache;
     const ok = await confirmAction({
       title: `Keep a 13th script for ${castName ?? 'this Cast'}?`,
-      body: `A Cast keeps 12 scripts besides the ones its Scenes use (its shorts, and scripts made into Scenes). Keeping this one removes the one of those changed longest ago: “${dropped.name}” (its Scenes stay). Archive one first (saved as a file, brought back any time) to keep them all.`,
+      body: `A Cast keeps 12 scripts besides the ones its Shots use (its shorts, and scripts made into Shots). Keeping this one removes the one of those changed longest ago: “${dropped.name}” (its Shots stay). Archive one first (saved as a file, brought back any time) to keep them all.`,
       confirmLabel: `Keep it and remove “${dropped.name.slice(0, 30)}”`,
     });
     return ok ? { ...cache, ...removeScriptPatch(cache, dropped.id) } : null;
@@ -397,7 +397,7 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
     if (!open) return;
     const ok = await confirmAction({
       title: `Delete the script “${open.name}”?`,
-      body: 'Scenes already made from it stay. The script text goes.',
+      body: 'Shots already made from it stay. The script text goes.',
       confirmLabel: 'Delete script',
       tone: 'danger',
     });
@@ -424,7 +424,7 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
     update(removeScriptPatch(cache, open.id));
     setOpenId(null);
     setShelfNote(
-      `“${open.name}” is archived to ${scriptArchiveFilename(open)} — its Scenes stay. Import a script with that file brings it back.`
+      `“${open.name}” is archived to ${scriptArchiveFilename(open)} — its Shots stay. Import a script with that file brings it back.`
     );
   };
 
@@ -437,7 +437,7 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
     setDraft(null);
     setError(null);
     setOpenId(script.id);
-    setShelfNote(`“${script.name}” is back, with its shots and Scenes.`);
+    setShelfNote(`“${script.name}” is back, with its planned shots and Shots.`);
   };
 
   /** "Make it a Scene" from a planned shot — the shot list's and the storyboard's (M9 T3). */
@@ -647,7 +647,7 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
           setScriptShotsPatch(current, script.id, withSceneShots(now().shots, scene.id, shots))
         );
       }
-      setAutopilotNote('Making the Scenes…');
+      setAutopilotNote('Making the Shots…');
       const result = prepareFor(now(), parsed);
       if (!result?.run) throw new Error('the run could not be prepared');
       const started = autopilotRun(result.run, pilot);
@@ -769,9 +769,9 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
       result
         ? [
             result.created
-              ? `${result.created} planned shot${result.created === 1 ? '' : 's'} made into Scenes`
-              : 'Every planned shot is a Scene already',
-            overLimit ? `${overLimit} not made: a run takes at most ${RUN_MAX_ITEMS} Scenes` : '',
+              ? `${result.created} planned shot${result.created === 1 ? '' : 's'} made into Shots`
+              : 'Every planned shot is a Shot already',
+            overLimit ? `${overLimit} not made: a run takes at most ${RUN_MAX_ITEMS} Shots` : '',
             'the run is listed below — nothing renders until you start it',
           ]
             .filter(Boolean)

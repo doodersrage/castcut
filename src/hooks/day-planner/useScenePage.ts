@@ -158,7 +158,7 @@ export function useScenePage(vm: DayEngineView) {
   const newScene = useCallback(() => {
     if (!castId) return;
     if (rendering) {
-      setNote('A take is rendering — start a new scene when it lands.');
+      setNote('A take is rendering — start a new shot when it lands.');
       return;
     }
     // A new scene starts from the page's mood, people and outfit (the shot itself empty).
@@ -170,7 +170,7 @@ export function useScenePage(vm: DayEngineView) {
       outfit: cache as Record<string, unknown>,
     });
     write(addScenePatch({ ...cache, scenes }, scene));
-    setNote(checking ? 'The last take is still being checked — it lands in its own scene.' : null);
+    setNote(checking ? 'The last take is still being checked — it lands in its own shot.' : null);
   }, [cache, castId, checking, rendering, scenes, write]);
 
   // The page as it is now, for work that finishes after an await (Continue scene's frame grab).
@@ -235,7 +235,7 @@ export function useScenePage(vm: DayEngineView) {
     ): string | null => {
       if (!castId) return null;
       if (rendering) {
-        setNote('A take is rendering — make the scene when it lands.');
+        setNote('A take is rendering — make the shot when it lands.');
         return null;
       }
       const { partnerCharacterId, partnerInFrame, othersInFrame, mood, ...shot } = input;
@@ -391,15 +391,13 @@ export function useScenePage(vm: DayEngineView) {
      */
     (sceneId: string, options?: { carryOn?: boolean }) => {
       if (rendering && !options?.carryOn) {
-        setNote('A take is rendering — open another scene when it lands.');
+        setNote('A take is rendering — open another shot when it lands.');
         return;
       }
       // Verdicts that landed are settled first: a take still waiting goes back on the card.
       const patch = openScenePatch({ ...cache, scenes: settleChecks(scenes) }, sceneId);
       if (patch) write(patch);
-      setNote(
-        checking ? 'The last take is still being checked — it lands in its own scene.' : null
-      );
+      setNote(checking ? 'The last take is still being checked — it lands in its own shot.' : null);
     },
     [cache, checking, rendering, scenes, settleChecks, write]
   );
@@ -557,7 +555,7 @@ export function useScenePage(vm: DayEngineView) {
         const ok = await confirmAction({
           title: `Remove the kept take (take ${index + 1})?`,
           body: [
-            'It stays in the Gallery, but this scene has no kept take until you keep another.',
+            'It stays in the Gallery, but this shot has no kept take until you keep another.',
             cutNoteFor(active),
           ]
             .filter(Boolean)
@@ -598,7 +596,7 @@ export function useScenePage(vm: DayEngineView) {
           : null;
       if (!item || !restored) {
         if (item) addToTrash([item]);
-        setNote('That take could not be put back — its scene is gone.');
+        setNote('That take could not be put back — its shot is gone.');
         return false;
       }
       write({ scenes: upsertScene(scenes, restored.scene) });

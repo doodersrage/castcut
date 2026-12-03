@@ -78,7 +78,7 @@ export default function CharacterHomeActionRow({
             title="One shot, exactly as you want it — optional, outside the film's steps"
             onClick={() => go(`/scene?character=${character.id}`)}
           >
-            Scene
+            Shot
           </Button>
           <Button
             size="sm"

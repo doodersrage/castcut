@@ -82,7 +82,7 @@ export function SceneTakeProvenanceDialog({
     >
       {still ? (
         <ProvenanceList
-          rows={galleryEntryProvenance(still, { castName, madeWith: 'Scene' })}
+          rows={galleryEntryProvenance(still, { castName, madeWith: 'Shot' })}
           testId="scene-take-provenance-still"
         />
       ) : (
@@ -99,7 +99,7 @@ export function SceneTakeProvenanceDialog({
           <h3 className="type-caption font-medium">Its clip</h3>
           {clip ? (
             <ProvenanceList
-              rows={galleryEntryProvenance(clip, { castName, madeWith: 'Scene clip' })}
+              rows={galleryEntryProvenance(clip, { castName, madeWith: 'Shot clip' })}
               testId="scene-take-provenance-clip"
             />
           ) : (
@@ -240,7 +240,7 @@ export function SceneTakeCompareDialog({
               </div>
               {still ? (
                 <ProvenanceList
-                  rows={galleryEntryProvenance(still, { castName, madeWith: 'Scene' })}
+                  rows={galleryEntryProvenance(still, { castName, madeWith: 'Shot' })}
                   testId={`scene-take-compare-made-${side}`}
                 />
               ) : (

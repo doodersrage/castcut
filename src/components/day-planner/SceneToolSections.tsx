@@ -240,7 +240,7 @@ export default function SceneToolSections({ vm, page, runner }: Props) {
       <ToolLayout
         width="full"
         accent={ACCENT}
-        title="Scene"
+        title="Shot"
         description="One shot, exactly as you want it — render takes, keep the best, make it move."
         headerActions={
           <div className="flex flex-wrap items-center gap-2">
@@ -296,14 +296,14 @@ export default function SceneToolSections({ vm, page, runner }: Props) {
               data-testid="scene-new"
               onClick={newScene}
             >
-              New scene
+              New shot
             </Button>
           </div>
           {!active ? (
             <p className="type-caption mt-2 text-[var(--text-muted)]" data-testid="scene-empty">
               {character
-                ? `No scene open for ${character.name}. New scene starts one — or open a Short moment as a scene (its sheet → Open as Scene).`
-                : 'Pick a Cast lead (Setup) — scenes are kept per Cast.'}
+                ? `No shot open for ${character.name}. New shot starts one — or open a Short moment as a shot (its sheet → Open as Shot).`
+                : 'Pick a Cast lead (Setup) — shots are kept per Cast.'}
             </p>
           ) : null}
         </ToolSection>
@@ -387,15 +387,15 @@ export default function SceneToolSections({ vm, page, runner }: Props) {
                         variant="ghost"
                         disabled={inFlight}
                         data-testid="scene-delete"
-                        title="Delete this scene (its takes stay in the Gallery)"
+                        title="Delete this shot (its takes stay in the Gallery)"
                         onClick={() => setConfirmDelete(true)}
                       >
-                        Delete scene
+                        Delete shot
                       </Button>
                     )}
                   </div>
                   <TaskRequirementsCard
-                    task="This scene"
+                    task="This shot"
                     testId="scene-task-requirements"
                     input={{
                       model: shared.model,
@@ -649,8 +649,8 @@ export default function SceneToolSections({ vm, page, runner }: Props) {
                       data-testid="scene-continue"
                       title={
                         kept?.clipUrl
-                          ? "A new scene that starts where this clip ends: its last frame becomes the new scene's kept take, with the same people, outfit and place — write what happens next and Animate it."
-                          : 'Animate the kept take first — the new scene starts where its clip ends.'
+                          ? "A new shot that starts where this clip ends: its last frame becomes the new shot's kept take, with the same people, outfit and place — write what happens next and Animate it."
+                          : 'Animate the kept take first — the new shot starts where its clip ends.'
                       }
                       onClick={() => {
                         void page.continueScene().then(error => {
@@ -658,7 +658,7 @@ export default function SceneToolSections({ vm, page, runner }: Props) {
                         });
                       }}
                     >
-                      Continue scene
+                      Continue shot
                     </Button>
                     <ButtonLink
                       href="/cut?from=scenes"

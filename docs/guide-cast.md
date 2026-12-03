@@ -13,7 +13,7 @@ A Cast's page starts with their profile: the plate large (with none, the frame i
 a line of facts (*no plate · 1 look · 0 films*), their looks to switch between, their voice
 (**Add a voice** / **Change** opens Bible → Voice), what's next (*2 of 7 done · Next: Plate ready*,
 with that step's button; click the line for all seven), and **Start a film** · **or open in Outfit ·
-Short · Scene · Story** · **More**. The tabs stay in reach as you scroll; **Bible** has a row to jump to
+Short · Shot · Story** · **More**. The tabs stay in reach as you scroll; **Bible** has a row to jump to
 each of its sections; **Film & media** opens on the newest film, playing, with the others as
 posters to pick.
 
@@ -21,12 +21,12 @@ posters to pick.
 
 In the **Bible** tab, beside the Story rating:
 
-- **Film style** — the look of every still this Cast's films render, on Short, Scene and Story: a
+- **Film style** — the look of every still this Cast's films render, on Short, Shot and Story: a
   ready style (35 mm film, muted teal and amber, soft pastel, moody, vivid summer, black and white)
   and / or your own words ("a 90s camcorder"). Off by default; it adds a style line after the ones
   that keep her face and clothes.
 - **Mood board** — pictures pinned from this Cast's Gallery, each with a note: the light, places
-  and colours the films aim for. **Mood** beside Short's, Scene's and Story's header shows it while you
+  and colours the films aim for. **Mood** beside Short's, Shot's and Story's header shows it while you
   plan. Reference only — it changes no render.
 
 ## Character sheet

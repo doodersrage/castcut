@@ -50,7 +50,7 @@ const PLAY_KIOSK_TABS: KioskTab[] = [
   // Write it, plan its shots, start the run (scripts' own page; the run renders on Scene).
   { href: '/script', label: 'Script', primary: true },
   // One shot exactly as wanted (Day's engine on one slot): shots → Cut, so before Cut.
-  { href: '/scene', label: 'Scene', primary: true },
+  { href: '/scene', label: 'Shot', primary: true },
   // The film's own step: put the shots together (cut-room.ts).
   { href: '/cut', label: 'Cut', primary: true },
   // Optional and rarely needed now that Day plans the scenes: in More, not the dock.

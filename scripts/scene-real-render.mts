@@ -1358,10 +1358,10 @@ const phases: Record<string, Phase> = {
     await openScene(page, 'cast-mara');
     await page
       .locator('[data-testid^="scene-list-item-"]')
-      .filter({ hasText: 'Scene 1' })
+      .filter({ hasText: 'Shot 1' })
       .first()
       .click();
-    await expectValue(page.getByTestId('scene-name'), 'Scene 1');
+    await expectValue(page.getByTestId('scene-name'), 'Shot 1');
     await setEngine(page, 'Qwen-Image 2.1 Turbo (8-step)');
     await attempt(page, 'time evening', async () => {
       await page.getByTestId('scene-time-evening').click();
@@ -1508,10 +1508,10 @@ const phases: Record<string, Phase> = {
     // Scene 1 has the kept take.
     await page
       .locator('[data-testid^="scene-list-item-"][role=radio]')
-      .filter({ hasText: 'Scene 1' })
+      .filter({ hasText: 'Shot 1' })
       .first()
       .click();
-    await expectValue(page.getByTestId('scene-name'), 'Scene 1');
+    await expectValue(page.getByTestId('scene-name'), 'Shot 1');
     const which = (process.env.SCENE_MOVES ?? 'animate,moves,director').split(',');
     if (which.includes('animate')) {
       await attempt(page, 'animate', async () => {
@@ -1898,10 +1898,10 @@ const phases: Record<string, Phase> = {
     await openScene(page, 'cast-mara');
     await page
       .locator('[data-testid^="scene-list-item-"][role=radio]')
-      .filter({ hasText: 'Scene 1' })
+      .filter({ hasText: 'Shot 1' })
       .first()
       .click();
-    await expectValue(page.getByTestId('scene-name'), 'Scene 1');
+    await expectValue(page.getByTestId('scene-name'), 'Shot 1');
     const kept = await page
       .locator('[data-testid="scene-take"][data-kept="true"]')
       .getAttribute('data-take');
@@ -1939,7 +1939,7 @@ const phases: Record<string, Phase> = {
       await openScene(page, 'cast-mara');
       await page
         .locator('[data-testid^="scene-list-item-"][role=radio]')
-        .filter({ hasText: 'Scene 1' })
+        .filter({ hasText: 'Shot 1' })
         .first()
         .click();
       const back = await day();
@@ -2390,7 +2390,7 @@ const phases: Record<string, Phase> = {
           .catch(() => '')
       ).slice(0, 200)
     );
-    const name = process.env.SCENE_NAME ?? 'Scene 1';
+    const name = process.env.SCENE_NAME ?? 'Shot 1';
     const tile = page
       .locator('[data-testid^="scene-list-item-"][role=radio]')
       .filter({ hasText: name })
@@ -2417,17 +2417,15 @@ const phases: Record<string, Phase> = {
     await shot(page, 'switchto');
   },
 
-  /** The Queue page names the Scene page's jobs "Scene" (not "Day"). */
+  /** The Queue page names the Scene page's jobs "Shot" (not "Day"). */
   async queue(_ctx, page) {
     await go(page, '/queue');
     await page.waitForTimeout(8000);
     const text = await page.locator('body').innerText();
-    const lines = text
-      .split('\n')
-      .filter(line => /^(Scene|Day|Image → Prompt)\b/.test(line.trim()));
+    const lines = text.split('\n').filter(line => /^(Shot|Day|Image → Prompt)\b/.test(line.trim()));
     log('queue labels:', [...new Set(lines.map(line => line.trim()))].slice(0, 12).join(' | '));
-    if (!lines.some(line => line.trim().startsWith('Scene')))
-      problems.push('queue: no job labelled Scene');
+    if (!lines.some(line => line.trim().startsWith('Shot')))
+      problems.push('queue: no job labelled Shot');
     if (lines.some(line => /^Day\b/.test(line.trim())))
       problems.push('queue: a job still labelled Day');
     await shot(page, 'queue');
@@ -2448,15 +2446,15 @@ const phases: Record<string, Phase> = {
     }
     log('emptied:', await page.getByTestId('scene-empty').count());
     await page.getByTestId('scene-new').click();
-    await expectValue(page.getByTestId('scene-name'), 'Scene 1');
+    await expectValue(page.getByTestId('scene-name'), 'Shot 1');
     await page.getByTestId('scene-new').click();
-    await expectValue(page.getByTestId('scene-name'), 'Scene 2');
+    await expectValue(page.getByTestId('scene-name'), 'Shot 2');
     await page.getByTestId('scene-name').fill('Rooftop');
     await page.getByTestId('scene-name').press('Enter');
     await page.waitForTimeout(500);
-    // The next free number: "Scene 2" again (Rooftop was Scene 2).
+    // The next free number: "Shot 2" again (Rooftop was Shot 2).
     await page.getByTestId('scene-new').click();
-    await expectValue(page.getByTestId('scene-name'), 'Scene 2');
+    await expectValue(page.getByTestId('scene-name'), 'Shot 2');
     log('list', await names());
     await shot(page, 'scenes-three');
     await page.getByTestId('scene-delete').click();
@@ -2465,10 +2463,10 @@ const phases: Record<string, Phase> = {
     log('after delete', await names(), 'open:', await page.getByTestId('scene-name').inputValue());
     await page
       .locator('[data-testid^="scene-list-item-"]')
-      .filter({ hasText: 'Scene 1' })
+      .filter({ hasText: 'Shot 1' })
       .first()
       .click();
-    await expectValue(page.getByTestId('scene-name'), 'Scene 1');
+    await expectValue(page.getByTestId('scene-name'), 'Shot 1');
     // Another Cast: their own list (empty), then back.
     await openScene(page, 'cast-lena');
     log('lena list', await names(), 'empty:', await page.getByTestId('scene-empty').count());
@@ -2478,7 +2476,7 @@ const phases: Record<string, Phase> = {
       await page.waitForTimeout(600);
     }
     await page.getByTestId('scene-new').click();
-    await expectValue(page.getByTestId('scene-name'), 'Scene 1');
+    await expectValue(page.getByTestId('scene-name'), 'Shot 1');
     await page.getByTestId('scene-name').fill('Lena kitchen');
     await page.getByTestId('scene-name').press('Enter');
     await shot(page, 'scenes-lena');

@@ -5,7 +5,7 @@ import { ToolPageSkeleton } from '@/components/ui/ViewState';
 
 const MobileSceneTool = dynamic(() => import('@/components/mobile/MobileSceneTool'), {
   ssr: false,
-  loading: () => <ToolPageSkeleton label="Loading scene" />,
+  loading: () => <ToolPageSkeleton label="Loading shot" />,
 });
 
 export default function MobileScenePage() {

@@ -1,13 +1,13 @@
-# Scene
+# Shot
 
-One shot, exactly as you want it. Open **Scene** (`/scene`, on the phone `/m/scene`) from the
-Film bar (between Story and Cut, on desk and phone), Play (**One scene**) or the Cast page
-(**Scene**). It is optional — not a step of the film.
+One shot, exactly as you want it. Open **Shot** (`/scene`, on the phone `/m/scene`) from the
+Film bar (between Story and Cut, on desk and phone), Play (**One shot**) or the Cast page
+(**Shot**). It is optional — not a step of the film.
 
-A scene is a [Short](guide-day.md) slot on its own: the same slot controls and the same still
+A shot is a [Short](guide-day.md) slot on its own: the same slot controls and the same still
 engine, without Short's planning (no moments across the day, no Suggest moments, no auto beats). Every
 fix to Short's stills — the pose check and its redos, the close-shot crop, duo placement, the
-keeper stand-in plate, the Camera row — applies to a scene too.
+keeper stand-in plate, the Camera row — applies to a shot too.
 
 ## The page
 
@@ -16,12 +16,12 @@ on the right, kept in view while the form scrolls.
 
 | Part             | What's in it                                                                                                                                                                                                                                                   |
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Scenes**       | The Cast's saved scenes, each with a dot: green when a take is kept, amber when it still needs one; **New scene** starts one                                                                                                                                   |
+| **Shots**        | The Cast's saved shots, each with a dot: green when a take is kept, amber when it still needs one; **New shot** starts one                                                                                                                                     |
 | **The shot**     | Name · Time of day · Mood, People, Weather, Quality, Advanced (the clip engine is in there) · the slot editor (Setting, **Location**, Beat, **Story state**, line, narration, pose with the 3D editor and Camera row, look, engine, clothing, setting presets) |
 | **Takes**        | The take on the card (with its ⋯ tools) · every take as a card — **★ Kept** on the one Cut uses; hover a take for **Keep** and **Reject**; **Compare takes** for two side by side                                                                              |
-| **Make it move** | From the kept take: **Animate**, **Copy moves…**, **Direct a move…** (the Director), **Continue scene** · **Cut →**                                                                                                                                            |
+| **Make it move** | From the kept take: **Animate**, **Copy moves…**, **Direct a move…** (the Director), **Continue shot** · **Cut →**                                                                                                                                             |
 | **Action bar**   | Kept at the bottom of the screen: **Another take** · **Redo · same seed** · **Animate** · **Send to a Short moment** · **Cut →**                                                                                                                                     |
-| **Run**          | A run's panel and controls, once one is prepared (on [Script](#script)) · **Script →** opens the Script page, on the script this Scene came from                                                                                                               |
+| **Run**          | A run's panel and controls, once one is prepared (on [Script](#script)) · **Script →** opens the Script page, on the script this Shot came from                                                                                                                |
 
 Keys (not while typing): **← →** the take before / after onto the card, **K** keeps it, **X**
 rejects it, **N** another take, **[ ]** the shot before / after — in its script's order for a shot
@@ -34,13 +34,13 @@ no script, shows nothing extra. On a phone they sit in a short row above the car
 
 ## On a phone
 
-**Scene** is in the phone's bottom bar (between Story and Cut), and `/m/scene` has its own layout
+**Shot** is in the phone's bottom bar (between Story and Cut), and `/m/scene` has its own layout
 for one thumb:
 
 | Part                     | What's in it                                                                                                                                                                                                                             |
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Scenes**               | The Cast's scenes as a swipeable row of tiles, **New** beside it                                                                                                                                                                         |
-| **Name · Time**          | The scene's name (and **Delete**, with a confirm), the time of day as four buttons                                                                                                                                                       |
+| **Shots**                | The Cast's shots as a swipeable row of tiles, **New** beside it                                                                                                                                                                          |
+| **Name · Time**          | The shot's name (and **Delete**, with a confirm), the time of day as four buttons                                                                                                                                                        |
 | **The card**             | The take on the card (live preview while it renders, its ⋯ tools)                                                                                                                                                                        |
 | **Takes**                | One swipeable strip: tap a take to put it on the card (_On card_), **☆ Keep** / **×** under each                                                                                                                                         |
 | **Shot · Mood · Engine** | A short summary; each row opens a bottom sheet — the slot editor (setting, beat, pose with the 3D editor and Camera row, look, engine, clothing), Mood & people (mood, Playful, People, partner, weather, quality, Advanced), the engine |
@@ -55,7 +55,7 @@ drag a joint or empty space to orbit, two fingers to pinch. Nothing on the page 
 
 Render the shot as often as you like; each finished take is listed under it. Tap a take to put it
 on the card; tap **☆ Keep** to keep it (tap again to let it go). Cut uses the kept take, and Make
-it move starts from it. **×** drops a take from the scene — it stays in the Gallery. Clicking the
+it move starts from it. **×** drops a take from the shot — it stays in the Gallery. Clicking the
 take on the card (or the kept take under Make it move) opens it full size: its clip when it has
 one, playing, else the picture.
 
@@ -69,7 +69,7 @@ back where it stood, kept again if it was the kept take and nothing else is kept
 The **i** on a take says how it was made: the engine and model, the seed, the prompt, the
 references and the time it took — read from its Gallery entry, with **Open in ComfyUI** when its
 graph is stored. **×** on the kept take asks first, and says what Cut loses with it (a shot that
-plays it, unless that shot is pinned — see [Film](guide-film.md#when-a-shot-gets-a-new-take)). Deleting a scene says the
+plays it, unless that shot is pinned — see [Film](guide-film.md#when-a-shot-gets-a-new-take)). Deleting a shot says the
 same.
 
 ### Rating and notes
@@ -82,11 +82,11 @@ note beside it.
 
 Locations are on the Script page, under the scripts.
 
-**Locations sheet** (above the list) opens every location's photo, setting, look and the Scenes set
+**Locations sheet** (above the list) opens every location's photo, setting, look and the Shots set
 there on one page to print or save as PDF.
 
 A place the film goes back to — the corner café, her sister's flat — described once, so every
-Scene set there shows the same room instead of a new one each time. The **Locations** section
+Shot set there shows the same room instead of a new one each time. The **Locations** section
 lists them for the whole film (not one Cast):
 
 - **Add location**, then its look in words: what every shot of it shares (walls, floor, windows,
@@ -94,9 +94,9 @@ lists them for the whole film (not one Cast):
 - **A picture** — a photo of the empty place, or **Make its picture** (rendered from its words on
   Qwen-Image 2.1 Turbo, about 40 s; **Make another** renders it again). Shots set there are built
   around it.
-- **Delete** asks first, and is refused while a Scene is set there (it names them).
+- **Delete** asks first, and is refused while a Shot is set there (it names them).
 
-In the shot, **Location** sets the Scene there: its look goes into the still's prompt in place of
+In the shot, **Location** sets the Shot there: its look goes into the still's prompt in place of
 her home's design, its picture as the room, and Auto-review's place check asks about it. A
 script's place whose name matches a location's name or script places is read as that location.
 Her home and workplace stay on the Cast page (Places).
@@ -110,7 +110,7 @@ goes into the still's prompt after the beat and onto the shot's card in Cut. Mar
 day, that drops it. Carried things come through in the picture far more often than small changes
 on a full-body shot (see the [consistency report](consistency-report.md)).
 
-A new shot of a script — **Make it a Scene**, **Prepare a run**, Short's **Render the short** —
+A new shot of a script — **Make it a Shot**, **Prepare a run**, Short's **Render the short** —
 starts with what the shot before it carries over, for the same Cast, story day and time of day:
 the items marked **carries over** (still marked) and its story day. Take an item off a shot and
 the carry ends there; the shots made after it start without it. A take of a shot that is missing
@@ -147,8 +147,8 @@ Off by default: every shot starts from its own kept still.
 ## Script
 
 A screenplay for the Cast, from text to shots, on its own page: **Script** (`/script`, in the Film
-menu beside Story; on a phone, the Script section on Scene). **Make it a Scene** on a shot opens
-that Scene here, and a run prepared or started on Script is set and rendered on Scene. For a
+menu beside Story; on a phone, the Script section on Shot). **Make it a Shot** on a shot opens
+that Shot here, and a run prepared or started on Script is set and rendered on Shot. For a
 whole episode — and **Make the whole episode for me**, which does every step below — see
 [Make an episode](guide-episode.md).
 
@@ -187,26 +187,26 @@ whole episode — and **Make the whole episode for me**, which does every step b
   reaction where it tells the scene best — every line the script's own, word for word. Change each
   shot's purpose, framing, what happens, length and priority (must have, nice to have); **↑ ↓**
   to reorder; **Split** (the beat or line shared at a sentence break) and **Merge up** (refused
-  when both are Scenes, or two people speak); **Add a shot**; **Remove** (it asks when the shot
-  already has a Scene, which stays). A shot keeps its id through all of it and through a new
+  when both are Shots, or two people speak); **Add a shot**; **Remove** (it asks when the shot
+  already has a Shot, which stays). A shot keeps its id through all of it and through a new
   version of the script.
 - **Storyboard** — the script's planned shots as a board, scene by scene: each with its kept take,
-  else a take, else a card saying what it is. A card opens its Scene, or makes it. **Cut it as an
+  else a take, else a card saying what it is. A card opens its Shot, or makes it. **Cut it as an
   animatic →** opens Cut on the script (see below).
-- **Make it a Scene** — the shot becomes a Scene, opened: the place, the time of day, the framing
+- **Make it a Shot** — the shot becomes a Shot, opened: the place, the time of day, the framing
   on the camera row, the lead's line said on camera (anyone else's in the beat) and a confirmed
   partner. A shot that shows the partner — the scene's wide, their line, their reaction — renders
-  the two of them (People: Duo · companions on for that Scene, the partner's face from their Cast);
+  the two of them (People: Duo · companions on for that Shot, the partner's face from their Cast);
   the lead's own lines and reactions stay on her alone. Its outfit matches the script: an
-  automatic outfit is the one the script's other Scenes already wear at that time of day (one
-  for morning and afternoon, one for evening and night, as on Short). The shot shows what it became — _Scene made_, _n takes_, _Kept take_ — and **Open
-  scene** goes to it.
+  automatic outfit is the one the script's other Shots already wear at that time of day (one
+  for morning and afternoon, one for evening and night, as on Short). The shot shows what it became — _Shot made_, _n takes_, _Kept take_ — and **Open
+  shot** goes to it.
 - **Coverage** — for the script and each scene: planned, made, kept, in the Cut. A scene with no
   establishing shot, an exchange with no reaction, or shots made with none kept is flagged; **It's
   fine** or **It's real** decides each, as in Cut's Continuity list.
 - **Import a new version** — paste or upload the new text: every scene is listed as same,
   changed, new or removed (matched by its id, else by its heading) with what happens to its
-  shots, and nothing changes until **Replace with this version**. A shot that became a Scene is
+  shots, and nothing changes until **Replace with this version**. A shot that became a Shot is
   never dropped: shots of removed scenes are kept under **Shots from scenes no longer in the
   script** and come back if the scene does. Right after, **Undo — back to the version before**
   puts the old text and every shot back (until the script is changed again).
@@ -215,24 +215,24 @@ whole episode — and **Make the whole episode for me**, which does every step b
 it follows and how its last scene ended (write what happens next), with as many scenes and its
 mood: a series, one episode after another.
 
-Scripts are kept with the Cast (up to 12) and sync like the scenes. **Archive** saves the open
+Scripts are kept with the Cast (up to 12) and sync like the shots. **Archive** saves the open
 script as a file (`.castcut-script.json`: its text, shots, Who's who, places and mood) and frees
-its place — its Scenes stay. **Import a script** with that file brings it back as it was, linked to
-its Scenes again. Keeping a 13th asks first, naming the one it would drop.
+its place — its Shots stay. **Import a script** with that file brings it back as it was, linked to
+its Shots again. Keeping a 13th asks first, naming the one it would drop.
 
 ## Runs
 
-A run renders a script's Scenes one take at a time, while you watch or do something else on the
-page. It is prepared on Script and renders on Scene: **Open the run →** on Script goes to it.
+A run renders a script's Shots one take at a time, while you watch or do something else on the
+page. It is prepared on Script and renders on Shot: **Open the run →** on Script goes to it.
 
-1. **Prepare a run…** on an open script makes its planned shots into Scenes (not opened — the one
-   you have open stays) and lists what a run would render: each Scene, its engine and about how
+1. **Prepare a run…** on an open script makes its planned shots into Shots (not opened — the one
+   you have open stays) and lists what a run would render: each Shot, its engine and about how
    long. Nothing renders yet. Under a scene's shots, **Prepare a run for this scene** does the same
    for that scene alone.
-2. Set the limits — at most so many takes, about so many minutes — leave Scenes with a kept take
-   out (the default), and switch any Scene in or out.
+2. Set the limits — at most so many takes, about so many minutes — leave Shots with a kept take
+   out (the default), and switch any Shot in or out.
 3. **Start the run.** Every run renders **on the server**: close the page and come back to the
-   takes. Each Scene's take is queued, and the run waits for it to land and for its checks — the
+   takes. Each Shot's take is queued, and the run waits for it to land and for its checks — the
    outfit, face and marks (repaired when one is missing), Face finish, Auto-review and the pose
    redo — on every take, before the next. The limits (takes, minutes), **Pause** and **Cancel**
    (after the take rendering now), the tiers (Preview, Final, as set) and episode runs work as
@@ -266,11 +266,11 @@ named, and **Cut them plain** cuts them without it when you choose to.
 - **Preview** renders every shot once on **Qwen-Image 2.1 Turbo** (about 11 s a still), on the
   server, with no checks and no redos. Each take is marked _Preview_ and is never kept, so Cut
   plays it in the shot's place (the script's card) until a final is kept — a 12-scene short is
-  watchable in a quarter of an hour. A shot you want changed: **Reject** its preview on the Scene.
+  watchable in a quarter of an hour. A shot you want changed: **Reject** its preview on the Shot.
 - **Final** renders on **Qwen-Image Edit 2511**, on the server, keeping the best take by its
   checks (one redo unless you set more), overnight. It renders every shot except the ones whose
   newest preview you rejected; preview those again (or restore the take) to send them to finals.
-  A preview is never kept as a Scene's take.
+  A preview is never kept as a Shot's take.
 - **As set** is the run as before: each take on its own engine.
 
 The summary line before Start is the budget: how many takes, about how long, on which engine.
@@ -283,20 +283,20 @@ For a whole script — a half-hour episode is 200–350 shots — without clicki
 Under the limits, **Episode**:
 
 - **Keep the best take by its checks** — after each take and its checks (Auto-review, face match,
-  the outfit, the place), the run keeps the Scene's best take: one with no check missed, then
+  the outfit, the place), the run keeps the Shot's best take: one with no check missed, then
   the fewest room or anatomy warnings, then the best face score, then the newest. A pose or action
   miss is advisory: said on the kept take and listed to check, never a reason to render it again
   or to keep another take (the pose check was right on fewer than half the misses it found in
   review). Turn **Auto-review** on for
   it to judge more than the face and the pose; with no checks at all it keeps the newest take.
-  Switching it on with the limits at their defaults fits them to the script: a take per Scene and
+  Switching it on with the limits at their defaults fits them to the script: a take per Shot and
   its redos, up to a day.
-- **Redo a failing take** 0–3 times — when even the best take missed a check, the Scene is
+- **Redo a failing take** 0–3 times — when even the best take missed a check, the Shot is
   rendered again (each redo counts toward the take limit).
 - **Animate each kept take** — the kept take is animated with the page's own Animate (a talking
-  clip when the shot has a line), and the run waits for the clip before the next Scene. A clip
+  clip when the shot has a line), and the run waits for the clip before the next Shot. A clip
   that fails leaves the still in place.
-- **To check** — a Scene whose best take still missed a check once the redos ran out is kept
+- **To check** — a Shot whose best take still missed a check once the redos ran out is kept
   anyway, with a note on the take ("Kept by the run — check it: the pose missed"), and listed
   here with **Open**. That list is the review pass: everything else is in the cut already.
 - **One room a scene** (on when you choose **Final**) — the first shot of each script scene renders its empty place once, at the
@@ -307,13 +307,13 @@ Under the limits, **Episode**:
   same place as the scene's room (not close-ups: too little of the place shows); a "maybe not the
   scene's room" note is advice, never a redo.
 
-An episode run renders one Scene at a time on the server, its checks on every take — the page
-can be closed. A script's Scenes don't count toward the Cast's 60-Scene limit,
-so an episode never pushes out a Scene you made by hand. Then open **Cut**: Scenes is a source, in
-the order the Scenes were made (a script prepared in one go is in its own order), and a film this long is rendered in pieces ([Cut → Long films](guide-film.md#long-films)).
+An episode run renders one Shot at a time on the server, its checks on every take — the page
+can be closed. A script's Shots don't count toward the Cast's 60-Shot limit,
+so an episode never pushes out a Shot you made by hand. Then open **Cut**: Shots is a source, in
+the order the Shots were made (a script prepared in one go is in its own order), and a film this long is rendered in pieces ([Cut → Long films](guide-film.md#long-films)).
 
 It stops by itself, saying why, when a take
-fails, isn't queued or a Scene can't be opened. On the server it goes on with the page closed,
+fails, isn't queued or a Shot can't be opened. On the server it goes on with the page closed,
 and through a restart of the app. (A run that renders on the page — no server storage, or one
 prepared before — pauses when the tab closes; after a reload it shows _Paused_ and **Resume**
 carries on, waiting for the take that was rendering instead of queueing it again. **Resume by
@@ -341,23 +341,23 @@ partner work as on Short.
 
 ## With Short and Cut
 
-- **Open as Scene** — in a moment's sheet in Short: the moment opens as **its own scene** — the one
+- **Open as Shot** — in a moment's sheet in Short: the moment opens as **its own shot** — the one
   its short keeps for it. It is the same shot in both places: one set of takes, one kept take, an
   edit in either shows in the other. (A board with no short — its short deleted on Script — still
-  gets a copy as a new scene.)
-- **Send to a Short moment** — for a scene made here, with no script: its shot goes onto a moment of
+  gets a copy as a new shot.)
+- **Send to a Short moment** — for a shot made here, with no script: its shot goes onto a moment of
   the Cast's short as a copy; its kept take becomes the moment's still (the one it replaces stays as
   the previous take, **Keep the old take** brings it back). A short's own moments don't need it.
 - **Cut** — **Scripts and shots** is a source next to Story: the scripts you tick, each in its own
-  order (a short is one), then the scenes made here with no script. A script's made shots play
+  order (a short is one), then the shots made here with no script. A script's made shots play
   their kept takes (their clips when they have one); a shot not made yet plays a card for its
   planned length, so an unfinished script plays whole and the pacing holds as takes come in. A
   shot is in a film once: it belongs to one script or none.
-- **Queue** — a scene's takes and clips are listed as _Scene · its name_ (with **Open in Scene**),
-  not as Short's, even after the take is dropped from the scene.
+- **Queue** — a shot's takes and clips are listed as _Shot · its name_ (with **Open in Shot**),
+  not as Short's, even after the take is dropped from the shot.
 
-## Where scenes are kept
+## Where shots are kept
 
-With the Cast: each Cast has its own list, and switching Cast opens the scene that Cast had open
-last (else their newest). Scenes sync with your settings, and a Cast file carries its scenes' shots (not the takes — those are
+With the Cast: each Cast has its own list, and switching Cast opens the shot that Cast had open
+last (else their newest). Shots sync with your settings, and a Cast file carries its shots (not the takes — those are
 renders on this install; they are made again after an import).

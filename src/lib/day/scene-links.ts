@@ -199,7 +199,7 @@ export function saveDayAsShort(input: {
     ['prepared', 'running', 'paused', 'handed'].includes(current.state)
   ) {
     return {
-      error: `A run is ${current.state === 'prepared' ? 'listed' : current.state === 'paused' ? 'paused' : 'going'} on Scene (“${current.label}”) — finish or cancel it there first.`,
+      error: `A run is ${current.state === 'prepared' ? 'listed' : current.state === 'paused' ? 'paused' : 'going'} on Shot (“${current.label}”) — finish or cancel it there first.`,
     };
   }
   let scripts: ScriptsCache = scriptsCacheOf(loadSceneScriptStore());
@@ -358,7 +358,7 @@ export function startShortAnimate(input: {
   const current = cache.run ? normalizeSceneRun(cache.run) : null;
   if (current && ['prepared', 'running', 'paused', 'handed'].includes(current.state)) {
     return {
-      error: `A run is ${current.state === 'prepared' ? 'listed' : current.state === 'paused' ? 'paused' : 'going'} on Scene (“${current.label}”) — finish or cancel it there first.`,
+      error: `A run is ${current.state === 'prepared' ? 'listed' : current.state === 'paused' ? 'paused' : 'going'} on Shot (“${current.label}”) — finish or cancel it there first.`,
     };
   }
   const script = loadSceneScriptStore().scripts.find(entry => entry.id === input.scriptId);

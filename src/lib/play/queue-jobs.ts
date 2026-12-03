@@ -114,11 +114,11 @@ export function playJobLabeller(index: PlayJobIndex): QueueJobLabeller {
     });
     if (ref.tool === 'scene') {
       return {
-        label: ['Scene', ref.name, ref.kind === 'clip' ? 'clip' : null, cast]
+        label: ['Shot', ref.name, ref.kind === 'clip' ? 'clip' : null, cast]
           .filter(Boolean)
           .join(' · '),
         href,
-        openLabel: 'Open in Scene',
+        openLabel: 'Open in Shot',
         source: 'scene',
       };
     }

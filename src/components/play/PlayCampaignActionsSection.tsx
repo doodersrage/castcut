@@ -184,7 +184,7 @@ export default function PlayCampaignActionsSection({
             variant="ghost"
             data-testid="play-campaign-open-scene"
           >
-            One scene
+            One shot
           </ButtonLink>
         ) : null}
       </div>

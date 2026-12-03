@@ -80,21 +80,21 @@ describe('what a queue job is', () => {
       sceneIndex,
       'Robin'
     );
-    assert.equal(live.label, 'Scene · Kitchen · Robin');
+    assert.equal(live.label, 'Shot · Kitchen · Robin');
     assert.equal(live.href, '/scene?character=c1');
-    assert.equal(live.openLabel, 'Open in Scene');
+    assert.equal(live.openLabel, 'Open in Shot');
     assert.equal(live.source, 'scene');
     // A take sent to a Day slot was still rendered on Scene; a dropped take is in the log.
-    assert.equal(describeQueueJob({ promptId: 's-sent' }, sceneIndex).label, 'Scene · Kitchen');
-    assert.equal(describeQueueJob({ promptId: 's-old' }, sceneIndex).label, 'Scene · Dropped take');
-    assert.equal(describeQueueJob({ promptId: 's-clip' }, sceneIndex).label, 'Scene · Kitchen · clip');
+    assert.equal(describeQueueJob({ promptId: 's-sent' }, sceneIndex).label, 'Shot · Kitchen');
+    assert.equal(describeQueueJob({ promptId: 's-old' }, sceneIndex).label, 'Shot · Dropped take');
+    assert.equal(describeQueueJob({ promptId: 's-clip' }, sceneIndex).label, 'Shot · Kitchen · clip');
     // Day's own jobs stay Day's.
     assert.equal(describeQueueJob({ promptId: 'p-e' }, sceneIndex).label, 'Short · Evening');
     const groups = groupQueueJobs(
       [entry({ id: 'a', promptId: 's-live', queuedAt: 1 }), entry({ id: 'b', promptId: 's-old', queuedAt: 2 })],
       job => describeQueueJob(job, sceneIndex).source
     );
-    assert.equal(groups[0]?.batchLabel, 'Scene · 2 jobs');
+    assert.equal(groups[0]?.batchLabel, 'Shot · 2 jobs');
   });
 
   it('names Story beats, retries and clips', () => {

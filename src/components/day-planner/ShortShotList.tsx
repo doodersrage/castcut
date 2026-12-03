@@ -92,7 +92,7 @@ export default function ShortShotList({
                       <a
                         href={sceneHref(row.sceneId)}
                         className="underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]"
-                        aria-label={`Shot ${row.label} — open on Scene`}
+                        aria-label={`Shot ${row.label} — open on Shot`}
                       >
                         {row.label}
                       </a>

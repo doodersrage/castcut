@@ -8,7 +8,7 @@ test('each page with its own keys is found by its path', () => {
   assert.equal(pageShortcuts('/fitting')?.page, 'Outfit');
   assert.equal(pageShortcuts('/story')?.page, 'Story');
   assert.equal(pageShortcuts('/gallery')?.page, 'Gallery');
-  assert.equal(pageShortcuts('/scene')?.page, 'Scene');
+  assert.equal(pageShortcuts('/scene')?.page, 'Shot');
 });
 
 test('no keys elsewhere, and no prefix false-match', () => {

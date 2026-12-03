@@ -63,7 +63,7 @@ export default function CastMoodBoard({
           <p className="type-body font-medium">Mood board</p>
           <p className="type-caption text-[var(--text-muted)]">
             Pictures that say how {character.name}&apos;s films should feel — shown beside Short,
-            Scene and Story. Reference only; it changes no render.
+            Shot and Story. Reference only; it changes no render.
           </p>
         </div>
         <Button

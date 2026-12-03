@@ -274,7 +274,7 @@ export default function CharacterMediaSection({
             compact
             icon="inbox"
             title="Nothing stamped yet"
-            description="Render in Short, Story or Scene with this character, or make a still on Character. Older stills stay untagged."
+            description="Render in Short, Story or Shot with this character, or make a still on Character. Older stills stay untagged."
             action={{ label: 'Generate as this character', onClick: () => go('/character') }}
           />
         )

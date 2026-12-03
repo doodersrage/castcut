@@ -450,7 +450,7 @@ export function DayShortPanel({
             size="sm"
             disabled={busy}
             data-testid="day-as-short"
-            title="Copy these moments into a script on Script — a Scene each, any still its kept take — without rendering"
+            title="Copy these moments into a script on Script — a Shot each, any still its kept take — without rendering"
             onClick={() => short.go(false)}
           >
             These moments as a script →
@@ -478,7 +478,7 @@ export function DayShortPanel({
         <p className="type-caption" data-testid="day-short-sync">
           <span className="font-medium">Its script: “{sync.scriptName}”</span>
           <span className="text-[var(--text-muted)]">
-            {' — the board and its Scenes stay in step.'}
+            {' — the board and its Shots stay in step.'}
           </span>
           {sync.cardless ? (
             <span
@@ -500,17 +500,17 @@ export function DayShortPanel({
       ) : progress ? (
         <p className="type-caption" role="status" data-testid="day-short-run">
           {progress.state === 'done'
-            ? `Its run is done — ${progress.failed ? `${progress.of - progress.failed} of ${progress.of}` : progress.of} shot${progress.of === 1 ? '' : 's'}${progress.failed ? `, ${progress.failed} failed — redo ${progress.failed === 1 ? 'it' : 'them'} on Scene` : ''}${progress.flagged ? `, ${progress.flagged} to check on Scene` : ''}.`
+            ? `Its run is done — ${progress.failed ? `${progress.of - progress.failed} of ${progress.of}` : progress.of} shot${progress.of === 1 ? '' : 's'}${progress.failed ? `, ${progress.failed} failed — redo ${progress.failed === 1 ? 'it' : 'them'} on Shot` : ''}${progress.flagged ? `, ${progress.flagged} to check on Shot` : ''}.`
             : progress.state === 'cancelled'
               ? `Its run was cancelled at ${progress.done} of ${progress.of}.`
               : `Making the short: ${progress.done} of ${progress.of} done — ${
                   progress.onServer
                     ? 'it renders on the server, so this page can be closed.'
-                    : 'it renders with the Scene page open.'
+                    : 'it renders with the Shot page open.'
                 }`}{' '}
           {progress.state !== 'done' && progress.state !== 'cancelled' ? (
             <a className="ui-text-link" href={short.scenePath()} data-testid="day-short-run-open">
-              Open Scene →
+              Open Shot →
             </a>
           ) : null}
         </p>
@@ -531,7 +531,7 @@ export function DayShortPanel({
             className="ui-text-link type-caption"
             href={short.cutPath}
             data-testid="day-cut-short"
-            title="Cut on this short's Scenes only, in its order"
+            title="Cut on this short's Shots only, in its order"
           >
             Cut this short →
           </a>

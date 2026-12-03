@@ -271,7 +271,7 @@ export default function DayIdeaRow({
             ? dialogue
               ? 'Write it fills each moment here, lines and all. Write it as a script takes any number of scenes to Script.'
               : 'Write it fills each moment here. Write it as a script takes any number of scenes, with lines, to Script.'
-            : 'Write it as a script: scenes with lines, any length, on Scene — rendered and cut from there.'}
+            : 'Write it as a script: scenes with lines, any length, on Shot — rendered and cut from there.'}
         </p>
       ) : null}
       {note ? (

@@ -84,7 +84,7 @@ export function nextProductionActions(
       id: 'run-paused',
       kind: 'run-paused',
       title: `The run “${run.label}” is paused`,
-      detail: run.stopReason || 'Resume it on the Scene page.',
+      detail: run.stopReason || 'Resume it on the Shot page.',
       href: scenePage,
       cta: 'Open the run',
     });
@@ -97,7 +97,7 @@ export function nextProductionActions(
         title: `Replace the kept take of ${scene.name}`,
         detail: 'You marked it Looks wrong — make another take, or keep a different one.',
         href: sceneHref(scene.id),
-        cta: 'Open the Scene',
+        cta: 'Open the Shot',
       });
     }
   }
@@ -131,7 +131,7 @@ export function nextProductionActions(
         title: `${scene.name} has no take yet`,
         detail: 'Render its first take.',
         href: sceneHref(scene.id),
-        cta: 'Open the Scene',
+        cta: 'Open the Shot',
       });
     }
   }
@@ -140,7 +140,7 @@ export function nextProductionActions(
       id: `cover-gap:${gap.scriptId}:${gap.sceneId}`,
       kind: 'cover-gap',
       title: `Make shots of ${gap.heading}`,
-      detail: `Planned in “${gap.scriptName}”, nothing made yet — Make it a Scene.`,
+      detail: `Planned in “${gap.scriptName}”, nothing made yet — Make it a Shot.`,
       href: `${scenePage}&script=${encodeURIComponent(gap.scriptId)}`,
       cta: 'Open the script',
     });
@@ -152,7 +152,7 @@ export function nextProductionActions(
       title: `${plural(overview.script.openFindings, 'coverage gap')} to look at`,
       detail: 'No establishing shot, no reaction, or nothing kept — in the script’s shot lists.',
       href: scenePage,
-      cta: 'Open the Scene page',
+      cta: 'Open the Shot page',
     });
   }
   return actions.sort((a, b) => RANK[a.kind] - RANK[b.kind]);

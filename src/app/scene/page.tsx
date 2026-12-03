@@ -3,7 +3,7 @@ import PageCanvas from '@/components/ui/PageCanvas';
 import { ToolPageSkeleton } from '@/components/ui/ViewState';
 
 const SceneTool = dynamic(() => import('@/components/day-planner/SceneTool'), {
-  loading: () => <ToolPageSkeleton label="Loading scene" />,
+  loading: () => <ToolPageSkeleton label="Loading shot" />,
 });
 
 /** Scene — one shot, exactly as you want it (optional; Day's engine on one slot). */

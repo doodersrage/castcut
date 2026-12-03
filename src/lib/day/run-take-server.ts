@@ -178,7 +178,7 @@ export async function runServerTake(
   };
   const opened = openScenePatch(state.sceneTool, sceneId);
   if (!opened && state.sceneTool.activeSceneId !== sceneId) {
-    return { error: 'The Scene is not in the run’s settings.' };
+    return { error: 'The Shot is not in the run’s settings.' };
   }
   if (opened) apply(opened);
 

@@ -125,7 +125,7 @@ export default function LocationsSection({
     }
     const ok = await confirmAction({
       title: `Delete ${location.name}?`,
-      body: 'Its description and picture go; no Scene is set there.',
+      body: 'Its description and picture go; no Shot is set there.',
       confirmLabel: 'Delete location',
       tone: 'danger',
     });
@@ -138,7 +138,7 @@ export default function LocationsSection({
   return (
     <ToolSection
       title="Locations"
-      description="Places the film goes back to — the corner café, a sister's flat. Describe one once and every Scene set there shows the same room."
+      description="Places the film goes back to — the corner café, a sister's flat. Describe one once and every Shot set there shows the same room."
       id="locations"
       data-testid="locations-section"
     >
@@ -149,7 +149,7 @@ export default function LocationsSection({
               size="sm"
               variant="ghost"
               data-testid="locations-sheet"
-              title="Every location's photo, setting, look and the Scenes set there — print or save as PDF"
+              title="Every location's photo, setting, look and the Shots set there — print or save as PDF"
               onClick={() =>
                 openPrintSheet(
                   storyboardHtml({
@@ -164,7 +164,7 @@ export default function LocationsSection({
                         ['Looks like', location.look],
                         ['Also called', location.aliases.join(', ')],
                         [
-                          'Scenes here',
+                          'Shots here',
                           scenes
                             .filter(scene => scene.slot?.locationId === location.id)
                             .map(scene => scene.name)

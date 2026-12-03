@@ -45,6 +45,6 @@ export async function POST(request: Request) {
     return apiError('A JSON body is required.', 400);
   }
   const run = writeSceneRun(scope, body.run);
-  if (!run) return apiError('That is not a Scene run (or it is too large).', 400);
+  if (!run) return apiError('That is not a Shot run (or it is too large).', 400);
   return apiJson({ run });
 }

@@ -104,7 +104,7 @@ export function groupQueueJobs<
       source === 'day'
         ? 'Short'
         : source === 'scene'
-          ? 'Scene'
+          ? 'Shot'
           : source === 'story'
             ? 'Story'
             : galleryToolLabel(source);

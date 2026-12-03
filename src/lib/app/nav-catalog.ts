@@ -52,7 +52,7 @@ const ALL_APP_NAV_GROUPS: AppNavGroup[] = [
       },
       {
         href: '/scene',
-        label: 'Scene',
+        label: 'Shot',
         description: 'One shot, exactly as you want it (optional)',
       },
       {
