@@ -129,6 +129,13 @@ silly / raunchy.
     shots; **Render the short** makes each one, and **Cut this short →** cuts them in order. A
     board edit afterwards keeps them. A partner with no line of their own gets no reaction yet.
 
+    When **Render the short** renders a covered moment, it renders the wide first, then **cuts
+    the close and the reaction from it** and gives them their detail back (a Qwen-Image 2.1 pass) —
+    the same room, light, clothes and sides in every shot, her alone too. Each cut counts as a
+    detail pass in the run's time. A **Preview** run renders every shot on its own, quickly, as
+    before. A wide rendered on an engine with no Qwen-Image 2.1 settings isn't cut soft: the run
+    names it and renders those shots on their own.
+
 !!! tip "One event instead of a whole day"
     Switch the idea row to **One event** and write one line — *a dinner date at a candlelit
     trattoria*. Every slot becomes the next moment of that event, and the clips run straight

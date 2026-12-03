@@ -163,6 +163,7 @@ export function replannedMomentShots(
       id: was.id,
       ...(was.madeSceneId ? { madeSceneId: was.madeSceneId } : {}),
       ...(was.priority ? { priority: was.priority } : {}),
+      ...(was.cover ? { cover: true } : {}),
     };
   });
   // A new shot's id must not be a carried one's, nor one a dropped shot's Scene still names.
@@ -212,6 +213,10 @@ export function coverMomentShots(
   if (anchor && planned.length && !planned.some(shot => shot.madeSceneId === anchor.madeSceneId)) {
     planned[0] = { ...planned[0]!, id: anchor.id, madeSceneId: anchor.madeSceneId };
   }
+  // Its wide is covered too: her in the place (the master its close is cut from), never the
+  // empty place a beat with no name in it would otherwise read as.
+  const wideAt = planned.findIndex(shot => shot.framing === 'full');
+  if (wideAt >= 0) planned[wideAt] = { ...planned[wideAt]!, cover: true };
   const taken = new Set([...shots.map(shot => shot.id), ...planned.map(shot => shot.id)]);
   let n = planned.length;
   const nextId = () => {

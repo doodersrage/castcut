@@ -6174,8 +6174,8 @@ test('Cover this moment: a one-shot moment gets its wide and a close, shown on i
     );
     return own.map(shot => `${shot.framing}|${shot.cover ? 'cover' : ''}|${shot.madeSceneId ?? ''}`).join(',');
   };
-  // The wide is the card's shot (its Scene kept); the close is new, to be made by Render the short.
-  await expect.poll(shots, { timeout: 15_000 }).toBe('full||cover-morning,head|cover|');
+  // The wide is the card's shot (its Scene kept), covered too (it shows her); the close is new.
+  await expect.poll(shots, { timeout: 15_000 }).toBe('full|cover|cover-morning,head|cover|');
   // After a reload too (the board edits that follow keep them: short-cover.test.ts).
   await page.reload();
   await dismissBlockingOverlays(page);

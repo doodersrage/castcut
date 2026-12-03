@@ -1067,3 +1067,70 @@ describe('animating kept takes on a server run (Short’s Animate the ticked mom
     }
   });
 });
+
+describe('a covered moment cut from its wide on a server run (Cover this moment)', () => {
+  const masterKept = {
+    takes: [{ id: 'wide-t', promptId: 'wide-t', imageUrl: '/wide.png', at: 1 }],
+    keptTakeId: 'wide-t',
+  };
+  const plan = (tool: ReturnType<typeof sceneTool>) => {
+    Object.assign(tool.scenes[0]!, masterKept);
+    tool.run.skipKept = true;
+    tool.run.auto = { keep: true, redo: 0, animate: false };
+    (tool.run as { masterCuts?: unknown }).masterCuts = { s2: { master: 's1', who: 'lead', shot: 'head' } };
+  };
+
+  it('its close is cut from the kept wide and kept, nothing rendered', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps, queued } = await harness(plan);
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      const asked: unknown[] = [];
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => undefined,
+        cutFromMaster: async (input: unknown) => {
+          asked.push(input);
+          return { imageUrl: '/api/comfyui/view?filename=cut.png&subfolder=&type=output' };
+        },
+      } as never);
+      assert.equal(run?.state, 'done');
+      assert.deepEqual(asked, [{ masterUrl: '/wide.png', cut: { who: 'lead', shot: 'head' } }]);
+      assert.equal(queued.length, 0, 'no still rendered');
+      const s2 = state.sceneTool.scenes!.find(entry => entry.id === 's2')!;
+      const kept = s2.takes.find(take => take.id === s2.keptTakeId);
+      assert.match(kept?.id ?? '', /^master-lead-head-/);
+      assert.match(kept?.imageUrl ?? '', /cut\.png/);
+      assert.deepEqual(Object.keys(run?.masterCuts ?? {}), []);
+      assert.ok(run?.log.some(entry => /cut from its wide/.test(entry.detail ?? '')));
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('a wide with no detail-pass settings: named, never cut soft — the shot is rendered on its own', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps, queued } = await harness(plan);
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => undefined,
+        cutFromMaster: async () => ({ noDetail: true, reason: 'no settings' }),
+      } as never);
+      assert.equal(run?.state, 'done');
+      assert.equal(queued.length, 1, 'rendered on its own');
+      assert.ok(
+        run?.log.some(entry => /not cut from its wide — its wide has no Qwen-Image 2\.1 settings/.test(entry.detail ?? ''))
+      );
+      const s2 = state.sceneTool.scenes!.find(entry => entry.id === 's2')!;
+      assert.ok(s2.keptTakeId && !s2.keptTakeId.startsWith('master-'));
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+});
