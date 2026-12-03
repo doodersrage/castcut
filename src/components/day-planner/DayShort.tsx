@@ -72,7 +72,6 @@ export function useDayShort(input: {
   // One room a scene (2026-11-11): asked for — it trades the pose map for the room.
   const [oneRoom, setOneRoom] = useState(false);
   /** The short and the board both changed the same moments since: which to go on with. */
-  const [choice, setChoice] = useState<{ note: string; render: boolean } | null>(null);
   /** The run Make the short just started here (ShortRun mounts on it). */
   const [startedHere, setStartedHere] = useState<string | null>(null);
   const link = normalizeDayShortLink(toolSettings.shortLink);
@@ -140,14 +139,13 @@ export function useDayShort(input: {
   };
   const cutPending =
     progress?.state === 'done' && storedRun?.auto?.cutWhenDone === true && Boolean(castId);
-  const go = (render: boolean, how: { fresh?: boolean; asIs?: boolean } = {}) => {
+  const go = (render: boolean) => {
     if (!castId) return;
     const result = saveDayAsShort({
       day: { ...toolSettings, slots, stills },
       castId,
       leadName: character?.name ?? '',
       ...(link ? { link } : {}),
-      ...how,
       // Make the short: an episode run over the moments with no still kept — the best take by
       // its checks, a redo when it misses one, then the cut (episode-autopilot.ts).
       ...(render
@@ -169,12 +167,7 @@ export function useDayShort(input: {
       setError(result.error);
       return;
     }
-    if ('choose' in result) {
-      setChoice({ note: result.choose, render });
-      return;
-    }
     setError(null);
-    setChoice(null);
     updateDay({ shortLink: result.link satisfies DayShortLink });
     if (result.runId) {
       // Its run renders here (ShortRun): started by ?start=, as on Scene.
@@ -231,7 +224,6 @@ export function useDayShort(input: {
     oneRoom,
     setOneRoom,
     shotCount,
-    choice,
     error,
     go,
     scenePath,
@@ -417,7 +409,7 @@ export function DayShortPanel({
   /** The short's outfit (a kit or photo set for every moment), or unset. */
   outfit?: { set: boolean; summary: string };
 }) {
-  const { linked, sync, progress, choice, error } = short;
+  const { linked, sync, progress, error } = short;
   const scriptId = short.link?.scriptId ?? '';
   const outfitSet = outfit?.set === true;
   const outfitSummary = outfit?.summary ?? '';
@@ -486,9 +478,7 @@ export function DayShortPanel({
         <p className="type-caption" data-testid="day-short-sync">
           <span className="font-medium">Its script: “{sync.scriptName}”</span>
           <span className="text-[var(--text-muted)]">
-            {sync.scenesOwn
-              ? ' — it and the board both changed the same moments, so the board’s changes there stay here.'
-              : ' — the board and its Scenes stay in step.'}
+            {' — the board and its Scenes stay in step.'}
           </span>
           {sync.cardless ? (
             <span
@@ -525,7 +515,7 @@ export function DayShortPanel({
           ) : null}
         </p>
       ) : null}
-      {linked && !choice ? (
+      {linked ? (
         <div className="flex flex-wrap items-center gap-x-3">
           <Button
             variant="link"
@@ -563,42 +553,6 @@ export function DayShortPanel({
           >
             Its next short →
           </a>
-          {sync.scenesOwn ? (
-            <Button
-              variant="link"
-              size="sm"
-              disabled={busy}
-              data-testid="day-short-copy-again"
-              onClick={() => short.go(false, { fresh: true })}
-            >
-              Copy again (a new script)
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
-      {choice ? (
-        <div className="flex flex-wrap items-center gap-x-3" data-testid="day-short-choice">
-          <span className="type-caption" role="status">
-            {choice.note}
-          </span>
-          <Button
-            variant="link"
-            size="sm"
-            disabled={busy}
-            data-testid="day-short-as-is"
-            onClick={() => short.go(choice.render, { asIs: true })}
-          >
-            Use it as it is
-          </Button>
-          <Button
-            variant="link"
-            size="sm"
-            disabled={busy}
-            data-testid="day-short-copy-again"
-            onClick={() => short.go(choice.render, { fresh: true })}
-          >
-            Copy again (a new script)
-          </Button>
         </div>
       ) : null}
       {error || sync.autoError ? (

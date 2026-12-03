@@ -5911,6 +5911,89 @@ test("an episode opened again from the Cast page leaves the current short's scri
   await expect.poll(script, { timeout: 10_000 }).toBe('true|false');
 });
 
+// Both changed the same moment (2026-12-03): the card's edit goes in — no "Use it as it is / Copy
+// again" to choose — and the script's other edits on Script stay.
+test("a moment changed on the board and on Script: the board's edit goes in, nothing to choose", async ({ page }) => {
+  const moment = (id: string, slotId: string, sceneId: string, location: string, beat: string, n: number) => ({
+    id,
+    castId: CAST,
+    name: location,
+    slot: { id: slotId, label: slotId, location, sceneHints: beat },
+    dayMood: 'everyday',
+    takes: [],
+    fromDaySlot: slotId,
+    fromScript: { scriptId: 'short-both', sceneId, shotId: `${sceneId}-moment` },
+    createdAt: n,
+    updatedAt: n,
+  });
+  // The board as the short last took it…
+  const synced = {
+    stillsCharacterId: CAST,
+    dayMood: 'everyday',
+    slots: [
+      { id: 'morning', label: 'Morning', location: 'small kitchen', sceneHints: 'making coffee' },
+      { id: 'night', label: 'Night', location: 'bedroom', sceneHints: 'reading in bed' },
+    ],
+    dayLength: 2,
+  } as DayToolCache;
+  // …then the night's beat changed on the board, and on Script (with the morning's too).
+  const board = {
+    ...synced,
+    slots: synced.slots!.map(slot => (slot.id === 'night' ? { ...slot, sceneHints: 'turns off the lamp' } : slot)),
+  } as DayToolCache;
+  await seedSettingsCacheOnNextLoad(
+    page,
+    {
+      shared: { activeCharacterId: CAST },
+      characters: cast,
+      tools: {
+        day: {
+          ...board,
+          shortLink: { castId: CAST, scriptId: 'short-both', fingerprint: dayShortFingerprint(synced), syncedAt: 1 },
+          shortLinkedFor: [CAST],
+        },
+        scene: {
+          isolateSubject: false,
+          scenes: [
+            moment('both-morning', 'morning', 'int-small-kitchen-morning', 'small kitchen', 'making coffee', 1),
+            moment('both-night', 'night', 'int-bedroom-night', 'bedroom', 'reading in bed', 1),
+          ],
+          scripts: [
+            {
+              id: 'short-both',
+              castId: CAST,
+              name: 'Both',
+              source:
+                'INT. SMALL KITCHEN - MORNING\n\nmaking coffee\n\nThe radio hums.\n\nINT. BEDROOM - NIGHT\n\nfalls asleep over her book\n',
+              castMap: { 'SCENE CAST': CAST },
+              shots: [
+                { id: 'int-small-kitchen-morning-moment', sceneId: 'int-small-kitchen-morning', purpose: 'action', framing: 'knees', who: [], seconds: 3, madeSceneId: 'both-morning' },
+                { id: 'int-bedroom-night-moment', sceneId: 'int-bedroom-night', purpose: 'action', framing: 'knees', who: [], seconds: 3, madeSceneId: 'both-night' },
+              ],
+              createdAt: 1,
+              updatedAt: 5,
+            },
+          ],
+        },
+      },
+    },
+    { once: true }
+  );
+  await openScriptPage(page);
+  await expect(page.getByTestId('script-open-short-both')).toBeVisible({ timeout: 60_000 });
+  await gotoStable(page, `/day?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  await expect(page.getByText('turns off the lamp').first()).toBeVisible({ timeout: 30_000 });
+  const source = async () => {
+    const scene = JSON.parse((await storedSceneTool(page)) || '{}') as { scripts?: Array<{ id: string; source: string }> };
+    const own = scene.scripts?.find(entry => entry.id === 'short-both')?.source ?? '';
+    return `${/turns off the lamp/.test(own)}|${/falls asleep/.test(own)}|${/The radio hums\./.test(own)}`;
+  };
+  await expect.poll(source, { timeout: 15_000 }).toBe('true|false|true');
+  await expect(page.getByTestId('day-short-sync')).toContainText('stay in step');
+  await expect(page.getByTestId('day-short-choice')).toHaveCount(0);
+});
+
 /** The stored Short board (tools.day), as the settings store keeps it. */
 async function storedDayTool(page: Page): Promise<string> {
   return page

@@ -82,18 +82,18 @@ silly / raunchy.
     you open it (once — a script you delete on Script isn't made back by opening Short).
 
     The script is the record: a moment changed on its Scene — a beat, a line, its time — is
-    changed on the board too when you open Short. (The script's own words edited on Script are
-    still Script's: the board stops writing until you choose, as below.)
+    changed on the board too when you open Short. Each moment's card owns three things in its
+    scene: the heading (place and time), the first action line (the beat) and the lead's line.
+    A card edit rewrites only those, and only what you changed on the card — everything else
+    written on Script (other lines, more action, other scenes) stays. If you change the same
+    one on Script and on the board, the board's edit goes in.
 
     A short has one script, and once made the two stay in step by themselves (_Its script: “…” — the
     board and its Scenes stay in step_): a take kept on a moment's Scene — by Render the short's run,
     or by hand — becomes that moment's still on the board (the one before stays as **Back to the
     last take**), and the board's edits (Suggest moments, One event, a beat, a template) go into the
     script's Scenes a moment later, each keeping its takes and kept take; a new moment gets a
-    Scene. The link reads **Its script →**. Once the script itself is changed on Scene (shots
-    planned, a line added), it is Scene's: the board's edits stay on the board, and **Copy again
-    (a new script)** starts a new one. Making the short then asks first: **Use it as it is** or
-    **Copy again**. In Cut, a short with its script is in once — through Short; the Scenes source
+    Scene. The link reads **Its script →**. In Cut, a short with its script is in once — through Short; the Scenes source
     leaves that script's Scenes out while Short is on. A Cast keeps 12 scripts besides the
     ones its Scenes use: a short's script never counts and is never dropped, so Short can always
     make another. Keeping a 13th plain script on Script asks first, naming the one it would remove

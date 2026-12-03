@@ -20,7 +20,6 @@ import {
 import {
   dayAsShort,
   dayShortFingerprint,
-  shortEditClashes,
   shortKeptTakeCachePatch,
   shortScenesUnedited,
 } from './day-as-short';
@@ -147,9 +146,12 @@ export function keepCardTakeOnShort(input: {
  * the Scene page's stores — the script (and its shots, the lead in Who's who) in the scripts'
  * own store, its Scenes beside the Cast's others (the open one stays open). The Day is not
  * changed. Made once, then kept up to date: a Day changed since is synced into the same script
- * (each moment's Scene keeps its takes) — unless the script was changed on Scene meanwhile, when
- * it is left as it is and said so. `fresh`: a new copy whatever the link says. Never drops
- * another script to make room (a Cast keeps 12), and never replaces a run on Scene.
+ * (each moment's Scene keeps its takes). Each moment's card owns its heading, beat and lead line:
+ * only what the card changed since its Scene last took it is written, the rest of the script
+ * kept as written on Script — and when both changed the same one, the card's (the later edit)
+ * goes in (2026-12-03; before, nothing was written until "Use it as it is" or "Copy again" was
+ * chosen). `fresh`: a new copy whatever the link says. A short's script never counts in the 12
+ * a Cast keeps, and this never replaces a run on Scene.
  */
 export function saveDayAsShort(input: {
   day: DayToolCache;
@@ -160,12 +162,7 @@ export function saveDayAsShort(input: {
   /** The Day's short so far (Short's settings). */
   link?: DayShortLink;
   fresh?: boolean;
-  /** The short was changed on Scene since: use it as it is (asked first — `choose`). */
-  asIs?: boolean;
-}):
-  | { scriptId: string; runId?: string; link: DayShortLink }
-  | { choose: string }
-  | { error: string } {
+}): { scriptId: string; runId?: string; link: DayShortLink } | { error: string } {
   const castId = input.castId.trim();
   // One run at a time on Scene: one going (or paused, or listed) is never replaced.
   const before = loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE);
@@ -189,37 +186,15 @@ export function saveDayAsShort(input: {
   const saved = scenesWithWorking(cache) ?? cache.scenes ?? [];
   let scenes = normalizeSavedScenes(saved);
   let scriptId: string;
-  const editedOnScene = linked ? linked.updatedAt > (input.link?.syncedAt ?? 0) : false;
   const boardChanged = fingerprint !== input.link?.fingerprint;
-  // Both changed (Step 5b-ii, 2026-11-09): the board's edits go in beside the script's — only
-  // what its cards changed, into their scenes — unless both changed the same thing of a moment
-  // (its place or time, its beat, its line): then nothing is written until it's chosen.
-  const clashes =
-    linked && editedOnScene && boardChanged
-      ? shortEditClashes({
-          day: input.day,
-          script: linked,
-          scenes: scenes.filter(scene => scene.fromScript?.scriptId === linked.id),
-          castId,
-          leadName: input.leadName,
-        })
-      : [];
-  if (linked && clashes.length && !input.asIs) {
-    const named = clashes.length > 3 ? `${clashes.slice(0, 3).join(', ')}…` : clashes.join(', ');
-    return {
-      choose: `“${linked.name}” and this board both changed ${named} since they last matched, so the board's changes there aren't in it.`,
-    };
-  }
-  let wrote = false;
-  if (linked && (!boardChanged || (editedOnScene && input.asIs))) {
-    // As it is: nothing new on the board, or the script kept as it is (chosen).
+  if (linked && !boardChanged) {
+    // As it is: nothing new on the board.
     scriptId = linked.id;
     // The board's edits its Scenes took at once (Step 5f part 3c) go too: they say what the
     // script says again.
     const back = shortScenesUnedited(scenes, linked.id);
     if (back) scenes = back.reduce<SavedScene[]>((all, scene) => upsertScene(all, scene), scenes);
   } else {
-    wrote = true;
     // A short's script is used by its Scenes: it never counts in the 12 a Cast keeps (nor goes).
     const short = dayAsShort({
       ...input,
@@ -297,9 +272,8 @@ export function saveDayAsShort(input: {
     link: {
       castId,
       scriptId,
-      // A short left as it is keeps the fingerprint it was made from (it is still behind the Day).
-      fingerprint: editedOnScene && !wrote ? (input.link?.fingerprint ?? '') : fingerprint,
-      syncedAt: editedOnScene && !wrote ? (input.link?.syncedAt ?? 0) : script.updatedAt,
+      fingerprint,
+      syncedAt: script.updatedAt,
     },
   };
 }
