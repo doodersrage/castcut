@@ -1,0 +1,841 @@
+'use client';
+
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { findingDecisionMap, subscribeFindingDecisions } from '@/lib/checks/finding-decisions';
+import {
+  coverageFindings,
+  coverageSubject,
+  sceneCoverage,
+  unsetPlaceShots,
+} from '@/lib/day/script-coverage';
+import { scriptNotes } from '@/lib/day/script-notes';
+import type { ContinuityFinding } from '@/lib/checks/findings';
+import { loadSettingsCache } from '@/lib/settings/cache';
+import { useNsfwGeneratorEnabled } from '@/hooks/useNsfwGeneratorEnabled';
+import {
+  nextEpisodeSeed,
+  readEpisodeWriteSeed,
+  type EpisodeWriteSeed,
+} from '@/lib/day/episode-writer';
+import { orphanedShots } from '@/lib/day/script-reimport';
+import { requestShotDraft, scriptMoodIsAdult } from '@/lib/day/script-shots-llm';
+import { RUN_MAX_ITEMS, shotsToPrepare, type SceneRun } from '@/lib/day/scene-run';
+import { autopilotRun, partsToConfirm, type EpisodeAutopilot } from '@/lib/day/episode-autopilot';
+import type { PlannedShot } from '@/lib/day/script-shots';
+import type { SavedScene, SceneScriptLink } from '@/lib/day/scenes';
+import {
+  draftShots,
+  shotSceneDraft,
+  shotsForScene,
+  withSceneShots,
+  type ShotSceneDraft,
+} from '@/lib/day/script-shots';
+import { confirmAction } from '@/components/ui/ConfirmDialog';
+import {
+  addScriptPatch,
+  createScript,
+  normalizeSavedScripts,
+  removeScriptPatch,
+  scriptArchiveFilename,
+  scriptArchiveText,
+  setScriptCastPatch,
+  setScriptShotsPatch,
+  SCRIPT_SOURCE_MAX,
+  scriptsForCast,
+  seriesSoFar,
+  type ScriptsCache,
+  scriptDroppedByAdding,
+} from '@/lib/day/scene-scripts';
+import { parseScript, type ParsedScript, type ScriptScene } from '@/lib/script/parse';
+import { resolveSpeakers, type ScriptCastMember } from '@/lib/day/script-cast';
+import { useLocations } from '@/components/location/useLocations';
+import type { SavedScript } from '@/lib/day/scene-scripts';
+import {
+  partDisplayName,
+  recurringScriptParts,
+  scriptPartExcerpt,
+} from '@/lib/day/script-new-cast';
+import {
+  createBlankCharacter,
+  getCharacter,
+  loadCharacters,
+  upsertCharacter,
+} from '@/lib/character/os';
+import { syncSharedIdentityToCast } from '@/lib/character/identity';
+import type { CharacterAppearanceFormDraft } from '@/lib/character/appearance';
+import { queueCastLookPlate } from '@/lib/cast/plate-queue';
+import { tryAttachPendingOutfitPlate } from '@/lib/look/outfit-plate';
+import { waitForGalleryPromptIds } from '@/lib/best-of-n/vision-queue';
+import { DEFAULT_FITTING_TOOL_CACHE, DEFAULT_SCENE_TOOL_CACHE } from '@/lib/play/settings';
+import { loadToolSettings, saveToolSettings } from '@/lib/settings/cache';
+import { withWriterEdits, writerEditsBetween } from '@/lib/day/writer-edits';
+
+import { NO_DECISIONS, decisionsSnapshot } from '@/components/day-planner/SceneScriptParts';
+
+export type SceneScriptsProps = {
+  /** Start a prepared run as given (the episode autopilot's, its settings on it). */
+  onStartRun?: (run: SceneRun, options?: { wideStills?: boolean }) => void;
+  /** Renders a new Cast member's plate (Make them Cast). */
+  sendComfyUi?: Parameters<typeof queueCastLookPlate>[0]['sendComfyUi'];
+  castId: string;
+  castName?: string;
+  /** The Cast, for matching speaking parts. */
+  cast: readonly ScriptCastMember[];
+  cache: ScriptsCache;
+  update: (patch: ScriptsCache) => void;
+  /** The Cast's Scenes (what each planned shot became). */
+  scenes: readonly SavedScene[];
+  /** Make a Scene from a shot and open it; `also` links the shot in the same write. */
+  makeScene: (
+    input: Pick<ShotSceneDraft, 'name' | 'slot' | 'partnerCharacterId'> & {
+      fromScript: SceneScriptLink;
+      mood?: string;
+    },
+    also: (sceneId: string) => ScriptsCache | null
+  ) => string | null;
+  openScene: (sceneId: string) => void;
+  /** Prepare a run over the script (M5 W3): its planned shots made into Scenes, nothing rendered. */
+  prepareRun?: (
+    script: SavedScript,
+    made: Array<{ shot: PlannedShot; draft: ShotSceneDraft }>,
+    onlySceneId?: string
+  ) => { created: number; run: SceneRun } | null;
+  /** The LLM settings a request carries (Draft with the LLM); unset: that button is not shown. */
+  llmBody?: Record<string, unknown>;
+};
+
+/**
+ * The Script section's state: what SceneScripts and its reading part read, worked out from its
+ * props (split out of SceneScripts.tsx, which was 1,550 lines; no behaviour change: the same hooks
+ * in the same order).
+ */
+export function useSceneScriptsState(props: SceneScriptsProps) {
+  const {
+    castId,
+    castName,
+    cast,
+    cache,
+    update,
+    scenes,
+    makeScene,
+    openScene,
+    prepareRun,
+    llmBody,
+    sendComfyUi,
+    onStartRun,
+  } = props;
+  // The store hands them over clean: only their per-Cast cap is applied here (M6 V7).
+  const scripts = useMemo(
+    () =>
+      scriptsForCast(
+        normalizeSavedScripts(cache.scripts, undefined, new Set<unknown>(cache.scripts)),
+        castId
+      ),
+    [cache.scripts, castId]
+  );
+  // Each script's line (2026-11-12): two "Slyne’s day" read the same with names alone.
+  const scriptMeta = useMemo(() => {
+    const out = new Map<string, string>();
+    for (const script of scripts) {
+      const sceneCount = parseScript(script.source).scenes.length;
+      const shotCount = script.shots?.length ?? 0;
+      const kept = scenes.filter(
+        scene => scene.fromScript?.scriptId === script.id && scene.keptTakeId
+      ).length;
+      const when = new Date(script.updatedAt || script.createdAt).toLocaleDateString(undefined, {
+        dateStyle: 'medium',
+      });
+      out.set(
+        script.id,
+        [
+          `${sceneCount} scene${sceneCount === 1 ? '' : 's'}`,
+          shotCount ? `${shotCount} shot${shotCount === 1 ? '' : 's'}` : '',
+          kept ? `${kept} kept` : '',
+          when,
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      );
+    }
+    return out;
+  }, [scenes, scripts]);
+  // /script?script=<id> opens that script (Film Director's next actions, M5 W2).
+  const locations = useLocations();
+  const [openId, setOpenId] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const id = new URLSearchParams(window.location.search).get('script')?.trim() || null;
+    // ?script=import is Short's Import a script… (the import box below), not a script's id.
+    return id === 'import' ? null : id;
+  });
+  const [draft, setDraft] = useState<string | null>(null);
+  // What the writer handed to the box, as it wrote it: what you change before keeping it is
+  // kept for the writer to learn from (writer-edits.ts).
+  const writtenRef = useRef<{ text: string; tone?: string } | null>(null);
+  // A box closed, or another script put in it, isn't the writer's any more.
+  useEffect(() => {
+    if (draft === null) writtenRef.current = null;
+  }, [draft]);
+  /** The mood of a short written from Short, kept with its script (its Scenes made in it). */
+  const [draftMoodAsked, setDraftMood] = useState<string | null>(null);
+  /** A written episode's summary and the script it follows (the series), kept with it. */
+  const [draftSeries, setDraftSeries] = useState<{ summary?: string; follows?: string } | null>(
+    null
+  );
+  // An adult mood (Intimate) is kept only where the server allows adult content.
+  const adultAllowed = useNsfwGeneratorEnabled();
+  const moodKept = (mood: string | null | undefined) =>
+    mood && (adultAllowed || !['intimate', 'raunchy'].includes(mood.toLowerCase())) ? mood : null;
+  const draftMood = moodKept(draftMoodAsked);
+  const [writingEpisode, setWritingEpisode] = useState(false);
+  /** The Script section unfolded (it is under the Scene page's More) and brought into view. */
+  const revealScripts = () => {
+    const section = document.querySelector<HTMLElement>('[data-testid="scene-scripts"]');
+    const fold = section?.closest('details');
+    if (fold) fold.open = true;
+    window.setTimeout(() => section?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 50);
+  };
+  // A short from Day (?write=short&premise=…&scenes=…): the writer opens on it, once.
+  const [writeSeed, setWriteSeed] = useState<EpisodeWriteSeed | null>(null);
+  /** A new writer for each seed (its fields start from it). */
+  const [writeSeedKey, setWriteSeedKey] = useState(0);
+  const scriptsRef = useRef(cache.scripts);
+  useEffect(() => {
+    scriptsRef.current = cache.scripts;
+  });
+  /** Write the next one: the writer seeded to go on from this script (nextEpisodeSeed). */
+  const writeNext = (script: SavedScript) => {
+    setWriteSeed(
+      nextEpisodeSeed({
+        ...script,
+        scenes: parseScript(script.source).scenes,
+        // The series so far, this one last: the next episode follows on from all of it.
+        series: seriesSoFar(script, scriptsRef.current ?? []),
+      })
+    );
+    setWriteSeedKey(key => key + 1);
+    setWritingEpisode(true);
+  };
+  // Or Short's Import a script… (?script=import): the import box opens, once.
+  useEffect(() => {
+    const asked = () => {
+      const params = new URLSearchParams(window.location.search);
+      return {
+        seed: readEpisodeWriteSeed(window.location.search, { adult: true }),
+        importing: params.get('script') === 'import',
+        // Short's "Its next short →": ?script=<id>&write=next.
+        next: params.get('write') === 'next' ? params.get('script')?.trim() || '' : '',
+      };
+    };
+    const first = asked();
+    if (!first.seed && !first.importing && !first.next) return;
+    const timer = window.setTimeout(() => {
+      const { seed, importing, next } = asked();
+      if (!seed && !importing && !next) return;
+      // Off the URL, so a reload doesn't open it again (in the timer: Strict Mode runs this twice).
+      const url = new URL(window.location.href);
+      for (const key of ['write', 'premise', 'scenes', 'tone', 'mood', 'script'])
+        url.searchParams.delete(key);
+      window.history.replaceState(window.history.state, '', url);
+      const following = next ? scriptsRef.current?.find(entry => entry.id === next) : undefined;
+      if (following) {
+        writeNext(following);
+      } else if (seed) {
+        setWriteSeed(seed);
+        setWriteSeedKey(key => key + 1);
+        setWritingEpisode(true);
+      } else if (importing) {
+        setDraft(current => current ?? '');
+        revealScripts();
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+  const [error, setError] = useState<string | null>(null);
+  const [reimporting, setReimporting] = useState(false);
+  /** A new version written by "Fix with the LLM", for the review to show (script-notes.ts). */
+  const [reimportText, setReimportText] = useState<string | undefined>(undefined);
+  const [fixingNote, setFixingNote] = useState<string | null>(null);
+  const [fixError, setFixError] = useState<string | null>(null);
+  // The script as it was before the last new version went in, and the version that replaced it:
+  // Undo is offered until the script changes again.
+  const [reimportUndo, setReimportUndo] = useState<{
+    before: SavedScript;
+    applied: SavedScript;
+  } | null>(null);
+  const [prepareNote, setPrepareNote] = useState<string | null>(null);
+  const [casting, setCasting] = useState<string | null>(null);
+  /** Said after Archive or bringing an archived script back (no script need be open). */
+  const [shelfNote, setShelfNote] = useState<string | null>(null);
+  /** Where the episode autopilot is (null: not running). */
+  const [autopilotNote, setAutopilotNote] = useState<string | null>(null);
+  // M9 T3: the open script as a storyboard instead of its reading.
+  const [board, setBoard] = useState(false);
+  const open = scripts.find(script => script.id === openId) ?? null;
+  const openParsed = useMemo(() => (open ? parseScript(open.source) : null), [open]);
+  const draftParsed = useMemo(() => (draft?.trim() ? parseScript(draft) : null), [draft]);
+  const madeSceneIds = useMemo(() => new Set(scenes.map(scene => scene.id)), [scenes]);
+  const orphans = useMemo(
+    () => (open && openParsed ? orphanedShots(open.shots, openParsed) : []),
+    [open, openParsed]
+  );
+  // Coverage (S5): how far each planned scene has got, and what looks missing.
+  const decisions = useSyncExternalStore(
+    subscribeFindingDecisions,
+    decisionsSnapshot,
+    () => NO_DECISIONS
+  );
+  const coverage = useMemo(() => {
+    if (!open || !openParsed) return null;
+    const cut = loadSettingsCache().tools.cut;
+    const decided = findingDecisionMap(decisions);
+    const unsetPlaces = unsetPlaceShots({
+      scenes: openParsed.scenes,
+      shots: open.shots ?? [],
+      placeMap: open.placeMap,
+      locations,
+    });
+    const byScene = new Map(
+      openParsed.scenes.map((scene, at) => {
+        const shots = shotsForScene(open.shots, scene.id);
+        const counts = sceneCoverage(shots, scenes, cut);
+        // Script notes (what can't be filmed, by rule) from the words; coverage once it has shots.
+        const findings = [
+          ...scriptNotes({ scriptId: open.id, scene, earlier: openParsed.scenes.slice(0, at) }),
+          ...coverageFindings({
+            scriptId: open.id,
+            scene,
+            shots,
+            coverage: counts,
+            unsetPlaces,
+          }),
+        ].map(finding => ({ finding, decision: decided.get(finding.id) }));
+        return [scene.id, { counts, findings }] as const;
+      })
+    );
+    const all = [...byScene.values()];
+    const planned = all.filter(entry => entry.counts.planned).length;
+    const sum = (key: 'made' | 'kept' | 'inCut') =>
+      all.reduce((total, entry) => total + entry.counts[key], 0);
+    const open_ = all.reduce(
+      (total, entry) => total + entry.findings.filter(item => !item.decision).length,
+      0
+    );
+    const total = [
+      `${planned} of ${all.length} scene${all.length === 1 ? '' : 's'} planned`,
+      `${sum('made')} shot${sum('made') === 1 ? '' : 's'} made`,
+      `${sum('kept')} kept`,
+      `${sum('inCut')} in the Cut`,
+      open_ ? `${open_} to look at` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    return { byScene, total };
+  }, [decisions, locations, open, openParsed, scenes]);
+
+  /**
+   * Room for one more script, or the one keeping another would drop (the newest 12 per Cast are
+   * kept): asked first, never dropped quietly.
+   */
+  const roomForScript = async (): Promise<boolean> => {
+    const dropped = scriptDroppedByAdding(cache.scripts, castId);
+    if (!dropped) return true;
+    return confirmAction({
+      title: `Keep a 13th script for ${castName ?? 'this Cast'}?`,
+      body: `A Cast keeps 12 scripts. Keeping this one drops the one changed longest ago: “${dropped.name}” (its Scenes stay). Archive one first (saved as a file, brought back any time) to keep them all.`,
+      confirmLabel: `Keep it and drop “${dropped.name.slice(0, 30)}”`,
+    });
+  };
+
+  const keep = async () => {
+    if (!draft) return;
+    if (!(await roomForScript())) return;
+    const script = createScript({
+      castId,
+      source: draft,
+      mood: draftMood,
+      // A written episode's summary and series link (kept only with the text it was written as).
+      ...(draftSeries ?? {}),
+    });
+    if (!script) {
+      setError(
+        draft.length > SCRIPT_SOURCE_MAX
+          ? `That script is too long to keep (${draft.length.toLocaleString()} characters; at most ${SCRIPT_SOURCE_MAX.toLocaleString()}).`
+          : 'Paste or upload a script first.'
+      );
+      return;
+    }
+    update(addScriptPatch(cache, script));
+    // The scenes of the writer's you rewrote: it writes more like them next time.
+    const written = writtenRef.current;
+    writtenRef.current = null;
+    const edits = written
+      ? writerEditsBetween({ written: written.text, kept: draft, tone: written.tone })
+      : [];
+    if (edits.length) {
+      saveToolSettings('scene', {
+        writerEdits: withWriterEdits(
+          loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE).writerEdits,
+          edits
+        ),
+      });
+      setShelfNote(
+        `Your changes to ${edits.length === 1 ? 'a scene' : `${edits.length} scenes`} are kept for the writer: it writes more like them next time.`
+      );
+    }
+    setDraft(null);
+    setDraftMood(null);
+    setError(null);
+    setOpenId(script.id);
+  };
+
+  const remove = async () => {
+    if (!open) return;
+    const ok = await confirmAction({
+      title: `Delete the script “${open.name}”?`,
+      body: 'Scenes already made from it stay. The script text goes.',
+      confirmLabel: 'Delete script',
+      tone: 'danger',
+    });
+    if (!ok) return;
+    update(removeScriptPatch(cache, open.id));
+    setOpenId(null);
+  };
+
+  /**
+   * Archive: the whole script saved as a file (scene-scripts.ts) and its place freed — a Cast
+   * keeps 12. Its Scenes stay; Import a script with the file brings it back, linked to them.
+   */
+  const archive = () => {
+    if (!open) return;
+    const blob = new Blob([scriptArchiveText(open)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = scriptArchiveFilename(open);
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    update(removeScriptPatch(cache, open.id));
+    setOpenId(null);
+    setShelfNote(
+      `“${open.name}” is archived to ${scriptArchiveFilename(open)} — its Scenes stay. Import a script with that file brings it back.`
+    );
+  };
+
+  /** An archived script's file, brought back (asked first at 12 scripts), and opened. */
+  const restore = async (script: SavedScript) => {
+    const known = cache.scripts?.some(entry => entry.id === script.id);
+    if (!known && !(await roomForScript())) return;
+    update(addScriptPatch(cache, script));
+    setDraft(null);
+    setError(null);
+    setOpenId(script.id);
+    setShelfNote(`“${script.name}” is back, with its shots and Scenes.`);
+  };
+
+  /** "Make it a Scene" from a planned shot — the shot list's and the storyboard's (M9 T3). */
+  const makeFromShot = (
+    scene: ScriptScene,
+    sceneIndex: number,
+    shot: PlannedShot,
+    shotIndex: number
+  ) => {
+    if (!open) return;
+    const sceneShots = shotsForScene(open.shots, scene.id);
+    const draft = shotSceneDraft({
+      shot,
+      scene,
+      sceneIndex,
+      shotIndex,
+      castId,
+      cast,
+      castMap: open.castMap,
+      placeMap: open.placeMap,
+      locations,
+      ...(openParsed ? { places: openParsed.scenes.map(entry => entry.place) } : {}),
+    });
+    makeScene(
+      {
+        ...draft,
+        fromScript: { scriptId: open.id, sceneId: scene.id, shotId: shot.id },
+        ...(open.mood ? { mood: open.mood } : {}),
+      },
+      sceneId =>
+        setScriptShotsPatch(
+          cache,
+          open.id,
+          withSceneShots(
+            open.shots,
+            scene.id,
+            sceneShots.map(entry =>
+              entry.id === shot.id ? { ...entry, madeSceneId: sceneId } : entry
+            )
+          )
+        )
+    );
+  };
+
+  /**
+   * Make recurring parts Cast members (script-new-cast.ts): each cast by the LLM from their lines,
+   * created, their plate queued, and the part pointed at them — one after another, the mapping
+   * built on the last one's (not the render's stale store).
+   */
+  const makeCast = async (
+    speakers: string[],
+    /** The script to cast for (the autopilot's, just kept): the open one when not said. */
+    on?: { script: SavedScript; parsed: ParsedScript; cache: ScriptsCache }
+  ): Promise<ScriptsCache> => {
+    const script = on?.script ?? open;
+    const parsed = on?.parsed ?? openParsed;
+    let current = on?.cache ?? cache;
+    if (!script || !parsed || !llmBody) return current;
+    const made: string[] = [];
+    const missed: string[] = [];
+    const noPlate: string[] = [];
+    for (const speaker of speakers) {
+      const name = partDisplayName(speaker);
+      setCasting(`Casting ${name}…`);
+      try {
+        const response = await fetch('/api/script-episode', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({
+            ...llmBody,
+            step: 'part',
+            speaker,
+            excerpt: scriptPartExcerpt(parsed, speaker),
+            title: parsed.title.title ?? script.name,
+          }),
+        });
+        const data = (await response.json().catch(() => ({}))) as {
+          draft?: CharacterAppearanceFormDraft;
+        };
+        if (!response.ok || !data.draft) throw new Error('not cast');
+        const record = createBlankCharacter(name, data.draft);
+        upsertCharacter(record);
+        const patch = setScriptCastPatch(current, script.id, speaker, record.id);
+        if (patch) {
+          current = { ...current, ...patch };
+          update(patch);
+        }
+        // One plate at a time: the plate render keeps one pending still (Outfit's), so each is
+        // waited for and attached to its own Cast member before the next is queued.
+        if (sendComfyUi) {
+          setCasting(`Rendering ${name}’s plate (${made.length + 1} of ${speakers.length})…`);
+          const queued = await queueCastLookPlate({ characterId: record.id, sendComfyUi }).catch(
+            () => null
+          );
+          // The plate render makes its Cast the app's active one (its identity on the job): the
+          // lead goes back at once, or the page — and the next render — would be theirs.
+          const lead = getCharacter(castId);
+          if (lead) syncSharedIdentityToCast(lead);
+          const pending = loadToolSettings(
+            'fitting',
+            DEFAULT_FITTING_TOOL_CACHE
+          ).pendingOutfitPlatePromptId?.trim();
+          if (queued?.result === 'queued' && pending) {
+            await waitForGalleryPromptIds([pending], { timeoutMs: 10 * 60_000, pollMs: 3000 });
+            // The lead keeps Outfit's own plate; only the new member's record takes this one.
+            tryAttachPendingOutfitPlate(castId);
+          } else {
+            noPlate.push(name);
+          }
+        }
+        made.push(name);
+      } catch {
+        missed.push(name);
+      }
+    }
+    setCasting(null);
+    setPrepareNote(
+      [
+        made.length ? `Cast now: ${made.join(', ')}.` : '',
+        noPlate.length
+          ? `No plate yet for ${noPlate.join(', ')} — make it on their Cast page (Looks).`
+          : '',
+        missed.length ? `Not cast (try again): ${missed.join(', ')}.` : '',
+      ]
+        .filter(Boolean)
+        .join(' ')
+    );
+    return current;
+  };
+
+  /**
+   * The episode autopilot (episode-autopilot.ts): a written episode to a running episode run —
+   * keep the script, confirm Who's who, make the recurring parts Cast, draft every scene's shots,
+   * prepare the run and start it with the episode settings. Each step builds on the last one's
+   * store (not this render's).
+   */
+  const runAutopilot = async (
+    source: string,
+    pilot: EpisodeAutopilot,
+    kept?: { summary?: string; follows?: string }
+  ) => {
+    if (!(await roomForScript())) {
+      setDraft(source);
+      writtenRef.current = { text: source, ...(writeSeed?.tone ? { tone: writeSeed.tone } : {}) };
+      setDraftMood(writeSeed?.mood ?? null);
+      return;
+    }
+    const script = createScript({
+      castId,
+      source,
+      mood: moodKept(writeSeed?.mood),
+      ...(kept ?? {}),
+    });
+    if (!script) {
+      setError('The episode could not be kept as a script (too long?).');
+      return;
+    }
+    let current: ScriptsCache = { ...cache, ...addScriptPatch(cache, script) };
+    update(addScriptPatch(cache, script));
+    setDraft(null);
+    setError(null);
+    setOpenId(script.id);
+    const apply = (patch: ScriptsCache | null) => {
+      if (!patch) return;
+      current = { ...current, ...patch };
+      update(patch);
+    };
+    const now = () => current.scripts?.find(entry => entry.id === script.id) ?? script;
+    const parsed = parseScript(script.source);
+    const speakers = () =>
+      resolveSpeakers(
+        parsed.scenes.flatMap(scene => scene.speakers),
+        loadCharacters().map(member => ({ id: member.id, name: member.name })),
+        now().castMap
+      );
+    try {
+      setAutopilotNote('Who’s who…');
+      for (const part of partsToConfirm(speakers())) {
+        apply(setScriptCastPatch(current, script.id, part.speaker, part.castId));
+      }
+      const recurring = recurringScriptParts(parsed, speakers());
+      if (pilot.makeCast && recurring.length) {
+        setAutopilotNote(
+          `Casting ${recurring.length} recurring part${recurring.length === 1 ? '' : 's'}…`
+        );
+        current = await makeCast(
+          recurring.map(part => part.speaker),
+          { script: now(), parsed, cache: current }
+        );
+      }
+      for (const [index, scene] of parsed.scenes.entries()) {
+        setAutopilotNote(`Planning the shots: scene ${index + 1} of ${parsed.scenes.length}…`);
+        let shots: PlannedShot[] = [];
+        if (llmBody)
+          shots = await requestShotDraft(scene, llmBody, {
+            adult: adultAllowed && scriptMoodIsAdult(now().mood),
+          }).catch(() => []);
+        if (!shots.length) shots = draftShots(scene);
+        apply(
+          setScriptShotsPatch(current, script.id, withSceneShots(now().shots, scene.id, shots))
+        );
+      }
+      setAutopilotNote('Making the Scenes…');
+      const result = prepareFor(now(), parsed);
+      if (!result?.run) throw new Error('the run could not be prepared');
+      const started = autopilotRun(result.run, pilot);
+      onStartRun?.(started, { wideStills: pilot.wideStills !== false });
+      setAutopilotNote(
+        `Running: ${started.items.length} shots, one at a time${pilot.cutWhenDone ? ' — then the cut' : ''}. Keep this page open.`
+      );
+    } catch (error) {
+      setAutopilotNote(
+        `The autopilot stopped: ${error instanceof Error ? error.message : 'something went wrong'} — go on by hand from here.`
+      );
+    }
+  };
+
+  /** Make the script's (or one scene's) planned shots into Scenes and list the run. */
+  /**
+   * A script note fixed by the LLM (script-notes.ts): its scene rewritten as little as the note
+   * needs, put back in the script, and shown as a new version to review (Reimport) — nothing is
+   * replaced until you apply it there.
+   */
+  const fixNote = async (finding: ContinuityFinding) => {
+    if (!open || !openParsed || !llmBody || fixingNote) return;
+    const scene = openParsed.scenes.find(
+      entry => coverageSubject(open.id, entry.id) === finding.subject
+    );
+    if (!scene) return;
+    setFixingNote(finding.id);
+    setFixError(null);
+    try {
+      const lines = open.source.split('\n');
+      const response = await fetch('/api/script-episode', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          ...llmBody,
+          step: 'revise',
+          lead: castName ?? 'the lead',
+          cast: cast.map(member => ({
+            name: member.name,
+            ...(member.sex ? { sex: member.sex } : {}),
+          })),
+          ...(open.mood && scriptMoodIsAdult(open.mood) && adultAllowed ? { adult: true } : {}),
+          scene: lines.slice(scene.from - 1, scene.to).join('\n'),
+          notes: [`${finding.evidence} — ${finding.suggestion}`],
+        }),
+      });
+      const data = (await response.json().catch(() => ({}))) as { text?: string; error?: string };
+      if (!response.ok || !data.text) throw new Error(data.error ?? 'not rewritten');
+      const next = [
+        ...lines.slice(0, scene.from - 1),
+        ...data.text.trimEnd().split('\n'),
+        '',
+        ...lines.slice(scene.to),
+      ].join('\n');
+      setReimportText(next);
+      setReimporting(true);
+    } catch (error) {
+      setFixError(
+        `Not fixed: ${error instanceof Error ? error.message : 'the LLM did not answer'} — try again.`
+      );
+    } finally {
+      setFixingNote(null);
+    }
+  };
+
+  const prepare = (onlySceneId?: string) => {
+    if (open && openParsed) prepareFor(open, openParsed, onlySceneId);
+  };
+
+  const prepareFor = (script: SavedScript, parsed: ParsedScript, onlySceneId?: string) => {
+    if (!prepareRun) return null;
+    const open = script;
+    // The Cast as it is now: members made since the page drew (Make … Cast) included.
+    const castNow: ScriptCastMember[] = loadCharacters().map(member => ({
+      id: member.id,
+      name: member.name,
+      ...(member.traits?.sex ? { sex: member.traits.sex } : {}),
+    }));
+    const { fit, overLimit } = shotsToPrepare(open, scenes, onlySceneId);
+    const made = fit.flatMap(shot => {
+      const sceneIndex = parsed.scenes.findIndex(scene => scene.id === shot.sceneId);
+      const scene = parsed.scenes[sceneIndex];
+      if (!scene) return [];
+      const shotIndex = shotsForScene(open.shots, scene.id).findIndex(
+        entry => entry.id === shot.id
+      );
+      return [
+        {
+          shot,
+          draft: shotSceneDraft({
+            shot,
+            scene,
+            sceneIndex,
+            shotIndex,
+            castId,
+            cast: castNow,
+            castMap: open.castMap,
+            placeMap: open.placeMap,
+            places: parsed.scenes.map(entry => entry.place),
+            locations,
+          }),
+        },
+      ];
+    });
+    const result = prepareRun(open, made, onlySceneId);
+    setPrepareNote(
+      result
+        ? [
+            result.created
+              ? `${result.created} planned shot${result.created === 1 ? '' : 's'} made into Scenes`
+              : 'Every planned shot is a Scene already',
+            overLimit ? `${overLimit} not made: a run takes at most ${RUN_MAX_ITEMS} Scenes` : '',
+            'the run is listed below — nothing renders until you start it',
+          ]
+            .filter(Boolean)
+            .join(' · ')
+        : null
+    );
+    return result;
+  };
+
+  return {
+    castId,
+    castName,
+    cast,
+    cache,
+    update,
+    scenes,
+    makeScene,
+    openScene,
+    prepareRun,
+    llmBody,
+    sendComfyUi,
+    onStartRun,
+    scripts,
+    scriptMeta,
+    locations,
+    openId,
+    setOpenId,
+    draft,
+    setDraft,
+    writtenRef,
+    draftMoodAsked,
+    setDraftMood,
+    draftSeries,
+    setDraftSeries,
+    adultAllowed,
+    moodKept,
+    draftMood,
+    writingEpisode,
+    setWritingEpisode,
+    revealScripts,
+    writeSeed,
+    setWriteSeed,
+    writeSeedKey,
+    setWriteSeedKey,
+    scriptsRef,
+    writeNext,
+    error,
+    setError,
+    reimporting,
+    setReimporting,
+    reimportText,
+    setReimportText,
+    fixingNote,
+    setFixingNote,
+    fixError,
+    setFixError,
+    reimportUndo,
+    setReimportUndo,
+    prepareNote,
+    setPrepareNote,
+    casting,
+    setCasting,
+    shelfNote,
+    setShelfNote,
+    autopilotNote,
+    setAutopilotNote,
+    board,
+    setBoard,
+    open,
+    openParsed,
+    draftParsed,
+    madeSceneIds,
+    orphans,
+    decisions,
+    coverage,
+    roomForScript,
+    keep,
+    remove,
+    archive,
+    restore,
+    makeFromShot,
+    makeCast,
+    runAutopilot,
+    fixNote,
+    prepare,
+    prepareFor,
+  };
+}
+
+export type SceneScriptsState = ReturnType<typeof useSceneScriptsState>;

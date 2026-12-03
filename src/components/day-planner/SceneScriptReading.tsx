@@ -1,0 +1,345 @@
+'use client';
+
+import { decideFinding, undecideFinding } from '@/lib/checks/finding-decisions';
+import { coverageSummary } from '@/lib/day/script-coverage';
+import type { ContinuityFinding } from '@/lib/checks/findings';
+import SceneScriptReimport from '@/components/day-planner/SceneScriptReimport';
+import SceneScriptShots from '@/components/day-planner/SceneScriptShots';
+import ScriptStoryboard from '@/components/day-planner/ScriptStoryboard';
+import { storyboard } from '@/lib/day/storyboard';
+import { requestShotDraft, scriptMoodIsAdult } from '@/lib/day/script-shots-llm';
+import { shotsForScene, withSceneShots } from '@/lib/day/script-shots';
+import { Button, ButtonLink } from '@/components/ui/Button';
+import {
+  renameScriptPatch,
+  setScriptCastPatch,
+  setScriptPlacePatch,
+  setScriptShotsPatch,
+} from '@/lib/day/scene-scripts';
+
+import { NamesAndPlaces, Reading } from '@/components/day-planner/SceneScriptParts';
+import type { SceneScriptsState } from '@/components/day-planner/useSceneScriptsState';
+
+/**
+ * The open script, read scene by scene: its name, its scenes and their shots, the writer's tools
+ * (split out of SceneScripts.tsx; no behaviour change).
+ */
+export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
+  const {
+    cast,
+    cache,
+    update,
+    scenes,
+    openScene,
+    prepareRun,
+    llmBody,
+    locations,
+    adultAllowed,
+    writeNext,
+    reimporting,
+    setReimporting,
+    reimportText,
+    setReimportText,
+    fixingNote,
+    fixError,
+    reimportUndo,
+    setReimportUndo,
+    prepareNote,
+    casting,
+    autopilotNote,
+    board,
+    setBoard,
+    open,
+    openParsed,
+    madeSceneIds,
+    orphans,
+    coverage,
+    remove,
+    archive,
+    makeFromShot,
+    makeCast,
+    fixNote,
+    prepare,
+  } = s;
+  return (
+    <>
+      {open && openParsed ? (
+        <div className="mt-3 space-y-2" data-testid="script-reading">
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              aria-label="Script name"
+              className="min-w-[12rem] flex-1 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-base)] px-2 py-1 text-sm"
+              defaultValue={open.name}
+              key={open.id}
+              data-testid="script-name"
+              onBlur={event => {
+                const patch = renameScriptPatch(cache, open.id, event.target.value);
+                if (patch) update(patch);
+              }}
+            />
+            <Button
+              size="sm"
+              variant={board ? 'secondary' : 'ghost'}
+              aria-pressed={board}
+              data-testid="script-board-toggle"
+              title="See its planned shots as a board — each with its kept take, or a card"
+              onClick={() => setBoard(value => !value)}
+            >
+              {board ? 'Script' : 'Storyboard'}
+            </Button>
+            {board && open.shots?.length ? (
+              <ButtonLink
+                size="sm"
+                variant="ghost"
+                href={`/cut?from=script&script=${encodeURIComponent(open.id)}`}
+                data-testid="script-animatic"
+              >
+                Cut it as an animatic →
+              </ButtonLink>
+            ) : null}
+            {prepareRun ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={!open.shots?.length}
+                title="Make its planned shots into Scenes and list what a run would render — nothing renders yet"
+                data-testid="script-prepare-run"
+                onClick={() => prepare()}
+              >
+                Prepare a run…
+              </Button>
+            ) : null}
+            <Button
+              size="sm"
+              variant={reimporting ? 'secondary' : 'ghost'}
+              aria-pressed={reimporting}
+              data-testid="script-reimport-open"
+              onClick={() => setReimporting(!reimporting)}
+            >
+              Import a new version
+            </Button>
+            {llmBody ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                data-testid="script-write-next"
+                title="Write an episode that goes on from this one — how it ended, as many scenes, its mood"
+                onClick={() => writeNext(open)}
+              >
+                Write the next one…
+              </Button>
+            ) : null}
+            <Button
+              size="sm"
+              variant="ghost"
+              data-testid="script-archive"
+              title="Save it as a file and free its place (a Cast keeps 12) — its Scenes stay; Import a script brings it back"
+              onClick={archive}
+            >
+              Archive
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              data-testid="script-delete"
+              onClick={() => void remove()}
+            >
+              Delete
+            </Button>
+          </div>
+          <NamesAndPlaces
+            script={open}
+            parsed={openParsed}
+            cast={cast}
+            locations={locations}
+            onCast={(speaker, member) => {
+              const patch = setScriptCastPatch(cache, open.id, speaker, member);
+              if (patch) update(patch);
+            }}
+            onPlace={(place, choice) => {
+              const patch = setScriptPlacePatch(cache, open.id, place, choice);
+              if (patch) update(patch);
+            }}
+            casting={casting}
+            {...(llmBody ? { onMakeCast: speakers => void makeCast(speakers) } : {})}
+          />
+          {autopilotNote ? (
+            <p className="type-caption font-medium" role="status" data-testid="script-autopilot">
+              {autopilotNote}
+            </p>
+          ) : null}
+          {prepareNote ? (
+            <p className="type-caption" data-testid="script-prepare-note">
+              {prepareNote}
+            </p>
+          ) : null}
+          {fixError ? (
+            <p
+              className="type-caption text-[var(--tint-warning-text,var(--accent-text))]"
+              role="status"
+              data-testid="script-fix-error"
+            >
+              {fixError}
+            </p>
+          ) : null}
+          {reimporting ? (
+            <SceneScriptReimport
+              key={reimportText ?? 'by-hand'}
+              initialText={reimportText}
+              script={open}
+              parsed={openParsed}
+              madeSceneIds={madeSceneIds}
+              onClose={() => {
+                setReimporting(false);
+                setReimportText(undefined);
+              }}
+              onApply={next => {
+                setReimportUndo({ before: open, applied: next });
+                update({
+                  scripts: (cache.scripts ?? []).map(script =>
+                    script.id === next.id ? next : script
+                  ),
+                });
+                setReimporting(false);
+                setReimportText(undefined);
+              }}
+            />
+          ) : null}
+          {reimportUndo &&
+          reimportUndo.applied.id === open.id &&
+          reimportUndo.applied.updatedAt === open.updatedAt ? (
+            <p
+              className="type-caption flex flex-wrap items-center gap-2"
+              data-testid="script-reimport-done"
+            >
+              The new version is in.
+              <Button
+                size="sm"
+                variant="ghost"
+                data-testid="script-reimport-undo"
+                onClick={() => {
+                  const restored = { ...reimportUndo.before, updatedAt: Date.now() };
+                  update({
+                    scripts: (cache.scripts ?? []).map(script =>
+                      script.id === restored.id ? restored : script
+                    ),
+                  });
+                  setReimportUndo(null);
+                }}
+              >
+                Undo — back to the version before
+              </Button>
+            </p>
+          ) : null}
+          {orphans.length ? (
+            <div className="space-y-1" data-testid="script-orphans">
+              <p className="type-caption font-medium">Shots from scenes no longer in the script</p>
+              <SceneScriptShots
+                scene={{
+                  id: '~orphans',
+                  heading: '',
+                  place: '',
+                  elements: [],
+                  speakers: [],
+                  from: 0,
+                  to: 0,
+                }}
+                sceneIndex={-1}
+                orphans
+                shots={orphans}
+                scenes={scenes}
+                onShots={kept => {
+                  const keptIds = new Set(kept.map(shot => shot.id));
+                  const gone = new Set(
+                    orphans.filter(shot => !keptIds.has(shot.id)).map(shot => shot.id)
+                  );
+                  const patch = setScriptShotsPatch(
+                    cache,
+                    open.id,
+                    (open.shots ?? []).filter(shot => !gone.has(shot.id))
+                  );
+                  if (patch) update(patch);
+                }}
+                onMake={() => {}}
+                onOpenScene={openScene}
+              />
+            </div>
+          ) : null}
+          {coverage ? (
+            <p className="type-caption" data-testid="script-coverage">
+              <span className="font-medium">Coverage:</span> {coverage.total}
+            </p>
+          ) : null}
+          {board ? (
+            <ScriptStoryboard
+              rows={storyboard({ scenes: openParsed.scenes, shots: open.shots, made: scenes })}
+              onOpenScene={openScene}
+              onMake={card => {
+                const sceneIndex = openParsed.scenes.findIndex(
+                  entry => entry.id === card.shot.sceneId
+                );
+                const scene = openParsed.scenes[sceneIndex];
+                if (!scene) return;
+                const shotIndex = shotsForScene(open.shots, scene.id).findIndex(
+                  entry => entry.id === card.shot.id
+                );
+                makeFromShot(scene, sceneIndex, card.shot, shotIndex);
+              }}
+            />
+          ) : (
+            <Reading
+              parsed={openParsed}
+              metaFor={scene => {
+                const counts = coverage?.byScene.get(scene.id)?.counts;
+                return counts?.planned
+                  ? `${counts.made}/${counts.planned} made · ${counts.kept} kept`
+                  : '';
+              }}
+              shotsFor={(scene, sceneIndex) => {
+                const sceneShots = shotsForScene(open.shots, scene.id);
+                const sceneCov = coverage?.byScene.get(scene.id);
+                return (
+                  <SceneScriptShots
+                    coverage={sceneCov ? coverageSummary(sceneCov.counts) : ''}
+                    findings={sceneCov?.findings}
+                    onDecide={(id, kind) => (kind ? decideFinding(id, kind) : undecideFinding(id))}
+                    {...(llmBody
+                      ? { onFixNote: (finding: ContinuityFinding) => void fixNote(finding) }
+                      : {})}
+                    fixingNote={fixingNote}
+                    scene={scene}
+                    sceneIndex={sceneIndex}
+                    shots={sceneShots}
+                    scriptShots={open.shots ?? []}
+                    scenes={scenes}
+                    onShots={next => {
+                      const patch = setScriptShotsPatch(
+                        cache,
+                        open.id,
+                        withSceneShots(open.shots, scene.id, next)
+                      );
+                      if (patch) update(patch);
+                    }}
+                    onMake={(shot, shotIndex) => makeFromShot(scene, sceneIndex, shot, shotIndex)}
+                    onOpenScene={openScene}
+                    {...(llmBody
+                      ? {
+                          onDraftWithLlm: () =>
+                            requestShotDraft(scene, llmBody, {
+                              adult: adultAllowed && scriptMoodIsAdult(open.mood),
+                            }),
+                        }
+                      : {})}
+                    {...(prepareRun && sceneShots.length
+                      ? { onPrepareRun: () => prepare(scene.id) }
+                      : {})}
+                  />
+                );
+              }}
+            />
+          )}
+        </div>
+      ) : null}
+    </>
+  );
+}
