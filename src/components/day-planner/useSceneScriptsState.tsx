@@ -180,6 +180,8 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
   /** The mood of a short written from Short, kept with its script (its Scenes made in it). */
   const [draftMoodAsked, setDraftMood] = useState<string | null>(null);
   /** A written episode's summary and the script it follows (the series), kept with it. */
+  // The script the writer just wrote, to read through once (ScriptReadPanel).
+  const [readAfterKeep, setReadAfterKeep] = useState<string | null>(null);
   const [draftSeries, setDraftSeries] = useState<{
     summary?: string;
     follows?: string;
@@ -372,6 +374,8 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
       return;
     }
     update({ ...room, ...addScriptPatch(room, script) });
+    // Written by the writer: the editor reads it through once it is kept (Script brief item 2).
+    if (draftSeries) setReadAfterKeep(script.id);
     // The scenes of the writer's you rewrote: it writes more like them next time.
     const written = writtenRef.current;
     writtenRef.current = null;
@@ -798,6 +802,8 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
     openScene,
     prepareRun,
     llmBody,
+    readAfterKeep,
+    setReadAfterKeep,
     sendComfyUi,
     onStartRun,
     scripts,

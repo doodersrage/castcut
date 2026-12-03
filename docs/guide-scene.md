@@ -229,6 +229,18 @@ first, then the end of what is unresolved; the people last — the panel says ho
 On Script, **Story bible** under the open script's name reads it and **Save the bible** keeps
 your changes. It travels with the script: Archive and Import keep it.
 
+**Read it through** (under the open script's name) reads the whole script. Its **running time**
+is always there: each scene's time as planned (its shots' seconds, or the shots **Draft shots**
+would plan), against about 45 seconds a scene, and the whole against the target — a scene well
+over or under its share says _long_ or _short_; its name opens it. With the LLM on, **Notes on
+the whole script** asks for an editor's notes on the story: does it **turn** (something changes,
+the ending is earned), does a scene play **a beat again**, does each person keep **their voice**,
+does a fact go **against the bible** (or an earlier scene). Each note names its scene — **Open
+the scene** opens it — and **Dismiss** puts it away (kept, counted). A script the writer just
+wrote is read through as soon as it is kept. The notes are advice: on a local 12B model they
+vary from one read to the next, and a note's kind is sometimes mislabelled — **Read it again**
+for a second opinion. With the LLM off you get the running time only.
+
 Scripts are kept with the Cast (up to 12) and sync like the shots. **Archive** saves the open
 script as a file (`.castcut-script.json`: its text, shots, Who's who, places and mood) and frees
 its place — its Shots stay. **Import a script** with that file brings it back as it was, linked to

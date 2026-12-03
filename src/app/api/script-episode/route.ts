@@ -1,4 +1,5 @@
 import { apiError, apiJson } from '@/lib/api/response';
+import { SCRIPT_READ_DIGEST_MAX, scriptReadMessages } from '@/lib/day/script-read';
 import { isNsfwGeneratorEnabledServer } from '@/lib/adult/nsfw-generator-env';
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
@@ -102,7 +103,8 @@ export async function POST(request: Request) {
   const lead = text(body.lead, 40);
   // Casting a part (step 'part') reads its own lines; writing needs the lead. Asked of every step,
   // Make … Cast was refused every time (it sends no lead; live 2026-11-07).
-  if (!lead && body.step !== 'part') return apiError('Pick the Cast lead first.', 400);
+  if (!lead && body.step !== 'part' && body.step !== 'read')
+    return apiError('Pick the Cast lead first.', 400);
   const cast = castFrom(body.cast);
   const tone = text(body.tone, 60) || undefined;
   const call = (messages: ReturnType<typeof episodeOutlineMessages>, maxTokens: number) =>
@@ -182,6 +184,21 @@ export async function POST(request: Request) {
       const written = parseEpisodeScene(reply, outline.scenes[index]!.heading);
       if (!written) return apiError('The model did not write that scene — try again.', 502);
       return apiJson({ text: written });
+    }
+    if (body.step === 'read') {
+      // The editor's read of the whole script (Script brief item 2): the reply, read on the page
+      // against its own scenes (script-read.ts parseScriptRead).
+      const digest = text(body.digest, SCRIPT_READ_DIGEST_MAX);
+      if (!digest) return apiError('Send the script.', 400);
+      const reply = await call(
+        scriptReadMessages({
+          title: text(body.title, 80) || 'Untitled',
+          digest,
+          bible: text(body.bible, BIBLE_PROMPT_MAX) || undefined,
+        }),
+        700
+      );
+      return apiJson({ text: (reply ?? '').slice(0, 6000) });
     }
     if (body.step === 'bible') {
       // The story bible drafted from the outline (Script brief item 1): its people and threads.
