@@ -4983,6 +4983,71 @@ test('Day from an idea writes every slot from one line', async ({ page }) => {
   await expect(page.getByTestId('day-progress-scene-night').first()).toContainText('windowsill');
 });
 
+test('Sport has Write it; a short whose first and last moments match gets a note, never a block', async ({
+  page,
+}) => {
+  let asked: Record<string, unknown> | null = null;
+  await page.route('**/api/day-premise', async route => {
+    asked = (await route.request().postDataJSON()) as Record<string, unknown>;
+    return route.fulfill({
+      json: {
+        beats: [
+          {
+            slotId: 'morning',
+            title: 'Warm-up nerves',
+            beat: 'practising a serve — tennis athletic action in proper tennis kit and court shoes',
+            setting: 'hard court with fresh lines',
+          },
+        ],
+      },
+    });
+  });
+  const cast = {
+    version: 1,
+    characters: [{ id: 'e2e-sport-cast', name: 'Sport Cast', version: 1, updatedAt: Date.now() }],
+    removedIds: [],
+  };
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: 'e2e-sport-cast' },
+    characters: cast,
+    tools: { day: { stillsCharacterId: 'e2e-sport-cast', dayMood: 'sport' } },
+  });
+  await gotoStable(page, '/day?character=e2e-sport-cast');
+  await dismissBlockingOverlays(page);
+  const input = page.getByTestId('day-idea-input').first();
+  await expect(input).toBeVisible({ timeout: 30_000 });
+  await input.fill('her first tennis final');
+  await page.getByTestId('day-idea-write').first().click();
+  await expect(page.getByTestId('day-progress-scene-morning').first()).toContainText('serve', {
+    timeout: 20_000,
+  });
+  expect(asked?.mood).toBe('sport');
+
+  // The plan's check: the same place, doing the same thing, first and last — a note.
+  const same = { location: 'small kitchen', sceneHints: 'sitting at the window sipping coffee' };
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: 'e2e-sport-cast' },
+    characters: cast,
+    tools: {
+      day: {
+        stillsCharacterId: 'e2e-sport-cast',
+        dayMood: 'everyday',
+        slots: [
+          { id: 'morning', label: 'Morning', ...same },
+          { id: 'afternoon', label: 'Afternoon', location: 'park', sceneHints: 'walking the dog' },
+          { id: 'night', label: 'Night', ...same },
+        ],
+      },
+    },
+  });
+  await gotoStable(page, '/day?character=e2e-sport-cast');
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('day-short-arc-note').first()).toContainText('end where it began', {
+    timeout: 30_000,
+  });
+  await expect(page.getByTestId('day-make-short').first()).toBeEnabled();
+});
+
 // One event is no longer offered for a new short (2026-11-22: a script scene does it — one room a
 // scene, continuous takes). A short saved as one keeps its banner and Back to a whole short
 // (DayIdeaRow, unchanged; leaving is unit-tested in event.test.ts: slotsForWholeDay).

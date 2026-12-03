@@ -41,9 +41,23 @@ silly / raunchy.
 
 ## Plan it
 
-1. **Suggest moments** writes a place and a moment for every slot.
+1. **Suggest moments** writes a place and a moment for every slot (no LLM needed); or type an
+   idea and **Write it**.
 2. Edit any card in its **slot sheet** — Setting, Beat, pose, clothes.
 3. **Quick stills** renders the stills. A card shows *#3 in queue*, then *Rendering · 45%*.
+
+!!! tip "A short with a story"
+    **Write it** gives the short a shape, whatever its length (2–12 moments): its first moment is
+    the hook — what she wants, or a question — about two thirds in comes the turn (something goes
+    wrong, someone arrives, she decides), and its last moment is the payoff that answers the first.
+    Before you render, Short checks the plan the other way round: when the first and last moments
+    look alike — the same place, doing the same thing — a note under the cards says the short may
+    end where it began. It's only a note; render anyway if that's what you want.
+
+    **Sport** has Write it too: the writer picks each moment's sport and what she's doing (*her
+    first tennis final*: warming up, then match point), and Short puts in its own tuned action and
+    kit for that sport, at one of its venues — so the pose and the clothes stay right. A sport it
+    doesn't know leaves that moment as it was.
 
 !!! tip "Write it as a script"
     Typed an idea? **Write it as a script →** takes it to Scene's [Write an episode](guide-scene.md#script)
@@ -51,7 +65,7 @@ silly / raunchy.
     there (2–40) — then planned, rendered and cut like an episode, by hand or with **Make the whole
     episode for me** ([Make an episode](guide-episode.md)). The mood goes with it — Everyday,
     Vacation, Sport and Suggestive set its tone, and the script keeps the mood, so its Scenes are
-    made in it. Sport and Suggestive have no Write it, so there the idea row is only this.
+    made in it.
     Intimate too where the server allows adult content (`PROMPT_NSFW_GENERATOR_ENABLED`): the
     writer's **Adult** box is then on for it — explicit scenes between consenting adults, every
     character over 21, the script's Scenes held to the same adult checks as Intimate's stills.

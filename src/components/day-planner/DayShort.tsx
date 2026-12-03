@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
 import { useDayShortSync } from '@/components/day-planner/useDayShortSync';
 import type { EpisodeAutopilot } from '@/lib/day/episode-autopilot';
+import { storyArcCheck } from '@/lib/day/story-shape';
 import { DEFAULT_SCENE_TOOL_CACHE } from '@/lib/play/settings';
 import { loadToolSettings } from '@/lib/settings/cache';
 import { normalizeSceneRun, scriptRunProgress } from '@/lib/day/scene-run';
@@ -63,6 +64,9 @@ export function useDayShort(input: {
   const link = normalizeDayShortLink(toolSettings.shortLink);
   // The Day and its short kept one (useDayShortSync).
   const sync = useDayShortSync({ character, toolSettings, slots, stills, link, updateDay });
+  // The plan's check before it renders: does anything change from the first moment to the last?
+  // A note to read, never a block (story-shape.ts).
+  const arc = storyArcCheck(slots.map(slot => ({ beat: slot.sceneHints, setting: slot.location })));
   const castId = character?.id ?? '';
   // The Day's short, for this Cast — and its script here to open (Its script, Cut, the next one).
   const ours = Boolean(castId && link?.castId === castId);
@@ -145,6 +149,7 @@ export function useDayShort(input: {
     linked,
     runHere,
     startedHere,
+    arcNote: arc && !arc.changes ? arc.note : '',
     sync,
     progress,
     animate,
@@ -332,6 +337,15 @@ export function DayShortPanel({
         ) : null}
       </div>
       <ShortReadinessLine items={readiness} />
+      {short.arcNote ? (
+        <p
+          className="type-caption text-[var(--text-muted)]"
+          role="note"
+          data-testid="day-short-arc-note"
+        >
+          {short.arcNote}
+        </p>
+      ) : null}
       {linked ? (
         <p className="type-caption" data-testid="day-short-sync">
           <span className="font-medium">Its script: “{sync.scriptName}”</span>
