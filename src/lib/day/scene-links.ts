@@ -33,7 +33,6 @@ import { animateChosenRun, normalizeSceneRun, runFromScript } from './scene-run'
 import {
   addScriptPatch,
   setScriptCastPatch,
-  scriptDroppedByAdding,
   setScriptShotsPatch,
   type ScriptsCache,
 } from './scene-scripts';
@@ -221,14 +220,7 @@ export function saveDayAsShort(input: {
     if (back) scenes = back.reduce<SavedScene[]>((all, scene) => upsertScene(all, scene), scenes);
   } else {
     wrote = true;
-    if (!linked) {
-      const dropped = scriptDroppedByAdding(scripts.scripts, castId);
-      if (dropped) {
-        return {
-          error: `${input.leadName.trim() || 'This Cast'} has 12 scripts, the most kept — archive one on Script first (Archive: saved as a file, its Scenes stay); making another would drop “${dropped.name}”.`,
-        };
-      }
-    }
+    // A short's script is used by its Scenes: it never counts in the 12 a Cast keeps (nor goes).
     const short = dayAsShort({
       ...input,
       ...(linked

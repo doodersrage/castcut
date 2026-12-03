@@ -13,6 +13,7 @@ import {
   addScriptPatch,
   newScriptId,
   scriptDroppedByAdding,
+  scriptsInUse,
   SCRIPTS_PER_CAST,
 } from '../day/scene-scripts';
 import { newSceneId, normalizeSavedScenes } from '../day/scenes';
@@ -98,9 +99,15 @@ export async function restoreShortPackage(short: ShortPackage): Promise<ShortRes
     const here = getCharacter(id);
     return Boolean(here && slugCharacterName(here.name) === slugCharacterName(name));
   };
-  // The lead's script list is full here: say so before anything is added.
+  // The lead's script list is full here: say so before anything is added. A short that brings
+  // its Scenes never counts in it (scriptsInUse); one with none does.
   const leadHere = leadFile && sameCast(leadId, leadFile.character.name) ? leadId : null;
-  if (leadHere && scriptDroppedByAdding(store.scripts, leadHere)) {
+  const inUse = scriptsInUse(loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE).scenes ?? []);
+  if (
+    leadHere &&
+    (short.scenes?.length ?? 0) === 0 &&
+    scriptDroppedByAdding(store.scripts, leadHere, inUse)
+  ) {
     throw new Error(
       `${leadFile!.character.name} already keeps ${SCRIPTS_PER_CAST} scripts — archive one on Script to import this short.`
     );
