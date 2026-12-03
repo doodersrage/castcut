@@ -28,12 +28,13 @@ describe('Cover this moment', () => {
     const covered = coverMomentShots(scene, short.shots, ['MARA'])!;
     assert.deepEqual(
       covered.map(shot => `${shot.purpose}|${shot.framing}|${shot.who.join('+')}|${shot.cover ? 'cover' : ''}`),
-      ['establishing|full||', 'action|head|MARA|cover']
+      ['establishing|full||cover', 'action|head|MARA|cover']
     );
     // The wide shows everyone in it (nobody named: all of them); the card's shot is the wide —
     // its id and its Scene.
     assert.equal(covered[0]!.id, own[0]!.id);
     assert.equal(covered[0]!.madeSceneId, own[0]!.madeSceneId);
+    // Her in the place, never the empty place: the wide is covered too (shotSceneDraft).
     // Covered once is covered: nothing more to add.
     assert.equal(coverMomentShots(scene, covered, ['MARA']), null);
   });
@@ -46,7 +47,7 @@ describe('Cover this moment', () => {
     const kinds = covered.map(shot => `${shot.purpose}|${shot.framing}|${shot.who.join('+')}${shot.cover ? '|cover' : ''}`);
     // As its text plans it (wide, both lines, her reaction: a head shot on her already, so no
     // second close), then his reaction.
-    assert.equal(kinds[0], 'establishing|full|MARA+TOM');
+    assert.equal(kinds[0], 'establishing|full|MARA+TOM|cover');
     assert.ok(!kinds.includes('action|head|MARA|cover'), kinds.join(', '));
     assert.ok(kinds.includes('reaction|head|TOM|cover'), kinds.join(', '));
     // The card's Scene stays on one of them.
@@ -69,9 +70,31 @@ describe('Cover this moment', () => {
     const morning = shortMomentsOf({ ...again.script, shots: again.shots }, again.scenes).find(moment => moment.daySlot === 'morning')!;
     assert.deepEqual(
       morning.shots.map(entry => `${entry.shot.framing}|${entry.shot.cover ? 'cover' : ''}`),
-      ['full|', 'head|cover']
+      ['full|cover', 'head|cover']
     );
     // The card's Scene is still the wide's.
     assert.equal(morning.shots[0]!.scene?.fromDaySlot, 'morning');
+  });
+});
+
+describe("a covered moment's shots drafted as Scenes", () => {
+  it('show her: a beat with no name in it is never the empty place (live 2026-12-03)', async () => {
+    const { shotSceneDraft } = await import('./script-shots');
+    const scene = parseScript('INT. SUNNY KITCHEN - MORNING\n\nstanding at the counter holding a mug of coffee\n').scenes[0]!;
+    const draft = (cover: boolean) =>
+      shotSceneDraft({
+        shot: { id: 'a', sceneId: scene.id, purpose: 'action', framing: 'head', who: ['NORA'], action: 'standing at the counter holding a mug of coffee', seconds: 2, ...(cover ? { cover: true } : {}) },
+        scene,
+        sceneIndex: 0,
+        shotIndex: 1,
+        castId: 'nora',
+        cast: [{ id: 'nora', name: 'Nora' }],
+        castMap: { NORA: 'nora' },
+        placeMap: undefined,
+        places: [scene.place],
+      });
+    assert.equal(draft(true).slot.placeOnly, undefined);
+    // A script's own shot with no one named reads as the place, as before.
+    assert.equal(draft(false).slot.placeOnly, true);
   });
 });

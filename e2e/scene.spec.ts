@@ -6174,8 +6174,8 @@ test('Cover this moment: a one-shot moment gets its wide and a close, shown on i
     );
     return own.map(shot => `${shot.framing}|${shot.cover ? 'cover' : ''}|${shot.madeSceneId ?? ''}`).join(',');
   };
-  // The wide is the card's shot (its Scene kept); the close is new, to be made by Render the short.
-  await expect.poll(shots, { timeout: 15_000 }).toBe('full||cover-morning,head|cover|');
+  // The wide is the card's shot (its Scene kept), covered too (it shows her); the close is new.
+  await expect.poll(shots, { timeout: 15_000 }).toBe('full|cover|cover-morning,head|cover|');
   // After a reload too (the board edits that follow keep them: short-cover.test.ts).
   await page.reload();
   await dismissBlockingOverlays(page);
@@ -6278,6 +6278,76 @@ test('a loose shot (no script) shows no shots either side', async ({ page }) => 
   await dismissBlockingOverlays(page);
   await expect(page.getByTestId('scene-takes').first()).toBeVisible({ timeout: 60_000 });
   await expect(page.getByTestId('scene-neighbours')).toHaveCount(0);
+});
+
+// Screen direction (2026-12-03): a moment with someone else in it says which side she is on in its
+// two-shots (read from the first kept one) — and you can swap it, kept as set.
+test("a moment with someone else in it: her side in its two-shots, swapped by hand", async ({ page }) => {
+  const board = {
+    stillsCharacterId: CAST,
+    dayMood: 'everyday',
+    slots: [{ id: 'evening', label: 'Evening', location: 'bar', sceneHints: 'waits at the counter', line: 'You came.' }],
+    dayLength: 1,
+  } as DayToolCache;
+  await seedSettingsCacheOnNextLoad(
+    page,
+    {
+      shared: { activeCharacterId: CAST },
+      characters: cast,
+      tools: {
+        day: {
+          ...board,
+          shortLink: { castId: CAST, scriptId: 'short-sides', fingerprint: dayShortFingerprint(board), syncedAt: 1 },
+          shortLinkedFor: [CAST],
+        },
+        scene: {
+          isolateSubject: false,
+          scenes: [
+            {
+              id: 'sides-evening',
+              castId: CAST,
+              name: 'Bar',
+              slot: { id: 'evening', label: 'evening', location: 'bar', sceneHints: 'waits at the counter', line: 'You came.' },
+              dayMood: 'everyday',
+              takes: [],
+              fromDaySlot: 'evening',
+              fromScript: { scriptId: 'short-sides', sceneId: 'int-bar-evening', shotId: 'int-bar-evening-moment' },
+              createdAt: 1,
+              updatedAt: 1,
+            },
+          ],
+          scriptSides: { 'short-sides|int-bar-evening': { lead: 'left' } },
+          scripts: [
+            {
+              id: 'short-sides',
+              castId: CAST,
+              name: 'Sides',
+              source: 'INT. BAR - EVENING\n\nwaits at the counter\n\nSCENE CAST\nYou came.\n\nTOM\nOf course.\n',
+              castMap: { 'SCENE CAST': CAST },
+              shots: [
+                { id: 'int-bar-evening-moment', sceneId: 'int-bar-evening', purpose: 'dialogue', framing: 'waist', who: ['SCENE CAST'], line: 'You came.', speaker: 'SCENE CAST', seconds: 3, madeSceneId: 'sides-evening' },
+              ],
+              createdAt: 1,
+              updatedAt: 1,
+            },
+          ],
+        },
+      },
+    },
+    { once: true }
+  );
+  await openScriptPage(page);
+  await expect(page.getByTestId('script-open-short-sides')).toBeVisible({ timeout: 60_000 });
+  await gotoStable(page, `/day?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  const line = page.getByTestId('short-side-evening');
+  await expect(line).toContainText('left (read)', { timeout: 30_000 });
+  await expect(line).toContainText('her shots alone look right');
+  await page.getByTestId('short-side-swap-evening').click();
+  await expect(line).toContainText('right (set)');
+  const stored = async () =>
+    JSON.stringify((JSON.parse((await storedSceneTool(page)) || '{}') as { scriptSides?: unknown }).scriptSides ?? null);
+  await expect.poll(stored, { timeout: 15_000 }).toBe(JSON.stringify({ 'short-sides|int-bar-evening': { lead: 'right', set: true } }));
 });
 
 /** The stored Short board (tools.day), as the settings store keeps it. */

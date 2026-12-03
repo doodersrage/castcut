@@ -24,6 +24,21 @@ export type SceneRunState = 'prepared' | 'running' | 'paused' | 'handed' | 'done
 
 export type SceneRunItem = { sceneId: string; include: boolean };
 
+/** A shot cut from its moment's master: the master's Scene, who and how close (scene-master.ts). */
+export type MasterCutPlan = {
+  master: string;
+  who: 'both' | 'lead' | 'partner';
+  shot: 'waist' | 'head';
+};
+
+/** About how long a cut and its detail pass take (Qwen-Image 2.1, a few steps): the estimate. */
+export const MASTER_CUT_SECONDS_GUESS = 90;
+
+/** The shots a run cuts from their masters: none on a Preview (it renders every shot quickly). */
+export function runMasterCuts(run: Pick<SceneRun, 'tier' | 'animatePreviews' | 'masterCuts'>) {
+  return run.tier === 'preview' || run.animatePreviews ? {} : (run.masterCuts ?? {});
+}
+
 export type SceneRunOutcome = 'landed' | 'failed' | 'skipped';
 
 export type SceneRunLogEntry = {
@@ -88,6 +103,13 @@ export type SceneRun = {
    * animatic. The clip joins the preview take. Unset: an ordinary run.
    */
   animatePreviews?: boolean;
+  /**
+   * A covered moment's shots cut from its wide (Cover this moment, Short, 2026-12-03): by Scene,
+   * the master Scene and the cut (scene-master.ts coveredMasterCuts). Not on a Preview — a run
+   * switched to Preview renders them on their own. A shot whose cut can't be made is rendered on
+   * its own, and dropped from here.
+   */
+  masterCuts?: Record<string, MasterCutPlan>;
   state: SceneRunState;
   /** Items done so far (W4). */
   position: number;
@@ -295,11 +317,13 @@ export function runQueue(
     }
     if (run.skipKept && scene.keptTakeId && !keptTakeNeedsClip(run, scene, [...byId.values()]))
       continue;
-    const estimateSec = Math.max(5, Math.round(typicalSec));
+    // A covered moment's shot cut from its wide: the cut and its detail pass, not a render.
+    const cut = runMasterCuts(run)[scene.id];
+    const estimateSec = cut ? MASTER_CUT_SECONDS_GUESS : Math.max(5, Math.round(typicalSec));
     const entry: RunQueueEntry = {
       sceneId: scene.id,
       name: scene.name,
-      engine: scene.slot.engine ?? 'Short’s engine',
+      engine: cut ? 'cut from its wide + detail pass' : (scene.slot.engine ?? 'Short’s engine'),
       estimateSec,
       endsAtSec: at + estimateSec,
     };
@@ -347,6 +371,7 @@ export function normalizeSceneRun(raw: unknown): SceneRun | undefined {
       ? { finalEngine: run.finalEngine }
       : {}),
     ...(run.animatePreviews === true && !isRunTier(run.tier) ? { animatePreviews: true } : {}),
+    ...masterCutsField(run.masterCuts),
     state: states.includes(run.state as SceneRunState) ? (run.state as SceneRunState) : 'prepared',
     position: whole(run.position, 0, RUN_MAX_ITEMS, 0),
     ...(run.outcomes && typeof run.outcomes === 'object'
@@ -390,6 +415,27 @@ export function normalizeSceneRun(raw: unknown): SceneRun | undefined {
     createdAt: whole(run.createdAt, 0, Number.MAX_SAFE_INTEGER, 0),
     updatedAt: whole(run.updatedAt, 0, Number.MAX_SAFE_INTEGER, 0),
   };
+}
+
+function masterCutsField(value: unknown): { masterCuts?: Record<string, MasterCutPlan> } {
+  if (!value || typeof value !== 'object') return {};
+  const out: Record<string, MasterCutPlan> = {};
+  for (const [sceneId, raw] of Object.entries(value as Record<string, unknown>).slice(
+    0,
+    RUN_MAX_ITEMS
+  )) {
+    const plan = raw as Partial<MasterCutPlan> | null;
+    if (
+      !sceneId ||
+      typeof plan?.master !== 'string' ||
+      !plan.master ||
+      !['both', 'lead', 'partner'].includes(plan.who as string) ||
+      !['waist', 'head'].includes(plan.shot as string)
+    )
+      continue;
+    out[sceneId] = { master: plan.master, who: plan.who!, shot: plan.shot! };
+  }
+  return Object.keys(out).length ? { masterCuts: out } : {};
 }
 
 function countsField<K extends 'attempts' | 'flagged'>(

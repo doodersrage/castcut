@@ -9,6 +9,8 @@
 
 import { slotReactor } from './clip-direction';
 import type { SavedScene } from './scenes';
+import type { SavedScript } from './scene-scripts';
+import { shotsForScene } from './script-shots';
 
 /** What a shot cuts from its master: both, or one of them; how close. */
 export type MasterCut = { who: 'both' | 'lead' | 'partner'; shot: 'waist' | 'head' };
@@ -62,6 +64,12 @@ export const MASTER_CUT_KEEP_PROMPT =
   '<image2> is only the woman’s face and hair, <image3> only the man’s face and hair: those are the faces in <image1>. ' +
   'Make <image1> a sharp, detailed, natural photograph — real skin texture, crisp edges. Change nothing else; nothing added, removed or moved.';
 
+/** The same for a master of her alone (a covered moment's solo wide, Short, 2026-12-03). */
+export const MASTER_CUT_KEEP_PROMPT_SOLO =
+  '<image1> is the photograph to keep: keep it exactly — the same woman in the same place and pose, the same hands and whatever she holds, the same room, the same light and the same framing. ' +
+  '<image2> is only her face and hair: that is the face in <image1>. ' +
+  'Make <image1> a sharp, detailed, natural photograph — real skin texture, crisp edges. Change nothing else; nothing added, removed or moved.';
+
 /** How much of the cut is drawn again: enough to restore detail, too little to move anything. */
 export const MASTER_CUT_START_SIGMA = 0.85;
 
@@ -79,24 +87,35 @@ export function buildMasterCutDetailGraph(
 ): Record<string, Node> | null {
   const graph = JSON.parse(JSON.stringify(masterGraph)) as Record<string, Node>;
   const entries = Object.entries(graph);
-  const encode = entries.find(([, node]) => node?.class_type === 'TextEncodeQwenImage21');
+  // ComfyUI's encoder, or Castcut's pack node that stands in for it at cfg 1 (castcut/nodes.ts
+  // withCastcutQwen21Encode) — every 2.1 render since the pack's 1.10.0, whose masters were all
+  // "no detail-pass settings" until this read it too (live 2026-12-03). Its pictures are
+  // `image_N`, the core node's `images.image_N`.
+  const encode = entries.find(
+    ([, node]) =>
+      node?.class_type === 'TextEncodeQwenImage21' ||
+      node?.class_type === 'CastcutEncodeQwenImage21'
+  );
   const vae = entries.find(([, node]) => node?.class_type === 'VAELoader')?.[0];
   const sampler = entries.find(([, node]) => node?.class_type === 'SamplerCustomAdvanced')?.[1];
   const sigmas = entries.find(([, node]) => node?.class_type === 'ManualSigmas')?.[1];
   if (!encode || !vae || !sampler || !sigmas) return null;
   const inputs = encode[1].inputs;
-  const faceOfLead = inputs['images.image_1'];
-  const faceOfPartner = inputs['images.image_2'];
-  for (const key of Object.keys(inputs)) if (key.startsWith('images.')) delete inputs[key];
+  const image = (n: number) =>
+    encode[1].class_type === 'CastcutEncodeQwenImage21' ? `image_${n}` : `images.image_${n}`;
+  const faceOfLead = inputs[image(1)];
+  const faceOfPartner = inputs[image(2)];
+  for (const key of Object.keys(inputs))
+    if (/^(?:images\.)?image_\d+$/.test(key)) delete inputs[key];
   graph.mastercut = { class_type: 'LoadImage', inputs: { image: cutImage } };
   graph.mastercutlatent = {
     class_type: 'VAEEncode',
     inputs: { pixels: ['mastercut', 0], vae: [vae, 0] },
   };
-  inputs.prompt = MASTER_CUT_KEEP_PROMPT;
-  inputs['images.image_1'] = ['mastercut', 0];
-  if (faceOfLead) inputs['images.image_2'] = faceOfLead;
-  if (faceOfPartner) inputs['images.image_3'] = faceOfPartner;
+  inputs.prompt = faceOfPartner ? MASTER_CUT_KEEP_PROMPT : MASTER_CUT_KEEP_PROMPT_SOLO;
+  inputs[image(1)] = ['mastercut', 0];
+  if (faceOfLead) inputs[image(2)] = faceOfLead;
+  if (faceOfPartner) inputs[image(3)] = faceOfPartner;
   sampler.inputs.latent_image = ['mastercutlatent', 0];
   const schedule = String(sigmas.inputs.sigmas ?? '')
     .split(',')
@@ -174,4 +193,43 @@ export function pngSize(bytes: Uint8Array): { width: number; height: number } | 
   const width = view.getUint32(16);
   const height = view.getUint32(20);
   return width > 0 && height > 0 ? { width, height } : null;
+}
+
+/** A shot of a covered moment to cut from its master: which Scene is the master, and the cut. */
+export type CoveredMasterCut = MasterCut & { master: string };
+
+/**
+ * A Short's covered moments (Cover this moment, 2026-12-03) shot from one master: each scene with
+ * a `cover` shot has its wide (its first full shot's Scene) as the master — her alone too, unlike
+ * Scene's masters (sceneMasters wants the two of them) — and its other shots' Scenes cut from it,
+ * in order, no two cuts in a row the same (masterCutsInOrder). A Scene that is a card (the moment's
+ * own, `fromDaySlot`) is never cut. By Scene id. Pure.
+ */
+export function coveredMasterCuts(
+  script: Pick<SavedScript, 'shots'>,
+  scenes: readonly SavedScene[],
+  leadName?: string
+): Record<string, CoveredMasterCut> {
+  const byId = new Map(scenes.map(scene => [scene.id, scene]));
+  const covered = [
+    ...new Set((script.shots ?? []).filter(shot => shot.cover).map(shot => shot.sceneId)),
+  ];
+  const out: Record<string, CoveredMasterCut> = {};
+  for (const sceneId of covered) {
+    const shots = shotsForScene(script.shots, sceneId);
+    const wide = shots.find(shot => shot.framing === 'full' && shot.madeSceneId);
+    const master = wide ? byId.get(wide.madeSceneId!) : undefined;
+    if (!master) continue;
+    const targets = shots
+      .filter(shot => shot !== wide && shot.madeSceneId)
+      .map(shot => byId.get(shot.madeSceneId!))
+      .filter((scene): scene is SavedScene => Boolean(scene) && !scene!.fromDaySlot);
+    // In the script's shot order (masterCutsInOrder sorts by label; these are in order already).
+    const cuts = masterCutsInOrder(targets, leadName);
+    for (const target of targets) {
+      const cut = cuts.get(target.id);
+      if (cut) out[target.id] = { ...cut, master: master.id };
+    }
+  }
+  return out;
 }
