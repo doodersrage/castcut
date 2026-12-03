@@ -176,6 +176,12 @@ export type SceneToolCache = DayToolCache &
      */
     scriptRooms?: Record<string, string>;
     /**
+     * Screen direction a scene (screen-sides.ts, 2026-12-03): which side of the frame she is on
+     * in its two-person shots, `${scriptId}|${sceneId}` → read from its first kept two-person still
+     * (`set` when you chose it — never read over).
+     */
+    scriptSides?: Record<string, import('./screen-sides').ScreenSide>;
+    /**
      * One partner a film: the invented stand-in partner each script's shots share — scriptId →
      * the stand-in. Opening a Scene drops the page's stand-in, so every Scene of a live Short
      * made a new man (2026-11-11: seven faces for one partner). Keyed `scriptId` for the

@@ -30,6 +30,9 @@ export function takeCheckAdvisories(checks: GalleryPlayChecks | undefined): stri
   // Something the shots before it carry over isn't on this shot (story-carry.ts; Cut flags it too).
   if (checks.stateDropped?.trim())
     notes.push(`carried over and not on this shot: ${checks.stateDropped.trim()}`);
+  // Her on the other side of the frame from the scene's other shots (screen-sides.ts): a note.
+  if (checks.crossesLine)
+    notes.push('crosses the line (she is on the other side from the scene’s other shots)');
   return notes;
 }
 

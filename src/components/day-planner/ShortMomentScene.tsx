@@ -5,7 +5,8 @@ import { Button } from '@/components/ui/Button';
 import type { DayShortLink } from '@/lib/day/scene-links';
 import { coverShortMoment, scenePagePath } from '@/lib/day/scene-links';
 import { DEFAULT_SCENE_TOOL_CACHE } from '@/lib/play/settings';
-import { loadToolSettings } from '@/lib/settings/cache';
+import { loadToolSettings, saveToolSettings } from '@/lib/settings/cache';
+import { sceneScriptSides, screenSideKey, withScreenSideSwapped } from '@/lib/day/screen-sides';
 import { normalizeSavedScenes } from '@/lib/day/scenes';
 import { loadSceneScriptStore } from '@/lib/day/scene-script-store-client';
 import { SCENE_SCRIPTS_CHANGED_EVENT } from '@/lib/day/scene-script-store';
@@ -118,6 +119,7 @@ export default function ShortMomentScene({
           ))}
         </ul>
       ) : null}
+      <ScreenSideSwap moment={moment} leadSpeakers={leadSpeakers} />
       {moment.shots.length > 1 ? (
         <div className="mt-1.5">
           <p className="type-caption text-[var(--text-muted)]">
@@ -205,5 +207,59 @@ function CoverMoment({
         </p>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * The scene's screen direction (screen-sides.ts): which side she is on in its two-person shots,
+ * read from its first kept one — her alone then looks toward the other side. Swap it here when
+ * the read is wrong (kept as set). Only for a moment with someone else in it.
+ */
+function ScreenSideSwap({
+  moment,
+  leadSpeakers,
+}: {
+  moment: ShortMoment;
+  leadSpeakers: readonly string[];
+}) {
+  const [, setSeen] = useState(0);
+  const scriptId = moment.shots.find(entry => entry.scene?.fromScript)?.scene?.fromScript?.scriptId;
+  const key = screenSideKey(scriptId ? { scriptId, sceneId: moment.sceneId } : undefined);
+  const leads = new Set(leadSpeakers.map(name => name.toUpperCase()));
+  const withSomeone =
+    moment.speakers.some(speaker => !leads.has(speaker.toUpperCase())) ||
+    moment.shots.some(entry => entry.scene?.slot.poseLead);
+  if (!key || typeof window === 'undefined') return null;
+  const cache = loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE);
+  const sides = sceneScriptSides(cache.scriptSides);
+  const side = sides[key];
+  if (!side && !withSomeone) return null;
+  const swap = () => {
+    const now = loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE);
+    const current = sceneScriptSides(now.scriptSides)[key]?.lead ?? 'left';
+    saveToolSettings('scene', {
+      ...now,
+      scriptSides: withScreenSideSwapped(now.scriptSides as never, key, current),
+    });
+    setSeen(n => n + 1);
+  };
+  return (
+    <p
+      className="type-caption mt-1 text-[var(--text-muted)]"
+      data-testid={`short-side-${moment.daySlot ?? moment.sceneId}`}
+    >
+      {side
+        ? `Her side in its two-shots: ${side.lead}${side.set ? ' (set)' : ' (read)'} — her shots alone look ${side.lead === 'left' ? 'right' : 'left'}. `
+        : 'Her side in its two-shots: read from the first one kept. '}
+      <Button
+        variant="link"
+        size="sm"
+        data-testid={`short-side-swap-${moment.daySlot ?? moment.sceneId}`}
+        title="Put her on the other side in this scene's shots rendered from now on (kept as set)"
+        onClick={swap}
+      >
+        Swap
+      </Button>
+    </p>
   );
 }

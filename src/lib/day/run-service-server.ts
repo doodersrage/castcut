@@ -30,6 +30,8 @@ import { reviewServerTake } from './run-review-server';
 import { runServerAnimate } from './run-animate-server';
 import { carriedStateDropped } from './story-carry';
 import type { SavedScene } from './scenes';
+import { cutShotFromMaster } from './scene-master-server';
+import { sceneScriptSides, screenSideKey } from './screen-sides';
 import { chainPlanFor } from './continuous-take';
 import { clipEndFrameUrl } from '@/lib/clip/continue-server';
 import { hearClip } from '@/lib/clip/hear-server';
@@ -241,6 +243,21 @@ async function renderOnServer(
           note: `the partner's face left as it landed — ${result.reason}`,
         };
       },
+      // A covered moment's shot cut from its wide, its detail given back (scene-master-server.ts).
+      // A master with no detail-pass settings isn't cut soft: said, and the shot rendered instead.
+      cutFromMaster: async ({ masterUrl, cut }) => {
+        const result = await cutShotFromMaster({
+          masterUrl,
+          cut,
+          comfyUrl,
+          requestOrigin: appOrigin,
+        });
+        if (!result.available)
+          return { reason: result.reason, ...(result.noDetail ? { noDetail: true } : {}) };
+        return {
+          imageUrl: comfyOutputViewUrl({ images: [result.image], comfyUrl }) ?? undefined,
+        };
+      },
       // Make the short's clips: a kept take animated on the server (run-animate-server.ts).
       animate: ({ sceneId, state: now, options }) =>
         runServerAnimate(
@@ -358,6 +375,7 @@ async function renderOnServer(
               ...(marksDone ? { skipMarks: true } : {}),
               // The scene's room photo or first kept shot: the same-room check (advisory).
               roomReferenceUrl: roomReferenceFor(now.sceneTool, sceneId),
+              ...screenSideOfScene(now.sceneTool, sceneId),
               shared: bundle.queue!.shared,
               comfyUrl,
               io,
@@ -428,4 +446,17 @@ function stateDroppedOnRun(
     .filter((scene): scene is SavedScene => Boolean(scene));
   const dropped = carriedStateDropped(shot, earlier);
   return dropped.length ? dropped.join('; ') : undefined;
+}
+
+/** The scene's kept side for her, for its checks (screen-sides.ts). */
+function screenSideOfScene(
+  tool: {
+    scenes?: Array<{ id: string; fromScript?: { scriptId: string; sceneId: string } }>;
+    scriptSides?: unknown;
+  },
+  sceneId: string
+): { screenSide?: 'left' | 'right' } {
+  const key = screenSideKey(tool.scenes?.find(scene => scene.id === sceneId)?.fromScript);
+  const side = key ? sceneScriptSides(tool.scriptSides)[key] : undefined;
+  return side ? { screenSide: side.lead } : {};
 }

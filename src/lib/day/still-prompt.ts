@@ -144,6 +144,8 @@ export type DayStillPromptFacts = {
   /** Layouts whose pose is always spelled out in words (play metrics). */
   cueLayouts: ReadonlySet<string>;
   poseLook?: Parameters<typeof poseLookLine>[0];
+  /** Alone, looking at someone off frame: past which edge (DaySlot.poseLookSide). */
+  poseLookSide?: 'left' | 'right';
   /** The Klein face reference rides along as the last image. */
   kleinFace: boolean;
   /** The quality gate's fix for a reroll, once. */
@@ -401,7 +403,7 @@ export function assembleDayStillPrompt(facts: DayStillPromptFacts): AssembledDay
     (facts.cueLayouts.has(drawnLayout) || Boolean(qualityNudge?.includes(POSE_MISMATCH_NUDGE)))
       ? poseLayoutCueLine(drawnLayout, facts.pose?.figures)
       : '';
-  const lookLine = poseLookLine(facts.poseLook, figures || 1);
+  const lookLine = poseLookLine(facts.poseLook, figures || 1, facts.poseLookSide);
   // A man lead: Day's text is written for a woman — swap it (not the adult duo recipe, which is
   // built for him already; not adult duo briefs, which would swap the roles).
   const leadHeadcount = figures || 1;
