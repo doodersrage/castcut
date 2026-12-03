@@ -24,7 +24,13 @@ on the right, kept in view while the form scrolls.
 | **Run**          | A run's panel and controls, once one is prepared (on [Script](#script)) · **Script →** opens the Script page, on the script this Scene came from                                                                                                               |
 
 Keys (not while typing): **← →** the take before / after onto the card, **K** keeps it, **X**
-rejects it, **N** another take, **[ ]** the scene before / after.
+rejects it, **N** another take, **[ ]** the shot before / after — in its script's order for a shot
+of a script or a short (the order Cut plays it in), in the order they were made for one made here.
+
+**The shots either side.** A shot of a script or a short shows, at the top of **Takes**, the kept
+still of the shot before it and the shot after (its newest take, dimmed, when none is kept yet), so
+a take is chosen beside what it cuts from and to. Tap one to open that shot. A shot made here, with
+no script, shows nothing extra. On a phone they sit in a short row above the card.
 
 ## On a phone
 
