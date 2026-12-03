@@ -310,7 +310,11 @@ hands the run to the server: close the page and come back to the takes. Each tak
 checks there as on the page: her outfit, face and marks (a missing tattoo or pair of glasses is
 repaired with up to two edit passes, each kept only when it's no worse than before), **Face
 finish** and **Auto-review** when they're on, and a redo carries Auto-review's note on what to
-fix. Clips (**Animate**) are still made on the page: animate the kept takes when you're back.
+fix. An episode run that animates makes its clips there too — each heard and checked for drift,
+and animated again when it says the wrong thing or wanders, as on the page; a continuous take
+starts on the shot before's last frame. Two things still wait for the page: a voice kept before
+voice clips existed gets its clip the next time a page animates with it, and **Longer** clips are
+continued on the page. **Preview** and **Final** render stills only.
 
 ## Mood
 

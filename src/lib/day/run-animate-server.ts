@@ -1,0 +1,244 @@
+/**
+ * A server run animating a Scene's kept take (an episode run's clips, Make the short's): the page's
+ * Animate (day-animate-run.ts, runDayAnimate) with the server's steps — the Video settings the
+ * run's bundle kept, the still's prompt as the run queued it, its framing and crop read here
+ * (talking-clip-framing-server.ts), the line's delivery and its read in the speaker's kept voice
+ * (line-delivery-server.ts, narration-server.ts), a widescreen film's still widened by an edit
+ * on the run's own queue, and the clip queued on the same queue as the takes. Run-loop-server.ts
+ * waits for it and files it on the still and its take.
+ */
+import sharp from 'sharp';
+import {
+  runDayAnimate,
+  type DayAnimateOptions,
+  type DayAnimateResult,
+} from '@/hooks/day-planner/day-animate-run';
+import type { CharacterRecord } from '@/lib/character/os';
+import { castVoiceIsBase, castVoiceOf } from '@/lib/cast/voice';
+import { comfyInputFileOfViewUrl } from '@/lib/cast/voice-read-client';
+import { resolveCastPlatePrepareModel } from '@/lib/cast/plate-prepare';
+import { fetchComfyObjectInfoNodeTypes } from '@/lib/comfyui/object-info';
+import { writeLineDeliveries } from '@/lib/film/line-delivery-server';
+import { renderNarration } from '@/lib/film/narration-server';
+import { speakerSeed } from '@/lib/film/still-lines';
+import {
+  FILM_WIDE_CANVAS,
+  FILM_WIDEN_NEGATIVE,
+  FILM_WIDEN_PROMPT,
+  WIDE_ENOUGH_ASPECT,
+} from '@/lib/film/widen-client';
+import { parseLlmRequestOptions } from '@/lib/llm/request-options';
+import { serverPictureIo } from '@/lib/media/picture-io-server';
+import type { DayToolCache } from '@/lib/play/settings';
+import {
+  framedTalkingStillOnServer,
+  talkingStillBodyOnServer,
+  talkingStillFramingOnServer,
+} from '@/lib/clip/talking-clip-framing-server';
+import { dayClipEngineFor } from './clip-engine';
+import { serverDressPlateDeps } from './dress-plate-server';
+import { serverFacePlateOps } from './face-plate-ops-server';
+import { normalizeDaySlotStills } from './planner';
+import type { RunBundle } from './run-bundle';
+import { runTierEngine } from './run-tier';
+import type { RunTakeState, ServerTakeDeps } from './run-take-server';
+import { sceneSlotOf, sceneWorkingPatch, type SceneToolCache } from './scenes';
+import { dayMoodFlavor } from './mood-flavor';
+
+export type ServerAnimateResult = DayAnimateResult & { error?: string };
+
+/** The clip's file among a finished job's outputs (a video before any preview picture). */
+export function clipOutputOf(
+  images: ReadonlyArray<{ filename?: string; subfolder?: string; type?: string }> | undefined
+): { filename: string; subfolder: string; type: string } | null {
+  const list = (images ?? []).filter(image => image?.filename);
+  const clip =
+    list.find(image => /\.(mp4|webm|mov|mkv)$/i.test(image.filename!)) ??
+    list.find(image => /\.(gif|webp)$/i.test(image.filename!)) ??
+    list[0];
+  return clip
+    ? { filename: clip.filename!, subfolder: clip.subfolder ?? '', type: clip.type || 'output' }
+    : null;
+}
+
+/**
+ * Queue the clip of `sceneId`'s kept take (its card opened on it first, as the page shows a kept
+ * take). The still's prompt, as the run queued it, comes from `prompts`.
+ */
+export async function runServerAnimate(
+  bundle: RunBundle,
+  state: RunTakeState,
+  sceneId: string,
+  deps: ServerTakeDeps,
+  prompts: (promptId: string) => string | undefined,
+  options?: DayAnimateOptions
+): Promise<ServerAnimateResult> {
+  const { queue } = bundle;
+  if (!queue)
+    return { endPoseNote: '', error: 'This run was started before the server could animate.' };
+  const scene = state.sceneTool.scenes?.find(entry => entry.id === sceneId);
+  if (!scene) return { endPoseNote: '', error: 'The Scene is gone.' };
+  // The kept take on the card (as the page opens a Scene): the still the clip starts from.
+  const working = sceneWorkingPatch(scene);
+  state.sceneTool = { ...state.sceneTool, ...working, activeSceneId: sceneId };
+  state.patches.push({ ...working, activeSceneId: sceneId });
+  const slot = sceneSlotOf(state.sceneTool.slots);
+  const stills = normalizeDaySlotStills(state.sceneTool.stills);
+  const still = stills.find(entry => entry.slotId === slot.id);
+  const imageUrl = still?.status === 'completed' ? still.imageUrl?.trim() : '';
+  if (!still || !imageUrl)
+    return { endPoseNote: '', error: 'Its kept take has no still to animate.' };
+
+  const stored = state.sceneTool as SceneToolCache;
+  const flavor = dayMoodFlavor(stored);
+  const toolSettings = (
+    flavor === stored.dayMood ? stored : { ...stored, dayMood: flavor }
+  ) as DayToolCache;
+  const tierEngine = runTierEngine(state.sceneTool.run);
+  const shared = tierEngine ? { ...queue.shared, model: tierEngine } : queue.shared;
+  const castById = new Map(bundle.cast.map(record => [record.id, record]));
+  const lookup = (id: string | undefined | null) =>
+    (id ? castById.get(id) : undefined) as CharacterRecord | undefined;
+  const character = lookup(shared.activeCharacterId) ?? lookup(bundle.castId);
+  const video = bundle.video ?? {};
+
+  const plateDeps = serverDressPlateDeps({
+    settings: queue,
+    config: { model: shared.model, tool: 'day', hints: toolSettings.notes },
+    comfyUrl: deps.comfyUrl,
+    ...(deps.appOrigin ? { appOrigin: deps.appOrigin } : {}),
+    inventory: deps.inventory,
+    ...(character ? { character } : {}),
+    store: deps.dressPlateStore,
+    ...(deps.readVram ? { readVram: deps.readVram } : {}),
+    ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
+    ...(deps.status ? { status: deps.status } : {}),
+    ...(deps.sleep ? { sleep: deps.sleep } : {}),
+    ...(deps.queue ? { queue: deps.queue } : {}),
+  });
+  const io = serverPictureIo({
+    comfyUrl: deps.comfyUrl,
+    ...(deps.appOrigin ? { appOrigin: deps.appOrigin } : {}),
+    ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
+  });
+  const faceOps = serverFacePlateOps({
+    comfyUrl: deps.comfyUrl,
+    ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
+  });
+  const framingSteps = {
+    io,
+    locate: async (blob: Blob) => (faceOps.locate ? faceOps.locate(blob) : null),
+    comfyUrl: deps.comfyUrl,
+  };
+  const llm = parseLlmRequestOptions({
+    llmTemperature: shared.sessionLlmTemperature,
+    allowTemplateFallback: shared.sessionAllowTemplateFallback,
+    llmModel: shared.sessionLlmModel,
+    llmVisionModel: shared.sessionLlmVisionModel,
+    llmEnabled: shared.sessionLlmEnabled,
+  });
+
+  try {
+    return await runDayAnimate({
+      slot,
+      still,
+      imageUrl,
+      stills,
+      slots: [slot],
+      toolSettings,
+      shared,
+      ...(character ? { character } : {}),
+      lookup,
+      ...(options ? { options } : {}),
+      steps: {
+        galleryEntry: promptId => {
+          const prompt = prompts(promptId);
+          return prompt ? { prompt } : undefined;
+        },
+        clipEngine: input =>
+          dayClipEngineFor({
+            stillPrompt: input.stillPromptId ? prompts(input.stillPromptId) : undefined,
+            dayMood: input.dayMood,
+            sharedModel: input.sharedModel,
+            speaking: input.speaking,
+            video,
+          }),
+        videoTool: () => video,
+        nodeTypes: () =>
+          fetchComfyObjectInfoNodeTypes({ apiUrl: deps.comfyUrl } as never).catch(() => null),
+        uploadInput: async ({ imageUrl: url, filename }) => {
+          const blob = await io.loadBlob([url]);
+          const uploaded = await io.upload(
+            new File([blob], filename, { type: blob.type || 'image/png' })
+          );
+          return uploaded?.filename;
+        },
+        framing: url => talkingStillFramingOnServer(framingSteps, url),
+        framedStill: async url => {
+          const filename = await framedTalkingStillOnServer(framingSteps, url);
+          return filename ? { inputImageFilename: filename } : null;
+        },
+        stillBody: (url, prompt) => talkingStillBodyOnServer(framingSteps, url, prompt),
+        lineDeliveries: lines => writeLineDeliveries(lines, llm).catch(() => ({})),
+        readLine: async input => {
+          const id = input.castId?.trim();
+          const voice = castVoiceOf(id, lookup);
+          if (!id || !voice?.sample) return undefined;
+          const read = await renderNarration({
+            line: input.line,
+            speaker: input.speaker,
+            seed: speakerSeed(id),
+            voiceSample: voice.sample,
+            ...(castVoiceIsBase(voice) ? { voiceBase: true } : {}),
+            ...(input.delivery?.trim() ? { delivery: input.delivery.trim() } : {}),
+            engineOnly: true,
+            acted: true,
+            comfyUrl: deps.comfyUrl,
+          }).catch(() => null);
+          return comfyInputFileOfViewUrl(read?.url) ?? undefined;
+        },
+        // A voice kept before voice clips were cut gets its clip on the page (it writes the Cast).
+        ensureVoiceClip: async () => null,
+        wideStill: async (_slotId, url) => {
+          // Shot 16:9 to begin with: it starts the clip as it is.
+          const blob = await io.loadBlob([url]).catch(() => null);
+          if (!blob) return null;
+          const meta = await sharp(Buffer.from(await blob.arrayBuffer()))
+            .metadata()
+            .catch(() => null);
+          if (meta?.width && meta.height && meta.width / meta.height >= WIDE_ENOUGH_ASPECT)
+            return url;
+          const id = await plateDeps
+            .sendComfyUi(FILM_WIDEN_PROMPT, null, undefined, {
+              inputImageUrl: url,
+              identityLock: false,
+              queueModel: resolveCastPlatePrepareModel(shared.model, null),
+              queueTool: 'fitting',
+              turboEditStrength: 'balanced',
+              castPlateReference: true,
+              figurePixelSize: { ...FILM_WIDE_CANVAS },
+              explicitNegative: FILM_WIDEN_NEGATIVE,
+              queueHints: '',
+              ...(shared.activeCharacterId ? { characterId: shared.activeCharacterId } : {}),
+              sourceImageUrl: url,
+            })
+            .catch(() => undefined);
+          const promptId = typeof id === 'string' ? id.trim() : '';
+          if (!promptId || !plateDeps.waitForPromptIds || !plateDeps.resultUrl) return null;
+          const [entry] = await plateDeps.waitForPromptIds([promptId], {
+            timeoutMs: 4 * 60_000,
+            pollMs: 2_500,
+          });
+          return (entry ? plateDeps.resultUrl(entry)?.trim() : '') || null;
+        },
+        sendComfyUi: (prompt, queueOptions) =>
+          plateDeps.sendComfyUi(prompt, null, undefined, queueOptions),
+      },
+    });
+  } catch (error) {
+    return {
+      endPoseNote: '',
+      error: error instanceof Error ? error.message : 'Could not queue the clip.',
+    };
+  }
+}

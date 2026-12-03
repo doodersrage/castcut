@@ -274,7 +274,7 @@ export default function SceneRunPanel({
           </label>
           <label
             className="flex items-center gap-1"
-            title="The server renders it: close the page and come back to the takes. Its checks run there too — the outfit, face and marks (repaired when one is missing), Face finish and Auto-review. Animate stays with the page for now."
+            title="The server renders it: close the page and come back to the takes. Its checks run there too — the outfit, face and marks (repaired when one is missing), Face finish and Auto-review — and an episode run's clips (Animate)."
           >
             <input
               type="checkbox"
@@ -295,7 +295,7 @@ export default function SceneRunPanel({
         >
           <legend className="type-caption mb-1 text-[var(--text-muted)]">
             Episode — for a whole script, unattended
-            {run.onServer ? ' (on the server: no Animate yet)' : ' (keep this page open)'}
+            {run.onServer ? ' (on the server: the page can be closed)' : ' (keep this page open)'}
           </legend>
           <label
             className="flex items-center gap-1"

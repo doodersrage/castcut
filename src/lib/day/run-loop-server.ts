@@ -32,6 +32,13 @@ import {
 } from './run-take-server';
 import type { ServerTakeReview } from './run-review-server';
 import type { MarksRepairOutcome } from './run-checks-server';
+import { clipOutputOf, type ServerAnimateResult } from './run-animate-server';
+import type { DayAnimateOptions } from '@/hooks/day-planner/day-animate-run';
+import type { ChainStart } from './continuous-take-client';
+import { animateKeptWithChecks, type ClipHearingVerdict, type KeptClip } from './animate-kept';
+import { normalizeSpokenLine } from '../video/ltx25-renderer';
+import { keptTakeNeedsClip } from './scene-run';
+import type { DaySlotStill } from './planner';
 import { recordSlotDecision, type SlotQualityLedger } from '../play/slot-quality';
 import {
   nextRunStep,
@@ -110,6 +117,8 @@ export type ServerRunState = RunTakeState & {
    * computer-made) and what the next take of a Scene is told after a redo verdict.
    */
   review?: { ledger: SlotQualityLedger; hints: Record<string, TakeReviewHints> };
+  /** Each take's still prompt as queued (a clip reads it: its engine, its words). */
+  takePrompts?: Record<string, string>;
 };
 
 export type ServerRunDeps = ServerTakeDeps & {
@@ -136,6 +145,25 @@ export type ServerRunDeps = ServerTakeDeps & {
     state: ServerRunState;
     bundle: RunBundle;
   }) => Promise<ServerTakeReview | null>;
+  /**
+   * A kept take's clip queued (run-animate-server.ts runServerAnimate). Unset: the run doesn't
+   * animate (the page animates the kept takes, as before).
+   */
+  animate?: (input: {
+    sceneId: string;
+    state: ServerRunState;
+    bundle: RunBundle;
+    options?: DayAnimateOptions;
+  }) => Promise<ServerAnimateResult>;
+  /** A continuous take's start: the shot before's last frame (continuous-take.ts). */
+  chainStart?: (
+    scene: SavedScene,
+    scenes: readonly SavedScene[]
+  ) => Promise<ChainStart | undefined>;
+  /** Does the clip say its line (or nothing): ClipHearing as the page reads it. */
+  hearClip?: (kept: KeptClip, line: string) => Promise<ClipHearingVerdict>;
+  /** Does the clip stay on its shot. */
+  clipDrift?: (kept: KeptClip) => Promise<{ drifted: boolean; reasons: string[] } | null>;
   /**
    * Her marks checked and, on a miss, repaired before the take is filed (run-checks-server.ts
    * repairServerMarks). Unset: checked with the rest, unrepaired (a miss redoes the Scene).
@@ -277,6 +305,7 @@ export function serverRunState(bundle: RunBundle, saved?: unknown): ServerRunSta
       checks: restored.checks ?? {},
       ...(restored.gateRedo ? { gateRedo: restored.gateRedo } : {}),
       ...(restored.review ? { review: restored.review } : {}),
+      ...(restored.takePrompts ? { takePrompts: restored.takePrompts } : {}),
     } as ServerRunState;
   }
   if (!bundle.page) return null;
@@ -310,6 +339,116 @@ export async function runSceneRunOnServer(
     deps.saveState(state);
   };
   const save = () => deps.saveState(state);
+
+  /** The kept take's clip as the Scene has it now. */
+  const keptClipOf = (sceneId: string): KeptClip => {
+    const scene = sceneOf(sceneId);
+    const kept = scene?.takes.find(take => take.id === scene.keptTakeId);
+    return kept ? { clipUrl: kept.clipUrl, clipPromptId: kept.clipPromptId } : null;
+  };
+  /** Animate a Scene's kept take on the server, as the page's run does (animate-kept.ts). */
+  const animateKept = async (sceneId: string, name: string) => {
+    const log = (event: 'redo' | 'animated' | 'flagged', detail: string) => {
+      setRun(withRunLog(runOf()!, { at: now(), sceneId, event, detail }));
+      save();
+    };
+    const animateOnce = async (direction?: string, holdShot?: boolean): Promise<boolean> => {
+      const scene = sceneOf(sceneId);
+      if (!scene || !deps.animate) return false;
+      const chain = deps.chainStart
+        ? await deps.chainStart(scene, state.sceneTool.scenes ?? [scene]).catch(() => undefined)
+        : undefined;
+      const queued = await deps
+        .animate({
+          sceneId,
+          state,
+          bundle,
+          options: {
+            manageBusy: false,
+            ...(direction ? { direction } : {}),
+            ...(chain ? { chain } : {}),
+            ...(holdShot && !chain ? { holdShot: true } : {}),
+          },
+        })
+        .catch((error): ServerAnimateResult => ({
+          endPoseNote: '',
+          error: error instanceof Error ? error.message : 'not queued',
+        }));
+      if (!queued.promptId) {
+        log('redo', `${name}: its clip didn't queue${queued.error ? ` — ${queued.error}` : ''}`);
+        return false;
+      }
+      const clipPromptId = queued.promptId;
+      const marked = (patch: Partial<DaySlotStill>) => {
+        const still = activeStill(state);
+        if (!still) return;
+        state.sceneTool = {
+          ...state.sceneTool,
+          stills: upsertDaySlotStill(state.sceneTool.stills, { ...still, ...patch }),
+        };
+      };
+      marked({
+        clipPromptId,
+        clipRenderPromptId: undefined,
+        clipStatus: 'queued',
+        clipUrl: undefined,
+        ...(queued.dialogue ? { pendingDialogue: queued.dialogue } : {}),
+        clipChain: queued.clipChain,
+      });
+      save();
+      const landed = await waitForJob(clipPromptId, sceneId, deps, sleep, now, () => undefined);
+      if (landed === 'stopped' || landed === 'unresponsive' || landed.status !== 'completed') {
+        marked({ clipStatus: 'error' });
+        return false;
+      }
+      const output = clipOutputOf(landed.images);
+      const clipUrl = output
+        ? comfyOutputViewUrl({ images: [output], comfyUrl: landed.comfyUrl })
+        : null;
+      if (!clipUrl) {
+        marked({ clipStatus: 'error' });
+        return false;
+      }
+      marked({ clipStatus: 'completed', clipUrl });
+      const filed = scenesWithWorking(state.sceneTool, now());
+      if (filed) state.sceneTool = { ...state.sceneTool, scenes: filed };
+      emit({ scene: sceneOf(sceneId) });
+      return true;
+    };
+    const scene = sceneOf(sceneId);
+    const line =
+      normalizeSpokenLine(scene?.slot.line) || normalizeSpokenLine(scene?.slot.partnerLine);
+    const outcome = await animateKeptWithChecks({
+      name,
+      line,
+      steps: {
+        animateOnce,
+        kept: () => keptClipOf(sceneId),
+        hear: (kept, said) => (deps.hearClip ? deps.hearClip(kept, said) : Promise.resolve(null)),
+        drift: kept => (deps.clipDrift ? deps.clipDrift(kept) : Promise.resolve(null)),
+        recordChecks: (clipId, checks) => {
+          state.checks[clipId] = { ...(state.checks[clipId] ?? { at: now() }), ...checks };
+        },
+        log,
+      },
+    });
+    const latest = runOf()!;
+    setRun(
+      withRunLog(
+        outcome.flag
+          ? {
+              ...latest,
+              flagged: {
+                ...(latest.flagged ?? {}),
+                [sceneId]: [latest.flagged?.[sceneId], outcome.flag].filter(Boolean).join('; '),
+              },
+            }
+          : latest,
+        { at: now(), sceneId, event: outcome.event, detail: outcome.detail }
+      )
+    );
+    emit({ scene: sceneOf(sceneId) });
+  };
 
   /**
    * A Preview's next take, queued while `currentScene`'s renders: recorded as the run's `ahead`
@@ -735,6 +874,8 @@ export async function runSceneRunOnServer(
             })
             .catch(() => undefined);
     if (checks) state.checks[promptId] = { ...(state.checks[promptId] ?? {}), ...checks };
+    if (report?.prompt)
+      state.takePrompts = { ...(state.takePrompts ?? {}), [promptId]: report.prompt };
     // What the marks repair left wrong (a miss counts, as the after-checks' own).
     if (marks?.marksMissing) {
       state.checks[promptId] = {
@@ -867,6 +1008,13 @@ export async function runSceneRunOnServer(
     };
     setRun(next);
     emit({ scene: kept, takes: [take] });
+    // Its clip, when the run animates (Make the short's): rendered, heard, checked for drift.
+    if (
+      deps.animate &&
+      keptTakeNeedsClip(next, kept, state.sceneTool.scenes ?? [kept], { serverAnimates: true })
+    ) {
+      await animateKept(sceneId, scene.name);
+    }
   }
 }
 

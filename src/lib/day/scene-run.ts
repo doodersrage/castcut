@@ -471,9 +471,12 @@ export function keptTakeNeedsClip(
   run: SceneRun,
   scene: SavedScene,
   /** The Cast's Scenes: a continuous take whose clip is stale needs one again (continuous-take.ts). */
-  scenes: readonly SavedScene[] = [scene]
+  scenes: readonly SavedScene[] = [scene],
+  /** The server's own loop asking: it animates its run's kept takes itself (run-animate-server.ts). */
+  options: { serverAnimates?: boolean } = {}
 ): boolean {
-  if (!run.auto?.keep || !run.auto.animate || run.onServer || scene.slot.placeOnly) return false;
+  if (!run.auto?.keep || !run.auto.animate || scene.slot.placeOnly) return false;
+  if (run.onServer && !options.serverAnimates) return false;
   return keptClipNeeded(scene, scenes) && episodeAnimates(run.auto, scene.slot);
 }
 
