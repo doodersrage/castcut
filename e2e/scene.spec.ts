@@ -5104,7 +5104,7 @@ test('Write it with dialogue writes each moment’s scene; the card shows its li
       outline: { scenes: Array<{ heading: string; who: string[] }> };
     };
     // The story bible (Script brief item 1): drafted after the outline.
-    if ((sent as { step: string }).step === 'bible') return route.fulfill({ json: { people: 'NORA — dry, few words.', open: 'Who sent the letter?' } });
+    if ((body as { step: string }).step === 'bible') return route.fulfill({ json: { people: 'NORA — dry, few words.', open: 'Who sent the letter?' } });
     // Checked and read by the editor (2026-11-10): no notes, the scene back as it was.
     if (body.step === 'critique') return route.fulfill({ json: { notes: [] } });
     if (body.step === 'revise') return route.fulfill({ json: { text: body.scene ?? '' } });
@@ -5535,7 +5535,7 @@ test('script notes flag a crowded scene; Fix with the LLM offers a new version t
   await page.route('**/api/script-episode', async route => {
     const body = route.request().postDataJSON() as Record<string, unknown>;
     // The story bible (Script brief item 1): drafted after the outline.
-    if ((sent as { step: string }).step === 'bible') return route.fulfill({ json: { people: 'NORA — dry, few words.', open: 'Who sent the letter?' } });
+    if ((body as { step: string }).step === 'bible') return route.fulfill({ json: { people: 'NORA — dry, few words.', open: 'Who sent the letter?' } });
     asked.push(body);
     await route.fulfill({
       json: { text: 'INT. CAFE - DAY\n\nLena wipes the counter while Rob counts the till.\n\nLENA\nFull day.\n\nROB\nBelieve it.\n' },
