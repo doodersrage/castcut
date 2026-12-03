@@ -19,7 +19,15 @@ import type { DayToolCache } from '../play/settings';
 export type EpisodeDay = Omit<ParkedDay, 'at'>;
 
 /** The live Day (or a parked one) set aside by Open this Day again, with whose it was. */
-export type SetAsideDay = ParkedDay & { castId: string; reason: string };
+export type SetAsideDay = ParkedDay & {
+  castId: string;
+  reason: string;
+  /**
+   * Set aside with its own short link (`shortLink`, absent when it had none). Before (to 4.4):
+   * the link stayed on the board, so bringing back one without this flag keeps the board's.
+   */
+  ownLink?: boolean;
+};
 
 const STILL_FIELDS = [
   'slotId',
@@ -116,10 +124,22 @@ export function reopenEpisodeDayPatch(input: {
   }
   if (live) {
     const replaced = (input.day.stills?.length ?? 0) > 0 ? parkOf(input.day, now) : null;
+    // The short it replaces keeps its link, set aside with it: the episode on the board is not
+    // that short (kept in step, the episode's moments were written over its script).
+    const link = input.day.shortLink?.castId === castId ? input.day.shortLink : undefined;
     return {
       ...restored,
       stillsCharacterId: castId,
-      setAsideDay: replaced ? { ...replaced, castId, reason: input.label } : undefined,
+      shortLink: undefined,
+      setAsideDay: replaced
+        ? {
+            ...replaced,
+            ...(link ? { shortLink: link } : {}),
+            ownLink: true,
+            castId,
+            reason: input.label,
+          }
+        : undefined,
     };
   }
   const parked = { ...(input.day.parkedDays ?? {}) };
@@ -146,11 +166,20 @@ export function bringBackSetAsideDayPatch(
     (restored as Record<string, unknown>)[field] = (aside as Record<string, unknown>)[field];
   }
   const current = (day.stills?.length ?? 0) > 0 ? parkOf(day, now) : null;
+  // Each keeps its own short: the one brought back its link, the one set aside the link it made.
+  const link = day.shortLink?.castId === aside.castId ? day.shortLink : undefined;
   return {
     ...restored,
     stillsCharacterId: aside.castId,
+    shortLink: aside.ownLink ? aside.shortLink : day.shortLink,
     setAsideDay: current
-      ? { ...current, castId: aside.castId, reason: 'the episode you opened' }
+      ? {
+          ...current,
+          ...(link ? { shortLink: link } : {}),
+          ownLink: true,
+          castId: aside.castId,
+          reason: 'the episode you opened',
+        }
       : undefined,
   };
 }

@@ -96,6 +96,45 @@ describe('opening an episode Day again', () => {
     assert.equal(bringBackSetAsideDayPatch(liveDay), null);
   });
 
+  it("the episode reopened isn't the short it replaces: the link is set aside with that short", () => {
+    const link = { castId: 'nora', scriptId: 'script-now', fingerprint: 'f', syncedAt: 1 };
+    const day = { ...liveDay, shortLink: link } as typeof liveDay;
+    const patch = reopenEpisodeDayPatch({
+      day,
+      castId: 'nora',
+      activeCastId: 'nora',
+      snapshot,
+      label: 'Season 1, episode 2',
+      now: 5,
+    });
+    // Spread over the board as Cast → Seasons does: the board has no link left to write through.
+    const reopened = { ...day, ...patch };
+    assert.equal(reopened.shortLink, undefined);
+    assert.deepEqual(patch.setAsideDay?.shortLink, link);
+    // Brought back, the short has its link again; the episode (no short yet) is set aside without.
+    const back = bringBackSetAsideDayPatch(reopened, 6)!;
+    const after = { ...reopened, ...back };
+    assert.deepEqual(after.shortLink, link);
+    assert.equal(after.stills?.[0]?.imageUrl, '/now.png');
+    assert.equal(back.setAsideDay?.shortLink, undefined);
+    // The episode made its own short since: each keeps its own.
+    const episodeLink = { castId: 'nora', scriptId: 'script-ep', fingerprint: 'g', syncedAt: 7 };
+    const swapped = bringBackSetAsideDayPatch({ ...reopened, shortLink: episodeLink }, 8)!;
+    assert.deepEqual(swapped.shortLink, link);
+    assert.deepEqual(swapped.setAsideDay?.shortLink, episodeLink);
+    assert.deepEqual(bringBackSetAsideDayPatch({ ...after, ...swapped }, 9)!.shortLink, episodeLink);
+  });
+
+  it('a Day set aside by an earlier release (the link left on the board) comes back with it', () => {
+    const link = { castId: 'nora', scriptId: 'script-now', fingerprint: 'f', syncedAt: 1 };
+    const old = {
+      ...liveDay,
+      shortLink: link,
+      setAsideDay: { at: 1, castId: 'nora', reason: 'S1E2', stills: [{ slotId: 'morning', status: 'completed', imageUrl: '/now.png' }] },
+    } as typeof liveDay;
+    assert.deepEqual(bringBackSetAsideDayPatch(old, 2)!.shortLink, link);
+  });
+
   it('parks it for another Cast, keeping their parked Day aside', () => {
     const patch = reopenEpisodeDayPatch({
       day: {
