@@ -7,6 +7,7 @@
  * apply. Pure (the calls are /api/script-episode).
  */
 
+import { nextEpisodeBible } from './script-bible';
 import { parseScript } from '../script/parse';
 
 export type EpisodeOutlineScene = {
@@ -123,6 +124,8 @@ export type EpisodeWriteSeed = {
   follows?: string;
   /** The series so far (seriesSoFar): the episodes before, for the outline to follow on from. */
   series?: string;
+  /** Write the next one: the bible it starts from (script-bible.ts nextEpisodeBible). */
+  bible?: import('./script-bible').ScriptBible;
 };
 
 const DAY_MOOD_TONES: Record<string, string> = {
@@ -603,6 +606,12 @@ export function episodeSceneMessages(input: {
   before?: string;
   /** What the scenes so far made true (episodeStoryNoteMessages), for this one to keep. */
   story?: string;
+  /**
+   * The script's story bible as a prompt reads it (script-bible.ts scriptBibleForPrompt): who
+   * each person is and how they talk, what has happened, what is unresolved. With it, `story`
+   * isn't needed (what has happened is in it).
+   */
+  bible?: string;
   tone?: string;
   adult?: boolean;
   /** A scene of the writer's you rewrote (writer-edits.ts): written the way you rewrite. */
@@ -646,7 +655,12 @@ export function episodeSceneMessages(input: {
             'kind of lines, its length, what it keeps and cuts — not the way it was first written.\n' +
             `As you wrote it:\n${input.yourEdit.written.trim()}\n\nAs they rewrote it:\n${input.yourEdit.kept.trim()}`
           : '',
-        input.story?.trim() ? `The story so far — keep it true:\n${input.story.trim()}` : '',
+        input.bible?.trim()
+          ? `The story bible — keep it true; each person sounds like themselves, and threads left open are\n` +
+            `for later scenes unless this one pays them off:\n${input.bible.trim()}`
+          : input.story?.trim()
+            ? `The story so far — keep it true:\n${input.story.trim()}`
+            : '',
         input.before?.trim() ? `How the scene before ended:\n${input.before.trim()}` : '',
         `Write scene ${input.index + 1}: ${scene.heading} — ${scene.summary}` +
           // There in person: a partner with no name came out as a voice on the phone (PARTNER
@@ -662,11 +676,83 @@ export function episodeSceneMessages(input: {
 }
 
 /**
+ * The story bible drafted from the outline (Script brief item 1): who each person is and how
+ * they talk, and what is unresolved as the episode starts. One small call after the outline.
+ */
+export function episodeBibleMessages(input: {
+  outline: EpisodeOutline;
+  lead: string;
+  cast: readonly EpisodeCastMember[];
+  /** The bible of the episode before (a series): kept, not rewritten. */
+  before?: string;
+}): ChatMessage[] {
+  const list = input.outline.scenes
+    .map((entry, i) => `${i + 1}. ${entry.heading} — ${entry.summary}`)
+    .join('\n');
+  return [
+    {
+      role: 'system',
+      content:
+        'You keep a script’s story bible. Write two short sections and nothing else.\n' +
+        'PEOPLE: one line for each person in the episode — who they are to the others, what they want, ' +
+        'and how they talk (short or wordy, warm or dry, a habit of speech). Plain, specific, no lists of traits.\n' +
+        'UNRESOLVED: the open threads as the episode begins, one to four short lines — what the story ' +
+        'will have to answer or pay off.',
+    },
+    {
+      role: 'user',
+      content: [
+        `"${input.outline.title}" — ${input.outline.logline}`,
+        `The cast: ${castLine(input.lead, input.cast)}.`,
+        input.before?.trim()
+          ? `The bible so far (the episodes before) — keep who they are and how they talk:\n${input.before.trim()}`
+          : '',
+        `The episode's scenes:\n${list}`,
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
+    },
+  ];
+}
+
+/**
  * The story so far (2026-11-08): after each scene, what the next ones must keep true — who now
  * knows or has what, promises, what someone now wears or carries — so a script doesn't drift
  * (an outline had her inherit the café and him be its owner). One small call a scene.
  */
-export function episodeStoryNoteMessages(input: { scene: string; story?: string }): ChatMessage[] {
+export function episodeStoryNoteMessages(input: {
+  scene: string;
+  story?: string;
+  /** What is unresolved before this scene (the bible's): answered with what is unresolved after. */
+  open?: string;
+  /** The bible's form: HAPPENED and UNRESOLVED (script-bible.ts parseSceneNote). */
+  bible?: boolean;
+}): ChatMessage[] {
+  if (input.bible) {
+    return [
+      {
+        role: 'system',
+        content:
+          'You keep a script’s story bible. From the scene below, write two short sections and nothing else.\n' +
+          'HAPPENED: one to three short plain sentences — what this scene made true that later scenes must keep: ' +
+          'what changed, who now knows or has what, promises made, anything someone now wears, carries or has been through. ' +
+          'Keep the facts it states word for word — a job, a place, a name, an injury, a sum of money — so no later ' +
+          'scene says otherwise.\n' +
+          'UNRESOLVED: the open threads after this scene, one to four short lines — questions not answered, ' +
+          'promises not kept yet, conflicts not settled. Drop a thread this scene settled; keep the others.',
+      },
+      {
+        role: 'user',
+        content: [
+          input.story?.trim() ? `Already true:\n${input.story.trim()}` : '',
+          `Unresolved before this scene:\n${input.open?.trim() || '(nothing yet)'}`,
+          `The scene:\n${input.scene.trim()}`,
+        ]
+          .filter(Boolean)
+          .join('\n\n'),
+      },
+    ];
+  }
   return [
     {
       role: 'system',
@@ -886,6 +972,9 @@ export function nextEpisodeSeed(script: {
   mood?: string;
   /** The series so far, up to and including this one (seriesSoFar). */
   series?: string;
+  summary?: string;
+  /** Its story bible: the next episode starts from it. */
+  bible?: import('./script-bible').ScriptBible;
   scenes: ReadonlyArray<{
     heading: string;
     elements: ReadonlyArray<{ kind: string; text: string; speaker?: string }>;
@@ -921,5 +1010,8 @@ export function nextEpisodeSeed(script: {
     ...(script.mood?.trim() ? { mood: script.mood.trim().slice(0, 40) } : {}),
     ...(script.id ? { follows: script.id } : {}),
     ...(script.series?.trim() ? { series: script.series.trim() } : {}),
+    ...(nextEpisodeBible(script.bible, script)
+      ? { bible: nextEpisodeBible(script.bible, script)! }
+      : {}),
   };
 }

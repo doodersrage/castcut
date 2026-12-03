@@ -14,6 +14,7 @@ import {
   episodeSceneMessages,
   episodeReviseMessages,
   episodeStoryNoteMessages,
+  episodeBibleMessages,
   normalizeEpisodeHeading,
   parseEpisodeCritique,
   parseEpisodeOutline,
@@ -22,6 +23,7 @@ import {
   type EpisodeOutline,
 } from '@/lib/day/episode-writer';
 import { newCastPartMessages, parseNewCastPart, partCanBeCast } from '@/lib/day/script-new-cast';
+import { BIBLE_PROMPT_MAX, parseBibleDraft, parseSceneNote } from '@/lib/day/script-bible';
 import { chatCompletion } from '@/lib/llm/client';
 import { WRITER_EDIT_CHARS } from '@/lib/day/writer-edits';
 import {
@@ -169,6 +171,8 @@ export async function POST(request: Request) {
           cast,
           before: text(body.before, 1200),
           story: text(body.story, 1600) || undefined,
+          // The story bible (script-bible.ts), held to what a scene's prompt has room for.
+          bible: text(body.bible, BIBLE_PROMPT_MAX) || undefined,
           tone,
           adult,
           yourEdit: editFrom(body.yourEdit),
@@ -178,6 +182,42 @@ export async function POST(request: Request) {
       const written = parseEpisodeScene(reply, outline.scenes[index]!.heading);
       if (!written) return apiError('The model did not write that scene — try again.', 502);
       return apiJson({ text: written });
+    }
+    if (body.step === 'bible') {
+      // The story bible drafted from the outline (Script brief item 1): its people and threads.
+      const outline = outlineFrom(body.outline);
+      if (!outline) return apiError('Send the outline.', 400);
+      const reply = await call(
+        episodeBibleMessages({
+          outline,
+          lead,
+          cast,
+          before: text(body.before, BIBLE_PROMPT_MAX) || undefined,
+        }),
+        500
+      );
+      const draft = parseBibleDraft(reply);
+      if (!draft) return apiError('The model did not draft the bible this time — try again.', 502);
+      return apiJson(draft);
+    }
+    if (body.step === 'note' && body.bible === true) {
+      // The bible's note: what this scene made true, and what is unresolved after it.
+      const scene = text(body.scene, 8000);
+      if (!scene) return apiError('Send the scene.', 400);
+      const reply = await call(
+        episodeStoryNoteMessages({
+          scene,
+          story: text(body.story, 1600) || undefined,
+          open: text(body.open, 600) || undefined,
+          bible: true,
+        }),
+        320
+      );
+      const note = parseSceneNote(reply);
+      return apiJson({
+        text: note.happened,
+        ...(note.open !== undefined ? { open: note.open } : {}),
+      });
     }
     if (body.step === 'note') {
       // The story so far: what this scene made true, for the next ones (2026-11-08).

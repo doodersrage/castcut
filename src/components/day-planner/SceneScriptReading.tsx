@@ -1,5 +1,7 @@
 'use client';
 
+import ScriptBiblePanel from '@/components/day-planner/ScriptBiblePanel';
+import { setScriptBiblePatch } from '@/lib/day/scene-scripts';
 import { decideFinding, undecideFinding } from '@/lib/checks/finding-decisions';
 import { coverageSummary } from '@/lib/day/script-coverage';
 import type { ContinuityFinding } from '@/lib/checks/findings';
@@ -147,6 +149,15 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
               Delete
             </Button>
           </div>
+          {/* Its story bible (Script brief item 1): what the writer reads for its scenes. */}
+          <ScriptBiblePanel
+            scriptId={open.id}
+            bible={open.bible}
+            onSave={next => {
+              const patch = setScriptBiblePatch(cache, open.id, next);
+              if (patch) update(patch);
+            }}
+          />
           <NamesAndPlaces
             script={open}
             parsed={openParsed}

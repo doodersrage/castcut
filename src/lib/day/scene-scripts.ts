@@ -5,6 +5,7 @@
  * again when shown — nothing is stored twice. Planned shots (S4) will hang off a script's
  * scene ids. Pure.
  */
+import { normalizeScriptBible } from './script-bible';
 import { parseScript, type ParsedScript } from '../script/parse';
 import {
   normalizeScriptCastMap,
@@ -43,6 +44,12 @@ export type SavedScript = {
   summary?: string;
   /** The script this one follows on from (Write the next one): a series, read back for its summary. */
   follows?: string;
+  /**
+   * Its story bible (script-bible.ts, Script brief item 1): who each person is and how they talk,
+   * what has happened, what is unresolved — what the writer reads before every scene, shared
+   * down a series. Written episodes, and any script you give one on Script.
+   */
+  bible?: import('./script-bible').ScriptBible;
   createdAt: number;
   updatedAt: number;
   /** Its stored shape's version (SCRIPT_SCHEMA): stamped as it is read. */
@@ -83,6 +90,7 @@ export function normalizeSavedScript(raw: unknown, now = Date.now()): SavedScrip
   const mood = text(script.mood, 40);
   const summary = text(script.summary, 1600);
   const follows = text(script.follows, 80);
+  const bible = normalizeScriptBible(script.bible);
   return {
     id,
     castId,
@@ -94,6 +102,7 @@ export function normalizeSavedScript(raw: unknown, now = Date.now()): SavedScrip
     ...(mood ? { mood } : {}),
     ...(summary ? { summary } : {}),
     ...(follows ? { follows } : {}),
+    ...(bible ? { bible } : {}),
     createdAt,
     updatedAt: time(script.updatedAt, createdAt),
     // A copy a newer release wrote keeps its stamp (its fields are read as far as they can be).
@@ -188,6 +197,8 @@ export function createScript(input: {
   /** A written episode's summary (its story notes) and the script it follows on from. */
   summary?: string | null;
   follows?: string | null;
+  /** Its story bible (the writer's, as kept). */
+  bible?: import('./script-bible').ScriptBible | null;
 }): SavedScript | null {
   const now = input.now ?? Date.now();
   const mood = input.mood?.trim().slice(0, 40);
@@ -203,6 +214,7 @@ export function createScript(input: {
     ...(mood ? { mood } : {}),
     ...(summary ? { summary } : {}),
     ...(follows ? { follows } : {}),
+    ...(normalizeScriptBible(input.bible) ? { bible: normalizeScriptBible(input.bible)! } : {}),
     createdAt: now,
     updatedAt: now,
   };
@@ -247,6 +259,27 @@ export function addScriptPatch(
   script: SavedScript
 ): Required<Pick<ScriptsCache, 'scripts'>> {
   return { scripts: normalizeSavedScripts([...(cache.scripts ?? []), script]) };
+}
+
+/** A script's story bible set (Script's panel); null when it is the same. */
+export function setScriptBiblePatch(
+  cache: ScriptsCache,
+  id: string,
+  bible: import('./script-bible').ScriptBible,
+  now = Date.now()
+): Pick<ScriptsCache, 'scripts'> | null {
+  const scripts = cache.scripts ?? [];
+  const target = scripts.find(script => script.id === id);
+  if (!target) return null;
+  const next = normalizeScriptBible(bible);
+  if (JSON.stringify(next ?? null) === JSON.stringify(target.bible ?? null)) return null;
+  return {
+    scripts: scripts.map(script => {
+      if (script.id !== id) return script;
+      const { bible: _was, ...rest } = script;
+      return { ...rest, ...(next ? { bible: next } : {}), updatedAt: now };
+    }),
+  };
 }
 
 export function renameScriptPatch(

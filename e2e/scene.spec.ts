@@ -1365,15 +1365,23 @@ test('Write an episode: an outline, scenes written one by one, kept as a script'
     tools: { scene: sceneWithTakes() },
   });
   const steps: string[] = [];
+  const notes: string[] = [];
+  const bibles: string[] = [];
   let sceneCalls = 0;
   await page.route('**/api/script-episode', async route => {
     const sent = route.request().postDataJSON() as { step: string; index?: number; before?: string; outline?: { scenes: { heading: string }[] } };
-    // The story-so-far note after each scene (2026-11-08): nothing to add here.
-    if (sent.step === 'note') return route.fulfill({ json: { text: '' } });
+    // The story bible (Script brief item 1): drafted after the outline.
+    if ((sent as { step: string }).step === 'bible') return route.fulfill({ json: { people: 'NORA — dry, few words.', open: 'Who sent the letter?' } });
+    // The bible's note after each scene: what it made true, what is unresolved now.
+    if (sent.step === 'note') {
+      notes.push(JSON.stringify(sent));
+      return route.fulfill({ json: { text: `She read the letter (${notes.length}).`, open: 'Who sent the letter?' } });
+    }
     // Check each scene's rewrite (a scene with script notes): the scene back as it was.
     if (sent.step === 'revise') return route.fulfill({ json: { text: (sent as { scene?: string }).scene ?? '' } });
     // The editor's read (2026-11-10): no notes.
     if (sent.step === 'critique') return route.fulfill({ json: { notes: [] } });
+    if (sent.step === 'scene') bibles.push((sent as { bible?: string }).bible ?? '');
     steps.push(sent.index === undefined ? sent.step : `${sent.step}:${sent.index}`);
     if (sent.step === 'outline') {
       await route.fulfill({
@@ -1412,6 +1420,12 @@ test('Write an episode: an outline, scenes written one by one, kept as a script'
   await sheet.getByTestId('episode-write-outline').click();
   await expect(sheet.getByTestId('episode-outline')).toContainText('The Letter');
   await expect(sheet.locator('[data-testid^="episode-scene-"]')).toHaveCount(3);
+  // Its story bible, drafted from the outline, to read and edit before the scenes are written.
+  const bibleBox = sheet.getByTestId('episode-bible');
+  await bibleBox.locator('summary').click();
+  await expect(sheet.getByTestId('episode-bible-people')).toHaveValue('NORA — dry, few words.');
+  await expect(sheet.getByTestId('episode-bible-open')).toHaveValue('Who sent the letter?');
+  await sheet.getByTestId('episode-bible-people').fill('NORA — dry, few words. Never says sorry.');
   // A scene changed in the outline is the one written.
   await sheet.getByLabel('Scene 3 heading').fill('INT. CAFE - DAY');
 
@@ -1424,6 +1438,11 @@ test('Write an episode: an outline, scenes written one by one, kept as a script'
   await expect(sheet.getByTestId('episode-use')).toContainText('Put it in the script box');
   // Each scene after the first is told how the one before ended.
   expect(steps).toEqual(['outline', 'scene:0', 'scene:1', 'scene:1', 'scene:1', 'scene:2']);
+  // Every scene reads the bible (as edited), and what the scenes before made true is in it.
+  expect(bibles.every(text => text.includes('Never says sorry.'))).toBe(true);
+  expect(bibles.at(-1)).toContain('She read the letter');
+  expect(bibles.at(-1)).toContain('Unresolved:\nWho sent the letter?');
+  await expect(sheet.getByTestId('episode-bible-happened')).toHaveValue(/She read the letter/);
 
   await sheet.getByTestId('episode-use').click();
   await expect(sheet).toHaveCount(0);
@@ -1432,6 +1451,17 @@ test('Write an episode: an outline, scenes written one by one, kept as a script'
   await page.getByTestId('script-keep').click();
   await expect(page.getByTestId('script-reading')).toBeVisible();
   await expect(page.getByTestId('script-reading')).toContainText('BEACH');
+  // Kept with the script, readable and editable on Script.
+  await page.getByTestId('script-bible-panel').locator('summary').click();
+  await expect(page.getByTestId('script-bible-people')).toHaveValue('NORA — dry, few words. Never says sorry.');
+  await page.getByTestId('script-bible-open').fill('Who sent the letter? Will she stay?');
+  await page.getByTestId('script-bible-save').click();
+  await expect
+    .poll(async () => {
+      const tool = JSON.parse((await storedSceneTool(page)) || '{}') as { scripts?: Array<{ name: string; bible?: { open?: string } }> };
+      return tool.scripts?.find(entry => entry.name === 'The Letter')?.bible?.open ?? '';
+    }, { timeout: 15_000 })
+    .toBe('Who sent the letter? Will she stay?');
 });
 
 // Day's idea as a short (2026-11-06): Make it a short opens Scene's writer on it — a scene per
@@ -1517,6 +1547,8 @@ test('Make the episode: the autopilot keeps, plans, prepares and starts the run'
       index?: number;
       outline?: { scenes: { heading: string }[] };
     };
+    // The story bible (Script brief item 1): drafted after the outline.
+    if ((sent as { step: string }).step === 'bible') return route.fulfill({ json: { people: 'NORA — dry, few words.', open: 'Who sent the letter?' } });
     // The story-so-far note after each scene (2026-11-08): nothing to add here.
     if (sent.step === 'note') return route.fulfill({ json: { text: '' } });
     // Check each scene's rewrite (a scene with script notes): the scene back as it was.
@@ -3785,6 +3817,8 @@ test('Make it a short in Sport: the mood goes with the script', async ({ page })
   });
   await page.route('**/api/script-episode', async route => {
     const sent = route.request().postDataJSON() as { step: string; index?: number; outline?: { scenes: { heading: string }[] } };
+    // The story bible (Script brief item 1): drafted after the outline.
+    if ((sent as { step: string }).step === 'bible') return route.fulfill({ json: { people: 'NORA — dry, few words.', open: 'Who sent the letter?' } });
     // The story-so-far note after each scene (2026-11-08): nothing to add here.
     if (sent.step === 'note') return route.fulfill({ json: { text: '' } });
     // Check each scene's rewrite (a scene with script notes): the scene back as it was.
@@ -5069,6 +5103,8 @@ test('Write it with dialogue writes each moment’s scene; the card shows its li
       scene?: string;
       outline: { scenes: Array<{ heading: string; who: string[] }> };
     };
+    // The story bible (Script brief item 1): drafted after the outline.
+    if ((sent as { step: string }).step === 'bible') return route.fulfill({ json: { people: 'NORA — dry, few words.', open: 'Who sent the letter?' } });
     // Checked and read by the editor (2026-11-10): no notes, the scene back as it was.
     if (body.step === 'critique') return route.fulfill({ json: { notes: [] } });
     if (body.step === 'revise') return route.fulfill({ json: { text: body.scene ?? '' } });
@@ -5498,6 +5534,8 @@ test('script notes flag a crowded scene; Fix with the LLM offers a new version t
   const asked: Array<Record<string, unknown>> = [];
   await page.route('**/api/script-episode', async route => {
     const body = route.request().postDataJSON() as Record<string, unknown>;
+    // The story bible (Script brief item 1): drafted after the outline.
+    if ((sent as { step: string }).step === 'bible') return route.fulfill({ json: { people: 'NORA — dry, few words.', open: 'Who sent the letter?' } });
     asked.push(body);
     await route.fulfill({
       json: { text: 'INT. CAFE - DAY\n\nLena wipes the counter while Rob counts the till.\n\nLENA\nFull day.\n\nROB\nBelieve it.\n' },
