@@ -8,6 +8,7 @@
  *   node scripts/generate-clothing.mjs --target 3000
  */
 
+import { kitFabricFits } from '../src/lib/wardrobe/fabric-fit.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -127,24 +128,32 @@ function listCatalogFiles() {
 function parseEntriesFromFile(filePath) {
   const content = fs.readFileSync(filePath, 'utf8');
   const entries = [];
-  const re =
-    /\{\s*id:\s*"([^"]+)",\s*label:\s*"([^"]+)",\s*category:\s*"([^"]+)",\s*script:\s*"([^"]*)"(?:,\s*gender:\s*"([^"]+)")?(?:,\s*contexts:\s*(\[[^\]]*\]))?\s*\}/g;
+  // Either quote, over several lines (the batch files are Prettier-formatted: single quotes,
+  // one field a line). Before 2026-12-03 this read double-quoted one-line entries only, and
+  // found none — --count said 0 and --add skipped nothing.
+  const q = n => `(['"])((?:\\\\.|(?!\\${n}).)*?)\\${n}`;
+  const re = new RegExp(
+    `\\{\\s*id:\\s*${q(1)},\\s*label:\\s*${q(3)},\\s*category:\\s*${q(5)},\\s*script:\\s*${q(7)},?` +
+      `(?:\\s*gender:\\s*${q(9)},?)?(?:\\s*contexts:\\s*(\\[[^\\]]*\\]),?)?\\s*\\}`,
+    'gs'
+  );
 
   for (const match of content.matchAll(re)) {
     const entry = {
-      id: match[1],
-      label: match[2],
-      category: match[3],
-      script: match[4],
+      id: match[2],
+      label: match[4],
+      category: match[6],
+      script: match[8].replace(/\\(['"])/g, '$1'),
     };
 
-    if (match[5]) {
-      entry.gender = match[5];
+    if (match[10]) {
+      entry.gender = match[10];
     }
 
-    if (match[6]) {
+    if (match[11]) {
       try {
-        entry.contexts = JSON.parse(match[6]);
+        // Prettier writes them single-quoted: ['evening', 'wet'].
+        entry.contexts = JSON.parse(match[11].replace(/'/g, '"'));
       } catch {
         entry.contexts = undefined;
       }
@@ -360,13 +369,15 @@ const MATERIAL_BAN = [
   { garment: /\b(?:hijab|turban|abaya|kaftan)\b/i, ban: /\b(?:latex|neoprene|gore-tex|sequin)\b/i },
 ];
 
-function pickFrom(pool, pick) {
-  return pool[Math.floor(pick() * pool.length) % pool.length] ?? pool[0];
+function pickFrom(pool, pickItem) {
+  return pickItem(pool) ?? pool[0];
 }
 
-function pickCompatibleMaterial(garment, pickFn) {
+function pickCompatibleMaterial(garment, pickItem) {
   for (let attempt = 0; attempt < 12; attempt += 1) {
-    const material = materials[Math.floor(pickFn() * materials.length) % materials.length];
+    // `pickItem` picks from a list (buildPhrase's pick): it was called as a number source, and
+    // threw — unnoticed while the parser read no entries and nothing was ever generated.
+    const material = pickItem(materials);
     const banned = MATERIAL_BAN.some(rule => rule.garment.test(garment) && rule.ban.test(material));
     if (!banned) {
       return material;
@@ -389,6 +400,11 @@ function generateEntries(byId, byLabel, countNeeded, seed) {
     const phrase = buildPhrase(category, pick);
     const key = labelKey(category, phrase.label);
     if (byLabel.has(key)) {
+      continue;
+    }
+    // Never a kit whose fabric doesn't fit its garment (src/lib/wardrobe/fabric-fit.json, Outfit
+    // brief item 1): the same table the app hides the old ones by.
+    if (!kitFabricFits({ category, label: phrase.label })) {
       continue;
     }
 

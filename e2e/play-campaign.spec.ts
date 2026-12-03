@@ -5358,3 +5358,40 @@ test('day Intimate · Playful: a Raunchy Day opens as Intimate with Playful on, 
     'true'
   );
 });
+
+// The fabric table (Outfit brief item 1): a kit whose fabric doesn't fit its garment (a Gore-Tex
+// silk slip) isn't offered — searched for, nothing matches — unless it is yours (starred here),
+// when it is offered as ever.
+test('outfit kits: a Gore-Tex silk slip is hidden, unless you starred it', async ({ page }) => {
+  const slip = 'intimate-navy-gore-tex-bias-cut-silk-slip';
+  const browse = async () => {
+    await page.getByTestId('fitting-wardrobe-kit-picker-browse').click();
+    const browser = page.getByTestId('wardrobe-kit-browser');
+    await expect(browser).toBeVisible();
+    await browser.getByRole('textbox').fill('gore-tex bias-cut silk slip');
+    return browser;
+  };
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: '' },
+    characters: { version: 1, characters: [], removedIds: [] },
+  });
+  await gotoStable(page, '/fitting');
+  await dismissBlockingOverlays(page);
+  await openOutfitClothing(page);
+  let browser = await browse();
+  await expect(browser).toContainText('Nothing matches', { timeout: 30_000 });
+
+  // Starred: offered.
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: '' },
+    characters: { version: 1, characters: [], removedIds: [] },
+    tools: { fitting: { favoriteKitIds: [slip] } },
+  });
+  await gotoStable(page, '/fitting');
+  await dismissBlockingOverlays(page);
+  await openOutfitClothing(page);
+  browser = await browse();
+  await expect(browser.getByRole('button', { name: /gore-tex bias-cut silk slip/i })).toBeVisible({
+    timeout: 30_000,
+  });
+});
