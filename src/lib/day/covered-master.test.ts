@@ -107,3 +107,21 @@ describe('a covered moment shot from its wide', () => {
     assert.equal(both['2']!.inputs.prompt, MASTER_CUT_KEEP_PROMPT);
   });
 });
+
+describe('the detail pass from a master rendered through Castcut’s Qwen-Image 2.1 node', () => {
+  it('is built from it (its pictures image_N): the cut first, then her face', () => {
+    const graph = {
+      '1': { class_type: 'VAELoader', inputs: {} },
+      '2': { class_type: 'CastcutEncodeQwenImage21', inputs: { prompt: 'x', image_1: ['9', 0], resolution: 1248 } },
+      '3': { class_type: 'SamplerCustomAdvanced', inputs: {} },
+      '4': { class_type: 'ManualSigmas', inputs: { sigmas: '1, 0.85, 0.5, 0' } },
+      '9': { class_type: 'LoadImage', inputs: { image: 'face.png' } },
+    };
+    const detail = buildMasterCutDetailGraph(graph, 'cut.png', 1)!;
+    assert.ok(detail, 'built');
+    assert.deepEqual(detail['2']!.inputs.image_1, ['mastercut', 0]);
+    assert.deepEqual(detail['2']!.inputs.image_2, ['9', 0]);
+    assert.equal(detail['2']!.inputs['images.image_1'], undefined);
+    assert.equal(detail['2']!.inputs.prompt, MASTER_CUT_KEEP_PROMPT_SOLO);
+  });
+});

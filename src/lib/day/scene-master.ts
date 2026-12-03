@@ -87,24 +87,35 @@ export function buildMasterCutDetailGraph(
 ): Record<string, Node> | null {
   const graph = JSON.parse(JSON.stringify(masterGraph)) as Record<string, Node>;
   const entries = Object.entries(graph);
-  const encode = entries.find(([, node]) => node?.class_type === 'TextEncodeQwenImage21');
+  // ComfyUI's encoder, or Castcut's pack node that stands in for it at cfg 1 (castcut/nodes.ts
+  // withCastcutQwen21Encode) — every 2.1 render since the pack's 1.10.0, whose masters were all
+  // "no detail-pass settings" until this read it too (live 2026-12-03). Its pictures are
+  // `image_N`, the core node's `images.image_N`.
+  const encode = entries.find(
+    ([, node]) =>
+      node?.class_type === 'TextEncodeQwenImage21' ||
+      node?.class_type === 'CastcutEncodeQwenImage21'
+  );
   const vae = entries.find(([, node]) => node?.class_type === 'VAELoader')?.[0];
   const sampler = entries.find(([, node]) => node?.class_type === 'SamplerCustomAdvanced')?.[1];
   const sigmas = entries.find(([, node]) => node?.class_type === 'ManualSigmas')?.[1];
   if (!encode || !vae || !sampler || !sigmas) return null;
   const inputs = encode[1].inputs;
-  const faceOfLead = inputs['images.image_1'];
-  const faceOfPartner = inputs['images.image_2'];
-  for (const key of Object.keys(inputs)) if (key.startsWith('images.')) delete inputs[key];
+  const image = (n: number) =>
+    encode[1].class_type === 'CastcutEncodeQwenImage21' ? `image_${n}` : `images.image_${n}`;
+  const faceOfLead = inputs[image(1)];
+  const faceOfPartner = inputs[image(2)];
+  for (const key of Object.keys(inputs))
+    if (/^(?:images\.)?image_\d+$/.test(key)) delete inputs[key];
   graph.mastercut = { class_type: 'LoadImage', inputs: { image: cutImage } };
   graph.mastercutlatent = {
     class_type: 'VAEEncode',
     inputs: { pixels: ['mastercut', 0], vae: [vae, 0] },
   };
   inputs.prompt = faceOfPartner ? MASTER_CUT_KEEP_PROMPT : MASTER_CUT_KEEP_PROMPT_SOLO;
-  inputs['images.image_1'] = ['mastercut', 0];
-  if (faceOfLead) inputs['images.image_2'] = faceOfLead;
-  if (faceOfPartner) inputs['images.image_3'] = faceOfPartner;
+  inputs[image(1)] = ['mastercut', 0];
+  if (faceOfLead) inputs[image(2)] = faceOfLead;
+  if (faceOfPartner) inputs[image(3)] = faceOfPartner;
   sampler.inputs.latent_image = ['mastercutlatent', 0];
   const schedule = String(sigmas.inputs.sigmas ?? '')
     .split(',')
