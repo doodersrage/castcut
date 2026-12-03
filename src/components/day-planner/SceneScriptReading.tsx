@@ -168,7 +168,7 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
                 size="sm"
                 variant="ghost"
                 disabled={!open.shots?.length}
-                title="Make its planned shots into Shots and list what a run would render — nothing renders yet"
+                title="Make its planned shots into shots and list what a run would render — nothing renders yet"
                 data-testid="script-prepare-run"
                 onClick={() => prepare()}
               >
@@ -199,7 +199,7 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
               size="sm"
               variant="ghost"
               data-testid="script-archive"
-              title="Save it as a file and free its place (a Cast keeps 12) — its Shots stay; Import a script brings it back"
+              title="Save it as a file and free its place (a Cast keeps 12) — its shots stay; Import a script brings it back"
               onClick={archive}
             >
               Archive

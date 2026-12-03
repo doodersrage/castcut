@@ -402,7 +402,7 @@ describe('shot lists from a script (M3 S4)', () => {
       ]);
       assert.deepEqual(mergedShot(list, 's1~1'), { refused: 'There is no shot before it to merge into.' });
       const bothMade = [base('s1~1', { madeSceneId: 'a' }), base('s1~2', { madeSceneId: 'b' })];
-      assert.match((mergedShot(bothMade, 's1~2') as { refused: string }).refused, /Both shots are made into Shots/);
+      assert.match((mergedShot(bothMade, 's1~2') as { refused: string }).refused, /Both shots are made already/);
       const twoVoices = [
         base('s1~1', { line: 'Hi.', speaker: 'NORA' }),
         base('s1~2', { line: 'Hello.', speaker: 'TOMAS' }),

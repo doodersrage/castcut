@@ -281,7 +281,7 @@ export default function FilmDirector() {
             ) : (
               <p className="type-caption text-[var(--text-muted)]" data-testid="director-next-none">
                 <span className="font-medium text-[var(--text-secondary)]">What next:</span> nothing
-                waiting on you — every Shot has a kept take, no job failed and nothing is flagged.
+                waiting on you — every shot has a kept take, no job failed and nothing is flagged.
               </p>
             )}
             {snoozed ? (
@@ -387,7 +387,7 @@ export default function FilmDirector() {
                     testId="director-script-shots"
                   />
                   <Stat
-                    label="Made into Shots"
+                    label="Made into shots"
                     value={overview.script.made}
                     href={go(scene)}
                     testId="director-script-made"
@@ -494,7 +494,7 @@ export default function FilmDirector() {
               </div>
             ) : (
               <p className="type-caption text-[var(--text-muted)]">
-                No run. On the Shot page, open a script and Prepare a run to render its Shots one at
+                No run. On the Shot page, open a script and Prepare a run to render its shots one at
                 a time.
               </p>
             )}
