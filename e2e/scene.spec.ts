@@ -3,7 +3,7 @@ import path from 'node:path';
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { ensureAuthenticated } from './helpers/auth';
-import { editStoredTools, replaceGalleryIdb, seedSettingsCacheOnNextLoad } from './helpers/idb';
+import { editStoredTools, putAppKv, replaceGalleryIdb, seedSettingsCacheOnNextLoad } from './helpers/idb';
 import { closeDaySheets, openDaySlotSheet } from './helpers/day';
 import { gotoStable } from './helpers/navigation';
 import { dismissBlockingOverlays } from './helpers/overlays';
@@ -5650,6 +5650,127 @@ test('a scene removed on Script empties its card on the Short', async ({ page })
   await expect(page.getByText('reading in bed').first()).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText('waits at the window table')).toHaveCount(0);
   await expect.poll(cafe, { timeout: 15_000 }).toBe('0|untied');
+});
+
+// An episode opened again (Cast → Films → the season) is not the short it replaces: the board kept
+// that short's link, and the episode's moments were written over the short's script (2026-12-02).
+test("an episode opened again from the Cast page leaves the current short's script alone", async ({ page }) => {
+  const moment = (id: string, slotId: string, sceneId: string, location: string, beat: string, n: number) => ({
+    id,
+    castId: CAST,
+    name: location,
+    slot: { id: slotId, label: slotId, location, sceneHints: beat },
+    dayMood: 'everyday',
+    takes: [],
+    fromDaySlot: slotId,
+    fromScript: { scriptId: 'short-now', sceneId, shotId: `${sceneId}-moment` },
+    createdAt: n,
+    updatedAt: n,
+  });
+  const thumb = '/wardrobe-thumbs/outfit-cropped-sage-slip-dress.webp';
+  const board = {
+    stillsCharacterId: CAST,
+    dayMood: 'everyday',
+    slots: [
+      { id: 'morning', label: 'Morning', location: 'small kitchen', sceneHints: 'making coffee' },
+      { id: 'night', label: 'Night', location: 'bedroom', sceneHints: 'reading in bed' },
+    ],
+    stills: [{ slotId: 'morning', status: 'completed', imageUrl: thumb, promptId: 'now-m' }],
+    dayLength: 2,
+  } as DayToolCache;
+  await seedSettingsCacheOnNextLoad(
+    page,
+    {
+      shared: { activeCharacterId: CAST },
+      characters: cast,
+      tools: {
+        day: {
+          ...board,
+          shortLink: { castId: CAST, scriptId: 'short-now', fingerprint: dayShortFingerprint(board), syncedAt: 1 },
+          shortLinkedFor: [CAST],
+        },
+        scene: {
+          isolateSubject: false,
+          scenes: [
+            moment('now-morning', 'morning', 'int-small-kitchen-morning', 'small kitchen', 'making coffee', 1),
+            moment('now-night', 'night', 'int-bedroom-night', 'bedroom', 'reading in bed', 2),
+          ],
+          scripts: [
+            {
+              id: 'short-now',
+              castId: CAST,
+              name: 'Now',
+              source: 'INT. SMALL KITCHEN - MORNING\n\nmaking coffee\n\nINT. BEDROOM - NIGHT\n\nreading in bed\n',
+              castMap: { 'SCENE CAST': CAST },
+              shots: [
+                { id: 'int-small-kitchen-morning-moment', sceneId: 'int-small-kitchen-morning', purpose: 'action', framing: 'knees', who: [], seconds: 3, madeSceneId: 'now-morning' },
+                { id: 'int-bedroom-night-moment', sceneId: 'int-bedroom-night', purpose: 'action', framing: 'knees', who: [], seconds: 3, madeSceneId: 'now-night' },
+              ],
+              createdAt: 1,
+              updatedAt: 1,
+            },
+          ],
+        },
+      },
+    },
+    { once: true }
+  );
+  await openScriptPage(page);
+  await expect(page.getByTestId('script-open-short-now')).toBeVisible({ timeout: 60_000 });
+  const now = Date.now();
+  await putAppKv(page, {
+    'play-series-v1': {
+      version: 1,
+      series: [
+        {
+          id: 's1',
+          characterId: CAST,
+          title: 'Season 1',
+          createdAt: now - 2000,
+          updatedAt: now,
+          episodes: [
+            {
+              id: 'e1',
+              cutAt: now - 1000,
+              filename: 'd1.webm',
+              places: ['beach'],
+              day: {
+                slots: [
+                  { id: 'morning', label: 'Morning', location: 'beach', sceneHints: 'swims out past the waves' },
+                  { id: 'night', label: 'Night', location: 'bonfire', sceneHints: 'sings by the fire' },
+                ],
+                stills: [{ slotId: 'morning', status: 'completed', imageUrl: thumb, promptId: 'ep-m' }],
+                dayLength: 2,
+                dayMood: 'everyday',
+              },
+            },
+          ],
+        },
+      ],
+    },
+  });
+  await gotoStable(page, `/characters/${CAST}?media=films`);
+  await dismissBlockingOverlays(page);
+  await page.getByTestId('cast-season-episode-day').locator('summary').click();
+  await page.getByTestId('cast-episode-reopen').click();
+  await page.waitForURL(/\/day\?/, { timeout: 30_000 });
+  await dismissBlockingOverlays(page);
+  await expect(page.getByText('swims out past the waves').first()).toBeVisible({ timeout: 30_000 });
+  // Short open long enough to sync (1.5 s after a change): the short's script is as it was.
+  await page.waitForTimeout(5_000);
+  const script = async () => {
+    const scene = JSON.parse((await storedSceneTool(page)) || '{}') as {
+      scripts?: Array<{ id: string; source: string }>;
+    };
+    const own = scene.scripts?.find(entry => entry.id === 'short-now');
+    return own ? `${/KITCHEN/.test(own.source)}|${/BEACH/.test(own.source)}` : 'gone';
+  };
+  await expect.poll(script, { timeout: 10_000 }).toBe('true|false');
+  // And the short it replaced comes back, still its short.
+  await page.getByTestId('day-set-aside-back').click();
+  await expect(page.getByText('reading in bed').first()).toBeVisible({ timeout: 30_000 });
+  await page.waitForTimeout(3_000);
+  await expect.poll(script, { timeout: 10_000 }).toBe('true|false');
 });
 
 /** The stored Short board (tools.day), as the settings store keeps it. */
