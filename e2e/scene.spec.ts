@@ -5994,6 +5994,105 @@ test("a moment changed on the board and on Script: the board's edit goes in, not
   await expect(page.getByTestId('day-short-choice')).toHaveCount(0);
 });
 
+// A short's moment changed away from Short (2026-12-03): Send to Short moment on Scene reaches
+// its script a moment later, Short never opened — before, Script and Cut read the old moment
+// until Short was opened again.
+test("a Scene sent to a short's moment reaches its script without opening Short", async ({ page }) => {
+  const moment = (id: string, slotId: string, sceneId: string, location: string, beat: string) => ({
+    id,
+    castId: CAST,
+    name: location,
+    slot: { id: slotId, label: slotId, location, sceneHints: beat },
+    dayMood: 'everyday',
+    takes: [],
+    fromDaySlot: slotId,
+    fromScript: { scriptId: 'short-sent', sceneId, shotId: `${sceneId}-moment` },
+    createdAt: 1,
+    updatedAt: 1,
+  });
+  const board = {
+    stillsCharacterId: CAST,
+    dayMood: 'everyday',
+    slots: [
+      { id: 'morning', label: 'Morning', location: 'small kitchen', sceneHints: 'making coffee' },
+      { id: 'night', label: 'Night', location: 'bedroom', sceneHints: 'reading in bed' },
+    ],
+    dayLength: 2,
+  } as DayToolCache;
+  await seedSettingsCacheOnNextLoad(
+    page,
+    {
+      shared: { activeCharacterId: CAST },
+      characters: cast,
+      tools: {
+        day: {
+          ...board,
+          shortLink: { castId: CAST, scriptId: 'short-sent', fingerprint: dayShortFingerprint(board), syncedAt: 1 },
+          shortLinkedFor: [CAST],
+        },
+        scene: {
+          isolateSubject: false,
+          activeSceneId: 'loose-pier',
+          // The open Scene's working copy (the page shows and saves this one).
+          slots: [{ id: 'morning', label: 'Morning', location: 'pier', sceneHints: 'feeds the gulls' }],
+          scenes: [
+            moment('sent-morning', 'morning', 'int-small-kitchen-morning', 'small kitchen', 'making coffee'),
+            moment('sent-night', 'night', 'int-bedroom-night', 'bedroom', 'reading in bed'),
+            {
+              id: 'loose-pier',
+              castId: CAST,
+              name: 'Pier',
+              slot: { id: 'morning', label: 'Morning', location: 'pier', sceneHints: 'feeds the gulls' },
+              dayMood: 'everyday',
+              takes: [],
+              createdAt: 2,
+              updatedAt: 2,
+            },
+          ],
+          scripts: [
+            {
+              id: 'short-sent',
+              castId: CAST,
+              name: 'Sent',
+              source: 'INT. SMALL KITCHEN - MORNING\n\nmaking coffee\n\nINT. BEDROOM - NIGHT\n\nreading in bed\n',
+              castMap: { 'SCENE CAST': CAST },
+              shots: [
+                { id: 'int-small-kitchen-morning-moment', sceneId: 'int-small-kitchen-morning', purpose: 'action', framing: 'knees', who: [], seconds: 3, madeSceneId: 'sent-morning' },
+                { id: 'int-bedroom-night-moment', sceneId: 'int-bedroom-night', purpose: 'action', framing: 'knees', who: [], seconds: 3, madeSceneId: 'sent-night' },
+              ],
+              createdAt: 1,
+              updatedAt: 1,
+            },
+          ],
+        },
+      },
+    },
+    { once: true }
+  );
+  await openScriptPage(page);
+  await expect(page.getByTestId('script-open-short-sent')).toBeVisible({ timeout: 60_000 });
+  await gotoStable(page, `/scene?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  const pick = page.getByTestId('scene-send-day-slot');
+  await expect(pick).toBeVisible({ timeout: 60_000 });
+  await pick.focus();
+  await pick.selectOption('morning');
+  await page.getByTestId('scene-send-day-go').click();
+  // Short is never opened: the script has the pier in the morning's place, the night as it was.
+  const script = async () => {
+    const scene = JSON.parse((await storedSceneTool(page)) || '{}') as { scripts?: Array<{ id: string; source: string }> };
+    const own = scene.scripts?.find(entry => entry.id === 'short-sent')?.source ?? '';
+    return `${/PIER/.test(own)}|${/feeds the gulls/.test(own)}|${/KITCHEN/.test(own)}|${/reading in bed/.test(own)}`;
+  };
+  await expect.poll(script, { timeout: 20_000 }).toBe('true|true|false|true');
+  // And the board's link moved with it (in step: Short has nothing left to write).
+  const linkPrint = async () => {
+    const day = JSON.parse((await storedDayTool(page)) || '{}') as { shortLink?: { fingerprint?: string } };
+    return Boolean(day.shortLink?.fingerprint) && day.shortLink?.fingerprint !== dayShortFingerprint(board);
+  };
+  await expect.poll(linkPrint, { timeout: 10_000 }).toBe(true);
+});
+
 /** The stored Short board (tools.day), as the settings store keeps it. */
 async function storedDayTool(page: Page): Promise<string> {
   return page
