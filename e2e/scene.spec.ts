@@ -3793,8 +3793,20 @@ test('Render the short goes on with Short closed; opened again, it shows the run
       stillsCharacterId: CAST,
       dayMood: 'everyday',
       slots: [
-        { id: 'morning', label: 'Morning', location: 'small kitchen', sceneHints: 'making coffee' },
-        { id: 'afternoon', label: 'Afternoon', location: 'park', sceneHints: 'reading on a bench' },
+        {
+          id: 'morning',
+          label: 'Morning',
+          location: 'small kitchen',
+          sceneHints: 'making coffee',
+          line: 'Did you sleep at all?',
+        },
+        {
+          id: 'afternoon',
+          label: 'Afternoon',
+          location: 'park',
+          sceneHints: 'reading on a bench',
+          line: 'I could stay here all day.',
+        },
       ],
       stills: [],
     };
@@ -3810,8 +3822,9 @@ test('Render the short goes on with Short closed; opened again, it shows the run
     );
     await gotoStable(page, `/day?character=${CAST}`);
     await dismissBlockingOverlays(page);
-    // Stills only: the fake ComfyUI draws pictures, not clips.
-    await page.getByTestId('day-make-short-animate').first().selectOption('none');
+    // The lines animated: each kept take gets its clip on the server (the fake ComfyUI answers a
+    // clip job with a picture, which is filed as its clip all the same).
+    await page.getByTestId('day-make-short-animate').first().selectOption('lines');
     await expect(async () => {
       await page.getByTestId('day-make-short').first().click({ timeout: 10_000 });
       await expect(page.getByTestId('day-short-run-here').first()).toBeVisible({ timeout: 10_000 });
@@ -3822,6 +3835,17 @@ test('Render the short goes on with Short closed; opened again, it shows the run
       })
       .toBe(true);
     const runId = JSON.parse((await storedSceneTool(page)) || '{}').run?.id as string;
+    // The page hands it over (its bundle, then start): closed before that, it starts when Short
+    // opens again (it resumes by itself); here it waits for the server to hold it.
+    await expect
+      .poll(
+        async () =>
+          ((await (await page.request.get(`/api/scene-runs/server?runId=${runId}`)).json()) as {
+            active?: boolean;
+          }).active,
+        { timeout: 60_000 }
+      )
+      .toBe(true);
 
     // Short closes; the server renders the short.
     await page.goto('/manifest.json');
@@ -3836,18 +3860,23 @@ test('Render the short goes on with Short closed; opened again, it shows the run
         { timeout: 180_000, intervals: [2000] }
       )
       .toBe('done');
-    expect(fake.jobs.filter(job => !/outfit try-on/i.test(job.text)).length).toBe(2);
+    expect(fake.jobs.filter(job => !/outfit try-on/i.test(job.text)).length).toBe(4);
 
     // Opened again: Short catches up with the server — and, the short done, Cut cuts it.
     await gotoStable(page, `/day?character=${CAST}`);
     await expect(page).toHaveURL(/\/cut\?from=scenes&character=[^&]+&script=/, { timeout: 90_000 });
-    // Cut's autopilot cuts it (and takes autocut off the address when it's done).
-    await expect(page.getByText('Autopilot: the episode is cut')).toBeVisible({ timeout: 120_000 });
+    // (Cut's autopilot then cuts it; this fake ComfyUI's clips are pictures, so the cut itself
+    // is not waited for here — the stills-only test of that is "a run rendered on the server…".)
     const tool = JSON.parse((await storedSceneTool(page)) || '{}');
     expect(tool.run?.state).toBe('done');
-    expect(
-      (tool.scenes ?? []).filter((scene: { keptTakeId?: string }) => scene.keptTakeId).length
-    ).toBe(2);
+    const kept = (tool.scenes ?? []).flatMap(
+      (scene: { keptTakeId?: string; takes: Array<{ id: string; clipUrl?: string }> }) =>
+        scene.takes.filter(take => take.id === scene.keptTakeId)
+    );
+    expect(kept.length).toBe(2);
+    // Caught up in one go, each kept take keeps its clip (the second's patch wrote over the
+    // first's before: live, 2026-12-03).
+    expect(kept.filter((take: { clipUrl?: string }) => take.clipUrl).length).toBe(2);
   } finally {
     await fake.close();
   }

@@ -83,6 +83,12 @@ export function useScenePage(vm: DayEngineView) {
   const stillPromptId = still?.promptId;
   const [note, setNote] = useState<string | null>(null);
 
+  // The Scenes as last written, for server patches applied one after another (applyServerPatch).
+  const serverScenesRef = useRef(scenes);
+  useEffect(() => {
+    serverScenesRef.current = scenes;
+  }, [scenes]);
+
   const write = useCallback(
     (patch: Partial<SceneToolCache>) => {
       if (patch.stills) stillsRef.current = patch.stills;
@@ -336,7 +342,11 @@ export function useScenePage(vm: DayEngineView) {
     }) => {
       const next: Partial<SceneToolCache> = {};
       if (patch.scene && patch.scene.castId === castId) {
-        next.scenes = upsertScene(scenes, patch.scene);
+        // On the Scenes as the patch before left them: several applied in one go (the page
+        // catching up on a run it was closed for) each started from the render's copy, and the
+        // last one wrote over the others' — a clip filed on a kept take was lost (live, 2026-12-03).
+        next.scenes = upsertScene(serverScenesRef.current, patch.scene);
+        serverScenesRef.current = next.scenes;
         if (patch.scene.id === cache.activeSceneId) {
           const {
             partnerStandIn: _p,
@@ -355,7 +365,7 @@ export function useScenePage(vm: DayEngineView) {
       }
       if (Object.keys(next).length) write(next);
     },
-    [cache.activeSceneId, castId, scenes, write]
+    [cache.activeSceneId, castId, write]
   );
   /** Change the prepared run (its list, limits), or drop it (null). */
   const updateRun = useCallback(
