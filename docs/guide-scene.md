@@ -264,8 +264,8 @@ named, and **Cut them plain** cuts them without it when you choose to.
 **Tier** on the run, for a short you want to see before spending the night on it:
 
 - **Preview** renders every shot once on **Qwen-Image 2.1 Turbo** (about 11 s a still), on the
-  server, with no checks and no redos. Each take is marked _Preview_ and is never kept, so Cut's
-  **Script animatic** shows it in the shot's place until a final is kept — a 12-scene short is
+  server, with no checks and no redos. Each take is marked _Preview_ and is never kept, so Cut
+  plays it in the shot's place (the script's card) until a final is kept — a 12-scene short is
   watchable in a quarter of an hour. A shot you want changed: **Reject** its preview on the Shot.
 - **Final** renders on **Qwen-Image Edit 2511**, on the server, keeping the best take by its
   checks (one redo unless you set more), overnight. It renders every shot except the ones whose
@@ -348,10 +348,11 @@ partner work as on Short.
 - **Send to a Short moment** — for a shot made here, with no script: its shot goes onto a moment of
   the Cast's short as a copy; its kept take becomes the moment's still (the one it replaces stays as
   the previous take, **Keep the old take** brings it back). A short's own moments don't need it.
-- **Cut** — **Shots** is a source next to Short and Story: each shot's kept take, its clip when it
-  has one. **Script animatic** plays a script's planned shots in order before they're all
-  rendered: each its Shot's kept take, else a card, for the shot's planned length — the pacing
-  holds as takes come in. It is picked on its own (with Shots each take would play twice).
+- **Cut** — **Scripts and shots** is a source next to Story: the scripts you tick, each in its own
+  order (a short is one), then the shots made here with no script. A script's made shots play
+  their kept takes (their clips when they have one); a shot not made yet plays a card for its
+  planned length, so an unfinished script plays whole and the pacing holds as takes come in. A
+  shot is in a film once: it belongs to one script or none.
 - **Queue** — a shot's takes and clips are listed as _Shot · its name_ (with **Open in Shot**),
   not as Short's, even after the take is dropped from the shot.
 

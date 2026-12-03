@@ -501,7 +501,11 @@ export default function CutRoom() {
         <div data-testid="cut-sources" role="group" aria-label="What's in it">
           <div className="flex flex-wrap items-center gap-2">
             <span className="type-overline text-[var(--text-muted)]">What&apos;s in it</span>
-            {CUT_SOURCES.map(source => {
+            {CUT_SOURCES.filter(
+              // The animatic is how a script's unfinished shots play (in Scripts and shots), and a
+              // board with a short plays as its script: neither is a source of its own now.
+              source => source.id !== 'script' && !(source.id === 'day' && vm.shortScriptId)
+            ).map(source => {
               const count = vm.bySource[source.id].length;
               const on = vm.sources.includes(source.id);
               if (count === 0) {
@@ -540,7 +544,67 @@ export default function CutRoom() {
               );
             })}
           </div>
-          {vm.scenesScript && vm.sources.includes('scenes') ? (
+          {vm.sources.includes('scenes') && (vm.castScripts.length || vm.cutChoice.loose) ? (
+            <div
+              className="mt-2 flex flex-wrap items-center gap-2 text-sm"
+              data-testid="cut-scripts"
+              role="group"
+              aria-label="Its scripts, in order"
+            >
+              <span className="type-caption text-[var(--text-muted)]">Scripts, in order:</span>
+              {vm.castScripts.map(script => {
+                const at = vm.cutChoice.scripts.indexOf(script.id);
+                return (
+                  <button
+                    key={script.id}
+                    type="button"
+                    role="checkbox"
+                    aria-checked={at >= 0}
+                    disabled={busy}
+                    data-testid={`cut-script-${script.id}`}
+                    data-active={at >= 0 ? 'true' : undefined}
+                    className="ui-chip"
+                    title={
+                      at >= 0
+                        ? `Leave “${script.name}” out of this film`
+                        : `Put “${script.name}” in this film, after the scripts in it — its made shots, and a card for each shot not made yet`
+                    }
+                    onClick={() => vm.toggleScript(script.id)}
+                  >
+                    {at >= 0 ? `${at + 1}. ` : ''}
+                    {script.name}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                role="checkbox"
+                aria-checked={vm.cutChoice.loose}
+                disabled={busy}
+                data-testid="cut-loose-shots"
+                data-active={vm.cutChoice.loose ? 'true' : undefined}
+                className="ui-chip"
+                title="The shots made on their own, with no script — after the scripts"
+                onClick={vm.toggleLoose}
+              >
+                {vm.cutChoice.loose ? '✓ ' : ''}Shots with no script
+              </button>
+            </div>
+          ) : null}
+          {vm.droppedEdits.length ? (
+            <p
+              className="type-caption mt-1 text-[var(--text-muted)]"
+              role="status"
+              data-testid="cut-dropped-edits"
+            >
+              This cut played{' '}
+              {vm.droppedEdits.length === 1 ? 'a shot' : `${vm.droppedEdits.length} shots`} twice
+              before (Scenes and the animatic both on): each plays once now, with the edit made on
+              it there — the other {vm.droppedEdits.length === 1 ? 'edit is' : 'edits are'} left
+              out.
+            </p>
+          ) : null}
+          {vm.scenesScript && !vm.cutChoice.loose && vm.sources.includes('scenes') ? (
             <div
               className="mt-2 flex flex-wrap items-center gap-2 text-sm"
               data-testid="cut-scenes-script"
@@ -575,37 +639,14 @@ export default function CutRoom() {
               onRemove={vm.removeAddedScenes}
             />
           </Suspense>
-          {vm.sources.includes('script') ? (
-            <div
-              className="mt-2 flex flex-wrap items-center gap-2 text-sm"
-              data-testid="cut-animatic"
-            >
-              <span className="type-caption text-[var(--text-muted)]">
-                An animatic: each planned shot plays as its Shot&apos;s kept take, or a card, for
-                its planned length.
-              </span>
-              {vm.animaticScripts.length > 1 ? (
-                <label className="flex items-center gap-1">
-                  <span className="type-caption">Script</span>
-                  <select
-                    className="rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-base)] px-1 py-0.5 text-sm"
-                    data-testid="cut-animatic-script"
-                    value={vm.animaticScriptId ?? ''}
-                    disabled={busy}
-                    onChange={event => vm.setAnimaticScript(event.target.value)}
-                  >
-                    {vm.animaticScripts.map(script => (
-                      <option key={script.id} value={script.id}>
-                        {script.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ) : null}
-            </div>
+          {vm.sources.includes('scenes') &&
+          vm.bySource.scenes.some(shot => shot.key.startsWith('script:')) ? (
+            <p className="type-caption mt-2 text-[var(--text-muted)]" data-testid="cut-animatic">
+              An unfinished script plays whole: a shot not made yet is a card for its planned length
+              (its preview take once a Preview run drew one) until its take is kept.
+            </p>
           ) : null}
-          {(vm.sources.includes('scenes') || vm.sources.includes('script')) &&
-          vm.scriptCoverage.length ? (
+          {vm.sources.includes('scenes') && vm.scriptCoverage.length ? (
             <ul className="type-caption mt-2 space-y-0.5" data-testid="cut-script-coverage">
               {vm.scriptCoverage.map(entry => (
                 <li key={entry.id}>

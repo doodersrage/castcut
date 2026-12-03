@@ -28,8 +28,9 @@ export type CutSource = 'day' | 'story' | 'scenes' | 'script';
 export const CUT_SOURCES: { id: CutSource; label: string; href: string }[] = [
   { id: 'day', label: 'Short', href: '/day' },
   { id: 'story', label: 'Story', href: '/story' },
-  // The Cast's scenes (day/scenes.ts): each scene's kept take, its clip when it has one.
-  { id: 'scenes', label: 'Shots', href: '/scene' },
+  // Scripts (a short is one) and the shots made on Scene with no script (cut-scripts.ts): each
+  // made shot's kept take, an unfinished shot's animatic card.
+  { id: 'scenes', label: 'Scripts and shots', href: '/scene' },
   // A script's planned shots as an animatic (M9 T4, film/animatic.ts): each its Scene's kept take,
   // else a timed card. Only when picked, and on its own — the Scenes it plays are its shots.
   { id: 'script', label: 'Script animatic', href: '/scene' },
@@ -115,6 +116,15 @@ export type CutExtra =
 export type CutToolCache = {
   /** The sources this film is cut from; unset = every source that has shots. */
   sources?: CutSource[];
+  /**
+   * The scripts this film plays, in this order (Scene brief item 4, cut-scripts.ts): a short is a
+   * script; each plays its made shots and, for an unfinished shot, its animatic card. Unset: read
+   * from `sources` / `scenesScriptId` / `scriptId` as earlier releases stored them (still written
+   * beside, so an earlier release opens the cut).
+   */
+  scripts?: string[];
+  /** The Cast's shots made on Shot with no script follow the scripts (unset: as read). */
+  loose?: boolean;
   /** The script the animatic source plays (M9 T4); unset = the Cast's latest with planned shots. */
   scriptId?: string;
   /**
@@ -152,6 +162,9 @@ export type CutVersion = {
   name: string;
   savedAt: number;
   sources?: CutSource[];
+  /** Its scripts and loose shots (cut-scripts.ts); unset in versions saved before. */
+  scripts?: string[];
+  loose?: boolean;
   extras?: CutExtra[];
   options?: FilmCutOptionsValue;
 };
