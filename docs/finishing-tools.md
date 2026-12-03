@@ -1,6 +1,6 @@
 # Finishing tools
 
-On any finished Day slot or Story scene, open the card's **⋯** menu. Each result goes in the
+On any finished moment in Short or Story scene, open the card's **⋯** menu. Each result goes in the
 Gallery next to the original (nothing is lost) and replaces what the card shows. The clip tools
 are in the [Gallery](#gallery) too.
 
@@ -24,7 +24,7 @@ are in the [Gallery](#gallery) too.
 
 ## Where they are in the ⋯ menu
 
-**Day** groups its card menu in the order a shot is worked on. A group with nothing to offer
+**Short** groups its card menu in the order a shot is worked on. A group with nothing to offer
 yet is left out.
 
 | Group                  | What's in it                                                                                     |
@@ -36,7 +36,7 @@ yet is left out.
 | **The clip**           | Sharpen & smooth clip · Make more realistic · Make it 30 s · Add sound · Use this voice          |
 | _(bottom)_             | Open in ComfyUI                                                                                  |
 
-The phone's Day board (`/m/day`) has the same menu, _Make it move_ included: Copy moves and
+The phone's Short board (`/m/day`) has the same menu, _Make it move_ included: Copy moves and
 Direct a move open full-width there.
 
 **Story**'s scene menu is one list: the same still and clip tools sit after Edit scene,
@@ -47,14 +47,14 @@ Queue, Animate and Play another.
 Open a finished clip's **⋯** menu in the Gallery → **Clip**: **Sharpen & smooth**,
 **Make more realistic**, [**Restyle…**](#restyle), [**Remove or replace…**](#remove) and
 [**Change the background…**](#background).
-Day, Scene and Story's card menus have **Restyle…** too. A finished still's **⋯** → **Make it move** has
+Short, Scene and Story's card menus have **Restyle…** too. A finished still's **⋯** → **Make it move** has
 [**Direct a move…**](#director). The new clip is kept next to the original. One clip job runs
 at a time.
 
 These two — and Copy moves, Dance to music, Lip-sync and Upscale to 4K — run in the background. The **jobs tray** shows how far along a job is (Make more realistic
 counts its parts and gives the time left) with a **Cancel** button, which also stops the work in
 ComfyUI. Reloading or leaving the page doesn't lose the clip: the tray carries on, keeps the clip
-in the Gallery when it's done and puts it on the Day slot or Story scene next time that's open.
+in the Gallery when it's done and puts it on the moment in Short or Story scene next time that's open.
 A failed job stays in the tray with **Retry**, or **Install** when model files are missing.
 
 ---
@@ -263,7 +263,7 @@ still's person says it.
 
 - **Two people in the still?** Give the person on the right a recording too. They answer
   after the person on the left.
-- Talking clips (Day's **Line**) make their own voice; this one keeps yours.
+- Talking clips (Short's **Line**) make their own voice; this one keeps yours.
 
 ---
 

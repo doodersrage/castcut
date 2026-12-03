@@ -17,7 +17,7 @@
 
 1. **Cast** — create a character once: a face plate, a body, a voice, a home.
 2. **Outfit** — dress her: a kit, your own photo, or shoes you pick.
-3. **Day** — plan four to eight moments from morning to night; each becomes a still, then a clip.
+3. **Short** (it was Day) — plan four to eight moments from morning to night; each becomes a still, then a clip.
 4. **Story** *(optional)* — pick what happens next, one scene at a time.
 5. **Cut** — trim, add music and narration, and export the film.
 
@@ -73,7 +73,7 @@ The same face, clothes and rooms carry through every picture. That is the whole 
 
     ---
 
-    The same loop at `/m` — Cast, Day, Outfit, Story and Cut.
+    The same loop at `/m` — Cast, Short, Outfit, Story and Cut.
 
     [:octicons-arrow-right-24: Phone](phone.md)
 

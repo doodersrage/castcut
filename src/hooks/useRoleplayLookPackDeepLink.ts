@@ -220,7 +220,7 @@ export function useRoleplayLookPackDeepLink({
           updateShared({ lockedWardrobeId: seed.wardrobeId });
         }
       } else {
-        onMessage?.('No Day for this Cast yet — Story opens with its own setting.');
+        onMessage?.('No short for this Cast yet — Story opens with its own setting.');
       }
     }
 

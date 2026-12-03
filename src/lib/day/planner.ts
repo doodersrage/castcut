@@ -762,7 +762,7 @@ export function buildDayProgressLightboxState(
     slotIds: slides.map(slide => slide.slotId),
     mediaKinds: slides.map(slide => (slide.video ? 'video' : 'image')),
     index,
-    title: slides[index]?.title ?? 'Day still',
+    title: slides[index]?.title ?? 'Short still',
   };
 }
 

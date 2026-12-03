@@ -45,7 +45,7 @@ export default function CastPropsSection({
   return (
     <ToolSection
       title="Props"
-      description="Things that are theirs — phone, bag, car, dog. When a Day beat mentions one, the still shows theirs, the same every time."
+      description="Things that are theirs — phone, bag, car, dog. When a moment in Short mentions one, the still shows theirs, the same every time."
       data-testid="cast-props-section"
     >
       <div className="space-y-3">

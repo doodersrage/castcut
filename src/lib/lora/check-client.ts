@@ -89,13 +89,13 @@ export async function runLoraCheck(
   const characterId = shared.activeCharacterId?.trim();
   const referenceUrl = castPlateReferenceUrl();
   if (!characterId || !referenceUrl) {
-    return { ok: false, reason: 'Pick a Cast and open Day with its plate first.', renders };
+    return { ok: false, reason: 'Pick a Cast and open Short with its plate first.', renders };
   }
   const stills = pickLoraCheckStills(loadComfyGallery(), { family, characterId });
   if (stills.length === 0) {
     return {
       ok: false,
-      reason: `No finished stills of this Cast on a ${LORA_FAMILY_LABELS[family]} engine yet — make a few in Day first.`,
+      reason: `No finished stills of this Cast on a ${LORA_FAMILY_LABELS[family]} engine yet — make a few in Short first.`,
       renders,
     };
   }

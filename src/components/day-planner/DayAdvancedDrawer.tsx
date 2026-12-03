@@ -226,7 +226,7 @@ export default function DayAdvancedDrawer({
           Best
         </ChipButton>
         <span className="type-caption text-[var(--text-muted)]">
-          The Engine&rsquo;s quality for Day stills — set by the Quality preset.
+          The Engine&rsquo;s quality for Short stills — set by the Quality preset.
         </span>
       </div>
       <div

@@ -1,7 +1,7 @@
 # Cut a film
 
-**Cut** is the film's own step — the **Cut** tab, after Day and Story (`/cut`, on a phone
-`/m/cut`). Day's _Ready to cut_ section and Story's **Cut film →** open it with their shots
+**Cut** is the film's own step — the **Cut** tab, after Short and Story (`/cut`, on a phone
+`/m/cut`). Short's _Ready to cut_ section and Story's **Cut film →** open it with their shots
 picked.
 
 The monitor and the timeline sit together, with one panel beside them — **Shots**, **Options**,
@@ -12,7 +12,7 @@ comes under the timeline). **Your films**, **Versions** and **Package** are tabs
 
 | Part of the page  | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **What's in it**  | Tick **Day**, **Story**, **Scenes** (each Scene's kept take) — one film can mix them. With Scenes or the animatic in, each script's coverage shows under them (_5 planned · 3 made · 1 kept · 1 in the Cut_), linking to the script                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| **What's in it**  | Tick **Short**, **Story**, **Scenes** (each Scene's kept take) — one film can mix them. With Scenes or the animatic in, each script's coverage shows under them (_5 planned · 3 made · 1 kept · 1 in the Cut_), linking to the script                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | **Watch the cut** | The cut as it will come out, before anything is encoded — it updates a moment after each change                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | **Timeline**      | Every shot as long as it plays: click to jump, drag a shot to move it, drag a still's edge to hold it, a clip's edges to trim it; drag on the ruler to scrub. Drop pictures from your computer on it to add them to the end of the cut (they go into the Gallery too). Pictures only — a video file can't be brought in this way. Under the shots, the **sound lane** shows the music's waveform against the cut (and says when the track runs out early or runs over), the spoken lines and the narration. The round badge on each join picks how the next shot comes in — **Cut**, **Crossfade**, **Fade through black**, **Flash of white** or **Slide** (default: the Crossfade option) |
 | **Shots**         | One card per shot, with its picture and what happens in it — **drag** to reorder. **+ From Gallery** adds any still or clip of this Cast, **+ Text card** a line of words on black, **Duplicate** the shot under the playhead again, **Split at playhead** cuts a clip in two (each half its own trim), **Bridge to next** renders a short clip that moves from the end of the shot under the playhead into the next shot — she moves and the place turns into the next one, instead of a cut or a fade (MiniMax-H3, a few minutes; it joins the film when ready, its sound muted). Added shots have **Remove**                                                                             |
@@ -26,7 +26,7 @@ comes under the timeline). **Your films**, **Versions** and **Package** are tabs
 | **Package**       | The cut, its versions and (with media) its files in one .zip for another machine — and **Import a package…** (see [Package a cut](#package-a-cut))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | **Your films**    | Every film of this Cast: re-cut in another shape, export for an editor, share, **Measure loudness**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 
-After a cut: **Watch on Cast**, **Start tomorrow on Day** or **Continue as a story**.
+After a cut: **Watch on Cast**, **Start tomorrow in Short** or **Continue as a story**.
 
 !!! tip "Keys"
 **Space** play / pause · **← →** previous / next shot · **Alt+← →** move the shot ·
@@ -366,7 +366,7 @@ cross). Above it:
 **Transcript** is also the dialogue pass: each line shows who says it and whether its sound is
 there — **Talking clip**, **Voice-over**, or **No sound yet** (a line on a still, heard once the shot
 is animated). Tick **Only the lines with no sound yet** to work through them; **Fix the line** opens
-it where it is written (the Day slot's sheet, the Scene, the Story) — change it and Animate again,
+it where it is written (the moment's sheet in Short, the Scene, the Story) — change it and Animate again,
 and it is said in the Cast's voice, lip-synced.
 
 **Dialogue list** (under **Cut film**) lists every line said on screen and every voice-over, shot by
@@ -449,7 +449,7 @@ version, _Edit from another device (time)_ — neither is lost.
 
 ## Dub into another language
 
-Day's **Dub** (beside **Animate all**) translates every line and reply with your LLM, then
+Short's **Dub** (beside **Animate all**) translates every line and reply with your LLM, then
 makes the talking clips again with the lines said in that language — lip-synced, like English.
 Spanish, French, German, Italian, Portuguese, Japanese, Korean and Chinese.
 
@@ -471,11 +471,11 @@ On the **Cast page → Film & media → Films**, under each film:
 
 !!! note
 These need a film cut in **2.6 or later** (it keeps the recipe). For an older film, cut
-the Day again.
+the short again.
 
 ## When a shot gets a new take
 
-A shot in Cut comes from its source: a Scene's kept take, a Day slot's still or a Story beat. As long as you haven't touched it, it **follows its source**: keep another take in Scene, or redo the Day slot, and Cut shows the new one.
+A shot in Cut comes from its source: a Scene's kept take, a moment's still in Short or a Story beat. As long as you haven't touched it, it **follows its source**: keep another take in Scene, or redo the moment in Short, and Cut shows the new one.
 
 Once you **edit a shot** (trim, hold, framing, speed, caption, overlay…), **save a version** or **cut the film**, the shot is **pinned** to the take it was cut with. A new take in its source no longer replaces it. The shot's card says **New take available** instead:
 
@@ -485,4 +485,4 @@ Once you **edit a shot** (trim, hold, framing, speed, caption, overlay…), **sa
 
 **Pin** / **Unpin** on a card does the same by hand: unpinned, the shot follows its source again. If a pinned shot's scene is deleted or its take let go, the shot keeps playing the take it was cut with and says its source is gone; unpin it to let it leave the film. Ctrl+Z undoes any of these.
 
-**Try takes** (or **T**) auditions the picked shot's takes in place: its Scene's other takes, newest first (not the ones you rejected, nor quick preview drafts), then the takes it had before. The monitor loops the shot with about a second of the shots either side and plays each take as you step through them — **T** or **›** the next, **Shift+T** or **‹** the one before. A clip's trim is fitted to each take as **Use it here** fits it, and the bar says what happened to it. Nothing is saved while you try: **Enter** (**Use this take**) keeps the one playing — pinned, with **Back to the earlier take** offered, and one **Ctrl+Z** puts the take it had back — and **Escape** (**Back to the one it had**) leaves the shot as it was, the monitor's loop and play state with it. A shot with no other take can't be auditioned (the button says so); Day and Story shots have only the takes they had before.
+**Try takes** (or **T**) auditions the picked shot's takes in place: its Scene's other takes, newest first (not the ones you rejected, nor quick preview drafts), then the takes it had before. The monitor loops the shot with about a second of the shots either side and plays each take as you step through them — **T** or **›** the next, **Shift+T** or **‹** the one before. A clip's trim is fitted to each take as **Use it here** fits it, and the bar says what happened to it. Nothing is saved while you try: **Enter** (**Use this take**) keeps the one playing — pinned, with **Back to the earlier take** offered, and one **Ctrl+Z** puts the take it had back — and **Escape** (**Back to the one it had**) leaves the shot as it was, the monitor's loop and play state with it. A shot with no other take can't be auditioned (the button says so); Short and Story shots have only the takes they had before.

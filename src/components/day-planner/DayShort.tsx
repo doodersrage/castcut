@@ -310,7 +310,7 @@ export function DayShortPanel({
       data-testid="day-short-panel"
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span className="type-caption font-medium text-[var(--text-secondary)]">As a short</span>
+        <span className="type-caption font-medium text-[var(--text-secondary)]">As a script</span>
         <DayShortBarActions short={short} busy={busy} />
         {!linked ? (
           <Button
@@ -334,7 +334,7 @@ export function DayShortPanel({
       <ShortReadinessLine items={readiness} />
       {linked ? (
         <p className="type-caption" data-testid="day-short-sync">
-          <span className="font-medium">Its short: “{sync.scriptName}”</span>
+          <span className="font-medium">Its script: “{sync.scriptName}”</span>
           <span className="text-[var(--text-muted)]">
             {sync.scenesOwn
               ? ' — it and the board both changed the same moments, so the board’s changes there stay here.'
@@ -417,7 +417,7 @@ export function DayShortPanel({
               data-testid="day-short-copy-again"
               onClick={() => short.go(false, { fresh: true })}
             >
-              Copy again (a new short)
+              Copy again (a new script)
             </Button>
           ) : null}
         </div>
@@ -443,7 +443,7 @@ export function DayShortPanel({
             data-testid="day-short-copy-again"
             onClick={() => short.go(choice.render, { fresh: true })}
           >
-            Copy again (a new short)
+            Copy again (a new script)
           </Button>
         </div>
       ) : null}

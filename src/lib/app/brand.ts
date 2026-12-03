@@ -7,7 +7,7 @@ export const PRODUCT_NAME = APP_HAS_PLAY ? 'Castcut' : 'Prompt Studio';
 
 /** Short pitch for metadata, PWA, and desktop. */
 export const PRODUCT_TAGLINE = APP_HAS_PLAY
-  ? 'Local character films with ComfyUI — Cast → Look → Outfit → Day → Cut.'
+  ? 'Local character films with ComfyUI — Cast → Look → Outfit → Short → Cut.'
   : 'Prompt, image, video and audio tools for ComfyUI.';
 
 /** Comfy SaveImage / output folder prefix (no spaces). */

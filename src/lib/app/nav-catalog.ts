@@ -113,7 +113,7 @@ const ALL_APP_NAV_GROUPS: AppNavGroup[] = [
       {
         href: '/m',
         label: 'Castcut phone',
-        description: 'Phone film loop — Film hub, Look, Outfit, Day, Story + Cut',
+        description: 'Phone film loop — Film hub, Look, Outfit, Short, Story + Cut',
       },
       {
         href: '/topics',

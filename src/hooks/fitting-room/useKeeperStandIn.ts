@@ -139,7 +139,7 @@ export function useKeeperStandIn(input: Pick<FittingRoomQueueInput, 'shared' | '
           at: Date.now(),
         });
         pushAppToast({
-          text: `The standing picture wasn't queued — Day and Story use the posed one: ${shortErrorText(error)}`,
+          text: `The standing picture wasn't queued — Short and Story use the posed one: ${shortErrorText(error)}`,
           tone: 'warning',
           ttlMs: 15_000,
         });

@@ -57,7 +57,7 @@ export function buildCastHomeStatus(input: CastHomeStatusInput): CastHomeStatus 
     statusLine: parts.join(' · '),
     plateHint: input.hasPlate
       ? null
-      : 'Outfit and Day need a look plate — upload one below or Choose from Gallery.',
+      : 'Outfit and Short need a look plate — upload one below or Choose from Gallery.',
     plateError: input.plateError?.trim() || null,
   };
 }

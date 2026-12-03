@@ -263,7 +263,7 @@ export default function PlayFilmMetricsCard() {
 
       {(rates.dayShare != null || rates.roleplayShare != null || rates.maxStep > 0) && (
         <p className="mt-2 type-caption text-[var(--text-muted)]" data-testid="play-funnel-source">
-          Films cut from Day {formatRate(rates.dayShare)} · from Story{' '}
+          Films cut from Short {formatRate(rates.dayShare)} · from Story{' '}
           {formatRate(rates.roleplayShare)}
         </p>
       )}

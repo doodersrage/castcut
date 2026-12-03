@@ -95,7 +95,7 @@ See [configuration — production checklist](configuration.md#production-checkli
 
 ## Posing looks wrong (stance ignored, wireframe bleed) {#pose-guide}
 
-Day and Story stills get their stance from an **Image 3 pose guide** — an OpenPose keypoint map
+Short and Story stills get their stance from an **Image 3 pose guide** — an OpenPose keypoint map
 (optionally with hand keypoints: **Settings → Prompt quality → Pose guide style**) drawn on a
 canvas in your browser, uploaded to ComfyUI, and attached as the third
 image. Open **Show pose guides** under the status line to see exactly what each slot sent. With
@@ -104,16 +104,16 @@ skeleton") because OpenPose colors mark limbs, not people. When that guide does 
 arrive, the still keeps the pose of the Image 1 plate, which looks like "the beat was ignored"
 and like "every slot has the same pose".
 
-The Day status strip (under the slot board, desk and phone) now says what happened after each
+The Short status strip (under the slot board, desk and phone) now says what happened after each
 queue:
 
 | Line | Meaning | What to do |
 | --- | --- | --- |
 | `Pose guide (OpenPose) attached on 4 of 4 slots.` | Image 3 reached the queue for every slot | Posing problems are prompt/model quality, not plumbing. If the map itself looks wrong in **Show pose guides**, the beat text picked the wrong layout |
 | `Pose guide failed on … — <reason>` | The canvas render or the ComfyUI upload threw | Check the reason; most are ComfyUI upload failures (offline, auth, wrong URL). Full error is in the browser console |
-| `Pose guide attached on a non-Edit model (…)` | The guide went to a text-to-image model | Switch the Day engine to an Edit model — a T2I model copies the wireframe into the still instead of reading it as a pose |
+| `Pose guide attached on a non-Edit model (…)` | The guide went to a text-to-image model | Switch the engine in Short to an Edit model — a T2I model copies the wireframe into the still instead of reading it as a pose |
 | `Pose guide off on … — Lightning identity path…` | Legacy style only: Edit-2511 Lightning keeps Image 1 whole and takes stance from prompt text, because the legacy art leaked there | Switch Pose guide style back to OpenPose, which attaches on Lightning |
-| `Pose guide off on … — no Day plate` | No plate is set, so there is nothing to pose | Set a Day plate (Look or Outfit Keep) |
+| `Pose guide off on … — no plate` | No plate is set, so there is nothing to pose | Set a Short plate (Look or Outfit Keep) |
 
 Story logs the same failures to the browser console (`Story pose guide could not be attached: …`),
 and each Story beat card has a **Pose guide** drawer showing the guide its latest still used.
@@ -122,8 +122,8 @@ and each Story beat card has a **Pose guide** drawer showing the guide its lates
 
 **Settings → ComfyUI → Heal & ready** shows a **Play checks** list — pose check (DWPose), face
 check (FaceAnalysis) and Cut titles (server ffmpeg + font) — with the pack to install for any
-that are off and a **Re-check** button. Day shows the same summary under the plan bar while
-Auto-review (or another pose check) is on. After installing a pack, restart ComfyUI, Re-check, then reload Day / Story.
+that are off and a **Re-check** button. Short shows the same summary under the plan bar while
+Auto-review (or another pose check) is on. After installing a pack, restart ComfyUI, Re-check, then reload Short / Story.
 
 - **"ComfyUI_FaceAnalysis is installed but does not load"** — the pack is there (ComfyUI-Manager
   lists it) but its nodes never appeared: its InsightFace Python package is missing. The row shows
@@ -134,7 +134,7 @@ Auto-review (or another pose check) is on. After installing a pack, restart Comf
   error (usually a missing Python package).
 - **Prepare checks** runs the face and pose checks once on a sample picture. InsightFace and DWPose
   download their models on first use (several hundred MB); this does it during setup instead of
-  in the first check of a Day, and proves both checks work.
+  in the first check of a short, and proves both checks work.
 - **No vision model in LM Studio** — when the LLM server is LM Studio, the still-review row offers
   **Download NSFWVision Qwen3-VL 8B** (what the checks were tuned on; reads adult stills) or
   **Qwen3-VL 8B Instruct** (general; may refuse adult stills), ~6 GB each at Q4_K_M with the vision
@@ -142,7 +142,7 @@ Auto-review (or another pose check) is on. After installing a pack, restart Comf
 
 With a pose check on — **Auto-review stills**, **Check poses** (on with the Balanced
 preset) or **Best of two** — and the **comfyui_controlnet_aux** node pack installed in ComfyUI
-(it provides `DWPreprocessor`), Day reads the body pose back out of every finished still and
+(it provides `DWPreprocessor`), Short reads the body pose back out of every finished still and
 compares it with the guide it was sent: `pose match 82%` in the review line. The check compares
 the direction each limb points and the body's posture (standing, sitting, kneeling, crouching,
 lying, bending), so a smaller or differently framed figure still matches; a still in another
@@ -169,7 +169,7 @@ and since the words don't draw the guide's exact joints, a custom pose's limbs n
 instead of 75%. On Story the miss line says so, and **Retry** goes out the same way.
 
 Each score is also logged per guide style, and **Film loop → Pose match by guide** shows the
-average and miss rate for OpenPose, OpenPose + hands and Legacy. Run a few Days in each style
+average and miss rate for OpenPose, OpenPose + hands and Legacy. Run a few shorts in each style
 and switch to the one with the higher match.
 
 Story runs the same check on every still that was queued with a guide and shows `Pose match …%`
@@ -184,7 +184,7 @@ sometimes draw one instead of the hand-placed mannequin, and every other reroll 
 
 ### Stance ignored on Qwen Image Edit 2511 (incl. Lightning)
 
-Edit-2511 anchors the body pose from **Image 1**, and everyday Day stills keep the whole standing
+Edit-2511 anchors the body pose from **Image 1**, and everyday Short stills keep the whole standing
 Outfit Keep plate as Image 1 — so the plate's catalog stance could win even with a pose guide
 attached, intermittently. Everyday prompts now lead with the slot's **Beat** (the baseline pose is
 only the fallback for a vague beat) and add an explicit instruction to discard the plate's standing
@@ -203,11 +203,11 @@ than a mood.
 
 ### The Cast keeps the plate's pose
 
-Qwen Image Edit 2511 (including Lightning) takes body pose from **Image 1**, and everyday Day
+Qwen Image Edit 2511 (including Lightning) takes body pose from **Image 1**, and everyday Short
 stills put the whole standing Outfit Keep plate there. Prompt wording alone does not beat that;
 the identity lock does, because a high IP-Adapter strength carries composition as well as the
 face. When a beat needs a posture the plate cannot supply (seated, crouching, kneeling, lying,
-leaning, walking), Day now drops the identity lock to 0.22 and raises denoise — the same trick
+leaning, walking), Short now drops the identity lock to 0.22 and raises denoise — the same trick
 Vacation and Suggestive already used. Standing gestures (waving, sipping, pockets) are left
 alone, since they cost identity for nothing.
 
@@ -235,7 +235,7 @@ subject.
 | Symptom | Fix |
 | --- | --- |
 | Dashboard stall at **Outfit** | Open Outfit from stall CTA; Keep a try-on plate |
-| Stall at **Cut** | Complete Day stills or Story beats; open the **Cut** tab |
+| Stall at **Cut** | Complete Short stills or Story beats; open the **Cut** tab |
 | **Cut film** disabled | Every shot is left out, or none has finished — tick a source under *What's in it* |
 | Metrics empty | Start Film (`/play`); metrics update on Film start / first cut |
 | Resume wrong character | **Switch to resume character** on Play or re-import look pack |

@@ -29,13 +29,13 @@ export const FIRST_RUN_GOAL_OPTIONS: FirstRunGoalOption[] = [
   {
     id: 'character',
     label: 'Character',
-    description: 'Create a Cast lead, then walk Look → Outfit → Day at your own pace.',
+    description: 'Create a Cast lead, then walk Look → Outfit → Short at your own pace.',
     cta: { label: 'Open Film', href: '/play' },
   },
   {
     id: 'film',
     label: 'Scene / Film',
-    description: 'One-tap Day film — morning→night stills auto-queue, then Cut.',
+    description: 'One-tap Short film — morning→night stills auto-queue, then Cut.',
     cta: { label: 'Make a starter film', href: '/play' },
   },
   {

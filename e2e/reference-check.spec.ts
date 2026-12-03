@@ -107,7 +107,7 @@ test('the health panel checks the active Cast and the Day partner, and names a w
   const partnerFace = page.getByTestId('reference-health-partner-face');
   await expect(partnerFace).toHaveAttribute('data-status', 'mismatch');
   await expect(partnerFace).toContainText(
-    "Tomas — face lock (Day partner): Tomas's face picture is a whole-body picture, not a face crop and shows someone else's face — check Cast → Tomas."
+    "Tomas — face lock (partner in Short): Tomas's face picture is a whole-body picture, not a face crop and shows someone else's face — check Cast → Tomas."
   );
   // The partner's face is compared with their own plate and the lead's.
   const partnerCall = calls.find(call => call.role === 'partner-face');

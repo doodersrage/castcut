@@ -31,7 +31,7 @@ export async function writeDayPremiseBeats(options: {
   const premise = options.premise.trim().slice(0, DAY_PREMISE_MAX_LENGTH);
   const previousBeats = options.previousBeats?.filter(beat => beat.trim()) ?? [];
   if (!premise && previousBeats.length === 0) throw new Error('Write the idea for the day first.');
-  if (options.slotIds.length === 0) throw new Error('This Day has no slots.');
+  if (options.slotIds.length === 0) throw new Error('This short has no moments.');
   // Adult beats only where the server allows adult content (as Write it as a script).
   if (isDayAdultMood(normalizeDayMood(options.mood)) && !isNsfwGeneratorEnabledServer()) {
     throw new Error(
@@ -39,7 +39,7 @@ export async function writeDayPremiseBeats(options: {
     );
   }
   if (!resolveRequestLlmEnabled(options.llm)) {
-    throw new Error('Day from an idea needs the LLM. Turn it on under Settings → LLM.');
+    throw new Error('A short from an idea needs the LLM. Turn it on under Settings → LLM.');
   }
   const ask = async (slotIds: string[]) =>
     parseDayPremiseBeats(

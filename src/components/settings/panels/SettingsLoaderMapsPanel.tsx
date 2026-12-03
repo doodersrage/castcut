@@ -76,7 +76,7 @@ export default function SettingsLoaderMapsPanel({
     <>
       <p className="mb-2 text-sm text-[var(--text-secondary)]">
         Heal &amp; ready and <strong className="font-medium">Sync from ComfyUI inventory</strong>{' '}
-        fill checkpoint / VAE / upscale / ControlNet maps from what Comfy has installed. Day/Story
+        fill checkpoint / VAE / upscale / ControlNet maps from what Comfy has installed. Short/Story
         pose uses Image 3 Edit for Qwen (InstantX is not fed filled mannequins — that leaked).
         Expand Expert maps only to override.
       </p>
@@ -208,7 +208,7 @@ export default function SettingsLoaderMapsPanel({
             className={`ui-input w-full font-mono text-xs leading-relaxed text-[var(--tint-success-text)] ${accentFocusClass(ACCENT)}`}
           />
           <p className="mb-2 mt-4 text-sm text-[var(--text-secondary)]">
-            ControlNet model map — optional override. Day/Story auto-picks InstantX from inventory
+            ControlNet model map — optional override. Short/Story auto-picks InstantX from inventory
             when empty.
           </p>
           <textarea

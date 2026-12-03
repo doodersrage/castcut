@@ -550,7 +550,7 @@ export function useCharacterHomeOrchestration(characterId: string) {
     if (
       !(await confirmAction({
         title: `Remove the look plate for ${record.name}?`,
-        body: 'Outfit and Day will need a new plate.',
+        body: 'Outfit and Short will need a new plate.',
         confirmLabel: 'Remove plate',
         tone: 'danger',
       }))

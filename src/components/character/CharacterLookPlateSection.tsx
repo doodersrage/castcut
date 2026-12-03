@@ -232,7 +232,7 @@ function PlateCheckLine({ plate }: { plate: FittingPlate | null }) {
       role="status"
     >
       <p className="type-caption font-medium text-[var(--tint-warning-text)]">
-        This plate may hurt Outfit, Day and Story
+        This plate may hurt Outfit, Short and Story
       </p>
       <ul className="mt-1 list-disc space-y-0.5 pl-4">
         {check.notes.map(note => (
@@ -303,7 +303,7 @@ export default function CharacterLookPlateSection({
     <ToolSection
       title="Looks"
       id="looks"
-      description="Each look is a plate (and its outfit lock). Tap one to use it in Outfit, Day and Story — each keeps its own dressed plates."
+      description="Each look is a plate (and its outfit lock). Tap one to use it in Outfit, Short and Story — each keeps its own dressed plates."
       data-testid="cast-look-plate"
     >
       {plates.length > 0 && onSelectPlate ? (
@@ -476,7 +476,7 @@ export default function CharacterLookPlateSection({
           <p className="text-sm text-[var(--text-muted)]">
             {severalLooks && activePlate
               ? `“${activePlate.label}” has no plate yet — add one for this look.`
-              : 'No look plate yet — Outfit, Day and Story need one.'}{' '}
+              : 'No look plate yet — Outfit, Short and Story need one.'}{' '}
             Generate one from the Cast&apos;s description and face, or use a clear photo of this
             character — one person, face visible.
           </p>

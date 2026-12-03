@@ -91,7 +91,7 @@ export default function CharacterEpisodeCut({
 
   const cutEpisode = async () => {
     if (cutShots.length === 0) {
-      setError('Keep at least one Day still or Story beat in the episode.');
+      setError('Keep at least one Short still or Story beat in the episode.');
       return;
     }
     setAssembling(true);
@@ -142,12 +142,12 @@ export default function CharacterEpisodeCut({
           Episode
         </h3>
         <p className="type-caption text-[var(--text-muted)]">
-          The Day, then the Story, as one film.
+          The short, then the Story, as one film.
         </p>
       </div>
       {shots.length === 0 ? (
         <p className="type-caption text-[var(--text-muted)]" data-testid="character-episode-empty">
-          Queue Day stills or Story beats for this character — the episode cuts them together.
+          Queue Short stills or Story beats for this character — the episode cuts them together.
         </p>
       ) : (
         <>
@@ -156,7 +156,7 @@ export default function CharacterEpisodeCut({
             className="type-caption text-[var(--text-muted)]"
             data-testid="character-episode-summary"
           >
-            {cutShots.length} shot{cutShots.length === 1 ? '' : 's'} · {counts.day} from the Day,{' '}
+            {cutShots.length} shot{cutShots.length === 1 ? '' : 's'} · {counts.day} from the short,{' '}
             {counts.story} from the Story
           </p>
           <details

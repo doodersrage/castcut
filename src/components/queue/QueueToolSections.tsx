@@ -118,7 +118,7 @@ export default function QueueToolSections({
             // One line, as "Nothing running." below — not a card with the header's next step.
             <p className="text-sm text-[var(--text-muted)]" data-testid="queue-empty">
               {APP_HAS_PLAY
-                ? 'Nothing rendering. Renders from Day, Story, Scene and Outfit show here while ComfyUI works on them.'
+                ? 'Nothing rendering. Renders from Short, Story, Scene and Outfit show here while ComfyUI works on them.'
                 : 'Nothing rendering. Send a still from Generate or any tool — it shows here while ComfyUI works on it.'}
             </p>
           ) : (

@@ -124,7 +124,7 @@ export default function SettingsComfyInputFolderPanel({
       <ToolSection id="settings-comfyui-input-folder" title="Input folder">
         <p className="text-sm text-[var(--text-secondary)]">
           Plates, cut-outs, face crops and pose maps the app sent to ComfyUI stay in its input
-          folder. Scan lists the ones no gallery entry, Cast look, Day or Story, or queued job
+          folder. Scan lists the ones no gallery entry, Cast look, Short or Story, or queued job
           names, older than a week. ComfyUI cannot delete inputs on its own: with the Castcut nodes
           (1.3.0 or newer) you can delete them here after confirming; otherwise you get a command to
           review and run yourself.

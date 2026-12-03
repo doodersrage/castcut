@@ -379,7 +379,7 @@ test("outfit: a posed Keep offers her standing picture, then shows it for Day an
   await page.reload();
   await dismissBlockingOverlays(page);
   await expect(note).toHaveAttribute('data-state', 'ready', { timeout: 30_000 });
-  await expect(note).toContainText('Day and Story start from her standing picture');
+  await expect(note).toContainText('Short and Story start from her standing picture');
   await expect(note.getByTestId('fitting-keeper-standing-picture')).toBeVisible();
 });
 
@@ -854,7 +854,7 @@ test('day without a Cast leads with the get-started card', async ({ page }) => {
   await dismissBlockingOverlays(page);
   const card = page.getByTestId('day-get-started');
   await expect(card).toBeVisible({ timeout: 30_000 });
-  await expect(card).toContainText(/Day needs a Cast lead/i);
+  await expect(card).toContainText(/Short needs a Cast lead/i);
   await expect(page.getByTestId('day-get-started-starter')).toBeVisible();
   await page.getByTestId('day-get-started-setup').click();
   await expect(page.getByTestId('day-character')).toBeVisible();
@@ -3339,7 +3339,7 @@ test('a seated Cast plate recommends Prepare plate, with its three steps ticked'
   const note = page.getByTestId('cast-look-plate-stance');
   await expect(note).toBeVisible({ timeout: 30_000 });
   await expect(note).toHaveAttribute('data-reason', 'seated');
-  await expect(note).toContainText('Seated — Day and Outfit pose a standing, full-body plate');
+  await expect(note).toContainText('Seated — Short and Outfit pose a standing, full-body plate');
   await expect(note).toContainText('Prepare plate stands her up.');
   const prepare = page.getByTestId('cast-look-plate-prepare');
   await expect(prepare).toBeVisible({ timeout: 30_000 });
@@ -4209,7 +4209,7 @@ test('cast film tab offers Cut episode: the Day, then the Story, as one film', a
   await expect(episode).toBeVisible({ timeout: 30_000 });
   // Two finished Day stills, then two finished Story beats; queued ones stay out.
   const summary = episode.getByTestId('character-episode-summary');
-  await expect(summary).toContainText('4 shots · 2 from the Day, 2 from the Story');
+  await expect(summary).toContainText('4 shots · 2 from the short, 2 from the Story');
   const cut = episode.getByTestId('character-episode-cut');
   await expect(cut).toHaveText(/Cut episode · 4 shots/);
   await expect(cut).toBeEnabled();
@@ -4217,7 +4217,7 @@ test('cast film tab offers Cut episode: the Day, then the Story, as one film', a
   await episode.getByTestId('character-episode-options').locator(':scope > summary').click();
   await episode.getByTestId('character-episode-shot-include-day:evening').uncheck();
   await expect(cut).toHaveText(/Cut episode · 3 shots/);
-  await expect(summary).toContainText('1 from the Day, 2 from the Story');
+  await expect(summary).toContainText('1 from the short, 2 from the Story');
 });
 
 test('Film mode opens at Play; All tools switches to Studio', async ({ page }) => {
@@ -4776,7 +4776,7 @@ test('Day: one look and clothing for every slot, and slots that differ go back i
 
   // A slot that differs says so in its sheet, and its Clothing row shows its own kit.
   await openDaySlotSheet(page, 'afternoon');
-  await expect(page.getByTestId('day-slot-differs')).toContainText('Different from the Day');
+  await expect(page.getByTestId('day-slot-differs')).toContainText('Different from the short');
   await expect(page.getByTestId('day-slot-clothing-summary')).toContainText(/denim jacket/i);
   await openDaySlotSheet(page, 'evening');
   await expect(page.getByTestId('day-slot-differs')).toHaveCount(0);

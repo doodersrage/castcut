@@ -1473,7 +1473,7 @@ export default function DayPlannerToolSections({ description, ...vm }: Props) {
           />
           {sampleWatch ? (
             <p className="type-caption text-[var(--text-muted)]" data-testid="day-sample-cut-hint">
-              Sample reel — queue your own Day when Comfy is ready.
+              Sample reel — queue your own short when Comfy is ready.
             </p>
           ) : null}
           {firstCutCelebrate ? (

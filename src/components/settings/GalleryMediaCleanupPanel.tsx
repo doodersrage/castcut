@@ -43,7 +43,7 @@ export default function GalleryMediaCleanupPanel() {
       const ok = await confirmAction({
         title: `Remove ${scan.removable.length.toLocaleString()} kept copies (${formatBytes(scan.removableBytes)}) of renders no longer in the Gallery?`,
         body:
-          `Copies a Gallery, a Day or Story still or a Cast plate still uses, and copies newer than ${scan.minAgeDays} days, stay. ` +
+          `Copies a Gallery, a Short or Story still or a Cast plate still uses, and copies newer than ${scan.minAgeDays} days, stay. ` +
           'The originals in ComfyUI’s output folder are not touched. This cannot be undone.',
         confirmLabel: 'Remove copies',
         tone: 'danger',

@@ -301,7 +301,7 @@ other way: every V3 finding under 0.3 was labelled wrong and most above it right
 0.3). V3's labels may be flipped as T5's were (the same sheet), but that is not known, so no bar
 was chosen from one set. The user's choice: pose match (with the gesture question folded into it)
 is advisory. A miss is recorded on the take and shown in Needs a look and a run's flagged list;
-it no longer redoes (Day's switch, now **Check poses**), rerolls (Auto-review) or counts as a run
+it no longer redoes (Short's switch, now **Check poses**), rerolls (Auto-review) or counts as a run
 miss to render again (keep-best ranks it after real misses). **Redo a pose miss** (Advanced,
 `poseMissRedo`, off) brings the redo and the reroll back. A look that is computer-made is still
 redone once.

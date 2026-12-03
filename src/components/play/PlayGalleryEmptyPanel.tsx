@@ -37,8 +37,8 @@ export default function PlayGalleryEmptyPanel({
           title="No films yet"
           description={
             castId
-              ? 'Cut a Day film for this cast, or remix the same look with fresh stills.'
-              : 'Cut a Day film, then open Cast or Gallery to watch it.'
+              ? 'Cut a Short film for this cast, or remix the same look with fresh stills.'
+              : 'Cut a Short film, then open Cast or Gallery to watch it.'
           }
           action={{
             label: primaryLabel,
@@ -83,7 +83,7 @@ export default function PlayGalleryEmptyPanel({
         branded
         icon="inbox"
         title="No gallery outputs yet"
-        description="Start a film to queue Day stills, or upload your own pictures."
+        description="Start a film to queue Short stills, or upload your own pictures."
         // The film's next step, once (the header's button says it too): on the phone, Film's
         // starter film is started at once.
         action={
@@ -109,14 +109,14 @@ export default function PlayGalleryEmptyPanel({
             <strong className="font-medium text-[var(--text-secondary)]">
               Make a starter film
             </strong>{' '}
-            — Day will queue morning → night stills.
+            — Short will queue morning → night stills.
           </li>
           <li>
             Use <strong className="font-medium text-[var(--text-secondary)]">Upload images</strong>{' '}
             to add stills from disk for Cast looks, Outfit, and identity lock.
           </li>
           <li>
-            If Comfy is down, open Day and tap{' '}
+            If Comfy is down, open Short and tap{' '}
             <strong className="font-medium text-[var(--text-secondary)]">Use demo stills</strong> to
             practice Cut film.
           </li>

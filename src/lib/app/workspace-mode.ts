@@ -44,7 +44,7 @@ const ALL_WORKSPACE_MODE_OPTIONS: WorkspaceModeOption[] = [
     label: 'Film',
     shortTag: 'Make',
     description:
-      'Everyday filmmaking (the default): Cast, Look & Outfit, Day / Story, Gallery and Cut — the creative decisions, nothing else.',
+      'Everyday filmmaking (the default): Cast, Look & Outfit, Short / Story, Gallery and Cut — the creative decisions, nothing else.',
   },
   {
     id: 'simple',

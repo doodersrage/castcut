@@ -119,7 +119,7 @@ export function SettingsComfyConnectionQueueAutomationSection({
         Warm up the engine when I open a tool
       </label>
       <p className="-mt-2 pl-6 text-xs text-[var(--text-muted)]">
-        Day, Story and Outfit load their engine while you set up — only when ComfyUI is idle, the
+        Short, Story and Outfit load their engine while you set up — only when ComfyUI is idle, the
         engine isn&apos;t already loaded and there is VRAM to spare. Nothing is saved.
       </p>
 

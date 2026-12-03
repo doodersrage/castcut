@@ -13,18 +13,18 @@ setup time, and it's easy to miss when it's scattered across a dozen feature bul
   ready, and film assembly — but the cloud model matrix is actively maintained in
   Settings → Inference engine (new presets and providers land there).
 - **2.0:** local Cast face lock + pinned Cast LoRAs across the full film loop (Look,
-  Outfit, Day/Story desk + mobile, Video continue-reel, Prove-it), Heal seeds identity
-  packs, Film chrome Identity ready, cinematic Cut options on Day/Story. Outfit/Day/Story
+  Outfit, Short/Story desk + mobile, Video continue-reel, Prove-it), Heal seeds identity
+  packs, Film chrome Identity ready, cinematic Cut options on Short/Story. Outfit/Short/Story
   share BYO clothing packshots (durable browser KV) and Image 3 pose stick-figures with a
-  photoreal lock (anime when Settings says so). Day/Story pose uses Image 3 Edit only —
+  photoreal lock (anime when Settings says so). Short/Story pose uses Image 3 Edit only —
   pose guides never attach ControlNet (CN locked Cast clothes onto nude stills). Intimate
   Duo stills can still merge limbs or invent ghost hands on hard close-contact beats —
   queues bias toward clearer stances and HANDS locks, but Edit models are not perfect.
-  Rapid AIO stills can look plastic — enable **Skin refine** on Day/Story (or Settings →
+  Rapid AIO stills can look plastic — enable **Skin refine** on Short/Story (or Settings →
   Comfy → Auto-improve) for an automatic UltraReal/Klein soft-pass; the refine model must
   be installed/mapped like any other queue model.
   Diffusers video stays parked.
-- **Day length is 2, 3, 4, 6 or 8 stills.** Longer Days add a second slot inside a daypart
+- **A short is 2, 3, 4, 6 or 8 stills.** Longer shorts add a second slot inside a daypart
   ("Late morning", "Late night") with its own later-hours activities on every mood; themed
   remixes script the four base slots only (late slots keep their own plan).
 - **Auto-review stills** judges face coherence, hands, outfit, and head-count from a single
@@ -44,7 +44,7 @@ setup time, and it's easy to miss when it's scattered across a dozen feature bul
 ## Generation engines
 
 - **Diffusers is an optional stills sidecar — not the product bet.** txt2img/img2img
-  through Diffusers works for stills, but Play film (Day, Story clips, Cast video)
+  through Diffusers works for stills, but Play film (Short, Story clips, Cast video)
   always routes through ComfyUI or a cloud engine. Further Diffusers parity beyond the
   documented stills surface is **parked**; hard non-goals (PuLID, FaceDetailer, Dynamic
   VRAM, Boogu/GGUF, video, etc.) stay on Comfy.
@@ -69,7 +69,7 @@ setup time, and it's easy to miss when it's scattered across a dozen feature bul
 - **A job ComfyUI lost is queued again by hand.** When ComfyUI restarts or its queue is
   cleared mid-render, Castcut asks it about the job once more per session, then marks it
   **Lost** in the Queue (*Job not found — ComfyUI no longer has it… Queue it again*). Use
-  **Retry** on the take, the Day slot or the Queue row; there is no "retry every lost job"
+  **Retry** on the take, the moment in Short or the Queue row; there is no "retry every lost job"
   button. The real-engine runs of M6 (V2, V3: about 150 takes) lost none, so it stays a manual
   step for now.
 
@@ -113,7 +113,7 @@ setup time, and it's easy to miss when it's scattered across a dozen feature bul
 
 - **The accessibility check covers the Play loop plus high-traffic tools, and only
   two severities.** `npm run test:e2e:a11y` (`e2e/accessibility.spec.ts`) checks
-  Generate, Gallery, Compose, Inpaint, Workflow editor, Film, Look, Outfit, Day,
+  Generate, Gallery, Compose, Inpaint, Workflow editor, Film, Look, Outfit, Short,
   Story, Cast, and Mobile Studio routes for `critical`/`serious` axe-core
   violations — it does ride along in CI (the catch-all `npm run test:e2e` step
   at the end of the `e2e` job scans all of `e2e/`), but not as its own named,

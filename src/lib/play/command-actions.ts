@@ -65,7 +65,7 @@ export const PLAY_APP_COMMAND_ACTIONS: CommandAction[] = [
   {
     id: PLAY_COMMAND_ACTION_IDS.openDay,
     label: 'Open Short',
-    subtitle: 'Day · queue the day, animate, cut',
+    subtitle: 'Short · queue the moments, animate, cut',
     keywords: 'day planner morning night stills queue',
     href: '/day',
   },
@@ -113,7 +113,7 @@ export function dayCommandActions({
     {
       id: PLAY_COMMAND_ACTION_IDS.animateAll,
       label: 'Animate all',
-      subtitle: 'Day · turn every finished still into a clip',
+      subtitle: 'Short · turn every finished still into a clip',
       keywords: 'animate clips video motion all',
       run: () => animateAll(),
       available: () => canAnimateAll && !busy && !renderOffline,

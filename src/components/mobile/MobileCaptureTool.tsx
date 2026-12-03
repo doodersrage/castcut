@@ -168,11 +168,11 @@ export default function MobileCaptureTool() {
         softAdvanceHref(
           '/m/fitting',
           'Outfit',
-          'Plate ready — continuing to Outfit (or go to Day)',
+          'Plate ready — continuing to Outfit (or go to Short)',
           [
             {
               href: '/m/day',
-              label: 'Go to Day instead',
+              label: 'Go to Short instead',
             },
           ]
         );
@@ -318,7 +318,7 @@ export default function MobileCaptureTool() {
             className="ui-btn-primary w-full justify-center text-center"
             onClick={() => openDay(active)}
           >
-            Start Day
+            Start in Short
           </button>
           <Button
             variant="secondary"

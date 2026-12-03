@@ -126,7 +126,7 @@ export default function SettingsComfyEditorImportPanel({
     >
       <div id="settings-comfyui-editor-import" className="scroll-mt-28 space-y-3">
         <p className="text-sm text-[var(--text-secondary)]">
-          “Open in ComfyUI” on a {APP_HAS_PLAY ? 'Gallery, Day or Story' : 'Gallery'} still saves
+          “Open in ComfyUI” on a {APP_HAS_PLAY ? 'Gallery, Short or Story' : 'Gallery'} still saves
           its exact graph to ComfyUI’s Workflows → {PRODUCT_OUTPUT_PREFIX}. Edit and save it there,
           then compare it here.
         </p>
