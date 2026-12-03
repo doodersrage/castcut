@@ -15,6 +15,8 @@ import {
   renameScriptPatch,
   SCRIPT_SOURCE_MAX,
   SCRIPTS_PER_CAST,
+  scriptDroppedByAdding,
+  scriptsInUse,
   scriptNameOf,
   scriptsForCast,
   scriptSummary,
@@ -61,7 +63,42 @@ describe("a Cast's screenplays (M3 S2)", () => {
     const many = Array.from({ length: SCRIPTS_PER_CAST + 2 }, (_, i) =>
       createScript({ castId: 'nora', source: SOURCE, now: i + 1, id: `m${i}` })
     );
-    assert.equal(normalizeSavedScripts(many).length, SCRIPTS_PER_CAST);
+    // Nothing is dropped on read: a 13th script used to hide the oldest (a short's too).
+    assert.equal(normalizeSavedScripts(many).length, SCRIPTS_PER_CAST + 2);
+  });
+
+  it('the 12 a Cast keeps count only scripts no Scene uses; the one to drop is never in use', () => {
+    const make = (i: number, castId = 'nora') =>
+      createScript({ castId, source: SOURCE, now: i + 1, id: `s${i}` })!;
+    const scripts = Array.from({ length: SCRIPTS_PER_CAST }, (_, i) => make(i));
+    // Twelve kept: one more would drop the one changed longest ago…
+    assert.equal(scriptDroppedByAdding(scripts, 'nora')?.id, 's0');
+    // …unless a Scene uses it (a short's script): the oldest free one goes instead.
+    const inUse = scriptsInUse([{ fromScript: { scriptId: 's0' } }, {}, { fromScript: { scriptId: ' ' } }]);
+    assert.deepEqual([...inUse], ['s0']);
+    // s0 in use leaves 11 free: room for one more.
+    assert.equal(scriptDroppedByAdding(scripts, 'nora', inUse), null);
+    const thirteen = [...scripts, make(20)];
+    assert.equal(scriptDroppedByAdding(thirteen, 'nora', inUse)?.id, 's1');
+    // Shorts don't fill it: twenty shorts' scripts and no other leave all the room there is.
+    const shorts = Array.from({ length: 20 }, (_, i) => make(100 + i));
+    assert.equal(scriptDroppedByAdding(shorts, 'nora', new Set(shorts.map(script => script.id))), null);
+    // Another Cast's scripts don't count either.
+    assert.equal(scriptDroppedByAdding(scripts, 'tomas'), null);
+  });
+
+  it('a stored list from before (more than 12 for a Cast, kept by the server) reads whole', () => {
+    const stored = Array.from({ length: 15 }, (_, i) => ({
+      id: `old-${i}`,
+      castId: 'nora',
+      name: `Old ${i}`,
+      source: SOURCE,
+      createdAt: 100 - i,
+      updatedAt: 100 - i,
+    }));
+    const read = normalizeSavedScripts([...stored, { id: 'bad' }, stored[0]]);
+    assert.equal(read.length, 15);
+    assert.deepEqual(read.map(script => script.id).slice(0, 2), ['old-14', 'old-13']);
   });
 
   it("merges across devices per script: both devices' new ones stay, a deleted one stays gone", () => {

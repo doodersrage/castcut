@@ -102,22 +102,44 @@ export function normalizeSavedScript(raw: unknown, now = Date.now()): SavedScrip
 }
 
 /**
- * The script one more for this Cast would drop (scripts keep the newest {@link SCRIPTS_PER_CAST}
- * per Cast, by when they last changed), or null while there is room — asked before keeping one.
+ * The scripts a Scene uses (made from its shots: every short's script, an episode's): never
+ * dropped for room, and not counted in the {@link SCRIPTS_PER_CAST} a Cast keeps.
  */
-export function scriptDroppedByAdding(
-  scripts: readonly SavedScript[] | undefined,
-  castId: string
-): SavedScript | null {
-  const mine = scriptsForCast(scripts, castId);
-  if (mine.length < SCRIPTS_PER_CAST) return null;
-  return [...mine].sort((a, b) => a.updatedAt - b.updatedAt)[0] ?? null;
+export function scriptsInUse(
+  scenes: ReadonlyArray<{ fromScript?: { scriptId?: string } }> | undefined
+): Set<string> {
+  const ids = new Set<string>();
+  for (const scene of scenes ?? []) {
+    const id = scene.fromScript?.scriptId?.trim();
+    if (id) ids.add(id);
+  }
+  return ids;
 }
 
 /**
- * Every stored script, cleaned: one per id, the newest {@link SCRIPTS_PER_CAST} per Cast. Scripts
- * in `known` are already clean and kept as they are (M6 V7: a feature script's 360 shots cleaned
- * again on every save of any script was the slowest part of a save).
+ * The script one more for this Cast would drop — the one changed longest ago among those no Scene
+ * uses ({@link scriptsInUse}) — or null while fewer than {@link SCRIPTS_PER_CAST} such are kept.
+ * Asked before keeping one; the one dropped is then removed (removeScriptPatch), never hidden.
+ */
+export function scriptDroppedByAdding(
+  scripts: readonly SavedScript[] | undefined,
+  castId: string,
+  inUse: ReadonlySet<string> = new Set()
+): SavedScript | null {
+  const free = scriptsForCast(scripts, castId).filter(script => !inUse.has(script.id));
+  if (free.length < SCRIPTS_PER_CAST) return null;
+  return [...free].sort((a, b) => a.updatedAt - b.updatedAt)[0] ?? null;
+}
+
+/**
+ * Every stored script, cleaned: one per id. Scripts in `known` are already clean and kept as they
+ * are (M6 V7: a feature script's 360 shots cleaned again on every save of any script was the
+ * slowest part of a save).
+ *
+ * Before (to 4.4) this kept only the newest {@link SCRIPTS_PER_CAST} per Cast, on every read and
+ * merge: a 13th script quietly hid the oldest on that browser — a short's too, its link left
+ * pointing at nothing — while the server kept it. Now nothing is dropped here; the limit is asked
+ * when a script is kept (scriptDroppedByAdding), and scripts hidden that way show again.
  */
 export function normalizeSavedScripts(
   input: unknown,
@@ -129,16 +151,7 @@ export function normalizeSavedScripts(
     const script = known?.has(raw) ? (raw as SavedScript) : normalizeSavedScript(raw, now);
     if (script) byId.set(script.id, script);
   }
-  const perCast = new Map<string, SavedScript[]>();
-  for (const script of byId.values()) {
-    perCast.set(script.castId, [...(perCast.get(script.castId) ?? []), script]);
-  }
-  return [...perCast.values()].flatMap(list =>
-    list
-      .sort((a, b) => b.updatedAt - a.updatedAt)
-      .slice(0, SCRIPTS_PER_CAST)
-      .sort((a, b) => a.createdAt - b.createdAt)
-  );
+  return [...byId.values()].sort((a, b) => a.createdAt - b.createdAt);
 }
 
 export function scriptsForCast(

@@ -94,9 +94,10 @@ silly / raunchy.
     planned, a line added), it is Scene's: the board's edits stay on the board, and **Copy again
     (a new script)** starts a new one. Making the short then asks first: **Use it as it is** or
     **Copy again**. In Cut, a short with its script is in once — through Short; the Scenes source
-    leaves that script's Scenes out while Short is on. A Cast keeps 12 scripts:
-    at 12, Short won't make another (it would drop one) — archive one on Script first. Keeping a
-    13th script on Scene asks too, naming the one it would drop.
+    leaves that script's Scenes out while Short is on. A Cast keeps 12 scripts besides the
+    ones its Scenes use: a short's script never counts and is never dropped, so Short can always
+    make another. Keeping a 13th plain script on Script asks first, naming the one it would remove
+    (the one changed longest ago that no Scene uses) — or archive one to a file to keep them all.
 
     **Render the short** does the same and renders it: each moment without a kept
     still is rendered in turn, the best take kept by its checks (one redo when it misses one), and

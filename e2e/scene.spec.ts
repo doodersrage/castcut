@@ -3619,6 +3619,71 @@ test('a script archived to a file and imported back is the same script', async (
   await expect(page.getByTestId('script-reading')).toContainText('CAFE');
 });
 
+// A Cast keeps 12 scripts besides the ones its Scenes use (2026-12-03): a short's script never
+// counts or goes, and the one dropped for a 13th is removed, never quietly hidden.
+test("the 12 scripts a Cast keeps don't count a short's, and never drop it", async ({ page }) => {
+  const script = (id: string, n: number) => ({
+    id,
+    castId: CAST,
+    name: `Draft ${id}`,
+    source: `INT. ROOM ${n} - DAY\n\nShe reads.\n`,
+    createdAt: n,
+    updatedAt: n,
+  });
+  // The short's script is the oldest: before, a 13th hid it.
+  const plain = Array.from({ length: 12 }, (_, i) => script(`plain-${i}`, 10 + i));
+  await seedSettingsCacheOnNextLoad(
+    page,
+    {
+      shared: { activeCharacterId: CAST },
+      characters: cast,
+      tools: {
+        scene: {
+          isolateSubject: false,
+          scripts: [script('short-old', 1), ...plain],
+          scenes: [
+            {
+              id: 'short-old-morning',
+              castId: CAST,
+              name: 'Room',
+              slot: { id: 'morning', label: 'Morning', location: 'room', sceneHints: 'reads' },
+              dayMood: 'everyday',
+              takes: [],
+              fromDaySlot: 'morning',
+              fromScript: { scriptId: 'short-old', sceneId: 'int-room-1-day', shotId: 'int-room-1-day-moment' },
+              createdAt: 1,
+              updatedAt: 1,
+            },
+          ],
+        },
+      },
+    },
+    { once: true }
+  );
+  await openScriptPage(page);
+  // All thirteen are there (the short's too).
+  await expect(page.getByTestId('script-open-short-old')).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId('script-open-plain-0')).toBeVisible();
+  await page.getByTestId('script-import').click();
+  await page.getByTestId('script-import-text').fill('Title: Fourteenth\n\nINT. CAFE - DAY\n\nShe waits.\n');
+  await page.getByTestId('script-keep').click();
+  // Asked first, and the one named is the oldest draft no Scene uses — not the short's.
+  const dialog = page.getByTestId('confirm-dialog');
+  await expect(dialog).toContainText('“Draft plain-0”');
+  await page.getByTestId('confirm-dialog-confirm').click();
+  const kept = async () => {
+    const list = (JSON.parse((await storedSceneTool(page)) || '{}').scripts ?? []) as Array<{ id: string; name: string }>;
+    const ids = new Set(list.map(entry => entry.id));
+    return `${list.length}|${ids.has('short-old')}|${ids.has('plain-0')}|${list.some(entry => entry.name === 'Fourteenth')}`;
+  };
+  // Thirteen: eleven drafts, the new one and the short's; Draft plain-0 removed.
+  await expect.poll(kept, { timeout: 15_000 }).toBe('13|true|false|true');
+  await page.reload();
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('script-open-short-old')).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId('script-open-plain-0')).toHaveCount(0);
+});
+
 // A series: Write the next one opens the writer going on from a script — how it ended, as many
 // scenes — and the Day's short has the same as "Its next short →".
 test('Write the next one: the writer goes on from the script', async ({ page }) => {

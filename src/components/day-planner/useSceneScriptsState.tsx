@@ -45,6 +45,7 @@ import {
   seriesSoFar,
   type ScriptsCache,
   scriptDroppedByAdding,
+  scriptsInUse,
 } from '@/lib/day/scene-scripts';
 import { parseScript, type ParsedScript, type ScriptScene } from '@/lib/script/parse';
 import { resolveSpeakers, type ScriptCastMember } from '@/lib/day/script-cast';
@@ -333,22 +334,25 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
   }, [decisions, locations, open, openParsed, scenes]);
 
   /**
-   * Room for one more script, or the one keeping another would drop (the newest 12 per Cast are
-   * kept): asked first, never dropped quietly.
+   * The scripts with room for one more: as they are, or — asked first — without the one changed
+   * longest ago among those no Scene uses (a short's script, an episode made into Scenes, never
+   * counts or goes). Null when not kept. The one dropped is removed (its deletion syncs), not hidden.
    */
-  const roomForScript = async (): Promise<boolean> => {
-    const dropped = scriptDroppedByAdding(cache.scripts, castId);
-    if (!dropped) return true;
-    return confirmAction({
+  const roomForScript = async (): Promise<ScriptsCache | null> => {
+    const dropped = scriptDroppedByAdding(cache.scripts, castId, scriptsInUse(scenes));
+    if (!dropped) return cache;
+    const ok = await confirmAction({
       title: `Keep a 13th script for ${castName ?? 'this Cast'}?`,
-      body: `A Cast keeps 12 scripts. Keeping this one drops the one changed longest ago: “${dropped.name}” (its Scenes stay). Archive one first (saved as a file, brought back any time) to keep them all.`,
-      confirmLabel: `Keep it and drop “${dropped.name.slice(0, 30)}”`,
+      body: `A Cast keeps 12 scripts besides the ones its Scenes use (its shorts, and scripts made into Scenes). Keeping this one removes the one of those changed longest ago: “${dropped.name}” (its Scenes stay). Archive one first (saved as a file, brought back any time) to keep them all.`,
+      confirmLabel: `Keep it and remove “${dropped.name.slice(0, 30)}”`,
     });
+    return ok ? { ...cache, ...removeScriptPatch(cache, dropped.id) } : null;
   };
 
   const keep = async () => {
     if (!draft) return;
-    if (!(await roomForScript())) return;
+    const room = await roomForScript();
+    if (!room) return;
     const script = createScript({
       castId,
       source: draft,
@@ -364,7 +368,7 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
       );
       return;
     }
-    update(addScriptPatch(cache, script));
+    update({ ...room, ...addScriptPatch(room, script) });
     // The scenes of the writer's you rewrote: it writes more like them next time.
     const written = writtenRef.current;
     writtenRef.current = null;
@@ -426,8 +430,9 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
   /** An archived script's file, brought back (asked first at 12 scripts), and opened. */
   const restore = async (script: SavedScript) => {
     const known = cache.scripts?.some(entry => entry.id === script.id);
-    if (!known && !(await roomForScript())) return;
-    update(addScriptPatch(cache, script));
+    const room = known ? cache : await roomForScript();
+    if (!room) return;
+    update({ ...room, ...addScriptPatch(room, script) });
     setDraft(null);
     setError(null);
     setOpenId(script.id);
@@ -574,7 +579,8 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
     pilot: EpisodeAutopilot,
     kept?: { summary?: string; follows?: string }
   ) => {
-    if (!(await roomForScript())) {
+    const room = await roomForScript();
+    if (!room) {
       setDraft(source);
       writtenRef.current = { text: source, ...(writeSeed?.tone ? { tone: writeSeed.tone } : {}) };
       setDraftMood(writeSeed?.mood ?? null);
@@ -590,8 +596,8 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
       setError('The episode could not be kept as a script (too long?).');
       return;
     }
-    let current: ScriptsCache = { ...cache, ...addScriptPatch(cache, script) };
-    update(addScriptPatch(cache, script));
+    let current: ScriptsCache = { ...room, ...addScriptPatch(room, script) };
+    update(current);
     setDraft(null);
     setError(null);
     setOpenId(script.id);
