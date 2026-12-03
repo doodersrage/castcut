@@ -1,5 +1,6 @@
 'use client';
 
+import { shotLineInScene } from '@/lib/day/script-edit';
 import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { confirmAction } from '@/components/ui/ConfirmDialog';
@@ -267,6 +268,17 @@ export default function SceneScriptShots({
                 {shot.line ? (
                   <span className="min-w-[10rem] flex-1 text-sm">
                     <span className="font-medium">{shot.speaker}</span>: “{shot.line}”
+                    {/* Its line changed in the script (Script brief item 3): it says the old one. */}
+                    {scene.elements.length && !shotLineInScene(shot, scene) ? (
+                      <span
+                        className="type-caption ui-status-warning ml-2"
+                        data-testid="script-shot-line-changed"
+                      >
+                        Its line changed in the script
+                        {shot.madeSceneId ? ' — its Shot’s takes say the old one' : ''}. Draft the
+                        shots again, or keep it as it is.
+                      </span>
+                    ) : null}
                   </span>
                 ) : (
                   <input

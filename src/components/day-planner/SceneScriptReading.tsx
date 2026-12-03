@@ -3,7 +3,10 @@
 import ScriptBiblePanel from '@/components/day-planner/ScriptBiblePanel';
 import { setScriptBiblePatch, setScriptReadNotesPatch } from '@/lib/day/scene-scripts';
 import ScriptReadPanel from '@/components/day-planner/ScriptReadPanel';
-import { scriptBibleForPrompt } from '@/lib/day/script-bible';
+import ScriptSceneEditor from '@/components/day-planner/ScriptSceneEditor';
+import { editedScript, sceneSource, withSceneSource } from '@/lib/day/script-edit';
+import { parseScript } from '@/lib/script/parse';
+import { scriptBibleBeforeScene, scriptBibleForPrompt } from '@/lib/day/script-bible';
 import { decideFinding, undecideFinding } from '@/lib/checks/finding-decisions';
 import { coverageSummary } from '@/lib/day/script-coverage';
 import type { ContinuityFinding } from '@/lib/checks/findings';
@@ -37,6 +40,7 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
     openScene,
     prepareRun,
     llmBody,
+    castName,
     readAfterKeep,
     setReadAfterKeep,
     locations,
@@ -245,7 +249,7 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
               className="type-caption flex flex-wrap items-center gap-2"
               data-testid="script-reimport-done"
             >
-              The new version is in.
+              {reimportUndo.label ?? 'The new version is in.'}
               <Button
                 size="sm"
                 variant="ghost"
@@ -331,42 +335,118 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
               shotsFor={(scene, sceneIndex) => {
                 const sceneShots = shotsForScene(open.shots, scene.id);
                 const sceneCov = coverage?.byScene.get(scene.id);
+                const neighbour = (at: number) => {
+                  const other = openParsed.scenes[at];
+                  return other ? sceneSource(open.source, other) : undefined;
+                };
                 return (
-                  <SceneScriptShots
-                    coverage={sceneCov ? coverageSummary(sceneCov.counts) : ''}
-                    findings={sceneCov?.findings}
-                    onDecide={(id, kind) => (kind ? decideFinding(id, kind) : undecideFinding(id))}
-                    {...(llmBody
-                      ? { onFixNote: (finding: ContinuityFinding) => void fixNote(finding) }
-                      : {})}
-                    fixingNote={fixingNote}
-                    scene={scene}
-                    sceneIndex={sceneIndex}
-                    shots={sceneShots}
-                    scriptShots={open.shots ?? []}
-                    scenes={scenes}
-                    onShots={next => {
-                      const patch = setScriptShotsPatch(
-                        cache,
-                        open.id,
-                        withSceneShots(open.shots, scene.id, next)
-                      );
-                      if (patch) update(patch);
-                    }}
-                    onMake={(shot, shotIndex) => makeFromShot(scene, sceneIndex, shot, shotIndex)}
-                    onOpenScene={openScene}
-                    {...(llmBody
-                      ? {
-                          onDraftWithLlm: () =>
-                            requestShotDraft(scene, llmBody, {
-                              adult: adultAllowed && scriptMoodIsAdult(open.mood),
-                            }),
-                        }
-                      : {})}
-                    {...(prepareRun && sceneShots.length
-                      ? { onPrepareRun: () => prepare(scene.id) }
-                      : {})}
-                  />
+                  <>
+                    {/* Edit in place (Script brief item 3): the edit goes in as a new version does. */}
+                    <ScriptSceneEditor
+                      sceneId={scene.id}
+                      text={sceneSource(open.source, scene)}
+                      onSave={text => {
+                        const { script: next } = editedScript(
+                          open,
+                          openParsed,
+                          withSceneSource(open.source, scene, text),
+                          { parse: parseScript, madeSceneIds }
+                        );
+                        update({
+                          scripts: (cache.scripts ?? []).map(script =>
+                            script.id === open.id ? next : script
+                          ),
+                        });
+                        setReimportUndo({
+                          before: open,
+                          applied: next,
+                          label: `Scene ${sceneIndex + 1} is changed.`,
+                        });
+                      }}
+                      {...(llmBody
+                        ? {
+                            onRewrite: async (instruction: string) => {
+                              const before = neighbour(sceneIndex - 1);
+                              const after = neighbour(sceneIndex + 1);
+                              const response = await fetch('/api/script-episode', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                credentials: 'same-origin',
+                                body: JSON.stringify({
+                                  ...llmBody,
+                                  step: 'rewrite',
+                                  lead: castName ?? 'the lead',
+                                  cast: cast.map(member => ({ name: member.name })),
+                                  ...(open.mood && scriptMoodIsAdult(open.mood) && adultAllowed
+                                    ? { adult: true }
+                                    : {}),
+                                  scene: sceneSource(open.source, scene),
+                                  instruction,
+                                  ...(before ? { before } : {}),
+                                  ...(after ? { after } : {}),
+                                  // The bible as it stood before this scene: no later scene's reveals.
+                                  ...(open.bible
+                                    ? {
+                                        bible: scriptBibleForPrompt(
+                                          scriptBibleBeforeScene(
+                                            open.bible,
+                                            sceneIndex,
+                                            openParsed.scenes.length
+                                          )
+                                        ),
+                                      }
+                                    : {}),
+                                }),
+                              });
+                              const data = (await response.json().catch(() => ({}))) as {
+                                text?: string;
+                                error?: string;
+                              };
+                              if (!response.ok || !data.text)
+                                throw new Error(data.error ?? 'The writer did not rewrite it.');
+                              return data.text;
+                            },
+                          }
+                        : {})}
+                    />
+                    <SceneScriptShots
+                      coverage={sceneCov ? coverageSummary(sceneCov.counts) : ''}
+                      findings={sceneCov?.findings}
+                      onDecide={(id, kind) =>
+                        kind ? decideFinding(id, kind) : undecideFinding(id)
+                      }
+                      {...(llmBody
+                        ? { onFixNote: (finding: ContinuityFinding) => void fixNote(finding) }
+                        : {})}
+                      fixingNote={fixingNote}
+                      scene={scene}
+                      sceneIndex={sceneIndex}
+                      shots={sceneShots}
+                      scriptShots={open.shots ?? []}
+                      scenes={scenes}
+                      onShots={next => {
+                        const patch = setScriptShotsPatch(
+                          cache,
+                          open.id,
+                          withSceneShots(open.shots, scene.id, next)
+                        );
+                        if (patch) update(patch);
+                      }}
+                      onMake={(shot, shotIndex) => makeFromShot(scene, sceneIndex, shot, shotIndex)}
+                      onOpenScene={openScene}
+                      {...(llmBody
+                        ? {
+                            onDraftWithLlm: () =>
+                              requestShotDraft(scene, llmBody, {
+                                adult: adultAllowed && scriptMoodIsAdult(open.mood),
+                              }),
+                          }
+                        : {})}
+                      {...(prepareRun && sceneShots.length
+                        ? { onPrepareRun: () => prepare(scene.id) }
+                        : {})}
+                    />
+                  </>
                 );
               }}
             />

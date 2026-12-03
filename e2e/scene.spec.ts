@@ -1311,6 +1311,74 @@ test('a script kept in the settings moves to its own store and is sent on its ow
   await expect.poll(() => sent, { timeout: 30_000 }).toContain('script-old');
 });
 
+// Edit in place (Script brief item 3): a scene's text changed on the page goes in as a new version
+// does — its shots stay with it — a changed line flags its shot, and Undo puts it back; Rewrite
+// this scene shows the old and the new, told the scenes either side.
+test('Edit a scene in place: its shots stay, a changed line is flagged, Rewrite shows old and new', async ({ page }) => {
+  const source = 'INT. CAFE - DAY\n\nNora opens the door.\n\nNORA\nAnyone here?\n\nEXT. BEACH - EVENING\n\nShe walks by the sea.\n';
+  const lineShot = { id: 'int-cafe-day~1', sceneId: 'int-cafe-day', purpose: 'dialogue', framing: 'waist', who: ['NORA'], line: 'Anyone here?', speaker: 'NORA', seconds: 2 };
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: CAST },
+    characters: cast,
+    tools: {
+      scene: {
+        ...sceneWithTakes(),
+        scripts: [{ id: 'script-edit', castId: CAST, name: 'The Cafe', source, shots: [lineShot], createdAt: 1, updatedAt: 1 }],
+      },
+    },
+  });
+  const rewrites: Array<Record<string, unknown>> = [];
+  await page.route('**/api/script-episode', async route => {
+    const sent = route.request().postDataJSON() as Record<string, unknown>;
+    if (sent.step !== 'rewrite') return route.fulfill({ status: 400, json: { error: 'e2e' } });
+    rewrites.push(sent);
+    await route.fulfill({ json: { text: 'INT. CAFE - DAY\n\nNora slams the door behind her.\n\nNORA\nAnyone here?\n' } });
+  });
+  await gotoStable(page, `/script?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  await page.getByTestId('script-open-script-edit').click({ timeout: 60_000 });
+  const cafe = page.getByTestId('script-scene-int-cafe-day');
+  await cafe.locator('summary').click();
+  await expect(page.locator('[data-testid^="script-shot-int-cafe-day~"]')).toHaveCount(1);
+  await expect(page.getByTestId('script-shot-line-changed')).toHaveCount(0);
+
+  // A line changed by hand: saved, its shot stays and is flagged; Undo puts the line back.
+  await page.getByTestId('script-scene-edit-int-cafe-day').click();
+  const text = page.getByTestId('script-scene-text');
+  await expect(text).toHaveValue(/^INT\. CAFE - DAY\n\nNora opens the door\./);
+  await text.fill((await text.inputValue()).replace('Anyone here?', 'Hello? Anyone home?'));
+  await page.getByTestId('script-scene-save').click();
+  await expect(cafe).toContainText('Hello? Anyone home?');
+  await expect(page.locator('[data-testid^="script-shot-int-cafe-day~"]')).toHaveCount(1);
+  await expect(page.getByTestId('script-shot-line-changed')).toBeVisible();
+  await expect(page.getByTestId('script-reimport-done')).toContainText('Scene 1 is changed.');
+  await page.getByTestId('script-reimport-undo').click();
+  await expect(cafe).toContainText('Anyone here?');
+  await expect(page.getByTestId('script-shot-line-changed')).toHaveCount(0);
+
+  // Rewrite this scene: told the instruction and the scene after; the old and the new side by side.
+  await page.getByTestId('script-scene-edit-int-cafe-day').click();
+  await page.getByTestId('script-scene-instruction').fill('Nora is angry when she comes in.');
+  await page.getByTestId('script-scene-rewrite').click();
+  await expect(page.getByTestId('script-scene-old')).toContainText('Nora opens the door.');
+  await expect(page.getByTestId('script-scene-text')).toHaveValue(/Nora slams the door behind her\./);
+  expect(rewrites).toHaveLength(1);
+  expect(rewrites[0]!.instruction).toBe('Nora is angry when she comes in.');
+  expect(rewrites[0]!.before).toBeUndefined();
+  expect(String(rewrites[0]!.after)).toMatch(/^EXT\. BEACH - EVENING/);
+  await page.getByTestId('script-scene-save').click();
+  await expect(cafe).toContainText('Nora slams the door behind her.');
+  await expect(page.locator('[data-testid^="script-shot-int-cafe-day~"]')).toHaveCount(1);
+  await expect(page.getByTestId('script-shot-line-changed')).toHaveCount(0);
+  // Kept: the script as stored has the new scene, and the beach as it was.
+  await expect
+    .poll(async () => {
+      const tool = JSON.parse((await storedSceneTool(page)) || '{}') as { scripts?: Array<{ id: string; source: string }> };
+      return tool.scripts?.find(entry => entry.id === 'script-edit')?.source ?? '';
+    }, { timeout: 15_000 })
+    .toMatch(/Nora slams the door behind her\.[\s\S]*EXT\. BEACH - EVENING\n\nShe walks by the sea\./);
+});
+
 test('Draft with the LLM: its shots are planned, and a failure says why', async ({ page }) => {
   const source = 'INT. KITCHEN - MORNING\n\nShe pours coffee.\n\nNORA\nCoffee first.\n';
   await seedSettingsCacheOnNextLoad(page, {
