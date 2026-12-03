@@ -45,6 +45,17 @@ describe('the script store (M6 V6)', () => {
     assert.deepEqual(back.removedAt, {});
   });
 
+  it('an archived copy (Script brief item 7) takes the script off this browser’s list — no deletion', () => {
+    const local = store([script('a', 10), script('b', 10)]);
+    // The server answers an old copy's save with its newer, archived one.
+    const answered = withServerAnswer(local, 'a', { script: { ...script('a', 20), archivedAt: 20 } });
+    assert.deepEqual(answered.scripts.map(entry => entry.id), ['b']);
+    assert.deepEqual(answered.removedAt, {});
+    // Restored elsewhere (a newer copy without the mark): back on the list.
+    const back = mergeSceneScriptStores(answered, store([script('a', 30, 'Back')]));
+    assert.deepEqual(back.scripts.map(entry => entry.name).sort(), ['Back', 'Draft']);
+  });
+
   it('a Script-section patch applies as it did on the settings, and sends only what it touched', () => {
     const before = store([script('a', 10), script('b', 10)]);
     const renamed = withScriptsPatch(before, renameScriptPatch(scriptsCacheOf(before), 'a', 'Act one', 30)!);

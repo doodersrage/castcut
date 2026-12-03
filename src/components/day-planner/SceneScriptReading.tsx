@@ -79,6 +79,7 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
     coverage,
     remove,
     archive,
+    saveAsFile,
     makeFromShot,
     makeCast,
     fixNote,
@@ -199,10 +200,19 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
               size="sm"
               variant="ghost"
               data-testid="script-archive"
-              title="Save it as a file and free its place (a Cast keeps 12) — its Shots stay; Import a script brings it back"
-              onClick={archive}
+              title="Take it off the list, kept in the app — its Shots stay; Restore under Archived scripts brings it back"
+              onClick={() => void archive()}
             >
               Archive
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              data-testid="script-save-file"
+              title="Download the whole script — text, shots, Who's who, places, bible — as a file; Import a script brings it back"
+              onClick={saveAsFile}
+            >
+              Save as a file
             </Button>
             <Button
               size="sm"

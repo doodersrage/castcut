@@ -53,6 +53,11 @@ export type SavedScript = {
   bible?: import('./script-bible').ScriptBible;
   /** The editor's notes on the whole script (script-read.ts, Script brief item 2), dismissed kept. */
   readNotes?: import('./script-read').ScriptReadNote[];
+  /**
+   * Archived in the app (Script brief item 7): kept on the server, out of the browser's list and
+   * the Cast's count; Restore brings it back. Unset: on the list.
+   */
+  archivedAt?: number;
   createdAt: number;
   updatedAt: number;
   /** Its stored shape's version (SCRIPT_SCHEMA): stamped as it is read. */
@@ -69,7 +74,14 @@ export const SCRIPT_SCHEMA_VERSION = SCRIPT_SCHEMA.migrations.length;
 
 /** The longest script kept (about a 100-page feature in Fountain). */
 export const SCRIPT_SOURCE_MAX = 200_000;
-export const SCRIPTS_PER_CAST = 12;
+/**
+ * Scripts a Cast keeps on its list besides those its Shots use (Script brief item 7: 12 until
+ * 2026-12-03). What it guards: every script on the list is in the browser's store, read into
+ * memory at start and pulled from the server on each page load — a feature script with its shots
+ * is ~146 KB (docs/performance/storage-budgets.md). Archived scripts are not on the list: they
+ * stay on the server, as many as you like, and come back with Restore.
+ */
+export const SCRIPTS_PER_CAST = 24;
 
 const text = (value: unknown, max: number) =>
   typeof value === 'string' ? value.trim().slice(0, max) : '';
@@ -95,6 +107,12 @@ export function normalizeSavedScript(raw: unknown, now = Date.now()): SavedScrip
   const follows = text(script.follows, 80);
   const bible = normalizeScriptBible(script.bible);
   const readNotes = normalizeScriptReadNotes(script.readNotes);
+  const archivedAt =
+    typeof script.archivedAt === 'number' &&
+    Number.isFinite(script.archivedAt) &&
+    script.archivedAt > 0
+      ? script.archivedAt
+      : undefined;
   return {
     id,
     castId,
@@ -108,6 +126,7 @@ export function normalizeSavedScript(raw: unknown, now = Date.now()): SavedScrip
     ...(follows ? { follows } : {}),
     ...(bible ? { bible } : {}),
     ...(readNotes?.length ? { readNotes } : {}),
+    ...(archivedAt ? { archivedAt } : {}),
     createdAt,
     updatedAt: time(script.updatedAt, createdAt),
     // A copy a newer release wrote keeps its stamp (its fields are read as far as they can be).

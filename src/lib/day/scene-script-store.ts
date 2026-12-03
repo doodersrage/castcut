@@ -57,6 +57,11 @@ export function mergeSceneScriptStores(a: SceneScriptStore, b: SceneScriptStore)
     if (!had || script.updatedAt > had.updatedAt) byId.set(script.id, script);
   }
   for (const [id, script] of byId) {
+    // Archived (the newer copy says so): on the server, not in this browser's list.
+    if (script.archivedAt) {
+      byId.delete(id);
+      continue;
+    }
     const at = removedAt[id];
     if (at === undefined) continue;
     if (script.updatedAt > at) delete removedAt[id];

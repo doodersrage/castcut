@@ -275,10 +275,21 @@ wrote is read through as soon as it is kept. The notes are advice: on a local 12
 vary from one read to the next, and a note's kind is sometimes mislabelled — **Read it again**
 for a second opinion. With the LLM off you get the running time only.
 
-Scripts are kept with the Cast (up to 12) and sync like the shots. **Archive** saves the open
-script as a file (`.castcut-script.json`: its text, shots, Who's who, places and mood) and frees
-its place — its Shots stay. **Import a script** with that file brings it back as it was, linked to
-its Shots again. Keeping a 13th asks first, naming the one it would drop.
+Scripts are kept with the Cast and sync like the shots: up to 24 on its list, besides the scripts
+its Shots use (a short's never counts). **Archive** takes the open script off the list and keeps
+it in the app — on the server, with its Shots still linked — under **Archived scripts** (how many
+scenes and planned shots each has, and how many Shots were made from it); **Restore** brings one
+back as it was. Archived scripts don't count, and there is no limit on them. Keeping a 25th asks
+first, naming the one it would archive (the one changed longest ago that no Shot uses) — nothing
+is deleted. **Save as a file** downloads the whole script (`.castcut-script.json`: its text,
+shots, Who's who, places, mood and bible) and changes nothing; **Import a script** with that file
+brings it back, linked to its Shots again.
+
+Why a list at all: every script on it is in the browser, read in at the start and fetched from
+the server on each page load (a feature-length script with its shots is about 146 KB). Until
+scripts had their own store they rode in the tool settings, which sync whole — 12 feature
+scripts were 1.7 MB of a 2 MB budget, and that was the 12. Archived scripts stay on the server
+only, so they cost a page load nothing.
 
 ## Runs
 
