@@ -5,12 +5,17 @@
  * they find goes on the take (its gallery entry's playChecks) and the run keeps the best take by
  * it (bestSceneTake).
  *
- * Not here: the marks repair pass (a miss is recorded at once — the run tries the Scene again
- * instead), Auto-review, Face finish and the pose judge (the page's; a take they did not see has
- * no pose score, as on a page with them off).
+ * The marks repair (repairServerMarks) runs before the take is filed, as on the page: up to two
+ * edit passes, each kept only when no worse; what is still wrong is recorded. Auto-review is
+ * run-review-server.ts; Face finish runs in the run service.
  */
 import type { CharacterRecord } from '@/lib/character/os';
-import { checkableMarks, marksCheckNote, marksCheckVerdict } from '@/lib/cast/marks-check';
+import {
+  buildMarksRepairPrompt,
+  checkableMarks,
+  marksCheckNote,
+  marksCheckVerdict,
+} from '@/lib/cast/marks-check';
 import { readMarksInStill } from '@/lib/cast/marks-check-server';
 import { DUO_STILL_MIN_FACE_MATCH, STILL_MIN_FACE_MATCH } from '@/lib/face/match';
 import { comfyInputViewUrl } from '@/lib/face/match-client';
@@ -75,6 +80,8 @@ export async function checkServerTake(input: {
   io: Pick<PictureIo, 'loadBlob'>;
   /** The scene's reference to hold the take against (roomReferenceFor): the same-room check. */
   roomReferenceUrl?: string | null;
+  /** The marks were checked (and repaired) already, before the take was filed. */
+  skipMarks?: boolean;
   /** Tests replace the vision checks and the face match. */
   sameRoom?: typeof askSameRoom;
   outfitCheck?: typeof checkOutfitInStill;
@@ -165,7 +172,7 @@ export async function checkServerTake(input: {
     beat: report.slot.sceneHints,
     undressed: isDayAdultMood(mood),
   });
-  if (expected.length && report.toolSettings.checkMarks !== false) {
+  if (expected.length && report.toolSettings.checkMarks !== false && !input.skipMarks) {
     const reading = await (input.readMarks ?? readMarksInStill)({
       imageDataUrl: await still(),
       llm,
@@ -176,4 +183,107 @@ export async function checkServerTake(input: {
     }
   }
   return found();
+}
+
+/** The marks the still should show (and the Cast's), or none to check. */
+function expectedMarks(report: ServerTakeReport) {
+  const marks = report.character?.marks;
+  const mood = normalizeDayMood(report.toolSettings.dayMood);
+  const expected = checkableMarks(marks, {
+    outfit: report.prompt ?? report.slot.sceneHints,
+    beat: report.slot.sceneHints,
+    undressed: isDayAdultMood(mood),
+  });
+  return report.toolSettings.checkMarks === false ? { marks, expected: [] } : { marks, expected };
+}
+
+export type MarksRepairOutcome = {
+  /** The repaired still, when a pass was kept. */
+  imageUrl?: string;
+  /** What is still wrong ('' when right). */
+  marksMissing: string;
+  /** For the run's log. */
+  note: string;
+} | null;
+
+/**
+ * Her marks on a landed take (glasses, the tattoos that should show), as the page's after-checks
+ * do them (useDayStillAfterChecks): read; on a miss, up to two edit passes on the take's own
+ * queue, each kept only when it is no worse; then what is still wrong. Null: nothing to check
+ * (no marks that show, the check off, two in frame, no vision answer).
+ */
+export async function repairServerMarks(input: {
+  imageUrl: string;
+  report: ServerTakeReport;
+  shared: SharedToolSettings;
+  io: Pick<PictureIo, 'loadBlob'>;
+  /** The edit's engine (the Cast plate's prepare model). */
+  model?: string;
+  readMarks?: typeof readMarksInStill;
+  /** Tests. */
+  passes?: number;
+}): Promise<MarksRepairOutcome> {
+  const { report, shared } = input;
+  if (report.slot.placeOnly) return null;
+  const { solo } = serverChecksPlan(report, report.toolSettings.autoReviewStills === true);
+  if (!solo) return null;
+  const { marks, expected } = expectedMarks(report);
+  if (!expected.length) return null;
+  const llm = parseLlmRequestOptions(sharedLlmRequestBody(shared));
+  const judge = async (url: string) => {
+    const reading = await (input.readMarks ?? readMarksInStill)({
+      imageDataUrl: await dataUrlOf(input.io, url),
+      llm,
+    }).catch(() => null);
+    return reading ? marksCheckVerdict(reading, expected, marks).issues : null;
+  };
+  let issues = await judge(input.imageUrl);
+  if (!issues) return null;
+  if (!issues.length) return { marksMissing: '', note: 'her marks look right' };
+  const edit = report.edit;
+  let current = input.imageUrl;
+  let fixed: string | null = null;
+  const subject = report.leadNoun === 'man' ? 'he' : 'she';
+  for (let pass = 1; edit && pass <= (input.passes ?? 2) && issues?.length; pass += 1) {
+    const id = await edit
+      .send(buildMarksRepairPrompt(issues, marks ?? [], subject), null, undefined, {
+        inputImageUrl: current,
+        identityLock: false,
+        ...(input.model ? { queueModel: input.model } : {}),
+        queueTool: 'fitting',
+        turboEditStrength: 'balanced',
+        preserveInputAspect: true,
+        explicitNegative:
+          'different person, different face, changed pose, changed clothes, extra people, text, logo, blurry',
+        queueHints: '',
+        ...(report.character?.id ? { characterId: report.character.id } : {}),
+        sourceImageUrl: current,
+      })
+      .catch(() => undefined);
+    const promptId = typeof id === 'string' ? id.trim() : '';
+    if (!promptId) break;
+    const [done] = await edit.wait([promptId], { timeoutMs: 4 * 60_000, pollMs: 2_500 });
+    const url = done ? edit.resultUrl(done)?.trim() : '';
+    if (!url) break;
+    const next = await judge(url);
+    if (!next) break;
+    // Kept only when it is better than what it replaces.
+    if (next.length <= issues.length) {
+      fixed = url;
+      current = url;
+    }
+    issues = next;
+  }
+  const still = issues?.length ? marksCheckNote(issues) : '';
+  if (!fixed) {
+    return {
+      marksMissing: still || 'not as set',
+      note: `${still || 'her marks'} — the repair didn't take; the still is unchanged`,
+    };
+  }
+  return {
+    imageUrl: fixed,
+    marksMissing: still,
+    note: still ? `marks repaired, still ${still}` : 'marks repaired',
+  };
 }

@@ -9,6 +9,9 @@
  *
  * Not yet on the server (the take says so and the run pauses there): an event's later moments.
  */
+import type { StillPoseExpectation } from './still-review';
+import type { DayPlate } from './plate';
+import type { DayDressPlateDeps } from './dress-plate-client';
 import type { CharacterRecord } from '@/lib/character/os';
 import type { ComfyUiModelLists } from '@/lib/comfyui/object-info';
 import type { ComfyPromptStatus } from '@/lib/comfyui/status';
@@ -111,17 +114,43 @@ export type ServerTakeResult = {
   report?: ServerTakeReport;
 };
 
+/** Queue an edit, wait for it, name its picture (dress-plate-server.ts's steps). */
+export type ServerTakeEdit = {
+  send: DayDressPlateDeps['sendComfyUi'];
+  wait: NonNullable<DayDressPlateDeps['waitForPromptIds']>;
+  resultUrl: NonNullable<DayDressPlateDeps['resultUrl']>;
+};
+
+/** What Auto-review told the next take of a Scene (run-review-server.ts), as the page's refs. */
+export type TakeReviewHints = {
+  /** Added to the prompt: what the last take got wrong. */
+  nudge?: string;
+  /** How many times to move to another pose layout. */
+  poseVariant?: number;
+  /** Queue it without the pose map, in these words. */
+  wordsOnly?: { words: string; expectation: StillPoseExpectation };
+};
+
 /** What a take decided, for its checks: as the page's after-checks read them from the page. */
 export type ServerTakeReport = {
   /** The still's prompt as queued (its gallery entry's). */
   prompt?: string;
   /** People the drawn pose guide had (none drawn: unknown). */
   drawnPeople?: number;
+  /** What the drawn pose guide asked for (Auto-review reads the still's pose against it). */
+  poseExpectation?: StillPoseExpectation;
+  /**
+   * The take's own way to queue an edit of it and wait (the marks repair's passes): the same
+   * queue the take went out on. In memory only — a take picked up after a restart has none.
+   */
+  edit?: ServerTakeEdit;
   slot: DaySlot;
   toolSettings: DayToolCache;
   character?: CharacterRecord;
   leadNoun: ReturnType<typeof dayPartnerNoun>;
   plate: { filename?: string; imageUrl?: string } | null;
+  /** The plate the take queued from, whole (Face finish cuts the Cast's face crop from it). */
+  bodyPlate?: DayPlate;
   /** The partner's face crop the take was sent (a ComfyUI input filename) and who; none alone. */
   partnerFace?: { filename: string; noun: 'man' | 'woman' };
   wardrobeLabel: (wardrobeId?: string) => string;
@@ -135,7 +164,8 @@ export async function runServerTake(
   state: RunTakeState,
   sceneId: string,
   deps: ServerTakeDeps,
-  options?: DayTakeOptions
+  options?: DayTakeOptions,
+  hints?: TakeReviewHints
 ): Promise<ServerTakeResult> {
   const { queue, page } = bundle;
   if (!queue || !page) {
@@ -222,6 +252,7 @@ export async function runServerTake(
     },
   };
   const slots = [sceneSlotOf(state.sceneTool.slots)];
+  const hintSlot = slots[0]!.id;
   const stillsRef = { current: normalizeDaySlotStills(state.sceneTool.stills, slots) };
   const latestSlotsRef = { current: slots };
   const partnerStandInRef = {
@@ -315,9 +346,9 @@ export async function runServerTake(
         state.sceneTool.scenes?.find(scene => scene.id === state.sceneTool.activeSceneId)
           ?.fromScript
       ),
-    wordsOnlyRedoRef: { current: {} },
+    wordsOnlyRedoRef: { current: hints?.wordsOnly ? { [hintSlot]: hints.wordsOnly } : {} },
     sharedRef: { current: shared },
-    rerollNudgeRef: { current: {} },
+    rerollNudgeRef: { current: hints?.nudge ? { [hintSlot]: hints.nudge } : {} },
     poseGuideExpectRef,
     lastPlayerBeatRef: { current: {} },
     buildSlotPrompt: (slot, slotOptions) =>
@@ -411,7 +442,7 @@ export async function runServerTake(
     queueEventMoment: async () => {
       throw new Error('An event’s later moments are rendered on the page for now.');
     },
-    poseVariantRef: { current: {} },
+    poseVariantRef: { current: hints?.poseVariant ? { [hintSlot]: hints.poseVariant } : {} },
     leanChrome: page.leanChrome,
     isolateSubject,
     isolatePending,
@@ -479,13 +510,26 @@ export async function runServerTake(
     report: {
       ...(lastPrompt ? { prompt: lastPrompt } : {}),
       ...(poseGuideExpectRef.current?.[after.id]
-        ? { drawnPeople: poseGuideExpectRef.current[after.id]!.keypoints.length }
+        ? {
+            drawnPeople: poseGuideExpectRef.current[after.id]!.keypoints.length,
+            poseExpectation: poseGuideExpectRef.current[after.id],
+          }
         : {}),
       slot: after,
       toolSettings,
+      ...(plateDeps.waitForPromptIds && plateDeps.resultUrl
+        ? {
+            edit: {
+              send: plateDeps.sendComfyUi,
+              wait: plateDeps.waitForPromptIds,
+              resultUrl: plateDeps.resultUrl,
+            },
+          }
+        : {}),
       ...(character ? { character } : {}),
       leadNoun,
       plate: plate ? { filename: plate.filename, imageUrl: plate.imageUrl } : null,
+      ...(plate ? { bodyPlate: plate } : {}),
       ...(sentPartnerFace ? { partnerFace: sentPartnerFace } : {}),
       wardrobeLabel: wardrobeLabelFor,
     },

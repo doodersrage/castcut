@@ -20,7 +20,14 @@ import { getClothingCatalogFieldCategories } from '@/lib/wardrobe/clothing-catal
 import { loadWardrobeGarmentThumbManifest } from '@/lib/wardrobe/garment-thumbs';
 import type { DayDressPlateEntry } from './dress-plate-cache';
 import { normalizeRunBundle, type RunBundle } from './run-bundle';
-import { checkServerTake, roomReferenceFor } from './run-checks-server';
+import { checkServerTake, repairServerMarks, roomReferenceFor } from './run-checks-server';
+import { resolveCastPlatePrepareModel } from '@/lib/cast/plate-prepare';
+import { resolveDayVacationFaceBreakPlate } from './vacation-face-crop';
+import { serverFacePlateOps } from './face-plate-ops-server';
+import { planFaceFinishInComfy, runFaceFinishInComfy } from '@/lib/face/finish-server';
+import { isDayAdultMood, normalizeDayIntimateMix, normalizeDayMood } from './planner';
+import { reviewServerTake } from './run-review-server';
+import { slotRerollsUsed } from '@/lib/play/slot-quality';
 import { runPartnerFaceFinishInComfy } from '@/lib/face/finish-server';
 import { faceSimilarityFromDistance } from '@/lib/face/match';
 import { comfyInputViewUrl } from '@/lib/face/match-client';
@@ -227,11 +234,66 @@ async function renderOnServer(
           note: `the partner's face left as it landed — ${result.reason}`,
         };
       },
-      checkTake: async ({ imageUrl, report, sceneId, state: now }) =>
+      // Her marks, repaired on a miss (two passes at most), before the take is filed.
+      repairMarks: ({ imageUrl, report }) =>
+        repairServerMarks({
+          imageUrl,
+          report,
+          shared: bundle.queue!.shared,
+          io,
+          model: resolveCastPlatePrepareModel(bundle.queue!.shared.model, null),
+        }),
+      // Face finish (the run's settings have it on): the lead's face against the Cast's crop.
+      finishLead: async ({ imageUrl, report }) => {
+        if (report.toolSettings.faceFinish !== true || report.slot.placeOnly) return null;
+        const mood = normalizeDayMood(report.toolSettings.dayMood);
+        const companionsPossible =
+          report.toolSettings.allowCompanions === true ||
+          (isDayAdultMood(mood) &&
+            normalizeDayIntimateMix(report.toolSettings.intimateMix) !== 'solo');
+        const people = report.drawnPeople ?? (companionsPossible ? 2 : 1);
+        if (people > 2) return { note: 'Face finish skipped — more than two people in frame' };
+        const face = await resolveDayVacationFaceBreakPlate({
+          bodyPlate: report.bodyPlate ?? null,
+          character: report.character ?? null,
+          model: bundle.queue!.shared.model,
+          comfyUrl,
+          ops: serverFacePlateOps({ comfyUrl }),
+        });
+        const faceUrl = face.noFaceFound ? '' : comfyInputViewUrl(face.facePlate?.filename);
+        if (!faceUrl) return { note: 'Face finish skipped — no face picture of the Cast to match' };
+        const plan = await planFaceFinishInComfy({
+          imageUrl,
+          comfyUrl,
+          faceUrl,
+          ...(people === 2 ? { people } : {}),
+        });
+        if (!plan.available) return { note: `Face finish skipped — ${plan.reason}` };
+        if (plan.decision && !plan.decision.finish) {
+          return {
+            note:
+              plan.decision.reason === 'close'
+                ? 'Face finish skipped — the face is already close'
+                : 'Face finish skipped — the face could not be matched',
+          };
+        }
+        const result = await runFaceFinishInComfy({
+          imageUrl,
+          faceUrl,
+          comfyUrl,
+          ...(people === 2 ? { people } : {}),
+          ...(plan.decision ? { probe: plan.probe ?? null } : {}),
+        });
+        if (!result.available) return { note: `Face finish skipped — ${result.reason}` };
+        const finished = comfyOutputViewUrl({ images: [result.image], comfyUrl });
+        return finished ? { imageUrl: finished, note: 'Face finish applied' } : null;
+      },
+      checkTake: async ({ imageUrl, report, sceneId, state: now, marksDone }) =>
         report
           ? checkServerTake({
               imageUrl,
               report,
+              ...(marksDone ? { skipMarks: true } : {}),
               // The scene's room photo or first kept shot: the same-room check (advisory).
               roomReferenceUrl: roomReferenceFor(now.sceneTool, sceneId),
               shared: bundle.queue!.shared,
@@ -239,6 +301,18 @@ async function renderOnServer(
               io,
             })
           : undefined,
+      // Auto-review (when the run's settings have it on), as the page reviews its stills.
+      reviewTake: ({ imageUrl, sceneId, report, state: now }) =>
+        reviewServerTake({
+          imageUrl,
+          report,
+          shared: bundle.queue!.shared,
+          comfyUrl,
+          io,
+          locations: bundle.page?.locations ?? [],
+          rerollsUsed: slotRerollsUsed(now.review?.ledger ?? {}, sceneId),
+          realismRedone: now.review?.ledger[sceneId]?.realismRedone === true,
+        }),
       saveState: next =>
         writeRunState(scope, runId, { ...next, dressPlates: [...plates.values()] }),
       appendPatch: (patch: RunPatch) => {

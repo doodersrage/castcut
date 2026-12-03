@@ -52,6 +52,8 @@ export async function checkStillPoseVision(input: {
   /** Rate how real the still looks too (default false). */
   realism?: boolean;
   shared?: VisionShared;
+  /** The vision call (default: the app's /api/pose-gesture; a server run passes its own). */
+  ask?: typeof askStillGesture;
 }): Promise<{
   match: PoseMatchResult;
   gesture: GestureVerdict | null;
@@ -71,7 +73,7 @@ export async function checkStillPoseVision(input: {
   const questions = [...(posture ? [posture] : []), ...plan.questions];
   const askRealism = input.realism === true;
   if (questions.length === 0 && !askRealism) return { match, gesture: null, realism: null };
-  const reply = await askStillGesture({
+  const reply = await (input.ask ?? askStillGesture)({
     imageUrl: input.imageUrl,
     questions,
     realism: askRealism,
@@ -108,9 +110,11 @@ export async function checkStillRealismAndPlace(input: {
   /** What happens there (the slot's beat), for the place judge. */
   moment?: string;
   shared?: VisionShared;
+  /** The vision call (default: the app's /api/pose-gesture; a server run passes its own). */
+  ask?: typeof askStillGesture;
 }): Promise<{ realism: RealismVerdict | null; place: PlaceVerdict | null }> {
   if (input.shared?.sessionLlmEnabled === false) return { realism: null, place: null };
-  const reply = await askStillGesture({
+  const reply = await (input.ask ?? askStillGesture)({
     imageUrl: input.imageUrl,
     questions: [],
     realism: true,

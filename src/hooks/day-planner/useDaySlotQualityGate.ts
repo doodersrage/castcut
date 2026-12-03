@@ -17,50 +17,29 @@ import {
   recordSlotReviewOutcome,
 } from '@/lib/play/metrics';
 import { comfyInputViewUrl, measureStillFaceMatch } from '@/lib/face/match-client';
-import { groundSitLineFor, groundSitRedoFor, judgeWordsOnlyRedo } from '@/lib/pose/ground-sit-redo';
+import { groundSitLineFor } from '@/lib/pose/ground-sit-redo';
 import { detectStillPose } from '@/lib/pose/detect-client';
 import { bodyIsUsable, savePoseLibraryEntry, type NormalizedBody } from '@/lib/pose/library';
 import {
   DEFAULT_MIN_POSE_MATCH,
-  describePoseMatch,
   POSE_LIBRARY_MIN_SCORE,
-  POSE_MISMATCH_NUDGE,
   POSE_MISS_MAY_ACT,
-  limbMissWords,
-  posturePairWords,
-  guidePostureContradictsWords,
-  poseAllowsEitherSeat,
-  scorePoseMatch,
-  type PoseMatchResult,
-  isCustomPoseKey,
 } from '@/lib/pose/score';
 import { isOpenPoseStyle } from '@/lib/pose/guide-prompt';
 import {
-  DEFAULT_SLOT_QUALITY_POLICY,
-  decideSlotQuality,
-  FACE_MISMATCH_NUDGE,
   flaggedSlotIds,
   recordSlotDecision,
   reviewOutfitLabel,
-  slotRerollNudge,
   slotRerollsUsed,
-  slotReviewChecks,
   type SlotQualityDecision,
   type SlotQualityLedger,
 } from '@/lib/play/slot-quality';
 import { buildFaceComparePair } from '@/lib/play/face-compare';
 import { loadComfyGallery, recordGalleryPlayChecks } from '@/lib/gallery/comfyui-gallery';
-import { isIntimateDuoStillPrompt } from '@/lib/still/clip-prompt';
 import { comfyViewUrlForStill } from '@/lib/comfyui/still-comfy-url';
 import { dayTwoTakesJudged, dayTwoTakesPending } from '@/lib/day/two-takes';
-import {
-  buildPoseMissView,
-  gestureMissWords,
-  poseLimbFixNudge,
-  promptGivesHandsAJob,
-  type PoseMissView,
-} from '@/lib/pose/coaching';
-import { actionText, gestureFixNudge } from '@/lib/pose/gesture';
+import { type PoseMissView } from '@/lib/pose/coaching';
+import { actionText } from '@/lib/pose/gesture';
 import { betterTakeIndex, type TakeScores } from '@/lib/queue/take-scoring';
 import { STILL_MIN_FACE_MATCH, describeFaceMatch } from '@/lib/face/match';
 import { REALISM_MISS_REASON, REALISM_REDO_MARK, REALISM_REDOING_MARK } from '@/lib/still/realism';
@@ -73,6 +52,17 @@ type DaySlotAttempt = {
   missView?: PoseMissView;
 };
 import { reviewDaySlotStill } from '@/lib/play/slot-review-client';
+import { askStillGesture } from '@/lib/pose/gesture-vision-client';
+import { reviewStill, stillReviewRedo, type StillReviewChecks } from '@/lib/day/still-review';
+
+/** Auto-review's checks on the page: the app's routes. */
+const PAGE_REVIEW_CHECKS: StillReviewChecks = {
+  detectPose: url => detectStillPose(url),
+  askGesture: askStillGesture,
+  faceMatch: measureStillFaceMatch,
+  facePair: buildFaceComparePair,
+  slotReview: input => reviewDaySlotStill(input),
+};
 import { activeDayEvent } from '@/lib/day/event';
 
 /**
@@ -236,152 +226,55 @@ export function useDaySlotQualityGate(
     void (async () => {
       try {
         setQualityStatus(`Reviewing ${target.label}…`);
-        const pair = referenceUrl
-          ? await buildFaceComparePair({ referenceUrl, stillUrl: imageUrl })
-          : null;
-        // Pose check first (ComfyUI DWPose). Never blocks the vision review: a missing node
-        // pack turns it off for the session; any other error just skips it for this still.
         const expectation = poseGuideExpectRef.current[target.id];
-        let poseMatch: PoseMatchResult | null = null;
-        let poseNote = '';
-        let detectedPeople: NormalizedBody[] = [];
-        let detectedAspect = 1;
-        // Two-person intimate stills: no pose check (see useDayPoseMissRedo — it can't judge them
-        // and only caused false rerolls); the face and vision review still run.
         const stillPrompt =
           loadComfyGallery().find(entry => entry.promptId === targetStill.promptId)?.prompt ?? '';
-        const intimateDuo = isIntimateDuoStillPrompt(stillPrompt);
-        if (expectation && !poseCheckOffRef.current && !intimateDuo) {
-          setQualityStatus(`Checking ${target.label} pose…`);
-          try {
-            const detected = await detectStillPose(checkUrl);
-            if (detected.available) {
-              poseMatch = scorePoseMatch({
-                guide: expectation.keypoints,
-                guideAspect: expectation.aspect,
-                detected: detected.pose,
-                customPose: isCustomPoseKey(expectation.poseKey) && !expectation.wordsOnly,
-                plannedPosture: expectation.plannedPosture,
-                eitherSeat: poseAllowsEitherSeat(
-                  expectation.poseKey,
-                  expectation.beat ?? target.sceneHints
-                ),
-              });
-              // A words-only ground-sit redo: on her feet first, its limbs on a looser bar.
-              if (expectation.wordsOnly) poseMatch = judgeWordsOnlyRedo(poseMatch);
-              // Keypoints can't read the posture against a clear guide, or the beat has a
-              // visible action (the cup at the mouth, the phone up): one vision call asks both.
-              if (poseMatch.score >= DEFAULT_MIN_POSE_MATCH) {
-                setQualityStatus(`Checking ${target.label} gesture…`);
-                const { checkStillPoseVision } = await import('@/lib/pose/gesture-vision-client');
-                ({ match: poseMatch } = await checkStillPoseVision({
-                  imageUrl,
-                  beat: expectation.beat ?? target.sceneHints,
-                  poseKey: expectation.poseKey,
-                  lead: leadNoun,
-                  guide: expectation.keypoints,
-                  guideAspect: expectation.aspect,
-                  detected: detected.pose,
-                  match: poseMatch,
-                  shared,
-                }));
-              }
-              detectedPeople = detected.pose.people;
-              const { width, height } = detected.pose.canvas;
-              detectedAspect = width > 0 && height > 0 ? width / height : expectation.aspect;
-              poseNote = describePoseMatch(poseMatch);
-            } else {
-              poseCheckOffRef.current = detected.reason;
-              setPoseCheckOff(detected.reason);
-            }
-          } catch (error) {
-            poseNote = `pose check skipped (${error instanceof Error ? error.message : 'error'})`;
-          }
-          // The map's posture against the scene's own words (a standing map, "she sits"): the
-          // words drew the still, so the map cannot judge it.
-          if (
-            poseMatch &&
-            guidePostureContradictsWords(poseMatch, expectation.beat ?? target.sceneHints)
-          ) {
-            poseNote = 'pose not judged — the pose drawing disagrees with the scene words';
-            poseMatch = null;
-          }
-        }
-        // Face check (ComfyUI FaceAnalysis): solo stills only — with a companion in frame the
-        // detector can't know which face should be the Cast.
-        let faceMatch: number | null = null;
         const faceReferenceUrl = referenceUrl
           ? referenceUrl.includes('/api/comfyui/view?')
             ? referenceUrl
             : comfyInputViewUrl(plate?.filename)
           : null;
-        if (faceReferenceUrl && !faceCheckOffRef.current) {
-          setQualityStatus(`Checking ${target.label} face…`);
-          try {
-            const measured = await measureStillFaceMatch({
-              referenceUrl: faceReferenceUrl,
-              imageUrl: checkUrl,
-            });
-            if (measured?.available) {
-              faceMatch = measured.similarity;
-            } else if (measured && !measured.available) {
-              faceCheckOffRef.current = measured.reason;
-              setFaceCheckOff(measured.reason);
-            }
-          } catch (error) {
-            console.warn('Day face check skipped:', error);
-          }
-        }
-        setQualityStatus(`Reviewing ${target.label}…`);
-        // How real it looks: its own vision call (in the review prompt it never fired).
-        // And where it is: the place check rides the same upload (still-place.ts).
-        const { checkStillRealismAndPlace } = await import('@/lib/pose/gesture-vision-client');
         // A shot set in a location record (M8 T4) is checked against that place: its name and look.
         const location = target.locationId
           ? loadLocations().find(entry => entry.id === target.locationId)
           : undefined;
-        const looked = await checkStillRealismAndPlace({
-          imageUrl: checkUrl,
+        const reviewInput = {
+          imageUrl,
+          checkUrl,
+          stillPrompt,
+          beat: target.sceneHints,
+          setting: target.location,
           place: location ? withLocation(target.location, location) : target.location,
           // What happens there: a café being repainted is still the café (still/place.ts).
           ...(target.sceneHints?.trim() ? { moment: actionText(target.sceneHints) } : {}),
+          outfit,
+          expectation,
+          companionsPossible,
+          adultMood: isDayAdultMood(mood),
+          referenceUrl,
+          faceReferenceUrl,
+          poseCheckOff: Boolean(poseCheckOffRef.current),
+          faceCheckOff: Boolean(faceCheckOffRef.current),
+          poseMissRedo,
+          rerollsUsed: slotRerollsUsed(ledgerRef.current, target.id),
+          realismRedone: ledgerRef.current[target.id]?.realismRedone === true,
+          lead: leadNoun,
           shared,
-        }).catch(() => ({ realism: null, place: null }));
-        const realism = looked.realism;
-        const report = await reviewDaySlotStill({
-          imageUrl: pair ?? imageUrl,
-          ...(pair ? { outfitImageUrl: imageUrl } : {}),
-          context: {
-            beat: target.sceneHints,
-            setting: target.location,
-            outfit,
-            expectedPeople: companionsPossible ? 'any' : 1,
-            referencePair: Boolean(pair),
-          },
-          shared,
-        });
-        let poseLimbNudge = '';
-        let currentMissView: PoseMissView | undefined;
-        const decision = decideSlotQuality(
-          report,
-          slotRerollsUsed(ledgerRef.current, target.id),
-          // A pose miss is advisory unless the player opted into redoing it.
-          { ...DEFAULT_SLOT_QUALITY_POLICY, poseRerolls: poseMissRedo },
-          {
-            poseMatch: poseMatch?.score ?? null,
-            faceMatch,
-            // A third body in a duo, or a stranger beside a solo. Skipped on clothed days with
-            // companions on and a one-person guide — a friend in frame is allowed there.
-            extraPeople:
-              poseMatch &&
-              !(companionsPossible && !isDayAdultMood(mood) && poseMatch.expectedPeople < 2)
-                ? { extra: poseMatch.extraPeople, expected: poseMatch.expectedPeople }
-                : null,
-            photoLook: realism?.rating ?? null,
-            realismRedone: ledgerRef.current[target.id]?.realismRedone === true,
-            place: looked.place,
-          }
-        );
+          onStatus: setQualityStatus,
+          label: target.label,
+        };
+        const review = await reviewStill(reviewInput, PAGE_REVIEW_CHECKS);
+        if (review.poseCheckOff) {
+          poseCheckOffRef.current = review.poseCheckOff;
+          setPoseCheckOff(review.poseCheckOff);
+        }
+        if (review.faceCheckOff) {
+          faceCheckOffRef.current = review.faceCheckOff;
+          setFaceCheckOff(review.faceCheckOff);
+        }
+        const { decision, poseMatch, faceMatch, poseNote } = review;
+        const { detectedPeople, detectedAspect } = review;
+        const currentMissView = review.missView ?? undefined;
         if (faceMatch !== null) {
           recordFaceMatchScore(shared.model, faceMatch, Boolean(decision.faceMiss));
         }
@@ -396,32 +289,7 @@ export function useDaySlotQualityGate(
           // A kept still that followed its guide closely is a real body in that layout:
           // save the detected skeletons (lead first) so later guides can reuse them.
           const ordered = poseMatch.assignment.map(index => detectedPeople[index]);
-          const missView = decision.poseMiss
-            ? buildPoseMissView({
-                imageUrl,
-                score: poseMatch.score,
-                guide: expectation.keypoints,
-                guideAspect: expectation.aspect,
-                still: ordered,
-                stillAspect: detectedAspect,
-                posture: posturePairWords(poseMatch),
-                limbs: limbMissWords(poseMatch),
-                gesture: gestureMissWords(poseMatch),
-              })
-            : null;
-          poseLimbNudge = [
-            missView
-              ? poseLimbFixNudge(missView.misses, 3, {
-                  handsInWords: promptGivesHandsAJob(stillPrompt),
-                })
-              : '',
-            decision.poseMiss
-              ? gestureFixNudge(gestureMissWords(poseMatch), expectation.poseKey, leadNoun)
-              : '',
-          ]
-            .filter(Boolean)
-            .join(' ');
-          currentMissView = missView ?? undefined;
+          const missView = review.missView;
           setPoseMissViews(previous => {
             if (!missView && !previous[target.id]) return previous;
             const next = { ...previous };
@@ -453,17 +321,7 @@ export function useDaySlotQualityGate(
         // The scores follow the still into the Gallery (badge, "missed" filter, best-match sort).
         // A review that works ends any back-off.
         failuresRef.current = 0;
-        recordGalleryPlayChecks(targetStill.promptId, {
-          ...(poseMatch ? { pose: poseMatch.score, poseMiss: Boolean(decision.poseMiss) } : {}),
-          ...(faceMatch !== null ? { face: faceMatch, faceMiss: Boolean(decision.faceMiss) } : {}),
-          // And the vision verdicts, so they become findings like the rest (M7 T2).
-          ...slotReviewChecks({
-            report,
-            outfit,
-            place: looked.place,
-            gesture: poseMatch ? { missed: gestureMissWords(poseMatch) } : null,
-          }),
-        });
+        recordGalleryPlayChecks(targetStill.promptId, review.checks);
         const attempts = [
           ...(attemptsRef.current[target.id] ?? []),
           {
@@ -551,34 +409,11 @@ export function useDaySlotQualityGate(
           // She sat on the ground for a crouch / off-balance guide: the reroll goes out without
           // the map, in crouch words (ground-sit-redo.ts) — and a words-only take rerolled for
           // anything else stays words-only (the map would sit her down again).
-          // Rerolled for the pose itself (the opt-in), not for something else on an advisory miss.
-          const poseReroll = Boolean(decision.poseMiss) && poseMissRedo;
-          const groundSit =
-            poseReroll && poseMatch && expectation
-              ? groundSitRedoFor(poseMatch, {
-                  body: expectation.keypoints[0],
-                  aspect: expectation.aspect,
-                })
-              : null;
-          const wordsOnly = groundSit?.words ?? expectation?.wordsOnly;
-          if (wordsOnly && expectation) {
-            wordsOnlyRedoRef.current[target.id] = { words: wordsOnly, expectation };
-          }
-          const nudge = [
-            slotRerollNudge(report.flags),
-            poseReroll && !groundSit ? POSE_MISMATCH_NUDGE : '',
-            poseReroll && !groundSit ? poseLimbNudge : '',
-            decision.faceMiss ? FACE_MISMATCH_NUDGE : '',
-          ]
-            .filter(Boolean)
-            .join(' ');
-          if (nudge) {
-            rerollNudgeRef.current[target.id] = nudge;
-          }
-          // Broken bodies (extra people, merged limbs…) often come from the layout itself —
-          // try a different arrangement. A pure pose miss keeps the guide and retries the render.
-          const onlyPoseMiss = poseReroll && decision.reasons.length === 1;
-          if (!onlyPoseMiss) {
+          const redo = stillReviewRedo(review, reviewInput);
+          const groundSit = redo.groundSit;
+          if (redo.wordsOnly) wordsOnlyRedoRef.current[target.id] = redo.wordsOnly;
+          if (redo.nudge) rerollNudgeRef.current[target.id] = redo.nudge;
+          if (redo.newLayout) {
             poseVariantRef.current[target.id] = (poseVariantRef.current[target.id] ?? 0) + 1;
           }
           setQualityStatus(

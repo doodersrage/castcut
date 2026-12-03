@@ -213,3 +213,99 @@ describe('the same room as the scene’s reference (still/room.ts, advisory)', (
     assert.equal(none?.roomMiss, undefined);
   });
 });
+
+describe('her marks repaired on the server, before the take is filed', () => {
+  const edit = (results: string[]) => {
+    const sent: Array<{ prompt: string; input: unknown }> = [];
+    return {
+      sent,
+      edit: {
+        send: async (prompt: string, _a?: null, _b?: undefined, options?: Record<string, unknown>) => {
+          sent.push({ prompt, input: options?.inputImageUrl });
+          return `fix-${sent.length}`;
+        },
+        wait: async (ids: string[]) => ids.map(id => ({ promptId: id }) as never),
+        resultUrl: (entry: { promptId?: string }) =>
+          `/api/comfyui/view?filename=${entry.promptId}.png&type=output`,
+      },
+      results,
+    };
+  };
+
+  it('missing glasses: one pass puts them on; the repaired still is kept, nothing left to flag', async () => {
+    const { repairServerMarks } = await import('./run-checks-server');
+    const fake = edit([]);
+    let read = 0;
+    const outcome = await repairServerMarks({
+      imageUrl: '/api/comfyui/view?filename=t.png&type=output',
+      report: report({ edit: fake.edit }),
+      shared: {} as never,
+      io,
+      model: 'qwen-edit',
+      readMarks: async () => {
+        read += 1;
+        return { glasses: read > 1, tattoos: [] };
+      },
+    });
+    assert.equal(fake.sent.length, 1);
+    assert.match(fake.sent[0]!.prompt, /round glasses/);
+    assert.equal(fake.sent[0]!.input, '/api/comfyui/view?filename=t.png&type=output');
+    assert.equal(outcome?.imageUrl, '/api/comfyui/view?filename=fix-1.png&type=output');
+    assert.equal(outcome?.marksMissing, '');
+    assert.equal(outcome?.note, 'marks repaired');
+  });
+
+  it('a repair that never takes: two passes, the still unchanged, the miss recorded', async () => {
+    const { repairServerMarks } = await import('./run-checks-server');
+    const fake = edit([]);
+    const outcome = await repairServerMarks({
+      imageUrl: '/t.png',
+      report: report({ edit: fake.edit }),
+      shared: {} as never,
+      io,
+      readMarks: async () => ({ glasses: false, tattoos: [{ where: 'neck', what: 'a star' }] }) as never,
+    });
+    assert.equal(fake.sent.length, 2, 'two passes at most');
+    // The second pass works on the first (no worse), the still stays as the last kept pass.
+    assert.ok(outcome?.marksMissing);
+    assert.equal(fake.sent[1]!.input, '/api/comfyui/view?filename=fix-1.png&type=output');
+  });
+
+  it('right as it landed, off, alone in frame only, or no edit queue: nothing queued', async () => {
+    const { repairServerMarks } = await import('./run-checks-server');
+    const fake = edit([]);
+    const right = await repairServerMarks({
+      imageUrl: '/t.png',
+      report: report({ edit: fake.edit }),
+      shared: {} as never,
+      io,
+      readMarks: async () => ({ glasses: true, tattoos: [] }),
+    });
+    assert.deepEqual(right, { marksMissing: '', note: 'her marks look right' });
+    const off = await repairServerMarks({
+      imageUrl: '/t.png',
+      report: report({ edit: fake.edit, toolSettings: { dayMood: 'everyday', checkMarks: false } }),
+      shared: {} as never,
+      io,
+      readMarks: async () => ({ glasses: false, tattoos: [] }),
+    });
+    assert.equal(off, null);
+    const duo = await repairServerMarks({
+      imageUrl: '/t.png',
+      report: report({ edit: fake.edit, drawnPeople: 2 }),
+      shared: {} as never,
+      io,
+      readMarks: async () => ({ glasses: false, tattoos: [] }),
+    });
+    assert.equal(duo, null);
+    const noQueue = await repairServerMarks({
+      imageUrl: '/t.png',
+      report: report(),
+      shared: {} as never,
+      io,
+      readMarks: async () => ({ glasses: false, tattoos: [] }),
+    });
+    assert.ok(noQueue?.marksMissing, 'picked up after a restart: recorded, not repaired');
+    assert.equal(fake.sent.length, 0);
+  });
+});
