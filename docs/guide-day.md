@@ -64,11 +64,11 @@ silly / raunchy.
     as a short script — a scene per moment, starting from the short's number of moments and as many as you like
     there (2–40) — then planned, rendered and cut like an episode, by hand or with **Make the whole
     episode for me** ([Make an episode](guide-episode.md)). The mood goes with it — Everyday,
-    Vacation, Sport and Suggestive set its tone, and the script keeps the mood, so its Shots are
+    Vacation, Sport and Suggestive set its tone, and the script keeps the mood, so its shots are
     made in it.
     Intimate too where the server allows adult content (`PROMPT_NSFW_GENERATOR_ENABLED`): the
     writer's **Adult** box is then on for it — explicit scenes between consenting adults, every
-    character over 21, the script's Shots held to the same adult checks as Intimate's stills.
+    character over 21, the script's shots held to the same adult checks as Intimate's stills.
     Without that setting, Intimate stays on the board.
 
 !!! tip "These moments as a script"
@@ -81,7 +81,7 @@ silly / raunchy.
     template — makes its script by itself, a moment later. An older short with moments gets its script the first time
     you open it (once — a script you delete on Script isn't made back by opening Short).
 
-    The script is the record: a moment changed on its Shot — a beat, a line, its time — is
+    The script is the record: a moment changed on its shot — a beat, a line, its time — is
     changed on the board too when you open Short. Each moment's card owns three things in its
     scene: the heading (place and time), the first action line (the beat) and the lead's line.
     A card edit rewrites only those, and only what you changed on the card — everything else
@@ -89,20 +89,20 @@ silly / raunchy.
     one on Script and on the board, the board's edit goes in.
 
     A short has one script, and once made the two stay in step by themselves (_Its script: “…” — the
-    board and its Shots stay in step_): a take kept on a moment's Shot — by Render the short's run,
+    board and its shots stay in step_): a take kept on a moment's shot — by Render the short's run,
     or by hand — becomes that moment's still on the board (the one before stays as **Back to the
     last take**), and the board's edits (Suggest moments, One event, a beat, a template) go into the
-    script's Shots a moment later, each keeping its takes and kept take; a new moment gets a
+    script's shots a moment later, each keeping its takes and kept take; a new moment gets a
     Shot. A moment changed away from Short — **Send to a Short moment** on Shot, a pose from
-    Pose, an outfit from Fitting — goes into the script too, a moment later, with Short closed. The link reads **Its script →**. In Cut, a short with its script is in once — through Short; the Shots source
-    leaves that script's Shots out while Short is on. A Cast keeps 12 scripts besides the
-    ones its Shots use: a short's script never counts and is never dropped, so Short can always
+    Pose, an outfit from Fitting — goes into the script too, a moment later, with Short closed. The link reads **Its script →**. In Cut, a short with its script is in once — through Short; the shots source
+    leaves that script's shots out while Short is on. A Cast keeps 12 scripts besides the
+    ones its shots use: a short's script never counts and is never dropped, so Short can always
     make another. Keeping a 13th plain script on Script asks first, naming the one it would remove
-    (the one changed longest ago that no Shot uses) — or archive one to a file to keep them all.
+    (the one changed longest ago that no shot uses) — or archive one to a file to keep them all.
 
     **Render the short** does the same and renders it: each moment without a kept
     still is rendered in turn, the best take kept by its checks (one redo when it misses one), and
-    Cut cuts the short when it's done — its own Shots only, in the script's order — Quick stills with the checks of an
+    Cut cuts the short when it's done — its own shots only, in the script's order — Quick stills with the checks of an
     [episode run](guide-scene.md#episode-runs). Beside it, what it animates: **stills** (the
     default), **animate the lines** (a talking clip for each moment with a line) or **animate every
     moment** — clips take many times longer than stills.
@@ -118,7 +118,7 @@ silly / raunchy.
     open it again to see how far it has got (its run's controls show under the cards), and when
     it's done Cut cuts the short. Without server storage (no `PROMPT_DATA_DIR`) it renders here
     instead, with Short open. Each kept take becomes its moment's still, and **Cut this short →**
-    opens Cut on its Shots only, in its order. **Its next short →** writes the one after it — how
+    opens Cut on its shots only, in its order. **Its next short →** writes the one after it — how
     it ended, as many scenes, the same mood — on Script's writer. It won't
     start over a run already listed, going or paused on Shot: finish or cancel that one first.
 
@@ -152,7 +152,7 @@ silly / raunchy.
 
 | Field | What it does |
 | --- | --- |
-| **Title** | The moment's name — on its card and as its Shot's name. Untitled, it is its time of day  |
+| **Title** | The moment's name — on its card and as its shot's name. Untitled, it is its time of day  |
 | **Time of day** | Morning · Afternoon · Evening · Night — this moment's own; its light, its setting's suggestions and its script scene follow it |
 | **Setting · Beat** | Where she is and what she does |
 | **Pose** | The pose the beat matched — **Change pose**, **Try another**, **From a photo…**, **Edit joints** (the pose editor, below) |

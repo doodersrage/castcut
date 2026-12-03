@@ -160,7 +160,7 @@ export default function ShortMomentScene({
                   ) : (
                     <span
                       className="flex h-10 w-14 items-center justify-center rounded-[var(--radius-sm)] border border-dashed border-[var(--border-subtle)]"
-                      aria-label={`${label} — not made into a Shot yet`}
+                      aria-label={`${label} — not made yet`}
                       title={label}
                     >
                       {thumb}

@@ -1281,7 +1281,7 @@ test('a short packaged with its media restores on an empty machine: script, Scen
   await page.getByTestId('cut-tab-package').click();
   await page.getByTestId('cut-package-full').click();
   const zipPath = (await (await download).path())!;
-  await expect(page.getByTestId('cut-status')).toContainText('and its short, “Rae’s short” (2 Shots, 1 Cast)');
+  await expect(page.getByTestId('cut-status')).toContainText('and its short, “Rae’s short” (2 shots, 1 Cast)');
 
   // Another machine: no Cast, no script, no Scenes, no board, and the original files aren't there.
   const other = await browser.newContext();
@@ -1299,7 +1299,7 @@ test('a short packaged with its media restores on an empty machine: script, Scen
   await elsewhere.getByTestId('cut-tab-package').click();
   await elsewhere.getByTestId('cut-package-import').setInputFiles(zipPath);
   const status = elsewhere.getByTestId('cut-status');
-  await expect(status).toContainText('Imported the short “Rae’s short” (2 Shots; Cast added: Rae)', {
+  await expect(status).toContainText('Imported the short “Rae’s short” (2 shots; Cast added: Rae)', {
     timeout: 60_000,
   });
   await expect(status).toContainText(/stored here|already here|kept in the cut itself/);
