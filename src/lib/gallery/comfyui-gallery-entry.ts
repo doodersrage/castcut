@@ -17,6 +17,13 @@ export type GalleryPlayChecks = {
    * `state-dropped` rule, story-carry.ts) — "the red umbrella (from 1A)"; a note, never a miss.
    */
   stateDropped?: string;
+  /** Two in frame: the side of the frame her face was found on (screen-sides.ts). */
+  faceSide?: 'left' | 'right';
+  /**
+   * Two in frame, her face on the other side from the scene's kept side: the take crosses the
+   * line (a note, never a miss — screen-sides.ts).
+   */
+  crossesLine?: boolean;
   /** A clip that cuts to another shot partway (seconds in) — clip-check.ts. */
   clipCutAt?: number;
   /** A clip that should have sound and has none. */

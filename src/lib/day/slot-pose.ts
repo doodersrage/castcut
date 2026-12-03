@@ -154,6 +154,7 @@ export function planDaySlotPose(input: {
     | 'poseCamera'
     | 'poseLead'
     | 'poseLook'
+    | 'poseLookSide'
   >;
   dayMood: DayMood | string | null | undefined;
   intimateMix?: DayIntimateMix | string | null;
@@ -247,6 +248,7 @@ export function planDaySlotPose(input: {
       ...(camera ? { camera: camera.choice } : {}),
       ...(input.slot.poseLead ? { leadSide: input.slot.poseLead } : {}),
       ...(input.slot.poseLook ? { look: input.slot.poseLook } : {}),
+      ...(input.slot.poseLookSide ? { lookSide: input.slot.poseLookSide } : {}),
     },
   };
 }

@@ -69,6 +69,7 @@ import {
   takeSceneRoom,
   takeWardrobeLabel,
 } from './take-helpers';
+import { sceneScriptSides, screenSideKey, slotWithScreenSide } from './screen-sides';
 import { runTierEngine } from './run-tier';
 import { dayAdultQueueBlocked } from './still-prompt';
 
@@ -251,7 +252,21 @@ export async function runServerTake(
       };
     },
   };
-  const slots = [sceneSlotOf(state.sceneTool.slots)];
+  // The scene's screen direction (screen-sides.ts): her alone looks toward where the other person
+  // stands; a two-shot keeps her on her side. Written on the Scene, so its checks and its page
+  // read the shot as it was rendered.
+  const unsided = sceneSlotOf(state.sceneTool.slots);
+  const active = state.sceneTool.scenes?.find(scene => scene.id === state.sceneTool.activeSceneId);
+  const sideKey = screenSideKey(active?.fromScript);
+  const sided = slotWithScreenSide(
+    unsided,
+    sideKey ? sceneScriptSides(state.sceneTool.scriptSides)[sideKey] : undefined
+  );
+  if (sided !== unsided) {
+    state.sceneTool = { ...state.sceneTool, slots: [sided] };
+    state.patches.push({ slots: [sided] });
+  }
+  const slots = [sided];
   const hintSlot = slots[0]!.id;
   const stillsRef = { current: normalizeDaySlotStills(state.sceneTool.stills, slots) };
   const latestSlotsRef = { current: slots };

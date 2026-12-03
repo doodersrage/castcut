@@ -6,6 +6,7 @@
  */
 import { parseScript } from '../script/parse';
 import { coverMomentShots } from './short-scene-edit';
+import { coveredMasterCuts } from './scene-master';
 import { loadToolSettings, saveToolSettings } from '../settings/cache';
 import { DEFAULT_SCENE_TOOL_CACHE, type DayToolCache } from '../play/settings';
 import {
@@ -278,9 +279,16 @@ export function saveDayAsShort(input: {
     }
   }
   // The moments with no kept take are the run (a kept one is left out, as Prepare a run does).
-  const run = input.render
+  const planned = input.render
     ? autopilotRun(runFromScript({ script, scenes }), input.render)
     : undefined;
+  // A covered moment's other shots are cut from its wide (Cover this moment, 2026-12-03): not on
+  // a Preview, which renders every shot quickly as before.
+  const masterCuts =
+    planned && planned.tier !== 'preview' && !planned.animatePreviews
+      ? coveredMasterCuts(script, scenes, input.leadName)
+      : {};
+  const run = planned && Object.keys(masterCuts).length ? { ...planned, masterCuts } : planned;
   // The Scene open on Scene shows its moment as written now: its page's working copy too, or it
   // would write the old one back (Step 5f).
   const open = scenes.find(

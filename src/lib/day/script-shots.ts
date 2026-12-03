@@ -861,7 +861,11 @@ export function shotSceneDraft(input: {
       // One side each through the scene: she on the left, the other on the right — cut between,
       // the flagship's stairwell swapped them (7D) and read as a jump (2026-11-17).
       ...(partnerInFrame ? { poseLead: 'left' as const } : {}),
-      ...(shotShowsNobody(shot, [
+      // A covered moment's shots show her (Cover this moment): its wide is the master its close is
+      // cut from, never the empty place — a beat with no name in it ("standing at the counter")
+      // read as nobody, and the live run drew both wides as empty rooms (2026-12-03).
+      ...(!shot.cover &&
+      shotShowsNobody(shot, [
         ...scene.speakers.flatMap(speaker => [speaker, nameOf(speaker)]),
         ...(leadName ? [leadName] : []),
       ])
