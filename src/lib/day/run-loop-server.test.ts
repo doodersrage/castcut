@@ -1023,3 +1023,47 @@ describe('Animate on a server run', () => {
     }
   });
 });
+
+describe('animating kept takes on a server run (Short’s Animate the ticked moments)', () => {
+  it('a kept Scene with no clip is animated, no new still; one already clipped is left alone', async () => {
+    const original = globalThis.fetch;
+    const kept = (id: string, clipUrl?: string) => ({
+      takes: [{ id: `${id}-t`, promptId: `${id}-t`, imageUrl: `/${id}.png`, at: 1, ...(clipUrl ? { clipUrl } : {}) }],
+      keptTakeId: `${id}-t`,
+    });
+    const { bundle, deps, queued } = await harness(tool => {
+      Object.assign(tool.scenes[0]!, kept('s1'));
+      Object.assign(tool.scenes[1]!, kept('s2', '/old.mp4'));
+      tool.run.skipKept = true;
+      tool.run.auto = { keep: true, redo: 0, animate: true };
+      (tool.run as { onServer?: boolean }).onServer = true;
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      const animated: string[] = [];
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => undefined,
+        jobStatus: async (promptId: string) => ({
+          promptId,
+          status: 'completed' as const,
+          comfyUrl: COMFY,
+          images: [{ filename: `${promptId}.mp4`, subfolder: '', type: 'output' }],
+        }),
+        animate: async ({ sceneId }: { sceneId: string }) => {
+          animated.push(sceneId);
+          return { promptId: `clip-${sceneId}`, endPoseNote: '' };
+        },
+      } as never);
+      assert.equal(run?.state, 'done');
+      assert.deepEqual(animated, ['s1']);
+      assert.equal(queued.length, 0, 'no still rendered');
+      const s1 = state.sceneTool.scenes!.find(entry => entry.id === 's1')!;
+      assert.match(s1.takes[0]!.clipUrl ?? '', /clip-s1\.mp4/);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+});

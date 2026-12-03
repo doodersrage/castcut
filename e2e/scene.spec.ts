@@ -3784,6 +3784,76 @@ test('Render the short: Short’s moments run here on Short, the kept ones left 
   await page.request.post('/api/scene-runs/server', { data: { runId, action: 'cancel' } });
 });
 
+test('Short’s review before animating: the animatic first, the estimate, moments left as stills', async ({
+  page,
+}) => {
+  test.setTimeout(360_000);
+  const fake = await startFakeComfyUi({ renderMs: 600 });
+  try {
+    const day = {
+      stillsCharacterId: CAST,
+      dayMood: 'everyday',
+      slots: [
+        { id: 'morning', label: 'Morning', location: 'small kitchen', sceneHints: 'making coffee', line: 'Did you sleep?' },
+        { id: 'afternoon', label: 'Afternoon', location: 'park', sceneHints: 'reading on a bench' },
+      ],
+      stills: [],
+    };
+    await seedSettingsCacheOnNextLoad(
+      page,
+      {
+        shared: { activeCharacterId: CAST },
+        characters: cast,
+        comfyUi: { apiUrl: fake.url },
+        tools: { day, scene: { isolateSubject: false } },
+      },
+      { once: true }
+    );
+    await gotoStable(page, `/day?character=${CAST}`);
+    await dismissBlockingOverlays(page);
+    // Stills first (the default now).
+    await expect(page.getByTestId('day-make-short-animate').first()).toHaveValue('none');
+    await expect(async () => {
+      await page.getByTestId('day-make-short').first().click({ timeout: 10_000 });
+      await expect(page.getByTestId('day-short-run-here').first()).toBeVisible({ timeout: 10_000 });
+    }).toPass({ timeout: 90_000 });
+    // Rendered, the stills are cut (Cut opens by itself), and Short is opened again.
+    await expect(page).toHaveURL(/\/cut\?/, { timeout: 180_000 });
+    await gotoStable(page, `/day?character=${CAST}`);
+    await dismissBlockingOverlays(page);
+    const review = page.getByTestId('day-short-animatic').first();
+    await expect(review).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId('day-short-animatic-watch').first()).toHaveAttribute(
+      'href',
+      /\/cut\?from=scenes&.*readLines=1/
+    );
+    // The lines (one clip) and every moment (two), with a time each.
+    await expect(page.getByTestId('day-short-animate-estimate').first()).toContainText(
+      /about .+ for the lines \(1 clip\), about .+ for every moment \(2 clips\)/
+    );
+    // The afternoon stays a still: one shot animated.
+    await page.getByTestId('day-short-animate-moment-afternoon').first().uncheck();
+    await expect(page.getByTestId('day-short-animate-go').first()).toHaveText(/Animate 1 shot/);
+    await page.getByTestId('day-short-animate-go').first().click();
+    await expect
+      .poll(async () => {
+        const tool = JSON.parse((await storedSceneTool(page)) || '{}');
+        const run = tool.run ?? {};
+        return [
+          run.onServer === true,
+          run.auto?.animate === true,
+          run.skipKept === true,
+          (run.items ?? []).length,
+        ].join('|');
+      }, { timeout: 30_000 })
+      .toBe('true|true|true|1');
+    const runId = JSON.parse((await storedSceneTool(page)) || '{}').run?.id as string;
+    await page.request.post('/api/scene-runs/server', { data: { runId, action: 'cancel' } });
+  } finally {
+    await fake.close();
+  }
+});
+
 test('Render the short goes on with Short closed; opened again, it shows the run and cuts the short', async ({
   page,
 }) => {
@@ -4915,7 +4985,8 @@ test('Write it with dialogue writes each moment’s scene; the card shows its li
   // Render the short (Step 5d): every shot of every moment, animated — the written scenes' new
   // shots made into Scenes first.
   await expect(page.getByTestId('day-make-short-shots').first()).toContainText('shots');
-  await expect(page.getByTestId('day-make-short-animate').first()).toHaveValue('all');
+  // Stills first: the animatic is watched, then the moments to animate picked (Short's review).
+  await expect(page.getByTestId('day-make-short-animate').first()).toHaveValue('none');
   await expect(async () => {
     await page.getByTestId('day-make-short').first().click({ timeout: 10_000 });
     await expect(page.getByTestId('day-short-run-here').first()).toBeVisible({ timeout: 10_000 });
@@ -4929,7 +5000,8 @@ test('Write it with dialogue writes each moment’s scene; the card shows its li
         return [
           shots.length > 4 && shots.every(shot => shot.madeSceneId),
           items.length === shots.length,
-          tool.run?.auto?.animate === true && !tool.run?.auto?.animateOnly,
+          // Stills (the default): its clips come after the animatic (Short's review).
+          tool.run?.auto?.animate === false,
         ].join('|');
       },
       { timeout: 60_000 }

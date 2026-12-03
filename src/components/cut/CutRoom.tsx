@@ -279,7 +279,11 @@ export default function CutRoom() {
     else if (from) pickOnly(from);
     // Scenes from one script (an episode, a short: ?from=scenes&script=…), else all of them.
     if (from === 'scenes') setScenesScript(params.get('script')?.trim() || null);
-  }, [mounted, pickAnimatic, pickOnly, setScenesScript]);
+    // Short's Watch the animatic (?readLines=1): its stills talk — the lines read over them.
+    if (params.get('readLines') === '1' && !vm.options.readLines) {
+      vm.setOptions({ ...vm.options, readLines: true });
+    }
+  }, [mounted, pickAnimatic, pickOnly, setScenesScript, vm]);
   const kept = applyCutShotEdits(vm.shots, vm.options.shotEdits);
   // The preflight (M4 F6): what's checked now, before the encode (cheap: no hook needed).
   const preflightCues = filmSubtitleCues(subtitleRows);

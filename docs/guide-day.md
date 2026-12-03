@@ -101,9 +101,17 @@ silly / raunchy.
     **Render the short** does the same and renders it: each moment without a kept
     still is rendered in turn, the best take kept by its checks (one redo when it misses one), and
     Cut cuts the short when it's done — its own Scenes only, in the script's order — Quick stills with the checks of an
-    [episode run](guide-scene.md#episode-runs). Beside it, what it animates: **stills** (a
-    talking animatic when cut with Read the lines), **animate the lines** (a talking clip for each
-    moment with a line) or **animate every moment** — clips take many times longer than stills.
+    [episode run](guide-scene.md#episode-runs). Beside it, what it animates: **stills** (the
+    default), **animate the lines** (a talking clip for each moment with a line) or **animate every
+    moment** — clips take many times longer than stills.
+
+    **Before animating.** With its stills kept and no clip made yet, Short offers the next step:
+    **Watch the animatic →** opens Cut with **Read the lines on stills** on, so the short plays as
+    a talking animatic — each still held for its line, read in its speaker's voice. Under it, how
+    long animating takes: for the lines only and for every moment, from how long clips have taken
+    on this machine on that engine (a first guess before any has: about 2½ min a MiniMax-H3 clip),
+    without the redos. Untick a moment to leave it a still, then **Animate** makes the clips of the
+    ticked ones on the server and Cut cuts the short again with them.
     The server renders it — its stills, their checks and their clips — so Short can be closed:
     open it again to see how far it has got (its run's controls show under the cards), and when
     it's done Cut cuts the short. Without server storage (no `PROMPT_DATA_DIR`) it renders here
