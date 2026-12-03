@@ -1,0 +1,113 @@
+/**
+ * A run animating a Scene's kept take (an episode run's "Animate the kept takes", Make the
+ * short's clips): the clip rendered, heard (does it say its line, or nothing when it has none)
+ * and checked for drift (does it stay on the shot), and animated again when it doesn't — at most
+ * CLIP_HEAR_RETRIES times. Shared by the page's run (useSceneRun) and the server's
+ * (run-animate-server.ts): each passes its own steps.
+ */
+import type { GalleryPlayChecks } from '../gallery/comfyui-gallery-entry';
+
+/**
+ * A drifted clip with no line, animated again: only the shot as it stands, so nothing the still
+ * lacks is asked for.
+ */
+export const HOLD_THE_SHOT_DIRECTION =
+  'They stay where they are with small natural movements — a glance, a breath, a small smile. The room stays exactly as it is in the first frame: nothing is added, nothing is taken away, nobody comes or goes, and the camera holds the same framing.';
+
+/** Times a talking clip heard saying the wrong thing is animated again (Make longer's two). */
+export const CLIP_HEAR_RETRIES = 2;
+
+export type KeptClip = { clipUrl?: string; clipPromptId?: string } | null | undefined;
+
+export type ClipHearingVerdict = {
+  wrong: boolean;
+  transcript?: string;
+  lineEndSec?: number;
+  talksAtSec?: number;
+} | null;
+
+export type AnimateKeptSteps = {
+  /** Render the clip (again): true when it landed. `holdShot` pins it to its own still. */
+  animateOnce: (direction?: string, holdShot?: boolean) => Promise<boolean>;
+  /** The kept take's clip as it is now. */
+  kept: () => KeptClip;
+  hear: (kept: KeptClip, line: string) => Promise<ClipHearingVerdict>;
+  drift: (kept: KeptClip) => Promise<{ drifted: boolean; reasons: string[] } | null>;
+  /** On the clip's Gallery entry (its play checks). */
+  recordChecks: (clipPromptId: string, checks: Partial<GalleryPlayChecks>) => void;
+  log: (event: 'redo' | 'animated', detail: string) => void;
+};
+
+export type AnimateKeptOutcome = {
+  ok: boolean;
+  /** Why the Scene is flagged for a look (none: animated as it should be). */
+  flag?: string;
+  /** The run log's last entry for it. */
+  event: 'animated' | 'flagged';
+  detail: string;
+};
+
+export async function animateKeptWithChecks(input: {
+  name: string;
+  /** The line it should say ('' when it has none). */
+  line: string;
+  steps: AnimateKeptSteps;
+}): Promise<AnimateKeptOutcome> {
+  const { name, line, steps } = input;
+  let ok = await steps.animateOnce();
+  let heardWrong = '';
+  for (let attempt = 0; ok && attempt <= CLIP_HEAR_RETRIES; attempt += 1) {
+    const hearing = await steps.hear(steps.kept(), line);
+    if (!hearing?.wrong) {
+      heardWrong = '';
+      const drift = await steps.drift(steps.kept());
+      if (!drift?.drifted) break;
+      steps.log(
+        attempt < CLIP_HEAR_RETRIES ? 'redo' : 'animated',
+        `${name}: its clip drifts — ${drift.reasons.join(', ')}${attempt < CLIP_HEAR_RETRIES ? ' — animated again' : ' — kept, no retries left'}`
+      );
+      if (attempt === CLIP_HEAR_RETRIES) break;
+      ok = await steps.animateOnce(line ? undefined : HOLD_THE_SHOT_DIRECTION, !line);
+      continue;
+    }
+    heardWrong = hearing.transcript?.trim() || '(nothing)';
+    // Out of retries, the line said and then something more: Cut ends it just after the line.
+    if (attempt === CLIP_HEAR_RETRIES && line && typeof hearing.lineEndSec === 'number') {
+      const clipId = steps.kept()?.clipPromptId;
+      if (clipId) steps.recordChecks(clipId, { clipLineEnd: hearing.lineEndSec });
+      heardWrong = '';
+      steps.log('animated', `${name}: says its line again after — Cut ends it just after the line`);
+      break;
+    }
+    if (attempt < CLIP_HEAR_RETRIES) {
+      steps.log('redo', `${name}: its clip said “${heardWrong.slice(0, 80)}” — animated again`);
+    }
+    if (attempt === CLIP_HEAR_RETRIES) {
+      const clipId = steps.kept()?.clipPromptId;
+      if (!line && clipId) {
+        steps.recordChecks(clipId, {
+          clipTalks: true,
+          ...(typeof hearing.talksAtSec === 'number' ? { clipTalksAt: hearing.talksAtSec } : {}),
+        });
+      }
+      break;
+    }
+    ok = await steps.animateOnce(line ? undefined : HOLD_THE_SHOT_DIRECTION);
+  }
+  if (ok && heardWrong && line) {
+    return {
+      ok,
+      flag: `its clip says “${heardWrong.slice(0, 80)}”`,
+      event: 'flagged',
+      detail: `${name}: its clip still doesn’t say its line — kept for review`,
+    };
+  }
+  return ok
+    ? { ok, event: 'animated', detail: `${name}: animated` }
+    : {
+        ok,
+        flag: 'its clip didn’t render',
+        event: 'flagged',
+        detail: `${name}: its clip didn’t render — the still is used`,
+      };
+}

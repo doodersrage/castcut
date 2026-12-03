@@ -15,18 +15,9 @@ import {
   type DayEndPose,
 } from '@/lib/day/end-pose';
 import { dayPartnerNoun } from '@/lib/day/partner';
-import {
-  dayStillsCachePatch,
-  isDayAdultMood,
-  upsertDaySlotStill,
-  type DaySlotId,
-} from '@/lib/day/planner';
-import { clipEngineForShot, dayClipVideoModel } from '@/lib/video/ltx25-renderer';
-import { resolvePreferredVideoModel } from '@/lib/queue/tool-model';
-import { RAPID_DUO_RECIPE_MARK } from '@/lib/prompt/recipe-mark';
-import { isAdultContentPrompt } from '@/lib/adult/adult-age-safeguard';
-import { stillPromptPeople } from '@/lib/still/clip-prompt';
+import { dayStillsCachePatch, upsertDaySlotStill, type DaySlotId } from '@/lib/day/planner';
 import { DEFAULT_VIDEO_TOOL_CACHE, loadToolSettings } from '@/lib/settings/cache';
+import { dayClipEngineFor, type DayClipVideoSettings } from '@/lib/day/clip-engine';
 
 /**
  * The engine a Day slot's clip queues on: the Video tool's pick, except two-person adult
@@ -42,23 +33,12 @@ export function resolveDayClipEngine(input: {
   const parentEntry = input.stillPromptId
     ? loadComfyGallery().find(entry => entry.promptId === input.stillPromptId)
     : undefined;
-  const videoSettings = loadToolSettings('video', DEFAULT_VIDEO_TOOL_CACHE);
-  // Day clips: LTX-2.5 unless the player chose WAN for Day (Video `dayClips`).
-  const picked = dayClipVideoModel(
-    videoSettings.dayClips,
-    resolvePreferredVideoModel({ toolModel: videoSettings.model, sharedModel: input.sharedModel })
-  );
-  const stillPrompt = parentEntry?.prompt ?? '';
-  return clipEngineForShot(picked, {
-    adultDuo: isDayAdultMood(input.dayMood) && stillPrompt.includes(RAPID_DUO_RECIPE_MARK),
-    clothedSolo:
-      !isDayAdultMood(input.dayMood) &&
-      stillPromptPeople(stillPrompt) === 1 &&
-      !isAdultContentPrompt(stillPrompt),
-    keepLtxForClothedSolo:
-      loadToolSettings('video', DEFAULT_VIDEO_TOOL_CACHE).ltxClothedSolo !== false,
-    keepLtxForAdultDuo: loadToolSettings('video', DEFAULT_VIDEO_TOOL_CACHE).ltxAdultDuo === true,
-    speaking: input.speaking === true,
+  return dayClipEngineFor({
+    stillPrompt: parentEntry?.prompt,
+    dayMood: input.dayMood,
+    sharedModel: input.sharedModel,
+    speaking: input.speaking,
+    video: loadToolSettings('video', DEFAULT_VIDEO_TOOL_CACHE) as DayClipVideoSettings,
   });
 }
 
