@@ -3,13 +3,22 @@
 import { useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import type { CharacterRecord } from '@/lib/character/os';
-import type { DayToolCache } from '@/lib/play/settings';
+import { DEFAULT_SCENE_TOOL_CACHE, type DayToolCache } from '@/lib/play/settings';
 import type { DaySlot, DaySlotId, DaySlotStill } from '@/lib/day/planner';
-import { openDaySlotAsScene, scenePagePath } from '@/lib/day/scene-links';
+import { loadToolSettings } from '@/lib/settings/cache';
+import { normalizeSavedScenes } from '@/lib/day/scenes';
+import {
+  openDaySlotAsScene,
+  saveDayAsShort,
+  scenePagePath,
+  shortMomentSceneOf,
+} from '@/lib/day/scene-links';
 
 /**
- * Day's "Open as Scene": the slot's shot as a new scene of the Cast, then the Scene page. The Day
- * is left as it is. Undefined without a Cast lead (a scene belongs to one).
+ * Short's "Open as Scene" (Scene brief item 3, 2026-12-03): a moment of a short opens as its own
+ * Scene — the one its short keeps for it, one set of takes and one kept take, an edit in either
+ * place the same shot — after the board's latest edit goes into it (Short's sync would a moment
+ * later). A board with no short still gets a copy, as before. Undefined without a Cast lead.
  */
 export function useDayOpenAsScene(input: {
   character: CharacterRecord | null | undefined;
@@ -21,21 +30,34 @@ export function useDayOpenAsScene(input: {
   const router = useRouter();
   const { character, toolSettings, slots, stills, setError } = input;
   const castId = character?.id;
+  const leadName = character?.name ?? '';
   const open = useCallback(
     (slotId: DaySlotId) => {
       if (!castId) return;
-      const scene = openDaySlotAsScene({
-        day: { ...toolSettings, slots, stills },
-        slotId,
-        castId,
-      });
+      const day = { ...toolSettings, slots, stills };
+      const link = day.shortLink?.castId === castId ? day.shortLink : undefined;
+      if (link) {
+        // The board's latest edit into its short first, so the Scene opens as the card reads now.
+        saveDayAsShort({ day, castId, leadName, link });
+        const scenes = normalizeSavedScenes(
+          loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE).scenes
+        );
+        const own = shortMomentSceneOf(day, slotId, castId, scenes);
+        if (own) {
+          router.push(
+            `${scenePagePath()}?${new URLSearchParams({ character: castId, scene: own.id }).toString()}`
+          );
+          return;
+        }
+      }
+      const scene = openDaySlotAsScene({ day, slotId, castId });
       if (!scene) {
         setError('Could not open that moment as a scene.');
         return;
       }
       router.push(scenePagePath());
     },
-    [castId, router, setError, slots, stills, toolSettings]
+    [castId, leadName, router, setError, slots, stills, toolSettings]
   );
   return castId ? open : undefined;
 }

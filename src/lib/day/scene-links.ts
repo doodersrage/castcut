@@ -59,8 +59,31 @@ export function dayPagePath(pathname?: string | null): '/day' | '/m/day' {
 }
 
 /**
+ * A moment's own Scene (Scene brief item 3, 2026-12-03): the Scene its short keeps for the card —
+ * one set of takes, one kept take, the same shot on Short and on Scene. Undefined for a board with
+ * no short (or not this Cast's), or a moment its short has no Scene for yet.
+ */
+export function shortMomentSceneOf(
+  day: Pick<DayToolCache, 'shortLink'>,
+  slotId: DaySlotId,
+  castId: string,
+  scenes: readonly SavedScene[]
+): SavedScene | undefined {
+  const link = day.shortLink;
+  if (!link?.scriptId || link.castId !== castId) return undefined;
+  return scenes.find(
+    scene =>
+      scene.castId === castId &&
+      scene.fromDaySlot === slotId &&
+      scene.fromScript?.scriptId === link.scriptId
+  );
+}
+
+/**
  * "Open as Scene": the Day slot's shot (and its finished still, as the first take) as a new scene
- * of the Cast, saved and made the open scene. Null when the slot or the Cast is missing.
+ * of the Cast, saved and made the open scene. Null when the slot or the Cast is missing. A board
+ * with a short opens the moment's own Scene instead (useDayOpenAsScene): this copy is only for a
+ * board with none.
  */
 export function openDaySlotAsScene(input: {
   day: DayToolCache;

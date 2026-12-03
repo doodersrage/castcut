@@ -338,11 +338,13 @@ partner work as on Short.
 
 ## With Short and Cut
 
-- **Open as Scene** — in a moment's sheet in Short: the moment's shot (and its finished still, as the first
-  take) becomes a new scene. The short is left as it is.
-- **Send to a Short moment** — the scene's shot goes onto a moment of the Cast's short; its kept take becomes
-  the slot's still (the one it replaces stays as the previous take, **Keep the old take** brings it
-  back).
+- **Open as Scene** — in a moment's sheet in Short: the moment opens as **its own scene** — the one
+  its short keeps for it. It is the same shot in both places: one set of takes, one kept take, an
+  edit in either shows in the other. (A board with no short — its short deleted on Script — still
+  gets a copy as a new scene.)
+- **Send to a Short moment** — for a scene made here, with no script: its shot goes onto a moment of
+  the Cast's short as a copy; its kept take becomes the moment's still (the one it replaces stays as
+  the previous take, **Keep the old take** brings it back). A short's own moments don't need it.
 - **Cut** — **Scenes** is a source next to Short and Story: each scene's kept take, its clip when it
   has one. **Script animatic** plays a script's planned shots in order before they're all
   rendered: each its Scene's kept take, else a card, for the shot's planned length — the pacing
