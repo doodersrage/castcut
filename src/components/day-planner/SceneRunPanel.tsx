@@ -274,7 +274,7 @@ export default function SceneRunPanel({
           </label>
           <label
             className="flex items-center gap-1"
-            title="The server renders it: close the page and come back to the takes. Stills only for now — Animate, marks repair and Auto-review stay with the page (a take they didn't see is flagged)."
+            title="The server renders it: close the page and come back to the takes. Its checks run there too — the outfit, face and marks (repaired when one is missing), Face finish and Auto-review. Animate stays with the page for now."
           >
             <input
               type="checkbox"

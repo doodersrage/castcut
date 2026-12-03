@@ -305,6 +305,13 @@ Castcut says so (a note that stays until you close it), and so does your desktop
 ComfyUI → _Notify when ComfyUI jobs complete_ is on. **What it did** lists every step, and
 [Film Director](guide-director.md) shows the same.
 
+**Render on the server (the page can be closed)** — on a run, and always for Preview and Final —
+hands the run to the server: close the page and come back to the takes. Each take gets the same
+checks there as on the page: her outfit, face and marks (a missing tattoo or pair of glasses is
+repaired with up to two edit passes, each kept only when it's no worse than before), **Face
+finish** and **Auto-review** when they're on, and a redo carries Auto-review's note on what to
+fix. Clips (**Animate**) are still made on the page: animate the kept takes when you're back.
+
 ## Mood
 
 The same moods as Day. **Intimate** (and its **Playful** toggle) needs the server's adult setting,

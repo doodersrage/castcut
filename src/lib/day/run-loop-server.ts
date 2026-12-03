@@ -11,8 +11,10 @@
  * record (`current.promptId`) before anything waits on it, and a run picked up again waits for
  * that job instead of queueing another — the job watcher follows it if ComfyUI queued it again.
  *
- * Stills only for now: no Animate (an episode run's clips stay the page's), no marks repair, no
- * auto-review — a take those did not see is flagged, as the page flags one.
+ * Each take is finished and checked as on the page before it is filed and judged: her marks
+ * (repaired on a miss), Face finish, the checks (run-checks-server.ts) and Auto-review
+ * (run-review-server.ts). Stills only for now: no Animate (an episode run's clips stay the
+ * page's).
  */
 import { comfyOutputViewUrl } from '@/lib/comfyui/job-wait-server';
 import { COMFY_PROMPT_LOST_MESSAGE, type ComfyPromptStatus } from '@/lib/comfyui/status';
@@ -26,7 +28,11 @@ import {
   type RunTakeState,
   type ServerTakeDeps,
   type ServerTakeReport,
+  type TakeReviewHints,
 } from './run-take-server';
+import type { ServerTakeReview } from './run-review-server';
+import type { MarksRepairOutcome } from './run-checks-server';
+import { recordSlotDecision, type SlotQualityLedger } from '../play/slot-quality';
 import {
   nextRunStep,
   pausedNotQueued,
@@ -99,6 +105,11 @@ export type ServerRunState = RunTakeState & {
    * one redo is for (the stronger age line, or the coverage line on a clothed-mood still).
    */
   gateRedo?: Record<string, AdultGateCause>;
+  /**
+   * Auto-review (run-review-server.ts): its ledger per Scene (redos taken, one for looking
+   * computer-made) and what the next take of a Scene is told after a redo verdict.
+   */
+  review?: { ledger: SlotQualityLedger; hints: Record<string, TakeReviewHints> };
 };
 
 export type ServerRunDeps = ServerTakeDeps & {
@@ -111,7 +122,36 @@ export type ServerRunDeps = ServerTakeDeps & {
     report?: ServerTakeReport;
     state: ServerRunState;
     bundle: RunBundle;
+    /** Her marks were checked (and repaired) before it was filed: not again. */
+    marksDone?: boolean;
   }) => Promise<GalleryPlayChecks | undefined>;
+  /**
+   * Auto-review of a landed take, when the run's settings have it on (run-review-server.ts).
+   * Unset: not reviewed (as on a page with it off).
+   */
+  reviewTake?: (input: {
+    imageUrl: string;
+    sceneId: string;
+    report: ServerTakeReport;
+    state: ServerRunState;
+    bundle: RunBundle;
+  }) => Promise<ServerTakeReview | null>;
+  /**
+   * Her marks checked and, on a miss, repaired before the take is filed (run-checks-server.ts
+   * repairServerMarks). Unset: checked with the rest, unrepaired (a miss redoes the Scene).
+   */
+  repairMarks?: (input: {
+    imageUrl: string;
+    report: ServerTakeReport;
+  }) => Promise<MarksRepairOutcome>;
+  /**
+   * The lead's face finished against the Cast's face crop, when the run's settings have Face
+   * finish on (as useDayFaceFinish). Unset: left as it landed.
+   */
+  finishLead?: (input: {
+    imageUrl: string;
+    report: ServerTakeReport;
+  }) => Promise<{ imageUrl?: string; note?: string } | null>;
   /**
    * The partner's face on a two-person take, finished against the crop they were sent
    * (partner-finish-server.ts). Unset: the take is left as it landed.
@@ -216,6 +256,15 @@ function markPreviewTake(tool: SceneToolCache, sceneId: string, promptId: string
   return scenes ? { ...tool, scenes } : tool;
 }
 
+/** What Auto-review told the next take of this Scene (its nudge, layout, words-only). */
+function takeReviewHints(state: ServerRunState, sceneId: string): TakeReviewHints | undefined {
+  const hints = state.review?.hints[sceneId];
+  if (!hints || !state.review) return hints;
+  // Told once, as the page's refs are: the layout count stays, the nudge and words go.
+  state.review.hints[sceneId] = hints.poseVariant ? { poseVariant: hints.poseVariant } : {};
+  return hints;
+}
+
 export const SERVER_RUN_CANCELLED = 'Cancelled';
 const stoppedState = (why: string) => (why === SERVER_RUN_CANCELLED ? 'cancelled' : 'paused');
 
@@ -227,6 +276,7 @@ export function serverRunState(bundle: RunBundle, saved?: unknown): ServerRunSta
       patches: [],
       checks: restored.checks ?? {},
       ...(restored.gateRedo ? { gateRedo: restored.gateRedo } : {}),
+      ...(restored.review ? { review: restored.review } : {}),
     } as ServerRunState;
   }
   if (!bundle.page) return null;
@@ -291,11 +341,18 @@ export async function runSceneRunOnServer(
     save();
     const before = activeStill(state)?.promptId;
     const gateRedo = state.gateRedo?.[nextId];
-    const result = await runServerTake(bundle, state, nextId, deps, {
-      ...(gateRedo === 'bare' ? { coverageLine: true } : {}),
-      ...(gateRedo === 'age' ? { strongAgeLine: true } : {}),
-      ...(gateRedo === 'anatomy' ? { anatomyLine: true } : {}),
-    }).catch(() => ({ error: 'not queued' }) as Awaited<ReturnType<typeof runServerTake>>);
+    const result = await runServerTake(
+      bundle,
+      state,
+      nextId,
+      deps,
+      {
+        ...(gateRedo === 'bare' ? { coverageLine: true } : {}),
+        ...(gateRedo === 'age' ? { strongAgeLine: true } : {}),
+        ...(gateRedo === 'anatomy' ? { anatomyLine: true } : {}),
+      },
+      takeReviewHints(state, nextId)
+    ).catch(() => ({ error: 'not queued' }) as Awaited<ReturnType<typeof runServerTake>>);
     const still = activeStill(state);
     const queued =
       still?.promptId && still.promptId !== before && still.status !== 'error'
@@ -389,11 +446,18 @@ export async function runSceneRunOnServer(
       const before = activeStill(state)?.promptId;
       // A take the adult check withheld is redone once with the line it needs (as on the page).
       const gateRedo = state.gateRedo?.[sceneId];
-      const result = await runServerTake(bundle, state, sceneId, deps, {
-        ...(gateRedo === 'bare' ? { coverageLine: true } : {}),
-        ...(gateRedo === 'age' ? { strongAgeLine: true } : {}),
-        ...(gateRedo === 'anatomy' ? { anatomyLine: true } : {}),
-      });
+      const result = await runServerTake(
+        bundle,
+        state,
+        sceneId,
+        deps,
+        {
+          ...(gateRedo === 'bare' ? { coverageLine: true } : {}),
+          ...(gateRedo === 'age' ? { strongAgeLine: true } : {}),
+          ...(gateRedo === 'anatomy' ? { anatomyLine: true } : {}),
+        },
+        takeReviewHints(state, sceneId)
+      );
       report = result.report;
       const still = activeStill(state);
       const queued =
@@ -498,9 +562,34 @@ export async function runSceneRunOnServer(
       }
     }
 
+    // As the page: her marks (repaired when one is missing), then Face finish — on the picture
+    // the checks and Auto-review then look at.
+    const logged = (detail: string) =>
+      setRun(withRunLog(runOf()!, { at: now(), sceneId, event: 'finished', detail }));
+    let marks: MarksRepairOutcome = null;
+    if (deps.repairMarks && report && runOf()?.tier !== 'preview') {
+      marks = await deps.repairMarks({ imageUrl, report }).catch(() => null);
+      if (marks?.imageUrl) imageUrl = marks.imageUrl;
+      if (marks && (marks.imageUrl || marks.marksMissing)) logged(`${scene.name}: ${marks.note}`);
+    }
+    let faceFinished = false;
+    if (deps.finishLead && report && runOf()?.tier !== 'preview') {
+      const finished = await deps.finishLead({ imageUrl, report }).catch(() => null);
+      if (finished?.imageUrl) {
+        imageUrl = finished.imageUrl;
+        faceFinished = true;
+      }
+      if (finished?.note) logged(`${scene.name}: ${finished.note}`);
+    }
+
     // Landed: on the card, filed on its Scene, checked.
     deps.onJob?.('landed', promptId, sceneId, landed);
-    markStill(state, promptId, { status: 'completed', imageUrl });
+    markStill(state, promptId, {
+      status: 'completed',
+      imageUrl,
+      // Face-finished (dayStillIsFaceFinished): the page doesn't finish it again.
+      ...(faceFinished ? { finishedUrl: imageUrl, finishedFor: promptId } : {}),
+    });
     const filed = scenesWithWorking(state.sceneTool, now());
     if (filed) state.sceneTool = { ...state.sceneTool, scenes: filed };
     // Its Scene isn't the open one (a Preview's next take opened another): it lands there, as a
@@ -639,12 +728,46 @@ export async function runSceneRunOnServer(
               promptId,
               imageUrl,
               sceneId,
+              ...(marks ? { marksDone: true } : {}),
               ...(report ? { report } : {}),
               state,
               bundle,
             })
             .catch(() => undefined);
     if (checks) state.checks[promptId] = { ...(state.checks[promptId] ?? {}), ...checks };
+    // What the marks repair left wrong (a miss counts, as the after-checks' own).
+    if (marks?.marksMissing) {
+      state.checks[promptId] = {
+        ...(state.checks[promptId] ?? { at: now() }),
+        marksMissing: marks.marksMissing,
+      };
+    }
+    // Auto-review (the run's settings have it on): its findings join the take's checks.
+    const reviewed =
+      tier !== 'preview' && report && deps.reviewTake && report.toolSettings.autoReviewStills
+        ? await deps.reviewTake({ imageUrl, sceneId, report, state, bundle }).catch(() => null)
+        : null;
+    if (reviewed) {
+      state.checks[promptId] = {
+        ...(state.checks[promptId] ?? { at: now() }),
+        ...reviewed.checks,
+      };
+      const review = state.review ?? { ledger: {}, hints: {} };
+      const variant = review.hints[sceneId]?.poseVariant ?? 0;
+      state.review = {
+        ledger: recordSlotDecision(review.ledger, sceneId, reviewed.review.decision),
+        hints: {
+          ...review.hints,
+          [sceneId]: reviewed.redo
+            ? {
+                ...(reviewed.redo.nudge ? { nudge: reviewed.redo.nudge } : {}),
+                poseVariant: variant + (reviewed.redo.newLayout ? 1 : 0),
+                ...(reviewed.redo.wordsOnly ? { wordsOnly: reviewed.redo.wordsOnly } : {}),
+              }
+            : { poseVariant: variant },
+        },
+      };
+    }
     if (partnerFace !== undefined) {
       state.checks[promptId] = { ...(state.checks[promptId] ?? { at: now() }), partnerFace };
     }
@@ -663,6 +786,18 @@ export async function runSceneRunOnServer(
     };
 
     const now0 = runOf()!;
+    // Not an episode run: Auto-review's redo verdict renders it again (the page requeues it),
+    // within the run's takes; the episode's keep-best below decides by the checks instead.
+    if (
+      !now0.auto?.keep &&
+      reviewed?.review.decision.action === 'reroll' &&
+      runTakesTaken(now0) + 1 < now0.maxTakes
+    ) {
+      const why = reviewed.review.decision.reasons.join(', ') || 'Auto-review';
+      setRun(withRunRedo(now0, sceneId, `${scene.name}: ${why} — rendering it again`, now()));
+      emit({ scene: sceneOf(sceneId), takes: [take] });
+      continue;
+    }
     if (!now0.auto?.keep) {
       // A Scene the adult check had redone: this landed take is its second try.
       const tried = now0.attempts?.[sceneId]
@@ -743,7 +878,12 @@ function activeStill(state: RunTakeState) {
 function markStill(
   state: RunTakeState,
   promptId: string,
-  patch: { status: 'completed' | 'error'; imageUrl?: string }
+  patch: {
+    status: 'completed' | 'error';
+    imageUrl?: string;
+    finishedUrl?: string;
+    finishedFor?: string;
+  }
 ) {
   const still = activeStill(state);
   if (!still || still.promptId !== promptId) return;

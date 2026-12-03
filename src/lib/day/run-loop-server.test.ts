@@ -771,3 +771,171 @@ describe('a Scene run on the server (Phase 3, step 8)', () => {
     }
   });
 });
+
+describe('Auto-review on a server run', () => {
+  const review = (action: 'keep' | 'reroll', extra: Record<string, unknown> = {}) => ({
+    review: {
+      decision: { action, reasons: action === 'reroll' ? ['face drifted'] : [], warnings: [] },
+    },
+    checks: action === 'reroll' ? { face: 0.2, faceMiss: true } : { face: 0.9, faceMiss: false },
+    redo: action === 'reroll' ? { nudge: 'Keep her face exactly as in Image 1.', newLayout: true, groundSit: false } : null,
+    ...extra,
+  });
+
+  it('an episode run: the review’s miss redoes the Scene, its nudge in the next prompt, its checks on the take', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps, queued, patches } = await harness(tool => {
+      (tool as { autoReviewStills?: boolean }).autoReviewStills = true;
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      let reviewed = 0;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => ({ outfitChecked: true }),
+        reviewTake: async () => {
+          reviewed += 1;
+          return review(reviewed === 1 ? 'reroll' : 'keep') as never;
+        },
+      } as never);
+      assert.equal(run?.state, 'done');
+      assert.equal(run?.attempts?.s1, 2, 'the Kitchen redone after the review’s miss');
+      const stills = queued.filter(prompt => !/outfit try-on/i.test(prompt));
+      assert.equal(stills.length, 3);
+      // The Window is queued ahead while the Kitchen renders: the redo is the third still.
+      const told = stills.filter(prompt => prompt.includes('Keep her face exactly'));
+      assert.equal(told.length, 1, 'the redo is told what to fix, once');
+      assert.equal(stills.indexOf(told[0]!), 2);
+      assert.match(told[0]!, /QUALITY FIX: Keep her face exactly/);
+      const takes = patches.flatMap(
+        patch => (patch as { takes?: Array<{ playChecks?: Record<string, unknown> }> }).takes ?? []
+      );
+      assert.equal(takes[0]!.playChecks?.faceMiss, true, 'the review’s finding on the take');
+      assert.equal(state.review?.ledger.s1?.rerolls, 1);
+      assert.equal(state.review?.hints.s1?.poseVariant, 1, 'a new layout for the redo');
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('a run that keeps nothing: the review’s redo still renders it again; off, nothing is reviewed', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps, queued } = await harness(tool => {
+      (tool as { autoReviewStills?: boolean }).autoReviewStills = true;
+      tool.run.auto = { keep: false, redo: 0, animate: false };
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      let reviewed = 0;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => undefined,
+        reviewTake: async () => {
+          reviewed += 1;
+          return review(reviewed === 1 ? 'reroll' : 'keep') as never;
+        },
+      } as never);
+      assert.equal(run?.state, 'done');
+      assert.equal(queued.filter(prompt => !/outfit try-on/i.test(prompt)).length, 3);
+      assert.equal(reviewed, 3);
+
+      const off = await harness();
+      globalThis.fetch = off.deps.fetchImpl;
+      let asked = 0;
+      await runSceneRunOnServer(off.bundle as never, serverRunState(off.bundle as never)!, {
+        ...off.deps,
+        checkTake: async () => undefined,
+        reviewTake: async () => {
+          asked += 1;
+          return null;
+        },
+      } as never);
+      assert.equal(asked, 0, 'Auto-review off: not reviewed');
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+});
+
+describe('marks repair and Face finish on a server run', () => {
+  it('the repaired, then finished picture is the take: filed, checked and reviewed as that', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps, patches } = await harness(tool => {
+      tool.run.items = [{ sceneId: 's1', include: true }];
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      const order: string[] = [];
+      let checkedUrl = '';
+      let marksDone: boolean | undefined;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        repairMarks: async ({ imageUrl }: { imageUrl: string }) => {
+          order.push(`marks:${imageUrl.includes('job-1') ? 'landed' : imageUrl}`);
+          return { imageUrl: '/marks-fixed.png', marksMissing: '', note: 'marks repaired' };
+        },
+        finishLead: async ({ imageUrl }: { imageUrl: string }) => {
+          order.push(`face:${imageUrl}`);
+          return { imageUrl: '/face-finished.png', note: 'Face finish applied' };
+        },
+        checkTake: async (input: { imageUrl: string; marksDone?: boolean }) => {
+          checkedUrl = input.imageUrl;
+          marksDone = input.marksDone;
+          return { face: 0.9 };
+        },
+      } as never);
+      assert.equal(run?.state, 'done');
+      assert.deepEqual(order, ['marks:landed', 'face:/marks-fixed.png']);
+      assert.equal(checkedUrl, '/face-finished.png');
+      assert.equal(marksDone, true, 'not checked again');
+      const kitchen = state.sceneTool.scenes!.find(entry => entry.id === 's1')!;
+      assert.equal(kitchen.takes[0]!.imageUrl, '/face-finished.png');
+      const still = state.sceneTool.stills!.find(entry => entry.promptId === 'job-1') as
+        | { finishedUrl?: string; finishedFor?: string }
+        | undefined;
+      assert.equal(still?.finishedUrl, '/face-finished.png', 'the page won’t finish it again');
+      assert.equal(still?.finishedFor, 'job-1');
+      const take = patches
+        .flatMap(patch => (patch as { takes?: Array<{ imageUrl?: string }> }).takes ?? [])
+        .at(0);
+      assert.equal(take?.imageUrl, '/face-finished.png');
+      assert.ok(run?.log.some(entry => /marks repaired/.test(entry.detail ?? '')));
+      assert.ok(run?.log.some(entry => /Face finish applied/.test(entry.detail ?? '')));
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('a mark the repair could not fix is a miss on the take: an episode run renders it again', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps } = await harness(tool => {
+      tool.run.items = [{ sceneId: 's1', include: true }];
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      let tries = 0;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        repairMarks: async () => {
+          tries += 1;
+          return tries === 1
+            ? { marksMissing: 'round glasses not seen', note: 'the repair didn’t take' }
+            : { marksMissing: '', note: 'her marks look right' };
+        },
+        checkTake: async () => ({ face: 0.9 }),
+      } as never);
+      assert.equal(run?.attempts?.s1, 2);
+      assert.equal(state.checks['job-1']?.marksMissing, 'round glasses not seen');
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+});
