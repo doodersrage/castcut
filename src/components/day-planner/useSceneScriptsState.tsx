@@ -180,9 +180,11 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
   /** The mood of a short written from Short, kept with its script (its Scenes made in it). */
   const [draftMoodAsked, setDraftMood] = useState<string | null>(null);
   /** A written episode's summary and the script it follows (the series), kept with it. */
-  const [draftSeries, setDraftSeries] = useState<{ summary?: string; follows?: string } | null>(
-    null
-  );
+  const [draftSeries, setDraftSeries] = useState<{
+    summary?: string;
+    follows?: string;
+    bible?: import('@/lib/day/script-bible').ScriptBible;
+  } | null>(null);
   // An adult mood (Intimate) is kept only where the server allows adult content.
   const adultAllowed = useNsfwGeneratorEnabled();
   const moodKept = (mood: string | null | undefined) =>
@@ -583,7 +585,11 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
   const runAutopilot = async (
     source: string,
     pilot: EpisodeAutopilot,
-    kept?: { summary?: string; follows?: string }
+    kept?: {
+      summary?: string;
+      follows?: string;
+      bible?: import('@/lib/day/script-bible').ScriptBible;
+    }
   ) => {
     const room = await roomForScript();
     if (!room) {

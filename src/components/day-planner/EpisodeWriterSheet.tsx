@@ -1,6 +1,14 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import ScriptBibleFields from '@/components/day-planner/ScriptBibleFields';
+import {
+  BIBLE_PROMPT_MAX,
+  scriptBibleForPrompt,
+  scriptBibleFromCast,
+  withSceneNote,
+  type ScriptBible,
+} from '@/lib/day/script-bible';
 import { Button } from '@/components/ui/Button';
 import { FieldError, FieldLabel, TextInput } from '@/components/ui/Field';
 import SideSheet from '@/components/ui/SideSheet';
@@ -75,7 +83,7 @@ export default function EpisodeWriterSheet({
   onDone: (
     fountain: string,
     autopilot: EpisodeAutopilot | null,
-    kept?: { summary?: string; follows?: string }
+    kept?: { summary?: string; follows?: string; bible?: ScriptBible }
   ) => void;
 }) {
   const [premise, setPremise] = useState(seed?.premise ?? '');
@@ -88,6 +96,18 @@ export default function EpisodeWriterSheet({
   const [written, setWritten] = useState<string[]>([]);
   // What each written scene made true (the story so far, episodeStoryNoteMessages), by index.
   const notesRef = useRef<string[]>([]);
+  // The story bible (script-bible.ts, Script brief item 1): who they are and how they talk, what
+  // has happened, what is unresolved — read before every scene, grown after each. Written the next
+  // one: the episode before's, its scenes folded into one line.
+  const [bible, setBible] = useState<ScriptBible>(
+    () => seed?.bible ?? scriptBibleFromCast(lead, cast)
+  );
+  const bibleRef = useRef(bible);
+  useEffect(() => {
+    bibleRef.current = bible;
+  }, [bible]);
+  // What happened before this episode (a series): kept when its own scenes are written again.
+  const seriesHappened = seed?.bible?.happened.length ?? 0;
   // Each scene checked by the script notes' rules, and rewritten once if they find something.
   const [checkScenes, setCheckScenes] = useState(true);
   // And read by the editor (an LLM's notes on the craft), revised for them: slower.
@@ -137,6 +157,21 @@ export default function EpisodeWriterSheet({
       });
       setOutline(data.outline);
       setWritten([]);
+      notesRef.current = [];
+      // Its story bible, drafted from the outline: who they are, how they talk, what is open.
+      setBusy('Drafting the story bible…');
+      const start = seed?.bible ?? scriptBibleFromCast(lead, cast);
+      const draft = await post<{ people?: string; open?: string }>({
+        ...base,
+        step: 'bible',
+        outline: data.outline,
+        ...(seed?.bible ? { before: scriptBibleForPrompt(seed.bible, BIBLE_PROMPT_MAX) } : {}),
+      }).catch(() => null);
+      setBible({
+        people: draft?.people?.trim() || start.people,
+        happened: start.happened,
+        open: draft?.open?.trim() || start.open,
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not write the outline.');
     } finally {
@@ -163,7 +198,8 @@ export default function EpisodeWriterSheet({
                 outline,
                 index,
                 before: index > 0 ? episodeSceneTail(done[index - 1] ?? '') : '',
-                story: episodeStorySoFar(notesRef.current.slice(0, index)),
+                // The story bible, held to what a scene's prompt has room for (script-bible.ts).
+                bible: scriptBibleForPrompt(bibleRef.current),
                 yourEdit: writerEditFor(yourEdits, tone),
               })
             ).text;
@@ -208,16 +244,25 @@ export default function EpisodeWriterSheet({
       }
       done.push(text);
       setWritten([...done]);
-      // What it made true, for the scenes after it.
-      const note = await post<{ text: string }>({
+      // What it made true, and what is unresolved now: the bible grows, for the scenes after it.
+      const note = await post<{ text: string; open?: string }>({
         ...base,
         step: 'note',
+        bible: true,
         scene: text,
         story: episodeStorySoFar(notesRef.current.slice(0, index)),
-      })
-        .then(data => data.text)
-        .catch(() => '');
-      notesRef.current = [...notesRef.current.slice(0, index), note];
+        open: bibleRef.current.open,
+      }).catch(() => ({ text: '' }) as { text: string; open?: string });
+      notesRef.current = [...notesRef.current.slice(0, index), note.text];
+      const grown = withSceneNote(
+        {
+          ...bibleRef.current,
+          happened: bibleRef.current.happened.slice(0, seriesHappened + index),
+        },
+        { happened: note.text, ...(note.open !== undefined ? { open: note.open } : {}) }
+      );
+      bibleRef.current = grown;
+      setBible(grown);
     }
     setBusy(null);
   };
@@ -228,9 +273,13 @@ export default function EpisodeWriterSheet({
       ...outline,
       scenes: outline.scenes.map((scene, i) => (i === index ? { ...scene, ...patch } : scene)),
     });
-    // A changed scene, and those after it, are written again.
+    // A changed scene, and those after it, are written again — and what they added to the bible goes.
     setWritten(list => list.slice(0, index));
     notesRef.current = notesRef.current.slice(0, index);
+    setBible(current => ({
+      ...current,
+      happened: current.happened.slice(0, seriesHappened + index),
+    }));
   };
 
   const complete = Boolean(outline && written.length === outline.scenes.length);
@@ -416,6 +465,14 @@ export default function EpisodeWriterSheet({
         </div>
 
         {outline ? (
+          <ScriptBibleFields
+            bible={bible}
+            disabled={busy !== null}
+            onChange={setBible}
+            testId="episode-bible"
+          />
+        ) : null}
+        {outline ? (
           <section className="space-y-2" data-testid="episode-outline">
             <p className="type-body font-medium">{outline.title}</p>
             {outline.logline ? (
@@ -507,6 +564,7 @@ export default function EpisodeWriterSheet({
                   onDone(episodeFountain(outline, written), autopilotOn ? pilot : null, {
                     summary: episodeStorySoFar(notesRef.current, 1600),
                     ...(seed?.follows ? { follows: seed.follows } : {}),
+                    bible,
                   })
                 }
               >

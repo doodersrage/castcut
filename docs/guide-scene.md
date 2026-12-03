@@ -165,7 +165,8 @@ whole episode — and **Make the whole episode for me**, which does every step b
   otherwise. **Write the
   outline** gives a title, a logline and each scene's heading and what happens: change any of
   them, or take one out. **Write the screenplay** writes the scenes one at a time, each told how
-  the one before ended (on a local 8B model, a few seconds to a quarter of a minute a scene).
+  the one before ended (on a local 8B model, a few seconds to a quarter of a minute a scene) and
+  given the script's **story bible** (below).
   **Stop after this scene** keeps what's written and **Carry on writing** goes on from there; a
   scene the model fails twice stops it there, saying so. **Put it in the script box** — then it
   reads like any script, and **Keep this script**. Changing a scene in the outline writes it, and
@@ -213,7 +214,20 @@ whole episode — and **Make the whole episode for me**, which does every step b
 
 **Write the next one…** on an open script opens the writer going on from it — the premise says what
 it follows and how its last scene ended (write what happens next), with as many scenes and its
-mood: a series, one episode after another.
+mood: a series, one episode after another. It starts from that script's story bible: the same
+people, the threads it left open, and what happened in it in one line.
+
+**Story bible.** Every script the writer writes keeps a short bible: **the people** (who each is to
+the others, what they want, how they talk), **what has happened** (a line for each scene) and
+**what is unresolved**. It is drafted from the outline (with the LLM off, the people come from the
+Cast's own lines), shown under the outline to read and change before the scenes are written, and
+grown after each scene — what it made true is added, the open threads updated. Every scene is
+written with it, so a fact stated early (a job, a name, a sum of money) stays true and the threads
+get paid off. A scene has room for about 2,400 characters of it (some 600 tokens, sized for a
+local writer loaded with an 8k context): past that, the oldest of what has happened is left out
+first, then the end of what is unresolved; the people last — the panel says how much it holds.
+On Script, **Story bible** under the open script's name reads it and **Save the bible** keeps
+your changes. It travels with the script: Archive and Import keep it.
 
 Scripts are kept with the Cast (up to 12) and sync like the shots. **Archive** saves the open
 script as a file (`.castcut-script.json`: its text, shots, Who's who, places and mood) and frees
