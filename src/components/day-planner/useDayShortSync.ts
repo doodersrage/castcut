@@ -26,6 +26,7 @@ import { applySceneScriptsPatch, loadSceneScriptStore } from '@/lib/day/scene-sc
 import { shortMomentsOf, shortSlotOrder } from '@/lib/day/short-moments';
 import { saveDayAsShort, type DayShortLink } from '@/lib/day/scene-links';
 import { storedDayStills } from '@/lib/day/day-board-store';
+import { shortPageSyncing } from '@/lib/day/short-write-through';
 
 /** How long the board is left alone before its edits go into the short. */
 const SYNC_AFTER_MS = 1500;
@@ -67,6 +68,8 @@ export function useDayShortSync(input: {
   // The latest of everything, for the timer (the page re-renders all the time while it renders;
   // the sync is started by what the short reads, not by every render).
   const latest = useRef({ day, link, updateDay, leadName: character?.name ?? '' });
+  // Short writes its board into its script itself while open: the app-wide writer waits.
+  useEffect(() => shortPageSyncing(), []);
   useEffect(() => {
     latest.current = { day, link, updateDay, leadName: character?.name ?? '' };
   });

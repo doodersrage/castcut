@@ -93,7 +93,8 @@ silly / raunchy.
     or by hand — becomes that moment's still on the board (the one before stays as **Back to the
     last take**), and the board's edits (Suggest moments, One event, a beat, a template) go into the
     script's Scenes a moment later, each keeping its takes and kept take; a new moment gets a
-    Scene. The link reads **Its script →**. In Cut, a short with its script is in once — through Short; the Scenes source
+    Scene. A moment changed away from Short — **Send to a Short moment** on Scene, a pose from
+    Pose, an outfit from Fitting — goes into the script too, a moment later, with Short closed. The link reads **Its script →**. In Cut, a short with its script is in once — through Short; the Scenes source
     leaves that script's Scenes out while Short is on. A Cast keeps 12 scripts besides the
     ones its Scenes use: a short's script never counts and is never dropped, so Short can always
     make another. Keeping a 13th plain script on Script asks first, naming the one it would remove
