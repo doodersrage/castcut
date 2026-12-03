@@ -287,8 +287,8 @@ export default function SceneScriptShots({
                         data-testid="script-shot-line-changed"
                       >
                         Its line changed in the script
-                        {shot.madeSceneId ? ' — its Shot’s takes say the old one' : ''}. Draft the
-                        shots again, or keep it as it is.
+                        {shot.madeSceneId ? ' — its takes say the old one' : ''}. Draft the shots
+                        again, or keep it as it is.
                       </span>
                     ) : null}
                   </span>

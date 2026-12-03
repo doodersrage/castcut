@@ -1,7 +1,13 @@
 'use client';
 
+import {
+  archiveSceneScript,
+  listArchivedSceneScripts,
+  restoreArchivedSceneScript,
+  type ArchivedScript,
+} from '@/lib/day/scene-script-store-client';
 import { carryThroughScript } from '@/lib/day/story-carry';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { findingDecisionMap, subscribeFindingDecisions } from '@/lib/checks/finding-decisions';
 import {
   coverageFindings,
@@ -37,6 +43,7 @@ import {
   createScript,
   normalizeSavedScripts,
   removeScriptPatch,
+  SCRIPTS_PER_CAST,
   scriptArchiveFilename,
   scriptArchiveText,
   setScriptCastPatch,
@@ -345,15 +352,38 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
    * longest ago among those no Scene uses (a short's script, an episode made into Scenes, never
    * counts or goes). Null when not kept. The one dropped is removed (its deletion syncs), not hidden.
    */
+  // Archived scripts (Script brief item 7): kept on the server, listed here, Restore brings one back.
+  const [archived, setArchived] = useState<ArchivedScript[] | null>(null);
+  const refreshArchived = useCallback(() => {
+    void listArchivedSceneScripts().then(list =>
+      setArchived(list ? list.filter(entry => entry.castId === castId) : null)
+    );
+  }, [castId]);
+  useEffect(() => {
+    refreshArchived();
+  }, [refreshArchived]);
+
+  /**
+   * Room for one more on the list: at SCRIPTS_PER_CAST (besides the scripts Shots use), the one
+   * changed longest ago is archived in the app — asked first; nothing is deleted.
+   */
   const roomForScript = async (): Promise<ScriptsCache | null> => {
     const dropped = scriptDroppedByAdding(cache.scripts, castId, scriptsInUse(scenes));
     if (!dropped) return cache;
     const ok = await confirmAction({
-      title: `Keep a 13th script for ${castName ?? 'this Cast'}?`,
-      body: `A Cast keeps 12 scripts besides the ones its shots use (its shorts, and scripts whose shots are made). Keeping this one removes the one of those changed longest ago: “${dropped.name}” (its shots stay). Archive one first (saved as a file, brought back any time) to keep them all.`,
-      confirmLabel: `Keep it and remove “${dropped.name.slice(0, 30)}”`,
+      title: `Keep script ${SCRIPTS_PER_CAST + 1} for ${castName ?? 'this Cast'}?`,
+      body: `A Cast keeps ${SCRIPTS_PER_CAST} scripts on its list besides the ones its shots use. Keeping this one archives the one of those changed longest ago, “${dropped.name}”: it stays in the app under Archived scripts, with its shots, and Restore brings it back.`,
+      confirmLabel: `Keep it and archive “${dropped.name.slice(0, 30)}”`,
     });
-    return ok ? { ...cache, ...removeScriptPatch(cache, dropped.id) } : null;
+    if (!ok) return null;
+    if (!(await archiveSceneScript(dropped))) {
+      setError(
+        `“${dropped.name}” could not be archived (the server keeps archived scripts — is server storage on?). Save it as a file and delete it, or archive another, first.`
+      );
+      return null;
+    }
+    refreshArchived();
+    return { ...cache, scripts: (cache.scripts ?? []).filter(script => script.id !== dropped.id) };
   };
 
   const keep = async () => {
@@ -414,11 +444,8 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
     setOpenId(null);
   };
 
-  /**
-   * Archive: the whole script saved as a file (scene-scripts.ts) and its place freed — a Cast
-   * keeps 12. Its Scenes stay; Import a script with the file brings it back, linked to them.
-   */
-  const archive = () => {
+  /** Save as a file: the whole script (scene-scripts.ts), to keep or move — nothing changes here. */
+  const saveAsFile = () => {
     if (!open) return;
     const blob = new Blob([scriptArchiveText(open)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -429,11 +456,46 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
     link.click();
     link.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
-    update(removeScriptPatch(cache, open.id));
+    setShelfNote(
+      `“${open.name}” is saved as ${scriptArchiveFilename(open)}. Import a script with that file brings it back.`
+    );
+  };
+
+  /**
+   * Archive (Script brief item 7): kept in the app, on the server — off the list, its place freed;
+   * its Shots stay, linked. Restore under Archived scripts brings it back.
+   */
+  const archive = async () => {
+    if (!open) return;
+    const script = open;
+    if (!(await archiveSceneScript(script))) {
+      setError(
+        `“${script.name}” could not be archived — the server keeps archived scripts (is server storage on?). Save as a file keeps a copy.`
+      );
+      return;
+    }
     setOpenId(null);
     setShelfNote(
-      `“${open.name}” is archived to ${scriptArchiveFilename(open)} — its shots stay. Import a script with that file brings it back.`
+      `“${script.name}” is archived — under Archived scripts, with its shots; Restore brings it back.`
     );
+    refreshArchived();
+  };
+
+  /** An archived script back on the list (asked first when the list is full), and opened. */
+  const restoreArchived = async (id: string) => {
+    const room = await roomForScript();
+    if (!room) return;
+    const script = await restoreArchivedSceneScript(id);
+    if (!script) {
+      setError('That archived script could not be fetched — try again.');
+      return;
+    }
+    update({ ...room, ...addScriptPatch(room, script) });
+    setDraft(null);
+    setError(null);
+    setOpenId(script.id);
+    setShelfNote(`“${script.name}” is back, with its planned shots and the shots made from them.`);
+    refreshArchived();
   };
 
   /** An archived script's file, brought back (asked first at 12 scripts), and opened. */
@@ -804,6 +866,9 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
     openScene,
     prepareRun,
     llmBody,
+    archived,
+    restoreArchived,
+    saveAsFile,
     readAfterKeep,
     setReadAfterKeep,
     sendComfyUi,

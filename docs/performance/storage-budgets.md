@@ -74,6 +74,12 @@ Scripts were the only part over budget: a script's planned shots copy its action
 to 400 characters each, up to 600 shots), so the shots weigh more than the text. They now sync one
 at a time, so an edit to a Scene no longer re-sends every script.
 
+Since 2026-12-03 (Script brief item 7) a Cast keeps 24 scripts on its list (12 before), and
+**Archive** keeps a script on the server only: the default `GET /api/scene-scripts` leaves
+archived ones out, so they cost a page load nothing, and `?archived=1` lists them. The measurements
+above are at 12; at 24 feature-length scripts the browser's script store is about 3.5 MB, each
+script still synced alone.
+
 ## The move
 
 - **Browser:** the Scene page and Film Director move any scripts still in the Scene settings into

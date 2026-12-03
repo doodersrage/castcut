@@ -31,6 +31,7 @@ say in each.
    **Put it in the script box** and **Keep this script**. Kept, it is **read through**: its
    running time against the target, scene by scene, and an editor's notes on the whole (the
    story's turn, beats played twice, voices, the bible) — open each note's scene or dismiss it.
+   (A Cast keeps 24 scripts on its list; **Archive** keeps older ones in the app, restorable.)
    **Table read** plays it as sound — the lines in the Cast's kept voices — before anything renders.
    **Edit this scene** changes a scene in place (or **Rewrite this scene** to an instruction)
    without losing its shots. **Write the next one…** starts the next episode from this one's

@@ -6,7 +6,7 @@
  */
 import { readBrowserValue, writeBrowserValue } from '../storage/browser-storage';
 import type { SettingsCache } from '../settings/cache';
-import type { ScriptsCache } from './scene-scripts';
+import { normalizeSavedScript, type SavedScript, type ScriptsCache } from './scene-scripts';
 import {
   EMPTY_SCENE_SCRIPT_STORE,
   mergeSceneScriptStores,
@@ -104,6 +104,75 @@ export function adoptLegacySceneScripts(legacy: ScriptsCache | undefined): boole
     void send(sceneScriptChanges(before, after));
   }
   return true;
+}
+
+/** An archived script as the archive list shows it (sqlite/scene-scripts.ts). */
+export type ArchivedScript = {
+  id: string;
+  castId: string;
+  name: string;
+  archivedAt: number;
+  updatedAt: number;
+  scenes: number;
+  shots: number;
+};
+
+/**
+ * Archive a script in the app (Script brief item 7): its archived copy saved on the server, then
+ * taken off this browser's list — no deletion, so nothing is lost and Restore brings it back.
+ * False when the server could not keep it (server storage off, or out of reach): then nothing
+ * changes here.
+ */
+export async function archiveSceneScript(script: SavedScript, now = Date.now()): Promise<boolean> {
+  const archived = { ...script, archivedAt: now, updatedAt: Math.max(now, script.updatedAt + 1) };
+  try {
+    const response = await fetch('/api/scene-scripts', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ script: archived }),
+    });
+    if (!response.ok) return false;
+    const answer = (await response.json()) as { script?: { archivedAt?: unknown } };
+    if (!answer.script?.archivedAt) return false;
+  } catch {
+    return false;
+  }
+  const store = loadSceneScriptStore();
+  saveSceneScriptStore({
+    ...store,
+    scripts: store.scripts.filter(entry => entry.id !== script.id),
+  });
+  return true;
+}
+
+/** The archived scripts the server keeps (all Casts), newest archived first; null: out of reach. */
+export async function listArchivedSceneScripts(): Promise<ArchivedScript[] | null> {
+  try {
+    const response = await fetch('/api/scene-scripts?archived=1');
+    if (!response.ok) return null;
+    const body = (await response.json()) as { archived?: ArchivedScript[] };
+    return Array.isArray(body.archived) ? body.archived : [];
+  } catch {
+    return null;
+  }
+}
+
+/** An archived script, whole, back on the list as it was (a fresh change, so it syncs back). */
+export async function restoreArchivedSceneScript(
+  id: string,
+  now = Date.now()
+): Promise<SavedScript | null> {
+  try {
+    const response = await fetch(`/api/scene-scripts?id=${encodeURIComponent(id)}`);
+    if (!response.ok) return null;
+    const body = (await response.json()) as { script?: unknown };
+    const script = normalizeSavedScript(body.script);
+    if (!script) return null;
+    const { archivedAt: _was, ...rest } = script;
+    return { ...rest, updatedAt: Math.max(now, script.updatedAt + 1) };
+  } catch {
+    return null;
+  }
 }
 
 let synced: Promise<void> | null = null;

@@ -18,6 +18,19 @@ export type StoredScript = {
   source: string;
   updatedAt: number;
   createdAt?: number;
+  /** Archived in the app (Script brief item 7): not sent with the list, only on asking. */
+  archivedAt?: number;
+};
+
+/** An archived script as the archive list shows it (its text and shots only on Restore). */
+export type ArchivedScriptSummary = {
+  id: string;
+  castId: string;
+  name: string;
+  archivedAt: number;
+  updatedAt: number;
+  scenes: number;
+  shots: number;
 };
 
 function scriptOf(raw: unknown): StoredScript | null {
@@ -54,13 +67,55 @@ export function readSceneScripts(scope: string): StoredSceneScripts {
     if (!row.json) continue;
     try {
       const script = scriptOf(decodeJson(row.json));
-      if (script) scripts.push(script);
+      // Archived: kept here, not pulled by every page load (archivedSceneScripts lists them).
+      if (script && !script.archivedAt) scripts.push(script);
     } catch {
       // a row that does not parse is skipped, not fatal
     }
   }
   scripts.sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0));
   return { scripts, removedAt };
+}
+
+/** The archived scripts in a scope, newest archived first: what the archive list shows. */
+export function archivedSceneScripts(scope: string): ArchivedScriptSummary[] {
+  const rows = getStudioDb()
+    .prepare(
+      'SELECT id, json, updated_at, removed_at FROM scene_scripts WHERE scope = ? AND removed_at IS NULL'
+    )
+    .all(scope) as Row[];
+  const out: ArchivedScriptSummary[] = [];
+  for (const row of rows) {
+    if (!row.json) continue;
+    try {
+      const script = scriptOf(decodeJson(row.json));
+      if (!script?.archivedAt) continue;
+      const raw = script as StoredScript & { shots?: unknown[] };
+      out.push({
+        id: script.id,
+        castId: script.castId,
+        name: typeof script.name === 'string' && script.name.trim() ? script.name : 'Untitled',
+        archivedAt: script.archivedAt,
+        updatedAt: script.updatedAt,
+        scenes: (script.source.match(/^(?:INT|EXT|INT\/EXT|I\/E|EST)[. ]/gim) ?? []).length,
+        shots: Array.isArray(raw.shots) ? raw.shots.length : 0,
+      });
+    } catch {
+      // skipped, as in readSceneScripts
+    }
+  }
+  return out.sort((a, b) => b.archivedAt - a.archivedAt);
+}
+
+/** One script whole (an archived one too: Restore), or null. */
+export function readSceneScript(scope: string, id: string): StoredScript | null {
+  const row = rowOf(scope, id.trim());
+  if (!row?.json || row.removed_at != null) return null;
+  try {
+    return scriptOf(decodeJson(row.json));
+  } catch {
+    return null;
+  }
 }
 
 function rowOf(scope: string, id: string): Row | undefined {

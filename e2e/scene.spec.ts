@@ -3887,9 +3887,10 @@ test('a run set to resume by itself goes on after a reload', async ({ page }) =>
   await expect.poll(() => queued.length, { timeout: 60_000 }).toBeGreaterThan(0);
 });
 
-// A Cast keeps 12 scripts: Archive saves one whole as a file and frees its place; Import a script
-// with that file brings it back — the same script, its shots and Who's who, its Scenes linked.
-test('a script archived to a file and imported back is the same script', async ({ page }) => {
+// Archive and Save as a file (Script brief item 7): Save as a file downloads the whole script and
+// changes nothing; Archive keeps it in the app, off the list, and Restore brings it back — the same
+// script; Import a script with the file brings it back too, the same id.
+test('a script archived in the app is restored, and its file imports as the same script', async ({ page }) => {
   await seedSettingsCacheOnNextLoad(page, {
     shared: { activeCharacterId: CAST },
     characters: cast,
@@ -3907,13 +3908,30 @@ test('a script archived to a file and imported back is the same script', async (
   const id = (await scripts())[0]!.id;
 
   const download = page.waitForEvent('download');
-  await page.getByTestId('script-archive').click();
+  await page.getByTestId('script-save-file').click();
   const file = await download;
   expect(file.suggestedFilename()).toBe('Her-Day.castcut-script.json');
   const path = await file.path();
+  await expect(page.getByTestId('script-shelf-note')).toContainText('is saved as Her-Day.castcut-script.json');
+  expect((await scripts()).length).toBe(1);
+
+  // Archived in the app: off the list, listed under Archived scripts — kept across a reload.
+  await page.getByTestId('script-archive').click();
   await expect(page.getByTestId('script-shelf-note')).toContainText('is archived');
   await expect.poll(async () => (await scripts()).length).toBe(0);
+  await page.reload();
+  await dismissBlockingOverlays(page);
+  const archivedRow = page.getByTestId(`script-archived-${id}`);
+  await page.getByTestId('script-archived').locator('summary').click({ timeout: 60_000 });
+  await expect(archivedRow).toContainText('Her Day');
+  await expect(archivedRow).toContainText('1 scene');
+  expect((await scripts()).length).toBe(0);
+  await page.getByTestId(`script-restore-${id}`).click();
+  await expect(page.getByTestId('script-shelf-note')).toContainText('is back');
+  await expect.poll(async () => (await scripts()).map(entry => `${entry.id}|${entry.name}`)).toEqual([`${id}|Her Day`]);
+  await expect(page.getByTestId('script-archived')).toHaveCount(0);
 
+  // The file brings back the same script (already on the list: still one).
   await page.getByTestId('script-import').click();
   await page.getByTestId('script-import-file').setInputFiles(path);
   await expect(page.getByTestId('script-shelf-note')).toContainText('is back');
@@ -3921,9 +3939,10 @@ test('a script archived to a file and imported back is the same script', async (
   await expect(page.getByTestId('script-reading')).toContainText('CAFE');
 });
 
-// A Cast keeps 12 scripts besides the ones its Scenes use (2026-12-03): a short's script never
-// counts or goes, and the one dropped for a 13th is removed, never quietly hidden.
-test("the 12 scripts a Cast keeps don't count a short's, and never drop it", async ({ page }) => {
+// A Cast keeps 24 scripts on its list besides the ones its Scenes use (12 until Script brief item
+// 7): a short's script never counts or goes, and the one making room for a 25th is archived in the
+// app — asked first, never deleted or quietly hidden.
+test("the scripts a Cast keeps don't count a short's; the oldest is archived for room, never dropped", async ({ page }) => {
   const script = (id: string, n: number) => ({
     id,
     castId: CAST,
@@ -3933,7 +3952,7 @@ test("the 12 scripts a Cast keeps don't count a short's, and never drop it", asy
     updatedAt: n,
   });
   // The short's script is the oldest: before, a 13th hid it.
-  const plain = Array.from({ length: 12 }, (_, i) => script(`plain-${i}`, 10 + i));
+  const plain = Array.from({ length: 24 }, (_, i) => script(`plain-${i}`, 10 + i));
   await seedSettingsCacheOnNextLoad(
     page,
     {
@@ -3963,27 +3982,30 @@ test("the 12 scripts a Cast keeps don't count a short's, and never drop it", asy
     { once: true }
   );
   await openScriptPage(page);
-  // All thirteen are there (the short's too).
+  // All twenty-five are there (the short's too).
   await expect(page.getByTestId('script-open-short-old')).toBeVisible({ timeout: 60_000 });
   await expect(page.getByTestId('script-open-plain-0')).toBeVisible();
   await page.getByTestId('script-import').click();
-  await page.getByTestId('script-import-text').fill('Title: Fourteenth\n\nINT. CAFE - DAY\n\nShe waits.\n');
+  await page.getByTestId('script-import-text').fill('Title: Newest\n\nINT. CAFE - DAY\n\nShe waits.\n');
   await page.getByTestId('script-keep').click();
   // Asked first, and the one named is the oldest draft no Scene uses — not the short's.
   const dialog = page.getByTestId('confirm-dialog');
   await expect(dialog).toContainText('“Draft plain-0”');
+  await expect(dialog).toContainText('Archived scripts');
   await page.getByTestId('confirm-dialog-confirm').click();
   const kept = async () => {
     const list = (JSON.parse((await storedSceneTool(page)) || '{}').scripts ?? []) as Array<{ id: string; name: string }>;
     const ids = new Set(list.map(entry => entry.id));
-    return `${list.length}|${ids.has('short-old')}|${ids.has('plain-0')}|${list.some(entry => entry.name === 'Fourteenth')}`;
+    return `${list.length}|${ids.has('short-old')}|${ids.has('plain-0')}|${list.some(entry => entry.name === 'Newest')}`;
   };
-  // Thirteen: eleven drafts, the new one and the short's; Draft plain-0 removed.
-  await expect.poll(kept, { timeout: 15_000 }).toBe('13|true|false|true');
+  // Twenty-five: twenty-three drafts, the new one and the short's; Draft plain-0 archived.
+  await expect.poll(kept, { timeout: 15_000 }).toBe('25|true|false|true');
   await page.reload();
   await dismissBlockingOverlays(page);
   await expect(page.getByTestId('script-open-short-old')).toBeVisible({ timeout: 60_000 });
   await expect(page.getByTestId('script-open-plain-0')).toHaveCount(0);
+  // Kept in the app, not deleted.
+  await expect(page.getByTestId('script-archived-plain-0')).toBeAttached({ timeout: 30_000 });
 });
 
 // A series: Write the next one opens the writer going on from a script — how it ended, as many

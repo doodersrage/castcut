@@ -95,10 +95,10 @@ silly / raunchy.
     script's shots a moment later, each keeping its takes and kept take; a new moment gets a
     Shot. A moment changed away from Short — **Send to a Short moment** on Shot, a pose from
     Pose, an outfit from Fitting — goes into the script too, a moment later, with Short closed. The link reads **Its script →**. In Cut, a short with its script is in once — through Short; the shots source
-    leaves that script's shots out while Short is on. A Cast keeps 12 scripts besides the
-    ones its shots use: a short's script never counts and is never dropped, so Short can always
-    make another. Keeping a 13th plain script on Script asks first, naming the one it would remove
-    (the one changed longest ago that no shot uses) — or archive one to a file to keep them all.
+    leaves that script's shots out while Short is on. A Cast keeps 24 scripts on its list besides the
+    ones its shots use: a short's script never counts and is never archived, so Short can always
+    make another. Keeping a 25th plain script on Script asks first, naming the one it would archive
+    (the one changed longest ago that no shot uses) — kept in the app, and Restore brings it back.
 
     **Render the short** does the same and renders it: each moment without a kept
     still is rendered in turn, the best take kept by its checks (one redo when it misses one), and

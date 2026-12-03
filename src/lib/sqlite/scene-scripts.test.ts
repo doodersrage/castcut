@@ -5,7 +5,9 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { closeStudioDb } from './studio-db';
 import {
+  archivedSceneScripts,
   moveSettingsScriptsToTable,
+  readSceneScript,
   readSceneScripts,
   removeSceneScript,
   writeSceneScript,
@@ -33,6 +35,27 @@ describe('scene scripts on the server (M6 V6)', () => {
     if (previousDataDir === undefined) delete process.env.PROMPT_DATA_DIR;
     else process.env.PROMPT_DATA_DIR = previousDataDir;
     fs.rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  it('an archived script (Script brief item 7) is kept, off the list, listed and read whole', () => {
+    writeSceneScript('global', script('s1', 10, 'Kept'));
+    writeSceneScript('global', { ...script('s2', 20, 'Old draft'), archivedAt: 20, shots: [{}, {}] });
+    assert.deepEqual(
+      readSceneScripts('global').scripts.map(entry => entry.id),
+      ['s1']
+    );
+    assert.deepEqual(archivedSceneScripts('global'), [
+      { id: 's2', castId: 'cast-mara', name: 'Old draft', archivedAt: 20, updatedAt: 20, scenes: 1, shots: 2 },
+    ]);
+    assert.equal(readSceneScript('global', 's2')?.name, 'Old draft');
+    // Another browser's older copy doesn't un-archive it: the server answers with the archived one.
+    const answer = writeSceneScript('global', script('s2', 15, 'Old draft'));
+    assert.equal((answer as { script: { archivedAt?: number } }).script.archivedAt, 20);
+    // Restored (a newer copy without the mark): on the list again.
+    writeSceneScript('global', script('s2', 30, 'Old draft'));
+    assert.deepEqual(readSceneScripts('global').scripts.map(entry => entry.id), ['s1', 's2']);
+    assert.deepEqual(archivedSceneScripts('global'), []);
+    assert.equal(readSceneScript('global', 'nope'), null);
   });
 
   it('keeps one row per script, the newer copy winning, per scope', () => {

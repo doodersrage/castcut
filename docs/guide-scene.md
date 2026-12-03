@@ -206,14 +206,14 @@ whole episode — and **Make the whole episode for me**, which does every step b
   script still takes to render, scene by scene and in all: a still each (at the time a still
   takes on this machine, from its queue history), a shot cut from its scene's master with its
   detail pass (about 90 s), and the clips you choose under **Animate** (nothing, the shots with a
-  line, every shot — at the clip engine's typical time). A shot whose Shot has a kept take is
+  line, every shot — at the clip engine's typical time). A shot with a kept take is
   done and costs nothing. In the shot list, a covered scene's master says **Master** and the
   shots cut from it **Cut from the master** — only a covered moment (Short's **Cover this moment**)
   has a master today; a scene written here renders each shot on its own. **Fit to a time
   budget**: give the minutes, **Fit to it**, and it proposes the **Nice to have** shots to leave
   out, scene by scene (the costliest scene first), saying whether that fits; **Leave them out**
   removes those planned shots and **Undo** puts them back. It never proposes a must-have, a shot
-  with no priority said, a master, or a shot already made into a Shot — mark the shots it could do
+  with no priority said, a master, or a shot already made — mark the shots it could do
   without (each shot's priority) for it to have something to leave out.
 - **Animatic with the lines read →** (once shots are planned) — the same as a film: Cut opens on
   the script's animatic with **Read the lines on stills** on, and **Cut film** reads every
@@ -236,10 +236,10 @@ whole episode — and **Make the whole episode for me**, which does every step b
   script** and come back if the scene does. Right after, **Undo — back to the version before**
   puts the old text and every shot back (until the script is changed again).
 - **Edit this scene** — in an open scene: change a line, an action or its heading right there and
-  **Save the scene**. It goes in as a new version does — the scene's shots, and the Shots and
-  takes made from them, stay with it — and **Undo** is offered the same way. A shot whose line
-  you changed says **Its line changed in the script** (with _its Shot's takes say the old one_
-  when it was made): draft the shots again, or keep it. With the LLM on, **Rewrite this scene**
+  **Save the scene**. It goes in as a new version does — the scene's shots and their takes stay
+  with it — and **Undo** is offered the same way. A shot whose line
+  you changed says **Its line changed in the script** (with _its takes say the old one_ when
+  it was made): draft the shots again, or keep it. With the LLM on, **Rewrite this scene**
   takes an instruction (_Jonah lies about where he has been_) and asks the writer for a new
   version, told the story bible as it stood before this scene and the scenes either side — so the
   people sound like themselves, the facts hold, and nothing a later scene reveals slips in. The
@@ -275,10 +275,21 @@ wrote is read through as soon as it is kept. The notes are advice: on a local 12
 vary from one read to the next, and a note's kind is sometimes mislabelled — **Read it again**
 for a second opinion. With the LLM off you get the running time only.
 
-Scripts are kept with the Cast (up to 12) and sync like the shots. **Archive** saves the open
-script as a file (`.castcut-script.json`: its text, shots, Who's who, places and mood) and frees
-its place — its shots stay. **Import a script** with that file brings it back as it was, linked to
-its shots again. Keeping a 13th asks first, naming the one it would drop.
+Scripts are kept with the Cast and sync like the shots: up to 24 on its list, besides the scripts
+its shots use (a short's never counts). **Archive** takes the open script off the list and keeps
+it in the app — on the server, with its shots still linked — under **Archived scripts** (how many
+scenes and planned shots each has, and how many were made); **Restore** brings one
+back as it was. Archived scripts don't count, and there is no limit on them. Keeping a 25th asks
+first, naming the one it would archive (the one changed longest ago that no shot uses) — nothing
+is deleted. **Save as a file** downloads the whole script (`.castcut-script.json`: its text,
+shots, Who's who, places, mood and bible) and changes nothing; **Import a script** with that file
+brings it back, linked to its shots again.
+
+Why a list at all: every script on it is in the browser, read in at the start and fetched from
+the server on each page load (a feature-length script with its shots is about 146 KB). Until
+scripts had their own store they rode in the tool settings, which sync whole — 12 feature
+scripts were 1.7 MB of a 2 MB budget, and that was the 12. Archived scripts stay on the server
+only, so they cost a page load nothing.
 
 ## Runs
 

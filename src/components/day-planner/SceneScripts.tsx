@@ -49,6 +49,9 @@ export default function SceneScripts(props: SceneScriptsProps) {
     error,
     setError,
     shelfNote,
+    archived,
+    restoreArchived,
+    scenes,
     draftParsed,
     keep,
     restore,
@@ -148,6 +151,42 @@ export default function SceneScripts(props: SceneScriptsProps) {
         />
       ) : null}
 
+      {/* Archived scripts (Script brief item 7): kept in the app, off the list; Restore. */}
+      {archived?.length ? (
+        <details className="mt-2" data-testid="script-archived">
+          <summary className="type-caption cursor-pointer">
+            Archived scripts ({archived.length})
+          </summary>
+          <ul className="mt-1 space-y-1">
+            {archived.map(entry => {
+              const linked = scenes.filter(scene => scene.fromScript?.scriptId === entry.id).length;
+              return (
+                <li
+                  key={entry.id}
+                  className="type-caption flex flex-wrap items-center gap-2"
+                  data-testid={`script-archived-${entry.id}`}
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="font-medium">{entry.name}</span> · archived{' '}
+                    {new Date(entry.archivedAt).toLocaleDateString()} · {entry.scenes} scene
+                    {entry.scenes === 1 ? '' : 's'}
+                    {entry.shots ? ` · ${entry.shots} planned shots` : ''}
+                    {linked ? ` · ${linked} made` : ''}
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    data-testid={`script-restore-${entry.id}`}
+                    onClick={() => void restoreArchived(entry.id)}
+                  >
+                    Restore
+                  </Button>
+                </li>
+              );
+            })}
+          </ul>
+        </details>
+      ) : null}
       {shelfNote ? (
         <p className="type-caption mt-2" role="status" data-testid="script-shelf-note">
           {shelfNote}

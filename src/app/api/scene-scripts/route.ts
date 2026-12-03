@@ -1,7 +1,9 @@
 /**
  * Screenplays, one record per script (M6 V6, sqlite/scene-scripts.ts).
  *
- *   GET                       → { scripts, removedAt }
+ *   GET                       → { scripts, removedAt }   (not the archived ones)
+ *   GET ?archived=1           → { archived }             (summaries, newest archived first)
+ *   GET ?id=…                 → { script }               (one whole, an archived one too)
  *   POST { script }           → { script } | { removedAt }  (what the server holds afterwards)
  *   DELETE ?id=…&at=<ms>      → { removed }
  *
@@ -10,7 +12,13 @@
 import { apiError, apiJson } from '@/lib/api/response';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { kvScopeForUser } from '@/lib/sqlite/kv';
-import { readSceneScripts, removeSceneScript, writeSceneScript } from '@/lib/sqlite/scene-scripts';
+import {
+  archivedSceneScripts,
+  readSceneScript,
+  readSceneScripts,
+  removeSceneScript,
+  writeSceneScript,
+} from '@/lib/sqlite/scene-scripts';
 import { isServerStorageEnabled } from '@/lib/storage/server-storage';
 import { resolveStorageUser } from '@/lib/storage/storage-user';
 
@@ -29,6 +37,13 @@ function scopeOf(request: Request): string | Response {
 export async function GET(request: Request) {
   const scope = scopeOf(request);
   if (scope instanceof Response) return scope;
+  const params = new URL(request.url).searchParams;
+  if (params.get('archived') === '1') return apiJson({ archived: archivedSceneScripts(scope) });
+  const id = params.get('id')?.trim();
+  if (id) {
+    const script = readSceneScript(scope, id);
+    return script ? apiJson({ script }) : apiError('No such script.', 404);
+  }
   return apiJson(readSceneScripts(scope));
 }
 
