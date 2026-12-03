@@ -1,5 +1,6 @@
 'use client';
 
+import { sceneScriptSides } from '@/lib/day/screen-sides';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 import { keepShortCardOf } from '@/lib/day/day-board-client';
@@ -339,6 +340,7 @@ export function useScenePage(vm: DayEngineView) {
       scene?: SavedScene;
       scriptPartners?: unknown;
       scriptRooms?: unknown;
+      scriptSides?: unknown;
     }) => {
       const next: Partial<SceneToolCache> = {};
       if (patch.scene && patch.scene.castId === castId) {
@@ -363,9 +365,16 @@ export function useScenePage(vm: DayEngineView) {
       if (patch.scriptRooms && typeof patch.scriptRooms === 'object') {
         next.scriptRooms = patch.scriptRooms as SceneToolCache['scriptRooms'];
       }
+      if (patch.scriptSides && typeof patch.scriptSides === 'object') {
+        // A side you swapped here while the run went on stays yours (its copy didn't have it).
+        const mine = Object.fromEntries(
+          Object.entries(sceneScriptSides(cache.scriptSides)).filter(([, side]) => side.set)
+        );
+        next.scriptSides = { ...sceneScriptSides(patch.scriptSides), ...mine };
+      }
       if (Object.keys(next).length) write(next);
     },
-    [cache.activeSceneId, castId, write]
+    [cache.activeSceneId, cache.scriptSides, castId, write]
   );
   /** Change the prepared run (its list, limits), or drop it (null). */
   const updateRun = useCallback(

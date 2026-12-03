@@ -470,6 +470,12 @@ export type DaySlot = {
   /** Where the Cast looks (unset = as the pose draws it). */
   poseLook?: PoseLookChoice;
   /**
+   * Her alone, turned to someone just off frame (poseLook `partner`): which edge of the frame they
+   * are past — the scene's screen direction (screen-sides.ts), so her single looks where the other
+   * person stands in the two-shots. Unset = toward the nearer edge, as drawn.
+   */
+  poseLookSide?: 'left' | 'right';
+  /**
    * One of the Cast's looks this still is made in — its plate, outfit and dressed plate — without
    * changing the active look (day-slot-look.ts). Unset = the active look.
    */
@@ -1023,6 +1029,10 @@ export function normalizeDaySlots(input?: DaySlot[] | null, length?: number | nu
       lighting: normalizeShotLighting(slot.lighting),
       poseLead: slot.poseLead === 'left' || slot.poseLead === 'right' ? slot.poseLead : undefined,
       poseLook: normalizePoseLookChoice(slot.poseLook),
+      poseLookSide:
+        slot.poseLookSide === 'left' || slot.poseLookSide === 'right'
+          ? slot.poseLookSide
+          : undefined,
       lookId: readText(slot.lookId, 120) || undefined,
       locationId: readText(slot.locationId, 80) || undefined,
       state: normalizeStoryState(slot.state),

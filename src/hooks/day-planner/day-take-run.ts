@@ -1505,6 +1505,7 @@ export async function runDayTake(
       customPose: customPose || null,
       cueLayouts: steps.metrics.cueLayouts(),
       poseLook: queueTarget.poseLook,
+      ...(queueTarget.poseLookSide ? { poseLookSide: queueTarget.poseLookSide } : {}),
       kleinFace: Boolean(kleinFaceFilename),
       qualityNudge,
       sportActionCue: poseProfileForModel(stillModel).sportActionCue,

@@ -1134,3 +1134,42 @@ describe('a covered moment cut from its wide on a server run (Cover this moment)
     }
   });
 });
+
+describe("a scene's screen direction on a server run (screen-sides.ts)", () => {
+  it('read from its first kept two-person take; her single after it looks the other way', async () => {
+    const original = globalThis.fetch;
+    const from = { scriptId: 'sc', sceneId: 'int-kitchen-evening' };
+    const { bundle, deps } = await harness(tool => {
+      Object.assign(tool.scenes[0]!, {
+        allowCompanions: true,
+        slot: { ...tool.scenes[0]!.slot, poseLead: 'left', poseLook: 'partner' },
+        fromScript: { ...from, shotId: 'a' },
+      });
+      Object.assign(tool.scenes[1]!, {
+        slot: { ...tool.scenes[1]!.slot, poseLook: 'partner' },
+        fromScript: { ...from, shotId: 'b' },
+      });
+      tool.slots = [tool.scenes[0]!.slot as never];
+      tool.run.auto = { keep: true, redo: 0, animate: false };
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        // Her face found on the right in the two-shot (drafted left): the scene's side is right.
+        checkTake: async ({ sceneId }: { sceneId: string }) =>
+          sceneId === 's1' ? { at: 1, face: 0.5, faceMiss: false, faceSide: 'right' } : { at: 1, face: 0.6, faceMiss: false },
+      } as never);
+      assert.equal(run?.state, 'done');
+      assert.deepEqual((state.sceneTool as { scriptSides?: unknown }).scriptSides, { 'sc|int-kitchen-evening': { lead: 'right' } });
+      // Her alone after it: turned to the left, where he stands in the two-shots.
+      const s2 = state.sceneTool.scenes!.find(entry => entry.id === 's2')!;
+      assert.equal(s2.slot.poseLookSide, 'left');
+      assert.ok(run?.log.some(entry => /the scene's sides — her on the right/.test(entry.detail ?? '')));
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+});
