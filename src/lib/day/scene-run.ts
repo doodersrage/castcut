@@ -276,6 +276,9 @@ export function runFromScript(input: {
     maxTakes: RUN_DEFAULT_MAX_TAKES,
     maxMinutes: RUN_DEFAULT_MAX_MINUTES,
     skipKept,
+    // One run mode (Scene brief item 5, 2026-12-03): every run renders on the server, its checks
+    // on every take, the page free to close. A server with no storage hands it back to the page.
+    onServer: true,
     state: 'prepared',
     position: 0,
     log: [{ at: now, event: 'prepared', detail: `${items.length} Scenes from “${label}”` }],

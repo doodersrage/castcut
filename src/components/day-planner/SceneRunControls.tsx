@@ -15,8 +15,8 @@ const STATE_LABELS: Record<SceneRun['state'], string> = {
 
 /**
  * A run's controls and record (M5 W4 / W5): Start or Resume, Pause and Cancel (after the take in
- * flight), how far it got, why it stopped, and every step it took. Queue all hands every take to
- * ComfyUI so the page can close (Part 14 A).
+ * flight), how far it got, why it stopped, and every step it took. A run renders on the server
+ * (Scene brief item 5): the page can close. Queue all is only for a run stored before that.
  */
 export default function SceneRunControls({
   run,
@@ -40,6 +40,9 @@ export default function SceneRunControls({
   const progress = runProgress(run, scenes);
   const nameOf = (id?: string) => scenes.find(scene => scene.id === id)?.name ?? id ?? '';
   const finished = run.state === 'done' || run.state === 'cancelled';
+  // Rendering on the server (one run mode, Scene brief item 5): the page has no loop of its own
+  // to watch, but Pause and Cancel work the same — the server stops after the take it is on.
+  const live = looping || (run.onServer === true && run.state === 'running');
   const handed = run.handOff ? Object.keys(run.handOff.handed).length : 0;
   return (
     <div className="w-full space-y-2" data-testid="scene-run-controls">
@@ -54,7 +57,7 @@ export default function SceneRunControls({
           {run.current ? ` · now: ${nameOf(run.current.sceneId)}` : ''}
           {stopping ? ` · ${stopping === 'pause' ? 'pausing' : 'cancelling'} after this take` : ''}
         </span>
-        {!finished && !looping && run.state !== 'handed' ? (
+        {!finished && !live && run.state !== 'handed' ? (
           <Button
             size="sm"
             variant="primary"
@@ -65,8 +68,9 @@ export default function SceneRunControls({
             {run.state === 'prepared' ? 'Start the run' : 'Resume'}
           </Button>
         ) : null}
-        {/* An episode run judges each take on the card: it can't hand them all off. */}
-        {run.state === 'prepared' && !looping && onQueueAll && !run.auto?.keep ? (
+        {/* An episode run judges each take on the card: it can't hand them all off. Only a run
+            stored before every run went to the server (it renders on the page) still offers it. */}
+        {run.state === 'prepared' && !live && onQueueAll && !run.onServer && !run.auto?.keep ? (
           <Button
             size="sm"
             variant="secondary"
@@ -78,7 +82,7 @@ export default function SceneRunControls({
             Queue all
           </Button>
         ) : null}
-        {looping ? (
+        {live ? (
           <>
             <Button
               size="sm"

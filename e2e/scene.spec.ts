@@ -1499,10 +1499,13 @@ test('Import a script from Short opens Scene’s import box', async ({ page }) =
 // kept, Who's who confirmed, every scene's shots (the rules when the LLM can't), Scenes made, the
 // run started as an episode that cuts itself when done.
 test('Make the episode: the autopilot keeps, plans, prepares and starts the run', async ({ page }) => {
-  const queued = await stubComfyQueue(page);
+  // The run renders on the server (Scene brief item 5): a ComfyUI of its own to queue on.
+  const fake = await startFakeComfyUi({ renderMs: 400 });
+  await stubComfyQueue(page);
   await seedSettingsCacheOnNextLoad(page, {
     shared: { activeCharacterId: CAST },
     characters: cast,
+    comfyUi: { apiUrl: fake.url },
     tools: { scene: sceneWithTakes() },
   });
   await page.route('**/api/script-episode', async route => {
@@ -1570,8 +1573,20 @@ test('Make the episode: the autopilot keeps, plans, prepares and starts the run'
       ].join('|');
     }, { timeout: 60_000 })
     .toBe(`${CAST}|true|running|${JSON.stringify({ keep: true, redo: 2, animate: false, cutWhenDone: true })}`);
-  // And its first take went to ComfyUI.
-  await expect.poll(() => queued.length, { timeout: 60_000 }).toBeGreaterThan(0);
+  // And its first take went to ComfyUI — from the server.
+  await expect.poll(() => fake.jobs.length, { timeout: 60_000 }).toBeGreaterThan(0);
+  // Cancelled before its ComfyUI goes, or the server keeps waiting on it under the next tests.
+  const runId = (await stored()).run?.id as string;
+  await page.request.post('/api/scene-runs/server', { data: { runId, action: 'cancel' } });
+  await expect
+    .poll(
+      async () =>
+        ((await (await page.request.get(`/api/scene-runs/server?runId=${runId}`)).json()) as { active?: boolean })
+          .active,
+      { timeout: 120_000, intervals: [2000] }
+    )
+    .toBe(false);
+  await fake.close();
 });
 
 test('a script scene is drafted into shots and a shot is made a Scene', async ({ page }) => {
@@ -1845,9 +1860,11 @@ test('a run is prepared from a script: its Scenes made, listed within limits, no
     .toBe('3|3|scene-e2e|prepared|1');
   expect(queued).toHaveLength(0);
 
-  // An episode run (Part 19 G1): it keeps the best take by its checks; Queue all can't judge
-  // takes, so it goes; the limits still at their defaults fit the script (the take limit was set).
-  await expect(page.getByTestId('scene-run-queue-all')).toBeVisible();
+  // Every run renders on the server (Scene brief item 5): no Queue all, the page can close.
+  await expect(page.getByTestId('scene-run-where')).toContainText('Renders on the server');
+  await expect(page.getByTestId('scene-run-queue-all')).toHaveCount(0);
+  // An episode run (Part 19 G1): it keeps the best take by its checks; the limits still at their
+  // defaults fit the script (the take limit was set).
   await expect(page.getByTestId('scene-run-auto-animate')).toBeDisabled();
   await page.getByTestId('scene-run-auto-keep').check();
   await expect(page.getByTestId('scene-run-summary')).toContainText('it keeps the best take by its checks');
@@ -1874,8 +1891,7 @@ test('a run is prepared from a script: its Scenes made, listed within limits, no
   await expect(page.getByTestId('scene-run-summary')).toContainText('Preview: 3 takes');
   await expect(page.getByTestId('scene-run-summary')).toContainText('Qwen-Image 2.1 Turbo');
   await expect(page.getByTestId('scene-run-summary')).toContainText('never kept');
-  await expect(page.getByTestId('scene-run-on-server')).toBeChecked();
-  await expect(page.getByTestId('scene-run-on-server')).toBeDisabled();
+  await expect(page.getByTestId('scene-run-where')).toContainText('Renders on the server');
   await expect
     .poll(async () => {
       const stored = JSON.parse((await storedSceneTool(page)) || '{}').run;
@@ -2368,7 +2384,7 @@ test('a run rendered on the server goes on with the page closed; the page catche
     await expect(page.getByTestId('scene-run-state')).toContainText('Ready · 0 of 2 done', {
       timeout: 60_000,
     });
-    await expect(page.getByTestId('scene-run-on-server')).toBeChecked();
+    await expect(page.getByTestId('scene-run-where')).toContainText('Renders on the server');
     await startRun(page);
     await expect(page.getByTestId('scene-run-state')).toHaveAttribute('data-state', 'running', {
       timeout: 60_000,
@@ -4609,7 +4625,9 @@ test('phone: a script imported, a shot made a Scene, and a run prepared and star
   const page = await context.newPage();
   await isolateServerStorage(page);
   await ensureAuthenticated(page);
-  const queued = await stubComfyQueue(page);
+  // The run renders on the server (Scene brief item 5): a ComfyUI of its own to queue on.
+  const fake = await startFakeComfyUi({ renderMs: 400 });
+  await stubComfyQueue(page);
   await page.route('**/api/comfyui/jobs**', route =>
     route.fulfill({
       json: {
@@ -4628,6 +4646,7 @@ test('phone: a script imported, a shot made a Scene, and a run prepared and star
   await seedSettingsCacheOnNextLoad(page, {
     shared: { activeCharacterId: CAST },
     characters: cast,
+    comfyUi: { apiUrl: fake.url },
     tools: { scene: sceneWithTakes() },
   });
   await gotoStable(page, `/m/scene?character=${CAST}`);
@@ -4668,7 +4687,8 @@ test('phone: a script imported, a shot made a Scene, and a run prepared and star
   await expect(page.getByTestId('scene-run-state')).toHaveAttribute('data-state', 'done', {
     timeout: 120_000,
   });
-  expect(queuedTakes(queued)).toHaveLength(1);
+  expect(fake.jobs.filter(job => !/outfit try-on/i.test(job.text))).toHaveLength(1);
+  await fake.close();
   await context.close();
 });
 
