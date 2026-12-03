@@ -123,6 +123,8 @@ export const RECORD_LISTS: readonly RecordListSpec[] = [
   { field: 'locations', idOf: e => str(e.id) },
   // The trash (gallery/trash.ts, M10 T2).
   { field: 'trash', idOf: e => str(e.id) },
+  // Short's templates (day/day-templates.ts): a short's plan kept to start another from.
+  { field: 'dayTemplates', idOf: e => str(e.id) },
   // The Director's saved directions: one name per Cast member.
   {
     field: 'directorDirections',

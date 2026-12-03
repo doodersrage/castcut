@@ -39,6 +39,8 @@ export const DURABLE_BROWSER_SYNC_KEYS = new Set([
   'comfy-my-poses-v1',
   'comfy-continuity-decisions-v1',
   'castcut-locations-v1',
+  // Short's templates (day-templates.ts).
+  'day-templates',
   'castcut-trash-v1',
   'comfy-my-pose-packs-v1',
   'castcut-directions-v2',

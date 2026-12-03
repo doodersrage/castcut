@@ -42,3 +42,50 @@ describe('a template of a long Day (2026-11-06: 2–12 moments)', () => {
     assert.equal(onFour.find(slot => slot.id === 'morning-3')?.sceneHints, 'beat 3');
   });
 });
+
+describe('Short templates across devices (studio-extras dayTemplates)', () => {
+  const t = (id: string, savedAt: number, extra: Record<string, unknown> = {}) => ({
+    id,
+    name: `Plan ${id}`,
+    savedAt,
+    slots: [{ id: 'morning', label: 'Morning', sceneHints: 'wakes up' }],
+    ...extra,
+  });
+  const load = async () => (await import('../storage/record-list-sync')).withMergedRecordLists;
+
+  it("templates kept only in this browser before they synced join the server's, none lost", async () => {
+    const merge = await load();
+    const merged = merge({ dayTemplates: [t('a', 1), t('b', 2)] } as never, {
+      dayTemplates: [t('c', 3)],
+    } as never) as { dayTemplates: Array<{ id: string }> };
+    assert.deepEqual(merged.dayTemplates.map(entry => entry.id).sort(), ['a', 'b', 'c']);
+  });
+
+  it('the newest copy of a template wins, and a deletion travels', async () => {
+    const merge = await load();
+    const merged = merge(
+      {
+        dayTemplates: [t('a', 1, { name: 'Renamed', updatedAt: 9 })],
+        recordTombstones: { dayTemplates: { b: 5 } },
+      } as never,
+      { dayTemplates: [t('a', 1), t('b', 2)] } as never
+    ) as { dayTemplates: Array<{ id: string; name: string }> };
+    assert.deepEqual(
+      merged.dayTemplates.map(entry => [entry.id, entry.name]),
+      [['a', 'Renamed']]
+    );
+  });
+
+  it('a template saved after it was deleted elsewhere comes back', async () => {
+    const merge = await load();
+    const merged = merge({ dayTemplates: [t('b', 8)] } as never, {
+      recordTombstones: { dayTemplates: { b: 5 } },
+    } as never) as { dayTemplates: Array<{ id: string }> };
+    assert.deepEqual(merged.dayTemplates.map(entry => entry.id), ['b']);
+  });
+
+  it('an old saved list (no edit stamps) still reads as it was', () => {
+    const old = [t('a', 1), { id: 'bad' }, t('b', 2)];
+    assert.deepEqual(normalizeDayTemplates(old).map(entry => entry.id), ['a', 'b']);
+  });
+});

@@ -2,10 +2,14 @@
  * Day templates (Part 18 R7): a day's plan kept to start another from — each slot's place, beat,
  * line, reply, narration, camera, light and story state, and the day's mood — never its stills,
  * outfits or Cast. Using one puts that plan on the Day's slots (Day's Undo takes it back); the
- * stills already made stay, as for any plan edit. Kept in this browser. Pure, but for load / save.
+ * stills already made stay, as for any plan edit. Kept in browser storage and synced with the rest
+ * of the studio data (studio-extras `dayTemplates`, merged record by record across devices, a
+ * deletion travelling too), so they are on every device and the phone. Pure, but for load / save.
  */
 
 import { readBrowserValue, writeBrowserValue } from '../storage/browser-storage';
+import { recordListSpec } from '../storage/record-list-sync';
+import { trackRecordListWrite } from '../storage/record-tombstones';
 import type { DaySlot } from './planner';
 
 export const DAY_TEMPLATES_KEY = 'day-templates';
@@ -98,8 +102,13 @@ export function loadDayTemplates(): DayTemplate[] {
   }
 }
 
-function writeTemplates(list: DayTemplate[]): DayTemplate[] {
-  const next = list.slice(0, MAX_TEMPLATES);
+function writeTemplates(list: DayTemplate[], options: { fromSync?: boolean } = {}): DayTemplate[] {
+  const limited = list.slice(0, MAX_TEMPLATES);
+  // A change made here is stamped and a removal remembered, so the merge on another device keeps
+  // the newest copy and the deletion; one that comes from sync is taken as it is.
+  const next = options.fromSync
+    ? limited
+    : trackRecordListWrite(recordListSpec('dayTemplates'), loadDayTemplates(), limited);
   try {
     writeBrowserValue(DAY_TEMPLATES_KEY, next);
     window.dispatchEvent(new Event(DAY_TEMPLATES_CHANGED_EVENT));
@@ -118,4 +127,11 @@ export function saveDayTemplate(template: DayTemplate): DayTemplate[] {
 
 export function deleteDayTemplate(id: string): DayTemplate[] {
   return writeTemplates(loadDayTemplates().filter(entry => entry.id !== id));
+}
+
+/** The templates as synced (studio-extras): this device's list replaced, nothing stamped. */
+export function replaceDayTemplates(entries: unknown): DayTemplate[] {
+  return Array.isArray(entries)
+    ? writeTemplates(normalizeDayTemplates(entries), { fromSync: true })
+    : loadDayTemplates();
 }
