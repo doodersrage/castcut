@@ -1,5 +1,6 @@
 'use client';
 
+import { carryThroughScript } from '@/lib/day/story-carry';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { findingDecisionMap, subscribeFindingDecisions } from '@/lib/checks/finding-decisions';
 import {
@@ -460,9 +461,14 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
       locations,
       ...(openParsed ? { places: openParsed.scenes.map(entry => entry.place) } : {}),
     });
+    // What the shot before it carries over (her umbrella, a bandaged hand), for the same time.
+    const slot =
+      carryThroughScript(open, scenes, new Map([[shot.id, draft.slot]]), castId).get(shot.id) ??
+      draft.slot;
     makeScene(
       {
         ...draft,
+        slot,
         fromScript: { scriptId: open.id, sceneId: scene.id, shotId: shot.id },
         ...(open.mood ? { mood: open.mood } : {}),
       },
@@ -747,7 +753,18 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
         },
       ];
     });
-    const result = prepareRun(open, made, onlySceneId);
+    // What each carries over from the shot before it (an earlier Scene, or one made just now).
+    const carriedSlots = carryThroughScript(
+      open,
+      scenes,
+      new Map(made.map(entry => [entry.shot.id, entry.draft.slot])),
+      castId
+    );
+    const withCarry = made.map(entry => ({
+      ...entry,
+      draft: { ...entry.draft, slot: carriedSlots.get(entry.shot.id) ?? entry.draft.slot },
+    }));
+    const result = prepareRun(open, withCarry, onlySceneId);
     setPrepareNote(
       result
         ? [

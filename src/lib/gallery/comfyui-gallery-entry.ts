@@ -12,6 +12,11 @@ export type GalleryPlayChecks = {
   partnerFace?: number;
   poseMiss?: boolean;
   faceMiss?: boolean;
+  /**
+   * What the shots before it carry over that this shot's story state doesn't (Cut's
+   * `state-dropped` rule, story-carry.ts) — "the red umbrella (from 1A)"; a note, never a miss.
+   */
+  stateDropped?: string;
   /** A clip that cuts to another shot partway (seconds in) — clip-check.ts. */
   clipCutAt?: number;
   /** A clip that should have sound and has none. */

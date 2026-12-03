@@ -110,6 +110,14 @@ goes into the still's prompt after the beat and onto the shot's card in Cut. Mar
 day, that drops it. Carried things come through in the picture far more often than small changes
 on a full-body shot (see the [consistency report](consistency-report.md)).
 
+A new shot of a script — **Make it a Scene**, **Prepare a run**, Short's **Render the short** —
+starts with what the shot before it carries over, for the same Cast, story day and time of day:
+the items marked **carries over** (still marked) and its story day. Take an item off a shot and
+the carry ends there; the shots made after it start without it. A take of a shot that is missing
+something the shots before it carry over gets a note in its checks — *carried over and not on this
+shot: the red umbrella (from 1A)* — the same rule Cut flags it by, so the two agree. It is a note
+for review, never a reason to render it again.
+
 ## Make it move
 
 From the kept take: **Animate** (a clip from it; the slot's line makes it a talking clip), **Copy

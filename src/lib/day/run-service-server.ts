@@ -28,6 +28,8 @@ import { planFaceFinishInComfy, runFaceFinishInComfy } from '@/lib/face/finish-s
 import { isDayAdultMood, normalizeDayIntimateMix, normalizeDayMood } from './planner';
 import { reviewServerTake } from './run-review-server';
 import { runServerAnimate } from './run-animate-server';
+import { carriedStateDropped } from './story-carry';
+import type { SavedScene } from './scenes';
 import { chainPlanFor } from './continuous-take';
 import { clipEndFrameUrl } from '@/lib/clip/continue-server';
 import { hearClip } from '@/lib/clip/hear-server';
@@ -348,9 +350,9 @@ async function renderOnServer(
         const finished = comfyOutputViewUrl({ images: [result.image], comfyUrl });
         return finished ? { imageUrl: finished, note: 'Face finish applied' } : null;
       },
-      checkTake: async ({ imageUrl, report, sceneId, state: now, marksDone }) =>
-        report
-          ? checkServerTake({
+      checkTake: async ({ imageUrl, report, sceneId, state: now, marksDone }) => {
+        const checks = report
+          ? await checkServerTake({
               imageUrl,
               report,
               ...(marksDone ? { skipMarks: true } : {}),
@@ -360,7 +362,11 @@ async function renderOnServer(
               comfyUrl,
               io,
             })
-          : undefined,
+          : undefined;
+        // What the shots before it carry over and it doesn't (story-carry.ts): a note.
+        const dropped = stateDroppedOnRun(now.sceneTool, sceneId);
+        return dropped ? { ...(checks ?? { at: Date.now() }), stateDropped: dropped } : checks;
+      },
       // Auto-review (when the run's settings have it on), as the page reviews its stills.
       reviewTake: ({ imageUrl, sceneId, report, state: now }) =>
         reviewServerTake({
@@ -400,4 +406,26 @@ async function renderOnServer(
   } finally {
     clearInterval(renew);
   }
+}
+
+/**
+ * What the run's shots before `sceneId` carry over that it doesn't (Cut's state-dropped rule): a
+ * script's run lists its shots in the script's order (runFromScript), so they are "the shots before".
+ */
+function stateDroppedOnRun(
+  tool: { run?: unknown; scenes?: SavedScene[] },
+  sceneId: string
+): string | undefined {
+  const run = tool.run as { scriptId?: string; items?: Array<{ sceneId: string }> } | undefined;
+  if (!run?.scriptId || !run.items) return undefined;
+  const at = run.items.findIndex(item => item.sceneId === sceneId);
+  const byId = new Map((tool.scenes ?? []).map(scene => [scene.id, scene]));
+  const shot = byId.get(sceneId);
+  if (at < 0 || !shot) return undefined;
+  const earlier = run.items
+    .slice(0, at)
+    .map(item => byId.get(item.sceneId))
+    .filter((scene): scene is SavedScene => Boolean(scene));
+  const dropped = carriedStateDropped(shot, earlier);
+  return dropped.length ? dropped.join('; ') : undefined;
 }
