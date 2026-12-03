@@ -231,18 +231,21 @@ page. It is prepared on Script and renders on Scene: **Open the run →** on Scr
    for that scene alone.
 2. Set the limits — at most so many takes, about so many minutes — leave Scenes with a kept take
    out (the default), and switch any Scene in or out.
-3. **Start the run.** Each Scene is opened, its take queued with the page's own Render, and the
-   run waits for it to land and its checks to finish before the next. **Pause** and **Cancel** act
-   after the take rendering now; nothing else is queued.
-4. Or **Queue all**, to close the tab. Each Scene's take is put together the same way (the first
-   take in an outfit dresses its plate first) and handed straight to ComfyUI's queue, and the
-   next is put together at once. When the run says _In ComfyUI_, every take is queued and the page
-   can close. Each take lands on its own Scene, even one that isn't open. The next time the page
-   is open, the run marks each take landed or failed and says _Done_ when none is left. The limits
-   are applied at the start: the minutes are the estimate shown. **Cancel** then takes the takes
-   ComfyUI hasn't started out of its queue. The trade-offs: a failed take doesn't stop the rest,
-   and the checks that run on the card (Face finish, review, pose redo) only run on the take that
-   lands on the open Scene. Use **Start the run** when you want them on every take.
+3. **Start the run.** Every run renders **on the server**: close the page and come back to the
+   takes. Each Scene's take is queued, and the run waits for it to land and for its checks — the
+   outfit, face and marks (repaired when one is missing), Face finish, Auto-review and the pose
+   redo — on every take, before the next. The limits (takes, minutes), **Pause** and **Cancel**
+   (after the take rendering now), the tiers (Preview, Final, as set) and episode runs work as
+   before. Open the page again and it catches up on what the server did.
+
+   **When the app is updated** while a run renders, the server stops with it; as it starts again
+   it picks the run up where it was. A take ComfyUI was rendering is waited for, not queued twice
+   (one ComfyUI lost while it was down is queued again once). A run you paused stays paused.
+
+   A server with no storage (no `PROMPT_DATA_DIR`) can't keep a run: it renders on this page
+   instead, and says so — keep the page open then. A run prepared before every run went to the
+   server (Castcut 4.4 and earlier) renders on the page as it did; **Queue all** is still offered
+   for one of those.
 
 ### Shoot from the masters
 
@@ -304,17 +307,17 @@ Under the limits, **Episode**:
   same place as the scene's room (not close-ups: too little of the place shows); a "maybe not the
   scene's room" note is advice, never a redo.
 
-An episode run renders one Scene at a time with this page open — it can't use **Queue all**,
-since the checks run on the card. A script's Scenes don't count toward the Cast's 60-Scene limit,
+An episode run renders one Scene at a time on the server, its checks on every take — the page
+can be closed. A script's Scenes don't count toward the Cast's 60-Scene limit,
 so an episode never pushes out a Scene you made by hand. Then open **Cut**: Scenes is a source, in
 the order the Scenes were made (a script prepared in one go is in its own order), and a film this long is rendered in pieces ([Cut → Long films](guide-film.md#long-films)).
 
 It stops by itself, saying why, when a take
-fails, isn't queued or a Scene can't be opened. It runs while the Scene page is open: closing the
-tab pauses it, and after a reload it shows _Paused_ and **Resume** carries on — waiting for the
-take that was rendering instead of queueing it again. **Resume by itself after a reload** (on
-for Autopilot and Render the short) does that for you a few seconds after the page opens again —
-a restart or a crash in the night doesn't stop an episode. When a run is done, or stops by itself,
+fails, isn't queued or a Scene can't be opened. On the server it goes on with the page closed,
+and through a restart of the app. (A run that renders on the page — no server storage, or one
+prepared before — pauses when the tab closes; after a reload it shows _Paused_ and **Resume**
+carries on, waiting for the take that was rendering instead of queueing it again. **Resume by
+itself after a reload** does that for you a few seconds after the page opens again.) When a run is done, or stops by itself,
 Castcut says so (a note that stays until you close it), and so does your desktop when Settings →
 ComfyUI → _Notify when ComfyUI jobs complete_ is on. **What it did** lists every step, and
 [Film Director](guide-director.md) shows the same.
@@ -338,11 +341,13 @@ partner work as on Short.
 
 ## With Short and Cut
 
-- **Open as Scene** — in a moment's sheet in Short: the moment's shot (and its finished still, as the first
-  take) becomes a new scene. The short is left as it is.
-- **Send to a Short moment** — the scene's shot goes onto a moment of the Cast's short; its kept take becomes
-  the slot's still (the one it replaces stays as the previous take, **Keep the old take** brings it
-  back).
+- **Open as Scene** — in a moment's sheet in Short: the moment opens as **its own scene** — the one
+  its short keeps for it. It is the same shot in both places: one set of takes, one kept take, an
+  edit in either shows in the other. (A board with no short — its short deleted on Script — still
+  gets a copy as a new scene.)
+- **Send to a Short moment** — for a scene made here, with no script: its shot goes onto a moment of
+  the Cast's short as a copy; its kept take becomes the moment's still (the one it replaces stays as
+  the previous take, **Keep the old take** brings it back). A short's own moments don't need it.
 - **Cut** — **Scripts and shots** is a source next to Story: the scripts you tick, each in its own
   order (a short is one), then the scenes made here with no script. A script's made shots play
   their kept takes (their clips when they have one); a shot not made yet plays a card for its

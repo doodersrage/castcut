@@ -15,7 +15,7 @@ export type DaySlotSheetProps = Omit<DaySlotEditorProps, 'clothingTitle'> & {
   onAnimateSlot: () => void;
   /** Make a face close-up and a detail shot of this still for the cut (film-angles-client.ts). */
   onAddCloseUps?: () => void;
-  /** "Open as Scene": this slot's shot as a new scene on the Scene page (day/scenes.ts). */
+  /** "Open as Scene": this moment's own Scene on the Scene page (a board with no short: a copy). */
   onOpenAsScene?: () => void;
   /** Extra footer actions after the slot's own. */
   footerExtra?: ReactNode;
@@ -143,7 +143,7 @@ export default function DaySlotSheet({
               size="sm"
               variant="ghost"
               data-testid="day-slot-open-as-scene"
-              title="This shot on its own on the Scene page — render takes, keep the best, direct a move. The short is left as it is."
+              title="This moment's shot on the Scene page — the same shot as here: its takes and kept take, an edit in either place shows in both"
               onClick={onOpenAsScene}
             >
               Open as Scene

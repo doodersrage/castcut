@@ -272,20 +272,15 @@ export default function SceneRunPanel({
             />
             Resume by itself after a reload
           </label>
-          <label
-            className="flex items-center gap-1"
-            title="The server renders it: close the page and come back to the takes. Its checks run there too — the outfit, face and marks (repaired when one is missing), Face finish and Auto-review — and an episode run's clips (Animate)."
+          <span
+            className="type-caption text-[var(--text-muted)]"
+            data-testid="scene-run-where"
+            title="Its checks run on every take there — the outfit, face and marks (repaired when one is missing), Face finish and Auto-review — and an episode run's clips (Animate)."
           >
-            <input
-              type="checkbox"
-              checked={run.onServer === true}
-              // A tiered run renders on the server.
-              disabled={disabled || run.state === 'running' || Boolean(run.tier)}
-              data-testid="scene-run-on-server"
-              onChange={event => set({ onServer: event.target.checked || undefined })}
-            />
-            Render on the server (the page can be closed)
-          </label>
+            {run.onServer
+              ? 'Renders on the server: the page can be closed.'
+              : 'Renders on this page (a run from before every run went to the server): keep it open.'}
+          </span>
         </div>
         <fieldset
           className="flex flex-wrap items-center gap-3 text-sm"
