@@ -1379,6 +1379,68 @@ test('Edit a scene in place: its shots stay, a changed line is flagged, Rewrite 
     .toMatch(/Nora slams the door behind her\.[\s\S]*EXT\. BEACH - EVENING\n\nShe walks by the sea\./);
 });
 
+// The table read (Script brief item 4): the script as sound on Script — the heading on a card, the
+// lines read by the voice engine (a stand-in voice for a part with none, said so), from any scene,
+// the time so far; without the engine the read goes on as text. The animatic with the lines read
+// opens Cut (from=script&readLines=1) once shots are planned.
+test('Table read: plays the script from any scene, stand-in voices said, text without the engine', async ({ page }) => {
+  const source = 'INT. CAFE - DAY\n\nNora opens the door.\n\nNORA\nAnyone here?\n\nEXT. BEACH - EVENING\n\nShe walks by the sea.\n\nNORA\nQuiet out here.\n\nFISHERMAN\nAlways is.\n';
+  const lineShot = { id: 'int-cafe-day~1', sceneId: 'int-cafe-day', purpose: 'dialogue', framing: 'waist', who: ['NORA'], line: 'Anyone here?', speaker: 'NORA', seconds: 2 };
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: CAST },
+    characters: cast,
+    tools: {
+      scene: {
+        ...sceneWithTakes(),
+        scripts: [{ id: 'script-table', castId: CAST, name: 'The Cafe', source, shots: [lineShot], castMap: { NORA: CAST }, createdAt: 1, updatedAt: 1 }],
+      },
+    },
+  });
+  // A short silent WAV stands in for the voice engine's read line.
+  const samples = 2400;
+  const wav = Buffer.alloc(44 + samples * 2);
+  wav.write('RIFF', 0); wav.writeUInt32LE(36 + samples * 2, 4); wav.write('WAVE', 8); wav.write('fmt ', 12);
+  wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(8000, 24);
+  wav.writeUInt32LE(16000, 28); wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(samples * 2, 40);
+  const asked: Array<Record<string, unknown>> = [];
+  let engine = true;
+  await page.route('**/api/film/narration', async route => {
+    asked.push(route.request().postDataJSON() as Record<string, unknown>);
+    if (!engine) return route.fulfill({ status: 502, json: { error: 'The voice engine is not running.' } });
+    await route.fulfill({ json: { url: '/e2e-table-read.wav', seconds: 0.3 } });
+  });
+  await page.route('**/e2e-table-read.wav', route => route.fulfill({ body: wav, contentType: 'audio/wav' }));
+  await gotoStable(page, `/script?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  await page.getByTestId('script-open-script-table').click({ timeout: 60_000 });
+  await expect(page.getByTestId('script-animatic-read')).toHaveAttribute('href', '/cut?from=script&script=script-table&readLines=1');
+  const read = page.getByTestId('table-read');
+  await read.locator('summary').click();
+  // From the beach: its heading on the card, the time so far is the cafe's.
+  await page.getByTestId('table-read-from').selectOption('1');
+  await expect(page.getByTestId('table-read-card')).toContainText('EXT. BEACH - EVENING');
+  await expect(page.getByTestId('table-read-time')).not.toHaveText(/^0:00 \//);
+  await page.getByTestId('table-read-play').click();
+  // The fisherman is in no Cast: a stand-in, said so; read by the voice engine only.
+  await expect(page.getByTestId('table-read-speaker')).toHaveText('Fisherman', { timeout: 20_000 });
+  await expect(page.getByTestId('table-read-card')).toContainText('stand-in voice');
+  await expect(read).toContainText('A stand-in voice reads');
+  expect(asked.length).toBeGreaterThan(0);
+  expect(asked.every(body => body.engineOnly === true && body.line)).toBe(true);
+  expect(asked.some(body => body.line === 'Quiet out here.')).toBe(true);
+  // At the end: Play again.
+  await expect(page.getByTestId('table-read-play')).toHaveText('Play', { timeout: 20_000 });
+
+  // Without the voice engine: the read goes on as text, and says why.
+  engine = false;
+  await page.getByTestId('table-read-from').selectOption('0');
+  await page.getByTestId('table-read-play').click();
+  await expect(page.getByTestId('table-read-silent')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId('table-read-speaker')).toHaveText('Scene Cast', { timeout: 20_000 });
+  await page.getByTestId('table-read-stop').click();
+  await expect(page.getByTestId('table-read-card')).toContainText('INT. CAFE - DAY');
+});
+
 test('Draft with the LLM: its shots are planned, and a failure says why', async ({ page }) => {
   const source = 'INT. KITCHEN - MORNING\n\nShe pours coffee.\n\nNORA\nCoffee first.\n';
   await seedSettingsCacheOnNextLoad(page, {

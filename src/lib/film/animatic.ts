@@ -6,6 +6,37 @@
  */
 import type { StoryboardRow } from '../day/storyboard';
 import type { KeyedShot } from './cut-plan';
+import type { PlannedShot } from '../day/script-shots';
+
+/** Who says a card's line (Read the lines): the lead, or a Cast member — else the cue's name. */
+export type AnimaticSpeaker = { lead: true } | { lead: false; name: string };
+
+/** "MR. HANCOCK" → "Mr. Hancock": a cue read as a name. */
+function cueName(cue: string): string {
+  return cue
+    .toLowerCase()
+    .replace(
+      /(^|[\s'’-])(\p{L})/gu,
+      (_, before: string, letter: string) => before + letter.toUpperCase()
+    )
+    .trim();
+}
+
+/**
+ * A card's line, carried as a still's is (film/still-lines.ts): the lead's as `stillLine`, anyone
+ * else's as `Name says: “…”` in its caption (never drawn — the card is captionless). With Read the
+ * lines, an unfinished script plays as a table read: every line said, each card held for it.
+ */
+function cardLine(
+  shot: PlannedShot,
+  say: ((shot: PlannedShot) => AnimaticSpeaker | null) | undefined
+): Pick<KeyedShot, 'stillLine' | 'caption'> {
+  const line = shot.line?.replace(/\s+/g, ' ').trim();
+  if (!line || !shot.speaker?.trim()) return {};
+  const who = say?.(shot) ?? { lead: false as const, name: cueName(shot.speaker) };
+  if (who.lead) return { stillLine: line };
+  return { caption: `${who.name} says: “${line.replace(/[“”"]/g, "'")}”` };
+}
 
 /**
  * A planned shot's key in Cut: its id with `~` as `.` — Cut reads a key ending in `~<n>` as a copy
@@ -22,6 +53,8 @@ export function animaticShots(input: {
   keptBySceneId: ReadonlyMap<string, KeyedShot>;
   /** A card's picture (Cut draws its text cards in the cut's size). */
   card: (text: { text: string; sub: string }) => string;
+  /** Who says a shot's line (the script's Who's who); unset or null: the cue's name. */
+  say?: (shot: PlannedShot) => AnimaticSpeaker | null;
 }): KeyedShot[] {
   return input.rows.flatMap(row =>
     row.cards.map((card): KeyedShot => {
@@ -53,6 +86,7 @@ export function animaticShots(input: {
         holdSec: seconds,
         holdFixed: true,
         captionless: true,
+        ...cardLine(card.shot, input.say),
       };
     })
   );

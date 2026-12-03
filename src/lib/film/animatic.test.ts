@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { StoryboardRow } from '../day/storyboard';
 import { animaticShots } from './animatic';
+import { stillLineOf } from './still-lines';
 import { ANIMATIC_SOURCE, activeCutSources, cutRoomSourceShots, toggledCutSources } from './cut-room';
 
 const card = (id: string, seconds: number, sceneId?: string) => ({
@@ -44,6 +45,44 @@ describe('the animatic (M9 T4)', () => {
     );
     assert.deepEqual(drawn, ['~3 · Action · Medium (waist up): beat s~3', '~4 · Action · Medium (waist up): beat s~4']);
     assert.equal(shots[0]!.title, '~1 CAFE');
+  });
+
+  it('a table read: an unfinished shot’s card says its line, in its speaker’s voice', () => {
+    const line = (id: string, speaker: string, text: string) => ({
+      ...card(id, 2),
+      shot: { ...card(id, 2).shot, purpose: 'dialogue' as const, who: [speaker], speaker, line: text },
+    });
+    const talking: StoryboardRow[] = [
+      {
+        scene: rows[0]!.scene,
+        cards: [
+          line('t~1', 'MARA', 'Three years.'),
+          line('t~2', 'JONAH', 'I said “sorry”, didn’t I?'),
+          line('t~3', 'MR. HANCOCK', 'Am I early?'),
+          card('t~4', 2),
+        ],
+      },
+    ];
+    // Who's who: Mara is the lead, Jonah a Cast member by another name; Hancock not cast.
+    const shots = animaticShots({
+      rows: talking,
+      keptBySceneId: new Map(),
+      card: text => `card:${text.text}`,
+      say: shot =>
+        shot.speaker === 'MARA' ? { lead: true } : shot.speaker === 'JONAH' ? { lead: false, name: 'Jonah Reyes' } : null,
+    });
+    assert.deepEqual(
+      shots.map(shot => stillLineOf(shot)),
+      [
+        { text: 'Three years.', speaker: { lead: true } },
+        { text: "I said 'sorry', didn’t I?", speaker: { lead: false, name: 'Jonah Reyes' } },
+        // Not in the Cast: the cue as a name (its voice by its own seed).
+        { text: 'Am I early?', speaker: { lead: false, name: 'Hancock' } },
+        null,
+      ]
+    );
+    // The caption only carries the line: a card is never captioned on screen.
+    assert.ok(shots.every(shot => shot.captionless));
   });
 
   it('is a Cut source only when picked, and on its own', () => {

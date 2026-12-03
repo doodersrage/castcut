@@ -3,6 +3,9 @@
 import ScriptBiblePanel from '@/components/day-planner/ScriptBiblePanel';
 import { setScriptBiblePatch, setScriptReadNotesPatch } from '@/lib/day/scene-scripts';
 import ScriptReadPanel from '@/components/day-planner/ScriptReadPanel';
+import TableReadPanel from '@/components/day-planner/TableReadPanel';
+import { tableReadVoices } from '@/lib/day/table-read';
+import { castVoiceIsBase, castVoiceOf } from '@/lib/cast/voice';
 import ScriptSceneEditor from '@/components/day-planner/ScriptSceneEditor';
 import { editedScript, sceneSource, withSceneSource } from '@/lib/day/script-edit';
 import { parseScript } from '@/lib/script/parse';
@@ -41,6 +44,7 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
     prepareRun,
     llmBody,
     castName,
+    castId,
     readAfterKeep,
     setReadAfterKeep,
     locations,
@@ -71,6 +75,9 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
     fixNote,
     prepare,
   } = s;
+  // The lead's sex: a part not in the Cast reads in the other one (the table read).
+  const leadSexRaw = cast.find(member => member.id === castId)?.sex;
+  const leadSex = leadSexRaw === 'woman' || leadSexRaw === 'man' ? leadSexRaw : undefined;
   return (
     <>
       {open && openParsed ? (
@@ -105,6 +112,18 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
                 data-testid="script-animatic"
               >
                 Cut it as an animatic →
+              </ButtonLink>
+            ) : null}
+            {/* The animatic with Read the lines (Script brief item 4): the table read as a film — each
+                planned shot's line said over its card or kept take. */}
+            {open.shots?.length ? (
+              <ButtonLink
+                size="sm"
+                variant="ghost"
+                href={`/cut?from=script&script=${encodeURIComponent(open.id)}&readLines=1`}
+                data-testid="script-animatic-read"
+              >
+                Animatic with the lines read →
               </ButtonLink>
             ) : null}
             {prepareRun ? (
@@ -166,6 +185,27 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
               if (patch) update(patch);
             }}
           />
+          {/* The table read (Script brief item 4): the script as sound, here — kept voices, stand-ins. */}
+          {openParsed?.scenes.length ? (
+            <TableReadPanel
+              key={`read-${open.id}`}
+              parsed={openParsed}
+              voices={tableReadVoices({
+                speakers: openParsed.scenes.flatMap(scene => scene.speakers),
+                castMap: open.castMap,
+                cast: cast.map(member => ({
+                  ...member,
+                  voice: (() => {
+                    const voice = castVoiceOf(member.id);
+                    return voice
+                      ? { sample: voice.sample, ...(castVoiceIsBase(voice) ? { base: true } : {}) }
+                      : null;
+                  })(),
+                })),
+                ...(leadSex ? { leadSex } : {}),
+              })}
+            />
+          ) : null}
           {/* The read of the whole script (Script brief item 2): running time, an editor's notes. */}
           {openParsed ? (
             <ScriptReadPanel
