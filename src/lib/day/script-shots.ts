@@ -60,6 +60,12 @@ export type PlannedShot = {
   madeSceneId?: string;
   /** How much it matters (ROADMAP §6.3): unset = not said. */
   priority?: ShotPriority;
+  /**
+   * Planned by "Cover this moment" on Short (2026-12-03): a close or a reaction added to the
+   * moment's own shot. Kept when the moment's shots are planned again from a board edit (they
+   * are no line's and no action paragraph's, so the plan from its text wouldn't carry them).
+   */
+  cover?: boolean;
 };
 
 export type ShotPriority = 'must' | 'nice';
@@ -172,6 +178,11 @@ export function offscreenOnlySpeakers(scene: ScriptScene): Set<string> {
  */
 function presentSpeakers(scene: ScriptScene, heardOnly: ReadonlySet<string>): string[] {
   return scene.speakers.map(speakerKey).filter(name => !heardOnly.has(name) && !isTagOnlyCue(name));
+}
+
+/** Who is seen in the scene (its speakers but voices only heard), keys as speakerKey gives them. */
+export function sceneSeenSpeakers(scene: ScriptScene): string[] {
+  return presentSpeakers(scene, offscreenOnlySpeakers(scene));
 }
 
 /** Who hears a line heard, not seen: the one who spoke last, or next, or anyone else here. */
@@ -319,6 +330,7 @@ export function normalizePlannedShots(value: unknown): PlannedShot[] | undefined
       ...(madeSceneId ? { madeSceneId } : {}),
       ...(shot.priority === 'must' || shot.priority === 'nice' ? { priority: shot.priority } : {}),
       ...(shot.offscreen === true ? { offscreen: true } : {}),
+      ...(shot.cover === true ? { cover: true } : {}),
     });
     if (out.length >= SHOTS_PER_SCRIPT) break;
   }

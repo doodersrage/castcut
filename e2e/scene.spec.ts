@@ -6093,6 +6093,95 @@ test("a Scene sent to a short's moment reaches its script without opening Short"
   await expect.poll(linkPrint, { timeout: 10_000 }).toBe(true);
 });
 
+// Item 5 of the Short brief (2026-12-03): Cover this moment plans a one-shot moment as its wide
+// (the card's own shot and Scene) and a close on her; the card shows its shots inside.
+test('Cover this moment: a one-shot moment gets its wide and a close, shown on its card', async ({ page }) => {
+  const board = {
+    stillsCharacterId: CAST,
+    dayMood: 'everyday',
+    slots: [
+      { id: 'morning', label: 'Morning', location: 'small kitchen', sceneHints: 'making coffee' },
+      { id: 'night', label: 'Night', location: 'bedroom', sceneHints: 'reading in bed' },
+    ],
+    dayLength: 2,
+  } as DayToolCache;
+  const moment = (id: string, slotId: string, sceneId: string, location: string, beat: string) => ({
+    id,
+    castId: CAST,
+    name: location,
+    slot: { id: slotId, label: slotId, location, sceneHints: beat },
+    dayMood: 'everyday',
+    takes: [],
+    fromDaySlot: slotId,
+    fromScript: { scriptId: 'short-cover', sceneId, shotId: `${sceneId}-moment` },
+    createdAt: 1,
+    updatedAt: 1,
+  });
+  await seedSettingsCacheOnNextLoad(
+    page,
+    {
+      shared: { activeCharacterId: CAST },
+      characters: cast,
+      tools: {
+        day: {
+          ...board,
+          shortLink: { castId: CAST, scriptId: 'short-cover', fingerprint: dayShortFingerprint(board), syncedAt: 1 },
+          shortLinkedFor: [CAST],
+        },
+        scene: {
+          isolateSubject: false,
+          scenes: [
+            moment('cover-morning', 'morning', 'int-small-kitchen-morning', 'small kitchen', 'making coffee'),
+            moment('cover-night', 'night', 'int-bedroom-night', 'bedroom', 'reading in bed'),
+          ],
+          scripts: [
+            {
+              id: 'short-cover',
+              castId: CAST,
+              name: 'Cover',
+              source: 'INT. SMALL KITCHEN - MORNING\n\nmaking coffee\n\nINT. BEDROOM - NIGHT\n\nreading in bed\n',
+              castMap: { 'SCENE CAST': CAST },
+              shots: [
+                { id: 'int-small-kitchen-morning-moment', sceneId: 'int-small-kitchen-morning', purpose: 'action', framing: 'knees', who: [], seconds: 3, madeSceneId: 'cover-morning' },
+                { id: 'int-bedroom-night-moment', sceneId: 'int-bedroom-night', purpose: 'action', framing: 'knees', who: [], seconds: 3, madeSceneId: 'cover-night' },
+              ],
+              createdAt: 1,
+              updatedAt: 1,
+            },
+          ],
+        },
+      },
+    },
+    { once: true }
+  );
+  await openScriptPage(page);
+  await expect(page.getByTestId('script-open-short-cover')).toBeVisible({ timeout: 60_000 });
+  await gotoStable(page, `/day?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  const cover = page.getByTestId('short-cover-morning');
+  await expect(cover).toBeVisible({ timeout: 30_000 });
+  await cover.click();
+  // The card shows the moment's shots now; the night is still one shot, still offered.
+  await expect(page.getByTestId('short-moment-scene-morning')).toContainText('2 shots', { timeout: 15_000 });
+  await expect(page.getByTestId('short-cover-morning')).toHaveCount(0);
+  await expect(page.getByTestId('short-cover-night')).toBeVisible();
+  const shots = async () => {
+    const scene = JSON.parse((await storedSceneTool(page)) || '{}') as {
+      scripts?: Array<{ id: string; shots?: Array<{ id: string; sceneId: string; framing: string; cover?: boolean; madeSceneId?: string }> }>;
+    };
+    const own = (scene.scripts?.find(entry => entry.id === 'short-cover')?.shots ?? []).filter(
+      shot => shot.sceneId === 'int-small-kitchen-morning'
+    );
+    return own.map(shot => `${shot.framing}|${shot.cover ? 'cover' : ''}|${shot.madeSceneId ?? ''}`).join(',');
+  };
+  // The wide is the card's shot (its Scene kept); the close is new, to be made by Render the short.
+  await expect.poll(shots, { timeout: 15_000 }).toBe('full||cover-morning,head|cover|');
+  // After a reload too (the board edits that follow keep them: short-cover.test.ts).
+  await page.reload();
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('short-moment-scene-morning')).toContainText('2 shots', { timeout: 30_000 });
+});
+
 /** The stored Short board (tools.day), as the settings store keeps it. */
 async function storedDayTool(page: Page): Promise<string> {
   return page

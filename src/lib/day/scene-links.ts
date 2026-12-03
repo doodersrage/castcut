@@ -4,6 +4,8 @@
  * on the other side is not mounted, so these write its settings directly; it reads them when it
  * opens. The rules are day/scenes.ts.
  */
+import { parseScript } from '../script/parse';
+import { coverMomentShots } from './short-scene-edit';
 import { loadToolSettings, saveToolSettings } from '../settings/cache';
 import { DEFAULT_SCENE_TOOL_CACHE, type DayToolCache } from '../play/settings';
 import {
@@ -276,6 +278,39 @@ export function saveDayAsShort(input: {
       syncedAt: script.updatedAt,
     },
   };
+}
+
+/**
+ * "Cover this moment" on a Short card (item 5 of the Short brief, 2026-12-03): the moment's
+ * scene planned as two or three shots (coverMomentShots) in its script. Its Scenes are made when
+ * the short is rendered (shortShotScenes), as any whole scene's. An error to say, or null.
+ */
+export function coverShortMoment(input: {
+  scriptId: string;
+  sceneId: string;
+  leadSpeakers: readonly string[];
+}): string | null {
+  const store = loadSceneScriptStore();
+  const script = store.scripts.find(entry => entry.id === input.scriptId);
+  if (!script) return 'Its script is gone.';
+  const scene = parseScript(script.source).scenes.find(entry => entry.id === input.sceneId);
+  if (!scene) return 'Its scene is gone from the script.';
+  const covered = coverMomentShots(scene, script.shots ?? [], input.leadSpeakers);
+  if (!covered) return 'This moment has its shots already.';
+  const shots = [...(script.shots ?? []).filter(shot => shot.sceneId !== scene.id), ...covered];
+  // In the script's order: this scene's shots where its first one was.
+  const at = (script.shots ?? []).findIndex(shot => shot.sceneId === scene.id);
+  const ordered =
+    at < 0
+      ? shots
+      : [
+          ...(script.shots ?? []).slice(0, at).filter(shot => shot.sceneId !== scene.id),
+          ...covered,
+          ...(script.shots ?? []).slice(at).filter(shot => shot.sceneId !== scene.id),
+        ];
+  const patch = setScriptShotsPatch(scriptsCacheOf(store), script.id, ordered);
+  if (patch) applySceneScriptsPatch(patch);
+  return null;
 }
 
 /**

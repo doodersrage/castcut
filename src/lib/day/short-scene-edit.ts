@@ -7,7 +7,7 @@
  */
 
 import type { ScriptElement, ScriptScene } from '../script/parse';
-import { draftShots, type PlannedShot } from './script-shots';
+import { draftShots, sceneSeenSpeakers, type PlannedShot } from './script-shots';
 
 /** What the card says now, and the line it said before (to find it in the scene). */
 export type MomentSceneEdit = {
@@ -171,11 +171,82 @@ export function replannedMomentShots(
     ...before.map(shot => shot.id),
   ]);
   let n = drafted.length;
-  return planned.map((shot, index) => {
+  const replanned = planned.map((shot, index) => {
     if (carried.has(index)) return shot;
     let id = shot.id;
     while (taken.has(id)) id = `${scene.id}~${++n}`;
     taken.add(id);
     return id === shot.id ? shot : { ...shot, id };
   });
+  // Cover this moment's close and reaction (no line's, no action's): carried as they were, on
+  // whoever of theirs is still seen here — a reaction on someone gone from the scene goes.
+  const seen = new Set(sceneSeenSpeakers(scene));
+  const covered = unused.filter(
+    shot => shot.cover && (shot.purpose !== 'reaction' || shot.who.some(name => seen.has(name)))
+  );
+  return [...replanned, ...covered.map(shot => ({ ...shot, sceneId: scene.id }))];
+}
+
+/**
+ * "Cover this moment" (Short, item 5 of the Short brief, 2026-12-03): a moment that is one shot
+ * gets its coverage — its shots as its text plans them (the wide, the lead's line), the moment's
+ * own Scene kept on the first (so the card keeps its takes), then a close on the lead and a
+ * reaction on whoever else is seen in it, each marked `cover` so a later board edit keeps them.
+ * Shots it has already (a close on her, that reaction) aren't added twice. Null when there is
+ * nothing to add. Pure.
+ */
+export function coverMomentShots(
+  scene: ScriptScene,
+  shots: readonly PlannedShot[],
+  leadSpeakers: readonly string[]
+): PlannedShot[] | null {
+  const own = shots.filter(shot => shot.sceneId === scene.id);
+  if (!own.length) return null;
+  const leads = new Set(leadSpeakers.map(name => name.toUpperCase()));
+  const seen = sceneSeenSpeakers(scene);
+  const lead = seen.find(name => leads.has(name)) ?? [...leads][0] ?? '';
+  const other = seen.find(name => !leads.has(name));
+  // As a later board edit would plan it (replannedMomentShots): the plan stays as it is then.
+  const planned = replannedMomentShots(own, scene);
+  const anchor = own.find(shot => shot.madeSceneId);
+  if (anchor && planned.length && !planned.some(shot => shot.madeSceneId === anchor.madeSceneId)) {
+    planned[0] = { ...planned[0]!, id: anchor.id, madeSceneId: anchor.madeSceneId };
+  }
+  const taken = new Set([...shots.map(shot => shot.id), ...planned.map(shot => shot.id)]);
+  let n = planned.length;
+  const nextId = () => {
+    let id = `${scene.id}~c${++n}`;
+    while (taken.has(id)) id = `${scene.id}~c${++n}`;
+    taken.add(id);
+    return id;
+  };
+  const has = (match: (shot: PlannedShot) => boolean) => planned.some(match);
+  const added: PlannedShot[] = [];
+  const action = planned.find(shot => shot.action)?.action;
+  if (
+    lead &&
+    !has(shot => shot.framing === 'head' && shot.who.length === 1 && shot.who[0] === lead)
+  )
+    added.push({
+      id: nextId(),
+      sceneId: scene.id,
+      purpose: 'action',
+      framing: 'head',
+      who: [lead],
+      ...(action ? { action } : {}),
+      seconds: 2,
+      cover: true,
+    });
+  if (other && !has(shot => shot.purpose === 'reaction' && shot.who.includes(other)))
+    added.push({
+      id: nextId(),
+      sceneId: scene.id,
+      purpose: 'reaction',
+      framing: 'head',
+      who: [other],
+      seconds: 2,
+      cover: true,
+    });
+  if (!added.length && planned.length <= own.length) return null;
+  return [...planned, ...added];
 }

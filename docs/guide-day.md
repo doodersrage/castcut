@@ -122,6 +122,13 @@ silly / raunchy.
     it ended, as many scenes, the same mood — on Scene's writer. It won't
     start over a run already listed, going or paused on Scene: finish or cancel that one first.
 
+!!! tip "Cover a moment"
+    A moment is one shot until you cover it. **Cover this moment** under a card plans it as two or
+    three: its wide (the card's own shot, with its takes), a close on her, and a reaction on
+    whoever else speaks in it (once **Write it** has given them lines). The card then shows its
+    shots; **Render the short** makes each one, and **Cut this short →** cuts them in order. A
+    board edit afterwards keeps them. A partner with no line of their own gets no reaction yet.
+
 !!! tip "One event instead of a whole day"
     Switch the idea row to **One event** and write one line — *a dinner date at a candlelit
     trattoria*. Every slot becomes the next moment of that event, and the clips run straight
