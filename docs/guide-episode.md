@@ -39,7 +39,9 @@ say in each.
    Cast is listed: **Make … Cast** casts them from their lines and renders their plate, one at a
    time, so their shots show them instead of the lead.
 3. **Plan the shots.** Under each scene, **Draft with the LLM** (or **Draft shots**, by the rules).
-   Change, split, merge or reorder what you want; the **Storyboard** shows the lot.
+   Change, split, merge or reorder what you want; the **Storyboard** shows the lot. **What it will
+   cost** says how long the render takes, scene by scene; **Fit to a time budget** proposes the
+   nice-to-have shots to leave out to fit a night.
 4. **Prepare the run.** **Prepare a run…** makes every planned shot a Shot and lists the run.
    Under the limits, **Episode**: **Keep the best take by its checks**, **Redo a failing take**
    (once is a good start), and **Animate** if you want clips. **Start the run** — and keep the

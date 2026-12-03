@@ -1441,6 +1441,57 @@ test('Table read: plays the script from any scene, stand-in voices said, text wi
   await expect(page.getByTestId('table-read-card')).toContainText('INT. CAFE - DAY');
 });
 
+// What a script will cost (Script brief item 5): a covered scene's master and its cuts marked in
+// the shot list, a time per scene, and Fit to a time budget — nice-to-have shots proposed and left
+// out on accept (never a must-have or the master); Undo puts them back.
+test('Script cost: masters marked, a time per scene, Fit to a time budget leaves out nice-to-haves', async ({ page }) => {
+  const source = 'INT. CAFE - DAY\n\nNora opens the door.\n\nNORA\nAnyone here?\n\nEXT. BEACH - EVENING\n\nShe walks by the sea.\n';
+  const s = (id: string, sceneId: string, extra: Record<string, unknown> = {}) => ({ id, sceneId, purpose: 'action', framing: 'waist', who: [], seconds: 3, ...extra });
+  const shots = [
+    s('int-cafe-day~1', 'int-cafe-day', { framing: 'full' }),
+    s('int-cafe-day~2', 'int-cafe-day', { cover: true, framing: 'head', priority: 'nice', action: 'Her hand on the door.' }),
+    s('int-cafe-day~3', 'int-cafe-day', { cover: true, purpose: 'reaction', priority: 'must' }),
+    s('ext-beach-evening~1', 'ext-beach-evening', { framing: 'full' }),
+    s('ext-beach-evening~2', 'ext-beach-evening', { priority: 'nice', action: 'Gulls overhead.' }),
+  ];
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: CAST },
+    characters: cast,
+    tools: {
+      scene: {
+        ...sceneWithTakes(),
+        scripts: [{ id: 'script-cost', castId: CAST, name: 'The Cafe', source, shots, createdAt: 1, updatedAt: 1 }],
+      },
+    },
+  });
+  await gotoStable(page, `/script?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  await page.getByTestId('script-open-script-cost').click({ timeout: 60_000 });
+  // The covered scene's master and the shots cut from it, in its shot list.
+  await page.getByTestId('script-scene-int-cafe-day').locator('summary').click();
+  await expect(page.getByTestId('script-shot-master-int-cafe-day~1')).toHaveText('Master');
+  await expect(page.getByTestId('script-shot-master-int-cafe-day~2')).toHaveText('Cut from the master');
+  await expect(page.getByTestId('script-shot-master-int-cafe-day~3')).toHaveAttribute('data-mark', 'cut');
+  const cost = page.getByTestId('script-cost');
+  await cost.locator('summary').click();
+  await expect(page.getByTestId('script-cost-scene-0')).toContainText('1 still · 2 cut from its master');
+  await expect(page.getByTestId('script-cost-scene-1')).toContainText('2 stills');
+  await page.getByTestId('script-cost-animate').selectOption('all');
+  await expect(page.getByTestId('script-cost-scene-1')).toContainText('2 clips');
+  // A budget it can only meet by leaving out both nice-to-haves.
+  await page.getByTestId('script-cost-budget').fill('1');
+  await page.getByTestId('script-cost-fit').click();
+  await expect(page.getByTestId('script-cost-drop')).toHaveCount(2);
+  await expect(page.getByTestId('script-cost-proposal')).toContainText('Gulls overhead.');
+  await expect(page.getByTestId('script-cost-proposal')).toContainText('over the budget even so');
+  await page.getByTestId('script-cost-accept').click();
+  await expect(page.getByTestId('script-reimport-done')).toContainText('2 nice-to-have shots left out.');
+  await expect(page.locator('[data-testid^="script-shot-int-cafe-day~"]')).toHaveCount(2);
+  await expect(page.getByTestId('script-shot-int-cafe-day~3')).toBeVisible();
+  await page.getByTestId('script-reimport-undo').click();
+  await expect(page.locator('[data-testid^="script-shot-int-cafe-day~"]')).toHaveCount(3);
+});
+
 test('Draft with the LLM: its shots are planned, and a failure says why', async ({ page }) => {
   const source = 'INT. KITCHEN - MORNING\n\nShe pours coffee.\n\nNORA\nCoffee first.\n';
   await seedSettingsCacheOnNextLoad(page, {

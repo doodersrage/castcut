@@ -54,6 +54,7 @@ export default function SceneScriptShots({
   shots,
   scenes,
   onShots,
+  masterMark,
   onMake,
   onOpenScene,
   coverage,
@@ -75,6 +76,8 @@ export default function SceneScriptShots({
   /** The Cast's Scenes, to show what each shot became. */
   scenes: readonly SavedScene[];
   onShots: (next: PlannedShot[]) => void;
+  /** A covered scene's master, or a shot cut from it (scene-cost.ts scriptMasterMarks). */
+  masterMark?: (shotId: string) => 'master' | 'cut' | undefined;
   onMake: (shot: PlannedShot, shotIndex: number) => void;
   onOpenScene: (sceneId: string) => void;
   /** "5 planned · 3 made · 1 kept · 1 in the Cut" (S5). */
@@ -239,6 +242,15 @@ export default function SceneScriptShots({
                 <span className="w-10 font-mono text-xs font-medium">
                   {shotLabel(number, index)}
                 </span>
+                {masterMark?.(shot.id) ? (
+                  <span
+                    className="ui-chip type-caption"
+                    data-testid={`script-shot-master-${shot.id}`}
+                    data-mark={masterMark(shot.id)}
+                  >
+                    {masterMark(shot.id) === 'master' ? 'Master' : 'Cut from the master'}
+                  </span>
+                ) : null}
                 <select
                   aria-label={`Shot ${shotLabel(number, index)} purpose`}
                   className={FIELD}
