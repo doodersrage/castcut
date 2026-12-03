@@ -1,5 +1,7 @@
 'use client';
 
+import ShotNeighboursStrip from '@/components/day-planner/ShotNeighboursStrip';
+import { shotNeighbours, shotScriptOrder } from '@/lib/day/shot-neighbours';
 import { CastMoodBoardMenu } from '@/components/character/CastMoodBoard';
 import { useLocations } from '@/components/location/useLocations';
 import { SceneRunPart } from '@/components/day-planner/SceneScriptAndRun';
@@ -142,6 +144,16 @@ export default function SceneToolSections({ vm, page, runner }: Props) {
   // A moment's chosen time (from Short) shows until it's changed here.
   const timeOfDay = slotDayPart(slot);
   const scenesInOrder = [...castScenes].sort((a, b) => a.createdAt - b.createdAt);
+  // A shot of a script or a short: the shots either side, in the script's order (Cut's); [ and ]
+  // step through that order. A loose shot steps through the Cast's in the order they were made.
+  const neighbours = useMemo(
+    () => shotNeighbours(active ?? undefined, castScenes, scripts),
+    [active, castScenes, scripts]
+  );
+  const stepOrder = useMemo(
+    () => shotScriptOrder(active ?? undefined, castScenes, scripts) ?? scenesInOrder,
+    [active, castScenes, scripts, scenesInOrder]
+  );
   // Keys (not while typing, nor over a dialog): ← → the take before / after onto the card, K keeps
   // it, X rejects it, N another take, [ ] the scene before / after.
   const { showTake, keepTake, reviewTake, noteTake, still: cardStill } = page;
@@ -159,8 +171,8 @@ export default function SceneToolSections({ vm, page, runner }: Props) {
         return;
       }
       if (event.key === '[' || event.key === ']') {
-        const at = scenesInOrder.findIndex(entry => entry.id === active?.id);
-        const next = scenesInOrder[at + (event.key === '[' ? -1 : 1)];
+        const at = stepOrder.findIndex(entry => entry.id === active?.id);
+        const next = stepOrder[at + (event.key === '[' ? -1 : 1)];
         if (next) {
           event.preventDefault();
           openScene(next.id);
@@ -218,7 +230,7 @@ export default function SceneToolSections({ vm, page, runner }: Props) {
     queueBlocked,
     queueSlot,
     reviewTake,
-    scenesInOrder,
+    stepOrder,
     showTake,
     slot,
   ]);
@@ -557,6 +569,7 @@ export default function SceneToolSections({ vm, page, runner }: Props) {
                     }
                     poseGuidePreviews={vm.poseGuidePreviews}
                   />
+                  <ShotNeighboursStrip neighbours={neighbours} onOpen={openScene} />
                   {renderOffline ? (
                     <p className="type-caption mb-2 text-[var(--tint-warning-text,var(--accent-text))]">
                       ComfyUI is offline — Queue waits until it’s back.

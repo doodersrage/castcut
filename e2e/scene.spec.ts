@@ -6182,6 +6182,104 @@ test('Cover this moment: a one-shot moment gets its wide and a close, shown on i
   await expect(page.getByTestId('short-moment-scene-morning')).toContainText('2 shots', { timeout: 30_000 });
 });
 
+// Scene brief item 1 (2026-12-03): a shot of a script shows the kept stills of the shot before and
+// after; tapping one opens it, and [ ] step through the script's order. A loose shot shows none.
+for (const phone of [false, true]) {
+  test(`${phone ? 'phone' : 'desk'}: the shots either side of a script's shot, and [ ] in its order`, async ({ page }) => {
+    if (phone) await page.setViewportSize({ width: 390, height: 844 });
+    const thumb = '/wardrobe-thumbs/outfit-cropped-sage-slip-dress.webp';
+    const made = (id: string, name: string, sceneId: string, shotId: string, createdAt: number, kept: boolean) => ({
+      id,
+      castId: CAST,
+      name,
+      slot: { id: 'morning', label: 'Morning', location: 'kitchen', sceneHints: name },
+      dayMood: 'everyday',
+      takes: kept ? [{ id: `${id}-t`, promptId: `${id}-t`, imageUrl: thumb, at: 1 }] : [],
+      ...(kept ? { keptTakeId: `${id}-t` } : {}),
+      fromScript: { scriptId: 'nb-script', sceneId, shotId },
+      createdAt,
+      updatedAt: createdAt,
+    });
+    // Made out of order: the script's order (1A, 1B, 2A) decides, not when they were made.
+    const scenes = [
+      made('nb-2a', '2A Bar', 'int-bar-night', 'b1', 1, true),
+      made('nb-1b', '1B Kitchen close', 'int-kitchen-morning', 'k2', 2, false),
+      made('nb-1a', '1A Kitchen wide', 'int-kitchen-morning', 'k1', 3, true),
+      { ...made('nb-loose', 'Loose', '', '', 4, false), fromScript: undefined },
+    ];
+    await seedSettingsCacheOnNextLoad(
+      page,
+      {
+        shared: { activeCharacterId: CAST },
+        characters: cast,
+        tools: {
+          scene: {
+            isolateSubject: false,
+            activeSceneId: 'nb-1b',
+            slots: [scenes[1]!.slot],
+            scenes,
+            scripts: [
+              {
+                id: 'nb-script',
+                castId: CAST,
+                name: 'Neighbours',
+                source: 'INT. KITCHEN - MORNING\n\nShe pours coffee.\n\nINT. BAR - NIGHT\n\nShe waits.\n',
+                shots: [
+                  { id: 'k1', sceneId: 'int-kitchen-morning', purpose: 'establishing', framing: 'full', who: [], seconds: 3, madeSceneId: 'nb-1a' },
+                  { id: 'k2', sceneId: 'int-kitchen-morning', purpose: 'action', framing: 'head', who: [], seconds: 3, madeSceneId: 'nb-1b' },
+                  { id: 'b1', sceneId: 'int-bar-night', purpose: 'establishing', framing: 'full', who: [], seconds: 3, madeSceneId: 'nb-2a' },
+                ],
+                createdAt: 1,
+                updatedAt: 1,
+              },
+            ],
+          },
+        },
+      },
+      { once: true }
+    );
+    await gotoStable(page, `/scene?character=${CAST}`);
+    await dismissBlockingOverlays(page);
+    const strip = page.getByTestId('scene-neighbours').first();
+    await expect(strip).toBeVisible({ timeout: 60_000 });
+    await expect(strip.getByTestId('scene-neighbour-before')).toContainText('1A Kitchen wide');
+    await expect(strip.getByTestId('scene-neighbour-after')).toContainText('2A Bar');
+    await expect(strip.getByTestId('scene-neighbour-before').locator('img')).toHaveCount(1);
+    // Tapping the one after opens it: now the last shot, with 1B before it.
+    await strip.getByTestId('scene-neighbour-after').click();
+    await expect(page.getByTestId('scene-neighbours').first().getByTestId('scene-neighbour-before')).toContainText(
+      '1B Kitchen close',
+      { timeout: 15_000 }
+    );
+    await expect(page.getByTestId('scene-neighbours').first().getByTestId('scene-neighbour-after-none')).toBeVisible();
+    if (!phone) {
+      // [ steps back in the script's order (by when they were made it would go to 1A).
+      await page.locator('body').click({ position: { x: 5, y: 5 } });
+      await page.keyboard.press('[');
+      await expect(page.getByTestId('scene-neighbours').first().getByTestId('scene-neighbour-after')).toContainText(
+        '2A Bar',
+        { timeout: 15_000 }
+      );
+      await expect(page.getByTestId('scene-neighbours').first().getByTestId('scene-neighbour-before')).toContainText(
+        '1A Kitchen wide'
+      );
+    }
+  });
+}
+
+test('a loose shot (no script) shows no shots either side', async ({ page }) => {
+  const seeded = sceneWithTakes();
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: CAST },
+    characters: cast,
+    tools: { scene: seeded },
+  });
+  await gotoStable(page, `/scene?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('scene-takes').first()).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId('scene-neighbours')).toHaveCount(0);
+});
+
 // Screen direction (2026-12-03): a moment with someone else in it says which side she is on in its
 // two-shots (read from the first kept one) — and you can swap it, kept as set.
 test("a moment with someone else in it: her side in its two-shots, swapped by hand", async ({ page }) => {

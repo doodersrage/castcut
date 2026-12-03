@@ -1,6 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import ShotNeighboursStrip from '@/components/day-planner/ShotNeighboursStrip';
+import { shotNeighbours } from '@/lib/day/shot-neighbours';
+import { useSceneScripts } from '@/hooks/day-planner/useSceneScripts';
+import type { ScriptsCache } from '@/lib/day/scene-scripts';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode, useMemo } from 'react';
 import { PHONE_SCRIPTS_ANCHOR } from '@/lib/app/mobile-studio';
 import { useLocations } from '@/components/location/useLocations';
 import TaskRequirementsCard from '@/components/TaskRequirementsCardLazy';
@@ -190,6 +194,16 @@ export default function MobileSceneToolSections({ vm, page, runner }: Props) {
   // A moment's chosen time (from Short) shows until it's changed here.
   const timeOfDay = slotDayPart(slot);
   const scenesInOrder = [...castScenes].sort((a, b) => a.createdAt - b.createdAt);
+  // A shot of a script or a short: the shots either side above its card (Scene brief item 1).
+  const { scripts } = useSceneScripts({
+    mounted: vm.mounted,
+    toolSettings: toolSettings as ScriptsCache,
+    updateToolSettings: updateToolSettings as (patch: ScriptsCache) => void,
+  });
+  const neighbours = useMemo(
+    () => shotNeighbours(active ?? undefined, castScenes, scripts),
+    [active, castScenes, scripts]
+  );
   const picked = dayPickerMood(normalizeDayMood(dayMood));
   const moodLabel =
     dayThemeOf(dayMood)?.label ??
@@ -373,6 +387,7 @@ export default function MobileSceneToolSections({ vm, page, runner }: Props) {
           </section>
 
           <section className="space-y-2" data-testid="scene-takes">
+            <ShotNeighboursStrip neighbours={neighbours} onOpen={openScene} compact />
             <DayStatusStrip
               statusLine={`${active.name} · ${takeCount} take${takeCount === 1 ? '' : 's'}${kept ? ' · one kept' : ''}`}
               queueBlockReason={character && hasPlate ? queueBlockReason : null}
