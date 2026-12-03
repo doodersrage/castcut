@@ -418,7 +418,7 @@ describe('what a run says when it stops', () => {
   it('says done with its counts, or why it stopped — not a pause you clicked', () => {
     assert.deepEqual(runEndNotice('running', run({ outcomes: { a: 'landed', b: 'landed' }, flagged: { b: 'pose' } })), {
       done: true,
-      text: '“Overnight” is done — 2 Shots, 1 to check.',
+      text: '“Overnight” is done — 2 shots, 1 to check.',
     });
     assert.equal(runEndNotice('running', run({ state: 'paused', stopReason: 'A take failed.' }))?.text, '“Overnight” stopped: A take failed.');
     assert.equal(runEndNotice('running', run({ state: 'paused', log: [{ at: 1, event: 'paused', detail: 'by you' }] })), null);
@@ -426,7 +426,7 @@ describe('what a run says when it stops', () => {
     // A failed one is not done (2026-11-12).
     assert.equal(
       runEndNotice('running', run({ outcomes: { a: 'landed', b: 'failed' } }))?.text,
-      '“Overnight” is done — 1 of 2 Shots, 1 failed.'
+      '“Overnight” is done — 1 of 2 shots, 1 failed.'
     );
     assert.equal(runEndNotice(null, run({})), null);
   });

@@ -38,7 +38,7 @@ export default function ScriptStoryboard({
                   className="flex h-full w-full flex-col overflow-hidden rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-base)] text-left hover:border-[var(--accent-border)] focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]"
                   data-testid={`storyboard-card-${card.shot.id}`}
                   data-picture={card.picture ?? 'none'}
-                  title={card.sceneId ? 'Open its Shot' : 'Make it a Shot'}
+                  title={card.sceneId ? 'Open its shot' : 'Make it a shot'}
                   onClick={() => (card.sceneId ? onOpenScene(card.sceneId) : onMake(card))}
                 >
                   {card.pictureUrl ? (

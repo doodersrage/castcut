@@ -109,7 +109,7 @@ export default function CutAddScenes({
           data-testid="cut-added-scene"
         >
           <span className="type-caption">
-            From “{entry.scriptName}”: {entry.headings.join(', ') || 'its Shots are gone'}
+            From “{entry.scriptName}”: {entry.headings.join(', ') || 'its shots are gone'}
             <span className="text-[var(--text-muted)]">
               {' '}
               · {entry.shots} shot{entry.shots === 1 ? '' : 's'}

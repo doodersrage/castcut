@@ -1985,7 +1985,7 @@ test('a new version of a script is reviewed, and a removed scene keeps its made 
   );
   const office = page.getByTestId('script-reimport-row-int-office-day');
   await expect(office).toHaveAttribute('data-status', 'removed');
-  await expect(office).toContainText('1 shot made into Shots stay');
+  await expect(office).toContainText('1 shot made stays');
   // Drop the office's planned shot; the made one stays whatever.
   await page.getByTestId('script-reimport-drop-int-office-day').check();
   await page.getByTestId('script-reimport-apply').click();
@@ -2069,7 +2069,7 @@ test('a run is prepared from a script: its Scenes made, listed within limits, no
   await openScriptPage(page, `character=${CAST}&script=script-run`);
   await page.getByTestId('script-prepare-run').click({ timeout: 60_000 });
   await expect(page.getByTestId('script-prepare-note')).toContainText(
-    '3 planned shots made into Shots'
+    '3 planned shots made'
   );
   // Prepared on Script, the run is set and started on Scene.
   await page.getByTestId('script-open-run').click();
@@ -2167,7 +2167,7 @@ test('a run is prepared from a script: its Scenes made, listed within limits, no
   }
   await roof.locator('summary').click();
   await page.getByTestId('script-prepare-run-ext-roof-night').click();
-  await expect(page.getByTestId('script-prepare-note')).toContainText('Every planned shot is a Shot already');
+  await expect(page.getByTestId('script-prepare-note')).toContainText('Every planned shot is made already');
   await page.getByTestId('script-open-run').click();
   await expect(page.getByTestId('scene-run-summary')).toContainText('1 take, one at a time', { timeout: 30_000 });
   expect(queued).toHaveLength(0);

@@ -372,7 +372,7 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
     if (!dropped) return cache;
     const ok = await confirmAction({
       title: `Keep script ${SCRIPTS_PER_CAST + 1} for ${castName ?? 'this Cast'}?`,
-      body: `A Cast keeps ${SCRIPTS_PER_CAST} scripts on its list besides the ones its Shots use. Keeping this one archives the one of those changed longest ago, “${dropped.name}”: it stays in the app under Archived scripts, with its Shots, and Restore brings it back.`,
+      body: `A Cast keeps ${SCRIPTS_PER_CAST} scripts on its list besides the ones its shots use. Keeping this one archives the one of those changed longest ago, “${dropped.name}”: it stays in the app under Archived scripts, with its shots, and Restore brings it back.`,
       confirmLabel: `Keep it and archive “${dropped.name.slice(0, 30)}”`,
     });
     if (!ok) return null;
@@ -476,7 +476,7 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
     }
     setOpenId(null);
     setShelfNote(
-      `“${script.name}” is archived — under Archived scripts, with its Shots; Restore brings it back.`
+      `“${script.name}” is archived — under Archived scripts, with its shots; Restore brings it back.`
     );
     refreshArchived();
   };
@@ -507,7 +507,7 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
     setDraft(null);
     setError(null);
     setOpenId(script.id);
-    setShelfNote(`“${script.name}” is back, with its planned shots and Shots.`);
+    setShelfNote(`“${script.name}” is back, with its planned shots and shots.`);
   };
 
   /** "Make it a Scene" from a planned shot — the shot list's and the storyboard's (M9 T3). */
@@ -721,7 +721,7 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
           setScriptShotsPatch(current, script.id, withSceneShots(now().shots, scene.id, shots))
         );
       }
-      setAutopilotNote('Making the Shots…');
+      setAutopilotNote('Making the shots…');
       const result = prepareFor(now(), parsed);
       if (!result?.run) throw new Error('the run could not be prepared');
       const started = autopilotRun(result.run, pilot);
@@ -843,9 +843,9 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
       result
         ? [
             result.created
-              ? `${result.created} planned shot${result.created === 1 ? '' : 's'} made into Shots`
-              : 'Every planned shot is a Shot already',
-            overLimit ? `${overLimit} not made: a run takes at most ${RUN_MAX_ITEMS} Shots` : '',
+              ? `${result.created} planned shot${result.created === 1 ? '' : 's'} made`
+              : 'Every planned shot is made already',
+            overLimit ? `${overLimit} not made: a run takes at most ${RUN_MAX_ITEMS} shots` : '',
             'the run is listed below — nothing renders until you start it',
           ]
             .filter(Boolean)

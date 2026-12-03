@@ -169,7 +169,7 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
                 size="sm"
                 variant="ghost"
                 disabled={!open.shots?.length}
-                title="Make its planned shots into Shots and list what a run would render — nothing renders yet"
+                title="Make its planned shots into shots and list what a run would render — nothing renders yet"
                 data-testid="script-prepare-run"
                 onClick={() => prepare()}
               >
@@ -200,7 +200,7 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
               size="sm"
               variant="ghost"
               data-testid="script-archive"
-              title="Take it off the list, kept in the app — its Shots stay; Restore under Archived scripts brings it back"
+              title="Take it off the list, kept in the app — its shots stay; Restore under Archived scripts brings it back"
               onClick={() => void archive()}
             >
               Archive

@@ -61,7 +61,7 @@ export default function SceneScripts(props: SceneScriptsProps) {
     <ToolSection id="scene-scripts" data-testid="scene-scripts" title="Script">
       <p className="type-caption mb-2 text-[var(--text-muted)]">
         A screenplay for {castName ?? 'this Cast'} — Fountain or plain text. See how it reads, scene
-        by scene, then plan each scene&apos;s shots and make them Shots.
+        by scene, then plan each scene&apos;s shots and make them shots.
       </p>
       <div className="flex flex-wrap items-center gap-2">
         {scripts.map(script => (

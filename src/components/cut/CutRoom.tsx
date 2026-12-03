@@ -619,7 +619,7 @@ export default function CutRoom() {
                 data-testid="cut-scenes-script-all"
                 onClick={() => vm.setScenesScript(null)}
               >
-                Every Shot
+                Every shot
               </Button>
             </div>
           ) : null}
@@ -862,7 +862,7 @@ export default function CutRoom() {
                             data-testid="cut-try-takes"
                             title={
                               activeKey && activeTakeCount < 2
-                                ? 'This shot has no other take to try (its Shot’s takes and the ones it had before)'
+                                ? 'This shot has no other take to try (its shot’s takes and the ones it had before)'
                                 : 'Try the shot’s other takes in place, looping it with a second either side (T, Shift+T); Enter keeps one, Esc goes back'
                             }
                             onClick={() =>
