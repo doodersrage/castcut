@@ -74,13 +74,15 @@ export function useDayShort(input: {
         0)
       : 0;
   // The short's run (Make the short), as Scene left it: how far it got.
-  const progress =
+  const storedRun =
     ours && link
-      ? scriptRunProgress(
-          normalizeSceneRun(loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE).run),
-          link.scriptId
-        )
+      ? normalizeSceneRun(loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE).run)
       : null;
+  const progress = storedRun && link ? scriptRunProgress(storedRun, link.scriptId) : null;
+  // Done while Short was closed (the server rendered it), its cut still asked for: the run's
+  // controls mount once more, and Cut cuts the short (useSceneRunStart).
+  const cutPending =
+    progress?.state === 'done' && storedRun?.auto?.cutWhenDone === true && Boolean(castId);
   const go = (render: boolean, how: { fresh?: boolean; asIs?: boolean } = {}) => {
     if (!castId) return;
     const result = saveDayAsShort({
@@ -99,6 +101,9 @@ export function useDayShort(input: {
               animate,
               cutWhenDone: true,
               ...(oneRoom ? { oneRoom: true } : {}),
+              // The server renders it — stills, their checks and their clips — so Short can be
+              // closed; a server without its storage hands it back to this page.
+              onServer: true,
             },
           }
         : {}),
@@ -137,7 +142,7 @@ export function useDayShort(input: {
       : scriptPagePath();
   // The short's run renders on Short while it is live (or just started here).
   const runHere = Boolean(
-    ours && link && (startedHere || (progress && LIVE_RUN.has(progress.state)))
+    ours && link && (startedHere || cutPending || (progress && LIVE_RUN.has(progress.state)))
   );
   return {
     castId,
@@ -363,7 +368,11 @@ export function DayShortPanel({
             ? `Its run is done — ${progress.failed ? `${progress.of - progress.failed} of ${progress.of}` : progress.of} shot${progress.of === 1 ? '' : 's'}${progress.failed ? `, ${progress.failed} failed — redo ${progress.failed === 1 ? 'it' : 'them'} on Scene` : ''}${progress.flagged ? `, ${progress.flagged} to check on Scene` : ''}.`
             : progress.state === 'cancelled'
               ? `Its run was cancelled at ${progress.done} of ${progress.of}.`
-              : `Making the short: ${progress.done} of ${progress.of} done — it renders with the Scene page open.`}{' '}
+              : `Making the short: ${progress.done} of ${progress.of} done — ${
+                  progress.onServer
+                    ? 'it renders on the server, so this page can be closed.'
+                    : 'it renders with the Scene page open.'
+                }`}{' '}
           {progress.state !== 'done' && progress.state !== 'cancelled' ? (
             <a className="ui-text-link" href={short.scenePath()} data-testid="day-short-run-open">
               Open Scene →

@@ -3757,14 +3757,100 @@ test('Render the short: Short’s moments run here on Short, the kept ones left 
           (run.items ?? []).filter((item: { include: boolean }) => item.include).length,
           (run.items ?? []).length,
           run.auto?.keep && run.auto?.cutWhenDone && run.auto?.animate && run.auto?.animateOnly,
+          run.onServer === true,
         ].join('|');
       },
       { timeout: 60_000 }
     )
-    // Three moments (the empty night left out); the morning's still is kept, so two render.
-    .toBe('running|2|3|lines');
-  await expect.poll(() => queued.length, { timeout: 60_000 }).toBeGreaterThan(0);
+    // Three moments (the empty night left out); the morning's still is kept, so two render — on
+    // the server, which takes the run (its ComfyUI here is no ComfyUI: it pauses on it soon).
+    .toMatch(/^(running|paused)\|2\|3\|lines\|true$/);
+  const runId = JSON.parse((await storedSceneTool(page)) || '{}').run?.id as string;
+  // The server took it: it is rendering it, or wrote what it did.
+  await expect
+    .poll(
+      async () => {
+        const answer = (await (
+          await page.request.get(`/api/scene-runs/server?runId=${runId}`)
+        ).json()) as { active?: boolean; patches?: unknown[] };
+        return Boolean(answer.active || answer.patches?.length);
+      },
+      { timeout: 60_000 }
+    )
+    .toBe(true);
+  expect(queued.length, 'the page queues nothing of the run').toBe(0);
   await expect(page).not.toHaveURL(/start=/);
+  await page.request.post('/api/scene-runs/server', { data: { runId, action: 'cancel' } });
+});
+
+test('Render the short goes on with Short closed; opened again, it shows the run and cuts the short', async ({
+  page,
+}) => {
+  test.setTimeout(360_000);
+  const fake = await startFakeComfyUi({ renderMs: 800 });
+  try {
+    const day = {
+      stillsCharacterId: CAST,
+      dayMood: 'everyday',
+      slots: [
+        { id: 'morning', label: 'Morning', location: 'small kitchen', sceneHints: 'making coffee' },
+        { id: 'afternoon', label: 'Afternoon', location: 'park', sceneHints: 'reading on a bench' },
+      ],
+      stills: [],
+    };
+    await seedSettingsCacheOnNextLoad(
+      page,
+      {
+        shared: { activeCharacterId: CAST },
+        characters: cast,
+        comfyUi: { apiUrl: fake.url },
+        tools: { day, scene: { isolateSubject: false } },
+      },
+      { once: true }
+    );
+    await gotoStable(page, `/day?character=${CAST}`);
+    await dismissBlockingOverlays(page);
+    // Stills only: the fake ComfyUI draws pictures, not clips.
+    await page.getByTestId('day-make-short-animate').first().selectOption('none');
+    await expect(async () => {
+      await page.getByTestId('day-make-short').first().click({ timeout: 10_000 });
+      await expect(page.getByTestId('day-short-run-here').first()).toBeVisible({ timeout: 10_000 });
+    }).toPass({ timeout: 90_000 });
+    await expect
+      .poll(async () => JSON.parse((await storedSceneTool(page)) || '{}').run?.onServer === true, {
+        timeout: 60_000,
+      })
+      .toBe(true);
+    const runId = JSON.parse((await storedSceneTool(page)) || '{}').run?.id as string;
+
+    // Short closes; the server renders the short.
+    await page.goto('/manifest.json');
+    await expect
+      .poll(
+        async () => {
+          const answer = (await (
+            await page.request.get(`/api/scene-runs/server?runId=${runId}`)
+          ).json()) as { patches?: Array<{ patch: { run?: { state?: string } } }> };
+          return answer.patches?.at(-1)?.patch.run?.state ?? '';
+        },
+        { timeout: 180_000, intervals: [2000] }
+      )
+      .toBe('done');
+    expect(fake.jobs.filter(job => !/outfit try-on/i.test(job.text)).length).toBe(2);
+
+    // Opened again: Short catches up with the server — and, the short done, Cut cuts it.
+    await gotoStable(page, `/day?character=${CAST}`);
+    await expect(page).toHaveURL(/\/cut\?from=scenes&character=[^&]+&script=/, { timeout: 90_000 });
+    // Cut's autopilot cuts it (and takes autocut off the address when it's done).
+    await expect(page.getByText('Autopilot: the episode is cut')).toBeVisible({ timeout: 120_000 });
+    const tool = JSON.parse((await storedSceneTool(page)) || '{}');
+    expect(tool.run?.state).toBe('done');
+    expect(
+      (tool.scenes ?? []).filter((scene: { keptTakeId?: string }) => scene.keptTakeId).length
+    ).toBe(2);
+  } finally {
+    await fake.close();
+  }
 });
 
 /** Horizontal overflow (px) of the page, and what sticks out (outside any scrolling strip). */

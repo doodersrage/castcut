@@ -56,6 +56,14 @@ describe('episode autopilot', () => {
     assert.deepEqual(normalizeEpisodeRunAuto(JSON.parse(JSON.stringify(started.auto))), started.auto);
     const still = autopilotRun(run(3), { ...DEFAULT_EPISODE_AUTOPILOT, cutWhenDone: false });
     assert.deepEqual(still.auto, { keep: true, redo: 1, animate: false });
+    assert.equal(still.onServer, undefined, 'on the page unless asked');
+  });
+
+  it('Render the short: the server renders it, its clips too', () => {
+    const started = autopilotRun(run(4), { ...DEFAULT_EPISODE_AUTOPILOT, animate: 'all', onServer: true });
+    assert.equal(started.onServer, true);
+    assert.equal(started.auto?.animate, true);
+    assert.equal(started.resumeOnReload, true);
   });
 
   it('reads its settings, the defaults for anything odd', () => {

@@ -84,14 +84,16 @@ silly / raunchy.
     at 12, Short won't make another (it would drop one) — archive one on Script first. Keeping a
     13th script on Scene asks too, naming the one it would drop.
 
-    **Render the short** does the same and renders it here, on Short: each moment without a kept
+    **Render the short** does the same and renders it: each moment without a kept
     still is rendered in turn, the best take kept by its checks (one redo when it misses one), and
     Cut cuts the short when it's done — its own Scenes only, in the script's order — Quick stills with the checks of an
     [episode run](guide-scene.md#episode-runs). Beside it, what it animates: **stills** (a
     talking animatic when cut with Read the lines), **animate the lines** (a talking clip for each
     moment with a line) or **animate every moment** — clips take many times longer than stills.
-    Keep Short open while it runs (its run's controls show under the cards; a reload picks it up
-    again); each kept take becomes its moment's still, and **Cut this short →**
+    The server renders it — its stills, their checks and their clips — so Short can be closed:
+    open it again to see how far it has got (its run's controls show under the cards), and when
+    it's done Cut cuts the short. Without server storage (no `PROMPT_DATA_DIR`) it renders here
+    instead, with Short open. Each kept take becomes its moment's still, and **Cut this short →**
     opens Cut on its Scenes only, in its order. **Its next short →** writes the one after it — how
     it ended, as many scenes, the same mood — on Scene's writer. It won't
     start over a run already listed, going or paused on Scene: finish or cancel that one first.

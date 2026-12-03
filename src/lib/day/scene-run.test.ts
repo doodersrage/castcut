@@ -379,7 +379,15 @@ describe('a script run’s progress, for Short', () => {
       createdAt: 1,
       updatedAt: 1,
     } as unknown as SceneRun;
-    assert.deepEqual(scriptRunProgress(run, 's1'), { state: 'running', done: 1, of: 2, flagged: 0, failed: 0 });
+    assert.deepEqual(scriptRunProgress(run, 's1'), {
+      state: 'running',
+      done: 1,
+      of: 2,
+      flagged: 0,
+      failed: 0,
+      onServer: false,
+    });
+    assert.equal(scriptRunProgress({ ...run, onServer: true }, 's1')?.onServer, true);
     assert.equal(scriptRunProgress(run, 'other'), null);
     assert.equal(scriptRunProgress(undefined, 's1'), null);
   });
