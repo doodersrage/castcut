@@ -858,6 +858,20 @@ describe('the board writes into a short changed on Script (5b-ii, no freeze)', (
     ]);
   });
 
+  it("both changed a moment's beat: the card's (the later edit) goes in, the script's other edits stay", () => {
+    const both = {
+      ...day,
+      slots: day.slots!.map(slot => (slot.id === 'night' ? { ...slot, sceneHints: 'turns off the lamp' } : slot)),
+    } as DayToolCache;
+    const again = dayAsShort({ day: both, castId: 'mara', leadName: 'Mara', now: 3000, existing: { script, scenes } })!;
+    const parsed = parseScript(again.script.source);
+    const night = parsed.scenes.find(scene => scene.heading === 'INT. BEDROOM - NIGHT')!;
+    assert.equal(night.elements.find(element => element.kind === 'action')?.text, 'turns off the lamp');
+    assert.doesNotMatch(again.script.source, /falls asleep over her book/);
+    // The scene written on Script stays, as written.
+    assert.ok(parsed.scenes.some(scene => scene.heading === 'INT. CAR - DAY'));
+  });
+
   it('asks only when the board and the script changed the same thing of a moment', () => {
     const clashesFor = (slots: DayToolCache['slots']) =>
       shortEditClashes({ day: { ...day, slots } as DayToolCache, script, scenes, castId: 'mara', leadName: 'Mara' });

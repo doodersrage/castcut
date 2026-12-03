@@ -37,8 +37,8 @@ const EDIT_INTO_SCENES_MS = 250;
  * - Short ← short: each moment's kept take on its Scene is the moment's still here (Make the
  *   short's renders on the board, its reel, Cut's Short source).
  * - Short → short: the board's edits (Suggest day, One event, a beat, a template) go into the
- *   short's Scenes a moment after the last one — until the script is changed on Scene, when it
- *   is Scene's: then nothing is written, and this says so.
+ *   short's Scenes a moment after the last one — the card's own fields (heading, beat, lead
+ *   line) only, so the script's other edits on Script stay (2026-12-03: no longer held back).
  * - Every Short is a script (2026-11-08): a Day with no short for this Cast gets one at its
  *   first edit — what it held when the page opened is not an edit, so opening an old Day makes
  *   nothing; it links on its next change. Never drops another script to make room (said instead).
@@ -52,7 +52,6 @@ export function useDayShortSync(input: {
   updateDay: (patch: Partial<DayToolCache>) => void;
 }): {
   scriptName: string | null;
-  scenesOwn: boolean;
   autoError: string | null;
   /** Scenes of the short with no card: the board is full (40 moments). */
   cardless: number;
@@ -60,7 +59,6 @@ export function useDayShortSync(input: {
   const { character, toolSettings, slots, stills, link, updateDay } = input;
   const castId = character?.id ?? '';
   const scriptId = castId && link?.castId === castId ? link.scriptId : '';
-  const [scenesOwn, setScenesOwn] = useState(false);
   const [autoError, setAutoError] = useState<string | null>(null);
   const script = scriptId
     ? loadSceneScriptStore().scripts.find(entry => entry.id === scriptId)
@@ -228,13 +226,8 @@ export function useDayShortSync(input: {
       const { day: now, link: current, updateDay: update, leadName } = latest.current;
       if (!current) return;
       const result = saveDayAsShort({ day: now, castId, leadName, link: current });
-      if ('link' in result) {
-        setScenesOwn(false);
-        update({ shortLink: result.link });
-      } else if ('choose' in result) {
-        // Changed on Scene: it is Scene's now — the board doesn't write over it.
-        setScenesOwn(true);
-      }
+      // Changed on Script too: the card's own fields go in, the script's other edits stay.
+      if ('link' in result) update({ shortLink: result.link });
     }, SYNC_AFTER_MS);
     return () => window.clearTimeout(timer);
   }, [castId, fingerprint, linkedFingerprint, script]);
@@ -283,7 +276,6 @@ export function useDayShortSync(input: {
 
   return {
     scriptName: script?.name ?? null,
-    scenesOwn,
     autoError: script ? null : autoError,
     cardless,
   };

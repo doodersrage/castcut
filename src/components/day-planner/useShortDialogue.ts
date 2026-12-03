@@ -70,10 +70,7 @@ export function useShortDialogue(input: {
       if (!('link' in synced)) {
         setState({
           writing: null,
-          note:
-            'choose' in synced
-              ? `Its dialogue wasn't written: ${synced.choose}`
-              : `Its dialogue wasn't written: ${synced.error}`,
+          note: `Its dialogue wasn't written: ${synced.error}`,
         });
         return;
       }
