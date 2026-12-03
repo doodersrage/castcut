@@ -3680,7 +3680,8 @@ test('Make it a short in Sport: the mood goes with the script', async ({ page })
   await dismissBlockingOverlays(page);
   const input = page.getByTestId('day-idea-input').first();
   await expect(input).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId('day-idea-write')).toHaveCount(0);
+  // Sport writes its moments too now (Write it beside Write it as a script).
+  await expect(page.getByTestId('day-idea-write').first()).toBeVisible();
   // Typed before the page settles, the text is wiped: type, open, until Script opens.
   await expect(async () => {
     if (!/\/script\?/.test(page.url())) {
