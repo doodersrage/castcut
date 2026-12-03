@@ -194,6 +194,17 @@ whole episode — and **Make the whole episode for me**, which does every step b
 - **Storyboard** — the script's planned shots as a board, scene by scene: each with its kept take,
   else a take, else a card saying what it is. A card opens its shot, or makes it. **Cut it as an
   animatic →** opens Cut on the script (see below).
+- **Table read** (under the open script's name) — hear the script before anything is planned or
+  rendered: a plain card with each scene's heading, its action shown as text for as long as it
+  takes to read, and each line said in its Cast member's kept voice (by Who's who). A part with
+  no kept voice — not in the Cast, or in it without one — is read in a **stand-in voice**, said
+  on the card and under it, and never kept as theirs. **From scene** starts it anywhere; **Play**,
+  **Pause** / **Go on** and **Stop**; the time so far and the whole beside them. The lines are read
+  by the **voice engine** only (never queued in ComfyUI): without it the read goes on as text,
+  each line up for its length, and says so.
+- **Animatic with the lines read →** (once shots are planned) — the same as a film: Cut opens on
+  the script's animatic with **Read the lines on stills** on, and **Cut film** reads every
+  planned shot's line over its kept take or, for a shot not made yet, its card.
 - **Make it a shot** — the shot becomes a shot, opened: the place, the time of day, the framing
   on the camera row, the lead's line said on camera (anyone else's in the beat) and a confirmed
   partner. A shot that shows the partner — the scene's wide, their line, their reaction — renders

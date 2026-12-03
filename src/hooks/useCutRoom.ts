@@ -7,6 +7,7 @@
  * card — and keeps the film on the Cast.
  */
 
+import { speakerKey } from '@/lib/day/script-cast';
 import {
   aliasedCutEdits,
   cutKeyAliases,
@@ -624,16 +625,28 @@ export function useCutRoom() {
     const sceneOf = new Map(savedScenes.map(scene => [scene.id, scene]));
     const usedCards = new Set<string>();
     const out: KeyedShot[] = [];
+    const people = loadCharacters();
     pickedScripts.forEach((script, index) => {
       const rows = storyboard({
         scenes: parseScript(script.source).scenes,
         shots: script.shots,
         made: savedScenes,
       });
+      // Who says each card's line (Script brief item 4, the table read): the script's Who's who —
+      // the lead, or a Cast member by name, so Read the lines finds their voice; else the cue.
+      const castMap = script.castMap ?? {};
+      const say = (shot: { speaker?: string }) => {
+        const castId = shot.speaker ? castMap[speakerKey(shot.speaker)] : undefined;
+        if (!castId) return null;
+        if (castId === sceneCastId) return { lead: true as const };
+        const member = people.find(entry => entry.id === castId);
+        return member?.name ? { lead: false as const, name: member.name } : null;
+      };
       const cards = new Map(
         animaticShots({
           rows,
           keptBySceneId: previewTakeShots,
+          say,
           card: text => renderTextCard({ text: text.text, sub: text.sub, resolution }),
         }).map(shot => {
           // Two scripts with a shot of the same id: the second's card keyed apart (in once).
