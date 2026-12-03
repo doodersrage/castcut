@@ -4,15 +4,26 @@
  * one clip, fed back through LTXVReferenceAudio + the ID-LoRA, pulls later clips toward it.
  */
 
-import { getCharacter, upsertCharacter, type CastVoice } from '../character/os';
+import {
+  getCharacter,
+  upsertCharacter,
+  type CastVoice,
+  type CharacterRecord,
+} from '../character/os';
+
+/** Who a Cast id is: the page's store by default; a server run passes its own copy of the Cast. */
+export type CastLookup = (id: string) => CharacterRecord | undefined;
 import { normalizeCastAccent } from './speech';
 
 /** ID-LoRA was trained on ~5 s references; longer or shorter ones transfer worse. */
 export const CAST_VOICE_SAMPLE_SEC = 5;
 
-export function castVoiceOf(castId: string | null | undefined): CastVoice | null {
+export function castVoiceOf(
+  castId: string | null | undefined,
+  lookup: CastLookup = getCharacter
+): CastVoice | null {
   const id = castId?.trim();
-  const voice = id ? getCharacter(id)?.voice : undefined;
+  const voice = id ? lookup(id)?.voice : undefined;
   return voice?.sample?.trim() ? voice : null;
 }
 
@@ -35,13 +46,16 @@ export function castVoiceIsBase(voice: CastVoice | null | undefined): boolean {
  * reference tokens, M11 T17 — or through the ID-LoRA when Steer is on, which can warp a face) and
  * its voice clip (MiniMax-H3 speaks in it, M11 T16).
  */
-export function castVoiceSampleFor(castId: string | null | undefined): {
+export function castVoiceSampleFor(
+  castId: string | null | undefined,
+  lookup: CastLookup = getCharacter
+): {
   videoVoiceSample?: string;
   videoVoiceClip?: string;
   videoVoiceClipWords?: string;
   videoVoiceSteer?: 'on';
 } {
-  const voice = castVoiceOf(castId);
+  const voice = castVoiceOf(castId, lookup);
   if (!voice) return {};
   const clip = voice.clip?.trim();
   return {
@@ -83,7 +97,8 @@ export function castPartnerExtendFields(partnerId: string | null | undefined): {
 export function castConversationVoiceFields(
   leadId: string | null | undefined,
   partnerId: string | null | undefined,
-  speakers: readonly [string, string]
+  speakers: readonly [string, string],
+  lookup: CastLookup = getCharacter
 ): {
   videoConversation: string;
   videoVoiceClip?: string;
@@ -91,8 +106,9 @@ export function castConversationVoiceFields(
   videoPartnerVoiceClip?: string;
   videoPartnerVoiceClipWords?: string;
 } {
-  const lead = castVoiceOf(leadId);
-  const partner = partnerId?.trim() && partnerId !== leadId ? castVoiceOf(partnerId) : undefined;
+  const lead = castVoiceOf(leadId, lookup);
+  const partner =
+    partnerId?.trim() && partnerId !== leadId ? castVoiceOf(partnerId, lookup) : undefined;
   const leadClip = lead?.clip?.trim();
   const partnerClip = partner?.clip?.trim();
   return {

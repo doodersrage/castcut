@@ -14,6 +14,7 @@ import type { ComfyUiModelLists } from '../comfyui/object-info';
 import type { ModelCheckpointMap } from '../model/checkpoint-map';
 import type { PoseEngineReport } from '../pose/pose-engine-report';
 import type { ServerQueueSettings } from '../queue/queue-request-server';
+import { normalizeDayClipVideoSettings, type DayClipVideoSettings } from './clip-engine';
 import type { ComfyGalleryEntry } from '../gallery/comfyui-gallery';
 import { normalizeLocations, type LocationRecord } from '../location/records';
 import type { PoseLibraryEntry } from '../pose/library';
@@ -82,6 +83,12 @@ export type RunBundle = {
    * 2026-11-14: the server cannot render such a run itself.
    */
   queue?: ServerQueueSettings;
+  /**
+   * The Video tool's settings a moment's clip reads (clip-engine.ts): which engine, LTX's
+   * switches, refine and the room sound. Absent in bundles saved before 2026-12-03: their clips
+   * render on the defaults.
+   */
+  video?: DayClipVideoSettings;
   /**
    * The rest of what a take reads from the page (FINISHING_PLAN Phase 3, the take on the
    * server): the Scene tool's stored settings as they were at Start (its Scenes, their takes so
@@ -237,6 +244,7 @@ export function normalizeRunBundle(raw: unknown): RunBundle | null {
         ) as unknown as RunBundleScene[])
       : [],
     ...(queue ? { queue } : {}),
+    ...(isRec(raw.video) ? { video: normalizeDayClipVideoSettings(raw.video) } : {}),
     ...(page ? { page } : {}),
     metrics: {
       weakLayouts: Array.isArray((raw.metrics as RunBundle['metrics'] | undefined)?.weakLayouts)

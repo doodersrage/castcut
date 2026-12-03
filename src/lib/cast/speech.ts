@@ -139,16 +139,23 @@ export function castCatchphrases(
 }
 
 /** A line said by this Cast in a clip prompt (Day / Story talking and conversation clips). */
-export function pronounceForCast(line: string, castId: string | null | undefined): string {
+export function pronounceForCast(
+  line: string,
+  castId: string | null | undefined,
+  lookup: (id: string) => { speech?: unknown } | undefined = getCharacter
+): string {
   const id = castId?.trim();
   if (!id || !line.trim()) return line;
-  return pronounceLine(line, normalizeCastSpeech(getCharacter(id)?.speech)?.pronunciations);
+  return pronounceLine(line, normalizeCastSpeech(lookup(id)?.speech)?.pronunciations);
 }
 
 /** The Cast's accent, if one is set. */
-export function castAccent(castId: string | null | undefined): string | undefined {
+export function castAccent(
+  castId: string | null | undefined,
+  lookup: (id: string) => { speech?: unknown } | undefined = getCharacter
+): string | undefined {
   const id = castId?.trim();
-  return id ? normalizeCastSpeech(getCharacter(id)?.speech)?.accent : undefined;
+  return id ? normalizeCastSpeech(lookup(id)?.speech)?.accent : undefined;
 }
 
 /**

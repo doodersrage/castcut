@@ -27,6 +27,11 @@ import { serverFacePlateOps } from './face-plate-ops-server';
 import { planFaceFinishInComfy, runFaceFinishInComfy } from '@/lib/face/finish-server';
 import { isDayAdultMood, normalizeDayIntimateMix, normalizeDayMood } from './planner';
 import { reviewServerTake } from './run-review-server';
+import { runServerAnimate } from './run-animate-server';
+import { chainPlanFor } from './continuous-take';
+import { clipEndFrameUrl } from '@/lib/clip/continue-server';
+import { hearClip } from '@/lib/clip/hear-server';
+import { clipDrift } from '@/lib/clip/drift-server';
 import { slotRerollsUsed } from '@/lib/play/slot-quality';
 import { runPartnerFaceFinishInComfy } from '@/lib/face/finish-server';
 import { faceSimilarityFromDistance } from '@/lib/face/match';
@@ -233,6 +238,61 @@ async function renderOnServer(
             : {}),
           note: `the partner's face left as it landed — ${result.reason}`,
         };
+      },
+      // Make the short's clips: a kept take animated on the server (run-animate-server.ts).
+      animate: ({ sceneId, state: now, options }) =>
+        runServerAnimate(
+          bundle,
+          now,
+          sceneId,
+          {
+            comfyUrl,
+            appOrigin,
+            inventory,
+            catalog: catalog as never,
+            dressPlateStore: {
+              all: () => [...plates.values()],
+              find: key => plates.get(key) ?? null,
+              save: plate => void plates.set(plate.key, plate),
+            },
+          },
+          id => now.takePrompts?.[id],
+          options
+        ),
+      chainStart: async (scene, scenes) => {
+        const plan = chainPlanFor(scene, scenes);
+        if (!plan.chain) return undefined;
+        const frame = await clipEndFrameUrl({
+          clipUrl: plan.parentClipUrl,
+          comfyUrl,
+          requestOrigin: appOrigin,
+          sharpest: true,
+        }).catch(() => null);
+        if (!frame?.url || typeof frame.atSec !== 'number') return undefined;
+        return {
+          frameUrl: frame.url,
+          sceneId: plan.parent.id,
+          clipUrl: plan.parentClipUrl,
+          atSec: frame.atSec,
+        };
+      },
+      hearClip: async (kept, line) => {
+        const url = kept?.clipUrl?.trim();
+        if (!url) return null;
+        const hearing = await hearClip({ url, line, comfyUrl, requestOrigin: appOrigin }).catch(
+          () => null
+        );
+        return hearing?.heard ? hearing : null;
+      },
+      clipDrift: async kept => {
+        const url = kept?.clipUrl?.trim();
+        if (!url) return null;
+        const drift = await clipDrift({
+          url,
+          llm: parseLlmRequestOptions(sharedLlmRequestBody(bundle.queue!.shared)),
+          requestOrigin: appOrigin,
+        }).catch(() => null);
+        return drift;
       },
       // Her marks, repaired on a miss (two passes at most), before the take is filed.
       repairMarks: ({ imageUrl, report }) =>

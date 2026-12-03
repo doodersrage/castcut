@@ -1,5 +1,7 @@
 'use client';
 
+import { normalizeDayClipVideoSettings } from '@/lib/day/clip-engine';
+import { DEFAULT_VIDEO_TOOL_CACHE, loadToolSettings } from '@/lib/settings/cache';
 import { loadLocations } from '@/lib/location/records';
 import { loadPoseLibrary } from '@/lib/pose/library';
 import { useKeeperStandIn } from '@/hooks/fitting-room/useKeeperStandIn';
@@ -997,6 +999,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
         },
         // Read at Start from this browser's stores, as the run's takes' queue reads them.
         queue: captureRunQueueSettings(),
+        video: normalizeDayClipVideoSettings(loadToolSettings('video', DEFAULT_VIDEO_TOOL_CACHE)),
         page: {
           sceneTool: storedToolSettings as unknown as Record<string, unknown>,
           gallery: plateGalleryEntries(

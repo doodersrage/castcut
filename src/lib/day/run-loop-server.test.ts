@@ -939,3 +939,87 @@ describe('marks repair and Face finish on a server run', () => {
     }
   });
 });
+
+describe('Animate on a server run', () => {
+  it('an episode run animates its kept take: the clip filed on it, heard, redone once when it says the wrong thing', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps, patches } = await harness(tool => {
+      tool.run.items = [{ sceneId: 's1', include: true }];
+      tool.run.auto = { keep: true, redo: 0, animate: true };
+      (tool.scenes[0]!.slot as { line?: string }).line = 'Dinner is ready.';
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      const asked: Array<Record<string, unknown> | undefined> = [];
+      let clips = 0;
+      let heard = 0;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => ({ face: 0.9 }),
+        jobStatus: async (promptId: string) => ({
+          promptId,
+          status: 'completed' as const,
+          comfyUrl: COMFY,
+          images: promptId.startsWith('clip-')
+            ? [
+                { filename: `${promptId}-preview.png`, subfolder: '', type: 'output' },
+                { filename: `${promptId}.mp4`, subfolder: '', type: 'output' },
+              ]
+            : [{ filename: `${promptId}.png`, subfolder: '', type: 'output' }],
+        }),
+        animate: async ({ options }: { options?: Record<string, unknown> }) => {
+          asked.push(options);
+          clips += 1;
+          return { promptId: `clip-${clips}`, endPoseNote: '' };
+        },
+        hearClip: async () => {
+          heard += 1;
+          return heard === 1 ? { wrong: true, transcript: 'Dinner is reddy' } : { wrong: false };
+        },
+        clipDrift: async () => ({ drifted: false, reasons: [] }),
+      } as never);
+      assert.equal(run?.state, 'done');
+      assert.equal(clips, 2, 'animated, then again after it was heard wrong');
+      const kitchen = state.sceneTool.scenes!.find(entry => entry.id === 's1')!;
+      const kept = kitchen.takes.find(take => take.id === kitchen.keptTakeId)!;
+      assert.match(kept.clipUrl ?? '', /clip-2\.mp4/, 'the clip, not its preview picture');
+      assert.equal(kept.clipPromptId, 'clip-2');
+      assert.ok(run?.log.some(entry => /said “Dinner is reddy” — animated again/.test(entry.detail ?? '')));
+      assert.ok(run?.log.some(entry => entry.event === 'animated'));
+      assert.equal(run?.flagged?.s1, undefined);
+      const sent = patches.some(patch =>
+        (patch as { scene?: { takes: Array<{ clipUrl?: string }> } }).scene?.takes.some(take =>
+          /clip-2\.mp4/.test(take.clipUrl ?? '')
+        )
+      );
+      assert.ok(sent, 'the page hears of it');
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('a run that doesn’t animate, or no server Animate: no clip', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps } = await harness(tool => {
+      tool.run.items = [{ sceneId: 's1', include: true }];
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      let asked = 0;
+      await runSceneRunOnServer(bundle as never, serverRunState(bundle as never)!, {
+        ...deps,
+        checkTake: async () => ({ face: 0.9 }),
+        animate: async () => {
+          asked += 1;
+          return { promptId: 'clip-1', endPoseNote: '' };
+        },
+      } as never);
+      assert.equal(asked, 0, 'auto.animate is off');
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+});

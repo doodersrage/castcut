@@ -56,17 +56,8 @@ import { bestSceneTake, episodeAnimates, episodeRedosFor } from '@/lib/day/episo
 import { SCENE_TAKE_NOTE_MAX } from '@/lib/day/scenes';
 import { normalizeSpokenLine } from '@/lib/video/ltx25-renderer';
 import { sharedLlmRequestBody } from '@/lib/llm/request-options';
+import { animateKeptWithChecks } from '@/lib/day/animate-kept';
 import { loadSettingsCache } from '@/lib/settings/cache';
-
-/**
- * A drifted clip with no line, animated again: only the shot as it stands, so nothing the still
- * lacks is asked for.
- */
-const HOLD_THE_SHOT_DIRECTION =
-  'They stay where they are with small natural movements — a glance, a breath, a small smile. The room stays exactly as it is in the first frame: nothing is added, nothing is taken away, nobody comes or goes, and the camera holds the same framing.';
-
-/** Times a talking clip heard saying the wrong thing is animated again (Make longer's two). */
-const CLIP_HEAR_RETRIES = 2;
 
 /** Whether the kept take's clip held its shot (/api/clip/drift); null when not looked at. */
 async function driftOfKeptClip(
@@ -319,139 +310,38 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
         }
         return ok;
       };
-      let ok = await animateOnce();
-      // A talking clip is heard (Whisper on ComfyUI): one that didn't say its line as written —
-      // MiniMax-H3's made-up words, or the line and then more — is animated again, up to twice,
-      // as Make longer has done for its parts since 2026-10-30. The flagship film's talking
-      // shots kept their gibberish without it (2026-11-16).
       const line =
         normalizeSpokenLine(pageRef.current.slot.line) ||
         normalizeSpokenLine(pageRef.current.slot.partnerLine);
-      let heardWrong = '';
-      // A clip with no line is heard too: one that talks (loud as a voice, real words) is animated
-      // again — the cut plays it quiet, and a mouth going with no voice read as missing vocals
-      // (8 of the flagship's 20, 2026-11-16). Still talking after its retries, it is kept as it is.
-      for (let attempt = 0; ok && attempt <= CLIP_HEAR_RETRIES; attempt += 1) {
-        const hearing = await hearKeptClip(pageRef.current.kept, line);
-        if (!hearing?.wrong) {
-          heardWrong = '';
-          // Said right (or nothing to say): did it hold its shot? A clip that flew in close,
-          // brought someone in or ended on another shot is animated again (the flagship's 4A,
-          // 2A, 8C, 10A, 7A, 7D, 3A, 2026-11-16). Out of retries, it is kept.
-          const drift = await driftOfKeptClip(pageRef.current.kept);
-          if (!drift?.drifted) break;
-          const current = runRef.current;
-          if (current) {
-            save(
-              withRunLog(current, {
-                at: Date.now(),
-                sceneId,
-                event: attempt < CLIP_HEAR_RETRIES ? 'redo' : 'animated',
-                detail: `${name}: its clip drifts — ${drift.reasons.join(', ')}${attempt < CLIP_HEAR_RETRIES ? ' — animated again' : ' — kept, no retries left'}`,
-              })
-            );
-          }
-          if (attempt === CLIP_HEAR_RETRIES) break;
-          // Again with the shot held as it is: its beat asked for what the still doesn't have
-          // ("among boxes" on an empty floor) and H3 kept adding it (the flagship's 10A). Wordless,
-          // it ends on its own still too: words alone never stopped a stride into the lens
-          // (2026-11-22, 5 of 5); the pinned last frame held all 5.
-          ok = await animateOnce(line ? undefined : HOLD_THE_SHOT_DIRECTION, !line);
-          continue;
-        }
-        heardWrong = hearing.transcript?.trim() || '(nothing)';
-        // Said twice and out of retries: Cut plays it up to just after the line (clipLineEnd).
-        if (attempt === CLIP_HEAR_RETRIES && line && typeof hearing.lineEndSec === 'number') {
-          const clipId = pageRef.current.kept?.clipPromptId;
-          if (clipId) recordGalleryPlayChecks(clipId, { clipLineEnd: hearing.lineEndSec });
-          heardWrong = '';
-          const current = runRef.current;
-          if (current) {
-            save(
-              withRunLog(current, {
-                at: Date.now(),
-                sceneId,
-                event: 'animated',
-                detail: `${name}: says its line again after — Cut ends it just after the line`,
-              })
-            );
-          }
-          break;
-        }
-        const current = runRef.current;
-        if (current && attempt < CLIP_HEAR_RETRIES) {
-          save(
-            withRunLog(current, {
-              at: Date.now(),
-              sceneId,
-              event: 'redo',
-              detail: `${name}: its clip said “${heardWrong.slice(0, 80)}” — animated again`,
-            })
-          );
-        }
-        if (attempt === CLIP_HEAR_RETRIES) {
-          // Meant to say nothing and still talking: Cut plays it quiet (a reaction's laugh is
-          // heard otherwise — its words would be too).
-          const clipId = pageRef.current.kept?.clipPromptId;
-          if (!line && clipId) {
-            recordGalleryPlayChecks(clipId, {
-              clipTalks: true,
-              ...(typeof hearing.talksAtSec === 'number'
-                ? { clipTalksAt: hearing.talksAtSec }
-                : {}),
-            });
-          }
-          break;
-        }
-        // A clip with no line that talked: again with the shot held, too (10A spent its retries
-        // talking, so the drift it had was never tried away).
-        ok = await animateOnce(line ? undefined : HOLD_THE_SHOT_DIRECTION);
-      }
+      const outcome = await animateKeptWithChecks({
+        name,
+        line,
+        steps: {
+          animateOnce,
+          kept: () => pageRef.current.kept,
+          hear: hearKeptClip,
+          drift: driftOfKeptClip,
+          recordChecks: recordGalleryPlayChecks,
+          log: (event, detail) => {
+            const current = runRef.current;
+            if (current) save(withRunLog(current, { at: Date.now(), sceneId, event, detail }));
+          },
+        },
+      });
       const latest = runRef.current;
       if (!latest) return;
-      if (ok && heardWrong && line) {
-        save(
-          withRunLog(
-            {
-              ...latest,
-              flagged: {
-                ...(latest.flagged ?? {}),
-                [sceneId]: [latest.flagged?.[sceneId], `its clip says “${heardWrong.slice(0, 80)}”`]
-                  .filter(Boolean)
-                  .join('; '),
-              },
-            },
-            {
-              at: Date.now(),
-              sceneId,
-              event: 'flagged',
-              detail: `${name}: its clip still doesn’t say its line — kept for review`,
-            }
-          )
-        );
-        return;
-      }
       save(
         withRunLog(
-          ok
-            ? latest
-            : {
+          outcome.flag
+            ? {
                 ...latest,
                 flagged: {
                   ...(latest.flagged ?? {}),
-                  [sceneId]: [latest.flagged?.[sceneId], 'its clip didn’t render']
-                    .filter(Boolean)
-                    .join('; '),
+                  [sceneId]: [latest.flagged?.[sceneId], outcome.flag].filter(Boolean).join('; '),
                 },
-              },
-          {
-            at: Date.now(),
-            sceneId,
-            event: ok ? 'animated' : 'flagged',
-            detail: ok
-              ? `${name}: animated`
-              : `${name}: its clip didn’t render — the still is used`,
-          }
+              }
+            : latest,
+          { at: Date.now(), sceneId, event: outcome.event, detail: outcome.detail }
         )
       );
     },

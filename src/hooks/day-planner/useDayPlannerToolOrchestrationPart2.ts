@@ -1,10 +1,9 @@
 'use client';
 
-import { withCameraMove, type ClipCameraMove } from '@/lib/video/camera-move';
+import { type ClipCameraMove } from '@/lib/video/camera-move';
 import { inSpokenLanguage, normalizeDubLanguage, requestDubLines } from '@/lib/day/dub';
 import { holdJobCompletionEmail } from '@/lib/server/job-completion-email';
-import { castAccent, pronounceForCast, withAccent } from '@/lib/cast/speech';
-import { pairInShot } from '@/lib/cast/pair-names';
+import { pronounceForCast } from '@/lib/cast/speech';
 import { previouslyOnShots } from '@/lib/play/series';
 import { stillIsWide, widenStillForFilm } from '@/lib/film/widen-client';
 import { isH3Model } from '@/lib/engine/h3-renderer';
@@ -18,25 +17,8 @@ import {
   talkingStillFraming,
   talkingStillBody,
 } from '@/lib/clip/talking-clip-framing-client';
-import { stillWordsSeated } from '@/lib/clip/talking-clip-framing';
-import {
-  isLtx25Model,
-  ROOM_SOUND_UNDER_TALKING,
-  stillHeldGesture,
-  stillInMotion,
-  withAdultLtxLines,
-  conversationClipPrompt,
-  conversationPartnerNoun,
-  conversationSpeakers,
-  LTX25_TALKING_FULL_FRAME_LONG_SIDE,
-  normalizeSpokenLine,
-  talkingClipPrompt,
-} from '@/lib/video/ltx25-renderer';
-import {
-  castConversationVoiceFields,
-  castVoiceSampleFor,
-  ensureCastVoiceClip,
-} from '@/lib/cast/voice';
+import { isLtx25Model, normalizeSpokenLine, talkingClipPrompt } from '@/lib/video/ltx25-renderer';
+import { ensureCastVoiceClip } from '@/lib/cast/voice';
 import { swapDayForCast } from '@/lib/day/cast-park';
 import { loadDayBoard, shortBoardOf } from '@/lib/day/day-board-client';
 import { swapSceneForCast, type SceneToolCache } from '@/lib/day/scenes';
@@ -48,21 +30,17 @@ import {
   type DayPremiseBeat,
 } from '@/lib/day/premise';
 import { sharedLlmRequestBody } from '@/lib/llm/request-options';
-import {
-  clearDayEventSlots,
-  dayEventClipPrompt,
-  dayEventMomentWords,
-  activeDayEvent,
-} from '@/lib/day/event';
+import { clearDayEventSlots, activeDayEvent } from '@/lib/day/event';
 import { waitForGalleryPromptIds } from '@/lib/best-of-n/vision-queue';
 import { resolveDayClipEngine } from '@/hooks/day-planner/useDayEndPose';
-import { activeDayEndPose, dayEndPoseSupported, type DayEndPose } from '@/lib/day/end-pose';
+import { activeDayEndPose } from '@/lib/day/end-pose';
 import { fetchComfyObjectInfoNodeTypesCached } from '@/lib/comfyui/object-info-cache';
 import { resolveQueueInputImageFilename } from '@/lib/queue/input-image';
-import { dayPartnerNoun, inventedDayPartner } from '@/lib/day/partner';
+import { dayPartnerNoun } from '@/lib/day/partner';
 import { applyCutShotEdits, cutPosterPick, type KeyedShot } from '@/lib/film/cut-plan';
 import { bringBackSetAsideDayPatch, dayEpisodeSnapshot } from '@/lib/day/episode-snapshot';
 import { dayPosterSubtitle, loadPlaySeriesStore, nextDayFilmTitleCard } from '@/lib/play/series';
+import { runDayAnimate } from '@/hooks/day-planner/day-animate-run';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   assembleAndStampFilm,
@@ -71,12 +49,7 @@ import {
   stampAssembledFilm,
 } from '@/lib/film/character-film-assemble-lazy';
 import { filmDownloadFilename } from '@/lib/film/character-film';
-import {
-  applyCharacterRecord,
-  castLoraSessionIds,
-  getCharacter,
-  upsertCharacter,
-} from '@/lib/character/os';
+import { applyCharacterRecord, getCharacter, upsertCharacter } from '@/lib/character/os';
 import { markOnboardingFirstFilmCut, markOnboardingFirstPlayCampaign } from '@/lib/play/onboarding';
 import { loadComfyGallery } from '@/lib/gallery/comfyui-gallery';
 import {
@@ -91,15 +64,12 @@ import {
   daySlotDefaultLabel,
   type DaySlot,
   type DaySlotId,
-  isDayAdultMood,
   normalizeDayMood,
 } from '@/lib/day/planner';
 import { buildDaySlotClipPrompt, defaultDayClipDirection } from '@/lib/day/clip-direction';
-import { RAPID_DUO_RECIPE_MARK } from '@/lib/prompt/recipe-mark';
 import { getComfyModelDefinition } from '@/lib/comfy-models/client';
 import { stillPromptPeople } from '@/lib/still/clip-prompt';
 import { readLineForClip } from '@/lib/cast/voice-read-client';
-import { reactionSoundLine, slotReactor } from '@/lib/day/clip-direction';
 import { requestLineDeliveries } from '@/lib/film/line-delivery';
 import {
   dayAnimateAllOffersDraft,
@@ -110,7 +80,6 @@ import {
   type DayPendingDialogue,
 } from '@/lib/day/clip-length';
 import { spokenLineHeat } from '@/lib/audio/spoken-line';
-import { adultAgeLineIn, isAdultContentPrompt } from '@/lib/adult/adult-age-safeguard';
 import { loadLookPack, saveLookPack } from '@/lib/look/pack';
 import { bumpPlayCampaignStep, completePlayCampaign } from '@/lib/play/campaign';
 import { loadPlayMetrics } from '@/lib/play/metrics';
@@ -125,7 +94,7 @@ import { planAppBurst } from '@/lib/comfyui/comfy-model-turn';
 import { buildDemoDayStills } from '@/lib/film/welcome-sample-film';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 import { resolveFilmFailurePlaybook } from '@/lib/queue/failure-playbook';
-import { syncSharedIdentityToCast, withCastFaceQueueParams } from '@/lib/look/outfit-plate';
+import { syncSharedIdentityToCast } from '@/lib/look/outfit-plate';
 import { applyCustomGarmentUpload } from '@/lib/fitting/custom-garment-apply';
 import { clearDayVacationFaceBreakCache } from '@/lib/day/vacation-face-crop';
 import {
@@ -474,461 +443,39 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
       setActiveSlotId(slot.id);
       actions.resetStatuses();
       try {
-        const parentEntry = still?.promptId
-          ? loadComfyGallery().find(entry => entry.promptId === still.promptId)
-          : undefined;
-        // LTX-2.5 drifts off two-person sex acts — those clips stay on WAN.
-        // A spoken line makes a talking clip (LTX-2.5 speaks it, lip-synced, with sound).
-        // Her line — or, on a script's two-shot where only the partner speaks, his (partnerLine):
-        // he says it in his kept voice while she listens.
-        const leadLine = normalizeSpokenLine(slot.line);
-        const partnerSays = leadLine ? '' : normalizeSpokenLine(slot.partnerLine);
-        const spokenLine = leadLine || partnerSays;
-        const partnerId = partnerSays ? toolSettings.partnerCharacterId?.trim() || '' : '';
-        const partnerCast = getCharacter(toolSettings.partnerCharacterId?.trim() || undefined);
-        // "A woman (same face all day)" has no Cast record: the pick itself says it.
-        const partnerNoun = partnerCast
-          ? dayPartnerNoun(partnerCast)
-          : inventedDayPartner(toolSettings.partnerCharacterId)?.noun;
-        const partnerWho: 'He' | 'She' = partnerNoun === 'woman' ? 'She' : 'He';
-        const voiceOf = partnerSays && partnerId ? partnerId : shared.activeCharacterId;
-        const videoModel = resolveDayClipEngine({
-          stillPromptId: still?.promptId,
-          dayMood: toolSettings.dayMood,
-          sharedModel: shared.model,
-          speaking: Boolean(spokenLine),
-        });
-        // MiniMax-H3 speaks a line too (with its own sound); the voice sample, room sound and
-        // larger canvas below are LTX-2.5's and do nothing there.
-        const speaking = Boolean(spokenLine) && (isLtx25Model(videoModel) || isH3Model(videoModel));
-        // End pose: the clip lands on a second picture (first+last frame) when this ComfyUI
-        // has the node for the engine; otherwise the plain clip, said once.
-        // One event: the clip ends on the next moment's still (day-event.ts) — the joins line up
-        // in Cut. An end pose picked by hand still wins. A moment with a line says it on the way.
-        const dayEvent = activeDayEvent(toolSettings.dayEvent, slots);
-        const momentIndex = dayEvent ? slots.findIndex(entry => entry.id === slot.id) : -1;
-        const nextMoment = momentIndex >= 0 ? slots[momentIndex + 1] : undefined;
-        const nextMomentStill = nextMoment
-          ? stillsRef.current.find(entry => entry.slotId === nextMoment.id)
-          : undefined;
-        // The last moment ends on its own still: with nothing to land on, its camera pushed in to
-        // her face; its ending is a small gesture that leaves her as she was.
-        const lastMoment = momentIndex >= 0 && !nextMoment;
-        const landOn = lastMoment ? slot : nextMoment;
-        const landOnStill = lastMoment ? still : nextMomentStill;
-        const eventEndPose =
-          landOn && landOnStill?.status === 'completed' && landOnStill.imageUrl?.trim()
-            ? {
-                imageUrl: landOnStill.imageUrl.trim(),
-                source: 'still' as const,
-                fromSlotId: landOn.id,
-                poseWords: dayEventMomentWords(landOn),
-              }
-            : undefined;
-        // A continuous take ends on its own still: it starts on the shot before's last frame, and
-        // lands back on the keyframe approved for it (first and last frame).
-        const chainEndPose = options?.chain
-          ? ({ imageUrl, source: 'still', fromSlotId: slot.id } as DayEndPose)
-          : undefined;
-        const endPose = chainEndPose ?? activeDayEndPose(still) ?? eventEndPose;
-        let endImageFilename: string | undefined;
-        let endPoseNote = '';
-        if (endPose) {
-          const nodeTypes = await fetchComfyObjectInfoNodeTypesCached().catch(() => null);
-          if (dayEndPoseSupported(videoModel, nodeTypes)) {
-            endImageFilename = await resolveQueueInputImageFilename({
-              imageUrl: endPose.imageUrl,
-              filename: `ffab-day-end-pose-${slot.id}-${Date.now()}.png`,
-              model: videoModel,
-            });
-          } else {
-            endPoseNote = ' End pose skipped — this ComfyUI can’t pin a last frame on that engine.';
-          }
-        }
-        // A man lead: the beats are written for a woman (see day-lead-gender).
-        const manLead = dayPartnerNoun(character ?? {}) === 'man';
-        // The slot's beat, or the direction the player gave in the Animate sheet — formatted by
-        // the same templates either way (day-clip-direction.ts).
-        // A shot framed "head" whose still came out wide (10D: her on the floor) is no close-up:
-        // told it was, H3 zoomed in on her face, and pinned to the still it snapped back out
-        // (2026-11-16). Its still's face size says which it is.
-        const stillCloseUp =
-          slot.poseCamera?.shot === 'head' && !spokenLine && imageUrl
-            ? (await talkingStillFraming(imageUrl)) === 'close'
-            : undefined;
-        let prompt = buildDaySlotClipPrompt({
-          slot,
-          ...(stillCloseUp === false ? { stillNotCloseUp: true } : {}),
-          direction: options?.direction,
-          characterName: character?.name,
-          dayMood: toolSettings.dayMood,
-          stillPrompt: parentEntry?.prompt,
-          manLead,
-          endPoseWords: endImageFilename ? endPose?.poseWords : undefined,
-          durationSec: 4 + normalizeDayClipExtraSeconds(options?.extraSeconds),
-        });
-        // One event, no line and no direction of the player's: she moves into the next moment
-        // (or, on the last, rounds the event off) with the camera held.
-        if (dayEvent && !spokenLine && !options?.direction?.trim()) {
-          prompt = dayEventClipPrompt({
-            place: dayEvent.place,
-            move: slot.eventMove,
-            nextBeat:
-              endImageFilename && endPose === eventEndPose && !lastMoment
-                ? dayEventMomentWords(landOn ?? {})
-                : undefined,
-            speaker: manLead ? 'He' : 'She',
-          });
-        }
-        // The player's camera move (Animate sheet), in place of the locked-off camera.
-        if (!spokenLine && options?.camera) prompt = withCameraMove(prompt, options.camera);
-        // An adult clip on LTX-2.5 — two-person (Video ltxAdultDuo) or a nude solo still: a calm
-        // tempo line, a firmer hold on the still and 1024 (comfyui-config); two-person clips also
-        // say the anatomy outright. Solo (2026-10-11): kept her anatomy where the plain clip lost
-        // it, and moved like WAN where plain LTX overshot.
-        const adultDuoStill = (parentEntry?.prompt ?? '').includes(RAPID_DUO_RECIPE_MARK);
-        const fastPace =
-          !spokenLine &&
-          isLtx25Model(videoModel) &&
-          isDayAdultMood(toolSettings.dayMood) &&
-          (adultDuoStill || isAdultContentPrompt(parentEntry?.prompt));
-        if (fastPace) prompt = withAdultLtxLines(prompt, adultDuoStill);
-        // A clothed one-person clip on LTX also holds the still harder at 1024: her face stayed
-        // closer to the still than plain LTX or WAN (8 stills, 2026-10-11: 0.55 vs 0.71 / 0.79).
-        const holdStill =
-          fastPace ||
-          (!spokenLine &&
-            isLtx25Model(videoModel) &&
-            stillPromptPeople(parentEntry?.prompt) === 1 &&
-            !isAdultContentPrompt(parentEntry?.prompt));
-        // A reply on a two-person still: a one-shot conversation (both speak, LTX gives each a
-        // voice and their own lip movement).
-        const replyLine = normalizeSpokenLine(slot.replyLine);
-        const conversation =
-          speaking && Boolean(replyLine) && stillPromptPeople(parentEntry?.prompt) >= 2;
-        // A talking clip starts chest-up when her face is small in the still (the lips are
-        // unreadable full-body) — not with an end pose, whose frame matches the full still.
-        const framed =
-          speaking &&
-          !conversation &&
-          !partnerSays &&
-          !endImageFilename &&
-          !slot.lineFullFrame &&
-          imageUrl
-            ? await framedTalkingStill(imageUrl)
-            : null;
-        // Kept whole and not already close: wording that holds the framing, or LTX punches in
-        // to her face (talking-clip-framing.ts).
-        const framing =
-          speaking && !conversation && !partnerSays && !framed && imageUrl
-            ? await talkingStillFraming(imageUrl)
-            : partnerSays
-              ? 'wide'
-              : 'close';
-        // The still's pose: seated or lying (else its words) — only then the seated hold — and the
-        // limbs it caught mid-action, which the clip relaxes instead of freezing.
-        const stillBody =
-          speaking && !conversation && !partnerSays && imageUrl
-            ? await talkingStillBody(imageUrl, parentEntry?.prompt)
-            : null;
-        const seated =
-          framing !== 'close' &&
-          (stillBody?.posture ?? (stillWordsSeated(parentEntry?.prompt) ? 'seated' : null)) ===
-            'seated';
-        // On MiniMax-H3 the line is read first in the speaker's kept voice (the voice engine),
-        // and H3 says it as heard there — one voice across the film (2026-11-16).
-        // Directed as Cut directs its read lines (line-delivery.ts): the shot's moment turned into
-        // a short delivery by the LLM — a line read with none came out flat (2026-11-16).
-        const readDelivery =
-          speaking && !conversation && isH3Model(videoModel) && !slot.lineTone
-            ? (
-                await requestLineDeliveries(
-                  [
-                    {
-                      id: 'line',
-                      speaker:
-                        (partnerSays
-                          ? getCharacter(toolSettings.partnerCharacterId ?? '')?.name
-                          : character?.name) || (partnerSays ? partnerWho : manLead ? 'He' : 'She'),
-                      text: spokenLine,
-                      context: (slot.sceneHints ?? '').replace(/\S+ says: “[^”]*”/g, '').trim(),
-                    },
-                  ],
-                  sharedLlmRequestBody(loadSettingsCache().shared)
-                ).catch(() => ({}) as Record<string, string>)
-              ).line
-            : undefined;
-        const voiceRead =
-          speaking && !conversation && isH3Model(videoModel)
-            ? await readLineForClip({
-                castId: voiceOf,
-                line: pronounceForCast(spokenLine, voiceOf),
-                speaker:
-                  (partnerSays ? partnerWho : manLead ? 'He' : 'She') === 'He' ? 'man' : 'woman',
-                ...(slot.lineTone || readDelivery
-                  ? { delivery: slot.lineTone || readDelivery }
-                  : {}),
-              })
-            : undefined;
-        // A reaction shot (no line): it reacts out loud without words — a laugh — on MiniMax-H3.
-        const reactor = !speaking && isH3Model(videoModel) ? slotReactor(slot) : null;
-        const reactorWho: 'He' | 'She' =
-          reactor && reactor === character?.name?.trim()
-            ? manLead
-              ? 'He'
-              : 'She'
-            : dayPartnerNoun(getCharacter(toolSettings.partnerCharacterId ?? '') ?? {}) === 'woman'
-              ? 'She'
-              : 'He';
-        const videoReaction = reactor ? reactionSoundLine(slot, reactor, reactorWho) : '';
-        // Who the line is said to: the other person in a two-shot (him, or her when he speaks),
-        // else the partner just off camera — not the lens (the flagship, 2026-11-16).
-        const sceneHasPartner = Boolean(toolSettings.partnerCharacterId?.trim());
-        const twoShot = stillPromptPeople(parentEntry?.prompt) >= 2;
-        const { speaker: speakerName, listener: listenerNoun } = pairInShot({
-          lead: character,
-          leadNoun: manLead ? 'man' : 'woman',
-          partner: partnerCast,
-          partnerNoun,
-          partnerSpeaks: Boolean(partnerSays),
-          // Tested on MiniMax-H3's plain model only: with a kept voice it fell short (pairInShot).
-          byHair:
-            speaking &&
-            !conversation &&
-            isH3Model(videoModel) &&
-            framing !== 'close' &&
-            !castVoiceSampleFor(voiceOf).videoVoiceSample,
-        });
-        const talkingListener =
-          twoShot || partnerSays
-            ? { noun: listenerNoun, inFrame: true }
-            : sceneHasPartner
-              ? { noun: 'the person they are talking to', inFrame: false }
-              : undefined;
-        if (speaking) {
-          // Talking: she stays put facing the camera (the beat's motion walked her out of frame
-          // mid-line). An adult still's age sentence stays with the clip.
-          const ageLine = adultAgeLineIn(parentEntry?.prompt ?? '');
-          const lead = manLead ? 'man' : 'woman';
-          prompt = [
-            dayEvent && !conversation && endImageFilename && endPose === eventEndPose
-              ? dayEventClipPrompt({
-                  place: dayEvent.place,
-                  move: slot.eventMove,
-                  nextBeat: lastMoment ? undefined : dayEventMomentWords(landOn ?? {}),
-                  speaker: manLead ? 'He' : 'She',
-                  line: pronounceForCast(spokenLine, shared.activeCharacterId),
-                })
-              : conversation
-                ? conversationClipPrompt({
-                    setting: slot.location,
-                    line: pronounceForCast(spokenLine, shared.activeCharacterId),
-                    reply: replyLine && pronounceForCast(replyLine, shared.activeCharacterId),
-                    tone: slot.lineTone,
-                    lead,
-                    partner: conversationPartnerNoun(parentEntry?.prompt, lead),
-                  })
-                : talkingClipPrompt({
-                    setting: slot.location,
-                    line: pronounceForCast(spokenLine, voiceOf),
-                    speaker: partnerSays ? partnerWho : manLead ? 'He' : 'She',
-                    tone: slot.lineTone,
-                    framing,
-                    seated,
-                    inMotion: stillInMotion(parentEntry?.prompt),
-                    heldGesture: stillHeldGesture(parentEntry?.prompt),
-                    ...(stillBody ? { limbs: stillBody.limbs } : {}),
-                    ...(talkingListener ? { listener: talkingListener } : {}),
-                    ...(speakerName && talkingListener?.inFrame ? { speakerName } : {}),
-                    ...(isH3Model(videoModel) ? { lively: true } : {}),
-                  }),
-            // He speaks; she, beside him, listens (her mouth stays shut — one voice).
-            // The other one in the shot listens — and is seen to: nodding, small expressions
-            // (held still, the flagship's two-shots read stiff, 2026-11-16) — never speaking.
-            talkingListener?.inFrame && !conversation
-              ? `${talkingListener.noun.charAt(0).toUpperCase()}${talkingListener.noun.slice(1)} listens and reacts — nods, small smiles and expressions — and does not speak.`
-              : '',
-            ageLine,
-          ]
-            .filter(Boolean)
-            .join(' ');
-          // The Cast's accent (Cast → Voice); a dubbed line has the language's own.
-          if (!normalizeDubLanguage(slot.lineLanguage)) {
-            prompt = withAccent(
-              prompt,
-              castAccent(voiceOf),
-              conversation
-                ? manLead
-                  ? 'The man'
-                  : 'The woman'
-                : speakerName && talkingListener?.inFrame
-                  ? `${speakerName.charAt(0).toUpperCase()}${speakerName.slice(1)}`
-                  : partnerSays
-                    ? partnerWho
-                    : manLead
-                      ? 'He'
-                      : 'She'
-            );
-          }
-          // Dub: the line (and reply) said in the slot's language (day-dub.ts).
-          prompt = inSpokenLanguage(prompt, slot.lineLanguage);
-        }
-        // 2.0: keep Cast face + pinned LoRAs on Animate — I2V init still is Image 1.
-        if (character) {
-          syncSharedIdentityToCast(character);
-        }
-        const castLoras = castLoraSessionIds(character);
-        // Widescreen film: the clip starts from the still widened to 16:9 (kept on the still).
-        // A continuous take starts on the shot before's frame (already the film's framing).
-        let startUrl = options?.chain?.frameUrl || imageUrl;
-        if (toolSettings.widescreenFilm === true && !framed && !options?.chain) {
-          const wide = await wideStillUrl(slot.id, imageUrl);
-          if (wide) startUrl = wide;
-        }
-        // A close-up with no line on MiniMax-H3 ends on its own still: left free it flew to her
-        // hands or brought new people in for the beat's action (the flagship, 2026-11-15). Only a
-        // close-up, where her face still moves: a pinned wide shot froze into a still, or kept
-        // still while a second her walked about behind (the flagship's 1A, 2026-11-16).
-        if (
-          !endImageFilename &&
-          !speaking &&
-          isH3Model(videoModel) &&
-          (options?.holdShot ||
-            (slot.poseCamera?.shot === 'head' &&
-              // One face: a two-shot framed "head" (4D, the two holding up boxes) froze under the pin.
-              stillPromptPeople(parentEntry?.prompt) === 1 &&
-              // And a close-up still: a wide one zoomed in and snapped back (10D).
-              stillCloseUp === true))
-        ) {
-          const nodeTypes = await fetchComfyObjectInfoNodeTypesCached().catch(() => null);
-          if (dayEndPoseSupported(videoModel, nodeTypes)) {
-            endImageFilename = await resolveQueueInputImageFilename({
-              imageUrl: startUrl,
-              filename: `ffab-day-hold-${slot.id}-${Date.now()}.png`,
-              model: videoModel,
-            }).catch(() => undefined);
-          }
-        }
-        // A voice kept before voice clips were cut gets its clip now, once (MiniMax-H3 speaks in it).
-        if (speaking && !conversation) {
-          await ensureCastVoiceClip(shared.activeCharacterId).catch(() => null);
-        }
-        // Both people's, in a conversation on MiniMax-H3 (their clips' words, heard once).
-        if (conversation && isH3Model(videoModel)) {
-          await ensureCastVoiceClip(shared.activeCharacterId).catch(() => null);
-          if (toolSettings.partnerCharacterId?.trim()) {
-            await ensureCastVoiceClip(toolSettings.partnerCharacterId).catch(() => null);
-          }
-        }
-        const promptId = await actions.sendComfyUi(prompt, undefined, undefined, {
-          queueTool: 'video',
-          queueModel: videoModel,
-          ...(framed ? { inputImage: framed } : { inputImageUrl: startUrl }),
-          parentGalleryEntryId: parentEntry?.id,
-          derivedKind: 'i2v',
-          clipMode: 'i2v',
-          qualityProfile: 'final',
-          queueParamsBase: withCastFaceQueueParams(
-            {
-              // Motion ~4 s, talking ~5 s (a line of ~14 words), a conversation ~6 s — plus
-              // the Animate sheet's Length pick (day-clip-length.ts).
-              videoFrames: dayClipFrames({
-                speaking,
-                conversation,
-                extraSeconds: options?.extraSeconds,
-              }),
-              ...(holdStill ? { videoStillHold: 'on' as const } : {}),
-              // Refine detail (Video ltxRefine): any LTX clip — a talking one keeps its voice
-              // and lip timing (4 clips, 2026-10-11).
-              ...(isLtx25Model(videoModel) &&
-              loadToolSettings('video', DEFAULT_VIDEO_TOOL_CACHE).ltxRefine === true
-                ? { videoRefine: 'on' as const }
-                : {}),
-              videoFps: 16,
-              ...(options?.draft && isH3Model(videoModel) ? { videoDraft: 'on' as const } : {}),
-              ...(endImageFilename ? { videoEndImageFilename: endImageFilename } : {}),
-              ...(videoReaction ? { videoReaction } : {}),
-              ...(speaking
-                ? {
-                    videoSpeech: 'on',
-                    // A kept voice would pull both speakers toward hers — not in a conversation;
-                    // on MiniMax-H3 each speaks in their own (M11 T21): the line in hers, the
-                    // reply in the partner Cast member's.
-                    ...(conversation
-                      ? isH3Model(videoModel)
-                        ? castConversationVoiceFields(
-                            shared.activeCharacterId,
-                            toolSettings.partnerCharacterId,
-                            conversationSpeakers(
-                              manLead ? 'man' : 'woman',
-                              conversationPartnerNoun(
-                                parentEntry?.prompt,
-                                manLead ? 'man' : 'woman'
-                              )
-                            )
-                          )
-                        : {}
-                      : {
-                          ...castVoiceSampleFor(voiceOf),
-                          ...(voiceRead ? { videoVoiceRead: voiceRead } : {}),
-                          ...(partnerSays ? { videoVoiceWho: partnerWho } : {}),
-                        }),
-                    // Not cropped chest-up: render larger so the small face holds.
-                    ...(framed ? {} : { videoLongSide: LTX25_TALKING_FULL_FRAME_LONG_SIDE }),
-                    // The place's room sound under the voice (ROOM_SOUND_UNDER_TALKING; the
-                    // talkAmbience checkbox under the line, on by default).
-                    ...(ROOM_SOUND_UNDER_TALKING &&
-                    slot.location?.trim() &&
-                    loadToolSettings('video', DEFAULT_VIDEO_TOOL_CACHE).talkAmbience !== false
-                      ? { videoAmbience: slot.location.trim() }
-                      : {}),
-                  }
-                : {}),
+        const { promptId, endImageFilename, endPoseNote, dialogue, clipChain } =
+          await runDayAnimate({
+            slot,
+            still: still!,
+            imageUrl,
+            stills: stillsRef.current,
+            slots,
+            toolSettings,
+            shared,
+            character: character ?? undefined,
+            lookup: id => getCharacter(id),
+            ...(options ? { options } : {}),
+            steps: {
+              galleryEntry: id => loadComfyGallery().find(entry => entry.promptId === id),
+              clipEngine: resolveDayClipEngine,
+              videoTool: () => loadToolSettings('video', DEFAULT_VIDEO_TOOL_CACHE),
+              nodeTypes: () => fetchComfyObjectInfoNodeTypesCached(),
+              uploadInput: input => resolveQueueInputImageFilename(input),
+              framing: talkingStillFraming,
+              framedStill: async url => {
+                const file = await framedTalkingStill(url);
+                return file ? { inputImage: file } : null;
+              },
+              stillBody: talkingStillBody,
+              lineDeliveries: requestLineDeliveries,
+              readLine: readLineForClip,
+              ensureVoiceClip: castId => ensureCastVoiceClip(castId),
+              wideStill: wideStillUrl,
+              sendComfyUi: (prompt, queueOptions) =>
+                actions.sendComfyUi(prompt, undefined, undefined, queueOptions),
+              syncIdentity: syncSharedIdentityToCast,
             },
-            character,
-            shared.ipAdapterStrength ?? 0.75
-          ),
-          ...(castLoras ? { sessionActiveLoraIds: castLoras } : {}),
-          characterId: shared.activeCharacterId,
-          lookId: shared.activeLookId ?? character?.activeLookId,
-        });
-        // Longer: a one-person talking clip on LTX-2.5 lip-syncs its extension parts; a
-        // MiniMax-H3 clip not pinned to a last frame grows in H3 parts. Kept on the still for this
-        // clip job; a new Animate replaces or clears it.
-        // Two people talking grow on MiniMax-H3 only (each part in its speaker's voice, M11 T21).
-        const growsInParts =
-          (!conversation || isH3Model(videoModel)) &&
-          ((speaking && isLtx25Model(videoModel)) || (isH3Model(videoModel) && !endImageFilename));
-        const dialogue =
-          options?.dialogue?.lines.length && growsInParts && typeof promptId === 'string'
-            ? {
-                targetSec: options.dialogue.targetSec,
-                lines: options.dialogue.lines,
-                // Each part's own tone (Animate), else the slot's for every line.
-                ...(options.dialogue.tones?.some(Boolean)
-                  ? {
-                      tones: options.dialogue.lines.map(
-                        (_, index) =>
-                          options.dialogue!.tones?.[index] ||
-                          (slot.lineTone && slot.lineTone !== 'natural' ? slot.lineTone : '')
-                      ),
-                    }
-                  : slot.lineTone &&
-                      slot.lineTone !== 'natural' &&
-                      options.dialogue.lines.some(Boolean)
-                    ? { tones: options.dialogue.lines.map(() => slot.lineTone as string) }
-                    : {}),
-                ...(options.dialogue.beats?.length ? { beats: options.dialogue.beats } : {}),
-                ...(options.dialogue.scene ? { scene: options.dialogue.scene } : {}),
-                ...(options.dialogue.partSeconds?.length
-                  ? { partSeconds: options.dialogue.partSeconds }
-                  : {}),
-                ...(options.dialogue.speakers?.length
-                  ? { speakers: options.dialogue.speakers }
-                  : {}),
-                forClip: promptId,
-              }
-            : undefined;
+          });
         // The card moved on to another take while this clip was being queued (a quick still, Make
         // the short): the clip is the old take's — it stays in the Gallery, not on the new still.
         const nowStill = stillsRef.current.find(entry => entry.slotId === slot.id);
@@ -940,7 +487,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
         }
         const nextStills = upsertDaySlotStill(stillsRef.current, {
           slotId: slot.id,
-          clipPromptId: typeof promptId === 'string' ? promptId : undefined,
+          clipPromptId: promptId,
           // A new clip is its own render: the last clip's (Make longer / Add voice) no longer
           // names it — Make longer read the old job and continued an H3 clip on LTX-2.5.
           clipRenderPromptId: undefined,
@@ -948,14 +495,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
           clipUrl: undefined,
           pendingDialogue: dialogue,
           // Which clip it continues (its take keeps it): none for a clip from its own still.
-          clipChain:
-            options?.chain && promptId
-              ? {
-                  sceneId: options.chain.sceneId,
-                  clipUrl: options.chain.clipUrl,
-                  atSec: options.chain.atSec,
-                }
-              : undefined,
+          clipChain,
         });
         stillsRef.current = nextStills;
         updateToolSettings(dayStillsCachePatch(nextStills, shared.activeCharacterId));
@@ -982,19 +522,13 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
       }
     },
     [
-      toolSettings.widescreenFilm,
+      toolSettings,
+      shared,
       wideStillUrl,
       actions,
       character,
-      shared.activeCharacterId,
-      shared.activeLookId,
-      shared.ipAdapterStrength,
-      shared.model,
       slots,
       stillsRef,
-      toolSettings.dayEvent,
-      toolSettings.dayMood,
-      toolSettings.partnerCharacterId,
       updateToolSettings,
       setActiveSlotId,
       setBusy,

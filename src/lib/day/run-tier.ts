@@ -117,7 +117,8 @@ export function withRunTier(
       // One room a scene, on when Final is chosen (user, 2026-11-15, after s24: every kept take
       // in its place, each scene one room); the run panel's switch turns it off.
       oneRoom: true,
-      // Animate is the page's (not on the server yet).
+      // Final renders the stills; their clips come after (Animate the kept takes, or Render the
+      // short's own run, which animates on the server).
       animate: false,
     },
     items: run.items.map(item => {
