@@ -267,6 +267,8 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
   const [reimportUndo, setReimportUndo] = useState<{
     before: SavedScript;
     applied: SavedScript;
+    /** What went in (an edit in place says which scene); unset: a new version. */
+    label?: string;
   } | null>(null);
   const [prepareNote, setPrepareNote] = useState<string | null>(null);
   const [casting, setCasting] = useState<string | null>(null);

@@ -1,5 +1,6 @@
 import { apiError, apiJson } from '@/lib/api/response';
 import { SCRIPT_READ_DIGEST_MAX, scriptReadMessages } from '@/lib/day/script-read';
+import { REWRITE_INSTRUCTION_MAX, sceneRewriteMessages } from '@/lib/day/script-edit';
 import { isNsfwGeneratorEnabledServer } from '@/lib/adult/nsfw-generator-env';
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
@@ -16,6 +17,8 @@ import {
   episodeReviseMessages,
   episodeStoryNoteMessages,
   episodeBibleMessages,
+  EPISODE_ADULT_RULES,
+  EPISODE_CRAFT_SCENE,
   normalizeEpisodeHeading,
   parseEpisodeCritique,
   parseEpisodeOutline,
@@ -183,6 +186,38 @@ export async function POST(request: Request) {
       );
       const written = parseEpisodeScene(reply, outline.scenes[index]!.heading);
       if (!written) return apiError('The model did not write that scene — try again.', 502);
+      return apiJson({ text: written });
+    }
+    if (body.step === 'rewrite') {
+      // Rewrite this scene (Script brief item 3): to an instruction, with the story bible and the
+      // scenes either side.
+      const scene = text(body.scene, 8000);
+      const instruction = text(body.instruction, REWRITE_INSTRUCTION_MAX);
+      const heading =
+        scene
+          .split('\n')
+          .find(line => line.trim())
+          ?.trim() ?? '';
+      if (!scene || !instruction || !heading) {
+        return apiError('Send the scene and what to change.', 400);
+      }
+      const reply = await call(
+        sceneRewriteMessages({
+          scene,
+          instruction,
+          lead,
+          cast,
+          before: text(body.before, 8000) || undefined,
+          after: text(body.after, 8000) || undefined,
+          bible: text(body.bible, BIBLE_PROMPT_MAX) || undefined,
+          craft: EPISODE_CRAFT_SCENE,
+          ...(adult ? { adultRules: EPISODE_ADULT_RULES } : {}),
+        }),
+        1600
+      );
+      const written = parseEpisodeScene(reply, normalizeEpisodeHeading(heading));
+      if (!written)
+        return apiError('The model did not rewrite the scene this time — try again.', 502);
       return apiJson({ text: written });
     }
     if (body.step === 'read') {

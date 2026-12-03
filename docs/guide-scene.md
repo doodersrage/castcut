@@ -211,6 +211,16 @@ whole episode — and **Make the whole episode for me**, which does every step b
   never dropped: shots of removed scenes are kept under **Shots from scenes no longer in the
   script** and come back if the scene does. Right after, **Undo — back to the version before**
   puts the old text and every shot back (until the script is changed again).
+- **Edit this scene** — in an open scene: change a line, an action or its heading right there and
+  **Save the scene**. It goes in as a new version does — the scene's shots, and the Shots and
+  takes made from them, stay with it — and **Undo** is offered the same way. A shot whose line
+  you changed says **Its line changed in the script** (with _its Shot's takes say the old one_
+  when it was made): draft the shots again, or keep it. With the LLM on, **Rewrite this scene**
+  takes an instruction (_Jonah lies about where he has been_) and asks the writer for a new
+  version, told the story bible as it stood before this scene and the scenes either side — so the
+  people sound like themselves, the facts hold, and nothing a later scene reveals slips in. The
+  old and the new are shown side by side; change the new one if you like, then **Save the
+  scene**, or **Cancel**. **Import a new version** stays for a whole new draft.
 
 **Write the next one…** on an open script opens the writer going on from it — the premise says what
 it follows and how its last scene ended (write what happens next), with as many scenes and its

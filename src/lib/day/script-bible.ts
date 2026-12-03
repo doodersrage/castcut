@@ -203,3 +203,22 @@ function plainReply(reply: string | null | undefined): string {
     .replace(/^#{1,6}\s*/gm, '')
     .trim();
 }
+
+/**
+ * The bible as it stood before one scene (Rewrite this scene): what has happened holds a line for
+ * each scene the writer wrote, the script's last; this scene's line and the ones after it are left
+ * out, so a rewrite of scene 3 doesn't know what scene 5 reveals. A bible with fewer lines than
+ * the script has scenes (an imported script, edited by hand) is kept whole.
+ */
+export function scriptBibleBeforeScene(
+  bible: ScriptBible,
+  sceneIndex: number,
+  sceneCount: number
+): ScriptBible {
+  if (bible.happened.length < sceneCount || sceneIndex < 0 || sceneIndex >= sceneCount)
+    return bible;
+  return {
+    ...bible,
+    happened: bible.happened.slice(0, bible.happened.length - (sceneCount - sceneIndex)),
+  };
+}
