@@ -40,11 +40,11 @@ say in each.
    time, so their shots show them instead of the lead.
 3. **Plan the shots.** Under each scene, **Draft with the LLM** (or **Draft shots**, by the rules).
    Change, split, merge or reorder what you want; the **Storyboard** shows the lot.
-4. **Prepare the run.** **Prepare a run…** makes every planned shot a Shot and lists the run.
+4. **Prepare the run.** **Prepare a run…** makes every planned shot a shot and lists the run.
    Under the limits, **Episode**: **Keep the best take by its checks**, **Redo a failing take**
    (once is a good start), and **Animate** if you want clips. **Start the run** — and keep the
    page open. ([Episode runs](guide-scene.md#episode-runs))
-5. **Look at _To check_.** When it's done, the run lists the Shots whose best take still missed a
+5. **Look at _To check_.** When it's done, the run lists the shots whose best take still missed a
    check: open each, keep another take or make one. Everything else is kept already.
 6. **Cut it.** Cut → Shots. Under Options: **Read the lines on stills** (a cut of stills then
    talks), **Widen stills to 16:9** for a wide film, **Music by scene**, and **Content
@@ -88,11 +88,11 @@ on Cut the line above the status does. The film lands in **Your films** like any
   follows when it's done.
 - **Choose voices.** Give the lead (and anyone you care about) a kept voice first; the autopilot
   gives the others one the first time they speak.
-- **Judge the takes.** It keeps the best by the checks. _To check_ is the list of Shots worth a
+- **Judge the takes.** It keeps the best by the checks. _To check_ is the list of shots worth a
   look; after fixing some, cut again by hand.
-- The cut is the episode's own Shots, in the script's order — Cut says _Shots: only “…”'s_;
-  **Every Shot** puts the Cast's other kept Shots back in. Opening Cut on Shots from anywhere
-  else cuts every Shot again.
+- The cut is the episode's script alone, in its order — its made shots and a card for any not
+  made yet. Under **Scripts and shots**, tick other scripts to play after it, or **Shots with no
+  script**.
 
 If a step fails — the LLM is down, the run can't be prepared — it stops there and says so, with
 what it did kept: carry on by hand from that step.

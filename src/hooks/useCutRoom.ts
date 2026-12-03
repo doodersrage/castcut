@@ -2374,7 +2374,7 @@ export function useCutRoom() {
         setStatus(
           [
             full
-              ? `Packaged the cut${packed ? ` and its short, “${packed.short.script.name}” (${packed.short.scenes.length} Shot${packed.short.scenes.length === 1 ? '' : 's'}, ${packed.short.cast.length} Cast)` : ''} with ${built.packed} media file${built.packed === 1 ? '' : 's'}${
+              ? `Packaged the cut${packed ? ` and its short, “${packed.short.script.name}” (${packed.short.scenes.length} shot${packed.short.scenes.length === 1 ? '' : 's'}, ${packed.short.cast.length} Cast)` : ''} with ${built.packed} media file${built.packed === 1 ? '' : 's'}${
                   built.unreadable.length
                     ? ` — ${built.unreadable.length} couldn’t be read and travel as addresses only`
                     : ''
@@ -2447,12 +2447,12 @@ export function useCutRoom() {
         setStatus(
           [
             restored
-              ? `Imported the short “${restored.scriptName}” (${restored.scenes} Shot${restored.scenes === 1 ? '' : 's'}${
+              ? `Imported the short “${restored.scriptName}” (${restored.scenes} shot${restored.scenes === 1 ? '' : 's'}${
                   restored.castAdded.length ? `; Cast added: ${restored.castAdded.join(', ')}` : ''
                 })${showShort ? '' : ` — pick ${restored.leadName || 'its lead'} as the Cast to see it`}, and its cut as a version — open it under Versions.`
               : `Imported “${manifest.name}” as a version${added.length ? ` (with ${added.length} of its own)` : ''} — open it under Versions.`,
             restored?.takesNotStored
-              ? `${restored.takesNotStored} take${restored.takesNotStored === 1 ? '' : 's'} couldn’t be stored on this server (no data folder: set PROMPT_DATA_DIR) — the Shots come without ${restored.takesNotStored === 1 ? 'it' : 'them'}; the imported version plays them.`
+              ? `${restored.takesNotStored} take${restored.takesNotStored === 1 ? '' : 's'} couldn’t be stored on this server (no data folder: set PROMPT_DATA_DIR) — the shots come without ${restored.takesNotStored === 1 ? 'it' : 'them'}; the imported version plays them.`
               : '',
             restored?.board === 'parked'
               ? `Its Short board is ${restored.leadName || 'its lead'}’s: it opens when ${restored.leadName || 'the lead'} is picked on Short.`

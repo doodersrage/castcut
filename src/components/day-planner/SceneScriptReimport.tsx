@@ -160,7 +160,7 @@ export default function SceneScriptReimport({
                       {row.status === 'removed'
                         ? [
                             row.made
-                              ? `${row.made} shot${row.made === 1 ? '' : 's'} made into Shots stay`
+                              ? `${row.made} shot${row.made === 1 ? ' made stays' : 's made stay'}`
                               : '',
                             planned && !drop.has(row.oldId!)
                               ? `${planned} planned shot${planned === 1 ? '' : 's'} kept`

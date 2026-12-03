@@ -97,7 +97,7 @@ export function nextProductionActions(
         title: `Replace the kept take of ${scene.name}`,
         detail: 'You marked it Looks wrong — make another take, or keep a different one.',
         href: sceneHref(scene.id),
-        cta: 'Open the Shot',
+        cta: 'Open the shot',
       });
     }
   }
@@ -131,7 +131,7 @@ export function nextProductionActions(
         title: `${scene.name} has no take yet`,
         detail: 'Render its first take.',
         href: sceneHref(scene.id),
-        cta: 'Open the Shot',
+        cta: 'Open the shot',
       });
     }
   }
@@ -140,7 +140,7 @@ export function nextProductionActions(
       id: `cover-gap:${gap.scriptId}:${gap.sceneId}`,
       kind: 'cover-gap',
       title: `Make shots of ${gap.heading}`,
-      detail: `Planned in “${gap.scriptName}”, nothing made yet — Make it a Shot.`,
+      detail: `Planned in “${gap.scriptName}”, nothing made yet — Make it a shot.`,
       href: `${scenePage}&script=${encodeURIComponent(gap.scriptId)}`,
       cta: 'Open the script',
     });

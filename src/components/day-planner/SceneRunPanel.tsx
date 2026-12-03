@@ -148,12 +148,12 @@ export default function SceneRunPanel({
             : ''}
           {plan.left.length ? ` · ${plan.left.length} past the limits` : ''}
           {plan.gone.length
-            ? ` · ${plan.gone.length} Shot${plan.gone.length === 1 ? '' : 's'} gone`
+            ? ` · ${plan.gone.length} shot${plan.gone.length === 1 ? '' : 's'} gone`
             : ''}
           {run.animatePreviews
             ? ''
             : run.tier === 'preview'
-              ? ' · drafts for the animatic: unchecked, never kept — reject one in its Shot to change it before the Final.'
+              ? ' · drafts for the animatic: unchecked, never kept — reject one in its shot to change it before the Final.'
               : run.auto?.keep
                 ? ' · it keeps the best take by its checks; any it isn’t sure of are listed for you.'
                 : ' · it never keeps a take: you choose.'}
@@ -257,7 +257,7 @@ export default function SceneRunPanel({
               data-testid="scene-run-skip-kept"
               onChange={event => set({ skipKept: event.target.checked })}
             />
-            Leave out Shots with a kept take
+            Leave out shots with a kept take
           </label>
           <label
             className="flex items-center gap-1"
@@ -294,7 +294,7 @@ export default function SceneRunPanel({
           </legend>
           <label
             className="flex items-center gap-1"
-            title="After each take and its checks (Auto-review, the face, the outfit), keep the best of the Shot's takes — the run doesn't wait for you"
+            title="After each take and its checks (Auto-review, the face, the outfit), keep the best of the shot's takes — the run doesn't wait for you"
           >
             <input
               type="checkbox"
@@ -570,7 +570,7 @@ export default function SceneRunPanel({
             onClick={() =>
               void confirmAction({
                 title: 'Discard this run?',
-                body: 'Its Shots stay, with their takes. Only the run’s list goes.',
+                body: 'Its shots stay, with their takes. Only the run’s list goes.',
                 confirmLabel: 'Discard run',
               }).then(ok => {
                 if (ok) onChange(null);
