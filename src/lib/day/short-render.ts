@@ -18,6 +18,7 @@ import {
   type PlannedShot,
 } from './script-shots';
 import { shotsToPrepare } from './scene-run';
+import { carryThroughScript } from './story-carry';
 
 /**
  * The short's shots with no Scene made into Scenes: the new Scenes and the script with its shots
@@ -104,13 +105,26 @@ export function shortShotScenes(input: {
   if (!fit.length) return { script, created: [], untied };
   const madeBy = new Map<string, string>();
   const created: SavedScene[] = [];
+  // What each new shot carries over from the one before it (story-carry.ts).
+  const drafts = new Map(
+    fit.flatMap(shot => {
+      const draft = draftOf(shot);
+      return draft ? [[shot.id, draft] as const] : [];
+    })
+  );
+  const carried = carryThroughScript(
+    script,
+    scenes,
+    new Map([...drafts].map(([id, draft]) => [id, draft.slot])),
+    input.castId
+  );
   fit.forEach((shot, index) => {
-    const draft = draftOf(shot);
+    const draft = drafts.get(shot.id);
     if (!draft) return;
     const made = createScene({
       castId: input.castId,
       name: draft.name,
-      slot: draft.slot,
+      slot: carried.get(shot.id) ?? draft.slot,
       fromScript: { scriptId: input.script.id, sceneId: shot.sceneId, shotId: shot.id },
       mood: {
         ...(input.day as Record<string, unknown>),

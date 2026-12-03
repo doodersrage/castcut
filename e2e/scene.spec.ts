@@ -6350,6 +6350,75 @@ test("a moment with someone else in it: her side in its two-shots, swapped by ha
   await expect.poll(stored, { timeout: 15_000 }).toBe(JSON.stringify({ 'short-sides|int-bar-evening': { lead: 'right', set: true } }));
 });
 
+// Scene brief item 2 (2026-12-03): a new shot of a script starts with what the shot before it
+// carries over, for the same story day and time of day — and the shot after one that dropped it
+// starts without it.
+test("a script's next shot made a Scene starts with what the shot before carries over", async ({ page }) => {
+  await seedSettingsCacheOnNextLoad(
+    page,
+    {
+      shared: { activeCharacterId: CAST },
+      characters: cast,
+      tools: {
+        scene: {
+          isolateSubject: false,
+          scenes: [
+            {
+              id: 'carry-1a',
+              castId: CAST,
+              name: '1A KITCHEN',
+              slot: {
+                id: 'morning',
+                label: '1A',
+                location: 'kitchen',
+                sceneHints: 'she opens the door',
+                state: { carries: [{ text: 'the red umbrella', carriesOver: true }, { text: 'a coffee cup' }], storyDay: 2 },
+              },
+              dayMood: 'everyday',
+              takes: [],
+              fromScript: { scriptId: 'carry-script', sceneId: 'int-kitchen-morning', shotId: 'k1' },
+              createdAt: 1,
+              updatedAt: 1,
+            },
+          ],
+          scripts: [
+            {
+              id: 'carry-script',
+              castId: CAST,
+              name: 'Carry',
+              source: 'INT. KITCHEN - MORNING\n\nShe opens the door.\n\nShe looks out at the rain.\n',
+              castMap: { 'SCENE CAST': CAST },
+              shots: [
+                { id: 'k1', sceneId: 'int-kitchen-morning', purpose: 'establishing', framing: 'full', who: [], seconds: 3, madeSceneId: 'carry-1a' },
+                { id: 'k2', sceneId: 'int-kitchen-morning', purpose: 'action', framing: 'waist', who: [], action: 'She looks out at the rain.', seconds: 3 },
+              ],
+              createdAt: 1,
+              updatedAt: 1,
+            },
+          ],
+        },
+      },
+    },
+    { once: true }
+  );
+  await gotoStable(page, `/script?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  await page.getByTestId('script-open-carry-script').click({ timeout: 60_000 });
+  await page.getByTestId('script-scene-int-kitchen-morning').locator('summary').click();
+  await page.getByTestId('script-shot-make-k2').click();
+  await expect(page.getByTestId('script-shot-k2')).toHaveAttribute('data-status', 'made', { timeout: 15_000 });
+  const stateOf = async () => {
+    const tool = JSON.parse((await storedSceneTool(page)) || '{}') as {
+      scenes?: Array<{ fromScript?: { shotId?: string }; slot: { state?: unknown } }>;
+    };
+    return JSON.stringify(tool.scenes?.find(scene => scene.fromScript?.shotId === 'k2')?.slot.state ?? null);
+  };
+  // The umbrella carries (marked so), the coffee cup doesn't; the story day goes with it.
+  await expect
+    .poll(stateOf, { timeout: 15_000 })
+    .toBe(JSON.stringify({ carries: [{ text: 'the red umbrella', carriesOver: true }], storyDay: 2 }));
+});
+
 /** The stored Short board (tools.day), as the settings store keeps it. */
 async function storedDayTool(page: Page): Promise<string> {
   return page

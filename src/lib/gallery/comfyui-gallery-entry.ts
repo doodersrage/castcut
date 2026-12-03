@@ -12,6 +12,11 @@ export type GalleryPlayChecks = {
   partnerFace?: number;
   poseMiss?: boolean;
   faceMiss?: boolean;
+  /**
+   * What the shots before it carry over that this shot's story state doesn't (Cut's
+   * `state-dropped` rule, story-carry.ts) — "the red umbrella (from 1A)"; a note, never a miss.
+   */
+  stateDropped?: string;
   /** Two in frame: the side of the frame her face was found on (screen-sides.ts). */
   faceSide?: 'left' | 'right';
   /**

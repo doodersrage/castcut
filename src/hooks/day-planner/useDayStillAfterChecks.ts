@@ -1,5 +1,8 @@
 'use client';
 
+import { carriedStateDropped } from '@/lib/day/story-carry';
+import { shotScriptOrder } from '@/lib/day/shot-neighbours';
+import { loadSceneScriptStore } from '@/lib/day/scene-script-store-client';
 import { isRestoredTake } from '@/lib/day/planner';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLatestRef } from '@/hooks/useLatestRef';
@@ -177,6 +180,19 @@ export function useDayStillAfterChecks(
           roomMiss: room.same ? '' : room.note || 'another room',
         });
         if (!room.same) setStatus(`${target.label}: maybe not the scene's room — ${room.note}.`);
+      }
+    }
+    // What the shots before it in its script carry over and this shot doesn't (story-carry.ts,
+    // Cut's own state-dropped rule): a note on the take, never a miss.
+    const shot = sceneTool.scenes?.find(scene => scene.id === sceneTool.activeSceneId);
+    if (shot && entry && still.promptId && entry.playChecks?.stateDropped === undefined) {
+      const order = shotScriptOrder(shot, sceneTool.scenes ?? [], loadSceneScriptStore().scripts);
+      const at = order ? order.findIndex(scene => scene.id === shot.id) : -1;
+      const dropped =
+        order && at > 0 ? carriedStateDropped({ ...shot, slot: target }, order.slice(0, at)) : [];
+      if (dropped.length) {
+        recordGalleryPlayChecks(still.promptId, { stateDropped: dropped.join('; ') });
+        setStatus(`${target.label}: carried over and not on this shot — ${dropped.join('; ')}.`);
       }
     }
     if (!solo) return false;
