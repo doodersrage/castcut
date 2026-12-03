@@ -61,6 +61,14 @@ import {
   type SavedScene,
 } from './scenes';
 import { runTierEngine } from './run-tier';
+import {
+  sceneScriptSides,
+  screenSideKey,
+  screenSideOfTake,
+  slotIsTwoShot,
+  slotLooksOffFrame,
+  withScreenSideRead,
+} from './screen-sides';
 import { resolveRenderingTakes, sceneWorkingPatch, type SceneToolCache } from './scenes';
 import {
   adultGateWhy,
@@ -104,6 +112,8 @@ export type RunPatch = {
   /** The script's stand-ins and rooms, when a take made one. */
   scriptPartners?: unknown;
   scriptRooms?: unknown;
+  /** The scenes' screen direction, when a kept two-person take read one (screen-sides.ts). */
+  scriptSides?: unknown;
 };
 
 /** The server's state of a run: its working copy and the checks of its takes. */
@@ -343,6 +353,7 @@ export async function runSceneRunOnServer(
     const made = state.patches.reduce<Record<string, unknown>>((out, patch) => {
       if ('scriptPartners' in patch) out.scriptPartners = patch.scriptPartners;
       if ('scriptRooms' in patch) out.scriptRooms = patch.scriptRooms;
+      if ('scriptSides' in patch) out.scriptSides = patch.scriptSides;
       return out;
     }, {});
     state.patches = [];
@@ -491,6 +502,21 @@ export async function runSceneRunOnServer(
     if (step.kind !== 'scene' || step.sceneId === currentScene) return;
     // A shot to cut from its moment's wide isn't rendered ahead: it waits for its master.
     if (deps.cutFromMaster && runMasterCuts(now0)[step.sceneId]) return;
+    // The scene's first two-person take is in flight and its side isn't read yet: the next shot of
+    // that scene that keeps the line (her alone, another two-shot) waits for it (screen-sides.ts).
+    const inFlight = sceneOf(currentScene);
+    const following = sceneOf(step.sceneId);
+    const sideKey = screenSideKey(inFlight?.fromScript);
+    if (
+      inFlight &&
+      following &&
+      sideKey &&
+      slotIsTwoShot(inFlight.slot) &&
+      sideKey === screenSideKey(following.fromScript) &&
+      !sceneScriptSides(state.sceneTool.scriptSides)[sideKey] &&
+      (slotIsTwoShot(following.slot) || slotLooksOffFrame(following.slot))
+    )
+      return;
     const nextId = step.sceneId;
     setRun({ ...now0, ahead: { sceneId: nextId, at: now() } });
     save();
@@ -1117,6 +1143,24 @@ export async function runSceneRunOnServer(
       ...state.sceneTool,
       scenes: upsertScene(state.sceneTool.scenes ?? [], kept),
     };
+    // The scene's first kept two-person take: which side she is on, for its other shots
+    // rendered on their own (screen-sides.ts) — never over one already kept or set by you.
+    const read = screenSideOfTake(kept.slot, keptChecks);
+    const sides = withScreenSideRead(
+      sceneScriptSides(state.sceneTool.scriptSides),
+      screenSideKey(kept.fromScript),
+      read
+    );
+    if (sides) {
+      state.sceneTool = { ...state.sceneTool, scriptSides: sides };
+      state.patches.push({ scriptSides: sides });
+      next = withRunLog(next, {
+        at: now(),
+        sceneId,
+        event: 'finished',
+        detail: `${scene.name}: the scene's sides — her on the ${read}, for its shots of one`,
+      });
+    }
     setRun(next);
     emit({ scene: kept, takes: [take] });
     // Its clip, when the run animates (Make the short's): rendered, heard, checked for drift.

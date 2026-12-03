@@ -188,3 +188,15 @@ describe('plannedSlotPosture', () => {
     assert.equal(planned(beat, { posePhoto: { aspect: 1, people: [[]] } }), null);
   });
 });
+
+describe("a shot of her alone in a scene with someone (screen-sides.ts)", () => {
+  it('turned toward the edge the scene keeps them past', () => {
+    const plan = planDaySlotPose({
+      slot: { id: 'evening', sceneHints: 'standing at the counter', poseLook: 'partner', poseLookSide: 'left' },
+      dayMood: 'everyday',
+      model: 'qwen-image-2.1-edit-turbo-8',
+    });
+    assert.equal(plan.options.look, 'partner');
+    assert.equal(plan.options.lookSide, 'left');
+  });
+});

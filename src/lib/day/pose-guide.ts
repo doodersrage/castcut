@@ -5502,6 +5502,8 @@ export type SceneStickOptions = {
   leadSide?: 'left' | 'right';
   /** Where the lead looks (turns only the face keypoints). */
   look?: PoseLookChoice;
+  /** Alone, looking at someone off frame (`look: partner`): past which edge (screen direction). */
+  lookSide?: 'left' | 'right';
 };
 
 export type PoseLookChoice = 'camera' | 'away' | 'down' | 'partner';
@@ -5517,21 +5519,31 @@ export function normalizePoseLookChoice(raw: unknown): PoseLookChoice | undefine
  * The lead's face direction for a Look choice: away turns toward the nearer frame edge (off
  * camera), partner toward the other figure (away when solo).
  */
-function leadGaze(figures: StickSkeleton[], look: PoseLookChoice): StickGaze {
+function leadGaze(
+  figures: StickSkeleton[],
+  look: PoseLookChoice,
+  side?: 'left' | 'right'
+): StickGaze {
   if (look === 'camera' || look === 'down') return look;
   const lead = figures[0]!;
   if (look === 'partner' && figures.length > 1) {
     return figures[1]!.pelvis.x < lead.pelvis.x ? 'left' : 'right';
   }
+  // Alone, the one she talks to past the frame's edge the scene keeps them on (screen-sides.ts).
+  if (look === 'partner' && side) return side;
   return lead.pelvis.x < 0.5 ? 'left' : 'right';
 }
 
-function applyLook(figures: StickSkeleton[], look: PoseLookChoice | undefined): StickSkeleton[] {
+function applyLook(
+  figures: StickSkeleton[],
+  look: PoseLookChoice | undefined,
+  side?: 'left' | 'right'
+): StickSkeleton[] {
   if (!look || figures.length === 0) return figures;
   if (look === 'partner' && figures.length > 1) return turnTowardEachOther(figures);
   // Alone, talking to someone just off frame: turned their way (a single in a conversation).
   if (look === 'partner')
-    return [turnToward(figures[0]!, leadGaze(figures, look)), ...figures.slice(1)];
+    return [turnToward(figures[0]!, leadGaze(figures, look, side)), ...figures.slice(1)];
   return [{ ...figures[0]!, gaze: leadGaze(figures, look) }, ...figures.slice(1)];
 }
 
@@ -5626,7 +5638,7 @@ export function synthesizeSceneStickFigures(
     variant % 2 === 1 ? result.figures.map(figure => mirrorStickSkeleton(figure)) : result.figures;
   return {
     ...result,
-    figures: applyLook(placeLeadSide(figures, options?.leadSide), options?.look),
+    figures: applyLook(placeLeadSide(figures, options?.leadSide), options?.look, options?.lookSide),
   };
 }
 

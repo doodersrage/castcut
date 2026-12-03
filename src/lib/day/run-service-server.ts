@@ -29,6 +29,7 @@ import { isDayAdultMood, normalizeDayIntimateMix, normalizeDayMood } from './pla
 import { reviewServerTake } from './run-review-server';
 import { runServerAnimate } from './run-animate-server';
 import { cutShotFromMaster } from './scene-master-server';
+import { sceneScriptSides, screenSideKey } from './screen-sides';
 import { chainPlanFor } from './continuous-take';
 import { clipEndFrameUrl } from '@/lib/clip/continue-server';
 import { hearClip } from '@/lib/clip/hear-server';
@@ -372,6 +373,7 @@ async function renderOnServer(
               ...(marksDone ? { skipMarks: true } : {}),
               // The scene's room photo or first kept shot: the same-room check (advisory).
               roomReferenceUrl: roomReferenceFor(now.sceneTool, sceneId),
+              ...screenSideOfScene(now.sceneTool, sceneId),
               shared: bundle.queue!.shared,
               comfyUrl,
               io,
@@ -416,4 +418,17 @@ async function renderOnServer(
   } finally {
     clearInterval(renew);
   }
+}
+
+/** The scene's kept side for her, for its checks (screen-sides.ts). */
+function screenSideOfScene(
+  tool: {
+    scenes?: Array<{ id: string; fromScript?: { scriptId: string; sceneId: string } }>;
+    scriptSides?: unknown;
+  },
+  sceneId: string
+): { screenSide?: 'left' | 'right' } {
+  const key = screenSideKey(tool.scenes?.find(scene => scene.id === sceneId)?.fromScript);
+  const side = key ? sceneScriptSides(tool.scriptSides)[key] : undefined;
+  return side ? { screenSide: side.lead } : {};
 }

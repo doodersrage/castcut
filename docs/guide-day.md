@@ -136,6 +136,13 @@ silly / raunchy.
     before. A wide rendered on an engine with no Qwen-Image 2.1 settings isn't cut soft: the run
     names it and renders those shots on their own.
 
+    A moment with someone else in it keeps one **screen direction**: the first two-shot kept says
+    which side she is on, and from then on her shots alone look toward the other side (where they
+    stand) and two-shots keep her on hers. The card says so — *Her side in its two-shots: left
+    (read)* — and **Swap** turns it round for the shots rendered after (kept as you set it). A
+    two-shot with her on the other side gets a note in its checks, *crosses the line*; it is never
+    held back for it. Shots cut from one wide keep their sides already.
+
 !!! tip "One event instead of a whole day"
     Switch the idea row to **One event** and write one line — *a dinner date at a candlelit
     trattoria*. Every slot becomes the next moment of that event, and the clips run straight

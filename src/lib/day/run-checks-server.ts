@@ -82,6 +82,8 @@ export async function checkServerTake(input: {
   roomReferenceUrl?: string | null;
   /** The marks were checked (and repaired) already, before the take was filed. */
   skipMarks?: boolean;
+  /** The scene's kept side for her (screen-sides.ts): her face on the other one crosses the line. */
+  screenSide?: 'left' | 'right';
   /** Tests replace the vision checks and the face match. */
   sameRoom?: typeof askSameRoom;
   outfitCheck?: typeof checkOutfitInStill;
@@ -138,15 +140,30 @@ export async function checkServerTake(input: {
     // hardware store, 2026-11-18) — and the check above only looks at her alone.
     const side = report.slot.poseLead;
     if (plateUrl && side) {
-      const measured = await (input.leadFaceMatch ?? measureLeadFaceInComfy)({
-        imageUrl: input.imageUrl,
-        referenceUrl: plateUrl,
-        side: side === 'left' ? 'leftmost' : 'rightmost',
-        comfyUrl: input.comfyUrl,
-      }).catch(() => null);
+      const measure = (at: 'left' | 'right') =>
+        (input.leadFaceMatch ?? measureLeadFaceInComfy)({
+          imageUrl: input.imageUrl,
+          referenceUrl: plateUrl,
+          side: at === 'left' ? 'leftmost' : 'rightmost',
+          comfyUrl: input.comfyUrl,
+        }).catch(() => null);
+      const measured = await measure(side);
       if (measured) {
         checks.face = measured.similarity;
         checks.faceMiss = measured.similarity < DUO_STILL_MIN_FACE_MATCH;
+        if (!checks.faceMiss) checks.faceSide = side;
+      }
+      // Not her on her side: is she on the other one? Then it is her, on the wrong side of the
+      // line — a note when the scene has its side (screen-sides.ts), not a face that doesn't match.
+      if (measured && checks.faceMiss) {
+        const across = side === 'left' ? 'right' : 'left';
+        const there = await measure(across);
+        if (there && there.similarity >= DUO_STILL_MIN_FACE_MATCH) {
+          checks.face = there.similarity;
+          checks.faceMiss = false;
+          checks.faceSide = across;
+          if (input.screenSide && input.screenSide !== across) checks.crossesLine = true;
+        }
       }
     }
     return found();

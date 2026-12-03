@@ -112,6 +112,32 @@ describe('a run’s take checked on the server (Phase 3, step 7)', () => {
     assert.equal((await duo(null))?.faceMiss, undefined);
   });
 
+  it('her face on the other side: her, not a miss — across the scene’s kept side, a note (screen-sides.ts)', async () => {
+    const { checkServerTake } = await import('./run-checks-server');
+    const duo = (screenSide?: 'left' | 'right') =>
+      checkServerTake({
+        imageUrl: '/api/comfyui/view?filename=t.png&type=output',
+        report: report({
+          drawnPeople: 2,
+          toolSettings: { dayMood: 'everyday' },
+          slot: { id: 'afternoon', label: '4B', sceneHints: 'at the counter', poseLead: 'left' },
+        }),
+        shared: {} as never,
+        comfyUrl: 'http://127.0.0.1:8188',
+        io,
+        ...(screenSide ? { screenSide } : {}),
+        leadFaceMatch: async input =>
+          input.side === 'leftmost' ? { similarity: 0.1, distance: 0.9 } : { similarity: 0.5, distance: 0.5 },
+      });
+    const first = await duo();
+    assert.equal(first?.faceMiss, false);
+    assert.equal(first?.faceSide, 'right');
+    assert.equal(first?.crossesLine, undefined, 'no side kept yet: this one sets it');
+    const later = await duo('left');
+    assert.equal(later?.faceMiss, false);
+    assert.equal(later?.crossesLine, true);
+  });
+
   it('nothing could run (no vision model, no ComfyUI): unchecked, not passed', async () => {
     const { checkServerTake } = await import('./run-checks-server');
     const checks = await checkServerTake({
