@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react';
 import SceneRunControls from '@/components/day-planner/SceneRunControls';
+import { runScriptHref } from '@/lib/day/run-links';
 import { useSceneRunStart } from '@/components/day-planner/SceneScriptAndRun';
 import { useScenePage } from '@/hooks/day-planner/useScenePage';
 import { useSceneRun } from '@/hooks/day-planner/useSceneRun';
@@ -36,6 +37,14 @@ export default function ShortRun({
   if (!vm.mounted || !run || run.scriptId !== scriptId) return null;
   return (
     <div data-testid="day-short-run-here">
+      {/* The same run as Script's panel (Script brief item 6): its controls here, the rest there. */}
+      <a
+        className="ui-text-link type-caption"
+        href={runScriptHref(run, vm.character?.id)}
+        data-testid="day-short-run-script"
+      >
+        The whole run on Script →
+      </a>
       <SceneRunControls
         run={run}
         scenes={page.castScenes}

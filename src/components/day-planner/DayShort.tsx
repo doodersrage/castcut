@@ -509,8 +509,16 @@ export function DayShortPanel({
                     : 'it renders with the Shot page open.'
                 }`}{' '}
           {progress.state !== 'done' && progress.state !== 'cancelled' ? (
-            <a className="ui-text-link" href={short.scenePath()} data-testid="day-short-run-open">
-              Open Shot →
+            <a
+              className="ui-text-link"
+              href={
+                short.link
+                  ? `/script?${new URLSearchParams({ script: short.link.scriptId }).toString()}#run`
+                  : short.scenePath()
+              }
+              data-testid="day-short-run-open"
+            >
+              The run on Script →
             </a>
           ) : null}
         </p>

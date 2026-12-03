@@ -45,8 +45,9 @@ say in each.
    nice-to-have shots to leave out to fit a night.
 4. **Prepare the run.** **Prepare a run…** makes every planned shot a shot and lists the run.
    Under the limits, **Episode**: **Keep the best take by its checks**, **Redo a failing take**
-   (once is a good start), and **Animate** if you want clips. **Start the run** — and keep the
-   page open. ([Episode runs](guide-scene.md#episode-runs))
+   (once is a good start), and **Animate** if you want clips. **Start the run**: it renders on
+   the server, so the page can be closed, and its panel is on Script, under the script.
+   ([Episode runs](guide-scene.md#episode-runs))
 5. **Look at _To check_.** When it's done, the run lists the shots whose best take still missed a
    check: open each, keep another take or make one. Everything else is kept already.
 6. **Cut it.** Cut → Shots. Under Options: **Read the lines on stills** (a cut of stills then
@@ -85,10 +86,9 @@ on Cut the line above the status does. The film lands in **Your films** like any
 
 ### What it can't do for you
 
-- **Keep the page open.** The run renders one Shot at a time on the Shot page, because the checks
-  run on the card. Closing the tab pauses it; open the page again and **Resume** carries on. A run
-  that pauses — by itself, when a take fails, or by you — doesn't cut: resume it, and the cut
-  follows when it's done.
+- **Go on after a pause.** The run renders on the server — close the page, it goes on — but a run
+  that pauses, by itself (when a take fails) or by you, doesn't cut: Castcut says it stopped and
+  why, on any page; resume it on Script and the cut follows when it's done.
 - **Choose voices.** Give the lead (and anyone you care about) a kept voice first; the autopilot
   gives the others one the first time they speak.
 - **Judge the takes.** It keeps the best by the checks. _To check_ is the list of shots worth a

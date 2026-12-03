@@ -138,7 +138,11 @@ async function renderOnServer(
   appOrigin: string
 ): Promise<SceneRun | null> {
   const comfyUrl = bundle.queue?.comfyUi.apiUrl?.trim() || getComfyUiBaseUrl().replace(/\/+$/, '');
-  const inventory = (await fetchComfyObjectInfoPayload().catch(() => null))?.models ?? null;
+  // The models of the ComfyUI this run renders on — not the server's default one (2026-12-03: a
+  // run whose ComfyUI differed from the server's had no inventory, and a Shot pinned to
+  // Qwen-Image 2.1 rendered on Edit 2511).
+  const inventory =
+    (await fetchComfyObjectInfoPayload({ apiUrl: comfyUrl }).catch(() => null))?.models ?? null;
   await loadWardrobeGarmentThumbManifest().catch(() => null);
   const catalog = getClothingSelectOptions(getClothingCatalogFieldCategories('wardrobeCatalog'), {
     gender: bundle.settings.clothingGender,

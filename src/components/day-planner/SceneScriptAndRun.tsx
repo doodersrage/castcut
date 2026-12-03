@@ -6,6 +6,14 @@ import { SceneScriptsSection } from '@/components/day-planner/SceneScripts';
 import SceneRunControls from '@/components/day-planner/SceneRunControls';
 import SceneRunPanel from '@/components/day-planner/SceneRunPanel';
 import SceneShootFromMasters from '@/components/day-planner/SceneShootFromMasters';
+import { Button } from '@/components/ui/Button';
+import {
+  nextToCheck,
+  runIsOpen,
+  runRendersInTab,
+  runScriptHref,
+  shotRunStatus,
+} from '@/lib/day/run-links';
 import { getCharacter } from '@/lib/character/os';
 import LocationsSection from '@/components/location/LocationsSection';
 import { emptyPlacePhoto } from '@/lib/location/empty-photo-client';
@@ -14,6 +22,7 @@ import type { useSceneRun } from '@/hooks/day-planner/useSceneRun';
 import type { useDayPlannerToolOrchestration } from '@/hooks/useDayPlannerToolOrchestration';
 import { loadCharacters } from '@/lib/character/os';
 import type { ScriptsCache } from '@/lib/day/scene-scripts';
+import { loadSceneScriptStore } from '@/lib/day/scene-script-store-client';
 import { sharedLlmRequestBody } from '@/lib/llm/request-options';
 
 type Vm = ReturnType<typeof useDayPlannerToolOrchestration>;
@@ -87,12 +96,15 @@ export function SceneScriptPart({
   page,
   onStartRun,
   openScene,
+  runPanel,
 }: {
   vm: Vm;
   page: Page;
   onStartRun: StartRun;
   /** Opening a Scene from a script: on the Script page, that's going to Scene. */
   openScene?: (sceneId: string) => void;
+  /** The run where the open script shows it (Script brief item 6). */
+  runPanel?: Parameters<typeof SceneScriptsSection>[0]['runPanel'];
 }) {
   const character = vm.character;
   return (
@@ -121,6 +133,7 @@ export function SceneScriptPart({
           llmBody={sharedLlmRequestBody(vm.shared)}
           sendComfyUi={vm.actions.sendComfyUi}
           onStartRun={onStartRun}
+          {...(runPanel ? { runPanel } : {})}
         />
       ) : null}
       <LocationsSection scenes={page.scenes} emptyPhoto={emptyPlacePhoto} />
@@ -128,16 +141,167 @@ export function SceneScriptPart({
   );
 }
 
-/** The Cast's run and its controls, where it renders (Scene). */
-export function SceneRunPart({ vm, page, runner }: { vm: Vm; page: Page; runner: Runner }) {
+/** A script's name by id, from the script store (the run's line names the script it is on). */
+export function scriptNameOf(id: string): string | undefined {
+  return loadSceneScriptStore().scripts.find(script => script.id === id)?.name;
+}
+
+/**
+ * Shot's part of the run (Script brief item 6): every run renders on the server and its panel is
+ * on Script — here, the open shot's place in it and a link back. A run from before, rendering in
+ * this browser (runRendersInTab), keeps its panel here until it finishes.
+ */
+export function ShotRunPart({ vm, page, runner }: { vm: Vm; page: Page; runner: Runner }) {
   useSceneRunStart(vm, page, runner);
+  if (runRendersInTab(page.run)) {
+    return (
+      <SceneRunPanelOf
+        page={page}
+        runner={runner}
+        model={vm.shared.model}
+        leadName={getCharacter(vm.shared.activeCharacterId ?? '')?.name}
+      />
+    );
+  }
+  return <ShotRunStatus vm={vm} page={page} where="desk" />;
+}
+
+/**
+ * The open shot's place in the run, and a way back to it: on desk a link to the run on Script,
+ * on the phone a jump to the run in its Script section. A shot the run left to check (opened from
+ * To check) also gets Next to check → and Back to the run.
+ */
+export function ShotRunStatus({
+  vm,
+  page,
+  where,
+}: {
+  vm: Vm;
+  page: Page;
+  where: 'desk' | 'phone';
+}) {
+  const router = useRouter();
+  const run = page.run;
+  const sceneId = page.active?.id ?? null;
+  const status = shotRunStatus(run, sceneId);
+  if (!run || !status) return null;
+  const next = status.toCheck ? nextToCheck(run, sceneId) : null;
+  const toRun = () => {
+    if (where === 'phone') {
+      const panel = document.querySelector('[data-testid="script-run-panel"]');
+      if (panel) {
+        panel.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        return;
+      }
+    }
+    router.push(runScriptHref(run, vm.character?.id));
+  };
   return (
-    <SceneRunPanelOf
-      page={page}
-      runner={runner}
-      model={vm.shared.model}
-      leadName={getCharacter(vm.shared.activeCharacterId ?? '')?.name}
-    />
+    <div
+      className="type-caption flex flex-wrap items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] px-2 py-1"
+      data-testid="shot-run-status"
+      data-check={status.toCheck ? 'true' : undefined}
+      role="status"
+    >
+      <span className="min-w-0 flex-1">
+        <span className="font-medium">“{run.label}”</span> — {status.text}
+      </span>
+      {next ? (
+        <Button
+          size="sm"
+          variant="secondary"
+          data-testid="shot-run-next-check"
+          onClick={() => page.openScene(next)}
+        >
+          Next to check →
+        </Button>
+      ) : null}
+      <Button size="sm" variant="ghost" data-testid="shot-run-back" onClick={toRun}>
+        {status.toCheck
+          ? 'Back to the run'
+          : where === 'phone'
+            ? 'See the run ↓'
+            : 'The run is on Script →'}
+      </Button>
+    </div>
+  );
+}
+
+/**
+ * The run on Script, for the open script (Script brief item 6): its whole panel when the run is
+ * this script's (or picked on Shot, no script); a line naming the script it is going on when that
+ * is another, with a way to it; a line pointing to Shot while a run from before renders in a tab.
+ * With no script open, the line for a run that is going.
+ */
+export function ScriptRunPanel({
+  vm,
+  page,
+  runner,
+  openId,
+  openScript,
+  onOpenScene,
+  scriptName,
+}: {
+  vm: Vm;
+  page: Page;
+  runner: Runner;
+  openId: string | null;
+  openScript: (id: string) => void;
+  onOpenScene?: (sceneId: string) => void;
+  scriptName: (id: string) => string | undefined;
+}) {
+  const run = page.run;
+  if (!run) return null;
+  if (runRendersInTab(run)) {
+    return (
+      <p className="type-caption" role="status" data-testid="script-run-in-tab">
+        “{run.label}” is from before every run went to the server: it is rendering in a browser tab
+        on Shot and finishes there.{' '}
+        <a
+          className="ui-text-link"
+          href={`/scene${vm.character ? `?character=${encodeURIComponent(vm.character.id)}` : ''}`}
+        >
+          Open Shot →
+        </a>
+      </p>
+    );
+  }
+  // Its own script's open, or a run of Shots picked on Shot (no script): the whole panel.
+  const own = run.scriptId ? run.scriptId === openId : true;
+  if (own) {
+    return (
+      <div id="run" className="space-y-2" data-testid="script-run-panel">
+        <SceneRunPanelOf
+          page={page}
+          runner={runner}
+          model={vm.shared.model}
+          leadName={getCharacter(vm.shared.activeCharacterId ?? '')?.name}
+          {...(onOpenScene ? { onOpenScene } : {})}
+        />
+      </div>
+    );
+  }
+  if (!runIsOpen(run)) return null;
+  const name = run.scriptId ? (scriptName(run.scriptId) ?? run.label) : run.label;
+  return (
+    <p className="type-caption" role="status" data-testid="script-run-elsewhere">
+      {run.state === 'running'
+        ? 'A run is going'
+        : run.state === 'paused'
+          ? 'A run is paused'
+          : 'A run is ready'}{' '}
+      on “{name}”.{' '}
+      {run.scriptId ? (
+        <Button
+          size="sm"
+          variant="link"
+          data-testid="script-run-elsewhere-open"
+          onClick={() => openScript(run.scriptId!)}
+        >
+          Open it →
+        </Button>
+      ) : null}
+    </p>
   );
 }
 
@@ -146,11 +310,14 @@ function SceneRunPanelOf({
   runner,
   model,
   leadName,
+  onOpenScene,
 }: {
   page: Page;
   runner: Runner;
   model?: string;
   leadName?: string;
+  /** Opening a Shot from the panel (on Script: going to Shot); unset: opened here. */
+  onOpenScene?: (sceneId: string) => void;
 }) {
   return (
     <>
@@ -161,7 +328,7 @@ function SceneRunPanelOf({
           {...(model ? { model } : {})}
           disabled={page.inFlight || runner.looping}
           onChange={page.updateRun}
-          onOpenScene={sceneId => page.openScene(sceneId)}
+          onOpenScene={sceneId => (onOpenScene ? onOpenScene(sceneId) : page.openScene(sceneId))}
         >
           <SceneRunControls
             run={page.run}
@@ -170,7 +337,6 @@ function SceneRunPanelOf({
             stopping={runner.stopping}
             disabled={page.inFlight && !runner.looping}
             onStart={runner.start}
-            onQueueAll={runner.queueAll}
             onStop={runner.stop}
           />
           {/* Not while a run is rendering (here or on the server): a paused run can wait. */}
@@ -220,13 +386,27 @@ export default function SceneScriptAndRun({
           startRunIdRef.current = next.id;
           page.updateRun(next);
         }}
+        // The run in the Script section, under the open script (Script brief item 6, the phone).
+        runPanel={(openId, openScript) => (
+          <ScriptRunPanel
+            vm={vm}
+            page={page}
+            runner={runner}
+            openId={openId}
+            openScript={openScript}
+            scriptName={scriptNameOf}
+          />
+        )}
       />
-      <SceneRunPanelOf
-        page={page}
-        runner={runner}
-        model={vm.shared.model}
-        leadName={getCharacter(vm.shared.activeCharacterId ?? '')?.name}
-      />
+      {/* A run from before, rendering in this tab: its panel stays out here until it finishes. */}
+      {runRendersInTab(page.run) ? (
+        <SceneRunPanelOf
+          page={page}
+          runner={runner}
+          model={vm.shared.model}
+          leadName={getCharacter(vm.shared.activeCharacterId ?? '')?.name}
+        />
+      ) : null}
     </>
   );
 }

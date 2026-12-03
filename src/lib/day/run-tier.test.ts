@@ -164,11 +164,11 @@ describe('Animate the previews (Draft clips for the animatic)', () => {
     assert.equal(previewNeedingClip(rejected), undefined);
   });
 
-  it('a done Preview run made again on this page: no tier, no server, no stills rendered', () => {
+  it('a done Preview run made again to animate its previews: no tier, on the server, no stills rendered', () => {
     const next = animatePreviewsRun(previewRun, 10);
     assert.equal(next.animatePreviews, true);
     assert.equal(next.tier, undefined);
-    assert.equal(next.onServer, undefined);
+    assert.equal(next.onServer, true);
     assert.equal(next.state, 'prepared');
     assert.equal(next.outcomes, undefined);
     assert.equal(next.startedAt, undefined);

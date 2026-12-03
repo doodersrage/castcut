@@ -4,7 +4,9 @@
  * 1×1 picture; uploads are accepted; /object_info has no models (the queue skips its model check,
  * as it does when ComfyUI's list can't be read). Never the user's ComfyUI.
  */
+import fs from 'node:fs';
 import http from 'node:http';
+import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 
 const PNG = Buffer.from(
@@ -14,11 +16,44 @@ const PNG = Buffer.from(
 
 export type FakeComfyJob = { id: string; prompt: unknown; at: number; text: string };
 
-export async function startFakeComfyUi(options: { renderMs?: number } = {}) {
+export async function startFakeComfyUi(
+  options: {
+    renderMs?: number;
+    /**
+     * What /object_info answers (its nodes and their model lists); unset: no inventory. Every node
+     * type Castcut's graphs name (src/lib's class_type literals) is added, so a graph's node check
+     * passes as on a full ComfyUI.
+     */
+    objectInfo?: Record<string, unknown>;
+  } = {}
+) {
+  const objectInfo = options.objectInfo ? { ...repoNodeTypes(), ...options.objectInfo } : null;
   const renderMs = options.renderMs ?? 500;
   const jobs: FakeComfyJob[] = [];
   let uploads = 0;
-  const done = (job: FakeComfyJob) => Date.now() - job.at >= renderMs;
+  /**
+   * Test controls: `hold` keeps every take running until it is released (a take in flight, for
+   * Pause and Cancel; dress plates still finish); `fail` ends each job with that error (an engine that lost the job).
+   */
+  const control: { hold: boolean; fail: string | null } = { hold: false, fail: null };
+  // A dress plate (an outfit try-on, rendered before a take) is never held: the take waits on it.
+  // Only a still is held — a job that loads a model and isn't a dress plate (the server's own
+  // utility graphs, finding a face or checking a take, go through).
+  const held = (job: FakeComfyJob) => control.hold && isStillJob(job);
+  const done = (job: FakeComfyJob) => !held(job) && Date.now() - job.at >= renderMs;
+  const failed = (id: string) =>
+    control.fail
+      ? {
+          [id]: {
+            status: {
+              status_str: 'error',
+              completed: false,
+              messages: [['execution_error', { exception_message: control.fail }]],
+            },
+            outputs: {},
+          },
+        }
+      : null;
   const json = (res: http.ServerResponse, status: number, body: unknown) => {
     res.writeHead(status, { 'content-type': 'application/json' });
     res.end(JSON.stringify(body));
@@ -43,6 +78,7 @@ export async function startFakeComfyUi(options: { renderMs?: number } = {}) {
       if (url.pathname.startsWith('/history/')) {
         const id = decodeURIComponent(url.pathname.slice('/history/'.length));
         const job = jobs.find(entry => entry.id === id);
+        if (job && failed(id) && Date.now() - job.at >= renderMs) return json(res, 200, failed(id));
         if (!job || !done(job)) return json(res, 200, {});
         return json(res, 200, {
           [id]: {
@@ -88,6 +124,14 @@ export async function startFakeComfyUi(options: { renderMs?: number } = {}) {
           devices: [{ name: 'fake', vram_total: 24e9, vram_free: 20e9 }],
         });
       }
+      if (objectInfo && url.pathname === '/object_info') {
+        return json(res, 200, objectInfo);
+      }
+      if (objectInfo && url.pathname.startsWith('/object_info/')) {
+        const node = decodeURIComponent(url.pathname.slice('/object_info/'.length));
+        const info = (objectInfo as Record<string, unknown>)[node];
+        return info ? json(res, 200, { [node]: info }) : json(res, 404, { error: 'no such node' });
+      }
       // No jobs API, no model lists: the app falls back as it does for an older ComfyUI.
       return json(res, 404, { error: 'not here' });
     });
@@ -97,6 +141,7 @@ export async function startFakeComfyUi(options: { renderMs?: number } = {}) {
   return {
     url: `http://127.0.0.1:${port}`,
     jobs,
+    control,
     // The app keeps its connections to "ComfyUI" alive: closed first, or close() waits forever.
     close: () =>
       new Promise<void>(resolve => {
@@ -104,4 +149,30 @@ export async function startFakeComfyUi(options: { renderMs?: number } = {}) {
         server.close(() => resolve());
       }),
   };
+}
+
+/** Every name in src/lib that could be a node type, as an empty node: a full ComfyUI's list. */
+function repoNodeTypes(): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  const walk = (dir: string) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (/\.ts$/.test(entry.name) && !/\.test\.ts$/.test(entry.name)) {
+        for (const match of fs
+          .readFileSync(full, 'utf8')
+          // Any quoted name that could be a node type (extra names are harmless: unused nodes).
+          .matchAll(/['"]([A-Z][A-Za-z0-9_+]{2,})['"]/g)) {
+          out[match[1]!] = { input: { required: {} }, output: [] };
+        }
+      }
+    }
+  };
+  walk(path.join(process.cwd(), 'src', 'lib'));
+  return out;
+}
+
+/** A still: a job that loads a model (a UNet or a checkpoint) and isn't a dress plate. */
+export function isStillJob(job: Pick<FakeComfyJob, 'text'>): boolean {
+  return /"(?:unet_name|ckpt_name)":"[^"]+"/.test(job.text) && !/outfit try-on/i.test(job.text);
 }
