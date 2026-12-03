@@ -28,6 +28,7 @@ import { planFaceFinishInComfy, runFaceFinishInComfy } from '@/lib/face/finish-s
 import { isDayAdultMood, normalizeDayIntimateMix, normalizeDayMood } from './planner';
 import { reviewServerTake } from './run-review-server';
 import { runServerAnimate } from './run-animate-server';
+import { cutShotFromMaster } from './scene-master-server';
 import { chainPlanFor } from './continuous-take';
 import { clipEndFrameUrl } from '@/lib/clip/continue-server';
 import { hearClip } from '@/lib/clip/hear-server';
@@ -237,6 +238,21 @@ async function renderOnServer(
             ? { similarity: faceSimilarityFromDistance(result.before, 'cosine') }
             : {}),
           note: `the partner's face left as it landed — ${result.reason}`,
+        };
+      },
+      // A covered moment's shot cut from its wide, its detail given back (scene-master-server.ts).
+      // A master with no detail-pass settings isn't cut soft: said, and the shot rendered instead.
+      cutFromMaster: async ({ masterUrl, cut }) => {
+        const result = await cutShotFromMaster({
+          masterUrl,
+          cut,
+          comfyUrl,
+          requestOrigin: appOrigin,
+        });
+        if (!result.available)
+          return { reason: result.reason, ...(result.noDetail ? { noDetail: true } : {}) };
+        return {
+          imageUrl: comfyOutputViewUrl({ images: [result.image], comfyUrl }) ?? undefined,
         };
       },
       // Make the short's clips: a kept take animated on the server (run-animate-server.ts).

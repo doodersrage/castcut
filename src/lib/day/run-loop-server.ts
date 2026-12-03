@@ -43,6 +43,7 @@ import { recordSlotDecision, type SlotQualityLedger } from '../play/slot-quality
 import {
   nextRunStep,
   pausedNotQueued,
+  runMasterCuts,
   runTakesTaken,
   withRunLog,
   withRunOutcome,
@@ -52,6 +53,7 @@ import {
 import {
   SCENE_TAKE_NOTE_MAX,
   keepSceneTake,
+  keptTakeOf,
   scenesWithWorking,
   sceneSlotOf,
   setSceneTakeNotes,
@@ -160,6 +162,15 @@ export type ServerRunDeps = ServerTakeDeps & {
     scene: SavedScene,
     scenes: readonly SavedScene[]
   ) => Promise<ChainStart | undefined>;
+  /**
+   * A covered moment's shot cut from its wide and given its detail back (scene-master-server.ts
+   * cutShotFromMaster): its picture, or why not — `noDetail` when the master has no Qwen-Image 2.1
+   * settings (named, never cut soft). Unset: every shot is rendered on its own.
+   */
+  cutFromMaster?: (input: {
+    masterUrl: string;
+    cut: { who: 'both' | 'lead' | 'partner'; shot: 'waist' | 'head' };
+  }) => Promise<{ imageUrl?: string; reason?: string; noDetail?: boolean }>;
   /** Does the clip say its line (or nothing): ClipHearing as the page reads it. */
   hearClip?: (kept: KeptClip, line: string) => Promise<ClipHearingVerdict>;
   /** Does the clip stay on its shot. */
@@ -478,6 +489,8 @@ export async function runSceneRunOnServer(
       now()
     );
     if (step.kind !== 'scene' || step.sceneId === currentScene) return;
+    // A shot to cut from its moment's wide isn't rendered ahead: it waits for its master.
+    if (deps.cutFromMaster && runMasterCuts(now0)[step.sceneId]) return;
     const nextId = step.sceneId;
     setRun({ ...now0, ahead: { sceneId: nextId, at: now() } });
     save();
@@ -590,6 +603,85 @@ export async function runSceneRunOnServer(
       await animateKept(sceneId, scene.name);
       setRun(withRunOutcome(runOf()!, sceneId, 'landed', `${scene.name}: animated`, now()));
       emit({ scene: sceneOf(sceneId) });
+      continue;
+    }
+
+    // A covered moment's shot (Cover this moment): cut from the moment's wide once that is kept,
+    // its detail given back — the same room, light and sides as the wide. When it can't be (no
+    // kept wide, a master with no detail-pass settings, the cut failed) it is rendered on its own
+    // below, and the run says why.
+    const cutPlan = runMasterCuts(latest)[sceneId];
+    const inFlight = latest.current?.sceneId === sceneId && Boolean(latest.current.promptId);
+    if (cutPlan && deps.cutFromMaster && !inFlight) {
+      const master = sceneOf(cutPlan.master);
+      const masterTake = master ? keptTakeOf(master) : undefined;
+      const tried = masterTake
+        ? await deps
+            .cutFromMaster({
+              masterUrl: masterTake.imageUrl,
+              cut: { who: cutPlan.who, shot: cutPlan.shot },
+            })
+            .catch(
+              error =>
+                ({
+                  reason: error instanceof Error ? error.message : 'the cut failed',
+                }) as { imageUrl?: string; reason?: string; noDetail?: boolean }
+            )
+        : { reason: 'its wide has no kept take' };
+      const { [sceneId]: _done, ...cutsLeft } = runOf()!.masterCuts ?? {};
+      if (tried.imageUrl) {
+        const take = {
+          id: `master-${cutPlan.who}-${cutPlan.shot}-${now().toString(36)}`,
+          imageUrl: tried.imageUrl,
+          at: now(),
+        };
+        const withTake = { ...scene, takes: [...scene.takes, take], updatedAt: now() };
+        const kept = keepSceneTake(withTake, take.id, now());
+        state.sceneTool = {
+          ...state.sceneTool,
+          scenes: upsertScene(state.sceneTool.scenes ?? [], kept),
+        };
+        const next = withRunOutcome(
+          withRunLog(
+            { ...runOf()!, masterCuts: cutsLeft },
+            {
+              at: now(),
+              sceneId,
+              event: 'kept',
+              detail: `${scene.name}: cut from its wide (${cutPlan.who === 'both' ? 'the two of them' : cutPlan.who === 'lead' ? 'her' : 'the other one'}, ${cutPlan.shot})`,
+            }
+          ),
+          sceneId,
+          'landed',
+          `${scene.name}: done`,
+          now()
+        );
+        setRun(next);
+        emit({ scene: kept });
+        if (
+          deps.animate &&
+          keptTakeNeedsClip(next, kept, state.sceneTool.scenes ?? [kept], { serverAnimates: true })
+        ) {
+          await animateKept(sceneId, scene.name);
+        }
+        continue;
+      }
+      const why = tried.noDetail
+        ? 'its wide has no Qwen-Image 2.1 settings to give a cut its detail back (a plain cut is softer)'
+        : (tried.reason ?? 'the cut failed');
+      setRun(
+        withRunLog(
+          { ...runOf()!, masterCuts: cutsLeft },
+          {
+            at: now(),
+            sceneId,
+            event: 'finished',
+            detail: `${scene.name}: not cut from its wide — ${why}; rendered on its own`,
+          }
+        )
+      );
+      emit();
+      // Round again: its plan is gone, so it renders as any shot (from the run as it is now).
       continue;
     }
 
