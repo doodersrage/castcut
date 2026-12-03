@@ -28,8 +28,11 @@ say in each.
    idea, its mood as the tone and a scene per moment. **Write the outline**, change
    what you like — its **story bible** too (who they are, how they talk, what is unresolved),
    which every scene is written with and grows as it goes — **Write the screenplay**, then
-   **Put it in the script box** and **Keep this script**. **Write the next one…** starts the next
-   episode from this one's bible. ([Script](guide-scene.md#script))
+   **Put it in the script box** and **Keep this script**. Kept, it is **read through**: its
+   running time against the target, scene by scene, and an editor's notes on the whole (the
+   story's turn, beats played twice, voices, the bible) — open each note's scene or dismiss it.
+   **Write the next one…** starts the next episode from this one's bible.
+   ([Script](guide-scene.md#script))
 2. **Who's who.** **Confirm** each part the page suggests. A part that comes back and isn't in the
    Cast is listed: **Make … Cast** casts them from their lines and renders their plate, one at a
    time, so their shots show them instead of the lead.

@@ -1,7 +1,9 @@
 'use client';
 
 import ScriptBiblePanel from '@/components/day-planner/ScriptBiblePanel';
-import { setScriptBiblePatch } from '@/lib/day/scene-scripts';
+import { setScriptBiblePatch, setScriptReadNotesPatch } from '@/lib/day/scene-scripts';
+import ScriptReadPanel from '@/components/day-planner/ScriptReadPanel';
+import { scriptBibleForPrompt } from '@/lib/day/script-bible';
 import { decideFinding, undecideFinding } from '@/lib/checks/finding-decisions';
 import { coverageSummary } from '@/lib/day/script-coverage';
 import type { ContinuityFinding } from '@/lib/checks/findings';
@@ -35,6 +37,8 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
     openScene,
     prepareRun,
     llmBody,
+    readAfterKeep,
+    setReadAfterKeep,
     locations,
     adultAllowed,
     writeNext,
@@ -158,6 +162,24 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
               if (patch) update(patch);
             }}
           />
+          {/* The read of the whole script (Script brief item 2): running time, an editor's notes. */}
+          {openParsed ? (
+            <ScriptReadPanel
+              key={open.id}
+              title={open.name}
+              scenes={openParsed.scenes}
+              shots={open.shots}
+              notes={open.readNotes}
+              {...(open.bible ? { bible: scriptBibleForPrompt(open.bible) } : {})}
+              {...(llmBody ? { llmBody } : {})}
+              autoRead={readAfterKeep === open.id}
+              onAutoReadDone={() => setReadAfterKeep(null)}
+              onNotes={next => {
+                const patch = setScriptReadNotesPatch(cache, open.id, next);
+                if (patch) update(patch);
+              }}
+            />
+          ) : null}
           <NamesAndPlaces
             script={open}
             parsed={openParsed}

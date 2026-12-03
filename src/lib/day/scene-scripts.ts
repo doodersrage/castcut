@@ -6,6 +6,7 @@
  * scene ids. Pure.
  */
 import { normalizeScriptBible } from './script-bible';
+import { normalizeScriptReadNotes } from './script-read';
 import { parseScript, type ParsedScript } from '../script/parse';
 import {
   normalizeScriptCastMap,
@@ -50,6 +51,8 @@ export type SavedScript = {
    * down a series. Written episodes, and any script you give one on Script.
    */
   bible?: import('./script-bible').ScriptBible;
+  /** The editor's notes on the whole script (script-read.ts, Script brief item 2), dismissed kept. */
+  readNotes?: import('./script-read').ScriptReadNote[];
   createdAt: number;
   updatedAt: number;
   /** Its stored shape's version (SCRIPT_SCHEMA): stamped as it is read. */
@@ -91,6 +94,7 @@ export function normalizeSavedScript(raw: unknown, now = Date.now()): SavedScrip
   const summary = text(script.summary, 1600);
   const follows = text(script.follows, 80);
   const bible = normalizeScriptBible(script.bible);
+  const readNotes = normalizeScriptReadNotes(script.readNotes);
   return {
     id,
     castId,
@@ -103,6 +107,7 @@ export function normalizeSavedScript(raw: unknown, now = Date.now()): SavedScrip
     ...(summary ? { summary } : {}),
     ...(follows ? { follows } : {}),
     ...(bible ? { bible } : {}),
+    ...(readNotes?.length ? { readNotes } : {}),
     createdAt,
     updatedAt: time(script.updatedAt, createdAt),
     // A copy a newer release wrote keeps its stamp (its fields are read as far as they can be).
@@ -259,6 +264,25 @@ export function addScriptPatch(
   script: SavedScript
 ): Required<Pick<ScriptsCache, 'scripts'>> {
   return { scripts: normalizeSavedScripts([...(cache.scripts ?? []), script]) };
+}
+
+/** A script's read notes set (a new read, or one dismissed); null when there's no such script. */
+export function setScriptReadNotesPatch(
+  cache: ScriptsCache,
+  id: string,
+  notes: readonly import('./script-read').ScriptReadNote[],
+  now = Date.now()
+): Pick<ScriptsCache, 'scripts'> | null {
+  const scripts = cache.scripts ?? [];
+  if (!scripts.some(script => script.id === id)) return null;
+  const next = normalizeScriptReadNotes(notes) ?? [];
+  return {
+    scripts: scripts.map(script => {
+      if (script.id !== id) return script;
+      const { readNotes: _was, ...rest } = script;
+      return { ...rest, ...(next.length ? { readNotes: next } : {}), updatedAt: now };
+    }),
+  };
 }
 
 /** A script's story bible set (Script's panel); null when it is the same. */
