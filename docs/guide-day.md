@@ -60,7 +60,7 @@ silly / raunchy.
     doesn't know leaves that moment as it was.
 
 !!! tip "Write it as a script"
-    Typed an idea? **Write it as a script →** takes it to Shot's [Write an episode](guide-scene.md#script)
+    Typed an idea? **Write it as a script →** takes it to Script's [Write an episode](guide-scene.md#script)
     as a short script — a scene per moment, starting from the short's number of moments and as many as you like
     there (2–40) — then planned, rendered and cut like an episode, by hand or with **Make the whole
     episode for me** ([Make an episode](guide-episode.md)). The mood goes with it — Everyday,
@@ -119,7 +119,7 @@ silly / raunchy.
     it's done Cut cuts the short. Without server storage (no `PROMPT_DATA_DIR`) it renders here
     instead, with Short open. Each kept take becomes its moment's still, and **Cut this short →**
     opens Cut on its Shots only, in its order. **Its next short →** writes the one after it — how
-    it ended, as many scenes, the same mood — on Shot's writer. It won't
+    it ended, as many scenes, the same mood — on Script's writer. It won't
     start over a run already listed, going or paused on Shot: finish or cancel that one first.
 
 !!! tip "Cover a moment"
