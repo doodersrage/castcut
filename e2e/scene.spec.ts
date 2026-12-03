@@ -2525,7 +2525,10 @@ test('Pause stops the run after the take rendering now', async ({ page }) => {
   const { fake, takes } = await seedRunPage(page, {});
   fake.control.hold = true;
   await startRun(page);
-  await expect.poll(() => takes().length, { timeout: 60_000 }).toBe(1);
+  // The take in flight (on the server, one take can be two pictures: its candidates).
+  await expect.poll(() => takes().length, { timeout: 60_000 }).toBeGreaterThan(0);
+  await page.waitForTimeout(1_000);
+  const inFlight = takes().length;
   await page.getByTestId('scene-run-pause').click();
   await expect(page.getByTestId('scene-run-state')).toContainText('pausing after this take');
   fake.control.hold = false;
@@ -2533,7 +2536,7 @@ test('Pause stops the run after the take rendering now', async ({ page }) => {
     timeout: 120_000,
   });
   await expect(page.getByTestId('scene-run-state')).toContainText('1 of 2 done');
-  expect(takes()).toHaveLength(1);
+  expect(takes()).toHaveLength(inFlight);
   await expect(page.getByTestId('scene-run-start')).toHaveText('Resume');
 });
 
@@ -2658,7 +2661,10 @@ test('Cancel stops the run after the take in flight, and nothing else is queued'
   const { fake, takes } = await seedRunPage(page, {});
   fake.control.hold = true;
   await startRun(page);
-  await expect.poll(() => takes().length, { timeout: 60_000 }).toBe(1);
+  // The take in flight (on the server, one take can be two pictures: its candidates).
+  await expect.poll(() => takes().length, { timeout: 60_000 }).toBeGreaterThan(0);
+  await page.waitForTimeout(1_000);
+  const inFlight = takes().length;
   await page.getByTestId('scene-run-cancel').click();
   await expect(page.getByTestId('scene-run-state')).toContainText('cancelling after this take');
   fake.control.hold = false;
@@ -2667,7 +2673,7 @@ test('Cancel stops the run after the take in flight, and nothing else is queued'
   });
   // A moment more: nothing else goes to the engine.
   await page.waitForTimeout(3_000);
-  expect(takes()).toHaveLength(1);
+  expect(takes()).toHaveLength(inFlight);
   await expect(page.getByTestId('scene-run-start')).toHaveCount(0);
 });
 
@@ -6564,25 +6570,39 @@ test('the run on Script: to check on Shot with Next and Back, the run elsewhere,
   await expect(page.getByTestId('script-run-panel')).toBeVisible();
 
   // Its end said on any page: a run the server renders, done while Cut is open.
-  await editStoredTools(page, tools => {
-    const scene = tools.scene as Record<string, unknown>;
-    scene.run = {
-      id: `run-end-${Date.now()}`,
-      castId: CAST,
-      scriptId: 'script-runs',
-      label: 'Ends on Cut',
-      items: [{ sceneId: 'chk-a', include: true }],
-      maxTakes: 1,
-      maxMinutes: 60,
-      skipKept: false,
-      onServer: true,
-      state: 'prepared',
-      position: 0,
-      log: [],
-      createdAt: 3,
-      updatedAt: 3,
-    };
-  });
+  await seedSettingsCacheOnNextLoad(
+    page,
+    {
+      shared: { activeCharacterId: CAST },
+      characters: cast,
+      comfyUi: { apiUrl: fake.url },
+      tools: {
+        scene: {
+          ...base,
+          scenes: [shot('chk-a', 'Check A', 1)],
+          activeSceneId: 'chk-a',
+          scripts: [{ id: 'script-runs', castId: CAST, name: 'The Kitchen', source, createdAt: 1, updatedAt: 1 }],
+          run: {
+            id: `run-end-${Date.now()}`,
+            castId: CAST,
+            scriptId: 'script-runs',
+            label: 'Ends on Cut',
+            items: [{ sceneId: 'chk-a', include: true }],
+            maxTakes: 1,
+            maxMinutes: 60,
+            skipKept: false,
+            onServer: true,
+            state: 'prepared',
+            position: 0,
+            log: [],
+            createdAt: 3,
+            updatedAt: 3,
+          },
+        },
+      },
+    },
+    { once: true }
+  );
   await gotoStable(page, `/script?character=${CAST}&script=script-runs`);
   await dismissBlockingOverlays(page);
   await startRun(page);
