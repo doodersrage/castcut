@@ -535,7 +535,7 @@ export const COMFY_ASSET_CATALOG: ComfyCatalogAsset[] = [
     bytes: 28400000000,
     modelIds: ['qwen-rapid-aio-sfw', 'qwen-rapid-aio-edit'],
     notes:
-      'Phr00t SFW dual-purpose merge — Day/Story Edit + Generate T2I. Map to v21 in Settings if that weight is preferred.',
+      'Phr00t SFW dual-purpose merge — Short/Story Edit + Generate T2I. Map to v21 in Settings if that weight is preferred.',
   },
   {
     id: 'qwen-rapid-aio-nsfw-checkpoint',
@@ -546,7 +546,7 @@ export const COMFY_ASSET_CATALOG: ComfyCatalogAsset[] = [
     bytes: 28400000000,
     modelIds: ['qwen-rapid-aio-nsfw', 'qwen-rapid-aio-edit-nsfw'],
     notes:
-      'Phr00t NSFW dual-purpose merge — Day/Story intimate Edit + Adult generator T2I. Map to v21 in Settings if that weight is preferred.',
+      'Phr00t NSFW dual-purpose merge — Short/Story intimate Edit + Adult generator T2I. Map to v21 in Settings if that weight is preferred.',
   },
 
   // ── FLUX.1 ────────────────────────────────────────────────────────
@@ -965,7 +965,7 @@ export const COMFY_ASSET_CATALOG: ComfyCatalogAsset[] = [
     bytes: 20970379616,
     modelIds: ['minimax-h3'],
     notes:
-      'The MiniMax-H3 clip engine (Day → Day clips on → MiniMax-H3): the best motion of the three, with sound, about 2½ min a clip. MiniMax-H3 licence: not for use in the US, EU, UK or South Korea.',
+      'The MiniMax-H3 clip engine (Short → Short clips on → MiniMax-H3): the best motion of the three, with sound, about 2½ min a clip. MiniMax-H3 licence: not for use in the US, EU, UK or South Korea.',
   },
   {
     id: 'minimax-h3-turbo-8step-lora',
@@ -1462,7 +1462,7 @@ export const COMFY_ASSET_CATALOG: ComfyCatalogAsset[] = [
     sha256: 'd51dca0073366a675108d5b83c3b7ef941cf2214c9a1c95c23f1e9a228ddbdb0',
     modelIds: [...QWEN_SHARED_MODELS],
     notes:
-      'Day/Story pose ControlNet for Qwen Edit / Lightning. Auto-picked from Comfy inventory when installed; optional map e.g. qwen-image-edit-2511-lightning-8=Qwen-Image-InstantX-ControlNet-Union.safetensors',
+      'Short/Story pose ControlNet for Qwen Edit / Lightning. Auto-picked from Comfy inventory when installed; optional map e.g. qwen-image-edit-2511-lightning-8=Qwen-Image-InstantX-ControlNet-Union.safetensors',
   },
 ];
 

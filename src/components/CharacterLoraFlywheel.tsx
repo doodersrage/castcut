@@ -116,7 +116,7 @@ export default function CharacterLoraFlywheel({
   return (
     <ToolSection
       title="LoRA flywheel"
-      description="Train a LoRA from this look’s kept stills; once pinned, Day and Story use it."
+      description="Train a LoRA from this look’s kept stills; once pinned, Short and Story use it."
       data-testid="lora-flywheel"
     >
       <p className="type-caption text-[var(--text-muted)]" data-testid="lora-flywheel-phase">

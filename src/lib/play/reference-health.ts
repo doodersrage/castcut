@@ -16,7 +16,7 @@ export const dayPartnerReferenceHealth: ReferenceHealthSource = ({ lead, leadPla
     if (plate) {
       items.push({
         key: 'partner-plate',
-        label: `${partner.name || 'Partner'} — plate (Day partner)`,
+        label: `${partner.name || 'Partner'} — plate (partner in Short)`,
         check: {
           role: 'plate',
           filename: plate.filename,
@@ -29,7 +29,7 @@ export const dayPartnerReferenceHealth: ReferenceHealthSource = ({ lead, leadPla
     if (lock) {
       items.push({
         key: 'partner-face',
-        label: `${partner.name || 'Partner'} — face lock (Day partner)`,
+        label: `${partner.name || 'Partner'} — face lock (partner in Short)`,
         check: {
           role: 'partner-face',
           filename: lock.filename,
@@ -45,7 +45,7 @@ export const dayPartnerReferenceHealth: ReferenceHealthSource = ({ lead, leadPla
   if (standIn?.filename?.trim()) {
     items.push({
       key: 'stand-in-face',
-      label: 'Invented Day partner — face',
+      label: 'Invented partner in Short — face',
       check: { role: 'face', filename: standIn.filename, subject: "the partner's" },
     });
   }

@@ -28,7 +28,7 @@ export default function GalleryPlayChecksBadge({ entry }: { entry: ComfyGalleryE
   if (parts.length === 0) return null;
   const title = reasons.length
     ? `Needs a look: ${reasons.join('; ')}.`
-    : 'Checks from Day, Story or the clip check';
+    : 'Checks from Short, Story or the clip check';
   return (
     <span
       className={`rounded-full border px-2 py-0.5 text-3xs ${

@@ -144,7 +144,7 @@ export const FITTING_OUTFIT_PHASES: Array<{
 }> = [
   { id: 'plate', label: 'Plate', description: 'Lock a Cast look plate' },
   { id: 'tryon', label: 'Try-on', description: 'Queue a kit or BYO clothing' },
-  { id: 'keep', label: 'Keep', description: 'Pick a winner for Day' },
+  { id: 'keep', label: 'Keep', description: 'Pick a winner for Short' },
   { id: 'day', label: 'Short', description: 'Continue to the short film' },
 ];
 

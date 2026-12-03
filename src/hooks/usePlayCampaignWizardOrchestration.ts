@@ -505,7 +505,7 @@ export function usePlayCampaignWizardOrchestration({
         return;
       }
       saveLookPack(saved.pack);
-      scheduleAfterCommit(() => setStatus(`Loaded "${saved.name}" — continue to Outfit or Day.`));
+      scheduleAfterCommit(() => setStatus(`Loaded "${saved.name}" — continue to Outfit or Short.`));
       replacePlay(
         `/play?character=${encodeURIComponent(character.id)}&lookPack=${encodeURIComponent(saved.id)}`
       );

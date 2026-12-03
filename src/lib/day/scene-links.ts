@@ -258,7 +258,7 @@ export function saveDayAsShort(input: {
     scriptId = short.script.id;
   }
   let script = scripts.scripts?.find(entry => entry.id === scriptId);
-  if (!script) return { error: 'The short could not be kept — try again.' };
+  if (!script) return { error: 'The script could not be kept — try again.' };
   if (input.render) {
     // Every shot of every moment (Step 5d): a moment written as a scene has shots with no Scene
     // yet — made now, dressed as the board is, so the run renders them all.

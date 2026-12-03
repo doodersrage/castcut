@@ -1,7 +1,7 @@
 # Story
 
 Scene by scene: the LLM offers four next scenes, you pick one, and it becomes a still and a
-clip. Open **Story** (`/story`) — it opens once you've cut your first Day.
+clip. Open **Story** (`/story`) — it opens once you've cut your first short.
 
 ## Play it
 
@@ -11,8 +11,8 @@ The story fills the page — the newest scene large, the earlier ones as a strip
 scene makes Still / Still + clip**, **Story settings**, and once there are scenes **Cut film →**,
 **Download** and **Save poster**.
 
-1. **Roll four scenes** — four cards, each with a small figure of its pose. With today's Day
-   rendered, an empty Story asks **How does it start?**: **Start from today's Day** (its stills
+1. **Roll four scenes** — four cards, each with a small figure of its pose. With today's short
+   rendered, an empty Story asks **How does it start?**: **Start from today’s short** (its stills
    become the first scenes) or **Roll four scenes**.
 2. **Pick one**, or write your own under **Or write what happens next**.
 3. The scene's still queues (with **Still + clip**, its clip too).
@@ -41,7 +41,7 @@ writes one). A written narration is used even with Narrate off.
 
 ## Each scene's ⋯ menu
 
-Grouped in the order a scene is worked on, like Day's:
+Grouped in the order a scene is worked on, like Short's:
 
 | Group | Items |
 | --- | --- |

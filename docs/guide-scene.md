@@ -5,8 +5,8 @@ Film bar (between Story and Cut, on desk and phone), Play (**One scene**) or the
 (**Scene**). It is optional — not a step of the film.
 
 A scene is a [Short](guide-day.md) slot on its own: the same slot controls and the same still
-engine, without Day's planning (no slots across the day, no Suggest moments, no auto beats). Every
-fix to Day's stills — the pose check and its redos, the close-shot crop, duo placement, the
+engine, without Short's planning (no moments across the day, no Suggest moments, no auto beats). Every
+fix to Short's stills — the pose check and its redos, the close-shot crop, duo placement, the
 keeper stand-in plate, the Camera row — applies to a scene too.
 
 ## The page
@@ -20,7 +20,7 @@ on the right, kept in view while the form scrolls.
 | **The shot**     | Name · Time of day · Mood, People, Weather, Quality, Advanced (the clip engine is in there) · the slot editor (Setting, **Location**, Beat, **Story state**, line, narration, pose with the 3D editor and Camera row, look, engine, clothing, setting presets) |
 | **Takes**        | The take on the card (with its ⋯ tools) · every take as a card — **★ Kept** on the one Cut uses; hover a take for **Keep** and **Reject**; **Compare takes** for two side by side                                                                              |
 | **Make it move** | From the kept take: **Animate**, **Copy moves…**, **Direct a move…** (the Director), **Continue scene** · **Cut →**                                                                                                                                            |
-| **Action bar**   | Kept at the bottom of the screen: **Another take** · **Redo · same seed** · **Animate** · **Send to Day slot** · **Cut →**                                                                                                                                     |
+| **Action bar**   | Kept at the bottom of the screen: **Another take** · **Redo · same seed** · **Animate** · **Send to a Short moment** · **Cut →**                                                                                                                                     |
 | **Run**          | A run's panel and controls, once one is prepared (on [Script](#script)) · **Script →** opens the Script page, on the script this Scene came from                                                                                                               |
 
 Keys (not while typing): **← →** the take before / after onto the card, **K** keeps it, **X**
@@ -38,7 +38,7 @@ for one thumb:
 | **The card**             | The take on the card (live preview while it renders, its ⋯ tools)                                                                                                                                                                        |
 | **Takes**                | One swipeable strip: tap a take to put it on the card (_On card_), **☆ Keep** / **×** under each                                                                                                                                         |
 | **Shot · Mood · Engine** | A short summary; each row opens a bottom sheet — the slot editor (setting, beat, pose with the 3D editor and Camera row, look, engine, clothing), Mood & people (mood, Playful, People, partner, weather, quality, Advanced), the engine |
-| **Make it move**         | The kept take and its clip; **Animate**, **Copy moves**, **Direct**; **Send to Day…** (a sheet listing the Cast's Day slots) and **Cut →**                                                                                               |
+| **Make it move**         | The kept take and its clip; **Animate**, **Copy moves**, **Direct**; **Send to Short…** (a sheet listing the moments of the Cast's short) and **Cut →**                                                                                               |
 | **Action bar**           | **Edit shot** and **Queue a take** / **Another take**, pinned above the bottom bar while the page scrolls                                                                                                                                |
 
 Every control is at least 44 px; the sheets are bottom sheets that fit the screen (on a phone
@@ -108,9 +108,9 @@ on a full-body shot (see the [consistency report](consistency-report.md)).
 
 From the kept take: **Animate** (a clip from it; the slot's line makes it a talking clip), **Copy
 moves…** (film yourself or pick a video) and **Direct a move…** (pose beats on the 3D body).
-**Animate clips on** picks Animate's engine — LTX-2.5, WAN or MiniMax-H3 — with Day's switches
+**Animate clips on** picks Animate's engine — LTX-2.5, WAN or MiniMax-H3 — with Short's switches
 for faster clothed one-person clips (and two-person adult clips, when the mood is Intimate and
-People isn't Solo). It is the same choice as Day's. Copy moves and Direct render on Wan Animate.
+People isn't Solo). It is the same choice as Short's. Copy moves and Direct render on Wan Animate.
 The **Animate** card lists files ComfyUI is missing for it, and **End pose** (when this ComfyUI
 can pin a clip's last frame) re-poses the kept take for the clip to land on.
 
@@ -145,7 +145,7 @@ whole episode — and **Make the whole episode for me**, which does every step b
 - **Write an episode…** (with the LLM on) — no script yet? Say what it's about, about how many
   minutes (a scene for every 45 seconds — what a scene comes to as Castcut cuts it: 40 for a
   half hour, the most it writes; longer, write two) — or **In scenes**, a count of 2–40 for a
-  short (Day's **Write it as a script →** opens it this way) — and a tone. Where the server allows
+  short (Short's **Write it as a script →** opens it this way) — and a tone. Where the server allows
   adult content, **Adult** lets the writer write explicit scenes between consenting adults —
   told that every character is over 21 and that nothing is non-consensual; the server refuses it
   otherwise. **Write the
@@ -185,7 +185,7 @@ whole episode — and **Make the whole episode for me**, which does every step b
   the two of them (People: Duo · companions on for that Scene, the partner's face from their Cast);
   the lead's own lines and reactions stay on her alone. Its outfit matches the script: an
   automatic outfit is the one the script's other Scenes already wear at that time of day (one
-  for morning and afternoon, one for evening and night, as on Day). The shot shows what it became — _Scene made_, _n takes_, _Kept take_ — and **Open
+  for morning and afternoon, one for evening and night, as on Short). The shot shows what it became — _Scene made_, _n takes_, _Kept take_ — and **Open
   scene** goes to it.
 - **Coverage** — for the script and each scene: planned, made, kept, in the Cut. A scene with no
   establishing shot, an exchange with no reaction, or shots made with none kept is flagged; **It's
@@ -318,23 +318,23 @@ continued on the page. **Preview** and **Final** render stills only.
 
 ## Mood
 
-The same moods as Day. **Intimate** (and its **Playful** toggle) needs the server's adult setting,
-exactly as on Day — without it the mood list has no Intimate. People (Solo / Mixed / Duo) and the
-partner work as on Day.
+The same moods as Short. **Intimate** (and its **Playful** toggle) needs the server's adult setting,
+exactly as on Short — without it the mood list has no Intimate. People (Solo / Mixed / Duo) and the
+partner work as on Short.
 
-## With Day and Cut
+## With Short and Cut
 
-- **Open as Scene** — in a Day slot's sheet: the slot's shot (and its finished still, as the first
-  take) becomes a new scene. The Day is left as it is.
-- **Send to Day slot** — the scene's shot goes onto a slot of the Cast's Day; its kept take becomes
+- **Open as Scene** — in a moment's sheet in Short: the moment's shot (and its finished still, as the first
+  take) becomes a new scene. The short is left as it is.
+- **Send to a Short moment** — the scene's shot goes onto a moment of the Cast's short; its kept take becomes
   the slot's still (the one it replaces stays as the previous take, **Keep the old take** brings it
   back).
-- **Cut** — **Scenes** is a source next to Day and Story: each scene's kept take, its clip when it
+- **Cut** — **Scenes** is a source next to Short and Story: each scene's kept take, its clip when it
   has one. **Script animatic** plays a script's planned shots in order before they're all
   rendered: each its Scene's kept take, else a card, for the shot's planned length — the pacing
   holds as takes come in. It is picked on its own (with Scenes each take would play twice).
 - **Queue** — a scene's takes and clips are listed as _Scene · its name_ (with **Open in Scene**),
-  not as Day's, even after the take is dropped from the scene.
+  not as Short's, even after the take is dropped from the scene.
 
 ## Where scenes are kept
 

@@ -30,7 +30,7 @@ function pickedVideoModel(): string {
 export default function ClipEngineNote({
   twoPersonAdultPossible,
   day = false,
-  dayLabel = 'Day clips on',
+  dayLabel = 'Short clips on',
   story = false,
 }: {
   /** The day / story can hold two-person adult stills (their clips render on WAN). */

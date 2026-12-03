@@ -120,7 +120,7 @@ export default function CharacterMediaSection({
         mediaTab === 'clips'
           ? 'Clips you can play here. Continue a clip from its last frame, or stitch clips into one.'
           : mediaTab === 'films'
-            ? 'Assembled Day / Story films stamped on this character.'
+            ? 'Assembled Short / Story films stamped on this character.'
             : 'Jobs stamped with this character. Click a still or clip to open it here.'
       }
       data-testid="cast-media"
@@ -243,7 +243,7 @@ export default function CharacterMediaSection({
               compact
               icon="inbox"
               title="No films yet"
-              description="Cut a Day film for this cast, or remix the same look with fresh stills."
+              description="Cut a Short film for this cast, or remix the same look with fresh stills."
               action={{
                 label: 'Same look, new short',
                 href: remixDayFilmHref(character.id),
@@ -267,14 +267,14 @@ export default function CharacterMediaSection({
             compact
             icon="inbox"
             title="No keepers yet"
-            description="Press Keep on a still (here under All, or in Outfit / Day) to collect the best ones."
+            description="Press Keep on a still (here under All, or in Outfit / Short) to collect the best ones."
           />
         ) : (
           <EmptyState
             compact
             icon="inbox"
             title="Nothing stamped yet"
-            description="Render in Day, Story or Scene with this character, or make a still on Character. Older stills stay untagged."
+            description="Render in Short, Story or Scene with this character, or make a still on Character. Older stills stay untagged."
             action={{ label: 'Generate as this character', onClick: () => go('/character') }}
           />
         )

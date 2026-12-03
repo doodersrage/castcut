@@ -65,7 +65,7 @@ export default function SettingsInferenceEnginePanel({
       title={APP_HAS_PLAY ? 'Engine for Generate & Video' : 'Inference engine'}
       description={
         APP_HAS_PLAY
-          ? 'Film, Day, Outfit and Story always render on ComfyUI. This picks the engine for the tools under More — Generate, Video and Compose.'
+          ? 'Film, Short, Outfit and Story always render on ComfyUI. This picks the engine for the tools under More — Generate, Video and Compose.'
           : 'ComfyUI is the default generate path. Pick another engine below — only that engine’s keys and models appear.'
       }
     >

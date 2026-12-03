@@ -61,7 +61,7 @@ export default function CastWardrobeSection({
     setNote(
       count
         ? `${count} outfit${count === 1 ? '' : 's'} in the wardrobe. Outfits that were only described come back as words.`
-        : 'No earlier outfits found in this Cast’s Day stills.'
+        : 'No earlier outfits found in this Cast’s Short stills.'
     );
   };
   const currentKey =
@@ -106,7 +106,7 @@ export default function CastWardrobeSection({
   return (
     <ToolSection
       title="Wardrobe"
-      description={`What ${character.name} has worn in Day, newest first. Wear again puts an outfit back on the current look — Outfit, Day and Story follow.`}
+      description={`What ${character.name} has worn in Short, newest first. Wear again puts an outfit back on the current look — Outfit, Short and Story follow.`}
       data-testid="cast-wardrobe-section"
     >
       {note ? <p className="type-caption mb-2 text-[var(--text-secondary)]">{note}</p> : null}
@@ -193,7 +193,7 @@ export default function CastWardrobeSection({
               <p className="type-caption text-[var(--text-muted)]">
                 {item.outfit.footwear ? `${item.outfit.footwear} · ` : ''}
                 last {when(item.lastAt)}
-                {item.count > 1 ? ` · ${item.count} Days` : ''}
+                {item.count > 1 ? ` · ${item.count} shorts` : ''}
               </p>
               <Button
                 size="sm"

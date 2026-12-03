@@ -99,7 +99,7 @@ export default function CharacterOsPicker({
       } catch (error) {
         console.error('CharacterOsPicker: failed to follow the Cast outfit', error);
         pushAppToast({
-          text: `Switched to ${character.name || 'this Cast'}, but the previous Cast's outfit couldn't be cleared from Outfit, Day and Story — check the clothes before you queue.`,
+          text: `Switched to ${character.name || 'this Cast'}, but the previous Cast's outfit couldn't be cleared from Outfit, Short and Story — check the clothes before you queue.`,
           tone: 'warning',
           ttlMs: 12_000,
         });

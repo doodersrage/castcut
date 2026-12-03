@@ -18,8 +18,8 @@ type Props = {
 function verdict(check: LoraFaceCheck, strength: number): string {
   if (loraChangesFaceAt(check, strength)) {
     return check.recommendedStrength !== null
-      ? `Changes the Cast's face at ${strength.toFixed(2)} — skipped on Day/Story. Holds up to ${check.recommendedStrength}.`
-      : `Changes the Cast's face at every tested strength — skipped on Day/Story.`;
+      ? `Changes the Cast's face at ${strength.toFixed(2)} — skipped on Short/Story. Holds up to ${check.recommendedStrength}.`
+      : `Changes the Cast's face at every tested strength — skipped on Short/Story.`;
   }
   return check.recommendedStrength !== null
     ? `Keeps the Cast's face up to ${check.recommendedStrength}.`
@@ -64,7 +64,7 @@ export default function LoraFaceCheckSection({ entry, onSave }: Props) {
           Check on Cast
           <span className="text-[var(--text-muted)]/80">
             {' '}
-            — replays your newest Day stills with this LoRA and measures the face
+            — replays your newest Short stills with this LoRA and measures the face
           </span>
         </p>
         <button

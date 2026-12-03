@@ -299,7 +299,7 @@ export function runQueue(
     const entry: RunQueueEntry = {
       sceneId: scene.id,
       name: scene.name,
-      engine: scene.slot.engine ?? 'Day’s engine',
+      engine: scene.slot.engine ?? 'Short’s engine',
       estimateSec,
       endsAtSec: at + estimateSec,
     };

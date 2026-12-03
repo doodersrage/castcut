@@ -151,7 +151,7 @@ describe('plate stance storage', () => {
   it('writes a note only for a plate that is not standing', () => {
     assert.match(
       plateStanceNote({ standing: false, reason: 'seated', checkedAt: 0 }) ?? '',
-      /^Seated — Day and Outfit pose a standing/
+      /^Seated — Short and Outfit pose a standing/
     );
     assert.match(plateStanceNote({ standing: false, reason: 'lying', checkedAt: 0 }) ?? '', /^Lying down/);
     assert.equal(plateStanceNote({ standing: true, reason: 'standing', checkedAt: 0 }), null);

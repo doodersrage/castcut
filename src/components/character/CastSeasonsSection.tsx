@@ -63,7 +63,7 @@ export default function CastSeasonsSection({ characterId }: { characterId: strin
   return (
     <ToolSection
       title="Seasons"
-      description="Every cut Day is an episode — Tomorrow → after a cut makes the next one."
+      description="Every cut short is an episode — Tomorrow → after a cut makes the next one."
       data-testid="cast-seasons"
     >
       {withEpisodes.map(season => {
@@ -175,11 +175,11 @@ function EpisodeDayDetails({ snapshot, onReopen }: { snapshot: EpisodeDay; onReo
         size="sm"
         variant="secondary"
         className="mt-2"
-        title="Puts this Day back on the Day board; the Day there now is kept and can come back"
+        title="Puts this short back on the board in Short; the short there now is kept and can come back"
         data-testid="cast-episode-reopen"
         onClick={onReopen}
       >
-        Open this Day again
+        Open this short again
       </Button>
     </details>
   );

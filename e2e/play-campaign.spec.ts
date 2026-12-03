@@ -379,7 +379,7 @@ test("outfit: a posed Keep offers her standing picture, then shows it for Day an
   await page.reload();
   await dismissBlockingOverlays(page);
   await expect(note).toHaveAttribute('data-state', 'ready', { timeout: 30_000 });
-  await expect(note).toContainText('Day and Story start from her standing picture');
+  await expect(note).toContainText('Short and Story start from her standing picture');
   await expect(note.getByTestId('fitting-keeper-standing-picture')).toBeVisible();
 });
 
@@ -854,7 +854,7 @@ test('day without a Cast leads with the get-started card', async ({ page }) => {
   await dismissBlockingOverlays(page);
   const card = page.getByTestId('day-get-started');
   await expect(card).toBeVisible({ timeout: 30_000 });
-  await expect(card).toContainText(/Day needs a Cast lead/i);
+  await expect(card).toContainText(/Short needs a Cast lead/i);
   await expect(page.getByTestId('day-get-started-starter')).toBeVisible();
   await page.getByTestId('day-get-started-setup').click();
   await expect(page.getByTestId('day-character')).toBeVisible();
@@ -3339,7 +3339,7 @@ test('a seated Cast plate recommends Prepare plate, with its three steps ticked'
   const note = page.getByTestId('cast-look-plate-stance');
   await expect(note).toBeVisible({ timeout: 30_000 });
   await expect(note).toHaveAttribute('data-reason', 'seated');
-  await expect(note).toContainText('Seated — Day and Outfit pose a standing, full-body plate');
+  await expect(note).toContainText('Seated — Short and Outfit pose a standing, full-body plate');
   await expect(note).toContainText('Prepare plate stands her up.');
   const prepare = page.getByTestId('cast-look-plate-prepare');
   await expect(prepare).toBeVisible({ timeout: 30_000 });
@@ -4209,7 +4209,7 @@ test('cast film tab offers Cut episode: the Day, then the Story, as one film', a
   await expect(episode).toBeVisible({ timeout: 30_000 });
   // Two finished Day stills, then two finished Story beats; queued ones stay out.
   const summary = episode.getByTestId('character-episode-summary');
-  await expect(summary).toContainText('4 shots · 2 from the Day, 2 from the Story');
+  await expect(summary).toContainText('4 shots · 2 from the short, 2 from the Story');
   const cut = episode.getByTestId('character-episode-cut');
   await expect(cut).toHaveText(/Cut episode · 4 shots/);
   await expect(cut).toBeEnabled();
@@ -4217,7 +4217,7 @@ test('cast film tab offers Cut episode: the Day, then the Story, as one film', a
   await episode.getByTestId('character-episode-options').locator(':scope > summary').click();
   await episode.getByTestId('character-episode-shot-include-day:evening').uncheck();
   await expect(cut).toHaveText(/Cut episode · 3 shots/);
-  await expect(summary).toContainText('1 from the Day, 2 from the Story');
+  await expect(summary).toContainText('1 from the short, 2 from the Story');
 });
 
 test('Film mode opens at Play; All tools switches to Studio', async ({ page }) => {
@@ -4776,7 +4776,7 @@ test('Day: one look and clothing for every slot, and slots that differ go back i
 
   // A slot that differs says so in its sheet, and its Clothing row shows its own kit.
   await openDaySlotSheet(page, 'afternoon');
-  await expect(page.getByTestId('day-slot-differs')).toContainText('Different from the Day');
+  await expect(page.getByTestId('day-slot-differs')).toContainText('Different from the short');
   await expect(page.getByTestId('day-slot-clothing-summary')).toContainText(/denim jacket/i);
   await openDaySlotSheet(page, 'evening');
   await expect(page.getByTestId('day-slot-differs')).toHaveCount(0);
@@ -4981,6 +4981,71 @@ test('Day from an idea writes every slot from one line', async ({ page }) => {
   await expect(page.getByTestId('day-idea-note').first()).toContainText('Every moment', { timeout: 20_000 });
   await expect(page.getByTestId('day-progress-scene-morning').first()).toContainText('ferry');
   await expect(page.getByTestId('day-progress-scene-night').first()).toContainText('windowsill');
+});
+
+test('Sport has Write it; a short whose first and last moments match gets a note, never a block', async ({
+  page,
+}) => {
+  let asked: Record<string, unknown> | null = null;
+  await page.route('**/api/day-premise', async route => {
+    asked = (await route.request().postDataJSON()) as Record<string, unknown>;
+    return route.fulfill({
+      json: {
+        beats: [
+          {
+            slotId: 'morning',
+            title: 'Warm-up nerves',
+            beat: 'practising a serve — tennis athletic action in proper tennis kit and court shoes',
+            setting: 'hard court with fresh lines',
+          },
+        ],
+      },
+    });
+  });
+  const cast = {
+    version: 1,
+    characters: [{ id: 'e2e-sport-cast', name: 'Sport Cast', version: 1, updatedAt: Date.now() }],
+    removedIds: [],
+  };
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: 'e2e-sport-cast' },
+    characters: cast,
+    tools: { day: { stillsCharacterId: 'e2e-sport-cast', dayMood: 'sport' } },
+  });
+  await gotoStable(page, '/day?character=e2e-sport-cast');
+  await dismissBlockingOverlays(page);
+  const input = page.getByTestId('day-idea-input').first();
+  await expect(input).toBeVisible({ timeout: 30_000 });
+  await input.fill('her first tennis final');
+  await page.getByTestId('day-idea-write').first().click();
+  await expect(page.getByTestId('day-progress-scene-morning').first()).toContainText('serve', {
+    timeout: 20_000,
+  });
+  expect(asked?.mood).toBe('sport');
+
+  // The plan's check: the same place, doing the same thing, first and last — a note.
+  const same = { location: 'small kitchen', sceneHints: 'sitting at the window sipping coffee' };
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: 'e2e-sport-cast' },
+    characters: cast,
+    tools: {
+      day: {
+        stillsCharacterId: 'e2e-sport-cast',
+        dayMood: 'everyday',
+        slots: [
+          { id: 'morning', label: 'Morning', ...same },
+          { id: 'afternoon', label: 'Afternoon', location: 'park', sceneHints: 'walking the dog' },
+          { id: 'night', label: 'Night', ...same },
+        ],
+      },
+    },
+  });
+  await gotoStable(page, '/day?character=e2e-sport-cast');
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('day-short-arc-note').first()).toContainText('end where it began', {
+    timeout: 30_000,
+  });
+  await expect(page.getByTestId('day-make-short').first()).toBeEnabled();
 });
 
 // One event is no longer offered for a new short (2026-11-22: a script scene does it — one room a

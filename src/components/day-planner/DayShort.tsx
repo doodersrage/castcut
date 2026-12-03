@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
 import { useDayShortSync } from '@/components/day-planner/useDayShortSync';
 import type { EpisodeAutopilot } from '@/lib/day/episode-autopilot';
+import { storyArcCheck } from '@/lib/day/story-shape';
 import { DEFAULT_SCENE_TOOL_CACHE } from '@/lib/play/settings';
 import { loadSettingsCache, loadToolSettings } from '@/lib/settings/cache';
 import { normalizeSceneRun, scriptRunProgress } from '@/lib/day/scene-run';
@@ -77,6 +78,9 @@ export function useDayShort(input: {
   const link = normalizeDayShortLink(toolSettings.shortLink);
   // The Day and its short kept one (useDayShortSync).
   const sync = useDayShortSync({ character, toolSettings, slots, stills, link, updateDay });
+  // The plan's check before it renders: does anything change from the first moment to the last?
+  // A note to read, never a block (story-shape.ts).
+  const arc = storyArcCheck(slots.map(slot => ({ beat: slot.sceneHints, setting: slot.location })));
   const castId = character?.id ?? '';
   // The Day's short, for this Cast — and its script here to open (Its script, Cut, the next one).
   const ours = Boolean(castId && link?.castId === castId);
@@ -219,6 +223,7 @@ export function useDayShort(input: {
           chosen: chosenAnimateScenes(shots, stillsOnly).length,
         }
       : null,
+    arcNote: arc && !arc.changes ? arc.note : '',
     sync,
     progress,
     animate,
@@ -445,7 +450,7 @@ export function DayShortPanel({
       data-testid="day-short-panel"
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span className="type-caption font-medium text-[var(--text-secondary)]">As a short</span>
+        <span className="type-caption font-medium text-[var(--text-secondary)]">As a script</span>
         <DayShortBarActions short={short} busy={busy} />
         {!linked ? (
           <Button
@@ -468,9 +473,18 @@ export function DayShortPanel({
       </div>
       <ShortReadinessLine items={readiness} />
       {short.review ? <AnimaticReview short={short} /> : null}
+      {short.arcNote ? (
+        <p
+          className="type-caption text-[var(--text-muted)]"
+          role="note"
+          data-testid="day-short-arc-note"
+        >
+          {short.arcNote}
+        </p>
+      ) : null}
       {linked ? (
         <p className="type-caption" data-testid="day-short-sync">
-          <span className="font-medium">Its short: “{sync.scriptName}”</span>
+          <span className="font-medium">Its script: “{sync.scriptName}”</span>
           <span className="text-[var(--text-muted)]">
             {sync.scenesOwn
               ? ' — it and the board both changed the same moments, so the board’s changes there stay here.'
@@ -557,7 +571,7 @@ export function DayShortPanel({
               data-testid="day-short-copy-again"
               onClick={() => short.go(false, { fresh: true })}
             >
-              Copy again (a new short)
+              Copy again (a new script)
             </Button>
           ) : null}
         </div>
@@ -583,7 +597,7 @@ export function DayShortPanel({
             data-testid="day-short-copy-again"
             onClick={() => short.go(choice.render, { fresh: true })}
           >
-            Copy again (a new short)
+            Copy again (a new script)
           </Button>
         </div>
       ) : null}

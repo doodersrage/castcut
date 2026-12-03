@@ -128,7 +128,7 @@ describe('episodeCutShots', () => {
   });
 
   it('opens on the Cast name', () => {
-    assert.deepEqual(episodeTitleCard(' Nora '), { title: 'Nora', subtitle: 'Day, then Story' });
+    assert.deepEqual(episodeTitleCard(' Nora '), { title: 'Nora', subtitle: 'Short, then Story' });
   });
 });
 

@@ -269,7 +269,7 @@ export default function ImageLightboxSlideChromeBar({
       {slideChrome?.showKeep && slideChrome?.onKeep
         ? renderIconAction(compact, {
             label: 'Keep',
-            title: 'Keep this try-on for Day',
+            title: 'Keep this try-on for Short',
             onClick: () => slideChrome.onKeep?.(),
             testId: 'lightbox-action-keep',
           })

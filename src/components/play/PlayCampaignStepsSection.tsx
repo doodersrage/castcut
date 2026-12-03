@@ -85,7 +85,7 @@ export default function PlayCampaignStepsSection({
                     {step.label}
                     {isStory && !storyOpen ? (
                       <span className="type-caption ml-2 font-normal text-[var(--text-muted)]">
-                        after a full Day
+                        after a full short
                       </span>
                     ) : null}
                   </p>
@@ -95,7 +95,7 @@ export default function PlayCampaignStepsSection({
                   >
                     {storyLocked
                       ? (gate.reason ??
-                        'Finish a Day first (every still rendered) — Story stays optional after that.')
+                        'Finish a short first (every still rendered) — Story stays optional after that.')
                       : (campaignStep?.description ?? CUT_DESCRIPTION)}
                   </p>
                 </div>

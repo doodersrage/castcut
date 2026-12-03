@@ -39,11 +39,11 @@ describe('play-step-machine day length', () => {
     };
     assert.equal(
       resumePlayAction({ ...artifacts, completedStills: 2 }).label,
-      'Finish Day · 2 of 4'
+      'Finish the short · 2 of 4'
     );
     assert.equal(
       resumePlayAction({ ...artifacts, completedStills: 2, slotCount: 3 }).label,
-      'Finish Day · 2 of 3'
+      'Finish the short · 2 of 3'
     );
     assert.equal(
       resumePlayAction({ ...artifacts, completedStills: 2, completedClips: 2, slotCount: 2 }).label,

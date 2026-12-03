@@ -121,5 +121,5 @@ export function episodePartCounts(shots: KeyedShot[]): Record<EpisodePart, numbe
 
 /** The episode's opening card (the assembler has no mid-film cards). */
 export function episodeTitleCard(characterName: string): FilmTitleCard {
-  return { title: characterName.trim() || 'Episode', subtitle: 'Day, then Story' };
+  return { title: characterName.trim() || 'Episode', subtitle: 'Short, then Story' };
 }

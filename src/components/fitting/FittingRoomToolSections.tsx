@@ -333,7 +333,7 @@ export default function FittingRoomToolSections({ description, ...vm }: Props) {
             compareTryOns={compareTryOns}
             busy={busy}
             onKeepTryOn={keepTryOn}
-            onSoftAdvance={href => softAdvanceHref(href, 'Day')}
+            onSoftAdvance={href => softAdvanceHref(href, 'Short')}
             onDismissTryOn={dismissTryOn}
             onUseFixedTryOn={applyFixedTryOn}
             onRequeueTryOn={tryOn => void requeueTryOn(tryOn)}
@@ -607,7 +607,7 @@ export default function FittingRoomToolSections({ description, ...vm }: Props) {
         open={castSheetOpen}
         onClose={() => setCastSheetOpen(false)}
         title="Who tries the clothes on"
-        description="The same Cast member as Day and Story — and which of their looks."
+        description="The same Cast member as Short and Story — and which of their looks."
         testId="fitting-cast-sheet"
       >
         <FittingCharacterSection

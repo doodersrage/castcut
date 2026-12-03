@@ -103,3 +103,19 @@ describe("daySportFootwear", () => {
     assert.equal(daySportFootwear("gym strength training"), "sport footwear");
   });
 });
+
+describe('a Sport moment the writer planned', () => {
+  it('becomes the hand-tuned beat nearest its action, at a venue of its sport', async () => {
+    const { daySportBeatFor, inferDaySportFromScene, daySportSettingsForBeat } = await import('./sport');
+    const tennis = daySportBeatFor({ sport: 'tennis', action: 'serving', place: 'clay court' });
+    assert.ok(tennis);
+    assert.equal(tennis.sport, 'tennis');
+    assert.match(tennis.beat, /tennis athletic action/);
+    assert.equal(inferDaySportFromScene(tennis.beat, tennis.setting), 'tennis');
+    assert.ok(daySportSettingsForBeat(tennis.beat).includes(tennis.setting), 'a venue of its sport');
+    // Its label works too; an unknown sport is no moment.
+    assert.equal(daySportBeatFor({ sport: 'Track and field', action: 'hurdle' })?.sport, 'track_field');
+    assert.equal(daySportBeatFor({ sport: 'quidditch' }), null);
+    assert.match(daySportBeatFor({ sport: 'cycling', action: 'climbing out of the saddle' })?.beat ?? '', /athletic action/);
+  });
+});

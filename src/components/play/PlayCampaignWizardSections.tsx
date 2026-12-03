@@ -307,7 +307,7 @@ export default function PlayCampaignWizardSections(props: PlayCampaignWizardView
                   Make a starter film
                 </Button>
                 <span className="type-caption text-[var(--text-muted)]">
-                  Makes a Cast called Nova and opens Day, ready to render.
+                  Makes a Cast called Nova and opens Short, ready to render.
                 </span>
               </div>
             </div>
@@ -344,7 +344,7 @@ export default function PlayCampaignWizardSections(props: PlayCampaignWizardView
                       className="type-caption text-[var(--text-muted)]"
                       data-testid="play-film-look-pack"
                     >
-                      Look pack staged — Outfit and Day use its style notes.
+                      Look pack staged — Outfit and Short use its style notes.
                     </p>
                   ) : null}
                   <PlayCampaignActionsSection
@@ -418,7 +418,7 @@ export default function PlayCampaignWizardSections(props: PlayCampaignWizardView
           open={castSheetOpen}
           onClose={() => setCastSheetOpen(false)}
           title="Who the film is about"
-          description="The Cast member and which of their looks — Day, Outfit and Story follow it."
+          description="The Cast member and which of their looks — Short, Outfit and Story follow it."
           testId="play-cast-sheet"
           size="lg"
         >

@@ -35,7 +35,7 @@ The shortest path from a blank install to a character reel:
 1. **Still** — Generate (`/?source=random`) or queue from Heal’s first-scene link. Wait for Gallery.
 2. **Clip** — Open the still → **Continue in Video** (or `/video` with the still as first frame). Set I2V, add a short motion line, queue.
 3. **Rate** — In Gallery, favorite or rate the still/clip so avoidance and recommender learn.
-4. **Cast** — Create a character on **Play** (or save a look from Generate / Character home / Story). Continue the reel with Outfit / Day / Story as needed.
+4. **Cast** — Create a character on **Play** (or save a look from Generate / Character home / Story). Continue the reel with Outfit / Short / Story as needed.
 
 Stay in **Simple** for Essentials (Dashboard, Generate, Cast, Story, Gallery, Queue). Studio history, Video, Refine, and specialty Scene tools sit under **More tools** / ⌘K.
 
@@ -48,10 +48,10 @@ Recent releases tightened first-run and day-to-day polish:
 - **Dashboard outputs** — recent stills expose Re-queue, Refine, Story, Edit, and Hints on hover.
 - **Command palette** (`Ctrl+K`) — Continue section lists active project, recent gallery outputs, and **Heal & ready**.
 - **Mobile gallery** — layout, density, and min-rating filters collapse to selects on narrow viewports; Mobile Studio header/tab bar uses solid surfaces instead of glass blur.
-- **Phone film loop** — `/m` is a first-class Cast → Look → Outfit → Day → Story path (stills + clips, Cut on phone). Header **Desk** bridge is optional large-screen handoff to Film. Add to Home Screen via the mobile manifest when you want a phone-sized dock.
+- **Phone film loop** — `/m` is a first-class Cast → Look → Outfit → Short → Story path (stills + clips, Cut on phone). Header **Desk** bridge is optional large-screen handoff to Film. Add to Home Screen via the mobile manifest when you want a phone-sized dock.
 - **Vision uploads** — Scan with vision and Image → Prompt send JSON data URLs (avoids intermittent multipart FormData parse failures).
-- **Simple Essentials** — Studio history moved under More; Outfit / Day / Look preferred near the top of More.
-- **Play happy path** — Play workspace sidebar lists Film + Look before Outfit/Day; lean chrome collapses draft-preview and animate extras until you open them.
+- **Simple Essentials** — Studio history moved under More; Outfit / Short / Look preferred near the top of More.
+- **Play happy path** — Play workspace sidebar lists Film + Look before Outfit/Short; lean chrome collapses draft-preview and animate extras until you open them.
 
 ### Play / Film walkthrough
 
@@ -61,8 +61,8 @@ Use **Film** (`/play`) for a guided film loop on one Cast character:
 
 1. Pick or create a Cast character on `/play` (optional Part + From photo).
 2. **Look** (`/moodboard`) — extract a look pack, or import/share JSON or a `#lookpack=` portable link.
-3. **Outfit → Day → Story** — each step carries the staged look pack; **Continue** resumes where you left off (step + saved look pack id sync with studio backup). Story unlocks after the first Day cut and continues the Cast lead.
-4. **Cut film** in Day or Story closes the loop; the Dashboard **Play film loop** card shows time from first Film start to first cut.
+3. **Outfit → Short → Story** — each step carries the staged look pack; **Continue** resumes where you left off (step + saved look pack id sync with studio backup). Story unlocks after the first short is cut and continues the Cast lead.
+4. **Cut film** in Short or Story closes the loop; the Dashboard **Play film loop** card shows time from first Film start to first cut.
 5. **Share** — **Copy share link** for cross-machine handoff; large packs should use **Export JSON** instead.
 
 If resume shows a character mismatch, use **Switch to resume character** or restart at Look.
@@ -160,7 +160,7 @@ desktop or `npm` install, the same backups and checks apply around installing th
    ```
 
    It only reads: Casts and looks, Scenes, takes, kept takes, scripts, planned shots, Cut versions
-   and edits, Day slots, Gallery entries (completed, films, kept copies) and history. Data is per
+   and edits, Short moments, Gallery entries (completed, films, kept copies) and history. Data is per
    user with sign-in on — run it for each user who matters.
 
 4. **Keep the old image and snapshot the volume.** With the app stopped, so SQLite is quiet

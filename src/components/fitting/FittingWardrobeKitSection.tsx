@@ -216,7 +216,8 @@ export default function FittingWardrobeKitSection({
         persistKey="fitting-kit-advanced"
       >
         <p className="type-caption text-[var(--text-muted)]" data-testid="fitting-preview-vs-queue">
-          Preview kits = quick draft thumbs. Queue try-on = the full-quality still you Keep for Day.
+          Preview kits = quick draft thumbs. Queue try-on = the full-quality still you Keep for
+          Short.
         </p>
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <ChipButton

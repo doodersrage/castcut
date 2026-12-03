@@ -493,7 +493,7 @@ export default function FittingCompareSection({
     <>
       <ToolSection
         title="Compare try-ons"
-        description="Tap a picture for full size. Keep a winner — Day continues after Keep; Pass and Requeue are in each card's ⋯ menu, and Skip kit (below) advances the wardrobe deck."
+        description="Tap a picture for full size. Keep a winner — Short continues after Keep; Pass and Requeue are in each card's ⋯ menu, and Skip kit (below) advances the wardrobe deck."
         data-testid="fitting-compare"
       >
         {cards}

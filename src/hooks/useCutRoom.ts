@@ -1642,7 +1642,7 @@ export function useCutRoom() {
       // A take of a take re-renders the original's render.
       const promptId = shot?.entryId?.trim();
       if (!shot || !promptId) {
-        setError('Only a shot rendered here (Day, Story or Generate) can take a new take.');
+        setError('Only a shot rendered here (Short, Story or Generate) can take a new take.');
         return;
       }
       setError(null);
@@ -3157,7 +3157,7 @@ export function useCutRoom() {
           cast && result.persisted
             ? `Saved ${result.filename} to ${cast.name} (${result.encodePath} encode${notes}) and started the download.`
             : !cast
-              ? `Downloaded ${result.filename} (${result.encodePath} encode${notes}) — pick a Cast lead on Day or Story to keep films on the Cast.`
+              ? `Downloaded ${result.filename} (${result.encodePath} encode${notes}) — pick a Cast lead on Short or Story to keep films on the Cast.`
               : result.reason === 'too-large'
                 ? `Downloaded ${result.filename} (${result.encodePath} encode${notes}) — too large to keep on ${cast.name}; keep the downloaded file.`
                 : `Downloaded ${result.filename} (${result.encodePath} encode${notes}) — it couldn’t be kept on ${cast.name} (server storage); keep the downloaded file.`

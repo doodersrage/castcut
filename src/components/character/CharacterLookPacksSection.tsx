@@ -101,7 +101,7 @@ export default function CharacterLookPacksSection({
                     go(lookPackDayHref(entry.pack));
                   }}
                 >
-                  Day
+                  Short
                 </Button>
                 <Button
                   size="sm"

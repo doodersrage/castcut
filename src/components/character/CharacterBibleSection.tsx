@@ -548,7 +548,7 @@ function CastFilmStyleControl({
         <SelectInput
           id="cast-film-style-select"
           data-testid="cast-film-style-select"
-          title="The look of every still this Cast's films render — Day, Scene and Story"
+          title="The look of every still this Cast's films render — Short, Scene and Story"
           value={style?.preset ?? ''}
           onChange={event => save({ ...style, preset: event.target.value || undefined })}
         >

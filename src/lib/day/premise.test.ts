@@ -19,8 +19,9 @@ describe('Day from an idea', () => {
     assert.equal(dayPremiseAvailable('intimate'), false);
     assert.equal(dayPremiseAvailable('intimate', { adult: true }), true);
     assert.equal(dayPremiseAvailable('raunchy', { adult: true }), true);
-    assert.equal(dayPremiseAvailable('sport'), false);
-    assert.equal(dayPremiseAvailable('sport', { adult: true }), false);
+    // Sport writes too (its writer picks the sport; the beat is Sport's tuned line).
+    assert.equal(dayPremiseAvailable('sport'), true);
+    assert.equal(dayPremiseAvailable('sport', { adult: true }), true);
     // Suggestive is clothed too (2026-11-13: Write it vanished on it, so it looked broken).
     assert.equal(dayPremiseAvailable('suggestive'), true);
   });
@@ -289,5 +290,39 @@ describe('a premise reply that is not quite JSON (Nemo, nine moments, 2026-11-14
 
   it('no array at all: nothing', () => {
     assert.deepEqual(parseDayPremiseBeats('Sorry, I cannot help.', slots, { companions: false }), []);
+  });
+});
+
+describe('the story shape and Sport', () => {
+  it('the writer is told the hook, the turn and the payoff, by moment, in every mood', async () => {
+    const { buildDayPremiseMessages } = await import('./premise');
+    for (const mood of ['everyday', 'suggestive', 'sport', 'intimate']) {
+      const system = buildDayPremiseMessages({
+        premise: 'her big day',
+        slotIds: ['morning', 'afternoon', 'evening', 'night'],
+        companions: false,
+        mood,
+      })[0]!.content as string;
+      assert.match(system, /"morning" is the hook/, mood);
+      assert.match(system, /"evening" is the turn/, mood);
+      assert.match(system, /"night" is the payoff/, mood);
+    }
+  });
+
+  it('Sport: each moment its sport’s tuned line, an unknown sport left to the board', async () => {
+    const { parseDayPremiseBeats } = await import('./premise');
+    const beats = parseDayPremiseBeats(
+      JSON.stringify([
+        { slot: 'morning', title: 'Nerves', time: 'morning', sport: 'tennis', action: 'serving', place: 'practice court' },
+        { slot: 'evening', title: 'The final', time: 'evening', sport: 'quidditch', action: 'flying', place: 'pitch' },
+      ]),
+      ['morning', 'evening'],
+      { companions: false, mood: 'sport' }
+    );
+    assert.equal(beats.length, 1);
+    assert.equal(beats[0]!.slotId, 'morning');
+    assert.equal(beats[0]!.title, 'Nerves');
+    assert.match(beats[0]!.beat, /tennis athletic action/);
+    assert.ok(beats[0]!.setting);
   });
 });

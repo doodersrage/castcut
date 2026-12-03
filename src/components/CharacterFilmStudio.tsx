@@ -161,7 +161,8 @@ export default function CharacterFilmStudio({
           data-testid="character-film-studio-empty"
         >
           <p className="type-caption text-[var(--text-muted)]">
-            No film cut yet. Queue Day slots or Story beats, or open Day / Story and Cut film.
+            No film cut yet. Queue moments in Short or Story beats, or open Short / Story and Cut
+            film.
           </p>
           <ToolActionRow>
             <ButtonLink
@@ -251,7 +252,7 @@ export default function CharacterFilmStudio({
 
       {cut.items.length === 0 ? (
         <p className="type-caption text-[var(--text-muted)]">
-          No shots in the cut yet. Animate stills in Day or Story, or add a still as a title card.
+          No shots in the cut yet. Animate stills in Short or Story, or add a still as a title card.
         </p>
       ) : (
         <ol className="ui-list">

@@ -429,3 +429,78 @@ export function buildDaySportPromptLocks(input: {
     : 'SPORT KIT (mandatory — discard Image 1 Keep clothes): wear the correct sport-specific athletic kit and footwear for the beat action — never a sundress, floral dress, street clothes, sandals, or soft fashion look.';
   return { moodLine, wardrobeLock };
 }
+
+/** The sports Short's Sport writer may pick from (their ids and labels). */
+export const DAY_SPORT_CHOICES: ReadonlyArray<{ id: AthleticSport; label: string }> = (
+  Object.keys(SPORT_LABEL) as AthleticSport[]
+).map(id => ({ id, label: SPORT_LABEL[id] }));
+
+function sportWords(text: string | undefined): Set<string> {
+  return new Set(
+    (text ?? '')
+      .toLowerCase()
+      .split(/[^a-z]+/)
+      .filter(word => word.length > 2)
+  );
+}
+
+function nearest(options: readonly string[], hint: string | undefined): string | undefined {
+  const want = sportWords(hint);
+  let best: string | undefined = options[0];
+  let bestScore = 0;
+  for (const option of options) {
+    const have = sportWords(option);
+    let score = 0;
+    for (const word of want) if (have.has(word)) score += 1;
+    if (score > bestScore) {
+      best = option;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
+/**
+ * A Sport moment the writer planned — its sport, what she does, where — as the hand-tuned beat
+ * Sport renders (its action pose and kit, buildSportBeatLine) and a venue of that sport: the pose
+ * nearest the writer's action, the venue nearest its place. Null for a sport Sport doesn't know.
+ */
+export function daySportBeatFor(input: {
+  sport: string;
+  action?: string;
+  place?: string;
+}): { sport: AthleticSport; beat: string; setting: string } | null {
+  const named = input.sport
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_');
+  const sport =
+    DAY_SPORT_CHOICES.find(
+      choice => choice.id === named || choice.label.toLowerCase().replace(/[\s-]+/g, '_') === named
+    )?.id ?? inferAthleticSport(`${input.sport} ${input.action ?? ''}`);
+  if (!sport) return null;
+  if (sport === 'cycling') {
+    const options = CYCLING_DISCIPLINES.flatMap(discipline =>
+      listCyclingDisciplinePoses(discipline).map(pose => ({ discipline, pose }))
+    );
+    const pose = nearest(
+      options.map(option => option.pose),
+      input.action
+    );
+    const pick = options.find(option => option.pose === pose) ?? options[0];
+    if (!pick) return null;
+    const setting = nearest(listCyclingDisciplineSettings(pick.discipline), input.place);
+    return {
+      sport,
+      beat: buildSportBeatLine(pick.pose, dayCyclingDisciplineLabel(pick.discipline)),
+      setting: setting ?? '',
+    };
+  }
+  const pose = nearest(listSportActionPoses(sport), input.action);
+  if (!pose) return null;
+  return {
+    sport,
+    beat: buildSportBeatLine(pose, daySportLabel(sport)),
+    setting: nearest(listSportActionSettings(sport), input.place) ?? '',
+  };
+}

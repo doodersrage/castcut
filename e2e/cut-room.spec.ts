@@ -2060,7 +2060,20 @@ test('trim: a continuous take’s join edges stay put, and the status says why',
   await dragBy(page.getByTestId('cut-timeline-trim-end-scenes:ct-a'), -30, 0.25);
   await expect(page.getByTestId('cut-status')).toContainText('continuous take');
   // The next clip's start is the same join.
-  await dragBy(page.getByTestId('cut-timeline-trim-start-scenes:ct-b'), 30, 0.75);
+  // Pressed on the start handle itself: the two handles at a join sit side by side, and a
+  // pointer aimed between them hit the other one on CI's layout.
+  const startHandle = page.getByTestId('cut-timeline-trim-start-scenes:ct-b');
+  await startHandle.scrollIntoViewIfNeeded();
+  const startBox = (await startHandle.boundingBox())!;
+  await startHandle.dispatchEvent('pointerdown', {
+    button: 0,
+    buttons: 1,
+    isPrimary: true,
+    pointerId: 1,
+    pointerType: 'mouse',
+    clientX: startBox.x + startBox.width / 2,
+    clientY: startBox.y + startBox.height / 2,
+  });
   await expect(page.getByTestId('cut-status')).toContainText('its start stays where it is');
   expect(Math.round(await width(first))).toBe(Math.round(before[0]!));
   expect(Math.round(await width(second))).toBe(Math.round(before[1]!));

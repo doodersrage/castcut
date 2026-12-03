@@ -1,7 +1,7 @@
 # Pose report card
 
-How often each one-person Day pose comes out right on each Day still engine, judged **by eye**.
-The data is `src/lib/data/pose-engine-report.json`; Day's *Pick the best engine per pose* switch
+How often each one-person Short pose comes out right on each Short still engine, judged **by eye**.
+The data is `src/lib/data/pose-engine-report.json`; Short's *Pick the best engine per pose* switch
 and the pose packs read it (`src/lib/pose/pose-engine-report.ts`).
 
 Date: 2026-11-29. Qwen-Image 2.1 and Fibo 2.0 were measured on 2026-11-23 (POSE_PLAN phase 1);

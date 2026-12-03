@@ -82,7 +82,7 @@ export function summarizePoseGuideOutcomes(outcomes: PoseGuideOutcome[]): string
     const model = bleeding.find(entry => entry.model?.trim())?.model?.trim();
     return `Pose guide attached on a non-Edit model${
       model ? ` (${model})` : ''
-    } — the guide will bleed into the still. Switch the Day engine to an Edit or FLUX.2 Klein model.`;
+    } — the guide will bleed into the still. Switch the engine in Short to an Edit or FLUX.2 Klein model.`;
   }
   if (failed.length > 0) {
     const reason = firstReason(outcomes, 'failed');

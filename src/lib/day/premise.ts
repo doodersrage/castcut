@@ -19,6 +19,8 @@ import {
   type DaySlot,
 } from '@/lib/day/planner';
 import { DAY_PARTS, slotDayPart, type DayPart } from '@/lib/day/parts';
+import { storyShapeLine } from '@/lib/day/story-shape';
+import { DAY_SPORT_CHOICES, daySportBeatFor } from '@/lib/day/sport';
 
 export const DAY_PREMISE_MAX_LENGTH = 240;
 const BEAT_MAX = 200;
@@ -28,7 +30,8 @@ const SETTING_MAX = 120;
  * Moods the premise writer serves: clothed stills — Everyday, Vacation and Suggestive (its own
  * words, dayPremiseSuggestive; 2026-11-13: Write it vanished on Suggestive, so it looked broken)
  * — and Intimate where the server allows adult content (`adult`; 2026-11-19: Write it could not
- * be clicked on an adult short). Sport beats are tuned by hand.
+ * be clicked on an adult short). Sport too: its writer picks each moment's sport and action, and
+ * the beat is Sport's own hand-tuned line for it (buildSportPremiseMessages).
  */
 export function dayPremiseAvailable(
   mood: string | null | undefined,
@@ -36,7 +39,12 @@ export function dayPremiseAvailable(
 ): boolean {
   const normalized = normalizeDayMood(mood);
   if (isDayAdultMood(normalized)) return options.adult === true;
-  return normalized === 'everyday' || normalized === 'vacation' || normalized === 'suggestive';
+  return (
+    normalized === 'everyday' ||
+    normalized === 'vacation' ||
+    normalized === 'suggestive' ||
+    normalized === 'sport'
+  );
 }
 
 /** Suggestive's beats: flirty and glamorous, never undressed. */
@@ -93,6 +101,7 @@ export function buildDayPremiseMessages(input: {
   playful?: boolean;
 }): ChatMessage[] {
   if (isDayAdultMood(normalizeDayMood(input.mood))) return buildIntimatePremiseMessages(input);
+  if (normalizeDayMood(input.mood) === 'sport') return buildSportPremiseMessages(input);
   const premise = input.premise.trim().slice(0, DAY_PREMISE_MAX_LENGTH);
   const yesterday = (input.previousBeats ?? [])
     .map(beat => beat.replace(/\s+/g, ' ').trim().slice(0, BEAT_MAX))
@@ -122,9 +131,12 @@ export function buildDayPremiseMessages(input: {
           ? 'Flirty, playful and glamorous: charged looks and poses, a little teasing. She is always clothed — a slinky dress, a slip, lingerie at most — never nude, topless or undressing, nothing sexual; never in a bath, shower or hot tub.'
           : 'Fully clothed in every beat, everyday, non-sexual; never in a bath, shower or hot tub.',
         'Follow the premise in story order.',
+        storyShapeLine(input.slotIds),
         people,
         'Answer with JSON only: [{"slot":"<slot id>","title":"...","time":"morning|afternoon|evening|night","beat":"...","setting":"..."}], one entry per slot.',
-      ].join(' '),
+      ]
+        .filter(Boolean)
+        .join(' '),
     },
     {
       role: 'user',
@@ -161,6 +173,63 @@ const INTIMATE_MIX_LINE: Record<DayIntimateMix, string> = {
  * between consenting adults, written as the hand-tuned presets are (a position or act, where, the
  * light) so the adult pipeline reads its layout from the beat as it does for theirs.
  */
+/**
+ * Sport: the writer plans the story — each moment's sport, what she does and where — and Sport's
+ * own tuned line renders it (sport.ts daySportBeatFor): a free beat lost the pose and the kit.
+ */
+function buildSportPremiseMessages(input: {
+  premise: string;
+  slotIds: string[];
+  slotTimes?: Record<string, string>;
+  previousBeats?: string[];
+}): ChatMessage[] {
+  const premise = input.premise.trim().slice(0, DAY_PREMISE_MAX_LENGTH);
+  const yesterday = (input.previousBeats ?? [])
+    .map(beat => beat.replace(/\s+/g, ' ').trim().slice(0, BEAT_MAX))
+    .filter(Boolean)
+    .slice(0, 8);
+  const slots = input.slotIds
+    .map(id => {
+      const fixed = input.slotTimes?.[id];
+      return fixed ? `"${id}" (at ${slotDayPart({ id, timeOfDay: fixed })})` : `"${id}"`;
+    })
+    .join(', ');
+  return [
+    {
+      role: 'system',
+      content: [
+        'You plan a short sports film about one woman: a handful of moments, one still photo each, in story order — a race, a match, training for something.',
+        `Each moment is one sport, taken from this list only: ${DAY_SPORT_CHOICES.map(choice => choice.id).join(', ')}. Mostly one sport for the short, unless the premise says otherwise.`,
+        'For each moment give the sport, what she is doing in it mid-action (under 8 words: serving, sprinting off the line, a crossover dribble), the place (under 10 words), the time of day and a short title (2–5 words). A moment marked "at …" happens then. She is alone in the photo.',
+        'Follow the premise in story order.',
+        storyShapeLine(input.slotIds),
+        'Answer with JSON only: [{"slot":"<slot id>","title":"...","time":"morning|afternoon|evening|night","sport":"<sport id>","action":"...","place":"..."}], one entry per slot.',
+      ]
+        .filter(Boolean)
+        .join(' '),
+    },
+    {
+      role: 'user',
+      content: 'Premise: her first tennis final\nSlots: "morning", "evening"',
+    },
+    {
+      role: 'assistant',
+      content:
+        '[{"slot":"morning","title":"Warm-up nerves","time":"morning","sport":"tennis","action":"practising her serve alone","place":"empty practice court"},{"slot":"evening","title":"Match point","time":"evening","sport":"tennis","action":"leaping for the winning smash","place":"floodlit centre court"}]',
+    },
+    {
+      role: 'user',
+      content: yesterday.length
+        ? [
+            `In the short before, she was: ${yesterday.join('; ')}.`,
+            `This is the next short${premise ? ` — ${premise}` : ''}. Continue her story.`,
+            `Slots: ${slots}`,
+          ].join('\n')
+        : `Premise: ${premise}\nSlots: ${slots}`,
+    },
+  ];
+}
+
 function buildIntimatePremiseMessages(input: {
   premise: string;
   slotIds: string[];
@@ -194,8 +263,11 @@ function buildIntimatePremiseMessages(input: {
           : 'The tone is intimate and sensual.',
         INTIMATE_MIX_LINE[mix],
         'Follow the premise in story order.',
+        storyShapeLine(input.slotIds),
         'Answer with JSON only: [{"slot":"<slot id>","title":"...","time":"morning|afternoon|evening|night","beat":"...","setting":"..."}], one entry per slot.',
-      ].join(' '),
+      ]
+        .filter(Boolean)
+        .join(' '),
     },
     {
       role: 'user',
@@ -284,6 +356,7 @@ export function parseDayPremiseBeats(
   options: { companions: boolean; mood?: string; intimateMix?: DayIntimateMix }
 ): DayPremiseBeat[] {
   const adult = isDayAdultMood(normalizeDayMood(options.mood));
+  const sport = normalizeDayMood(options.mood) === 'sport';
   const bare = dayPremiseSuggestive(options.mood) ? SUGGESTIVE_BARE_RE : ADULT_RE;
   const rows = premiseRows(reply);
   if (!rows) return [];
@@ -297,6 +370,27 @@ export function parseDayPremiseBeats(
     const named = cleanLine(record.slot, 40);
     const slotId = wanted.has(named) ? named : slotIds[index];
     if (!slotId || seen.has(slotId)) return;
+    if (sport) {
+      // Sport: the writer picks the sport and what she does; the beat is Sport's own tuned
+      // action line for it (its pose and kit), at a venue of that sport.
+      const planned = daySportBeatFor({
+        sport: cleanLine(record.sport, 40),
+        action: cleanLine(record.action, 80),
+        place: cleanLine(record.place ?? record.setting, SETTING_MAX),
+      });
+      if (!planned) return;
+      seen.add(slotId);
+      const title = cleanLine(record.title, 40);
+      const time = cleanLine(record.time, 12).toLowerCase();
+      out.push({
+        slotId,
+        beat: planned.beat,
+        setting: planned.setting,
+        ...(title ? { title } : {}),
+        ...((DAY_PARTS as readonly string[]).includes(time) ? { timeOfDay: time as DayPart } : {}),
+      });
+      return;
+    }
     const written = cleanLine(record.beat, BEAT_MAX);
     const setting = adult
       ? neutralizeYouthWords(cleanLine(record.setting, SETTING_MAX))
@@ -396,7 +490,7 @@ export async function requestDayPremiseBeats(input: {
     error?: string;
   };
   if (!response.ok || !Array.isArray(data.beats)) {
-    throw new Error(data.error ?? 'Day from an idea failed.');
+    throw new Error(data.error ?? 'A short from an idea failed.');
   }
   return data.beats;
 }

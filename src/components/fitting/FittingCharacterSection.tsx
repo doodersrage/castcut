@@ -21,7 +21,7 @@ export default function FittingCharacterSection({
   return (
     <ToolSection
       title="Character"
-      description="Who tries the clothes on — the same Cast member as Day and Story."
+      description="Who tries the clothes on — the same Cast member as Short and Story."
       data-testid="fitting-character"
     >
       <CharacterOsPicker

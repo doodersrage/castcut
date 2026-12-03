@@ -526,7 +526,7 @@ export default function DaySlotEditor({
             className="type-caption flex flex-wrap items-center gap-x-1 text-[var(--text-muted)]"
             data-testid="day-slot-differs"
           >
-            Different from the Day ·
+            Different from the short ·
             <button
               type="button"
               className="ui-text-link"
@@ -543,7 +543,7 @@ export default function DaySlotEditor({
                 );
               }}
             >
-              Use the Day&apos;s
+              Use the short&apos;s
             </button>
           </p>
         ) : null}

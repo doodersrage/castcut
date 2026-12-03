@@ -74,7 +74,7 @@ export default function DayIdeaRow({
 
   const write = async () => {
     const text = premise.trim();
-    // A mood with no Write the day (Sport, Suggestive): Enter doesn't write one.
+    // A mood with no Write it (none now but the adult moods without adult content): Enter doesn’t write one.
     if (!text || writing || !writeDay) return;
     setWriting(true);
     setNote(null);

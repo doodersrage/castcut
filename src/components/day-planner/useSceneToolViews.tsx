@@ -177,7 +177,7 @@ export function useSceneToolViews(vm: Vm, page: Page) {
         }
       />
       <p className="type-caption text-[var(--text-muted)]" data-testid="scene-clip-engine-hint">
-        The same choice as Day&apos;s. Copy moves and Direct render on Wan Animate.
+        The same choice as Short&apos;s. Copy moves and Direct render on Wan Animate.
       </p>
       <TaskRequirementsCard
         task="Animate"

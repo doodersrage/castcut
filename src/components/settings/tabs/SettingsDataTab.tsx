@@ -286,7 +286,7 @@ export default function SettingsDataTab({
                     {metrics.firstFilmCut}/{metrics.firstPlayCampaign || 0} cuts/starts · keep{' '}
                     {metrics.keepTryOn} · save-to-cast {metrics.saveToCast}
                     {playFunnel.maxStep > 0 || playFunnel.dayShare != null
-                      ? ` · Day ${formatRate(playFunnel.dayShare)} / Story ${formatRate(playFunnel.roleplayShare)} · max step ${playFunnel.maxStep}`
+                      ? ` · Short ${formatRate(playFunnel.dayShare)} / Story ${formatRate(playFunnel.roleplayShare)} · max step ${playFunnel.maxStep}`
                       : ''}
                   </p>
                 </div>

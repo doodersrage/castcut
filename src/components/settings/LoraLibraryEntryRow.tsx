@@ -82,7 +82,7 @@ export default function LoraLibraryEntryRow({
           {loraChangesFaceAt(entry.faceCheck, strengthModel) ? (
             <span
               className="rounded-full border border-[var(--tint-danger-border)] px-2 py-0.5 text-3xs text-[var(--tint-danger-text)]"
-              title="Check on Cast measured this LoRA pulling the Cast's face away at this strength. Day and Story leave it out."
+              title="Check on Cast measured this LoRA pulling the Cast's face away at this strength. Short and Story leave it out."
               data-testid="lora-entry-changes-face"
             >
               Changes faces

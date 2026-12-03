@@ -128,12 +128,12 @@ export default function CharacterMediaTile({
               data-testid="cast-media-prefer-keeper"
               title={
                 preferred
-                  ? 'Day and Story build their plate from this keeper — click to use the newest again'
-                  : 'Day and Story build their plate from this keeper (instead of the newest)'
+                  ? 'Short and Story build their plate from this keeper — click to use the newest again'
+                  : 'Short and Story build their plate from this keeper (instead of the newest)'
               }
               onClick={onPreferKeeper}
             >
-              {preferred ? 'Day uses this' : 'Use for Day'}
+              {preferred ? 'Short uses this' : 'Use for Short'}
             </Button>
           </div>
         ) : null}

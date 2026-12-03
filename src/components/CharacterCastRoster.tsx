@@ -509,8 +509,8 @@ export default function CharacterCastRoster() {
           ) : null}
           <p className="type-caption text-[var(--text-muted)]">
             Import moves a character from another install, or brings back a backup (Export is on
-            each character&apos;s page) — picture, looks, bible, story and Day plan; stills stay in
-            the gallery they were made in.
+            each character&apos;s page) — picture, looks, bible, story and short; stills stay in the
+            gallery they were made in.
           </p>
         </section>
       )}

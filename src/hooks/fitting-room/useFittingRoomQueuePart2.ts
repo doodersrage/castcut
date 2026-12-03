@@ -410,9 +410,9 @@ export function useFittingRoomQueuePart2(
       });
       const keptOwn = handed.outfitHandoffKept?.slotIds.length ?? 0;
       const sharedPlate = renderStanding
-        ? ' Rendering her standing in it for Day and Story (they use this posed picture until then).'
+        ? ' Rendering her standing in it for Short and Story (they use this posed picture until then).'
         : keptNow && tryOn.dressPlateKey
-          ? ' Day and Story start from this dressed plate.'
+          ? ' Short and Story start from this dressed plate.'
           : '';
       setSaveStatus(
         `Kept ${tryOn.wardrobeLabel || tryOn.wardrobeId || 'try-on'} as a Cast keeper · the short wears it in every moment` +

@@ -217,7 +217,7 @@ const REASON_LABEL: Partial<Record<PlateStanceReason, string>> = {
 export function plateStanceNote(stance: PlateStance | null | undefined): string | null {
   if (!stance || stance.standing) return null;
   const label = REASON_LABEL[stance.reason] ?? 'Not standing';
-  return `${label} — Day and Outfit pose a standing, full-body plate more easily.`;
+  return `${label} — Short and Outfit pose a standing, full-body plate more easily.`;
 }
 
 const NUDGE_LABEL: Partial<Record<PlateStanceReason, string>> = {

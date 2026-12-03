@@ -17,10 +17,10 @@ const ACCENT = 'brand' as const;
 export default function VideoPromptTool() {
   const description = useToolPageDescription(
     APP_HAS_PLAY
-      ? 'Specialty motion prompts (T2V / I2V / extend). Day and Story Animate are the Film path for character reels — use Video when you need a standalone motion prompt.'
+      ? 'Specialty motion prompts (T2V / I2V / extend). Short and Story Animate are the Film path for character reels — use Video when you need a standalone motion prompt.'
       : 'Motion prompts for text-to-video, image-to-video and extend.',
     APP_HAS_PLAY
-      ? 'Specialty motion prompts. For character films, animate in Day or Story, then Cut.'
+      ? 'Specialty motion prompts. For character films, animate in Short or Story, then Cut.'
       : 'Motion prompts — T2V, I2V and extend.'
   );
   const vm = useVideoPromptOrchestration();
@@ -54,7 +54,7 @@ export default function VideoPromptTool() {
         >
           Film path: animate stills in{' '}
           <a href="/day" className="text-[var(--accent-text)] underline-offset-2 hover:underline">
-            Day
+            Short
           </a>{' '}
           or{' '}
           <a href="/story" className="text-[var(--accent-text)] underline-offset-2 hover:underline">
