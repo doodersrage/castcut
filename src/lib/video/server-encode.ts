@@ -44,6 +44,7 @@ import {
 } from './cut-timeline';
 import { normalizeMusicLevel, normalizeVoiceLevel } from '../audio/mix-levels';
 import sharp from 'sharp';
+import { prepareInput, rememberColour, type PreparedInput } from './still-colour-server';
 import {
   FULL_BOX,
   containBox,
@@ -1310,6 +1311,8 @@ export async function encodeFilmPlaylistServer(
   try {
     options.onProgress?.(0.05, 'Downloading shots…');
     const localFiles: string[] = [];
+    // Each input before it is read: a still's colour profile applied, what is known kept.
+    const prepared: PreparedInput[] = [];
     const kinds: FilmShotKind[] = [];
     const holdSecs: number[] = [];
     const speech: boolean[] = [];
@@ -1325,7 +1328,14 @@ export async function encodeFilmPlaylistServer(
       const ext = extForShot(shot.kind, fetched.contentType, fetched.filenameHint || shot.url);
       const filePath = path.join(/* turbopackIgnore: true */ workDir, `shot-${index}.${ext}`);
       await fs.writeFile(/* turbopackIgnore: true */ filePath, fetched.buffer);
-      localFiles.push(filePath);
+      const input = await prepareInput({
+        file: filePath,
+        bytes: fetched.buffer,
+        kind: shot.kind === 'clip' ? 'clip' : 'still',
+        workDir,
+      });
+      prepared.push(input);
+      localFiles.push(input.file);
       kinds.push(shot.kind);
       const soundSec =
         shot.kind === 'clip' && options.clipSound !== false
@@ -1397,9 +1407,32 @@ export async function encodeFilmPlaylistServer(
       fps: FILM_FPS,
     });
     holdSecs.splice(0, holdSecs.length, ...joinPlan.holdSecs);
+    /**
+     * How each file is coded (film-colour.ts), so it is read as it was made: known for a plain or
+     * converted still, else read once per file's bytes and kept (the Match-shots pass and a long
+     * film's pieces reuse it). A file replaced since (a smoothed clip) is read itself.
+     */
+    const colourOfInputs = () =>
+      Promise.all(
+        localFiles.map(async (file, i) => {
+          const input = prepared[i];
+          if (!input || file !== input.file) return readInputColour(ffmpeg, file);
+          if (input.colour) return input.colour;
+          const read = await readInputColour(ffmpeg, file);
+          rememberColour(input.key, read);
+          return read;
+        })
+      );
     if (options.colourStatsOnly) {
       options.onProgress?.(0.9, 'Reading the shots’ colour…');
-      const colourStats = await measureShotColours(ffmpeg, localFiles, kinds, trimStarts, holdSecs);
+      const colourStats = await measureShotColours(
+        ffmpeg,
+        localFiles,
+        kinds,
+        trimStarts,
+        holdSecs,
+        await colourOfInputs()
+      );
       return {
         buffer: Buffer.alloc(0),
         mimeType: 'video/mp4',
@@ -1646,7 +1679,7 @@ export async function encodeFilmPlaylistServer(
         : localFiles.map(() => null);
     // The film look and shot match: each shot's colour read from its picture (a clip's at 40%).
     // How each shot's file is coded, so it is read as it was made (film-colour.ts).
-    const inputColours = await Promise.all(localFiles.map(file => readInputColour(ffmpeg, file)));
+    const inputColours = await colourOfInputs();
     const look = normalizeFilmLook(options.look);
     const handGrades = localFiles.map((_, i) => shots[i]?.grade);
     const matrices: Array<number[] | null> =
