@@ -43,6 +43,7 @@ import { renderNarrationLine } from '@/lib/film/narration-client';
 import { holdForNarration, storyNarrationLine, storyPreviouslyOnShots } from '@/lib/story/film';
 import { resolveStoryFilmCast } from '@/lib/story/film-cast';
 import { exportFilmPoster, pickPosterShotUrl } from '@/lib/film/poster';
+import { filmEncodeLabel } from '@/lib/video/encode-label';
 
 /** The page's queue function, as widened stills need it. */
 export type FilmSendComfyUi = Parameters<typeof widenStillForFilm>[0]['sendComfyUi'];
@@ -236,14 +237,14 @@ export function useRoleplayFilmActions(input: {
         if (character && result.persisted) {
           setFilmNeedsCast(false);
           setFilmStatus(
-            `Saved ${result.filename} to ${character.name} (${result.encodePath} encode) and started the download.`
+            `Saved ${result.filename} to ${character.name} (${filmEncodeLabel(result.encodePath)}) and started the download.`
           );
         } else {
           setFilmNeedsCast(true);
           setFilmStatus(
             character
-              ? `Downloaded ${result.filename} (${result.encodePath} encode). Save to Cast to stamp a studio copy.`
-              : `Downloaded ${result.filename} (${result.encodePath} encode) unstamped. Save to Cast to attach this film to a character.`
+              ? `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}). Save to Cast to stamp a studio copy.`
+              : `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}) unstamped. Save to Cast to attach this film to a character.`
           );
         }
         markOnboardingFirstPlayCampaign();

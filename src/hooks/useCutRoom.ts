@@ -281,6 +281,7 @@ import { filmResolutionForCutOptions, filmShapeOf } from '@/lib/video/resolution
 import { filmEngineNames } from '@/lib/video/content-credentials';
 import { COMFY_MODEL_IDS, comfyModelLabel, type ComfyImageModel } from '@/lib/comfy-models';
 import { confirmAction } from '@/components/ui/ConfirmDialog';
+import { filmEncodeLabel } from '@/lib/video/encode-label';
 
 const EMPTY_GALLERY: ComfyGalleryEntry[] = [];
 
@@ -3313,12 +3314,12 @@ export function useCutRoom() {
         // Not kept with a Cast chosen says why, not "pick a Cast" (M6 D16).
         setStatus(
           cast && result.persisted
-            ? `Saved ${result.filename} to ${cast.name} (${result.encodePath} encode${notes}) and started the download.`
+            ? `Saved ${result.filename} to ${cast.name} (${filmEncodeLabel(result.encodePath)}${notes}) and started the download.`
             : !cast
-              ? `Downloaded ${result.filename} (${result.encodePath} encode${notes}) — pick a Cast lead on Short or Story to keep films on the Cast.`
+              ? `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}${notes}) — pick a Cast lead on Short or Story to keep films on the Cast.`
               : result.reason === 'too-large'
-                ? `Downloaded ${result.filename} (${result.encodePath} encode${notes}) — too large to keep on ${cast.name}; keep the downloaded file.`
-                : `Downloaded ${result.filename} (${result.encodePath} encode${notes}) — it couldn’t be kept on ${cast.name} (server storage); keep the downloaded file.`
+                ? `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}${notes}) — too large to keep on ${cast.name}; keep the downloaded file.`
+                : `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}${notes}) — it couldn’t be kept on ${cast.name} (server storage); keep the downloaded file.`
         );
         markOnboardingFirstPlayCampaign();
         if (markOnboardingFirstFilmCut()) {

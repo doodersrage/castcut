@@ -42,6 +42,7 @@ import {
 } from '@/lib/gallery/comfyui-gallery';
 import { buildLightboxStateFromPlaylist } from '@/lib/gallery/lightbox-state';
 import GalleryEntryPreview from '@/components/ui/GalleryEntryPreview';
+import { filmEncodeLabel } from '@/lib/video/encode-label';
 
 const ImageLightbox = dynamic(() => import('@/components/ui/ImageLightbox'), {
   ssr: false,
@@ -469,8 +470,8 @@ export default function CharacterFilmStudio({
                 setLastFilmEntryId(result.entryId);
                 setStatus(
                   result.persisted
-                    ? `Saved ${result.filename} to this character (${result.encodePath} encode) and started the download.`
-                    : `Downloaded ${result.filename} (${result.encodePath} encode). Studio storage could not keep a copy.`
+                    ? `Saved ${result.filename} to this character (${filmEncodeLabel(result.encodePath)}) and started the download.`
+                    : `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}). Studio storage could not keep a copy.`
                 );
               })
               .catch(err => {
