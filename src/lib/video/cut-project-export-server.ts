@@ -13,6 +13,8 @@ import { createZipFileFromDiskPaths, type ZipDiskEntry } from '../gallery/zip-st
 import { buildEdl, buildFcpxml, projectMediaName, type ProjectClip } from './cut-project-export';
 import { fetchFilmShotBytes } from './shot-fetch';
 import { extForShot, filmTempOsDir, resolveFfmpegBinary } from './server-encode';
+import { REC709_OUTPUT_ARGS, clipToRec709Filter, tagUntaggedH264Args } from './film-colour';
+import { readInputProbe } from './server-encode';
 
 export type ProjectExportShot = {
   url: string;
@@ -74,14 +76,16 @@ export async function animatedToMp4(ffmpeg: string, bytes: Buffer, out: string):
       'pipe:0',
       '-frames:v',
       String(pages),
+      // sharp gives RGB: one conversion to Rec. 709 limited, said in the file (film-colour.ts).
       '-vf',
-      'scale=trunc(iw/2)*2:trunc(ih/2)*2',
+      clipToRec709Filter({ matrix: 'rgb', range: 'pc' }),
       '-c:v',
       'libx264',
       '-crf',
       '16',
       '-pix_fmt',
       'yuv420p',
+      ...REC709_OUTPUT_ARGS,
       out,
     ],
     raw
@@ -134,6 +138,32 @@ export async function packCutProject(input: {
             /* turbopackIgnore: true */ out,
             await sharp(fetched.buffer).png().toBuffer()
           );
+        } else if (shot.kind === 'clip' && ext === 'mp4') {
+          // An untagged clip gets its tags (no re-encode), so an editor reads it as it was made.
+          const source = `${out}.src.mp4`;
+          await fs.writeFile(/* turbopackIgnore: true */ source, fetched.buffer);
+          const tag = tagUntaggedH264Args(await readInputProbe(ffmpeg, source));
+          if (tag) {
+            await run(ffmpeg, [
+              '-y',
+              '-v',
+              'error',
+              '-i',
+              source,
+              '-map',
+              '0',
+              '-c',
+              'copy',
+              ...tag,
+              out,
+            ])
+              .then(() => fs.rm(/* turbopackIgnore: true */ source, { force: true }))
+              .catch(() =>
+                fs.rename(/* turbopackIgnore: true */ source, /* turbopackIgnore: true */ out)
+              );
+          } else {
+            await fs.rename(/* turbopackIgnore: true */ source, /* turbopackIgnore: true */ out);
+          }
         } else {
           await fs.writeFile(/* turbopackIgnore: true */ out, fetched.buffer);
         }
@@ -202,6 +232,8 @@ export async function packCutProject(input: {
         '',
         'Keep media/ next to the timeline; if your editor asks, point it at that folder.',
         'Shots butt together here — add transitions, grade and effects in your editor.',
+        'Colour: Rec. 709, limited range. The FCPXML says so; an EDL cannot, so with the EDL set the',
+        'project to Rec. 709 yourself. Each clip says how it is coded in its own file.',
         '',
       ].join('\n')
     );

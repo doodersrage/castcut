@@ -15,7 +15,8 @@ import { buildEdl, buildFcpxml, buildSrt, NLE_FPS, nleReadme, type NleShot } fro
 import { createZipFileFromDiskPaths, type ZipDiskEntry } from '../gallery/zip-stream';
 import { DEFAULT_STILL_HOLD_SEC } from '../media/kind';
 import { fetchFilmShotBytes } from '../video/shot-fetch';
-import { filmTempOsDir, resolveFfmpegBinary } from '../video/server-encode';
+import { filmTempOsDir, readInputColour, resolveFfmpegBinary } from '../video/server-encode';
+import { REC709_OUTPUT_ARGS, clipToRec709Filter } from '../video/film-colour';
 import { FILM_PRESET_SIZE, normalizeFilmResolution } from '../video/resolution';
 
 function run(bin: string, args: string[]): Promise<{ code: number | null; stderr: string }> {
@@ -102,14 +103,16 @@ export async function buildFilmNleExport(input: {
           '-map',
           '1:a:0',
           '-shortest',
+          // Read as it was made, written Rec. 709 limited and said so (film-colour.ts).
           '-vf',
-          `fps=${NLE_FPS},scale=trunc(iw/2)*2:trunc(ih/2)*2`,
+          `fps=${NLE_FPS},${clipToRec709Filter(await readInputColour(ffmpeg, source))}`,
           '-c:v',
           'libx264',
           '-crf',
           '16',
           '-pix_fmt',
           'yuv420p',
+          ...REC709_OUTPUT_ARGS,
           '-c:a',
           'aac',
           '-ar',

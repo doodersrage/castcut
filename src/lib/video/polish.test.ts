@@ -86,7 +86,7 @@ describe('ffmpeg cut graph', () => {
       speech: [false, true],
       trimStarts: [null, 1.5],
     });
-    assert.match(filter, /\[1:v\]trim=start=1\.500:end=4\.000,setpts=PTS-STARTPTS,scale=/);
+    assert.match(filter, /\[1:v\]trim=start=1\.500:end=4\.000,setpts=PTS-STARTPTS,format=gbrp16le,scale=/);
     assert.match(filter, /\[1:a\][^;]*atrim=1\.5:4,asetpts=PTS-STARTPTS,(?:afade=[^,;]*,)*adelay=3000/);
     // An untrimmed clip keeps its whole length.
     const { filter: whole } = buildFilterComplex({
@@ -124,7 +124,7 @@ describe('ffmpeg cut graph', () => {
         { captionFile: '/w/caption-0.txt' },
       ],
     });
-    assert.match(filter, /\[0:v\]format=yuv420p,setsar=1,drawtext=fontfile='\/fonts\/Sans\.ttf':textfile='\/w\/title\.txt'/);
+    assert.match(filter, /\[0:v\]format=gbrp,setsar=1,drawtext=fontfile='\/fonts\/Sans\.ttf':textfile='\/w\/title\.txt'/);
     assert.match(filter, /textfile='\/w\/subtitle\.txt'/);
     assert.match(filter, /zoompan=z='1\.1-0\.1\*on\/72'/);
     assert.match(filter, /textfile='\/w\/caption-0\.txt'.*:alpha='if\(lt\(t,0\.40\)/);

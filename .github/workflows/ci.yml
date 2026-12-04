@@ -23,8 +23,16 @@ jobs:
       # Real Cast names: the list is kept only on the maintainer's machine (.private-names, git-ignored)
       # and checked by the pre-push hook. CI has no list, so the check says it skipped.
       - run: npm run check:private-names
-      # The film assembly test renders synthetic sources with ffmpeg (video/film-assembly.test.ts).
-      - run: command -v ffmpeg >/dev/null || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+      # The film tests render with ffmpeg (video/film-assembly.test.ts, the colour chart in
+      # video/film-colour-chart.test.ts): the same static ffmpeg 9.0.2 the Docker image ships, so
+      # they test what users run (Ubuntu's ffmpeg is older and can't decode animated WebP).
+      - name: ffmpeg 9.0.2, as the Docker image ships
+        run: |
+          id=$(docker create mwader/static-ffmpeg:9.0.2@sha256:7d9bdaaf887f7e6ce6151f67325c344074b5ff1fb75316011c3376503e449a7b)
+          sudo docker cp "$id:/ffmpeg" /usr/local/bin/ffmpeg
+          sudo docker cp "$id:/ffprobe" /usr/local/bin/ffprobe
+          docker rm "$id"
+          ffmpeg -version | head -1
       - run: npm test
         env:
           CASTCUT_REQUIRE_FFMPEG: '1'

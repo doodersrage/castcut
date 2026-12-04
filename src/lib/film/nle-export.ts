@@ -8,6 +8,7 @@
  */
 
 import { FILM_FPS } from '../video/film-fps';
+import { FCPXML_COLOR_SPACE } from '../video/film-colour';
 
 /** The editor timeline's rate: the film's own (video/film-fps.ts). */
 export const NLE_FPS = FILM_FPS;
@@ -111,7 +112,7 @@ export function buildFcpxml(input: NleTimelineInput): string {
     '<!DOCTYPE fcpxml>',
     '<fcpxml version="1.9">',
     '  <resources>',
-    `    <format id="r1" name="FFVideoFormatRateUndefined" frameDuration="100/2400s" width="${input.width}" height="${input.height}"/>`,
+    `    <format id="r1" name="FFVideoFormatRateUndefined" frameDuration="100/2400s" width="${input.width}" height="${input.height}" colorSpace="${FCPXML_COLOR_SPACE}"/>`,
     ...assets,
     '  </resources>',
     '  <library>',
@@ -186,7 +187,8 @@ export function nleReadme(input: NleTimelineInput & { droppedShots?: number }): 
     '',
     'Files:',
     '  timeline.fcpxml  DaVinci Resolve (File → Import → Timeline), Premiere Pro (File → Import), Final Cut Pro',
-    '  timeline.edl     a plain CMX 3600 edit list for anything else (relink by clip name)',
+    '  timeline.edl     a plain CMX 3600 edit list for anything else (relink by clip name);',
+    '                   it carries no colour space — set the project to Rec. 709 yourself',
     '  captions.srt     the captions as subtitles (import onto a subtitle track)',
     '  media/           every shot, numbered in cut order' +
       (input.music ? ', plus the music' : ''),

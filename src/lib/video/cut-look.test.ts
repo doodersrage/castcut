@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   IDENTITY,
-  colourMatrixFfmpeg,
   colourMatrixSvgValues,
   colourStatsFromPixels,
   composeMatrices,
@@ -67,11 +66,7 @@ describe('cut look', () => {
     assert.equal(filmReferenceStats([s(0.2), null]), null);
   });
 
-  it('writes the same matrix for ffmpeg and the SVG preview', () => {
-    assert.equal(colourMatrixFfmpeg(IDENTITY), '');
-    const warm = colourMatrixFfmpeg(lookMatrix('warm'));
-    assert.match(warm, /^format=rgb24,colorchannelmixer=rr=1\.\d+.*,format=yuv420p$/);
-    assert.match(warm, /lutrgb=r=val\+/);
+  it('writes the matrix for the SVG preview', () => {
     assert.equal(colourMatrixSvgValues(IDENTITY), '1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 1 0');
   });
 

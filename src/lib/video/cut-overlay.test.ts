@@ -49,8 +49,9 @@ describe('cutaway', () => {
       hasAudioBed: false,
       pips: [{ input: 1, corner: 'tr', cutaway: { fromSec: 1, toSec: 3 } }],
     });
-    assert.match(graph.filter, /\[1:v\]scale=640:360:force_original_aspect_ratio=increase,crop=640:360/);
-    assert.match(graph.filter, /overlay=0:0:shortest=1:enable='between\(t,1,3\)'/);
+    // The picture read as RGB (film-colour.ts), then fitted full frame.
+    assert.match(graph.filter, /\[1:v\]format=gbrp,scale=640:360:force_original_aspect_ratio=increase,crop=640:360/);
+    assert.match(graph.filter, /overlay=0:0:shortest=1:format=gbrp:enable='between\(t,1,3\)'/);
   });
 
   it('a shot edit carries the cutaway to the film', () => {
@@ -95,8 +96,8 @@ describe('a moving cutaway', () => {
       hasAudioBed: false,
       pips: [{ input: 1, corner: 'tr', cutaway: { fromSec: 1.5, toSec: 4 }, clip: true }],
     });
-    assert.match(graph.filter, /\[1:v\]trim=duration=2\.500,setpts=PTS-STARTPTS\+1\.5\/TB,scale=640:360/);
-    assert.match(graph.filter, /overlay=0:0:eof_action=pass:enable='between\(t,1\.5,4\)'/);
+    assert.match(graph.filter, /\[1:v\]trim=duration=2\.500,setpts=PTS-STARTPTS\+1\.5\/TB,format=gbrp,scale=640:360/);
+    assert.match(graph.filter, /overlay=0:0:eof_action=pass:format=gbrp:enable='between\(t,1\.5,4\)'/);
   });
 });
 
