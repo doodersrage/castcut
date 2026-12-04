@@ -116,6 +116,7 @@ import {
 
 import type { DayPlannerToolOrchestrationCore } from '@/hooks/day-planner/useDayPlannerToolOrchestrationCore';
 import { filmResolutionForCutOptions } from '@/lib/video/resolution';
+import { filmEncodeLabel } from '@/lib/video/encode-label';
 
 export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestrationCore) {
   const {
@@ -879,7 +880,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
           });
           setFilmNeedsCast(false);
           setFilmStatus(
-            `Saved ${result.filename} to ${character.name} (${result.encodePath} encode${
+            `Saved ${result.filename} to ${character.name} (${filmEncodeLabel(result.encodePath)}${
               result.cutNotes.length ? ` · ${result.cutNotes.join(' · ')}` : ''
             }) and started the download.`
           );
@@ -887,10 +888,10 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
           setFilmNeedsCast(true);
           setFilmStatus(
             character
-              ? `Downloaded ${result.filename} (${result.encodePath} encode${
+              ? `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}${
                   result.cutNotes.length ? ` · ${result.cutNotes.join(' · ')}` : ''
                 }). Save to Cast to stamp a studio copy.`
-              : `Downloaded ${result.filename} (${result.encodePath} encode${
+              : `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}${
                   result.cutNotes.length ? ` · ${result.cutNotes.join(' · ')}` : ''
                 }) unstamped. Save to Cast to attach this film.`
           );

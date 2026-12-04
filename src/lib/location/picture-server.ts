@@ -13,6 +13,8 @@ export function serverEmptyPlaceSteps(input: {
   comfyUrl: string;
   /** Where the app's own picture paths are fetched from (the server's own origin). */
   appOrigin?: string;
+  /** Whose kept pictures (/api/gallery/media/…) a run reads: its user; null with sign-in off. */
+  userId?: string | null;
   fetchImpl?: typeof fetch;
   status?: (promptId: string) => Promise<ComfyPromptStatus>;
   sleep?: (ms: number) => Promise<void>;
@@ -47,6 +49,7 @@ export function serverEmptyPlaceSteps(input: {
     io: serverPictureIo({
       comfyUrl: input.comfyUrl,
       ...(input.appOrigin ? { appOrigin: input.appOrigin } : {}),
+      ...(input.userId !== undefined ? { userId: input.userId } : {}),
       ...(input.fetchImpl ? { fetchImpl: input.fetchImpl } : {}),
     }),
   };

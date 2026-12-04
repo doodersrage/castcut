@@ -80,6 +80,11 @@ export type FilmCutOptionsValue = {
   beatSnap?: boolean;
   /** A dip to black where a script's scene changes (a Scene film). */
   sceneBreaks?: boolean;
+  /**
+   * A script's shots not made yet, rendered as their animatic cards (an animatic). Off: shown
+   * in the timeline and counted before a cut, left out of the film.
+   */
+  animaticCards?: boolean;
   /** Day episodes: open with a few shots of the last episode (default on when there is one). */
   previouslyOn?: boolean;
   /** Story: each scene's first sentence read as a voice-over over its shot (story-film.ts). */
@@ -475,6 +480,14 @@ export default function FilmCutOptionsControls({
           disabled={disabled}
           onChange={next => onChange({ ...value, sceneBreaks: next })}
           testId={`${testIdPrefix}-scene-breaks`}
+        />
+        <OptionSwitch
+          label="Render unmade shots as cards"
+          note="An animatic: a script's shots not made yet play their cards. Off, they stay in the timeline and out of the film"
+          checked={value.animaticCards === true}
+          disabled={disabled}
+          onChange={next => onChange({ ...value, animaticCards: next })}
+          testId={`${testIdPrefix}-animatic-cards`}
         />
         {previouslyAvailable ? (
           <OptionSwitch

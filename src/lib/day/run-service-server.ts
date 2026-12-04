@@ -147,7 +147,9 @@ async function renderOnServer(
   const catalog = getClothingSelectOptions(getClothingCatalogFieldCategories('wardrobeCatalog'), {
     gender: bundle.settings.clothingGender,
   });
-  const io = serverPictureIo({ comfyUrl, appOrigin });
+  // Whose kept pictures the run reads (kvScopeForUser: "user:<id>", or "global" with sign-in off).
+  const userId = scope.startsWith('user:') ? scope.slice('user:'.length) : null;
+  const io = serverPictureIo({ comfyUrl, appOrigin, userId });
   // The run's own dressed plates (the page's shared store reaches it through the patches).
   const plates = new Map<string, DayDressPlateEntry>(
     ((state as { dressPlates?: DayDressPlateEntry[] }).dressPlates ?? []).map(plate => [
@@ -165,6 +167,7 @@ async function renderOnServer(
     return await runSceneRunOnServer(bundle, state, {
       comfyUrl,
       appOrigin,
+      userId,
       inventory,
       catalog: catalog as never,
       dressPlateStore: {
@@ -271,6 +274,7 @@ async function renderOnServer(
           {
             comfyUrl,
             appOrigin,
+            userId,
             inventory,
             catalog: catalog as never,
             dressPlateStore: {
@@ -341,7 +345,7 @@ async function renderOnServer(
           character: report.character ?? null,
           model: bundle.queue!.shared.model,
           comfyUrl,
-          ops: serverFacePlateOps({ comfyUrl }),
+          ops: serverFacePlateOps({ comfyUrl, userId }),
         });
         const faceUrl = face.noFaceFound ? '' : comfyInputViewUrl(face.facePlate?.filename);
         if (!faceUrl) return { note: 'Face finish skipped — no face picture of the Cast to match' };
