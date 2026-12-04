@@ -9,6 +9,61 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.5.0] - 2026-12-04
+
+- Cut: each shot is in a cut once — a loose shot isn't also its script's, an added scene isn't loose
+- Cut: only a cut an earlier release saved plays as before; a new one plays as scripts
+- Short: a slim parked board ahead of its short is filled from it before it is written in
+- Short: a board waits for its short before it is written in, and goes in when the scripts land
+- Short: parked boards ahead of their shorts are written in too, whichever page opens first
+- Cut: cuts from before play what v4.4.0 played; scripts per Cast; kept shots never leave
+- Cut: a film recorded in the browser says what it left out
+- Script: "shot" lowercase in the new text, as #51 has it
+- Isolate on white: a cut-out that can't be had no longer blocks every take
+- e2e: the script store stub lists and returns archived scripts
+- Script: archive in the app, restore, and a list of 24
+- Script: what it will cost — masters marked, a time per scene, Fit to a time budget
+- Script: a table read — the script played as sound, from any scene
+- Script: edit a scene in place, or rewrite it to an instruction
+- Script: read it through — running time and an editor's notes on the whole script
+- e2e: the writer stubs answer the bible step
+- Script: a story bible the writer reads before every scene
+- Shot: a capital for the tool, lowercase for the shots you make
+- Cut: scripts as sources — a shot is in an edit once, the animatic is how a script plays
+- Docs: the writer is on Script, not Shot
+- Shot: the Scene tool is called Shot in the interface
+- Cut: scripts as sources — the pure model (choice, a script's shots, old keys read as today's)
+- Scene: one run mode — every run renders on the server
+- Scene: a short's moment opens as its own Scene, not a copy
+- Scene: story state carried forward to a script's next shot, and flagged at the take
+- Scene: the shots either side while a take is chosen
+- Guide: a scene's screen direction
+- e2e: a moment's side in its two-shots, swapped by hand
+- Short: a scene's screen direction for shots rendered on their own
+- e2e: Cover this moment's wide is covered too
+- Guide: covered moments cut from their wide
+- Masters: the detail pass reads Castcut's Qwen-Image 2.1 encoder too
+- Short: a covered moment's shots always show her (never the empty place)
+- Short: a covered moment's shots cut from its wide in Short's runs
+- Short: Cover this moment plans a one-shot moment as two or three shots
+- Short: a moment changed away from Short reaches its script, Short closed
+- Short: when the board and its script both change a moment, the board's edit goes in
+- Scripts: a short's never counts in the 12 or goes; none hidden on read
+- Opening an episode again leaves the current short's script alone
+- Short's templates are kept on the server, on every device
+- Short and Script: their two big components split, no behaviour change
+- Short: watch the animatic before animating; how long it takes; moments left as stills
+- e2e: Sport's Write it; the Trim join test presses the start handle itself
+- Server runs: patches the page catches up on in one go no longer undo each other
+- Short: Write it gives a short a story shape; a note when it ends where it began; Sport writes
+- Short: Render the short runs on the server; Short can be closed
+- Server runs animate: an episode run's clips render on the server, heard and checked
+- Runs: the clip's hear and drift redos shared (animate-kept.ts); clip engine pure
+- Animate: the clip's build lifted out of the page into day-animate-run.ts
+- Server runs: Auto-review, marks repair and Face finish, as on the page
+- Short: say Short, not Day, in what people read
+- Film: a long film's recut renders only the pieces that changed
+
 ## [v4.4.0] - 2026-12-02
 
 - Cut: Trim leaves a continuous take's join where it is

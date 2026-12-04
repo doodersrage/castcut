@@ -1,4 +1,6 @@
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
+import { resolveRequestUser } from '@/lib/auth/access';
+import { isAuthEnabled } from '@/lib/auth/store';
 import { parseLlmRequestOptions, type LlmRequestBody } from '@/lib/llm/request-options';
 import { serverPictureIo } from '@/lib/media/picture-io-server';
 import { askSameRoom } from '@/lib/still/room-server';
@@ -25,7 +27,11 @@ export async function POST(request: Request) {
   if (!imageUrl || !referenceUrl)
     return apiError('Two of the app’s own picture paths are needed.', 400);
   const verdict = await askSameRoom({
-    io: serverPictureIo({ appOrigin: new URL(request.url).origin }),
+    io: serverPictureIo({
+      appOrigin: new URL(request.url).origin,
+      // Kept pictures read as the caller's (the server's own fetch of them has no session).
+      userId: isAuthEnabled() ? (resolveRequestUser(request)?.id ?? null) : null,
+    }),
     referenceUrl,
     imageUrl,
     llm: parseLlmRequestOptions(body ?? {}),
