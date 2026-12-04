@@ -88,10 +88,12 @@ import {
 import {
   colourMatrixFfmpeg,
   colourStatsFromPixels,
+  filmPieceGradeMatrices,
   normalizeFilmLook,
   normalizeLookStrength,
   shotGradeMatrices,
   type ShotColourStats,
+  type ShotGrade,
 } from './cut-look';
 import { loadStoredLut, lutToCube, type StoredLut } from './cut-lut';
 import type { ContentCredentialsRequest, ContentCredentialsResult } from './content-credentials';
@@ -197,6 +199,14 @@ export type FilmServerEncodeOptions = {
   matchTo?: number | null;
   /** The film's LUT as the cut keeps it (cut-lut.ts). */
   lut?: StoredLut | null;
+  /**
+   * A piece of a long film: the whole film's shot colours, hand grades and scenes, and where
+   * this piece starts in it, so the piece is matched as the whole film is (and `matchTo` is an
+   * index in the whole film).
+   */
+  filmColour?: FilmColourContext | null;
+  /** Read each shot's colour and stop — no encode (the long form's first pass). */
+  colourStatsOnly?: boolean;
   userId?: string | null;
   onProgress?: (ratio: number, label: string) => void;
 };
@@ -217,6 +227,16 @@ export type FilmServerEncodeResult = {
   stemsZip?: Buffer;
   /** Where the shots the monitor shows start, after a recap (seconds). */
   leadOffsetSec?: number;
+  /** Each shot's colour, with `colourStatsOnly` (the buffer is then empty). */
+  colourStats?: Array<ShotColourStats | null>;
+};
+
+/** The whole film's colour inputs, for one of its pieces. */
+export type FilmColourContext = {
+  stats: ReadonlyArray<ShotColourStats | null>;
+  grades: ReadonlyArray<ShotGrade | null | undefined>;
+  groups: ReadonlyArray<string | null | undefined>;
+  offset: number;
 };
 
 let ffmpegCached: string | null | undefined;
@@ -305,6 +325,20 @@ async function shotColourStatsFromFile(
     .raw()
     .toBuffer({ resolveWithObject: true });
   return colourStatsFromPixels(data, info.width, info.height);
+}
+
+function measureShotColours(
+  ffmpeg: string,
+  files: readonly string[],
+  kinds: readonly FilmShotKind[],
+  trimStarts: ReadonlyArray<number | null>,
+  holdSecs: readonly number[]
+): Promise<Array<ShotColourStats | null>> {
+  return Promise.all(
+    files.map((file, i) =>
+      shotColourStatsFromFile(ffmpeg, file, kinds[i]!, trimStarts[i], holdSecs[i]).catch(() => null)
+    )
+  );
 }
 
 export async function resolveFfmpegBinary(): Promise<string | null> {
@@ -1308,6 +1342,18 @@ export async function encodeFilmPlaylistServer(
       fps: FILM_FPS,
     });
     holdSecs.splice(0, holdSecs.length, ...joinPlan.holdSecs);
+    if (options.colourStatsOnly) {
+      options.onProgress?.(0.9, 'Reading the shots’ colour…');
+      const colourStats = await measureShotColours(ffmpeg, localFiles, kinds, trimStarts, holdSecs);
+      return {
+        buffer: Buffer.alloc(0),
+        mimeType: 'video/mp4',
+        extension: 'mp4',
+        width,
+        height,
+        colourStats,
+      };
+    }
     trimStarts.splice(0, trimStarts.length, ...joinPlan.trimStarts);
     soundLeads.splice(0, soundLeads.length, ...joinPlan.soundLeads);
     soundTails.splice(0, soundTails.length, ...joinPlan.soundTails);
@@ -1542,19 +1588,27 @@ export async function encodeFilmPlaylistServer(
       look !== 'none' || options.matchShots || handGrades.some(Boolean)
         ? await (async () => {
             options.onProgress?.(0.44, 'Matching the shots’ colour…');
-            const stats = await Promise.all(
-              localFiles.map((file, i) =>
-                shotColourStatsFromFile(ffmpeg, file, kinds[i]!, trimStarts[i], holdSecs[i]).catch(
-                  () => null
-                )
-              )
-            );
-            return shotGradeMatrices({
-              stats,
+            const common = {
               look,
               lookStrength: normalizeLookStrength(options.lookStrength),
               matchShots: options.matchShots === true,
               matchTo: options.matchTo ?? null,
+            };
+            const film = options.filmColour;
+            if (film && film.stats.length >= film.offset + localFiles.length) {
+              // A piece of a long film: graded as the whole film, its colours read once for all.
+              return filmPieceGradeMatrices(
+                { ...common, stats: film.stats, grades: film.grades, groups: film.groups },
+                film.offset,
+                film.offset + localFiles.length
+              ).map(colourMatrixFfmpeg);
+            }
+            const stats = await measureShotColours(ffmpeg, localFiles, kinds, trimStarts, holdSecs);
+            return shotGradeMatrices({
+              ...common,
+              // A whole-film index means nothing in a lone piece.
+              matchTo: film ? null : common.matchTo,
+              stats,
               grades: handGrades,
               groups: localFiles.map((_, i) => shots[i]?.sceneGroup),
             }).map(colourMatrixFfmpeg);
@@ -2304,6 +2358,25 @@ export async function encodeFilmLongFormServer(
   const progress = (from: number, to: number) => (ratio: number, label: string) =>
     options.onProgress?.(from + (to - from) * ratio, label);
   try {
+    // Match shots: every shot's colour read first, so each piece is matched to the whole film
+    // (one reference, as the monitor has it), not to its own 30 shots.
+    let filmStats: Array<ShotColourStats | null> | null = null;
+    if (options.matchShots === true && chunks.length > 1) {
+      filmStats = [];
+      for (const [index, [start, end]] of chunks.entries()) {
+        const read = await encodeFilmPlaylistServer(
+          shots.slice(start, end),
+          {
+            ...options,
+            colourStatsOnly: true,
+            onProgress: (_ratio, label) =>
+              options.onProgress?.(0.02 * ((index + 1) / chunks.length), label),
+          },
+          requestOrigin
+        );
+        filmStats.push(...(read.colourStats ?? shots.slice(start, end).map(() => null)));
+      }
+    }
     const pieces: Array<{ file: string; seconds: number; srt?: string }> = [];
     let leadOffsetSec = 0;
     for (const [index, [start, end]] of chunks.entries()) {
@@ -2315,6 +2388,15 @@ export async function encodeFilmLongFormServer(
           ...options,
           // A recut renders only the pieces whose shots changed (film-piece-cache.ts).
           cacheEncode: true,
+          // Matched as one film; matchTo is a whole-film index.
+          filmColour: filmStats
+            ? {
+                stats: filmStats,
+                grades: shots.map(shot => shot.grade),
+                groups: shots.map(shot => shot.sceneGroup),
+                offset: start,
+              }
+            : null,
           // The whole-film layers wait for the last pass.
           audioBedUrl: undefined,
           sound: options.sound
