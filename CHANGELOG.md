@@ -9,6 +9,10 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.5.1] - 2026-12-04
+
+- Server runs: kept pictures read from the store as the run's user (sign-in on)
+
 ## [v4.5.0] - 2026-12-04
 
 - Cut: each shot is in a cut once — a loose shot isn't also its script's, an added scene isn't loose
