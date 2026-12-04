@@ -13,8 +13,19 @@ type GalleryFile = { buffer: Buffer; contentType: string; filename?: string } | 
 const readGalleryOriginalFileImpl = mock.fn(
   (_input: { userId?: string | null; entryId: string; index?: number }): GalleryFile => null
 );
+const readGalleryMediaVariantImpl = mock.fn(
+  (_input: {
+    userId?: string | null;
+    entryId: string;
+    index?: number;
+    variant: "original" | "thumb";
+  }): GalleryFile => null
+);
 mock.module("../gallery/media-store", {
-  namedExports: { readGalleryOriginalFile: readGalleryOriginalFileImpl },
+  namedExports: {
+    readGalleryOriginalFile: readGalleryOriginalFileImpl,
+    readGalleryMediaVariant: readGalleryMediaVariantImpl,
+  },
 });
 
 let storageEnabled = true;
@@ -121,9 +132,10 @@ describe("video-shot-fetch", async () => {
   describe("gallery media URLs", () => {
     it("reads the durable original for a variant=original gallery media URL", async () => {
       storageEnabled = true;
-      readGalleryOriginalFileImpl.mock.mockImplementationOnce(input => {
+      readGalleryMediaVariantImpl.mock.mockImplementationOnce(input => {
         assert.equal(input.entryId, "abc123");
         assert.equal(input.index, 2);
+        assert.equal(input.variant, "original");
         return { buffer: Buffer.from("gallery-original"), contentType: "image/png" };
       });
       const result = await fetchFilmShotBytes({
@@ -132,15 +144,30 @@ describe("video-shot-fetch", async () => {
       assert.equal(result.buffer.toString("utf8"), "gallery-original");
     });
 
-    it("does not attempt a durable read for a non-original variant, falling through to HTTP", async () => {
+    it("reads a kept thumbnail from the store too, as the user (no HTTP: no session there)", async () => {
       storageEnabled = true;
-      readGalleryOriginalFileImpl.mock.resetCalls();
+      readGalleryMediaVariantImpl.mock.mockImplementationOnce(input => {
+        assert.equal(input.entryId, "abc123");
+        assert.equal(input.variant, "thumb");
+        assert.equal(input.userId, "user-a");
+        return { buffer: Buffer.from("gallery-thumb"), contentType: "image/webp" };
+      });
+      const stub = installFetchStub(() => bytesResponse("network-bytes", 401));
+      const result = await fetchFilmShotBytes({
+        url: "https://app.example.com/api/gallery/media/abc123?variant=thumb",
+        userId: "user-a",
+      });
+      stub.restore();
+      assert.equal(result.buffer.toString("utf8"), "gallery-thumb");
+    });
+
+    it("a kept picture not in the store falls through to HTTP", async () => {
+      storageEnabled = true;
       const stub = installFetchStub(() => bytesResponse("thumb-bytes"));
       const result = await fetchFilmShotBytes({
         url: "https://app.example.com/api/gallery/media/abc123?variant=thumb",
       });
       stub.restore();
-      assert.equal(readGalleryOriginalFileImpl.mock.calls.length, 0);
       assert.equal(result.buffer.toString("utf8"), "thumb-bytes");
     });
   });

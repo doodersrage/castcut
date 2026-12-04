@@ -31,6 +31,8 @@ export async function startFakeComfyUi(
   const renderMs = options.renderMs ?? 500;
   const jobs: FakeComfyJob[] = [];
   let uploads = 0;
+  /** What each /upload/image carried (multipart, as sent): a test can find a picture's bytes in it. */
+  const uploaded: Buffer[] = [];
   /**
    * Test controls: `hold` keeps every take running until it is released (a take in flight, for
    * Pause and Cancel; dress plates still finish); `fail` ends each job with that error (an engine that lost the job).
@@ -116,6 +118,7 @@ export async function startFakeComfyUi(
       }
       if (req.method === 'POST' && url.pathname === '/upload/image') {
         uploads += 1;
+        uploaded.push(body);
         return json(res, 200, { name: `fake-upload-${uploads}.png`, subfolder: '', type: 'input' });
       }
       if (url.pathname === '/system_stats') {
@@ -142,6 +145,7 @@ export async function startFakeComfyUi(
     url: `http://127.0.0.1:${port}`,
     jobs,
     control,
+    uploaded,
     // The app keeps its connections to "ComfyUI" alive: closed first, or close() waits forever.
     close: () =>
       new Promise<void>(resolve => {

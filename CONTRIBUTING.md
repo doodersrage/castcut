@@ -49,6 +49,16 @@ failure there surfaces mixed in with whatever else that last step covers. Run it
 with the narrower command above against any page you touch that has non-standard
 interaction (canvas, drag-and-drop, custom widgets) for a clearer signal before pushing.
 
+Every CI e2e step runs with sign-in off, then `npm run test:e2e:signin` runs the main paths
+(`e2e/sign-in-paths.spec.ts`: render a still, a run on Script, Render the short, animate, cut a
+film, export) again with sign-in **on**, from pictures kept on the server. Server code that reads
+the app's own media (`/api/gallery/media/…`) must read it from the store as the request's user
+(`fetchFilmShotBytes` / `serverPictureIo` with `userId`), never over HTTP to the app: that request
+has no session, and with sign-in on it is refused. CI runs the sign-in specs a second time with
+`PROMPT_API_TOKEN` set too, which refuses such requests in the same way. To run it locally, give the server
+`PROMPT_AUTH_ENABLED=true` with `PROMPT_ADMIN_USERNAME` / `PROMPT_ADMIN_PASSWORD`, and the same
+two to Playwright.
+
 A pre-commit hook (husky + lint-staged) already runs `eslint --fix` and `prettier --write`
 on staged `.ts`/`.tsx` files, so most formatting nits are handled for you automatically.
 

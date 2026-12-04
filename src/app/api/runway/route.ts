@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
+import { resolveRequestUser } from '@/lib/auth/access';
+import { isAuthEnabled } from '@/lib/auth/store';
 import { queueRunwayImage } from '@/lib/cloud/runway-client';
 import {
   DEFAULT_RUNWAY_EXTEND_MODEL,
@@ -101,6 +103,7 @@ export async function POST(request: Request) {
       durationSec,
       videoUrl: body.videoUrl?.trim() || undefined,
       requestOrigin: new URL(request.url).origin,
+      userId: isAuthEnabled() ? (resolveRequestUser(request)?.id ?? null) : null,
       apiKey: body.runwayApiKey,
       width: toNumber(params.width, 1024),
       height: toNumber(params.height, 1024),
