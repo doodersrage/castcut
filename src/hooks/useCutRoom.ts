@@ -841,7 +841,7 @@ export function useCutRoom() {
   }, [bySource, cut.toolSettings.sources, legacy, shortScriptId]);
   const extras = useMemo(() => aliased.extras ?? [], [aliased.extras]);
   // The script a Scenes-only cut is all from (its shots' sceneGroup is "scriptId|sceneId"): its
-  // title is the film's, not the Cast's name ("Slyne" opened The Spare Key, 2026-11-17).
+  // title is the film's, not the Cast's name ("Oriel" opened The Spare Key, 2026-11-17).
   const filmScriptName = useMemo(() => {
     if (scenesScript?.name?.trim()) return scenesScript.name.trim();
     if (sources.length !== 1 || sources[0] !== 'scenes') return undefined;

@@ -10,7 +10,7 @@ import {
 } from './scene-master';
 
 const scene = (name: string, extra: Record<string, unknown> = {}, slot: Record<string, unknown> = {}) => {
-  const base = createScene({ castId: 'slyne', name, id: name, now: 1 });
+  const base = createScene({ castId: 'oriel', name, id: name, now: 1 });
   return {
     ...base,
     slot: { ...base.slot, ...slot },
@@ -29,17 +29,17 @@ describe('a scene shot from its master', () => {
   });
 
   it('each shot’s cut: a two-shot both, a close reaction the one who reacts, her alone her', () => {
-    assert.deepEqual(masterCutFor(scene('7B · Dialogue', { allowCompanions: true }, { poseCamera: { shot: 'waist' } }), 'Slyne'), { who: 'both', shot: 'waist' });
+    assert.deepEqual(masterCutFor(scene('7B · Dialogue', { allowCompanions: true }, { poseCamera: { shot: 'waist' } }), 'Oriel'), { who: 'both', shot: 'waist' });
     assert.deepEqual(
-      masterCutFor(scene('7D · Reaction', { allowCompanions: true }, { poseCamera: { shot: 'head' }, sceneHints: 'In the stairwell. Jason reacts.' }), 'Slyne'),
+      masterCutFor(scene('7D · Reaction', { allowCompanions: true }, { poseCamera: { shot: 'head' }, sceneHints: 'In the stairwell. Jason reacts.' }), 'Oriel'),
       { who: 'partner', shot: 'head' }
     );
     assert.deepEqual(
-      masterCutFor(scene('1G · Reaction', { allowCompanions: false }, { poseCamera: { shot: 'head' }, sceneHints: 'Slyne reacts.' }), 'Slyne'),
+      masterCutFor(scene('1G · Reaction', { allowCompanions: false }, { poseCamera: { shot: 'head' }, sceneHints: 'Oriel reacts.' }), 'Oriel'),
       { who: 'lead', shot: 'head' }
     );
-    assert.equal(masterCutFor(scene('7A · Establishing', { allowCompanions: true }), 'Slyne'), null);
-    assert.equal(masterCutFor(scene('2A · Action', {}, { poseCamera: { shot: 'full' } }), 'Slyne'), null);
+    assert.equal(masterCutFor(scene('7A · Establishing', { allowCompanions: true }), 'Oriel'), null);
+    assert.equal(masterCutFor(scene('2A · Action', {}, { poseCamera: { shot: 'full' } }), 'Oriel'), null);
   });
 
   it('the detail pass: the cut as the picture to keep and the start, the master’s faces after it', () => {
@@ -73,11 +73,11 @@ describe('a scene shot from its master', () => {
     // The park (5B–5E, 2026-11-17): two two-shots back to back were the same picture.
     const cuts = masterCutsInOrder(
       [shot('5C CITY PARK · Dialogue'), shot('5B CITY PARK · Dialogue', 'What if we fight about the dishes?'), shot('5D CITY PARK · Dialogue', "That's the right answer.", 'head')],
-      'Slyne'
+      'Oriel'
     );
     assert.deepEqual(cuts.get('5B CITY PARK · Dialogue'), { who: 'both', shot: 'waist' });
     assert.deepEqual(cuts.get('5C CITY PARK · Dialogue'), { who: 'partner', shot: 'head' }, 'no line: him listening');
-    const withLine = masterCutsInOrder([shot('7B · Dialogue'), shot('7C · Dialogue', 'Careful.')], 'Slyne');
+    const withLine = masterCutsInOrder([shot('7B · Dialogue'), shot('7C · Dialogue', 'Careful.')], 'Oriel');
     assert.deepEqual(withLine.get('7C · Dialogue'), { who: 'lead', shot: 'head' }, 'her line: on her');
   });
 

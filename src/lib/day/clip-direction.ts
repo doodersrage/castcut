@@ -58,7 +58,7 @@ export function buildDaySlotClipPrompt(input: {
     return prompt;
   }
   // A head-and-shoulders shot with no direction typed: only what a close-up holds. Its beat's
-  // action ("Slyne pours the coffee") had MiniMax-H3 fly the camera to her hands or put a second
+  // action ("Oriel pours the coffee") had MiniMax-H3 fly the camera to her hands or put a second
   // her behind her to do it (the flagship, 2026-11-15).
   const people = stillPromptPeople(stillPrompt);
   const closeUp =

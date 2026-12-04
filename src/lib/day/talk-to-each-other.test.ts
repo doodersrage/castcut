@@ -7,7 +7,7 @@ import { talkingClipPrompt } from '../video/ltx25-renderer';
 // The flagship (2026-11-16): "can we have them talking to each other instead of just the camera?"
 describe('two people in a scene talk to each other, not to the lens', () => {
   it('the pose map turns both faces and bodies toward each other', () => {
-    const { figures } = synthesizeSceneStickFigures('Slyne and Jason, the two of them together.', 0, {
+    const { figures } = synthesizeSceneStickFigures('Oriel and Jason, the two of them together.', 0, {
       people: 2,
     } as never);
     assert.equal(figures.length, 2);
@@ -21,7 +21,7 @@ describe('two people in a scene talk to each other, not to the lens', () => {
   });
 
   it('a hug keeps its bodies; the faces still turn', () => {
-    const close = synthesizeSceneStickFigures('Slyne and Jason, the two of them together.', 0, {
+    const close = synthesizeSceneStickFigures('Oriel and Jason, the two of them together.', 0, {
       people: 2,
     } as never).figures.map((f, i) => ({ ...f, pelvis: { ...f.pelvis, x: 0.5 + i * 0.1 } }));
     const turned = turnTowardEachOther(close);
@@ -69,8 +69,8 @@ describe('a talking clip on MiniMax-H3 moves the way people talk', () => {
 
 describe('alone in a conversation, turned to the one just off frame (the flagship, 2026-11-16)', () => {
   it('the pose map turns her face and body three-quarters to a side', () => {
-    const plain = synthesizeSceneStickFigures('Slyne stands by the window.', 0, { forcePeople: 1 } as never).figures[0]!;
-    const turned = synthesizeSceneStickFigures('Slyne stands by the window.', 0, {
+    const plain = synthesizeSceneStickFigures('Oriel stands by the window.', 0, { forcePeople: 1 } as never).figures[0]!;
+    const turned = synthesizeSceneStickFigures('Oriel stands by the window.', 0, {
       forcePeople: 1,
       look: 'partner',
     } as never).figures[0]!;

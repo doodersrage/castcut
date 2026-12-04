@@ -128,7 +128,7 @@ export function useRoleplayLookPackDeepLink({
   const boundCastRef = useRef<string | null>(null);
   // The Cast list can load a moment after the page. Binding Story to the active Cast before it
   // had loaded found no record, gave up for good, and left the previous lead's bible and picture
-  // in place under the new lead's name ("Continue as Gloovi" with Tomas active).
+  // in place under the new lead's name ("Continue as Pemble" with Tomas active).
   const castRoster = useSyncExternalStore(
     subscribeCharacters,
     getCharactersSnapshot,

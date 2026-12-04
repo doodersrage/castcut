@@ -409,17 +409,17 @@ describe('roleplay parsers', () => {
     assert.doesNotMatch(elevatorSourced, /soft romantic elevator portrait|tongue sliding|sweat-drenched/i);
     assert.ok(elevatorSourced.length < 1100, `elevator still source too long (${elevatorSourced.length})`);
     const doggyBlurb =
-      'Amber Office bent over after velvet lullaby, taken from behind — doggy or bent-over sex, explicit and readable.';
+      'Copper Office bent over after velvet lullaby, taken from behind — doggy or bent-over sex, explicit and readable.';
     const doggySourced = storyStillPromptSource({
       llmPrompt: 'A soft bedroom portrait of two people standing apart.',
       blurb: doggyBlurb,
-      title: 'Amber Office',
+      title: 'Copper Office',
     });
     assert.match(doggySourced, /^Behind:\s*rear-entry sex|Exactly two adults/i);
     assert.match(doggySourced, /office|desk/i);
     assert.match(doggySourced, /bent OVER the desk|never a dog|humans only|two faces/i);
     assert.doesNotMatch(doggySourced, /doggy|doggystyle/i);
-    assert.doesNotMatch(doggySourced, /soft bedroom portrait|velvet lullaby|Amber Office bent|on hands and knees/i);
+    assert.doesNotMatch(doggySourced, /soft bedroom portrait|velvet lullaby|Copper Office bent|on hands and knees/i);
     assert.ok(doggySourced.length < 900, `behind still source too long (${doggySourced.length})`);
     const cabinetBlurb =
       "She's slumped sideways in the steel cabinet’s open drawer, thighs parted as he thrusts from behind—his hand grips her waist while the other sinks deep into her vagina, office lights casting long shadows over her bare calves and his sweat-slicked back.";
@@ -487,13 +487,13 @@ describe('roleplay parsers', () => {
     );
     // A rambling writer's second take restarts on the name — keep take one only.
     const rambling =
-      'Lana stands in the terminal hallway, arms wrapped around her best friend as they both laugh. Warm light spills through high windows. Lana leans into a playful shoulder bump, one foot planted near a suitcase. Lana spins her friend in a circle.';
+      'Dara stands in the terminal hallway, arms wrapped around her best friend as they both laugh. Warm light spills through high windows. Dara leans into a playful shoulder bump, one foot planted near a suitcase. Dara spins her friend in a circle.';
     assert.equal(
-      keepFirstStoryTake(rambling, 'Lana'),
-      'Lana stands in the terminal hallway, arms wrapped around her best friend as they both laugh. Warm light spills through high windows.'
+      keepFirstStoryTake(rambling, 'Dara'),
+      'Dara stands in the terminal hallway, arms wrapped around her best friend as they both laugh. Warm light spills through high windows.'
     );
-    const single = "Lana kneels in the flower bed. Lana's gloves are caked in dirt.";
-    assert.equal(keepFirstStoryTake(single, 'Lana'), single);
+    const single = "Dara kneels in the flower bed. Dara's gloves are caked in dirt.";
+    assert.equal(keepFirstStoryTake(single, 'Dara'), single);
     assert.equal(
       keepFirstStoryTake(`${'She sits on the stoop with lemonade, laughing at the neighbor. '.repeat(3)}\n\nTake two.`),
       'She sits on the stoop with lemonade, laughing at the neighbor. '.repeat(3).trim()
@@ -1152,7 +1152,7 @@ describe('storyStillPromptSource on reroll', () => {
       llmPrompt: `Match Image 3 body positions.\n${allFoursRecipe}\nWarm rim light.`,
       title: 'Iron Balcony',
       blurb:
-        'Lana stands barefoot on a rusted iron railing, back pressed to steel as he fucks her up against the metal',
+        'Dara stands barefoot on a rusted iron railing, back pressed to steel as he fucks her up against the metal',
     });
     assert.doesNotMatch(prompt, /hands and knees/);
     assert.match(prompt, /Warm rim light/);
@@ -1186,9 +1186,9 @@ describe('stripRestatedStoryLook', () => {
   it('drops a restated (wrong) hair colour / length, eye colour and freckles', () => {
     assert.equal(
       stripRestatedStoryLook(
-        'Lana leans half-in the sunlit doorway, shoulder-length auburn hair catching golden afternoon light as she sips — sleeves rolled up to reveal freckled forearms — and grins.'
+        'Dara leans half-in the sunlit doorway, shoulder-length auburn hair catching golden afternoon light as she sips — sleeves rolled up to reveal freckled forearms — and grins.'
       ),
-      'Lana leans half-in the sunlit doorway, hair catching golden afternoon light as she sips — sleeves rolled up to reveal forearms — and grins.'
+      'Dara leans half-in the sunlit doorway, hair catching golden afternoon light as she sips — sleeves rolled up to reveal forearms — and grins.'
     );
     assert.equal(
       stripRestatedStoryLook('She tosses her long wavy blonde hair over one shoulder, green eyes bright.'),
@@ -1203,7 +1203,7 @@ describe('stripRestatedStoryLook', () => {
   });
 
   it('leaves clothing colours and plain hair mentions alone', () => {
-    const text = 'Loose Lana kneels in a red dress in the garden, dewdrops on petals and her tousled hair.';
+    const text = 'Sunny Dara kneels in a red dress in the garden, dewdrops on petals and her tousled hair.';
     assert.equal(stripRestatedStoryLook(text), text);
   });
 });
@@ -1244,9 +1244,9 @@ describe('adult template scenes follow the People setting', () => {
       const story = [plot('First look', 0), plot('The hallway', 1)];
       const finale = Array.from({ length: 10 }, (_, index) => plot(`Plot ${index}`, index));
       for (const [label, scenes] of [
-        ['opening', (mix: string) => templateRoleplayScenes('', undefined, [], 'Lana', [], rating, mix)],
-        ['next', (mix: string) => templateRoleplayScenes('', undefined, story, 'Lana', [], rating, mix)],
-        ['ending', (mix: string) => templateRoleplayScenes('', undefined, finale, 'Lana', [], rating, mix)],
+        ['opening', (mix: string) => templateRoleplayScenes('', undefined, [], 'Dara', [], rating, mix)],
+        ['next', (mix: string) => templateRoleplayScenes('', undefined, story, 'Dara', [], rating, mix)],
+        ['ending', (mix: string) => templateRoleplayScenes('', undefined, finale, 'Dara', [], rating, mix)],
       ] as const) {
         const solo = scenes('solo');
         const duo = scenes('duo');

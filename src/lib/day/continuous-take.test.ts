@@ -17,7 +17,7 @@ function shot(
   extra: { continuous?: boolean; clip?: string; chainFrom?: SceneTake['chainFrom']; scene?: string } = {}
 ): SavedScene {
   const base = createScene({
-    castId: 'slyne',
+    castId: 'oriel',
     name: `${label} KITCHEN · Dialogue`,
     id: label,
     fromScript: { scriptId: 'sk', sceneId: extra.scene ?? 'kitchen', shotId: `kitchen~${label}` },
@@ -137,7 +137,7 @@ describe('a continuous take in the Cut and the run (2026-11-18)', () => {
     const a = shot('3A', { clip: '/a.mp4' });
     const b = shot('3B', { continuous: true, clip: '/b.mp4', chainFrom });
     const c = shot('3C', { clip: '/c.mp4' });
-    const [shotA, shotB, shotC] = sceneCutShots([a, b, c], 'slyne', 3, true);
+    const [shotA, shotB, shotC] = sceneCutShots([a, b, c], 'oriel', 3, true);
     assert.equal(shotA!.trimEndSec, Math.round((4.5 + 1 / 24) * 1000) / 1000);
     assert.equal(shotA!.chainOut, true);
     assert.equal(shotB!.chainIn, true);
@@ -146,7 +146,7 @@ describe('a continuous take in the Cut and the run (2026-11-18)', () => {
     // Stale (3A animated again): no join, 3A plays as cut otherwise.
     const [staleA, staleB] = sceneCutShots(
       [shot('3A', { clip: '/a2.mp4' }), b],
-      'slyne',
+      'oriel',
       3,
       true
     );

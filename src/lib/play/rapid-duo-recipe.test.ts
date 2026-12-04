@@ -634,12 +634,12 @@ describe('Rapid clothed recipes and kit labels', () => {
 });
 
 describe('Cast descriptors in recipes', () => {
-  const gloovi =
+  const pemble =
     'A half-mushroom humanoid draped in a mossy hoodie, glowing cap-drones humming where sleeves end, bikini straps woven from bioluminescent mycelium that pulse with each beat.';
 
   it('keep the body, drop clothing and props', async () => {
     const { recipeBodyDescriptor } = await import('./rapid-duo-recipe');
-    assert.equal(recipeBodyDescriptor(gloovi), 'A half-mushroom humanoid');
+    assert.equal(recipeBodyDescriptor(pemble), 'A half-mushroom humanoid');
     assert.equal(
       recipeBodyDescriptor('white woman in her 30s, freckles, athletic build, wearing a red leather jacket'),
       'white woman in her 30s, freckles, athletic build'
@@ -654,7 +654,7 @@ describe('Cast descriptors in recipes', () => {
   it('never put a costume on a nude still', () => {
     const recipe = buildRapidDuoRecipe({
       beat: 'missionary on the rumpled bed with morning light through blinds',
-      descriptor: gloovi,
+      descriptor: pemble,
       poseGuide: true,
     })!;
     assert.match(recipe, /The woman: A half-mushroom humanoid\./);

@@ -1020,7 +1020,7 @@ function rewriteDrawerAfterglowContact(text: string): string {
 }
 
 /**
- * Doggy / bent-over meta ("Amber Office bent over after…") leaves title crumbs and
+ * Doggy / bent-over meta ("Copper Office bent over after…") leaves title crumbs and
  * Edit merges limbs at the join. Replace with one short readable recipe.
  * Never say doggy/doggystyle — that paints literal dogs.
  */

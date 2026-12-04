@@ -677,7 +677,7 @@ export async function runDayTake(
     });
     const wardrobeId = outfitPlan.wardrobeId;
     queueTarget = outfitPlan.target;
-    // A script shot written as "Loose Lana and Lana": the second is her partner, not a stranger.
+    // A script shot written as "Sunny Dara and Dara": the second is her partner, not a stranger.
     if (scriptLineStays()) {
       const pairedRight = withoutSelfPair(
         queueTarget.sceneHints,

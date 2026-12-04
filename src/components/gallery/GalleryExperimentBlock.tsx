@@ -37,7 +37,7 @@ type GalleryExperimentBlockProps = {
   renderCard: (entry: ComfyGalleryEntry) => ReactNode;
 };
 
-/** "Loose Lana · 30 Sep 11:36 · 12 stills" — the Cast roster can load after the groups. */
+/** "Sunny Dara · 30 Sep 11:36 · 12 stills" — the Cast roster can load after the groups. */
 function runTitle(label: string, characterId: string | undefined): string {
   const name = characterId
     ? loadCharacters()

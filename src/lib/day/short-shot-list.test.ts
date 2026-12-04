@@ -10,7 +10,7 @@ const shot = (id: string, extra: Partial<PlannedShot> = {}): PlannedShot => ({
   sceneId: 's1',
   purpose: 'action',
   framing: 'full',
-  who: ['SLYNE'],
+  who: ['ORIEL'],
   seconds: 4,
   ...extra,
 });
@@ -34,11 +34,11 @@ describe('a Short’s shot list (2026-11-12)', () => {
   const kept = take('t1', { framedUrl: '/t1-cut.png' });
   const moments = [
     moment('INT. NARROW BOOKSHOP ENTRANCE - DAY', [
-      { shot: shot('a', { action: 'Slyne pulls the door closed.' }), scene: scene('sa', '1A NARROW BOOKSHOP ENTRANCE · Action', [kept]), kept },
-      { shot: shot('b', { purpose: 'dialogue', framing: 'head', line: 'Typical London weather.', speaker: 'SLYNE' }), scene: scene('sb', '1B NARROW BOOKSHOP ENTRANCE · Dialogue', []) },
+      { shot: shot('a', { action: 'Oriel pulls the door closed.' }), scene: scene('sa', '1A NARROW BOOKSHOP ENTRANCE · Action', [kept]), kept },
+      { shot: shot('b', { purpose: 'dialogue', framing: 'head', line: 'Typical London weather.', speaker: 'ORIEL' }), scene: scene('sb', '1B NARROW BOOKSHOP ENTRANCE · Dialogue', []) },
     ]),
     moment('INT. CRAMPED CORNER - DAY', [
-      { shot: shot('c', { purpose: 'dialogue', framing: 'waist', who: ['SLYNE', 'MR. HARRIS'], line: 'Apologies, dear.', speaker: 'MR. HARRIS', offscreen: true }), scene: scene('sc', '2A CRAMPED CORNER · Dialogue', [take('t2'), take('t3')]), kept: take('t2') },
+      { shot: shot('c', { purpose: 'dialogue', framing: 'waist', who: ['ORIEL', 'MR. HARRIS'], line: 'Apologies, dear.', speaker: 'MR. HARRIS', offscreen: true }), scene: scene('sc', '2A CRAMPED CORNER · Dialogue', [take('t2'), take('t3')]), kept: take('t2') },
       { shot: shot('d', { seconds: 100 }) },
     ]),
   ];
@@ -56,10 +56,10 @@ describe('a Short’s shot list (2026-11-12)', () => {
       ]
     );
     assert.equal(rows[0]!.thumb, '/t1-cut.png');
-    assert.equal(rows[0]!.text, 'Slyne pulls the door closed.');
-    assert.equal(rows[1]!.text, 'Slyne: Typical London weather.');
+    assert.equal(rows[0]!.text, 'Oriel pulls the door closed.');
+    assert.equal(rows[1]!.text, 'Oriel: Typical London weather.');
     assert.equal(rows[2]!.text, 'Mr Harris (V.O.): Apologies, dear.');
-    assert.equal(rows[2]!.who, 'Slyne, Mr Harris');
+    assert.equal(rows[2]!.who, 'Oriel, Mr Harris');
     assert.equal(rows[2]!.why, 'realism 4/10');
     assert.equal(rows[3]!.sceneId, undefined);
   });

@@ -161,7 +161,7 @@ describe('intimate-prompt-clarify', () => {
 
   it('rewrites legacy adult-fork meta phrasing into a concrete pose', () => {
     const out = reinforceIntimateStillPrompt(
-      'Amber Office bent over after velvet lullaby, taken from behind — doggy or bent-over sex, explicit and readable.'
+      'Copper Office bent over after velvet lullaby, taken from behind — doggy or bent-over sex, explicit and readable.'
     );
     assert.match(out, /^Behind:\s*rear-entry sex/i);
     assert.match(out, /office|desk/i);
@@ -173,7 +173,7 @@ describe('intimate-prompt-clarify', () => {
     assert.doesNotMatch(out, /doggy|doggystyle/i);
     assert.doesNotMatch(out, /velvet lullaby/i);
     assert.doesNotMatch(out, /taken from behind/i);
-    assert.doesNotMatch(out, /Amber Office|Match the named pose|standing wall press|on hands and knees/i);
+    assert.doesNotMatch(out, /Copper Office|Match the named pose|standing wall press|on hands and knees/i);
     assert.equal(reinforceIntimateStillPrompt(out), out);
     assert.ok(out.length < 900, `behind recipe still too long (${out.length})`);
   });

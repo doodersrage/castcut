@@ -54,6 +54,7 @@
     "wardrobe:thumbs:comfy:curated": "node --import tsx scripts/generate-wardrobe-thumbs.mjs --comfy",
     "prompt:cli": "node scripts/qwen-prompt.mjs",
     "test": "node scripts/run-unit-tests.mjs && npm run compose:validate",
+    "check:private-names": "node --import tsx scripts/check-private-names.mts",
     "test:e2e": "playwright test",
     "docs:serve": "python -m mkdocs serve",
     "docs:build": "python -m mkdocs build",

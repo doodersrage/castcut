@@ -686,8 +686,8 @@ export function shotSceneDraft(input: {
     part => part.status === 'confirmed' && part.castId
   );
   const leadName = cast.find(member => member.id === castId)?.name;
-  // Her cue is also any one word of her name nobody mapped (LANA for "Loose Lana"): unmapped,
-  // her lines read as someone else beside her — "Loose Lana and Lana" — and the still swapped
+  // Her cue is also any one word of her name nobody mapped (DARA for "Sunny Dara"): unmapped,
+  // her lines read as someone else beside her — "Sunny Dara and Dara" — and the still swapped
   // her partner for a stranger (live 2026-11-20).
   const leadWords = new Set(
     [leadName, ...(leadName?.split(/\s+/) ?? [])]
@@ -700,8 +700,8 @@ export function shotSceneDraft(input: {
     const mapped = parts.find(part => part.speaker === key)?.castId;
     if (mapped) return mapped;
     if (input.castMap && input.castMap[key] === null) return undefined;
-    // Her name, a word of it, or one letter off a word of it (LANNA for "Loose Lana": four
-    // Scenes paired her with "Lanna", a stranger — bug hunt 2026-11-20).
+    // Her name, a word of it, or one letter off a word of it (DARRA for "Sunny Dara": four
+    // Scenes paired her with "Darra", a stranger — bug hunt 2026-11-20).
     const slip =
       key.length >= 4 && [...leadWords].some(word => word.length >= 4 && oneSlipApart(key, word));
     return leadWords.has(key) || slip ? castId : undefined;
@@ -766,7 +766,7 @@ export function shotSceneDraft(input: {
     speaker => !isLead(speaker) && !heardOnly.has(speakerKey(speaker)) && !isTagOnlyCue(speaker)
   );
   const othersInFrame = partnerInFrame || others.length > 0;
-  // Who the two-shot names: the Cast partner, else the part as the script calls it ("Slyne's
+  // Who the two-shot names: the Cast partner, else the part as the script calls it ("Oriel's
   // partner" for PARTNER — a role, not a name).
   const otherLabel = (speaker: string) =>
     !castOf(speaker) && ROLE_CUE_RE.test(speaker.trim()) && leadName
@@ -812,7 +812,7 @@ export function shotSceneDraft(input: {
     shot.line && !leadSpeaks && !leadVoiceOver && shot.speaker
       ? `${nameOf(shot.speaker)} says: “${shot.line}”${shot.offscreen ? ` ${nameOf(shot.speaker)} is heard, not seen.` : ''}`
       : '',
-    // Her own line's manner names no one: "She pulls out a book… Slyne, sighs." read as two
+    // Her own line's manner names no one: "She pulls out a book… Oriel, sighs." read as two
     // people beside "She" (2026-11-12, s11 2C); someone else's keeps whose face shows it.
     manner && shot.speaker
       ? leadSpeaks
@@ -824,7 +824,7 @@ export function shotSceneDraft(input: {
     .filter(Boolean)
     .join(' ')
     // "MR. HARRIS, an elderly man": every sentence reader after this stops at "Mr." (2026-11-11
-    // s9: the prompt read "the two people — Slyne and Mr." and he got no face of his own).
+    // s9: the prompt read "the two people — Oriel and Mr." and he got no face of his own).
     .replace(HONORIFIC_DOT_RE, '$1')
     .slice(0, TEXT_MAX);
   const id: DayPart =

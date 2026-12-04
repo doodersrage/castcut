@@ -7,7 +7,7 @@ describe('Story scene people', () => {
   it('counts a second person named by a plain noun', () => {
     for (const text of [
       'She pours coffee for the man beside her at the kitchen counter.',
-      'Gloovi steps onto the train as a man in a velvet vest offers her a seat.',
+      'Pemble steps onto the train as a man in a velvet vest offers her a seat.',
       'Rook leans against a bookshelf while a barista hands him a pastry.',
       'sitting across a café table from her friend, both laughing over coffee',
       // The built-in "Uninvited guest" card: its still came out alone (live 2026-10-05).

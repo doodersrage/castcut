@@ -95,3 +95,6 @@ services/
 .claude/worktrees/
 .claude/scheduled_tasks.lock
 .claude/settings.local.json
+
+# Real Cast names for scripts/check-private-names.mts (never committed)
+.private-names
