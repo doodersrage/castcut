@@ -5,6 +5,7 @@ import {
   colourMatrixSvgValues,
   colourStatsFromPixels,
   composeMatrices,
+  filmPieceGradeMatrices,
   filmReferenceStats,
   isIdentityMatrix,
   lookMatrix,
@@ -14,6 +15,7 @@ import {
   shotMatchMatrix,
   type ShotColourStats,
 } from './cut-look';
+import { longFormChunks } from './film-finish';
 
 const apply = (m: readonly number[], rgb: [number, number, number]) =>
   [0, 1, 2].map(r => m[r * 4]! * rgb[0] + m[r * 4 + 1]! * rgb[1] + m[r * 4 + 2]! * rgb[2] + m[r * 4 + 3]!);
@@ -140,5 +142,48 @@ describe('cut look', () => {
     // A shot with no scene still matches the film.
     const loose = shotGradeMatrices({ stats, look: 'none', matchShots: true, groups: ['day', 'day', 'day', undefined, 'night'] });
     assert.ok(night(loose, 3) > 0.25);
+  });
+});
+
+describe('match shots in a long film', () => {
+  // 70 shots: the first 30 warm and bright, the rest cool and dark; one script scene runs across
+  // the first join (shots 25–34), and every shot is matched to shot 45.
+  const stats: ShotColourStats[] = Array.from({ length: 70 }, (_, i) => {
+    const warm = i < 30;
+    const v = (i % 7) / 100;
+    return warm
+      ? { mean: [0.62 + v, 0.5, 0.38], std: [0.2, 0.18, 0.16 + v] }
+      : { mean: [0.3, 0.36 + v, 0.48], std: [0.12 + v, 0.14, 0.17] };
+  });
+  const groups = stats.map((_, i) => (i >= 25 && i < 35 ? 'scene-3' : null));
+  const film = { stats, groups, look: 'none' as const, matchShots: true };
+  const chunks = longFormChunks(70);
+
+  for (const matchTo of [null, 45]) {
+    it(`each piece is graded as the monitor grades the whole film (matchTo ${matchTo})`, () => {
+      const monitor = shotGradeMatrices({ ...film, matchTo });
+      const pieces = chunks.flatMap(([start, end]) =>
+        filmPieceGradeMatrices({ ...film, matchTo }, start, end)
+      );
+      assert.equal(pieces.length, 70);
+      assert.deepEqual(pieces, monitor);
+      // Both sides of every join, as the monitor has them.
+      for (const [start] of chunks.slice(1)) {
+        assert.deepEqual(pieces[start - 1], monitor[start - 1]);
+        assert.deepEqual(pieces[start], monitor[start]);
+      }
+    });
+  }
+
+  it('grading each piece on its own shots (as before) moved the reference at the joins', () => {
+    const monitor = shotGradeMatrices({ ...film, matchTo: 45 });
+    const [start, end] = chunks[1]!;
+    const alone = shotGradeMatrices({
+      ...film,
+      stats: stats.slice(start, end),
+      groups: groups.slice(start, end),
+      matchTo: 45, // a whole-film index, read inside the piece
+    });
+    assert.notDeepEqual(alone[0], monitor[start]);
   });
 });

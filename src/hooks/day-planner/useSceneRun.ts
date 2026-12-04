@@ -6,7 +6,6 @@ import {
   runIsHeldElsewhere,
   RUN_LOCK_RENEW_MS,
 } from '@/lib/day/run-lock';
-import { postRunBundle } from '@/lib/day/run-bundle-client';
 import {
   applyServerRunTakes,
   appliedServerSeq,
@@ -24,7 +23,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { pushSystemTrayMessage } from '@/lib/app/system-tray-messages';
 import { chainStartFor } from '@/lib/day/continuous-take-client';
 import { keptClipNeeded } from '@/lib/day/continuous-take';
-import { notifyDesktop } from '@/lib/app/desktop-notify';
+import { announceRunEnd } from '@/lib/day/run-notice-client';
 import type { useDayPlannerToolOrchestration } from '@/hooks/useDayPlannerToolOrchestration';
 import type { useScenePage } from '@/hooks/day-planner/useScenePage';
 import { waitForGalleryPromptIds } from '@/lib/best-of-n/vision-queue';
@@ -823,12 +822,15 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
     stopRef.current = null;
     void (async () => {
       // Rendered by the server (Phase 3): its inputs frozen and sent, the server asked to start;
-      // the page then applies what it does (the effect below). Refused: rendered here, as before.
-      if (run.onServer) {
+      // the page then applies what it does (the effect below). Refused: it stays as it was and
+      // says why — never rendered in this tab (2026-12-03: every run on the server).
+      // A run from before every run went to the server (prepared or paused): started or resumed
+      // on the server too — no run starts in a page any more.
+      {
         const now = Date.now();
         const { stopReason: _reason, ...rest } = runRef.current ?? run;
         const running = withRunLog(
-          { ...rest, state: 'running', startedAt: run.startedAt ?? now },
+          { ...rest, onServer: true, state: 'running', startedAt: run.startedAt ?? now },
           { at: now, event: 'resumed', detail: 'on the server' }
         );
         let refused: string | null = null;
@@ -844,37 +846,21 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
           setServerTick(tick => tick + 1);
           return;
         }
+        const latest = runRef.current ?? run;
+        save(
+          withRunLog(
+            { ...latest, stopReason: `the server didn't start it — ${refused}` },
+            { at: Date.now(), event: 'paused', detail: `not started: ${refused}` }
+          )
+        );
         pushSystemTrayMessage({
-          text: `“${run.label}” renders in this tab instead — ${refused}`,
-          tone: 'warning',
-        });
-      }
-      // Another device rendering it (the server's lease): left to it, nothing written here.
-      if (await serverRunHeldElsewhere(run.id, me)) {
-        pushSystemTrayMessage({
-          text: `“${run.label}” is rendering on another device — it goes on there.`,
+          text: `“${run.label}” didn't start — ${refused}. Start tries again.`,
           tone: 'warning',
         });
         return;
       }
-      const now = Date.now();
-      const { stopReason: _reason, ...rest } = runRef.current ?? run;
-      save(
-        withRunLog(
-          { ...rest, state: 'running', startedAt: run.startedAt ?? now },
-          { at: now, event: 'resumed', detail: run.state === 'prepared' ? 'started' : 'resumed' }
-        )
-      );
-      // The run's inputs, frozen for the server (run-bundle.ts): each take is checked against
-      // them (shadow mode). Best effort — the run never waits for it.
-      try {
-        postRunBundle(vmRef.current.captureRunBundle(run));
-      } catch (error) {
-        console.warn('The run bundle could not be captured:', error);
-      }
-      void loop();
     })();
-  }, [loop, me, save]);
+  }, [me, save]);
 
   // Said when it ends or stops by itself (not a pause you clicked): a note in Castcut, and a
   // desktop notification when Settings → ComfyUI's "Notify when jobs complete" is on — an
@@ -886,14 +872,8 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
     lastStateRef.current = runState;
     const notice = runEndNotice(before, runRef.current);
     if (!notice) return;
-    const text = notice.text;
-    const runStateDone = notice.done;
-    pushSystemTrayMessage({ text, tone: runStateDone ? 'success' : 'warning', ttlMs: 0 });
-    notifyDesktop({
-      title: runStateDone ? 'Run done' : 'Run stopped',
-      body: text,
-      href: '/scene',
-    });
+    // Once (here, the app's watcher, another tab), with a link to the run on Script.
+    if (runRef.current) announceRunEnd(runRef.current, notice, runRef.current.castId);
   }, [runState]);
 
   // The resume a reload asked for (resumeOnReload): once, if the run is still paused by it.

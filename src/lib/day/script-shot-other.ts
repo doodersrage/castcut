@@ -7,7 +7,7 @@
 import { oneSlipApart } from './name-slip';
 
 /**
- * The other person a script's two-shot shows, from its opening ("Slyne and Elderly man, the two
+ * The other person a script's two-shot shows, from its opening ("Oriel and Elderly man, the two
  * of them together." — script-shots.ts). The partner (PARTNER, a husband, a date…) is the film's
  * one stand-in; anyone else gets a face of their own, so the bookstore's elderly man is not the
  * partner's face (live 2026-11-11: he was, in his late thirties). `noun` when the words say it.
@@ -52,8 +52,8 @@ export function scriptShotOther(hints: string | null | undefined): ScriptShotOth
 }
 
 /**
- * A shot that pairs the lead with herself ("Loose Lana and Lana, the two of them together."):
- * written before a cue that was a word of her name (LANA) or a slip of one (LANNA) was read as
+ * A shot that pairs the lead with herself ("Sunny Dara and Dara, the two of them together."):
+ * written before a cue that was a word of her name (DARA) or a slip of one (DARRA) was read as
  * her, 23 of one film's Scenes did, and each drew a stranger in for her partner (2026-11-20).
  * The second name becomes the partner's, or the pairing goes when there is none. Read at render
  * time: the stored Scene keeps its words.

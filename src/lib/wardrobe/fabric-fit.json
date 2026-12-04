@@ -1,0 +1,72 @@
+{
+  "_comment": "Which fabrics make sense for which garments (Outfit brief item 1, 2026-12-03). Read by src/lib/wardrobe/fabric-fit.ts (the app hides kits that fail it) and by scripts/generate-clothing.mjs (it never makes one). A category is either `allow` (only these fabrics) or `ban` (any fabric but these); `when` rules apply to garments whose words match `garment` (a regular expression) and replace (`allow`) or add to (`ban`) the category's list. A kit with no fabric word in its name always fits.",
+  "materials": [
+    "cotton", "organic cotton", "linen", "hemp", "wool", "merino wool", "cashmere", "alpaca",
+    "silk", "satin", "chiffon", "velvet", "corduroy", "denim", "raw denim", "selvedge denim",
+    "leather", "suede", "nubuck", "patent leather", "canvas", "twill", "flannel", "fleece",
+    "jersey", "knit", "rib knit", "mesh", "nylon", "ripstop nylon", "polyester",
+    "technical fabric", "gore-tex", "neoprene", "latex", "lace", "tulle", "sequin", "brocade",
+    "tweed", "herringbone wool", "chambray", "poplin", "oxford cloth", "moleskin", "shearling",
+    "quilted nylon", "waxed cotton", "oilcloth", "felt", "modal"
+  ],
+  "categories": {
+    "swimwear": {
+      "allow": ["nylon", "polyester", "technical fabric", "neoprene", "mesh", "rib knit", "ripstop nylon", "lace"],
+      "when": [
+        {
+          "garment": "cover-?up|sarong|kaftan|caftan|pareo|tunic|robe|shirt|dress",
+          "allow": ["cotton", "organic cotton", "linen", "chiffon", "mesh", "lace", "jersey", "knit", "rib knit", "silk", "satin", "poplin", "chambray", "tulle", "modal"]
+        }
+      ]
+    },
+    "underwear": {
+      "allow": ["cotton", "organic cotton", "jersey", "modal", "mesh", "lace", "silk", "satin", "rib knit", "knit", "nylon", "polyester", "tulle"],
+      "when": [
+        {
+          "garment": "slip|petticoat|camisole",
+          "allow": ["cotton", "organic cotton", "jersey", "modal", "mesh", "lace", "silk", "satin", "rib knit", "knit", "nylon", "polyester", "tulle", "chiffon"]
+        }
+      ]
+    },
+    "intimate": {
+      "allow": ["silk", "satin", "lace", "mesh", "chiffon", "tulle", "velvet", "latex", "leather", "patent leather", "cotton", "organic cotton", "modal", "jersey", "rib knit", "knit", "nylon", "polyester", "sequin", "cashmere", "brocade"],
+      "when": [
+        {
+          "garment": "robe|kimono|lounge",
+          "allow": ["silk", "satin", "lace", "mesh", "chiffon", "tulle", "velvet", "cotton", "organic cotton", "modal", "jersey", "rib knit", "knit", "cashmere", "flannel", "fleece", "linen"]
+        }
+      ]
+    },
+    "sleepwear": {
+      "allow": ["cotton", "organic cotton", "flannel", "silk", "satin", "jersey", "modal", "linen", "fleece", "knit", "rib knit", "cashmere", "merino wool", "chiffon", "lace", "velvet", "poplin", "chambray"]
+    },
+    "top": {
+      "ban": ["gore-tex", "ripstop nylon", "quilted nylon", "waxed cotton", "oilcloth", "shearling", "felt", "neoprene", "latex", "patent leather", "canvas"],
+      "when": [
+        {
+          "garment": "cami|camisole|blouse|bralette|bodysuit|tube top|halter|bandeau|corset top",
+          "ban": ["denim", "raw denim", "selvedge denim", "tweed", "corduroy", "herringbone wool", "moleskin", "fleece", "flannel", "suede", "nubuck", "wool", "alpaca", "hemp", "twill", "oxford cloth"]
+        }
+      ]
+    },
+    "outerwear": {
+      "ban": ["chiffon", "tulle", "lace", "modal", "latex", "mesh"],
+      "when": [
+        {
+          "garment": "cape|shawl|bolero|shrug|wrap|kimono|duster",
+          "allow": ["cotton", "organic cotton", "linen", "wool", "merino wool", "cashmere", "alpaca", "silk", "satin", "chiffon", "velvet", "lace", "tulle", "brocade", "knit", "rib knit", "jersey", "tweed", "felt", "fleece", "suede", "leather", "sequin", "mesh", "modal", "crochet"]
+        },
+        {
+          "garment": "rain|slicker|anorak|windbreaker|shell|parka|puffer|poncho|cagoule",
+          "ban": ["silk", "satin", "velvet", "cashmere", "knit", "rib knit", "brocade", "felt", "sequin", "linen", "jersey", "fleece", "tweed", "herringbone wool", "alpaca", "chambray", "poplin", "oxford cloth", "corduroy", "suede", "nubuck"]
+        }
+      ]
+    },
+    "formalwear": {
+      "ban": ["gore-tex", "ripstop nylon", "quilted nylon", "waxed cotton", "oilcloth", "technical fabric", "neoprene", "denim", "raw denim", "selvedge denim", "fleece", "canvas", "shearling", "felt", "latex", "patent leather", "nylon", "hemp", "mesh"]
+    },
+    "traditional": {
+      "ban": ["gore-tex", "ripstop nylon", "quilted nylon", "waxed cotton", "oilcloth", "technical fabric", "neoprene", "latex", "fleece", "patent leather", "shearling", "raw denim", "selvedge denim", "nylon", "polyester", "mesh"]
+    }
+  }
+}

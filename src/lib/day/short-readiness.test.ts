@@ -6,12 +6,12 @@ import { shortReadiness } from './short-readiness';
 const SOURCE = [
   'INT. COZY BOOKSHOP - DAY',
   '',
-  'Slyne browses. MR. HARRIS watches her.',
+  'Oriel browses. MR. HARRIS watches her.',
   '',
   'MR. HARRIS',
   'Find something?',
   '',
-  'SLYNE',
+  'ORIEL',
   'Maybe.',
   '',
   'EXT. STREET - NIGHT',
@@ -26,11 +26,11 @@ const SOURCE = [
 describe('what a short’s run needs, said before it starts (2026-11-12)', () => {
   const scenes = parseScript(SOURCE).scenes;
   const base = {
-    leadName: 'Slyne',
+    leadName: 'Oriel',
     hasPlate: true,
     outfit: { set: false, summary: '' },
-    script: { id: 's1', source: SOURCE, castMap: { SLYNE: 'slyne' } as Record<string, string | null> },
-    castId: 'slyne',
+    script: { id: 's1', source: SOURCE, castMap: { ORIEL: 'oriel' } as Record<string, string | null> },
+    castId: 'oriel',
   };
 
   it('plate and outfit, a stranger made at the start, rooms counted', () => {
@@ -38,7 +38,7 @@ describe('what a short’s run needs, said before it starts (2026-11-12)', () =>
     assert.deepEqual(
       items.map(item => [item.label, item.state]),
       [
-        ["Slyne's plate", 'ready'],
+        ["Oriel's plate", 'ready'],
         ['Outfit: one a scene', 'at-start'],
         ['Mr Harris: stand-in at the start', 'at-start'],
         ['Rooms: 1 of 2', 'at-start'],
@@ -56,7 +56,7 @@ describe('what a short’s run needs, said before it starts (2026-11-12)', () =>
     assert.deepEqual(
       items.slice(0, 3).map(item => [item.label, item.state]),
       [
-        ["Slyne's plate", 'missing'],
+        ["Oriel's plate", 'missing'],
         ['Outfit: magenta wrap dress', 'ready'],
         ['Mr Harris: stand-in', 'ready'],
       ]

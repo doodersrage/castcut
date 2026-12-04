@@ -29,7 +29,7 @@ import PortraitTileStrip from '@/components/ui/PortraitTileStrip';
 import SideSheet from '@/components/ui/SideSheet';
 import type { useScenePage } from '@/hooks/day-planner/useScenePage';
 import type { useSceneRun } from '@/hooks/day-planner/useSceneRun';
-import SceneScriptAndRun from '@/components/day-planner/SceneScriptAndRun';
+import SceneScriptAndRun, { ShotRunStatus } from '@/components/day-planner/SceneScriptAndRun';
 import type { useDayPlannerToolOrchestration } from '@/hooks/useDayPlannerToolOrchestration';
 import { COMFY_IMAGE_MODELS } from '@/lib/comfy-models/client';
 import { DAY_PARTS, slotDayPart } from '@/lib/day/parts';
@@ -305,6 +305,8 @@ export default function MobileSceneToolSections({ vm, page, runner }: Props) {
       {active ? (
         <>
           <section className="space-y-3" data-testid="scene-shot">
+            {/* Its place in the run, and a jump to the run in the Script section below (item 6). */}
+            <ShotRunStatus vm={vm} page={page} where="phone" />
             <div className="flex items-center gap-2">
               <TextInput
                 key={active.id}

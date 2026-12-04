@@ -38,7 +38,7 @@ describe('a guide cut to its shot size (the flagship café, 2026-11-15)', () => 
     const guide = (shot: 'waist' | 'head' | 'full') =>
       buildDayPoseGuide(
         'afternoon' as never,
-        'Slyne and Jason, the two of them together. Slyne sits down across from him.',
+        'Oriel and Jason, the two of them together. Oriel sits down across from him.',
         'qwen-image-2.1-edit-turbo-8',
         {
           stylePreference: 'openpose',

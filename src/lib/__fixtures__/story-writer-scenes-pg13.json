@@ -1,10 +1,10 @@
 [
  {
-  "lead": "Gloovi the Cap-Weaver",
+  "lead": "Pemble the Hat-Spinner",
   "man": true,
   "phase": "opening",
   "title": "Stitching Starlight into Hats",
-  "blurb": "Gloovi hums while threading glowing thread through a hat brim, suspended mid-air by her fingertips.",
+  "blurb": "Pemble hums while threading glowing thread through a hat brim, suspended mid-air by her fingertips.",
   "pose": {
    "body": "lean",
    "people": 1,
@@ -22,7 +22,7 @@
   }
  },
  {
-  "lead": "Gloovi the Cap-Weaver",
+  "lead": "Pemble the Hat-Spinner",
   "man": true,
   "phase": "opening",
   "title": "Cafe Corner with a Cat",
@@ -44,11 +44,11 @@
   }
  },
  {
-  "lead": "Gloovi the Cap-Weaver",
+  "lead": "Pemble the Hat-Spinner",
   "man": true,
   "phase": "opening",
   "title": "Window Shopping in Rain-Slicked Streets",
-  "blurb": "Gloovi skips down a wet sidewalk, umbrella tucked under her arm as she eyes a boutique window.",
+  "blurb": "Pemble skips down a wet sidewalk, umbrella tucked under her arm as she eyes a boutique window.",
   "pose": {
    "body": "walk",
    "people": 1,
@@ -66,7 +66,7 @@
   }
  },
  {
-  "lead": "Gloovi the Cap-Weaver",
+  "lead": "Pemble the Hat-Spinner",
   "man": true,
   "phase": "opening",
   "title": "Dancing with a Dandelion",
@@ -88,11 +88,11 @@
   }
  },
  {
-  "lead": "Gloovi the Cap-Weaver",
+  "lead": "Pemble the Hat-Spinner",
   "man": true,
   "phase": "continuing",
   "title": "Midnight Market Lights",
-  "blurb": "Gloovi’s coat flutters as she steps off the train into a cobblestone square lit by lanterns and street musicians.",
+  "blurb": "Pemble’s coat flutters as she steps off the train into a cobblestone square lit by lanterns and street musicians.",
   "pose": {
    "body": "walk",
    "people": 1,
@@ -110,10 +110,10 @@
   }
  },
  {
-  "lead": "Gloovi the Cap-Weaver",
+  "lead": "Pemble the Hat-Spinner",
   "man": true,
   "phase": "continuing",
-  "title": "Gloovi’s Raincoat Moment",
+  "title": "Pemble’s Raincoat Moment",
   "blurb": "She pulls a wide-brimmed hat low over her eyes and tucks her lace dress inside a long, velvet coat as rain begins to fall.",
   "pose": {
    "body": "stand",
@@ -132,11 +132,11 @@
   }
  },
  {
-  "lead": "Gloovi the Cap-Weaver",
+  "lead": "Pemble the Hat-Spinner",
   "man": true,
   "phase": "continuing",
   "title": "The Baker’s Window",
-  "blurb": "Gloovi leans into a bakery window, watching warm bread rise as steam curls from the oven — her fingers tap on glass.",
+  "blurb": "Pemble leans into a bakery window, watching warm bread rise as steam curls from the oven — her fingers tap on glass.",
   "pose": {
    "body": "lean",
    "people": 1,
@@ -154,7 +154,7 @@
   }
  },
  {
-  "lead": "Gloovi the Cap-Weaver",
+  "lead": "Pemble the Hat-Spinner",
   "man": true,
   "phase": "continuing",
   "title": "Sitting by the Clock",
@@ -176,11 +176,11 @@
   }
  },
  {
-  "lead": "Gloovi the Cap-Weaver",
+  "lead": "Pemble the Hat-Spinner",
   "man": true,
   "phase": "finale",
   "title": "Cap in Hand, Lights Out",
-  "blurb": "Gloovi stops at dusk by a flickering lamppost, cap dangling from her fingers as she smiles up at the stars.",
+  "blurb": "Pemble stops at dusk by a flickering lamppost, cap dangling from her fingers as she smiles up at the stars.",
   "pose": {
    "body": "stand",
    "people": 1,
@@ -198,11 +198,11 @@
   }
  },
  {
-  "lead": "Gloovi the Cap-Weaver",
+  "lead": "Pemble the Hat-Spinner",
   "man": true,
   "phase": "finale",
   "title": "Wine and Whimsy, Rooftop",
-  "blurb": "Gloovi leans over a stone parapet at twilight, one hand cradling a wine glass as she watches the sky blush.",
+  "blurb": "Pemble leans over a stone parapet at twilight, one hand cradling a wine glass as she watches the sky blush.",
   "pose": {
    "body": "lean",
    "people": 1,
@@ -220,11 +220,11 @@
   }
  },
  {
-  "lead": "Gloovi the Cap-Weaver",
+  "lead": "Pemble the Hat-Spinner",
   "man": true,
   "phase": "finale",
   "title": "Cap’s Final Stitch",
-  "blurb": "Gloovi sits cross-legged on a mossy bench, threading needle and humming as moonlight spills over her shoulders.",
+  "blurb": "Pemble sits cross-legged on a mossy bench, threading needle and humming as moonlight spills over her shoulders.",
   "pose": {
    "body": "sit",
    "people": 1,
@@ -242,11 +242,11 @@
   }
  },
  {
-  "lead": "Gloovi the Cap-Weaver",
+  "lead": "Pemble the Hat-Spinner",
   "man": true,
   "phase": "finale",
   "title": "Gone with the Glow",
-  "blurb": "Gloovi stands barefoot on a dewy bridge at dawn, cap tucked under her arm as mist curls around her ankles.",
+  "blurb": "Pemble stands barefoot on a dewy bridge at dawn, cap tucked under her arm as mist curls around her ankles.",
   "pose": {
    "body": "stand",
    "people": 1,
@@ -264,11 +264,11 @@
   }
  },
  {
-  "lead": "Gloovi the Cap-Weaver",
+  "lead": "Pemble the Hat-Spinner",
   "man": true,
   "phase": "finale",
   "title": "Cap’s Last Thread",
-  "blurb": "Gloovi stops at a dusty attic window, sunlight catching the lace of her dress as she traces a pattern in the air with her fingertip.",
+  "blurb": "Pemble stops at a dusty attic window, sunlight catching the lace of her dress as she traces a pattern in the air with her fingertip.",
   "pose": {
    "body": "stand",
    "people": 1,
@@ -286,7 +286,7 @@
   }
  },
  {
-  "lead": "Gloovi the Cap-Weaver",
+  "lead": "Pemble the Hat-Spinner",
   "man": true,
   "phase": "finale",
   "title": "Twilight’s Lullaby",
@@ -308,11 +308,11 @@
   }
  },
  {
-  "lead": "Gloovi the Cap-Weaver",
+  "lead": "Pemble the Hat-Spinner",
   "man": true,
   "phase": "finale",
   "title": "Woven Into the Night",
-  "blurb": "Gloovi leans against a lantern-lit bridge railing, her dress glowing faintly as moonlight spills over the river below.",
+  "blurb": "Pemble leans against a lantern-lit bridge railing, her dress glowing faintly as moonlight spills over the river below.",
   "pose": {
    "body": "lean",
    "people": 1,
@@ -330,11 +330,11 @@
   }
  },
  {
-  "lead": "Gloovi the Cap-Weaver",
+  "lead": "Pemble the Hat-Spinner",
   "man": true,
   "phase": "finale",
   "title": "The Weaver’s Final Thread",
-  "blurb": "Gloovi stands atop a spiral staircase, cap perched high on her head, one arm raised as if casting the last stitch into the wind.",
+  "blurb": "Pemble stands atop a spiral staircase, cap perched high on her head, one arm raised as if casting the last stitch into the wind.",
   "pose": {
    "body": "stand",
    "people": 1,

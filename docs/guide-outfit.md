@@ -26,6 +26,15 @@ Above the kits: the clothing types as chips (**All**, **Full outfits**, **Tops**
 — the others are in the type list), **☆ Star this kit** for the one you're on, and a row of the
 kits you starred or tried last, one click to put one on.
 
+The kits were made by crossing colours, fabrics and garments, and some crossings make no sense — a
+Gore-Tex silk slip, a shearling swimsuit, selvedge denim underwear. Those aren't offered: a table
+of which fabrics suit which garments (swimwear in swim fabrics and lace, underwear in cotton, silk,
+lace, mesh and the like, no Gore-Tex blouse, no silk rain jacket) hides about 3,400 of the 12,300
+kits from the lists, Browse and search, and random and automatic outfits never pick one. A kit
+that is yours stays offered whatever the table says — one you starred or tried, one a Cast member
+wears or a look keeps, one on a Shot, a Day moment or in Story, one a saved garment was made from.
+A kit asked for by its id always resolves: nothing you made with one changes.
+
 ### Lookbook
 
 **Lookbook** (at the top) opens your saved clothing and shoes — each picture with its name and the

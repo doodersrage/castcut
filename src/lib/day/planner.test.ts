@@ -2546,7 +2546,7 @@ describe('day-planner', () => {
     assert.equal(
       dayBeatOmitsGarmentPackshot({
         blurb:
-          'Loose Lana and Rob, the two of them together. ROB, behind her, grabs her wrist, pulls her back into him. They SPIN, press against the tile, lips locked.',
+          'Sunny Dara and Rob, the two of them together. ROB, behind her, grabs her wrist, pulls her back into him. They SPIN, press against the tile, lips locked.',
         dayMood: 'intimate',
         intimateMix: 'mixed',
       }),

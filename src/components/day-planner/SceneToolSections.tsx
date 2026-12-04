@@ -4,7 +4,7 @@ import ShotNeighboursStrip from '@/components/day-planner/ShotNeighboursStrip';
 import { shotNeighbours, shotScriptOrder } from '@/lib/day/shot-neighbours';
 import { CastMoodBoardMenu } from '@/components/character/CastMoodBoard';
 import { useLocations } from '@/components/location/useLocations';
-import { SceneRunPart } from '@/components/day-planner/SceneScriptAndRun';
+import { ShotRunPart } from '@/components/day-planner/SceneScriptAndRun';
 import type { useSceneRun } from '@/hooks/day-planner/useSceneRun';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import TaskRequirementsCard from '@/components/TaskRequirementsCardLazy';
@@ -813,8 +813,8 @@ export default function SceneToolSections({ vm, page, runner }: Props) {
             </div>
           </>
         ) : null}
-        {/* The run renders here; its script, shots and places are planned on Script (/script). */}
-        <SceneRunPart vm={vm} page={page} runner={runner} />
+        {/* The run lives on Script (Script brief item 6): here, the open shot's place in it. */}
+        <ShotRunPart vm={vm} page={page} runner={runner} />
         <ToolSection data-testid="scene-script-link" className="!py-3 sm:!py-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="type-caption text-[var(--text-muted)]">

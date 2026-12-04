@@ -521,20 +521,20 @@ export function runTakesHanded(
 }
 
 /**
- * A kept Scene this run still has to animate: the run animates its kept takes (Animate each kept
- * take, on the page), and this one's has no clip yet — a Final rendered on the server, animated
- * after (animateKeptRun). Counted as work by the progress and the queue, as nextRunStep does.
+ * A kept Scene this run still has to animate: the run animates its kept takes, and this one's has
+ * no clip yet. Counted as work by the progress and the queue, as nextRunStep does. A server run
+ * counts too: the server animates its runs' kept takes itself (run-animate-server.ts) — since
+ * 2026-12-03 every run, Animate the kept takes included.
  */
 export function keptTakeNeedsClip(
   run: SceneRun,
   scene: SavedScene,
   /** The Cast's Scenes: a continuous take whose clip is stale needs one again (continuous-take.ts). */
   scenes: readonly SavedScene[] = [scene],
-  /** The server's own loop asking: it animates its run's kept takes itself (run-animate-server.ts). */
-  options: { serverAnimates?: boolean } = {}
+  /** The server's own loop asking (kept for its callers; a server run animates either way). */
+  _options: { serverAnimates?: boolean } = {}
 ): boolean {
   if (!run.auto?.keep || !run.auto.animate || scene.slot.placeOnly) return false;
-  if (run.onServer && !options.serverAnimates) return false;
   return keptClipNeeded(scene, scenes) && episodeAnimates(run.auto, scene.slot);
 }
 
@@ -631,14 +631,14 @@ export function previewsToAnimate(
 }
 
 /**
- * A Preview run made again to animate its previews on this page (Draft size), rendering no stills.
- * Its tier goes: the run is the page's, not the server's.
+ * A Preview run made again to animate its previews (Draft size), rendering no stills — on the
+ * server, as every run (run-loop-server.ts's animate-preview step; the page's until 2026-12-03).
+ * Its tier goes (no stills, no master cuts).
  */
 export function animatePreviewsRun(run: SceneRun, now = Date.now()): SceneRun {
   const {
     tier: _tier,
     finalEngine: _finalEngine,
-    onServer: _onServer,
     outcomes: _outcomes,
     attempts: _attempts,
     flagged: _flagged,
@@ -654,6 +654,7 @@ export function animatePreviewsRun(run: SceneRun, now = Date.now()): SceneRun {
     {
       ...rest,
       animatePreviews: true,
+      onServer: true,
       state: 'prepared',
       position: 0,
       items: run.items.map(item => ({ ...item, include: true })),
@@ -944,16 +945,15 @@ export function keptTakesWithoutClip(run: SceneRun, scenes: readonly SavedScene[
 }
 
 /**
- * A finished run made again to animate what it kept (a Final rendered on the server, its clips
- * made on the page after — the page's Animate is not on the server): every Scene of it, nothing
- * rendered anew (`skipKept`), each kept take animated (nextRunStep's `animate` step).
+ * A finished run made again to animate what it kept: every Scene of it, nothing rendered anew
+ * (`skipKept`), each kept take animated (nextRunStep's `animate` step) — on the server, as every
+ * run (its clips heard and checked there; the page's until 2026-12-03).
  */
 export function animateKeptRun(run: SceneRun, now = Date.now()): SceneRun {
   const {
     tier: _tier,
     finalEngine: _finalEngine,
     animatePreviews: _previews,
-    onServer: _onServer,
     outcomes: _outcomes,
     attempts: _attempts,
     flagged: _flagged,
@@ -969,6 +969,7 @@ export function animateKeptRun(run: SceneRun, now = Date.now()): SceneRun {
       ...rest,
       state: 'prepared',
       position: 0,
+      onServer: true,
       skipKept: true,
       items: run.items.map(item => ({ ...item, include: true })),
       auto: { ...(run.auto ?? { redo: 0 }), keep: true, animate: true, redo: run.auto?.redo ?? 0 },

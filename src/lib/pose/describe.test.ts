@@ -157,7 +157,7 @@ describe('custom pose in words', () => {
       customPoseFirstLine('She pulls out a thin, worn book and examines it.'),
       'POSE FIRST: She pulls out a thin, worn book and examines it.'
     );
-    assert.equal(customPoseFirstLine('Slyne turns to the door', 'he'), 'POSE FIRST: Slyne turns to the door.');
+    assert.equal(customPoseFirstLine('Oriel turns to the door', 'he'), 'POSE FIRST: Oriel turns to the door.');
     assert.equal(customPoseFirstLine('standing, arms crossed'), 'POSE FIRST: she is standing, arms crossed.');
   });
 

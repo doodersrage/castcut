@@ -1,5 +1,6 @@
 import type { CatalogClothingEntry } from '../search/catalog-index';
 import type { ClothingCatalogFieldKey } from './clothing-catalog-fields';
+import { yourKitIds } from './your-kits';
 
 const labelCache = new Map<string, string | null>();
 
@@ -7,6 +8,8 @@ type ClothingSelectOption = {
   value: string;
   label: string;
   group?: string;
+  /** Its fabric doesn't fit its garment (fabric-fit.ts): offered only when it is yours. */
+  misfit?: true;
 };
 
 const selectOptionsCache = new Map<string, ClothingSelectOption[]>();
@@ -97,8 +100,13 @@ export async function fetchClothingSelectOptions(
       const data = (await response.json()) as {
         options?: ClothingSelectOption[];
       };
+      // A kit whose fabric doesn't fit its garment is left out — unless it is yours (starred,
+      // saved, worn, on a Shot, on now): Outfit brief item 1.
+      const yours = yourKitIds();
       const options =
-        Array.isArray(data.options) && data.options.length > 0 ? data.options : fallback;
+        Array.isArray(data.options) && data.options.length > 0
+          ? data.options.filter(option => !option.misfit || yours.has(option.value))
+          : fallback;
       selectOptionsCache.set(cacheKey, options);
       return options;
     } catch {

@@ -511,7 +511,7 @@ describe('animating the kept takes after a Final (the page’s Animate, after th
     const again = animateKeptRun(finished, 5);
     assert.equal(again.state, 'prepared');
     assert.equal(again.tier, undefined);
-    assert.equal(again.onServer, undefined, 'the page animates');
+    assert.equal(again.onServer, true, 'the server animates (every run, 2026-12-03)');
     assert.equal(again.outcomes, undefined);
     assert.ok(again.items.every(item => item.include));
     assert.deepEqual(again.auto, { keep: true, redo: 1, animate: true, oneRoom: true });

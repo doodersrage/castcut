@@ -17,23 +17,23 @@ import { queuedDayStillPrompt } from './still-prompt';
 import { auditStillPrompt } from '../still/prompt-audit';
 import { buildRapidDuoRecipe, buildRapidSuggestiveDuoRecipe } from '../play/rapid-duo-recipe';
 
-const lana = toDayPartner({ name: 'Loose Lana', descriptor: 'white woman in her 30s athletic build' })!;
+const dara = toDayPartner({ name: 'Sunny Dara', descriptor: 'white woman in her 30s athletic build' })!;
 const theo = toDayPartner({ name: 'Theo', descriptor: 'a tall man in his 30s with a short beard' })!;
 
 describe('Day partner', () => {
   it('reads the partner from the Cast descriptor', () => {
-    assert.equal(lana.noun, 'woman');
+    assert.equal(dara.noun, 'woman');
     assert.equal(theo.noun, 'man');
     assert.equal(dayPartnerNoun({ descriptor: 'A slender figure with soft eyes' }), 'person');
     assert.equal(toDayPartner({ name: '  ' }), null);
   });
 
   it('plays two-person stills only — adult layouts only with a man', () => {
-    assert.equal(dayPartnerApplies({ partner: lana, headcount: 2, adultMood: false }), true);
-    assert.equal(dayPartnerApplies({ partner: lana, headcount: 1, adultMood: false }), false);
-    assert.equal(dayPartnerApplies({ partner: lana, headcount: 2, adultMood: true }), false);
+    assert.equal(dayPartnerApplies({ partner: dara, headcount: 2, adultMood: false }), true);
+    assert.equal(dayPartnerApplies({ partner: dara, headcount: 1, adultMood: false }), false);
+    assert.equal(dayPartnerApplies({ partner: dara, headcount: 2, adultMood: true }), false);
     assert.equal(
-      dayPartnerApplies({ partner: lana, headcount: 2, adultMood: true, sameSexLayouts: true }),
+      dayPartnerApplies({ partner: dara, headcount: 2, adultMood: true, sameSexLayouts: true }),
       true
     );
     assert.equal(dayPartnerApplies({ partner: theo, headcount: 2, adultMood: true }), true);
@@ -41,7 +41,7 @@ describe('Day partner', () => {
   });
 
   it('names the partner face in the brief and drops stale Image 2 outfit claims', () => {
-    assert.match(dayPartnerBriefLine(lana), /Image 2 is the face of the woman/);
+    assert.match(dayPartnerBriefLine(dara), /Image 2 is the face of the woman/);
     assert.equal(
       scrubDayPartnerOutfitImageClaims(
         'invent full body matching Image 3; outfit colors from Image 2 only. wear the Keep/Image 2 outfit exactly'
@@ -55,7 +55,7 @@ describe('Day partner', () => {
       beat: 'slow dancing with her partner on a small dance floor',
       poseGuide: 'third',
       outfit: 'cocktail dress',
-      partner: { partner: lana, image: 'second' },
+      partner: { partner: dara, image: 'second' },
     })!;
     assert.match(recipe, /A woman and her girlfriend together/);
     assert.match(recipe, /her girlfriend has the face from the second image/);
@@ -80,7 +80,7 @@ describe('Day partner', () => {
       const recipe = buildRapidDuoRecipe({
         beat,
         poseGuide: 'third',
-        partner: { partner: lana, image: 'second' },
+        partner: { partner: dara, image: 'second' },
       });
       assert.ok(recipe, beat);
       assert.match(recipe!, /her girlfriend/, beat);
@@ -93,7 +93,7 @@ describe('Day partner', () => {
     const recipe = buildRapidDuoRecipe({
       beat: 'picked up and fucked by partner in the laundry room as the dryer buzzes — legs wrapped around him, both adults fully visible',
       poseGuide: 'third',
-      partner: { partner: lana, image: 'second' },
+      partner: { partner: dara, image: 'second' },
     })!;
     assert.match(recipe, /her girlfriend stands beside her knee/);
     assert.match(
@@ -107,7 +107,7 @@ describe('Day partner', () => {
     const rug = buildRapidDuoRecipe({
       beat: 'oral sex on the living-room rug with partner when the pizza arrives — both adults fully visible',
       poseGuide: 'third',
-      partner: { partner: lana, image: 'second' },
+      partner: { partner: dara, image: 'second' },
     })!;
     assert.match(rug, /Side view, exactly two women\. The woman sits on the edge of the couch/);
     assert.match(rug, /her girlfriend kneels on the living-room rug between her thighs, her face in profile/);
@@ -115,7 +115,7 @@ describe('Day partner', () => {
     const facesit = buildRapidDuoRecipe({
       beat: 'sitting on his face on the bed as the alarm clock blares — oral sex partner, both adults fully visible',
       poseGuide: 'third',
-      partner: { partner: lana, image: 'second' },
+      partner: { partner: dara, image: 'second' },
     })!;
     assert.match(facesit, /Moment: oral sex on the bed/);
     assert.doesNotMatch(facesit, /sitting on her girlfriend's face/);
@@ -287,11 +287,11 @@ describe('a Cast partner’s clothes, the same in every shot', () => {
         outfit: 'slip dress',
         partner: { partner: jason, image: 'second' },
       })!;
-    assert.ok(say('Slyne and Jason, the two of them together. She stares at the key.').includes(
+    assert.ok(say('Oriel and Jason, the two of them together. She stares at the key.').includes(
       `he wears ${jason.wears}.`
     ));
-    assert.ok(say('Slyne and Jason sit at a small cafe table.').includes(`he wears ${jason.wears}.`));
-    assert.match(say('Slyne and Jason at dinner, candlelit'), /he wears a dark button-up shirt and trousers/);
+    assert.ok(say('Oriel and Jason sit at a small cafe table.').includes(`he wears ${jason.wears}.`));
+    assert.match(say('Oriel and Jason at dinner, candlelit'), /he wears a dark button-up shirt and trousers/);
     // An invented partner has no Cast: the words as before.
     assert.equal(inventedDayPartner('new:man')?.wears, undefined);
   });

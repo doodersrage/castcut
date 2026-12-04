@@ -293,8 +293,17 @@ only, so they cost a page load nothing.
 
 ## Runs
 
-A run renders a script's shots one take at a time, while you watch or do something else on the
-page. It is prepared on Script and renders on Shot: **Open the run →** on Script goes to it.
+A run renders a script's shots one take at a time, on the server — the page can be closed. It
+lives on Script: its panel (limits, tier, progress, _To check_, **What it did**, **Start**,
+**Pause**, **Cancel**) is under the open script's name. Another script open while a run is going
+says so (_A run is going on “…”_, **Open it →**); with no script open, the line is on the list.
+On a phone, Script is a section of Shot and the panel is in it, the same way.
+
+**On Shot**, a shot in the run shows only its own place in it — _Rendering now_, _Waiting its
+turn_, _Done_, _Failed_, _To check — why_ — and **The run is on Script →** (on a phone, **See the
+run ↓** jumps to it). A shot opened from _To check_ shows **Next to check →**, the next one the run
+left to check, and **Back to the run**. Short's **Render the short** controls are the same run:
+the same state and the same **Start**, **Pause** and **Cancel**, with **The whole run on Script →**.
 
 1. **Prepare a run…** on an open script makes its planned shots into shots (not opened — the one
    you have open stays) and lists what a run would render: each shot, its engine and about how
@@ -313,10 +322,12 @@ page. It is prepared on Script and renders on Shot: **Open the run →** on Scri
    it picks the run up where it was. A take ComfyUI was rendering is waited for, not queued twice
    (one ComfyUI lost while it was down is queued again once). A run you paused stays paused.
 
-   A server with no storage (no `PROMPT_DATA_DIR`) can't keep a run: it renders on this page
-   instead, and says so — keep the page open then. A run prepared before every run went to the
-   server (Castcut 4.4 and earlier) renders on the page as it did; **Queue all** is still offered
-   for one of those.
+   No run renders in a page any more. When the server can't take one (no server storage, or its
+   inputs didn't reach it), **Start** leaves it as it was and says why; **Start** tries again. A
+   run prepared before every run went to the server (Castcut 4.4 and earlier) starts or resumes
+   on the server too. One that was already rendering in a browser tab when you updated finishes
+   there — Script shows one line pointing to it on Shot. **Animate the kept takes** and **Animate
+   the previews at Draft** render on the server too.
 
 ### Shoot from the masters
 
@@ -384,13 +395,10 @@ so an episode never pushes out a shot you made by hand. Then open **Cut**: Shots
 the order the shots were made (a script prepared in one go is in its own order), and a film this long is rendered in pieces ([Cut → Long films](guide-film.md#long-films)).
 
 It stops by itself, saying why, when a take
-fails, isn't queued or a shot can't be opened. On the server it goes on with the page closed,
-and through a restart of the app. (A run that renders on the page — no server storage, or one
-prepared before — pauses when the tab closes; after a reload it shows _Paused_ and **Resume**
-carries on, waiting for the take that was rendering instead of queueing it again. **Resume by
-itself after a reload** does that for you a few seconds after the page opens again.) When a run is done, or stops by itself,
-Castcut says so (a note that stays until you close it), and so does your desktop when Settings →
-ComfyUI → _Notify when ComfyUI jobs complete_ is on. **What it did** lists every step, and
+fails, isn't queued or a shot can't be opened. It goes on with the page closed, and through a
+restart of the app. When a run is done, or stops by itself, Castcut says so on whatever page
+you are on — a note that stays until you close it, with **The run on Script** — and so does your
+desktop when Settings → ComfyUI → _Notify when ComfyUI jobs complete_ is on. **What it did** lists every step, and
 [Film Director](guide-director.md) shows the same.
 
 **Render on the server (the page can be closed)** — on a run, and always for Preview and Final —

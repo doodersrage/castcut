@@ -135,42 +135,42 @@ describe('the people in the moment are there, seen', () => {
 });
 
 describe('a misspelt cue put right', () => {
-  it('writes a cue one slip from a known name as that name (a live run’s SYLNE for Slyne)', () => {
+  it('writes a cue one slip from a known name as that name (a live run’s OIREL for Oriel)', () => {
     const written = [
       'INT. KITCHEN - MORNING',
       '',
-      'Slyne stirs her coffee.',
+      'Oriel stirs her coffee.',
       '',
       'PARTNER',
       'You like art.',
       '',
-      'SYLNE (teasing)',
+      'OIREL (teasing)',
       'Since when has a little rain stopped you?',
       '',
-      'SLYEN',
+      'ORILE',
       'Deal.',
       '',
-      'SLYNEE',
+      'ORIELL',
       'Fine.',
       '',
       'MOM',
       'Call me.',
     ].join('\n');
-    const out = withKnownCues(written, ['Slyne', 'her partner']);
-    assert.deepEqual(parseScript(out).scenes[0]!.speakers, ['PARTNER', 'SLYNE', 'MOM']);
-    assert.match(out, /^SLYNE \(teasing\)$/m);
+    const out = withKnownCues(written, ['Oriel', 'her partner']);
+    assert.deepEqual(parseScript(out).scenes[0]!.speakers, ['PARTNER', 'ORIEL', 'MOM']);
+    assert.match(out, /^ORIEL \(teasing\)$/m);
     assert.match(out, /^INT\. KITCHEN - MORNING$/m);
-    assert.match(out, /^Slyne stirs her coffee\.$/m);
+    assert.match(out, /^Oriel stirs her coffee\.$/m);
   });
 
-  it('writes a cue that is one word of exactly one name as that name (LANA → LOOSE LANA)', () => {
-    const written = 'LANA\nCome here.\n\nROB\nMake me.\n\nHER\nWho?';
-    const out = withKnownCues(written, ['Loose Lana', 'Rob']);
-    assert.equal(out, 'LOOSE LANA\nCome here.\n\nROB\nMake me.\n\nHER\nWho?');
+  it('writes a cue that is one word of exactly one name as that name (DARA → SUNNY DARA)', () => {
+    const written = 'DARA\nCome here.\n\nROB\nMake me.\n\nHER\nWho?';
+    const out = withKnownCues(written, ['Sunny Dara', 'Rob']);
+    assert.equal(out, 'SUNNY DARA\nCome here.\n\nROB\nMake me.\n\nHER\nWho?');
     // A word two names share stays as written.
     assert.equal(withKnownCues('ANNA\nHi.', ['Anna Lee', 'Anna Park']), 'ANNA\nHi.');
-    // One letter off a word of a name: LANNA for "Loose Lana" (four Scenes named "Lanna").
-    assert.equal(withKnownCues('LANNA\nNot again...', ['Loose Lana', 'Rob']), 'LOOSE LANA\nNot again...');
+    // One letter off a word of a name: DARRA for "Sunny Dara" (four Scenes named "Darra").
+    assert.equal(withKnownCues('DARRA\nNot again...', ['Sunny Dara', 'Rob']), 'SUNNY DARA\nNot again...');
     // Off a word two names share: left as written.
     assert.equal(withKnownCues('ANNE\nHi.', ['Anna Lee', 'Anna Park']), 'ANNE\nHi.');
   });
@@ -179,15 +179,15 @@ describe('a misspelt cue put right', () => {
     assert.equal(withKnownCues('MARK\nHi.', ['Mara', 'Mary']), 'MARK\nHi.');
     // A voice named only by its tag (the bookshop's "V.O. (PHONE)"): the one other person, off
     // screen; with nobody else, or two others, it stays (the shots read it as a voice).
-    const call = 'SLYNE\nWhere are you?\n\nV.O. (PHONE)\nBy the travel books.';
+    const call = 'ORIEL\nWhere are you?\n\nV.O. (PHONE)\nBy the travel books.';
     assert.equal(
-      withKnownCues(call, ['Slyne', 'her partner']),
-      'SLYNE\nWhere are you?\n\nPARTNER (V.O.)\nBy the travel books.'
+      withKnownCues(call, ['Oriel', 'her partner']),
+      'ORIEL\nWhere are you?\n\nPARTNER (V.O.)\nBy the travel books.'
     );
-    assert.equal(withKnownCues(call, ['Slyne']), call);
-    assert.equal(withKnownCues(call, ['Slyne', 'Rob', 'Ana']), call);
+    assert.equal(withKnownCues(call, ['Oriel']), call);
+    assert.equal(withKnownCues(call, ['Oriel', 'Rob', 'Ana']), call);
     assert.equal(withKnownCues('JIM\nHi.', ['Jin']), 'JIM\nHi.');
-    assert.equal(withKnownCues('THEO\nHi.', ['Slyne']), 'THEO\nHi.');
+    assert.equal(withKnownCues('THEO\nHi.', ['Oriel']), 'THEO\nHi.');
   });
 
   it('maps the corrected cue to her in the short', () => {

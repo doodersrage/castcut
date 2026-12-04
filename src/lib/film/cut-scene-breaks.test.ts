@@ -26,7 +26,7 @@ describe('a dip to black between a script’s scenes', () => {
   });
 
   it('Cut’s Scenes source says which script scene each shot is in', () => {
-    const base = createScene({ castId: 'slyne', name: '1A', id: 'a', now: 1 });
+    const base = createScene({ castId: 'oriel', name: '1A', id: 'a', now: 1 });
     const kept = (id: string, sceneId?: string) => ({
       ...base,
       id,
@@ -34,7 +34,7 @@ describe('a dip to black between a script’s scenes', () => {
       keptTakeId: `${id}1`,
       ...(sceneId ? { fromScript: { scriptId: 'sk', sceneId, shotId: `${sceneId}~1` } } : {}),
     });
-    const shots = sceneCutShots([kept('a', 'int-kitchen'), kept('b')], 'slyne', 3, true);
+    const shots = sceneCutShots([kept('a', 'int-kitchen'), kept('b')], 'oriel', 3, true);
     assert.equal(shots[0]!.sceneGroup, 'sk|int-kitchen');
     assert.equal(shots[1]!.sceneGroup, undefined, 'made by hand: no scene');
   });
@@ -44,7 +44,7 @@ describe('a script shot with no line comes in quiet (the flagship, 2026-11-15)',
   // MiniMax-H3 made up words for every clip with nothing to say.
   it('its clip at no volume; a line keeps its sound; a level picked in Cut wins', async () => {
     const { applyCutShotEdits } = await import('./cut-plan');
-    const base = createScene({ castId: 'slyne', name: '1A', id: 'a', now: 1 });
+    const base = createScene({ castId: 'oriel', name: '1A', id: 'a', now: 1 });
     const clip = (id: string, line?: string) => ({
       ...base,
       id,
@@ -55,7 +55,7 @@ describe('a script shot with no line comes in quiet (the flagship, 2026-11-15)',
       keptTakeId: `${id}1`,
       fromScript: { scriptId: 'sk', sceneId: 'int-kitchen', shotId: `int-kitchen~${id}` },
     });
-    const [quiet, talking] = sceneCutShots([clip('a'), clip('b', "That's a key.")], 'slyne', 3, true);
+    const [quiet, talking] = sceneCutShots([clip('a'), clip('b', "That's a key.")], 'oriel', 3, true);
     assert.equal(quiet!.volume, 0);
     assert.equal(talking!.volume, undefined);
     const keyed = [{ ...quiet!, key: 'scenes:a' }];
@@ -83,7 +83,7 @@ describe('a clip that cuts away plays up to its cut (the flagship, 2026-11-15)',
 
 describe('a reaction shot is heard: its laugh is not muted (the flagship, 2026-11-16)', () => {
   it('a no-line reaction keeps its sound; a no-line shot that is not a reaction comes in quiet', () => {
-    const base = createScene({ castId: 'slyne', name: '5E', id: 'r', now: 1 });
+    const base = createScene({ castId: 'oriel', name: '5E', id: 'r', now: 1 });
     const clip = (id: string, sceneHints: string) => ({
       ...base,
       id,
@@ -94,7 +94,7 @@ describe('a reaction shot is heard: its laugh is not muted (the flagship, 2026-1
     });
     const [reaction, establishing] = sceneCutShots(
       [clip('r', 'They sit on a bench. Jason reacts.'), clip('e', 'A park in the afternoon.')],
-      'slyne',
+      'oriel',
       3,
       true
     );

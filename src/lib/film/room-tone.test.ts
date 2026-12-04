@@ -5,7 +5,7 @@ import { roomToneBeds, roomTonePlace, roomToneWords } from './room-tone';
 // "It should come out like a TV show short rather than glued together short videos" (2026-11-16).
 describe('room tone by scene', () => {
   it('names the place from a shot title, possessives dropped', () => {
-    assert.equal(roomTonePlace("1C SLYNE'S KITCHEN · Dialogue"), 'kitchen');
+    assert.equal(roomTonePlace("1C ORIEL'S KITCHEN · Dialogue"), 'kitchen');
     assert.equal(roomTonePlace('2A CITY STREET · Establishing'), 'city street');
     assert.equal(roomTonePlace("9B JASON'S APARTMENT · Dialogue"), 'apartment');
   });
@@ -19,8 +19,8 @@ describe('room tone by scene', () => {
 
   it('one bed per run of a script scene, under all of it; no scene, no bed', () => {
     const beds = roomToneBeds([
-      { title: "1A SLYNE'S KITCHEN · Establishing", sceneGroup: 's|kitchen', startSec: 0, durSec: 5 },
-      { title: "1B SLYNE'S KITCHEN · Dialogue", sceneGroup: 's|kitchen', startSec: 5, durSec: 4 },
+      { title: "1A ORIEL'S KITCHEN · Establishing", sceneGroup: 's|kitchen', startSec: 0, durSec: 5 },
+      { title: "1B ORIEL'S KITCHEN · Dialogue", sceneGroup: 's|kitchen', startSec: 5, durSec: 4 },
       { title: '2A CITY STREET · Establishing', sceneGroup: 's|street', startSec: 9, durSec: 6 },
       { title: 'A card', startSec: 15, durSec: 3 },
     ]);

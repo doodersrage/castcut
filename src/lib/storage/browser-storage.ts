@@ -75,6 +75,42 @@ export const IDB_ONLY_KEYS = new Set([
   'castcut-scene-scripts-v1',
 ]);
 
+/**
+ * Keys that code reads and writes straight in localStorage, not through readBrowserValue /
+ * writeBrowserValue. This module leaves them alone: they are never moved into IndexedDB, and an
+ * IndexedDB copy an older version made of one is never written back over it. Until this list
+ * existed, every load moved them and the next load put the first moved value back, so each of
+ * these kept resetting. A file that writes localStorage directly must list its key here
+ * (raw-localstorage-keys.test.ts checks).
+ */
+export const RAW_LOCALSTORAGE_KEYS = new Set([
+  'plate-stance-nudge-dismissed',
+  'castcut-pose-editor-mode-v1',
+  'comfy-pose-editor-backdrop-v1',
+  'comfy-pose-editor-start-ghost-v1',
+  'comfy-pose-editor-backdrop-opacity-v1',
+  'plate-check-v1',
+  'castcut-reference-checks-v1',
+  'castcut.comfyInventoryFingerprint.v1',
+  'castcut-run-lock-v1',
+  'comfy-gallery-manage-v1',
+  'comfy-gallery-session-v1',
+  'castcut.poseLibrary.v1',
+  'castcut.poseOutcomes.device',
+  'comfy-prompt-sync-status-v1',
+  'wardrobe-kit-recent-ids',
+]);
+
+/** Families of raw localStorage keys (one key per run). */
+const RAW_LOCALSTORAGE_PREFIXES = ['castcut-server-run-seq:', 'castcut-run-end-said:'] as const;
+
+export function isRawLocalStorageKey(key: string): boolean {
+  return (
+    RAW_LOCALSTORAGE_KEYS.has(key) ||
+    RAW_LOCALSTORAGE_PREFIXES.some(prefix => key.startsWith(prefix))
+  );
+}
+
 /** Keys loaded before the full KV table so settings/history hydrate sooner. */
 const HOT_KV_KEYS = [
   'comfy-prompt-tool-settings-v1',
@@ -185,7 +221,7 @@ function pickNewerStorageValue(key: string, existing: unknown, incoming: unknown
 }
 
 function adoptStorageValue(key: string, incoming: unknown): void {
-  if (incoming === undefined || dirtyKeys.has(key)) {
+  if (incoming === undefined || dirtyKeys.has(key) || isRawLocalStorageKey(key)) {
     return;
   }
   const existing = cache.get(key);
@@ -728,6 +764,25 @@ async function migrateIdbOnlyKeysFromLocalStorage(): Promise<void> {
   await persistDirtyBrowserKeys();
 }
 
+/**
+ * An IndexedDB copy of a raw localStorage key, left by an older version that moved it: put it
+ * back in localStorage only if localStorage has lost it (what that version's move did), then
+ * drop the copy so it can never be written back over a newer value.
+ */
+async function restoreRawLocalStorageKey(
+  db: NonNullable<typeof appDb>,
+  record: { key: string; value: unknown }
+): Promise<void> {
+  try {
+    if (window.localStorage.getItem(record.key) === null && record.value !== undefined) {
+      writeLegacyLocalStorageValue(record.key, record.value);
+    }
+    await db.kv.delete(record.key);
+  } catch {
+    // Leave it: the next load tries again.
+  }
+}
+
 async function migrateLocalStorageToBrowserDb(): Promise<void> {
   if (typeof window === 'undefined') {
     return;
@@ -740,6 +795,7 @@ async function migrateLocalStorageToBrowserDb(): Promise<void> {
       !key ||
       key === COMFYUI_GALLERY_KEY ||
       key.startsWith(UNSAVED_JOURNAL_PREFIX) ||
+      isRawLocalStorageKey(key) ||
       cache.has(key)
     ) {
       continue;
@@ -802,6 +858,10 @@ export async function initBrowserStorage(): Promise<void> {
       const records = await db.kv.toArray();
       for (const record of records) {
         if ((HOT_KV_KEYS as readonly string[]).includes(record.key)) {
+          continue;
+        }
+        if (isRawLocalStorageKey(record.key)) {
+          await restoreRawLocalStorageKey(db, record);
           continue;
         }
         adoptStorageValue(record.key, record.value);

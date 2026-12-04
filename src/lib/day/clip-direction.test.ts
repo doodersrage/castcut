@@ -61,23 +61,23 @@ describe('Day clip direction', () => {
 });
 
 describe('a close-up clip holds only what a close-up shows (the flagship, 2026-11-15)', () => {
-  // "Slyne pours the coffee" on her face's close-up: MiniMax-H3 flew to her hands, or put a
+  // "Oriel pours the coffee" on her face's close-up: MiniMax-H3 flew to her hands, or put a
   // second her behind her to pour.
   it('her face and small reactions; a typed direction or a wider shot keep the beat', () => {
     const slot = {
       id: 'morning',
       label: '11E',
-      sceneHints: 'Morning light in a small kitchen. Slyne pours the coffee this time. Slyne reacts.',
+      sceneHints: 'Morning light in a small kitchen. Oriel pours the coffee this time. Oriel reacts.',
       poseCamera: { shot: 'head' },
     } as never;
-    const close = buildDaySlotClipPrompt({ slot, characterName: 'Slyne', stillPrompt: 'One woman alone.' });
-    assert.match(close, /Slyne in a close shot of her face and shoulders/);
+    const close = buildDaySlotClipPrompt({ slot, characterName: 'Oriel', stillPrompt: 'One woman alone.' });
+    assert.match(close, /Oriel in a close shot of her face and shoulders/);
     assert.doesNotMatch(close, /pours the coffee/);
-    const typed = buildDaySlotClipPrompt({ slot, direction: 'she sips her coffee', characterName: 'Slyne' });
+    const typed = buildDaySlotClipPrompt({ slot, direction: 'she sips her coffee', characterName: 'Oriel' });
     assert.match(typed, /sips her coffee/);
     const wide = buildDaySlotClipPrompt({
       slot: { ...(slot as object), poseCamera: { shot: 'waist' } } as never,
-      characterName: 'Slyne',
+      characterName: 'Oriel',
     });
     assert.match(wide, /pours the coffee/);
   });
@@ -86,11 +86,11 @@ describe('a close-up clip holds only what a close-up shows (the flagship, 2026-1
 describe('a reaction shot reacts out loud, without words (the flagship, 2026-11-16)', () => {
   it('its reactor from the shot text; a laugh the script asks for is laughter', async () => {
     const { slotReactor, reactionSoundLine } = await import('./clip-direction');
-    assert.equal(slotReactor({ sceneHints: 'Slyne and Jason sit on a bench. Jason reacts.' }), 'Jason');
+    assert.equal(slotReactor({ sceneHints: 'Oriel and Jason sit on a bench. Jason reacts.' }), 'Jason');
     assert.equal(slotReactor({ sceneHints: 'Jason reacts.', line: 'Hi.' }), null, 'a line is not a reaction');
     assert.equal(slotReactor({ sceneHints: 'Jason waits at a table.' }), null);
     assert.match(
-      reactionSoundLine({ sceneHints: 'Slyne laughs so hard she nearly drops her noodles. Slyne reacts.' }, 'Slyne', 'She'),
+      reactionSoundLine({ sceneHints: 'Oriel laughs so hard she nearly drops her noodles. Oriel reacts.' }, 'Oriel', 'She'),
       /real, happy laughter — no words at all/
     );
     assert.match(reactionSoundLine({ sceneHints: 'Jason reacts.' }, 'Jason', 'He'), /he smiles and gives a short, quiet laugh/);
@@ -103,14 +103,14 @@ describe('a shot framed "head" whose still came out wide is no close-up (the fla
     const slot = {
       id: 'night',
       label: '10D',
-      sceneHints: 'Lamplight. Slyne sits on the floor among boxes, eating noodles. Slyne reacts.',
+      sceneHints: 'Lamplight. Oriel sits on the floor among boxes, eating noodles. Oriel reacts.',
       poseCamera: { shot: 'head' },
     } as never;
-    const wide = buildDaySlotClipPrompt({ slot, characterName: 'Slyne', stillPrompt: 'One woman alone.', stillNotCloseUp: true });
+    const wide = buildDaySlotClipPrompt({ slot, characterName: 'Oriel', stillPrompt: 'One woman alone.', stillNotCloseUp: true });
     assert.doesNotMatch(wide, /close shot of her face/);
     assert.match(wide, /eating noodles/);
     assert.match(
-      buildDaySlotClipPrompt({ slot, characterName: 'Slyne', stillPrompt: 'One woman alone.' }),
+      buildDaySlotClipPrompt({ slot, characterName: 'Oriel', stillPrompt: 'One woman alone.' }),
       /close shot of her face/
     );
   });

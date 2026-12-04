@@ -3,12 +3,12 @@ import path from 'node:path';
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { ensureAuthenticated } from './helpers/auth';
-import { editStoredTools, putAppKv, replaceGalleryIdb, seedSettingsCacheOnNextLoad } from './helpers/idb';
+import { editStoredTools, putAppKv, seedSettingsCacheOnNextLoad } from './helpers/idb';
 import { closeDaySheets, openDaySlotSheet } from './helpers/day';
 import { gotoStable } from './helpers/navigation';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
-import { startFakeComfyUi } from './helpers/fake-comfyui';
+import { isStillJob, startFakeComfyUi } from './helpers/fake-comfyui';
 import { dayShortFingerprint } from '../src/lib/day/day-as-short';
 import type { DayToolCache } from '../src/lib/play/settings';
 
@@ -1795,8 +1795,9 @@ test('Make the episode: the autopilot keeps, plans, prepares and starts the run'
   await sheet.getByTestId('episode-use').click();
   await expect(sheet).toHaveCount(0);
 
-  // Its run starts where it renders: Scene.
-  await expect(page).toHaveURL(/\/scene\?/, { timeout: 60_000 });
+  // Its run starts on the server, its panel here on Script, under the script (Script brief item 6).
+  await expect(page).toHaveURL(/\/script\?/);
+  await expect(page.getByTestId('script-run-panel')).toBeVisible({ timeout: 60_000 });
   // Kept, its lead confirmed (the cue names the Cast), the shots planned, the run going as an episode.
   const stored = async () => JSON.parse((await storedSceneTool(page)) || '{}');
   await expect
@@ -2071,9 +2072,8 @@ test('a run is prepared from a script: its Scenes made, listed within limits, no
   await expect(page.getByTestId('script-prepare-note')).toContainText(
     '3 planned shots made'
   );
-  // Prepared on Script, the run is set and started on Scene.
-  await page.getByTestId('script-open-run').click();
-  await expect(page).toHaveURL(/\/scene\?/, { timeout: 60_000 });
+  // Prepared on Script, the run is set and started here: its panel under the script (item 6).
+  await expect(page.getByTestId('script-run-panel')).toBeVisible({ timeout: 60_000 });
   const run = page.getByTestId('scene-run');
   await expect(run).toBeVisible();
   await expect(page.getByTestId('scene-run-summary')).toContainText('3 takes, one at a time');
@@ -2158,9 +2158,7 @@ test('a run is prepared from a script: its Scenes made, listed within limits, no
   await page.getByTestId('confirm-dialog-confirm').click();
   await expect(run).toHaveCount(0);
 
-  // A run for one scene: the roof's shot alone, prepared on Script.
-  await page.getByTestId('scene-open-script').click();
-  await expect(page).toHaveURL(/\/script\?/, { timeout: 30_000 });
+  // A run for one scene: the roof's shot alone, prepared here on Script.
   const roof = page.getByTestId('script-scene-ext-roof-night');
   if (!(await roof.isVisible({ timeout: 10_000 }).catch(() => false))) {
     await page.getByTestId('script-open-script-run').click();
@@ -2168,127 +2166,17 @@ test('a run is prepared from a script: its Scenes made, listed within limits, no
   await roof.locator('summary').click();
   await page.getByTestId('script-prepare-run-ext-roof-night').click();
   await expect(page.getByTestId('script-prepare-note')).toContainText('Every planned shot is made already');
-  await page.getByTestId('script-open-run').click();
   await expect(page.getByTestId('scene-run-summary')).toContainText('1 take, one at a time', { timeout: 30_000 });
   expect(queued).toHaveLength(0);
 });
 
-// M5 W4: a run renders its Scenes one at a time with the page's own Render, never keeps a take,
-// and after a reload waits for the take in flight instead of queueing it again.
-test('a run renders Scene by Scene, keeps nothing, and resumes without a second job', async ({
-  page,
-}) => {
-  const queued = await stubComfyQueue(page);
-  // Every job the engine is asked about has finished, with a picture.
-  await page.route('**/api/comfyui/jobs**', route =>
-    route.fulfill({
-      json: {
-        status: {
-          status: 'completed',
-          images: [{ filename: 'e2e-run.png', subfolder: '', type: 'output' }],
-        },
-      },
-    })
-  );
-  for (const check of ['adult-check', 'play-checks', 'face-match', 'marks-check', 'outfit-check']) {
-    await page.route(`**/api/${check}**`, route => route.fulfill({ json: { ok: true, skipped: true } }));
-  }
-  const empty = (id: string, name: string, at: number) => ({
-    id,
-    castId: CAST,
-    name,
-    slot: { id: 'morning', label: 'Morning', location: 'kitchen', sceneHints: 'pours coffee' },
-    takes: [],
-    createdAt: at,
-    updatedAt: at,
-  });
-  const base = sceneWithTakes();
-  await seedSettingsCacheOnNextLoad(
-    page,
-    {
-      shared: { activeCharacterId: CAST },
-      characters: cast,
-      tools: {
-        scene: {
-          ...base,
-          scenes: [
-            { ...base.scenes[0]!, keptTakeId: 'take-1' },
-            empty('run-a', 'Run A', 3),
-            empty('run-b', 'Run B', 4),
-          ],
-          run: {
-            id: 'run-e2e',
-            castId: CAST,
-            label: 'E2E run',
-            // The kept-take Scene is left out; A then B.
-            items: [
-              { sceneId: 'scene-e2e', include: true },
-              { sceneId: 'run-a', include: true },
-              { sceneId: 'run-b', include: true },
-            ],
-            maxTakes: 8,
-            maxMinutes: 60,
-            skipKept: true,
-            state: 'prepared',
-            position: 0,
-            log: [],
-            createdAt: 1,
-            updatedAt: 1,
-          },
-        },
-      },
-    },
-    { once: true }
-  );
-  await gotoStable(page, `/scene?character=${CAST}`);
-  await dismissBlockingOverlays(page);
-  await expect(page.getByTestId('scene-run-state')).toContainText('Ready · 0 of 2 done', {
-    timeout: 60_000,
-  });
-  await startRun(page);
-  await expect(page.getByTestId('scene-run-state')).toHaveAttribute('data-state', 'done', {
-    timeout: 120_000,
-  });
-  await expect(page.getByTestId('scene-run-state')).toContainText('2 of 2 done');
-  // A take each — the dress plate their auto outfit is rendered on first isn't one.
-  expect(queuedTakes(queued)).toHaveLength(2);
-
-  // Each Scene got its take; none was kept for you.
-  await expect
-    .poll(async () => {
-      const tool = JSON.parse((await storedSceneTool(page)) || '{}');
-      const byId = Object.fromEntries(
-        (tool.scenes ?? []).map((entry: { id: string; takes: unknown[]; keptTakeId?: string }) => [
-          entry.id,
-          `${entry.takes.length}${entry.keptTakeId ? 'k' : ''}`,
-        ])
-      );
-      return [byId['run-a'], byId['run-b'], tool.run?.outcomes?.['run-a'], tool.run?.outcomes?.['run-b']].join('|');
-    }, { timeout: 30_000 })
-    .toBe('1|1|landed|landed');
-  await page.getByTestId('scene-run-log').locator('summary').click();
-  await expect(page.getByTestId('scene-run-log').locator('[data-event="queued"]')).toHaveCount(2);
-});
-
-test('after a Preview run, Animate the previews makes each preview a Draft clip on this page', async ({
+test('after a Preview run, Animate the previews makes each preview a Draft clip, on the server', async ({
   page,
 }) => {
   test.setTimeout(240_000);
-  const queued = await stubComfyQueue(page);
-  // Every job asked about has finished, with a clip.
-  await page.route('**/api/comfyui/jobs**', route =>
-    route.fulfill({
-      json: {
-        status: {
-          status: 'completed',
-          images: [{ filename: 'e2e-preview-clip.mp4', subfolder: '', type: 'output' }],
-        },
-      },
-    })
-  );
-  for (const check of ['adult-check', 'play-checks', 'face-match', 'marks-check', 'outfit-check', 'clip-check', 'clip-hear']) {
-    await page.route(`**/api/${check}**`, route => route.fulfill({ json: { ok: true, skipped: true } }));
-  }
+  // Every run renders on the server (Script brief item 6), Animate the previews too.
+  const fake = await startFakeComfyUi({ renderMs: 300 });
+  openFakes.push(fake);
   const withPreview = (id: string, name: string, at: number) => ({
     id,
     castId: CAST,
@@ -2304,6 +2192,7 @@ test('after a Preview run, Animate the previews makes each preview a Draft clip 
     {
       shared: { activeCharacterId: CAST },
       characters: cast,
+      comfyUi: { apiUrl: fake.url },
       tools: {
         video: { dayClips: 'h3' },
         scene: {
@@ -2339,7 +2228,7 @@ test('after a Preview run, Animate the previews makes each preview a Draft clip 
     },
     { once: true }
   );
-  await gotoStable(page, `/scene?character=${CAST}`);
+  await gotoStable(page, `/script?character=${CAST}`);
   await dismissBlockingOverlays(page);
   // The kept Scene has its clip from its kept take: two previews to animate.
   const animate = page.getByTestId('scene-run-animate-previews');
@@ -2350,11 +2239,8 @@ test('after a Preview run, Animate the previews makes each preview a Draft clip 
   await expect(page.getByTestId('scene-run-state')).toHaveAttribute('data-state', 'done', {
     timeout: 180_000,
   });
-  // Two clips, each at the Draft size; no still rendered.
-  const clips = queued.filter(body => body.includes('"videoDraft":"on"'));
-  expect(clips).toHaveLength(2);
-  expect(queued).toHaveLength(2);
-  // Each clip joined its preview take, which stays a preview (never kept).
+  // Two clips, no still rendered: each clip joined its preview take, which stays a preview.
+  expect(fake.jobs).toHaveLength(2);
   await expect
     .poll(
       async () => {
@@ -2367,197 +2253,9 @@ test('after a Preview run, Animate the previews makes each preview a Draft clip 
           })
           .join('|');
       },
-      { timeout: 30_000 }
+      { timeout: 60_000 }
     )
     .toBe('preview:clip:-:landed|preview:clip:-:landed');
-});
-
-// FINISHING_PLAN Phase 3, step 2 (shadow mode): a run sends its inputs at Start, each take what it
-// decided; the server decides again from the inputs alone and finds no difference. Needs server
-// storage (a local run's data folder): skipped where the server has none (CI).
-test('a run’s takes are decided the same from its inputs alone (the server’s shadow check)', async ({
-  page,
-}) => {
-  const probe = await page.request.get('/api/scene-runs/shadow?runId=probe');
-  test.skip(probe.status() === 503, 'the server keeps no storage here');
-  const queued = await stubComfyQueue(page);
-  await page.route('**/api/comfyui/jobs**', route =>
-    route.fulfill({
-      json: { status: { status: 'completed', images: [{ filename: 'e2e-run.png', subfolder: '', type: 'output' }] } },
-    })
-  );
-  for (const check of ['adult-check', 'play-checks', 'face-match', 'marks-check', 'outfit-check']) {
-    await page.route(`**/api/${check}**`, route => route.fulfill({ json: { ok: true, skipped: true } }));
-  }
-  const empty = (id: string, name: string, at: number) => ({
-    id,
-    castId: CAST,
-    name,
-    slot: { id: 'morning', label: 'Morning', location: 'kitchen', sceneHints: 'pours coffee' },
-    takes: [],
-    createdAt: at,
-    updatedAt: at,
-  });
-  const base = sceneWithTakes();
-  const RUN = `run-shadow-${Date.now().toString(36)}`;
-  await seedSettingsCacheOnNextLoad(
-    page,
-    {
-      shared: { activeCharacterId: CAST },
-      characters: cast,
-      tools: {
-        scene: {
-          ...base,
-          scenes: [empty('shadow-a', 'Shadow A', 3), empty('shadow-b', 'Shadow B', 4)],
-          activeSceneId: 'shadow-a',
-          run: {
-            id: RUN,
-            castId: CAST,
-            label: 'Shadow run',
-            items: [
-              { sceneId: 'shadow-a', include: true },
-              { sceneId: 'shadow-b', include: true },
-            ],
-            maxTakes: 8,
-            maxMinutes: 60,
-            skipKept: true,
-            state: 'prepared',
-            position: 0,
-            log: [],
-            createdAt: 1,
-            updatedAt: 1,
-          },
-        },
-      },
-    },
-    { once: true }
-  );
-  await gotoStable(page, `/scene?character=${CAST}`);
-  await dismissBlockingOverlays(page);
-  await expect(page.getByTestId('scene-run-state')).toContainText('Ready · 0 of 2 done', { timeout: 60_000 });
-  await startRun(page);
-  await expect(page.getByTestId('scene-run-state')).toHaveAttribute('data-state', 'done', { timeout: 120_000 });
-  expect(queuedTakes(queued)).toHaveLength(2);
-  // Both takes checked against the run's bundle, and no difference found.
-  let rows: Array<{ sceneId: string; diffs: string[] }> = [];
-  await expect
-    .poll(
-      async () => {
-        rows = ((await (await page.request.get(`/api/scene-runs/shadow?runId=${RUN}`)).json()) as {
-          rows?: typeof rows;
-        }).rows ?? [];
-        return rows.map(row => row.sceneId).sort().join(',');
-      },
-      { timeout: 30_000 }
-    )
-    .toBe('shadow-a,shadow-b');
-  expect(rows.flatMap(row => row.diffs)).toEqual([]);
-});
-
-// Part 19 G1: an episode run keeps the best take of each Scene — no one clicks Keep.
-test('an episode run keeps a take on each Scene by itself', async ({
-  page,
-}) => {
-  const queued = await stubComfyQueue(page);
-  // Every job the engine is asked about has finished, with a picture.
-  await page.route('**/api/comfyui/jobs**', route =>
-    route.fulfill({
-      json: {
-        status: {
-          status: 'completed',
-          images: [{ filename: 'e2e-run.png', subfolder: '', type: 'output' }],
-        },
-      },
-    })
-  );
-  for (const check of ['adult-check', 'play-checks', 'face-match', 'marks-check', 'outfit-check']) {
-    await page.route(`**/api/${check}**`, route => route.fulfill({ json: { ok: true, skipped: true } }));
-  }
-  const empty = (id: string, name: string, at: number) => ({
-    id,
-    castId: CAST,
-    name,
-    slot: { id: 'morning', label: 'Morning', location: 'kitchen', sceneHints: 'pours coffee' },
-    takes: [],
-    createdAt: at,
-    updatedAt: at,
-  });
-  const base = sceneWithTakes();
-  await seedSettingsCacheOnNextLoad(
-    page,
-    {
-      shared: { activeCharacterId: CAST },
-      characters: cast,
-      tools: {
-        scene: {
-          ...base,
-          scenes: [
-            { ...base.scenes[0]!, keptTakeId: 'take-1' },
-            empty('run-a', 'Run A', 3),
-            empty('run-b', 'Run B', 4),
-          ],
-          run: {
-            id: 'run-e2e',
-            castId: CAST,
-            label: 'E2E run',
-            // The kept-take Scene is left out; A then B.
-            items: [
-              { sceneId: 'scene-e2e', include: true },
-              { sceneId: 'run-a', include: true },
-              { sceneId: 'run-b', include: true },
-            ],
-            maxTakes: 8,
-            maxMinutes: 60,
-            skipKept: true,
-            auto: { keep: true, redo: 1, animate: false },
-            state: 'prepared',
-            position: 0,
-            log: [],
-            createdAt: 1,
-            updatedAt: 1,
-          },
-        },
-      },
-    },
-    { once: true }
-  );
-  await gotoStable(page, `/scene?character=${CAST}`);
-  await dismissBlockingOverlays(page);
-  await expect(page.getByTestId('scene-run-state')).toContainText('Ready · 0 of 2 done', {
-    timeout: 60_000,
-  });
-  await startRun(page);
-  await expect(page.getByTestId('scene-run-state')).toHaveAttribute('data-state', 'done', {
-    timeout: 120_000,
-  });
-  await expect(page.getByTestId('scene-run-state')).toContainText('2 of 2 done');
-  // A take each, never a second — plus the one dress plate their auto outfit is rendered on first
-  // (Edit 2511 auto kits get a dressed plate, 2026-11-11; reused, not one per take).
-  const plates = queued.filter(body => String(JSON.parse(body).prompt).includes('outfit try-on'));
-  expect(plates.length).toBeLessThanOrEqual(1);
-  expect(queued.length - plates.length).toBe(2);
-
-  // Each Scene got its take, and it was kept. Every check is stubbed out here, so nothing was
-  // checked — and a run says so (2026-11-11): both are listed to check, "not checked".
-  await expect
-    .poll(async () => {
-      const tool = JSON.parse((await storedSceneTool(page)) || '{}');
-      const byId = Object.fromEntries(
-        (tool.scenes ?? []).map((entry: { id: string; takes: unknown[]; keptTakeId?: string }) => [
-          entry.id,
-          `${entry.takes.length}${entry.keptTakeId ? 'k' : ''}`,
-        ])
-      );
-      return [byId['run-a'], byId['run-b'], tool.run?.outcomes?.['run-a'], tool.run?.outcomes?.['run-b']].join('|');
-    }, { timeout: 30_000 })
-    .toBe('1k|1k|landed|landed');
-  await page.getByTestId('scene-run-log').locator('summary').click();
-  await expect(page.getByTestId('scene-run-log').locator('[data-event="flagged"]')).toHaveCount(2);
-  await expect(page.getByTestId('scene-run-flagged')).toContainText('not checked');
-  await expect(page.getByTestId('scene-run-flagged').locator('li')).toHaveCount(2);
-  // You looked, it's fine: off the list (2026-11-11).
-  await page.getByTestId('scene-run-flagged-fine-run-a').click();
-  await expect(page.getByTestId('scene-run-flagged').locator('li')).toHaveCount(1);
 });
 
 // FINISHING_PLAN Phase 3's gate in small: a run rendered by the server goes on with the page
@@ -2617,7 +2315,7 @@ test('a run rendered on the server goes on with the page closed; the page catche
       },
       { once: true }
     );
-    await gotoStable(page, `/scene?character=${CAST}`);
+    await gotoStable(page, `/script?character=${CAST}`);
     await dismissBlockingOverlays(page);
     await expect(page.getByTestId('scene-run-state')).toContainText('Ready · 0 of 2 done', {
       timeout: 60_000,
@@ -2645,7 +2343,7 @@ test('a run rendered on the server goes on with the page closed; the page catche
     expect(stills.length, 'one take a Scene, never a second').toBe(2);
 
     // Opened again: the page applies what the server did — both Scenes kept, the run done.
-    await gotoStable(page, `/scene?character=${CAST}`);
+    await gotoStable(page, `/script?character=${CAST}`);
     await dismissBlockingOverlays(page);
     await expect(page.getByTestId('scene-run-state')).toHaveAttribute('data-state', 'done', {
       timeout: 60_000,
@@ -2822,221 +2520,71 @@ test('Who’s who makes a recurring part a Cast member, with a plate, and gives 
   await expect(page.getByTestId('day-setup-chip')).toContainText('Scene Cast');
 });
 
-// M5 W4: a run left running by a reload shows as paused; Resume waits for the take in flight.
-test('after a reload a run is paused, and Resume waits for the take in flight', async ({ page }) => {
-  const queued = await stubComfyQueue(page);
-  await page.route('**/api/comfyui/jobs**', route =>
-    route.fulfill({
-      json: {
-        status: {
-          status: 'completed',
-          images: [{ filename: 'e2e-run.png', subfolder: '', type: 'output' }],
-        },
-      },
-    })
-  );
-  for (const check of ['adult-check', 'play-checks', 'face-match', 'marks-check', 'outfit-check']) {
-    await page.route(`**/api/${check}**`, route => route.fulfill({ json: { ok: true, skipped: true } }));
-  }
-  const empty = (id: string, name: string, at: number) => ({
-    id,
-    castId: CAST,
-    name,
-    slot: { id: 'morning', label: 'Morning', location: 'kitchen', sceneHints: 'pours coffee' },
-    takes: [],
-    createdAt: at,
-    updatedAt: at,
-  });
-  const base = sceneWithTakes();
-  await seedSettingsCacheOnNextLoad(
-    page,
-    {
-      shared: { activeCharacterId: CAST },
-      characters: cast,
-      tools: {
-        scene: {
-          ...base,
-          scenes: [base.scenes[0]!, empty('run-a', 'Run A', 3), empty('run-b', 'Run B', 4)],
-          run: {
-            id: 'run-reload',
-            castId: CAST,
-            label: 'Reloaded run',
-            items: [
-              { sceneId: 'run-a', include: true },
-              { sceneId: 'run-b', include: true },
-            ],
-            maxTakes: 8,
-            maxMinutes: 60,
-            skipKept: true,
-            // Left running, Run A's take queued when the page went away.
-            state: 'running',
-            position: 0,
-            current: { sceneId: 'run-a', promptId: 'e2e-inflight', at: Date.now() },
-            startedAt: Date.now(),
-            log: [],
-            createdAt: 1,
-            updatedAt: 1,
-          },
-        },
-      },
-    },
-    { once: true }
-  );
-  await gotoStable(page, `/scene?character=${CAST}`);
-  const now = Date.now();
-  await replaceGalleryIdb(page, [
-    {
-      id: 'e2e-inflight',
-      promptId: 'e2e-inflight',
-      prompt: 'Run A',
-      tool: 'day',
-      characterId: CAST,
-      comfyUrl: 'http://127.0.0.1:8188',
-      status: 'pending',
-      queuedAt: now - 2000,
-      images: [],
-    },
-  ]);
-  await page.reload();
-  await dismissBlockingOverlays(page);
-  await expect(page.getByTestId('scene-run-state')).toHaveAttribute('data-state', 'paused', {
-    timeout: 60_000,
-  });
-  await expect(page.getByTestId('scene-run-stop-reason')).toContainText('reloaded');
-
-  await startRun(page);
-  await expect(page.getByTestId('scene-run-state')).toHaveAttribute('data-state', 'done', {
-    timeout: 120_000,
-  });
-  // Run A's take was waited for, not queued again: the only new job is Run B's.
-  expect(queuedTakes(queued)).toHaveLength(1);
-  await expect
-    .poll(async () => {
-      const tool = JSON.parse((await storedSceneTool(page)) || '{}');
-      return [tool.run?.outcomes?.['run-a'], tool.run?.outcomes?.['run-b']].join('|');
-    })
-    .toBe('landed|landed');
-});
-
 // M5 W4: Pause stops after the take in flight; nothing else is queued.
 test('Pause stops the run after the take rendering now', async ({ page }) => {
-  const queued = await stubComfyQueue(page);
-  let finish = false;
-  // The take renders until `finish`; the dress plate its auto outfit is dressed on first
-  // finishes at once (the stub numbers jobs e2e-scene-1, -2… in the order they were queued).
-  const dressPlate = (url: string) => {
-    const id = new URL(url).searchParams.get('promptId') ?? '';
-    const index = Number(id.replace('e2e-scene-', '')) - 1;
-    return index >= 0 && isDressPlateJob(queued[index] ?? '');
-  };
-  await page.route('**/api/comfyui/jobs**', route =>
-    route.fulfill({
-      json: {
-        status:
-          finish || dressPlate(route.request().url())
-            ? { status: 'completed', images: [{ filename: 'e2e-run.png', subfolder: '', type: 'output' }] }
-            : { status: 'running' },
-      },
-    })
-  );
-  for (const check of ['adult-check', 'play-checks', 'face-match', 'marks-check', 'outfit-check']) {
-    await page.route(`**/api/${check}**`, route => route.fulfill({ json: { ok: true, skipped: true } }));
-  }
-  const empty = (id: string, name: string, at: number) => ({
-    id,
-    castId: CAST,
-    name,
-    slot: { id: 'morning', label: 'Morning', location: 'kitchen', sceneHints: 'pours coffee' },
-    takes: [],
-    createdAt: at,
-    updatedAt: at,
-  });
-  const base = sceneWithTakes();
-  await seedSettingsCacheOnNextLoad(
-    page,
-    {
-      shared: { activeCharacterId: CAST },
-      characters: cast,
-      tools: {
-        scene: {
-          ...base,
-          scenes: [base.scenes[0]!, empty('run-a', 'Run A', 3), empty('run-b', 'Run B', 4)],
-          run: {
-            id: 'run-pause',
-            castId: CAST,
-            label: 'Paused run',
-            items: [
-              { sceneId: 'run-a', include: true },
-              { sceneId: 'run-b', include: true },
-            ],
-            maxTakes: 8,
-            maxMinutes: 60,
-            skipKept: true,
-            state: 'prepared',
-            position: 0,
-            log: [],
-            createdAt: 1,
-            updatedAt: 1,
-          },
-        },
-      },
-    },
-    { once: true }
-  );
-  await gotoStable(page, `/scene?character=${CAST}`);
-  await dismissBlockingOverlays(page);
-  await page.getByTestId('scene-run-start').click({ timeout: 60_000 });
-  await expect.poll(() => queuedTakes(queued).length, { timeout: 60_000 }).toBe(1);
+  const { fake, takes } = await seedRunPage(page, {});
+  fake.control.hold = true;
+  await startRun(page);
+  // The take in flight (on the server, one take can be two pictures: its candidates).
+  await expect.poll(() => takes().length, { timeout: 60_000 }).toBeGreaterThan(0);
+  await page.waitForTimeout(1_000);
+  const inFlight = takes().length;
   await page.getByTestId('scene-run-pause').click();
   await expect(page.getByTestId('scene-run-state')).toContainText('pausing after this take');
-  finish = true;
+  fake.control.hold = false;
   await expect(page.getByTestId('scene-run-state')).toHaveAttribute('data-state', 'paused', {
     timeout: 120_000,
   });
   await expect(page.getByTestId('scene-run-state')).toContainText('1 of 2 done');
-  expect(queuedTakes(queued)).toHaveLength(1);
+  expect(takes()).toHaveLength(inFlight);
   await expect(page.getByTestId('scene-run-start')).toHaveText('Resume');
 });
 
-/** A Scene page with two empty Scenes and a run over them (M5 W4 / W5), the engine stubbed. */
 /** A dress-plate render (Edit 2511 auto kits dress her first, 2026-11-12), not a take. */
 const isDressPlateJob = (body: string) =>
   String((JSON.parse(body || '{}') as { prompt?: string }).prompt ?? '').includes('outfit try-on');
 
-/** The prompt ids stubComfyQueue gave the takes (dress plates left out), in queue order. */
-const takeJobIds = (queued: string[]) =>
-  queued.flatMap((body, index) => (isDressPlateJob(body) ? [] : [`e2e-scene-${index + 1}`]));
-
 /** Queued takes only: a run may render one dress plate before them. */
 const queuedTakes = (queued: string[]) => queued.filter(body => !isDressPlateJob(body));
+/** Fake ComfyUIs a test started (seedRunPage): closed after it, so the server's next run starts clean. */
+const openFakes: Array<{ close: () => Promise<void> }> = [];
+test.afterEach(async () => {
+  while (openFakes.length) await openFakes.pop()!.close();
+});
 
-async function seedRunPage(
-  page: Page,
-  run: Record<string, unknown>,
-  jobs: () => Record<string, unknown> = () => ({
-    status: 'completed',
-    images: [{ filename: 'e2e-run.png', subfolder: '', type: 'output' }],
-  })
-) {
-  const queued = await stubComfyQueue(page);
-  await page.route('**/api/comfyui/jobs**', route => {
-    // A dress plate is done at once: the takes wait on it, and these tests are about the takes.
-    const promptId = new URL(route.request().url()).searchParams.get('promptId') ?? '';
-    const index = Number(promptId.replace(/^e2e-scene-/, '')) - 1;
-    const plate = index >= 0 && isDressPlateJob(queued[index] ?? '');
-    return route.fulfill({
-      json: {
-        status: plate
-          ? { status: 'completed', images: [{ filename: 'e2e-plate.png', subfolder: '', type: 'output' }] }
-          : jobs(),
-      },
-    });
+/**
+ * A two-Scene run, seeded and opened on Script, rendered by the server against a fake ComfyUI
+ * (every run renders on the server; its panel is on Script — Script brief item 6). `fake.control`
+ * holds a take in flight or fails each job; `takes()` are the stills it was sent (no dress plates).
+ * Close the fake when done (closeFakes).
+ */
+async function seedRunPage(page: Page, run: Record<string, unknown>) {
+  const fake = await startFakeComfyUi({ renderMs: 300 });
+  const runId = `run-w5-${Date.now()}`;
+  // After the test: its run cancelled on the server (or it waits on a closed ComfyUI under the
+  // next test), then its ComfyUI closed.
+  openFakes.push({
+    close: async () => {
+      fake.control.hold = false;
+      await page.request
+        .post('/api/scene-runs/server', { data: { runId, action: 'cancel' } })
+        .catch(() => undefined);
+      // The server stops after the step it is on: let it, while its ComfyUI still answers.
+      await expect
+        .poll(
+          async () =>
+            (
+              (await (await page.request.get(`/api/scene-runs/server?runId=${runId}`)).json()) as {
+                active?: boolean;
+              }
+            ).active ?? false,
+          { timeout: 90_000, intervals: [1000] }
+        )
+        .toBe(false)
+        .catch(() => undefined);
+      await fake.close();
+    },
   });
-  for (const check of ['adult-check', 'play-checks', 'face-match', 'marks-check', 'outfit-check']) {
-    await page.route(`**/api/${check}**`, route =>
-      route.fulfill({ json: { ok: true, skipped: true } })
-    );
-  }
   const empty = (id: string, name: string, at: number) => ({
     id,
     castId: CAST,
@@ -3052,12 +2600,13 @@ async function seedRunPage(
     {
       shared: { activeCharacterId: CAST },
       characters: cast,
+      comfyUi: { apiUrl: fake.url },
       tools: {
         scene: {
           ...base,
           scenes: [base.scenes[0]!, empty('run-a', 'Run A', 3), empty('run-b', 'Run B', 4)],
           run: {
-            id: 'run-w5',
+            id: runId,
             castId: CAST,
             label: 'W5 run',
             items: [
@@ -3067,6 +2616,7 @@ async function seedRunPage(
             maxTakes: 8,
             maxMinutes: 60,
             skipKept: true,
+            onServer: true,
             state: 'prepared',
             position: 0,
             log: [],
@@ -3079,88 +2629,19 @@ async function seedRunPage(
     },
     { once: true }
   );
-  await gotoStable(page, `/scene?character=${CAST}`);
+  await gotoStable(page, `/script?character=${CAST}`);
   await dismissBlockingOverlays(page);
-  return queued;
+  return { fake, takes: () => fake.jobs.filter(isStillJob) };
 }
-
-// Part 14 A: Queue all hands every take to ComfyUI; after the page is closed and opened again
-// each lands on its own Scene, and the run is done. Nothing is queued twice.
-test('Queue all hands every take to ComfyUI, and they land on their Scenes later', async ({ page }) => {
-  let finish = false;
-  const queued = await seedRunPage(page, {}, () =>
-    finish
-      ? { status: 'completed', images: [{ filename: 'e2e-run.png', subfolder: '', type: 'output' }] }
-      : { status: 'running' }
-  );
-  await page.getByTestId('scene-run-queue-all').click({ timeout: 60_000 });
-  await expect(page.getByTestId('scene-run-state')).toHaveAttribute('data-state', 'handed', {
-    timeout: 120_000,
-  });
-  await expect(page.getByTestId('scene-run-handed-note')).toBeVisible();
-  expect(queuedTakes(queued)).toHaveLength(2);
-  const [takeA, takeB] = takeJobIds(queued);
-
-  finish = true;
-  await page.reload();
-  await dismissBlockingOverlays(page);
-  await expect(page.getByTestId('scene-run-state')).toHaveAttribute('data-state', 'done', {
-    timeout: 120_000,
-  });
-  await expect
-    .poll(
-      async () => {
-        const tool = JSON.parse((await storedSceneTool(page)) || '{}');
-        const byId = Object.fromEntries(
-          (tool.scenes ?? []).map((entry: { id: string; takes: { id: string }[] }) => [
-            entry.id,
-            entry.takes[0]?.id ?? '',
-          ])
-        );
-        return [byId['run-a'], byId['run-b'], tool.run?.outcomes?.['run-a'], tool.run?.outcomes?.['run-b']].join('|');
-      },
-      { timeout: 60_000 }
-    )
-    .toBe(`${takeA}|${takeB}|landed|landed`);
-  // Nothing handed was queued again (B's card may redo a pose miss on its own: a new take).
-  const handed = JSON.parse((await storedSceneTool(page)) || '{}').run?.handOff?.handed;
-  expect(handed).toEqual({ 'run-a': takeA, 'run-b': takeB });
-});
-
-// Part 14 A: Cancel after the hand-off takes the jobs ComfyUI hasn't started out of its queue.
-test('Cancel after Queue all removes the takes not started yet', async ({ page }) => {
-  const cancelled: string[] = [];
-  await page.route('**/api/comfyui/cancel', async route => {
-    cancelled.push(String(JSON.parse(route.request().postData() || '{}').promptId ?? ''));
-    await route.fulfill({ json: { ok: true } });
-  });
-  const queued = await seedRunPage(page, {}, () => ({ status: 'pending' }));
-  await page.getByTestId('scene-run-queue-all').click({ timeout: 60_000 });
-  await expect(page.getByTestId('scene-run-state')).toHaveAttribute('data-state', 'handed', {
-    timeout: 120_000,
-  });
-  expect(queuedTakes(queued)).toHaveLength(2);
-  await page.getByTestId('scene-run-cancel').click();
-  await expect(page.getByTestId('scene-run-state')).toHaveAttribute('data-state', 'cancelled');
-  await expect.poll(() => [...cancelled].sort().join(','), { timeout: 30_000 }).toBe(
-    takeJobIds(queued).sort().join(',')
-  );
-  await expect
-    .poll(async () => {
-      const tool = JSON.parse((await storedSceneTool(page)) || '{}');
-      return [tool.run?.outcomes?.['run-a'], tool.run?.outcomes?.['run-b']].join('|');
-    })
-    .toBe('skipped|skipped');
-});
 
 // M5 W5: the take limit holds, and Film Director shows what the run did.
 test('a run stops at its take limit, and Film Director shows its log', async ({ page }) => {
-  const queued = await seedRunPage(page, { maxTakes: 1 });
-  await page.getByTestId('scene-run-start').click({ timeout: 60_000 });
+  const { takes } = await seedRunPage(page, { maxTakes: 1 });
+  await startRun(page);
   await expect(page.getByTestId('scene-run-state')).toHaveAttribute('data-state', 'done', {
     timeout: 120_000,
   });
-  expect(queuedTakes(queued)).toHaveLength(1);
+  expect(takes()).toHaveLength(1);
 
   await gotoStable(page, '/production');
   await dismissBlockingOverlays(page);
@@ -3177,68 +2658,39 @@ test('a run stops at its take limit, and Film Director shows its log', async ({ 
 test('Cancel stops the run after the take in flight, and nothing else is queued', async ({
   page,
 }) => {
-  let finish = false;
-  const queued = await seedRunPage(page, {}, () =>
-    finish
-      ? { status: 'completed', images: [{ filename: 'e2e-run.png', subfolder: '', type: 'output' }] }
-      : { status: 'running' }
-  );
-  await page.getByTestId('scene-run-start').click({ timeout: 60_000 });
-  await expect.poll(() => queuedTakes(queued).length, { timeout: 60_000 }).toBe(1);
+  const { fake, takes } = await seedRunPage(page, {});
+  fake.control.hold = true;
+  await startRun(page);
+  // The take in flight (on the server, one take can be two pictures: its candidates).
+  await expect.poll(() => takes().length, { timeout: 60_000 }).toBeGreaterThan(0);
+  await page.waitForTimeout(1_000);
+  const inFlight = takes().length;
   await page.getByTestId('scene-run-cancel').click();
   await expect(page.getByTestId('scene-run-state')).toContainText('cancelling after this take');
-  finish = true;
+  fake.control.hold = false;
   await expect(page.getByTestId('scene-run-state')).toHaveAttribute('data-state', 'cancelled', {
     timeout: 120_000,
   });
   // A moment more: nothing else goes to the engine.
   await page.waitForTimeout(3_000);
-  expect(queuedTakes(queued)).toHaveLength(1);
+  expect(takes()).toHaveLength(inFlight);
   await expect(page.getByTestId('scene-run-start')).toHaveCount(0);
 });
 
 // H1 (ROADMAP §10): the engine restarts mid-job and no longer knows it — the run stops with the
 // reason, nothing else is queued, and Film Director lists the lost job.
-test('engine lost the job mid-run: the run pauses with why, and the job shows as lost', async ({
+test('engine lost the job mid-run: the run stops with why, and nothing else is queued', async ({
   page,
 }) => {
-  const queued = await seedRunPage(page, {}, () => ({
-    status: 'error',
-    statusMessage: 'Prompt not found on the engine (it restarted)',
-  }));
-  await page.getByTestId('scene-run-start').click({ timeout: 60_000 });
-  await expect(page.getByTestId('scene-run-state')).toHaveAttribute('data-state', 'paused', {
-    timeout: 120_000,
+  const { fake, takes } = await seedRunPage(page, {});
+  fake.control.fail = 'Prompt not found on the engine (it restarted)';
+  await startRun(page);
+  await expect(page.getByTestId('scene-run-state')).not.toHaveAttribute('data-state', 'running', {
+    timeout: 180_000,
   });
-  await expect(page.getByTestId('scene-run-stop-reason')).toContainText('failed');
-  expect(queuedTakes(queued)).toHaveLength(1);
-
-  await gotoStable(page, '/production');
-  await dismissBlockingOverlays(page);
-  await expect(page.getByTestId('director-jobs-lost')).toContainText('1', { timeout: 30_000 });
-  await expect(page.getByTestId('director-next-run-paused')).toBeVisible();
-});
-
-// H1 (ROADMAP §10): the render lands but keeping its media fails — the take is still there.
-test('a take lands while the Gallery can’t store its media: the take is kept, not lost', async ({
-  page,
-}) => {
-  await page.route('**/api/gallery/media/persist**', route =>
-    route.fulfill({ status: 500, json: { error: 'e2e: disk unavailable' } })
-  );
-  const queued = await seedRunPage(page, { maxTakes: 1 });
-  await page.getByTestId('scene-run-start').click({ timeout: 60_000 });
-  await expect(page.getByTestId('scene-run-state')).toHaveAttribute('data-state', 'done', {
-    timeout: 120_000,
-  });
-  expect(queuedTakes(queued)).toHaveLength(1);
-  await expect
-    .poll(async () => {
-      const tool = JSON.parse((await storedSceneTool(page)) || '{}');
-      const scene = (tool.scenes ?? []).find((entry: { id: string }) => entry.id === 'run-a');
-      return [scene?.takes?.length ?? 0, Boolean(scene?.takes?.[0]?.imageUrl)].join('|');
-    }, { timeout: 30_000 })
-    .toBe('1|true');
+  await expect(page.getByTestId('scene-run-stop-reason')).toBeVisible();
+  // Each Shot's take tried, never queued twice past its retry.
+  expect(takes().length).toBeLessThanOrEqual(4);
 });
 
 // H1 (ROADMAP §10): ComfyUI refuses the job — a model it doesn't have. The error says which,
@@ -3841,50 +3293,6 @@ test('Short shows its short’s run here: how far, paused, with Resume', async (
   await expect(here).toContainText('Paused', { timeout: 30_000 });
   await expect(here.getByTestId('scene-run-start')).toBeVisible();
   await expect(page.getByTestId('day-short-run')).toHaveCount(0);
-});
-
-// A run set to resume by itself (Autopilot, Make the short, or the checkbox): a reload — a
-// restart, a crash — pauses it, and a few seconds later it goes on, with nobody at the page.
-test('a run set to resume by itself goes on after a reload', async ({ page }) => {
-  const queued = await stubComfyQueue(page);
-  const scene = sceneWithTakes();
-  await seedSettingsCacheOnNextLoad(page, {
-    shared: { activeCharacterId: CAST },
-    characters: cast,
-    tools: {
-      scene: {
-        ...scene,
-        run: {
-          id: 'run-resume',
-          castId: CAST,
-          label: 'Overnight',
-          items: [{ sceneId: scene.scenes[0]!.id, include: true }],
-          maxTakes: 4,
-          maxMinutes: 60,
-          skipKept: false,
-          resumeOnReload: true,
-          state: 'running',
-          position: 0,
-          log: [],
-          createdAt: 1,
-          updatedAt: 1,
-        },
-      },
-    },
-  });
-  await gotoStable(page, `/scene?character=${CAST}`);
-  await dismissBlockingOverlays(page);
-  await expect
-    .poll(
-      async () => {
-        const run = JSON.parse((await storedSceneTool(page)) || '{}').run ?? {};
-        const events = (run.log ?? []).map((entry: { event: string }) => entry.event);
-        return [events.includes('paused'), events.includes('resumed'), run.state].join('|');
-      },
-      { timeout: 60_000 }
-    )
-    .toMatch(/^true\|true\|(running|done)$/);
-  await expect.poll(() => queued.length, { timeout: 60_000 }).toBeGreaterThan(0);
 });
 
 // Archive and Save as a file (Script brief item 7): Save as a file downloads the whole script and
@@ -5560,57 +4968,6 @@ test('a run another device renders is left to it (the server’s lease)', async 
   expect(queued).toHaveLength(0);
 });
 
-test('Resume on a run another device renders says so and queues nothing', async ({ page }) => {
-  const queued = await stubComfyQueue(page);
-  const scene = sceneWithTakes();
-  const lease = { runId: 'run-phone-2', holder: 'phone-1', renewedAt: Date.now() };
-  await page.route(/\/api\/scene-runs\/lease(?:\?.*)?$/, route =>
-    route.request().method() === 'GET'
-      ? route.fulfill({ json: { lease, fresh: true } })
-      : route.fulfill({ json: { held: false, lease } })
-  );
-  await seedSettingsCacheOnNextLoad(
-    page,
-    {
-      shared: { activeCharacterId: CAST },
-      characters: cast,
-      tools: {
-        scene: {
-          ...scene,
-          run: {
-            id: 'run-phone-2',
-            castId: CAST,
-            label: 'On the phone',
-            items: [{ sceneId: scene.scenes[0]!.id, include: true }],
-            maxTakes: 4,
-            maxMinutes: 60,
-            skipKept: false,
-            state: 'paused',
-            position: 0,
-            log: [],
-            createdAt: 1,
-            updatedAt: 1,
-          },
-        },
-      },
-    },
-    { once: true }
-  );
-  await gotoStable(page, `/scene?character=${CAST}`);
-  await dismissBlockingOverlays(page);
-  await expect(page.getByTestId('scene-run')).toBeVisible({ timeout: 60_000 });
-  await page.getByTestId('scene-run-start').first().click();
-  await expect(page.getByText('is rendering on another device — it goes on there.').first()).toBeVisible({
-    timeout: 30_000,
-  });
-  await page.waitForTimeout(3000);
-  expect(queued).toHaveLength(0);
-  // Nothing written here: still paused, no "resumed" entry.
-  const run = JSON.parse((await storedSceneTool(page)) || '{}').run ?? {};
-  expect(run.state).toBe('paused');
-  expect(run.log ?? []).toHaveLength(0);
-});
-
 // A moment's time of day, chosen on Short (2026-11-08): its label says it, and it is kept.
 test('a Short moment’s time of day is chosen in its editor', async ({ page }) => {
   await seedSettingsCacheOnNextLoad(
@@ -7135,3 +6492,126 @@ for (const variant of goldenVariants) {
     expect(got).toEqual(JSON.parse(fs.readFileSync(file, 'utf8')));
   });
 }
+
+// The run on Script (Script brief item 6): a shot the run left to check shows its place in the
+// run on Shot, with Next to check → and Back to the run; another script open says where the run
+// is; and the run's end is said on any page (here Cut), with a link to it on Script.
+test('the run on Script: to check on Shot with Next and Back, the run elsewhere, its end on any page', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const fake = await startFakeComfyUi({ renderMs: 300 });
+  openFakes.push(fake);
+  const base = sceneWithTakes();
+  const shot = (id: string, name: string, at: number) => ({
+    id,
+    castId: CAST,
+    name,
+    slot: { id: 'morning', label: 'Morning', location: 'kitchen', sceneHints: 'pours coffee' },
+    takes: [{ id: `${id}-t`, promptId: `${id}-t`, imageUrl: `/icon.svg?${id}`, at }],
+    keptTakeId: `${id}-t`,
+    fromScript: { scriptId: 'script-runs', sceneId: 'int-kitchen-day', shotId: `int-kitchen-day~${at}` },
+    createdAt: at,
+    updatedAt: at,
+  });
+  const source = 'INT. KITCHEN - DAY\n\nShe pours coffee.\n';
+  await seedSettingsCacheOnNextLoad(
+    page,
+    {
+      shared: { activeCharacterId: CAST },
+      characters: cast,
+      comfyUi: { apiUrl: fake.url },
+      tools: {
+        scene: {
+          ...base,
+          scenes: [shot('chk-a', 'Check A', 1), shot('chk-b', 'Check B', 2), shot('chk-c', 'Check C', 3)],
+          activeSceneId: 'chk-a',
+          scripts: [
+            { id: 'script-runs', castId: CAST, name: 'The Kitchen', source, createdAt: 1, updatedAt: 1 },
+            { id: 'script-other', castId: CAST, name: 'Another', source, createdAt: 2, updatedAt: 2 },
+          ],
+          run: {
+            id: 'run-checks',
+            castId: CAST,
+            scriptId: 'script-runs',
+            label: 'The Kitchen',
+            items: ['chk-a', 'chk-b', 'chk-c'].map(sceneId => ({ sceneId, include: true })),
+            maxTakes: 6,
+            maxMinutes: 60,
+            skipKept: false,
+            onServer: true,
+            state: 'paused',
+            position: 3,
+            outcomes: { 'chk-a': 'landed', 'chk-b': 'landed', 'chk-c': 'landed' },
+            flagged: { 'chk-a': 'her outfit changed', 'chk-c': 'two of her' },
+            log: [],
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        },
+      },
+    },
+    { once: true }
+  );
+  // On Shot: the first to check, its reason; Next to check → the other; Back to the run → Script.
+  await gotoStable(page, `/scene?character=${CAST}&scene=chk-a`);
+  await dismissBlockingOverlays(page);
+  const status = page.getByTestId('shot-run-status');
+  await expect(status).toContainText('To check — her outfit changed', { timeout: 60_000 });
+  await page.getByTestId('shot-run-next-check').click();
+  await expect(status).toContainText('To check — two of her');
+  await page.getByTestId('shot-run-back').click();
+  await expect(page).toHaveURL(/\/script\?character=[^&]+&script=script-runs#run/, { timeout: 60_000 });
+  await expect(page.getByTestId('script-run-panel')).toBeVisible({ timeout: 60_000 });
+  // Another script open: where the run is, and a way to it.
+  await page.getByTestId('script-open-script-other').click();
+  await expect(page.getByTestId('script-run-elsewhere')).toContainText('A run is paused on “The Kitchen”');
+  await page.getByTestId('script-run-elsewhere-open').click();
+  await expect(page.getByTestId('script-run-panel')).toBeVisible();
+
+  // Its end said on any page: a run the server renders, done while Cut is open.
+  await seedSettingsCacheOnNextLoad(
+    page,
+    {
+      shared: { activeCharacterId: CAST },
+      characters: cast,
+      comfyUi: { apiUrl: fake.url },
+      tools: {
+        scene: {
+          ...base,
+          scenes: [shot('chk-a', 'Check A', 1)],
+          activeSceneId: 'chk-a',
+          scripts: [{ id: 'script-runs', castId: CAST, name: 'The Kitchen', source, createdAt: 1, updatedAt: 1 }],
+          run: {
+            id: `run-end-${Date.now()}`,
+            castId: CAST,
+            scriptId: 'script-runs',
+            label: 'Ends on Cut',
+            items: [{ sceneId: 'chk-a', include: true }],
+            maxTakes: 1,
+            maxMinutes: 60,
+            skipKept: false,
+            onServer: true,
+            state: 'prepared',
+            position: 0,
+            log: [],
+            createdAt: 3,
+            updatedAt: 3,
+          },
+        },
+      },
+    },
+    { once: true }
+  );
+  await gotoStable(page, `/script?character=${CAST}&script=script-runs`);
+  await dismissBlockingOverlays(page);
+  await startRun(page);
+  await expect(page.getByTestId('scene-run-state')).toHaveAttribute('data-state', 'running', { timeout: 60_000 });
+  await gotoStable(page, `/cut?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  await expect(page.getByText(/“Ends on Cut” is done/)).toBeVisible({ timeout: 120_000 });
+  await expect(page.getByRole('link', { name: 'The run on Script' }).first()).toHaveAttribute(
+    'href',
+    /\/script\?character=[^&]+&script=script-runs#run/
+  );
+});

@@ -1066,6 +1066,53 @@ describe('animating kept takes on a server run (Short’s Animate the ticked mom
       globalThis.fetch = original;
     }
   });
+
+  it('Animate the previews on the server: each preview animated at Draft, filed on it, never kept', async () => {
+    const original = globalThis.fetch;
+    const previewOf = (id: string) => ({
+      takes: [{ id: `${id}-p`, promptId: `${id}-p`, imageUrl: `/${id}.png`, at: 1, tier: 'preview' }],
+    });
+    const { bundle, deps, queued } = await harness(tool => {
+      Object.assign(tool.scenes[0]!, previewOf('s1'));
+      Object.assign(tool.scenes[1]!, previewOf('s2'));
+      tool.run.auto = { keep: false, redo: 0, animate: false };
+      Object.assign(tool.run, { animatePreviews: true, onServer: true });
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      const asked: Array<{ sceneId: string; draft: unknown; card: unknown }> = [];
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => undefined,
+        jobStatus: async (promptId: string) => ({
+          promptId,
+          status: 'completed' as const,
+          comfyUrl: COMFY,
+          images: [{ filename: `${promptId}.mp4`, subfolder: '', type: 'output' }],
+        }),
+        animate: async ({ sceneId, options, state: now }: { sceneId: string; options?: Record<string, unknown>; state: { sceneTool: { stills?: Array<{ promptId?: string }> } } }) => {
+          asked.push({ sceneId, draft: options?.draft, card: now.sceneTool.stills?.[0]?.promptId });
+          return { promptId: `clip-${sceneId}`, endPoseNote: '' };
+        },
+      } as never);
+      assert.equal(run?.state, 'done');
+      assert.deepEqual(asked, [
+        { sceneId: 's1', draft: true, card: 's1-p' },
+        { sceneId: 's2', draft: true, card: 's2-p' },
+      ]);
+      assert.equal(queued.length, 0, 'no still rendered');
+      for (const id of ['s1', 's2']) {
+        const scene = state.sceneTool.scenes!.find(entry => entry.id === id)!;
+        assert.match(scene.takes[0]!.clipUrl ?? '', new RegExp(`clip-${id}\\.mp4`));
+        assert.equal(scene.keptTakeId, undefined, 'a preview is never kept');
+        assert.equal(run?.outcomes?.[id], 'landed');
+      }
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
 });
 
 describe('a covered moment cut from its wide on a server run (Cover this moment)', () => {

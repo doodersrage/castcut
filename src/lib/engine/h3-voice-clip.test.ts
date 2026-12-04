@@ -568,11 +568,11 @@ describe('the voice sample’s own words are never said either (the flagship, 20
       talkingClip({
         videoVoiceSample: 'castcut-voice.wav',
         videoVoiceClip: 'clip.mp4',
-        videoVoiceClipWords: "Hi, I'm Slyne. This is what I sound like.",
+        videoVoiceClipWords: "Hi, I'm Oriel. This is what I sound like.",
       }).find(node => node.class_type === H3_REF_NODE)!.inputs.prompt
     );
     assert.match(prompt, /<Audio 1> is the voice-timbre reference/);
-    assert.doesNotMatch(prompt, /Slyne|what I sound like/);
+    assert.doesNotMatch(prompt, /Oriel|what I sound like/);
   });
 });
 

@@ -120,13 +120,13 @@ describe('a script shot at a table is drawn seated (2026-11-11 live run)', () =>
   it('sits for "across the table", not a lean for a spoon "against the mug"', () => {
     // 9 of the kitchen's 10 shots missed the pose: drawn leaning, rendered seated.
     assert.equal(
-      layoutOf('Slyne stirs her coffee, the spoon clinking against the mug. She stares across the table. Partner says: “You like art.”'),
+      layoutOf('Oriel stirs her coffee, the spoon clinking against the mug. She stares across the table. Partner says: “You like art.”'),
       'sit'
     );
-    assert.equal(layoutOf('Slyne sits at a table set for two, hands wrapped around a glass of red wine.'), 'sit');
+    assert.equal(layoutOf('Oriel sits at a table set for two, hands wrapped around a glass of red wine.'), 'sit');
     // 13 shots of an earlier run: drawn as a standing lean.
     assert.equal(
-      layoutOf('Slyne leans forward in her chair, coffee cup lifted mid-gesture — steam curling from its rim as she speaks.'),
+      layoutOf('Oriel leans forward in her chair, coffee cup lifted mid-gesture — steam curling from its rim as she speaks.'),
       'sit'
     );
   });

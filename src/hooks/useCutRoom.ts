@@ -10,10 +10,13 @@
 import { speakerKey } from '@/lib/day/script-cast';
 import {
   aliasedCutEdits,
+  CUT_SCRIPTS_MODEL,
+  cutCastChoice,
   cutKeyAliases,
+  cutSavedBeforeThisRelease,
+  cutLooseScenes,
   cutScriptShots,
   cutScriptsChoice,
-  looseScenes,
 } from '@/lib/film/cut-scripts';
 import type { FilmChapter, FilmRange } from '@/lib/video/film-finish';
 import { formatCutTimecode } from '@/lib/film/cut-preview';
@@ -47,6 +50,7 @@ import {
 import {
   applyCharacterRecord,
   getCharacter,
+  subscribeCharacters,
   loadCharacters,
   looksOf,
   type CharacterRecord,
@@ -300,6 +304,11 @@ function unprefixed(shots: KeyedShot[]): KeyedShot[] {
   return shots.map(shot => ({ ...shot, key: splitCutRoomKey(shot.key).key }));
 }
 
+/** A script's shot not made yet, playing its animatic card (cut-scripts.ts: `script:<shot>`). */
+export function isUnmadeCard(key: string): boolean {
+  return splitCutRoomKey(key).source === 'script';
+}
+
 export function useCutRoom() {
   const cut = useCachedSettings('cut', DEFAULT_CUT_TOOL_CACHE);
   const day = useCachedSettings('day', DEFAULT_DAY_TOOL_CACHE);
@@ -338,16 +347,39 @@ export function useCutRoom() {
   // A link for a Cast (Play's step chip: /cut?character=…) opens that Cast's film, as Day and
   // Scene do: it becomes the active Cast. Cut read only the active one, so the link showed
   // whichever Cast was active.
+  // On a browser that never opened Castcut the Cast arrives from the server after the page:
+  // the link waits for it (up to a minute) instead of quietly showing the active Cast.
   const linkedCast = useRef(false);
   const { updateShared } = cut;
+  // Read when the link applies: the server's settings can change the active Cast first.
+  const activeCastRef = useRef(shared.activeCharacterId);
+  useEffect(() => {
+    activeCastRef.current = shared.activeCharacterId;
+  }, [shared.activeCharacterId]);
   useEffect(() => {
     if (!mounted || linkedCast.current) return;
     linkedCast.current = true;
     const id = new URLSearchParams(window.location.search).get('character')?.trim();
-    if (!id || id === shared.activeCharacterId?.trim()) return;
-    const record = getCharacter(id);
-    if (record) updateShared(applyCharacterRecord(record));
-  }, [mounted, shared.activeCharacterId, updateShared]);
+    if (!id) return;
+    const apply = () => {
+      if (id === activeCastRef.current?.trim()) return true;
+      const record = getCharacter(id);
+      if (!record) return false;
+      updateShared(applyCharacterRecord(record));
+      return true;
+    };
+    if (apply()) return;
+    let stop = () => {};
+    const timer = window.setTimeout(() => stop(), 60_000);
+    const unsubscribe = subscribeCharacters(() => {
+      if (apply()) stop();
+    });
+    stop = () => {
+      unsubscribe();
+      window.clearTimeout(timer);
+    };
+    return () => stop();
+  }, [mounted, updateShared]);
 
   const sceneRun = useMemo(
     () => normalizeSceneRun(sceneTool.toolSettings.run),
@@ -377,8 +409,19 @@ export function useCutRoom() {
   const shortScriptId = dayShort?.castId === sceneCastId ? dayShort.scriptId : undefined;
   // What the cut plays (Scene brief item 4, cut-scripts.ts): scripts, each in its own order (a
   // short is one), and the loose shots — a shot belongs to one script or none, so it is in once.
+  // Kept per Cast (Cut's settings are shared). A Cast with none is a cut saved before this
+  // release: it plays what v4.4.0 played — the same shots, order, pins — until its scripts are
+  // changed (Docker data, 2026-12-03: a 59-shot cut had opened with one shot).
+  const castChoice = useMemo(
+    () => cutCastChoice({ stored: cut.toolSettings, castId: sceneCastId, scripts: storedScripts }),
+    [cut.toolSettings, sceneCastId, storedScripts]
+  );
+  // Only a cut an earlier release saved: a new one (or none yet) plays as scripts.
+  const legacy = castChoice === null && cutSavedBeforeThisRelease(cut.toolSettings);
+  // The picks a change starts from: the Cast's own, else what the cut's old settings read as.
   const choice = useMemo(
     () =>
+      castChoice ??
       cutScriptsChoice({
         stored: cut.toolSettings,
         castId: sceneCastId,
@@ -386,19 +429,39 @@ export function useCutRoom() {
         scripts: storedScripts,
         scenes: savedScenes,
       }),
-    [cut.toolSettings, savedScenes, sceneCastId, shortScriptId, storedScripts]
+    [castChoice, cut.toolSettings, savedScenes, sceneCastId, shortScriptId, storedScripts]
   );
   const pickedScripts = useMemo(
     () =>
-      choice.scripts.flatMap(id => {
-        const script = storedScripts.find(entry => entry.id === id);
-        return script ? [script] : [];
-      }),
-    [choice.scripts, storedScripts]
+      legacy
+        ? []
+        : choice.scripts.flatMap(id => {
+            const script = storedScripts.find(entry => entry.id === id);
+            return script ? [script] : [];
+          }),
+    [choice.scripts, legacy, storedScripts]
   );
+  // A cut from before: its Scenes script as v4.4.0 read it (this Cast's only).
+  const legacyScenesScriptId = cut.toolSettings.scenesScriptId?.trim() || '';
+  const legacyScenesScript = legacy
+    ? storedScripts.find(
+        script => script.id === legacyScenesScriptId && script.castId === sceneCastId
+      )
+    : undefined;
   // One script's cut (an episode, a short): scenes added from other scripts belong to it.
-  const scenesScriptId = pickedScripts.length === 1 ? pickedScripts[0]!.id : '';
-  const scenesScript = pickedScripts.length === 1 ? pickedScripts[0] : undefined;
+  const scenesScript = legacy
+    ? legacyScenesScript
+    : pickedScripts.length === 1
+      ? pickedScripts[0]
+      : undefined;
+  const scenesScriptId = scenesScript?.id ?? '';
+  // v4.4.0: a Short played by Short's source wasn't also played among the Scenes.
+  const legacyShortInByDay =
+    legacy &&
+    dayShort?.castId === sceneCastId &&
+    (!cut.toolSettings.sources || cut.toolSettings.sources.includes('day'))
+      ? dayShort.scriptId
+      : '';
   // Scenes added from other scripts (Step 5e): a short's scene in this script's cut.
   const scenesAddedAll = useMemo(
     () => normalizeCutAddedScenes(cut.toolSettings.scenesAdded),
@@ -409,6 +472,35 @@ export function useCutRoom() {
   const scenesAdded = useMemo(
     () => cutAddedScenesFor(scenesAddedAll, scenesScriptId || undefined),
     [scenesAddedAll, scenesScriptId]
+  );
+  // The loose shots (cut-scripts.ts cutLooseScenes): a kept shot never leaves a film unless it
+  // is taken out — made with no script, its script deleted, or dropped from its script's list.
+  // Scenes added to this script's cut from other scripts (Step 5e): played with it, not loose.
+  const addedSceneIds = useMemo(
+    () =>
+      new Set(
+        !legacy && scenesScript
+          ? cutAddedSceneList({
+              added: scenesAdded,
+              scenes: savedScenes,
+              scripts: storedScripts,
+              ownScriptId: scenesScript.id,
+            }).map(scene => scene.id)
+          : []
+      ),
+    [legacy, savedScenes, scenesAdded, scenesScript, storedScripts]
+  );
+  const looseList = useMemo(
+    () =>
+      legacy
+        ? []
+        : cutLooseScenes({
+            scenes: savedScenes,
+            castId: sceneCastId,
+            scripts: storedScripts,
+            choice: castChoice ?? { ...choice, picked: choice.scripts },
+          }).filter(scene => !addedSceneIds.has(scene.id)),
+    [addedSceneIds, castChoice, choice, legacy, savedScenes, sceneCastId, storedScripts]
   );
   // The Gallery as it is now: a clip's checks (where it cuts away, a line said twice, talking when
   // it should not) shape its shot, and they land after the page opens — read once at mount, the
@@ -440,29 +532,41 @@ export function useCutRoom() {
         entry.playChecks?.clipTalks ? [[entry.promptId, entry.playChecks.clipTalksAt] as const] : []
       )
     );
-    const shots = quietTalkingClips(
-      trimClipsAtTheirCuts(
-        sceneCutShots(
+    const added = scenesScript
+      ? cutAddedSceneList({
+          added: scenesAdded,
+          scenes: savedScenes,
+          scripts: storedScripts,
+          ownScriptId: scenesScript.id,
+        })
+      : [];
+    const listed = legacy
+      ? // As v4.4.0 listed them: its Scenes script in order, else every kept Scene, oldest first.
+        scenesScript
+        ? sceneCutShots(
+            [...scriptScenesInOrder(savedScenes, scenesScript), ...added],
+            sceneCastId,
+            3,
+            true
+          )
+        : sceneCutShots(
+            legacyShortInByDay
+              ? savedScenes.filter(scene => scene.fromScript?.scriptId !== legacyShortInByDay)
+              : savedScenes,
+            sceneCastId
+          )
+      : sceneCutShots(
           uniqueScenes([
             ...pickedScripts.flatMap(script => scriptScenesInOrder(savedScenes, script)),
-            ...(scenesScript
-              ? cutAddedSceneList({
-                  added: scenesAdded,
-                  scenes: savedScenes,
-                  scripts: storedScripts,
-                  ownScriptId: scenesScript.id,
-                })
-              : []),
-            ...(choice.loose
-              ? [...looseScenes(savedScenes, sceneCastId)].sort((a, b) => a.createdAt - b.createdAt)
-              : []),
+            ...added,
+            ...looseList,
           ]),
           sceneCastId,
           3,
           true
-        ),
-        id => cutAt.get(id)
-      ),
+        );
+    const shots = quietTalkingClips(
+      trimClipsAtTheirCuts(listed, id => cutAt.get(id)),
       id => ({ talks: talks.has(id), atSec: talks.get(id) })
     );
     if (!tightLinesOn) return shots;
@@ -493,7 +597,9 @@ export function useCutRoom() {
         )
       : tight;
   }, [
-    choice.loose,
+    legacy,
+    legacyShortInByDay,
+    looseList,
     pickedScripts,
     sceneBreaksOn,
     gallery,
@@ -545,12 +651,15 @@ export function useCutRoom() {
   // its made Scene's, Short's moment's as the Scene its still came from. Nothing stored changes.
   const keyAliases = useMemo(
     () =>
-      cutKeyAliases({
-        scripts: storedScripts.filter(script => script.castId === sceneCastId),
-        scenes: savedScenes,
-        ...(shortScriptId ? { board: { scriptId: shortScriptId, stills: dayStills } } : {}),
-      }),
-    [dayStills, savedScenes, sceneCastId, shortScriptId, storedScripts]
+      // A cut from before plays v4.4.0's keys, as its edits were stored.
+      legacy
+        ? new Map<string, string>()
+        : cutKeyAliases({
+            scripts: storedScripts.filter(script => script.castId === sceneCastId),
+            scenes: savedScenes,
+            ...(shortScriptId ? { board: { scriptId: shortScriptId, stills: dayStills } } : {}),
+          }),
+    [dayStills, legacy, savedScenes, sceneCastId, shortScriptId, storedScripts]
   );
   const aliased = useMemo(
     () =>
@@ -624,6 +733,7 @@ export function useCutRoom() {
   // (`scenes:<id>`), an unfinished one as its card (`script:<shot>`); then the loose shots.
   const scriptShots = useMemo(() => {
     const sceneOf = new Map(savedScenes.map(scene => [scene.id, scene]));
+    const loose = new Set(looseList.map(scene => scene.id));
     const usedCards = new Set<string>();
     const out: KeyedShot[] = [];
     const people = loadCharacters();
@@ -658,25 +768,27 @@ export function useCutRoom() {
       );
       const made = sceneShots.filter(shot => {
         const scene = sceneOf.get(shot.key);
+        // A loose shot (off its script's list, its script deleted) plays with the loose shots:
+        // each shot is in the cut once.
+        if (!scene || loose.has(scene.id)) return false;
         // One script's cut keeps the scenes added from others (after its own).
         return (
-          scene?.fromScript?.scriptId === script.id ||
-          (index === 0 && pickedScripts.length === 1 && scene?.fromScript?.scriptId)
+          scene.fromScript?.scriptId === script.id ||
+          (index === 0 && pickedScripts.length === 1 && addedSceneIds.has(scene.id))
         );
       });
       out.push(...cutScriptShots({ rows, made, cards }));
     });
-    if (choice.loose) {
-      const loose = new Set(looseScenes(savedScenes, sceneCastId).map(scene => scene.id));
-      out.push(
-        ...sceneShots
-          .filter(shot => loose.has(shot.key))
-          .map(shot => ({ ...shot, key: `scenes:${shot.key}` }))
-      );
-    }
+    // Then the loose shots, oldest first (cutLooseScenes).
+    out.push(
+      ...sceneShots
+        .filter(shot => loose.has(shot.key))
+        .map(shot => ({ ...shot, key: `scenes:${shot.key}` }))
+    );
     return out;
   }, [
-    choice.loose,
+    addedSceneIds,
+    looseList,
     pickedScripts,
     previewTakeShots,
     resolution,
@@ -685,24 +797,51 @@ export function useCutRoom() {
     sceneShots,
   ]);
   // Short's source is for a board with no short only: a short plays as its script.
+  // A cut from before: the Script animatic as v4.4.0 played it (its picked, else latest, script —
+  // made shots and unfinished ones' cards), only when that source is picked.
+  const legacyAnimatic = useMemo(() => {
+    if (!legacy || !animaticScript) return [];
+    return animaticShots({
+      rows: storyboard({
+        scenes: parseScript(animaticScript.source).scenes,
+        shots: animaticScript.shots,
+        made: savedScenes,
+      }),
+      keptBySceneId: new Map([
+        ...previewTakeShots,
+        ...sceneShots.map(shot => [shot.key, shot] as const),
+      ]),
+      card: text => renderTextCard({ text: text.text, sub: text.sub, resolution }),
+    });
+  }, [animaticScript, legacy, previewTakeShots, resolution, savedScenes, sceneShots]);
   const bySource = useMemo(() => {
+    if (legacy) {
+      // As v4.4.0: Short's board, Story, the Scenes and the animatic, each its own source.
+      return cutRoomSourceShots({
+        day: { slots, stills: dayStills },
+        story: beats,
+        scenes: sceneShots,
+        script: legacyAnimatic,
+      });
+    }
     const own = cutRoomSourceShots({
       day: shortScriptId ? null : { slots, stills: dayStills },
       story: beats,
     });
     return { ...own, scenes: scriptShots, script: [] };
-  }, [beats, dayStills, scriptShots, shortScriptId, slots]);
+  }, [beats, dayStills, legacy, legacyAnimatic, sceneShots, scriptShots, shortScriptId, slots]);
   // Picks as earlier releases stored them: the animatic, and Short on a board with a short,
-  // are its script now — Scripts and shots.
+  // are its script now — Scripts and shots (a cut from before: as v4.4.0 read them).
   const sources = useMemo(() => {
+    if (legacy) return activeCutSources(cut.toolSettings.sources, bySource);
     const picked = cut.toolSettings.sources?.map(source =>
       source === 'script' || (source === 'day' && shortScriptId) ? ('scenes' as CutSource) : source
     );
     return activeCutSources(picked ? [...new Set(picked)] : undefined, bySource);
-  }, [bySource, cut.toolSettings.sources, shortScriptId]);
+  }, [bySource, cut.toolSettings.sources, legacy, shortScriptId]);
   const extras = useMemo(() => aliased.extras ?? [], [aliased.extras]);
   // The script a Scenes-only cut is all from (its shots' sceneGroup is "scriptId|sceneId"): its
-  // title is the film's, not the Cast's name ("Slyne" opened The Spare Key, 2026-11-17).
+  // title is the film's, not the Cast's name ("Oriel" opened The Spare Key, 2026-11-17).
   const filmScriptName = useMemo(() => {
     if (scenesScript?.name?.trim()) return scenesScript.name.trim();
     if (sources.length !== 1 || sources[0] !== 'scenes') return undefined;
@@ -731,8 +870,9 @@ export function useCutRoom() {
       edits: options.shotEdits,
       isSourceGone: sourceKey => {
         const { source, key } = splitCutRoomKey(sourceKey);
-        // A planned shot gone from its script (an animatic card's pin): said, not silently lost.
-        if (source === 'script') return true;
+        // A planned shot gone from its script (an animatic card's pin): said, not silently lost
+        // (a cut from before plays the animatic as v4.4.0 did: not gone).
+        if (source === 'script') return !legacy;
         if (source !== 'scenes' || (picked && !picked.includes('scenes'))) return false;
         const scene = savedScenes.find(entry => entry.id === key);
         return !scene || (scene.castId === sceneCastId && !keptTakeOf(scene));
@@ -742,6 +882,7 @@ export function useCutRoom() {
     added,
     bySource,
     cut.toolSettings.sources,
+    legacy,
     options.shotEdits,
     savedScenes,
     sceneCastId,
@@ -765,27 +906,85 @@ export function useCutRoom() {
   useEffect(() => {
     cutSettingsRef.current = cut.toolSettings;
   }, [cut.toolSettings]);
+  const castScriptsRef = useRef({ castId: sceneCastId, choice, scripts: storedScripts });
+  useEffect(() => {
+    castScriptsRef.current = { castId: sceneCastId, choice, scripts: storedScripts };
+  }, [choice, sceneCastId, storedScripts]);
+  /** A script pick made before its Cast or its scripts were known (a link, as Cut opens). */
+  const pendingCastScripts = useRef<Pick<CutToolCache, 'scripts' | 'loose'> | null>(null);
   const updateCut = useCallback(
-    (patch: Partial<CutToolCache>) => {
+    (input: Partial<CutToolCache>) => {
       // Only a real change is an edit: arriving with ?from= rewrites the same sources, and a
       // visit must not look like the newest edit to another device's merge (H2).
       const current = cutSettingsRef.current;
-      const changes = (['options', 'extras', 'sources', 'scenesAdded'] as const).filter(
+      // Which scripts the cut plays is the open Cast's own (cut-scripts.ts cutCastChoice):
+      // `scripts: undefined` puts it back to playing as before this release.
+      let patch = input;
+      if ('scripts' in input || 'loose' in input) {
+        const { scripts, loose, ...rest } = input;
+        const { castId: active, choice: now, scripts: known } = castScriptsRef.current;
+        // A pick of scripts is their Cast's (the active one may not be switched yet).
+        const owner = scripts?.length
+          ? known.find(script => scripts.includes(script.id))?.castId
+          : undefined;
+        const castId = scripts?.length ? owner : active;
+        if (!castId) {
+          pendingCastScripts.current = {
+            ...('scripts' in input ? { scripts } : {}),
+            ...('loose' in input ? { loose } : {}),
+          };
+          patch = rest;
+        } else {
+          pendingCastScripts.current = null;
+          const own = { ...(current.castScripts ?? {}) };
+          if ('scripts' in input && scripts === undefined) delete own[castId];
+          else
+            own[castId] = {
+              scripts: scripts ?? now.scripts,
+              loose: loose ?? now.loose,
+            };
+          patch = { ...rest, castScripts: own };
+        }
+      }
+      const changes = (
+        ['options', 'extras', 'sources', 'scenesAdded', 'castScripts'] as const
+      ).filter(
         key =>
           key in patch &&
           JSON.stringify(patch[key] ?? null) !== JSON.stringify(current[key] ?? null)
       );
       if (!changes.length) {
-        const { options: _o, extras: _e, sources: _s, scenesAdded: _a, ...rest } = patch;
+        const {
+          options: _o,
+          extras: _e,
+          sources: _s,
+          scenesAdded: _a,
+          castScripts: _c,
+          ...rest
+        } = patch;
         if (Object.keys(rest).length) writeCutSettings(rest);
         return;
       }
       const stamp = cutEditStamp(editedAtRef.current);
       editedAtRef.current = stamp.editedAt;
-      writeCutSettings({ ...patch, ...stamp });
+      // A cut this release writes first is stamped: it never reads as one saved before.
+      const model = cutSavedBeforeThisRelease(current) ? {} : { scriptsModel: CUT_SCRIPTS_MODEL };
+      writeCutSettings({ ...patch, ...stamp, ...model });
     },
     [writeCutSettings]
   );
+  // A pick made too early lands once its Cast and its scripts are known.
+  useEffect(() => {
+    const pending = pendingCastScripts.current;
+    if (!pending || !sceneCastId) return;
+    if (
+      pending.scripts?.length &&
+      !storedScripts.some(script => pending.scripts!.includes(script.id))
+    )
+      return;
+    pendingCastScripts.current = null;
+    updateCut(pending);
+  }, [sceneCastId, storedScripts, updateCut]);
   // Undo / redo of the edit (options, shot list and added shots). Changes within a moment of each
   // other — typing a caption, a slider — are one step.
   type Snapshot = { options: FilmCutOptionsValue; extras: CutExtra[] };
@@ -1897,15 +2096,16 @@ export function useCutRoom() {
             name: name || `Version ${(cut.toolSettings.versions?.length ?? 0) + 1}`,
             savedAt: Date.now(),
             sources: cut.toolSettings.sources,
-            scripts: choice.scripts,
-            loose: choice.loose,
+            // A cut from before keeps none: reopened, it plays as before.
+            scripts: legacy ? undefined : choice.scripts,
+            loose: legacy ? undefined : choice.loose,
             extras: stateRef.current.extras,
             options,
           },
         ])
       );
     },
-    [choice.loose, choice.scripts, cut.toolSettings, pinEveryShot, updateCut]
+    [choice, cut.toolSettings, legacy, pinEveryShot, updateCut]
   );
   /**
    * Make a reel (cut-reel.ts): the full edit saved as "Full cut", then the edit turned into a
@@ -1973,8 +2173,8 @@ export function useCutRoom() {
         name: 'Full cut',
         savedAt: stamp,
         sources: cut.toolSettings.sources,
-        scripts: choice.scripts,
-        loose: choice.loose,
+        scripts: legacy ? undefined : choice.scripts,
+        loose: legacy ? undefined : choice.loose,
         extras: before.extras,
         options: before.options,
       };
@@ -1983,8 +2183,8 @@ export function useCutRoom() {
         name: trailer ? `Trailer · ${seconds} s` : `Reel · ${seconds} s`,
         savedAt: stamp + 1,
         sources: cut.toolSettings.sources,
-        scripts: choice.scripts,
-        loose: choice.loose,
+        scripts: legacy ? undefined : choice.scripts,
+        loose: legacy ? undefined : choice.loose,
         extras: before.extras,
         options,
       };
@@ -1994,7 +2194,7 @@ export function useCutRoom() {
         `Made a ${seconds} s ${trailer ? 'trailer' : 'reel'} from ${plan.keys.length} shots — the full cut is saved as a version.`
       );
     },
-    [choice.loose, choice.scripts, commitEdit, cut.toolSettings, pinEveryShot, shots, updateCut]
+    [choice, commitEdit, cut.toolSettings, legacy, pinEveryShot, shots, updateCut]
   );
   /** Open a version: it becomes the edit (undo goes back to what was there). */
   const openVersion = useCallback(
@@ -2009,15 +2209,14 @@ export function useCutRoom() {
         true,
         false
       );
-      // Its scripts as saved; a version from before kept none: read from the shots it holds.
+      // Its scripts as saved; a version from before kept none: it plays as it did then.
       updateCut({
         sources: version.sources,
-        ...(version.scripts
-          ? { scripts: version.scripts, loose: version.loose !== false }
-          : versionScripts(version, savedScenes, storedScripts, sceneCastId)),
+        scripts: version.scripts,
+        ...(version.scripts ? { loose: version.loose !== false } : {}),
       });
     },
-    [commitEdit, cut.toolSettings.versions, savedScenes, sceneCastId, storedScripts, updateCut]
+    [commitEdit, cut.toolSettings.versions, updateCut]
   );
   const deleteVersion = useCallback(
     async (id: string) => {
@@ -2699,6 +2898,12 @@ export function useCutRoom() {
 
   const renders = useCutRenders();
   const refreshRenders = renders.refresh;
+  /** Whether a render takes the animatic cards (cutNow). */
+  const cardsRendered = useCallback(
+    (over: FilmCutOptionsValue) =>
+      over.animaticCards === true || (legacy && sources.includes('script')),
+    [legacy, sources]
+  );
   const cutNow = useCallback(
     /** `part`: just that part of the film (monitor seconds) — a review copy, not kept. */
     async (
@@ -2716,7 +2921,7 @@ export function useCutRoom() {
         shots.filter(shot => shot.kind === 'clip').map(shot => shot.key)
       );
       const edits = cutOptions.shotEdits;
-      const picked = applyCutShotEdits(
+      const pickedAll = applyCutShotEdits(
         shots,
         excludeKeys.length > 0
           ? {
@@ -2730,8 +2935,17 @@ export function useCutRoom() {
             }
           : edits
       );
+      // A script's shots not made yet (their animatic cards) stay out of the film unless an
+      // animatic is asked for (a cut from before that picked the animatic plays it, as then).
+      const picked = cardsRendered(cutOptions)
+        ? pickedAll
+        : pickedAll.filter(shot => !isUnmadeCard(shot.key));
       if (picked.length === 0) {
-        setError('Every shot is left out — put one back in the shot list.');
+        setError(
+          pickedAll.length
+            ? 'Every shot in it is a card for a shot not made yet — make them, or turn on Render unmade shots as cards for an animatic.'
+            : 'Every shot is left out — put one back in the shot list.'
+        );
         return;
       }
       // The film keeps the media it is rendered with: a re-cut brings the same shots back.
@@ -3364,6 +3578,7 @@ export function useCutRoom() {
       shotBeatText,
       actions.sendComfyUi,
       beats,
+      cardsRendered,
       commitEdit,
       day.toolSettings,
       dayCast,
@@ -3861,7 +4076,7 @@ export function useCutRoom() {
       const next = scriptId ?? undefined;
       if (
         (next ?? '') === scenesScriptId &&
-        (next ? choice.scripts.length === 1 && !choice.loose : !cut.toolSettings.scripts)
+        (next ? choice.scripts.length === 1 && !choice.loose : legacy)
       )
         return;
       // Added scenes from before entries said which cut: the cut's script until now.
@@ -3884,6 +4099,10 @@ export function useCutRoom() {
     pickOnly,
     /** Scripts and loose shots (Scene brief item 4): what the cut plays, and the Cast's scripts. */
     cutChoice: choice,
+    /** A cut saved before this release: it plays as v4.4.0 did until its scripts are changed. */
+    cutLegacy: legacy,
+    /** Whether Cut film renders the unmade shots' cards (an animatic). */
+    cutCardsRendered: cardsRendered(options),
     castScripts: storedScripts.filter(script => script.castId === sceneCastId),
     toggleScript,
     toggleLoose,
@@ -3999,40 +4218,4 @@ export function useCutRoom() {
 function uniqueScenes<T extends { id: string }>(scenes: readonly T[]): T[] {
   const seen = new Set<string>();
   return scenes.filter(scene => (seen.has(scene.id) ? false : (seen.add(scene.id), true)));
-}
-
-/**
- * The scripts a version saved before scripts were stored plays (Scene brief item 4): those its
- * shots' Scenes come from, in the order they first appear; loose shots when it held any.
- */
-function versionScripts(
-  version: { options?: { shotEdits?: { order?: string[]; shots?: Record<string, unknown> } } },
-  scenes: ReadonlyArray<{ id: string; castId: string; fromScript?: { scriptId?: string } }>,
-  scripts: ReadonlyArray<{ id: string; castId: string; shots?: ReadonlyArray<{ id: string }> }>,
-  castId: string
-): { scripts?: string[]; loose?: boolean } {
-  const keys = [
-    ...(version.options?.shotEdits?.order ?? []),
-    ...Object.keys(version.options?.shotEdits?.shots ?? {}),
-  ];
-  const byId = new Map(scenes.map(scene => [scene.id, scene]));
-  const mine = scripts.filter(script => script.castId === castId);
-  const out: string[] = [];
-  let loose = false;
-  for (const key of keys) {
-    const { source, key: id } = splitCutRoomKey(key);
-    const bare = id.replace(/~\d+$/, '');
-    if (source === 'scenes') {
-      const scene = byId.get(bare);
-      const scriptId = scene?.fromScript?.scriptId;
-      if (scriptId) {
-        if (!out.includes(scriptId)) out.push(scriptId);
-      } else if (scene && scene.castId === castId) loose = true;
-    } else if (source === 'script') {
-      const shotId = bare.replace(/\./g, '~').replace(/@.*$/, '');
-      const script = mine.find(entry => entry.shots?.some(shot => shot.id === shotId));
-      if (script && !out.includes(script.id)) out.push(script.id);
-    }
-  }
-  return out.length || loose ? { scripts: out, loose } : {};
 }

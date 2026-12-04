@@ -96,6 +96,10 @@ export function pushSystemTrayMessage(input: {
     text,
     tone,
     href: input.href,
+    // A link's own words (no button): "The run on Script" rather than a failure guide's label.
+    ...(input.actionLabel?.trim() && !input.actionEvent?.trim() && input.href
+      ? { actionLabel: input.actionLabel.trim() }
+      : {}),
     ...(input.actionLabel?.trim() && input.actionEvent?.trim()
       ? { actionLabel: input.actionLabel.trim(), actionEvent: input.actionEvent.trim() }
       : {}),

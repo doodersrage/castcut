@@ -325,3 +325,16 @@ export function shotGradeMatrices(input: {
     )
   );
 }
+
+/**
+ * One piece of a long film (shots `start`–`end`; server-encode.ts long form), graded as the whole
+ * film: the reference, each scene's middle and `matchTo` come from every shot in the film, as the
+ * monitor has them — not from the piece's own shots, which moved the reference at every join.
+ */
+export function filmPieceGradeMatrices(
+  film: Parameters<typeof shotGradeMatrices>[0],
+  start: number,
+  end: number
+): number[][] {
+  return shotGradeMatrices(film).slice(start, end);
+}

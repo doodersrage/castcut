@@ -51,7 +51,13 @@ export async function shadowTakeDecisions(
     hasPlate: derived.look.hasPlate,
   });
   const inventory = needs
-    ? ((await fetchComfyObjectInfoPayload().catch(() => null))?.models ?? null)
+    ? ((
+        await fetchComfyObjectInfoPayload(
+          bundle.queue?.comfyUi.apiUrl?.trim()
+            ? { apiUrl: bundle.queue.comfyUi.apiUrl.trim() }
+            : undefined
+        ).catch(() => null)
+      )?.models ?? null)
     : null;
   const server = takeDecisionsFromBundle(bundle, report, {
     catalog,

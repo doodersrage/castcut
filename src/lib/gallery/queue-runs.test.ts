@@ -139,7 +139,7 @@ describe('groupGalleryFilmRuns', () => {
       entry('s6', { characterId: 'cast-a', queuedAt: at(62) }),
       entry('x', { queuedAt: at(1) }),
     ];
-    const runs = groupGalleryFilmRuns(entries, { nameFor: () => 'Loose Lana' });
+    const runs = groupGalleryFilmRuns(entries, { nameFor: () => 'Sunny Dara' });
     assert.deepEqual(
       runs.map(run => run.entries.map(e => e.id)),
       [
@@ -148,7 +148,7 @@ describe('groupGalleryFilmRuns', () => {
       ]
     );
     assert.equal(runs[0]?.kind, 'run');
-    assert.match(runs[0]!.label, /^Loose Lana · .+ · 3 stills · 1 clip$/);
+    assert.match(runs[0]!.label, /^Sunny Dara · .+ · 3 stills · 1 clip$/);
   });
 
   it('counts a Day clip as a clip by its file, though its tool is the page', () => {
@@ -164,7 +164,7 @@ describe('groupGalleryFilmRuns', () => {
           images: [{ filename: 'Castcut_00001_.mp4', subfolder: '', type: 'output' }],
         }),
       ],
-      { nameFor: () => 'Lana' }
+      { nameFor: () => 'Dara' }
     );
     assert.match(runs[0]!.label, / · 2 stills · 1 clip$/);
   });

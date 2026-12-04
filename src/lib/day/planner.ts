@@ -3403,7 +3403,7 @@ export function dayBeatOmitsGarmentPackshot(input: {
   ) {
     return true;
   }
-  // A script's two-shot ("Loose Lana and Rob, the two of them together. … lips locked"): no
+  // A script's two-shot ("Sunny Dara and Rob, the two of them together. … lips locked"): no
   // marker, no "partner" — kept in the outfit, Image 1 was the whole Cast plate and she stood in
   // its pose and underwear in front of him (live 2026-11-20, Castcut_13254).
   if (/\bthe two of them together\b/i.test(input.blurb ?? '')) {

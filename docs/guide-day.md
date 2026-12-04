@@ -115,12 +115,13 @@ silly / raunchy.
     without the redos. Untick a moment to leave it a still, then **Animate** makes the clips of the
     ticked ones on the server and Cut cuts the short again with them.
     The server renders it — its stills, their checks and their clips — so Short can be closed:
-    open it again to see how far it has got (its run's controls show under the cards), and when
-    it's done Cut cuts the short. Without server storage (no `PROMPT_DATA_DIR`) it renders here
-    instead, with Short open. Each kept take becomes its moment's still, and **Cut this short →**
+    open it again to see how far it has got (its run's controls show under the cards — the same
+    run, state and **Start** / **Pause** / **Cancel** as its panel on Script; **The whole run on
+    Script →** goes there), and when it's done Cut cuts the short. Without server storage (no
+    `PROMPT_DATA_DIR`) the run can't start, and Short says why. Each kept take becomes its moment's still, and **Cut this short →**
     opens Cut on its shots only, in its order. **Its next short →** writes the one after it — how
     it ended, as many scenes, the same mood — on Script's writer. It won't
-    start over a run already listed, going or paused on Shot: finish or cancel that one first.
+    start over a run already listed, going or paused: finish or cancel that one first (on Script).
 
 !!! tip "Cover a moment"
     A moment is one shot until you cover it. **Cover this moment** under a card plans it as two or

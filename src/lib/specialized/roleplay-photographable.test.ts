@@ -10,14 +10,14 @@ const chatCompletion = mock.fn(async (input: { messages: Array<{ content: string
 mock.module('../llm/client', { namedExports: { chatCompletion, isLlmEnabled: () => false } });
 
 const BIO = {
-  name: 'Gloovi',
+  name: 'Pemble',
   look: 'black strapless lace mini dress',
   personality: 'Quiet and watchful.',
   catchphrase: 'Steep first.',
 };
 const LLM = { llmEnabled: true, allowTemplateFallback: false };
 const STILL =
-  'Gloovi lifts a steaming kettle high in the cottage kitchen as violet drones spiral around her wrist, steam curling into a question mark above her head.';
+  'Pemble lifts a steaming kettle high in the cottage kitchen as violet drones spiral around her wrist, steam curling into a question mark above her head.';
 const SCENES = JSON.stringify({
   scenes: [
     { title: 'Kettle at dawn', blurb: 'She pours tea for the stranger', pose: { body: 'stand', people: 1 } },

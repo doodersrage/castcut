@@ -88,7 +88,7 @@ import {
   ToolLayout,
   ToolSection,
 } from '@/components/ui/ToolPageShell';
-import { useCutRoom } from '@/hooks/useCutRoom';
+import { isUnmadeCard, useCutRoom } from '@/hooks/useCutRoom';
 import { useCommandActions } from '@/hooks/useCommandActions';
 import { PLAY_COMMAND_ACTION_IDS } from '@/lib/play/command-actions';
 import {
@@ -285,17 +285,26 @@ export default function CutRoom() {
     }
   }, [mounted, pickAnimatic, pickOnly, setScenesScript, vm]);
   const kept = applyCutShotEdits(vm.shots, vm.options.shotEdits);
+  // A script's shots not made yet: their cards render only for an animatic (useCutRoom cutNow).
+  const unmadeCards = kept.filter(shot => isUnmadeCard(shot.key));
+  const renderedKept = vm.cutCardsRendered ? kept : kept.filter(shot => !isUnmadeCard(shot.key));
   // The preflight (M4 F6): what's checked now, before the encode (cheap: no hook needed).
   const preflightCues = filmSubtitleCues(subtitleRows);
   const preflight = cutPreflight({
     options: vm.options,
-    shotCount: kept.length,
-    durationSec: preview.total,
+    shotCount: renderedKept.length,
+    durationSec: vm.cutCardsRendered
+      ? preview.total
+      : Math.max(
+          0,
+          preview.total - unmadeCards.reduce((sum, shot) => sum + (shot.holdSec ?? 0), 0)
+        ),
     missing: vm.missingMedia,
     subtitleCount: preflightCues.length,
     subtitleIssueCount: subtitleIssues(preflightCues).length,
-    hasSound: cutHasSound(vm.options, kept),
+    hasSound: cutHasSound(vm.options, renderedKept),
     server: vm.encodeServer,
+    unmade: { count: unmadeCards.length, rendered: vm.cutCardsRendered },
   });
   // M6 D1: with a ✗ in the preflight, Cut film asks first (naming it) instead of just encoding.
   const failing = preflight.checks.filter(check => check.status === 'fail');
@@ -584,12 +593,24 @@ export default function CutRoom() {
                 data-testid="cut-loose-shots"
                 data-active={vm.cutChoice.loose ? 'true' : undefined}
                 className="ui-chip"
-                title="The shots made on their own, with no script — after the scripts"
+                title="After the scripts, oldest first: shots made with no script, and kept shots whose script was deleted or that are no longer on their script's shot list"
                 onClick={vm.toggleLoose}
               >
-                {vm.cutChoice.loose ? '✓ ' : ''}Shots with no script
+                {vm.cutChoice.loose ? '✓ ' : ''}Loose shots
               </button>
             </div>
+          ) : null}
+          {vm.cutLegacy && vm.sources.includes('scenes') ? (
+            <p
+              className="type-caption mt-1 text-[var(--text-muted)]"
+              role="status"
+              data-testid="cut-scripts-legacy"
+            >
+              {vm.scenesScript
+                ? `This cut plays “${vm.scenesScript.name}” as it did before this release.`
+                : 'This cut plays every kept shot of this Cast, oldest first, as it did before this release.'}{' '}
+              Pick its scripts to change that.
+            </p>
           ) : null}
           {vm.droppedEdits.length ? (
             <p

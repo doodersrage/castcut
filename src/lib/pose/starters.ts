@@ -560,7 +560,7 @@ export function poseFirstLine(
 
 /**
  * Pose words that are already a sentence with its own subject — a script line's action ("She
- * pulls out a book", "Slyne turns") — not a fragment to follow "she is". Words read from a guide
+ * pulls out a book", "Oriel turns") — not a fragment to follow "she is". Words read from a guide
  * or a named pose start lower-case ("standing, …", "seen from behind, …").
  */
 export function isPoseSentence(words: string): boolean {
