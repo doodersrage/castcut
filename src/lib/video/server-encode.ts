@@ -86,14 +86,28 @@ import {
   type CutSoundOptions,
 } from './cut-sound';
 import {
-  colourMatrixFfmpeg,
   colourStatsFromPixels,
+  isIdentityMatrix,
   normalizeFilmLook,
   normalizeLookStrength,
   shotGradeMatrices,
   type ShotColourStats,
 } from './cut-look';
-import { loadStoredLut, lutToCube, type StoredLut } from './cut-lut';
+import { loadStoredLut, type StoredLut } from './cut-lut';
+import {
+  FILM_STILL_MOVE_FORMAT,
+  FILM_WORK_FORMAT,
+  bakeGradeCube,
+  filmOutputPixFmt,
+  inputColourOf,
+  overlayFormatFor,
+  overlayToRec709Filter,
+  probedColourFromFfmpegReport,
+  toRec709Filter,
+  toWorkFilter,
+  type InputColour,
+  type ProbedColour,
+} from './film-colour';
 import type { ContentCredentialsRequest, ContentCredentialsResult } from './content-credentials';
 import { signFilmWithContentCredentials } from './content-credentials-server';
 import type { ZipDiskEntry } from '../gallery/zip-stream';
@@ -278,7 +292,8 @@ async function shotColourStatsFromFile(
   file: string,
   kind: FilmShotKind,
   trimStart: number | null | undefined,
-  holdSec: number | undefined
+  holdSec: number | undefined,
+  colour: InputColour
 ): Promise<ShotColourStats | null> {
   let picture: Buffer | string = file;
   if (kind === 'clip') {
@@ -295,6 +310,9 @@ async function shotColourStatsFromFile(
       file,
       '-frames:v',
       '1',
+      // Read as the film reads it (film-colour.ts), not through ffmpeg's default matrix.
+      '-vf',
+      toWorkFilter(colour, 'rgb24'),
       frame,
     ]);
     picture = frame;
@@ -305,6 +323,21 @@ async function shotColourStatsFromFile(
     .raw()
     .toBuffer({ resolveWithObject: true });
   return colourStatsFromPixels(data, info.width, info.height);
+}
+
+/** What ffmpeg's own report says about a file's video coding (film-colour.ts). */
+export async function readInputProbe(ffmpeg: string, file: string): Promise<ProbedColour | null> {
+  // `ffmpeg -i` with no output exits non-zero; its report is what is wanted.
+  const report = await runCapture(ffmpeg, ['-hide_banner', '-i', file]).then(
+    result => result.stderr,
+    error => String((error as Error).message ?? '')
+  );
+  return probedColourFromFfmpegReport(report);
+}
+
+/** How an input is coded (film-colour.ts), so it is read as it was made. */
+export async function readInputColour(ffmpeg: string, file: string): Promise<InputColour> {
+  return inputColourOf(await readInputProbe(ffmpeg, file));
 }
 
 export async function resolveFfmpegBinary(): Promise<string | null> {
@@ -578,7 +611,7 @@ export function buildFilterComplex(input: {
   >;
   /** Per clip: its sound's level (1 = as recorded). */
   volumes?: ReadonlyArray<number | undefined>;
-  /** Per shot: its colour grade as ffmpeg filters (cut-look.ts colourMatrixFfmpeg), '' = none. */
+  /** Per shot: its colour grade as a lut3d filter (film-colour.ts bakeGradeCube), '' = none. */
   grades?: ReadonlyArray<string | undefined>;
   /**
    * Per clip: file seconds per cut second (1 = as shot) — a clip's hold is its cut length, so it
@@ -624,10 +657,16 @@ export function buildFilterComplex(input: {
         cutaway?: { fromSec: number; toSec: number } | null;
         /** The input is a clip: it starts playing at the window's start (not a looped picture). */
         clip?: boolean;
+        /** How the picture or clip is coded (film-colour.ts); a picture when unset. */
+        colour?: InputColour | null;
       }
     | null
     | undefined
   >;
+  /** Per shot: how its input is coded (film-colour.ts), read as such; a picture when unset. */
+  colours?: ReadonlyArray<InputColour | null | undefined>;
+  /** A master: the finished picture is 10-bit 4:2:2 (film-colour.ts filmOutputPixFmt). */
+  master?: boolean;
   /** A logo / watermark over the whole film. */
   logo?: { input: number; corner: OverlayCorner } | null;
   /** A light unsharp mask over the finished picture (before the logo). */
@@ -636,8 +675,6 @@ export function buildFilterComplex(input: {
   subtitleStyle?: SubtitleStyle;
   /** Also tap the mix's parts as stems: dialogue, music, ambience, effects (a mixer's handoff). */
   stems?: boolean;
-  /** A .cube file applied to every shot after its grade (the film's LUT). */
-  lutFile?: string | null;
   /** Per shot: a clip's sound level points (shot seconds; cut-sound.ts). */
   volumeKeys?: ReadonlyArray<CutLevelKey[] | undefined>;
   /** "REVIEW" and the running timecode over the whole film (needs the font). */
@@ -653,7 +690,13 @@ export function buildFilterComplex(input: {
   stems?: Array<{ name: FilmStemName; label: string }>;
 } {
   const { shotCount, kinds, holdSecs, width, height, crossfadeSec, hasAudioBed } = input;
-  const centreFit = buildFilmScaleFilter(width, height);
+  // Every shot is worked on in 16-bit RGB (film-colour.ts): read into it as it was made.
+  const centreFit = buildFilmScaleFilter(width, height, FILM_WORK_FORMAT);
+  const rgb: InputColour = { matrix: 'rgb', range: 'pc' };
+  const colourOf = (i: number) => input.colours?.[i] ?? rgb;
+  /** A framing filter (centre fit or reframe) ending in the given working format. */
+  const framedAs = (filter: string, format: string) =>
+    filter.replace(/format=[0-9a-z_]+$/, `format=${format}`);
   const font = input.fontFile ? q(input.fontFile) : null;
   const captionSize = Math.round(Math.min(width, height) * 0.045);
   const margin = Math.round(Math.min(width, height) * 0.06);
@@ -681,7 +724,8 @@ export function buildFilterComplex(input: {
         : (holdSecs[i] ?? DEFAULT_STILL_HOLD_SEC);
     total += hold;
     let chain: string;
-    const scalePad = input.reframes?.[i] || centreFit;
+    // The centre fit or a face-following reframe, ending in the working format.
+    const scalePad = framedAs(input.reframes?.[i] || centreFit, FILM_WORK_FORMAT);
     if (kind === 'title' && text?.creditsLines?.length) {
       // End credits: each line centred on its own, the block rolling up (polish.ts creditsRollTop).
       const { size, gap } = creditsTypeSize(width, height);
@@ -697,7 +741,7 @@ export function buildFilterComplex(input: {
           )
         : [];
       chain = [
-        `[${i}:v]format=yuv420p,setsar=1`,
+        `[${i}:v]format=${FILM_WORK_FORMAT},setsar=1`,
         ...draws,
         `fps=${STILL_MOTION_FPS},trim=duration=${hold},setpts=PTS-STARTPTS`,
       ].join(',');
@@ -716,9 +760,11 @@ export function buildFilterComplex(input: {
             ]
           : [];
       chain = [
-        `[${i}:v]format=yuv420p,setsar=1`,
+        // fade works in 8-bit RGB; a title card is white on black.
+        `[${i}:v]format=${FILM_STILL_MOVE_FORMAT},setsar=1`,
         ...draws,
         `fade=t=in:st=0:d=0.5,fade=t=out:st=${Math.max(0.5, hold - 0.5).toFixed(2)}:d=0.5`,
+        `format=${FILM_WORK_FORMAT}`,
         // xfade needs a constant frame rate on every input.
         `fps=${STILL_MOTION_FPS},trim=duration=${hold},setpts=PTS-STARTPTS`,
       ].join(',');
@@ -731,10 +777,11 @@ export function buildFilterComplex(input: {
         frames,
         input.stillMoves[i]!.box
       );
+      // zoompan works in 8-bit RGB — a still's own depth.
       chain =
-        `[${i}:v]${scalePad},scale=${width * 2}:${height * 2},` +
+        `[${i}:v]${toWorkFilter(colourOf(i), FILM_STILL_MOVE_FORMAT)},${framedAs(scalePad, FILM_STILL_MOVE_FORMAT)},scale=${width * 2}:${height * 2},` +
         `zoompan=z=${q(move.z)}:x=${q(move.x)}:y=${q(move.y)}:d=${frames}:s=${width}x${height}:fps=${STILL_MOTION_FPS},` +
-        `setsar=1,format=yuv420p,fps=${STILL_MOTION_FPS},trim=duration=${hold},setpts=PTS-STARTPTS`;
+        `setsar=1,format=${FILM_WORK_FORMAT},fps=${STILL_MOTION_FPS},trim=duration=${hold},setpts=PTS-STARTPTS`;
     } else if (
       kind === 'still' &&
       input.stillMotion &&
@@ -747,11 +794,11 @@ export function buildFilterComplex(input: {
       const curve =
         input.stillMotions?.[i] === 'in' ? 0 : input.stillMotions?.[i] === 'out' ? 1 : i;
       chain =
-        `[${i}:v]${scalePad},scale=${width * 2}:${height * 2},` +
+        `[${i}:v]${toWorkFilter(colourOf(i), FILM_STILL_MOVE_FORMAT)},${framedAs(scalePad, FILM_STILL_MOVE_FORMAT)},scale=${width * 2}:${height * 2},` +
         `zoompan=z=${q(stillMotionZoomExpr(curve, frames))}:x=${q('iw/2-(iw/zoom/2)')}:y=${q('ih/2-(ih/zoom/2)')}:d=${frames}:s=${width}x${height}:fps=${STILL_MOTION_FPS},` +
-        `setsar=1,format=yuv420p,fps=${STILL_MOTION_FPS},trim=duration=${hold},setpts=PTS-STARTPTS`;
+        `setsar=1,format=${FILM_WORK_FORMAT},fps=${STILL_MOTION_FPS},trim=duration=${hold},setpts=PTS-STARTPTS`;
     } else if (kind === 'still') {
-      chain = `[${i}:v]${scalePad},trim=duration=${hold},setpts=PTS-STARTPTS`;
+      chain = `[${i}:v]${toWorkFilter(colourOf(i))},${scalePad},trim=duration=${hold},setpts=PTS-STARTPTS`;
     } else if (input.trimStarts?.[i] != null && hold > 0) {
       // A trimmed clip (Cut shot list): only its in → out piece — at its speed, maybe backwards.
       const start = input.trimStarts[i]!;
@@ -763,25 +810,24 @@ export function buildFilterComplex(input: {
           : `,setpts=PTS/${speed}` +
             // Slow motion: frames made in between (motion-compensated), not each one held.
             (speed < 1 ? `,minterpolate=fps=${STILL_MOTION_FPS}:mi_mode=mci:mc_mode=aobmc` : '');
-      chain = `[${i}:v]trim=start=${start.toFixed(3)}:end=${(start + hold * speed).toFixed(3)},setpts=PTS-STARTPTS${reverse},${scalePad}${paced}`;
+      // Slow motion is made in the clip's own coding (minterpolate takes 8-bit YUV), then read.
+      chain = `[${i}:v]trim=start=${start.toFixed(3)}:end=${(start + hold * speed).toFixed(3)},setpts=PTS-STARTPTS${reverse}${paced},${toWorkFilter(colourOf(i))},${scalePad}`;
     } else if (kind === 'clip' && hold > 0) {
       // Exactly its hold, as its sound and the timeline count it (its last frame held if the
       // picture runs short). Uncut, a clip played its whole video stream — H3's runs a little
       // longer than its sound — and joined by hard cuts each one pushed the picture later: the
       // flagship's straight-cut film drifted seconds out of sync (2026-11-17). Crossfades hid it
       // (each xfade cuts the shot before at its planned point).
-      chain = `[${i}:v]${scalePad},tpad=stop_mode=clone:stop_duration=${hold.toFixed(3)},trim=duration=${hold.toFixed(3)},setpts=PTS-STARTPTS`;
+      chain = `[${i}:v]${toWorkFilter(colourOf(i))},${scalePad},tpad=stop_mode=clone:stop_duration=${hold.toFixed(3)},trim=duration=${hold.toFixed(3)},setpts=PTS-STARTPTS`;
     } else {
-      chain = `[${i}:v]${scalePad},setpts=PTS-STARTPTS`;
+      chain = `[${i}:v]${toWorkFilter(colourOf(i))},${scalePad},setpts=PTS-STARTPTS`;
     }
     // A clip's punch-in / pull-back over what plays (the fitted frame scaled, cropped back).
     const clipMove = kind === 'clip' ? input.clipMoves?.[i] : undefined;
     if (clipMove) chain += `,${clipMoveFilter(clipMove, hold, width, height)}`;
-    // The grade before any text, so captions and subtitles keep their own colour.
+    // The grade before any text, so captions and subtitles keep their own colour: the look, the
+    // shot match, the hand grade and the film's LUT as one 3D LUT (film-colour.ts bakeGradeCube).
     if (kind !== 'title' && input.grades?.[i]) chain += `,${input.grades[i]}`;
-    // The film's LUT (cut-lut.ts), after the shot's grade and the look.
-    if (kind !== 'title' && input.lutFile)
-      chain += `,lut3d=file=${q(input.lutFile)}:interp=tetrahedral`;
     if (kind !== 'title' && font && text?.lowerThirdFile) {
       // Lower third: a name / line at the lower left, a smaller line under it; fades in and out.
       const nameSize = Math.round(Math.min(width, height) * 0.05);
@@ -836,21 +882,22 @@ export function buildFilterComplex(input: {
       const timing = pip.clip
         ? `trim=duration=${(toSec - fromSec).toFixed(3)},setpts=PTS-STARTPTS+${fromSec}/TB,`
         : '';
+      // overlay works in 8-bit RGB: the shot is rounded to 8 bits there (no colour change).
       parts.push(
-        `[${pip.input}:v]${timing}scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},setsar=1,format=yuv420p[${label}p]`
+        `[${pip.input}:v]${timing}${toWorkFilter(pip.colour ?? rgb, FILM_STILL_MOVE_FORMAT)},scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},setsar=1[${label}p]`
       );
       parts.push(
-        `[${label}b][${label}p]overlay=0:0:${pip.clip ? 'eof_action=pass' : 'shortest=1'}:enable=${q(`between(t,${fromSec},${toSec})`)},fps=${STILL_MOTION_FPS}[${label}]`
+        `[${label}b]format=${FILM_STILL_MOVE_FORMAT}[${label}m];[${label}m][${label}p]overlay=0:0:${pip.clip ? 'eof_action=pass' : 'shortest=1'}:format=gbrp:enable=${q(`between(t,${fromSec},${toSec})`)},format=${FILM_WORK_FORMAT},fps=${STILL_MOTION_FPS}[${label}]`
       );
     } else if (pip) {
       // Picture-in-picture: a framed picture in a corner, for the whole shot.
       const pipWidth = Math.round((width * PIP_WIDTH) / 2) * 2;
       parts.push(`${chain},fps=${STILL_MOTION_FPS}[${label}b]`);
       parts.push(
-        `[${pip.input}:v]scale=${pipWidth - 6}:-2,pad=iw+6:ih+6:3:3:white,setsar=1,format=yuv420p[${label}p]`
+        `[${pip.input}:v]${toWorkFilter(pip.colour ?? rgb, FILM_STILL_MOVE_FORMAT)},scale=${pipWidth - 6}:-2,pad=iw+6:ih+6:3:3:white,setsar=1[${label}p]`
       );
       parts.push(
-        `[${label}b][${label}p]overlay=${overlayFfmpegXY(pip.corner, Math.round(Math.min(width, height) * OVERLAY_MARGIN))}:shortest=1,fps=${STILL_MOTION_FPS}[${label}]`
+        `[${label}b]format=${FILM_STILL_MOVE_FORMAT}[${label}m];[${label}m][${label}p]overlay=${overlayFfmpegXY(pip.corner, Math.round(Math.min(width, height) * OVERLAY_MARGIN))}:shortest=1:format=gbrp,format=${FILM_WORK_FORMAT},fps=${STILL_MOTION_FPS}[${label}]`
       );
     } else {
       parts.push(`${chain},fps=${STILL_MOTION_FPS}[${label}]`);
@@ -1099,6 +1146,9 @@ export function buildFilterComplex(input: {
     }
   }
 
+  // The one conversion out of the working RGB: Rec. 709, limited range, tagged (film-colour.ts).
+  parts.push(`[${videoLabel}]${toRec709Filter(filmOutputPixFmt(input.master === true))}[v709]`);
+  videoLabel = 'v709';
   if (input.sharpen) {
     parts.push(`[${videoLabel}]unsharp=5:5:0.55:5:5:0[vsharp]`);
     videoLabel = 'vsharp';
@@ -1107,10 +1157,10 @@ export function buildFilterComplex(input: {
   if (input.logo) {
     const logoWidth = Math.round((width * LOGO_WIDTH) / 2) * 2;
     parts.push(
-      `[${input.logo.input}:v]scale=${logoWidth}:-2,format=rgba,colorchannelmixer=aa=0.85[logo]`
+      `[${input.logo.input}:v]scale=${logoWidth}:-2,format=rgba,colorchannelmixer=aa=0.85,${overlayToRec709Filter(input.master === true)}[logo]`
     );
     parts.push(
-      `[${videoLabel}][logo]overlay=${overlayFfmpegXY(input.logo.corner, Math.round(Math.min(width, height) * OVERLAY_MARGIN))}:shortest=1[vlogo]`
+      `[${videoLabel}][logo]overlay=${overlayFfmpegXY(input.logo.corner, Math.round(Math.min(width, height) * OVERLAY_MARGIN))}:shortest=1:format=${overlayFormatFor(input.master === true)}[vlogo]`
     );
     videoLabel = 'vlogo';
   }
@@ -1372,6 +1422,13 @@ export async function encodeFilmPlaylistServer(
           : null
       );
     }
+    // How each overlay picture or clip is coded (film-colour.ts).
+    const pipColours = new Map<string, InputColour>();
+    for (const pip of pipFiles) {
+      if (pip && !pipColours.has(pip.path)) {
+        pipColours.set(pip.path, await readInputColour(ffmpeg, pip.path));
+      }
+    }
     const logoFile = options.logo?.url?.trim()
       ? await fetchOverlay(options.logo.url.trim(), 'logo.png')
       : null;
@@ -1479,6 +1536,7 @@ export async function encodeFilmPlaylistServer(
     const graphMoves: Array<{ from: FramePoint; to: FramePoint; box?: PictureBox } | null> = [];
     const graphVolumes: Array<number | undefined> = [];
     const graphGrades: string[] = [];
+    const graphColours: Array<InputColour | null> = [];
     const graphSpeeds: number[] = [];
     const graphReverses: boolean[] = [];
     const graphReframes: Array<string | null> = [];
@@ -1536,17 +1594,24 @@ export async function encodeFilmPlaylistServer(
           })()
         : localFiles.map(() => null);
     // The film look and shot match: each shot's colour read from its picture (a clip's at 40%).
+    // How each shot's file is coded, so it is read as it was made (film-colour.ts).
+    const inputColours = await Promise.all(localFiles.map(file => readInputColour(ffmpeg, file)));
     const look = normalizeFilmLook(options.look);
     const handGrades = localFiles.map((_, i) => shots[i]?.grade);
-    const shotGrades =
+    const matrices: Array<number[] | null> =
       look !== 'none' || options.matchShots || handGrades.some(Boolean)
         ? await (async () => {
             options.onProgress?.(0.44, 'Matching the shots’ colour…');
             const stats = await Promise.all(
               localFiles.map((file, i) =>
-                shotColourStatsFromFile(ffmpeg, file, kinds[i]!, trimStarts[i], holdSecs[i]).catch(
-                  () => null
-                )
+                shotColourStatsFromFile(
+                  ffmpeg,
+                  file,
+                  kinds[i]!,
+                  trimStarts[i],
+                  holdSecs[i],
+                  inputColours[i]!
+                ).catch(() => null)
               )
             );
             return shotGradeMatrices({
@@ -1557,9 +1622,30 @@ export async function encodeFilmPlaylistServer(
               matchTo: options.matchTo ?? null,
               grades: handGrades,
               groups: localFiles.map((_, i) => shots[i]?.sceneGroup),
-            }).map(colourMatrixFfmpeg);
+            });
           })()
-        : [];
+        : localFiles.map(() => null);
+    // Each shot's grade and the film's LUT as one 3D LUT, applied at 16 bits (film-colour.ts).
+    const filmLut = loadStoredLut(options.lut);
+    const cubeFiles = new Map<string, Promise<string | null>>();
+    const shotGrades = await Promise.all(
+      localFiles.map(async (_, i) => {
+        const cube = bakeGradeCube(matrices[i] ?? null, filmLut, isIdentityMatrix);
+        if (!cube) return '';
+        const name = `grade-${createHash('sha1').update(cube).digest('hex').slice(0, 16)}.cube`;
+        if (!cubeFiles.has(name)) {
+          const file = path.join(/* turbopackIgnore: true */ workDir, name);
+          cubeFiles.set(
+            name,
+            fs
+              .writeFile(/* turbopackIgnore: true */ file, cube)
+              .then(() => (usableFilterPath(file) ? file : null))
+          );
+        }
+        const file = await cubeFiles.get(name)!;
+        return file ? `lut3d=file=${q(file)}:interp=tetrahedral` : '';
+      })
+    );
     const titleText = options.titleCard?.title?.trim()
       ? await writeText('title.txt', options.titleCard.title)
       : null;
@@ -1570,6 +1656,7 @@ export async function encodeFilmPlaylistServer(
     const pushTitle = async () => {
       if (!titleText) return;
       graphGrades.push('');
+      graphColours.push(null);
       graphSpeeds.push(1);
       graphReverses.push(false);
       graphReframes.push(null);
@@ -1597,12 +1684,13 @@ export async function encodeFilmPlaylistServer(
         '-t',
         String(TITLE_CARD_SEC),
         '-i',
-        `color=c=black:s=${even(width)}x${even(height)}:r=30`,
+        `color=c=black:s=${even(width)}x${even(height)}:r=30,format=gbrp`,
       ]);
     };
     for (let i = 0; i < localFiles.length; i += 1) {
       if (i === titleAt) await pushTitle();
       graphGrades.push(shotGrades[i] ?? '');
+      graphColours.push(inputColours[i] ?? null);
       graphSpeeds.push(speeds[i] ?? 1);
       graphReverses.push(reverses[i] === true);
       graphReframes.push(shotReframes[i] ?? null);
@@ -1750,6 +1838,7 @@ export async function encodeFilmPlaylistServer(
     if (creditLines.length && usableFont) {
       const creditsSec = creditsDurationSec(creditLines);
       graphGrades.push('');
+      graphColours.push(null);
       graphSpeeds.push(1);
       graphReverses.push(false);
       graphReframes.push(null);
@@ -1778,7 +1867,7 @@ export async function encodeFilmPlaylistServer(
         '-t',
         String(creditsSec),
         '-i',
-        `color=c=black:s=${even(width)}x${even(height)}:r=30`,
+        `color=c=black:s=${even(width)}x${even(height)}:r=30,format=gbrp`,
       ]);
     }
     /** Graph position of shot i (the title card takes one slot before shot `titleAt`). */
@@ -1808,13 +1897,8 @@ export async function encodeFilmPlaylistServer(
     } = buildFilterComplex({
       stems: options.stems === true,
       reviewBurnIn: options.reviewBurnIn === true,
-      lutFile: await (async () => {
-        const lut = loadStoredLut(options.lut);
-        if (!lut) return null;
-        const file = path.join(/* turbopackIgnore: true */ workDir, 'film.cube');
-        await fs.writeFile(/* turbopackIgnore: true */ file, lutToCube(lut));
-        return usableFilterPath(file) ? file : null;
-      })(),
+      master: options.master === true,
+      colours: graphColours,
       shotCount: graphKinds.length,
       kinds: graphKinds,
       holdSecs: graphHolds,
@@ -1866,6 +1950,7 @@ export async function encodeFilmPlaylistServer(
                 corner: pip.corner,
                 ...(pip.cutaway ? { cutaway: pip.cutaway } : {}),
                 ...(pip.clip ? { clip: true } : {}),
+                colour: pipColours.get(pip.path) ?? null,
               }
             : null
         );

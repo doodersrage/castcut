@@ -2,8 +2,8 @@
  * Cut's film look: a colour grade for the whole cut and an automatic shot match. AI shots drift in
  * light and tone from one to the next — the thing that most reads as "not one film". Both are a
  * 3×4 colour matrix (per output channel: R, G, B weights and an offset, in 0–1 units), so the
- * render (ffmpeg colorchannelmixer + lutrgb) and the live preview (SVG feColorMatrix on the
- * canvas) apply exactly the same numbers.
+ * render (one 3D LUT per shot, film-colour.ts bakeGradeCube) and the live preview (SVG
+ * feColorMatrix on the canvas) apply exactly the same numbers, clipped once at the end.
  */
 
 /** Row-major 3×4: [rR, rG, rB, rOff, gR, gG, gB, gOff, bR, bG, bB, bOff]. */
@@ -24,8 +24,11 @@ export const FILM_LOOKS: ReadonlyArray<{ id: FilmLook; label: string; hint: stri
 
 export const IDENTITY: ColourMatrix = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
 
-/** Rec. 601 luma weights (what the saturation and mono matrices pivot on). */
-const LUMA = [0.299, 0.587, 0.114] as const;
+/**
+ * Rec. 709 luma weights (what the saturation and mono matrices pivot on, and what the shot stats
+ * skip black and white by): the film's standard, and the scopes' (cut-scopes.ts).
+ */
+export const LUMA = [0.2126, 0.7152, 0.0722] as const;
 
 /** Apply `inner` first, then `outer`. */
 export function composeMatrices(outer: ColourMatrix, inner: ColourMatrix): number[] {
@@ -193,25 +196,6 @@ export function isIdentityMatrix(matrix: ColourMatrix): boolean {
 }
 
 const n = (value: number) => Number(value.toFixed(4)).toString();
-
-/**
- * ffmpeg filters for a matrix (inside a filter_complex chain): the 3×3 part as a
- * colorchannelmixer, the offsets as a lutrgb (values clip to 0–255 on their own). Empty for an
- * identity matrix.
- */
-export function colourMatrixFfmpeg(matrix: ColourMatrix): string {
-  if (isIdentityMatrix(matrix)) return '';
-  const m = matrix;
-  const mixer =
-    `colorchannelmixer=rr=${n(m[0]!)}:rg=${n(m[1]!)}:rb=${n(m[2]!)}` +
-    `:gr=${n(m[4]!)}:gg=${n(m[5]!)}:gb=${n(m[6]!)}` +
-    `:br=${n(m[8]!)}:bg=${n(m[9]!)}:bb=${n(m[10]!)}`;
-  const offsets = [m[3]!, m[7]!, m[11]!].map(o => Math.round(o * 255 * 100) / 100);
-  const lut = offsets.some(o => Math.abs(o) >= 0.5)
-    ? `,lutrgb=r=val${offsets[0]! >= 0 ? '+' : ''}${offsets[0]}:g=val${offsets[1]! >= 0 ? '+' : ''}${offsets[1]}:b=val${offsets[2]! >= 0 ? '+' : ''}${offsets[2]}`
-    : '';
-  return `format=rgb24,${mixer}${lut},format=yuv420p`;
-}
 
 /**
  * SVG feColorMatrix `values` (4×5, alpha untouched) for the same matrix — the preview draws each

@@ -8,6 +8,8 @@
  * shots the monitor doesn't show, so the server moves every time by the recap's length.
  */
 
+import { REC709_OUTPUT_ARGS } from './film-colour';
+
 export type FilmRange = { fromSec: number; toSec: number };
 export type FilmChapter = { atSec: number; title: string };
 
@@ -267,6 +269,7 @@ export function filmCodec(master: boolean): {
           'yuv422p10le',
           '-vendor',
           'apl0',
+          ...REC709_OUTPUT_ARGS,
         ],
         audio: ['-c:a', 'pcm_s24le'],
         extension: 'mov',
@@ -274,7 +277,18 @@ export function filmCodec(master: boolean): {
         container: [],
       }
     : {
-        video: ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p'],
+        video: [
+          '-c:v',
+          'libx264',
+          '-preset',
+          'veryfast',
+          '-crf',
+          '20',
+          '-pix_fmt',
+          'yuv420p',
+          // Rec. 709 limited, said in the file (film-colour.ts).
+          ...REC709_OUTPUT_ARGS,
+        ],
         audio: ['-c:a', 'aac', '-b:a', '192k'],
         extension: 'mp4',
         mimeType: 'video/mp4',

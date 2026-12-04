@@ -98,8 +98,12 @@ export function filmShapeOf(options?: { vertical?: boolean; shape?: FilmShape })
  * ffmpeg per-shot scale filter. Landscape presets letterbox (pad) so nothing is cropped; vertical
  * and square presets fill the frame (crop) because a padded still in them is mostly black bars.
  */
-export function buildFilmScaleFilter(width: number, height: number): string {
-  const common = `setsar=1,fps=${FILM_FPS},format=yuv420p`;
+export function buildFilmScaleFilter(
+  width: number,
+  height: number,
+  pixFmt: string = 'yuv420p'
+): string {
+  const common = `setsar=1,fps=${FILM_FPS},format=${pixFmt}`;
   if (height >= width) {
     return `scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},${common}`;
   }

@@ -5,6 +5,8 @@
  * under the whole film. Pure: the packing is cut-project-export-server.ts.
  */
 
+import { FCPXML_COLOR_SPACE } from './film-colour';
+
 export type ProjectClip = {
   /** File name inside media/ (e.g. "03-morning.mp4"). */
   file: string;
@@ -87,7 +89,7 @@ export function buildFcpxml(input: ProjectInput): string {
     '<!DOCTYPE fcpxml>',
     '<fcpxml version="1.9">',
     '  <resources>',
-    `    <format id="r1" name="Castcut ${input.width}x${input.height} ${fps}p" frameDuration="1/${fps}s" width="${input.width}" height="${input.height}"/>`,
+    `    <format id="r1" name="Castcut ${input.width}x${input.height} ${fps}p" frameDuration="1/${fps}s" width="${input.width}" height="${input.height}" colorSpace="${FCPXML_COLOR_SPACE}"/>`,
     ...assets,
     ...(music ? [music] : []),
     '  </resources>',

@@ -179,11 +179,31 @@ in it, a page of stills and the credits, on one page to print or save as PDF and
 **Overlay…** on a shot adds a lower third (a name or place, and a smaller line) or a picture — in a corner for the whole shot, or **Full frame (a cutaway)** from and to a second of the shot: the picture covers it there while the shot's sound carries on (an insert over someone talking). A shot has one picture, corner or cutaway. **Clip from Gallery…** makes it a moving cutaway: a
 clip from the Gallery plays full frame over that window (muted — the shot's sound carries on). **Add a logo** (in Options) puts a watermark over the whole film. A still's move can be **from… to…**: pick where the frame starts and ends.
 
-**Export for an editor** downloads a .zip for Final Cut, DaVinci Resolve or Premiere: the media, an FCPXML and an EDL timeline, the music and the subtitles. After a cut, **Subtitles (.srt)** downloads the film's subtitles on their own.
+**Export for an editor** downloads a .zip for Final Cut, DaVinci Resolve or Premiere: the media, an FCPXML and an EDL timeline, the music and the subtitles. After a cut, **Subtitles (.srt)** downloads the film's subtitles on their own. The FCPXML sets the timeline to Rec. 709; clips made from WebP are Rec. 709 and say so, and every other clip says what it is in its own file. An EDL can't carry a colour space: if you import the EDL, set the project to Rec. 709 yourself.
 
 **Render a ProRes master** (under **Cut film**) renders the whole film as ProRes 422 HQ (10-bit
 4:2:2) with 24-bit sound in a `.mov` — for a colourist, a broadcaster or a festival copy. It is
 large, downloaded and not kept on the Cast.
+
+### Colour
+
+Every film Castcut renders is **Rec. 709, limited range**, and says so in the file, whatever its
+shots are: stills, WebP clips (WAN, LTX silent), H3 and LTX talking clips, or a mix. Each shot is
+read as it was made — a still as sRGB, an H3 or LTX clip as its tags say (Rec. 709), an animated
+WebP as WebP's own Rec. 601, a clip with no tags as Rec. 601 (how Castcut's own clip tools write
+them) — and worked on in 16-bit RGB: the framing, the look, the shot match, a hand grade and the
+LUT (one step, as one 3D LUT), titles and joins. It is converted to Rec. 709 once, at the end; a
+ProRes master stays 10-bit 4:2:2 from there. The look matches the monitor: what is black or white
+on the monitor is black or white in the film. Browsers and editors show the film as it was made
+(within a level or two; browsers decode Rec. 709 with a small error of their own, worst on
+saturated yellow).
+
+Films rendered before this release are left as they are. **Cut again** an older film and it is
+rendered the new way: stills and WebP clips look as they do on the monitor (before, a browser
+showed them slightly off — reds, greens and skin by up to 13 levels of 255); a cut with a look
+changes a little, because the looks now pivot on Rec. 709 brightness, as the scopes always have; a
+cut with H3 or LTX clips only hardly changes. The first recut renders every piece again (the
+cache has nothing in the new standard yet).
 
 **End credits** (Options → Text & logo): type them one line each (a blank line is a gap) and they
 roll up over black after the last shot — about 0.7 s a line, 5–30 s — with the music running on

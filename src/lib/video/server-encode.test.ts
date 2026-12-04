@@ -77,15 +77,16 @@ describe('clip speed, reverse and grade in the graph', () => {
       trimStarts: [0, 1],
       speeds: [0.5, 2],
       reverses: [true, false],
-      grades: ['format=rgb24,colorchannelmixer=rr=1.1,format=yuv420p', ''],
+      grades: ["lut3d=file='/w/grade.cube':interp=tetrahedral", ''],
     });
     assert.match(graph.filter, /\[0:v\]trim=start=0\.000:end=2\.000,setpts=PTS-STARTPTS,reverse,/);
     assert.match(graph.filter, /setpts=PTS\/0\.5,minterpolate=/);
     assert.match(graph.filter, /\[1:v\]trim=start=1\.000:end=5\.000,/);
-    assert.match(graph.filter, /setpts=PTS\/2,fps=/);
+    // Paced in the clip's own coding, then read into the working RGB (film-colour.ts).
+    assert.match(graph.filter, /setpts=PTS\/2,format=gbrp16le,scale=/);
     assert.match(graph.filter, /atrim=0:2,asetpts=PTS-STARTPTS,areverse,atempo=0\.5,/);
     assert.match(graph.filter, /atrim=1:5,asetpts=PTS-STARTPTS,atempo=2,/);
-    assert.match(graph.filter, /colorchannelmixer=rr=1\.1/);
+    assert.match(graph.filter, /lut3d=file='\/w\/grade\.cube'/);
   });
 });
 
@@ -130,8 +131,8 @@ describe('face-following reframe in the graph', () => {
       hasAudioBed: false,
       reframes: ["scale=-2:1280,crop=720:1280:'min(iw-ow,max(0,iw*0.3))':0,setsar=1,fps=24,format=yuv420p", null],
     });
-    assert.match(graph.filter, /\[0:v\]scale=-2:1280,crop=720:1280:'min\(iw-ow,max\(0,iw\*0\.3\)\)'/);
-    assert.match(graph.filter, /\[1:v\]scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280/);
+    assert.match(graph.filter, /\[0:v\]format=gbrp16le,scale=-2:1280,crop=720:1280:'min\(iw-ow,max\(0,iw\*0\.3\)\)'/);
+    assert.match(graph.filter, /\[1:v\]format=gbrp16le,scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280/);
   });
 });
 
