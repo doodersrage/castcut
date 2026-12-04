@@ -9,6 +9,19 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.6.0] - 2026-12-04
+
+- Test: the run-end note's localStorage key is listed with the raw keys
+- Docs: CONTRIBUTING says how the local names list and the pre-push check work
+- Repo: real Cast names cleaned from tests, comments, a fixture, CHANGELOG and the plan; the check catches escaped names and plurals
+- Repo: the real-names list stays local — checked before each push; CI says it skipped
+- Repo: a check for real Cast names in source, tests and pull requests; one comment cleaned
+- Cut: match shots in a long film against the whole film, not each piece
+- Storage: leave raw localStorage keys alone, so they stop resetting
+- Outfit kits: a fabric table hides the mechanical crossings; the generators follow it
+- Run on Script: e2e for to check / elsewhere / end on any page; a tray link keeps its own words
+- The run lives on Script; every run renders on the server
+
 ## [v4.5.1] - 2026-12-04
 
 - Server runs: kept pictures read from the store as the run's user (sign-in on)
