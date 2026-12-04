@@ -23,6 +23,7 @@ const RAW_WRITERS: Record<string, readonly string[]> = {
   'src/lib/checks/reference-check-client.ts': ['castcut-reference-checks-v1'],
   'src/lib/comfyui/comfy-inventory-auto-sync.ts': ['castcut.comfyInventoryFingerprint.v1'],
   'src/lib/day/run-lock.ts': ['castcut-run-lock-v1'],
+  'src/lib/day/run-notice-client.ts': ['castcut-run-end-said:'],
   'src/lib/day/run-patches-client.ts': ['castcut-server-run-seq:'],
   'src/lib/gallery/manage-mode.ts': ['comfy-gallery-manage-v1'],
   'src/lib/gallery/session-state.ts': ['comfy-gallery-session-v1'],
