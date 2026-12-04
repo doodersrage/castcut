@@ -32,6 +32,7 @@ import {
 import { whenBrowserStorageReady } from '@/lib/storage/browser-storage';
 import { DEFAULT_ROLEPLAY_TOOL_CACHE } from '@/lib/play/settings';
 import { loadDayBoard } from '@/lib/day/day-board-client';
+import { filmEncodeLabel } from '@/lib/video/encode-label';
 
 function readSources(characterId: string): CastEpisodeSources {
   return castEpisodeSources({
@@ -120,8 +121,8 @@ export default function CharacterEpisodeCut({
       downloadFilmBlob(result.blob, result.filename);
       setStatus(
         result.persisted
-          ? `Saved ${result.filename} to this character (${result.encodePath} encode) and started the download.`
-          : `Downloaded ${result.filename} (${result.encodePath} encode). Studio storage could not keep a copy.`
+          ? `Saved ${result.filename} to this character (${filmEncodeLabel(result.encodePath)}) and started the download.`
+          : `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}). Studio storage could not keep a copy.`
       );
     } catch (err) {
       setStatus(null);

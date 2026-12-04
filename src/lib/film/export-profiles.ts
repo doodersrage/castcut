@@ -181,7 +181,7 @@ export function cutPreflight(input: {
       'encoder',
       'Encoder',
       'warn',
-      'No ffmpeg on the server: the browser encodes it (slower, and without subtitles).'
+      'No ffmpeg on the server: the browser encodes it — slower, and without subtitles, sound, the look, the LUT or shot match. Make the server encode work (ffmpeg on the server, or FFMPEG_PATH) for the full film.'
     );
   } else {
     const quality = input.options.quality === '1080p' ? '1080p' : '720p';
