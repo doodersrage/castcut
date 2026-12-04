@@ -9,6 +9,10 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.7.0] - 2026-12-04
+
+- Film colour: one standard, Rec. 709 limited and tagged, whatever the shots
+
 ## [v4.6.0] - 2026-12-04
 
 - Test: the run-end note's localStorage key is listed with the raw keys
