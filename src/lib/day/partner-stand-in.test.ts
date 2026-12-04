@@ -15,11 +15,11 @@ describe('Day partner stand-in', () => {
   it('knows the partner from anyone else a script’s two-shot shows (live 2026-11-11)', () => {
     // The bookstore's elderly man had the partner's face, in his late thirties.
     const elderly = scriptShotOther(
-      'Slyne and Elderly man, the two of them together. They stand up together, books in hand.'
+      'Oriel and Elderly man, the two of them together. They stand up together, books in hand.'
     );
     assert.deepEqual(elderly, { who: 'elderly man', noun: 'man', elderly: true });
     assert.equal(filmStandInKey('s1', elderly), 's1|elderly man');
-    const partner = scriptShotOther('Slyne and Slyne’s partner, the two of them together. Partner reacts.');
+    const partner = scriptShotOther('Oriel and Oriel’s partner, the two of them together. Partner reacts.');
     assert.deepEqual(partner, { who: '', noun: null, elderly: false });
     assert.equal(filmStandInKey('s1', partner), 's1');
     assert.equal(scriptShotOther('Lena and Her husband, the two of them together.')?.who, '');

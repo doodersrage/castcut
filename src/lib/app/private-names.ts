@@ -21,7 +21,8 @@ const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
  * Where a name appears as a whole word (any case; a name of several words with any spacing):
- * "Lana" in "Lana's" counts, in "planar" it doesn't.
+ * "Lana" in "Lana's" or "Lanas" counts, in "planar" it doesn't. A name just after an escape in
+ * source ("\\nLANA" in a string) counts too: the escape's letter isn't part of the word.
  */
 export function findPrivateNames(
   text: string,
@@ -33,7 +34,7 @@ export function findPrivateNames(
       [
         name,
         new RegExp(
-          `(?<![\\p{L}\\p{N}_])${name.split(/\s+/).map(escape).join('\\s+')}(?![\\p{L}\\p{N}_])`,
+          `(?:(?<=\\\\[nrt])|(?<![\\p{L}\\p{N}_]))${name.split(/\s+/).map(escape).join('\\s+')}(?:e?s)?(?![\\p{L}\\p{N}_])`,
           'iu'
         ),
       ] as const

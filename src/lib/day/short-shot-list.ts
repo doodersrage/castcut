@@ -23,7 +23,7 @@ export type ShortShotRow = {
   size: string;
   sizeTitle: string;
   purpose: string;
-  /** Who is in it, as names ("Slyne, Mr Harris"). */
+  /** Who is in it, as names ("Oriel, Mr Harris"). */
   who: string;
   /** The line as "Name: text" (V.O. marked), else the action. */
   text: string;

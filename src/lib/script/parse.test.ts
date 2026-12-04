@@ -190,7 +190,7 @@ describe('screenplay parser (M3 S1)', () => {
 describe('cues a live Short writer wrote (2026-11-20)', () => {
   it('reads "V.O. - MOM" as Mom heard, and "To herself." under a cue as how she says it', () => {
     const scene = parseScript(
-      "INT. BATHROOM - DAY\n\nV.O. - MOM\nHey sweetie.\n\nMOM - O.S.\nDinner?\n\nLOOSE LANA\n(sighs)\nTo herself.\nAnother day, another dollar.\n"
+      "INT. BATHROOM - DAY\n\nV.O. - MOM\nHey sweetie.\n\nMOM - O.S.\nDinner?\n\nSUNNY DARA\n(sighs)\nTo herself.\nAnother day, another dollar.\n"
     ).scenes[0]!;
     const said = scene.elements.filter(element => element.kind === 'dialogue');
     assert.deepEqual(
@@ -198,7 +198,7 @@ describe('cues a live Short writer wrote (2026-11-20)', () => {
       [
         ['MOM', 'V.O.', 'Hey sweetie.'],
         ['MOM', 'O.S.', 'Dinner?'],
-        ['LOOSE LANA', undefined, 'Another day, another dollar.'],
+        ['SUNNY DARA', undefined, 'Another day, another dollar.'],
       ]
     );
     assert.ok(

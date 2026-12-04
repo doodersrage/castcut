@@ -27,6 +27,13 @@ describe('private Cast names', () => {
     assert.equal(findPrivateNames('by Ada   Lovelace today', ['ada lovelace']).length, 1);
   });
 
+  it('just after an escape in source, and as a plural', () => {
+    assert.equal(findPrivateNames('"INT. BATH\\n\\nBEA\\n(sighs)"', ['bea']).length, 1);
+    assert.equal(findPrivateNames('two Beas in the take', ['bea']).length, 1);
+    // An escape's letter followed by more letters is still another word.
+    assert.deepEqual(findPrivateNames('"\\nbeam"', ['bea']), []);
+  });
+
   it('a log shows the first letter only', () => {
     assert.equal(maskedName('bea'), 'b**');
     assert.doesNotMatch(maskedName('lovelace'), /ovelace/);

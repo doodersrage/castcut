@@ -28,7 +28,7 @@ describe('galleryCardCaption', () => {
   it('names outfit try-ons by outfit, else subject', () => {
     assert.equal(
       galleryCardCaption(
-        'Edit instruction for an outfit try-on:\nsubject: bikini bandit thief\noutfit name (confirm match): bronze tennis skirt\nbackground: studio'
+        'Edit instruction for an outfit try-on:\nsubject: beach bandit rogue\noutfit name (confirm match): bronze tennis skirt\nbackground: studio'
       ),
       'Outfit try-on · bronze tennis skirt'
     );

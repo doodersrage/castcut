@@ -127,18 +127,18 @@ describe('a scene written again whole (Write it, live 2026-11-20)', () => {
   const AFTER = [
     'INT. BATHROOM - DAY',
     '',
-    'Lana, mid-thirties, athletic build, long wet hair, towels her face.',
+    'Dara, mid-thirties, athletic build, long wet hair, towels her face.',
     '',
     'She looks at her reflection in the mirror.',
     '',
-    'Lana picks up a phone off the counter.',
+    'Dara picks up a phone off the counter.',
     '',
     'V.O.',
     '(ringing)',
     '',
     'She answers it on speaker.',
     '',
-    'LOOSE LANA',
+    'SUNNY DARA',
     'Yeah?',
     '',
     'V.O. - MOM',
@@ -149,12 +149,12 @@ describe('a scene written again whole (Write it, live 2026-11-20)', () => {
   const BEFORE = [
     'INT. BATHROOM - DAY',
     '',
-    "Lana leans back against Rob's chest, his arms around her.",
+    "Dara leans back against Rob's chest, his arms around her.",
     '',
     'ROB',
     'Stay a while.',
     '',
-    'LOOSE LANA',
+    'SUNNY DARA',
     'Yeah?',
     '',
   ].join('\n');
@@ -163,11 +163,11 @@ describe('a scene written again whole (Write it, live 2026-11-20)', () => {
 
   it('draws neither the ringing phone nor the caller in the room', () => {
     const shots = draftShots(after);
-    assert.deepEqual(shots[0]!.who, ['LOOSE LANA']);
+    assert.deepEqual(shots[0]!.who, ['SUNNY DARA']);
     const mom = shots.find(shot => shot.line?.startsWith('Hey sweetie'))!;
     assert.equal(mom.speaker, 'MOM');
     assert.equal(mom.offscreen, true);
-    assert.deepEqual(mom.who, ['LOOSE LANA']);
+    assert.deepEqual(mom.who, ['SUNNY DARA']);
     assert.ok(shots.every(shot => !shot.who.includes('V.O.')));
   });
 

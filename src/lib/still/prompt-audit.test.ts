@@ -248,7 +248,7 @@ describe('the prompt check kept on the card', () => {
 
 describe('a close or medium shot orders no shoes or legs (2026-11-11 live run)', () => {
   const prompt = [
-    'Edit Image 1: POSE FIRST: the two people — Slyne stirs her coffee, exactly as the pose map in Image 2 shows.',
+    'Edit Image 1: POSE FIRST: the two people — Oriel stirs her coffee, exactly as the pose map in Image 2 shows.',
     'OUTFIT (mandatory): she wears an oversized forest green slip dress.',
     'FOOTWEAR (mandatory): on her own feet (the person from the first image) she wears strappy heeled sandals — exactly these, on both feet; the other person wears dark brown leather shoes — never the same pair.',
     'Day photo: A woman and a man together. Camera: head-and-shoulders close-up.',

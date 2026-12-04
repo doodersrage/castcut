@@ -101,13 +101,13 @@ describe('shot lists from a script (M3 S4)', () => {
     assert.equal(shotLabel('12', 27), '12AB');
   });
 
-  it('reads an unmapped cue that is one word of the lead’s name as her (LANA for “Loose Lana”)', () => {
+  it('reads an unmapped cue that is one word of the lead’s name as her (DARA for “Sunny Dara”)', () => {
     const source = [
       'INT. BATHROOM - MORNING',
       '',
       'Steam fills the room.',
       '',
-      'LANA',
+      'DARA',
       'Come here.',
       '',
       'ROB',
@@ -116,30 +116,30 @@ describe('shot lists from a script (M3 S4)', () => {
     ].join('\n');
     const scene = parseScript(source).scenes[0]!;
     const shots = draftShots(scene);
-    const herLine = shots.find(shot => shot.speaker === 'LANA')!;
+    const herLine = shots.find(shot => shot.speaker === 'DARA')!;
     const draft = shotSceneDraft({
       shot: herLine,
       scene,
       sceneIndex: 0,
       shotIndex: shots.indexOf(herLine),
-      castId: 'lana',
+      castId: 'dara',
       cast: [
-        { id: 'lana', name: 'Loose Lana' },
+        { id: 'dara', name: 'Sunny Dara' },
         { id: 'rob', name: 'Rob' },
       ],
-      // Write it kept her full name; the writer cued her LANA (live 2026-11-20).
-      castMap: { 'LOOSE LANA': 'lana', ROB: 'rob' },
+      // Write it kept her full name; the writer cued her DARA (live 2026-11-20).
+      castMap: { 'SUNNY DARA': 'dara', ROB: 'rob' },
       placeMap: undefined,
     });
     const hints = draft.slot.sceneHints ?? '';
-    assert.match(hints, /^Loose Lana and Rob, the two of them together\./);
-    assert.doesNotMatch(hints, /Lana and Lana|Lana says/);
+    assert.match(hints, /^Sunny Dara and Rob, the two of them together\./);
+    assert.doesNotMatch(hints, /Dara and Dara|Dara says/);
     assert.equal(scriptShotOther(hints)?.who, 'rob');
     assert.equal(draft.slot.line, 'Come here.');
   });
 
-  it('reads a cue one letter off a word of the lead’s name as her (LANNA for “Loose Lana”)', () => {
-    const source = ['INT. BATHROOM - DAY', '', 'LANNA', 'Not again...', '', 'ROB', 'Again.', ''].join('\n');
+  it('reads a cue one letter off a word of the lead’s name as her (DARRA for “Sunny Dara”)', () => {
+    const source = ['INT. BATHROOM - DAY', '', 'DARRA', 'Not again...', '', 'ROB', 'Again.', ''].join('\n');
     const scene = parseScript(source).scenes[0]!;
     const shots = draftShots(scene);
     const robLine = shots.find(shot => shot.speaker === 'ROB')!;
@@ -148,16 +148,16 @@ describe('shot lists from a script (M3 S4)', () => {
       scene,
       sceneIndex: 0,
       shotIndex: shots.indexOf(robLine),
-      castId: 'lana',
+      castId: 'dara',
       cast: [
-        { id: 'lana', name: 'Loose Lana' },
+        { id: 'dara', name: 'Sunny Dara' },
         { id: 'rob', name: 'Rob' },
       ],
-      castMap: { 'LOOSE LANA': 'lana', ROB: 'rob' },
+      castMap: { 'SUNNY DARA': 'dara', ROB: 'rob' },
       placeMap: undefined,
     });
     const hints = draft.slot.sceneHints ?? '';
-    assert.doesNotMatch(hints, /Lanna/);
+    assert.doesNotMatch(hints, /Darra/);
     assert.equal(scriptShotOther(hints)?.who, 'rob');
   });
 
@@ -441,10 +441,10 @@ describe('a shot of the lead alone', () => {
   it('looks at them out of frame (live 2026-11-11: she was drawn twice across the table)', () => {
     assert.equal(
       withoutOthersSentences(
-        'Slyne looks down at their hands, then back up at Partner, her expression turning playful.',
+        'Oriel looks down at their hands, then back up at Partner, her expression turning playful.',
         ['Partner', 'PARTNER']
       ),
-      'Slyne looks down at their hands, then back up at someone out of frame, her expression turning playful.'
+      'Oriel looks down at their hands, then back up at someone out of frame, her expression turning playful.'
     );
     // Their things stay theirs; a name inside another word is not them.
     assert.equal(
@@ -549,38 +549,38 @@ describe('a line shot is at its own moment (2026-11-11 live run)', () => {
       [
         'INT. KITCHEN - MORNING',
         '',
-        'Slyne stirs her coffee, the spoon clinking against the mug. She stares across the table.',
+        'Oriel stirs her coffee, the spoon clinking against the mug. She stares across the table.',
         '',
         'PARTNER',
         '(looking at their phone)',
         'I thought we could go to the museum today.',
         '',
-        'SLYNE',
+        'ORIEL',
         '(sharply)',
         'Again?',
         '',
-        'Slyne rolls her eyes, sips her coffee.',
+        'Oriel rolls her eyes, sips her coffee.',
         '',
-        'SLYNE',
+        'ORIEL',
         'We went last week.',
         '',
       ].join('\n')
     ).scenes[0]!;
     const shots = draftShots(scene);
-    const cast = [{ id: 'slyne', name: 'Slyne' }];
+    const cast = [{ id: 'oriel', name: 'Oriel' }];
     const draftOf = (line: string) =>
       shotSceneDraft({
         shot: shots.find(shot => shot.line === line)!,
         scene,
         sceneIndex: 0,
         shotIndex: 1,
-        castId: 'slyne',
+        castId: 'oriel',
         cast,
-        castMap: { SLYNE: 'slyne' },
+        castMap: { ORIEL: 'oriel' },
         placeMap: undefined,
       }).slot.sceneHints;
-    assert.match(draftOf('Again?')!, /^Slyne stirs her coffee.*Manner: sharply\.$/);
-    assert.match(draftOf('We went last week.')!, /^Slyne rolls her eyes, sips her coffee\.$/);
+    assert.match(draftOf('Again?')!, /^Oriel stirs her coffee.*Manner: sharply\.$/);
+    assert.match(draftOf('We went last week.')!, /^Oriel rolls her eyes, sips her coffee\.$/);
     assert.match(
       draftOf('I thought we could go to the museum today.')!,
       /Partner says: “I thought we could go to the museum today\.” Partner, looking at their phone\.$/
@@ -589,13 +589,13 @@ describe('a line shot is at its own moment (2026-11-11 live run)', () => {
 });
 
 describe('a shot with nobody in it is the place alone (2026-11-11)', () => {
-  const names = ['SLYNE', 'Slyne', 'PARTNER', 'Partner'];
+  const names = ['ORIEL', 'Oriel', 'PARTNER', 'Partner'];
   it('is an establishing, action or insert shot whose action names no one', () => {
     assert.equal(shotShowsNobody({ purpose: 'establishing', action: 'Rain streaks down the window like wet brushstrokes.' }, names), true);
     assert.equal(shotShowsNobody({ purpose: 'insert', action: 'A kettle starts to whistle.' }, names), true);
   });
   it('is never a line, a reaction, or an action with someone in it', () => {
-    assert.equal(shotShowsNobody({ purpose: 'establishing', action: 'Slyne stirs her coffee.' }, names), false);
+    assert.equal(shotShowsNobody({ purpose: 'establishing', action: 'Oriel stirs her coffee.' }, names), false);
     assert.equal(shotShowsNobody({ purpose: 'action', action: 'She stares out at the rain.' }, names), false);
     assert.equal(shotShowsNobody({ purpose: 'establishing', action: 'A couple walks past.' }, names), false);
     assert.equal(shotShowsNobody({ purpose: 'dialogue', line: 'Hi.' }, names), false);
@@ -603,33 +603,33 @@ describe('a shot with nobody in it is the place alone (2026-11-11)', () => {
     assert.equal(shotShowsNobody({ purpose: 'establishing' }, names), false);
   });
   it('makes the shot’s Scene place-only, and the flag survives being stored', () => {
-    const scene = parseScript('INT. KITCHEN - MORNING\n\nRain streaks down the window.\n\nSLYNE\nMorning.\n').scenes[0]!;
+    const scene = parseScript('INT. KITCHEN - MORNING\n\nRain streaks down the window.\n\nORIEL\nMorning.\n').scenes[0]!;
     const [wide] = draftShots(scene);
-    const draft = shotSceneDraft({ shot: wide!, scene, sceneIndex: 0, shotIndex: 0, castId: 'slyne', cast: [{ id: 'slyne', name: 'Slyne' }], castMap: { SLYNE: 'slyne' }, placeMap: undefined });
+    const draft = shotSceneDraft({ shot: wide!, scene, sceneIndex: 0, shotIndex: 0, castId: 'oriel', cast: [{ id: 'oriel', name: 'Oriel' }], castMap: { ORIEL: 'oriel' }, placeMap: undefined });
     assert.equal(draft.slot.placeOnly, true);
-    assert.equal(normalizeSavedScene({ id: 'a', castId: 'slyne', name: 'A', slot: draft.slot, takes: [], createdAt: 1, updatedAt: 1 })?.slot.placeOnly, true);
+    assert.equal(normalizeSavedScene({ id: 'a', castId: 'oriel', name: 'A', slot: draft.slot, takes: [], createdAt: 1, updatedAt: 1 })?.slot.placeOnly, true);
   });
 });
 
 
 
 describe('a phone call and a stand-in partner (2026-11-11 live Short)', () => {
-  const cast = [{ id: 'slyne', name: 'Slyne' }];
+  const cast = [{ id: 'oriel', name: 'Oriel' }];
   // The writer's own cues: a voice named only "V.O. (PHONE)", and a partner called PARTNER.
   const bookshop = parseScript(
     [
       'INT. COZY BOOKSHOP - DAY',
       '',
-      'SLYNE wanders through the store, rainwater dripping from her coat.',
+      'ORIEL wanders through the store, rainwater dripping from her coat.',
       '',
       'V.O. (PHONE)',
       'Hey, babe. Where are you?',
       '',
-      'SLYNE',
+      'ORIEL',
       '(looking around)',
       "I'm here. You're not far behind me, right?",
       '',
-      "Slyne turns towards the sound of her partner's voice but doesn't see them yet.",
+      "Oriel turns towards the sound of her partner's voice but doesn't see them yet.",
       '',
       'V.O. (PHONE)',
       "Yeah, I see you now. I'm by the travel books.",
@@ -640,9 +640,9 @@ describe('a phone call and a stand-in partner (2026-11-11 live Short)', () => {
     [
       'INT. INTIMATE DINING ROOM - EVENING',
       '',
-      'Slyne and her partner sit side by side at a small table.',
+      'Oriel and her partner sit side by side at a small table.',
       '',
-      'SLYNE',
+      'ORIEL',
       'What a day.',
       '',
       'PARTNER',
@@ -657,9 +657,9 @@ describe('a phone call and a stand-in partner (2026-11-11 live Short)', () => {
       scene,
       sceneIndex: 0,
       shotIndex: index,
-      castId: 'slyne',
+      castId: 'oriel',
       cast,
-      castMap: { SLYNE: 'slyne' },
+      castMap: { ORIEL: 'oriel' },
       placeMap: undefined,
     });
 
@@ -673,7 +673,7 @@ describe('a phone call and a stand-in partner (2026-11-11 live Short)', () => {
 
   it('keeps her alone in the bookshop: nobody but her in the wide, the voice on her', () => {
     const shots = draftShots(bookshop);
-    assert.deepEqual(shots[0]!.who, ['SLYNE']);
+    assert.deepEqual(shots[0]!.who, ['ORIEL']);
     assert.ok(shots.every(shot => !shot.who.includes('V.O.')));
     const voice = draftOf(bookshop, shots.findIndex(shot => shot.speaker === 'V.O.'));
     assert.equal(voice.othersInFrame, false);
@@ -685,20 +685,20 @@ describe('a phone call and a stand-in partner (2026-11-11 live Short)', () => {
   });
 
   it('says which written scenes show anyone but her', () => {
-    assert.equal(sceneShowsOthers(bookshop, ['SLYNE']), false);
-    assert.equal(sceneShowsOthers(dining, ['SLYNE']), true);
-    const together = parseScript('INT. CAFE - DAY\n\nSlyne and Rob sit together by the window.\n').scenes[0]!;
-    assert.equal(sceneShowsOthers(together, ['SLYNE']), true);
+    assert.equal(sceneShowsOthers(bookshop, ['ORIEL']), false);
+    assert.equal(sceneShowsOthers(dining, ['ORIEL']), true);
+    const together = parseScript('INT. CAFE - DAY\n\nOriel and Rob sit together by the window.\n').scenes[0]!;
+    assert.equal(sceneShowsOthers(together, ['ORIEL']), true);
   });
 
   it('shows the stand-in partner with her on his line and in the wide', () => {
     const shots = draftShots(dining);
     const wide = draftOf(dining, 0);
     assert.equal(wide.othersInFrame, true);
-    assert.match(wide.slot.sceneHints ?? '', /^Slyne and Slyne’s partner, the two of them together\./);
+    assert.match(wide.slot.sceneHints ?? '', /^Oriel and Oriel’s partner, the two of them together\./);
     const his = draftOf(dining, shots.findIndex(shot => shot.speaker === 'PARTNER'));
     assert.equal(his.othersInFrame, true);
-    const hers = draftOf(dining, shots.findIndex(shot => shot.speaker === 'SLYNE'));
+    const hers = draftOf(dining, shots.findIndex(shot => shot.speaker === 'ORIEL'));
     assert.equal(hers.othersInFrame, false);
     assert.deepEqual(scriptShotCompanions(hers.partnerCharacterId, hers.partnerInFrame, hers.othersInFrame), {
       allowCompanions: false,
@@ -707,21 +707,21 @@ describe('a phone call and a stand-in partner (2026-11-11 live Short)', () => {
 });
 
 describe('a stranger called Mr. is named whole and introduced (2026-11-11 s9 run)', () => {
-  const cast = [{ id: 'slyne', name: 'Slyne' }];
-  // The s9 bookshop: the prompt read "the two people — Slyne and Mr." and the shop owner got a
+  const cast = [{ id: 'oriel', name: 'Oriel' }];
+  // The s9 bookshop: the prompt read "the two people — Oriel and Mr." and the shop owner got a
   // man in his forties; only the second shot said he was elderly.
   const shop = parseScript(
     [
       'INT. COZY BOOKSHOP - DAY',
       '',
-      'SLYNE stands by the worn wooden counter, a well-loved hardcover in her hands. Her eyes sparkle as she reads the back cover.',
+      'ORIEL stands by the worn wooden counter, a well-loved hardcover in her hands. Her eyes sparkle as she reads the back cover.',
       '',
       'MR. HARRIS, an elderly man with twinkling eyes and a bow tie, looks over his glasses at her from behind the counter.',
       '',
       'MR. HARRIS',
       'Find something interesting?',
       '',
-      'SLYNE',
+      'ORIEL',
       'Maybe.',
       '',
     ].join('\n')
@@ -732,9 +732,9 @@ describe('a stranger called Mr. is named whole and introduced (2026-11-11 s9 run
       scene: shop,
       sceneIndex: 0,
       shotIndex: index,
-      castId: 'slyne',
+      castId: 'oriel',
       cast,
-      castMap: { SLYNE: 'slyne' },
+      castMap: { ORIEL: 'oriel' },
       placeMap: undefined,
     });
 
@@ -749,7 +749,7 @@ describe('a stranger called Mr. is named whole and introduced (2026-11-11 s9 run
 
   it('finds how the script introduces them, wherever in the scene', () => {
     assert.equal(introLabel('MR. HARRIS', shop), ' (an elderly man)');
-    assert.equal(introLabel('SLYNE', shop), '');
+    assert.equal(introLabel('ORIEL', shop), '');
     assert.equal(introLabel('', shop), '');
   });
 
@@ -761,7 +761,7 @@ describe('a stranger called Mr. is named whole and introduced (2026-11-11 s9 run
     assert.ok(withHim.length > 0);
     for (const draft of withHim) {
       const hints = draft.slot.sceneHints ?? '';
-      assert.match(hints, /^Slyne and Mr Harris \(an elderly man\), the two of them together\./);
+      assert.match(hints, /^Oriel and Mr Harris \(an elderly man\), the two of them together\./);
       assert.doesNotMatch(hints, /\bMR?\.\s/i);
       assert.deepEqual(scriptShotOther(hints), { who: 'mr harris', noun: 'man', elderly: true });
     }
@@ -769,7 +769,7 @@ describe('a stranger called Mr. is named whole and introduced (2026-11-11 s9 run
 
   it('still reads a shot saved before, with the full stop', () => {
     assert.deepEqual(
-      scriptShotOther('Slyne and Mr. harris, the two of them together. SLYNE stands by the counter.'),
+      scriptShotOther('Oriel and Mr. harris, the two of them together. ORIEL stands by the counter.'),
       { who: 'mr harris', noun: null, elderly: false }
     );
   });
@@ -780,11 +780,11 @@ describe('her own line’s manner names no one (2026-11-12, s11 2C twinned)', ()
     [
       'INT. CRAMPED CORNER - DAY',
       '',
-      'Slyne kneels in front of a low bookshelf.',
+      'Oriel kneels in front of a low bookshelf.',
       '',
       'She pulls out a thin, worn book and examines it, then puts it back.',
       '',
-      'SLYNE',
+      'ORIEL',
       '(sighs)',
       'Not quite...',
       '',
@@ -801,13 +801,13 @@ describe('her own line’s manner names no one (2026-11-12, s11 2C twinned)', ()
         scene: corner,
         sceneIndex: 0,
         shotIndex: index,
-        castId: 'slyne',
-        cast: [{ id: 'slyne', name: 'Slyne' }],
-        castMap: { SLYNE: 'slyne' },
+        castId: 'oriel',
+        cast: [{ id: 'oriel', name: 'Oriel' }],
+        castMap: { ORIEL: 'oriel' },
         placeMap: undefined,
       }).slot.sceneHints ?? '';
     assert.match(hints, /Manner: sighs\./);
-    assert.doesNotMatch(hints, /Slyne, sighs/);
+    assert.doesNotMatch(hints, /Oriel, sighs/);
   });
 });
 
@@ -817,23 +817,23 @@ describe('her line while she touches him (a two-shot)', () => {
   const source = [
     'INT. JASON\'S APARTMENT - NIGHT',
     '',
-    'Slyne sets the box down and hugs him.',
+    'Oriel sets the box down and hugs him.',
     '',
-    'SLYNE',
+    'ORIEL',
     "Yes. That's my answer. Yes.",
     '',
     'JASON',
     "It's leaning toward you.",
     '',
-    'Slyne pours herself a glass of water.',
+    'Oriel pours herself a glass of water.',
     '',
-    'SLYNE',
+    'ORIEL',
     'Thirsty.',
     '',
   ].join('\n');
   const scene = parseScript(source).scenes[0]!;
   const people = [
-    { id: 'slyne', name: 'Slyne' },
+    { id: 'oriel', name: 'Oriel' },
     { id: 'jason', name: 'Jason' },
   ];
   const draft = (index: number) =>
@@ -842,9 +842,9 @@ describe('her line while she touches him (a two-shot)', () => {
       scene,
       sceneIndex: 8,
       shotIndex: index,
-      castId: 'slyne',
+      castId: 'oriel',
       cast: people,
-      castMap: { SLYNE: 'slyne', JASON: 'jason' },
+      castMap: { ORIEL: 'oriel', JASON: 'jason' },
       placeMap: undefined,
     });
   it('shows them both; her line stays hers', () => {
@@ -852,7 +852,7 @@ describe('her line while she touches him (a two-shot)', () => {
     const yes = shots.findIndex(shot => shot.line?.startsWith('Yes.'));
     const hug = draft(yes);
     assert.equal(hug.partnerInFrame, true);
-    assert.match(hug.slot.sceneHints ?? '', /^Slyne and Jason, the two of them together\. .*hugs him/);
+    assert.match(hug.slot.sceneHints ?? '', /^Oriel and Jason, the two of them together\. .*hugs him/);
     assert.equal(hug.slot.line, "Yes. That's my answer. Yes.");
     // His line on the two-shot is his to say (the flagship's were silent mouths, 2026-11-15).
     const his = draft(shots.findIndex(shot => shot.line === "It's leaning toward you."));
@@ -875,12 +875,12 @@ describe('her line to him is a two-shot only when he is there (the flagship, 202
     const source = [
       'INT. HALLWAY - NIGHT',
       '',
-      'Slyne stands at the door.',
+      'Oriel stands at the door.',
       '',
       'JASON (O.S.)',
       'Are you coming?',
       '',
-      'SLYNE',
+      'ORIEL',
       'In a minute.',
       '',
     ].join('\n');
@@ -892,12 +892,12 @@ describe('her line to him is a two-shot only when he is there (the flagship, 202
       scene,
       sceneIndex: 0,
       shotIndex: index,
-      castId: 'slyne',
+      castId: 'oriel',
       cast: [
-        { id: 'slyne', name: 'Slyne' },
+        { id: 'oriel', name: 'Oriel' },
         { id: 'jason', name: 'Jason' },
       ],
-      castMap: { SLYNE: 'slyne', JASON: 'jason' },
+      castMap: { ORIEL: 'oriel', JASON: 'jason' },
       placeMap: undefined,
     });
     assert.notEqual(her.partnerInFrame, true);
@@ -908,21 +908,21 @@ describe('a shot that pairs the lead with herself (written before 2026-11-20)', 
   it('names her partner instead, or drops the pairing, and leaves every other shot alone', async () => {
     const { withoutSelfPair, scriptShotOther } = await import('./script-shot-other');
     const shot =
-      'Loose Lana and Lana, the two of them together. Lana leans against the edge of the bathtub. Lana says: “Don’t you dare.”';
-    const fixed = withoutSelfPair(shot, 'Loose Lana', 'Rob');
+      'Sunny Dara and Dara, the two of them together. Dara leans against the edge of the bathtub. Dara says: “Don’t you dare.”';
+    const fixed = withoutSelfPair(shot, 'Sunny Dara', 'Rob');
     assert.equal(
       fixed,
-      'Loose Lana and Rob, the two of them together. Lana leans against the edge of the bathtub. Lana says: “Don’t you dare.”'
+      'Sunny Dara and Rob, the two of them together. Dara leans against the edge of the bathtub. Dara says: “Don’t you dare.”'
     );
     assert.equal(scriptShotOther(fixed)?.who, 'rob');
-    // A slip of her name too ("Lanna"); no partner: the pairing goes.
+    // A slip of her name too ("Darra"); no partner: the pairing goes.
     assert.equal(
-      withoutSelfPair('Loose Lana and Lanna, the two of them together. She kneels on the tiles.', 'Loose Lana', null),
+      withoutSelfPair('Sunny Dara and Darra, the two of them together. She kneels on the tiles.', 'Sunny Dara', null),
       'She kneels on the tiles.'
     );
     // Someone else, or another lead, stays as written.
-    const other = 'Loose Lana and Rob, the two of them together. Steam rises.';
-    assert.equal(withoutSelfPair(other, 'Loose Lana', 'Rob'), other);
+    const other = 'Sunny Dara and Rob, the two of them together. Steam rises.';
+    assert.equal(withoutSelfPair(other, 'Sunny Dara', 'Rob'), other);
     const elderly = 'Nora and Elderly man, the two of them together. He hands her a book.';
     assert.equal(withoutSelfPair(elderly, 'Nora', 'Tomas'), elderly);
     assert.equal(withoutSelfPair(shot, 'Nora', 'Tomas'), shot);

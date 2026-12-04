@@ -28,7 +28,7 @@ describe('story setup genre', () => {
   it('treats an ordinary setup as photographable', () => {
     const setup = {
       personaId: 'custom',
-      customPersona: 'Gloovi the Cap-Weaver, a quiet hat-maker who brews tea at dawn',
+      customPersona: 'Pemble the Hat-Spinner, a quiet hat-maker who brews tea at dawn',
       bio: { look: 'black strapless lace mini dress', personality: 'Quiet. A local legend.' },
       setting: 'a cottage kitchen at magic hour',
       extraHints: 'she does a magic trick for the barista',
@@ -50,15 +50,15 @@ describe('photographable still prompt', () => {
   it('drops impossible clauses from real Story beats and keeps the action', () => {
     assert.equal(
       photographableStoryPrompt(
-        'Gloovi lifts a steaming kettle high as violet cap-drones spiral around her wrist, steam curling into a question mark above her head—she tilts it toward the man stirring his cup under moonlight.'
+        'Pemble lifts a steaming kettle high as violet cap-drones spiral around her wrist, steam curling into a question mark above her head—she tilts it toward the man stirring his cup under moonlight.'
       ),
-      'Gloovi lifts a steaming kettle high—she tilts it toward the man stirring his cup under moonlight.'
+      'Pemble lifts a steaming kettle high—she tilts it toward the man stirring his cup under moonlight.'
     );
     assert.equal(
       photographableStoryPrompt(
-        'Gloovi stands barefoot on a rain-slicked stone ledge — she lowers her cup as a stranger brushes her shoulder, roots curling beneath hands that breathe like shared breath.'
+        'Pemble stands barefoot on a rain-slicked stone ledge — she lowers her cup as a stranger brushes her shoulder, roots curling beneath hands that breathe like shared breath.'
       ),
-      'Gloovi stands barefoot on a rain-slicked stone ledge — she lowers her cup as a stranger brushes her shoulder.'
+      'Pemble stands barefoot on a rain-slicked stone ledge — she lowers her cup as a stranger brushes her shoulder.'
     );
     assert.equal(
       photographableStoryPrompt(

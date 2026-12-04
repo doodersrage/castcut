@@ -132,9 +132,9 @@ export function withPeoplePresent(written: string, people: readonly MomentPerson
 }
 
 /**
- * A misspelt cue put right (2026-11-11): a live run's writer wrote SYLNE for Slyne, so her lines
+ * A misspelt cue put right (2026-11-11): a live run's writer wrote OIREL for Oriel, so her lines
  * were nobody's in Who's who (unmapped, "the face doesn't match" on 3 of them) and her shot text
- * read "Sylne says". A cue one slip from exactly one known name (the lead's, the people's), four
+ * read "Oirel says". A cue one slip from exactly one known name (the lead's, the people's), four
  * letters or more, is written as that name. Pure.
  */
 export function withKnownCues(written: string, names: readonly string[]): string {
@@ -166,8 +166,8 @@ export function withKnownCues(written: string, names: readonly string[]): string
       if (!lines[index + 1]?.trim()) return line;
       const cue = match[2]!;
       if (cue.length < 3 || known.includes(cue)) return line;
-      // One word of exactly one known name: LANA for the Cast's "Loose Lana" was nobody's cue,
-      // so her lines named "Lana" as someone else and the still put a stranger in for her
+      // One word of exactly one known name: DARA for the Cast's "Sunny Dara" was nobody's cue,
+      // so her lines named "Dara" as someone else and the still put a stranger in for her
       // partner (live 2026-11-20).
       const byWord = /^(?:HER|HIS|THE|THEIR|AND|MR|MRS|MS|DR)$/.test(cue)
         ? []
@@ -177,8 +177,8 @@ export function withKnownCues(written: string, names: readonly string[]): string
       const near = known.filter(name => name.length >= 4 && oneSlipApart(cue, name));
       if (near.length === 1) return `${match[1]}${near[0]}${match[3] ?? ''}`;
       if (near.length > 1) return line;
-      // A slip of one word of a name: LANNA for "Loose Lana" (four Scenes paired her with
-      // "Lanna", a stranger, bug hunt 2026-11-20).
+      // A slip of one word of a name: DARRA for "Sunny Dara" (four Scenes paired her with
+      // "Darra", a stranger, bug hunt 2026-11-20).
       const nearWord = known.filter(
         name =>
           name.includes(' ') &&

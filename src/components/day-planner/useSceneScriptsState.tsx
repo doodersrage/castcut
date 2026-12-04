@@ -142,7 +142,7 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
       ),
     [cache.scripts, castId]
   );
-  // Each script's line (2026-11-12): two "Slyne’s day" read the same with names alone.
+  // Each script's line (2026-11-12): two "Oriel’s day" read the same with names alone.
   const scriptMeta = useMemo(() => {
     const out = new Map<string, string>();
     for (const script of scripts) {

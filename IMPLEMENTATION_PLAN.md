@@ -3894,7 +3894,7 @@ A Short with no short (parked, never edited) keeps its `slots` as today until it
         script's update (`saveDayAsShort`) now also writes a changed moment into the open
         Scene's working copy. Before, it could leave that copy stale and the page could write
         the old moment back.
-- **Live run, 2026-11-09** (`shortscene` in scripts/scene-real-render.mts; Slyne, 3 moments,
+- **Live run, 2026-11-09** (`shortscene` in scripts/scene-real-render.mts; Oriel, 3 moments,
   production build, own data): beats 11 s, dialogue 31 s — 3 scenes, 2 with both speakers (11
   and 6 lines); 30 shots planned, made, rendered and kept; 3 scene cards with their strips; the
   kitchen scene added to a new episode's cut (16 shots). Found and fixed: a run never waited
@@ -3985,7 +3985,7 @@ left out.
 **The overnight Short on Nemo (2026-11-11):** 3 scenes written in 25 s; 26 shots in 133 min, all
 kept with a clip; 12 flagged — 9 "the pose missed" (9 of the kitchen's 10), 3 "the face doesn't
 match" (all on the lead's misspelt cue). Fixes:
-- **A misspelt cue** (SYLNE for Slyne) was nobody in Who's who, and her shots read "Sylne says".
+- **A misspelt cue** (OIREL for Oriel) was nobody in Who's who, and her shots read "Oirel says".
   A cue one slip (a letter changed, added, dropped, two swapped) from exactly one known name, four
   letters or more, is written as that name (`withKnownCues`, short-dialogue.ts).
 - **The kitchen's pose misses:** "the spoon clinking against the mug" drew a standing lean — any
@@ -4024,7 +4024,7 @@ film generation?"):** what the overnight run's pictures showed, and what changed
   (`repairStillPrompt`, `feet-out-of-frame`).
 - **Each line at its own moment:** every shot of a scene read its first action ("stirs her coffee")
   and, in the bookshop, his ("she is He scans the store"). A line's shot reads the action written
-  last before it, and how it is said ("Slyne, sharply.").
+  last before it, and how it is said ("Oriel, sharply.").
 - **Runs say what wasn't checked:** a take kept with no check on it is flagged "not checked",
   Auto-review on or off; the list reads "kept without passing its checks".
 - **Labels:** Cut's "Back to Day" is "Back to Short". "Stills" stays: they are stills until
@@ -4062,7 +4062,7 @@ The pictures showed six things the flags didn't, all fixed (user: "fix it all"):
   person when there is one (`withKnownCues`), else it reads "Voice says".
 - **Duo decided by words:** the script named no Cast partner, so every shot took the Day's
   "companions on" and the people count came from the words ("her partner's voice"). A script
-  shot now says who else is seen (`othersInFrame`, stand-ins included — "Slyne and Slyne's
+  shot now says who else is seen (`othersInFrame`, stand-ins included — "Oriel and Oriel's
   partner, the two of them together"), and that sets its Scene's Duo.
 - **A board card against its scene:** the "Morning" card's own still ("sitting across from each
   other") put a man at her table in a scene where she is alone. A card's Scene shows whom its
@@ -4134,7 +4134,7 @@ not by guessing from the flags (user: "do some test rendering for just those"):
 - **Every other take was never checked:** a take redone at once for pose or realism
   (`useDayPoseMissRedo`) was replaced before the after-checks saw it. The redo now waits for its
   outfit and face checks (`checkBeforeRedo`).
-- **"MR. HARRIS" lost his name:** the full stop cut the pair line at "Slyne and Mr." and no
+- **"MR. HARRIS" lost his name:** the full stop cut the pair line at "Oriel and Mr." and no
   stranger stand-in was made. Cues read as names (`cueAsName`, "Mr Harris"), the script's
   introduction rides along ("Mr Harris (an elderly man)", `introLabel`), and old dotted hints parse.
 - **Cut:** WAN's animated-WebP clips would not play in the preview (empty timeline); they are
@@ -4143,11 +4143,11 @@ not by guessing from the flags (user: "do some test rendering for just those"):
   "Mr Harris" not "MR. HARRIS", the partner tiles drawn not "?/♀/♂", no "Animate · 0/1" before
   any still.
 - **Measured (castcut-s11-run, 2026-11-12, bookshop, 2 moments, 5 shots):** every take dressed (8/8;
-  dress plate on Turbo in 20 s). Not tested: Mr Harris — the writer (Nemo) wrote both scenes for Slyne
+  dress plate on Turbo in 20 s). Not tested: Mr Harris — the writer (Nemo) wrote both scenes for Oriel
   alone. Open:
   - the first shot stalled ("no take appeared on the card within 5 minutes", ComfyUI object_info
     timeouts after /free and the writer load) and Resume skipped it: the run ends "done" with it failed;
-  - the solo "pulls out a book" close-up (2C) came out with two Slynes in both takes — its pose guide
+  - the solo "pulls out a book" close-up (2C) came out with two Oriels in both takes — its pose guide
     (`walk-down-down`) is a cropped skeleton, arms spread flat, read as two bodies; and 2A's redo
     added a woman in black at the back;
   - the moment cards ("Morning", "Night" — Day's time names in a Short) render beside the script
@@ -4165,7 +4165,7 @@ not by guessing from the flags (user: "do some test rendering for just those"):
     variant). The 3:4 plate padded white into the 16:9 latent was the cause: padded, 0/9 alone with
     the cropped pose map and 4/9 without it; the plate scaled to the canvas's pixels in its own
     shape (no crop, no bars), 6/6 alone with the room kept. Asking for waist-up, or taking the name
-    out of "Slyne, sighs", changed nothing. Regression: a two-person restaurant shot and a full-body
+    out of "Oriel, sighs", changed nothing. Regression: a two-person restaurant shot and a full-body
     kneel, 3 seeds each — two people / one person every time, poses held, the duo better dressed.
     **Fix:** `refPlateScaleNode` — on a canvas ≥ 1.2:1 the plate is `ImageScaleToTotalPixels`;
     square and portrait keep the fit + pad. Her own line's manner reads "Manner: sighs." (no name).
@@ -4201,9 +4201,9 @@ Scene / Cut the full studio catalog. Fixed: the whole film path shares one "Film
 reads the list). One offline banner (the page card hides under the app's). "Day" copy on the Film
 page, the offline banner, the habit nudge and the step machine reads "short". Film-complete dates
 read "Nov 11, 2026, 11:56 PM". The script list says "2 scenes · 5 shots · 4 kept · Nov 11, 2026"
-under each name (two scripts both called "Slyne’s day" were telling nothing).
+under each name (two scripts both called "Oriel’s day" were telling nothing).
 
-**Engine rematch (castcut-s12-rematch, the consistency set on Slyne, 5 scenes × 2 runs an
+**Engine rematch (castcut-s12-rematch, the consistency set on Oriel, 5 scenes × 2 runs an
 engine, Edit 2511 as the install's engine and 2.1 Turbo pinned per Scene — the harness now pins
 through the Scene editor):** Edit 2511 framed every shot differently (a lean on the counter, a
 profile at the machine, seated at an angle, a bar shot with bokeh) and held her face closer
@@ -4388,7 +4388,7 @@ keep-best → the runner loop.
   functions are client references in a production server route ("Attempted to call runDayTake()
   from the server") — the 54 lib modules the runner reaches lost the marker (none touch the
   browser at load; render-backend-status.ts, with a React hook, keeps it — only the page calls it).
-- **Phase 3's gate, small, live (s17, 2026-11-14, user's OK):** 6 Scenes of Slyne's Short
+- **Phase 3's gate, small, live (s17, 2026-11-14, user's OK):** 6 Scenes of Oriel's Short
   rendered by the server on Qwen-Image 2.1 Turbo with the page closed; ComfyUI restarted
   (/v2/manager/reboot) after the first kept take. Done 6/6 in about 2 min; the take ComfyUI lost
   was sent again once and kept; one job a Scene (no duplicates); the page, opened again, showed it
@@ -4514,7 +4514,7 @@ place, so it stays a choice until a live run weighs rooms kept against poses.
   The user made One room a scene the Final tier's default (2026-11-15): choosing Final ticks it
   (`withRunTier`), the run panel's switch turns it off.
 - **Flagship film, first attempt (2026-11-15):** s24's 43 kept finals cut by the episode cut
-  (lines read in Slyne's voice, stills widened, six music cues by scene; 10 min) into a 2:11
+  (lines read in Oriel's voice, stills widened, six music cues by scene; 10 min) into a 2:11
   720p film, then packed with its media (532 MB, 252 files) and imported on a second browser
   with nothing missing. The pipeline holds end to end; the film is not a flagship: 2:11 against
   3–5 min, stills only (no clips), the lead drawn twice in a few shots, the partner's face not
@@ -4522,7 +4522,7 @@ place, so it stays a choice until a live run weighs rooms kept against poses.
   Cut opened after a server run with the page closed cut the Scenes as they were before it
   (now says so and links to Scene, 06621ba6); the real-render phases were updated for Cut's
   tabs (10b2b168, 66b17884).
-- **The flagship film, "The Spare Key" (2026-11-15):** Slyne and Jason, 11 scenes, 51 shots,
+- **The flagship film, "The Spare Key" (2026-11-15):** Oriel and Jason, 11 scenes, 51 shots,
   3:43, 720p, every shot a clip (silent clips 4 s, talking clips ~5 s), lines in their voices,
   music by scene, -14.6 LUFS; packed with its media (192 MB) and imported elsewhere with nothing
   missing. Jason is a Cast member made from the script (Make … Cast). Made on a fresh install:

@@ -59,7 +59,7 @@ describe('Outfit try-on notes keep styling, not the Look scene', () => {
     const { fittingStylingNotes, buildFittingOutfitPrompt } = await import('./room');
     const notes = [
       'Compose a cohesive scene from the moodboard references.',
-      'subject: Loose Lana',
+      'subject: Sunny Dara',
       'character notes: a White woman in her thirties',
       'moodboard cues:',
       '1. Mood — Golden',

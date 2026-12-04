@@ -645,7 +645,7 @@ export function buildFittingOutfitPrompt(input: {
         ? 'Image 1 is the person plate; Image 2 is a packshot of the shoes only (no person)'
         : null,
     'keep: face, hair, body identity, skin tone, and likeness from the reference plate only',
-    // No `subject: <name>`: identity is Image 1's, and an unusual name ("Gloovi the
+    // No `subject: <name>`: identity is Image 1's, and an unusual name ("Pemble the
     // Cap-Weaver") was painted into the try-on as a logo (2026-10-11).
     // Never inject Cast look / bible notes — they often name the plate's clothes and
     // the edit model will "keep" them. Wardrobe authority is outfit / Image 2 only.

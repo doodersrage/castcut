@@ -8,9 +8,9 @@ describe('Story scene check', () => {
   it('rewrites "they" for the lead, verbs included', () => {
     assert.equal(
       leadPronounsInScene(
-        'Gloovi stands on the ledge as they lower their cup; they watch the drones from themselves.'
+        'Pemble stands on the ledge as they lower their cup; they watch the drones from themselves.'
       ),
-      'Gloovi stands on the ledge as she lowers her cup; she watches the drones from herself.'
+      'Pemble stands on the ledge as she lowers her cup; she watches the drones from herself.'
     );
     assert.equal(
       leadPronounsInScene("They're tired, so they slowly turn and they can rest.", true),
@@ -20,15 +20,15 @@ describe('Story scene check', () => {
   });
 
   it('only when nobody else is in the scene', () => {
-    const alone = { title: 'The ledge', blurb: 'Gloovi lowers their cup on the ledge.' };
+    const alone = { title: 'The ledge', blurb: 'Pemble lowers their cup on the ledge.' };
     const withStranger = {
       title: 'The ledge',
-      blurb: 'Gloovi and a stranger share a cup; they laugh at the drones.',
+      blurb: 'Pemble and a stranger share a cup; they laugh at the drones.',
     };
     assert.deepEqual(checkStoryScene(alone, clean).map(issue => issue.code), ['lead-they']);
     assert.deepEqual(checkStoryScene(withStranger, clean), []);
     const fixed = repairStoryScene(alone, clean);
-    assert.equal(fixed.scene.blurb, 'Gloovi lowers her cup on the ledge.');
+    assert.equal(fixed.scene.blurb, 'Pemble lowers her cup on the ledge.');
     assert.deepEqual(fixed.repaired, ['lead-they']);
     assert.deepEqual(fixed.remaining, []);
   });
@@ -59,10 +59,10 @@ describe('Story scene check on real writer output', () => {
   it('a Solo scene with sex words is still one person', () => {
     for (const blurb of [
       'She lifts her dress to straddle a ledge, bare legs dangling.',
-      'Gloovi straddles the train’s threshold barefoot, back arched against the door frame.',
+      'Pemble straddles the train’s threshold barefoot, back arched against the door frame.',
       'She straddles the edge of her bed, lace dress slipping as she traces her clit with one finger.',
       'She leans on the railing, one hand cupping her breast while the other slips under her skirt.',
-      'Gloovi steps into the carriage, one hand on her hip, the other holding a black lace glove.',
+      'Pemble steps into the carriage, one hand on her hip, the other holding a black lace glove.',
     ]) {
       assert.deepEqual(checkStoryScene({ title: 'Solo', blurb }, soloAdult), [], blurb);
     }

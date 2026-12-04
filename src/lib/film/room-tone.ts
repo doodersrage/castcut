@@ -60,7 +60,7 @@ const PLACES: ReadonlyArray<[RegExp, string]> = [
   ],
 ];
 
-/** The place a shot title names ("1C SLYNE'S KITCHEN · Dialogue" → "kitchen"). */
+/** The place a shot title names ("1C ORIEL'S KITCHEN · Dialogue" → "kitchen"). */
 export function roomTonePlace(title: string): string {
   const place = title
     .replace(/^\S+\s+/, '')
