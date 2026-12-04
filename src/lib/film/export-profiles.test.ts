@@ -148,4 +148,24 @@ describe('export profiles, preflight and the finished film (M4 F6)', () => {
     assert.equal(cutHasSound({ ...options, sound: { mutedTracks: ['clips'] } }, clip), false);
     assert.equal(cutHasSound({ ...options, audioBedUrl: '/m.mp3' }, []), true);
   });
+
+  it('counts a script’s shots not made yet: left out of the film unless an animatic is asked for', () => {
+    const base = {
+      options,
+      shotCount: 26,
+      durationSec: 90,
+      missing: [],
+      subtitleCount: 0,
+      subtitleIssueCount: 0,
+      hasSound: true,
+      server: { available: true, freeBytes: 20e9 },
+    };
+    const out = cutPreflight({ ...base, unmade: { count: 7, rendered: false } });
+    const line = out.checks.find(check => check.id === 'unmade');
+    assert.equal(line?.status, 'warn');
+    assert.match(line!.detail, /^7 shots not made yet — in the timeline, left out of the film/);
+    const animatic = cutPreflight({ ...base, unmade: { count: 1, rendered: true } });
+    assert.match(animatic.checks.find(check => check.id === 'unmade')!.detail, /^1 shot not made yet — rendered as cards/);
+    assert.equal(cutPreflight(base).checks.some(check => check.id === 'unmade'), false);
+  });
 });
