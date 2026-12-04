@@ -19,7 +19,7 @@ describe('a man as the Story lead', () => {
   it("rewords Story's fixed lines and leaves the written scene alone", () => {
     const prompt =
       'Edit Image 1: OUTFIT (mandatory): she wears exactly the outfit and the shoes she has on in Image 1.\n' +
-      'Replace the scene with Tomas waits on the pier; he watches the ferry, his hands in his pockets.\n' +
+      'Replace the scene with Mateo waits on the pier; he watches the ferry, his hands in his pockets.\n' +
       'One woman alone.';
     const out = storyPromptForManLead(prompt);
     assert.match(out, /he wears exactly the outfit and the shoes he has on/);
@@ -43,19 +43,19 @@ describe('a man as the Story lead', () => {
 
   it('keeps the earlier beat a built-in card quotes, cut short or whole, as it was written', () => {
     const last =
-      'Tomas sprints across a weathered rooftop at golden hour, tossing his lopsided hat into the air as he stretches.';
+      'Mateo sprints across a weathered rooftop at golden hour, tossing his lopsided hat into the air as he stretches.';
     const [card, other] = storyScenesForManLead(
       [
         {
           title: 'Next room',
-          blurb: `Tomas leaves "Rooftop Run Prep" for an adjoining space, still carrying the problem: Tomas sprints across a weathered rooftop at golden hour, tossing his lopsided hat into`,
+          blurb: `Mateo leaves "Rooftop Run Prep" for an adjoining space, still carrying the problem: Mateo sprints across a weathered rooftop at golden hour, tossing his lopsided hat into`,
         },
-        { title: 'Wardrobe change', blurb: 'Tomas changes her clothes; she keeps the trouble.' },
+        { title: 'Wardrobe change', blurb: 'Mateo changes her clothes; she keeps the trouble.' },
       ],
       [last, 'Rooftop Run Prep', 'a weekend lighthouse keeper training for his first marathon']
     );
     assert.match(card!.blurb, /tossing his lopsided hat into$/);
     assert.doesNotMatch(card!.blurb, /\bher\b/);
-    assert.equal(other!.blurb, 'Tomas changes his clothes; he keeps the trouble.');
+    assert.equal(other!.blurb, 'Mateo changes his clothes; he keeps the trouble.');
   });
 });

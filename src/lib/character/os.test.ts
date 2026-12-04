@@ -485,39 +485,39 @@ describe('a Story session saved back onto its Cast', () => {
 
   it('updates a Film-made Cast in place instead of replacing it with a copy', () => {
     withMockLocalStorage(() => {
-      const tomas = createBlankCharacter('Tomas', {
+      const mateo = createBlankCharacter('Mateo', {
         sex: 'man',
         ethnicity: 'random',
         ageBand: '30s',
         height: 'average',
         bodyBuild: 'average',
       } as never);
-      upsertCharacter(tomas);
-      const looksBefore = looksOf(getCharacter(tomas.id)!).length;
-      const saved = upsertCharacterFromRoleplaySession(session(`cast-${tomas.id}`, 'Tomas'));
-      assert.equal(saved?.id, tomas.id);
-      const all = loadCharacters().filter(entry => slugCharacterName(entry.name) === 'tomas');
-      assert.deepEqual(all.map(entry => entry.id), [tomas.id]);
-      assert.equal(looksOf(getCharacter(tomas.id)!).length, looksBefore);
-      assert.equal(getCharacter(tomas.id)?.bio?.personality, 'patient');
+      upsertCharacter(mateo);
+      const looksBefore = looksOf(getCharacter(mateo.id)!).length;
+      const saved = upsertCharacterFromRoleplaySession(session(`cast-${mateo.id}`, 'Mateo'));
+      assert.equal(saved?.id, mateo.id);
+      const all = loadCharacters().filter(entry => slugCharacterName(entry.name) === 'mateo');
+      assert.deepEqual(all.map(entry => entry.id), [mateo.id]);
+      assert.equal(looksOf(getCharacter(mateo.id)!).length, looksBefore);
+      assert.equal(getCharacter(mateo.id)?.bio?.personality, 'patient');
     });
   });
 
   it('folds an older "char-rp-cast-" copy into the real Cast', () => {
     withMockLocalStorage(() => {
-      const tomas = createBlankCharacter('Tomas', undefined as never);
-      upsertCharacter(tomas);
+      const mateo = createBlankCharacter('Mateo', undefined as never);
+      upsertCharacter(mateo);
       saveCharacters([
         ...loadCharacters(),
-        { ...tomas, id: `char-rp-cast-${tomas.id}`, updatedAt: Date.now() - 10 },
+        { ...mateo, id: `char-rp-cast-${mateo.id}`, updatedAt: Date.now() - 10 },
       ]);
-      const saved = upsertCharacterFromRoleplaySession(session(`cast-${tomas.id}`, 'Tomas'));
-      assert.equal(saved?.id, tomas.id);
+      const saved = upsertCharacterFromRoleplaySession(session(`cast-${mateo.id}`, 'Mateo'));
+      assert.equal(saved?.id, mateo.id);
       assert.deepEqual(
         loadCharacters()
-          .filter(entry => slugCharacterName(entry.name) === 'tomas')
+          .filter(entry => slugCharacterName(entry.name) === 'mateo')
           .map(entry => entry.id),
-        [tomas.id]
+        [mateo.id]
       );
     });
   });
@@ -526,7 +526,7 @@ describe('a Story session saved back onto its Cast', () => {
 describe('a reference to a Cast an older version replaced', () => {
   it('finds its "char-rp-cast-" copy', () => {
     withMockLocalStorage(() => {
-      const copy = createBlankCharacter('Tomas', undefined as never);
+      const copy = createBlankCharacter('Mateo', undefined as never);
       saveCharacters([{ ...copy, id: 'char-rp-cast-char-lost' }]);
       assert.equal(getCharacter('char-lost')?.id, 'char-rp-cast-char-lost');
       assert.equal(getCharacter('char-rp-missing'), undefined);
@@ -544,9 +544,9 @@ describe('switching the active Cast', () => {
         ...cache,
         shared: {
           ...cache.shared,
-          activeCharacterId: 'char-tomas',
-          ipAdapterImageFilenames: ['tomas-cutout.png'],
-          ipAdapterImageUrl: '/api/comfyui/view?filename=tomas-cutout.png',
+          activeCharacterId: 'char-mateo',
+          ipAdapterImageFilenames: ['mateo-cutout.png'],
+          ipAdapterImageUrl: '/api/comfyui/view?filename=mateo-cutout.png',
           identityKind: 'ipadapter',
         } as SharedToolSettings,
       });
@@ -558,7 +558,7 @@ describe('switching the active Cast', () => {
       assert.equal(patch.ipAdapterImageUrl, undefined);
       assert.equal(patch.identityKind, undefined);
       // Re-applying the same Cast keeps its lock.
-      const again = applyCharacterRecord({ ...nora, id: 'char-tomas' });
+      const again = applyCharacterRecord({ ...nora, id: 'char-mateo' });
       assert.ok(!('ipAdapterImageFilenames' in again));
     });
   });
@@ -567,13 +567,13 @@ describe('switching the active Cast', () => {
 describe('saving an unchanged Cast', () => {
   it('keeps the stored record and its time', () => {
     withMockLocalStorage(() => {
-      const tomas = { ...createBlankCharacter('Tomas', undefined as never), id: 'char-tomas' };
-      upsertCharacter(tomas);
-      const before = getCharacter('char-tomas')!;
+      const mateo = { ...createBlankCharacter('Mateo', undefined as never), id: 'char-mateo' };
+      upsertCharacter(mateo);
+      const before = getCharacter('char-mateo')!;
       upsertCharacter({ ...before });
-      assert.equal(getCharacter('char-tomas')!.updatedAt, before.updatedAt);
+      assert.equal(getCharacter('char-mateo')!.updatedAt, before.updatedAt);
       upsertCharacter({ ...before, notes: 'likes trains' });
-      assert.notEqual(getCharacter('char-tomas')!.notes, undefined);
+      assert.notEqual(getCharacter('char-mateo')!.notes, undefined);
     });
   });
 });

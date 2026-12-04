@@ -1837,7 +1837,7 @@ test('a script scene is drafted into shots and a shot is made a Scene', async ({
     'NORA',
     'Coffee first.',
     '',
-    'TOMAS',
+    'MATEO',
     'You always say that.',
     '',
   ].join('\n');

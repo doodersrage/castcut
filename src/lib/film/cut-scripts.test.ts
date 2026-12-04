@@ -32,7 +32,7 @@ const kept = (id: string, take: string, extra: Partial<SavedScene> = {}) =>
 
 const short = { id: 'short', castId: 'mara', updatedAt: 5, shots: [{ id: 'k~1', sceneId: 'int-k', purpose: 'action' as const, framing: 'full' as const, who: [], seconds: 3, madeSceneId: 'card' }] };
 const episode = { id: 'ep', castId: 'mara', updatedAt: 9, shots: [{ id: 'b~1', sceneId: 'int-b', purpose: 'action' as const, framing: 'full' as const, who: [], seconds: 3, madeSceneId: 'ep-1' }, { id: 'b~2', sceneId: 'int-b', purpose: 'action' as const, framing: 'head' as const, who: [], seconds: 2 }] };
-const other = { id: 'other', castId: 'tomas', updatedAt: 1, shots: [] };
+const other = { id: 'other', castId: 'mateo', updatedAt: 1, shots: [] };
 const scenes = [
   kept('card', 'card-t', { fromScript: { scriptId: 'short', sceneId: 'int-k', shotId: 'k~1' }, fromDaySlot: 'morning' }),
   kept('ep-1', 'ep-t', { fromScript: { scriptId: 'ep', sceneId: 'int-b', shotId: 'b~1' } }),
@@ -162,15 +162,15 @@ describe('which scripts a cut plays is the Cast’s own (Cut’s settings are sh
     assert.equal(cutCastChoice({ stored: {}, castId: 'mara', scripts }), null);
   });
   it('the Cast’s own record; another Cast’s leaves this one as before', () => {
-    const stored = { castScripts: { mara: { scripts: ['ep', 'gone'], loose: false }, tomas: { scripts: ['other'], loose: true } } };
+    const stored = { castScripts: { mara: { scripts: ['ep', 'gone'], loose: false }, mateo: { scripts: ['other'], loose: true } } };
     assert.deepEqual(cutCastChoice({ stored, castId: 'mara', scripts }), { scripts: ['ep'], loose: false, picked: ['ep', 'gone'] });
-    assert.deepEqual(cutCastChoice({ stored, castId: 'tomas', scripts }), { scripts: ['other'], loose: true, picked: ['other'] });
+    assert.deepEqual(cutCastChoice({ stored, castId: 'mateo', scripts }), { scripts: ['other'], loose: true, picked: ['other'] });
     assert.equal(cutCastChoice({ stored, castId: 'ada', scripts }), null);
   });
   it('a shared choice from an earlier build moves to the Cast it belongs to', () => {
     const stored = { scripts: ['ep', 'short'], loose: false };
     assert.deepEqual(cutCastChoice({ stored, castId: 'mara', scripts }), { scripts: ['ep', 'short'], loose: false, picked: ['ep', 'short'] });
-    assert.equal(cutCastChoice({ stored, castId: 'tomas', scripts }), null);
+    assert.equal(cutCastChoice({ stored, castId: 'mateo', scripts }), null);
   });
 });
 

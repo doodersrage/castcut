@@ -457,7 +457,7 @@ export function useFittingRoomToolOrchestrationPart2(ctx: FittingRoomToolOrchest
   ]);
 
   // The plate belongs to another Cast — stamped on it, or the Cast changed while Outfit was open.
-  // Sunny Dara picked over Tomas's plate kept trying clothes on Tomas (UI review 2026-10-08):
+  // Sunny Dara picked over Mateo's plate kept trying clothes on Mateo (UI review 2026-10-08):
   // this effect only seeded an empty page.
   const seededCastRef = useRef<string | null>(null);
   useEffect(() => {

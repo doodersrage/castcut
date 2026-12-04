@@ -24,7 +24,7 @@ const run = {
 describe('where the run is', () => {
   it('on Script, its script open, at its panel', () => {
     assert.equal(runScriptHref(run), '/script?character=mara&script=script-1#run');
-    assert.equal(runScriptHref({ castId: 'mara' }, 'tomas'), '/script?character=tomas#run');
+    assert.equal(runScriptHref({ castId: 'mara' }, 'mateo'), '/script?character=mateo#run');
   });
   it('a run from before, rendering in a tab; a run open (going, paused, ready)', () => {
     assert.equal(runRendersInTab({ state: 'running' }), true);

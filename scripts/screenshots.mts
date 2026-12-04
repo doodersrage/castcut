@@ -89,7 +89,7 @@ const castRecord = (id: string, name: string, extra: Record<string, unknown> = {
 const CHARACTERS = {
   version: 1,
   characters: [
-    castRecord('demo-tomas', 'Tomas', {
+    castRecord('demo-mateo', 'Mateo', {
       traits: { sex: 'man', ageBand: '30s', height: 'tall', bodyBuild: 'athletic' },
     }),
     castRecord(NORA, 'Nora', {

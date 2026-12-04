@@ -211,16 +211,16 @@ describe('saved stories in the server copy', () => {
     const merged = mergeRoleplayLibraries(
       [
         { id: 'nora', updatedAt: 5, title: 'Nora (phone)' },
-        { id: 'tomas', updatedAt: 1, title: 'Tomas (old)' },
+        { id: 'mateo', updatedAt: 1, title: 'Mateo (old)' },
       ],
       [
-        { id: 'tomas', updatedAt: 9, title: 'Tomas (desk)' },
+        { id: 'mateo', updatedAt: 9, title: 'Mateo (desk)' },
         { id: 'sam', updatedAt: 3, title: 'Sam' },
       ]
     );
     assert.deepEqual(
       merged?.map(entry => entry.title),
-      ['Tomas (desk)', 'Nora (phone)', 'Sam']
+      ['Mateo (desk)', 'Nora (phone)', 'Sam']
     );
     assert.equal(mergeRoleplayLibraries([], undefined), null);
   });

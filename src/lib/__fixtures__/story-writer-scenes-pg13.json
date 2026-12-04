@@ -704,11 +704,11 @@
   }
  },
  {
-  "lead": "Tomas",
+  "lead": "Mateo",
   "man": true,
   "phase": "opening",
   "title": "Coffee & Clouds",
-  "blurb": "Tomas sips black coffee at an outdoor cafe as rain patters the awning, his coat still warm from a brisk walk.",
+  "blurb": "Mateo sips black coffee at an outdoor cafe as rain patters the awning, his coat still warm from a brisk walk.",
   "pose": {
    "body": "sit",
    "people": 1,
@@ -726,7 +726,7 @@
   }
  },
  {
-  "lead": "Tomas",
+  "lead": "Mateo",
   "man": true,
   "phase": "opening",
   "title": "Window Watcher",
@@ -748,11 +748,11 @@
   }
  },
  {
-  "lead": "Tomas",
+  "lead": "Mateo",
   "man": true,
   "phase": "opening",
   "title": "Book in Hand",
-  "blurb": "Tomas reads a worn copy of 'The Little Prince' under an awning, sunlight catching the dust on his coat sleeve.",
+  "blurb": "Mateo reads a worn copy of 'The Little Prince' under an awning, sunlight catching the dust on his coat sleeve.",
   "pose": {
    "body": "sit",
    "people": 1,
@@ -770,7 +770,7 @@
   }
  },
  {
-  "lead": "Tomas",
+  "lead": "Mateo",
   "man": true,
   "phase": "opening",
   "title": "Clock Tower Pause",
@@ -792,11 +792,11 @@
   }
  },
  {
-  "lead": "Tomas",
+  "lead": "Mateo",
   "man": true,
   "phase": "continuing",
   "title": "Morning Coffee & Mist",
-  "blurb": "Tomas sips lukewarm coffee on a damp station bench as dawn bleeds gold through fogged glass windows.",
+  "blurb": "Mateo sips lukewarm coffee on a damp station bench as dawn bleeds gold through fogged glass windows.",
   "pose": {
    "body": "sit",
    "people": 1,
@@ -814,11 +814,11 @@
   }
  },
  {
-  "lead": "Tomas",
+  "lead": "Mateo",
   "man": true,
   "phase": "continuing",
   "title": "The Latecomer’s Apology",
-  "blurb": "A woman in a trench coat hurries past, tripping over her own bag — Tomas offers his hand with a raised eyebrow.",
+  "blurb": "A woman in a trench coat hurries past, tripping over her own bag — Mateo offers his hand with a raised eyebrow.",
   "pose": {
    "body": "lean",
    "people": 2,
@@ -836,11 +836,11 @@
   }
  },
  {
-  "lead": "Tomas",
+  "lead": "Mateo",
   "man": true,
   "phase": "continuing",
   "title": "The Train’s Last Whistle",
-  "blurb": "Tomas watches the last carriage roll past, coat flapping like a flag — he adjusts his collar and tucks the letter away.",
+  "blurb": "Mateo watches the last carriage roll past, coat flapping like a flag — he adjusts his collar and tucks the letter away.",
   "pose": {
    "body": "stand",
    "people": 1,
@@ -858,11 +858,11 @@
   }
  },
  {
-  "lead": "Tomas",
+  "lead": "Mateo",
   "man": true,
   "phase": "continuing",
   "title": "Bodega & Broken Alarm",
-  "blurb": "Tomas buys a warm croissant from a sleepy vendor — the alarm clock ticks 6:17, and he’s already half an hour late.",
+  "blurb": "Mateo buys a warm croissant from a sleepy vendor — the alarm clock ticks 6:17, and he’s already half an hour late.",
   "pose": {
    "body": "walk",
    "people": 1,
@@ -880,11 +880,11 @@
   }
  },
  {
-  "lead": "Tomas",
+  "lead": "Mateo",
   "man": true,
   "phase": "finale",
   "title": "He Paused at the Bell",
-  "blurb": "Tomas stops beside a weathered bell tower just as dusk paints the rooftops gold, his grey coat catching the last light like a quiet confession.",
+  "blurb": "Mateo stops beside a weathered bell tower just as dusk paints the rooftops gold, his grey coat catching the last light like a quiet confession.",
   "pose": {
    "body": "stand",
    "people": 1,
@@ -902,11 +902,11 @@
   }
  },
  {
-  "lead": "Tomas",
+  "lead": "Mateo",
   "man": true,
   "phase": "finale",
   "title": "Coffee & Clouds",
-  "blurb": "Tomas sits cross-legged on a café step, sipping from a chipped mug while the last streetlamp flickers — his coat’s collar turned up against the cooling air.",
+  "blurb": "Mateo sits cross-legged on a café step, sipping from a chipped mug while the last streetlamp flickers — his coat’s collar turned up against the cooling air.",
   "pose": {
    "body": "sit",
    "people": 1,
@@ -924,11 +924,11 @@
   }
  },
  {
-  "lead": "Tomas",
+  "lead": "Mateo",
   "man": true,
   "phase": "finale",
   "title": "The Bookshop’s Secret",
-  "blurb": "Tomas leans against a glass door, peering into the dim glow of a bookstore — his coat open now to reveal an old leather-bound book tucked beneath his arm.",
+  "blurb": "Mateo leans against a glass door, peering into the dim glow of a bookstore — his coat open now to reveal an old leather-bound book tucked beneath his arm.",
   "pose": {
    "body": "lean",
    "people": 1,
@@ -946,11 +946,11 @@
   }
  },
  {
-  "lead": "Tomas",
+  "lead": "Mateo",
   "man": true,
   "phase": "finale",
   "title": "He Left the Key Behind",
-  "blurb": "Tomas walks away from a wooden door, his grey coat brushing the handle as he pauses — just once — before turning to leave it unlocked.",
+  "blurb": "Mateo walks away from a wooden door, his grey coat brushing the handle as he pauses — just once — before turning to leave it unlocked.",
   "pose": {
    "body": "walk",
    "people": 1,

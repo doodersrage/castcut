@@ -205,8 +205,8 @@ describe('fix-area graph', () => {
 
   it('finds the identity pictures a still was made with', () => {
     assert.deepEqual(findFixAreaIdentityImages(rapid), { face: 'day-face.png', plate: 'day-dress-plate.png' });
-    const plateOnly = { ...rapid, '900': { class_type: 'LoadImage', inputs: { image: 'tomas-cutout.png' } } };
-    assert.deepEqual(findFixAreaIdentityImages(plateOnly), { face: null, plate: 'tomas-cutout.png' });
+    const plateOnly = { ...rapid, '900': { class_type: 'LoadImage', inputs: { image: 'mateo-cutout.png' } } };
+    assert.deepEqual(findFixAreaIdentityImages(plateOnly), { face: null, plate: 'mateo-cutout.png' });
     const guidesOnly = { ...rapid, '900': { class_type: 'LoadImage', inputs: { image: 'day-pose-guide-face-x.png' } }, '903': { class_type: 'LoadImage', inputs: { image: 'day-partner-vl-1.png' } } };
     assert.deepEqual(findFixAreaIdentityImages(guidesOnly), { face: null, plate: null });
     assert.deepEqual(findFixAreaIdentityImages(sdxl), { face: null, plate: null });

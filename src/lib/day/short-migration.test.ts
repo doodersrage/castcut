@@ -122,7 +122,7 @@ describe('Days as earlier releases stored them, written into their short', () =>
 
   it("a Day with another Cast's stills keeps them out of the short", () => {
     const day = board(slots3, {
-      stillsCharacterId: 'tomas',
+      stillsCharacterId: 'mateo',
       stills: [{ slotId: 'morning', promptId: 't-m', imageUrl: '/t-m.png', status: 'completed' }],
     });
     const out = dayAsShort({ day, castId: 'mara', leadName: 'Mara', now: 5000 })!;

@@ -139,7 +139,7 @@ export function storyShotState(
   });
 }
 
-/** One line for a shot's card: "Nora with Tomas · Main look · Linen sundress · kitchen · Morning". */
+/** One line for a shot's card: "Nora with Mateo · Main look · Linen sundress · kitchen · Morning". */
 export function shotStateSummary(state: ShotState): string {
   const who = state.castName
     ? state.others.length

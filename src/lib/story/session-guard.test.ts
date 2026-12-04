@@ -28,14 +28,14 @@ describe('story-session-guard', () => {
 
   it('stamps unstamped scenes and drops another Cast’s', () => {
     const { story, dropped } = guardStoryForSession(
-      [beat('door', 'char-nora'), beat('wardrobe'), beat('cinema', 'char-tomas')],
-      'cast-char-tomas'
+      [beat('door', 'char-nora'), beat('wardrobe'), beat('cinema', 'char-mateo')],
+      'cast-char-mateo'
     );
     assert.deepEqual(
       story.map(entry => [entry.id, entry.castId]),
       [
-        ['wardrobe', 'char-tomas'],
-        ['cinema', 'char-tomas'],
+        ['wardrobe', 'char-mateo'],
+        ['cinema', 'char-mateo'],
       ]
     );
     assert.deepEqual(
@@ -63,19 +63,19 @@ describe('story-session-guard', () => {
 
   it('a library session never keeps another Cast’s scenes', () => {
     const session = normalizeRoleplayLibrarySession({
-      id: 'cast-char-tomas',
+      id: 'cast-char-mateo',
       createdAt: 1,
       updatedAt: 2,
-      title: 'Tomas',
+      title: 'Mateo',
       snapshot: {
         ...DEFAULT_ROLEPLAY_TOOL_CACHE,
-        bio: { name: 'Tomas', look: 'grey tee', personality: 'calm' },
+        bio: { name: 'Mateo', look: 'grey tee', personality: 'calm' },
         story: [beat('door', 'char-nora'), beat('cinema')],
       },
     });
     assert.deepEqual(
       session?.snapshot.story?.map(entry => [entry.id, entry.castId]),
-      [['cinema', 'char-tomas']]
+      [['cinema', 'char-mateo']]
     );
   });
 });

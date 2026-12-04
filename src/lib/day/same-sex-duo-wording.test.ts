@@ -113,7 +113,7 @@ describe('same-sex duo wording', () => {
       {
         plate: { filename: 'p.png', source: 'cast' },
         queuePlate: { filename: 'p.png', source: 'cast' },
-        character: { id: 't', name: 'Tomas', descriptor: 'a man with a full beard' },
+        character: { id: 't', name: 'Mateo', descriptor: 'a man with a full beard' },
         hasPlate: true,
         leadNoun: 'man',
         dayMood: 'suggestive',

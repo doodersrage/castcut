@@ -10,7 +10,7 @@ import {
 import { dayPartnerApplies, type DayPartner } from '../day/partner';
 
 const sister: DayPartner = { name: 'Maya', noun: 'woman', relation: 'sibling' };
-const boyfriend: DayPartner = { name: 'Tomas', noun: 'man', relation: 'partner' };
+const boyfriend: DayPartner = { name: 'Mateo', noun: 'man', relation: 'partner' };
 
 describe('cast relationships', () => {
   it('keeps one known relation per other Cast', () => {
