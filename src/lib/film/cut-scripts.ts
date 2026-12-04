@@ -145,6 +145,37 @@ export function cutCastChoice(input: {
   return null;
 }
 
+/** Stamped on Cut's settings when this release writes them first (`scriptsModel`). */
+export const CUT_SCRIPTS_MODEL = 2;
+
+/**
+ * Cut's settings an earlier release wrote — a cut that plays as v4.4.0 did for a Cast with no
+ * pick of its own. A cut this release made (stamped), or none yet, plays as scripts.
+ */
+export function cutSavedBeforeThisRelease(stored: {
+  scriptsModel?: unknown;
+  sources?: unknown;
+  scenesScriptId?: unknown;
+  scriptId?: unknown;
+  editedAt?: unknown;
+  extras?: unknown;
+  versions?: unknown;
+  options?: { shotEdits?: unknown } | unknown;
+}): boolean {
+  if (stored.scriptsModel === CUT_SCRIPTS_MODEL) return false;
+  const listed = (value: unknown) => Array.isArray(value) && value.length > 0;
+  const edits = (stored.options as { shotEdits?: unknown } | undefined)?.shotEdits;
+  return Boolean(
+    listed(stored.sources) ||
+    stored.scenesScriptId ||
+    stored.scriptId ||
+    stored.editedAt ||
+    listed(stored.extras) ||
+    listed(stored.versions) ||
+    (edits && typeof edits === 'object' && Object.keys(edits).length > 0)
+  );
+}
+
 /**
  * A cut's loose shots (after its scripts, oldest first): a kept shot never leaves a film unless
  * it is taken out. With loose shots on: every kept Scene of the Cast no picked script plays —

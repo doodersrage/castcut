@@ -5,8 +5,10 @@ import {
   aliasedCutKey,
   cutKeyAliases,
   cutScriptShots,
+  CUT_SCRIPTS_MODEL,
   cutCastChoice,
   cutLooseScenes,
+  cutSavedBeforeThisRelease,
   cutScriptsChoice,
   looseScenes,
 } from './cut-scripts';
@@ -198,6 +200,23 @@ describe('a kept shot never leaves a film unless it is taken out', () => {
   });
   it('a script not picked: its shots are out (the choice of scripts takes them out)', () => {
     assert.deepEqual(ids({ scripts: [], loose: false, picked: [] }), []);
+  });
+});
+
+describe('a cut saved before this release, or not', () => {
+  it('none yet, or one this release made: plays as scripts', () => {
+    assert.equal(cutSavedBeforeThisRelease({}), false);
+    assert.equal(cutSavedBeforeThisRelease({ options: {} }), false);
+    assert.equal(
+      cutSavedBeforeThisRelease({ scriptsModel: CUT_SCRIPTS_MODEL, sources: ['scenes'], editedAt: 5 }),
+      false
+    );
+  });
+  it('one an earlier release wrote: plays as it did then', () => {
+    assert.equal(cutSavedBeforeThisRelease({ sources: ['scenes'], scenesScriptId: 'ep' }), true);
+    assert.equal(cutSavedBeforeThisRelease({ editedAt: 5 }), true);
+    assert.equal(cutSavedBeforeThisRelease({ options: { shotEdits: { shots: {} } } }), true);
+    assert.equal(cutSavedBeforeThisRelease({ versions: [{ id: 'v1' }] }), true);
   });
 });
 

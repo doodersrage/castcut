@@ -131,6 +131,8 @@ export type CutToolCache = {
    * plays as v4.4.0 did. `scripts` / `loose` above are only read, from an earlier build.
    */
   castScripts?: import('./cut-scripts').CutCastScripts;
+  /** Set when this release wrote the cut first (cut-scripts.ts cutSavedBeforeThisRelease). */
+  scriptsModel?: number;
   /** The script the animatic source plays (M9 T4); unset = the Cast's latest with planned shots. */
   scriptId?: string;
   /**

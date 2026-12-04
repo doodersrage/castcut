@@ -10,8 +10,10 @@
 import { speakerKey } from '@/lib/day/script-cast';
 import {
   aliasedCutEdits,
+  CUT_SCRIPTS_MODEL,
   cutCastChoice,
   cutKeyAliases,
+  cutSavedBeforeThisRelease,
   cutLooseScenes,
   cutScriptShots,
   cutScriptsChoice,
@@ -414,7 +416,8 @@ export function useCutRoom() {
     () => cutCastChoice({ stored: cut.toolSettings, castId: sceneCastId, scripts: storedScripts }),
     [cut.toolSettings, sceneCastId, storedScripts]
   );
-  const legacy = castChoice === null;
+  // Only a cut an earlier release saved: a new one (or none yet) plays as scripts.
+  const legacy = castChoice === null && cutSavedBeforeThisRelease(cut.toolSettings);
   // The picks a change starts from: the Cast's own, else what the cut's old settings read as.
   const choice = useMemo(
     () =>
@@ -463,15 +466,15 @@ export function useCutRoom() {
   // is taken out — made with no script, its script deleted, or dropped from its script's list.
   const looseList = useMemo(
     () =>
-      castChoice
-        ? cutLooseScenes({
+      legacy
+        ? []
+        : cutLooseScenes({
             scenes: savedScenes,
             castId: sceneCastId,
             scripts: storedScripts,
-            choice: castChoice,
-          })
-        : [],
-    [castChoice, savedScenes, sceneCastId, storedScripts]
+            choice: castChoice ?? { ...choice, picked: choice.scripts },
+          }),
+    [castChoice, choice, legacy, savedScenes, sceneCastId, storedScripts]
   );
   // Scenes added from other scripts (Step 5e): a short's scene in this script's cut.
   const scenesAddedAll = useMemo(
@@ -945,7 +948,9 @@ export function useCutRoom() {
       }
       const stamp = cutEditStamp(editedAtRef.current);
       editedAtRef.current = stamp.editedAt;
-      writeCutSettings({ ...patch, ...stamp });
+      // A cut this release writes first is stamped: it never reads as one saved before.
+      const model = cutSavedBeforeThisRelease(current) ? {} : { scriptsModel: CUT_SCRIPTS_MODEL };
+      writeCutSettings({ ...patch, ...stamp, ...model });
     },
     [writeCutSettings]
   );
@@ -2073,15 +2078,15 @@ export function useCutRoom() {
             savedAt: Date.now(),
             sources: cut.toolSettings.sources,
             // A cut from before keeps none: reopened, it plays as before.
-            scripts: castChoice?.scripts,
-            loose: castChoice?.loose,
+            scripts: legacy ? undefined : choice.scripts,
+            loose: legacy ? undefined : choice.loose,
             extras: stateRef.current.extras,
             options,
           },
         ])
       );
     },
-    [castChoice, cut.toolSettings, pinEveryShot, updateCut]
+    [choice, cut.toolSettings, legacy, pinEveryShot, updateCut]
   );
   /**
    * Make a reel (cut-reel.ts): the full edit saved as "Full cut", then the edit turned into a
@@ -2149,8 +2154,8 @@ export function useCutRoom() {
         name: 'Full cut',
         savedAt: stamp,
         sources: cut.toolSettings.sources,
-        scripts: castChoice?.scripts,
-        loose: castChoice?.loose,
+        scripts: legacy ? undefined : choice.scripts,
+        loose: legacy ? undefined : choice.loose,
         extras: before.extras,
         options: before.options,
       };
@@ -2159,8 +2164,8 @@ export function useCutRoom() {
         name: trailer ? `Trailer · ${seconds} s` : `Reel · ${seconds} s`,
         savedAt: stamp + 1,
         sources: cut.toolSettings.sources,
-        scripts: castChoice?.scripts,
-        loose: castChoice?.loose,
+        scripts: legacy ? undefined : choice.scripts,
+        loose: legacy ? undefined : choice.loose,
         extras: before.extras,
         options,
       };
@@ -2170,7 +2175,7 @@ export function useCutRoom() {
         `Made a ${seconds} s ${trailer ? 'trailer' : 'reel'} from ${plan.keys.length} shots — the full cut is saved as a version.`
       );
     },
-    [castChoice, commitEdit, cut.toolSettings, pinEveryShot, shots, updateCut]
+    [choice, commitEdit, cut.toolSettings, legacy, pinEveryShot, shots, updateCut]
   );
   /** Open a version: it becomes the edit (undo goes back to what was there). */
   const openVersion = useCallback(
