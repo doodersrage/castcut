@@ -107,6 +107,7 @@ export async function runServerAnimate(
     config: { model: shared.model, tool: 'day', hints: toolSettings.notes },
     comfyUrl: deps.comfyUrl,
     ...(deps.appOrigin ? { appOrigin: deps.appOrigin } : {}),
+    ...(deps.userId !== undefined ? { userId: deps.userId } : {}),
     inventory: deps.inventory,
     ...(character ? { character } : {}),
     store: deps.dressPlateStore,
@@ -119,10 +120,12 @@ export async function runServerAnimate(
   const io = serverPictureIo({
     comfyUrl: deps.comfyUrl,
     ...(deps.appOrigin ? { appOrigin: deps.appOrigin } : {}),
+    ...(deps.userId !== undefined ? { userId: deps.userId } : {}),
     ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
   });
   const faceOps = serverFacePlateOps({
     comfyUrl: deps.comfyUrl,
+    ...(deps.userId !== undefined ? { userId: deps.userId } : {}),
     ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
   });
   const framingSteps = {
