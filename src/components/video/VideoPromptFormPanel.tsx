@@ -1,5 +1,6 @@
 'use client';
 
+import { LUMA_CLIP_SECONDS, lumaSecondsText } from '@/lib/cloud/luma-protocol';
 import { ToolSection, accentButtonClass, accentFocusClass } from '@/components/ui/ToolPageShell';
 import { PrimaryButton } from '@/components/ui/Button';
 import VideoPromptScaffoldSection from '@/components/video/VideoPromptScaffoldSection';
@@ -117,6 +118,7 @@ export default function VideoPromptFormPanel({
         falDurationPicker={
           shared.inferenceEngine === 'fal' || shared.inferenceEngine === 'replicate'
         }
+        lumaDurations={shared.inferenceEngine === 'luma' ? lumaDurationChoice(clipMode) : null}
         onSubjectChange={onSubjectChange}
         onMotionChange={onMotionChange}
         onCameraChange={onCameraChange}
@@ -165,4 +167,20 @@ export default function VideoPromptFormPanel({
       {error ? <p className="mt-2 text-sm ui-status-danger">{error}</p> : null}
     </ToolSection>
   );
+}
+
+/** Luma's documented lengths for this kind of clip, as a note: nothing is blocked on them. */
+function lumaDurationChoice(clipMode: string | undefined): {
+  allowed: readonly number[];
+  note: string;
+} {
+  const start = clipMode === 'extend' ? 'extend' : clipMode === 'i2v' ? 'picture' : 'text';
+  const allowed = LUMA_CLIP_SECONDS[start];
+  return {
+    allowed,
+    note:
+      start === 'text'
+        ? ''
+        : `Luma’s docs give ${lumaSecondsText(start)} ${start === 'extend' ? 'when extending a clip' : 'from a start picture'} (10 s only from text). A 10 s clip is sent anyway; if Luma refuses it, its own error is shown.`,
+  };
 }

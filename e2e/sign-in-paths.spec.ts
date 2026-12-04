@@ -7,6 +7,7 @@ import { gotoStable } from './helpers/navigation';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
 import { isStillJob, startFakeComfyUi } from './helpers/fake-comfyui';
+import { startFakeLuma } from './helpers/fake-luma';
 
 /**
  * The main paths, from pictures kept on the server (/api/gallery/media/…): render a still, a run
@@ -415,4 +416,122 @@ test('export for an editor from kept stills', async ({ page }) => {
   const zip = await page.request.get(built.url);
   expect(zip.ok()).toBe(true);
   expect((await zip.body()).subarray(0, 2).toString('latin1')).toBe('PK');
+});
+
+// Luma (its Agents API, against a stand-in: the adapter has not been run against the live API).
+// The server sends Luma the start picture itself — never a link back into the app, which Luma
+// couldn't open with sign-in on (or on a local install).
+
+/** A start picture handed to the app's Luma route, as the page does; its name there. */
+async function lumaStartPicture(page: Page, bytes: Buffer): Promise<string> {
+  const response = await page.request.post('/api/luma/upload', {
+    multipart: { image: { name: 'start.png', mimeType: 'image/png', buffer: bytes } },
+  });
+  expect(response.ok(), await response.text()).toBe(true);
+  return ((await response.json()) as { name: string }).name;
+}
+
+async function queueLuma(page: Page, body: Record<string, unknown>) {
+  const response = await page.request.post('/api/luma', {
+    data: { tool: 'video', lumaApiKey: 'luma-api-e2e', params: { width: 1280, height: 720 }, ...body },
+  });
+  return { status: response.status(), body: (await response.json()) as Record<string, unknown> };
+}
+
+test('Luma: a clip from a start picture — the picture itself sent, the clip back', async ({ page }) => {
+  test.setTimeout(120_000);
+  const luma = await startFakeLuma();
+  try {
+    const start = await picture([90, 120, 160]);
+    const name = await lumaStartPicture(page, start);
+    const queued = await queueLuma(page, {
+      prompt: 'she turns to the window',
+      clipMode: 'i2v',
+      hasInputImage: true,
+      inputImageFilename: name,
+    });
+    expect(queued.status, JSON.stringify(queued.body)).toBe(200);
+    const sent = luma.generations()[0]!;
+    expect(sent.model).toBe('ray-3.2');
+    expect((sent.video as { start_frame: unknown }).start_frame).toEqual({
+      data: start.toString('base64'),
+      media_type: 'image/png',
+    });
+    expect(JSON.stringify(sent)).not.toMatch(/\/api\/|127\.0\.0\.1|localhost/);
+    // Done on Luma: the clip is fetched and served by the app.
+    const promptId = String(queued.body.promptId);
+    const status = (await (await page.request.get(`/api/luma/status?promptId=${encodeURIComponent(promptId)}`)).json()) as {
+      status: string;
+      images?: Array<{ filename: string; subfolder: string }>;
+    };
+    expect(status.status).toBe('completed');
+    const clip = status.images![0]!;
+    const view = await page.request.get(
+      `/api/luma/view?filename=${encodeURIComponent(clip.filename)}&subfolder=${encodeURIComponent(clip.subfolder)}&promptId=${encodeURIComponent(promptId)}`
+    );
+    expect(view.ok()).toBe(true);
+    expect((await view.body()).toString()).toBe('fake-luma-mp4');
+  } finally {
+    await luma.close();
+  }
+});
+
+test('Luma: text-to-video, and a Luma clip extended by its id', async ({ page }) => {
+  test.setTimeout(120_000);
+  const luma = await startFakeLuma();
+  try {
+    const text = await queueLuma(page, { prompt: 'a lighthouse at dusk', clipMode: 't2v' });
+    expect(text.status, JSON.stringify(text.body)).toBe(200);
+    expect((luma.generations()[0]!.video as { start_frame?: unknown }).start_frame).toBeUndefined();
+    const extend = await queueLuma(page, {
+      prompt: 'the light sweeps on',
+      clipMode: 'extend',
+      videoUrl: '/api/luma/view?filename=gen_fake0001.mp4&subfolder=ray-3_dot_2&type=output',
+    });
+    expect(extend.status, JSON.stringify(extend.body)).toBe(200);
+    expect((luma.generations()[1]!.video as { start_frame: unknown }).start_frame).toEqual({
+      generation_id: 'gen_fake0001',
+    });
+    // Another engine's clip can't be extended on Luma: Continue from last frame instead.
+    const other = await queueLuma(page, {
+      prompt: 'p',
+      clipMode: 'extend',
+      videoUrl: '/api/comfyui/view?filename=clip.mp4',
+    });
+    expect(other.status).toBe(400);
+    expect(String(other.body.error)).toMatch(/Continue from last frame/);
+  } finally {
+    await luma.close();
+  }
+});
+
+test('Luma: a refused key says where a new one comes from; a refused length shows Luma’s words', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const luma = await startFakeLuma({
+    refuse: body =>
+      (body.video as { duration?: string; start_frame?: unknown })?.duration === '10s' &&
+      (body.video as { start_frame?: unknown })?.start_frame
+        ? { status: 400, detail: "duration '10s' is not supported with start_frame / end_frame" }
+        : null,
+  });
+  try {
+    const old = await queueLuma(page, { prompt: 'p', clipMode: 't2v', lumaApiKey: 'an-old-dream-machine-key' });
+    expect(old.status).toBe(401);
+    expect(String(old.body.error)).toMatch(/platform\.lumalabs\.ai/);
+    // 10 s from a picture: sent as asked, and Luma's own refusal shown.
+    const name = await lumaStartPicture(page, await picture([10, 20, 30]));
+    const ten = await queueLuma(page, {
+      prompt: 'p',
+      clipMode: 'i2v',
+      hasInputImage: true,
+      inputImageFilename: name,
+      params: { width: 1280, height: 720, videoFrames: 240, videoFps: 24 },
+    });
+    expect(ten.status).toBe(400);
+    expect(String(ten.body.error)).toBe("duration '10s' is not supported with start_frame / end_frame");
+  } finally {
+    await luma.close();
+  }
 });

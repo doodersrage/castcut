@@ -24,6 +24,8 @@ type LumaRequestBody = {
   clientId?: string;
   hasInputImage?: boolean;
   inputImageFilename?: string;
+  /** Extend: the Luma clip to carry on (its view URL in the app). */
+  videoUrl?: string;
   params?: {
     seed?: string | number;
     width?: string | number;
@@ -84,8 +86,8 @@ export async function POST(request: Request) {
       tool: body.tool?.trim() || undefined,
       clipMode,
       durationSec,
-      requestOrigin: new URL(request.url).origin,
       apiKey: body.lumaApiKey,
+      videoUrl: body.videoUrl?.trim() || undefined,
       width: toNumber(params.width, 1024),
       height: toNumber(params.height, 1024),
       imageFilename,
