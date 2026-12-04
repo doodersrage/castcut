@@ -20,13 +20,9 @@ jobs:
         env:
           ONNXRUNTIME_NODE_INSTALL: skip
       - run: npm run lint
-      # No real Cast name in the repo or the pull request (names: the CASTCUT_PRIVATE_NAMES secret;
-      # skipped while it is unset). Passed as variables, never pasted into the command.
+      # Real Cast names: the list is kept only on the maintainer's machine (.private-names, git-ignored)
+      # and checked by the pre-push hook. CI has no list, so the check says it skipped.
       - run: npm run check:private-names
-        env:
-          CASTCUT_PRIVATE_NAMES: ${{ secrets.CASTCUT_PRIVATE_NAMES }}
-          PR_TITLE: ${{ github.event.pull_request.title }}
-          PR_BODY: ${{ github.event.pull_request.body }}
       # The film assembly test renders synthetic sources with ffmpeg (video/film-assembly.test.ts).
       - run: command -v ffmpeg >/dev/null || (sudo apt-get update && sudo apt-get install -y ffmpeg)
       - run: npm test

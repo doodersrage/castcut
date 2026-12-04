@@ -1,9 +1,12 @@
 /**
- * Fails when a real Cast name appears in the repo or in a pull request's title or body
- * (src/lib/app/private-names.ts). The names are never in the repo:
+ * Fails when a real Cast name appears in the repo, in the commit messages about to be pushed, or
+ * in a pull request's title or body (src/lib/app/private-names.ts). The names are never in the
+ * repo or on GitHub: they are kept in .private-names (git-ignored, one per line) on the
+ * maintainer's machine, or given as CASTCUT_PRIVATE_NAMES. The pre-push hook runs this; CI has no
+ * list, so there it says it skipped.
  *
- * - CI: the CASTCUT_PRIVATE_NAMES secret (one per line, or comma-separated). Unset: skipped.
- * - A checkout: .private-names (git-ignored), or the same variable.
+ * Commit messages: those not yet on the upstream branch (or origin/main). Pull request text: the
+ * PR_TITLE and PR_BODY variables, to check a description before it is posted.
  *
  * A match is reported by file and line with the name masked, so the log doesn't repeat it.
  */
@@ -15,7 +18,7 @@ const fromFile = existsSync('.private-names') ? readFileSync('.private-names', '
 const names = parsePrivateNames(`${process.env.CASTCUT_PRIVATE_NAMES ?? ''}\n${fromFile}`);
 if (!names.length) {
   console.log(
-    'check-private-names: no names configured (CASTCUT_PRIVATE_NAMES or .private-names) — skipped.'
+    'check-private-names: SKIPPED — no list of real Cast names here (.private-names or CASTCUT_PRIVATE_NAMES). Only the maintainer\'s machine has one; its pre-push hook runs this check.'
   );
   process.exit(0);
 }
@@ -37,7 +40,23 @@ for (const file of files) {
   for (const hit of findPrivateNames(text, names))
     hits.push(`${file}:${hit.line} ${maskedName(hit.name)}`);
 }
+/** The commit messages a push would send: not yet on the upstream branch, else origin/main. */
+function unpushedMessages(): string {
+  for (const base of ['@{upstream}', 'origin/main']) {
+    try {
+      return execFileSync('git', ['log', '--format=%B%n', `${base}..HEAD`], {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      });
+    } catch {
+      /* no such ref: try the next */
+    }
+  }
+  return '';
+}
+
 for (const [label, value] of [
+  ['commit messages not yet pushed', unpushedMessages()],
   ['pull request title', process.env.PR_TITLE],
   ['pull request body', process.env.PR_BODY],
 ] as const) {
@@ -51,5 +70,5 @@ if (hits.length) {
   process.exit(1);
 }
 console.log(
-  `check-private-names: ${files.length} files${process.env.PR_BODY ? ' and the pull request' : ''} clean (${names.length} names).`
+  `check-private-names: ${files.length} files, unpushed commit messages${process.env.PR_BODY ? ' and the pull request' : ''} clean (${names.length} names).`
 );

@@ -1,0 +1,2 @@
+# Real Cast names (the git-ignored .private-names list) must not leave this machine.
+npm run --silent check:private-names
