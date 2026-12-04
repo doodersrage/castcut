@@ -107,7 +107,7 @@ export function useRoleplayToolOrchestration() {
   });
 
   // After Cast switch, Play scrub clears Story refs — reseed From-photo from the new Cast. A photo
-  // of another Cast is re-seeded too: Loose Lana's Story kept Tomas's cutout (UI review
+  // of another Cast is re-seeded too: one Cast's Story kept another's cutout (UI review
   // 2026-10-08) because only an empty photo was filled.
   const seededCastRef = useRef<string | null>(null);
   useEffect(() => {
