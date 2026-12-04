@@ -73,6 +73,9 @@ for (const cast of [CAST_A, CAST_B]) {
     let got: CutSnapshot = { film: '', shots: [] };
     await expect(async () => {
       got = await snapshot(page);
+      // Each shot once (a shot listed twice left stale rows on the page).
+      const keys = got.shots.map(line => line.split(' ')[0]);
+      expect(new Set(keys).size).toBe(keys.length);
       if (expected) expect(got).toEqual(expected);
       else expect(got.shots.length).toBeGreaterThan(0);
     }).toPass({ timeout: 60_000 });

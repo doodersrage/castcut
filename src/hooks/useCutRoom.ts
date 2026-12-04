@@ -462,20 +462,6 @@ export function useCutRoom() {
     (!cut.toolSettings.sources || cut.toolSettings.sources.includes('day'))
       ? dayShort.scriptId
       : '';
-  // The loose shots (cut-scripts.ts cutLooseScenes): a kept shot never leaves a film unless it
-  // is taken out — made with no script, its script deleted, or dropped from its script's list.
-  const looseList = useMemo(
-    () =>
-      legacy
-        ? []
-        : cutLooseScenes({
-            scenes: savedScenes,
-            castId: sceneCastId,
-            scripts: storedScripts,
-            choice: castChoice ?? { ...choice, picked: choice.scripts },
-          }),
-    [castChoice, choice, legacy, savedScenes, sceneCastId, storedScripts]
-  );
   // Scenes added from other scripts (Step 5e): a short's scene in this script's cut.
   const scenesAddedAll = useMemo(
     () => normalizeCutAddedScenes(cut.toolSettings.scenesAdded),
@@ -486,6 +472,35 @@ export function useCutRoom() {
   const scenesAdded = useMemo(
     () => cutAddedScenesFor(scenesAddedAll, scenesScriptId || undefined),
     [scenesAddedAll, scenesScriptId]
+  );
+  // The loose shots (cut-scripts.ts cutLooseScenes): a kept shot never leaves a film unless it
+  // is taken out — made with no script, its script deleted, or dropped from its script's list.
+  // Scenes added to this script's cut from other scripts (Step 5e): played with it, not loose.
+  const addedSceneIds = useMemo(
+    () =>
+      new Set(
+        !legacy && scenesScript
+          ? cutAddedSceneList({
+              added: scenesAdded,
+              scenes: savedScenes,
+              scripts: storedScripts,
+              ownScriptId: scenesScript.id,
+            }).map(scene => scene.id)
+          : []
+      ),
+    [legacy, savedScenes, scenesAdded, scenesScript, storedScripts]
+  );
+  const looseList = useMemo(
+    () =>
+      legacy
+        ? []
+        : cutLooseScenes({
+            scenes: savedScenes,
+            castId: sceneCastId,
+            scripts: storedScripts,
+            choice: castChoice ?? { ...choice, picked: choice.scripts },
+          }).filter(scene => !addedSceneIds.has(scene.id)),
+    [addedSceneIds, castChoice, choice, legacy, savedScenes, sceneCastId, storedScripts]
   );
   // The Gallery as it is now: a clip's checks (where it cuts away, a line said twice, talking when
   // it should not) shape its shot, and they land after the page opens — read once at mount, the
@@ -718,6 +733,7 @@ export function useCutRoom() {
   // (`scenes:<id>`), an unfinished one as its card (`script:<shot>`); then the loose shots.
   const scriptShots = useMemo(() => {
     const sceneOf = new Map(savedScenes.map(scene => [scene.id, scene]));
+    const loose = new Set(looseList.map(scene => scene.id));
     const usedCards = new Set<string>();
     const out: KeyedShot[] = [];
     const people = loadCharacters();
@@ -752,16 +768,18 @@ export function useCutRoom() {
       );
       const made = sceneShots.filter(shot => {
         const scene = sceneOf.get(shot.key);
+        // A loose shot (off its script's list, its script deleted) plays with the loose shots:
+        // each shot is in the cut once.
+        if (!scene || loose.has(scene.id)) return false;
         // One script's cut keeps the scenes added from others (after its own).
         return (
-          scene?.fromScript?.scriptId === script.id ||
-          (index === 0 && pickedScripts.length === 1 && scene?.fromScript?.scriptId)
+          scene.fromScript?.scriptId === script.id ||
+          (index === 0 && pickedScripts.length === 1 && addedSceneIds.has(scene.id))
         );
       });
       out.push(...cutScriptShots({ rows, made, cards }));
     });
     // Then the loose shots, oldest first (cutLooseScenes).
-    const loose = new Set(looseList.map(scene => scene.id));
     out.push(
       ...sceneShots
         .filter(shot => loose.has(shot.key))
@@ -769,6 +787,7 @@ export function useCutRoom() {
     );
     return out;
   }, [
+    addedSceneIds,
     looseList,
     pickedScripts,
     previewTakeShots,
