@@ -12,7 +12,13 @@ export const FAKE_LUMA_URL = process.env.LUMA_API_URL?.trim() || 'http://127.0.0
 
 export type FakeLumaRequest = { method: string; path: string; body: string; auth: string };
 
-export async function startFakeLuma(options: { acceptKey?: (key: string) => boolean } = {}) {
+export async function startFakeLuma(
+  options: {
+    acceptKey?: (key: string) => boolean;
+    /** Answer a generation request with this error instead (status, Luma's detail). */
+    refuse?: (body: Record<string, unknown>) => { status: number; detail: string } | null;
+  } = {}
+) {
   const requests: FakeLumaRequest[] = [];
   let next = 0;
   const accept = options.acceptKey ?? ((key: string) => key.startsWith('luma-api-'));
@@ -37,6 +43,8 @@ export async function startFakeLuma(options: { acceptKey?: (key: string) => bool
         return json(res, 401, { detail: 'Invalid API key' });
       }
       if (req.method === 'POST' && url.pathname === '/v1/generations') {
+        const refused = options.refuse?.(JSON.parse(body || '{}') as Record<string, unknown>);
+        if (refused) return json(res, refused.status, { detail: refused.detail });
         next += 1;
         return json(res, 201, {
           id: `gen_fake${String(next).padStart(4, '0')}`,
