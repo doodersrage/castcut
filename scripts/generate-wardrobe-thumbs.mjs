@@ -110,7 +110,9 @@ function parseArgs(argv) {
         }
       }
     } else if (arg === '--add') {
-      const raw = String(argv[index + 1] ?? '').trim().toLowerCase();
+      const raw = String(argv[index + 1] ?? '')
+        .trim()
+        .toLowerCase();
       if (raw === 'all' || raw === '*') {
         args.add = Number.POSITIVE_INFINITY;
         index += 1;
@@ -409,7 +411,9 @@ function selectCuratedIds(entries, limit) {
 }
 
 async function loadCatalogEntries() {
-  const catalogUrl = pathToFileURL(path.join(ROOT, 'src', 'lib', 'wardrobe', 'clothing-catalog.ts')).href;
+  const catalogUrl = pathToFileURL(
+    path.join(ROOT, 'src', 'lib', 'wardrobe', 'clothing-catalog.ts')
+  ).href;
   const fieldsUrl = pathToFileURL(
     path.join(ROOT, 'src', 'lib', 'wardrobe', 'clothing-catalog-fields.ts')
   ).href;
@@ -419,21 +423,24 @@ async function loadCatalogEntries() {
   }
   const categories = fields.WARDROBE_CATEGORIES ?? catalog.ALL_CLOTHING_CATEGORIES ?? ['outfit'];
   const options = catalog.getClothingSelectOptions(categories);
-  return options
-    .filter(option => option.value?.trim())
-    .map(option => {
-      const id = option.value.trim();
-      const entry =
-        typeof catalog.getClothingEntry === 'function' ? catalog.getClothingEntry(id) : null;
-      const isOutfit =
-        entry?.category === 'outfit' || /full outfits|outfit/i.test(option.group || '');
-      return {
-        id,
-        label: entry?.label?.trim() || option.label || id,
-        category: isOutfit ? 'outfit' : entry?.category || 'other',
-        script: entry?.script?.trim() || '',
-      };
-    });
+  return (
+    options
+      // Not a kit the fabric table hides (src/lib/wardrobe/fabric-fit.json): never drawn again.
+      .filter(option => option.value?.trim() && !option.misfit)
+      .map(option => {
+        const id = option.value.trim();
+        const entry =
+          typeof catalog.getClothingEntry === 'function' ? catalog.getClothingEntry(id) : null;
+        const isOutfit =
+          entry?.category === 'outfit' || /full outfits|outfit/i.test(option.group || '');
+        return {
+          id,
+          label: entry?.label?.trim() || option.label || id,
+          category: isOutfit ? 'outfit' : entry?.category || 'other',
+          script: entry?.script?.trim() || '',
+        };
+      })
+  );
 }
 
 function loadExistingManifest() {
@@ -453,9 +460,7 @@ function loadExistingManifest() {
  */
 function rebuildManifestFromDisk(entries) {
   const byId = new Map(
-    entries
-      .filter(entry => entry.id?.trim())
-      .map(entry => [entry.id.trim(), entry])
+    entries.filter(entry => entry.id?.trim()).map(entry => [entry.id.trim(), entry])
   );
   const thumbs = {};
   if (!fs.existsSync(PUBLIC_DIR)) {
@@ -498,23 +503,23 @@ function writeManifest(thumbs) {
 
 function buildSdxlWorkflow({ prompt, negative, ckpt, seed, steps, cfg }) {
   return {
-    '4': {
+    4: {
       class_type: 'CheckpointLoaderSimple',
       inputs: { ckpt_name: ckpt },
     },
-    '5': {
+    5: {
       class_type: 'EmptyLatentImage',
       inputs: { width: GEN_WIDTH, height: GEN_HEIGHT, batch_size: 1 },
     },
-    '6': {
+    6: {
       class_type: 'CLIPTextEncode',
       inputs: { text: prompt, clip: ['4', 1] },
     },
-    '7': {
+    7: {
       class_type: 'CLIPTextEncode',
       inputs: { text: negative, clip: ['4', 1] },
     },
-    '3': {
+    3: {
       class_type: 'KSampler',
       inputs: {
         seed,
@@ -529,11 +534,11 @@ function buildSdxlWorkflow({ prompt, negative, ckpt, seed, steps, cfg }) {
         latent_image: ['5', 0],
       },
     },
-    '8': {
+    8: {
       class_type: 'VAEDecode',
       inputs: { samples: ['3', 0], vae: ['4', 2] },
     },
-    '9': {
+    9: {
       class_type: 'SaveImage',
       inputs: { filename_prefix: 'wardrobe_garment', images: ['8', 0] },
     },
@@ -874,8 +879,7 @@ async function main() {
   if (args.list) {
     const existing = loadExistingManifest().thumbs || {};
     const packed = countPackedComfy(existing);
-    const packCategories =
-      args.categories.length > 0 ? args.categories : DEFAULT_PACK_CATEGORIES;
+    const packCategories = args.categories.length > 0 ? args.categories : DEFAULT_PACK_CATEGORIES;
     const wardrobeTotal = countEntriesInCategories(entries, packCategories);
     const missing = selectAdditionalKits(
       entries,
@@ -884,7 +888,9 @@ async function main() {
       packCategories
     );
     console.log(`curated ${curated.length} / catalog ${entries.length}`);
-    console.log(`packed Comfy WebPs ${packed}/${wardrobeTotal} wardrobe kits (${packCategories.join(',')})`);
+    console.log(
+      `packed Comfy WebPs ${packed}/${wardrobeTotal} wardrobe kits (${packCategories.join(',')})`
+    );
     console.log(`missing packshots ${missing.length}`);
     const byCat = {};
     for (const entry of missing) {
@@ -921,8 +927,7 @@ async function main() {
 }
 
 const isDirectRun =
-  process.argv[1] &&
-  path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
 
 if (isDirectRun) {
   main().catch(error => {

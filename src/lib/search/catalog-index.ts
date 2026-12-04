@@ -1,4 +1,5 @@
 import { ALL_CLOTHING_CATALOG_ENTRIES } from '../wardrobe/clothing-catalog-batches';
+import { kitFabricFits } from '../wardrobe/fabric-fit';
 import { ALL_EXTRA_SCENE_LOCATIONS } from '../scene/location-catalog-batches';
 
 export type CatalogClothingEntry = {
@@ -28,6 +29,8 @@ type IndexedClothingEntry = {
   labelLower: string;
   idLower: string;
   categoryLower: string;
+  /** Its fabric fits its garment (fabric-fit.ts): a misfit is found by id only, never listed. */
+  fits: boolean;
 };
 
 let clothingSearchIndex: IndexedClothingEntry[] | null = null;
@@ -39,6 +42,7 @@ function getClothingSearchIndex(): IndexedClothingEntry[] {
       labelLower: entry.label.toLowerCase(),
       idLower: entry.id.toLowerCase(),
       categoryLower: entry.category.toLowerCase(),
+      fits: kitFabricFits(entry),
     }));
   }
   return clothingSearchIndex;
@@ -74,8 +78,13 @@ export function listCatalogClothing(options?: {
       : null;
 
   return getClothingSearchIndex()
-    .filter(({ entry, labelLower, idLower, categoryLower }) => {
+    .filter(({ entry, labelLower, idLower, categoryLower, fits }) => {
       if (idSet && !idSet.has(entry.id)) {
+        return false;
+      }
+      // Asked for by id (a stored kit): always. Listed or searched: not a kit whose fabric
+      // doesn't fit its garment (Outfit brief item 1).
+      if (!idSet && !fits) {
         return false;
       }
       if (categorySet && !categorySet.has(entry.category)) {

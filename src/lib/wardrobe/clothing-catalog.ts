@@ -1,4 +1,5 @@
 import { ALL_CLOTHING_CATALOG_ENTRIES } from './clothing-catalog-batches';
+import { kitFabricFits } from './fabric-fit';
 import { CLOTHING_CATALOG_FANTASY } from './clothing-catalog-fantasy';
 import { categoryLabel } from './clothing-catalog-fields';
 import {
@@ -102,6 +103,18 @@ const CATALOG: EnrichedClothingEntry[] = [
 ].map(enrichEntry);
 
 const BY_ID = new Map(CATALOG.map(entry => [entry.id, entry]));
+
+/**
+ * Kits whose fabric doesn't fit their garment (fabric-fit.ts, Outfit brief item 1): flagged in the
+ * pickers' options (shown only when they are yours) and never picked at random. Still in the
+ * catalogue: a stored id resolves as ever.
+ */
+const MISFIT_IDS = new Set(CATALOG.filter(entry => !kitFabricFits(entry)).map(entry => entry.id));
+
+/** Whether a kit is one the fabric table hides (a Gore-Tex silk slip). */
+export function isMisfitKit(id: string | undefined): boolean {
+  return Boolean(id && MISFIT_IDS.has(id));
+}
 
 const BY_CATEGORY = CATALOG.reduce(
   (acc, entry) => {
@@ -289,8 +302,8 @@ export type ClothingSelectFilters = Pick<ClothingPickFilters, 'gender'>;
 export function getClothingSelectOptions(
   categories: ClothingCategory[],
   filters?: ClothingSelectFilters
-): Array<{ value: string; label: string; group?: string }> {
-  const options: Array<{ value: string; label: string; group?: string }> = [
+): Array<{ value: string; label: string; group?: string; misfit?: true }> {
+  const options: Array<{ value: string; label: string; group?: string; misfit?: true }> = [
     { value: '', label: 'Default (random / LLM)' },
   ];
 
@@ -304,6 +317,7 @@ export function getClothingSelectOptions(
         value: entry.id,
         label: entry.label,
         group: categoryLabel(category),
+        ...(MISFIT_IDS.has(entry.id) ? { misfit: true as const } : {}),
       });
     }
   }
@@ -555,6 +569,9 @@ function pickScoredEntry(
     | 'hintCorpus'
   >
 ): EnrichedClothingEntry | null {
+  // Never at random: a kit whose fabric doesn't fit its garment (unless that is all there is).
+  const fitting = pool.filter(entry => !MISFIT_IDS.has(entry.id));
+  if (fitting.length) pool = fitting;
   if (pool.length === 0) {
     return null;
   }
