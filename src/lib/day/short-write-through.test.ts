@@ -1,0 +1,116 @@
+/**
+ * Boards into their shorts (short-write-through.ts): the parked ones too, so a Cast's short
+ * catches up whichever page opens first; and never before the short itself is here — written
+ * then, saveDayAsShort found no linked script and made a second short of the same moments.
+ */
+import assert from 'node:assert/strict';
+import { beforeEach, describe, it, mock } from 'node:test';
+
+type Board = Record<string, unknown> & { fp?: string; shortLink?: Record<string, unknown> };
+let day: Record<string, unknown> & { parkedDays?: Record<string, Board> } = {};
+let scripts: Array<{ id: string; castId: string }> = [];
+const saved: Array<Record<string, unknown>> = [];
+const shortsWritten: Array<{ castId: string; stillsCharacterId: unknown; slots?: unknown }> = [];
+
+mock.module('../settings/cache', {
+  namedExports: {
+    loadToolSettings: () => day,
+    saveToolSettings: (_tool: string, patch: Record<string, unknown>) => {
+      day = { ...day, ...patch };
+      saved.push(patch);
+    },
+  },
+});
+mock.module('../play/settings', {
+  namedExports: { DEFAULT_DAY_TOOL_CACHE: {}, DEFAULT_SCENE_TOOL_CACHE: {} },
+});
+mock.module('./scenes', { namedExports: { normalizeSavedScenes: () => [] } });
+mock.module('../character/os', { namedExports: { loadCharacters: () => [] } });
+mock.module('./day-as-short', {
+  namedExports: {
+    dayShortFingerprint: (board: Board) => board.fp ?? '',
+    // A slim board's moments, from its short.
+    dayMomentsFromShort: (board: Board) =>
+      board.slim ? [{ id: 'night', location: 'bathroom', sceneHints: 'runs a bath' }] : null,
+  },
+});
+mock.module('./scene-script-store-client', {
+  namedExports: { loadSceneScriptStore: () => ({ scripts }) },
+});
+mock.module('./scene-links', {
+  namedExports: {
+    saveDayAsShort: (input: { day: Board; castId: string; link: Record<string, unknown> }) => {
+      shortsWritten.push({
+        castId: input.castId,
+        stillsCharacterId: input.day.stillsCharacterId,
+        ...(input.day.slim ? { slots: input.day.slots } : {}),
+      });
+      return { scriptId: input.link.scriptId, link: { ...input.link, fingerprint: input.day.fp } };
+    },
+  },
+});
+
+const parked = (castId: string, fp: string, linkFp: string): Board => ({
+  fp,
+  shortLink: { castId, scriptId: `short-${castId}`, fingerprint: linkFp },
+});
+
+describe('parked boards into their shorts', () => {
+  beforeEach(() => {
+    saved.length = 0;
+    shortsWritten.length = 0;
+    scripts = [];
+    day = {};
+  });
+
+  it('a parked board ahead of its short is written in, as its own Cast’s board', async () => {
+    const { writeParkedBoardsIntoShorts } = await import('./short-write-through');
+    scripts = [{ id: 'short-bea', castId: 'bea' }];
+    day = { parkedDays: { bea: parked('bea', 'new', 'old'), ada: parked('ada', 'same', 'same') } };
+    const out = writeParkedBoardsIntoShorts();
+    assert.deepEqual(out.map(result => (result.wrote ? 'wrote' : result.why)), ['wrote', 'in step']);
+    assert.deepEqual(shortsWritten, [{ castId: 'bea', stillsCharacterId: 'bea' }]);
+    // Its link moved on: the next pass finds it in step.
+    assert.equal(day.parkedDays!.bea!.shortLink!.fingerprint, 'new');
+    assert.equal(day.parkedDays!.ada!.shortLink!.fingerprint, 'same');
+  });
+
+  it('a slim parked board: its moments from its short, its own newer still written in', async () => {
+    const { writeParkedBoardsIntoShorts } = await import('./short-write-through');
+    scripts = [{ id: 'short-bea', castId: 'bea' }];
+    day = {
+      parkedDays: {
+        bea: { ...parked('bea', 'new', 'old'), slim: true, slots: [{ id: 'night' }] },
+      },
+    };
+    assert.deepEqual(writeParkedBoardsIntoShorts().map(result => result.wrote), [true]);
+    const moments = [{ id: 'night', location: 'bathroom', sceneHints: 'runs a bath' }];
+    assert.deepEqual(shortsWritten[0]!.slots, moments);
+    // Kept whole with its new link: the next pass finds it in step, not ahead again.
+    assert.deepEqual(day.parkedDays!.bea!.slots, moments);
+  });
+
+  it('never before its short is here (no second short of the same moments)', async () => {
+    const { writeParkedBoardsIntoShorts } = await import('./short-write-through');
+    day = { parkedDays: { bea: parked('bea', 'new', 'old') } };
+    const out = writeParkedBoardsIntoShorts();
+    assert.deepEqual(out, [{ wrote: false, why: 'short not here' }]);
+    assert.equal(shortsWritten.length, 0);
+    assert.equal(saved.length, 0);
+    // The scripts land: the next pass writes it.
+    scripts = [{ id: 'short-bea', castId: 'bea' }];
+    assert.deepEqual(writeParkedBoardsIntoShorts().map(result => result.wrote), [true]);
+  });
+
+  it('the board on screen waits for its short the same way', async () => {
+    const { writeBoardIntoShort } = await import('./short-write-through');
+    day = {
+      fp: 'new',
+      stillsCharacterId: 'ada',
+      shortLink: { castId: 'ada', scriptId: 'short-ada', fingerprint: 'old' },
+    };
+    assert.deepEqual(writeBoardIntoShort(), { wrote: false, why: 'short not here' });
+    scripts = [{ id: 'short-ada', castId: 'ada' }];
+    assert.equal(writeBoardIntoShort().wrote, true);
+  });
+});

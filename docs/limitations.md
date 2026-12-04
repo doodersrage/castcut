@@ -40,6 +40,9 @@ setup time, and it's easy to miss when it's scattered across a dozen feature bul
   **Cut titles and captions** need an ffmpeg with drawtext and a font (Docker ships
   ffmpeg 9 and DejaVu; set `FILM_FONT_FILE` elsewhere); without them the server cut encodes without text,
   and the browser fallback always draws them.
+- **The browser fallback** (no ffmpeg on the server) records the pictures only: no sound,
+  subtitles, look, LUT or shot match. The cut says so when it finishes; install ffmpeg on the
+  server (or set `FFMPEG_PATH`) for the full film.
 
 ## Generation engines
 

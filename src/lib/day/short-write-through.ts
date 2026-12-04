@@ -12,10 +12,28 @@
  * on Short).
  */
 import { loadCharacters } from '../character/os';
-import { DEFAULT_DAY_TOOL_CACHE } from '../play/settings';
+import {
+  DEFAULT_DAY_TOOL_CACHE,
+  DEFAULT_SCENE_TOOL_CACHE,
+  type DayToolCache,
+} from '../play/settings';
 import { loadToolSettings, saveToolSettings } from '../settings/cache';
-import { dayShortFingerprint } from './day-as-short';
-import { saveDayAsShort } from './scene-links';
+import { dayMomentsFromShort, dayShortFingerprint } from './day-as-short';
+import { normalizeSavedScenes } from './scenes';
+import { saveDayAsShort, type DayShortLink } from './scene-links';
+import { loadSceneScriptStore } from './scene-script-store-client';
+
+/**
+ * Its short is here (the scripts arrive from their own store after the page on a browser that
+ * never opened Castcut). Written before it is, saveDayAsShort finds no linked script and makes a
+ * second short of the same moments — so a board waits for its short (ShortScriptWatcher runs
+ * again when the scripts change).
+ */
+function shortIsHere(link: DayShortLink, castId: string): boolean {
+  return loadSceneScriptStore().scripts.some(
+    script => script.id === link.scriptId && script.castId === castId
+  );
+}
 
 let shortPagesSyncing = 0;
 
@@ -28,9 +46,69 @@ export function shortPageSyncing(): () => void {
 }
 
 export type BoardWriteThrough =
-  | { wrote: false; why: 'short open' | 'no link' | 'in step' | 'another cast' }
+  | { wrote: false; why: 'short open' | 'no link' | 'in step' | 'another cast' | 'short not here' }
   | { wrote: true; scriptId: string }
   | { wrote: false; why: 'error'; error: string };
+
+/**
+ * Each parked board (another Cast's Short, parked while this one is on the board: cast-park.ts)
+ * into its short, when it is ahead of it — as the board on screen is. Only the board on screen
+ * used to be written, so whether a parked Cast's short caught up depended on which page made it
+ * the board first (a real install, 2026-12-04: the same cut opened two ways showed two pictures).
+ */
+export function writeParkedBoardsIntoShorts(): BoardWriteThrough[] {
+  const day = loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE);
+  const parked = day.parkedDays ?? {};
+  const out: BoardWriteThrough[] = [];
+  const written: Record<string, { link: DayShortLink; slots: DayToolCache['slots'] }> = {};
+  const scenes = normalizeSavedScenes(loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE).scenes);
+  for (const [castId, board] of Object.entries(parked)) {
+    const link = board?.shortLink;
+    if (!link?.scriptId || link.castId?.trim() !== castId) {
+      out.push({ wrote: false, why: 'no link' });
+      continue;
+    }
+    // As Short sees it: this Cast's board, its own stills.
+    const asBoard = { ...DEFAULT_DAY_TOOL_CACHE, ...board, stillsCharacterId: castId };
+    if (dayShortFingerprint(asBoard) === link.fingerprint) {
+      out.push({ wrote: false, why: 'in step' });
+      continue;
+    }
+    if (!shortIsHere(link, castId)) {
+      out.push({ wrote: false, why: 'short not here' });
+      continue;
+    }
+    // A parked short's board is kept slim (its moments are its short's: slimDayBoard), and an
+    // edit made on it since — a still, the mood — is what is ahead: its moments come from the
+    // short, its own stills and mood stay, as the board on screen would have them.
+    const moments = dayMomentsFromShort(asBoard, scenes, link);
+    const whole = moments ? { ...asBoard, slots: moments } : asBoard;
+    const leadName = loadCharacters().find(member => member.id === castId)?.name ?? '';
+    const result = saveDayAsShort({ day: whole, castId, leadName, link });
+    if ('error' in result) {
+      out.push({ wrote: false, why: 'error', error: result.error });
+      continue;
+    }
+    written[castId] = { link: result.link, slots: whole.slots };
+    out.push({ wrote: true, scriptId: result.scriptId });
+  }
+  if (Object.keys(written).length) {
+    // Read again: saving the shorts may have touched the Day's settings meanwhile.
+    const now = loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE).parkedDays ?? {};
+    saveToolSettings('day', {
+      parkedDays: Object.fromEntries(
+        Object.entries(now).map(([castId, board]) => [
+          castId,
+          // Kept whole with its new link, so the next pass finds it in step.
+          written[castId]
+            ? { ...board, slots: written[castId].slots, shortLink: written[castId].link }
+            : board,
+        ])
+      ),
+    });
+  }
+  return out;
+}
 
 /** The stored board into its short, when it is ahead of it. */
 export function writeBoardIntoShort(): BoardWriteThrough {
@@ -43,6 +121,7 @@ export function writeBoardIntoShort(): BoardWriteThrough {
   const owner = day.stillsCharacterId?.trim();
   if (owner && owner !== castId) return { wrote: false, why: 'another cast' };
   if (dayShortFingerprint(day) === link.fingerprint) return { wrote: false, why: 'in step' };
+  if (!shortIsHere(link, castId)) return { wrote: false, why: 'short not here' };
   const leadName = loadCharacters().find(member => member.id === castId)?.name ?? '';
   const result = saveDayAsShort({ day, castId, leadName, link });
   if ('error' in result) return { wrote: false, why: 'error', error: result.error };

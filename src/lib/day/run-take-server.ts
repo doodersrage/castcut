@@ -92,6 +92,8 @@ export type ServerTakeDeps = {
   comfyUrl: string;
   /** Where the app's own picture paths are fetched from (the server's own origin). */
   appOrigin?: string;
+  /** Whose kept pictures (/api/gallery/media/…) a run reads: its user; null with sign-in off. */
+  userId?: string | null;
   /** ComfyUI's models (object_info), for the engine hand-offs and the queue. */
   inventory: ComfyUiModelLists | null;
   /** The wardrobe catalog for the lead (the page's picker options). */
@@ -228,6 +230,7 @@ export async function runServerTake(
     config: { model: shared.model, tool: 'day', hints: toolSettings.notes },
     comfyUrl: deps.comfyUrl,
     ...(deps.appOrigin ? { appOrigin: deps.appOrigin } : {}),
+    ...(deps.userId !== undefined ? { userId: deps.userId } : {}),
     inventory: deps.inventory,
     ...(character ? { character } : {}),
     store: deps.dressPlateStore,
@@ -240,6 +243,7 @@ export async function runServerTake(
   const io = serverPictureIo({
     comfyUrl: deps.comfyUrl,
     ...(deps.appOrigin ? { appOrigin: deps.appOrigin } : {}),
+    ...(deps.userId !== undefined ? { userId: deps.userId } : {}),
     ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
   });
 
@@ -408,6 +412,7 @@ export async function runServerTake(
             serverEmptyPlaceSteps({
               comfyUrl: deps.comfyUrl,
               ...(deps.appOrigin ? { appOrigin: deps.appOrigin } : {}),
+              ...(deps.userId !== undefined ? { userId: deps.userId } : {}),
               ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
               ...(deps.status ? { status: deps.status } : {}),
               ...(deps.sleep ? { sleep: deps.sleep } : {}),
@@ -441,6 +446,7 @@ export async function runServerTake(
       const queued = await serverEmptyPlaceSteps({
         comfyUrl: deps.comfyUrl,
         ...(deps.appOrigin ? { appOrigin: deps.appOrigin } : {}),
+        ...(deps.userId !== undefined ? { userId: deps.userId } : {}),
         ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
         ...(deps.queue ? { queue: deps.queue } : {}),
       }).queue!(placeShotJob(slot, { character, leadNoun })).catch(() => null);
@@ -505,6 +511,7 @@ export async function runServerTake(
       },
       faceOps: serverFacePlateOps({
         comfyUrl: deps.comfyUrl,
+        ...(deps.userId !== undefined ? { userId: deps.userId } : {}),
         ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
       }),
       checkReference: checkReferenceOnServer,
