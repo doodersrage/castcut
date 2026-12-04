@@ -70,6 +70,15 @@ jobs:
         env:
           ONNXRUNTIME_NODE_INSTALL: skip
       - run: npx playwright install --with-deps chromium
+      # The film specs cut on the server (sign-in-paths.spec.ts): the same static ffmpeg 9.0.2 the
+      # Docker image ships, as in the test job.
+      - name: ffmpeg 9.0.2, as the Docker image ships
+        run: |
+          id=$(docker create mwader/static-ffmpeg:9.0.2@sha256:7d9bdaaf887f7e6ce6151f67325c344074b5ff1fb75316011c3376503e449a7b)
+          sudo docker cp "$id:/ffmpeg" /usr/local/bin/ffmpeg
+          sudo docker cp "$id:/ffprobe" /usr/local/bin/ffprobe
+          docker rm "$id"
+          ffmpeg -version | head -1
       # Gallery reliability specs first for clearer CI signal on exact-replay regressions.
       - run: npm run test:e2e:gallery
         env:
@@ -92,6 +101,31 @@ jobs:
         env:
           CI: true
           PROMPT_AUTH_ENABLED: 'false'
+          NEXT_PUBLIC_PLAYWRIGHT: '1'
+      # A throwaway login and API token for this run's test server only, generated here so no
+      # literal credential sits in this file.
+      - name: Throwaway sign-in for the e2e server
+        run: |
+          echo "PROMPT_ADMIN_PASSWORD=$(openssl rand -hex 16)" >> "$GITHUB_ENV"
+          echo "E2E_API_TOKEN=$(openssl rand -hex 24)" >> "$GITHUB_ENV"
+      # The main paths again with sign-in ON (every step above runs with it off): render a still, a
+      # run on Script, Render the short, animate, cut a film, export — from pictures kept on the
+      # server, read as the signed-in user. v4.5.1's fix was for a failure only sign-in showed.
+      - run: npm run test:e2e:signin
+        env:
+          CI: true
+          PROMPT_AUTH_ENABLED: 'true'
+          PROMPT_E2E_AUTH: '1'
+          NEXT_PUBLIC_PLAYWRIGHT: '1'
+      # Again with PROMPT_API_TOKEN set as well (installs that set it, as the maintainer's does):
+      # the server then refuses any request to its own /api without the token, so a server-side
+      # fetch of the app's own media is refused as with sign-in.
+      - run: npm run test:e2e:signin
+        env:
+          CI: true
+          PROMPT_AUTH_ENABLED: 'true'
+          PROMPT_API_TOKEN: ${{ env.E2E_API_TOKEN }}
+          PROMPT_E2E_AUTH: '1'
           NEXT_PUBLIC_PLAYWRIGHT: '1'
       # Page snapshots + error context for whichever step failed — CI logs alone only show the assertion.
       - uses: actions/upload-artifact@v4

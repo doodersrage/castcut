@@ -1,4 +1,5 @@
 import 'server-only';
+import { readParentClip } from './parent-clip-server';
 
 import { GEMINI_API_HOST, GROK_API_HOST, cloudEngineOption } from '../engine/capabilities';
 import { getLlmImageOutput, getLlmImageUpload, putLlmImageOutput } from '../llm/image-cache';
@@ -40,6 +41,8 @@ export type CloudVideoQueueInput = {
   durationSec?: number;
   /** Absolute origin for resolving relative view URLs when building a data URI. */
   requestOrigin?: string;
+  /** Whose kept clips an app path names (sign-in on): read from the store as theirs. */
+  userId?: string | null;
 };
 
 export type CloudVideoQueueResult = {
@@ -105,7 +108,8 @@ function imageDataUrl(filename: string): string | undefined {
 /** Build a Grok-accepted video payload: public https URL or data URI for local clips. */
 async function resolveGrokVideoInput(
   videoUrl: string,
-  requestOrigin?: string
+  requestOrigin?: string,
+  userId?: string | null
 ): Promise<{ url: string } | { error: string }> {
   const trimmed = videoUrl.trim();
   if (!trimmed) {
@@ -129,19 +133,14 @@ async function resolveGrokVideoInput(
     }
   }
 
-  let fetchUrl = trimmed;
-  if (trimmed.startsWith('/') && requestOrigin?.trim()) {
-    fetchUrl = `${requestOrigin.replace(/\/$/, '')}${trimmed}`;
-  } else if (!/^https?:\/\//i.test(trimmed) && requestOrigin?.trim()) {
-    fetchUrl = `${requestOrigin.replace(/\/$/, '')}/${trimmed.replace(/^\//, '')}`;
-  }
-
   try {
-    const response = await fetch(fetchUrl, { signal: AbortSignal.timeout(90_000) });
-    if (!response.ok) {
-      return { error: `Could not read parent clip for Grok extend (HTTP ${response.status}).` };
-    }
-    const bytes = Buffer.from(await response.arrayBuffer());
+    const { bytes, contentType } = await readParentClip(trimmed, requestOrigin, userId).catch(
+      error => {
+        throw new Error(
+          `Could not read parent clip for Grok extend (${error instanceof Error ? error.message : 'unreadable'}).`
+        );
+      }
+    );
     if (bytes.length === 0) {
       return { error: 'Parent clip for Grok extend was empty.' };
     }
@@ -149,7 +148,7 @@ async function resolveGrokVideoInput(
       return { error: 'Parent clip is too large for Grok extend (48MB max).' };
     }
     const mime =
-      response.headers.get('content-type')?.split(';')[0]?.trim() ||
+      contentType?.split(';')[0]?.trim() ||
       (/\.webm(\?|$)/i.test(trimmed) ? 'video/webm' : 'video/mp4');
     return { url: `data:${mime};base64,${bytes.toString('base64')}` };
   } catch (error) {
@@ -265,7 +264,7 @@ async function startGrokVideo(
         raw: {},
       };
     }
-    const video = await resolveGrokVideoInput(parentVideoUrl, input.requestOrigin);
+    const video = await resolveGrokVideoInput(parentVideoUrl, input.requestOrigin, input.userId);
     if ('error' in video) {
       return { ok: false, status: 400, error: video.error, raw: {} };
     }
