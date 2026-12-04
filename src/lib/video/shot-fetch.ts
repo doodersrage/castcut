@@ -12,7 +12,7 @@ import {
 } from '../server/url-safety';
 import { getComfyUiBaseUrl } from '../comfyui/client';
 import { stripEmptyComfyUiRuntime } from '../comfyui/config';
-import { readGalleryOriginalFile } from '../gallery/media-store';
+import { readGalleryMediaVariant, readGalleryOriginalFile } from '../gallery/media-store';
 import { assertPublicFetchUrl } from '../server/url-safety-server';
 import { isServerStorageEnabled } from '../storage/server-storage';
 
@@ -196,13 +196,17 @@ export async function fetchFilmShotBytes(input: {
   }
 
   const gallery = parseGalleryMediaPath(parsed.pathname, parsed.searchParams);
-  if (gallery && gallery.variant === 'original' && isServerStorageEnabled()) {
+  // A kept picture, the original or its thumbnail, read from the store as the page's route serves
+  // it: fetched over HTTP it needs a session the server doesn't have, and with sign-in on a film
+  // with a thumbnail shot failed "Could not fetch shot (401)" (sign-in e2e, 2026-12-04).
+  if (gallery && isServerStorageEnabled()) {
     for (const owner of input.userId ? [input.userId] : [null]) {
       try {
-        const original = readGalleryOriginalFile({
+        const original = readGalleryMediaVariant({
           userId: owner,
           entryId: gallery.entryId,
           index: gallery.index,
+          variant: gallery.variant === 'original' ? 'original' : 'thumb',
         });
         if (original?.buffer?.byteLength) {
           return {

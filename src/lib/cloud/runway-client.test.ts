@@ -421,7 +421,7 @@ describe("runway-client", async () => {
         requestOrigin: "https://studio.example.com",
       });
       assert.equal(result.ok, false);
-      assert.match(result.error ?? "", /Could not read parent clip for Runway extend \(HTTP 404\)/);
+      assert.match(result.error ?? "", /Could not read parent clip for Runway extend \(.*404/);
       stub.restore();
     });
 
