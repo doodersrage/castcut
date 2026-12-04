@@ -19,6 +19,7 @@ import type {
 } from '@/hooks/gallery/gallery-panel-actions-types';
 import { useGalleryExperimentActions } from '@/hooks/gallery/useGalleryExperimentActions';
 import { confirmAction } from '@/components/ui/ConfirmDialog';
+import { filmEncodeLabel } from '@/lib/video/encode-label';
 
 const loadGalleryRequeue = () => import('@/lib/comfyui/requeue');
 
@@ -145,8 +146,8 @@ export function useGalleryBulkActions({
           .then(result => {
             setRequeueStatus(
               result.persisted
-                ? `Stitched ${result.clipCount} clips into ${result.filename} (${result.encodePath} encode) and saved to gallery.`
-                : `Downloaded ${result.filename} (${result.encodePath} encode). Studio storage could not keep a copy.`
+                ? `Stitched ${result.clipCount} clips into ${result.filename} (${filmEncodeLabel(result.encodePath)}) and saved to gallery.`
+                : `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}). Studio storage could not keep a copy.`
             );
           })
           .catch(error => {

@@ -20,7 +20,8 @@ export { loadPictureOnServer };
 
 /** The face plate's steps for a run on the server, against `comfyUrl` (else the configured one). */
 export function serverFacePlateOps(
-  options: { comfyUrl?: string; fetchImpl?: Fetch } = {}
+  /** `userId`: whose kept pictures (/api/gallery/media/…) these are (picture-io-server.ts). */
+  options: { comfyUrl?: string; userId?: string | null; fetchImpl?: Fetch } = {}
 ): DayFacePlateOps {
   const base = () =>
     getComfyUiBaseUrl(stripEmptyComfyUiRuntime({ apiUrl: options.comfyUrl })).replace(/\/+$/, '');

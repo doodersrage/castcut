@@ -118,11 +118,14 @@ export function cutPreflight(input: {
   subtitleCount: number;
   /** Anything to hear after mutes: music, ambience, clip sound, narration. */
   hasSound: boolean;
+  /** A script's shots not made yet in the cut (their animatic cards), and whether they render. */
+  unmade?: { count: number; rendered: boolean };
   server: { available: boolean; freeBytes: number | null } | null;
 }): { checks: ExportCheck[]; remains: string[]; blocks: boolean } {
   const checks: ExportCheck[] = [];
   const add = (id: string, label: string, status: CheckStatus, detail: string) =>
     checks.push({ id, label, status, detail });
+  const unmade = input.unmade?.count ?? 0;
   add(
     'shots',
     'Shots',
@@ -131,6 +134,17 @@ export function cutPreflight(input: {
       ? `${input.shotCount} shot${input.shotCount === 1 ? '' : 's'}, about ${Math.round(input.durationSec)} s`
       : 'Every shot is left out.'
   );
+  if (unmade > 0) {
+    const shots = `${unmade} shot${unmade === 1 ? '' : 's'} not made yet`;
+    add(
+      'unmade',
+      'Not made yet',
+      input.unmade?.rendered ? 'ok' : 'warn',
+      input.unmade?.rendered
+        ? `${shots} — rendered as cards (an animatic)`
+        : `${shots} — in the timeline, left out of the film (Options → Render unmade shots as cards for an animatic)`
+    );
+  }
   const blocking = input.missing.filter(item => item.blocks).length;
   add(
     'media',
@@ -181,7 +195,7 @@ export function cutPreflight(input: {
       'encoder',
       'Encoder',
       'warn',
-      'No ffmpeg on the server: the browser encodes it (slower, and without subtitles).'
+      'No ffmpeg on the server: the browser encodes it — slower, and without subtitles, sound, the look, the LUT or shot match. Make the server encode work (ffmpeg on the server, or FFMPEG_PATH) for the full film.'
     );
   } else {
     const quality = input.options.quality === '1080p' ? '1080p' : '720p';
