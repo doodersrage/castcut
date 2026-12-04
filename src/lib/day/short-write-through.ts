@@ -16,6 +16,19 @@ import { DEFAULT_DAY_TOOL_CACHE } from '../play/settings';
 import { loadToolSettings, saveToolSettings } from '../settings/cache';
 import { dayShortFingerprint } from './day-as-short';
 import { saveDayAsShort, type DayShortLink } from './scene-links';
+import { loadSceneScriptStore } from './scene-script-store-client';
+
+/**
+ * Its short is here (the scripts arrive from their own store after the page on a browser that
+ * never opened Castcut). Written before it is, saveDayAsShort finds no linked script and makes a
+ * second short of the same moments — so a board waits for its short (ShortScriptWatcher runs
+ * again when the scripts change).
+ */
+function shortIsHere(link: DayShortLink, castId: string): boolean {
+  return loadSceneScriptStore().scripts.some(
+    script => script.id === link.scriptId && script.castId === castId
+  );
+}
 
 let shortPagesSyncing = 0;
 
@@ -28,7 +41,7 @@ export function shortPageSyncing(): () => void {
 }
 
 export type BoardWriteThrough =
-  | { wrote: false; why: 'short open' | 'no link' | 'in step' | 'another cast' }
+  | { wrote: false; why: 'short open' | 'no link' | 'in step' | 'another cast' | 'short not here' }
   | { wrote: true; scriptId: string }
   | { wrote: false; why: 'error'; error: string };
 
@@ -53,6 +66,10 @@ export function writeParkedBoardsIntoShorts(): BoardWriteThrough[] {
     const asBoard = { ...DEFAULT_DAY_TOOL_CACHE, ...board, stillsCharacterId: castId };
     if (dayShortFingerprint(asBoard) === link.fingerprint) {
       out.push({ wrote: false, why: 'in step' });
+      continue;
+    }
+    if (!shortIsHere(link, castId)) {
+      out.push({ wrote: false, why: 'short not here' });
       continue;
     }
     const leadName = loadCharacters().find(member => member.id === castId)?.name ?? '';
@@ -90,6 +107,7 @@ export function writeBoardIntoShort(): BoardWriteThrough {
   const owner = day.stillsCharacterId?.trim();
   if (owner && owner !== castId) return { wrote: false, why: 'another cast' };
   if (dayShortFingerprint(day) === link.fingerprint) return { wrote: false, why: 'in step' };
+  if (!shortIsHere(link, castId)) return { wrote: false, why: 'short not here' };
   const leadName = loadCharacters().find(member => member.id === castId)?.name ?? '';
   const result = saveDayAsShort({ day, castId, leadName, link });
   if ('error' in result) return { wrote: false, why: 'error', error: result.error };
