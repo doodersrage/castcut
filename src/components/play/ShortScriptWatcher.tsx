@@ -19,8 +19,8 @@ export default function ShortScriptWatcher() {
     const later = () => {
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
-        void import('@/lib/day/short-write-through').then(
-          ({ writeBoardIntoShort, writeParkedBoardsIntoShorts }) => {
+        void import('@/lib/day/short-write-through')
+          .then(({ writeBoardIntoShort, writeParkedBoardsIntoShorts }) => {
             if (cancelled) return;
             try {
               writeBoardIntoShort();
@@ -29,8 +29,10 @@ export default function ShortScriptWatcher() {
             } catch {
               /* the next change tries again; Short writes it when opened */
             }
-          }
-        );
+          })
+          .catch(() => {
+            /* the next change tries again */
+          });
       }, AFTER_MS);
     };
     window.addEventListener(SETTINGS_CACHE_UPDATED_EVENT, later);

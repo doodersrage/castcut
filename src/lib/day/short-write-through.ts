@@ -12,9 +12,14 @@
  * on Short).
  */
 import { loadCharacters } from '../character/os';
-import { DEFAULT_DAY_TOOL_CACHE } from '../play/settings';
+import {
+  DEFAULT_DAY_TOOL_CACHE,
+  DEFAULT_SCENE_TOOL_CACHE,
+  type DayToolCache,
+} from '../play/settings';
 import { loadToolSettings, saveToolSettings } from '../settings/cache';
-import { dayShortFingerprint } from './day-as-short';
+import { dayMomentsFromShort, dayShortFingerprint } from './day-as-short';
+import { normalizeSavedScenes } from './scenes';
 import { saveDayAsShort, type DayShortLink } from './scene-links';
 import { loadSceneScriptStore } from './scene-script-store-client';
 
@@ -55,7 +60,8 @@ export function writeParkedBoardsIntoShorts(): BoardWriteThrough[] {
   const day = loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE);
   const parked = day.parkedDays ?? {};
   const out: BoardWriteThrough[] = [];
-  const links: Record<string, DayShortLink> = {};
+  const written: Record<string, { link: DayShortLink; slots: DayToolCache['slots'] }> = {};
+  const scenes = normalizeSavedScenes(loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE).scenes);
   for (const [castId, board] of Object.entries(parked)) {
     const link = board?.shortLink;
     if (!link?.scriptId || link.castId?.trim() !== castId) {
@@ -72,23 +78,31 @@ export function writeParkedBoardsIntoShorts(): BoardWriteThrough[] {
       out.push({ wrote: false, why: 'short not here' });
       continue;
     }
+    // A parked short's board is kept slim (its moments are its short's: slimDayBoard), and an
+    // edit made on it since — a still, the mood — is what is ahead: its moments come from the
+    // short, its own stills and mood stay, as the board on screen would have them.
+    const moments = dayMomentsFromShort(asBoard, scenes, link);
+    const whole = moments ? { ...asBoard, slots: moments } : asBoard;
     const leadName = loadCharacters().find(member => member.id === castId)?.name ?? '';
-    const result = saveDayAsShort({ day: asBoard, castId, leadName, link });
+    const result = saveDayAsShort({ day: whole, castId, leadName, link });
     if ('error' in result) {
       out.push({ wrote: false, why: 'error', error: result.error });
       continue;
     }
-    links[castId] = result.link;
+    written[castId] = { link: result.link, slots: whole.slots };
     out.push({ wrote: true, scriptId: result.scriptId });
   }
-  if (Object.keys(links).length) {
+  if (Object.keys(written).length) {
     // Read again: saving the shorts may have touched the Day's settings meanwhile.
     const now = loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE).parkedDays ?? {};
     saveToolSettings('day', {
       parkedDays: Object.fromEntries(
         Object.entries(now).map(([castId, board]) => [
           castId,
-          links[castId] ? { ...board, shortLink: links[castId] } : board,
+          // Kept whole with its new link, so the next pass finds it in step.
+          written[castId]
+            ? { ...board, slots: written[castId].slots, shortLink: written[castId].link }
+            : board,
         ])
       ),
     });

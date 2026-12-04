@@ -10,7 +10,7 @@ type Board = Record<string, unknown> & { fp?: string; shortLink?: Record<string,
 let day: Record<string, unknown> & { parkedDays?: Record<string, Board> } = {};
 let scripts: Array<{ id: string; castId: string }> = [];
 const saved: Array<Record<string, unknown>> = [];
-const shortsWritten: Array<{ castId: string; stillsCharacterId: unknown }> = [];
+const shortsWritten: Array<{ castId: string; stillsCharacterId: unknown; slots?: unknown }> = [];
 
 mock.module('../settings/cache', {
   namedExports: {
@@ -21,10 +21,18 @@ mock.module('../settings/cache', {
     },
   },
 });
-mock.module('../play/settings', { namedExports: { DEFAULT_DAY_TOOL_CACHE: {} } });
+mock.module('../play/settings', {
+  namedExports: { DEFAULT_DAY_TOOL_CACHE: {}, DEFAULT_SCENE_TOOL_CACHE: {} },
+});
+mock.module('./scenes', { namedExports: { normalizeSavedScenes: () => [] } });
 mock.module('../character/os', { namedExports: { loadCharacters: () => [] } });
 mock.module('./day-as-short', {
-  namedExports: { dayShortFingerprint: (board: Board) => board.fp ?? '' },
+  namedExports: {
+    dayShortFingerprint: (board: Board) => board.fp ?? '',
+    // A slim board's moments, from its short.
+    dayMomentsFromShort: (board: Board) =>
+      board.slim ? [{ id: 'night', location: 'bathroom', sceneHints: 'runs a bath' }] : null,
+  },
 });
 mock.module('./scene-script-store-client', {
   namedExports: { loadSceneScriptStore: () => ({ scripts }) },
@@ -32,7 +40,11 @@ mock.module('./scene-script-store-client', {
 mock.module('./scene-links', {
   namedExports: {
     saveDayAsShort: (input: { day: Board; castId: string; link: Record<string, unknown> }) => {
-      shortsWritten.push({ castId: input.castId, stillsCharacterId: input.day.stillsCharacterId });
+      shortsWritten.push({
+        castId: input.castId,
+        stillsCharacterId: input.day.stillsCharacterId,
+        ...(input.day.slim ? { slots: input.day.slots } : {}),
+      });
       return { scriptId: input.link.scriptId, link: { ...input.link, fingerprint: input.day.fp } };
     },
   },
@@ -61,6 +73,21 @@ describe('parked boards into their shorts', () => {
     // Its link moved on: the next pass finds it in step.
     assert.equal(day.parkedDays!.bea!.shortLink!.fingerprint, 'new');
     assert.equal(day.parkedDays!.ada!.shortLink!.fingerprint, 'same');
+  });
+
+  it('a slim parked board: its moments from its short, its own newer still written in', async () => {
+    const { writeParkedBoardsIntoShorts } = await import('./short-write-through');
+    scripts = [{ id: 'short-bea', castId: 'bea' }];
+    day = {
+      parkedDays: {
+        bea: { ...parked('bea', 'new', 'old'), slim: true, slots: [{ id: 'night' }] },
+      },
+    };
+    assert.deepEqual(writeParkedBoardsIntoShorts().map(result => result.wrote), [true]);
+    const moments = [{ id: 'night', location: 'bathroom', sceneHints: 'runs a bath' }];
+    assert.deepEqual(shortsWritten[0]!.slots, moments);
+    // Kept whole with its new link: the next pass finds it in step, not ahead again.
+    assert.deepEqual(day.parkedDays!.bea!.slots, moments);
   });
 
   it('never before its short is here (no second short of the same moments)', async () => {
