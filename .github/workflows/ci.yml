@@ -114,6 +114,18 @@ jobs:
           PROMPT_ADMIN_PASSWORD: signin-${{ github.run_id }}-${{ github.run_attempt }}
           PROMPT_E2E_AUTH: '1'
           NEXT_PUBLIC_PLAYWRIGHT: '1'
+      # Again with PROMPT_API_TOKEN set as well (installs that set it, as the maintainer's does):
+      # the server then refuses any request to its own /api without the token, so a server-side
+      # fetch of the app's own media is refused as with sign-in. Generated per run.
+      - run: npm run test:e2e:signin
+        env:
+          CI: true
+          PROMPT_AUTH_ENABLED: 'true'
+          PROMPT_ADMIN_USERNAME: e2e-admin
+          PROMPT_ADMIN_PASSWORD: signin-${{ github.run_id }}-${{ github.run_attempt }}
+          PROMPT_API_TOKEN: token-${{ github.run_id }}-${{ github.run_attempt }}
+          PROMPT_E2E_AUTH: '1'
+          NEXT_PUBLIC_PLAYWRIGHT: '1'
       # Page snapshots + error context for whichever step failed — CI logs alone only show the assertion.
       - uses: actions/upload-artifact@v4
         if: failure()
