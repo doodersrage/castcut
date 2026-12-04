@@ -52,6 +52,12 @@ interaction (canvas, drag-and-drop, custom widgets) for a clearer signal before 
 A pre-commit hook (husky + lint-staged) already runs `eslint --fix` and `prettier --write`
 on staged `.ts`/`.tsx` files, so most formatting nits are handled for you automatically.
 
+A pre-push hook runs `npm run check:private-names`: no real Cast name from a user's data in
+tracked files or in the commit messages being pushed. The names are listed in `.private-names`
+(git-ignored, one per line) on the machine that has them, and never committed or uploaded.
+Without that file (and in CI) the check says it skipped. To check a pull request's text before
+posting it, pass it as `PR_TITLE` and `PR_BODY`.
+
 ### The client/server import boundary
 
 `npm run lint` includes `scripts/check-client-server-imports.mjs`, which enforces that
