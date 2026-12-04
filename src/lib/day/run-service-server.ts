@@ -258,6 +258,7 @@ async function renderOnServer(
           cut,
           comfyUrl,
           requestOrigin: appOrigin,
+          userId,
         });
         if (!result.available)
           return { reason: result.reason, ...(result.noDetail ? { noDetail: true } : {}) };
@@ -293,6 +294,7 @@ async function renderOnServer(
           clipUrl: plan.parentClipUrl,
           comfyUrl,
           requestOrigin: appOrigin,
+          userId,
           sharpest: true,
         }).catch(() => null);
         if (!frame?.url || typeof frame.atSec !== 'number') return undefined;
@@ -306,9 +308,13 @@ async function renderOnServer(
       hearClip: async (kept, line) => {
         const url = kept?.clipUrl?.trim();
         if (!url) return null;
-        const hearing = await hearClip({ url, line, comfyUrl, requestOrigin: appOrigin }).catch(
-          () => null
-        );
+        const hearing = await hearClip({
+          url,
+          line,
+          comfyUrl,
+          requestOrigin: appOrigin,
+          userId,
+        }).catch(() => null);
         return hearing?.heard ? hearing : null;
       },
       clipDrift: async kept => {
@@ -318,6 +324,7 @@ async function renderOnServer(
           url,
           llm: parseLlmRequestOptions(sharedLlmRequestBody(bundle.queue!.shared)),
           requestOrigin: appOrigin,
+          userId,
         }).catch(() => null);
         return drift;
       },

@@ -2,6 +2,8 @@ import 'server-only';
 
 import { NextResponse } from 'next/server';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
+import { resolveRequestUser } from '@/lib/auth/access';
+import { isAuthEnabled } from '@/lib/auth/store';
 import { parseEngineUploadRequest } from '@/lib/engine/upload-parse';
 import {
   cloudEngineOption,
@@ -149,6 +151,7 @@ export function llmImageQueueHandlers(engineId: LlmImageEngineId) {
               height: toNumber(params.height, 1024),
               durationSec,
               requestOrigin: new URL(request.url).origin,
+              userId: isAuthEnabled() ? (resolveRequestUser(request)?.id ?? null) : null,
             })
           : await queueLlmImage(engineId, {
               prompt,

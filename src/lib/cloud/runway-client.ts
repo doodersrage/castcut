@@ -1,4 +1,5 @@
 import 'server-only';
+import { readParentClip } from './parent-clip-server';
 
 import {
   DEFAULT_RUNWAY_EXTEND_MODEL,
@@ -203,7 +204,8 @@ async function runwayFetchJson(
 /** Resolve parent clip to https or data URI Runway accepts for video_to_video. */
 async function resolveRunwayVideoUri(
   videoUrl: string,
-  requestOrigin?: string
+  requestOrigin?: string,
+  userId?: string | null
 ): Promise<{ uri: string } | { error: string }> {
   const trimmed = videoUrl.trim();
   if (!trimmed) {
@@ -216,23 +218,21 @@ async function resolveRunwayVideoUri(
     return { uri: trimmed };
   }
 
-  let fetchUrl = trimmed;
-  if (trimmed.startsWith('/') && requestOrigin?.trim()) {
-    fetchUrl = `${requestOrigin.replace(/\/$/, '')}${trimmed}`;
-  } else if (!/^https?:\/\//i.test(trimmed) && requestOrigin?.trim()) {
-    fetchUrl = `${requestOrigin.replace(/\/$/, '')}/${trimmed.replace(/^\//, '')}`;
-  } else if (/^http:\/\//i.test(trimmed)) {
-    fetchUrl = trimmed;
-  } else {
+  // A bare name is an app path only when there is an app to resolve it against.
+  const appPath = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+  if (!/^http:\/\//i.test(trimmed) && !requestOrigin?.trim()) {
     return { error: 'Runway extend needs an https or studio-proxied parent clip URL.' };
   }
+  const source = /^http:\/\//i.test(trimmed) ? trimmed : appPath;
 
   try {
-    const response = await fetch(fetchUrl, { signal: AbortSignal.timeout(90_000) });
-    if (!response.ok) {
-      return { error: `Could not read parent clip for Runway extend (HTTP ${response.status}).` };
-    }
-    const bytes = Buffer.from(await response.arrayBuffer());
+    const { bytes, contentType } = await readParentClip(source, requestOrigin, userId).catch(
+      error => {
+        throw new Error(
+          `Could not read parent clip for Runway extend (${error instanceof Error ? error.message : 'unreadable'}).`
+        );
+      }
+    );
     if (bytes.length === 0) {
       return { error: 'Parent clip for Runway extend was empty.' };
     }
@@ -240,7 +240,7 @@ async function resolveRunwayVideoUri(
       return { error: 'Parent clip is too large for Runway extend (48MB max).' };
     }
     const mime =
-      response.headers.get('content-type')?.split(';')[0]?.trim() ||
+      contentType?.split(';')[0]?.trim() ||
       (/\.webm(\?|$)/i.test(trimmed) ? 'video/webm' : 'video/mp4');
     return { uri: `data:${mime};base64,${bytes.toString('base64')}` };
   } catch (error) {
@@ -288,6 +288,8 @@ export async function queueRunwayImage(input: {
   durationSec?: number;
   videoUrl?: string;
   requestOrigin?: string;
+  /** Whose kept clips an app path names (sign-in on): read from the store as theirs. */
+  userId?: string | null;
   apiKey?: string;
   width?: number;
   height?: number;
@@ -385,7 +387,11 @@ export async function queueRunwayImage(input: {
   }
 
   if (isExtend) {
-    const resolved = await resolveRunwayVideoUri(input.videoUrl!.trim(), input.requestOrigin);
+    const resolved = await resolveRunwayVideoUri(
+      input.videoUrl!.trim(),
+      input.requestOrigin,
+      input.userId
+    );
     if ('error' in resolved) {
       return { ok: false, status: 400, error: resolved.error, raw: {} };
     }
