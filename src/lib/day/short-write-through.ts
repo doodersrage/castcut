@@ -15,7 +15,7 @@ import { loadCharacters } from '../character/os';
 import { DEFAULT_DAY_TOOL_CACHE } from '../play/settings';
 import { loadToolSettings, saveToolSettings } from '../settings/cache';
 import { dayShortFingerprint } from './day-as-short';
-import { saveDayAsShort } from './scene-links';
+import { saveDayAsShort, type DayShortLink } from './scene-links';
 
 let shortPagesSyncing = 0;
 
@@ -31,6 +31,53 @@ export type BoardWriteThrough =
   | { wrote: false; why: 'short open' | 'no link' | 'in step' | 'another cast' }
   | { wrote: true; scriptId: string }
   | { wrote: false; why: 'error'; error: string };
+
+/**
+ * Each parked board (another Cast's Short, parked while this one is on the board: cast-park.ts)
+ * into its short, when it is ahead of it — as the board on screen is. Only the board on screen
+ * used to be written, so whether a parked Cast's short caught up depended on which page made it
+ * the board first (a real install, 2026-12-04: the same cut opened two ways showed two pictures).
+ */
+export function writeParkedBoardsIntoShorts(): BoardWriteThrough[] {
+  const day = loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE);
+  const parked = day.parkedDays ?? {};
+  const out: BoardWriteThrough[] = [];
+  const links: Record<string, DayShortLink> = {};
+  for (const [castId, board] of Object.entries(parked)) {
+    const link = board?.shortLink;
+    if (!link?.scriptId || link.castId?.trim() !== castId) {
+      out.push({ wrote: false, why: 'no link' });
+      continue;
+    }
+    // As Short sees it: this Cast's board, its own stills.
+    const asBoard = { ...DEFAULT_DAY_TOOL_CACHE, ...board, stillsCharacterId: castId };
+    if (dayShortFingerprint(asBoard) === link.fingerprint) {
+      out.push({ wrote: false, why: 'in step' });
+      continue;
+    }
+    const leadName = loadCharacters().find(member => member.id === castId)?.name ?? '';
+    const result = saveDayAsShort({ day: asBoard, castId, leadName, link });
+    if ('error' in result) {
+      out.push({ wrote: false, why: 'error', error: result.error });
+      continue;
+    }
+    links[castId] = result.link;
+    out.push({ wrote: true, scriptId: result.scriptId });
+  }
+  if (Object.keys(links).length) {
+    // Read again: saving the shorts may have touched the Day's settings meanwhile.
+    const now = loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE).parkedDays ?? {};
+    saveToolSettings('day', {
+      parkedDays: Object.fromEntries(
+        Object.entries(now).map(([castId, board]) => [
+          castId,
+          links[castId] ? { ...board, shortLink: links[castId] } : board,
+        ])
+      ),
+    });
+  }
+  return out;
+}
 
 /** The stored board into its short, when it is ahead of it. */
 export function writeBoardIntoShort(): BoardWriteThrough {

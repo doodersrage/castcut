@@ -18,14 +18,18 @@ export default function ShortScriptWatcher() {
     const later = () => {
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
-        void import('@/lib/day/short-write-through').then(({ writeBoardIntoShort }) => {
-          if (cancelled) return;
-          try {
-            writeBoardIntoShort();
-          } catch {
-            /* the next change tries again; Short writes it when opened */
+        void import('@/lib/day/short-write-through').then(
+          ({ writeBoardIntoShort, writeParkedBoardsIntoShorts }) => {
+            if (cancelled) return;
+            try {
+              writeBoardIntoShort();
+              // Every Cast's parked Short too, so none waits for its board to be opened.
+              writeParkedBoardsIntoShorts();
+            } catch {
+              /* the next change tries again; Short writes it when opened */
+            }
           }
-        });
+        );
       }, AFTER_MS);
     };
     window.addEventListener(SETTINGS_CACHE_UPDATED_EVENT, later);
