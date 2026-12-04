@@ -125,6 +125,12 @@ export type CutToolCache = {
   scripts?: string[];
   /** The Cast's shots made on Shot with no script follow the scripts (unset: as read). */
   loose?: boolean;
+  /**
+   * Which scripts the cut plays, per Cast (cut-scripts.ts cutCastChoice): Cut's settings are
+   * shared by every Cast, so one Cast's pick must not empty another's cut. A Cast with no entry
+   * plays as v4.4.0 did. `scripts` / `loose` above are only read, from an earlier build.
+   */
+  castScripts?: import('./cut-scripts').CutCastScripts;
   /** The script the animatic source plays (M9 T4); unset = the Cast's latest with planned shots. */
   scriptId?: string;
   /**

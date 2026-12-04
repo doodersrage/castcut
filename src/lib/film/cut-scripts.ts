@@ -12,7 +12,7 @@
 import { animaticShotKey } from './animatic';
 import type { CutShotEdits, KeyedShot } from './cut-plan';
 import type { CutExtra, CutSource } from './cut-room';
-import { keptTakeOf, type SavedScene } from '../day/scenes';
+import { keptTakeOf, scriptScenesInOrder, type SavedScene } from '../day/scenes';
 import type { PlannedShot } from '../day/script-shots';
 import type { StoryboardRow } from '../day/storyboard';
 
@@ -66,8 +66,15 @@ export function cutScriptsChoice(input: {
           .sort((a, b) => b.updatedAt - a.updatedAt)[0]?.id
     );
   }
+  // Cut's settings are shared by every Cast: a Scenes script kept for another Cast is not this
+  // one's choice, and earlier releases played every kept Scene of the Cast then (Docker data,
+  // 2026-12-03: a Cast's 59-shot cut opened with one shot).
+  const scenesScriptId =
+    input.stored.scenesScriptId && known.has(input.stored.scenesScriptId)
+      ? input.stored.scenesScriptId
+      : undefined;
   if (all || picked.includes('scenes')) {
-    if (input.stored.scenesScriptId) add(input.stored.scenesScriptId);
+    if (scenesScriptId) add(scenesScriptId);
     else {
       // The Cast's Scenes, as the Scenes source played them: every script with a kept shot.
       const withKept = new Set(
@@ -82,8 +89,98 @@ export function cutScriptsChoice(input: {
         .forEach(script => add(script.id));
     }
   }
-  const loose = all || Boolean(picked?.includes('scenes') && !input.stored.scenesScriptId);
+  const loose = all || Boolean(picked?.includes('scenes') && !scenesScriptId);
   return { scripts: out, loose };
+}
+
+/** Which scripts a cut plays, per Cast (Cut's settings are shared by every Cast). */
+export type CutCastScripts = Record<string, { scripts: string[]; loose: boolean }>;
+
+/** The Cast's choice, with the ids as stored (a picked script since deleted included). */
+export type CutCastChoice = CutScriptsChoice & { picked: string[] };
+
+/**
+ * The scripts a cut plays for this Cast: its own record (`castScripts`); else a shared choice an
+ * earlier build of this release stored (`scripts`), when it is this Cast's — moved to it; else
+ * null: a cut saved before this release, which plays what v4.4.0 played until the scripts it
+ * plays are changed (Docker data, 2026-12-03).
+ */
+export function cutCastChoice(input: {
+  stored: { castScripts?: unknown; scripts?: unknown; loose?: unknown };
+  castId: string;
+  scripts: readonly ScriptLike[];
+}): CutCastChoice | null {
+  const castId = input.castId.trim();
+  if (!castId) return null;
+  const mine = new Set(
+    input.scripts.filter(script => script.castId === castId).map(script => script.id)
+  );
+  const otherCast = new Set(
+    input.scripts.filter(script => script.castId !== castId).map(script => script.id)
+  );
+  const ids = (value: unknown) =>
+    Array.isArray(value)
+      ? [...new Set(value.filter((id): id is string => typeof id === 'string' && Boolean(id)))]
+      : null;
+  const own =
+    input.stored.castScripts && typeof input.stored.castScripts === 'object'
+      ? (input.stored.castScripts as Record<string, unknown>)[castId]
+      : undefined;
+  if (own && typeof own === 'object') {
+    const picked = ids((own as { scripts?: unknown }).scripts) ?? [];
+    return {
+      scripts: picked.filter(id => mine.has(id)),
+      loose: (own as { loose?: unknown }).loose !== false,
+      picked: picked.filter(id => !otherCast.has(id)),
+    };
+  }
+  const shared = ids(input.stored.scripts);
+  if (shared && shared.some(id => mine.has(id))) {
+    return {
+      scripts: shared.filter(id => mine.has(id)),
+      loose: input.stored.loose !== false,
+      picked: shared.filter(id => !otherCast.has(id)),
+    };
+  }
+  return null;
+}
+
+/**
+ * A cut's loose shots (after its scripts, oldest first): a kept shot never leaves a film unless
+ * it is taken out. With loose shots on: every kept Scene of the Cast no picked script plays —
+ * made with no script, its script deleted or another Cast's, or no longer on its script's shot
+ * list. With them off: still a picked script's shots that are no longer on its list, and those of
+ * a picked script since deleted (they were in the film).
+ */
+export function cutLooseScenes(input: {
+  scenes: readonly SavedScene[];
+  castId: string;
+  scripts: readonly ScriptLike[];
+  choice: CutCastChoice;
+}): SavedScene[] {
+  const scriptById = new Map(
+    input.scripts
+      .filter(script => script.castId === input.castId)
+      .map(script => [script.id, script])
+  );
+  const playing = new Set(input.choice.scripts);
+  const picked = new Set(input.choice.picked);
+  const played = new Set(
+    input.choice.scripts.flatMap(id => {
+      const script = scriptById.get(id);
+      return script ? scriptScenesInOrder(input.scenes, script).map(scene => scene.id) : [];
+    })
+  );
+  return input.scenes
+    .filter(scene => {
+      if (scene.castId !== input.castId || !keptTakeOf(scene) || played.has(scene.id)) return false;
+      const scriptId = scene.fromScript?.scriptId;
+      if (!scriptId) return input.choice.loose;
+      if (!scriptById.has(scriptId)) return input.choice.loose || picked.has(scriptId);
+      if (playing.has(scriptId)) return true;
+      return false;
+    })
+    .sort((a, b) => a.createdAt - b.createdAt);
 }
 
 /** The Cast's Scenes made on Shot, with no script: a cut's loose shots. */

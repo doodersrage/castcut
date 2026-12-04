@@ -1,0 +1,21 @@
+{
+  "upgrade-ada": {
+    "film": "3 shots",
+    "shots": [
+      "scenes:a-1 pinned in",
+      "scenes:a-2 pinned in",
+      "scenes:a-3 pinned in"
+    ]
+  },
+  "upgrade-bea": {
+    "film": "5 shots",
+    "shots": [
+      "scenes:b-1 pinned in",
+      "scenes:b-2 follows in",
+      "scenes:b-old follows in",
+      "scenes:b-gone-1 pinned in",
+      "scenes:b-gone-2 follows out",
+      "scenes:b-loose follows in"
+    ]
+  }
+}

@@ -5,6 +5,8 @@ import {
   aliasedCutKey,
   cutKeyAliases,
   cutScriptShots,
+  cutCastChoice,
+  cutLooseScenes,
   cutScriptsChoice,
   looseScenes,
 } from './cut-scripts';
@@ -54,6 +56,18 @@ describe('what a cut plays, read from what earlier releases stored', () => {
     assert.deepEqual(cutScriptsChoice({ ...base, stored: {} }), { scripts: ['short', 'ep'], loose: true });
     // Short and Scenes both on (an old cut that played the short twice): the short once.
     assert.deepEqual(cutScriptsChoice({ ...base, stored: { sources: ['day', 'scenes'], scenesScriptId: 'short' } }).scripts, ['short']);
+  });
+  it("Scenes for another Cast's script (Cut's settings are shared): this Cast's Scenes, as before", () => {
+    // A real install, 2026-12-03: the cut kept one Cast's short; opened for another it played one shot.
+    assert.deepEqual(cutScriptsChoice({ ...base, stored: { sources: ['scenes'], scenesScriptId: 'other' } }), {
+      scripts: ['ep', 'short'],
+      loose: true,
+    });
+    // A script that is gone: the same.
+    assert.deepEqual(cutScriptsChoice({ ...base, stored: { sources: ['scenes'], scenesScriptId: 'gone' } }), {
+      scripts: ['ep', 'short'],
+      loose: true,
+    });
   });
   it('loose shots are the Cast’s Scenes with no script', () => {
     assert.deepEqual(looseScenes(scenes, 'mara').map(entry => entry.id), ['loose-1', 'loose-2']);
@@ -138,3 +152,52 @@ describe('edits made under earlier keys open unchanged', () => {
     assert.deepEqual(out.dropped, ['script:b.1']);
   });
 });
+
+describe('which scripts a cut plays is the Cast’s own (Cut’s settings are shared)', () => {
+  const scripts = [short, episode, other];
+  it('a cut from before this release: none (it plays as v4.4.0 did)', () => {
+    assert.equal(cutCastChoice({ stored: { sources: ['scenes'], scenesScriptId: 'ep' } as never, castId: 'mara', scripts }), null);
+    assert.equal(cutCastChoice({ stored: {}, castId: 'mara', scripts }), null);
+  });
+  it('the Cast’s own record; another Cast’s leaves this one as before', () => {
+    const stored = { castScripts: { mara: { scripts: ['ep', 'gone'], loose: false }, tomas: { scripts: ['other'], loose: true } } };
+    assert.deepEqual(cutCastChoice({ stored, castId: 'mara', scripts }), { scripts: ['ep'], loose: false, picked: ['ep', 'gone'] });
+    assert.deepEqual(cutCastChoice({ stored, castId: 'tomas', scripts }), { scripts: ['other'], loose: true, picked: ['other'] });
+    assert.equal(cutCastChoice({ stored, castId: 'ada', scripts }), null);
+  });
+  it('a shared choice from an earlier build moves to the Cast it belongs to', () => {
+    const stored = { scripts: ['ep', 'short'], loose: false };
+    assert.deepEqual(cutCastChoice({ stored, castId: 'mara', scripts }), { scripts: ['ep', 'short'], loose: false, picked: ['ep', 'short'] });
+    assert.equal(cutCastChoice({ stored, castId: 'tomas', scripts }), null);
+  });
+});
+
+describe('a kept shot never leaves a film unless it is taken out', () => {
+  // The three shapes the Docker data showed (2026-12-03), anonymised.
+  const listed = { id: 'ep', castId: 'mara', updatedAt: 9, shots: [{ id: 'b~1', sceneId: 'int-b', purpose: 'action' as const, framing: 'full' as const, who: [], seconds: 3, madeSceneId: 'ep-1' }] };
+  const scenes2 = [
+    kept('ep-1', 'a', { createdAt: 1, fromScript: { scriptId: 'ep', sceneId: 'int-b', shotId: 'b~1' } }),
+    // Dropped from the script's shot list (its shot rewritten away).
+    kept('ep-old', 'b', { createdAt: 2, fromScript: { scriptId: 'ep', sceneId: 'int-b', shotId: 'b~9' } }),
+    // Its script was deleted.
+    kept('del-1', 'c', { createdAt: 3, fromScript: { scriptId: 'deleted', sceneId: 'int-x', shotId: 'x~1' } }),
+    kept('loose', 'd', { createdAt: 4 }),
+    // Another Cast's script.
+    kept('far', 'e', { createdAt: 5, fromScript: { scriptId: 'other', sceneId: 'int-o', shotId: 'o~1' } }),
+    scene('not-kept', { createdAt: 6 }),
+  ];
+  const scripts = [listed, other];
+  const ids = (choice: { scripts: string[]; loose: boolean; picked: string[] }) =>
+    cutLooseScenes({ scenes: scenes2, castId: 'mara', scripts, choice }).map(entry => entry.id);
+  it('loose shots on: every kept shot no picked script plays, oldest first', () => {
+    assert.deepEqual(ids({ scripts: ['ep'], loose: true, picked: ['ep'] }), ['ep-old', 'del-1', 'loose', 'far']);
+  });
+  it('loose shots off: a picked script’s dropped shots, and a deleted picked script’s, stay', () => {
+    assert.deepEqual(ids({ scripts: ['ep'], loose: false, picked: ['ep'] }), ['ep-old']);
+    assert.deepEqual(ids({ scripts: ['ep'], loose: false, picked: ['ep', 'deleted'] }), ['ep-old', 'del-1']);
+  });
+  it('a script not picked: its shots are out (the choice of scripts takes them out)', () => {
+    assert.deepEqual(ids({ scripts: [], loose: false, picked: [] }), []);
+  });
+});
+
