@@ -7,6 +7,8 @@ import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { stripEmptyComfyUiRuntime } from '@/lib/comfyui/config';
 import { uploadComfyInputContent } from '@/lib/comfyui/comfy-input-upload-server';
 import { orientedImageSize } from '@/lib/media/image-size-server';
+import { readGalleryMediaVariant } from '@/lib/gallery/media-store';
+import { isServerStorageEnabled } from '@/lib/storage/server-storage';
 import { readComfyInputCopy } from '@/lib/comfyui/input-store-server';
 import {
   normalizeComfyViewType,
@@ -17,11 +19,51 @@ import type { PictureIo } from './picture-io';
 
 type Fetch = typeof fetch;
 
+type PictureOptions = {
+  comfyUrl?: string;
+  /** Where the app's own paths (/wardrobe-thumbs/…, /api/…) are fetched from. */
+  appOrigin?: string;
+  /**
+   * Whose kept pictures these are (the run's user; null with sign-in off). A kept picture
+   * (/api/gallery/media/…) is read from the store as theirs: fetched over HTTP it needs a
+   * signed-in session the server doesn't have, and with sign-in on every plate failed
+   * ("Could not load the picture", 2026-12-04).
+   */
+  userId?: string | null;
+  fetchImpl?: Fetch;
+};
+
+/** A kept picture's bytes, read from the media store as the page's /api/gallery/media/<id> serves them. */
+function readKeptPicture(
+  pathname: string,
+  params: URLSearchParams,
+  userId: string | null
+): Blob | null {
+  const match = pathname.match(/^\/api\/gallery\/media\/([^/]+)\/?$/);
+  if (!match?.[1] || !isServerStorageEnabled()) return null;
+  let entryId: string;
+  try {
+    entryId = decodeURIComponent(match[1]);
+  } catch {
+    return null;
+  }
+  // As the route reads it (no index: 0).
+  const rawIndex = Number(params.get('index'));
+  const index = Number.isInteger(rawIndex) && rawIndex >= 0 ? rawIndex : undefined;
+  const variant = params.get('variant')?.trim() === 'original' ? 'original' : 'thumb';
+  try {
+    const file = readGalleryMediaVariant({ userId, entryId, index, variant });
+    if (!file?.buffer?.byteLength) return null;
+    return new Blob([new Uint8Array(file.buffer)], { type: file.contentType || 'image/png' });
+  } catch {
+    return null;
+  }
+}
+
 /** The bytes behind one of the page's picture URLs, read without the page. */
 export async function loadPictureOnServer(
   url: string,
-  /** `appOrigin`: where the app's own paths (/wardrobe-thumbs/…, /api/…) are fetched from. */
-  options: { comfyUrl?: string; appOrigin?: string; fetchImpl?: Fetch } = {}
+  options: PictureOptions = {}
 ): Promise<Blob | null> {
   const fetchImpl = options.fetchImpl ?? fetch;
   const trimmed = url.trim();
@@ -36,6 +78,8 @@ export async function loadPictureOnServer(
     // Another of the app's own paths: a static file of the app is read from its public folder
     // (behind a proxy the page's origin may not be reachable from here), else fetched.
     if (!trimmed.startsWith('/')) return null;
+    const kept = readKeptPicture(parsed.pathname, parsed.searchParams, options.userId ?? null);
+    if (kept) return kept;
     if (!parsed.pathname.startsWith('/api/')) {
       const file = await readPublicFile(parsed.pathname);
       if (file) return file;
@@ -105,9 +149,7 @@ async function readPublicFile(pathname: string): Promise<Blob | null> {
   }
 }
 
-export function serverPictureIo(
-  options: { comfyUrl?: string; appOrigin?: string; fetchImpl?: Fetch } = {}
-): PictureIo {
+export function serverPictureIo(options: PictureOptions = {}): PictureIo {
   const fetchImpl = options.fetchImpl ?? fetch;
   const base = () =>
     getComfyUiBaseUrl(stripEmptyComfyUiRuntime({ apiUrl: options.comfyUrl })).replace(/\/+$/, '');
