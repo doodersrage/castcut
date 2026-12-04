@@ -19,7 +19,7 @@ const scenes = [
   scene('kept', { takes: [take('k1')], keptTakeId: 'k1' }),
   scene('wrong', { takes: [take('w1')], keptTakeId: 'w1' }),
   scene('busy', { takes: [], checkingTakeIds: ['c1'] }),
-  scene('other-cast', { castId: 'tomas' }),
+  scene('other-cast', { castId: 'mateo' }),
 ];
 
 const entry = (promptId: string, patch: Partial<OverviewEntry> = {}): OverviewEntry => ({
@@ -70,7 +70,7 @@ describe('Film Director overview (M5 W1)', () => {
   });
 
   it('counts continuity on kept takes as decided, and script coverage', () => {
-    const source = 'INT. KITCHEN - DAY\n\nNORA\nHi.\n\nTOMAS\nHey.\n\nEXT. ROOF - NIGHT\n\nWind.\n';
+    const source = 'INT. KITCHEN - DAY\n\nNORA\nHi.\n\nMATEO\nHey.\n\nEXT. ROOF - NIGHT\n\nWind.\n';
     const parsed = parseScript(source);
     const script = {
       ...createScript({ castId: 'nora', source, id: 's1', now: 1 })!,

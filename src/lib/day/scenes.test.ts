@@ -230,7 +230,7 @@ describe('scenes: stored and read back', () => {
     for (const gone of ['e0', 'e1', 'e2', 'e3']) assert.ok(!ids.has(gone), gone);
     assert.ok(ids.has('e4') && ids.has(`e${SCENE_LIMIT_PER_CAST + 2}`));
     // Another Cast's scenes count against their own cap only.
-    const other = createScene({ castId: 'tomas', name: 'Scene 1', id: 't1', now: 1 });
+    const other = createScene({ castId: 'mateo', name: 'Scene 1', id: 't1', now: 1 });
     assert.ok(normalizeSavedScenes([...empties, other]).some(scene => scene.id === 't1'));
   });
 
@@ -257,7 +257,7 @@ describe('scenes: stored and read back', () => {
     const scenes = [
       kitchen(),
       createScene({ castId: 'nora', name: 'Scene 2', id: 'b', now: 20 }),
-      createScene({ castId: 'tomas', name: 'Scene 1', id: 'c', now: 30 }),
+      createScene({ castId: 'mateo', name: 'Scene 1', id: 'c', now: 30 }),
     ];
     assert.deepEqual(
       scenesForCast(scenes, 'nora').map(scene => scene.id),
@@ -587,15 +587,15 @@ describe('scenes: the open scene follows the engine', () => {
 
   it('a Cast change saves the open scene and opens the next Cast\'s newest (or none)', () => {
     const a = kitchen();
-    const t = createScene({ castId: 'tomas', name: 'Scene 1', id: 'scene-t', now: 5 });
+    const t = createScene({ castId: 'mateo', name: 'Scene 1', id: 'scene-t', now: 5 });
     const cache: SceneToolCache = { scenes: [a, t], ...sceneWorkingPatch(a), stills: [done('p9')] };
-    const toTomas = swapSceneForCast(cache, 'tomas', 50);
-    assert.equal(toTomas.activeSceneId, 'scene-t');
+    const toMateo = swapSceneForCast(cache, 'mateo', 50);
+    assert.equal(toMateo.activeSceneId, 'scene-t');
     assert.deepEqual(
-      toTomas.scenes?.find(scene => scene.id === 'scene-a')?.takes.map(take => take.id),
+      toMateo.scenes?.find(scene => scene.id === 'scene-a')?.takes.map(take => take.id),
       ['p9']
     );
-    const toNobody = swapSceneForCast({ ...cache, ...toTomas }, 'ines', 60);
+    const toNobody = swapSceneForCast({ ...cache, ...toMateo }, 'ines', 60);
     assert.equal(toNobody.activeSceneId, undefined);
     assert.deepEqual(toNobody.stills, []);
   });
@@ -603,12 +603,12 @@ describe('scenes: the open scene follows the engine', () => {
   it('coming back to a Cast opens the scene they had open, not their newest', () => {
     const a = kitchen();
     const b = createScene({ castId: 'nora', name: 'Rooftop', id: 'scene-b', now: 20 });
-    const t = createScene({ castId: 'tomas', name: 'Scene 1', id: 'scene-t', now: 5 });
+    const t = createScene({ castId: 'mateo', name: 'Scene 1', id: 'scene-t', now: 5 });
     let cache: SceneToolCache = { scenes: [a, b, t], ...sceneWorkingPatch(b) };
-    // Nora opens her first scene (Rooftop is the newer one), then the page goes to Tomas.
+    // Nora opens her first scene (Rooftop is the newer one), then the page goes to Mateo.
     cache = { ...cache, ...openScenePatch(cache, 'scene-a', 30) };
     assert.equal(cache.openByCast?.nora, 'scene-a');
-    cache = { ...cache, ...swapSceneForCast(cache, 'tomas', 40) };
+    cache = { ...cache, ...swapSceneForCast(cache, 'mateo', 40) };
     assert.equal(cache.activeSceneId, 'scene-t');
     cache = { ...cache, ...swapSceneForCast(cache, 'nora', 50) };
     assert.equal(cache.activeSceneId, 'scene-a');
@@ -921,7 +921,7 @@ describe('scenes and Day', () => {
     );
     assert.equal(scene.keptTakeId, undefined);
     // Another Cast's Day still is not theirs to take.
-    const other = sceneFromDaySlot({ day, slotId: 'evening', castId: 'tomas', name: 'Scene 1' });
+    const other = sceneFromDaySlot({ day, slotId: 'evening', castId: 'mateo', name: 'Scene 1' });
     assert.deepEqual(other?.takes, []);
     assert.equal(sceneFromDaySlot({ day, slotId: 'evening', castId: '', name: 'x' }), null);
   });
@@ -944,20 +944,20 @@ describe('scenes and Day', () => {
   });
 
   it('Send to Day slot goes to the Cast\'s parked Day, and says so when there is none', () => {
-    const scene = { ...kitchen(), castId: 'tomas' };
+    const scene = { ...kitchen(), castId: 'mateo' };
     assert.ok('error' in sendSceneToDayPatch(day, scene, 'evening', 'nora'));
     const parked: DayToolCache = {
       ...day,
-      parkedDays: { tomas: { slots: day.slots, dayLength: 4, stills: [], at: 1 } },
+      parkedDays: { mateo: { slots: day.slots, dayLength: 4, stills: [], at: 1 } },
     };
     const result = sendSceneToDayPatch(parked, scene, 'evening', 'nora', 99);
     assert.ok('patch' in result);
     assert.equal(result.patch.slots, undefined);
     assert.equal(
-      result.patch.parkedDays?.tomas?.slots?.find(entry => entry.id === "evening")?.location,
+      result.patch.parkedDays?.mateo?.slots?.find(entry => entry.id === "evening")?.location,
       "small kitchen"
     );
-    assert.equal(result.patch.parkedDays?.tomas?.at, 99);
+    assert.equal(result.patch.parkedDays?.mateo?.at, 99);
   });
 });
 
@@ -974,7 +974,7 @@ describe('scenes in Cut', () => {
       takes: [{ id: 'k3', promptId: 'k3', imageUrl: '/k3.png', at: 1 }],
       keptTakeId: 'k3',
     },
-    { ...createScene({ castId: 'tomas', name: 'Scene 1', id: 'scene-t', now: 5 }), takes: [{ id: 't', imageUrl: '/t.png', at: 1 }], keptTakeId: 't' },
+    { ...createScene({ castId: 'mateo', name: 'Scene 1', id: 'scene-t', now: 5 }), takes: [{ id: 't', imageUrl: '/t.png', at: 1 }], keptTakeId: 't' },
   ];
 
   it('is each kept take of the Cast, its clip when it has one', () => {
@@ -1011,7 +1011,7 @@ describe('scenes in Cast files', () => {
   it('carry the shots (not takes or partner) and land as new scenes of the imported Cast', () => {
     const scenes = [
       {
-        ...kitchen({ mood: { dayMood: 'intimate', intimatePlayful: true, partnerCharacterId: 'tomas' } }),
+        ...kitchen({ mood: { dayMood: 'intimate', intimatePlayful: true, partnerCharacterId: 'mateo' } }),
         takes: [{ id: 'k', imageUrl: '/k.png', at: 1 }],
         keptTakeId: 'k',
       },
@@ -1104,7 +1104,7 @@ describe('Continue scene', () => {
         narration: 'She cooks.',
         state: { carries: [{ text: 'a wooden spoon', carriesOver: true }] },
       },
-      mood: { dayMood: 'everyday', partnerCharacterId: 'tomas' },
+      mood: { dayMood: 'everyday', partnerCharacterId: 'mateo' },
       outfit: { wardrobeId: 'kit-1' },
       takes: [
         {
@@ -1131,7 +1131,7 @@ describe('Continue scene', () => {
     });
     assert.equal(next.castId, 'nora');
     assert.equal(next.name, 'Kitchen, continued');
-    assert.equal(next.partnerCharacterId, 'tomas');
+    assert.equal(next.partnerCharacterId, 'mateo');
     assert.equal(next.dayMood, 'everyday');
     assert.deepEqual(next.continuesFrom, { sceneId: 'scene-kitchen', takeId: 'take-1' });
     assert.equal(next.takes.length, 1);
@@ -1159,7 +1159,7 @@ describe('Continue scene', () => {
     // Continuing a continuation doesn't stack the word.
     assert.equal(continuedSceneName(taken, 'nora', 'Kitchen, continued 2'), 'Kitchen, continued 3');
     // Another Cast's names don't count.
-    assert.equal(continuedSceneName(taken, 'tomas', 'Kitchen'), 'Kitchen, continued');
+    assert.equal(continuedSceneName(taken, 'mateo', 'Kitchen'), 'Kitchen, continued');
   });
 });
 

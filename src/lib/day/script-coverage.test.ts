@@ -13,7 +13,7 @@ import {
 import { draftShots } from './script-shots';
 
 const kitchen = parseScript(
-  'INT. KITCHEN - MORNING\n\nShe pours coffee.\n\nNORA\nCoffee first.\n\nTOMAS\nYou always say that.\n'
+  'INT. KITCHEN - MORNING\n\nShe pours coffee.\n\nNORA\nCoffee first.\n\nMATEO\nYou always say that.\n'
 ).scenes[0]!;
 
 const scene = (id: string, kept: boolean, takes = kept ? 1 : 0) => ({

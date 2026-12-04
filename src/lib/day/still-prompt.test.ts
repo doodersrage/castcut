@@ -115,10 +115,10 @@ describe('a beat the player typed for a man lead', () => {
     const { buildDaySlotPromptForStill, dayBeatIsTyped } = await import('./still-prompt');
     const { resolveDayQueueIdentityPlate } = await import('./plate');
     const typed = 'he fixes his bike in the garage, grease on his hands';
-    const plate = { filename: 'cast-plate-tomas.png', source: 'cast' as const };
+    const plate = { filename: 'cast-plate-mateo.png', source: 'cast' as const };
     const character = {
-      id: 'char-tomas',
-      name: 'Tomas',
+      id: 'char-mateo',
+      name: 'Mateo',
       version: 1,
       updatedAt: 1,
       descriptor: 'a man with a short beard',

@@ -172,7 +172,7 @@ export function useMobilePlayToolOrchestrationPart2(ctx: MobilePlayToolOrchestra
   );
 
   // Story's own photo first — the one beats queue with. The phone's old plate list could still
-  // hold another Cast (Tomas shown while continuing as Sunny Dara, UI review 2026-10-08).
+  // hold another Cast (Mateo shown while continuing as Sunny Dara, UI review 2026-10-08).
   const plateUrl =
     referenceImageUrl ||
     (activePlate?.isolated ? activePlate.isolatedUrl : activePlate?.originalUrl) ||

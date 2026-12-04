@@ -50,7 +50,7 @@ describe("a Cast's screenplays (M3 S2)", () => {
 
   it('adds, renames and deletes (leaving a tombstone), per Cast and bounded', () => {
     const a = createScript({ castId: 'nora', source: SOURCE, now: 1, id: 'a' })!;
-    const b = createScript({ castId: 'tomas', source: SOURCE, now: 2, id: 'b' })!;
+    const b = createScript({ castId: 'mateo', source: SOURCE, now: 2, id: 'b' })!;
     let cache = addScriptPatch(addScriptPatch({}, a), b);
     assert.deepEqual(scriptsForCast(cache.scripts, 'nora').map(s => s.id), ['a']);
     cache = { ...cache, ...renameScriptPatch(cache, 'a', 'Draft 2', 9)! };
@@ -84,7 +84,7 @@ describe("a Cast's screenplays (M3 S2)", () => {
     const shorts = Array.from({ length: 20 }, (_, i) => make(100 + i));
     assert.equal(scriptDroppedByAdding(shorts, 'nora', new Set(shorts.map(script => script.id))), null);
     // Another Cast's scripts don't count either.
-    assert.equal(scriptDroppedByAdding(scripts, 'tomas'), null);
+    assert.equal(scriptDroppedByAdding(scripts, 'mateo'), null);
   });
 
   it('a stored list from before (more than 12 for a Cast, kept by the server) reads whole', () => {

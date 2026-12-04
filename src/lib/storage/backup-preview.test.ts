@@ -20,11 +20,11 @@ const backup = (cast: string[], renders: number, films = 0, kept = renders) => (
 
 describe('backup preview', () => {
   it('summarises a backup file', () => {
-    const summary = summarizeBackup(backup(['Nora', 'Tomas'], 5, 2, 3));
+    const summary = summarizeBackup(backup(['Nora', 'Mateo'], 5, 2, 3));
     assert.deepEqual(summary, {
       exportedAt: '2026-10-08T10:00:00.000Z',
       version: 5,
-      cast: ['Nora', 'Tomas'],
+      cast: ['Nora', 'Mateo'],
       renders: 5,
       films: 2,
       history: 3,

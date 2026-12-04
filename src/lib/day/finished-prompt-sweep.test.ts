@@ -133,19 +133,19 @@ const WRITTEN_BEATS: ReadonlyArray<[string, boolean, DaySlotId, string, string]>
   ['raunchy', false, 'afternoon', 'perched on the washing machine as it hits the spin cycle, laughing — Cast alone', 'laundry room with a rattling washer'],
   ['raunchy', true, 'evening', 'bent over the kitchen island, flour everywhere, both laughing — both adults fully visible', 'kitchen mid-bake with a flour-dusted island'],
   // A script's shots (script-shots.ts): names, then the action, then a spoken line.
-  ['intimate', true, 'evening', 'Nora and Tomas, the two of them together. She leans back against his chest in the bath. Tomas says: “You okay?” Tomas, softly.', 'bathroom (bathroom) at home'],
-  ['intimate', true, 'morning', 'Nora and Tomas, the two of them together. Water runs down the glass; he pulls her close.', 'glass shower (bathroom) at home'],
+  ['intimate', true, 'evening', 'Nora and Mateo, the two of them together. She leans back against his chest in the bath. Mateo says: “You okay?” Mateo, softly.', 'bathroom (bathroom) at home'],
+  ['intimate', true, 'morning', 'Nora and Mateo, the two of them together. Water runs down the glass; he pulls her close.', 'glass shower (bathroom) at home'],
   ['intimate', false, 'night', 'She sits on the edge of the tub, phone in hand. Manner: whispering.', 'dark bathroom (bathroom) at home'],
-  ['everyday', true, 'morning', 'Nora and Tomas, the two of them together. She pours two coffees and slides one across. Tomas says: “You remembered.”', 'kitchen at home'],
+  ['everyday', true, 'morning', 'Nora and Mateo, the two of them together. She pours two coffees and slides one across. Mateo says: “You remembered.”', 'kitchen at home'],
   ['everyday', false, 'afternoon', 'She scans the shelves, a stack of paperbacks under one arm. Manner: muttering.', 'bookshop (shop) in town'],
-  ['everyday', true, 'evening', 'Nora and Tomas, the two of them together. They split a dessert at the window table. Nora reacts.', 'restaurant (dining room) downtown'],
+  ['everyday', true, 'evening', 'Nora and Mateo, the two of them together. They split a dessert at the window table. Nora reacts.', 'restaurant (dining room) downtown'],
   ['everyday', false, 'night', 'She kicks off her heels at the door and drops onto the sofa.', 'apartment living room at night'],
   ['suggestive', false, 'evening', 'unzipping her dress in front of the mirror, glancing back over her shoulder — Cast alone', 'hotel room with a full-length mirror'],
   ['suggestive', true, 'night', 'slow dancing barefoot in the kitchen, his hand low on her back — both adults fully visible', 'kitchen lit by the open fridge'],
-  ['vacation', true, 'afternoon', 'Nora and Tomas, the two of them together. They lean on the ferry rail as the island comes into view.', 'ferry deck (boat) on the bay'],
+  ['vacation', true, 'afternoon', 'Nora and Mateo, the two of them together. They lean on the ferry rail as the island comes into view.', 'ferry deck (boat) on the bay'],
   ['vacation', false, 'morning', 'She wades into the surf, sundress hem in one hand, laughing.', 'beach at sunrise'],
   ['sport', false, 'morning', 'She laces her shoes on the track, then sprints the first bend.', 'running track (stadium) in town'],
-  ['sport', true, 'afternoon', 'Nora and Tomas, the two of them together. They rally hard across the net. Tomas says: “Out!”', 'tennis court (club) in town'],
+  ['sport', true, 'afternoon', 'Nora and Mateo, the two of them together. They rally hard across the net. Mateo says: “Out!”', 'tennis court (club) in town'],
 ];
 
 function collectBeats(): Beat[] {
@@ -1068,7 +1068,7 @@ for (const still of STILLS) {
 
   // I1 — the audit the hook runs before queueing.
   // What the hook still warns about after its repair (repairStillPrompt): a script shot's
-  // "Tomas says: “…”" goes out as "Tomas speaks.", so only what stays wrong is a failure.
+  // "Mateo says: “…”" goes out as "Mateo speaks.", so only what stays wrong is a failure.
   for (const issue of repairStillPrompt(prompt, {
     people: still.figures || undefined,
     imageCount: still.imageCount,

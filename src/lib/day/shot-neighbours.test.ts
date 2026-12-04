@@ -55,7 +55,7 @@ describe('the shots either side of a shot', () => {
   });
 
   it("another Cast's Scenes of the same script id are not neighbours", () => {
-    const other = { ...shot('x', 'int-kitchen-morning', 'k9', 2.5), castId: 'tomas' } as SavedScene;
+    const other = { ...shot('x', 'int-kitchen-morning', 'k9', 2.5), castId: 'mateo' } as SavedScene;
     assert.deepEqual(shotScriptOrder(b, [...scenes, other], [script])?.map(scene => scene.id), ['a', 'b', 'c']);
   });
 });
@@ -68,7 +68,7 @@ describe("a short's moment opened on Scene (Scene brief item 3)", () => {
     const day = { shortLink: { castId: 'mara', scriptId: 'sc', fingerprint: '', syncedAt: 0 } };
     assert.equal(shortMomentSceneOf(day, 'evening', 'mara', [copy, card])?.id, 'card');
     assert.equal(shortMomentSceneOf({}, 'evening', 'mara', [copy, card]), undefined);
-    assert.equal(shortMomentSceneOf(day, 'evening', 'tomas', [copy, card]), undefined);
+    assert.equal(shortMomentSceneOf(day, 'evening', 'mateo', [copy, card]), undefined);
     assert.equal(shortMomentSceneOf(day, 'morning', 'mara', [copy, card]), undefined);
   });
 });

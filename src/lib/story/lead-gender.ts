@@ -73,7 +73,7 @@ function quotedSpans(text: string, quoted: readonly string[]): Array<[number, nu
 
 /**
  * The built-in scenes reworded for a man lead, leaving alone what they quote — the earlier beats
- * (already written for him: "Tomas sprints …, tossing his hat" came out "tossing her hat"), the
+ * (already written for him: "Mateo sprints …, tossing his hat" came out "tossing her hat"), the
  * custom Part and his name. The swap goes both ways, so quoted text that was right got flipped.
  */
 export function storyScenesForManLead<T extends { title: string; blurb: string }>(

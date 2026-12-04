@@ -140,13 +140,13 @@ describe('opening an episode Day again', () => {
       day: {
         ...liveDay,
         parkedDays: {
-          tomas: {
+          mateo: {
             at: 1,
             stills: [{ slotId: 'morning', status: 'completed', imageUrl: '/t.png' }],
           },
         },
       },
-      castId: 'tomas',
+      castId: 'mateo',
       activeCastId: 'nora',
       snapshot,
       label: 'Season 2, episode 1',
@@ -154,8 +154,8 @@ describe('opening an episode Day again', () => {
     });
     // The live Day (Nora's) is untouched.
     assert.equal(patch.stills, undefined);
-    assert.equal(patch.parkedDays?.tomas?.stills?.[0]?.imageUrl, '/m.png');
-    assert.equal(patch.setAsideDay?.castId, 'tomas');
+    assert.equal(patch.parkedDays?.mateo?.stills?.[0]?.imageUrl, '/m.png');
+    assert.equal(patch.setAsideDay?.castId, 'mateo');
     assert.equal(patch.setAsideDay?.stills?.[0]?.imageUrl, '/t.png');
   });
 });

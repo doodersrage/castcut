@@ -1,8 +1,8 @@
 /**
- * A Story session's scenes belong to one Cast. On a demo install Tomas's session held Nora's
- * scenes (same ids and times) under Tomas's bible: the Story page bound Tomas while its reel ref
+ * A Story session's scenes belong to one Cast. On a demo install Mateo's session held Nora's
+ * scenes (same ids and times) under Mateo's bible: the Story page bound Mateo while its reel ref
  * still held Nora's scenes, and the Gallery sync patched her finished still into "the" story —
- * now Tomas's. Scenes carry their Cast id (stamped when written in a Cast's session) and a scene
+ * now Mateo's. Scenes carry their Cast id (stamped when written in a Cast's session) and a scene
  * stamped for another Cast is never written into this Cast's session or library entry.
  */
 

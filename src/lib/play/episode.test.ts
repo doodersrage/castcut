@@ -160,11 +160,11 @@ describe('castEpisodeSources', () => {
     const sources = castEpisodeSources({
       characterId: 'nora',
       day: {
-        stillsCharacterId: 'tomas',
+        stillsCharacterId: 'mateo',
         stills: [{ slotId: 'night', status: 'completed', imageUrl: png('t') }],
         parkedDays: { nora: { at: 1, slots, stills } },
       },
-      roleplay: { activeSessionId: 'cast-tomas', story: [beat('t', 1)] },
+      roleplay: { activeSessionId: 'cast-mateo', story: [beat('t', 1)] },
       storySessionId: 'cast-nora',
       library,
     });
@@ -190,9 +190,9 @@ describe('castEpisodeSources', () => {
 describe('Day → Story seed', () => {
   it('finds the Cast Day by owner, else the active Cast, else parked', () => {
     assert.equal(castDayPlan({ stills }, 'nora', 'nora')?.live, true);
-    assert.equal(castDayPlan({ stills, stillsCharacterId: 'tomas' }, 'nora', 'nora'), null);
+    assert.equal(castDayPlan({ stills, stillsCharacterId: 'mateo' }, 'nora', 'nora'), null);
     assert.equal(
-      castDayPlan({ stillsCharacterId: 'tomas', parkedDays: { nora: { at: 1 } } }, 'nora')?.live,
+      castDayPlan({ stillsCharacterId: 'mateo', parkedDays: { nora: { at: 1 } } }, 'nora')?.live,
       false
     );
   });
@@ -245,8 +245,8 @@ describe('Day → Story seed', () => {
   it('keeps a parked Day to its plan (no live clothing photo) and maps themes', () => {
     const seed = storySeedFromDay({
       day: {
-        stillsCharacterId: 'tomas',
-        customGarmentImageUrl: '/view?filename=tomas.png',
+        stillsCharacterId: 'mateo',
+        customGarmentImageUrl: '/view?filename=mateo.png',
         parkedDays: { nora: { at: 1, slots, stills, dayMood: 'date-night' } },
       },
       characterId: 'nora',

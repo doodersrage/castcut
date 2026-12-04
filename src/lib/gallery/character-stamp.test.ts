@@ -105,7 +105,7 @@ describe('resolveGalleryLookStamp', () => {
     assert.equal(
       resolveGalleryLookStamp({
         characterId: 'nora',
-        parent: { characterId: 'tomas', lookId: 'look-tomas' },
+        parent: { characterId: 'mateo', lookId: 'look-mateo' },
         derivedKind: 'upscale',
         castActiveLookId: 'look-nora',
       }),
@@ -128,8 +128,8 @@ describe('resolveGalleryLookStamp', () => {
     assert.equal(
       resolveGalleryLookStamp({
         characterId: 'nora',
-        sharedActiveCharacterId: 'tomas',
-        sharedActiveLookId: 'look-tomas',
+        sharedActiveCharacterId: 'mateo',
+        sharedActiveLookId: 'look-mateo',
         castActiveLookId: 'look-nora',
       }),
       'look-nora'

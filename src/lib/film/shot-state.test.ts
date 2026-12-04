@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { shotStateSummary, slotShotState, storyShotState, type ShotStateResolve } from './shot-state';
 
-const names: Record<string, string> = { nora: 'Nora', tomas: 'Tomas', ines: 'Ines' };
+const names: Record<string, string> = { nora: 'Nora', mateo: 'Mateo', ines: 'Ines' };
 const resolve: ShotStateResolve = {
   castName: id => (id ? names[id] : undefined),
   lookName: (id, lookId) => (id ? (lookId === 'beach' ? 'Beach look' : 'Main look') : undefined),
@@ -31,7 +31,7 @@ describe('per-shot state (M2 C3)', () => {
           line: 'Coffee first.',
         },
         castId: 'nora',
-        partnerCharacterId: 'tomas',
+        partnerCharacterId: 'mateo',
         outfit: { wardrobeId: 'kit-linen', footwear: 'white sneakers' },
       },
       resolve
@@ -39,7 +39,7 @@ describe('per-shot state (M2 C3)', () => {
     assert.deepEqual(state, {
       castId: 'nora',
       castName: 'Nora',
-      others: ['Tomas', 'Ines'],
+      others: ['Mateo', 'Ines'],
       look: 'Beach look',
       lookId: 'beach',
       changeStated: true,
@@ -52,7 +52,7 @@ describe('per-shot state (M2 C3)', () => {
     });
     assert.equal(
       shotStateSummary(state),
-      'Nora with Tomas and Ines · Beach look · Linen sundress · white sneakers · kitchen · Morning · phone, dog'
+      'Nora with Mateo and Ines · Beach look · Linen sundress · white sneakers · kitchen · Morning · phone, dog'
     );
   });
 

@@ -34,12 +34,12 @@ import { scriptShotOther } from './partner-stand-in';
 const SOURCE = [
   'INT. KITCHEN - MORNING',
   '',
-  'Nora pours coffee. Tomas leans in the doorway.',
+  'Nora pours coffee. Mateo leans in the doorway.',
   '',
   'NORA',
   'Coffee first.',
   '',
-  'TOMAS',
+  'MATEO',
   'You always say that.',
   '',
   'NORA',
@@ -58,7 +58,7 @@ const kitchen = parsed.scenes[0]!;
 const rooftop = parsed.scenes[1]!;
 const cast = [
   { id: 'nora', name: 'Nora Ortiz' },
-  { id: 'tomas', name: 'Tomás Ruiz' },
+  { id: 'mateo', name: 'Matéo Ruiz' },
 ];
 
 describe('shot lists from a script (M3 S4)', () => {
@@ -67,14 +67,14 @@ describe('shot lists from a script (M3 S4)', () => {
     assert.deepEqual(
       shots.map(shot => [shot.id, shot.purpose, shot.framing, shot.who.join('+'), shot.line ?? '']),
       [
-        ['int-kitchen-morning~1', 'establishing', 'full', 'NORA+TOMAS', ''],
+        ['int-kitchen-morning~1', 'establishing', 'full', 'NORA+MATEO', ''],
         ['int-kitchen-morning~2', 'dialogue', 'waist', 'NORA', 'Coffee first.'],
-        ['int-kitchen-morning~3', 'dialogue', 'waist', 'TOMAS', 'You always say that.'],
+        ['int-kitchen-morning~3', 'dialogue', 'waist', 'MATEO', 'You always say that.'],
         ['int-kitchen-morning~4', 'dialogue', 'head', 'NORA', 'And I always mean it.'],
-        ['int-kitchen-morning~5', 'reaction', 'head', 'TOMAS', ''],
+        ['int-kitchen-morning~5', 'reaction', 'head', 'MATEO', ''],
       ]
     );
-    assert.equal(shots[0]!.action, 'Nora pours coffee. Tomas leans in the doorway.');
+    assert.equal(shots[0]!.action, 'Nora pours coffee. Mateo leans in the doorway.');
     assert.equal(lineSeconds('Coffee first.'), 2);
   });
 
@@ -163,7 +163,7 @@ describe('shot lists from a script (M3 S4)', () => {
 
   it('makes a Scene from a shot: place, beat, the lead’s line, framing, time, confirmed partner', () => {
     const shots = draftShots(kitchen);
-    const castMap = { NORA: 'nora', TOMAS: 'tomas' };
+    const castMap = { NORA: 'nora', MATEO: 'mateo' };
     const lead = shotSceneDraft({
       shot: shots[1]!,
       scene: kitchen,
@@ -177,21 +177,21 @@ describe('shot lists from a script (M3 S4)', () => {
     assert.equal(lead.name, '1B KITCHEN · Dialogue');
     // M6 D7: the line is said during the scene's action, not a beat the engine makes up — hers:
     // on her alone, what he does isn't in the picture (2026-11-07).
-    const action = 'Nora pours coffee. Tomas leans in the doorway.';
+    const action = 'Nora pours coffee. Mateo leans in the doorway.';
     assert.deepEqual(lead.slot, {
       id: 'morning',
       label: '1B',
       location: 'kitchen at home',
       // Her line to him, with him in the scene: a two-shot, as his are (2026-11-16).
-      sceneHints: `Nora Ortiz and Tomás Ruiz, the two of them together. ${action}`,
-      sceneHintsTyped: `Nora Ortiz and Tomás Ruiz, the two of them together. ${action}`,
+      sceneHints: `Nora Ortiz and Matéo Ruiz, the two of them together. ${action}`,
+      sceneHintsTyped: `Nora Ortiz and Matéo Ruiz, the two of them together. ${action}`,
       poseCamera: { shot: 'waist' },
       poseLook: 'partner',
       // She keeps the left through the scene (2026-11-17).
       poseLead: 'left',
       line: 'Coffee first.',
     });
-    assert.equal(lead.partnerCharacterId, 'tomas');
+    assert.equal(lead.partnerCharacterId, 'mateo');
 
     // The opening wide with the two of them is the scene's master: side by side at one height,
     // so the closer shots cut from it frame each face cleanly (2026-11-18).
@@ -223,7 +223,7 @@ describe('shot lists from a script (M3 S4)', () => {
     // His line shows him: a two-shot, said so the people count reads two (pose map and prompt).
     assert.equal(
       his.slot.sceneHints,
-      `Nora Ortiz and Tomás Ruiz, the two of them together. ${action} Tomás Ruiz says: “You always say that.”`
+      `Nora Ortiz and Matéo Ruiz, the two of them together. ${action} Matéo Ruiz says: “You always say that.”`
     );
     assert.equal(his.slot.line, undefined);
     assert.equal(his.partnerInFrame, true);
@@ -247,13 +247,13 @@ describe('shot lists from a script (M3 S4)', () => {
     assert.equal(unsure.othersInFrame, true);
     assert.equal(
       unsure.slot.sceneHints,
-      `Nora Ortiz and Tomas, the two of them together. ${action} Tomas says: “You always say that.”`
+      `Nora Ortiz and Mateo, the two of them together. ${action} Mateo says: “You always say that.”`
     );
   });
 
   it('puts the partner in the picture only on shots that show them', () => {
     const shots = draftShots(kitchen);
-    const castMap = { NORA: 'nora', TOMAS: 'tomas' };
+    const castMap = { NORA: 'nora', MATEO: 'mateo' };
     const draft = (index: number) =>
       shotSceneDraft({
         shot: shots[index]!,
@@ -282,8 +282,8 @@ describe('shot lists from a script (M3 S4)', () => {
       }),
       2
     );
-    assert.deepEqual(scriptShotCompanions('tomas', true), { allowCompanions: true });
-    assert.deepEqual(scriptShotCompanions('tomas', undefined), { allowCompanions: false });
+    assert.deepEqual(scriptShotCompanions('mateo', true), { allowCompanions: true });
+    assert.deepEqual(scriptShotCompanions('mateo', undefined), { allowCompanions: false });
     assert.deepEqual(scriptShotCompanions(undefined, true), {});
     // No Cast partner: who else the shot shows decides it.
     assert.deepEqual(scriptShotCompanions(undefined, undefined, false), { allowCompanions: false });
@@ -309,7 +309,7 @@ describe('shot lists from a script (M3 S4)', () => {
       castId: 'nora',
       name: 'x',
       fromScript: { scriptId: 's1', sceneId: kitchen.id, shotId: 'int-kitchen-morning~1' },
-      mood: { partnerCharacterId: 'tomas' },
+      mood: { partnerCharacterId: 'mateo' },
       now: 1,
     });
     const back = normalizeSavedScene(JSON.parse(JSON.stringify(scene)))!;
@@ -318,7 +318,7 @@ describe('shot lists from a script (M3 S4)', () => {
       sceneId: kitchen.id,
       shotId: 'int-kitchen-morning~1',
     });
-    assert.equal(back.partnerCharacterId, 'tomas');
+    assert.equal(back.partnerCharacterId, 'mateo');
   });
 
   // M8 T2: a shot at a place that is a location record is set there.
@@ -334,7 +334,7 @@ describe('shot lists from a script (M3 S4)', () => {
         cast,
         castMap: undefined,
         placeMap,
-        locations: [{ id: 'loc-flat', name: "Tomas's flat", aliases: ['kitchen'] }],
+        locations: [{ id: 'loc-flat', name: "Mateo's flat", aliases: ['kitchen'] }],
       });
     const at = draft(undefined);
     assert.equal(at.slot.locationId, 'loc-flat');
@@ -393,19 +393,19 @@ describe('shot lists from a script (M3 S4)', () => {
     it('merges a shot into the one before it, or says why not', () => {
       const list = [
         base('s1~1', { action: 'She sits.', seconds: 3 }),
-        base('s1~2', { action: 'She reads.', seconds: 5, madeSceneId: 'scene-b', priority: 'must', who: ['TOMAS'] }),
+        base('s1~2', { action: 'She reads.', seconds: 5, madeSceneId: 'scene-b', priority: 'must', who: ['MATEO'] }),
       ];
       const merged = mergedShot(list, 's1~2');
       assert.ok('shots' in merged);
       assert.deepEqual(merged.shots, [
-        base('s1~1', { action: 'She sits. She reads.', seconds: 8, madeSceneId: 'scene-b', priority: 'must', who: ['NORA', 'TOMAS'] }),
+        base('s1~1', { action: 'She sits. She reads.', seconds: 8, madeSceneId: 'scene-b', priority: 'must', who: ['NORA', 'MATEO'] }),
       ]);
       assert.deepEqual(mergedShot(list, 's1~1'), { refused: 'There is no shot before it to merge into.' });
       const bothMade = [base('s1~1', { madeSceneId: 'a' }), base('s1~2', { madeSceneId: 'b' })];
       assert.match((mergedShot(bothMade, 's1~2') as { refused: string }).refused, /Both shots are made already/);
       const twoVoices = [
         base('s1~1', { line: 'Hi.', speaker: 'NORA' }),
-        base('s1~2', { line: 'Hello.', speaker: 'TOMAS' }),
+        base('s1~2', { line: 'Hello.', speaker: 'MATEO' }),
       ];
       assert.match((mergedShot(twoVoices, 's1~2') as { refused: string }).refused, /Different people/);
     });
@@ -478,7 +478,7 @@ describe('a voice heard, not seen (V.O., O.S.)', () => {
       'NORA',
       'Where are you?',
       '',
-      'TOMAS (V.O.)',
+      'MATEO (V.O.)',
       'Still at the station.',
       '',
       'NORA (O.S.)',
@@ -486,7 +486,7 @@ describe('a voice heard, not seen (V.O., O.S.)', () => {
       '',
     ].join('\n')
   ).scenes[0]!;
-  const castMap = { NORA: 'nora', TOMAS: 'tomas' };
+  const castMap = { NORA: 'nora', MATEO: 'mateo' };
 
   it('is shot on who hears it, not on the speaker', () => {
     const shots = draftShots(call).filter(shot => shot.purpose === 'dialogue');
@@ -494,8 +494,8 @@ describe('a voice heard, not seen (V.O., O.S.)', () => {
       shots.map(shot => [shot.speaker, shot.who.join('+'), shot.offscreen ?? false]),
       [
         ['NORA', 'NORA', false],
-        ['TOMAS', 'NORA', true],
-        ['NORA', 'TOMAS', true],
+        ['MATEO', 'NORA', true],
+        ['NORA', 'MATEO', true],
       ]
     );
   });
@@ -503,7 +503,7 @@ describe('a voice heard, not seen (V.O., O.S.)', () => {
   it('is said over her alone — his line read in his voice; hers off screen is her voice-over', () => {
     const shots = draftShots(call).filter(shot => shot.purpose === 'dialogue');
     const his = shotSceneDraft({ shot: shots[1]!, scene: call, sceneIndex: 0, shotIndex: 2, castId: 'nora', cast, castMap, placeMap: undefined });
-    assert.match(his.slot.sceneHints ?? '', /Tomás Ruiz says: “Still at the station\.” Tomás Ruiz is heard, not seen\./);
+    assert.match(his.slot.sceneHints ?? '', /Matéo Ruiz says: “Still at the station\.” Matéo Ruiz is heard, not seen\./);
     assert.equal(his.partnerInFrame, undefined);
     const hers = shotSceneDraft({ shot: shots[2]!, scene: call, sceneIndex: 0, shotIndex: 3, castId: 'nora', cast, castMap, placeMap: undefined });
     assert.equal(hers.slot.narration, 'Come home.');
@@ -512,7 +512,7 @@ describe('a voice heard, not seen (V.O., O.S.)', () => {
 
   it('is marked the same in a draft planned another way (the LLM’s)', () => {
     const planned = [
-      { id: 'a', sceneId: call.id, purpose: 'dialogue' as const, framing: 'waist' as const, who: ['TOMAS'], line: 'Still at the station.', speaker: 'TOMAS', seconds: 3 },
+      { id: 'a', sceneId: call.id, purpose: 'dialogue' as const, framing: 'waist' as const, who: ['MATEO'], line: 'Still at the station.', speaker: 'MATEO', seconds: 3 },
       { id: 'b', sceneId: call.id, purpose: 'dialogue' as const, framing: 'waist' as const, who: ['NORA'], line: 'Where are you?', speaker: 'NORA', seconds: 3 },
     ];
     const marked = withOffscreenLines(planned, call);
@@ -530,13 +530,13 @@ describe('a line said during what someone does', () => {
         '',
         'Nora wipes the counter, slowly.',
         '',
-        'TOMAS',
+        'MATEO',
         'It wasn’t always like this.',
         '',
       ].join('\n')
     ).scenes[0]!;
     const shot = draftShots(scene).find(entry => entry.purpose === 'dialogue')!;
-    const made = shotSceneDraft({ shot, scene, sceneIndex: 0, shotIndex: 1, castId: 'nora', cast, castMap: { NORA: 'nora', TOMAS: 'tomas' }, placeMap: undefined });
+    const made = shotSceneDraft({ shot, scene, sceneIndex: 0, shotIndex: 1, castId: 'nora', cast, castMap: { NORA: 'nora', MATEO: 'mateo' }, placeMap: undefined });
     assert.match(made.slot.sceneHints ?? '', /Nora wipes the counter/);
     assert.doesNotMatch(made.slot.sceneHints ?? '', /glows warm/);
   });
@@ -666,8 +666,8 @@ describe('a phone call and a stand-in partner (2026-11-11 live Short)', () => {
   it('reads a cue that is only a tag as a voice heard, not seen', () => {
     assert.equal(isOffscreenCue({ speaker: 'V.O.', extension: 'PHONE' }), true);
     assert.equal(isOffscreenCue({ speaker: 'MOM', extension: 'ON THE PHONE' }), true);
-    assert.equal(isOffscreenCue({ speaker: 'TOMAS', extension: "V.O.; CONT'D" }), true);
-    assert.equal(isOffscreenCue({ speaker: 'TOMAS', extension: "CONT'D" }), false);
+    assert.equal(isOffscreenCue({ speaker: 'MATEO', extension: "V.O.; CONT'D" }), true);
+    assert.equal(isOffscreenCue({ speaker: 'MATEO', extension: "CONT'D" }), false);
     assert.deepEqual([...offscreenOnlySpeakers(bookshop)], ['V.O.']);
   });
 
@@ -742,7 +742,7 @@ describe('a stranger called Mr. is named whole and introduced (2026-11-11 s9 run
     assert.equal(cueAsName('MR. HARRIS'), 'Mr Harris');
     assert.equal(cueAsName('DR. LENA VOSS'), 'Dr Lena Voss');
     assert.equal(cueAsName('JEAN-LUC'), 'Jean-Luc');
-    assert.equal(cueAsName('TOMAS'), 'Tomas');
+    assert.equal(cueAsName('MATEO'), 'Mateo');
     assert.equal(cueAsName('Ellie McDonald'), 'Ellie McDonald');
     assert.equal(cueAsName('Mr. Harris'), 'Mr Harris');
   });
@@ -924,7 +924,7 @@ describe('a shot that pairs the lead with herself (written before 2026-11-20)', 
     const other = 'Sunny Dara and Rob, the two of them together. Steam rises.';
     assert.equal(withoutSelfPair(other, 'Sunny Dara', 'Rob'), other);
     const elderly = 'Nora and Elderly man, the two of them together. He hands her a book.';
-    assert.equal(withoutSelfPair(elderly, 'Nora', 'Tomas'), elderly);
-    assert.equal(withoutSelfPair(shot, 'Nora', 'Tomas'), shot);
+    assert.equal(withoutSelfPair(elderly, 'Nora', 'Mateo'), elderly);
+    assert.equal(withoutSelfPair(shot, 'Nora', 'Mateo'), shot);
   });
 });

@@ -6,12 +6,12 @@ import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
 
 /**
- * One Cast's Story must never land in another Cast's session. Seen on a demo install: Tomas's
- * Story session held Nora's scenes (same ids and times), with Tomas's bible and settings.
+ * One Cast's Story must never land in another Cast's session. Seen on a demo install: Mateo's
+ * Story session held Nora's scenes (same ids and times), with Mateo's bible and settings.
  */
 
 const NORA = 'e2e-bleed-nora';
-const TOMAS = 'e2e-bleed-tomas';
+const MATEO = 'e2e-bleed-mateo';
 const LIBRARY_KEY = 'comfy-prompt-roleplay-library-v1';
 const TOOLS_KEY = 'comfy-prompt-tool-settings-tools-v1';
 
@@ -75,16 +75,16 @@ function castRecord(id: string, name: string, look: string, now: number) {
 }
 
 /**
- * Nora's Story is live (her second scene still rendering); Tomas was made the active Cast on
+ * Nora's Story is live (her second scene still rendering); Mateo was made the active Cast on
  * another page while it rendered, and the render has finished since.
  */
-async function seedNoraReelTomasActive(page: Page, options: { noraSessionId?: string } = {}) {
+async function seedNoraReelMateoActive(page: Page, options: { noraSessionId?: string } = {}) {
   const now = Date.now();
   const characters = {
     version: 1,
     characters: [
       castRecord(NORA, 'Nora', 'denim jacket, brown hair', now),
-      castRecord(TOMAS, 'Tomas', 'grey tee, short dark hair', now),
+      castRecord(MATEO, 'Mateo', 'grey tee, short dark hair', now),
     ],
     removedIds: [],
   };
@@ -117,7 +117,7 @@ async function seedNoraReelTomasActive(page: Page, options: { noraSessionId?: st
     { cast: characters, at: now }
   );
   await seedSettingsCacheOnNextLoad(page, {
-    shared: { activeCharacterId: TOMAS },
+    shared: { activeCharacterId: MATEO },
     characters,
     tools: {
       roleplay: {
@@ -155,18 +155,18 @@ async function seedNoraReelTomasActive(page: Page, options: { noraSessionId?: st
 test('story: a Cast switched on another page never inherits the previous lead’s scenes', async ({
   page,
 }) => {
-  await seedNoraReelTomasActive(page);
+  await seedNoraReelMateoActive(page);
   await gotoStable(page, '/story');
   await dismissBlockingOverlays(page);
   // Who the Story follows is named on its Cast chip (the Continue panel is in the chip's sheet).
-  await expect(page.getByTestId('story-cast-chip')).toContainText('Tomas', {
+  await expect(page.getByTestId('story-cast-chip')).toContainText('Mateo', {
     timeout: 30_000,
   });
   // The library save runs on a short debounce.
   await page.waitForTimeout(2_500);
-  expect(await sessionTitles(page, `cast-${TOMAS}`)).not.toContain('Wardrobe change');
+  expect(await sessionTitles(page, `cast-${MATEO}`)).not.toContain('Wardrobe change');
   const live = await liveStory(page);
-  expect(live.sessionId).toBe(`cast-${TOMAS}`);
+  expect(live.sessionId).toBe(`cast-${MATEO}`);
   expect(live.titles).not.toContain('Wardrobe change');
   // Nora's reel is kept under her own session.
   expect(await sessionTitles(page, `cast-${NORA}`)).toEqual(['A door appears', 'Wardrobe change']);
@@ -175,10 +175,10 @@ test('story: a Cast switched on another page never inherits the previous lead’
   await page.reload();
   await dismissBlockingOverlays(page);
   // Who the Story follows is named on its Cast chip (the Continue panel is in the chip's sheet).
-  await expect(page.getByTestId('story-cast-chip')).toContainText('Tomas', {
+  await expect(page.getByTestId('story-cast-chip')).toContainText('Mateo', {
     timeout: 30_000,
   });
   await page.waitForTimeout(2_000);
-  expect(await sessionTitles(page, `cast-${TOMAS}`)).not.toContain('Wardrobe change');
+  expect(await sessionTitles(page, `cast-${MATEO}`)).not.toContain('Wardrobe change');
   await expect(page.getByText('Wardrobe change')).toHaveCount(0);
 });

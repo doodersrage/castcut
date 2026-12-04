@@ -8,7 +8,7 @@ Draft date: 26 Oct
 
 # ACT ONE
 
-= Nora meets Tomas.
+= Nora meets Mateo.
 
 FADE IN:
 
@@ -20,7 +20,7 @@ Rain on the window.
 NORA
 Coffee first.
 
-TOMAS (O.S.)
+MATEO (O.S.)
 (calling)
 Are you up?
 I made toast.
@@ -68,7 +68,7 @@ describe('screenplay parser (M3 S1)', () => {
       script.preamble.map(e => [e.kind, e.text]),
       [
         ['section', 'ACT ONE'],
-        ['synopsis', 'Nora meets Tomas.'],
+        ['synopsis', 'Nora meets Mateo.'],
         ['transition', 'FADE IN:'],
       ]
     );
@@ -86,11 +86,11 @@ describe('screenplay parser (M3 S1)', () => {
     const action = kitchen!.elements[0]!;
     assert.equal(action.text, 'Nora pours coffee. She checks her *phone*.\nRain on the window.');
     assert.deepEqual([action.from, action.to], [13, 14]);
-    const tomas = kitchen!.elements[3]!;
-    assert.deepEqual([tomas.speaker, tomas.extension], ['TOMAS', 'O.S.']);
+    const mateo = kitchen!.elements[3]!;
+    assert.deepEqual([mateo.speaker, mateo.extension], ['MATEO', 'O.S.']);
     assert.equal(kitchen!.elements[5]!.text, 'Are you up?\nI made toast.');
     assert.equal(kitchen!.elements[6]!.text, 'Cut the toast line?');
-    assert.deepEqual(kitchen!.speakers, ['NORA', 'TOMAS']);
+    assert.deepEqual(kitchen!.speakers, ['NORA', 'MATEO']);
 
     assert.equal(roof!.id, 'scene-12');
     assert.deepEqual([roof!.number, roof!.setting, roof!.place, roof!.dayPart], ['12', 'EXT', 'ROOFTOP', 'night']);

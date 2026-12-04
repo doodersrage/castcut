@@ -1293,14 +1293,14 @@ describe('built-in fallback cards', () => {
       'custom',
       'a weekend lighthouse keeper training for his first marathon',
       [],
-      'Tomas',
+      'Mateo',
       [],
       'clean'
     );
     assert.ok(scenes.length >= 3);
     for (const scene of scenes) {
       assert.doesNotMatch(scene.blurb, /\byou\b|lighthouse keeper/i);
-      assert.match(scene.blurb, /Tomas/);
+      assert.match(scene.blurb, /Mateo/);
     }
   });
 });

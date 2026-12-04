@@ -110,7 +110,7 @@ export function storyPeople(
 
 /**
  * For the writer: "People in her life: Sam is her sibling (family — never romantic or sexual);
- * Tomas is her partner." '' when the lead has none.
+ * Mateo is her partner." '' when the lead has none.
  */
 export function storyPeopleLine(people: StoryPerson[], man = false): string {
   if (!people.length) return '';

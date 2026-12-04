@@ -112,7 +112,7 @@ describe('countCastDayStills', () => {
         activeCharacterId: 'nora',
         day: {
           stills: [done],
-          stillsCharacterId: 'tomas',
+          stillsCharacterId: 'mateo',
           parkedDays: { nora: { at: 1, stills: [done, done, done] } },
         },
       }),
