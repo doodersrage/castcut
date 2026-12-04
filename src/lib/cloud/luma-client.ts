@@ -351,7 +351,9 @@ export async function queueLumaImage(input: {
   const height = Math.max(256, Math.min(2048, Math.round(input.height ?? 1024)));
   const video: Record<string, unknown> = {
     resolution: lumaResolutionFromSize(width, height),
-    duration: lumaVideoDuration(input.durationSec, start),
+    // As asked: a length Luma's docs don't list for this start is sent anyway, and Luma's own
+    // error is shown if it refuses (it has not been checked against the live API).
+    duration: lumaVideoDuration(input.durationSec),
   };
 
   try {

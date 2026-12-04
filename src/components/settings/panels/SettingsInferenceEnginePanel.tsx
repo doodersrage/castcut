@@ -26,7 +26,7 @@ import {
   type CloudEngineId,
 } from '@/lib/engine/capabilities';
 import { ToolSection } from '@/components/ui/ToolPageShell';
-import { LUMA_OLD_KEY_NOTE, lumaSecondsText } from '@/lib/cloud/luma-protocol';
+import { LUMA_OLD_KEY_NOTE, LUMA_UNTESTED_NOTE, lumaSecondsText } from '@/lib/cloud/luma-protocol';
 import { APP_HAS_PLAY } from '@/lib/app/profile';
 import VoiceEngineInstall from '@/components/settings/panels/VoiceEngineInstall';
 import DiffusersEngineInstall, {
@@ -498,23 +498,27 @@ function CloudEngineFields(props: {
           className="rounded-[var(--radius-sm)] border border-[var(--border-subtle)] px-3 py-2 type-caption"
           data-testid="luma-key-note"
         >
+          <p className="mb-1 font-medium" data-testid="luma-untested-note">
+            {LUMA_UNTESTED_NOTE}
+          </p>
           <p>
-            Luma now runs on its new API. Create a key at{' '}
+            {LUMA_OLD_KEY_NOTE} New keys start <code>luma-api-</code>:{' '}
             <a
               href="https://platform.lumalabs.ai"
               target="_blank"
               rel="noreferrer"
               className="underline"
             >
-              platform.lumalabs.ai
-            </a>{' '}
-            (it starts <code>luma-api-</code>) and paste it above. {LUMA_OLD_KEY_NOTE}
+              create one
+            </a>
+            , then paste it above.
           </p>
           <p className="mt-1 text-[var(--text-muted)]">
-            Clips render on Ray 3.2: from text, {lumaSecondsText('text')}; from a picture (or
-            Continue from last frame), {lumaSecondsText('picture')}; extending a Luma clip,{' '}
-            {lumaSecondsText('extend')}. The start picture is sent to Luma itself — nothing links
-            back to this app.
+            Clips render on Ray 3.2. Luma’s docs give these lengths: from text,{' '}
+            {lumaSecondsText('text')}; from a picture (or Continue from last frame),{' '}
+            {lumaSecondsText('picture')}; extending a Luma clip, {lumaSecondsText('extend')}. A
+            length they don’t list is sent anyway, and Luma’s own error is shown if it refuses. The
+            start picture is sent to Luma itself — nothing links back to this app.
           </p>
         </div>
       ) : null}

@@ -169,7 +169,7 @@ export default function VideoPromptFormPanel({
   );
 }
 
-/** Luma's lengths for this kind of clip, and a word on the ones it won't render. */
+/** Luma's documented lengths for this kind of clip, as a note: nothing is blocked on them. */
 function lumaDurationChoice(clipMode: string | undefined): {
   allowed: readonly number[];
   note: string;
@@ -181,6 +181,6 @@ function lumaDurationChoice(clipMode: string | undefined): {
     note:
       start === 'text'
         ? ''
-        : `Luma renders ${lumaSecondsText(start)} ${start === 'extend' ? 'when extending a clip' : 'from a start picture'}; 10 s only from text.`,
+        : `Luma’s docs give ${lumaSecondsText(start)} ${start === 'extend' ? 'when extending a clip' : 'from a start picture'} (10 s only from text). A 10 s clip is sent anyway; if Luma refuses it, its own error is shown.`,
   };
 }

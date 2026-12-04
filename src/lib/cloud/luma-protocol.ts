@@ -25,9 +25,10 @@ const ASPECT_RATIOS: Array<[number, string]> = [
 ];
 
 /**
- * The lengths Luma renders, by how a clip starts: `text` (no start frame), `picture` (a start
- * frame: image-to-video, Continue from last frame) and `extend` (a Luma clip carried on). To be
- * confirmed against the live API before release; the UI shows these.
+ * The lengths Luma's published docs give, by how a clip starts: `text` (no start frame),
+ * `picture` (a start frame: image-to-video, Continue from last frame) and `extend` (a Luma clip
+ * carried on). Not checked against the live API: shown as Luma's word, never enforced — a clip
+ * asked for at another length is sent as asked, and Luma's own error is shown if it refuses.
  */
 export const LUMA_CLIP_SECONDS = {
   text: [5, 10],
@@ -42,12 +43,13 @@ export function lumaSecondsText(start: LumaClipStart): string {
   return LUMA_CLIP_SECONDS[start].map(seconds => `${seconds} s`).join(' or ');
 }
 
-/**
- * What a key made for Luma's older Dream Machine API does here, shown in Settings. Set from the
- * live check against the Agents API.
- */
+/** What Settings says about keys (the adapter has not been run against the live API). */
 export const LUMA_OLD_KEY_NOTE =
-  'A key made for Luma’s older Dream Machine API may not be accepted here: if Luma refuses it, the error says so, and a new key is needed.';
+  'Luma’s new API needs a key from platform.lumalabs.ai; an older key may not work.';
+
+/** Said in Settings and the guide until someone has run it against the live API. */
+export const LUMA_UNTESTED_NOTE =
+  'This Luma adapter was built from Luma’s published API docs and has not been run against the live API. If you use it, please report any problem (with Luma’s error message).';
 
 /** Pictures under this many bytes go inline; larger ones through Luma's Files upload. */
 export const LUMA_INLINE_MAX_BYTES = 4 * 1024 * 1024;
@@ -240,13 +242,8 @@ export function lumaResolutionFromSize(width: number, height: number): string {
   return '1080p';
 }
 
-/** The length Luma will render for a clip that starts so: what was asked for, if it can. */
-export function lumaVideoDuration(
-  seconds: number | null | undefined,
-  start: LumaClipStart
-): '5s' | '10s' {
-  const allowed: readonly number[] = LUMA_CLIP_SECONDS[start];
+/** The length asked for, as Luma writes it: 10 s from 8 s up, else 5 s. Never cut to fit. */
+export function lumaVideoDuration(seconds: number | null | undefined): '5s' | '10s' {
   const value = Number(seconds);
-  const wanted = Number.isFinite(value) && value >= 8 ? 10 : 5;
-  return (allowed.includes(wanted) ? `${wanted}s` : `${allowed[0]}s`) as '5s' | '10s';
+  return Number.isFinite(value) && value >= 8 ? '10s' : '5s';
 }

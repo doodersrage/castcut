@@ -73,7 +73,7 @@ describe('Luma on the Agents API', () => {
     });
   });
 
-  it('image-to-video: the start frame goes inline, never as a link into the app; 5 s', async () => {
+  it('image-to-video: the start frame goes inline, never as a link into the app', async () => {
     const { queueLumaImage, storeLumaUpload } = await import('./luma-client');
     const picture = Buffer.from('a-small-png-picture');
     const { name } = storeLumaUpload({ bytes: picture, mimeType: 'image/png' });
@@ -91,8 +91,9 @@ describe('Luma on the Agents API', () => {
       data: picture.toString('base64'),
       media_type: 'image/png',
     });
-    // 10 s is not offered from a picture.
-    assert.equal(sent().video.duration, '5s');
+    // Sent as asked: Luma's docs say no 10 s from a picture, but it isn't blocked here on their
+    // word alone — Luma's own error is shown if it refuses.
+    assert.equal(sent().video.duration, '10s');
     assert.doesNotMatch(calls[0]!.body!, /\/api\/|https?:\/\/(?!agents\.lumalabs)/);
   });
 
@@ -158,6 +159,24 @@ describe('Luma on the Agents API', () => {
     assert.equal(other.ok, false);
     assert.match(other.error ?? '', /only a clip Luma made.*Continue from last frame/);
     assert.equal(calls.length, 0);
+  });
+
+  it('a length Luma refuses: its own error is shown', async () => {
+    const { queueLumaImage, storeLumaUpload } = await import('./luma-client');
+    const { name } = storeLumaUpload({ bytes: Buffer.from('png'), mimeType: 'image/png' });
+    answer = () =>
+      json({ detail: "duration '10s' is not supported with start_frame / end_frame" }, 400);
+    const result = await queueLumaImage({
+      prompt: 'p',
+      tool: 'video',
+      clipMode: 'i2v',
+      durationSec: 10,
+      apiKey: 'luma-api-test',
+      imageFilename: name,
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.status, 400);
+    assert.equal(result.error, "duration '10s' is not supported with start_frame / end_frame");
   });
 
   it('a key Luma refuses says where a new key comes from', async () => {

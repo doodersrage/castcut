@@ -7,6 +7,7 @@ import {
   lumaFailureMessage,
   lumaGenerationOfClipUrl,
   lumaOutputVideoUrl,
+  lumaSecondsText,
   lumaVideoModel,
   lumaAspectRatioFromSize,
   lumaModelToSubfolder,
@@ -58,11 +59,13 @@ describe('luma protocol', () => {
     assert.equal(lumaResolutionFromSize(3840, 2160), '1080p');
   });
 
-  it('renders 10 s only where Luma can (from text), 5 s from a picture or an extend', () => {
-    assert.equal(lumaVideoDuration(undefined, 'text'), '5s');
-    assert.equal(lumaVideoDuration(10, 'text'), '10s');
-    assert.equal(lumaVideoDuration(10, 'picture'), '5s');
-    assert.equal(lumaVideoDuration(10, 'extend'), '5s');
+  it('sends the length asked for, never cut to Luma’s documented limit', () => {
+    assert.equal(lumaVideoDuration(undefined), '5s');
+    assert.equal(lumaVideoDuration(10), '10s');
+    assert.equal(lumaVideoDuration(6), '5s');
+    // Luma's docs list 10 s only from text: shown in the form as their word, not enforced.
+    assert.equal(lumaSecondsText('text'), '5 s or 10 s');
+    assert.equal(lumaSecondsText('picture'), '5 s');
   });
 
   it('finds the Luma generation behind a clip in the app, and none behind any other clip', () => {
