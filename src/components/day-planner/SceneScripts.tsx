@@ -49,6 +49,7 @@ export default function SceneScripts(props: SceneScriptsProps) {
     error,
     setError,
     shelfNote,
+    runPanel,
     archived,
     restoreArchived,
     scenes,
@@ -151,6 +152,8 @@ export default function SceneScripts(props: SceneScriptsProps) {
         />
       ) : null}
 
+      {/* No script open: the run that is going, and a way to its script (Script brief item 6). */}
+      {openId ? null : runPanel?.(null, setOpenId)}
       {/* Archived scripts (Script brief item 7): kept in the app, off the list; Restore. */}
       {archived?.length ? (
         <details className="mt-2" data-testid="script-archived">

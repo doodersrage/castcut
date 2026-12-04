@@ -111,6 +111,11 @@ export type SceneScriptsProps = {
   ) => { created: number; run: SceneRun } | null;
   /** The LLM settings a request carries (Draft with the LLM); unset: that button is not shown. */
   llmBody?: Record<string, unknown>;
+  /**
+   * The run, where the open script shows it (Script brief item 6): its panel, or a line pointing
+   * to it. `openId` null: no script open.
+   */
+  runPanel?: (openId: string | null, openScript: (id: string) => void) => import('react').ReactNode;
 };
 
 /**
@@ -132,6 +137,7 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
     llmBody,
     sendComfyUi,
     onStartRun,
+    runPanel,
   } = props;
   // The store hands them over clean: only their per-Cast cap is applied here (M6 V7).
   const scripts = useMemo(
@@ -869,6 +875,7 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
     archived,
     restoreArchived,
     saveAsFile,
+    runPanel,
     readAfterKeep,
     setReadAfterKeep,
     sendComfyUi,

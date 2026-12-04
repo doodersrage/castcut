@@ -52,6 +52,8 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
     openScene,
     prepareRun,
     llmBody,
+    runPanel,
+    setOpenId,
     castName,
     castId,
     readAfterKeep,
@@ -223,6 +225,8 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
               Delete
             </Button>
           </div>
+          {/* Its run (Script brief item 6): the panel here, under its name — or where it is. */}
+          {runPanel?.(open.id, setOpenId)}
           {/* Its story bible (Script brief item 1): what the writer reads for its scenes. */}
           <ScriptBiblePanel
             scriptId={open.id}

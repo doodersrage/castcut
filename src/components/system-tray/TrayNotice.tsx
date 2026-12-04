@@ -31,7 +31,11 @@ export function TrayNotice({
   onShowMore?: () => void;
   onDismiss: () => void;
 }) {
-  const hrefLabel = href && !href.startsWith('http') ? resolveQueueFailureGuideLabel(href) : 'Open';
+  // A link's own words when the notice gives them (and no button uses them): "The run on Script",
+  // not a failure guide's label.
+  const linkLabel = actionLabel && !actionEvent && !onAction ? actionLabel : null;
+  const hrefLabel =
+    linkLabel ?? (href && !href.startsWith('http') ? resolveQueueFailureGuideLabel(href) : 'Open');
 
   return (
     <div role="status" className={`pointer-events-auto ui-tray-notice ${NOTICE_TONE_CLASS[tone]}`}>

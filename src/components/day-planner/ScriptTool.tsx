@@ -3,30 +3,36 @@
 import { useRouter } from 'next/navigation';
 import { CastMoodBoardMenu } from '@/components/character/CastMoodBoard';
 import DaySetupChip from '@/components/day-planner/DaySetupChip';
-import { SceneScriptPart } from '@/components/day-planner/SceneScriptAndRun';
+import {
+  SceneScriptPart,
+  ScriptRunPanel,
+  scriptNameOf,
+  useSceneRunStart,
+} from '@/components/day-planner/SceneScriptAndRun';
+import { useSceneRun } from '@/hooks/day-planner/useSceneRun';
 import { SCENE_ACCENT, useSceneToolViews } from '@/components/day-planner/useSceneToolViews';
-import { ButtonLink } from '@/components/ui/Button';
-import { ToolLayout, ToolSection } from '@/components/ui/ToolPageShell';
+import { ToolLayout } from '@/components/ui/ToolPageShell';
 import SavedDataWait from '@/components/ui/SavedDataWait';
 import { useScenePage } from '@/hooks/day-planner/useScenePage';
 import { useDayPlannerToolOrchestration } from '@/hooks/useDayPlannerToolOrchestration';
 
 /**
  * The Script page on desk (/script): the Cast's scripts — write or import one, plan its shots,
- * see the storyboard, cast its parts — and its locations. It shares Scene's records (the `scene`
- * settings, day/scenes.ts) but not its runner: a run started here is saved and opened on Scene
- * (?start=<run id>), where its takes render. The phone keeps scripts on its Scene (/m/scene).
+ * see the storyboard, cast its parts — its locations, and its run (Script brief item 6): every run
+ * renders on the server, so its panel is here, under the open script; Shot shows only its own
+ * shot's place in it. The phone keeps scripts, and so the run, on its Shot (/m/scene).
  */
 export default function ScriptTool() {
   const vm = useDayPlannerToolOrchestration('scene');
   const page = useScenePage(vm);
   const views = useSceneToolViews(vm, page);
+  const runner = useSceneRun(vm, page);
+  const startRunIdRef = useSceneRunStart(vm, page, runner);
   const router = useRouter();
   if (!vm.mounted) return <SavedDataWait label="Opening your scripts" />;
   const { character, hasPlate } = vm;
   const sceneHref = (query: string) =>
     `/scene?${character ? `character=${encodeURIComponent(character.id)}&` : ''}${query}`;
-  const run = page.run;
   return (
     <>
       <ToolLayout
@@ -45,27 +51,6 @@ export default function ScriptTool() {
           </div>
         }
       >
-        {run ? (
-          <ToolSection data-testid="script-run-link" className="!py-3 sm:!py-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="type-caption text-[var(--text-muted)]">
-                {run.state === 'running'
-                  ? 'A run is rendering on Shot.'
-                  : run.state === 'done'
-                    ? 'The last run is done — its takes are on Shot.'
-                    : 'A run is ready on Shot.'}
-              </p>
-              <ButtonLink
-                href={sceneHref('')}
-                size="sm"
-                variant="secondary"
-                data-testid="script-open-run"
-              >
-                Open the run →
-              </ButtonLink>
-            </div>
-          </ToolSection>
-        ) : null}
         <SceneScriptPart
           vm={vm}
           page={page}
@@ -74,10 +59,24 @@ export default function ScriptTool() {
           onStartRun={(next, options) => {
             // An episode is cut wide: its stills are shot 16:9 (the autopilot's choice).
             if (options?.wideStills) vm.updateToolSettings({ wideStills: true });
+            // Saved, then started here (on the server) once the runner has it.
+            startRunIdRef.current = next.id;
             page.updateRun(next);
-            // Saved, then started where the runner is.
-            router.push(sceneHref(`start=${encodeURIComponent(next.id)}`));
           }}
+          runPanel={(openId, openScript) => (
+            <ScriptRunPanel
+              vm={vm}
+              page={page}
+              runner={runner}
+              openId={openId}
+              openScript={openScript}
+              scriptName={scriptNameOf}
+              // A Shot from the run (To check, What it did): opened on Shot.
+              onOpenScene={sceneId =>
+                router.push(sceneHref(`scene=${encodeURIComponent(sceneId)}`))
+              }
+            />
+          )}
         />
       </ToolLayout>
       {views.sheets}

@@ -369,6 +369,90 @@ export async function runSceneRunOnServer(
     return kept ? { clipUrl: kept.clipUrl, clipPromptId: kept.clipPromptId } : null;
   };
   /** Animate a Scene's kept take on the server, as the page's run does (animate-kept.ts). */
+  /**
+   * A clip made of the still `card` puts on the card (its kept take, or a preview), queued and
+   * waited for, and filed on that take (scenesWithWorking). False when it didn't queue or land.
+   */
+  const clipOfCard = async (
+    sceneId: string,
+    name: string,
+    card: SavedScene,
+    options: DayAnimateOptions,
+    log: (event: 'redo' | 'animated' | 'flagged', detail: string) => void
+  ): Promise<boolean> => {
+    if (!deps.animate) return false;
+    // The take on the card (as the page opens a Scene): the still the clip is filed on.
+    const working = sceneWorkingPatch(card);
+    state.sceneTool = { ...state.sceneTool, ...working, activeSceneId: sceneId };
+    const queued = await deps
+      .animate({ sceneId, state, bundle, options: { manageBusy: false, ...options } })
+      .catch((error): ServerAnimateResult => ({
+        endPoseNote: '',
+        error: error instanceof Error ? error.message : 'not queued',
+      }));
+    if (!queued.promptId) {
+      log('redo', `${name}: its clip didn't queue${queued.error ? ` — ${queued.error}` : ''}`);
+      return false;
+    }
+    const clipPromptId = queued.promptId;
+    const marked = (patch: Partial<DaySlotStill>) => {
+      const still = activeStill(state);
+      if (!still) return;
+      state.sceneTool = {
+        ...state.sceneTool,
+        stills: upsertDaySlotStill(state.sceneTool.stills, { ...still, ...patch }),
+      };
+    };
+    marked({
+      clipPromptId,
+      clipRenderPromptId: undefined,
+      clipStatus: 'queued',
+      clipUrl: undefined,
+      ...(queued.dialogue ? { pendingDialogue: queued.dialogue } : {}),
+      clipChain: queued.clipChain,
+    });
+    save();
+    const landed = await waitForJob(clipPromptId, sceneId, deps, sleep, now, () => undefined);
+    if (landed === 'stopped' || landed === 'unresponsive' || landed.status !== 'completed') {
+      marked({ clipStatus: 'error' });
+      return false;
+    }
+    const output = clipOutputOf(landed.images);
+    const clipUrl = output
+      ? comfyOutputViewUrl({ images: [output], comfyUrl: landed.comfyUrl })
+      : null;
+    if (!clipUrl) {
+      marked({ clipStatus: 'error' });
+      return false;
+    }
+    marked({ clipStatus: 'completed', clipUrl });
+    const filed = scenesWithWorking(state.sceneTool, now());
+    if (filed) state.sceneTool = { ...state.sceneTool, scenes: filed };
+    emit({ scene: sceneOf(sceneId) });
+    return true;
+  };
+
+  /**
+   * Animate the previews (a Preview run made again, animatePreviewsRun): this Scene's preview
+   * animated at the Draft size on the server, filed on the preview take — never kept.
+   */
+  const animatePreview = async (sceneId: string, takeId: string, name: string) => {
+    const scene = sceneOf(sceneId);
+    const preview = scene?.takes.find(take => take.id === takeId);
+    if (!scene || !preview) return false;
+    // The preview on the card: no kept take, the preview the newest (sceneWorkingPatch shows it).
+    const { keptTakeId: _kept, ...rest } = scene;
+    const card: SavedScene = {
+      ...rest,
+      takes: [...scene.takes.filter(take => take.id !== takeId), preview],
+    };
+    const log = (event: 'redo' | 'animated' | 'flagged', detail: string) => {
+      setRun(withRunLog(runOf()!, { at: now(), sceneId, event, detail }));
+      save();
+    };
+    return clipOfCard(sceneId, name, card, { draft: true }, log);
+  };
+
   const animateKept = async (sceneId: string, name: string) => {
     const log = (event: 'redo' | 'animated' | 'flagged', detail: string) => {
       setRun(withRunLog(runOf()!, { at: now(), sceneId, event, detail }));
@@ -377,68 +461,20 @@ export async function runSceneRunOnServer(
     const animateOnce = async (direction?: string, holdShot?: boolean): Promise<boolean> => {
       const scene = sceneOf(sceneId);
       if (!scene || !deps.animate) return false;
-      // Its kept take on the card (as the page opens a Scene): the still the clip is filed on.
-      const working = sceneWorkingPatch(scene);
-      state.sceneTool = { ...state.sceneTool, ...working, activeSceneId: sceneId };
       const chain = deps.chainStart
         ? await deps.chainStart(scene, state.sceneTool.scenes ?? [scene]).catch(() => undefined)
         : undefined;
-      const queued = await deps
-        .animate({
-          sceneId,
-          state,
-          bundle,
-          options: {
-            manageBusy: false,
-            ...(direction ? { direction } : {}),
-            ...(chain ? { chain } : {}),
-            ...(holdShot && !chain ? { holdShot: true } : {}),
-          },
-        })
-        .catch((error): ServerAnimateResult => ({
-          endPoseNote: '',
-          error: error instanceof Error ? error.message : 'not queued',
-        }));
-      if (!queued.promptId) {
-        log('redo', `${name}: its clip didn't queue${queued.error ? ` — ${queued.error}` : ''}`);
-        return false;
-      }
-      const clipPromptId = queued.promptId;
-      const marked = (patch: Partial<DaySlotStill>) => {
-        const still = activeStill(state);
-        if (!still) return;
-        state.sceneTool = {
-          ...state.sceneTool,
-          stills: upsertDaySlotStill(state.sceneTool.stills, { ...still, ...patch }),
-        };
-      };
-      marked({
-        clipPromptId,
-        clipRenderPromptId: undefined,
-        clipStatus: 'queued',
-        clipUrl: undefined,
-        ...(queued.dialogue ? { pendingDialogue: queued.dialogue } : {}),
-        clipChain: queued.clipChain,
-      });
-      save();
-      const landed = await waitForJob(clipPromptId, sceneId, deps, sleep, now, () => undefined);
-      if (landed === 'stopped' || landed === 'unresponsive' || landed.status !== 'completed') {
-        marked({ clipStatus: 'error' });
-        return false;
-      }
-      const output = clipOutputOf(landed.images);
-      const clipUrl = output
-        ? comfyOutputViewUrl({ images: [output], comfyUrl: landed.comfyUrl })
-        : null;
-      if (!clipUrl) {
-        marked({ clipStatus: 'error' });
-        return false;
-      }
-      marked({ clipStatus: 'completed', clipUrl });
-      const filed = scenesWithWorking(state.sceneTool, now());
-      if (filed) state.sceneTool = { ...state.sceneTool, scenes: filed };
-      emit({ scene: sceneOf(sceneId) });
-      return true;
+      return clipOfCard(
+        sceneId,
+        name,
+        scene,
+        {
+          ...(direction ? { direction } : {}),
+          ...(chain ? { chain } : {}),
+          ...(holdShot && !chain ? { holdShot: true } : {}),
+        },
+        log
+      );
     };
     const scene = sceneOf(sceneId);
     const line =
@@ -612,7 +648,7 @@ export async function runSceneRunOnServer(
       setRun(
         withRunLog(
           { ...rest, state: 'done' },
-          { at: now(), event: 'done', detail: step.reason ?? 'finished' }
+          { at: now(), event: 'done', detail: (step.reason ?? 'finished').replace('-', ' ') }
         )
       );
       emit();
@@ -623,6 +659,22 @@ export async function runSceneRunOnServer(
     if (!scene) {
       setRun(withRunOutcome(latest, sceneId, 'skipped', 'the shot is gone', now()));
       emit();
+      continue;
+    }
+    if (step.kind === 'animate-preview') {
+      const ok = await animatePreview(sceneId, step.takeId, scene.name);
+      setRun(
+        withRunOutcome(
+          runOf()!,
+          sceneId,
+          ok ? 'landed' : 'failed',
+          ok
+            ? `${scene.name}: preview animated (Draft)`
+            : `${scene.name}: its preview’s clip didn’t land — the still is used`,
+          now()
+        )
+      );
+      emit({ scene: sceneOf(sceneId) });
       continue;
     }
     if (step.kind === 'animate') {
