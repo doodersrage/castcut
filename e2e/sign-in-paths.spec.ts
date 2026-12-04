@@ -25,6 +25,11 @@ test.beforeEach(async ({ page }) => {
 });
 
 const CAST = 'e2e-signin';
+/**
+ * Ids new to each attempt: CI runs this file several times on one server (sign-in off, on, and
+ * with the token), and a retry must not find its first attempt's run already done.
+ */
+const fresh = (name: string) => `${name}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 /** A small picture of its own colour: found again, byte for byte, where it was sent. */
 async function picture(rgb: [number, number, number]): Promise<Buffer> {
@@ -110,7 +115,9 @@ async function startRun(page: Page): Promise<void> {
         if (now === before) await page.getByTestId('scene-run-start').click();
         return now;
       },
-      { timeout: 60_000, intervals: [1000] }
+      // Handing a run to the server takes longer on a cold CI server with sign-in on (#70's
+      // first CI run: done in the end, but past 60 s). A click at most every 5 s.
+      { timeout: 150_000, intervals: [5000] }
     )
     .not.toBe(before);
 }
@@ -215,6 +222,7 @@ test('a run on Script renders its Scenes on the server, from a kept plate', asyn
   test.setTimeout(300_000);
   const fake = await startFakeComfyUi({ renderMs: 300 });
   try {
+    const [a, b] = [fresh('run-a'), fresh('run-b')];
     const plate = await picture([30, 160, 90]);
     const plateUrl = await keep(page, plate, 'plate');
     await seedSettingsCacheOnNextLoad(
@@ -226,11 +234,11 @@ test('a run on Script renders its Scenes on the server, from a kept plate', asyn
         tools: {
           scene: {
             isolateSubject: false,
-            scenes: [sceneOf('run-a', 'Run A', 3), sceneOf('run-b', 'Run B', 4)],
-            activeSceneId: 'run-a',
+            scenes: [sceneOf(a, 'Run A', 3), sceneOf(b, 'Run B', 4)],
+            activeSceneId: a,
             stillsCharacterId: CAST,
             dayMood: 'everyday',
-            run: runOf('run-signin', ['run-a', 'run-b']),
+            run: runOf(fresh('run-signin'), [a, b]),
           },
         },
       },
@@ -299,6 +307,7 @@ test('animate: kept takes become clips on the server', async ({ page }) => {
     const plateUrl = await keep(page, await picture([120, 120, 120]), 'plate');
     const stillA = await picture([210, 180, 40]);
     const stillB = await picture([40, 180, 210]);
+    const [animA, animB] = [fresh('anim-a'), fresh('anim-b')];
     const preview = (id: string, url: string, at: number) =>
       sceneOf(id, id, at, [{ id: `${id}-p`, promptId: `${id}-p`, imageUrl: url, at, tier: 'preview' }]);
     await seedSettingsCacheOnNextLoad(
@@ -312,16 +321,16 @@ test('animate: kept takes become clips on the server', async ({ page }) => {
           scene: {
             isolateSubject: false,
             scenes: [
-              preview('anim-a', await keep(page, stillA, 'a'), 3),
-              preview('anim-b', await keep(page, stillB, 'b'), 4),
+              preview(animA, await keep(page, stillA, 'a'), 3),
+              preview(animB, await keep(page, stillB, 'b'), 4),
             ],
-            activeSceneId: 'anim-a',
-            run: runOf('run-anim', ['anim-a', 'anim-b'], {
+            activeSceneId: animA,
+            run: runOf(fresh('run-anim'), [animA, animB], {
               skipKept: false,
               tier: 'preview',
               state: 'done',
               position: 2,
-              outcomes: { 'anim-a': 'landed', 'anim-b': 'landed' },
+              outcomes: { [animA]: 'landed', [animB]: 'landed' },
             }),
           },
         },
