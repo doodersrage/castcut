@@ -6,7 +6,8 @@ export const OPENAI_API_HOST = 'https://api.openai.com';
 export const GEMINI_API_HOST = 'https://generativelanguage.googleapis.com';
 export const GROK_API_HOST = 'https://api.x.ai';
 export const RUNWAY_API_HOST = 'https://api.dev.runwayml.com';
-export const LUMA_API_HOST = 'https://api.lumalabs.ai';
+/** Luma's Agents API (the Dream Machine API at api.lumalabs.ai is retiring). */
+export const LUMA_API_HOST = 'https://agents.lumalabs.ai';
 
 export const DEFAULT_FAL_TXT2IMG_MODEL = 'fal-ai/flux/schnell';
 export const DEFAULT_FAL_IMG2IMG_MODEL = 'fal-ai/flux/dev/image-to-image';
@@ -28,10 +29,10 @@ export const DEFAULT_RUNWAY_IMG2IMG_MODEL = 'gen4_image';
 export const DEFAULT_RUNWAY_I2V_MODEL = 'gen4.5';
 export const DEFAULT_RUNWAY_T2V_MODEL = 'gen4.5';
 export const DEFAULT_RUNWAY_EXTEND_MODEL = 'aleph2';
-export const DEFAULT_LUMA_TXT2IMG_MODEL = 'ray-2';
-export const DEFAULT_LUMA_IMG2IMG_MODEL = 'ray-2';
-export const DEFAULT_LUMA_I2V_MODEL = 'ray-2';
-export const DEFAULT_LUMA_T2V_MODEL = 'ray-2';
+export const DEFAULT_LUMA_TXT2IMG_MODEL = 'ray-3.2';
+export const DEFAULT_LUMA_IMG2IMG_MODEL = 'ray-3.2';
+export const DEFAULT_LUMA_I2V_MODEL = 'ray-3.2';
+export const DEFAULT_LUMA_T2V_MODEL = 'ray-3.2';
 
 export const CLOUD_ENGINE_IDS = [
   'fal',
@@ -221,20 +222,14 @@ export const RUNWAY_EXTEND_MODEL_PRESETS = [
   { id: 'aleph2', label: 'Aleph 2 video-to-video' },
 ] as const;
 
+/** Luma's Agents API renders video on ray-3.2 only (Ray 2 and Ray 2 Flash are not offered). */
 export const LUMA_MODEL_PRESETS = [
-  { id: 'ray-2', label: 'Ray 2 (clips — pick Video tool)' },
-  { id: 'ray-flash-2', label: 'Ray 2 Flash (clips — pick Video tool)' },
+  { id: 'ray-3.2', label: 'Ray 3.2 (clips — pick Video tool)' },
 ] as const;
 
-export const LUMA_I2V_MODEL_PRESETS = [
-  { id: 'ray-2', label: 'Ray 2 image-to-video' },
-  { id: 'ray-flash-2', label: 'Ray 2 Flash image-to-video' },
-] as const;
+export const LUMA_I2V_MODEL_PRESETS = [{ id: 'ray-3.2', label: 'Ray 3.2 image-to-video' }] as const;
 
-export const LUMA_T2V_MODEL_PRESETS = [
-  { id: 'ray-2', label: 'Ray 2 text-to-video' },
-  { id: 'ray-flash-2', label: 'Ray 2 Flash text-to-video' },
-] as const;
+export const LUMA_T2V_MODEL_PRESETS = [{ id: 'ray-3.2', label: 'Ray 3.2 text-to-video' }] as const;
 
 export type CloudSessionTokenField =
   | 'sessionFalApiKey'
@@ -395,10 +390,10 @@ export const CLOUD_ENGINE_OPTIONS: CloudEngineOption[] = [
   },
   {
     id: 'luma',
-    label: 'Luma (Ray clips — T2V / I2V)',
+    label: 'Luma (Ray 3.2 clips — T2V / I2V / extend)',
     shortLabel: 'Luma',
     host: LUMA_API_HOST,
-    tokenLabel: 'Luma API key',
+    tokenLabel: 'Luma API key (platform.lumalabs.ai, starts "luma-api-")',
     tokenPlaceholder: 'Server LUMA_API_KEY is used when this is empty',
     envTokenName: 'LUMA_API_KEY',
     envTokenKeys: ['LUMA_API_KEY'],

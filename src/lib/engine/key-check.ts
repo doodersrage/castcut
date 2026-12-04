@@ -61,7 +61,8 @@ export function keyCheckRequest(
         headers: { ...bearer, 'X-Runway-Version': '2024-11-06' },
       };
     case 'luma':
-      return { url: `${LUMA_API_HOST}/dream-machine/v1/generations?limit=1`, headers: bearer };
+      // The Agents API: a generation that can't exist — a good key gets 404, a refused one 401.
+      return { url: `${LUMA_API_HOST}/v1/generations/castcut-key-check`, headers: bearer };
   }
 }
 
@@ -73,9 +74,16 @@ export function interpretKeyCheck(
 ): KeyCheckResult {
   const invalidGemini = engine === 'gemini' && status === 400 && /api key not valid/i.test(body);
   if (status === 401 || status === 403 || invalidGemini) {
-    return { ok: false, message: `The provider rejected this key (HTTP ${status}).` };
+    return {
+      ok: false,
+      message:
+        engine === 'luma'
+          ? `Luma rejected this key (HTTP ${status}). Luma now needs a key from platform.lumalabs.ai (it starts "luma-api-").`
+          : `The provider rejected this key (HTTP ${status}).`,
+    };
   }
   if (status >= 200 && status < 300) return { ok: true, message: 'Key works.' };
+  if (engine === 'luma' && status === 404) return { ok: true, message: 'Key works.' };
   if (engine === 'fal' && (status === 404 || status === 400 || status === 422)) {
     return { ok: true, message: 'Key works.' };
   }

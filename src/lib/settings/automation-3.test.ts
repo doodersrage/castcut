@@ -108,6 +108,11 @@ describe('check hosted-engine keys', () => {
     assert.equal(interpretKeyCheck('openai', 401).ok, false);
     assert.equal(interpretKeyCheck('replicate', 403).ok, false);
     assert.equal(interpretKeyCheck('fal', 404).ok, true, 'fal: good key, unknown request');
+    // Luma's Agents API: a good key gets 404 for a generation that can't exist; a refused key
+    // says where a new one comes from.
+    assert.equal(keyCheckRequest('luma', 'k').url, 'https://agents.lumalabs.ai/v1/generations/castcut-key-check');
+    assert.equal(interpretKeyCheck('luma', 404).ok, true);
+    assert.match(interpretKeyCheck('luma', 401).message, /platform\.lumalabs\.ai/);
     assert.equal(interpretKeyCheck('gemini', 400, '{"error":"API key not valid."}').ok, false);
     assert.equal(interpretKeyCheck('grok', 429).ok, true);
     assert.match(interpretKeyCheck('luma', 402).message, /credit/);

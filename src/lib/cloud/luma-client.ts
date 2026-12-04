@@ -1,34 +1,49 @@
 import 'server-only';
 
+import { LUMA_API_HOST } from '../engine/capabilities';
 import {
-  DEFAULT_LUMA_I2V_MODEL,
-  DEFAULT_LUMA_T2V_MODEL,
-  LUMA_API_HOST,
-} from '../engine/capabilities';
-import {
+  LUMA_INLINE_MAX_BYTES,
+  LUMA_PICTURE_MAX_BYTES,
   encodeLumaPromptId,
   isAllowedLumaMediaUrl,
   isLumaGenerationId,
   lumaAspectRatioFromSize,
+  lumaErrorMessage,
+  lumaFailureMessage,
+  lumaGenerationOfClipUrl,
   lumaModelToSubfolder,
+  lumaOutputVideoUrl,
   lumaResolutionFromSize,
   lumaSubfolderToModel,
   lumaVideoDuration,
+  lumaVideoModel,
   mapLumaGenerationState,
   parseLumaPromptId,
-  sanitizeLumaModelId,
+  type LumaClipStart,
   type LumaJobStatusName,
 } from './luma-protocol';
-import { inferVideoClipMode, resolveLumaVideoModel } from '../video/clip-mode';
+import { inferVideoClipMode } from '../video/clip-mode';
 
 export type { LumaJobStatusName } from './luma-protocol';
 
-const GENERATIONS_PATH = '/dream-machine/v1/generations';
+/**
+ * Luma's Agents API (agents.lumalabs.ai/v1, ray-3.2). A start frame is sent as the picture itself
+ * — inline when small, else uploaded to Luma's Files and referenced by id — never as a link back
+ * into the app (luma-protocol.ts). Extend carries a Luma clip on by its generation id.
+ */
+const GENERATIONS_PATH = '/v1/generations';
+/** Luma's Agents API, or LUMA_API_URL (e2e: a stand-in Luma on this machine). */
+function lumaHost(): string {
+  return (process.env.LUMA_API_URL?.trim() || LUMA_API_HOST).replace(/\/+$/, '');
+}
+const FILES_PATH = '/v1/files';
 const MAX_UPLOAD_BYTES = 12 * 1024 * 1024;
 const MAX_CACHED_UPLOADS = 24;
 const MAX_CACHED_OUTPUTS = 48;
 const UPLOAD_TTL_MS = 30 * 60 * 1000;
 const OUTPUT_TTL_MS = 6 * 60 * 60 * 1000;
+/** How long an uploaded start frame is kept on Luma (it is used once, right away). */
+const FILE_TTL_MS = 60 * 60 * 1000;
 
 export type LumaOutputImage = {
   filename: string;
@@ -72,7 +87,7 @@ export function resolveLumaApiKey(requestKey?: string): string {
   const key = fromRequest || fromEnv;
   if (!key) {
     throw new Error(
-      'Luma API key is required. Set LUMA_API_KEY on the server, or add a key in Settings → Inference engine.'
+      'Luma API key is required. Create one at platform.lumalabs.ai, then set LUMA_API_KEY on the server or add it in Settings → Inference engine.'
     );
   }
   return key;
@@ -102,6 +117,7 @@ function outputCacheKey(subfolder: string, filename: string): string {
   return `${subfolder}/${filename}`;
 }
 
+/** The page's start frame, held here until the job is queued (POST /api/luma/upload). */
 export function storeLumaUpload(input: { bytes: Buffer; mimeType?: string }): {
   name: string;
   subfolder: string;
@@ -148,29 +164,6 @@ function putLumaOutput(subfolder: string, filename: string, bytes: Buffer, mimeT
   outputs.set(outputCacheKey(subfolder, filename), { bytes, mimeType, createdAt: Date.now() });
 }
 
-function lumaErrorMessage(raw: Record<string, unknown>, fallback: string): string {
-  if (typeof raw.detail === 'string' && raw.detail.trim()) {
-    return raw.detail.trim();
-  }
-  const error = raw.error;
-  if (typeof error === 'string' && error.trim()) {
-    return error.trim();
-  }
-  if (error && typeof error === 'object' && !Array.isArray(error)) {
-    const message = (error as { message?: unknown }).message;
-    if (typeof message === 'string' && message.trim()) {
-      return message.trim();
-    }
-  }
-  if (typeof raw.message === 'string' && raw.message.trim()) {
-    return raw.message.trim();
-  }
-  if (typeof raw.failure_reason === 'string' && raw.failure_reason.trim()) {
-    return raw.failure_reason.trim();
-  }
-  return fallback;
-}
-
 async function lumaFetchJson(
   url: string,
   apiKey: string,
@@ -190,23 +183,112 @@ async function lumaFetchJson(
   return { ok: response.ok, status: response.status, raw };
 }
 
-function buildLumaReferenceUrl(requestOrigin: string | undefined, filename: string): string {
-  const origin = requestOrigin?.trim().replace(/\/$/, '');
-  if (!origin) {
-    throw new Error(
-      'Luma image-to-video needs a reachable studio URL to host the reference frame.'
-    );
+class LumaRequestError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly raw: Record<string, unknown> = {}
+  ) {
+    super(message);
   }
-  return `${origin}/api/luma/upload?filename=${encodeURIComponent(filename)}`;
 }
 
-function extractVideoUrl(raw: Record<string, unknown>): string | null {
-  const assets = raw.assets;
-  if (!assets || typeof assets !== 'object' || Array.isArray(assets)) {
-    return null;
+/**
+ * A large start frame uploaded to Luma's Files (presigned: create, PUT the bytes, complete, wait
+ * until ready); its file id. Kept on Luma for an hour.
+ */
+async function uploadLumaFile(apiKey: string, picture: BinaryRecord): Promise<string> {
+  const created = await lumaFetchJson(`${lumaHost()}${FILES_PATH}`, apiKey, {
+    method: 'POST',
+    body: JSON.stringify({
+      filename: `castcut-start-frame.${picture.mimeType.split('/')[1] || 'png'}`,
+      mime_type: picture.mimeType,
+      size_bytes: picture.bytes.length,
+      purpose: 'input',
+      expires_at: new Date(Date.now() + FILE_TTL_MS).toISOString(),
+    }),
+  });
+  const id = typeof created.raw.id === 'string' ? created.raw.id.trim() : '';
+  const upload = created.raw.upload as
+    { url?: unknown; method?: unknown; headers?: unknown } | null | undefined;
+  const uploadUrl = typeof upload?.url === 'string' ? upload.url : '';
+  if (!created.ok || !id || !uploadUrl) {
+    throw new LumaRequestError(
+      lumaErrorMessage(
+        created.raw,
+        created.status,
+        `Luma file upload returned HTTP ${created.status}.`
+      ),
+      created.status || 502,
+      created.raw
+    );
   }
-  const video = (assets as { video?: unknown }).video;
-  return typeof video === 'string' && video.trim() ? video.trim() : null;
+  const headers =
+    upload?.headers && typeof upload.headers === 'object'
+      ? Object.fromEntries(
+          Object.entries(upload.headers as Record<string, unknown>).map(([key, value]) => [
+            key,
+            String(value),
+          ])
+        )
+      : { 'Content-Type': picture.mimeType };
+  const put = await fetch(uploadUrl, {
+    method: typeof upload?.method === 'string' ? upload.method : 'PUT',
+    headers,
+    body: new Uint8Array(picture.bytes),
+    signal: AbortSignal.timeout(120_000),
+  });
+  if (!put.ok) {
+    throw new LumaRequestError(
+      `Uploading the start frame to Luma failed (HTTP ${put.status}).`,
+      502
+    );
+  }
+  const completed = await lumaFetchJson(
+    `${lumaHost()}${FILES_PATH}/${encodeURIComponent(id)}/complete`,
+    apiKey,
+    { method: 'POST', body: '{}' }
+  );
+  if (!completed.ok) {
+    throw new LumaRequestError(
+      lumaErrorMessage(
+        completed.raw,
+        completed.status,
+        'Luma did not accept the uploaded start frame.'
+      ),
+      completed.status || 502,
+      completed.raw
+    );
+  }
+  // Ready before it can be referenced.
+  for (let attempt = 0; attempt < 30; attempt += 1) {
+    const state = String(completed.raw.state ?? '');
+    const now =
+      attempt === 0 && state
+        ? completed
+        : await lumaFetchJson(`${lumaHost()}${FILES_PATH}/${encodeURIComponent(id)}`, apiKey);
+    const current = String(now.raw.state ?? '');
+    if (current === 'ready') return id;
+    if (current === 'failed' || current === 'deleted') {
+      throw new LumaRequestError('Luma could not process the uploaded start frame.', 502, now.raw);
+    }
+    await new Promise(resolve => setTimeout(resolve, 1000));
+  }
+  throw new LumaRequestError('Luma took too long to accept the uploaded start frame.', 504);
+}
+
+/** The start frame as Luma's ImageRef: the picture inline, or by file id when large. */
+async function lumaStartFrame(
+  apiKey: string,
+  picture: BinaryRecord
+): Promise<Record<string, string>> {
+  if (picture.bytes.length > LUMA_PICTURE_MAX_BYTES) {
+    throw new LumaRequestError('The start picture is too large for Luma (50 MB).', 400);
+  }
+  if (picture.bytes.length <= LUMA_INLINE_MAX_BYTES) {
+    return { data: picture.bytes.toString('base64'), media_type: picture.mimeType };
+  }
+  return { file_id: await uploadLumaFile(apiKey, picture) };
 }
 
 export async function queueLumaImage(input: {
@@ -218,11 +300,12 @@ export async function queueLumaImage(input: {
   clipMode?: 't2v' | 'i2v' | 'extend';
   tool?: string;
   durationSec?: number;
-  requestOrigin?: string;
   apiKey?: string;
   width?: number;
   height?: number;
   imageFilename?: string;
+  /** Extend: the clip to carry on (a Luma clip's view URL in the app). */
+  videoUrl?: string;
 }): Promise<LumaQueueResult> {
   let apiKey: string;
   try {
@@ -236,8 +319,7 @@ export async function queueLumaImage(input: {
     };
   }
 
-  const isVideo = input.tool === 'video';
-  if (!isVideo) {
+  if (input.tool !== 'video') {
     return {
       ok: false,
       status: 400,
@@ -249,76 +331,54 @@ export async function queueLumaImage(input: {
 
   const hasImage = Boolean(input.imageFilename?.trim());
   const clipMode = inferVideoClipMode({ clipMode: input.clipMode, hasInitImage: hasImage });
-  const isI2v = clipMode === 'i2v';
-
-  if (clipMode === 'extend') {
+  const parentGeneration = clipMode === 'extend' ? lumaGenerationOfClipUrl(input.videoUrl) : null;
+  if (clipMode === 'extend' && !parentGeneration) {
     return {
       ok: false,
       status: 400,
-      error:
-        'Luma does not support native clip extend here. Use Continue from last frame (image-to-video).',
+      error: 'Luma can extend only a clip Luma made. Use Continue from last frame for this clip.',
       raw: {},
     };
   }
-  if (isI2v && !hasImage) {
-    return {
-      ok: false,
-      status: 400,
-      error: 'Cloud image-to-video needs a first frame.',
-      raw: {},
-    };
+  if (clipMode === 'i2v' && !hasImage) {
+    return { ok: false, status: 400, error: 'Cloud image-to-video needs a first frame.', raw: {} };
   }
 
-  let modelId: string;
-  try {
-    const videoModel = resolveLumaVideoModel({
-      clipMode,
-      i2vModel: input.i2vModel,
-      t2vModel: input.t2vModel,
-    });
-    modelId = sanitizeLumaModelId(
-      videoModel || (isI2v ? DEFAULT_LUMA_I2V_MODEL : DEFAULT_LUMA_T2V_MODEL),
-      isI2v ? DEFAULT_LUMA_I2V_MODEL : DEFAULT_LUMA_T2V_MODEL
-    );
-  } catch (error) {
-    return {
-      ok: false,
-      status: 400,
-      error: error instanceof Error ? error.message : 'Invalid Luma model id.',
-      raw: {},
-    };
-  }
-
+  const start: LumaClipStart =
+    clipMode === 'extend' ? 'extend' : clipMode === 'i2v' ? 'picture' : 'text';
+  const modelId = lumaVideoModel(input.i2vModel || input.t2vModel || input.model);
   const width = Math.max(256, Math.min(2048, Math.round(input.width ?? 1024)));
   const height = Math.max(256, Math.min(2048, Math.round(input.height ?? 1024)));
-  const body: Record<string, unknown> = {
-    prompt: input.prompt.trim().slice(0, 2000),
-    model: modelId,
-    aspect_ratio: lumaAspectRatioFromSize(width, height),
+  const video: Record<string, unknown> = {
     resolution: lumaResolutionFromSize(width, height),
-    duration: lumaVideoDuration(input.durationSec),
+    duration: lumaVideoDuration(input.durationSec, start),
   };
 
-  if (isI2v) {
-    try {
-      body.keyframes = {
-        frame0: {
-          type: 'image',
-          url: buildLumaReferenceUrl(input.requestOrigin, input.imageFilename!.trim()),
-        },
-      };
-    } catch (error) {
-      return {
-        ok: false,
-        status: 400,
-        error: error instanceof Error ? error.message : 'Reference image is missing.',
-        raw: {},
-      };
-    }
-  }
-
   try {
-    const submitted = await lumaFetchJson(`${LUMA_API_HOST}${GENERATIONS_PATH}`, apiKey, {
+    if (start === 'extend') {
+      video.start_frame = { generation_id: parentGeneration };
+    } else if (start === 'picture') {
+      const picture = getLumaUpload(input.imageFilename!.trim());
+      if (!picture) {
+        return {
+          ok: false,
+          status: 400,
+          error: 'The start frame is no longer here (uploads are kept 30 minutes). Queue it again.',
+          raw: {},
+        };
+      }
+      video.start_frame = await lumaStartFrame(apiKey, picture);
+    }
+
+    const body: Record<string, unknown> = {
+      model: modelId,
+      type: 'video',
+      prompt: input.prompt.trim().slice(0, 6000),
+      // An extend keeps its parent's shape.
+      ...(start === 'extend' ? {} : { aspect_ratio: lumaAspectRatioFromSize(width, height) }),
+      video,
+    };
+    const submitted = await lumaFetchJson(`${lumaHost()}${GENERATIONS_PATH}`, apiKey, {
       method: 'POST',
       body: JSON.stringify(body),
     });
@@ -327,7 +387,11 @@ export async function queueLumaImage(input: {
       return {
         ok: false,
         status: submitted.status || 502,
-        error: lumaErrorMessage(submitted.raw, `Luma queue returned HTTP ${submitted.status}.`),
+        error: lumaErrorMessage(
+          submitted.raw,
+          submitted.status,
+          `Luma queue returned HTTP ${submitted.status}.`
+        ),
         raw: submitted.raw,
         engineUrl: LUMA_API_HOST,
       };
@@ -345,16 +409,17 @@ export async function queueLumaImage(input: {
   } catch (error) {
     return {
       ok: false,
-      status: 502,
+      status: error instanceof LumaRequestError ? error.status : 502,
       error: error instanceof Error ? error.message : 'Luma queue request failed.',
-      raw: {},
+      raw: error instanceof LumaRequestError ? error.raw : {},
       engineUrl: LUMA_API_HOST,
     };
   }
 }
 
 async function downloadLumaMedia(url: string): Promise<{ bytes: Buffer; mimeType: string }> {
-  if (!isAllowedLumaMediaUrl(url)) {
+  const standIn = process.env.LUMA_API_URL?.trim().replace(/\/+$/, '');
+  if (!isAllowedLumaMediaUrl(url) && !(standIn && url.startsWith(`${standIn}/`))) {
     try {
       const parsed = new URL(url);
       if (parsed.protocol !== 'https:') {
@@ -404,24 +469,19 @@ export async function fetchLumaJobStatus(
 
   try {
     const statusRes = await lumaFetchJson(
-      `${LUMA_API_HOST}${GENERATIONS_PATH}/${parsed.generationId}`,
+      `${lumaHost()}${GENERATIONS_PATH}/${encodeURIComponent(parsed.generationId)}`,
       apiKey
     );
-    if (statusRes.status === 404) {
-      return {
-        promptId,
-        status: 'error',
-        statusMessage: lumaErrorMessage(statusRes.raw, 'Luma job not found.'),
-        engineUrl: LUMA_API_HOST,
-      };
-    }
     if (!statusRes.ok) {
       return {
         promptId,
         status: 'error',
         statusMessage: lumaErrorMessage(
           statusRes.raw,
-          `Luma status returned HTTP ${statusRes.status}.`
+          statusRes.status,
+          statusRes.status === 404
+            ? 'Luma job not found.'
+            : `Luma status returned HTTP ${statusRes.status}.`
         ),
         engineUrl: LUMA_API_HOST,
       };
@@ -431,16 +491,14 @@ export async function fetchLumaJobStatus(
       typeof statusRes.raw.state === 'string' ? statusRes.raw.state : undefined
     );
     if (mapped !== 'completed') {
-      const failureReason =
-        typeof statusRes.raw.failure_reason === 'string' ? statusRes.raw.failure_reason.trim() : '';
       return {
         promptId,
         status: mapped,
         statusMessage:
           mapped === 'running'
-            ? 'Dreaming on Luma'
+            ? 'Rendering on Luma'
             : mapped === 'error'
-              ? lumaErrorMessage(statusRes.raw, failureReason || 'Luma generation failed.')
+              ? lumaFailureMessage(statusRes.raw)
               : 'Queued on Luma',
         engineUrl: LUMA_API_HOST,
         queuePosition: mapped === 'pending' ? 1 : mapped === 'running' ? 0 : null,
@@ -449,7 +507,7 @@ export async function fetchLumaJobStatus(
       };
     }
 
-    const videoUrl = extractVideoUrl(statusRes.raw);
+    const videoUrl = lumaOutputVideoUrl(statusRes.raw);
     if (!videoUrl) {
       return {
         promptId,
@@ -508,9 +566,7 @@ export async function ensureLumaOutput(input: {
   if (!promptId) {
     return null;
   }
-  const status = await fetchLumaJobStatus(promptId, input.apiKey);
-  if (status?.status !== 'completed') {
-    return getLumaOutput(input.subfolder, input.filename);
-  }
+  // A finished generation mints a fresh output URL on each read (its link lasts an hour).
+  await fetchLumaJobStatus(promptId, input.apiKey);
   return getLumaOutput(input.subfolder, input.filename);
 }

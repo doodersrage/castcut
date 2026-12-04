@@ -1,10 +1,20 @@
+/**
+ * Luma's Agents API (agents.lumalabs.ai/v1, model ray-3.2), pure helpers. The legacy Dream
+ * Machine API (api.lumalabs.ai/dream-machine/v1, ray-2) took a start frame only as a URL it
+ * fetched — a link back into the app, unreachable from outside on a local install and refused
+ * with sign-in on. The Agents API takes the picture itself: inline, or uploaded to Luma's Files.
+ */
 export type LumaJobStatusName = 'pending' | 'running' | 'completed' | 'error';
 
-/** Luma model ids are hyphen/dot tokens (ray-2, ray-flash-2, photon-1, …). */
-const LUMA_MODEL_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
-const LUMA_GENERATION_ID_RE =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+/** The one video model the Agents API takes (legacy ids — ray-2, ray-flash-2 — are rejected). */
+export const LUMA_VIDEO_MODEL = 'ray-3.2';
 
+/** Model ids are hyphen/dot tokens (ray-3.2, …). */
+const LUMA_MODEL_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
+/** A generation id: Luma's own opaque id, kept to characters safe in a filename and a URL path. */
+const LUMA_GENERATION_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{7,127}$/;
+
+/** ray-3.2's aspect ratios (Agents API video guide). */
 const ASPECT_RATIOS: Array<[number, string]> = [
   [16 / 9, '16:9'],
   [9 / 16, '9:16'],
@@ -14,10 +24,45 @@ const ASPECT_RATIOS: Array<[number, string]> = [
   [21 / 9, '21:9'],
 ];
 
+/**
+ * The lengths Luma renders, by how a clip starts: `text` (no start frame), `picture` (a start
+ * frame: image-to-video, Continue from last frame) and `extend` (a Luma clip carried on). To be
+ * confirmed against the live API before release; the UI shows these.
+ */
+export const LUMA_CLIP_SECONDS = {
+  text: [5, 10],
+  picture: [5],
+  extend: [5],
+} as const satisfies Record<'text' | 'picture' | 'extend', readonly number[]>;
+
+export type LumaClipStart = keyof typeof LUMA_CLIP_SECONDS;
+
+/** "5 s or 10 s", "5 s": the lengths a clip that starts so can be. */
+export function lumaSecondsText(start: LumaClipStart): string {
+  return LUMA_CLIP_SECONDS[start].map(seconds => `${seconds} s`).join(' or ');
+}
+
+/**
+ * What a key made for Luma's older Dream Machine API does here, shown in Settings. Set from the
+ * live check against the Agents API.
+ */
+export const LUMA_OLD_KEY_NOTE =
+  'A key made for Luma’s older Dream Machine API may not be accepted here: if Luma refuses it, the error says so, and a new key is needed.';
+
+/** Pictures under this many bytes go inline; larger ones through Luma's Files upload. */
+export const LUMA_INLINE_MAX_BYTES = 4 * 1024 * 1024;
+/** Luma's own limit for a start-frame picture (Agents API: 50 MB, 8000 px a side). */
+export const LUMA_PICTURE_MAX_BYTES = 50 * 1024 * 1024;
+
+/** Whatever model an older setting holds (ray-2, ray-flash-2), Luma renders on ray-3.2. */
+export function lumaVideoModel(_saved?: string | null): string {
+  return LUMA_VIDEO_MODEL;
+}
+
 export function sanitizeLumaModelId(raw: string | undefined, fallback: string): string {
   const trimmed = raw?.trim() || fallback;
   if (!LUMA_MODEL_ID_RE.test(trimmed)) {
-    throw new Error('Luma model id must look like ray-2 or ray-flash-2.');
+    throw new Error('Luma model id must look like ray-3.2.');
   }
   return trimmed;
 }
@@ -58,12 +103,30 @@ export function lumaSubfolderToModel(subfolder: string): string | null {
   return modelId;
 }
 
+/**
+ * The Luma generation a clip in the app came from (its view URL, /api/luma/view?filename=<id>.mp4
+ * &subfolder=ray-3_dot_2), so it can be extended on Luma; null for any other clip.
+ */
+export function lumaGenerationOfClipUrl(url: string | null | undefined): string | null {
+  const trimmed = String(url ?? '').trim();
+  if (!trimmed) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed, 'http://castcut.invalid');
+  } catch {
+    return null;
+  }
+  if (parsed.pathname.replace(/\/$/, '') !== '/api/luma/view') return null;
+  const id = (parsed.searchParams.get('filename') ?? '').replace(/\.(mp4|webm|mov)$/i, '');
+  return isLumaGenerationId(id) ? id : null;
+}
+
 export function mapLumaGenerationState(state: string | undefined): LumaJobStatusName {
   const normalized = state?.trim().toLowerCase() ?? '';
   if (normalized === 'queued' || normalized === 'pending') {
     return 'pending';
   }
-  if (normalized === 'dreaming' || normalized === 'running' || normalized === 'processing') {
+  if (normalized === 'processing' || normalized === 'running' || normalized === 'dreaming') {
     return 'running';
   }
   if (normalized === 'completed' || normalized === 'succeeded' || normalized === 'success') {
@@ -73,6 +136,61 @@ export function mapLumaGenerationState(state: string | undefined): LumaJobStatus
     return 'error';
   }
   return 'pending';
+}
+
+/** A finished generation's video (Agents API: output[] of { type, url }), or null. */
+export function lumaOutputVideoUrl(raw: Record<string, unknown>): string | null {
+  const output = Array.isArray(raw.output) ? raw.output : [];
+  const items = output.filter(
+    (item): item is { type?: unknown; url?: unknown } => !!item && typeof item === 'object'
+  );
+  const video = items.find(item => item.type === 'video') ?? items[0];
+  const url = typeof video?.url === 'string' ? video.url.trim() : '';
+  return url || null;
+}
+
+/** Why a generation failed, in words: Luma's reason, else its code made readable. */
+export function lumaFailureMessage(raw: Record<string, unknown>): string {
+  const reason = typeof raw.failure_reason === 'string' ? raw.failure_reason.trim() : '';
+  if (reason) return reason;
+  const code = typeof raw.failure_code === 'string' ? raw.failure_code.trim() : '';
+  const words: Record<string, string> = {
+    content_moderated: 'Luma declined the prompt or picture (moderation).',
+    budget_exhausted: 'The Luma account is out of credits.',
+    image_too_large: 'The start picture is too large for Luma (50 MB, 8000 px a side).',
+    unsupported_format: 'Luma could not read the start picture (JPEG, PNG or WebP).',
+    corrupt_input: 'Luma could not read the start picture.',
+    rate_limited: 'Luma is rate limiting this key; try again shortly.',
+    invalid_request: 'Luma rejected the request.',
+  };
+  return words[code] ?? (code ? `Luma generation failed (${code}).` : 'Luma generation failed.');
+}
+
+/**
+ * An error body from Luma in words. A key the Agents API refuses says where a new key comes from
+ * (keys for the old Dream Machine API are not Agents API keys).
+ */
+export function lumaErrorMessage(
+  raw: Record<string, unknown>,
+  status: number,
+  fallback: string
+): string {
+  const detail = typeof raw.detail === 'string' ? raw.detail.trim() : '';
+  const error = raw.error;
+  const userMessage =
+    error && typeof error === 'object' && !Array.isArray(error)
+      ? String((error as { user_message?: unknown }).user_message ?? '').trim()
+      : typeof error === 'string'
+        ? error.trim()
+        : '';
+  if (status === 401) {
+    return `Luma refused the API key (${detail || 'unauthorized'}). Luma now needs a key from platform.lumalabs.ai (it starts "luma-api-"); see Settings → Inference engine.`;
+  }
+  if (status === 402) return detail || 'The Luma account is out of credits.';
+  if (status === 429) {
+    return detail ? `Luma: ${detail}. Try again shortly.` : 'Luma is busy; try again shortly.';
+  }
+  return userMessage || detail || fallback;
 }
 
 export function isAllowedLumaMediaUrl(url: string): boolean {
@@ -87,7 +205,6 @@ export function isAllowedLumaMediaUrl(url: string): boolean {
       host.endsWith('.lumalabs.ai') ||
       host === 'cdn-luma.com' ||
       host.endsWith('.cdn-luma.com') ||
-      host === 'storage.cdn-luma.com' ||
       host.endsWith('.amazonaws.com') ||
       host.endsWith('.cloudfront.net')
     );
@@ -114,26 +231,22 @@ export function lumaAspectRatioFromSize(width: number, height: number): string {
   return closestAspectRatio(width, height);
 }
 
-/** Ray 2 supports 540p / 720p / 1080p / 4k — pick from the short edge (video height). */
+/** ray-3.2: 360p / 540p / 720p / 1080p, picked from the short edge. */
 export function lumaResolutionFromSize(width: number, height: number): string {
   const shortEdge = Math.min(width, height);
-  if (shortEdge <= 540) {
-    return '540p';
-  }
-  if (shortEdge <= 720) {
-    return '720p';
-  }
-  if (shortEdge <= 1080) {
-    return '1080p';
-  }
-  return '4k';
+  if (shortEdge <= 360) return '360p';
+  if (shortEdge <= 540) return '540p';
+  if (shortEdge <= 720) return '720p';
+  return '1080p';
 }
 
-/** Ray 2 duration is 5s or 9s. */
-export function lumaVideoDuration(seconds?: number | null): '5s' | '9s' {
+/** The length Luma will render for a clip that starts so: what was asked for, if it can. */
+export function lumaVideoDuration(
+  seconds: number | null | undefined,
+  start: LumaClipStart
+): '5s' | '10s' {
+  const allowed: readonly number[] = LUMA_CLIP_SECONDS[start];
   const value = Number(seconds);
-  if (!Number.isFinite(value)) {
-    return '5s';
-  }
-  return value >= 7 ? '9s' : '5s';
+  const wanted = Number.isFinite(value) && value >= 8 ? 10 : 5;
+  return (allowed.includes(wanted) ? `${wanted}s` : `${allowed[0]}s`) as '5s' | '10s';
 }
