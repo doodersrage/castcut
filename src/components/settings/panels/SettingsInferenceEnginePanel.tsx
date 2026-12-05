@@ -10,13 +10,9 @@ import {
   DEFAULT_FAL_T2V_MODEL,
   DEFAULT_REPLICATE_I2V_MODEL,
   DEFAULT_REPLICATE_T2V_MODEL,
-  DEFAULT_LUMA_I2V_MODEL,
-  DEFAULT_LUMA_T2V_MODEL,
   DEFAULT_RUNWAY_EXTEND_MODEL,
   DEFAULT_RUNWAY_I2V_MODEL,
   DEFAULT_RUNWAY_T2V_MODEL,
-  LUMA_I2V_MODEL_PRESETS,
-  LUMA_T2V_MODEL_PRESETS,
   FAL_EXTEND_MODEL_PRESETS,
   FAL_I2V_MODEL_PRESETS,
   FAL_T2V_MODEL_PRESETS,
@@ -30,6 +26,7 @@ import {
   type CloudEngineId,
 } from '@/lib/engine/capabilities';
 import { ToolSection } from '@/components/ui/ToolPageShell';
+import { LUMA_OLD_KEY_NOTE, LUMA_UNTESTED_NOTE, lumaSecondsText } from '@/lib/cloud/luma-protocol';
 import { APP_HAS_PLAY } from '@/lib/app/profile';
 import VoiceEngineInstall from '@/components/settings/panels/VoiceEngineInstall';
 import DiffusersEngineInstall, {
@@ -497,26 +494,33 @@ function CloudEngineFields(props: {
       ) : null}
 
       {engineId === 'luma' ? (
-        <>
-          <VideoModelField
-            id="luma-i2v-model"
-            label="Luma image-to-video model"
-            listId="luma-i2v-model-presets"
-            value={sharedSettings.lumaI2vModel ?? ''}
-            placeholder={DEFAULT_LUMA_I2V_MODEL}
-            presets={LUMA_I2V_MODEL_PRESETS}
-            onChange={value => updateSharedSettings({ lumaI2vModel: value })}
-          />
-          <VideoModelField
-            id="luma-t2v-model"
-            label="Luma text-to-video model"
-            listId="luma-t2v-model-presets"
-            value={sharedSettings.lumaT2vModel ?? ''}
-            placeholder={DEFAULT_LUMA_T2V_MODEL}
-            presets={LUMA_T2V_MODEL_PRESETS}
-            onChange={value => updateSharedSettings({ lumaT2vModel: value })}
-          />
-        </>
+        <div
+          className="rounded-[var(--radius-sm)] border border-[var(--border-subtle)] px-3 py-2 type-caption"
+          data-testid="luma-key-note"
+        >
+          <p className="mb-1 font-medium" data-testid="luma-untested-note">
+            {LUMA_UNTESTED_NOTE}
+          </p>
+          <p>
+            {LUMA_OLD_KEY_NOTE} New keys start <code>luma-api-</code>:{' '}
+            <a
+              href="https://platform.lumalabs.ai"
+              target="_blank"
+              rel="noreferrer"
+              className="underline"
+            >
+              create one
+            </a>
+            , then paste it above.
+          </p>
+          <p className="mt-1 text-[var(--text-muted)]">
+            Clips render on Ray 3.2. Luma’s docs give these lengths: from text,{' '}
+            {lumaSecondsText('text')}; from a picture (or Continue from last frame),{' '}
+            {lumaSecondsText('picture')}; extending a Luma clip, {lumaSecondsText('extend')}. A
+            length they don’t list is sent anyway, and Luma’s own error is shown if it refuses. The
+            start picture is sent to Luma itself — nothing links back to this app.
+          </p>
+        </div>
       ) : null}
     </>
   );

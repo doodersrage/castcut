@@ -3,6 +3,12 @@ import { describe, it } from 'node:test';
 import {
   encodeLumaPromptId,
   isAllowedLumaMediaUrl,
+  lumaErrorMessage,
+  lumaFailureMessage,
+  lumaGenerationOfClipUrl,
+  lumaOutputVideoUrl,
+  lumaSecondsText,
+  lumaVideoModel,
   lumaAspectRatioFromSize,
   lumaModelToSubfolder,
   lumaResolutionFromSize,
@@ -48,8 +54,45 @@ describe('luma protocol', () => {
     assert.equal(lumaAspectRatioFromSize(720, 1280), '9:16');
     assert.equal(lumaResolutionFromSize(1280, 720), '720p');
     assert.equal(lumaResolutionFromSize(1920, 1080), '1080p');
+    assert.equal(lumaResolutionFromSize(640, 360), '360p');
+    // No 4k on ray-3.2: 1080p at most.
+    assert.equal(lumaResolutionFromSize(3840, 2160), '1080p');
+  });
+
+  it('sends the length asked for, never cut to Luma’s documented limit', () => {
     assert.equal(lumaVideoDuration(undefined), '5s');
-    assert.equal(lumaVideoDuration(8), '9s');
+    assert.equal(lumaVideoDuration(10), '10s');
+    assert.equal(lumaVideoDuration(6), '5s');
+    // Luma's docs list 10 s only from text: shown in the form as their word, not enforced.
+    assert.equal(lumaSecondsText('text'), '5 s or 10 s');
+    assert.equal(lumaSecondsText('picture'), '5 s');
+  });
+
+  it('finds the Luma generation behind a clip in the app, and none behind any other clip', () => {
+    assert.equal(
+      lumaGenerationOfClipUrl('/api/luma/view?filename=gen_abc12345.mp4&subfolder=ray-3_dot_2&type=output'),
+      'gen_abc12345'
+    );
+    assert.equal(lumaGenerationOfClipUrl('/api/comfyui/view?filename=gen_abc12345.mp4'), null);
+    assert.equal(lumaGenerationOfClipUrl('/api/luma/view?filename=../x.mp4'), null);
+    assert.equal(lumaGenerationOfClipUrl(''), null);
+  });
+
+  it('reads a finished generation’s video and a failure in words', () => {
+    assert.equal(
+      lumaOutputVideoUrl({ output: [{ type: 'video', url: 'https://cdn.lumalabs.ai/v.mp4' }] }),
+      'https://cdn.lumalabs.ai/v.mp4'
+    );
+    assert.equal(lumaOutputVideoUrl({ output: [] }), null);
+    assert.match(lumaFailureMessage({ failure_code: 'content_moderated' }), /moderation/);
+    assert.equal(lumaFailureMessage({ failure_reason: 'Prompt too vague' }), 'Prompt too vague');
+  });
+
+  it('a refused key says where a new key comes from', () => {
+    const message = lumaErrorMessage({ detail: 'Invalid API key' }, 401, 'x');
+    assert.match(message, /Invalid API key/);
+    assert.match(message, /platform\.lumalabs\.ai/);
+    assert.equal(lumaErrorMessage({ detail: 'Unknown model: ray-2' }, 400, 'x'), 'Unknown model: ray-2');
   });
 
   it('allows Luma CDN hosts for media downloads', () => {
@@ -61,9 +104,8 @@ describe('luma protocol', () => {
   it('resolves Luma video models by clip mode', () => {
     assert.equal(resolveLumaVideoModel({ clipMode: 't2v' }), DEFAULT_LUMA_T2V_MODEL);
     assert.equal(resolveLumaVideoModel({ clipMode: 'i2v' }), DEFAULT_LUMA_I2V_MODEL);
-    assert.equal(
-      resolveLumaVideoModel({ clipMode: 'i2v', i2vModel: 'ray-flash-2' }),
-      'ray-flash-2'
-    );
+    // The Agents API takes ray-3.2 only: an older Ray 2 choice is not sent.
+    assert.equal(resolveLumaVideoModel({ clipMode: 'i2v', i2vModel: 'ray-flash-2' }), 'ray-3.2');
+    assert.equal(lumaVideoModel('ray-2'), 'ray-3.2');
   });
 });
