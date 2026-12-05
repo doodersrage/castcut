@@ -9,6 +9,12 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.9.0] - 2026-12-05
+
+- "Done" notices come from the server
+- A Cut film that finished with the page closed is kept on its Cast
+- Server jobs survive a restart: clip, Make longer and film jobs recorded
+
 ## [v4.8.0] - 2026-12-05
 
 - Uploads: every picture reaches the engines upright and in sRGB, its original kept
