@@ -1,5 +1,6 @@
 'use client';
 
+import { normalizeJoinFrame } from '@/lib/film/join-frame';
 import { sceneScriptSides } from '@/lib/day/screen-sides';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
@@ -196,15 +197,22 @@ export function useScenePage(vm: DayEngineView) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
-        body: JSON.stringify({ clipUrl: take.clipUrl }),
+        // The sharpest of its last frames, with its index: the film ends the clip on it.
+        body: JSON.stringify({ clipUrl: take.clipUrl, sharpest: true }),
       });
-      const data = (await response.json().catch(() => ({}))) as { url?: string; error?: string };
+      const data = (await response.json().catch(() => ({}))) as {
+        url?: string;
+        frame?: number;
+        fps?: number;
+        error?: string;
+      };
       if (!response.ok || !data.url) return data.error || 'Could not read the clip’s last frame.';
       const now = latest.current;
       const scene = sceneContinuing({
         scene: now.scenes.find(entry => entry.id === from.id) ?? from,
         take,
         frameUrl: data.url,
+        join: normalizeJoinFrame(data.frame, data.fps),
         name: continuedSceneName(now.scenes, castId, from.name),
       });
       write(addScenePatch({ ...now.cache, scenes: now.scenes }, scene));

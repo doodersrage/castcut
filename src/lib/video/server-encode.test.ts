@@ -79,9 +79,9 @@ describe('clip speed, reverse and grade in the graph', () => {
       reverses: [true, false],
       grades: ["lut3d=file='/w/grade.cube':interp=tetrahedral", ''],
     });
-    assert.match(graph.filter, /\[0:v\]trim=start=0\.000:end=2\.000,setpts=PTS-STARTPTS,reverse,/);
+    assert.match(graph.filter, /\[0:v\]trim=start=0\.000000:end=2\.000,setpts=PTS-STARTPTS,reverse,/);
     assert.match(graph.filter, /setpts=PTS\/0\.5,minterpolate=/);
-    assert.match(graph.filter, /\[1:v\]trim=start=1\.000:end=5\.000,/);
+    assert.match(graph.filter, /\[1:v\]trim=start=1\.000000:end=5\.000,/);
     // Paced in the clip's own coding, then read into the working RGB (film-colour.ts).
     assert.match(graph.filter, /setpts=PTS\/2,format=gbrp16le,scale=/);
     assert.match(graph.filter, /atrim=0:2,asetpts=PTS-STARTPTS,areverse,atempo=0\.5,/);

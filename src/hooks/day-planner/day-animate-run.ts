@@ -118,7 +118,7 @@ export type DayAnimateOptions = {
    * A continuous take (day/continuous-take.ts): the clip starts on this frame of the shot
    * before's clip (`frameUrl`, a ComfyUI input) and ends on this slot's own still.
    */
-  chain?: { frameUrl: string; sceneId: string; clipUrl: string; atSec: number };
+  chain?: import('@/lib/day/continuous-take-client').ChainStart;
   /** Draft size (the Animate sheet): MiniMax-H3 renders the clip at 768, about 2× faster. */
   draft?: boolean;
   /**
@@ -152,7 +152,7 @@ export type DayAnimateResult = {
   endImageFilename?: string;
   endPoseNote: string;
   dialogue?: DayPendingDialogue;
-  clipChain?: { sceneId: string; clipUrl: string; atSec: number };
+  clipChain?: { sceneId: string; clipUrl: string; atSec: number; frame?: number; fps?: number };
 };
 
 export async function runDayAnimate(input: DayAnimateInput): Promise<DayAnimateResult> {
@@ -625,6 +625,9 @@ export async function runDayAnimate(input: DayAnimateInput): Promise<DayAnimateR
             sceneId: options.chain.sceneId,
             clipUrl: options.chain.clipUrl,
             atSec: options.chain.atSec,
+            ...(options.chain.frame !== undefined && options.chain.fps
+              ? { frame: options.chain.frame, fps: options.chain.fps }
+              : {}),
           },
         }
       : {}),

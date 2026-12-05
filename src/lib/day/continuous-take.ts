@@ -12,6 +12,12 @@
  */
 
 import { FILM_FPS } from '../video/film-fps';
+import {
+  JOIN_NEXT_DROP_SEC,
+  joinFrameEndSec,
+  normalizeJoinFrame,
+  type JoinFrame,
+} from '../film/join-frame';
 import { CHAIN_FRAME_WINDOW, sharpestFrameIndex } from '../clip/end-frame';
 
 export { CHAIN_FRAME_WINDOW, sharpestFrameIndex };
@@ -92,19 +98,73 @@ export function chainIsStale(scene: SavedScene, scenes: readonly SavedScene[]): 
 
 /**
  * Where a parent shot's clip is cut in the film: just after the frame its continuation starts
- * on (that frame plays once, at the end of the parent; the child opens on the same picture).
- * Undefined when nothing continues it from its clip there now.
+ * on. Undefined when nothing continues it from its clip there now. (A chain saved with the frame's
+ * index is cut by that index — sceneJoinOut; this is the cut by its time, as before.)
  */
 export function chainCutSec(parent: SavedScene, scenes: readonly SavedScene[]): number | undefined {
+  return sceneJoinOut(parent, scenes)?.endSec;
+}
+
+/**
+ * How a shot's clip ends in the film when the next scene's clip was made from a frame of it — a
+ * continuous take (its chain), or a Continue (continuesFrom): cut just after that frame, by the
+ * frame's index when it was saved with one (film/join-frame.ts), else by its time as chains
+ * always were (that frame plays at the end of the parent and the child opens on the same picture).
+ * Undefined when nothing continues it from its clip there now.
+ */
+export function sceneJoinOut(
+  parent: SavedScene,
+  scenes: readonly SavedScene[]
+): { endSec: number; byFrame: boolean } | undefined {
   const clipUrl = keptTake(parent)?.clipUrl;
   if (!clipUrl) return undefined;
   for (const scene of scenes) {
-    const chain = keptTake(scene)?.chainFrom;
-    if (scene.continuousTake !== true || chain?.sceneId !== parent.id) continue;
-    if (chain.clipUrl !== clipUrl) continue;
-    return Math.round((chain.atSec + 1 / FILM_FPS) * 1000) / 1000;
+    const into = joinInto(scene, scenes);
+    if (!into || into.parent.id !== parent.id) continue;
+    return into.join
+      ? { endSec: joinFrameEndSec(into.join), byFrame: true }
+      : { endSec: Math.round((into.atSec! + 1 / FILM_FPS) * 1000) / 1000, byFrame: false };
   }
   return undefined;
+}
+
+/**
+ * How a shot's clip starts in the film when it was made from a frame of the shot before's clip:
+ * `dropSec` — its first frame, the copy of that frame, and the sound under it are left out — when
+ * the join was saved with the frame's index; 0 for a chain saved by time alone (it opens on the
+ * copy, as before). Undefined when it doesn't join on a frame of a clip there now.
+ */
+export function sceneJoinIn(
+  scene: SavedScene,
+  scenes: readonly SavedScene[]
+): { dropSec: number } | undefined {
+  const into = joinInto(scene, scenes);
+  if (!into) return undefined;
+  return { dropSec: into.join ? JOIN_NEXT_DROP_SEC : 0 };
+}
+
+/** The frame a scene's kept clip was made from, of a clip still kept before it; else undefined. */
+function joinInto(
+  scene: SavedScene,
+  scenes: readonly SavedScene[]
+): { parent: SavedScene; join?: JoinFrame; atSec?: number } | undefined {
+  const kept = keptTake(scene);
+  if (!kept?.clipUrl) return undefined;
+  const chain = kept.chainFrom;
+  if (scene.continuousTake === true && chain) {
+    const parent = scenes.find(other => other.id === chain.sceneId);
+    if (!parent || keptTake(parent)?.clipUrl !== chain.clipUrl) return undefined;
+    const join = normalizeJoinFrame(chain.frame, chain.fps);
+    return join ? { parent, join } : { parent, atSec: chain.atSec };
+  }
+  // A Continue: its clip is from the take that starts on the frame (not a later re-render of
+  // another still), and the scene it continues still keeps that clip.
+  const link = scene.continuesFrom;
+  const join = normalizeJoinFrame(link?.frame, link?.fps);
+  if (!link?.clipUrl || !join || kept.id !== link.startTakeId) return undefined;
+  const parent = scenes.find(other => other.id === link.sceneId);
+  if (!parent || keptTake(parent)?.clipUrl !== link.clipUrl) return undefined;
+  return { parent, join };
 }
 
 /**

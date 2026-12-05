@@ -86,7 +86,7 @@ export function dayTalkExtendBySec(parts: number): number {
  * MiniMax-H3 past its own shot (~5.2 s) cuts to a new one (H3_PART_FRAMES), so on H3 the Length
  * is a total too: the first clip at H3's length, then H3 parts (extend-server.ts replays its
  * graph from each part's last frame). A part starts on the last one's final frame (dropped) and
- * blends WAN_EXTEND_BLEND_FRAMES, so each adds this much.
+ * blends WAN_EXTEND_BLEND_FRAMES (none: a hard cut), so each adds this much.
  */
 export const DAY_H3_PART_GAIN = (H3_PART_FRAMES - 1 - WAN_EXTEND_BLEND_FRAMES) / 24;
 
