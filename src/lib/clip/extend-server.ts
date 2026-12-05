@@ -105,13 +105,15 @@ import { buildRelightGraph, RELIGHT_SAVE_NODE, relightSize } from '../edit/relig
 import { pickRelightCheckpoint } from '../edit/relight-server';
 import { countDuoStillInComfy } from '../checks/duo-still-check-server';
 import { CLIP_FINISH_MODELS } from './finish';
+import { journalServerJob, readJournaledServerJob } from '../sqlite/server-jobs';
 
 const jobs = new Map<string, ClipExtendJob>();
 const MAX_JOBS = 20;
 
+/** A job, from memory while this process holds it, else as recorded (sqlite/server-jobs.ts). */
 export function getClipExtendJob(id: string): ClipExtendJob | null {
   const job = jobs.get(id.trim());
-  return job ? { ...job } : null;
+  return job ? { ...job } : readJournaledServerJob<ClipExtendJob>('extend', id);
 }
 
 function run(bin: string, args: string[]): Promise<string> {
@@ -1457,7 +1459,12 @@ export async function planClipExtend(input: ClipExtendInput): Promise<{
 export function startClipExtendJob(input: ClipExtendInput): ClipExtendJob {
   const job: ClipExtendJob = { id: randomUUID(), status: 'running', done: 0, total: 0 };
   jobs.set(job.id, job);
-  while (jobs.size > MAX_JOBS) jobs.delete(jobs.keys().next().value as string);
+  journalServerJob('extend', job);
+  // The oldest finished ones go first; a running job is never forgotten.
+  for (const [id, held] of jobs) {
+    if (jobs.size <= MAX_JOBS) break;
+    if (held.status !== 'running') jobs.delete(id);
+  }
   void extendClip(input, progress => Object.assign(job, progress))
     .then(result => Object.assign(job, { status: 'completed', ...result }))
     .catch(error =>
@@ -1465,7 +1472,8 @@ export function startClipExtendJob(input: ClipExtendInput): ClipExtendJob {
         status: 'error',
         error: error instanceof Error ? error.message : 'The extension failed.',
       })
-    );
+    )
+    .finally(() => journalServerJob('extend', job));
   return { ...job };
 }
 

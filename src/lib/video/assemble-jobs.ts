@@ -1,5 +1,8 @@
 /**
- * In-memory film assemble jobs with optional disk spill for completed MP4 bytes.
+ * Film assemble jobs: held in memory while they run, the finished film written to `film-output/`.
+ * Each is also recorded when it is queued, starts and ends (sqlite/server-jobs.ts), so after a
+ * restart a finished one still serves its film (while the file is kept) and one that was
+ * encoding reads as stopped by the restart.
  */
 
 import type { SubtitleStyle } from './subtitle-style';
@@ -15,6 +18,11 @@ import { resolvePromptDataDir } from '../prompt/data-paths';
 import { MAX_SERVER_GALLERY_FILM_BYTES, type FilmPlaylistShot } from '../media/kind';
 import type { FilmOutputProbe } from './output-probe';
 import { probeFilmOutput } from './output-probe-server';
+import {
+  forgetJournaledServerJob,
+  journalServerJob,
+  readJournaledServerJob,
+} from '../sqlite/server-jobs';
 import {
   encodeFilmLongFormServer,
   encodeFilmPlaylistServer,
@@ -78,6 +86,8 @@ export function filmWriteFailure(error: unknown, dataDir: string): string {
 }
 
 const MAX_JOBS = 40;
+/** Where a finished film is written, relative to the data folder (`film-output/<id>.<ext>`). */
+const FILM_OUTPUT_PATH = /^film-output[\\/][A-Za-z0-9-]+\.(mp4|mov)$/;
 const MAX_AGE_MS = 60 * 60 * 1000;
 
 function outputDir(): string {
@@ -140,6 +150,7 @@ function pruneJobs(): void {
   for (const [id, job] of jobs) {
     if (now - job.updatedAt > MAX_AGE_MS) {
       jobs.delete(id);
+      forgetJournaledServerJob('film', id);
       if (job.outputRelativePath) {
         void fs
           .unlink(
@@ -156,11 +167,22 @@ function pruneJobs(): void {
   }
 }
 
+function publicJob(job: InternalJob): FilmAssembleJob {
+  const { buffer: _buffer, stemsZip, ...rest } = job;
+  return { ...rest, ...(stemsZip ? { hasStems: true } : {}) };
+}
+
+/** Record a job as it is now; its stems stay in memory, so a recorded one has none. */
+function record(job: InternalJob): void {
+  const { hasStems: _hasStems, ...rest } = publicJob(job);
+  journalServerJob('film', rest);
+}
+
+/** A job, from memory while this process holds it, else as recorded (sqlite/server-jobs.ts). */
 export function getFilmAssembleJob(id: string): FilmAssembleJob | null {
   const job = jobs.get(id.trim());
-  if (!job) return null;
-  const { buffer: _buffer, stemsZip, ...publicJob } = job;
-  return { ...publicJob, ...(stemsZip ? { hasStems: true } : {}) };
+  if (!job) return readJournaledServerJob<FilmAssembleJob>('film', id);
+  return publicJob(job);
 }
 
 /** Whether an encode is queued or running (Cut's render queue waits for it to finish). */
@@ -174,6 +196,7 @@ export function filmAssembleBusy(): boolean {
  */
 export function forgetFilmAssembleJob(id: string): void {
   jobs.delete(id.trim());
+  forgetJournaledServerJob('film', id);
 }
 
 /** A finished job's stems .zip, while it is held (null: none, or gone). */
@@ -183,14 +206,16 @@ export function readFilmAssembleStems(id: string): Buffer | null {
 }
 
 export async function readFilmAssembleOutput(id: string): Promise<Buffer | null> {
-  const job = jobs.get(id.trim());
+  const job: Pick<InternalJob, 'status' | 'buffer' | 'outputRelativePath'> | null =
+    jobs.get(id.trim()) ?? getFilmAssembleJob(id);
   if (!job || job.status !== 'completed') {
     return null;
   }
   if (job.buffer) {
     return job.buffer;
   }
-  if (!job.outputRelativePath) {
+  // Only a film this server wrote (a recorded job's path is read back from the database).
+  if (!job.outputRelativePath || !FILM_OUTPUT_PATH.test(job.outputRelativePath)) {
     return null;
   }
   try {
@@ -279,6 +304,7 @@ export async function startFilmAssembleJob(
     updatedAt: now,
   };
   jobs.set(id, job);
+  record(job);
 
   void runJob(id, input);
   return getFilmAssembleJob(id)!;
@@ -290,6 +316,7 @@ async function runJob(id: string, input: StartFilmAssembleInput): Promise<void> 
   job.status = 'running';
   job.label = 'Starting encode…';
   job.updatedAt = Date.now();
+  record(job);
 
   try {
     // CASTCUT_DEBUG_CUT=1: the shots and options as received, beside the films (a sync or order
@@ -393,6 +420,7 @@ async function runJob(id: string, input: StartFilmAssembleInput): Promise<void> 
     if (result.stemsZip) current.stemsZip = result.stemsZip;
     if (result.contentCredentials) current.contentCredentials = result.contentCredentials;
     current.updatedAt = Date.now();
+    record(current);
   } catch (error) {
     const current = jobs.get(id);
     if (!current) return;
@@ -400,6 +428,7 @@ async function runJob(id: string, input: StartFilmAssembleInput): Promise<void> 
     current.error = error instanceof Error ? error.message : 'Film encode failed.';
     current.label = 'Encode failed';
     current.updatedAt = Date.now();
+    record(current);
   }
 }
 
