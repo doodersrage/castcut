@@ -1,4 +1,9 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import sharp from 'sharp';
+import { readComfyInputCopy } from './input-store-server';
 import { beforeEach, describe, it } from 'node:test';
 import {
   comfyInputExists,
@@ -168,5 +173,88 @@ describe('comfy-input-upload-server', () => {
       throw new Error('offline');
     };
     assert.equal(await comfyInputExists(BASE, 'a.png', 1, fetchImpl), false);
+  });
+
+  describe('a picture arriving (arrival-server.ts)', () => {
+    const RED = { r: 200, g: 60, b: 40 };
+    const posted = async (comfy: ReturnType<typeof fakeComfy>) => {
+      const image = comfy.calls.find(call => call.form)!.form!.get('image') as File;
+      return Buffer.from(await image.arrayBuffer());
+    };
+
+    it('a Display P3 picture reaches ComfyUI in sRGB; the original is kept untouched beside it', async () => {
+      const comfy = fakeComfy();
+      const root = mkdtempSync(path.join(tmpdir(), 'castcut-arrival-upload-'));
+      const p3 = await sharp({ create: { width: 16, height: 16, channels: 3, background: RED } })
+        .withIccProfile('p3')
+        .png()
+        .toBuffer();
+      const result = await uploadComfyInputContent({
+        baseUrl: BASE,
+        bytes: new Uint8Array(p3),
+        filename: 'plate.png',
+        fetchImpl: comfy.fetchImpl,
+        keepCopy: true,
+        storeRoot: root,
+      });
+      assert.equal(result.arrival?.colourFrom, 'Display P3');
+      const sent = await posted(comfy);
+      assert.equal((await sharp(sent).metadata()).icc, undefined);
+      assert.deepEqual([...(await sharp(sent).raw().toBuffer()).subarray(0, 3)], [200, 60, 40]);
+      const kept = readComfyInputCopy({ filename: result.name, subfolder: '', type: 'input' }, root);
+      assert.ok(kept && Buffer.from(kept).equals(sent), 'the working copy kept');
+      const original = readComfyInputCopy(
+        { filename: result.name.replace(/(\.[^.]+)$/, '.original$1'), subfolder: '', type: 'input' },
+        root
+      );
+      assert.ok(original && Buffer.from(original).equals(p3), 'the original kept, byte for byte');
+    });
+
+    it('a sideways phone photo reaches ComfyUI upright', async () => {
+      const comfy = fakeComfy();
+      const photo = await sharp({ create: { width: 30, height: 10, channels: 3, background: RED } })
+        .withMetadata({ orientation: 6 })
+        .jpeg()
+        .toBuffer();
+      const result = await uploadComfyInputContent({
+        baseUrl: BASE,
+        bytes: new Uint8Array(photo),
+        filename: 'photo.jpg',
+        fetchImpl: comfy.fetchImpl,
+      });
+      assert.equal(result.arrival?.turnedUpright, 6);
+      const meta = await sharp(await posted(comfy)).metadata();
+      assert.deepEqual([meta.width, meta.height], [10, 30]);
+    });
+
+    it('a picture with no profile reaches ComfyUI byte-identical', async () => {
+      const comfy = fakeComfy();
+      const plain = await sharp({ create: { width: 16, height: 16, channels: 3, background: RED } }).png().toBuffer();
+      const result = await uploadComfyInputContent({
+        baseUrl: BASE,
+        bytes: new Uint8Array(plain),
+        filename: 'plain.png',
+        fetchImpl: comfy.fetchImpl,
+      });
+      assert.equal(result.arrival, undefined);
+      assert.ok((await posted(comfy)).equals(plain));
+    });
+
+    it('a mask is never touched', async () => {
+      const comfy = fakeComfy();
+      const p3 = await sharp({ create: { width: 16, height: 16, channels: 4, background: { ...RED, alpha: 1 } } })
+        .withIccProfile('p3')
+        .png()
+        .toBuffer();
+      await uploadComfyInputContent({
+        baseUrl: BASE,
+        bytes: new Uint8Array(p3),
+        filename: 'mask.png',
+        kind: 'mask',
+        originalRef: { filename: 'plate.png', type: 'input', subfolder: '' },
+        fetchImpl: comfy.fetchImpl,
+      });
+      assert.ok((await posted(comfy)).equals(p3));
+    });
   });
 });

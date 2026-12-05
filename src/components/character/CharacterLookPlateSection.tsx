@@ -1,5 +1,6 @@
 'use client';
 
+import PictureArrivalNote from '@/components/media/PictureArrivalNote';
 import { getCharacter } from '@/lib/character/os';
 
 import dynamic from 'next/dynamic';
@@ -391,6 +392,7 @@ export default function CharacterLookPlateSection({
           ) : null}
           <div className="min-w-[12rem] flex-1 space-y-3">
             <PlateCheckLine plate={plate} />
+            <PictureArrivalNote url={previewUrl} testId="cast-look-plate-arrival" />
             {prepareHint ? (
               <p
                 className="type-caption text-[var(--tint-warning-text)]"

@@ -53,6 +53,7 @@ export async function POST(request: Request) {
       type: uploaded.type,
       comfyUrl,
       reused: uploaded.reused,
+      ...(uploaded.arrival ? { arrival: uploaded.arrival } : {}),
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'ComfyUI upload failed.';

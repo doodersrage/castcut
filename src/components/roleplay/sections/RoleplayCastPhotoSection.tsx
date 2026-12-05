@@ -1,5 +1,6 @@
 'use client';
 
+import PictureArrivalNote from '@/components/media/PictureArrivalNote';
 import VisionScanButton from '@/components/VisionScanButton';
 import { Button, ButtonLink } from '@/components/ui/Button';
 import { ChipButton } from '@/components/ui/Field';
@@ -181,6 +182,7 @@ export function RoleplayCastPhotoSection({
               className="h-24 w-24 rounded-lg border border-[var(--border-subtle)] bg-white object-contain"
             />
           ) : null}
+          <PictureArrivalNote url={displayReferenceUrl} testId="story-reference-arrival" />
           {referenceUploading ? (
             <p className="text-xs text-[var(--text-muted)]">
               {isolateStatus ?? 'Uploading reference…'}

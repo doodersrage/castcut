@@ -1,5 +1,6 @@
 'use client';
 
+import PictureArrivalNote from '@/components/media/PictureArrivalNote';
 import { useState } from 'react';
 import { ChipButton, TextInput } from '@/components/ui/Field';
 import { ToolSection } from '@/components/ui/ToolPageShell';
@@ -167,6 +168,9 @@ export default function CastPlacesSection({
                         src={`/api/comfyui/view?${new URLSearchParams({ filename: photo, type: 'input' }).toString()}`}
                         alt={`${label} photo`}
                         className="aspect-[4/3] w-full rounded-lg object-cover"
+                      />
+                      <PictureArrivalNote
+                        url={`/api/comfyui/view?${new URLSearchParams({ filename: photo, type: 'input' }).toString()}`}
                       />
                       <button
                         type="button"

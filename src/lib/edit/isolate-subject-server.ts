@@ -139,7 +139,11 @@ export async function isolateSubjectOnFillDetailed(
   options: IsolateMatteOptions = {}
 ): Promise<IsolateBufferResult> {
   const sourceBytes = Buffer.from(await source.arrayBuffer());
+  // Upright first: a phone photo stored sideways with an orientation tag came out sideways (the
+  // browser and ComfyUI turn it; sharp only when asked). Its colour profile is applied here too
+  // (sharp converts to sRGB by default).
   const decoded = await sharp(sourceBytes)
+    .rotate()
     .ensureAlpha()
     .raw()
     .toBuffer({ resolveWithObject: true });
@@ -206,7 +210,11 @@ export async function isolateSubjectOnFillDetailed(
     }
   }
   if (!mask) {
-    mask = await modnetSubjectMask(new Blob([new Uint8Array(sourceBytes)]), width, height);
+    // The upright picture, as the mask must line up with the pixels above.
+    const upright = await sharp(decoded.data, { raw: { width, height, channels: 4 } })
+      .png()
+      .toBuffer();
+    mask = await modnetSubjectMask(new Blob([new Uint8Array(upright)]), width, height);
   }
 
   // Edge regrowth is for MODNet's misses; BiRefNet's edges are right and it would only add the
