@@ -16,6 +16,7 @@ import { filmDownloadFilename, type FilmPlaylistShot } from '../media/kind';
 import {
   assembleFilmBlob,
   filmAssembleRequestBody,
+  filmKeepRequestFor,
   stampAssembledFilm,
   type AssembleFilmOptions,
   type AssembleFilmProgress,
@@ -213,7 +214,45 @@ export async function assembleAndStampFilm(input: AssembleAndStampFilmInput): Pr
   contentCredentials?: ContentCredentialsResult;
 }> {
   const { prepared, framed, options } = await prepareFilmForEncode(input);
-  const assembled = await assembleFilmBlob(framed.shots, options);
+  // A film kept on the Cast: chosen now and sent with the encode, so the server keeps it even if
+  // this page is closed before it finishes (film-keep.ts). A part or a master isn't kept.
+  const keeps = !input.range && !input.master && input.keep !== false;
+  const recipe = cutRecipeFrom({
+    source: input.source,
+    shots: input.shots,
+    resolution: input.resolution,
+    crossfadeSec: input.crossfadeSec,
+    audioBedUrl: input.audioBedUrl,
+    stillMotion: input.stillMotion,
+    captions: input.captions,
+    titleCard: input.titleCard,
+    length: input.length,
+    beatSnap: input.beatSnap,
+    musicLevel: input.musicLevel,
+    voiceLevel: input.voiceLevel,
+    look: input.look,
+    lookStrength: input.lookStrength,
+    matchShots: input.matchShots,
+    followFaces: input.followFaces,
+    smoothMotion: input.smoothMotion,
+    sharpen: input.sharpen,
+    subtitleStyle: input.subtitleStyle,
+    logo: input.logo,
+    sound: input.sound,
+  });
+  const entryId = keeps ? crypto.randomUUID() : undefined;
+  const keepAs = entryId
+    ? filmKeepRequestFor({
+        entryId,
+        filename: filmFilename(input, 'mp4'),
+        characterId: input.characterId,
+        characterName: input.characterName,
+        lookId: input.lookId,
+        parentGalleryEntryId: input.parentGalleryEntryId,
+        cutRecipe: recipe,
+      })
+    : null;
+  const assembled = await assembleFilmBlob(framed.shots, { ...options, keepAs });
   if ((input.range || input.master) && assembled.encodePath !== 'server') {
     throw new Error(
       input.master
@@ -260,30 +299,10 @@ export async function assembleAndStampFilm(input: AssembleAndStampFilmInput): Pr
     mimeType: assembled.mimeType,
     serverEncoded: assembled.encodePath === 'server',
     ...(assembled.serverJobId ? { serverJobId: assembled.serverJobId } : {}),
+    ...(entryId ? { entryId } : {}),
+    ...(assembled.serverKept ? { serverKept: assembled.serverKept } : {}),
     parentGalleryEntryId: input.parentGalleryEntryId,
-    cutRecipe: cutRecipeFrom({
-      source: input.source,
-      shots: input.shots,
-      resolution: input.resolution,
-      crossfadeSec: input.crossfadeSec,
-      audioBedUrl: input.audioBedUrl,
-      stillMotion: input.stillMotion,
-      captions: input.captions,
-      titleCard: input.titleCard,
-      length: input.length,
-      beatSnap: input.beatSnap,
-      musicLevel: input.musicLevel,
-      voiceLevel: input.voiceLevel,
-      look: input.look,
-      lookStrength: input.lookStrength,
-      matchShots: input.matchShots,
-      followFaces: input.followFaces,
-      smoothMotion: input.smoothMotion,
-      sharpen: input.sharpen,
-      subtitleStyle: input.subtitleStyle,
-      logo: input.logo,
-      sound: input.sound,
-    }),
+    cutRecipe: recipe,
     onProgress: input.onProgress,
   });
   return {

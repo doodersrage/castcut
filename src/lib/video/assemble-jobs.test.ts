@@ -19,6 +19,8 @@ let encodeImpl: (shots: unknown[], options: EncodeOptions, requestOrigin?: strin
 const encodeFilmPlaylistServer = mock.fn(
   (shots: unknown[], options: EncodeOptions, requestOrigin?: string) => encodeImpl(shots, options, requestOrigin)
 );
+// The Gallery store is server-only (a Cut film kept on its Cast).
+mock.module("server-only", { defaultExport: {}, namedExports: {} });
 mock.module("./server-encode", {
   namedExports: {
     isServerFilmEncodeAvailable,
@@ -167,6 +169,47 @@ describe("video-assemble-jobs", async () => {
       forgetFilmAssembleJob(job.id);
       await restart();
       assert.equal(getFilmAssembleJob(job.id), null);
+    });
+  });
+
+  describe("a Cut film is kept on its Cast by the server, page open or not (stage 1)", () => {
+    const shots = [{ url: "/a.png", title: "A", kind: "still" }];
+    const keepAs = (entryId: string) => ({
+      entryId,
+      filename: "Mara-film.mp4",
+      prompt: "Assembled film · Mara",
+      tool: "cut",
+      characterId: "cast-1",
+      userTags: ["film"],
+    });
+
+    it("keeps the film and adds its entry before it reads finished", async () => {
+      const { readNamespaceStorage } = await import("../sqlite/namespace-storage");
+      const entryId = "11111111-2222-4333-8444-555555555555";
+      const job = await startFilmAssembleJob({ shots, keepAs: keepAs(entryId) } as never);
+      await waitUntil(() => getFilmAssembleJob(job.id)?.status === "completed");
+      const done = getFilmAssembleJob(job.id)!;
+      assert.equal(done.kept?.entryId, entryId);
+      assert.match(done.kept?.originalPath ?? "", new RegExp(`^gallery-media/[^/]+/${entryId}/`));
+      assert.equal(String(await fs.readFile(path.join(tmpDataDir, done.kept!.originalPath))), "fake-mp4-bytes");
+      const gallery = readNamespaceStorage<Array<{ id: string; derivedKind?: string; characterId?: string; durableOriginalPath?: string }>>("comfy-gallery") ?? [];
+      const entry = gallery.find(item => item.id === entryId);
+      assert.equal(entry?.derivedKind, "film");
+      assert.equal(entry?.characterId, "cast-1");
+      assert.equal(entry?.durableOriginalPath, done.kept?.originalPath);
+    });
+
+    it("keeps nothing for a part, a master, or a film not asked to be kept", async () => {
+      for (const extra of [
+        { range: { startSec: 0, endSec: 1 } },
+        { master: true },
+        {},
+      ]) {
+        const entryId = "aaaaaaaa-2222-4333-8444-555555555555";
+        const job = await startFilmAssembleJob({ shots, ...extra, ...("range" in extra || "master" in extra ? { keepAs: keepAs(entryId) } : {}) } as never);
+        await waitUntil(() => getFilmAssembleJob(job.id)?.status === "completed");
+        assert.equal(getFilmAssembleJob(job.id)?.kept, undefined, JSON.stringify(extra));
+      }
     });
   });
 

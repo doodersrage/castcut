@@ -11,7 +11,8 @@ import type { ContentCredentialsRequest, ContentCredentialsResult } from './cont
 import type { FilmOutputProbe } from './output-probe';
 import type { CutSoundOptions } from '@/lib/video/cut-sound';
 import { downloadFilmBlob } from './blob-download';
-import { addComfyGalleryEntry } from '../gallery/comfyui-gallery';
+import { addComfyGalleryEntry, loadComfyGallery } from '../gallery/comfyui-gallery';
+import { filmKeptGalleryEntry, type FilmKeepRequest, type FilmKept } from './film-keep';
 import { loadComfyUiSettings } from '../comfyui/settings';
 import {
   canStampAssembledFilm,
@@ -21,7 +22,11 @@ import {
   type FilmPlaylistShot,
 } from '../media/kind';
 import type { ComfyGalleryEntry } from '../gallery/comfyui-gallery-entry';
-import { persistGalleryOriginal, persistGalleryOriginalFromFilmJob } from '../gallery/media-client';
+import {
+  durableGalleryOriginalUrl,
+  persistGalleryOriginal,
+  persistGalleryOriginalFromFilmJob,
+} from '../gallery/media-client';
 import { galleryStitchShots, MIN_GALLERY_STITCH_CLIPS } from '../gallery/video-stitch';
 import { clipTrimWindow } from '../clip/trim';
 import { drawCaption, drawCover, drawTitleCard } from './cut-canvas-draw';
@@ -119,6 +124,8 @@ export type AssembleFilmOptions = {
   credits?: string[];
   /** The film's LUT as the cut keeps it (cut-lut.ts). */
   lut?: StoredLut | null;
+  /** Keep it on its Cast from the server, page open or not (film-keep.ts; server encode only). */
+  keepAs?: FilmKeepRequest | null;
 };
 
 export type AssembledFilmResult = {
@@ -132,6 +139,8 @@ export type AssembledFilmResult = {
   outputProbe?: FilmOutputProbe;
   /** The server encode's job: the film is kept from the server's copy (M6 D16). */
   serverJobId?: string;
+  /** Already kept on its Cast by the server (keepAs). */
+  serverKept?: FilmKept;
   /** The chapters written into the file (file seconds). */
   chapters?: FilmChapter[];
   /** Whether the film was signed with Content Credentials (when asked). */
@@ -448,6 +457,7 @@ export function filmAssembleRequestBody(
     ...(options?.matchTo != null ? { matchTo: options.matchTo } : {}),
     ...(options?.credits?.length ? { credits: options.credits } : {}),
     ...(options?.lut ? { lut: options.lut } : {}),
+    ...(options?.keepAs ? { keepAs: options.keepAs } : {}),
   };
 }
 
@@ -526,6 +536,7 @@ async function assembleFilmBlobOnServer(
           hasStems?: boolean;
           contentCredentials?: ContentCredentialsResult;
           extension?: string;
+          kept?: FilmKept;
         };
       };
       const job = statusJson.job;
@@ -580,6 +591,7 @@ async function assembleFilmBlobOnServer(
           extension: job.extension === 'mov' ? 'mov' : 'mp4',
           encodePath: 'server',
           serverJobId: jobId,
+          ...(job.kept?.entryId && job.kept.originalPath ? { serverKept: job.kept } : {}),
           ...(job.subtitlesSrt ? { subtitlesSrt: job.subtitlesSrt } : {}),
           ...(job.outputProbe ? { outputProbe: job.outputProbe } : {}),
           ...(job.chapters?.length ? { chapters: job.chapters } : {}),
@@ -821,6 +833,36 @@ export async function assembleFilmBlob(
   }
 }
 
+/** What the film's Gallery entry will say, sent with the encode so the server can keep it. */
+export function filmKeepRequestFor(input: {
+  entryId: string;
+  filename: string;
+  characterId?: string;
+  characterName?: string;
+  lookId?: string;
+  prompt?: string;
+  tool?: string;
+  parentGalleryEntryId?: string;
+  projectId?: string;
+  userTags?: string[];
+  cutRecipe?: CutRecipe;
+}): FilmKeepRequest {
+  const characterName = input.characterName?.trim() || 'character';
+  return {
+    entryId: input.entryId,
+    filename: input.filename,
+    prompt: input.prompt?.trim() || `Assembled film · ${characterName}`,
+    tool: input.tool?.trim() || 'roleplay',
+    characterId: input.characterId,
+    lookId: input.lookId,
+    parentGalleryEntryId: input.parentGalleryEntryId,
+    projectId: input.projectId,
+    userTags: input.userTags ?? ['film'],
+    cutRecipe: input.cutRecipe,
+    comfyUrl: loadComfyUiSettings().apiUrl?.trim() || 'http://127.0.0.1:8188',
+  };
+}
+
 export async function stampAssembledFilm(input: {
   blob: Blob;
   filename: string;
@@ -836,6 +878,10 @@ export async function stampAssembledFilm(input: {
   serverEncoded?: boolean;
   /** The server encode's job, to keep the film from the server's own copy (M6 D16). */
   serverJobId?: string;
+  /** The entry's id, when chosen before the encode (keepAs); else a new one. */
+  entryId?: string;
+  /** The server kept it already (keepAs): its entry is used, nothing is kept twice. */
+  serverKept?: FilmKept;
   /** How it was cut (kept on the entry for "what's in this film" and Re-cut). */
   cutRecipe?: CutRecipe;
   onProgress?: (progress: AssembleFilmProgress) => void;
@@ -843,14 +889,23 @@ export async function stampAssembledFilm(input: {
   if (!canStampAssembledFilm(input.blob.size, { serverEncoded: input.serverEncoded })) {
     return { persisted: false, reason: 'too-large' };
   }
-  const id = crypto.randomUUID();
+  const id = input.entryId?.trim() || crypto.randomUUID();
   const mimeType = input.mimeType || input.blob.type || 'video/webm';
   const file = new File([input.blob], input.filename, { type: mimeType });
   input.onProgress?.({ ratio: 1, label: 'Saving film to gallery' });
-  // A server encode is kept from the server's copy; an upload only when the server lost it.
-  let persisted = input.serverJobId
-    ? await persistGalleryOriginalFromFilmJob(id, input.serverJobId)
-    : null;
+  // Kept by the server already (its entry, this id); else from the server's copy; an upload only
+  // when the server lost it.
+  const keptHere = input.serverKept?.entryId === id ? input.serverKept : null;
+  let persisted = keptHere
+    ? {
+        originalPath: keptHere.originalPath,
+        originalUrl: durableGalleryOriginalUrl(id),
+        thumbPath: undefined,
+        skipped: false,
+      }
+    : input.serverJobId
+      ? await persistGalleryOriginalFromFilmJob(id, input.serverJobId)
+      : null;
   if (persisted?.skipped) return { persisted: false, reason: 'storage' };
   if (!persisted) {
     if (file.size > MAX_GALLERY_FILM_BYTES) return { persisted: false, reason: 'too-large' };
@@ -860,35 +915,20 @@ export async function stampAssembledFilm(input: {
     return { persisted: false, reason: 'storage' };
   }
 
-  const settings = loadComfyUiSettings();
-  const characterName = input.characterName?.trim() || 'character';
-  addComfyGalleryEntry({
-    id,
-    promptId: `film-${id}`,
-    prompt: input.prompt?.trim() || `Assembled film · ${characterName}`,
-    tool: input.tool?.trim() || 'roleplay',
-    derivedKind: 'film',
-    characterId: input.characterId,
-    lookId: input.lookId,
-    parentGalleryEntryId: input.parentGalleryEntryId,
-    projectId: input.projectId,
-    comfyUrl: settings.apiUrl?.trim() || 'http://127.0.0.1:8188',
-    status: 'completed',
-    completedAt: Date.now(),
-    images: [
-      {
-        filename: input.filename,
-        subfolder: '',
-        type: 'output',
-        format: mimeType,
-      },
-    ],
-    durableOriginalPath: persisted.originalPath,
-    durableThumbPath: persisted.thumbPath,
-    sourceImageUrl: persisted.originalUrl,
-    userTags: input.userTags ?? ['film'],
-    ...(input.cutRecipe ? { cutRecipe: input.cutRecipe } : {}),
-  });
+  // Pulled from the server already (the server kept it): nothing to add.
+  if (keptHere && loadComfyGallery().some(entry => entry.id === id)) {
+    return { persisted: true, entryId: id };
+  }
+  const { queuedAt: _queuedAt, ...entry } = filmKeptGalleryEntry(
+    filmKeepRequestFor({ ...input, entryId: id }),
+    {
+      originalPath: persisted.originalPath,
+      thumbPath: persisted.thumbPath,
+      mimeType,
+      completedAt: Date.now(),
+    }
+  );
+  addComfyGalleryEntry({ ...entry, sourceImageUrl: persisted.originalUrl });
 
   return { persisted: true, entryId: id };
 }

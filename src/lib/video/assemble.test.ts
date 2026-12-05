@@ -103,3 +103,59 @@ describe("the server cut rides out a failed status ask", () => {
     }
   });
 });
+
+describe("a Cut film the server keeps on its Cast (stage 1)", () => {
+  const entryId = "6b1f2c3d-4e5f-4a7b-8c9d-0e1f2a3b4c5d";
+  const keepAs = { entryId, filename: "cut.mp4", prompt: "Assembled film · Mara", tool: "cut" };
+
+  it("sends what to keep with the encode and reads back what was kept", async () => {
+    const realFetch = globalThis.fetch;
+    const g = globalThis as { window?: unknown };
+    const hadWindow = "window" in g;
+    g.window = { setTimeout: globalThis.setTimeout.bind(globalThis), clearTimeout: globalThis.clearTimeout.bind(globalThis) };
+    let sent: Record<string, unknown> | null = null;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "/api/film/assemble" && (!init || init.method === "GET")) return Response.json({ available: true });
+      if (url === "/api/film/assemble" && init?.method === "POST") {
+        sent = JSON.parse(String(init.body));
+        return Response.json({ job: { id: "job-1" } });
+      }
+      if (url.includes("download=1")) return new Response(new Blob([new Uint8Array([1])], { type: "video/mp4" }));
+      return Response.json({
+        job: { status: "completed", ratio: 1, kept: { entryId, originalPath: `gallery-media/_/${entryId}/original.bin` } },
+      });
+    }) as typeof fetch;
+    try {
+      const film = await assembleFilmBlob([{ id: "a", kind: "still", url: "/a.png", seconds: 2 } as never], { keepAs });
+      assert.deepEqual((sent as { keepAs?: unknown } | null)?.keepAs, keepAs);
+      assert.deepEqual(film.serverKept, { entryId, originalPath: `gallery-media/_/${entryId}/original.bin` });
+    } finally {
+      globalThis.fetch = realFetch;
+      if (!hadWindow) delete g.window;
+    }
+  });
+
+  it("a kept film isn't kept a second time by the page", async () => {
+    const realFetch = globalThis.fetch;
+    const asked: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      asked.push(String(input));
+      return Response.json({});
+    }) as typeof fetch;
+    try {
+      const result = await stampAssembledFilm({
+        blob: new Blob([new Uint8Array([1])], { type: "video/mp4" }),
+        filename: "cut.mp4",
+        serverEncoded: true,
+        serverJobId: "job-1",
+        entryId,
+        serverKept: { entryId, originalPath: `gallery-media/_/${entryId}/original.bin` },
+      });
+      assert.deepEqual(result, { persisted: true, entryId });
+      assert.equal(asked.filter(url => url.includes("/api/gallery/media/persist")).length, 0);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+});

@@ -33,7 +33,10 @@ After a cut: **Watch on Cast**, **Start tomorrow in Short** or **Continue as a s
 **Delete** leave it out (again: put it back) · **Ctrl+Z** undo · **Ctrl+Shift+Z** redo
 **Stitch a season** is on the **Cast page → Film & media → Seasons**.
 
-The film saves to the Gallery and to the Cast as an episode.
+The film saves to the Gallery and to the Cast as an episode. With the server encode you can close
+the page once it is cutting: the server keeps the finished film on the Cast, and it is in the
+Gallery the next time you open Castcut. If the server restarts mid-cut, the cut stops and says so;
+cut again.
 
 ## Before it cuts
 

@@ -8,6 +8,7 @@ import type { StartFilmAssembleInput } from './assemble-jobs';
 import { loadStoredLut } from './cut-lut';
 import { normalizeContentCredentialsRequest } from './content-credentials';
 import { normalizeOverlayCorner } from './cut-overlay';
+import { normalizeFilmKeepRequest } from './film-keep';
 import { normalizeCutSound } from './cut-sound';
 import { parseFilmPlaylistShots } from './film-shot-parse';
 import {
@@ -80,6 +81,7 @@ export function parseFilmAssembleRequest(
     credits: normalizeFilmCredits(
       Array.isArray(body.credits) ? body.credits.map(String).join('\n') : ''
     ),
+    keepAs: normalizeFilmKeepRequest(body.keepAs),
     requestOrigin: context.requestOrigin,
     userId: context.userId,
   };
