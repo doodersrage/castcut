@@ -15,6 +15,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { resolvePromptDataDir } from '../prompt/data-paths';
+import { addServerNotice } from '../sqlite/server-notices';
 import {
   filmAssembleBusy,
   forgetFilmAssembleJob,
@@ -46,6 +47,8 @@ export type CutRenderQueueDeps = {
   dataDir: () => string;
   pollMs: number;
   now: () => number;
+  /** Say that a render ended (sqlite/server-notices.ts). */
+  notify: (notice: Parameters<typeof addServerNotice>[0]) => void;
 };
 
 const defaultDeps: CutRenderQueueDeps = {
@@ -58,6 +61,7 @@ const defaultDeps: CutRenderQueueDeps = {
   dataDir: () => resolvePromptDataDir(),
   pollMs: 1000,
   now: () => Date.now(),
+  notify: addServerNotice,
 };
 
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -171,17 +175,34 @@ export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
         if (job.status === 'error') throw new Error(job.error || 'The film encode failed.');
         if (job.status === 'completed') {
           await keepOutput(entry, job);
+          deps.notify({
+            key: `render:${entry.id}`,
+            owner: entry.userId,
+            title: `${entry.label} is rendered`,
+            body: 'Download it from the render queue in Cut.',
+            href: '/cut',
+            tone: 'success',
+          });
           break;
         }
         patch(entry.id, { ratio: job.ratio, progress: job.label });
       }
     } catch (error) {
+      const reason = error instanceof Error ? error.message : 'The film encode failed.';
       patch(entry.id, {
         status: 'error',
         ratio: 0,
         progress: 'Failed',
-        error: error instanceof Error ? error.message : 'The film encode failed.',
+        error: reason,
         finishedAt: deps.now(),
+      });
+      deps.notify({
+        key: `render:${entry.id}`,
+        owner: entry.userId,
+        title: `${entry.label} didn’t render`,
+        body: reason,
+        href: '/cut',
+        tone: 'danger',
       });
     } finally {
       if (jobId) deps.forget(jobId);

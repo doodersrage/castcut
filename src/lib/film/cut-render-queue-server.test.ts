@@ -14,6 +14,7 @@ describe('cut render queue on the server', () => {
   let started: StartFilmAssembleInput[];
   let busy = false;
   let fail = '';
+  let notices: Array<{ key: string; title: string; tone: string; owner?: string | null }> = [];
   const deps = (): CutRenderQueueDeps => ({
     dir: () => path.join(dataDir, 'cut-renders'),
     dataDir: () => dataDir,
@@ -51,6 +52,7 @@ describe('cut render queue on the server', () => {
     forget: id => void jobs.delete(id),
     pollMs: 5,
     now: () => Date.now(),
+    notify: notice => void notices.push(notice),
   });
 
   beforeEach(() => {
@@ -59,6 +61,7 @@ describe('cut render queue on the server', () => {
     started = [];
     busy = false;
     fail = '';
+    notices = [];
   });
   afterEach(() => fs.rmSync(dataDir, { recursive: true, force: true }));
 
@@ -83,6 +86,11 @@ describe('cut render queue on the server', () => {
     assert.equal(fs.existsSync(path.join(dataDir, 'film-output', 'job1.mp4')), false);
     assert.equal(fs.existsSync(path.join(dataDir, 'cut-renders', `${entry.id}.json`)), false);
     assert.equal(jobs.size, 0);
+    // Said by the server, page open or not (stage 1: "done" notices come from the server).
+    assert.deepEqual(
+      notices.map(({ key, title, tone }) => ({ key, title, tone })),
+      [{ key: `render:${entry.id}`, title: 'Vertical social is rendered', tone: 'success' }]
+    );
   });
 
   it('a new server process finds the queue, and starts an interrupted render again', async () => {
@@ -112,6 +120,8 @@ describe('cut render queue on the server', () => {
     const failed = await queue.get(entry.id);
     assert.equal(failed!.status, 'error');
     assert.equal(failed!.error, 'ffmpeg exited 1');
+    assert.equal(notices.at(-1)?.key, `render:${entry.id}`);
+    assert.equal(notices.at(-1)?.tone, 'danger');
     assert.equal(await queue.remove(entry.id), 'removed');
     assert.deepEqual(await queue.list(), []);
 

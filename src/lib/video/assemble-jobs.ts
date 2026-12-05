@@ -24,6 +24,7 @@ import {
   journalServerJob,
   readJournaledServerJob,
 } from '../sqlite/server-jobs';
+import { addServerNotice } from '../sqlite/server-notices';
 import {
   encodeFilmLongFormServer,
   encodeFilmPlaylistServer,
@@ -423,6 +424,16 @@ async function runJob(id: string, input: StartFilmAssembleInput): Promise<void> 
     if (!current) return;
     if (kept && 'entryId' in kept) current.kept = kept;
     else if (kept) current.keepError = kept.error;
+    if (kept && 'entryId' in kept) {
+      addServerNotice({
+        key: `film:${id}`,
+        owner: input.userId,
+        title: 'Your film is ready',
+        body: 'It is on the Cast and in the Gallery.',
+        href: `/gallery?focus=${encodeURIComponent(kept.entryId)}`,
+        tone: 'success',
+      });
+    }
     current.status = 'completed';
     current.ratio = 1;
     current.label = 'Encode complete';
@@ -448,6 +459,17 @@ async function runJob(id: string, input: StartFilmAssembleInput): Promise<void> 
     current.label = 'Encode failed';
     current.updatedAt = Date.now();
     record(current);
+    // A film meant for the Cast: said, as the page that cut it may be closed.
+    if (input.keepAs) {
+      addServerNotice({
+        key: `film:${id}`,
+        owner: input.userId,
+        title: 'The film didn’t finish',
+        body: current.error,
+        href: '/cut',
+        tone: 'danger',
+      });
+    }
   }
 }
 

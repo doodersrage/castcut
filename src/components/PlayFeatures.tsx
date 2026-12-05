@@ -8,6 +8,7 @@ import LookPlateGuardWatcher from '@/components/play/LookPlateGuardWatcher';
 import ClipCheckWatcher from '@/components/play/ClipCheckWatcher';
 import ShortScriptWatcher from '@/components/play/ShortScriptWatcher';
 import RunEndWatcher from '@/components/play/RunEndWatcher';
+import ServerNoticeWatcher from '@/components/app/ServerNoticeWatcher';
 import DirectorGalleryHost from '@/components/director/DirectorGalleryHost';
 // Shell hoists (as in AppShell): Play modules most Play routes use, shipped once in the root
 // chunk instead of copied into each route chunk by Turbopack. Check the build after changing.
@@ -18,7 +19,7 @@ import '@/lib/story/roleplay-library';
  * Registers Castcut's Play features with the shared app on load (lib/play/features.ts), and
  * mounts Play's app-wide watchers (a Cast plate rendered from a description attaches itself; a
  * new look plate that is someone else is said; a short's board edited away from Short goes into
- * its script; a run's end is said on any page).
+ * its script; a run's end is said on any page; the server's "done" notices are said on any page).
  */
 export default function PlayFeatures() {
   return (
@@ -28,6 +29,7 @@ export default function PlayFeatures() {
       <ClipCheckWatcher />
       <ShortScriptWatcher />
       <RunEndWatcher />
+      <ServerNoticeWatcher />
       <DirectorGalleryHost />
     </>
   );

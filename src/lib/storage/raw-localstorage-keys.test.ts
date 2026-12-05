@@ -21,6 +21,10 @@ const RAW_WRITERS: Record<string, readonly string[]> = {
   ],
   'src/hooks/usePlateCheck.ts': ['plate-check-v1'],
   'src/lib/checks/reference-check-client.ts': ['castcut-reference-checks-v1'],
+  'src/lib/app/server-notices-client.ts': [
+    'castcut-server-notice-seq-v1',
+    'castcut-server-notice-said-v1',
+  ],
   'src/lib/comfyui/comfy-inventory-auto-sync.ts': ['castcut.comfyInventoryFingerprint.v1'],
   'src/lib/day/run-lock.ts': ['castcut-run-lock-v1'],
   'src/lib/day/run-notice-client.ts': ['castcut-run-end-said:'],

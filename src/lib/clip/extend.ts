@@ -5,6 +5,7 @@
  * so the engine, LoRAs and settings stay those of the clip. Pure helpers, shared with the client.
  */
 
+import { markServerNoticeSaid } from '../app/server-notices-client';
 import type { SpokenLineHeat } from '../audio/spoken-line';
 
 /** Where "Make it 30 s" stops. */
@@ -929,12 +930,14 @@ export async function waitForClipExtend(
     if (!poll.ok || !body.job) throw new Error(body.error ?? 'Lost track of the extension.');
     options?.onProgress?.(body.job);
     if (body.job.status === 'completed' && body.job.url) {
+      markServerNoticeSaid(`extend:${jobId}`);
       void import('../app/desktop-notify').then(({ notifyDesktop }) =>
         notifyDesktop({ title: 'Your longer clip is ready', body: 'Make it 30 s finished.' })
       );
       return body.job;
     }
     if (body.job.status === 'error') {
+      markServerNoticeSaid(`extend:${jobId}`);
       void import('../app/desktop-notify').then(({ notifyDesktop }) =>
         notifyDesktop({ title: 'Make it 30 s failed', body: body.job?.error })
       );

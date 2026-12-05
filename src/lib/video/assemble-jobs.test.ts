@@ -197,6 +197,11 @@ describe("video-assemble-jobs", async () => {
       assert.equal(entry?.derivedKind, "film");
       assert.equal(entry?.characterId, "cast-1");
       assert.equal(entry?.durableOriginalPath, done.kept?.originalPath);
+      // Said by the server, for a page closed mid-cut: "Your film is ready", linking to it.
+      const { readServerNotices } = await import("../sqlite/server-notices");
+      const notice = readServerNotices({ owner: null, sinceAt: 0 }).notices.find(item => item.key === `film:${job.id}`);
+      assert.equal(notice?.title, "Your film is ready");
+      assert.equal(notice?.href, `/gallery?focus=${entryId}`);
     });
 
     it("keeps nothing for a part, a master, or a film not asked to be kept", async () => {
