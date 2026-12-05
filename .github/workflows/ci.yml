@@ -79,29 +79,40 @@ jobs:
           sudo docker cp "$id:/ffprobe" /usr/local/bin/ffprobe
           docker rm "$id"
           ffmpeg -version | head -1
+      # Issue #75 (a test client's GET dropped, read ECONNRESET, about one run in ten): every e2e
+      # step below logs each connection to the test server, on both sides (who closed it, after
+      # how long idle), and a report at the end matches any failed request with its connection.
+      - name: Connection log for the e2e steps
+        run: |
+          echo "E2E_CONNECTION_LOG=$RUNNER_TEMP/connection-log.jsonl" >> "$GITHUB_ENV"
+      # NODE_OPTIONS is set on each e2e step below: GitHub refuses it through $GITHUB_ENV.
       # Gallery reliability specs first for clearer CI signal on exact-replay regressions.
       - run: npm run test:e2e:gallery
         env:
           CI: true
           PROMPT_AUTH_ENABLED: 'false'
           NEXT_PUBLIC_PLAYWRIGHT: '1'
+          NODE_OPTIONS: --import ${{ github.workspace }}/e2e/helpers/connection-log.mjs
       # Play campaign loop is the flagship product bet — fail fast on regressions.
       - run: npm run test:e2e:play
         env:
           CI: true
           PROMPT_AUTH_ENABLED: 'false'
           NEXT_PUBLIC_PLAYWRIGHT: '1'
+          NODE_OPTIONS: --import ${{ github.workspace }}/e2e/helpers/connection-log.mjs
       # Auth / Heal / workflow-editor / dogfood metrics — fail fast before full suite.
       - run: npm run test:e2e:ops
         env:
           CI: true
           PROMPT_AUTH_ENABLED: 'false'
           NEXT_PUBLIC_PLAYWRIGHT: '1'
+          NODE_OPTIONS: --import ${{ github.workspace }}/e2e/helpers/connection-log.mjs
       - run: npm run test:e2e
         env:
           CI: true
           PROMPT_AUTH_ENABLED: 'false'
           NEXT_PUBLIC_PLAYWRIGHT: '1'
+          NODE_OPTIONS: --import ${{ github.workspace }}/e2e/helpers/connection-log.mjs
       # A throwaway login and API token for this run's test server only, generated here so no
       # literal credential sits in this file.
       - name: Throwaway sign-in for the e2e server
@@ -122,6 +133,7 @@ jobs:
           PROMPT_AUTH_ENABLED: 'true'
           PROMPT_E2E_AUTH: '1'
           NEXT_PUBLIC_PLAYWRIGHT: '1'
+          NODE_OPTIONS: --import ${{ github.workspace }}/e2e/helpers/connection-log.mjs
       # Again with PROMPT_API_TOKEN set as well (installs that set it, as the maintainer's does):
       # the server then refuses any request to its own /api without the token, so a server-side
       # fetch of the app's own media is refused as with sign-in.
@@ -132,6 +144,17 @@ jobs:
           PROMPT_API_TOKEN: ${{ env.E2E_API_TOKEN }}
           PROMPT_E2E_AUTH: '1'
           NEXT_PUBLIC_PLAYWRIGHT: '1'
+          NODE_OPTIONS: --import ${{ github.workspace }}/e2e/helpers/connection-log.mjs
+      - name: Connection log report
+        if: always()
+        run: node e2e/helpers/connection-log-report.mjs "$E2E_CONNECTION_LOG"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-connection-log
+          path: ${{ env.E2E_CONNECTION_LOG }}
+          if-no-files-found: ignore
+          retention-days: 14
       # Page snapshots + error context for whichever step failed — CI logs alone only show the assertion.
       - uses: actions/upload-artifact@v4
         if: failure()
