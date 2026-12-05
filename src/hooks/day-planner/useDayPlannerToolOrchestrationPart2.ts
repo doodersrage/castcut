@@ -417,7 +417,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
          * A continuous take (day/continuous-take.ts): the clip starts on this frame of the shot
          * before's clip (`frameUrl`, a ComfyUI input) and ends on this slot's own still.
          */
-        chain?: { frameUrl: string; sceneId: string; clipUrl: string; atSec: number };
+        chain?: import('@/lib/day/continuous-take-client').ChainStart;
         /** Draft size (the Animate sheet): MiniMax-H3 renders the clip at 768, about 2× faster. */
         draft?: boolean;
         /**

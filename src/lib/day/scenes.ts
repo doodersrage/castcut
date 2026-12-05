@@ -8,7 +8,8 @@
  * module moves a scene in and out of those fields, records the takes that land, and links scenes
  * with Day (Open as Scene, Send to Day slot) and Cut (the kept takes). Pure.
  */
-import { chainCutSec, chainIsStale } from './continuous-take';
+import { normalizeJoinFrame } from '@/lib/film/join-frame';
+import { sceneJoinIn, sceneJoinOut } from './continuous-take';
 import type { DayToolCache } from '../play/settings';
 import type { KeyedShot } from '../film/cut-plan';
 import { migrateDayMoodFields } from './mood-flavor';
@@ -72,13 +73,33 @@ export const SCENE_TAKE_NOTE_MAX = 200;
 
 export type SceneTakeReview = 'approved' | 'rejected';
 
-export type SceneContinuation = { sceneId: string; takeId: string };
+/**
+ * A scene continued from another's clip (Continue scene): that scene, its take, and — when the
+ * frame was read with its index (2026-12-05 on) — that take's clip, the frame (film/join-frame.ts)
+ * and this scene's take that starts on it, so the film joins the two on that frame.
+ */
+export type SceneContinuation = {
+  sceneId: string;
+  takeId: string;
+  clipUrl?: string;
+  frame?: number;
+  fps?: number;
+  startTakeId?: string;
+};
 
 /**
  * Where a continuous take's clip started (continuous-take.ts): the shot before it, that shot's
  * clip, and the frame (seconds in) — the clip it was chained to, so a changed one reads stale.
+ * From 2026-12-05 also the frame's index and the clip's frame rate (film/join-frame.ts): the
+ * film cuts by those. A chain saved before has `atSec` alone and joins as it always did.
  */
-export type SceneTakeChain = { sceneId: string; clipUrl: string; atSec: number };
+export type SceneTakeChain = {
+  sceneId: string;
+  clipUrl: string;
+  atSec: number;
+  frame?: number;
+  fps?: number;
+};
 
 export type SavedScene = {
   id: string;
@@ -357,7 +378,11 @@ export function normalizeTakeChain(raw: unknown): SceneTakeChain | undefined {
   const clip = storableUrl(clipUrl);
   if (!id || !clip) return undefined;
   if (typeof atSec !== 'number' || !Number.isFinite(atSec) || atSec < 0) return undefined;
-  return { sceneId: id, clipUrl: clip, atSec: Math.round(atSec * 1000) / 1000 };
+  const join = normalizeJoinFrame(
+    (raw as Partial<SceneTakeChain>).frame,
+    (raw as Partial<SceneTakeChain>).fps
+  );
+  return { sceneId: id, clipUrl: clip, atSec: Math.round(atSec * 1000) / 1000, ...(join ?? {}) };
 }
 
 function normalizeTake(raw: unknown, now: number): SceneTake | null {
@@ -536,7 +561,18 @@ function continuationField(value: unknown): Pick<SavedScene, 'continuesFrom'> {
   const link = value as Partial<SceneContinuation>;
   const sceneId = text(link.sceneId, 80);
   const takeId = text(link.takeId, 160);
-  return sceneId && takeId ? { continuesFrom: { sceneId, takeId } } : {};
+  if (!sceneId || !takeId) return {};
+  // The frame it joins on, only whole: the clip, the frame and the take that starts on it.
+  const clipUrl = storableUrl(link.clipUrl);
+  const startTakeId = text(link.startTakeId, 160);
+  const join = normalizeJoinFrame(link.frame, link.fps);
+  return {
+    continuesFrom: {
+      sceneId,
+      takeId,
+      ...(clipUrl && startTakeId && join ? { clipUrl, startTakeId, ...join } : {}),
+    },
+  };
 }
 
 function removedTakesField(value: unknown): Pick<SavedScene, 'removedTakeIds'> {
@@ -1532,12 +1568,12 @@ export function sceneCutShots(
           ? `${scene.slot.line.trim()} — ${scene.slot.replyLine.trim()}`
           : scene.slot.line.trim()
         : scene.slot.partnerLine?.trim() || '';
-      // A continuous take's join (continuous-take.ts): the shot before is cut on the frame this
-      // one starts on, and neither edge is moved by later trims.
-      const chainCut = take.clipUrl ? chainCutSec(scene, mine) : undefined;
-      const chainedIn =
-        Boolean(take.clipUrl && take.chainFrom && scene.continuousTake === true) &&
-        !chainIsStale(scene, mine);
+      // A join on a frame (continuous-take.ts: a continuous take, a Continue): the shot before
+      // is cut on the frame this one starts on — by the frame's index when it was kept, and this
+      // one then leaves out its copy of that frame and the sound under it — and neither edge is
+      // moved by later trims.
+      const joinOut = take.clipUrl ? sceneJoinOut(scene, mine) : undefined;
+      const joinIn = take.clipUrl ? sceneJoinIn(scene, mine) : undefined;
       return take.clipUrl
         ? [
             {
@@ -1546,8 +1582,9 @@ export function sceneCutShots(
               caption,
               url: take.clipUrl,
               kind: 'clip',
-              ...(chainCut !== undefined ? { trimEndSec: chainCut, chainOut: true as const } : {}),
-              ...(chainedIn ? { chainIn: true as const } : {}),
+              ...(joinOut ? { trimEndSec: joinOut.endSec, chainOut: true as const } : {}),
+              ...(joinIn ? { chainIn: true as const } : {}),
+              ...(joinIn?.dropSec ? { trimStartSec: joinIn.dropSec } : {}),
               thumbUrl: take.imageUrl,
               entryId: take.clipPromptId || `${scene.id}-clip`,
               // A script's shot with no line comes in quiet: MiniMax-H3 makes up words for a clip
@@ -1743,6 +1780,8 @@ export function sceneContinuing(input: {
   scene: SavedScene;
   take: SceneTake;
   frameUrl: string;
+  /** The frame's index in the take's clip and the clip's rate (film/join-frame.ts), when read. */
+  join?: { frame: number; fps: number };
   name: string;
   now?: number;
   id?: string;
@@ -1764,7 +1803,14 @@ export function sceneContinuing(input: {
   return {
     ...scene,
     keptTakeId: takeId,
-    continuesFrom: { sceneId: input.scene.id, takeId: input.take.id },
+    continuesFrom: {
+      sceneId: input.scene.id,
+      takeId: input.take.id,
+      // The film joins the two on that frame while this take and that clip are kept.
+      ...(input.join && input.take.clipUrl
+        ? { clipUrl: input.take.clipUrl, startTakeId: takeId, ...input.join }
+        : {}),
+    },
   };
 }
 

@@ -13,8 +13,9 @@ export async function GET() {
 }
 
 /**
- * POST { url, edge: 'first' | 'last' | atSec, comfyUrl? } → { filename }: a Cut shot's first or
- * last frame (a still as it is) — or the frame at `atSec`, a freeze frame — uploaded to ComfyUI's
+ * POST { url, edge: 'first' | 'last' | atSec, comfyUrl? } → { filename, frame?, fps? }: a Cut
+ * shot's first frame or the sharpest of its last (with that frame's index and the clip's frame
+ * rate, for a clip; a still as it is) — or the frame at `atSec`, a freeze frame — uploaded to ComfyUI's
  * input folder, for a bridge clip (cut-bridge.ts) or a freeze frame.
  */
 export async function POST(request: Request) {
@@ -54,14 +55,14 @@ export async function POST(request: Request) {
     return apiError(error instanceof Error ? error.message : 'Invalid ComfyUI URL.', 400);
   }
   try {
-    const filename = await uploadCutBridgeFrame({
+    const uploaded = await uploadCutBridgeFrame({
       url,
       edge,
       baseUrl,
       requestOrigin: new URL(request.url).origin,
       userId: user?.id ?? null,
     });
-    return apiJson({ filename });
+    return apiJson(uploaded);
   } catch (error) {
     return apiError(error instanceof Error ? error.message : 'Could not read that shot.', 502);
   }
