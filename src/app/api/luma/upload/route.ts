@@ -2,31 +2,17 @@ import { arriveEngineUpload } from '@/lib/media/arrival-upload-server';
 import { NextResponse } from 'next/server';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { parseEngineUploadRequest } from '@/lib/engine/upload-parse';
-import { getLumaUpload, storeLumaUpload } from '@/lib/cloud/luma-client';
+import { storeLumaUpload } from '@/lib/cloud/luma-client';
 import { LUMA_API_HOST } from '@/lib/engine/capabilities';
 
 export const runtime = 'nodejs';
 
-export async function GET(request: Request) {
-  const filename = new URL(request.url).searchParams.get('filename')?.trim();
-  if (!filename) {
-    return apiMethodNotAllowed(['POST'], '/api/luma/upload');
-  }
-
-  const file = getLumaUpload(filename);
-  if (!file) {
-    return apiError('Luma reference image expired. Upload it again, then queue.', 404);
-  }
-
-  const body = new Uint8Array(file.bytes.byteLength);
-  body.set(file.bytes);
-  return new NextResponse(body, {
-    status: 200,
-    headers: {
-      'Content-Type': file.mimeType,
-      'Cache-Control': 'private, max-age=1800',
-    },
-  });
+/**
+ * The page's start frame, kept on the server until its job is queued. Luma is sent the picture
+ * itself (luma-client.ts), so nothing here is served back out: no GET.
+ */
+export function GET() {
+  return apiMethodNotAllowed(['POST'], '/api/luma/upload');
 }
 
 export async function POST(request: Request) {

@@ -78,6 +78,8 @@ export default defineConfig({
       // CI, server storage at all — without it a server-rendered run is refused (503) and its
       // test failed every CI run (scene.spec.ts, "a run rendered on the server…", 2026-11-18).
       PROMPT_DATA_DIR: e2eDataDir(),
+      // Luma is never the real one in a test: a stand-in on this port (e2e/helpers/fake-luma.ts).
+      LUMA_API_URL: process.env.LUMA_API_URL ?? 'http://127.0.0.1:47941',
       // The test server's ComfyUI: a stand-in's port, where nothing answers unless a spec starts
       // one (e2e/helpers/fake-comfyui.ts FAKE_COMFY_URL) — never the user's ComfyUI.
       COMFYUI_API_URL: process.env.COMFYUI_API_URL ?? 'http://127.0.0.1:47942',

@@ -117,6 +117,8 @@ type VideoPromptPromptFieldsSectionProps = {
   style: string;
   durationSec: number;
   falDurationPicker: boolean;
+  /** Luma: the lengths its docs give for this kind of clip (luma-protocol.ts) — a note, not a block. */
+  lumaDurations?: { allowed: readonly number[]; note: string } | null;
   onSubjectChange: (value: string) => void;
   onMotionChange: (value: string) => void;
   onCameraChange: (value: string) => void;
@@ -132,6 +134,7 @@ export function VideoPromptPromptFieldsSection({
   style,
   durationSec,
   falDurationPicker,
+  lumaDurations,
   onSubjectChange,
   onMotionChange,
   onCameraChange,
@@ -173,7 +176,29 @@ export function VideoPromptPromptFieldsSection({
         </div>
         <div>
           <FieldLabel htmlFor="video-duration">Duration (seconds)</FieldLabel>
-          {falDurationPicker ? (
+          {lumaDurations ? (
+            <div>
+              <div className="flex flex-wrap gap-1.5" data-testid="luma-duration">
+                {[5, 10].map(seconds => (
+                  <ChipButton
+                    key={seconds}
+                    active={(durationSec >= 8 ? 10 : 5) === seconds}
+                    onClick={() => onDurationSecChange(seconds)}
+                  >
+                    {seconds}s
+                  </ChipButton>
+                ))}
+              </div>
+              {lumaDurations.note ? (
+                <p
+                  className="mt-1 type-caption text-[var(--text-muted)]"
+                  data-testid="luma-duration-note"
+                >
+                  {lumaDurations.note}
+                </p>
+              ) : null}
+            </div>
+          ) : falDurationPicker ? (
             <div className="flex flex-wrap gap-1.5">
               {FAL_VIDEO_DURATION_SECONDS.map(seconds => (
                 <ChipButton

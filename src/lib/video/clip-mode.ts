@@ -80,16 +80,16 @@ export function resolveReplicateVideoModel(input: {
   return input.t2vModel?.trim() || DEFAULT_REPLICATE_T2V_MODEL;
 }
 
-/** Luma Ray 2 T2V/I2V; extend falls back to last-frame I2V in the studio. */
+/**
+ * Luma renders every clip on ray-3.2 (its Agents API takes no other video model): text, a start
+ * frame, or a Luma clip extended. A saved Ray 2 choice is ignored.
+ */
 export function resolveLumaVideoModel(input: {
   clipMode: VideoClipMode;
   i2vModel?: string | null;
   t2vModel?: string | null;
 }): string {
-  if (input.clipMode === 'i2v' || input.clipMode === 'extend') {
-    return input.i2vModel?.trim() || DEFAULT_LUMA_I2V_MODEL;
-  }
-  return input.t2vModel?.trim() || DEFAULT_LUMA_T2V_MODEL;
+  return input.clipMode === 't2v' ? DEFAULT_LUMA_T2V_MODEL : DEFAULT_LUMA_I2V_MODEL;
 }
 
 /** Runway Gen-4.5 T2V/I2V; extend uses Aleph video-to-video. */
@@ -121,9 +121,9 @@ export function falVideoRequiresParentClip(clipMode: VideoClipMode): boolean {
   return clipMode === 'extend';
 }
 
-/** Fal / Grok / Runway native extend send a parent clip URL (no first-frame image). */
+/** Fal / Grok / Runway / Luma native extend send a parent clip URL (no first-frame image). */
 export function cloudNativeExtendEngines(engine: string | undefined | null): boolean {
-  return engine === 'fal' || engine === 'grok' || engine === 'runway';
+  return engine === 'fal' || engine === 'grok' || engine === 'runway' || engine === 'luma';
 }
 
 /** Engines that need a first-frame image when the UI asks for extend/continue. */
@@ -170,6 +170,11 @@ export function resolveVideoContinuePath(input: {
     return 'extend';
   }
   if (engine === 'grok' || engine === 'runway') {
+    return 'extend';
+  }
+  // Luma carries on only a clip it made (by its generation id); any other clip continues from
+  // its last frame.
+  if (engine === 'luma' && /\/api\/luma\/view\b/.test(parentUrl)) {
     return 'extend';
   }
   if (engine === 'gemini') {

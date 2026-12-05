@@ -53,11 +53,33 @@ setup time, and it's easy to miss when it's scattered across a dozen feature bul
   VRAM, Boogu/GGUF, video, etc.) stay on Comfy.
 - **Cloud clip support varies by provider.** Fal, Replicate, Grok, Gemini, Runway,
   and Luma can queue clips (T2V/I2V/extend, provider-dependent); ChatGPT is stills
-  only. Luma is **clips only** (Ray 2 / Ray Flash) — stills queue returns a clear
-  error so you switch engines. Every cloud engine above is listed in Settings →
+  only. Luma is **clips only** (Ray 3.2) — stills queue returns a clear error so you
+  switch engines. Every cloud engine above is listed in Settings →
   Inference engine with model datalists — pick an engine, paste a key (or use the
   server env key), then choose stills / clip models from the suggestions. Check a
   provider's row before assuming clip or extend support.
+- **Luma: built from its docs, not run against the live API.** The Luma adapter uses
+  Luma's new Agents API (`agents.lumalabs.ai`, ray-3.2), written from Luma's published
+  docs and tested only against a stand-in. If you use it, please report any problem, with
+  Luma's error message.
+  - **Key:** Luma's new API needs a key from platform.lumalabs.ai (new keys start
+    `luma-api-`); an older Dream Machine key may not work.
+  - **Start picture:** sent to Luma itself — inline, or through Luma's Files upload when
+    large. Nothing links back into the app, so it works on a local install and with
+    sign-in on.
+  - **Extend** carries on only a clip Luma made; any other clip continues from its last
+    frame.
+  - **Lengths:** Luma's docs give 5 s or 10 s from text, and 5 s from a picture or an
+    extend. The app shows that, but sends whatever length you pick; if Luma refuses, its own
+    error is shown.
+  - **Not offered:** Ray 2 and Ray 2 Flash (the new API doesn't take them), a seed, a
+    negative prompt, or 4K (1080p at most).
+  - **Checking it live:** anyone with a key can run `scripts/luma-live-check.mts`. Put
+    `LUMA_NEW_KEY=` (and optionally `LUMA_OLD_KEY=`) in a file only you can read, then run
+    `node --import tsx scripts/luma-live-check.mts <file>`. With no flag it makes only free
+    checks, since Luma doesn't charge refused requests: does each key work, and does Luma
+    refuse a 10 s clip from a picture? `--render` adds three small real renders
+    (text-to-video, image-to-video, extend: about 90 credits). Keys are never printed.
 - **Cloud identity lock is not the same feature as local identity lock.** Local
   ComfyUI uses IP-Adapter / InstantID / PuLID for face consistency. Cloud engines
   never get Comfy IP-Adapter — they use either a documented multi-ref face
