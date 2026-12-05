@@ -117,7 +117,12 @@ import {
   chaptersFfmetadata,
   chaptersForFile,
   filmCodec,
+  loudnessHeadroomDb,
+  loudnessNeedsLimit,
+  loudnessPassFilter,
   loudnormFilters,
+  LOUDNESS_MAX_PASSES,
+  nextLoudnessPass,
   longFormChunks,
   mergeSrt,
   normalizeFilmRange,
@@ -2323,47 +2328,73 @@ async function finishFilmFile(input: {
 }> {
   const cut = await cutFilmFile(input);
   if (!input.loudness || !input.hasAudio) return cut;
+  const target = input.loudness;
   input.onProgress?.(0.92, 'Setting the loudness…');
-  const measured = parseLoudnormMeasure(
-    (
-      await runCapture(input.ffmpeg, [
-        '-hide_banner',
-        '-nostats',
-        '-i',
-        cut.file,
-        '-vn',
-        '-af',
-        loudnormFilters(input.loudness),
-        '-f',
-        'null',
-        '-',
-      ])
-    ).stderr
-  );
+  const measure = async (file: string) => {
+    const read = parseLoudnormMeasure(
+      (
+        await runCapture(input.ffmpeg, [
+          '-hide_banner',
+          '-nostats',
+          '-i',
+          file,
+          '-vn',
+          '-af',
+          loudnormFilters(target),
+          '-f',
+          'null',
+          '-',
+        ])
+      ).stderr
+    );
+    return read ? { lufs: read.inputI, truePeakDbtp: read.inputTp } : null;
+  };
+  const measured = await measure(cut.file);
   // Silence (nothing to measure): left as it is.
   if (!measured) return cut;
+  // One gain for the whole film, then a true-peak limiter if that gain takes the peaks over the
+  // ceiling; the result measured, and the gain and limit corrected until it lands (within
+  // LOUDNESS_TOLERANCE_LU, the peak at or under the ceiling). loudnorm's linear mode, used
+  // before, lowered the gain instead when the peaks were in the way: the v4.7.0 review film
+  // came out at −15.2 LUFS for −14, its peak −0.6 dBTP for −1 (the AAC encode adds peaks).
   const codec = filmCodec(input.master === true);
-  const out = path.join(/* turbopackIgnore: true */ input.workDir, `loud.${codec.extension}`);
-  await runCapture(input.ffmpeg, [
-    '-y',
-    '-hide_banner',
-    '-loglevel',
-    'error',
-    '-i',
-    cut.file,
-    '-map',
-    '0',
-    '-c:v',
-    'copy',
-    '-af',
-    loudnormFilters(input.loudness, measured),
-    '-ar',
-    '48000',
-    ...codec.audio,
-    ...codec.container,
-    out,
-  ]);
-  return { ...cut, file: out, gainDb: input.loudness.lufs - measured.inputI };
+  let pass = {
+    gainDb: target.lufs - measured.lufs,
+    limitDbtp: target.peakDbtp - loudnessHeadroomDb(input.master === true),
+  };
+  let out = cut.file;
+  for (let k = 0; k < LOUDNESS_MAX_PASSES; k += 1) {
+    out = path.join(/* turbopackIgnore: true */ input.workDir, `loud-${k}.${codec.extension}`);
+    const limit = loudnessNeedsLimit(measured.truePeakDbtp, pass.gainDb, pass.limitDbtp)
+      ? pass.limitDbtp
+      : null;
+    await runCapture(input.ffmpeg, [
+      '-y',
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-i',
+      cut.file,
+      '-map',
+      '0',
+      '-c:v',
+      'copy',
+      '-af',
+      loudnessPassFilter(pass.gainDb, limit),
+      '-ar',
+      '48000',
+      ...codec.audio,
+      ...codec.container,
+      out,
+    ]);
+    const landed = await measure(out);
+    if (!landed) break;
+    const next = nextLoudnessPass({ target, ...pass, measured: landed });
+    if (!next) break;
+    pass = next;
+  }
+  // The gain the film was given (the stems get the same; they are not limited).
+  return { ...cut, file: out, gainDb: pass.gainDb };
 }
 
 /**
