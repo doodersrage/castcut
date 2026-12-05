@@ -7,6 +7,7 @@
  * card — and keeps the film on the Cast.
  */
 
+import { normalizeJoinFrame } from '@/lib/film/join-frame';
 import { speakerKey } from '@/lib/day/script-cast';
 import {
   aliasedCutEdits,
@@ -1485,14 +1486,25 @@ export function useCutRoom() {
           });
           const data = (await response.json().catch(() => ({}))) as {
             filename?: string;
+            frame?: number;
+            fps?: number;
             error?: string;
           };
           if (!response.ok || !data.filename) {
             throw new Error(data.error || 'Could not read that shot for the bridge.');
           }
-          return data.filename;
+          return data;
         };
-        const [start, end] = await Promise.all([frame(from.url, 'last'), frame(to.url, 'first')]);
+        const [startFrame, endFrame] = await Promise.all([
+          frame(from.url, 'last'),
+          frame(to.url, 'first'),
+        ]);
+        const start = startFrame.filename!;
+        const end = endFrame.filename!;
+        // The frame of `from` it starts on (the sharpest of its last), by index: Cut ends `from`
+        // on it (film/join-frame.ts).
+        const fromJoin =
+          from.kind === 'clip' ? normalizeJoinFrame(startFrame.frame, startFrame.fps) : undefined;
         const nodeTypes = await fetchComfyObjectInfoNodeTypesCached().catch(() => null);
         const engine = cutBridgeEngine(nodeTypes, H3_REQUIRED_NODE);
         const promptId = await actions.sendComfyUi(CUT_BRIDGE_PROMPT, undefined, undefined, {
@@ -1534,6 +1546,7 @@ export function useCutRoom() {
                 status: 'rendering',
                 promptId: id,
                 engine,
+                ...(fromJoin ? { fromFrame: fromJoin.frame, fromFps: fromJoin.fps } : {}),
                 ...(edits?.shots?.[to.key]?.transition
                   ? { toWas: edits.shots[to.key]!.transition }
                   : {}),

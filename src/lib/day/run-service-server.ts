@@ -5,6 +5,7 @@
  * a run whose working copy says "running"). The loop is run-loop-server.ts; its state and
  * patches are kept in the server store (sqlite/scene-run-patches.ts); the page applies them.
  */
+import { normalizeJoinFrame } from '@/lib/film/join-frame';
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { fetchComfyObjectInfoPayload } from '@/lib/comfyui/object-info';
 import { serverPictureIo } from '@/lib/media/picture-io-server';
@@ -303,6 +304,7 @@ async function renderOnServer(
           sceneId: plan.parent.id,
           clipUrl: plan.parentClipUrl,
           atSec: frame.atSec,
+          ...(normalizeJoinFrame(frame.frame, frame.fps) ?? {}),
         };
       },
       hearClip: async (kept, line) => {

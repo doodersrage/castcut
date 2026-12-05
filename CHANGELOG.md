@@ -9,6 +9,24 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.7.2] - 2026-12-05
+
+- e2e: Continue scene asks for the sharpest last frame (with its index)
+- Joins on a frame: cut by its index, shown once, picture and sound in step
+
+## [v4.7.1] - 2026-12-05
+
+- Film: every hold in whole frames, so picture, sound and subtitles share one plan
+- Film loudness: on target within 0.5 LU, the true peak under the ceiling
+- Film: a picture laid over a shot keeps the shot's last frame; every kind of shot tested
+- Film: a moving still keeps its last frame, so a long film's joins hold none
+- CI: mask the e2e run's throwaway login and token in the logs
+- CI: give the e2e steps NODE_OPTIONS directly (GitHub refuses it through GITHUB_ENV)
+- CI: log every e2e connection to the test server, on both sides (#75)
+- e2e: sign-in paths use fresh ids per attempt and give a run longer to start
+- Repo: one more real Cast name replaced in tests, comments, the demo seed and CHANGELOG
+- Sign-in: the main paths tested with sign-in on (and with PROMPT_API_TOKEN); kept media read as the user where it was missed
+
 ## [v4.7.0] - 2026-12-04
 
 - Film colour: one standard, Rec. 709 limited and tagged, whatever the shots

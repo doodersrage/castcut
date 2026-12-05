@@ -86,7 +86,7 @@ describe('ffmpeg cut graph', () => {
       speech: [false, true],
       trimStarts: [null, 1.5],
     });
-    assert.match(filter, /\[1:v\]trim=start=1\.500:end=4\.000,setpts=PTS-STARTPTS,format=gbrp16le,scale=/);
+    assert.match(filter, /\[1:v\]trim=start=1\.500000:end=4\.000,setpts=PTS-STARTPTS,format=gbrp16le,scale=/);
     assert.match(filter, /\[1:a\][^;]*atrim=1\.5:4,asetpts=PTS-STARTPTS,(?:afade=[^,;]*,)*adelay=3000/);
     // An untrimmed clip keeps its whole length.
     const { filter: whole } = buildFilterComplex({

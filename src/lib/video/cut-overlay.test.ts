@@ -51,7 +51,7 @@ describe('cutaway', () => {
     });
     // The picture read as RGB (film-colour.ts), then fitted full frame.
     assert.match(graph.filter, /\[1:v\]format=gbrp,scale=640:360:force_original_aspect_ratio=increase,crop=640:360/);
-    assert.match(graph.filter, /overlay=0:0:shortest=1:format=gbrp:enable='between\(t,1,3\)'/);
+    assert.match(graph.filter, /overlay=0:0:shortest=1:repeatlast=0:format=gbrp:enable='between\(t,1,3\)'/);
   });
 
   it('a shot edit carries the cutaway to the film', () => {
