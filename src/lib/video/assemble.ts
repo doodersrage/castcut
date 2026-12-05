@@ -12,6 +12,7 @@ import type { FilmOutputProbe } from './output-probe';
 import type { CutSoundOptions } from '@/lib/video/cut-sound';
 import { downloadFilmBlob } from './blob-download';
 import { addComfyGalleryEntry, loadComfyGallery } from '../gallery/comfyui-gallery';
+import { markServerNoticeSaid } from '../app/server-notices-client';
 import { filmKeptGalleryEntry, type FilmKeepRequest, type FilmKept } from './film-keep';
 import { loadComfyUiSettings } from '../comfyui/settings';
 import {
@@ -553,9 +554,12 @@ async function assembleFilmBlobOnServer(
         label: job.label || 'Encoding on server…',
       });
       if (job.status === 'error') {
+        markServerNoticeSaid(`film:${jobId}`);
         throw new Error(job.error || 'Server film encode failed.');
       }
       if (job.status === 'completed') {
+        // Shown here: the server's "Your film is ready" isn't said again on this device.
+        markServerNoticeSaid(`film:${jobId}`);
         // The film, fetched again if it fails on the way (it is kept on the server either way).
         let blob: Blob | null = null;
         for (let attempt = 1; !blob; attempt += 1) {

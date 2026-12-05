@@ -278,6 +278,7 @@ Jump to: [Prompt generation](#prompt-generation) · [Scene tools](#scene-tools) 
 
 - **Completion notifications** — optional browser notifications when ComfyUI jobs finish (Settings → ComfyUI): each render, and the long jobs — a clip tool (Restyle, Remove, Finish…) or Make it 30 s — done or failed
 - **Notification center** — in-app alerts bell in sidebar when jobs complete
+- **"Done" from the server** — when a clip job, Make longer, a Cut film or a render in Cut's queue ends, the server says so; every open page shows it in the notification center (and on the desktop when the tab is hidden), and one that ended with no page open is said the next time Castcut is open. Each is said once per device
 - **Webhooks** — POST queue, prompt, and session events to an external URL via server proxy (`comfyui.job.*`, `prompt.generated`, `prompt.history.saved`, `session.recipe.saved`, scheduled batch)
 - **Webhook event log** — Settings shows recent webhook deliveries with retry
 - **Webhook log UI** — event filter and payload preview on Settings

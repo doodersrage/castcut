@@ -54,7 +54,7 @@ export async function POST(request: Request) {
         userId: user?.id ?? null,
         job: context,
       }),
-    { describeError: describeClipJobError }
+    { describeError: describeClipJobError, owner: user?.id ?? null }
   );
   return job
     ? apiJson({ job })

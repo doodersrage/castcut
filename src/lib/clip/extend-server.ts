@@ -106,6 +106,7 @@ import { pickRelightCheckpoint } from '../edit/relight-server';
 import { countDuoStillInComfy } from '../checks/duo-still-check-server';
 import { CLIP_FINISH_MODELS } from './finish';
 import { journalServerJob, readJournaledServerJob } from '../sqlite/server-jobs';
+import { addServerNotice } from '../sqlite/server-notices';
 
 const jobs = new Map<string, ClipExtendJob>();
 const MAX_JOBS = 20;
@@ -1473,7 +1474,20 @@ export function startClipExtendJob(input: ClipExtendInput): ClipExtendJob {
         error: error instanceof Error ? error.message : 'The extension failed.',
       })
     )
-    .finally(() => journalServerJob('extend', job));
+    .finally(() => {
+      journalServerJob('extend', job);
+      addServerNotice({
+        key: `extend:${job.id}`,
+        owner: input.userId,
+        ...(job.status === 'completed'
+          ? { title: 'Your longer clip is ready', tone: 'success' as const }
+          : {
+              title: 'Making the clip longer didn’t finish',
+              ...(job.error ? { body: job.error } : {}),
+              tone: 'danger' as const,
+            }),
+      });
+    });
   return { ...job };
 }
 

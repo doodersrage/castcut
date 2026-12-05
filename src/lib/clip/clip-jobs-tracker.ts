@@ -22,6 +22,7 @@ import {
 import { readBrowserValue, writeBrowserValue } from '../storage/browser-storage';
 import { pushSystemTrayMessage } from '../app/system-tray-messages';
 import { pushNotification } from '../app/notification-center';
+import { markServerNoticeSaid } from '../app/server-notices-client';
 import { settingsComfyUiSectionHref } from '../settings/comfyui-nav';
 
 /** How the result is kept in the Gallery: a clip (the default), or a still (Upscale). */
@@ -158,6 +159,7 @@ function failureText(entry: TrackedClipJob, error: string): string {
 }
 
 function announceFailure(entry: TrackedClipJob): void {
+  markServerNoticeSaid(`clip:${entry.jobId}`);
   void import('../app/desktop-notify').then(({ notifyDesktop }) =>
     notifyDesktop({ title: `${CLIP_JOB_LABEL[entry.tool]} failed`, body: entry.label })
   );
@@ -238,6 +240,7 @@ function drive(jobId: string): Promise<KeptClip> {
           ? await deps.keepStill({ ...entry.keep, url: job.url })
           : await deps.keep({ ...entry.keep, url: job.url });
       const done = update(jobId, { state: 'kept', job, kept });
+      markServerNoticeSaid(`clip:${jobId}`);
       deps.notify({
         kind: 'job',
         title: `${CLIP_JOB_LABEL[entry.tool]} is done`,

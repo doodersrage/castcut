@@ -8,9 +8,10 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import type { ClipJob, ClipJobTool } from './clip-jobs';
+import { CLIP_JOB_LABEL, type ClipJob, type ClipJobTool } from './clip-jobs';
 import { friendlyError } from '../server/friendly-error';
 import { journalServerJob, readJournaledServerJob } from '../sqlite/server-jobs';
+import { addServerNotice } from '../sqlite/server-notices';
 
 export type ClipJobContext = {
   signal: AbortSignal;
@@ -71,7 +72,11 @@ export function clipJobEta(stepSecs: number[], done: number, total: number): num
 export function startClipJob(
   tool: ClipJobTool,
   work: (context: ClipJobContext) => Promise<string | { url: string; note?: string }>,
-  options: { describeError?: (error: unknown) => Pick<ClipJob, 'error' | 'missing'> } = {}
+  options: {
+    describeError?: (error: unknown) => Pick<ClipJob, 'error' | 'missing'>;
+    /** Whose job it is (the signed-in user): its notice is theirs. */
+    owner?: string | null;
+  } = {}
 ): ClipJob | null {
   if (runningClipJob()) return null;
   const controller = new AbortController();
@@ -122,6 +127,14 @@ export function startClipJob(
         etaSec: undefined,
       });
       record(job);
+      addServerNotice({
+        key: `clip:${job.id}`,
+        owner: options.owner,
+        title: `${CLIP_JOB_LABEL[tool]} is done`,
+        ...(note ? { body: note } : {}),
+        href: '/gallery',
+        tone: 'success',
+      });
     })
     .catch(error => {
       if (job.status !== 'running') return;
@@ -136,6 +149,13 @@ export function startClipJob(
       };
       Object.assign(job, { status: 'error', note: 'Failed', etaSec: undefined, ...described });
       record(job);
+      addServerNotice({
+        key: `clip:${job.id}`,
+        owner: options.owner,
+        title: `${CLIP_JOB_LABEL[tool]} didn’t finish`,
+        ...(job.error ? { body: job.error } : {}),
+        tone: 'danger',
+      });
     });
   return snapshot(entry);
 }

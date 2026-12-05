@@ -99,6 +99,8 @@ export const RAW_LOCALSTORAGE_KEYS = new Set([
   'castcut.poseOutcomes.device',
   'comfy-prompt-sync-status-v1',
   'wardrobe-kit-recent-ids',
+  'castcut-server-notice-seq-v1',
+  'castcut-server-notice-said-v1',
 ]);
 
 /** Families of raw localStorage keys (one key per run). */

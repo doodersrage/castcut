@@ -264,6 +264,18 @@ export const STUDIO_DB_MIGRATIONS: ReadonlyArray<(db: DatabaseSync) => void> = [
       PRIMARY KEY (kind, id)
     );
     CREATE INDEX IF NOT EXISTS server_jobs_age ON server_jobs (updated_at);`),
+  // 8 (2026-12-05, stage 1 jobs): what the server has to say when a long job ends — a clip
+  // finished, a film kept, a render ready — for every page to say it, also after the page that
+  // started it was closed (sqlite/server-notices.ts). Only added: nothing moves.
+  db =>
+    db.exec(`CREATE TABLE IF NOT EXISTS server_notices (
+      seq INTEGER PRIMARY KEY AUTOINCREMENT,
+      key TEXT NOT NULL UNIQUE,
+      owner TEXT NOT NULL,
+      at INTEGER NOT NULL,
+      json TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS server_notices_owner ON server_notices (owner, seq);`),
 ];
 export const STUDIO_DB_VERSION = STUDIO_DB_MIGRATIONS.length;
 

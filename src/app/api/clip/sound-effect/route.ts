@@ -41,7 +41,7 @@ export async function POST(request: Request) {
           typeof body.comfyUrl === 'string' ? body.comfyUrl.trim().slice(0, 300) : undefined,
         job: context,
       }),
-    { describeError: describeClipJobError }
+    { describeError: describeClipJobError, owner: user?.id ?? null }
   );
   return job
     ? apiJson({ job })
