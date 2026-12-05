@@ -138,7 +138,7 @@ async function fetchNamedEngineViewBytes(
  * Load shot bytes for film assemble. Prefer in-process gallery/Comfy reads so
  * auth cookies are never required on a loopback self-fetch.
  */
-export async function fetchFilmShotBytes(input: {
+async function fetchShotBytesAsStored(input: {
   url: string;
   entryId?: string;
   userId?: string | null;
@@ -261,4 +261,18 @@ export async function fetchFilmShotBytes(input: {
     buffer,
     contentType: response.headers.get('content-type') ?? undefined,
   };
+}
+
+/**
+ * A shot's bytes (above), a still stored sideways with an orientation tag turned upright first
+ * (arrival-server.ts uprightStill): every server step reading a picture by its address sees it
+ * as it is meant to be seen.
+ */
+export async function fetchFilmShotBytes(
+  input: Parameters<typeof fetchShotBytesAsStored>[0]
+): Promise<FilmShotFetchResult> {
+  const fetched = await fetchShotBytesAsStored(input);
+  const { uprightStill } = await import('../media/arrival-server');
+  const buffer = await uprightStill(fetched.buffer).catch(() => fetched.buffer);
+  return buffer === fetched.buffer ? fetched : { ...fetched, buffer };
 }

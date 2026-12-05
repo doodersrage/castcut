@@ -1,5 +1,6 @@
 'use client';
 
+import PictureArrivalNote from '@/components/media/PictureArrivalNote';
 import { storyboardHtml } from '@/lib/print/print-sheets';
 import { openPrintSheet } from '@/lib/print/print-sheets-client';
 import { useState } from 'react';
@@ -251,6 +252,10 @@ export default function LocationsSection({
                       src={`/api/comfyui/view?${new URLSearchParams({ filename: location.photo, type: 'input' }).toString()}`}
                       alt={`${location.name}, as it looks`}
                       className="aspect-[4/3] w-32 rounded-[var(--radius-sm)] object-cover"
+                    />
+                    <PictureArrivalNote
+                      url={`/api/comfyui/view?${new URLSearchParams({ filename: location.photo, type: 'input' }).toString()}`}
+                      testId="location-photo-arrival"
                     />
                     <button
                       type="button"

@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { contentAddressedInputName } from './comfy-input-name';
 import { keepComfyInputCopy } from './input-store-server';
+import { arrivePicture, pictureKey, type ArrivalReport } from '../media/arrival-server';
+import { recordArrival } from '../media/arrival-record-server';
 
 /**
  * One way into ComfyUI's input folder for server code: the file is named by its content
@@ -11,7 +13,8 @@ import { keepComfyInputCopy } from './input-store-server';
  * remembered per ComfyUI URL so a Day of stills does not HEAD the same pose map every slot.
  */
 
-export type ComfyInputUploadKind = 'image' | 'mask';
+/** `arrived`: a picture already made ready (arrival-server.ts), sent as it is. */
+export type ComfyInputUploadKind = 'image' | 'mask' | 'arrived';
 
 export type ComfyInputOriginalRef = {
   filename: string;
@@ -25,6 +28,8 @@ export type ComfyInputUploadResult = {
   type: string;
   /** True when ComfyUI already had the file and nothing was sent. */
   reused: boolean;
+  /** What arriving did to the picture (arrival-server.ts), when anything. */
+  arrival?: ArrivalReport;
 };
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
@@ -131,6 +136,44 @@ export async function uploadComfyInputContent(input: {
   /** Store folder override (tests). */
   storeRoot?: string;
 }): Promise<ComfyInputUploadResult> {
+  // A picture arrives upright and in sRGB, its original kept beside it (arrival-server.ts);
+  // a mask, audio or video passes through untouched.
+  if (input.kind !== 'mask' && input.kind !== 'arrived') {
+    const arrived = await arrivePicture(input.bytes);
+    if (arrived.changed || arrived.report.unconvertedProfile) {
+      await recordArrival([pictureKey(input.bytes), pictureKey(arrived.bytes)], arrived.report);
+    }
+    if (arrived.changed) {
+      const filename =
+        arrived.mimeType === 'image/jpeg'
+          ? input.filename.replace(/\.[^.]+$/, '.jpg')
+          : input.filename;
+      const result = await uploadComfyInputContent({
+        ...input,
+        bytes: arrived.bytes,
+        filename,
+        mimeType: arrived.mimeType ?? input.mimeType,
+        kind: 'arrived',
+      });
+      // The original, untouched, beside the working copy.
+      if (input.keepCopy) {
+        keepComfyInputCopy(
+          {
+            filename: result.name.replace(/(\.[^.]+)?$/, ext => `.original${ext || ''}`),
+            subfolder: result.subfolder,
+            type: result.type,
+          },
+          input.bytes,
+          input.storeRoot
+        );
+      }
+      return { ...result, arrival: arrived.report };
+    }
+    if (arrived.report.unconvertedProfile) {
+      const result = await uploadComfyInputContent({ ...input, kind: 'arrived' });
+      return { ...result, arrival: arrived.report };
+    }
+  }
   const baseUrl = hostKey(input.baseUrl);
   const fetchImpl = input.fetchImpl ?? fetch;
   const isMask = input.kind === 'mask' && Boolean(input.originalRef?.filename);

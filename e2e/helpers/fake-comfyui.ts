@@ -19,6 +19,8 @@ export type FakeComfyJob = { id: string; prompt: unknown; at: number; text: stri
 export async function startFakeComfyUi(
   options: {
     renderMs?: number;
+    /** Listen here (the test server's own ComfyUI address, FAKE_COMFY_URL); else any free port. */
+    port?: number;
     /**
      * What /object_info answers (its nodes and their model lists); unset: no inventory. Every node
      * type Castcut's graphs name (src/lib's class_type literals) is added, so a graph's node check
@@ -33,6 +35,8 @@ export async function startFakeComfyUi(
   let uploads = 0;
   /** What each /upload/image carried (multipart, as sent): a test can find a picture's bytes in it. */
   const uploaded: Buffer[] = [];
+  /** Each uploaded picture, as ComfyUI received it (the multipart's file part). */
+  const uploadedImages: Array<{ name: string; bytes: Buffer }> = [];
   /**
    * Test controls: `hold` keeps every take running until it is released (a take in flight, for
    * Pause and Cancel; dress plates still finish); `fail` ends each job with that error (an engine that lost the job).
@@ -113,12 +117,16 @@ export async function startFakeComfyUi(
         });
       }
       if (url.pathname === '/view') {
+        // A picture uploaded here comes back as it was received, as ComfyUI does.
+        const kept = uploadedImages.find(image => image.name === url.searchParams.get('filename'));
         res.writeHead(200, { 'content-type': 'image/png' });
-        return res.end(PNG);
+        return res.end(kept?.bytes ?? PNG);
       }
       if (req.method === 'POST' && url.pathname === '/upload/image') {
         uploads += 1;
         uploaded.push(body);
+        const image = multipartFile(body, String(req.headers['content-type'] ?? ''), 'image');
+        if (image) uploadedImages.push(image);
         return json(res, 200, { name: `fake-upload-${uploads}.png`, subfolder: '', type: 'input' });
       }
       if (url.pathname === '/system_stats') {
@@ -139,13 +147,17 @@ export async function startFakeComfyUi(
       return json(res, 404, { error: 'not here' });
     });
   });
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(options.port ?? 0, '127.0.0.1', resolve);
+  });
   const { port } = server.address() as AddressInfo;
   return {
     url: `http://127.0.0.1:${port}`,
     jobs,
     control,
     uploaded,
+    uploadedImages,
     // The app keeps its connections to "ComfyUI" alive: closed first, or close() waits forever.
     close: () =>
       new Promise<void>(resolve => {
@@ -180,3 +192,31 @@ function repoNodeTypes(): Record<string, unknown> {
 export function isStillJob(job: Pick<FakeComfyJob, 'text'>): boolean {
   return /"(?:unet_name|ckpt_name)":"[^"]+"/.test(job.text) && !/outfit try-on/i.test(job.text);
 }
+
+/** The file part named `field` of a multipart body: its filename and bytes. */
+function multipartFile(
+  body: Buffer,
+  contentType: string,
+  field: string
+): { name: string; bytes: Buffer } | null {
+  const boundary = /boundary=(?:"([^"]+)"|([^;]+))/i.exec(contentType);
+  const mark = Buffer.from(`--${(boundary?.[1] ?? boundary?.[2] ?? '').trim()}`);
+  if (mark.length <= 2) return null;
+  let at = body.indexOf(mark);
+  while (at >= 0) {
+    const next = body.indexOf(mark, at + mark.length);
+    if (next < 0) break;
+    const part = body.subarray(at + mark.length + 2, next - 2);
+    const split = part.indexOf('\r\n\r\n');
+    const head = part.subarray(0, split).toString('utf8');
+    if (new RegExp(`name="${field}"`).test(head)) {
+      const name = /filename="([^"]*)"/.exec(head)?.[1] ?? '';
+      return { name, bytes: Buffer.from(part.subarray(split + 4)) };
+    }
+    at = next;
+  }
+  return null;
+}
+
+/** The test server's ComfyUI (playwright.config.ts): nothing answers there unless a spec starts one. */
+export const FAKE_COMFY_URL = process.env.COMFYUI_API_URL?.trim() || 'http://127.0.0.1:47942';

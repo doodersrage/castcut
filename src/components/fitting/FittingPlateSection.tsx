@@ -1,5 +1,6 @@
 'use client';
 
+import PictureArrivalNote from '@/components/media/PictureArrivalNote';
 import { useState } from 'react';
 import UploadButton from '@/components/ui/UploadButton';
 import PlateStanceNudge from '@/components/character/PlateStanceNudge';
@@ -128,6 +129,7 @@ export default function FittingPlateSection({
             alt="Fitting plate"
             className="max-h-64 rounded-[var(--radius-md)] border border-[var(--border-subtle)] object-contain"
           />
+          <PictureArrivalNote url={referencePreviewUrl} testId="fitting-plate-arrival" />
           <PlateStanceNudge characterId={characterId} />
           <div className="flex flex-wrap items-center gap-2">
             <UploadButton

@@ -7,6 +7,7 @@ import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { stripEmptyComfyUiRuntime } from '@/lib/comfyui/config';
 import { uploadComfyInputContent } from '@/lib/comfyui/comfy-input-upload-server';
 import { orientedImageSize } from '@/lib/media/image-size-server';
+import { uprightStill } from '@/lib/media/arrival-server';
 import { readGalleryMediaVariant } from '@/lib/gallery/media-store';
 import { isServerStorageEnabled } from '@/lib/storage/server-storage';
 import { readComfyInputCopy } from '@/lib/comfyui/input-store-server';
@@ -61,7 +62,8 @@ function readKeptPicture(
 }
 
 /** The bytes behind one of the page's picture URLs, read without the page. */
-export async function loadPictureOnServer(
+/** The bytes as stored (no turn): for looking a picture up by its bytes. */
+export async function loadPictureAsStored(
   url: string,
   options: PictureOptions = {}
 ): Promise<Blob | null> {
@@ -114,6 +116,21 @@ export async function loadPictureOnServer(
     if (copy) return new Blob([new Uint8Array(copy)], { type: 'image/png' });
   }
   return null;
+}
+
+/**
+ * The bytes behind one of the page's picture URLs, read without the page — a still stored
+ * sideways with an orientation tag turned upright (arrival-server.ts uprightStill).
+ */
+export async function loadPictureOnServer(
+  url: string,
+  options: PictureOptions = {}
+): Promise<Blob | null> {
+  const blob = await loadPictureAsStored(url, options);
+  if (!blob) return null;
+  const bytes = Buffer.from(await blob.arrayBuffer());
+  const upright = await uprightStill(bytes).catch(() => bytes);
+  return upright === bytes ? blob : new Blob([new Uint8Array(upright)], { type: blob.type });
 }
 
 /**

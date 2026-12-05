@@ -1,4 +1,5 @@
 import 'server-only';
+import { arriveEngineUpload } from '@/lib/media/arrival-upload-server';
 
 import { NextResponse } from 'next/server';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
@@ -309,13 +310,23 @@ export function llmImageUploadHandlers(engineId: LlmImageEngineId) {
     async POST(request: Request) {
       try {
         const incoming = await parseEngineUploadRequest(request);
-        const buffer = Buffer.from(await incoming.file.arrayBuffer());
+        // The picture made ready for the engine (upright, sRGB, personal metadata removed).
+        const ready = await arriveEngineUpload(
+          {
+            bytes: Buffer.from(await incoming.file.arrayBuffer()),
+            mimeType: incoming.file.type || 'image/png',
+            filename: incoming.file.name,
+          },
+          { forCloud: true }
+        );
+        const buffer = ready.bytes;
         const stored = storeLlmEngineUpload(engineId, {
           bytes: buffer,
-          mimeType: incoming.file.type || 'image/png',
+          mimeType: ready.mimeType || 'image/png',
         });
         return apiJson({
           name: stored.name,
+          ...(ready.arrival ? { arrival: ready.arrival } : {}),
           subfolder: stored.subfolder,
           type: stored.type,
           engineUrl: option.host,

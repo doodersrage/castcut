@@ -55,7 +55,25 @@ opens them on one page: a consistency reference, and a check that the face holds
     A tattoo or pair of glasses in words alone rarely shows. Put it on the plate
     (**Edit plate**) and it carries into every still.
 
-## Voice
+## Photos you upload
+
+A photo you upload — a plate, a room, clothing, a picture in Gallery or a Cast file — reaches the
+engines **upright and in sRGB**, the way your photo viewer shows it:
+
+- A phone stores a portrait photo sideways with a tag saying which way is up. The engines get it
+  turned upright.
+- A photo with a wide colour profile (an iPhone's **Display P3**, **Adobe RGB**) is converted to
+  sRGB from that profile. Engines read every picture's numbers as sRGB, so without this its
+  colours came out duller.
+- A cloud engine also never gets the photo's location or other personal details (EXIF, XMP).
+- Your **original is kept as it was**, beside the copy the engines get.
+- A photo with no profile and nothing to turn reaches the engines byte for byte as it was.
+
+A plate that was corrected says so under it: *Colour corrected from its Display P3 profile on 4
+Dec 2026; new stills may look slightly more saturated than earlier takes.* That date helps when
+earlier and later stills of the same plate don't quite match in a film. A profile that can't be
+converted is never guessed at: the photo is used exactly as stored, and the note says so.
+
 
 1. **Audition voices** — four short clips of her saying hello in different voices.
 2. Keep one, or **Use my own recording** (about 5 s of one person talking).
