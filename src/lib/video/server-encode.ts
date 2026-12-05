@@ -621,6 +621,43 @@ export { filmSpeechStarts } from './cut-timeline';
  * hold or (with `stillMotion`) slowly zoom; shots optionally get a fading caption; a `title`
  * shot renders centered title + subtitle on black. Shots join with xfade or concat.
  */
+/**
+ * zoompan's frames carry no duration, so the fps filter after it drops its last one at the end
+ * of the stream: a moving still came out a frame short (71 frames for a 3 s hold). Each one
+ * pulled every later picture a frame ahead of its sound, and a long film's piece ended up to a
+ * second before its sound, held on its last frame at the join (the v4.7.0 review, 2026-12-05).
+ * zoompan makes one frame more; fps drops that one, and trim cuts to the hold.
+ */
+export const ZOOMPAN_SPARE_FRAMES = 1;
+
+/**
+ * A hold in whole film frames, to the nearest (2026-12-05: a hold like a read line's 2.4 s is
+ * 57.6 frames; the picture made 58 or 57 by the path it took while the sound and subtitles were
+ * laid at 2.4 s, so the picture wandered up to a frame a shot against them). Every hold is
+ * rounded once, before anything is laid out; the picture then keeps exactly that many frames.
+ */
+export function wholeFrameHoldSec(holdSec: number): number {
+  if (!(holdSec > 0)) return holdSec;
+  return Math.max(1, Math.round(holdSec * FILM_FPS)) / FILM_FPS;
+}
+
+/**
+ * Where to cut a shot's picture so it keeps exactly its hold's frames: at its end, written down
+ * rounded down (34 frames end at 1.41666…s; "1.416667" would keep a 35th, cutting earlier would
+ * shorten the last frame and the fps after it drop it).
+ */
+function frameCutSec(holdSec: number): string {
+  const frames = Math.max(1, Math.round(holdSec * STILL_MOTION_FPS));
+  return (Math.floor((frames / STILL_MOTION_FPS) * 1e6) / 1e6).toFixed(6);
+}
+
+/**
+ * A looped picture over a shot (a cutaway, a corner picture, the logo) ends with the shot
+ * (shortest=1). Alone, shortest=1 left the shot's last frame without a duration, and the fps after
+ * it dropped that frame, as with zoompan; repeatlast=0 keeps it.
+ */
+const OVERLAY_TO_SHOT_END = 'shortest=1:repeatlast=0';
+
 export function buildFilterComplex(input: {
   shotCount: number;
   kinds: FilmGraphShotKind[];
@@ -787,7 +824,7 @@ export function buildFilterComplex(input: {
       chain = [
         `[${i}:v]format=${FILM_WORK_FORMAT},setsar=1`,
         ...draws,
-        `fps=${STILL_MOTION_FPS},trim=duration=${hold},setpts=PTS-STARTPTS`,
+        `fps=${STILL_MOTION_FPS},trim=duration=${frameCutSec(hold)},setpts=PTS-STARTPTS`,
       ].join(',');
     } else if (kind === 'title') {
       const titleSize = Math.round(Math.min(width, height) * 0.075);
@@ -810,7 +847,7 @@ export function buildFilterComplex(input: {
         `fade=t=in:st=0:d=0.5,fade=t=out:st=${Math.max(0.5, hold - 0.5).toFixed(2)}:d=0.5`,
         `format=${FILM_WORK_FORMAT}`,
         // xfade needs a constant frame rate on every input.
-        `fps=${STILL_MOTION_FPS},trim=duration=${hold},setpts=PTS-STARTPTS`,
+        `fps=${STILL_MOTION_FPS},trim=duration=${frameCutSec(hold)},setpts=PTS-STARTPTS`,
       ].join(',');
     } else if (kind === 'still' && input.stillMoves?.[i]) {
       // A hand-set move: from one framing to another, eased, within a 2× render.
@@ -821,11 +858,12 @@ export function buildFilterComplex(input: {
         frames,
         input.stillMoves[i]!.box
       );
-      // zoompan works in 8-bit RGB — a still's own depth.
+      // zoompan works in 8-bit RGB — a still's own depth. One frame more than the hold
+      // (ZOOMPAN_SPARE_FRAMES); trim cuts it back.
       chain =
         `[${i}:v]${toWorkFilter(colourOf(i), FILM_STILL_MOVE_FORMAT)},${framedAs(scalePad, FILM_STILL_MOVE_FORMAT)},scale=${width * 2}:${height * 2},` +
-        `zoompan=z=${q(move.z)}:x=${q(move.x)}:y=${q(move.y)}:d=${frames}:s=${width}x${height}:fps=${STILL_MOTION_FPS},` +
-        `setsar=1,format=${FILM_WORK_FORMAT},fps=${STILL_MOTION_FPS},trim=duration=${hold},setpts=PTS-STARTPTS`;
+        `zoompan=z=${q(move.z)}:x=${q(move.x)}:y=${q(move.y)}:d=${frames + ZOOMPAN_SPARE_FRAMES}:s=${width}x${height}:fps=${STILL_MOTION_FPS},` +
+        `setsar=1,format=${FILM_WORK_FORMAT},fps=${STILL_MOTION_FPS},trim=duration=${frameCutSec(hold)},setpts=PTS-STARTPTS`;
     } else if (
       kind === 'still' &&
       input.stillMotion &&
@@ -839,10 +877,10 @@ export function buildFilterComplex(input: {
         input.stillMotions?.[i] === 'in' ? 0 : input.stillMotions?.[i] === 'out' ? 1 : i;
       chain =
         `[${i}:v]${toWorkFilter(colourOf(i), FILM_STILL_MOVE_FORMAT)},${framedAs(scalePad, FILM_STILL_MOVE_FORMAT)},scale=${width * 2}:${height * 2},` +
-        `zoompan=z=${q(stillMotionZoomExpr(curve, frames))}:x=${q('iw/2-(iw/zoom/2)')}:y=${q('ih/2-(ih/zoom/2)')}:d=${frames}:s=${width}x${height}:fps=${STILL_MOTION_FPS},` +
-        `setsar=1,format=${FILM_WORK_FORMAT},fps=${STILL_MOTION_FPS},trim=duration=${hold},setpts=PTS-STARTPTS`;
+        `zoompan=z=${q(stillMotionZoomExpr(curve, frames))}:x=${q('iw/2-(iw/zoom/2)')}:y=${q('ih/2-(ih/zoom/2)')}:d=${frames + ZOOMPAN_SPARE_FRAMES}:s=${width}x${height}:fps=${STILL_MOTION_FPS},` +
+        `setsar=1,format=${FILM_WORK_FORMAT},fps=${STILL_MOTION_FPS},trim=duration=${frameCutSec(hold)},setpts=PTS-STARTPTS`;
     } else if (kind === 'still') {
-      chain = `[${i}:v]${toWorkFilter(colourOf(i))},${scalePad},trim=duration=${hold},setpts=PTS-STARTPTS`;
+      chain = `[${i}:v]${toWorkFilter(colourOf(i))},${scalePad},trim=duration=${frameCutSec(hold)},setpts=PTS-STARTPTS`;
     } else if (input.trimStarts?.[i] != null && hold > 0) {
       // A trimmed clip (Cut shot list): only its in → out piece — at its speed, maybe backwards.
       const start = input.trimStarts[i]!;
@@ -855,14 +893,14 @@ export function buildFilterComplex(input: {
             // Slow motion: frames made in between (motion-compensated), not each one held.
             (speed < 1 ? `,minterpolate=fps=${STILL_MOTION_FPS}:mi_mode=mci:mc_mode=aobmc` : '');
       // Slow motion is made in the clip's own coding (minterpolate takes 8-bit YUV), then read.
-      chain = `[${i}:v]trim=start=${start.toFixed(3)}:end=${(start + hold * speed).toFixed(3)},setpts=PTS-STARTPTS${reverse}${paced},${toWorkFilter(colourOf(i))},${scalePad}`;
+      chain = `[${i}:v]trim=start=${start.toFixed(3)}:end=${(start + hold * speed).toFixed(3)},setpts=PTS-STARTPTS${reverse}${paced},${toWorkFilter(colourOf(i))},${scalePad},tpad=stop_mode=clone:stop_duration=1,trim=duration=${frameCutSec(hold)},setpts=PTS-STARTPTS`;
     } else if (kind === 'clip' && hold > 0) {
       // Exactly its hold, as its sound and the timeline count it (its last frame held if the
       // picture runs short). Uncut, a clip played its whole video stream — H3's runs a little
       // longer than its sound — and joined by hard cuts each one pushed the picture later: the
       // flagship's straight-cut film drifted seconds out of sync (2026-11-17). Crossfades hid it
       // (each xfade cuts the shot before at its planned point).
-      chain = `[${i}:v]${toWorkFilter(colourOf(i))},${scalePad},tpad=stop_mode=clone:stop_duration=${hold.toFixed(3)},trim=duration=${hold.toFixed(3)},setpts=PTS-STARTPTS`;
+      chain = `[${i}:v]${toWorkFilter(colourOf(i))},${scalePad},tpad=stop_mode=clone:stop_duration=${hold.toFixed(3)},trim=duration=${frameCutSec(hold)},setpts=PTS-STARTPTS`;
     } else {
       chain = `[${i}:v]${toWorkFilter(colourOf(i))},${scalePad},setpts=PTS-STARTPTS`;
     }
@@ -931,7 +969,7 @@ export function buildFilterComplex(input: {
         `[${pip.input}:v]${timing}${toWorkFilter(pip.colour ?? rgb, FILM_STILL_MOVE_FORMAT)},scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},setsar=1[${label}p]`
       );
       parts.push(
-        `[${label}b]format=${FILM_STILL_MOVE_FORMAT}[${label}m];[${label}m][${label}p]overlay=0:0:${pip.clip ? 'eof_action=pass' : 'shortest=1'}:format=gbrp:enable=${q(`between(t,${fromSec},${toSec})`)},format=${FILM_WORK_FORMAT},fps=${STILL_MOTION_FPS}[${label}]`
+        `[${label}b]format=${FILM_STILL_MOVE_FORMAT}[${label}m];[${label}m][${label}p]overlay=0:0:${pip.clip ? 'eof_action=pass' : OVERLAY_TO_SHOT_END}:format=gbrp:enable=${q(`between(t,${fromSec},${toSec})`)},format=${FILM_WORK_FORMAT},fps=${STILL_MOTION_FPS}[${label}]`
       );
     } else if (pip) {
       // Picture-in-picture: a framed picture in a corner, for the whole shot.
@@ -941,7 +979,7 @@ export function buildFilterComplex(input: {
         `[${pip.input}:v]${toWorkFilter(pip.colour ?? rgb, FILM_STILL_MOVE_FORMAT)},scale=${pipWidth - 6}:-2,pad=iw+6:ih+6:3:3:white,setsar=1[${label}p]`
       );
       parts.push(
-        `[${label}b]format=${FILM_STILL_MOVE_FORMAT}[${label}m];[${label}m][${label}p]overlay=${overlayFfmpegXY(pip.corner, Math.round(Math.min(width, height) * OVERLAY_MARGIN))}:shortest=1:format=gbrp,format=${FILM_WORK_FORMAT},fps=${STILL_MOTION_FPS}[${label}]`
+        `[${label}b]format=${FILM_STILL_MOVE_FORMAT}[${label}m];[${label}m][${label}p]overlay=${overlayFfmpegXY(pip.corner, Math.round(Math.min(width, height) * OVERLAY_MARGIN))}:${OVERLAY_TO_SHOT_END}:format=gbrp,format=${FILM_WORK_FORMAT},fps=${STILL_MOTION_FPS}[${label}]`
       );
     } else {
       parts.push(`${chain},fps=${STILL_MOTION_FPS}[${label}]`);
@@ -1204,7 +1242,7 @@ export function buildFilterComplex(input: {
       `[${input.logo.input}:v]scale=${logoWidth}:-2,format=rgba,colorchannelmixer=aa=0.85,${overlayToRec709Filter(input.master === true)}[logo]`
     );
     parts.push(
-      `[${videoLabel}][logo]overlay=${overlayFfmpegXY(input.logo.corner, Math.round(Math.min(width, height) * OVERLAY_MARGIN))}:shortest=1:format=${overlayFormatFor(input.master === true)}[vlogo]`
+      `[${videoLabel}][logo]overlay=${overlayFfmpegXY(input.logo.corner, Math.round(Math.min(width, height) * OVERLAY_MARGIN))}:${OVERLAY_TO_SHOT_END}:format=${overlayFormatFor(input.master === true)}[vlogo]`
     );
     videoLabel = 'vlogo';
   }
@@ -1401,7 +1439,8 @@ export async function encodeFilmPlaylistServer(
       chainOuts: shots.map(shot => shot.chainOut),
       fps: FILM_FPS,
     });
-    holdSecs.splice(0, holdSecs.length, ...joinPlan.holdSecs);
+    // Whole frames, once (wholeFrameHoldSec): the picture, its sound and subtitles, one plan.
+    holdSecs.splice(0, holdSecs.length, ...joinPlan.holdSecs.map(wholeFrameHoldSec));
     if (options.colourStatsOnly) {
       options.onProgress?.(0.9, 'Reading the shots’ colour…');
       const colourStats = await measureShotColours(ffmpeg, localFiles, kinds, trimStarts, holdSecs);
@@ -1737,7 +1776,7 @@ export async function encodeFilmPlaylistServer(
       graphSpeech.push(false);
       graphTrims.push(null);
       graphKinds.push('title');
-      graphHolds.push(TITLE_CARD_SEC);
+      graphHolds.push(wholeFrameHoldSec(TITLE_CARD_SEC));
       graphText.push({
         titleFile: titleText,
         subtitleFile: options.titleCard?.subtitle
@@ -1748,7 +1787,8 @@ export async function encodeFilmPlaylistServer(
         '-f',
         'lavfi',
         '-t',
-        String(TITLE_CARD_SEC),
+        // Half a second spare: the picture is cut to its whole frames (frameCutSec).
+        String(wholeFrameHoldSec(TITLE_CARD_SEC) + 0.5),
         '-i',
         `color=c=black:s=${even(width)}x${even(height)}:r=30,format=gbrp`,
       ]);
@@ -1888,7 +1928,7 @@ export async function encodeFilmPlaylistServer(
           '-loop',
           '1',
           '-t',
-          String(holdSecs[i] || DEFAULT_STILL_HOLD_SEC),
+          String((holdSecs[i] || DEFAULT_STILL_HOLD_SEC) + 0.5),
           '-i',
           localFiles[i]!,
         ]);
@@ -1919,7 +1959,7 @@ export async function encodeFilmPlaylistServer(
       graphSpeech.push(false);
       graphTrims.push(null);
       graphKinds.push('title');
-      graphHolds.push(creditsSec);
+      graphHolds.push(wholeFrameHoldSec(creditsSec));
       graphText.push({
         creditsLines: await Promise.all(
           creditLines.map((line, k) =>
@@ -1931,7 +1971,7 @@ export async function encodeFilmPlaylistServer(
         '-f',
         'lavfi',
         '-t',
-        String(creditsSec),
+        String(wholeFrameHoldSec(creditsSec) + 0.5),
         '-i',
         `color=c=black:s=${even(width)}x${even(height)}:r=30,format=gbrp`,
       ]);
