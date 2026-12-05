@@ -226,6 +226,49 @@ describe('film colour: a chart through every path', { skip: !hasFfmpeg && 'no ff
     }
   });
 
+  it('a Display P3 photo (JPEG or PNG) comes out as it looks: its profile applied, not ignored', async () => {
+    // A phone photo: the chart saved with a Display P3 profile, so its stored numbers are P3's.
+    const raw = chartPixels();
+    const asP3 = sharp(raw, { raw: { width: W, height: H, channels: 3 } }).withIccProfile('p3');
+    writeFileSync(file('p3.jpg'), await asP3.clone().jpeg({ quality: 100, chromaSubsampling: '4:4:4' }).toBuffer());
+    writeFileSync(file('p3.png'), await asP3.clone().png().toBuffer());
+    // What a reader that ignores the profile would show: the stored P3 numbers as if sRGB.
+    const stored = await sharp(readFileSync(file('p3.png'))).keepIccProfile().raw().toBuffer();
+    const storedAt = (i: number) => {
+      const x = (i % 6) * 213 + 106;
+      const y = Math.floor(i / 6) * 150 + 75;
+      return [0, 1, 2].map(c => stored[(y * W + x) * 3 + c]!);
+    };
+    for (const [name, mime] of [
+      ['p3.jpg', 'image/jpeg'],
+      ['p3.png', 'image/png'],
+    ] as const) {
+      const film = await encode(`${name}.mp4`, [{ ...still, title: name, url: dataUrl(name, mime) }]);
+      assertRec709(film);
+      const frame = frameAs709(film, 0.5);
+      // What a colour-managed viewer shows for this very file (its profile applied, as sharp /
+      // lcms does): the JPEG's own coding has already moved a patch or two (cyan by 6 in P3), so
+      // the film is held to the file, not to the chart it was made from.
+      const viewed = await sharp(readFileSync(file(name))).toColourspace('srgb').raw().toBuffer();
+      const viewedAt = new Map(
+        PATCHES.map(([, rgb], i) => {
+          const at = (Math.floor(i / 6) * 150 + 75) * W + (i % 6) * 213 + 106;
+          return [rgb.join(','), [0, 1, 2].map(c => viewed[at * 3 + c]!)] as const;
+        })
+      );
+      assertWithin(name, score(frame, rgb => viewedAt.get(rgb.join(',')) ?? rgb), STRAIGHT);
+      // And not the stored numbers: read as sRGB, the saturated patches are well off.
+      let worstIgnored = 0;
+      PATCHES.forEach((_, i) => {
+        const x = (i % 6) * 213 + 106;
+        const y = Math.floor(i / 6) * 150 + 75;
+        const got = [0, 1, 2].map(c => frame[(y * W + x) * 3 + c]!);
+        worstIgnored = Math.max(worstIgnored, ...[0, 1, 2].map(c => Math.abs(got[c]! - storedAt(i)[c]!)));
+      });
+      assert.ok(worstIgnored > 8, `${name}: the film shows the P3 numbers as sRGB (worst ${worstIgnored})`);
+    }
+  });
+
   it('a film mixing them: every shot in the same standard, none squeezed', async () => {
     const mixed = await encode('mixed.mp4', [
       still,
