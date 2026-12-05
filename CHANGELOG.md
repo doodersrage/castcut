@@ -9,6 +9,11 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.7.2] - 2026-12-05
+
+- e2e: Continue scene asks for the sharpest last frame (with its index)
+- Joins on a frame: cut by its index, shown once, picture and sound in step
+
 ## [v4.7.1] - 2026-12-05
 
 - Film: every hold in whole frames, so picture, sound and subtitles share one plan
