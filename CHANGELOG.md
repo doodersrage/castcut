@@ -9,6 +9,14 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.8.0] - 2026-12-05
+
+- Uploads: every picture reaches the engines upright and in sRGB, its original kept
+- Film colour: each input read once; a picture's colour profile applied
+- e2e: the Luma paths in the sign-in specs, against a stand-in Luma
+- Luma: lengths sent as asked (Luma's docs shown, not enforced); the adapter said to be untested live
+- Luma: the Agents API (ray-3.2), the start frame sent as the picture itself
+
 ## [v4.7.2] - 2026-12-05
 
 - e2e: Continue scene asks for the sharpest last frame (with its index)
