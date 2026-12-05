@@ -64,6 +64,10 @@ describe('each kind of shot', { skip: !hasFfmpeg && 'no ffmpeg' }, () => {
     ]);
     const still = dataUrl(stillFile, 'image/png');
     const clip = dataUrl(clipFile, 'video/mp4');
+    // A read line: 2.2 s of a voice-like tone.
+    const lineFile = path.join(root, 'line.wav');
+    run(['-f', 'lavfi', '-i', 'sine=frequency=220:duration=2.2', '-ac', '2', lineFile]);
+    const line = dataUrl(lineFile, 'audio/wav');
     const plain: FilmPlaylistShot = { url: still, title: 'Plain', kind: 'still', holdSec: 1.5, motion: 'none' };
     const fontOk = (await ffmpegHasDrawtext('ffmpeg')) && Boolean(await resolveFilmFontFile());
 
@@ -94,6 +98,20 @@ describe('each kind of shot', { skip: !hasFfmpeg && 'no ffmpeg' }, () => {
         { ...plain, title: 'Cutaway', pipUrl: still, pipKind: 'still', pipFull: true, pipFromSec: 0.5, pipToSec: 1 },
         36,
       ],
+      // Holds that are not whole frames: each comes out at its nearest whole frame, and the
+      // sound and subtitles are laid to the same (1.37 s is kept as 1.4 s, 33.6 frames: 34).
+      ['a still held 1.37 s', { ...plain, title: 'Odd', holdSec: 1.37 }, 34],
+      ['a moving still held 1.37 s', { url: still, title: 'Odd zoom', kind: 'still', holdSec: 1.37 }, 34, { stillMotion: true }],
+      [
+        'a talking still with a read line',
+        {
+          url: still, title: 'Talking', kind: 'still', holdSec: 2.37, motion: 'none',
+          narrationUrl: line, narrationText: 'Where were you?', spoken: 'Where were you?',
+        },
+        58,
+        { subtitles: true },
+      ],
+      ['a clip trimmed off a frame', { url: clip, title: 'Odd trim', kind: 'clip', trimStartSec: 0.31, trimEndSec: 1.18 }, 21],
     ];
     const failures: string[] = [];
     for (const [name, shot, frames, options] of kinds) {
@@ -146,5 +164,49 @@ describe('each kind of shot', { skip: !hasFfmpeg && 'no ffmpeg' }, () => {
       if (creditsGot !== creditsWant) failures.push(`end credits: ${creditsGot} frames, planned ${creditsWant}`);
     }
     assert.deepEqual(failures, []);
+  });
+
+  it('keeps a continuous take’s join frame-exact: the shot before ends on the frame the next starts from', async () => {
+    const { encodeFilmPlaylistServer } = await import('./server-encode');
+    // Two seconds whose every frame is its own grey (frame n: 4n + 20), with sound.
+    const greyFile = path.join(root, 'grey.mp4');
+    run([
+      '-f', 'lavfi', '-i', "nullsrc=size=320x180:rate=24:duration=2,geq=lum='4*N+20':cb=128:cr=128",
+      '-f', 'lavfi', '-i', 'sine=frequency=330:duration=2',
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-qp', '0', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', greyFile,
+    ]);
+    const grey = dataUrl(greyFile, 'video/mp4');
+    const nextFile = path.join(root, 'next.mp4');
+    run([
+      '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=24:duration=2',
+      '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2',
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', '-shortest', nextFile,
+    ]);
+    const next = dataUrl(nextFile, 'video/mp4');
+    // The next shot starts on frame 40 (at 40/24 s): the shot before is cut just after it, as
+    // day/continuous-take.ts chainCutSec does (to the millisecond).
+    const cut = Math.round((40 / 24 + 1 / 24) * 1000) / 1000;
+    const result = await encodeFilmPlaylistServer(
+      [
+        { url: grey, title: 'Before', kind: 'clip', trimEndSec: cut, chainOut: true },
+        { url: next, title: 'After', kind: 'clip', chainIn: true },
+      ],
+      { resolution: '720p', crossfadeSec: 0 }
+    );
+    const film = path.join(root, 'chain.mp4');
+    writeFileSync(film, result.buffer);
+    // Each frame's average grey, decoded the same way from the film and from the clip.
+    const greysOf = (file: string) => [
+      ...execFileSync('ffmpeg', [
+        '-v', 'error', '-i', file, '-fps_mode', 'passthrough', '-vf', 'scale=1:1,format=gray', '-f', 'rawvideo', '-',
+      ]),
+    ];
+    const source = greysOf(greyFile);
+    const shown = greysOf(film);
+    // The shot before plays its frames 0–40 in order, ending on frame 40; frame 41 is the next shot.
+    const off = [20, 39, 40].filter(n => Math.abs(shown[n]! - source[n]!) > 2);
+    assert.deepEqual(off, [], `film frames ${off.join(', ')} are not the clip's (${off.map(n => `${shown[n]} vs ${source[n]}`).join('; ')})`);
+    assert.ok(Math.abs(shown[41]! - source[41]!) > 2, 'the shot before runs past frame 40');
+    assert.equal(frameCount(result.buffer, 'chain-count'), 41 + 48);
   });
 });

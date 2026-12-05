@@ -90,7 +90,23 @@ function measure(bytes: Buffer, name: string) {
   }
   const usual = [...steps].sort((x, y) => x - y)[Math.floor(steps.length / 2)]!;
   const cuts = steps.flatMap((step, k) => (step > Math.max(8, usual * 6) ? [(k + 1) / FILM_FPS] : []));
-  return { frames, soundSec, holds, cuts };
+  // Where sound starts after silence (the clips' tones; the stills are silent): 5 ms windows.
+  const pcm = execFileSync(
+    'ffmpeg',
+    ['-v', 'error', '-i', file, '-vn', '-ac', '1', '-ar', '48000', '-f', 'f32le', '-'],
+    { maxBuffer: 64 * 1024 * 1024 }
+  );
+  const samples = new Float32Array(pcm.buffer.slice(pcm.byteOffset, pcm.byteOffset + pcm.length));
+  const onsets: number[] = [];
+  let quiet = 0;
+  for (let at = 0; at + 240 <= samples.length; at += 240) {
+    let sum = 0;
+    for (let k = at; k < at + 240; k += 1) sum += samples[k]! * samples[k]!;
+    const loud = Math.sqrt(sum / 240) > 0.02;
+    if (loud && quiet >= 20) onsets.push(at / 48_000);
+    quiet = loud ? 0 : quiet + 1;
+  }
+  return { frames, soundSec, holds, cuts, onsets };
 }
 
 describe('a long film’s joins', { skip: !hasFfmpeg && 'no ffmpeg' }, () => {
@@ -109,7 +125,7 @@ describe('a long film’s joins', { skip: !hasFfmpeg && 'no ffmpeg' }, () => {
   });
 
   it('hold no frame: the picture is as long as the sound, from nothing and from the cache', async () => {
-    const { encodeFilmLongFormServer } = await import('./server-encode');
+    const { encodeFilmLongFormServer, wholeFrameHoldSec } = await import('./server-encode');
     const stills = Array.from({ length: 4 }, (_, i) => still(i));
     const clips = Array.from({ length: 2 }, (_, i) => clip(i));
     // 34 shots, two pieces (30 + 4), hard cuts: moving stills, with a talking clip every fifth
@@ -117,7 +133,7 @@ describe('a long film’s joins', { skip: !hasFfmpeg && 'no ffmpeg' }, () => {
     const shots = Array.from({ length: 34 }, (_, i) =>
       i % 5 === 4
         ? { url: clips[i % 2]!, title: `Shot ${i + 1}`, kind: 'clip' as const, spoken: 'Out.' }
-        : { url: stills[i % 4]!, title: `Shot ${i + 1}`, kind: 'still' as const, holdSec: 1.5 }
+        : { url: stills[i % 4]!, title: `Shot ${i + 1}`, kind: 'still' as const, holdSec: 1.37 }
     );
     const options = { resolution: '720p' as const, crossfadeSec: 0, stillMotion: true };
     const render = async (cacheGb: string) => {
@@ -139,9 +155,10 @@ describe('a long film’s joins', { skip: !hasFfmpeg && 'no ffmpeg' }, () => {
       ).trim()
     );
     const planned: number[] = [];
-    shots.reduce((at, shot) => {
+    const plannedSec = shots.reduce((at, shot) => {
       planned.push(at);
-      return at + (shot.kind === 'clip' ? clipSec : 1.5);
+      // A still's 1.37 s is kept as 1.4 s, and laid as its nearest whole frames (34).
+      return at + wholeFrameHoldSec(shot.kind === 'clip' ? clipSec : 1.4);
     }, 0);
     const fresh = await render('0');
     const kept = await render('1');
@@ -152,10 +169,10 @@ describe('a long film’s joins', { skip: !hasFfmpeg && 'no ffmpeg' }, () => {
       ['from nothing', fresh],
       ['from the cache', cached],
     ] as const) {
-      const { frames, soundSec, holds, cuts } = measure(film.bytes, name.replace(/ /g, '-'));
-      // The sound is laid as planned (28 stills of 1.5 s, 6 clips of about a second); the
+      const { frames, soundSec, holds, cuts, onsets } = measure(film.bytes, name.replace(/ /g, '-'));
+      // The sound is laid as planned (28 stills of 34 frames, 6 clips of about a second); the
       // picture must match it to within a frame (the sound's last AAC packet rounds up).
-      assert.ok(soundSec > 47 && soundSec < 48.1, `${name}: the sound runs ${soundSec} s`);
+      assert.ok(Math.abs(soundSec - plannedSec) < 0.05, `${name}: the sound runs ${soundSec} s, planned ${plannedSec}`);
       assert.ok(
         Math.abs(frames - soundSec * FILM_FPS) <= 1,
         `${name}: ${frames} frames of picture (${(frames / FILM_FPS).toFixed(3)} s) for ${soundSec} s of sound`
@@ -167,6 +184,12 @@ describe('a long film’s joins', { skip: !hasFfmpeg && 'no ffmpeg' }, () => {
         .slice(1)
         .filter(start => !cuts.some(cut => Math.abs(cut - start) < 0.5 / FILM_FPS));
       assert.equal(cuts.length, planned.length - 1, `${name}: cuts at ${cuts.join(', ')}`);
+      // …and each clip's sound starts with its picture (within a frame: its 8 ms edge fade).
+      const clipStarts = planned.filter((_, i) => shots[i]!.kind === 'clip');
+      const adrift = clipStarts.filter(
+        start => !onsets.some(onset => Math.abs(onset - start) < 1 / FILM_FPS)
+      );
+      assert.deepEqual(adrift, [], `${name}: no sound starting at ${adrift.join(', ')} s (sound starts at ${onsets.join(', ')})`);
       assert.deepEqual(late, [], `${name}: no cut at the planned ${late.join(', ')} s (cuts at ${cuts.join(', ')})`);
     }
   });
