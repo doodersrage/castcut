@@ -79,6 +79,13 @@ jobs:
           sudo docker cp "$id:/ffprobe" /usr/local/bin/ffprobe
           docker rm "$id"
           ffmpeg -version | head -1
+      # Issue #75 (a test client's GET dropped, read ECONNRESET, about one run in ten): every e2e
+      # step below logs each connection to the test server, on both sides (who closed it, after
+      # how long idle), and a report at the end matches any failed request with its connection.
+      - name: Connection log for the e2e steps
+        run: |
+          echo "E2E_CONNECTION_LOG=$RUNNER_TEMP/connection-log.jsonl" >> "$GITHUB_ENV"
+          echo "NODE_OPTIONS=--import $GITHUB_WORKSPACE/e2e/helpers/connection-log.mjs" >> "$GITHUB_ENV"
       # Gallery reliability specs first for clearer CI signal on exact-replay regressions.
       - run: npm run test:e2e:gallery
         env:
@@ -127,6 +134,16 @@ jobs:
           PROMPT_API_TOKEN: ${{ env.E2E_API_TOKEN }}
           PROMPT_E2E_AUTH: '1'
           NEXT_PUBLIC_PLAYWRIGHT: '1'
+      - name: Connection log report
+        if: always()
+        run: node e2e/helpers/connection-log-report.mjs "$E2E_CONNECTION_LOG"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-connection-log
+          path: ${{ env.E2E_CONNECTION_LOG }}
+          if-no-files-found: ignore
+          retention-days: 14
       # Page snapshots + error context for whichever step failed — CI logs alone only show the assertion.
       - uses: actions/upload-artifact@v4
         if: failure()
