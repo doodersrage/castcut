@@ -5,6 +5,7 @@
  * leave-outs, captions, holds) stay put across sources and visits. Pure.
  */
 
+import { normalizeJoinFrame } from './join-frame';
 import {
   cutGeneratedTitle,
   type CutGeneratedStage,
@@ -76,6 +77,13 @@ export type CutExtra =
       engine?: string;
       /** How `to` came in before the bridge (put back if the bridge is removed). */
       toWas?: string;
+      /**
+       * The frame of `from`'s clip it starts on, by index, and that clip's frame rate (2026-12-05
+       * on; film/join-frame.ts): Cut ends `from` on it. A bridge saved before has none and joins
+       * as it did.
+       */
+      fromFrame?: number;
+      fromFps?: number;
     }
   /**
    * A shot generated from words (cut-generate.ts): a picture in the cut's shape, animated when a
@@ -295,11 +303,13 @@ export function cutExtraShots(
       });
     } else if (extra.kind === 'bridge') {
       if (extra.status === 'ready' && extra.url) {
+        const join = normalizeJoinFrame(extra.fromFrame, extra.fromFps);
         out.push({
           key: extra.key,
           title: 'Bridge',
           url: extra.url,
           kind: 'clip',
+          ...(join ? { bridgeJoin: { from: extra.from, to: extra.to, ...join } } : {}),
         });
       }
     } else if (extra.kind === 'generated') {

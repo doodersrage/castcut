@@ -231,6 +231,14 @@ describe('Make it 30 s', () => {
     assert.equal(front.graph['2']!.inputs!.text, 'She sits down. locked camera');
   });
 
+  it('joins a seam with no overlap by a hard cut, the sound end to end', () => {
+    const f = extendStitchFilter([120, 121], [0]);
+    assert.match(f, /\[0:v\]\[1:v\]concat=n=2:v=1:a=0\[v1\]/);
+    assert.match(f, /\[0:a\]afade=t=out:st=4\.9920:d=0\.008\[ao1\]/);
+    assert.match(f, /\[ao1\]\[ai1\]concat=n=2:v=0:a=1\[a1\]/);
+    assert.doesNotMatch(f, /xfade|acrossfade/);
+  });
+
   it('crossfades video and sound across the seams', () => {
     const f = extendStitchFilter([120, 121, 121], [17, 17]);
     assert.match(f, /\[0:v\]\[1:v\]xfade=transition=fade:duration=0\.7083:offset=4\.2917\[v1\]/);

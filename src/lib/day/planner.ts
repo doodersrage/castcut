@@ -1,3 +1,4 @@
+import { normalizeJoinFrame } from '@/lib/film/join-frame';
 import { normalizeDayPartSeconds, normalizeDaySpeakers } from './clip-length';
 import { normalizeShotLighting, type ShotLighting } from './shot-look';
 import { danceMoveWords } from '@/lib/pose/dance-move';
@@ -590,7 +591,7 @@ export type DaySlotStill = {
    * The clip (`clipPromptId`) started on the shot before's last frame — a continuous take
    * (day/continuous-take.ts): that shot, its clip, the frame. Goes to the take with the clip.
    */
-  clipChain?: { sceneId: string; clipUrl: string; atSec: number };
+  clipChain?: { sceneId: string; clipUrl: string; atSec: number; frame?: number; fps?: number };
   /** A "Make it 30 s" job still running for this clip (picked up again after a reload). */
   extendJobId?: string;
   /**
@@ -4867,11 +4868,13 @@ function readFixHistory(value: unknown): Pick<DaySlotStill, 'fixHistory'> {
 /** A still's clip chain as stored (DaySlotStill.clipChain): dropped unless whole. */
 function readClipChain(value: unknown): Pick<DaySlotStill, 'clipChain'> {
   if (!value || typeof value !== 'object') return {};
-  const { sceneId, clipUrl, atSec } = value as Record<string, unknown>;
+  const { sceneId, clipUrl, atSec, frame, fps } = value as Record<string, unknown>;
   const id = readText(sceneId, 80);
   const clip = readText(clipUrl, 2048);
   if (!id || !clip || typeof atSec !== 'number' || !Number.isFinite(atSec) || atSec < 0) return {};
-  return { clipChain: { sceneId: id, clipUrl: clip, atSec } };
+  // The frame's index and rate (2026-12-05 on; film/join-frame.ts), only when both read.
+  const join = normalizeJoinFrame(frame, fps);
+  return { clipChain: { sceneId: id, clipUrl: clip, atSec, ...(join ?? {}) } };
 }
 
 function readPendingDialogue(value: unknown): Pick<DaySlotStill, 'pendingDialogue'> {

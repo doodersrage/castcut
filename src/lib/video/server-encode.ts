@@ -642,6 +642,15 @@ export function wholeFrameHoldSec(holdSec: number): number {
 }
 
 /**
+ * A clip's trim start as written into the graph: rounded down, never up (2026-12-05: a start of
+ * 1/24 s written "0.042" lands after frame 1's 0.041667 s and drops it with frame 0 — a join that
+ * drops the next clip's first frame then skipped a second one).
+ */
+function frameStartSec(startSec: number): string {
+  return (Math.floor(startSec * 1e6) / 1e6).toFixed(6);
+}
+
+/**
  * Where to cut a shot's picture so it keeps exactly its hold's frames: at its end, written down
  * rounded down (34 frames end at 1.41666…s; "1.416667" would keep a 35th, cutting earlier would
  * shorten the last frame and the fps after it drop it).
@@ -893,7 +902,7 @@ export function buildFilterComplex(input: {
             // Slow motion: frames made in between (motion-compensated), not each one held.
             (speed < 1 ? `,minterpolate=fps=${STILL_MOTION_FPS}:mi_mode=mci:mc_mode=aobmc` : '');
       // Slow motion is made in the clip's own coding (minterpolate takes 8-bit YUV), then read.
-      chain = `[${i}:v]trim=start=${start.toFixed(3)}:end=${(start + hold * speed).toFixed(3)},setpts=PTS-STARTPTS${reverse}${paced},${toWorkFilter(colourOf(i))},${scalePad},tpad=stop_mode=clone:stop_duration=1,trim=duration=${frameCutSec(hold)},setpts=PTS-STARTPTS`;
+      chain = `[${i}:v]trim=start=${frameStartSec(start)}:end=${(start + hold * speed).toFixed(3)},setpts=PTS-STARTPTS${reverse}${paced},${toWorkFilter(colourOf(i))},${scalePad},tpad=stop_mode=clone:stop_duration=1,trim=duration=${frameCutSec(hold)},setpts=PTS-STARTPTS`;
     } else if (kind === 'clip' && hold > 0) {
       // Exactly its hold, as its sound and the timeline count it (its last frame held if the
       // picture runs short). Uncut, a clip played its whole video stream — H3's runs a little
