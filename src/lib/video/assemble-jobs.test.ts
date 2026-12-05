@@ -120,6 +120,56 @@ describe("video-assemble-jobs", async () => {
     });
   });
 
+  describe("after a server restart (stage 1: jobs survive a restart)", () => {
+    const restart = async () => {
+      (globalThis as { __castcutFilmJobs?: Map<string, unknown> }).__castcutFilmJobs?.clear();
+      const { restartServerJobsForTest } = await import("../sqlite/server-jobs");
+      restartServerJobsForTest();
+    };
+
+    it("a finished film is still found and served from its file", async () => {
+      const job = await startFilmAssembleJob({ shots: [{ url: "/a.png", title: "A", kind: "still" }] } as never);
+      await waitUntil(() => getFilmAssembleJob(job.id)?.status === "completed");
+      await restart();
+      const after = getFilmAssembleJob(job.id);
+      assert.equal(after?.status, "completed");
+      assert.equal(after?.width, 1080);
+      assert.equal(after?.hasStems, undefined);
+      assert.equal(String(await readFilmAssembleOutput(job.id)), "fake-mp4-bytes");
+    });
+
+    it("one still encoding reads as stopped by the restart, with nothing to serve", async () => {
+      const { SERVER_JOB_RESTARTED_ERROR } = await import("../sqlite/server-jobs");
+      let finish = () => undefined as void;
+      encodeImpl = () =>
+        new Promise(resolve => {
+          finish = () =>
+            resolve({ buffer: Buffer.from("late"), mimeType: "video/mp4", extension: "mp4", width: 1, height: 1 });
+        });
+      try {
+        const job = await startFilmAssembleJob({ shots: [{ url: "/a.png", title: "A", kind: "still" }] } as never);
+        await waitUntil(() => getFilmAssembleJob(job.id)?.status === "running");
+        await restart();
+        const after = getFilmAssembleJob(job.id);
+        assert.equal(after?.status, "error");
+        assert.equal(after?.error, SERVER_JOB_RESTARTED_ERROR);
+        assert.equal(await readFilmAssembleOutput(job.id), null);
+      } finally {
+        finish();
+        encodeImpl = async () => ({ buffer: Buffer.from("fake-mp4-bytes"), mimeType: "video/mp4", extension: "mp4", width: 1080, height: 1920 });
+      }
+    });
+
+    it("a forgotten film (moved to Cut's render queue) is not found again", async () => {
+      const { forgetFilmAssembleJob } = await import("./assemble-jobs");
+      const job = await startFilmAssembleJob({ shots: [{ url: "/a.png", title: "A", kind: "still" }] } as never);
+      await waitUntil(() => getFilmAssembleJob(job.id)?.status === "completed");
+      forgetFilmAssembleJob(job.id);
+      await restart();
+      assert.equal(getFilmAssembleJob(job.id), null);
+    });
+  });
+
   describe("getFilmAssembleJob / readFilmAssembleOutput for unknown ids", () => {
     it("returns null for a job id that doesn't exist", () => {
       assert.equal(getFilmAssembleJob("nope"), null);

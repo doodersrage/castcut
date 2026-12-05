@@ -2,12 +2,15 @@
  * Server: clip finishing jobs (clip-jobs.ts) run in the background, one at a time — each is a
  * minutes-long pass on the GPU, and two at once would only fight over VRAM. A job reports its
  * steps as it goes, can be cancelled, and keeps its result until the browser comes back for it
- * (also after a reload). Jobs live in memory: a server restart forgets them.
+ * (also after a reload). Jobs live in memory while they run, and are recorded when they start and
+ * end (sqlite/server-jobs.ts): after a restart a finished job still gives its clip, and one that
+ * was running reads as stopped by the restart.
  */
 
 import { randomUUID } from 'node:crypto';
 import type { ClipJob, ClipJobTool } from './clip-jobs';
 import { friendlyError } from '../server/friendly-error';
+import { journalServerJob, readJournaledServerJob } from '../sqlite/server-jobs';
 
 export type ClipJobContext = {
   signal: AbortSignal;
@@ -37,8 +40,10 @@ const snapshot = (entry: Entry): ClipJob => ({ ...entry.job });
 
 export function getClipJob(id: string): ClipJob | null {
   const entry = store.get(id.trim());
-  return entry ? snapshot(entry) : null;
+  return entry ? snapshot(entry) : readJournaledServerJob<ClipJob>('clip', id);
 }
+
+const record = (job: ClipJob) => journalServerJob('clip', { ...job, etaSec: undefined });
 
 /** The job holding the GPU now, if any. */
 export function runningClipJob(): ClipJob | null {
@@ -85,6 +90,7 @@ export function startClipJob(
     stepSecs: [],
   };
   store.set(entry.job.id, entry);
+  record(entry.job);
   while (store.size > MAX_JOBS) {
     const oldest = [...store.entries()].find(([, value]) => value.job.status !== 'running');
     if (!oldest) break;
@@ -115,11 +121,13 @@ export function startClipJob(
         note: note || 'Done',
         etaSec: undefined,
       });
+      record(job);
     })
     .catch(error => {
       if (job.status !== 'running') return;
       if (controller.signal.aborted || error instanceof ClipJobCancelledError) {
         Object.assign(job, { status: 'cancelled', note: 'Cancelled', etaSec: undefined });
+        record(job);
         return;
       }
       console.error(`[clip-jobs] ${tool} failed:`, error);
@@ -127,6 +135,7 @@ export function startClipJob(
         error: error instanceof Error ? error.message : 'The clip job failed.',
       };
       Object.assign(job, { status: 'error', note: 'Failed', etaSec: undefined, ...described });
+      record(job);
     });
   return snapshot(entry);
 }
@@ -138,6 +147,7 @@ export function cancelClipJob(id: string): ClipJob | null {
   if (entry.job.status === 'running') {
     entry.controller.abort();
     Object.assign(entry.job, { status: 'cancelled', note: 'Cancelled', etaSec: undefined });
+    record(entry.job);
   }
   return snapshot(entry);
 }

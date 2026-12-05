@@ -250,6 +250,20 @@ export const STUDIO_DB_MIGRATIONS: ReadonlyArray<(db: DatabaseSync) => void> = [
       at INTEGER NOT NULL,
       PRIMARY KEY (scope, run_id, seq)
     );`),
+  // 7 (2026-12-05, stage 1 jobs): the server's long jobs (clip finishing, Make longer, film
+  // encodes) as last seen, so one asked about after a restart answers — finished, or stopped by
+  // the restart — instead of being unknown (sqlite/server-jobs.ts). Only added: nothing moves.
+  db =>
+    db.exec(`CREATE TABLE IF NOT EXISTS server_jobs (
+      kind TEXT NOT NULL,
+      id TEXT NOT NULL,
+      status TEXT NOT NULL,
+      boot TEXT NOT NULL,
+      json TEXT NOT NULL,
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (kind, id)
+    );
+    CREATE INDEX IF NOT EXISTS server_jobs_age ON server_jobs (updated_at);`),
 ];
 export const STUDIO_DB_VERSION = STUDIO_DB_MIGRATIONS.length;
 
