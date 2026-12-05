@@ -18,6 +18,7 @@ import { resolvePromptDataDir } from '../prompt/data-paths';
 import { MAX_SERVER_GALLERY_FILM_BYTES, type FilmPlaylistShot } from '../media/kind';
 import type { FilmOutputProbe } from './output-probe';
 import { probeFilmOutput } from './output-probe-server';
+import { filmKeptGalleryEntry, type FilmKeepRequest, type FilmKept } from './film-keep';
 import {
   forgetJournaledServerJob,
   journalServerJob,
@@ -61,6 +62,10 @@ export type FilmAssembleJob = {
   contentCredentials?: ContentCredentialsResult;
   /** Its stems .zip can be downloaded (?download=stems). */
   hasStems?: boolean;
+  /** Kept on its Cast by the server (keepAs): the page uses this entry instead of keeping again. */
+  kept?: FilmKept;
+  /** Why it couldn't be kept here (the page then tries, as before). */
+  keepError?: string;
 };
 
 type InternalJob = FilmAssembleJob & {
@@ -273,6 +278,11 @@ export type StartFilmAssembleInput = {
   matchTo?: number | null;
   /** End credits, one line each, rolled after the last shot (polish.ts). */
   credits?: string[];
+  /**
+   * Keep the finished film on its Cast here, page open or not (film-keep.ts): the film as a
+   * Gallery original and its entry in the server's Gallery. Not for a part or a master.
+   */
+  keepAs?: FilmKeepRequest | null;
   /** The film's LUT as the cut keeps it (cut-lut.ts). */
   lut?: StoredLut | null;
   /** Bring the film to this loudness (the export profile's target; film-finish.ts). */
@@ -402,8 +412,17 @@ async function runJob(id: string, input: StartFilmAssembleInput): Promise<void> 
       .then(ffmpeg => (ffmpeg ? probeFilmOutput(ffmpeg, written) : null))
       .catch(() => null);
 
+    // On its Cast before it reads finished, so a page still waiting finds it kept.
+    const keeping = jobs.get(id);
+    const kept =
+      input.keepAs && !input.range && !input.master && keeping
+        ? await keepOnCast(keeping, input.keepAs, result, input.userId ?? null)
+        : null;
+
     const current = jobs.get(id);
     if (!current) return;
+    if (kept && 'entryId' in kept) current.kept = kept;
+    else if (kept) current.keepError = kept.error;
     current.status = 'completed';
     current.ratio = 1;
     current.label = 'Encode complete';
@@ -429,6 +448,49 @@ async function runJob(id: string, input: StartFilmAssembleInput): Promise<void> 
     current.label = 'Encode failed';
     current.updatedAt = Date.now();
     record(current);
+  }
+}
+
+/**
+ * Keep a finished film on its Cast from the server: its file as the Gallery original, then its
+ * entry in the server's Gallery (the page's Gallery takes it on its next sync). Never fails the
+ * encode: what went wrong is returned, and the page tries as before.
+ */
+async function keepOnCast(
+  job: InternalJob,
+  keep: FilmKeepRequest,
+  result: FilmServerEncodeResult,
+  userId: string | null
+): Promise<FilmKept | { error: string }> {
+  try {
+    const { isServerStorageEnabled } = await import('../storage/server-storage');
+    if (!isServerStorageEnabled()) return { error: 'No server storage.' };
+    if (result.buffer.byteLength > MAX_SERVER_GALLERY_FILM_BYTES) {
+      return { error: 'The film is too large to keep (max 220MB).' };
+    }
+    job.ratio = 0.995;
+    job.label = 'Keeping the film on the Cast…';
+    job.updatedAt = Date.now();
+    const { persistGalleryOriginalFile } = await import('../gallery/media-store');
+    const original = persistGalleryOriginalFile({
+      userId,
+      entryId: keep.entryId,
+      buffer: result.buffer,
+      contentType: result.mimeType || 'video/mp4',
+      filename: `${keep.entryId}.${result.extension || 'mp4'}`,
+    });
+    const entry = filmKeptGalleryEntry(keep, {
+      originalPath: original.relativePath,
+      mimeType: result.mimeType || 'video/mp4',
+      completedAt: Date.now(),
+      userId,
+    });
+    const { writeNamespaceStorage } = await import('../sqlite/namespace-storage');
+    writeNamespaceStorage('comfy-gallery', [entry], userId);
+    return { entryId: keep.entryId, originalPath: original.relativePath };
+  } catch (error) {
+    console.warn('Could not keep a finished film on its Cast:', error);
+    return { error: error instanceof Error ? error.message : 'Could not keep the film.' };
   }
 }
 
