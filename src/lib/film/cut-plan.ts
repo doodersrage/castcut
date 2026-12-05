@@ -4,6 +4,7 @@
  * and which shots have problems worth a look first. Pure — no browser, no ffmpeg.
  */
 
+import { JOIN_NEXT_DROP_SEC, joinFrameEndSec, type JoinFrame } from './join-frame';
 import { normalizeCutFraming, type CutFraming } from '../video/cut-move';
 import { cleanLowerThird, normalizeCutaway, normalizeOverlayCorner } from '../video/cut-overlay';
 import {
@@ -26,7 +27,14 @@ import type { ShotSubtitleCue } from '../media/kind';
 import { clipIsTrimmed, clipTrimWindow, MIN_CLIP_TRIM_SEC } from '../clip/trim';
 
 /** A shot with a stable key (Day slot id, Story beat id@at) the edits refer to. */
-export type KeyedShot = FilmPlaylistShot & { key: string };
+export type KeyedShot = FilmPlaylistShot & {
+  key: string;
+  /**
+   * A Cut bridge made (2026-12-05 on) from the frame of `from`'s clip at this index and rate, into
+   * `to`'s first frame (film/join-frame.ts): joined to both when they are next to it in the film.
+   */
+  bridgeJoin?: { from: string; to: string } & JoinFrame;
+};
 
 export type CutShotEdit = {
   /** false = leave the shot out. */
@@ -291,6 +299,46 @@ function cutawayFields(
 }
 
 export function applyCutShotEdits(shots: KeyedShot[], edits?: CutShotEdits | null): KeyedShot[] {
+  return withBridgeJoins(editedCutShots(shots, edits));
+}
+
+/**
+ * A bridge's joins, in the film as cut (film/join-frame.ts): the clip before it — when it is the
+ * bridge's `from`, as made (not sped up or reversed) — ends on the frame the bridge starts on, and
+ * the bridge leaves out its copy of that frame; the bridge ends on its last frame (made as `to`'s
+ * first) and `to`, when it comes next as made and not trimmed at its start, leaves out its first
+ * frame. The picture shows once at each join, the sound with it. A bridge from before the frame
+ * was kept (no bridgeJoin) joins as it did.
+ */
+export function withBridgeJoins(ordered: KeyedShot[]): KeyedShot[] {
+  const out = ordered.map(shot => ({ ...shot }));
+  const asMade = (shot: KeyedShot | undefined) =>
+    shot?.kind === 'clip' && (shot.speed ?? 1) === 1 && shot.reverse !== true;
+  out.forEach((bridge, index) => {
+    const join = bridge.bridgeJoin;
+    if (!join) return;
+    const before = out[index - 1];
+    if (before?.key === join.from && asMade(before)) {
+      before.trimEndSec = joinFrameEndSec(join);
+      before.chainOut = true;
+      bridge.chainIn = true;
+      bridge.trimStartSec = JOIN_NEXT_DROP_SEC;
+    }
+    const after = out[index + 1];
+    if (
+      after?.key === join.to &&
+      asMade(after) &&
+      !(after.trimStartSec && after.trimStartSec > 0)
+    ) {
+      bridge.chainOut = true;
+      after.chainIn = true;
+      after.trimStartSec = JOIN_NEXT_DROP_SEC;
+    }
+  });
+  return out;
+}
+
+function editedCutShots(shots: KeyedShot[], edits?: CutShotEdits | null): KeyedShot[] {
   const order = edits?.order ?? [];
   const rank = new Map(order.map((key, index) => [key, index]));
   const ordered = shots

@@ -47,19 +47,33 @@ export async function clipLastFrame(
   return { png, source };
 }
 
+/** The sharpest of a clip's last frames: the PNG, its time, its index and the clip's frame rate. */
+export type SharpestEndFrame = { png: string; atSec: number; frame: number; fps: number };
+
 /**
- * The sharpest of the clip's last frames as a PNG (decoded, so lossless), and its time: what a
- * continuous take starts on (day/continuous-take.ts) — the clip is cut just after it. H3's last
- * frames can blur as it eases out; the last frame alone is not always the best one.
+ * The sharpest of the clip's last frames as a PNG (decoded, so lossless), its time, its frame
+ * index and the clip's frame rate: what a continuous take, a Cut bridge or a Continue starts on
+ * — the clip is cut just after it, by its index (film/join-frame.ts). H3's last frames can blur
+ * as it eases out; the last frame alone is not always the best one.
  */
 export async function clipSharpestEndFrame(
   ffmpeg: string,
   clip: Buffer,
   dir: string,
   window = CHAIN_FRAME_WINDOW
-): Promise<{ png: string; atSec: number }> {
+): Promise<SharpestEndFrame> {
   const source = path.join(/* turbopackIgnore: true */ dir, 'clip.bin');
   await writeClipSource(ffmpeg, clip, source);
+  return sharpestEndFrameOfFile(ffmpeg, source, dir, window);
+}
+
+/** clipSharpestEndFrame for a clip already on disk (a video ffmpeg reads). */
+export async function sharpestEndFrameOfFile(
+  ffmpeg: string,
+  source: string,
+  dir: string,
+  window = CHAIN_FRAME_WINDOW
+): Promise<SharpestEndFrame> {
   // How many frames it has (a counting pass), then its last `window` with their times.
   const counted = await run(ffmpeg, [
     '-v',
@@ -97,20 +111,40 @@ export async function clipSharpestEndFrame(
       /* turbopackIgnore: true */ dir,
       `end-${String(index + 1).padStart(3, '0')}.png`
     );
-    // Sharpness: the spread of a Laplacian (edges), on grey, offset so its negatives survive.
-    const stats = await sharp(file)
-      .greyscale()
-      .convolve({ width: 3, height: 3, kernel: [0, 1, 0, 1, -4, 1, 0, 1, 0], offset: 128 })
-      .stats()
-      .catch(() => null);
-    scores.push(stats?.channels[0]?.stdev ?? Number.NaN);
+    scores.push(await sharpness(sharp, file));
   }
   const best = sharpestFrameIndex(scores);
   if (best < 0) throw new Error('The clip’s last frames could not be read.');
   return {
     png: path.join(/* turbopackIgnore: true */ dir, `end-${String(best + 1).padStart(3, '0')}.png`),
     atSec: Math.round(times[best]! * 1000) / 1000,
+    frame: first + best,
+    fps: frameRateOfTimes(times) || (await frameRate(ffmpeg, source)) || 24,
   };
+}
+
+/** Sharpness: the spread of a Laplacian (edges), on grey, offset so its negatives survive. */
+export async function sharpness(
+  sharp: typeof import('sharp').default,
+  input: string | Buffer
+): Promise<number> {
+  const stats = await sharp(input)
+    .greyscale()
+    .convolve({ width: 3, height: 3, kernel: [0, 1, 0, 1, -4, 1, 0, 1, 0], offset: 128 })
+    .stats()
+    .catch(() => null);
+  return stats?.channels[0]?.stdev ?? Number.NaN;
+}
+
+/** A clip's frame rate from its frames' times (the most common step), 0 when it can't tell. */
+export function frameRateOfTimes(times: readonly number[]): number {
+  const steps = times
+    .slice(1)
+    .map((time, index) => time - times[index]!)
+    .filter(step => step > 0)
+    .sort((a, b) => a - b);
+  const step = steps[Math.floor(steps.length / 2)];
+  return step ? Math.round((1 / step) * 1000) / 1000 : 0;
 }
 
 /**
@@ -136,7 +170,7 @@ export async function clipEndFrameUrl(input: {
   requestOrigin?: string;
   userId?: string | null;
   sharpest?: boolean;
-}): Promise<{ url: string; atSec?: number }> {
+}): Promise<{ url: string; atSec?: number; frame?: number; fps?: number }> {
   const ffmpeg = await resolveFfmpegBinary();
   if (!ffmpeg) throw new Error('ffmpeg is not available on this server.');
   const { fetchFilmShotBytes } = await import('@/lib/video/shot-fetch');
@@ -150,7 +184,12 @@ export async function clipEndFrameUrl(input: {
   try {
     const frame = input.sharpest
       ? await clipSharpestEndFrame(ffmpeg, clip.buffer, dir)
-      : { ...(await clipLastFrame(ffmpeg, clip.buffer, dir)), atSec: undefined };
+      : {
+          ...(await clipLastFrame(ffmpeg, clip.buffer, dir)),
+          atSec: undefined,
+          frame: undefined,
+          fps: undefined,
+        };
     const kept = await uploadComfyInputContent({
       baseUrl: comfyBaseUrl(input.comfyUrl),
       bytes: new Uint8Array(await fs.readFile(/* turbopackIgnore: true */ frame.png)),
@@ -158,7 +197,11 @@ export async function clipEndFrameUrl(input: {
       mimeType: 'image/png',
     });
     const url = `/api/comfyui/view?${new URLSearchParams({ filename: kept.name, type: 'input' }).toString()}`;
-    return { url, ...(frame.atSec !== undefined ? { atSec: frame.atSec } : {}) };
+    return {
+      url,
+      ...(frame.atSec !== undefined ? { atSec: frame.atSec } : {}),
+      ...(frame.frame !== undefined ? { frame: frame.frame, fps: frame.fps } : {}),
+    };
   } finally {
     await fs
       .rm(/* turbopackIgnore: true */ dir, { recursive: true, force: true })

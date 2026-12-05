@@ -141,7 +141,7 @@ const OFFSCREEN_RE =
   /^(?:v\.?\s*o|o\.?\s*s|o\.?\s*c|(?:(?:on|over|through) )?(?:the )?phone|filtered|voice)\.?$/i;
 
 /**
- * Is this cue a voice heard, not seen? By its extension ("TOMAS (V.O.)", "MOM (ON PHONE)", "V.O.;
+ * Is this cue a voice heard, not seen? By its extension ("MATEO (V.O.)", "MOM (ON PHONE)", "V.O.;
  * PHONE"), or a cue that is only the tag ("V.O. (PHONE)": a live Short's writer named nobody, and
  * the shots read "V.o. says" and drew a stranger beside her, 2026-11-11).
  */
@@ -787,7 +787,7 @@ export function shotSceneDraft(input: {
     sceneActionText && !othersInFrame
       ? withoutOthersSentences(
           sceneActionText,
-          // As the Cast names them and as the script does ("Tomás Ruiz", "TOMAS").
+          // As the Cast names them and as the script does ("Matéo Ruiz", "MATEO").
           scene.speakers
             .filter(speaker => castOf(speaker) !== castId)
             .flatMap(speaker => [nameOf(speaker), speaker])

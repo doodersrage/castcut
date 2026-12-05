@@ -113,10 +113,10 @@ describe('Story bible for a photo story', () => {
     chatCompletion.mock.resetCalls();
     replies.length = 0;
     prompts.length = 0;
-    replies.push(JSON.stringify({ name: 'Tomas', look: 'a grey wool coat and a red scarf', personality: 'patient' }));
+    replies.push(JSON.stringify({ name: 'Mateo', look: 'a grey wool coat and a red scarf', personality: 'patient' }));
     await generateRoleplayBio({
       content: 'pg13',
-      characterName: 'Tomas',
+      characterName: 'Mateo',
       hasReferenceImage: true,
       llm: { llmEnabled: true, allowTemplateFallback: false },
     } as never);

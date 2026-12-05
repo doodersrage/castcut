@@ -89,22 +89,22 @@ describe('judgeReference — partner face', () => {
     const verdict = judgeReference(
       'partner-face',
       { ...FACE_CROP, similarity: { partner: 0.72, lead: 0.18 } },
-      { subject: 'Tomas' }
+      { subject: 'Mateo' }
     );
     assert.equal(verdict.status, 'ok');
   });
 
   it('fails the fox-girl picture (small face) and an unrelated person', () => {
-    const fox = judgeReference('partner-face', { ...FOX_GIRL, similarity: { partner: 0.05, lead: 0.04 } }, { subject: 'Tomas' });
+    const fox = judgeReference('partner-face', { ...FOX_GIRL, similarity: { partner: 0.05, lead: 0.04 } }, { subject: 'Mateo' });
     assert.equal(fox.status, 'mismatch');
     assert.deepEqual(fox.issues, ['face-too-small', 'other-person']);
-    assert.match(fox.message ?? '', /Tomas's face picture is a whole-body picture, not a face crop and shows someone else's face — check Cast → Tomas\./);
+    assert.match(fox.message ?? '', /Mateo's face picture is a whole-body picture, not a face crop and shows someone else's face — check Cast → Mateo\./);
     const stranger = judgeReference('partner-face', { ...FACE_CROP, similarity: { partner: 0.12, lead: 0.1 } });
     assert.deepEqual(stranger.issues, ['other-person']);
   });
 
   it("fails the lead's own face sent as the partner", () => {
-    const verdict = judgeReference('partner-face', { ...FACE_CROP, similarity: { partner: 0.2, lead: 0.8 } }, { subject: 'Tomas' });
+    const verdict = judgeReference('partner-face', { ...FACE_CROP, similarity: { partner: 0.2, lead: 0.8 } }, { subject: 'Mateo' });
     assert.deepEqual(verdict.issues, ['lead-face']);
     assert.match(verdict.message ?? '', /is the lead's face, not the partner's/);
   });

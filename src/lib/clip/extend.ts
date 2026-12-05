@@ -11,8 +11,13 @@ import type { SpokenLineHeat } from '../audio/spoken-line';
 export const CLIP_EXTEND_TARGET_SECONDS = 30;
 /** At most this many new segments in one job. */
 export const CLIP_EXTEND_MAX_SEGMENTS = 8;
-/** Frames the stitch blends at a WAN seam (its new segment starts on the previous last frame). */
-export const WAN_EXTEND_BLEND_FRAMES = 2;
+/**
+ * Frames the stitch blends at a WAN or H3 seam: none, a hard cut (2026-12-05). Its new segment
+ * starts on the previous part's last frame, which is dropped; a 2-frame crossfade after that
+ * overlapped frames from two different moments and lost 2 frames of time (83 ms), picture and
+ * sound, at every seam.
+ */
+export const WAN_EXTEND_BLEND_FRAMES = 0;
 
 /** New segments to reach `targetSec` from a clip of `currentSec`, each adding `segmentSec - overlapSec`. */
 export function extendSegmentCount(input: {
@@ -735,7 +740,9 @@ export function groupH3Blocks(
 
 /**
  * ffmpeg filter for the stitch: each piece's video crossfades into the next over `overlap[k]`
- * frames at 24 fps, the sound likewise. `frames[k]` is piece k's length.
+ * frames at 24 fps, the sound likewise — or, where `overlap[k]` is 0, follows it with a hard cut,
+ * the sound joined end to end with 8 ms fades either side so it doesn't click. `frames[k]` is
+ * piece k's length.
  */
 export function extendStitchFilter(frames: number[], overlap: number[]): string {
   const parts: string[] = [];
@@ -743,6 +750,20 @@ export function extendStitchFilter(frames: number[], overlap: number[]): string 
   let audio = '[0:a]';
   let length = frames[0]! / 24;
   for (let k = 1; k < frames.length; k += 1) {
+    if ((overlap[k - 1] ?? 1) <= 0) {
+      const v = `[v${k}]`;
+      const a = `[a${k}]`;
+      const edge = 0.008;
+      parts.push(`${video}[${k}:v]concat=n=2:v=1:a=0${v}`);
+      parts.push(
+        `${audio}afade=t=out:st=${Math.max(0, length - edge).toFixed(4)}:d=${edge}[ao${k}];` +
+          `[${k}:a]afade=t=in:st=0:d=${edge}[ai${k}];[ao${k}][ai${k}]concat=n=2:v=0:a=1${a}`
+      );
+      video = v;
+      audio = a;
+      length += frames[k]! / 24;
+      continue;
+    }
     const fade = Math.max(1, overlap[k - 1] ?? 1) / 24;
     const offset = Math.max(0, length - fade);
     const v = `[v${k}]`;

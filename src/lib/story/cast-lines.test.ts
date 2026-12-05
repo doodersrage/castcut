@@ -11,11 +11,11 @@ const people = storyPeople(
   {
     relationships: [
       { castId: 'sam', kind: 'sibling' },
-      { castId: 'tomas', kind: 'partner' },
+      { castId: 'mateo', kind: 'partner' },
       { castId: 'gone', kind: 'friend' },
     ],
   },
-  id => ({ sam: { name: 'Sam' }, tomas: { name: 'Tomas' } })[id as 'sam' | 'tomas']
+  id => ({ sam: { name: 'Sam' }, mateo: { name: 'Mateo' } })[id as 'sam' | 'mateo']
 );
 
 describe('Story: the Cast in the writer and the stills', () => {
@@ -23,7 +23,7 @@ describe('Story: the Cast in the writer and the stills', () => {
     assert.equal(people.length, 2);
     assert.equal(
       storyPeopleLine(people),
-      'People in her life, if they appear: Sam is her sibling (family — never romantic or sexual); Tomas is her partner.'
+      'People in her life, if they appear: Sam is her sibling (family — never romantic or sexual); Mateo is her partner.'
     );
     assert.match(storyPeopleLine(people, true), /^People in his life/);
     assert.equal(storyPeopleLine([]), '');
@@ -32,7 +32,7 @@ describe('Story: the Cast in the writer and the stills', () => {
     assert.equal(storyFamilyRomance('Sam and she share a slow kiss on the pier', people, false), 'Sam');
     assert.equal(storyFamilyRomance('She helps Sam carry boxes upstairs', people, false), null);
     assert.equal(storyFamilyRomance('She helps Sam carry boxes upstairs', people, true), 'Sam');
-    assert.equal(storyFamilyRomance('Tomas kisses her neck', people, true), null);
+    assert.equal(storyFamilyRomance('Mateo kisses her neck', people, true), null);
   });
   it('says her props when the scene mentions them, for a man lead too', () => {
     const cast = { props: [{ id: 'p', name: 'dog', looks: 'a golden retriever with a red collar' }] };

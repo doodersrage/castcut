@@ -84,7 +84,7 @@ test('the health panel checks the active Cast and the Day partner, and names a w
       version: 1,
       characters: [
         cast(LEAD_ID, 'Nora', 'nora-plate', 'nora-face-offline-1.png'),
-        cast(PARTNER_ID, 'Tomas', 'tomas-plate', 'fox-girl-1.png'),
+        cast(PARTNER_ID, 'Mateo', 'mateo-plate', 'fox-girl-1.png'),
       ],
       removedIds: [],
     },
@@ -107,12 +107,12 @@ test('the health panel checks the active Cast and the Day partner, and names a w
   const partnerFace = page.getByTestId('reference-health-partner-face');
   await expect(partnerFace).toHaveAttribute('data-status', 'mismatch');
   await expect(partnerFace).toContainText(
-    "Tomas — face lock (partner in Short): Tomas's face picture is a whole-body picture, not a face crop and shows someone else's face — check Cast → Tomas."
+    "Mateo — face lock (partner in Short): Mateo's face picture is a whole-body picture, not a face crop and shows someone else's face — check Cast → Mateo."
   );
   // The partner's face is compared with their own plate and the lead's.
   const partnerCall = calls.find(call => call.role === 'partner-face');
   expect(partnerCall?.filename).toBe('fox-girl-1.png');
-  expect(String(partnerCall?.partnerReferenceUrl)).toContain('tomas-plate-cutout.png');
+  expect(String(partnerCall?.partnerReferenceUrl)).toContain('mateo-plate-cutout.png');
   expect(String(partnerCall?.leadReferenceUrl)).toContain('nora-plate-cutout.png');
 });
 
@@ -121,14 +121,14 @@ test('a Day card and a Story beat say when a reference picture was not what its 
 }) => {
   const now = Date.now();
   const note =
-    "Tomas's face picture is a whole-body picture, not a face crop — check Cast → Tomas. This still invents the partner instead.";
+    "Mateo's face picture is a whole-body picture, not a face crop — check Cast → Mateo. This still invents the partner instead.";
   await seedSettingsCacheOnNextLoad(page, {
     shared: { activeCharacterId: LEAD_ID },
     tools: {
       day: {
         stillsCharacterId: LEAD_ID,
         slots: [
-          { id: 'morning', label: 'Morning', location: 'Kitchen', sceneHints: 'coffee with Tomas' },
+          { id: 'morning', label: 'Morning', location: 'Kitchen', sceneHints: 'coffee with Mateo' },
           { id: 'afternoon', label: 'Afternoon', location: 'Park', sceneHints: 'a walk' },
         ],
         stills: [

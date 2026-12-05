@@ -716,7 +716,7 @@ describe('look-outfit-plate', () => {
 describe('look plate for a man lead', async () => {
   const { buildLookCastPlatePrompt } = await import('./outfit-plate');
   it('wears boxer briefs, not a sports bra', () => {
-    const prompt = buildLookCastPlatePrompt({ characterName: 'Tomas', descriptor: 'a man in his thirties, short dark hair' });
+    const prompt = buildLookCastPlatePrompt({ characterName: 'Mateo', descriptor: 'a man in his thirties, short dark hair' });
     assert.match(prompt, /boxer briefs, clearly on/);
     assert.doesNotMatch(prompt, /sports bra/);
   });

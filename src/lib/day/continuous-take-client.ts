@@ -7,10 +7,19 @@
  * first shot, no clip before it yet, re-anchored, or the frame couldn't be read: said, and the
  * still is used).
  */
+import { normalizeJoinFrame } from '@/lib/film/join-frame';
 import { chainPlanFor } from './continuous-take';
 import type { SavedScene } from './scenes';
 
-export type ChainStart = { frameUrl: string; sceneId: string; clipUrl: string; atSec: number };
+export type ChainStart = {
+  frameUrl: string;
+  sceneId: string;
+  clipUrl: string;
+  atSec: number;
+  /** The frame's index in that clip and the clip's frame rate (film/join-frame.ts). */
+  frame?: number;
+  fps?: number;
+};
 
 export async function chainStartFor(
   scene: SavedScene | undefined,
@@ -37,6 +46,8 @@ export async function chainStartFor(
     const data = (await response.json().catch(() => ({}))) as {
       url?: string;
       atSec?: number;
+      frame?: number;
+      fps?: number;
       error?: string;
     };
     if (!response.ok || !data.url || typeof data.atSec !== 'number') {
@@ -50,6 +61,7 @@ export async function chainStartFor(
       sceneId: plan.parent.id,
       clipUrl: plan.parentClipUrl,
       atSec: data.atSec,
+      ...(normalizeJoinFrame(data.frame, data.fps) ?? {}),
     };
   } catch {
     onNote?.(

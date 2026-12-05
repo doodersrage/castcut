@@ -86,7 +86,7 @@ npm run screenshots -- --only day,phone-day           # just some of them
 npm run screenshots -- --out /tmp/shots               # somewhere other than docs/screenshots
 ```
 
-The script (`scripts/screenshots.mts`, Playwright) seeds a demo install into the browser the way the e2e specs do: the Cast "Nora" (and Tomas, Sam, Nova), a finished four-moment short, and a three-scene Story. The stills are the bundled samples in `public/samples/`, so you need no demo install and no renders. It shoots in light theme and the Film workspace, at 1440×900 for desktop and 390×844 @2x for the phone. Every API write is stubbed, so nothing is queued or uploaded to the ComfyUI behind the app. With sign-in on, it logs in with `PROMPT_E2E_USERNAME` / `PROMPT_E2E_PASSWORD` (or `PROMPT_ADMIN_*` from `.env.local`). Look at the PNGs before committing them: banners that depend on the server (missing model files, engine health) can still show.
+The script (`scripts/screenshots.mts`, Playwright) seeds a demo install into the browser the way the e2e specs do: the Cast "Nora" (and Mateo, Sam, Nova), a finished four-moment short, and a three-scene Story. The stills are the bundled samples in `public/samples/`, so you need no demo install and no renders. It shoots in light theme and the Film workspace, at 1440×900 for desktop and 390×844 @2x for the phone. Every API write is stubbed, so nothing is queued or uploaded to the ComfyUI behind the app. With sign-in on, it logs in with `PROMPT_E2E_USERNAME` / `PROMPT_E2E_PASSWORD` (or `PROMPT_ADMIN_*` from `.env.local`). Look at the PNGs before committing them: banners that depend on the server (missing model files, engine health) can still show.
 
 ## Notes
 

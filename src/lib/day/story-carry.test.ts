@@ -22,7 +22,7 @@ describe('what a new shot starts with', () => {
     });
     // Another time of day, or another Cast: nothing.
     assert.equal(carriedStoryState(earlier, { id: 'night' }, 'mara'), undefined);
-    assert.equal(carriedStoryState(earlier, { id: 'morning' }, 'tomas'), undefined);
+    assert.equal(carriedStoryState(earlier, { id: 'morning' }, 'mateo'), undefined);
     // A shot with state of its own keeps it.
     const own = slot('morning', { carries: [{ text: 'a book' }] });
     assert.equal(withCarriedState(own, earlier, 'mara'), own);

@@ -5,7 +5,7 @@ import { partnerOutfitWords } from './partner-outfit';
 const cast = (keptOutfit: Record<string, string>) =>
   ({
     id: 'p',
-    name: 'Tomas',
+    name: 'Mateo',
     activeLookId: 'l1',
     looks: [{ id: 'l1', name: 'Default', keptOutfit }],
   }) as never;

@@ -776,7 +776,10 @@ test('Continue scene starts a new scene from the kept clip\'s last frame', async
   const frames: string[] = [];
   await page.route('**/api/clip/frame', async route => {
     frames.push(route.request().postData() ?? '');
-    await route.fulfill({ json: { url: '/api/comfyui/view?filename=e2e-last.png&type=input' } });
+    // The sharpest of the clip's last frames, with its index and the clip's rate (join-frame.ts).
+    await route.fulfill({
+      json: { url: '/api/comfyui/view?filename=e2e-last.png&type=input', frame: 118, fps: 24 },
+    });
   });
   const seeded = sceneWithTakes();
   const scene = seeded.scenes[0]!;
@@ -820,7 +823,7 @@ test('Continue scene starts a new scene from the kept clip\'s last frame', async
   await expect(page.getByTestId('scene-name')).toHaveValue('Kitchen, continued', {
     timeout: 30_000,
   });
-  expect(JSON.parse(frames[0]!)).toEqual({ clipUrl: clip });
+  expect(JSON.parse(frames[0]!)).toEqual({ clipUrl: clip, sharpest: true });
   await expect(page.getByTestId('scene-kept').getByRole('img', { name: 'Kept take' })).toHaveAttribute(
     'src',
     /filename=e2e-last\.png/
@@ -1837,7 +1840,7 @@ test('a script scene is drafted into shots and a shot is made a Scene', async ({
     'NORA',
     'Coffee first.',
     '',
-    'TOMAS',
+    'MATEO',
     'You always say that.',
     '',
   ].join('\n');

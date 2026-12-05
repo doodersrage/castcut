@@ -52,18 +52,49 @@ export async function shotFramePng(
   edge: CutBridgeEdge,
   contentType?: string
 ): Promise<Uint8Array> {
+  return (await shotEdgeFrame(bytes, edge, contentType)).png;
+}
+
+/**
+ * One frame of the shot as PNG bytes — a still as it is; a clip's first frame, its frame at a
+ * second, or (for `last`) the sharpest of its last frames with that frame's index and the clip's
+ * frame rate: a bridge starts on it, and Cut ends the clip on it by its index (film/join-frame.ts).
+ * A clip's true last frame is often blurred as it eases out, and the bridge would carry the blur.
+ */
+export async function shotEdgeFrame(
+  bytes: Uint8Array,
+  edge: CutBridgeEdge,
+  contentType?: string
+): Promise<{ png: Uint8Array; frame?: number; fps?: number }> {
   const sharp = (await import('sharp')).default;
   if (!looksLikeVideo(bytes, contentType)) {
     // A still, or an animated WebP / GIF clip: sharp reads its pages.
     const meta = await sharp(bytes, { animated: true }).metadata();
     const pages = meta.pages ?? 1;
+    if (edge === 'last' && pages > 1) {
+      const { sharpness } = await import('../clip/continue-server');
+      const { CHAIN_FRAME_WINDOW, sharpestFrameIndex } = await import('../clip/end-frame');
+      const first = Math.max(0, pages - CHAIN_FRAME_WINDOW);
+      const scores: number[] = [];
+      for (let page = first; page < pages; page += 1) {
+        scores.push(await sharpness(sharp, await sharp(bytes, { page }).png().toBuffer()));
+      }
+      const best = sharpestFrameIndex(scores);
+      const page = best < 0 ? pages - 1 : first + best;
+      const delayMs = meta.delay?.[page] ?? 100;
+      return {
+        png: new Uint8Array(await sharp(bytes, { page }).png().toBuffer()),
+        frame: page,
+        fps: Math.round((1000 / (delayMs > 0 ? delayMs : 100)) * 1000) / 1000,
+      };
+    }
     const page =
       edge === 'last'
         ? pages - 1
         : edge === 'first'
           ? 0
           : animatedPageAt(meta.delay ?? [], pages, edge.atSec);
-    return new Uint8Array(await sharp(bytes, { page }).png().toBuffer());
+    return { png: new Uint8Array(await sharp(bytes, { page }).png().toBuffer()) };
   }
   const ffmpeg = await resolveFfmpegBinary();
   if (!ffmpeg) throw new Error('ffmpeg is not available on this server.');
@@ -71,66 +102,64 @@ export async function shotFramePng(
   await fs.mkdir(/* turbopackIgnore: true */ dir, { recursive: true });
   try {
     const clip = path.join(/* turbopackIgnore: true */ dir, 'clip');
-    const png = path.join(/* turbopackIgnore: true */ dir, 'frame.png');
     await fs.writeFile(/* turbopackIgnore: true */ clip, bytes);
+    if (edge === 'last') {
+      const { sharpestEndFrameOfFile } = await import('../clip/continue-server');
+      const end = await sharpestEndFrameOfFile(ffmpeg, clip, dir);
+      return {
+        png: new Uint8Array(await fs.readFile(/* turbopackIgnore: true */ end.png)),
+        frame: end.frame,
+        fps: end.fps,
+      };
+    }
+    const png = path.join(/* turbopackIgnore: true */ dir, 'frame.png');
     await run(
       ffmpeg,
-      edge === 'last'
-        ? [
+      edge === 'first'
+        ? ['-y', '-v', 'error', '-i', clip, '-frames:v', '1', png]
+        : [
             '-y',
             '-v',
             'error',
-            '-sseof',
-            '-0.25',
+            '-ss',
+            Math.max(0, edge.atSec).toFixed(3),
             '-i',
             clip,
-            '-update',
-            '1',
             '-frames:v',
             '1',
             png,
           ]
-        : edge === 'first'
-          ? ['-y', '-v', 'error', '-i', clip, '-frames:v', '1', png]
-          : [
-              '-y',
-              '-v',
-              'error',
-              '-ss',
-              Math.max(0, edge.atSec).toFixed(3),
-              '-i',
-              clip,
-              '-frames:v',
-              '1',
-              png,
-            ]
     );
-    return new Uint8Array(await fs.readFile(/* turbopackIgnore: true */ png));
+    return { png: new Uint8Array(await fs.readFile(/* turbopackIgnore: true */ png)) };
   } finally {
     await fs.rm(/* turbopackIgnore: true */ dir, { recursive: true, force: true }).catch(() => {});
   }
 }
 
-/** The shot's frame uploaded to ComfyUI's input folder → its filename. */
+/** The shot's frame uploaded to ComfyUI's input folder → its filename (and, for a clip's last, its frame). */
 export async function uploadCutBridgeFrame(input: {
   url: string;
   edge: CutBridgeEdge;
   baseUrl: string;
   requestOrigin?: string;
   userId?: string | null;
-}): Promise<string> {
+}): Promise<{ filename: string; frame?: number; fps?: number }> {
   const { fetchFilmShotBytes } = await import('./shot-fetch');
   const fetched = await fetchFilmShotBytes({
     url: input.url,
     requestOrigin: input.requestOrigin,
     userId: input.userId,
   });
-  const png = await shotFramePng(new Uint8Array(fetched.buffer), input.edge, fetched.contentType);
+  const { png, frame, fps } = await shotEdgeFrame(
+    new Uint8Array(fetched.buffer),
+    input.edge,
+    fetched.contentType
+  );
   const uploaded = await uploadComfyInputContent({
     baseUrl: input.baseUrl,
     bytes: png,
     filename: `castcut-${typeof input.edge === 'string' ? `bridge-${input.edge}` : 'freeze'}.png`,
     mimeType: 'image/png',
   });
-  return uploaded.name;
+  return { filename: uploaded.name, ...(frame !== undefined && fps ? { frame, fps } : {}) };
 }

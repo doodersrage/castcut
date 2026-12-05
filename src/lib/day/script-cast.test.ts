@@ -12,7 +12,7 @@ import { createScript, setScriptCastPatch, setScriptPlacePatch } from './scene-s
 
 const cast = [
   { id: 'nora', name: 'Nora Ortiz' },
-  { id: 'tomas', name: 'Tomás' },
+  { id: 'mateo', name: 'Matéo' },
   { id: 'ines-a', name: 'Ines Avila' },
   { id: 'ines-b', name: 'Ines Brandt' },
 ];
@@ -21,19 +21,19 @@ describe("a script's names to records (M3 S3)", () => {
   it('suggests a Cast member by whole or first name (accents aside), never a guess between two', () => {
     assert.deepEqual(suggestCastFor('NORA ORTIZ', cast), { castId: 'nora', how: 'name' });
     assert.deepEqual(suggestCastFor('NORA', cast), { castId: 'nora', how: 'first name' });
-    assert.deepEqual(suggestCastFor('TOMAS', cast), { castId: 'tomas', how: 'name' });
+    assert.deepEqual(suggestCastFor('MATEO', cast), { castId: 'mateo', how: 'name' });
     assert.equal(suggestCastFor('INES', cast), null, 'two Ineses: no guess');
     assert.equal(suggestCastFor('WAITER', cast), null);
   });
 
   it('what you decided wins; a suggestion waits for you; a stranger stays unknown', () => {
-    const parts = resolveSpeakers(['NORA', 'Tomas', 'WAITER', 'INES', 'nora'], cast, {
-      TOMAS: null,
+    const parts = resolveSpeakers(['NORA', 'Mateo', 'WAITER', 'INES', 'nora'], cast, {
+      MATEO: null,
       INES: 'gone-from-cast',
     });
     assert.deepEqual(parts, [
       { speaker: 'NORA', castId: 'nora', status: 'suggested', how: 'first name' },
-      { speaker: 'TOMAS', castId: null, status: 'confirmed' },
+      { speaker: 'MATEO', castId: null, status: 'confirmed' },
       { speaker: 'WAITER', status: 'unknown' },
       // Confirmed as someone no longer in the Cast: unknown again (two Ineses, no guess).
       { speaker: 'INES', status: 'unknown' },

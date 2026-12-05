@@ -189,18 +189,69 @@ export function parseLoudnormMeasure(stderr: string): LoudnormMeasure | null {
 /** The loudness range the films aim under (LU) — loudnorm's own default. */
 const TARGET_LRA = 11;
 
-/** The measuring pass's filter, and the applying pass's (linear: one gain for the whole film). */
-export function loudnormFilters(
-  target: { lufs: number; peakDbtp: number },
-  measured?: LoudnormMeasure | null
-): string {
-  const base = `loudnorm=I=${target.lufs}:TP=${target.peakDbtp}:LRA=${TARGET_LRA}`;
-  if (!measured) return `${base}:print_format=json`;
+/** The measuring pass's filter: loudnorm reads the film and prints its loudness and true peak. */
+export function loudnormFilters(target: { lufs: number; peakDbtp: number }): string {
+  return `loudnorm=I=${target.lufs}:TP=${target.peakDbtp}:LRA=${TARGET_LRA}:print_format=json`;
+}
+
+/**
+ * How close a finished film lands to its loudness target (LU either way). The passes aim at
+ * LOUDNESS_AIM_LU, so a pass that lands inside it is kept.
+ */
+export const LOUDNESS_TOLERANCE_LU = 0.5;
+const LOUDNESS_AIM_LU = 0.3;
+/** Passes at most: the first gain, then corrections from what the last one measured. */
+export const LOUDNESS_MAX_PASSES = 4;
+
+/**
+ * Room under the true-peak ceiling for the limiter (dB): AAC's encode adds up to about half a dB
+ * of peak over what it is given (measured on the v4.7.0 review film); PCM adds almost none.
+ */
+export function loudnessHeadroomDb(master: boolean): number {
+  return master ? 0.2 : 1;
+}
+
+/**
+ * One pass's filter: the whole film's gain, then — when the gain takes the peaks over the ceiling
+ * — a true-peak limiter: the sound at 4× its rate so the peaks between samples are seen, limited,
+ * and back to 48 kHz. latency=1 keeps the sound in step with the picture; level=disabled keeps
+ * alimiter from raising the result to full scale.
+ */
+export function loudnessPassFilter(gainDb: number, limitDbtp: number | null): string {
+  const gain = `volume=${gainDb.toFixed(2)}dB`;
+  if (limitDbtp === null) return gain;
+  const limit = Math.min(1, Math.max(0.0625, 10 ** (limitDbtp / 20))).toFixed(4);
   return (
-    `${base}:measured_I=${measured.inputI}:measured_TP=${measured.inputTp}` +
-    `:measured_LRA=${measured.inputLra}:measured_thresh=${measured.inputThresh}` +
-    `:offset=${measured.targetOffset}:linear=true:print_format=summary`
+    `${gain},aresample=192000,` +
+    `alimiter=limit=${limit}:attack=1:release=60:level=disabled:latency=1,aresample=48000`
   );
+}
+
+/** What one pass did and what it measured; with the target, the next pass (or null: done). */
+export function nextLoudnessPass(input: {
+  target: { lufs: number; peakDbtp: number };
+  gainDb: number;
+  limitDbtp: number;
+  measured: { lufs: number; truePeakDbtp: number };
+}): { gainDb: number; limitDbtp: number } | null {
+  const { target, measured } = input;
+  const offBy = target.lufs - measured.lufs;
+  const over = measured.truePeakDbtp - target.peakDbtp;
+  if (Math.abs(offBy) <= LOUDNESS_AIM_LU && over <= 0) return null;
+  return {
+    gainDb: input.gainDb + offBy,
+    // Peaks still over: the limiter lower by as much, and a tenth more.
+    limitDbtp: over > 0 ? input.limitDbtp - over - 0.1 : input.limitDbtp,
+  };
+}
+
+/** Whether a pass at this gain needs the limiter: the film's peak, raised, over the limit. */
+export function loudnessNeedsLimit(
+  truePeakDbtp: number,
+  gainDb: number,
+  limitDbtp: number
+): boolean {
+  return truePeakDbtp + gainDb > limitDbtp;
 }
 
 /** A loudness target from untrusted input (LUFS −40…−5, true peak −9…0 dBTP), or null. */
