@@ -106,8 +106,13 @@ jobs:
       # literal credential sits in this file.
       - name: Throwaway sign-in for the e2e server
         run: |
-          echo "PROMPT_ADMIN_PASSWORD=$(openssl rand -hex 16)" >> "$GITHUB_ENV"
-          echo "E2E_API_TOKEN=$(openssl rand -hex 24)" >> "$GITHUB_ENV"
+          password=$(openssl rand -hex 16)
+          token=$(openssl rand -hex 24)
+          # Masked first: every later step lists the job's environment in its log.
+          echo "::add-mask::$password"
+          echo "::add-mask::$token"
+          echo "PROMPT_ADMIN_PASSWORD=$password" >> "$GITHUB_ENV"
+          echo "E2E_API_TOKEN=$token" >> "$GITHUB_ENV"
       # The main paths again with sign-in ON (every step above runs with it off): render a still, a
       # run on Script, Render the short, animate, cut a film, export — from pictures kept on the
       # server, read as the signed-in user. v4.5.1's fix was for a failure only sign-in showed.
