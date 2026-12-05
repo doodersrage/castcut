@@ -616,6 +616,15 @@ export { filmSpeechStarts } from './cut-timeline';
  * hold or (with `stillMotion`) slowly zoom; shots optionally get a fading caption; a `title`
  * shot renders centered title + subtitle on black. Shots join with xfade or concat.
  */
+/**
+ * zoompan's frames carry no duration, so the fps filter after it drops its last one at the end
+ * of the stream: a moving still came out a frame short (71 frames for a 3 s hold). Each one
+ * pulled every later picture a frame ahead of its sound, and a long film's piece ended up to a
+ * second before its sound, held on its last frame at the join (the v4.7.0 review, 2026-12-05).
+ * zoompan makes one frame more; fps drops that one, and trim cuts to the hold.
+ */
+export const ZOOMPAN_SPARE_FRAMES = 1;
+
 export function buildFilterComplex(input: {
   shotCount: number;
   kinds: FilmGraphShotKind[];
@@ -816,10 +825,11 @@ export function buildFilterComplex(input: {
         frames,
         input.stillMoves[i]!.box
       );
-      // zoompan works in 8-bit RGB — a still's own depth.
+      // zoompan works in 8-bit RGB — a still's own depth. One frame more than the hold
+      // (ZOOMPAN_SPARE_FRAMES); trim cuts it back.
       chain =
         `[${i}:v]${toWorkFilter(colourOf(i), FILM_STILL_MOVE_FORMAT)},${framedAs(scalePad, FILM_STILL_MOVE_FORMAT)},scale=${width * 2}:${height * 2},` +
-        `zoompan=z=${q(move.z)}:x=${q(move.x)}:y=${q(move.y)}:d=${frames}:s=${width}x${height}:fps=${STILL_MOTION_FPS},` +
+        `zoompan=z=${q(move.z)}:x=${q(move.x)}:y=${q(move.y)}:d=${frames + ZOOMPAN_SPARE_FRAMES}:s=${width}x${height}:fps=${STILL_MOTION_FPS},` +
         `setsar=1,format=${FILM_WORK_FORMAT},fps=${STILL_MOTION_FPS},trim=duration=${hold},setpts=PTS-STARTPTS`;
     } else if (
       kind === 'still' &&
@@ -834,7 +844,7 @@ export function buildFilterComplex(input: {
         input.stillMotions?.[i] === 'in' ? 0 : input.stillMotions?.[i] === 'out' ? 1 : i;
       chain =
         `[${i}:v]${toWorkFilter(colourOf(i), FILM_STILL_MOVE_FORMAT)},${framedAs(scalePad, FILM_STILL_MOVE_FORMAT)},scale=${width * 2}:${height * 2},` +
-        `zoompan=z=${q(stillMotionZoomExpr(curve, frames))}:x=${q('iw/2-(iw/zoom/2)')}:y=${q('ih/2-(ih/zoom/2)')}:d=${frames}:s=${width}x${height}:fps=${STILL_MOTION_FPS},` +
+        `zoompan=z=${q(stillMotionZoomExpr(curve, frames))}:x=${q('iw/2-(iw/zoom/2)')}:y=${q('ih/2-(ih/zoom/2)')}:d=${frames + ZOOMPAN_SPARE_FRAMES}:s=${width}x${height}:fps=${STILL_MOTION_FPS},` +
         `setsar=1,format=${FILM_WORK_FORMAT},fps=${STILL_MOTION_FPS},trim=duration=${hold},setpts=PTS-STARTPTS`;
     } else if (kind === 'still') {
       chain = `[${i}:v]${toWorkFilter(colourOf(i))},${scalePad},trim=duration=${hold},setpts=PTS-STARTPTS`;
