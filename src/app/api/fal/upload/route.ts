@@ -1,3 +1,4 @@
+import { arriveEngineUpload } from '@/lib/media/arrival-upload-server';
 import { NextResponse } from 'next/server';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { parseEngineUploadRequest } from '@/lib/engine/upload-parse';
@@ -12,17 +13,27 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const incoming = await parseEngineUploadRequest(request);
-    const buffer = Buffer.from(await incoming.file.arrayBuffer());
+    // The picture made ready for the engine (upright, sRGB, personal metadata removed).
+    const ready = await arriveEngineUpload(
+      {
+        bytes: Buffer.from(await incoming.file.arrayBuffer()),
+        mimeType: incoming.file.type || 'image/png',
+        filename: incoming.file.name,
+      },
+      { forCloud: true }
+    );
+    const buffer = ready.bytes;
     const stored = storeFalUpload({
       filename: incoming.file.name,
       bytes: buffer,
-      mimeType: incoming.file.type || 'image/png',
+      mimeType: ready.mimeType || 'image/png',
     });
     return apiJson({
       name: stored.name,
       subfolder: stored.subfolder,
       type: stored.type,
       engineUrl: 'https://queue.fal.run',
+      ...(ready.arrival ? { arrival: ready.arrival } : {}),
       comfyUrl: 'https://queue.fal.run',
     });
   } catch (error) {

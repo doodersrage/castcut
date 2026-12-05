@@ -1,3 +1,4 @@
+import { arriveEngineUpload } from '@/lib/media/arrival-upload-server';
 import { getDiffusersBaseUrl } from '@/lib/engine/diffusers-client';
 import { parseEngineUploadRequest } from '@/lib/engine/upload-parse';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
@@ -22,8 +23,22 @@ export async function POST(request: Request) {
       return apiError(error instanceof Error ? error.message : 'Invalid Diffusers URL.', 400);
     }
 
+    // Made ready for the engine (upright, sRGB from its profile); a local engine, so its
+    // metadata stays.
+    const ready = await arriveEngineUpload(
+      {
+        bytes: Buffer.from(await image.arrayBuffer()),
+        mimeType: image.type || 'image/png',
+        filename: image.name,
+      },
+      { forCloud: false }
+    );
     const uploadForm = new FormData();
-    uploadForm.append('image', image, image.name);
+    uploadForm.append(
+      'image',
+      new Blob([new Uint8Array(ready.bytes)], { type: ready.mimeType || 'image/png' }),
+      ready.filename || image.name
+    );
 
     const response = await fetch(`${engineUrl}/v1/upload`, {
       method: 'POST',
@@ -52,6 +67,7 @@ export async function POST(request: Request) {
       type: data.type?.trim() || 'input',
       engineUrl,
       comfyUrl: engineUrl,
+      ...(ready.arrival ? { arrival: ready.arrival } : {}),
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Diffusers upload failed.';

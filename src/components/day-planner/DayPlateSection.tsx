@@ -1,5 +1,6 @@
 'use client';
 
+import PictureArrivalNote from '@/components/media/PictureArrivalNote';
 import { Button, ButtonLink } from '@/components/ui/Button';
 import { ChipButton } from '@/components/ui/Field';
 import { ToolSection } from '@/components/ui/ToolPageShell';
@@ -93,6 +94,9 @@ export default function DayPlateSection({
           data-source={plate?.source}
           data-isolated={plate?.isolated === true ? 'true' : 'false'}
         />
+      ) : null}
+      {previewUrl ? (
+        <PictureArrivalNote url={previewUrl} testId="day-plate-arrival" />
       ) : (
         <p className="type-caption text-[var(--text-muted)]" data-testid="day-plate-empty">
           No plate yet — make one from the character&apos;s description, upload a clear photo (it
