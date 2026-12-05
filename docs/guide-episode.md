@@ -28,7 +28,11 @@ say in each.
    idea, its mood as the tone and a scene per moment. **Write the outline**, change
    what you like — its **story bible** too (who they are, how they talk, what is unresolved),
    which every scene is written with and grows as it goes — **Write the screenplay**, then
-   **Put it in the script box** and **Keep this script**. Kept, it is **read through**: its
+   **Put it in the script box** and **Keep this script**. The screenplay is written by the
+   server: you can close the page while it writes. **Write an episode…** opens it again where it
+   got to, and a notice says when it's written (its link opens it). A server restart carries on
+   from the last scene written — unless the LLM is one whose key you gave in this browser's
+   settings, which the server never keeps: then **Carry on writing** goes on from there. Kept, it is **read through**: its
    running time against the target, scene by scene, and an editor's notes on the whole (the
    story's turn, beats played twice, voices, the bible) — open each note's scene or dismiss it.
    (A Cast keeps 24 scripts on its list; **Archive** keeps older ones in the app, restorable.)
@@ -60,13 +64,13 @@ say in each.
 In **Write an episode…**, once the screenplay is written, tick **Make the whole episode for me**
 and the button becomes **Make the episode**. Its choices:
 
-| Choice                             | Default | What it does                                                                                                |
-| ---------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------- |
-| **Make the recurring parts Cast**  | on      | Step 2's **Make … Cast** for every part listed (never a child, a numbered extra or a bare role)             |
-| **Redo a failing take**            | 1×      | 0–3 redos when even the best take missed a check                                                             |
-| **Animate**                        | nothing | Nothing (a talking animatic of stills), **the shots with a line**, or **every shot**                         |
-| **Cut the film when it's done**    | on      | Opens Cut when the run ends and cuts it (step 6)                                                            |
-| **16:9 stills**                    | on      | Shoots every still wide (nothing to widen in the cut); sets Shot's **Frame** to 16:9                       |
+| Choice                            | Default | What it does                                                                                    |
+| --------------------------------- | ------- | ----------------------------------------------------------------------------------------------- |
+| **Make the recurring parts Cast** | on      | Step 2's **Make … Cast** for every part listed (never a child, a numbered extra or a bare role) |
+| **Redo a failing take**           | 1×      | 0–3 redos when even the best take missed a check                                                |
+| **Animate**                       | nothing | Nothing (a talking animatic of stills), **the shots with a line**, or **every shot**            |
+| **Cut the film when it's done**   | on      | Opens Cut when the run ends and cuts it (step 6)                                                |
+| **16:9 stills**                   | on      | Shoots every still wide (nothing to widen in the cut); sets Shot's **Frame** to 16:9            |
 
 **Make the episode** then, with nobody at the page:
 

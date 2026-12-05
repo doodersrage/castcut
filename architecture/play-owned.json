@@ -38,6 +38,8 @@
   "src/app/api/scene-runs/server/route.ts",
   "src/app/api/scene-runs/shadow/route.ts",
   "src/app/api/script-episode/route.ts",
+  "src/app/api/script-episode/writer/resume/route.ts",
+  "src/app/api/script-episode/writer/route.ts",
   "src/app/api/script-shots/route.ts",
   "src/app/api/still/relight/route.ts",
   "src/app/api/still/sketch/route.ts",

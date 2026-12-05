@@ -45,6 +45,7 @@ export default function SceneScripts(props: SceneScriptsProps) {
     setWritingEpisode,
     revealScripts,
     writeSeed,
+    writerJobId,
     writeSeedKey,
     error,
     setError,
@@ -118,6 +119,8 @@ export default function SceneScripts(props: SceneScriptsProps) {
           key={writeSeedKey}
           seed={writeSeed}
           open={writingEpisode}
+          castId={castId}
+          writerJobId={writerJobId}
           lead={castName ?? 'the lead'}
           // Who each is (looks, what they are to the lead, how they talk) and the film's places.
           cast={cast.map(member => {

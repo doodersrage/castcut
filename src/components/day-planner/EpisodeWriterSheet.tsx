@@ -6,7 +6,6 @@ import {
   BIBLE_PROMPT_MAX,
   scriptBibleForPrompt,
   scriptBibleFromCast,
-  withSceneNote,
   type ScriptBible,
 } from '@/lib/day/script-bible';
 import { Button } from '@/components/ui/Button';
@@ -17,7 +16,6 @@ import {
   EPISODE_MINUTES_MIN,
   episodeFountain,
   episodeSceneCount,
-  episodeSceneTail,
   episodeStorySoFar,
   EPISODE_SCENES_MAX,
   EPISODE_SCENES_MIN,
@@ -27,7 +25,16 @@ import {
   type EpisodeWriteSeed,
 } from '@/lib/day/episode-writer';
 import { DEFAULT_EPISODE_AUTOPILOT, type EpisodeAutopilot } from '@/lib/day/episode-autopilot';
-import { SCENE_EDITOR_DEFAULT, betterScene, checkWrittenScene } from '@/lib/day/scene-check';
+import { SCENE_EDITOR_DEFAULT } from '@/lib/day/scene-check';
+import { writeEpisodeScenes } from '@/lib/day/episode-writer-run';
+import {
+  fetchWriterJob,
+  keepWriterJobOnServer,
+  markWriterNoticeSaid,
+  startWriterJobOnServer,
+  stopWriterJobOnServer,
+  type WriterJobView,
+} from '@/lib/day/writer-job-client';
 import { normalizeWriterEdits, writerEditFor } from '@/lib/day/writer-edits';
 import { DEFAULT_SCENE_TOOL_CACHE } from '@/lib/play/settings';
 import { loadToolSettings, saveToolSettings } from '@/lib/settings/cache';
@@ -64,8 +71,17 @@ export default function EpisodeWriterSheet({
   onDone,
   canAutopilot = false,
   seed,
+  castId,
+  writerJobId,
 }: {
   open: boolean;
+  /**
+   * The Cast it writes for: the screenplay is then written by the server (writer-job-server.ts),
+   * so the page can close, and this sheet finds it again. Without one, the page writes it.
+   */
+  castId?: string;
+  /** Open this writer job (a notice's link), else the Cast's latest one not yet kept. */
+  writerJobId?: string | null;
   /** A short from Day: its idea, tone and moments (a count of scenes, not minutes). */
   seed?: EpisodeWriteSeed | null;
   /** Offer "Make the whole episode for me" (the page can prepare and start a run). */
@@ -158,6 +174,11 @@ export default function EpisodeWriterSheet({
       setOutline(data.outline);
       setWritten([]);
       notesRef.current = [];
+      // A new outline: the writer job before it is put aside (not offered again).
+      if (jobIdRef.current) {
+        void keepWriterJobOnServer(jobIdRef.current).catch(() => undefined);
+        jobIdRef.current = null;
+      }
       // Its story bible, drafted from the outline: who they are, how they talk, what is open.
       setBusy('Drafting the story bible…');
       const start = seed?.bible ?? scriptBibleFromCast(lead, cast);
@@ -179,92 +200,125 @@ export default function EpisodeWriterSheet({
     }
   };
 
+  // The server's writer job for this sheet (castId given), and its poll.
+  const jobIdRef = useRef<string | null>(null);
+  const pollRef = useRef<number | null>(null);
+  const stopPolling = () => {
+    if (pollRef.current !== null) window.clearTimeout(pollRef.current);
+    pollRef.current = null;
+  };
+  useEffect(() => stopPolling, []);
+  /** What the job has written so far, shown; and while it writes, asked again shortly. */
+  const showJob = (job: WriterJobView) => {
+    jobIdRef.current = job.id;
+    setOutline(job.outline);
+    setWritten(job.written);
+    notesRef.current = job.notes;
+    bibleRef.current = job.bible;
+    setBible(job.bible);
+    if (job.status === 'running') {
+      setBusy(job.stage || 'Writing…');
+      stopPolling();
+      pollRef.current = window.setTimeout(() => {
+        void fetchWriterJob({ id: job.id })
+          .then(next => (next ? showJob(next) : setBusy(null)))
+          .catch(() => showJob(job));
+      }, 1500);
+      return;
+    }
+    stopPolling();
+    setBusy(null);
+    // Seen here: its notice isn't said again on this device.
+    markWriterNoticeSaid(job.id, job.written.length);
+    if (job.error && job.written.length < job.outline.scenes.length) setError(job.error);
+  };
+  // Opened: the writer job left writing (or written, not yet kept) for this Cast, as it was.
+  const restoredRef = useRef(false);
+  useEffect(() => {
+    if (!open || !castId || restoredRef.current) return;
+    restoredRef.current = true;
+    let cancelled = false;
+    void fetchWriterJob(writerJobId ? { id: writerJobId } : { castId })
+      .then(job => {
+        if (cancelled || !job || job.kept) return;
+        const sheet = job.sheet;
+        if (typeof sheet.premise === 'string') setPremise(sheet.premise);
+        if (typeof sheet.minutes === 'number') setMinutes(sheet.minutes);
+        if (typeof sheet.scenes === 'number') setScenes(sheet.scenes);
+        if (typeof sheet.tone === 'string') setTone(sheet.tone);
+        if (typeof sheet.checkScenes === 'boolean') setCheckScenes(sheet.checkScenes);
+        if (typeof sheet.editScenes === 'boolean') setEditScenes(sheet.editScenes);
+        if (typeof sheet.bestOfTwo === 'boolean') setBestOfTwo(sheet.bestOfTwo);
+        if (typeof sheet.adult === 'boolean') setAdultAsked(sheet.adult);
+        showJob(job);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when first opened
+  }, [open, castId, writerJobId]);
+
   const writeScenes = async () => {
     if (!outline) return;
     stopRef.current = false;
     setError(null);
-    const done = [...written];
-    for (let index = done.length; index < outline.scenes.length; index += 1) {
-      if (stopRef.current) break;
-      setBusy(`Writing scene ${index + 1} of ${outline.scenes.length}…`);
-      const writeOnce = async (): Promise<string | null> => {
-        // One try again: a small model sometimes writes nothing usable.
-        for (let attempt = 0; attempt < 2; attempt += 1) {
-          try {
-            return (
-              await post<{ text: string }>({
-                ...base,
-                step: 'scene',
-                outline,
-                index,
-                before: index > 0 ? episodeSceneTail(done[index - 1] ?? '') : '',
-                // The story bible, held to what a scene's prompt has room for (script-bible.ts).
-                bible: scriptBibleForPrompt(bibleRef.current),
-                yourEdit: writerEditFor(yourEdits, tone),
-              })
-            ).text;
-          } catch (err) {
-            if (attempt === 1) {
-              setError(
-                `Scene ${index + 1}: ${err instanceof Error ? err.message : 'not written'} — Carry on tries it again.`
-              );
-            }
-          }
-        }
-        return null;
-      };
-      let text = await writeOnce();
-      // Best of two: a second draft, and the one with fewer notes kept (scene-check.ts).
-      if (text && bestOfTwo && !stopRef.current) {
-        setBusy(
-          `Writing scene ${index + 1} of ${outline.scenes.length} again, to keep the better…`
-        );
-        const second = await writeOnce();
-        if (second) text = betterScene([text, second], done);
+    const input = {
+      base,
+      outline,
+      written,
+      notes: notesRef.current.slice(0, written.length),
+      bible: bibleRef.current,
+      seriesHappened,
+      checkScenes,
+      editScenes,
+      bestOfTwo,
+      yourEdit: writerEditFor(yourEdits, tone),
+    };
+    if (castId) {
+      // On the server: the page can close; this sheet finds it again when opened.
+      setBusy('Starting the writer…');
+      try {
+        const job = await startWriterJobOnServer({
+          ...input,
+          castId,
+          sheet: {
+            premise,
+            minutes,
+            ...(scenes ? { scenes } : {}),
+            tone,
+            checkScenes,
+            editScenes,
+            bestOfTwo,
+            adult: adultAsked,
+          },
+        });
+        showJob(job);
+      } catch (err) {
+        setBusy(null);
+        setError(err instanceof Error ? err.message : 'The writer could not start.');
       }
-      if (!text) break;
-      // Checked by rule (script-notes.ts), and read by the editor when asked: one rewrite for
-      // what they find, kept if no worse (scene-check.ts).
-      if (checkScenes || editScenes) {
-        const of = `${index + 1} of ${outline.scenes.length}`;
-        text = (
-          await checkWrittenScene({
-            text,
-            post: body => post({ ...base, ...body }),
-            check: checkScenes,
-            edit: editScenes,
-            summary: outline.scenes[index]!.summary,
-            earlier: done,
-            onStage: stage =>
-              setBusy(
-                stage === 'editing' ? `Reading scene ${of} as an editor…` : `Checking scene ${of}…`
-              ),
-          })
-        ).text;
-      }
-      done.push(text);
-      setWritten([...done]);
-      // What it made true, and what is unresolved now: the bible grows, for the scenes after it.
-      const note = await post<{ text: string; open?: string }>({
-        ...base,
-        step: 'note',
-        bible: true,
-        scene: text,
-        story: episodeStorySoFar(notesRef.current.slice(0, index)),
-        open: bibleRef.current.open,
-      }).catch(() => ({ text: '' }) as { text: string; open?: string });
-      notesRef.current = [...notesRef.current.slice(0, index), note.text];
-      const grown = withSceneNote(
-        {
-          ...bibleRef.current,
-          happened: bibleRef.current.happened.slice(0, seriesHappened + index),
-        },
-        { happened: note.text, ...(note.open !== undefined ? { open: note.open } : {}) }
-      );
-      bibleRef.current = grown;
-      setBible(grown);
+      return;
     }
+    // Here, with the same loop the server runs (episode-writer-run.ts).
+    const state = await writeEpisodeScenes(input, {
+      post,
+      onStage: setBusy,
+      onScene: next => {
+        setWritten(next.written);
+        notesRef.current = next.notes;
+        bibleRef.current = next.bible;
+        setBible(next.bible);
+      },
+      stopped: () => stopRef.current,
+    });
+    if (state.error) setError(state.error);
     setBusy(null);
+  };
+  /** Stop after the scene it is on, keeping what is written. */
+  const stopWriting = () => {
+    stopRef.current = true;
+    if (jobIdRef.current) void stopWriterJobOnServer(jobIdRef.current).catch(() => undefined);
   };
 
   const editScene = (index: number, patch: Partial<EpisodeOutline['scenes'][number]>) => {
@@ -288,7 +342,11 @@ export default function EpisodeWriterSheet({
     <SideSheet
       open={open}
       onClose={() => {
+        // The page's own writing stops; the server's carries on, found again when opened.
         stopRef.current = true;
+        stopPolling();
+        restoredRef.current = false;
+        if (jobIdRef.current) setBusy(null);
         onClose();
       }}
       title={seed ? 'Write a short' : 'Write an episode'}
@@ -532,9 +590,7 @@ export default function EpisodeWriterSheet({
                   size="sm"
                   variant="secondary"
                   data-testid="episode-stop"
-                  onClick={() => {
-                    stopRef.current = true;
-                  }}
+                  onClick={stopWriting}
                 >
                   Stop after this scene
                 </Button>
@@ -560,13 +616,17 @@ export default function EpisodeWriterSheet({
                     ? 'Keep it, cast it, plan the shots, render every one and keep the best — then the cut'
                     : 'Into the Script box: see how it reads, then Keep this script'
                 }
-                onClick={() =>
+                onClick={() => {
+                  // Taken: the server's draft isn't offered again.
+                  if (jobIdRef.current) {
+                    void keepWriterJobOnServer(jobIdRef.current).catch(() => undefined);
+                  }
                   onDone(episodeFountain(outline, written), autopilotOn ? pilot : null, {
                     summary: episodeStorySoFar(notesRef.current, 1600),
                     ...(seed?.follows ? { follows: seed.follows } : {}),
                     bible,
-                  })
-                }
+                  });
+                }}
               >
                 {autopilotOn
                   ? 'Make the episode'

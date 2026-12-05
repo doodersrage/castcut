@@ -83,6 +83,9 @@ export default defineConfig({
       // The test server's ComfyUI: a stand-in's port, where nothing answers unless a spec starts
       // one (e2e/helpers/fake-comfyui.ts FAKE_COMFY_URL) — never the user's ComfyUI.
       COMFYUI_API_URL: process.env.COMFYUI_API_URL ?? 'http://127.0.0.1:47942',
+      // The writer job's steps (writer-job-server.ts): a stand-in the spec answers
+      // (e2e/helpers/fake-writer.ts), never an LLM.
+      CASTCUT_WRITER_STEPS_URL: process.env.CASTCUT_WRITER_STEPS_URL ?? 'http://127.0.0.1:47943',
     },
   },
 });
