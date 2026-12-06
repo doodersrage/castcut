@@ -31,20 +31,18 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     return apiError('Sign in required.', 401);
   }
   const { id } = await context.params;
-  // The kept copy of a take the adult check holds or withheld (or one made from it) is never
-  // served — not even to the app, which never shows it (adult-held-server.ts).
-  const mark = adultHeldIndexFor(userId).state({ entryId: id });
-  if (mark === 'withheld' || mark === 'pending') {
-    return apiError('Not found.', 404);
-  }
   const searchParams = new URL(request.url).searchParams;
   const variant = searchParams.get('variant')?.trim() || 'thumb';
   const rawIndex = Number(searchParams.get('index'));
   const index = Number.isInteger(rawIndex) && rawIndex >= 0 ? rawIndex : undefined;
   try {
-    // Held or withheld by the adult check (a legacy 'unchecked' mark too): its kept copies are
-    // not served until the check passes it (2026-12-06).
-    if (isGalleryEntryIdHidden(userId?.trim() || '', id)) {
+    // Held or withheld by the adult check (a legacy 'unchecked' mark too), or made from a take
+    // that is (the held register, adult-held-server.ts): its kept copies are not served until
+    // the check passes it (2026-12-06).
+    if (
+      isGalleryEntryIdHidden(userId?.trim() || '', id) ||
+      adultHeldIndexFor(userId).held({ entryId: id })
+    ) {
       return apiError('Not found.', 404);
     }
     if (variant === 'original') {

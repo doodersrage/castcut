@@ -348,9 +348,9 @@ describe('the server', () => {
     assert.equal((await video.GET(new Request('http://castcut.test/x'), context)).status, 410);
   });
 
-  it('GET /api/gallery/media/[id]: the kept copy of a pending or withheld take is not served', async () => {
+  it('GET /api/gallery/media/[id]: the kept copy of a held take (a legacy unchecked one too) is not served', async () => {
     const { GET } = await import('../../app/api/gallery/media/[id]/route');
-    for (const id of ['gone', 'wait', 'clip-of-gone']) {
+    for (const id of ['gone', 'wait', 'free', 'clip-of-gone']) {
       const response = await GET(new Request(`http://castcut.test/api/gallery/media/${id}`), {
         params: Promise.resolve({ id }),
       });

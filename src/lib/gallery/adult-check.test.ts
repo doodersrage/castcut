@@ -10,9 +10,12 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
 import {
+  adultParentLookup,
   galleryEntriesForSync,
+  heldGalleryPromptIds,
   inheritedAdultCheck,
   isGalleryEntryHidden,
+  isGalleryEntryHiddenIn,
   withoutHiddenGalleryEntries,
   type GalleryAdultCheckState,
 } from './adult-check';
@@ -142,6 +145,37 @@ describe('gallery adult check (withheld / pending entries)', () => {
     assert.equal(inheritedAdultCheck(withheld, 'variation', 5)?.state, 'withheld');
     assert.equal(inheritedAdultCheck(visible, 'refine', 5)?.state, 'passed');
     assert.equal(inheritedAdultCheck(plain, 'refine', 5), undefined);
+  });
+
+  it('hides an older clip, upscale or film of a held take — up the chain, nothing stored changed', () => {
+    // Made before marks were inherited: no mark of their own.
+    const clip = entry('clip', undefined, { parentGalleryEntryId: 'gone', derivedKind: 'i2v' });
+    const upscale = entry('up', undefined, { parentGalleryEntryId: 'clip', derivedKind: 'upscale' });
+    const ofUnchecked = entry('of-free', undefined, { parentGalleryEntryId: 'free' });
+    const ofPending = entry('of-wait', 'passed', { parentGalleryEntryId: 'wait' });
+    const ofPassed = entry('of-ok', undefined, { parentGalleryEntryId: 'ok' });
+    const film = entry('film', undefined, {
+      derivedKind: 'film',
+      cutRecipe: { version: 1, shots: [{ entryId: 'ok' }, { entryId: 'gone' }] },
+    } as Partial<ComfyGalleryEntry>);
+    const gallery = [...ALL, clip, upscale, ofUnchecked, ofPending, ofPassed, film];
+    const before = JSON.stringify(gallery);
+    assert.deepEqual(
+      withoutHiddenGalleryEntries(gallery).map(e => e.id),
+      ['ok', 'plain', 'of-ok']
+    );
+    assert.deepEqual(
+      filterComfyGalleryEntries(gallery, {}).map(e => e.id).sort(),
+      ['of-ok', 'ok', 'plain']
+    );
+    assert.deepEqual(
+      [...heldGalleryPromptIds(gallery)].sort(),
+      ['p-clip', 'p-film', 'p-free', 'p-gone', 'p-of-free', 'p-of-wait', 'p-up', 'p-wait']
+    );
+    // Without its source known, only its own mark counts.
+    assert.equal(isGalleryEntryHiddenIn(clip), false);
+    assert.equal(isGalleryEntryHiddenIn(clip, adultParentLookup(gallery)), true);
+    assert.equal(JSON.stringify(gallery), before, 'display only: no stored mark changes');
   });
 
   it('keeps the mark that a take is the one no-scene redo (so a reload still knows)', () => {

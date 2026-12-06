@@ -93,13 +93,12 @@ export function isGalleryEntryAwaitingRecheck(entry: WithAdultCheck | null | und
 }
 
 /** The prompt ids of entries the adult check holds or withheld (never shown on a card). */
-export function heldGalleryPromptIds(
-  entries: ReadonlyArray<WithAdultCheck & { promptId?: string }>
-): Set<string> {
+export function heldGalleryPromptIds(entries: ReadonlyArray<AdultMarked>): Set<string> {
   const held = new Set<string>();
+  const parentOf = adultParentLookup(entries);
   for (const entry of entries) {
     const id = entry.promptId?.trim();
-    if (id && isGalleryEntryHidden(entry)) held.add(id);
+    if (id && isGalleryEntryHiddenIn(entry, parentOf)) held.add(id);
   }
   return held;
 }
@@ -132,8 +131,12 @@ export function isGalleryEntryWithheld(entry: WithAdultCheck | null | undefined)
 }
 
 /** The entries that may be shown, filmed or exported. */
-export function withoutHiddenGalleryEntries<T extends WithAdultCheck>(entries: readonly T[]): T[] {
-  return entries.filter(entry => !isGalleryEntryHidden(entry));
+export function withoutHiddenGalleryEntries<T extends AdultMarked>(
+  entries: readonly T[],
+  all: readonly AdultMarked[] = entries
+): T[] {
+  const parentOf = adultParentLookup(all);
+  return entries.filter(entry => !isGalleryEntryHiddenIn(entry, parentOf));
 }
 
 /**
@@ -198,7 +201,21 @@ export function adultParentLookup(entries: readonly AdultMarked[]): AdultParentL
 
 /** One entry's own mark keeps it in the app: pending, withheld, or (stored before) unchecked. */
 function ownMarkKeepsIn(entry: AdultMarked): boolean {
-  return isGalleryEntryHidden(entry) || entry.adultCheck?.state === 'unchecked';
+  return isGalleryEntryHidden(entry);
+}
+
+/**
+ * Hidden, its sources looked up with `parentOf`: its own mark, or one up the chain it was made
+ * from — a clip, upscale or film made before 2026-12-06 of a take now held, withheld or stored
+ * 'unchecked' is hidden too. Read on display only: nothing stored changes.
+ */
+export function isGalleryEntryHiddenIn(
+  entry: AdultMarked | null | undefined,
+  parentOf?: AdultParentLookup
+): boolean {
+  if (!entry) return false;
+  if (isGalleryEntryHidden(entry)) return true;
+  return parentOf ? !adultEntryMayLeave(entry, parentOf) : false;
 }
 
 /** The ids of the takes an entry was made from: its parent, and a film's shots. */

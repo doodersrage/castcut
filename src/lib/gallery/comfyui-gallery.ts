@@ -67,7 +67,7 @@ import {
   adultEntriesThatMayLeave,
   adultEntryMayLeave,
   adultParentLookup,
-  isGalleryEntryHidden,
+  isGalleryEntryHiddenIn,
   propagateAdultCheck,
   withoutHiddenGalleryEntries,
   type GalleryAdultCheck,
@@ -495,11 +495,12 @@ export function filterComfyGalleryEntries(
       )
     : null;
 
+  // Held or withheld by the adult-appearance gate — or made from such a take: never listed.
+  const parentOf = adultParentLookup(entries);
   let filtered: ComfyGalleryEntry[] = [];
   let idx = 0;
   for (const entry of entries) {
-    // Held or withheld by the adult-appearance gate: never listed.
-    if (isGalleryEntryHidden(entry)) {
+    if (isGalleryEntryHiddenIn(entry, parentOf)) {
       idx += 1;
       continue;
     }
