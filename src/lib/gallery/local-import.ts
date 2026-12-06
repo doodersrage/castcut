@@ -1,3 +1,4 @@
+import { importedEntryAdultCheck } from './adult-check';
 import { addComfyGalleryEntry } from './comfyui-gallery';
 import { persistGalleryOriginal } from './media-client';
 import { loadComfyUiSettings } from '../comfyui/settings';
@@ -86,7 +87,13 @@ export async function importLocalImagesToGallery(
     try {
       const id = crypto.randomUUID();
       const prompt = await promptFromUploadFile(file);
-      const persisted = await persistGalleryOriginal(id, file);
+      // An upload's words are its PNG's own prompt, if any (a file name says nothing): with
+      // adult words, or none, it is held for the Gallery's adult re-check (adult-check-needed.ts).
+      const adultCheck = importedEntryAdultCheck({
+        prompt: prompt === galleryUploadPromptFallback(file.name || 'upload.png') ? '' : prompt,
+      });
+      // Marked on the server before its copy is written: never served before the check.
+      const persisted = await persistGalleryOriginal(id, file, { adultHold: Boolean(adultCheck) });
       if (persisted && !persisted.skipped && persisted.originalUrl && persisted.originalPath) {
         const settings = loadComfyUiSettings();
         created.push(
@@ -111,6 +118,7 @@ export async function importLocalImagesToGallery(
             sourceImageUrl: persisted.originalUrl,
             userTags: ['upload'],
             ...(options.characterId ? { characterId: options.characterId } : {}),
+            ...(adultCheck ? { adultCheck } : {}),
           })
         );
         imported += 1;
@@ -148,6 +156,7 @@ export async function importLocalImagesToGallery(
           sourceImageUrl,
           userTags: ['upload'],
           ...(options.characterId ? { characterId: options.characterId } : {}),
+          ...(adultCheck ? { adultCheck } : {}),
         })
       );
       imported += 1;

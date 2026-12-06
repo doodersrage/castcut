@@ -466,6 +466,47 @@ describe('a Scene run on the server (Phase 3, step 8)', () => {
     });
   }
 
+  it('the picture decides, not the mood setting: an adult beat played as Everyday is checked (2026-12-06)', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps, queued } = await harness(tool => {
+      // An Everyday Scene whose beat is adult: the mood setting says Everyday, the words don't.
+      const window = tool.scenes[1] as { slot: { sceneHints: string } };
+      window.slot.sceneHints = 'posing in black lingerie by the window, sultry and seductive';
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      const asked: string[] = [];
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+        adultGate: async ({ imageUrl }: { imageUrl: string }) => {
+          asked.push(imageUrl);
+          return { verdict: 'pass', reason: 'clearly adult (95%)' };
+        },
+      } as never);
+      const stills = queued.filter(prompt => !/outfit try-on/i.test(prompt));
+      assert.ok(stills.some(prompt => /lingerie|sultry|seductive/i.test(prompt)), 'the adult beat was sent');
+      assert.equal(asked.length, 1, 'only the adult take was checked; the Everyday kitchen was not');
+      assert.equal(run?.outcomes?.s2, 'landed');
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('serverTakeNeedsAdultCheck: mood as played, the words sent, a place-only shot only by its words', async () => {
+    const { serverTakeNeedsAdultCheck } = await import('./run-loop-server');
+    assert.equal(serverTakeNeedsAdultCheck({ mood: 'everyday', prompt: 'stirring risotto' }), false);
+    assert.equal(serverTakeNeedsAdultCheck({ mood: 'everyday', prompt: 'she is naked on the bed' }), true);
+    assert.equal(serverTakeNeedsAdultCheck({ mood: 'suggestive', prompt: 'dancing in the kitchen' }), true);
+    assert.equal(serverTakeNeedsAdultCheck({ mood: 'intimate', prompt: 'a bedroom', placeOnly: true }), false);
+    assert.equal(
+      serverTakeNeedsAdultCheck({ mood: 'everyday', prompt: 'a nude figure on the sheets', placeOnly: true }),
+      true
+    );
+  });
+
   it('a Preview queues the next draft while one renders; each lands on its own Scene; a restart waits for both', async () => {
     const original = globalThis.fetch;
     const { bundle, deps, queued, saved } = await harness(tool => {

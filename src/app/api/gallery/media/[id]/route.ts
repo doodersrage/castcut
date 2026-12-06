@@ -6,6 +6,7 @@ import { contentTypeForViewBytes, isHtmlVideoContentType } from '@/lib/comfyui/o
 import { readGalleryMediaVariant } from '@/lib/gallery/media-store';
 import { parseRangeHeader } from '@/lib/server/http-range';
 import { isServerStorageEnabled } from '@/lib/storage/server-storage';
+import { isGalleryEntryIdHidden } from '@/lib/sqlite/gallery';
 
 export const runtime = 'nodejs';
 
@@ -34,6 +35,11 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   const rawIndex = Number(searchParams.get('index'));
   const index = Number.isInteger(rawIndex) && rawIndex >= 0 ? rawIndex : undefined;
   try {
+    // Held or withheld by the adult check (a legacy 'unchecked' mark too): its kept copies are
+    // not served until the check passes it (2026-12-06).
+    if (isGalleryEntryIdHidden(userId?.trim() || '', id)) {
+      return apiError('Not found.', 404);
+    }
     if (variant === 'original') {
       const original = readGalleryMediaVariant({ userId, entryId: id, index, variant });
       if (!original) {

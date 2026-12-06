@@ -531,7 +531,12 @@ export function mergeRoleplayStoryStills(
       }
       // Held by the adult-appearance gate: never an image on the card. A finished render being
       // checked reads as in flight; a withheld one as failed.
-      if (match.adultCheck === 'pending' || match.adultCheck === 'withheld') {
+      // A legacy 'unchecked' mark is held like a pending one until it is re-checked (2026-12-06).
+      if (
+        match.adultCheck === 'pending' ||
+        match.adultCheck === 'unchecked' ||
+        match.adultCheck === 'withheld'
+      ) {
         const galleryStatus = stillStatusFromGallery(match.status);
         const adultHold: RoleplayStillTake['adultHold'] =
           match.adultCheck === 'withheld'

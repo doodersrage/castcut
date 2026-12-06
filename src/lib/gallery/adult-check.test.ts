@@ -24,8 +24,12 @@ import { mergeGalleryWithServer } from './server-sync';
 import { mergeDaySlotStills } from '../day/planner';
 import { mergeRoleplayStoryStills } from '../story/roleplay-gallery-takes';
 import { resetServerStorageFingerprints, syncNamespaceToServer } from '../storage/sync';
-import { closeStudioDb } from '../sqlite/studio-db';
-import { readGalleryEntries, upsertGalleryEntries } from '../sqlite/gallery';
+import { closeStudioDb, getStudioDb } from '../sqlite/studio-db';
+import {
+  isGalleryEntryIdHidden,
+  readGalleryEntries,
+  upsertGalleryEntries,
+} from '../sqlite/gallery';
 
 function entry(id: string, state?: GalleryAdultCheckState, extra?: Partial<ComfyGalleryEntry>) {
   return {
@@ -52,19 +56,19 @@ const withheld = entry('gone', 'withheld');
 const ALL = [visible, unchecked, plain, pending, withheld];
 
 describe('gallery adult check (withheld / pending entries)', () => {
-  it('hides pending and withheld entries only', () => {
+  it('hides pending, withheld and legacy unchecked entries (2026-12-06)', () => {
     assert.deepEqual(
       ALL.map(isGalleryEntryHidden),
-      [false, false, false, true, true]
+      [false, true, false, true, true]
     );
-    assert.deepEqual(withoutHiddenGalleryEntries(ALL).map(e => e.id), ['ok', 'free', 'plain']);
+    assert.deepEqual(withoutHiddenGalleryEntries(ALL).map(e => e.id), ['ok', 'plain']);
   });
 
   it('never lists them in the Gallery, whatever the filter', () => {
     for (const filter of [{}, { status: 'all' as const }, { favoritesOnly: true }, { minRating: 5 as const }]) {
       assert.deepEqual(
         filterComfyGalleryEntries(ALL, filter).map(e => e.id),
-        ['ok', 'free', 'plain'],
+        ['ok', 'plain'],
         JSON.stringify(filter)
       );
     }
@@ -72,19 +76,19 @@ describe('gallery adult check (withheld / pending entries)', () => {
 
   it('never puts them in a film', () => {
     const refs = ALL.map(e => ({ ...e, viewUrl: `/view/${e.id}.png` }));
-    assert.deepEqual(refs.filter(isFilmSourceStill).map(e => e.id), ['ok', 'free', 'plain']);
+    assert.deepEqual(refs.filter(isFilmSourceStill).map(e => e.id), ['ok', 'plain']);
     const playlist = resolveFilmPlaylist(
       { items: refs.map(e => ({ entryId: e.id, included: true })), stillHoldSec: 2, updatedAt: 0 },
       refs
     );
-    assert.deepEqual(playlist.map(shot => shot.entryId), ['ok', 'free', 'plain']);
+    assert.deepEqual(playlist.map(shot => shot.entryId), ['ok', 'plain']);
     const clip = { ...withheld, viewUrl: '/view/gone.mp4' };
     assert.equal(isGalleryStitchableVideo(clip), false);
     assert.equal(isGalleryStitchableVideo({ ...clip, adultCheck: undefined }), true);
   });
 
   it('never exports them (LoRA dataset, even when picked)', () => {
-    assert.deepEqual(selectLoraDatasetEntries(ALL).map(e => e.id), ['ok', 'free', 'plain']);
+    assert.deepEqual(selectLoraDatasetEntries(ALL).map(e => e.id), ['ok', 'plain']);
     assert.deepEqual(
       selectLoraDatasetEntries(ALL, { selectedIds: ['gone', 'wait', 'ok'] }).map(e => e.id),
       ['ok']
@@ -93,8 +97,8 @@ describe('gallery adult check (withheld / pending entries)', () => {
 
   it('syncs them only as bare stubs (no prompt, no images)', () => {
     const synced = galleryEntriesForSync(ALL);
-    assert.deepEqual(synced.slice(0, 3), [visible, unchecked, plain]);
-    for (const stub of synced.slice(3)) {
+    assert.deepEqual([synced[0], synced[2]], [visible, plain]);
+    for (const stub of [synced[1]!, ...synced.slice(3)]) {
       assert.equal(stub.prompt, '');
       assert.deepEqual(stub.images, []);
       assert.equal(stub.comfyUrl, '');
@@ -118,7 +122,10 @@ describe('gallery adult check (withheld / pending entries)', () => {
     }
     assert.equal(bodies.length, 1);
     assert.match(bodies[0]!, /Explicit sex photo ok/);
-    assert.doesNotMatch(bodies[0]!, /Explicit sex photo (?:wait|gone)|gone\.png|wait\.png/);
+    assert.doesNotMatch(
+      bodies[0]!,
+      /Explicit sex photo (?:wait|gone|free)|gone\.png|wait\.png|free\.png/
+    );
   });
 
   it('keeps a local hidden entry hidden when the server has an older copy', () => {
@@ -156,11 +163,31 @@ describe('gallery adult check (withheld / pending entries)', () => {
       fs.rmSync(tempDir, { recursive: true, force: true });
     });
 
-    it('deletes its copy when a hidden stub arrives, and never stores one', () => {
-      upsertGalleryEntries('', [visible, { ...withheld, adultCheck: undefined }]);
+    it('drops its copy when a hidden stub arrives: only a text-free stub stays, never read', () => {
+      upsertGalleryEntries('', [visible, { ...withheld, adultCheck: undefined }, unchecked]);
       assert.deepEqual(readGalleryEntries('').map(e => e.id).sort(), ['gone', 'ok']);
       upsertGalleryEntries('', galleryEntriesForSync([withheld, pending]));
       assert.deepEqual(readGalleryEntries('').map(e => e.id), ['ok']);
+      // Nothing of its text stays on the server.
+      const rows = getStudioDb().prepare('SELECT json FROM gallery_entries').all() as {
+        json: string;
+      }[];
+      assert.ok(rows.every(row => !/Explicit sex photo (?:gone|wait|free)|gone\.png/.test(row.json)));
+    });
+
+    it("refuses a hidden entry's kept copies (withheld, pending, legacy unchecked), for its owner and shared rows", () => {
+      upsertGalleryEntries('', [visible, withheld, unchecked]);
+      upsertGalleryEntries('user-1', [pending]);
+      assert.equal(isGalleryEntryIdHidden('', 'ok'), false);
+      assert.equal(isGalleryEntryIdHidden('', 'gone'), true);
+      assert.equal(isGalleryEntryIdHidden('', 'free'), true, 'legacy unchecked: withheld until re-checked');
+      assert.equal(isGalleryEntryIdHidden('user-1', 'wait'), true);
+      assert.equal(isGalleryEntryIdHidden('user-1', 'gone'), true, 'a shared row counts');
+      assert.equal(isGalleryEntryIdHidden('', 'never-synced'), false);
+      // Re-checked and passed: served again.
+      upsertGalleryEntries('', [{ ...unchecked, adultCheck: { state: 'passed', at: 2 } }]);
+      assert.equal(isGalleryEntryIdHidden('', 'free'), false);
+      assert.deepEqual(readGalleryEntries('').map(e => e.id).sort(), ['free', 'ok']);
     });
   });
 });
@@ -186,6 +213,31 @@ describe('Day board and Story reel never show a held still', () => {
     // A withheld take whose card showed an image (before the gate ran) loses it.
     const shown = { ...stills[0]!, status: 'completed' as const, imageUrl: '/view/p1.png' };
     assert.equal(mergeDaySlotStills([shown], gallery('withheld')).stills[0]!.imageUrl, undefined);
+  });
+
+  it('a legacy unchecked take is held like a pending one until its re-check (2026-12-06)', () => {
+    const stills = [{ slotId: 'morning' as const, promptId: 'p1', status: 'completed' as const, imageUrl: '/view/p1.png' }];
+    const held = mergeDaySlotStills(stills, [
+      { promptId: 'p1', status: 'completed', imageUrl: '/view/p1.png', adultCheck: 'unchecked' },
+    ]).stills[0]!;
+    assert.equal(held.adultHold, 'checking');
+    assert.equal(held.imageUrl, undefined);
+    const beat = {
+      id: 'b1',
+      title: 'Couch',
+      blurb: 'couch',
+      at: 1,
+      promptId: 'p1',
+      stillStatus: 'completed' as const,
+      imageUrl: '/view/p1.png',
+      stillTakes: [{ promptId: 'p1', stillStatus: 'completed' as const, imageUrl: '/view/p1.png' }],
+      stillTakeIndex: 0,
+    };
+    const story = mergeRoleplayStoryStills([beat], [
+      { promptId: 'p1', status: 'completed' as const, imageUrl: '/view/p1.png', adultCheck: 'unchecked' },
+    ]).story[0]!;
+    assert.equal(story.imageUrl, undefined);
+    assert.equal(story.stillTakes?.[0]?.adultHold, 'checking');
   });
 
   it('Story: the take is held the same way', () => {

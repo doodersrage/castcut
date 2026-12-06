@@ -1,6 +1,6 @@
 import type { ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery-entry';
 import { decodeJson, encodeJson, getStudioDb, withStudioTransaction } from './studio-db';
-import { isGalleryEntryHidden } from '@/lib/gallery/adult-check';
+import { galleryEntriesForSync, isGalleryEntryHidden } from '@/lib/gallery/adult-check';
 
 /** Soft cap on gallery rows returned through the blob `/api/storage` API. */
 export const MAX_SERVER_GALLERY_READ = 20_000;
@@ -38,11 +38,21 @@ export function upsertGalleryEntries(owner: string, data: unknown): void {
         (owner, id, prompt_id, queued_at, completed_at, json, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?)`
     );
-    const drop = db.prepare(`DELETE FROM gallery_entries WHERE owner = ? AND id = ?`);
     for (const entry of entries) {
-      // Held or withheld by the adult-appearance gate: the server keeps no copy.
+      // Held or withheld by the adult-appearance gate (a legacy 'unchecked' mark too): the
+      // server keeps none of its text — only a bare stub, so its kept copies are not served
+      // (/api/gallery/media/[id]) while it is hidden. Reads never return it.
       if (isGalleryEntryHidden(entry)) {
-        drop.run(owner, entry.id);
+        const [stub] = galleryEntriesForSync([entry]);
+        stmt.run(
+          owner,
+          entry.id,
+          entry.promptId ?? null,
+          entry.queuedAt ?? null,
+          entry.completedAt ?? null,
+          encodeJson(stub),
+          now
+        );
         continue;
       }
       stmt.run(
@@ -82,6 +92,48 @@ export function readGalleryEntries(owner: string): ComfyGalleryEntry[] {
     }
   }
   return entries;
+}
+
+/**
+ * The entry is held or withheld by the adult check (or a legacy 'unchecked' mark), in this
+ * owner's rows or the shared ones: its kept copies must not be served.
+ */
+export function isGalleryEntryIdHidden(owner: string, id: string): boolean {
+  const rows = getStudioDb()
+    .prepare(`SELECT json FROM gallery_entries WHERE id = ? AND owner IN (?, '')`)
+    .all(id, owner) as Array<{ json?: string }>;
+  return rows.some(row => {
+    if (typeof row.json !== 'string') return false;
+    try {
+      return isGalleryEntryHidden(decodeJson<ComfyGalleryEntry>(row.json));
+    } catch {
+      return false;
+    }
+  });
+}
+
+/**
+ * Hold a picture on the server before its kept copy is written (an upload that needs the adult
+ * check — adult-check-needed.ts): a text-free stub marked pending, so /api/gallery/media/[id]
+ * refuses its copies until the browser's re-check passes it. Never replaces a row already there.
+ */
+export function holdGalleryEntryOnServer(owner: string, id: string, now = Date.now()): void {
+  const exists = getStudioDb()
+    .prepare('SELECT 1 FROM gallery_entries WHERE owner = ? AND id = ?')
+    .get(owner, id);
+  if (exists) return;
+  upsertGalleryEntries(owner, [
+    {
+      id,
+      promptId: '',
+      prompt: '',
+      comfyUrl: '',
+      status: 'completed',
+      queuedAt: now,
+      images: [],
+      adultCheck: { state: 'pending', sweep: true, reason: 'held for the adult check', at: now },
+    },
+  ]);
 }
 
 export function countGalleryEntries(owner: string): number {

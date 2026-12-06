@@ -7,6 +7,7 @@
  * Gallery entries and kept copies. The archive and the chunked restore are the Pictures backup's
  * (media-backup-server.ts); this adds which files, and adding the Cast from its data file.
  */
+import { importedEntryAdultCheck } from '../gallery/adult-check';
 import {
   getCharacter,
   loadCharacters,
@@ -227,6 +228,27 @@ export type CastBundleImportResult = {
   missing: string[];
 };
 
+/**
+ * A bundle's Gallery entry as it is added here. A bundle is a file from outside: an adult mark
+ * it carries (a 'passed' one too) can't be shown to be this app's own, so the picture is held for
+ * the Gallery's adult re-check; with no mark, adult words — or none — hold it too
+ * (adult-check-needed.ts). A withheld mark stays withheld.
+ */
+export function castBundleGalleryEntry(
+  entry: ComfyGalleryEntry,
+  characterId: string,
+  comfyUrl: string
+): ComfyGalleryEntry {
+  const { adultCheck: carried, ...rest } = entry;
+  const adultCheck = importedEntryAdultCheck({
+    prompt: entry.prompt,
+    workflowJson: entry.workflowJson,
+    tool: entry.tool,
+    adultCheck: carried ?? null,
+  });
+  return { ...rest, characterId, comfyUrl, ...(adultCheck ? { adultCheck } : {}) };
+}
+
 /** Add a Cast from a bundle's data, after its files were restored here. Never replaces a Cast. */
 export function addCastFromBundle(raw: CastBundleData): {
   character: CharacterRecord;
@@ -272,7 +294,7 @@ export function addCastFromBundle(raw: CastBundleData): {
   const have = new Set(gallery.map(entry => entry.id));
   const added = data.galleryEntries
     .filter(entry => entry?.id && !have.has(entry.id))
-    .map(entry => ({ ...entry, characterId: character.id, comfyUrl: comfyUrl ?? '' }));
+    .map(entry => castBundleGalleryEntry(entry, character.id, comfyUrl ?? ''));
   if (added.length) saveComfyGallery([...added, ...gallery]);
   const plates = loadDressPlates();
   const plateKeys = new Set(plates.map(plate => plate.key));

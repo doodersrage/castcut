@@ -9,6 +9,7 @@ import {
   type AdultGateCause,
 } from '@/lib/adult/adult-appearance-gate';
 import { dayMoodMustStayClothed } from '@/lib/wardrobe/clothed-coverage';
+import { isGalleryEntryAwaitingRecheck } from '@/lib/gallery/adult-check';
 import {
   galleryEntryPrimaryViewUrl,
   loadComfyGallery,
@@ -113,6 +114,13 @@ export function useDayAdultGate(ctx: DayPlannerToolOrchestrationCore) {
       return;
     }
     waitingForEntryRef.current = false;
+    // Held for the Gallery's own re-check (a legacy 'unchecked' mark, a pending one no page gate
+    // asked for): it settles it when the LLM is free — this gate never redoes it (2026-12-06).
+    if (isGalleryEntryAwaitingRecheck(entry)) {
+      decidedRef.current.add(promptId);
+      setTick(value => value + 1);
+      return;
+    }
     runningRef.current = true;
     const label = slots.find(slot => slot.id === target.slotId)?.label ?? 'A still';
     setAdultGateStatus(`Checking ${label}…`);
