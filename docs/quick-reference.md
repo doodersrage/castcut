@@ -67,7 +67,7 @@ Command palette sections: **Continue**, **Tools**, **Settings**, **Heal & ready*
 ## npm scripts (local dev)
 
 ```bash
-npm install && cp .env.example .env.local
+npm ci && cp .env.example .env.local
 npm run dev              # http://localhost:47832
 npm run build && npm start
 npm test                 # unit + compose exposed validate

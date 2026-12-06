@@ -8,10 +8,10 @@ Jump to: [First launch](#first-launch) · [10-minute loop](#10-minute-loop) · [
 
 ## First launch
 
-Requires **Node.js 22+**.
+Requires **Node.js 24+**.
 
 ```bash
-npm install
+npm ci
 cp .env.example .env.local
 # Set at least:
 #   COMFYUI_API_URL=http://127.0.0.1:8188

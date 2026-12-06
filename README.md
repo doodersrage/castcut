@@ -67,7 +67,7 @@ On Linux, prefer the **`.deb`** (system WebKit, snappier UI) — details in [doc
 Requires **Node.js 24+** and a reachable **ComfyUI**.
 
 ```bash
-npm install
+npm ci
 cp .env.example .env.local   # set COMFYUI_API_URL
 npm run dev
 ```
