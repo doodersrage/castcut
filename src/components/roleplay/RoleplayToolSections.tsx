@@ -532,6 +532,7 @@ export default function RoleplayToolSections({
                 bioPresent={Boolean(bio)}
                 scenesLoading={sceneFlow.scenesLoading}
                 scenes={sceneFlow.scenes}
+                scenesNote={sceneFlow.scenesNote}
                 scenePoses={scenePoses}
                 playingId={sceneFlow.playingId}
                 error={error}

@@ -5,7 +5,10 @@ const replies: string[] = [];
 const prompts: string[] = [];
 const chatCompletion = mock.fn(async (input: { messages: Array<{ content: string }> }) => {
   prompts.push(input.messages.map(message => message.content).join('\n'));
-  return replies.shift() ?? '';
+  const reply = replies.shift() ?? '';
+  // A reply that stands for the LLM failing (no silent fallbacks: the roll says why).
+  if (reply.startsWith('THROW:')) throw new Error(reply.slice(6));
+  return reply;
 });
 // isLlmEnabled: a still prompt's finishing pass asks it (no server LLM: the pass is skipped).
 mock.module('../llm/client', { namedExports: { chatCompletion, isLlmEnabled: () => false } });
@@ -241,5 +244,49 @@ describe('Story still without the writer', () => {
     const { generateRoleplayPrompt } = await import('./roleplay-generator');
     const result = await generateRoleplayPrompt({ ...base, wardrobeLabel: 'Denim kit' } as never);
     assert.match(result.prompt, /replace the reference clothing with the beat outfit/);
+  });
+});
+
+describe('Story rolls say when the cards are the built-in ones (no silent fallbacks)', () => {
+  it('the LLM off: every card built in, and that is why', async () => {
+    const { generateRoleplayScenes } = await import('./roleplay-generator');
+    const result = await generateRoleplayScenes({
+      content: 'pg13',
+      llm: { llmEnabled: false },
+      story: [],
+    } as never);
+    assert.equal(result.provider, 'template');
+    assert.ok(result.scenes.length > 0);
+    assert.deepEqual(result.fallback, {
+      cards: result.scenes.length,
+      of: result.scenes.length,
+      reason: 'the LLM is off',
+    });
+  });
+
+  it('the LLM failing (the GPU full): built-in cards, with the reason', async () => {
+    const { generateRoleplayScenes } = await import('./roleplay-generator');
+    replies.length = 0;
+    replies.push('THROW:LLM request failed (400): Failed to load model "x".');
+    const result = await generateRoleplayScenes({
+      content: 'pg13',
+      llm: { llmEnabled: true, allowTemplateFallback: true },
+      story: [],
+    } as never);
+    assert.equal(result.provider, 'template');
+    assert.equal(result.fallback?.reason, 'the LLM could not load (the GPU was full)');
+  });
+
+  it('four good cards from the LLM: nothing to say', async () => {
+    const { generateRoleplayScenes } = await import('./roleplay-generator');
+    replies.length = 0;
+    replies.push(scenes(['stand', 'sit', 'lean', 'walk']));
+    const result = await generateRoleplayScenes({
+      content: 'pg13',
+      llm: { llmEnabled: true, allowTemplateFallback: true },
+      story: [],
+    } as never);
+    assert.equal(result.provider, 'llm');
+    assert.equal(result.fallback, undefined);
   });
 });

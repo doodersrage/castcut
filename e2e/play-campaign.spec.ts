@@ -1344,7 +1344,12 @@ test('story scene cards show the pose each still would be drawn in', async ({ pa
     route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ scenes, provider: 'template' }),
+      body: JSON.stringify({
+        scenes,
+        provider: 'template',
+        // As the server says it (roleplay-generator.ts): the built-in cards, and why.
+        fallback: { cards: 4, of: 4, reason: 'the LLM could not be reached' },
+      }),
     })
   );
   await gotoStable(page, '/story?character=e2e-story-cardpose');
@@ -1354,6 +1359,10 @@ test('story scene cards show the pose each still would be drawn in', async ({ pa
   await picker.getByTestId('story-roll-scenes').click();
   const cards = picker.getByTestId('story-scene-card');
   await expect(cards).toHaveCount(4, { timeout: 15_000 });
+  // No silent fallbacks: the hand says its cards are the built-in ones, and why.
+  await expect(picker.getByTestId('story-roll-fallback')).toHaveText(
+    'Built-in cards: all 4, not the LLM’s — the LLM could not be reached.'
+  );
   const figures = picker.getByTestId('story-scene-pose');
   await expect(figures).toHaveCount(4);
   // Each card's own pose, not one figure four times.
@@ -1377,6 +1386,7 @@ test('story scene cards show the pose each still would be drawn in', async ({ pa
   await expect(phonePicker).toBeVisible({ timeout: 30_000 });
   await phonePicker.getByTestId('story-roll-scenes').click();
   await expect(phonePicker.getByTestId('story-scene-card')).toHaveCount(4, { timeout: 15_000 });
+  await expect(phonePicker.getByTestId('story-roll-fallback')).toContainText('Built-in cards: all 4');
   await expect(phonePicker.getByTestId('story-scene-pose')).toHaveCount(4);
   // The figure sits inside its card, and the card inside the page.
   const layout = await phonePicker.getByTestId('story-scene-card').evaluateAll(nodes =>

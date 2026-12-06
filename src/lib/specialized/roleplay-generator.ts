@@ -1,3 +1,4 @@
+import { LLM_FALLBACK_REASON_TEXT, llmFailureReason } from '../llm/fallback-tally';
 import { LIMB_DIRECTIONS } from '../pose/limb-presets';
 import { spokenLineHeat, type SpokenLineHeat } from '@/lib/audio/spoken-line';
 import { chatCompletion } from '../llm/client';
@@ -379,8 +380,11 @@ async function llmJson(options: {
   llm?: SharedGenerationOptions['llm'];
   maxTokens: number;
   temperature: number;
+  /** Why it gave no answer (no silent fallbacks): the error, or 'off'. */
+  onFail?: (why: unknown) => void;
 }): Promise<string | null> {
   if (!resolveRequestLlmEnabled(options.llm)) {
+    options.onFail?.('off');
     return null;
   }
   try {
@@ -406,6 +410,7 @@ async function llmJson(options: {
       '[roleplay] LLM failed, using the built-in text:',
       error instanceof Error ? error.message : error
     );
+    options.onFail?.(error);
     return null;
   }
 }
@@ -500,9 +505,15 @@ ${storyPhotographableLine(storySetup(options))}`,
   };
 }
 
-export async function generateRoleplayScenes(
-  options: RoleplaySharedOptions
-): Promise<{ scenes: RoleplayScene[]; provider: 'llm' | 'template' }> {
+/** Built-in cards in a roll's hand where the LLM's should be (no silent fallbacks). */
+export type RoleplayRollFallback = { cards: number; of: number; reason: string };
+
+export async function generateRoleplayScenes(options: RoleplaySharedOptions): Promise<{
+  scenes: RoleplayScene[];
+  provider: 'llm' | 'template';
+  /** Built-in cards in the hand where the LLM's should be: how many, and why. */
+  fallback?: RoleplayRollFallback;
+}> {
   const { tone, content } = resolveRoleplayToneAndContent(options.tone, options.content);
   const allowGore = Boolean(options.allowGore);
   const hasReferenceImage = Boolean(options.hasReferenceImage);
@@ -556,8 +567,12 @@ export async function generateRoleplayScenes(
   });
   const intimateMixCue = roleplayIntimateMixLine(content, options.intimateMix);
   const recentPoses = recentRoleplayPoseKeys(options.story);
+  let failedWhy: unknown = null;
   const writeScenes = (extraRule = '') =>
     llmJson({
+      onFail: why => {
+        failedWhy = why;
+      },
       llm: options.llm,
       // Four scenes with a pose each (limbs included) need the room.
       maxTokens: 950,
@@ -611,15 +626,27 @@ ${storyPhotographableLine(storySetup(options, bio))}
     });
   const raw = await writeScenes();
   if (!raw) {
+    const cards = stampFinaleScenes(fallback, finale);
     return {
-      scenes: clarifyRoleplaySceneBlurbs(
-        stampFinaleScenes(fallback, finale),
-        isRoleplayAdultContent(content)
-      ),
+      scenes: clarifyRoleplaySceneBlurbs(cards, isRoleplayAdultContent(content)),
       provider: 'template',
+      // No silent fallbacks: these are the built-in cards, and why.
+      ...(cards.length
+        ? {
+            fallback: {
+              cards: cards.length,
+              of: cards.length,
+              reason:
+                LLM_FALLBACK_REASON_TEXT[
+                  failedWhy === 'off' ? 'off' : failedWhy ? llmFailureReason(failedWhy) : 'empty'
+                ],
+            },
+          }
+        : {}),
     };
   }
   let parsed = parseScenesLoose(raw);
+  const unreadable = parsed.length === 0;
   // Options that repeat a pose (each other, or the last beat) look like four takes of one
   // photo — ask once more naming the clash, and keep whichever set varies more.
   const repeats = roleplayScenePoseRepeats(parsed, recentPoses);
@@ -662,6 +689,7 @@ ${storyPhotographableLine(storySetup(options, bio))}
       checked = retry;
     }
   }
+  const brokeRules = checked.some(entry => entry.remaining.length > 0);
   parsed = checked.filter(entry => entry.remaining.length === 0).map(entry => entry.scene);
   const scenes = mergeRoleplaySceneOptions(parsed, fallback, options.story, 4, rejectedScenes);
   // Never an empty hand while the story goes on: the built-in scenes run out after a few cards
@@ -686,9 +714,24 @@ ${storyPhotographableLine(storySetup(options, bio))}
         : 'No more built-in scenes for this story — turn the LLM on (Settings → LLM) to keep it going.'
     );
   }
+  // Built-in cards filling places the LLM's didn't (no silent fallbacks): how many, and why.
+  const builtInCards = Math.max(0, next.length - parsed.length);
   return {
     scenes: clarifyRoleplaySceneBlurbs(next, isRoleplayAdultContent(content)),
     provider: parsed.length > 0 ? 'llm' : 'template',
+    ...(builtInCards
+      ? {
+          fallback: {
+            cards: builtInCards,
+            of: next.length,
+            reason: unreadable
+              ? LLM_FALLBACK_REASON_TEXT.unreadable
+              : brokeRules
+                ? 'cards it wrote broke the story’s rules and were dropped'
+                : 'it wrote fewer than four cards',
+          },
+        }
+      : {}),
   };
 }
 
