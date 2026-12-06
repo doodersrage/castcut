@@ -61,8 +61,11 @@ say in each.
 
 ## Autopilot
 
-In **Write an episode…**, once the screenplay is written, tick **Make the whole episode for me**
-and the button becomes **Make the episode**. Its choices:
+In **Write an episode…**, tick **Make the whole episode for me**: once the outline is written,
+before **Write the screenplay**, or once the screenplay is written (then the button becomes
+**Make the episode**). Ticked before writing, it starts by itself when the last scene is written,
+and you can close the page as soon as writing starts: you get a notice when the episode is ready to
+render (see below). Its choices:
 
 | Choice                            | Default | What it does                                                                                    |
 | --------------------------------- | ------- | ----------------------------------------------------------------------------------------------- |

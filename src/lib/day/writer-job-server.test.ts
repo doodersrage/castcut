@@ -8,6 +8,13 @@ import { restartServerJobsForTest, SERVER_JOB_RESTARTED_ERROR } from '../sqlite/
 import { readServerNotices } from '../sqlite/server-notices';
 import { writeEpisodeScenes, type EpisodeScenesInput } from './episode-writer-run';
 import {
+  getAutopilotJob,
+  resetAutopilotJobsForTest,
+  setAutopilotStepsForTest,
+} from './autopilot-job-server';
+import { DEFAULT_EPISODE_AUTOPILOT } from './episode-autopilot';
+import { readSceneScripts } from '../sqlite/scene-scripts';
+import {
   getWriterJob,
   keepWriterJob,
   latestWriterJob,
@@ -78,7 +85,9 @@ describe('the episode writer as a server job (stage 1: the writer off the page)'
   });
   afterEach(() => {
     setWriterPostForTest(null);
+    setAutopilotStepsForTest(null);
     resetWriterJobsForTest();
+    resetAutopilotJobsForTest();
     closeStudioDb();
     if (previousDataDir === undefined) delete process.env.PROMPT_DATA_DIR;
     else process.env.PROMPT_DATA_DIR = previousDataDir;
@@ -227,5 +236,55 @@ describe('the episode writer as a server job (stage 1: the writer off the page)'
     keepWriterJob(started.id);
     assert.equal(latestWriterJob(null, 'mara'), null);
     assert.equal(getWriterJob(started.id)!.kept, true);
+  });
+
+  it('the autopilot chosen at the start: handed the script when written, with the key', async () => {
+    setWriterPostForTest(standIn().post);
+    const keys: unknown[] = [];
+    setAutopilotStepsForTest({
+      draft: async (_scene, llm) => {
+        keys.push(llm.llmApiKey);
+        throw new Error('the rules draft it');
+      },
+      read: async () => 'NO NOTES',
+    });
+    const started = startWriterJob({
+      input: input({ base: { lead: 'Mara', cast: [], llmEnabled: true, llmApiKey: 'sk-e2e' } }),
+      castId: 'mara',
+      sheet: {},
+      owner: 'u1',
+      handOn: {
+        pilot: { ...DEFAULT_EPISODE_AUTOPILOT, makeCast: false },
+        cast: [{ id: 'mara', name: 'Mara' }],
+        inUse: [],
+        adult: false,
+        scope: 'user:u1',
+        follows: 'script-before',
+      },
+    })!;
+    assert.equal(started.autopilot, true);
+    await waitFor(() => Boolean(getWriterJob(started.id)?.autopilotId));
+    const writer = getWriterJob(started.id)!;
+    assert.equal(writer.kept, true, 'not offered again as a draft');
+    await waitFor(() => getAutopilotJob(writer.autopilotId!)?.status === 'ready');
+    const pilot = getAutopilotJob(writer.autopilotId!)!;
+    assert.equal(pilot.castId, 'mara');
+    assert.deepEqual(new Set(keys), new Set(['sk-e2e']), 'its drafts asked with the key');
+    const script = readSceneScripts('user:u1').scripts.find(
+      entry => entry.id === pilot.scriptId
+    ) as { name?: string; follows?: string; bible?: unknown };
+    assert.equal(script.name, 'The Letter');
+    assert.equal(script.follows, 'script-before');
+    assert.ok(script.bible, 'the bible kept with it');
+    const titles = readServerNotices({ owner: 'u1' }).notices.map(notice => notice.title);
+    assert.ok(!titles.includes('“The Letter” is written'), 'the writer’s own notice not sent');
+  });
+
+  it('without the autopilot, or stopped short, it is a draft as before', async () => {
+    setWriterPostForTest(standIn().post);
+    const started = startWriterJob({ input: input(), castId: 'mara', sheet: {}, owner: null })!;
+    await waitFor(() => getWriterJob(started.id)?.status === 'completed');
+    assert.equal(getWriterJob(started.id)!.autopilotId, undefined);
+    assert.equal(getWriterJob(started.id)!.kept, undefined);
   });
 });

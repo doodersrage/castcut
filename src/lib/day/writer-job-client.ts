@@ -14,6 +14,9 @@ export type WriterJobView = EpisodeScenesState & {
   castId: string;
   sheet: Record<string, unknown>;
   kept?: boolean;
+  /** The autopilot was chosen at the start; and the job it handed on to, once written. */
+  autopilot?: boolean;
+  autopilotId?: string;
   startedAt: number;
   updatedAt: number;
 };
@@ -52,7 +55,12 @@ export function fetchWriterJob(
 }
 
 export async function startWriterJobOnServer(
-  input: EpisodeScenesInput & { castId: string; sheet: Record<string, unknown> }
+  input: EpisodeScenesInput & {
+    castId: string;
+    sheet: Record<string, unknown>;
+    /** The autopilot chosen now (autopilot-input.ts): it starts by itself when written. */
+    autopilot?: Record<string, unknown>;
+  }
 ): Promise<WriterJobView> {
   const job = await post({ action: 'start', ...input });
   if (!job) throw new Error('The writer could not start.');

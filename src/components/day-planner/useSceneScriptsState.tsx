@@ -1051,6 +1051,42 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
     };
   }, [castId]);
 
+  /** What the autopilot chosen at writing start needs past the script (the server's writer). */
+  const autopilotHandOn = (pilot: EpisodeAutopilot): Record<string, unknown> => {
+    const mood = moodKept(writeSeed?.mood);
+    return {
+      pilot,
+      ...(mood ? { mood } : {}),
+      cast: castNow(),
+      inUse: [...scriptsInUse(scenes)],
+      adult: adultAllowed && scriptMoodIsAdult(mood),
+      ...(writeSeed?.follows ? { follows: writeSeed.follows } : {}),
+    };
+  };
+  /**
+   * The server's writer handed on to the autopilot while this page watched: the page goes on from
+   * it as from one it started (it can still close; the notice is the review point then).
+   */
+  const followAutopilot = (id: string) => {
+    setWritingEpisode(false);
+    setDraft(null);
+    void fetchAutopilotJob({ id }).then(got => {
+      const job = got?.job;
+      if (!job) return;
+      const minutes = autopilotMinutesBeforeRun({
+        scenes: job.scenes,
+        parts: job.pilot.makeCast ? job.toCast.length : 0,
+        llm: Boolean(llmBody),
+      });
+      keepOpenRef.current = `Keep this page open until the run starts (about ${minutes} minute${
+        minutes === 1 ? '' : 's'
+      }), or close it and start the run from its notice.`;
+      if (job.scriptId) setOpenId(job.scriptId);
+      setDrivenId(job.id);
+      setAutopilotJob(job);
+    });
+  };
+
   /** The review point's click: make the Cast and start the run. */
   const goAutopilot = () => {
     if (autopilotJob?.status === 'ready') void finishAutopilot(autopilotJob);
@@ -1141,6 +1177,8 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
     goAutopilot,
     carryOnAutopilot,
     stopAutopilot,
+    autopilotHandOn,
+    followAutopilot,
     board,
     setBoard,
     open,

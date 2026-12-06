@@ -1841,6 +1841,108 @@ test('Make the episode: the autopilot keeps, plans, prepares and starts the run'
   await fake.close();
 });
 
+// The autopilot chosen at writing start (stage 1): the writer job hands on to the autopilot job.
+test('the autopilot ticked before writing: the server hands on when written, the page starts the run', async ({ page }) => {
+  // The run renders on the server (Scene brief item 5): a ComfyUI of its own to queue on.
+  const fake = await startFakeComfyUi({ renderMs: 400 });
+  await stubComfyQueue(page);
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: CAST },
+    characters: cast,
+    comfyUi: { apiUrl: fake.url },
+    tools: { scene: sceneWithTakes() },
+  });
+  await routeScriptEpisode(page, async route => {
+    const sent = route.request().postDataJSON() as {
+      step: string;
+      index?: number;
+      outline?: { scenes: { heading: string }[] };
+    };
+    // The story bible (Script brief item 1): drafted after the outline.
+    if ((sent as { step: string }).step === 'bible') return route.fulfill({ json: { people: 'NORA — dry, few words.', open: 'Who sent the letter?' } });
+    if ((sent as { step: string }).step === 'read') return route.fulfill({ json: { text: 'NO NOTES' } });
+    // The story-so-far note after each scene (2026-11-08): nothing to add here.
+    if (sent.step === 'note') return route.fulfill({ json: { text: '' } });
+    // Check each scene's rewrite (a scene with script notes): the scene back as it was.
+    if (sent.step === 'revise') return route.fulfill({ json: { text: (sent as { scene?: string }).scene ?? '' } });
+    // The editor's read (2026-11-10): no notes.
+    if (sent.step === 'critique') return route.fulfill({ json: { notes: [] } });
+    if (sent.step === 'outline') {
+      await route.fulfill({
+        json: {
+          outline: {
+            title: 'The Letter',
+            logline: 'A letter brings her home.',
+            scenes: [
+              { heading: 'INT. KITCHEN - MORNING', summary: 'She finds the letter.', who: [] },
+              { heading: 'EXT. BEACH - EVENING', summary: 'She walks by the sea.', who: [] },
+            ],
+          },
+        },
+      });
+      return;
+    }
+    const heading = sent.outline!.scenes[sent.index!]!.heading;
+    await route.fulfill({
+      json: { text: `${heading}\n\nShe looks around.\n\nSCENE CAST\nScene ${sent.index! + 1}.\n` },
+    });
+  });
+  // The LLM's shot plan fails (asked on the server, autopilot-job-server.ts): the rules draft it.
+  await routeScriptShots(page, route => route.fulfill({ status: 502, json: { error: 'down' } }));
+  await openScriptPage(page);
+  await page.getByTestId('script-write-episode').click({ timeout: 60_000 });
+  const sheet = page.getByTestId('episode-writer');
+  await sheet.getByTestId('episode-premise').fill('A letter brings her back to the seaside café.');
+  await sheet.getByTestId('episode-minutes').fill('3');
+  await sheet.getByTestId('episode-write-outline').click();
+  await expect(sheet.locator('[data-testid^="episode-scene-"]')).toHaveCount(2);
+  // Ticked before the screenplay is written: the server's writer hands on to it.
+  await sheet.getByTestId('episode-autopilot-on').check();
+  await sheet.getByTestId('episode-autopilot-redo').selectOption('2');
+  await sheet.getByTestId('episode-write-scenes').click();
+  await expect(sheet.getByTestId('episode-hands-on')).toContainText(
+    'You can close this page now; you’ll get a notice when it’s ready to render.'
+  );
+  // Written, kept and planned on the server; this page, still open, goes on and starts the run.
+  await expect(sheet).toHaveCount(0, { timeout: 60_000 });
+  await expect(page.getByTestId('script-autopilot')).toContainText(
+    /The run has started: \d+ shots, one at a time\. You can close this page now/,
+    { timeout: 60_000 }
+  );
+
+  // Its run starts on the server, its panel here on Script, under the script (Script brief item 6).
+  await expect(page).toHaveURL(/\/script\?/);
+  await expect(page.getByTestId('script-run-panel')).toBeVisible({ timeout: 60_000 });
+  // Kept, its lead confirmed (the cue names the Cast), the shots planned, the run going as an episode.
+  const stored = async () => JSON.parse((await storedSceneTool(page)) || '{}');
+  await expect
+    .poll(async () => {
+      const tool = await stored();
+      const script = (tool.scripts ?? []).find((entry: { name: string }) => entry.name === 'The Letter');
+      return [
+        script?.castMap?.['SCENE CAST'],
+        (script?.shots ?? []).length > 0,
+        tool.run?.state,
+        JSON.stringify(tool.run?.auto),
+      ].join('|');
+    }, { timeout: 60_000 })
+    .toBe(`${CAST}|true|running|${JSON.stringify({ keep: true, redo: 2, animate: false, cutWhenDone: true })}`);
+  // And its first take went to ComfyUI — from the server.
+  await expect.poll(() => fake.jobs.length, { timeout: 60_000 }).toBeGreaterThan(0);
+  // Cancelled before its ComfyUI goes, or the server keeps waiting on it under the next tests.
+  const runId = (await stored()).run?.id as string;
+  await page.request.post('/api/scene-runs/server', { data: { runId, action: 'cancel' } });
+  await expect
+    .poll(
+      async () =>
+        ((await (await page.request.get(`/api/scene-runs/server?runId=${runId}`)).json()) as { active?: boolean })
+          .active,
+      { timeout: 120_000, intervals: [2000] }
+    )
+    .toBe(false);
+  await fake.close();
+});
+
 // The autopilot's review point (stage 1): its steps before the run done on the server with no
 // page there, the script waits — written, its shots planned, nothing rendered. The notice's link
 // opens it; one click starts the run with the page's own code.

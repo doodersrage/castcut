@@ -20,7 +20,10 @@ import {
   type EpisodeScenesInput,
   type EpisodeScenesState,
 } from './episode-writer-run';
-import { scriptEpisodeStep } from './script-episode-server';
+import { serverWriterPost } from './writer-steps-server';
+import { startAutopilotJob } from './autopilot-job-server';
+import type { AutopilotHandOn } from './autopilot-input';
+import { episodeFountain, episodeStorySoFar } from './episode-writer';
 
 export type WriterJobStatus = 'running' | 'completed' | 'stopped' | 'error';
 
@@ -37,6 +40,10 @@ export type WriterJob = EpisodeScenesState & {
   sheet: Record<string, unknown>;
   /** Taken into the Script box: not offered again. */
   kept?: boolean;
+  /** The autopilot was chosen at the start: it starts by itself when the last scene is written. */
+  autopilot?: boolean;
+  /** The autopilot job it handed on to (autopilot-job-server.ts). */
+  autopilotId?: string;
   startedAt: number;
   updatedAt: number;
 };
@@ -47,7 +54,12 @@ export type WriterJobStart = {
   castId: string;
   sheet: Record<string, unknown>;
   owner: string | null;
+  /** The autopilot chosen at the start: what it needs, and the script store's scope. */
+  handOn?: WriterHandOn;
 };
+
+/** What the autopilot takes from a writer that hands on to it. */
+export type WriterHandOn = AutopilotHandOn & { scope: string; follows?: string };
 
 /** As recorded: the job and what it needs to carry on, without a key. */
 type StoredWriterJob = WriterJob & {
@@ -55,6 +67,7 @@ type StoredWriterJob = WriterJob & {
   owner?: string | null;
   /** It was sent an LLM key, which is never kept: it can't carry on by itself after a restart. */
   needsKey?: boolean;
+  handOn?: WriterHandOn;
 };
 
 type Entry = StoredWriterJob & { stop: boolean; key?: string };
@@ -75,6 +88,7 @@ function publicJob(job: StoredWriterJob | Entry): WriterJob {
     input: _input,
     owner: _owner,
     needsKey: _needsKey,
+    handOn: _handOn,
     stop: _stop,
     key: _key,
     ...clean
@@ -92,23 +106,7 @@ function record(job: Entry): void {
   });
 }
 
-/**
- * The route's own steps, as the page's fetch gets them: the body, or the step's error thrown.
- * CASTCUT_WRITER_STEPS_URL (tests only: e2e/helpers/fake-writer.ts) asks a stand-in instead.
- */
-export async function serverWriterPost<T>(body: Record<string, unknown>): Promise<T> {
-  const standIn = process.env.CASTCUT_WRITER_STEPS_URL?.trim().replace(/\/+$/, '');
-  const response = standIn
-    ? await fetch(`${standIn}/api/script-episode`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      })
-    : await scriptEpisodeStep(body);
-  const data = (await response.json().catch(() => ({}))) as T & { error?: string };
-  if (!response.ok) throw new Error(data.error ?? 'The LLM could not write that.');
-  return data;
-}
+export { serverWriterPost };
 
 let post: <T>(body: Record<string, unknown>) => Promise<T> = serverWriterPost;
 
@@ -152,6 +150,7 @@ function run(job: Entry): void {
     })
     .finally(() => {
       if (jobs.get(job.id) !== job) return;
+      if (job.status === 'completed' && job.handOn && !job.kept && handOn(job)) return;
       record(job);
       if (job.status === 'stopped') return;
       addServerNotice({
@@ -173,6 +172,53 @@ function run(job: Entry): void {
     });
 }
 
+/** The LLM settings of the steps' body: what the autopilot asks its LLM with. */
+const llmFields = (base: Record<string, unknown>) =>
+  Object.fromEntries(
+    Object.entries(base).filter(([key]) => key.startsWith('llm') || key === 'allowTemplateFallback')
+  );
+
+/**
+ * Written, with the autopilot chosen at the start: the script handed to the autopilot job (which
+ * keeps it and says when it's ready to render), so this job's own notice isn't sent. False when
+ * the autopilot couldn't start: the writer's notice says it's written, as without it.
+ */
+function handOn(job: Entry): boolean {
+  const from = job.handOn;
+  if (!from) return false;
+  const summary = episodeStorySoFar(job.notes, 1600);
+  const llm = llmFields(job.key ? { ...job.input.base, [KEY_FIELD]: job.key } : job.input.base);
+  try {
+    const pilot = startAutopilotJob({
+      castId: job.castId,
+      source: episodeFountain(job.outline, job.written),
+      pilot: from.pilot,
+      kept: {
+        ...(summary ? { summary } : {}),
+        ...(from.follows ? { follows: from.follows } : {}),
+        ...(job.bible ? { bible: job.bible } : {}),
+      },
+      ...(from.mood ? { mood: from.mood } : {}),
+      cast: from.cast,
+      inUse: from.inUse,
+      adult: from.adult,
+      llm,
+      scope: from.scope,
+      owner: job.owner ?? null,
+    });
+    Object.assign(job, {
+      kept: true,
+      autopilotId: pilot.id,
+      stage: 'Written — the autopilot has it',
+      updatedAt: Date.now(),
+    });
+    record(job);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** The job writing for this owner now, if any. */
 export function runningWriterJob(owner: string | null): WriterJob | null {
   for (const job of jobs.values()) {
@@ -182,7 +228,13 @@ export function runningWriterJob(owner: string | null): WriterJob | null {
 }
 
 /** Start writing the scenes not written yet; null while this owner's writer runs. */
-export function startWriterJob({ input, castId, sheet, owner }: WriterJobStart): WriterJob | null {
+export function startWriterJob({
+  input,
+  castId,
+  sheet,
+  owner,
+  handOn: handOnTo,
+}: WriterJobStart): WriterJob | null {
   resumeWriterJobs();
   if (runningWriterJob(owner)) return null;
   const now = Date.now();
@@ -201,6 +253,7 @@ export function startWriterJob({ input, castId, sheet, owner }: WriterJobStart):
     updatedAt: now,
     input: { ...input, base: withoutKey(input.base) },
     owner,
+    ...(handOnTo ? { handOn: handOnTo, autopilot: true } : {}),
     ...(key ? { needsKey: true, key } : {}),
     stop: false,
   };
