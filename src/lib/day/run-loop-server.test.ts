@@ -1081,6 +1081,37 @@ describe('marks repair and Face finish on a server run', () => {
     }
   });
 
+  it('the LLM off by choice: the take is kept, not flagged to check; the run counts it once', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps } = await harness(tool => {
+      tool.run.items = [{ sceneId: 's1', include: true }];
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => ({
+          outfitChecked: true,
+          face: 0.9,
+          unchecked: [{ check: 'room', reason: 'off', at: 1 }],
+        }),
+      } as never);
+      assert.equal(run?.state, 'done');
+      assert.equal(run?.flagged?.s1, undefined, 'not sent to "To check"');
+      assert.equal(run?.checksOff, 1);
+      assert.equal(run?.checkTally?.fellBack, 0);
+      assert.deepEqual(
+        state.checks['job-1']?.unchecked?.map(entry => [entry.check, entry.reason]),
+        [['room', 'off']],
+        'still said on the take'
+      );
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
   it('the server’s merges keep a take’s unchecked list; a check of that kind that ran clears it', async () => {
     const original = globalThis.fetch;
     const { bundle, deps } = await harness(tool => {
@@ -1117,11 +1148,13 @@ describe('marks repair and Face finish on a server run', () => {
         ['marks', 'realism', 'room']
       );
       const flagged = run?.flagged?.s1 ?? '';
-      assert.match(flagged, /the room not checked \(the LLM is off\)/);
+      // The room's LLM off by choice: on the take, said once for the run, not listed to check.
+      assert.doesNotMatch(flagged, /the room not checked/);
       assert.match(flagged, /her marks not checked \(no vision model is set up\)/);
       assert.match(flagged, /how real it looks not checked \(the LLM timed out\)/);
-      assert.deepEqual(run?.checkTally?.reasons, { off: 1, novision: 1, timeout: 1 });
+      assert.deepEqual(run?.checkTally?.reasons, { novision: 1, timeout: 1 });
       assert.equal(run?.checkTally?.fellBack, 1, 'one take, kept unchecked');
+      assert.equal(run?.checksOff, 1);
     } finally {
       globalThis.fetch = original;
     }

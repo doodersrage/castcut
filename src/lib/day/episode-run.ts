@@ -8,7 +8,14 @@
  */
 
 import type { GalleryPlayChecks } from '../gallery/comfyui-gallery-entry';
-import { normalizeTakeUnchecked, takeUncheckedPhrases } from '../gallery/play-checks';
+import {
+  normalizeTakeUnchecked,
+  takeUncheckedPhrases,
+  uncheckedCheckPhrase,
+  checksOffByChoice,
+} from '../gallery/play-checks';
+
+export { checksOffByChoice } from '../gallery/play-checks';
 import {
   newFallbackTally,
   type LlmFallbackReason,
@@ -186,7 +193,9 @@ export function bestSceneTake(
  * What a run says to check on the take it kept, past its misses and advisories: the checks that
  * couldn't run on it (takeUnchecked's phrases, as they are), "not checked" when nothing was
  * recorded on it at all (with why when the page's checks were paused), and a pose that couldn't
- * be judged. Nothing for the empty place (nobody to check). The page's run and the server's.
+ * be judged. Nothing for the empty place (nobody to check). A check left undone because the LLM
+ * is switched off by choice is not listed: the run says that once (checksOffLine), not on every
+ * take. The page's run and the server's.
  */
 export function keptTakeToCheck(
   pick: Pick<EpisodeTakePick, 'checked' | 'unchecked'>,
@@ -199,10 +208,44 @@ export function keptTakeToCheck(
       `not checked${options.checksPaused ? ` (checks paused: ${options.checksPaused})` : ''}`,
     ];
   }
+  const offByChoice = new Set(
+    (normalizeTakeUnchecked(checks?.unchecked) ?? [])
+      .filter(entry => checksOffByChoice(entry.reason))
+      .map(uncheckedCheckPhrase)
+  );
   return [
-    ...pick.unchecked,
+    ...pick.unchecked.filter(phrase => !offByChoice.has(phrase)),
     ...(checks?.poseUnjudged ? [`pose not judged (${checks.poseUnjudged})`] : []),
   ];
+}
+
+/** What a run says once of the takes it kept with the checks off: '' when none. */
+export function checksOffLine(takes: number | undefined): string {
+  const count = typeof takes === 'number' && Number.isFinite(takes) ? Math.round(takes) : 0;
+  if (count <= 0) return '';
+  return `Checks are off: ${count} ${count === 1 ? 'take' : 'takes'} unchecked (the LLM is switched off in Settings).`;
+}
+
+/**
+ * One kept take counted in a run's two tallies: the checks that failed (checkTally, its takes
+ * listed to check) and the takes left unchecked because the LLM is off by choice (checksOff,
+ * said once). `counted` as for countKeptTakeChecks.
+ */
+export function countKeptTake(
+  tallies: { checkTally?: LlmFallbackTally; checksOff?: number },
+  reasons: readonly LlmFallbackReason[],
+  counted?: readonly LlmFallbackReason[]
+): { checkTally: LlmFallbackTally; checksOff?: number } {
+  const failed = (list: readonly LlmFallbackReason[]) =>
+    list.filter(reason => !checksOffByChoice(reason));
+  const checkTally = countKeptTakeChecks(
+    tallies.checkTally,
+    failed(reasons),
+    counted ? failed(counted) : undefined
+  );
+  const offNow = reasons.some(checksOffByChoice) && !(counted ?? []).some(checksOffByChoice);
+  const checksOff = (tallies.checksOff ?? 0) + (offNow ? 1 : 0);
+  return { checkTally, ...(checksOff ? { checksOff } : {}) };
 }
 
 /** Why a take's checks couldn't run (each reason once). */

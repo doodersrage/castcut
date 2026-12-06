@@ -155,6 +155,12 @@ export type SceneRun = {
    * run that couldn't check isn't read as clean. Absent on runs before 2026-12-06.
    */
   checkTally?: LlmFallbackTally;
+  /**
+   * The takes it kept with checks left undone because the LLM is switched off in Settings — a
+   * choice, said once ("Checks are off: N takes unchecked"), not listed to check. Absent before
+   * 2026-12-06 and when none.
+   */
+  checksOff?: number;
   log: SceneRunLogEntry[];
   createdAt: number;
   updatedAt: number;
@@ -439,6 +445,9 @@ export function normalizeSceneRun(raw: unknown): SceneRun | undefined {
       : {}),
     ...(normalizeFallbackTally(run.checkTally)
       ? { checkTally: normalizeFallbackTally(run.checkTally)! }
+      : {}),
+    ...(typeof run.checksOff === 'number' && Number.isFinite(run.checksOff) && run.checksOff >= 1
+      ? { checksOff: Math.min(Math.round(run.checksOff), 100_000) }
       : {}),
     log: (Array.isArray(run.log) ? run.log : []).slice(-RUN_LOG_MAX) as SceneRunLogEntry[],
     createdAt: whole(run.createdAt, 0, Number.MAX_SAFE_INTEGER, 0),

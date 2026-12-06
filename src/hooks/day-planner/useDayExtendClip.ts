@@ -14,7 +14,8 @@ import {
   castReferencesForExtend,
   clipExtendProgressNote,
   extendFacesNote,
-  extendKeyframeMiss,
+  extendKeyframeChecks,
+  extendKeyframeUncheckedNote,
   startClipExtend,
   waitForClipExtend,
   type ClipExtendRequest,
@@ -105,16 +106,19 @@ export function useDayExtendClip(ctx: DayPlannerToolOrchestrationCore) {
           return 'The clip changed while it was being made longer — try again.';
         }
         setExtending({ slotId, note: 'Saving to the Gallery…' });
+        const keyframeChecks = extendKeyframeChecks(job);
+        // A keyframe a check couldn't look at is not clean: said, whatever page started it.
+        const keyframeUnchecked = extendKeyframeUncheckedNote(job.keyframeUnchecked);
+        if (keyframeUnchecked) pushAppToast({ text: keyframeUnchecked, tone: 'warning' });
         const kept = await keepClipInGallery({
           url: job.url!,
           kind: 'extend',
           prompt,
           tool: 'day',
           sourcePromptId: latest.clipPromptId,
-          // A part's keyframe that failed every draft (M12 T3): a finding on the clip.
-          ...(job.keyframeMisses?.length
-            ? { checks: { keyframeMiss: extendKeyframeMiss(job.keyframeMisses) } }
-            : {}),
+          // A part's keyframe that failed every draft (M12 T3): a finding on the clip; one a
+          // check couldn't look at: unchecked, with why — never clean.
+          ...(keyframeChecks ? { checks: keyframeChecks } : {}),
         });
         patchStill(slotId, {
           clipUrl: kept.url,

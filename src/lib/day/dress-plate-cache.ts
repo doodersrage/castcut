@@ -3,6 +3,8 @@
  * shared store (dress-plate-store.ts) is in the app shell's sync path.
  */
 
+import type { LlmFallbackReason } from '../llm/fallback-tally';
+
 export type DayDressPlateEntry = {
   /** What it was made from (dayDressPlateKey). */
   key: string;
@@ -16,6 +18,12 @@ export type DayDressPlateEntry = {
    * when next used. Stored as `true` before versions: that is 1.
    */
   shoesChecked?: number;
+  /**
+   * The shoe check couldn't look at this plate, and why (2026-12-06: the LLM busy, off, no vision
+   * model). Never stamped shoesChecked: the plate is checked once again when next used. Missing on
+   * plates saved before it, and once a check has run.
+   */
+  shoesUnchecked?: LlmFallbackReason;
   /** The engine that rendered it (or the Outfit try-on kept as it). Missing before 2026-10-08. */
   engine?: string;
   /** Last change (record-list-sync: the newest copy wins across devices). */

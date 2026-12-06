@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  betterKeyframeDraft,
+  extendKeyframeChecks,
+  extendKeyframeUncheckedNote,
+  keyframeDraftClean,
+  keyframeDraftWorthRedrawing,
+  keyframeUncheckedLine,
+  normalizeKeyframeUnchecked,
+  scoreKeyframeDraft,
   buildExtendBeatsMessages,
   colorMatchFilter,
   colorMatchGains,
@@ -543,5 +551,111 @@ describe('a back-and-forth shares parts (M11 T21)', () => {
     });
     assert.equal(parts.length, 4);
     assert.ok(parts.every(part => !part.reply));
+  });
+});
+
+describe('keyframe drafts: unchecked is not clean (2026-12-06)', () => {
+  const yes = { answer: true };
+  const no = { answer: false };
+  const base = { held: [], adds: no, personChanged: no, faceOff: 0, handsOver: 0, moved: 0.1 };
+
+  it('a draft every check answered with no misses is clean', () => {
+    const score = scoreKeyframeDraft({ ...base, held: [yes] });
+    assert.deepEqual(score, { extra: 0, misses: [], unchecked: [], uncheckedReasons: [] });
+    assert.equal(keyframeDraftClean(score), true);
+    assert.equal(keyframeDraftWorthRedrawing(score), false);
+  });
+
+  it('a miss is said and weighed as before', () => {
+    const score = scoreKeyframeDraft({ ...base, held: [no], adds: yes, moved: 0.6 });
+    assert.equal(score.extra, 5 + 4 + 10);
+    assert.deepEqual(score.misses, [
+      'dropped what was held',
+      'something new in the place',
+      'the place changed',
+    ]);
+    assert.equal(keyframeDraftClean(score), false);
+  });
+
+  it('a check that could not answer leaves the draft unchecked, with why — not clean', () => {
+    const score = scoreKeyframeDraft({
+      ...base,
+      held: [yes, { answer: null, reason: 'busy' }],
+      adds: { answer: null, reason: 'timeout' },
+    });
+    assert.equal(score.extra, 0);
+    assert.deepEqual(score.misses, []);
+    assert.deepEqual(score.unchecked, [
+      'what was held not checked (the LLM was busy with other requests)',
+      'new things in the place not checked (the LLM timed out)',
+    ]);
+    assert.deepEqual(score.uncheckedReasons, ['busy', 'timeout']);
+    assert.equal(keyframeDraftClean(score), false);
+    // Busy or timed out: another draft may get an answer.
+    assert.equal(keyframeDraftWorthRedrawing(score), true);
+    assert.equal(
+      keyframeUncheckedLine(3, score.unchecked),
+      'part 3: what was held not checked (the LLM was busy with other requests), new things in the place not checked (the LLM timed out)'
+    );
+  });
+
+  it('no redraw when no draft could be checked (the LLM off, no vision model)', () => {
+    const score = scoreKeyframeDraft({
+      ...base,
+      adds: { answer: null, reason: 'novision' },
+      personChanged: { answer: null, reason: 'off' },
+    });
+    assert.equal(keyframeDraftClean(score), false);
+    assert.equal(keyframeDraftWorthRedrawing(score), false);
+    // An unanswered check with no reason reads as the LLM failing.
+    assert.deepEqual(scoreKeyframeDraft({ ...base, adds: { answer: null } }).unchecked, [
+      'new things in the place not checked (the LLM failed)',
+    ]);
+  });
+
+  it('prefers fewer misses, then a checked draft over an unchecked one', () => {
+    const clean = scoreKeyframeDraft(base);
+    const unchecked = scoreKeyframeDraft({ ...base, adds: { answer: null, reason: 'timeout' } });
+    const missed = scoreKeyframeDraft({ ...base, handsOver: 1 });
+    assert.equal(betterKeyframeDraft(unchecked, null), true);
+    assert.equal(betterKeyframeDraft(clean, unchecked), true);
+    assert.equal(betterKeyframeDraft(unchecked, clean), false);
+    assert.equal(betterKeyframeDraft(unchecked, missed), true);
+    assert.equal(betterKeyframeDraft(missed, unchecked), false);
+  });
+
+  it('the job records an unchecked keyframe entry and says so', () => {
+    const job = {
+      keyframeUnchecked: ['part 3: new things in the place not checked (the LLM timed out)'],
+      keyframeUncheckedReason: 'timeout' as const,
+    };
+    assert.deepEqual(extendKeyframeChecks(job, 5), {
+      unchecked: [{ check: 'keyframe', reason: 'timeout', detail: 'part 3 — the LLM timed out', at: 5 }],
+    });
+    assert.equal(
+      extendKeyframeUncheckedNote(job.keyframeUnchecked),
+      'Part 3’s keyframe couldn’t be checked — look at it.'
+    );
+    assert.equal(
+      extendKeyframeUncheckedNote(['part 3: x not checked (y)', 'part 5: x not checked (y)']),
+      'Parts 3 and 5’s keyframes couldn’t be checked — look at them.'
+    );
+    // With a miss beside it, both.
+    assert.deepEqual(extendKeyframeChecks({ ...job, keyframeMisses: ['part 2: an extra hand'] }, 5), {
+      keyframeMiss: 'part 2: an extra hand',
+      unchecked: [{ check: 'keyframe', reason: 'timeout', detail: 'part 3 — the LLM timed out', at: 5 }],
+    });
+  });
+
+  it('jobs recorded before it (or malformed) read as nothing unchecked', () => {
+    assert.equal(extendKeyframeChecks({}), undefined);
+    assert.equal(extendKeyframeUncheckedNote(undefined), '');
+    assert.deepEqual(normalizeKeyframeUnchecked([3, '', 'part 2: a']), ['part 2: a']);
+    // An unknown reason reads as 'other'.
+    const checks = extendKeyframeChecks(
+      { keyframeUnchecked: ['part 2: a'], keyframeUncheckedReason: 'zzz' as never },
+      1
+    );
+    assert.equal(checks?.unchecked?.[0]?.reason, 'other');
   });
 });

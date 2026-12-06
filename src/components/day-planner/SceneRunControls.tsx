@@ -1,6 +1,7 @@
 'use client';
 
 import { Button } from '@/components/ui/Button';
+import { checksOffLine } from '@/lib/day/episode-run';
 import { runProgress, type SceneRun } from '@/lib/day/scene-run';
 import type { SavedScene } from '@/lib/day/scenes';
 import { fallbackLine } from '@/lib/llm/fallback-tally';
@@ -42,6 +43,10 @@ export default function SceneRunControls({
   const nameOf = (id?: string) => scenes.find(scene => scene.id === id)?.name ?? id ?? '';
   // The takes it kept with checks that couldn't run (the LLM busy, off, no vision model).
   const checkLine = run.checkTally ? fallbackLine(run.checkTally, { notTheLlm: false }) : null;
+  // The LLM switched off by choice: said once, its takes not listed to check.
+  const offLine = checksOffLine(run.checksOff);
+  const whatItDid =
+    run.log.length + (run.planNotes?.length ?? 0) + (checkLine ? 1 : 0) + (offLine ? 1 : 0);
   const finished = run.state === 'done' || run.state === 'cancelled';
   // Rendering on the server (one run mode, Scene brief item 5): the page has no loop of its own
   // to watch, but Pause and Cancel work the same — the server stops after the take it is on.
@@ -144,7 +149,7 @@ export default function SceneRunControls({
           Every take is in ComfyUI’s queue — this page can close. Each lands on its own shot.
         </p>
       ) : null}
-      {run.planNotes?.length || checkLine ? (
+      {run.planNotes?.length || checkLine || offLine ? (
         // Where the LLM gave up planning it, or checking its takes (no silent fallbacks): said,
         // not only logged.
         <ul className="space-y-0.5" data-testid="scene-run-plan-notes">
@@ -158,12 +163,25 @@ export default function SceneRunControls({
               {checkLine}
             </li>
           ) : null}
+          {offLine ? (
+            <li
+              className="type-caption text-[var(--text-muted)]"
+              data-testid="scene-run-checks-off"
+            >
+              {offLine}
+            </li>
+          ) : null}
         </ul>
       ) : null}
       <details data-testid="scene-run-log">
         <summary className="type-caption cursor-pointer text-[var(--text-muted)]">
-          What it did ({run.log.length + (run.planNotes?.length ?? 0) + (checkLine ? 1 : 0)})
+          What it did ({whatItDid})
         </summary>
+        {offLine ? (
+          <p className="mt-1 type-caption" data-event="checks-off">
+            <span className="font-medium">checks</span> · {offLine}
+          </p>
+        ) : null}
         {checkLine ? (
           <p className="mt-1 type-caption" data-event="unchecked">
             <span className="font-medium">checks</span> · {checkLine}

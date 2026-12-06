@@ -6,11 +6,13 @@ import {
   castReferencesForExtend,
   clipExtendProgressNote,
   startClipExtend,
-  extendKeyframeMiss,
+  extendKeyframeChecks,
+  extendKeyframeUncheckedNote,
   waitForClipExtend,
   type ClipExtendRequest,
 } from '@/lib/clip/extend';
 import { keepClipInGallery } from '@/lib/clip/gallery-keep';
+import { pushAppToast } from '@/lib/app/toast';
 import { castVideoReferences } from '@/lib/character/plate';
 import { getCharacter } from '@/lib/character/os';
 import {
@@ -369,16 +371,19 @@ export function useStoryBeatEdit({
           return 'The clip changed while it was being made longer — try again.';
         }
         setExtending({ key, note: 'Saving to the Gallery…' });
+        const keyframeChecks = extendKeyframeChecks(job);
+        // A keyframe a check couldn't look at is not clean: said, whatever page started it.
+        const keyframeUnchecked = extendKeyframeUncheckedNote(job.keyframeUnchecked);
+        if (keyframeUnchecked) pushAppToast({ text: keyframeUnchecked, tone: 'warning' });
         const kept = await keepClipInGallery({
           url: job.url!,
           kind: 'extend',
           prompt: `Make it 30 s · ${now.title}`,
           tool: 'roleplay',
           sourcePromptId: now.clipPromptId,
-          // A part's keyframe that failed every draft (M12 T3): a finding on the clip.
-          ...(job.keyframeMisses?.length
-            ? { checks: { keyframeMiss: extendKeyframeMiss(job.keyframeMisses) } }
-            : {}),
+          // A part's keyframe that failed every draft (M12 T3): a finding on the clip; one a
+          // check couldn't look at: unchecked, with why — never clean.
+          ...(keyframeChecks ? { checks: keyframeChecks } : {}),
         });
         patchBeat(beat, {
           clipUrl: kept.url,

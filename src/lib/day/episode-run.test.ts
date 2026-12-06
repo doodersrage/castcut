@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   bestSceneTake,
+  checksOffLine,
+  countKeptTake,
   countKeptTakeChecks,
   keptTakeToCheck,
   takeUnchecked,
@@ -204,6 +206,60 @@ describe('episode run: which take to keep', () => {
     // An unchecked take's clip, for a reason it had: nothing new.
     tally = countKeptTakeChecks(tally, ['busy'], ['busy']);
     assert.deepEqual([tally.of, tally.fellBack], [2, 2]);
+  });
+
+  it('the LLM off by choice: said once for the run, its takes not sent to "To check" (2026-12-06)', () => {
+    const offChecks = {
+      unchecked: [
+        { check: 'room', reason: 'off', at: 2 },
+        { check: 'marks', reason: 'off', at: 2 },
+      ],
+      at: 2,
+    };
+    const off = bestSceneTake({ takes: [take('off', 2)] }, () => offChecks as never)!;
+    assert.equal(off.checked, false, 'still never kept as if it had passed');
+    assert.equal(off.unchecked.length, 2, 'said on the take');
+    assert.deepEqual(keptTakeToCheck(off, offChecks as never), [], 'not listed to check');
+    // A failure beside it (busy) and no vision model are still listed: those are failures.
+    const mixed = {
+      unchecked: [
+        { check: 'room', reason: 'off', at: 2 },
+        { check: 'marks', reason: 'novision', at: 2 },
+        { check: 'pose', reason: 'busy', at: 2 },
+      ],
+      at: 2,
+    };
+    const pick = bestSceneTake({ takes: [take('m', 2)] }, () => mixed as never)!;
+    assert.deepEqual(keptTakeToCheck(pick, mixed as never), [
+      'her marks not checked (no vision model is set up)',
+      'the pose and gesture not checked (the LLM was busy with other requests)',
+    ]);
+    // Counted: off takes once each in checksOff; failures in the checkTally as before.
+    let run: { checkTally?: ReturnType<typeof countKeptTakeChecks>; checksOff?: number } = {};
+    run = { ...run, ...countKeptTake(run, ['off']) };
+    run = { ...run, ...countKeptTake(run, ['off', 'busy']) };
+    run = { ...run, ...countKeptTake(run, []) };
+    assert.equal(run.checksOff, 2);
+    assert.deepEqual(
+      [run.checkTally?.of, run.checkTally?.fellBack, run.checkTally?.reasons],
+      [3, 1, { busy: 1 }]
+    );
+    // Its clip's drift later, off too: not counted again; then a failure turns it to check.
+    run = { ...run, ...countKeptTake(run, ['off'], ['off']) };
+    assert.equal(run.checksOff, 2);
+    run = { ...run, ...countKeptTake(run, ['timeout'], ['off']) };
+    assert.deepEqual([run.checkTally?.of, run.checkTally?.fellBack], [3, 2]);
+    // A clean take's clip, off: one more take with checks off.
+    run = { ...run, ...countKeptTake(run, ['off'], []) };
+    assert.equal(run.checksOff, 3);
+    assert.equal(
+      checksOffLine(run.checksOff),
+      'Checks are off: 3 takes unchecked (the LLM is switched off in Settings).'
+    );
+    assert.equal(checksOffLine(1), 'Checks are off: 1 take unchecked (the LLM is switched off in Settings).');
+    assert.equal(checksOffLine(undefined), '');
+    assert.equal(checksOffLine(0), '');
+    assert.equal('checksOff' in countKeptTake({}, ['busy']), false);
   });
 
   it('knows undressed from an outfit that is only wrong', () => {

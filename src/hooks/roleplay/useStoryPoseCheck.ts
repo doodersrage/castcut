@@ -28,6 +28,7 @@ import { STORY_MIN_FACE_MATCH } from '@/lib/face/match';
 import { buildPoseMissView } from '@/lib/pose/coaching';
 import { recordGalleryPlayChecks } from '@/lib/gallery/comfyui-gallery';
 import { loadComfyGallery } from '@/lib/gallery/comfyui-gallery';
+import { uncheckedEntry, visionUncheckedEntries } from '@/lib/gallery/play-checks';
 import { comfyViewUrlForStill } from '@/lib/comfyui/still-comfy-url';
 import { loadSettingsCache } from '@/lib/settings/cache';
 
@@ -85,11 +86,17 @@ export function useStoryPoseCheck(
         if (!detected.available) {
           offRef.current = detected.reason;
           setPoseCheckOff(detected.reason);
+          // Unchecked on its take, with why (2026-12-06) — never read as the pose it was asked.
+          recordGalleryPlayChecks(beat.promptId, {
+            unchecked: [
+              uncheckedEntry('pose', 'other', detected.reason || 'the pose check is unavailable'),
+            ],
+          });
           return;
         }
         // Posture unreadable from the keypoints against a clear guide (a standing still before a
         // kneeling guide often reads unsure): the vision model's yes/no settles it.
-        const { checkStillPoseVision, checkStillRealism } =
+        const { checkStillPoseVision, checkStillRealismAndPlace } =
           await import('@/lib/pose/gesture-vision-client');
         // The realism question rides along (its own model call): Story stills were computer-made
         // far more often than Day's (story-photographable.ts), and nothing on the card said so.
@@ -115,9 +122,22 @@ export function useStoryPoseCheck(
         });
         const { match } = vision;
         // A pose miss skips the vision call; ask the realism rating on its own then.
-        const realismVerdict =
-          vision.realism ??
-          (await checkStillRealism({ imageUrl: shownUrl, shared: loadSettingsCache().shared }));
+        const alone = vision.realism
+          ? null
+          : await checkStillRealismAndPlace({
+              imageUrl: shownUrl,
+              shared: loadSettingsCache().shared,
+            });
+        const realismVerdict = vision.realism ?? alone?.realism ?? null;
+        // What the vision calls couldn't answer (the LLM busy, off, no vision model): unchecked
+        // on the take, with why — never read as a posture or a still that passed.
+        const realismWhy = realismVerdict
+          ? undefined
+          : (alone?.unchecked?.realism ?? vision.unchecked?.realism);
+        const visionUnchecked = visionUncheckedEntries({
+          ...(vision.unchecked?.pose ? { pose: vision.unchecked.pose } : {}),
+          ...(realismWhy ? { realism: realismWhy } : {}),
+        });
         const miss = storyPoseMatchMissed(match, DEFAULT_MIN_POSE_MATCH);
         // Sat on the ground for a crouch / off-balance guide: its Retry drops the pose map.
         const groundSit =
@@ -188,6 +208,7 @@ export function useStoryPoseCheck(
         recordGalleryPlayChecks(beat.promptId, {
           pose: match.score,
           poseMiss: miss,
+          ...(visionUnchecked.length ? { unchecked: visionUnchecked } : {}),
           ...(faceMatch
             ? {
                 face: faceMatch.similarity,
