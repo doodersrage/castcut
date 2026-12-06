@@ -118,7 +118,14 @@ export function setWriterPostForTest(next: typeof post | null): void {
 function run(job: Entry): void {
   const base = job.key ? { ...job.input.base, [KEY_FIELD]: job.key } : job.input.base;
   void writeEpisodeScenes(
-    { ...job.input, base, written: job.written, notes: job.notes, bible: job.bible },
+    {
+      ...job.input,
+      base,
+      written: job.written,
+      notes: job.notes,
+      bible: job.bible,
+      ...(job.fallbacks ? { fallbacks: job.fallbacks } : {}),
+    },
     {
       post,
       onStage: label => {
@@ -202,6 +209,7 @@ function handOn(job: Entry): boolean {
       cast: from.cast,
       inUse: from.inUse,
       adult: from.adult,
+      ...(job.fallbacks?.length ? { fallbacks: job.fallbacks } : {}),
       llm,
       scope: from.scope,
       owner: job.owner ?? null,

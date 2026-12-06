@@ -21,6 +21,7 @@ import {
   stopAutopilotJob,
 } from '@/lib/day/autopilot-job-server';
 import { autopilotHandOnFrom } from '@/lib/day/autopilot-input';
+import { normalizeFallbackTally } from '@/lib/llm/fallback-tally';
 import { normalizeScriptBible } from '@/lib/day/script-bible';
 import { SCRIPT_SOURCE_MAX } from '@/lib/day/scene-scripts';
 import { kvScopeForUser } from '@/lib/sqlite/kv';
@@ -32,7 +33,19 @@ export const runtime = 'nodejs';
 
 const BODY_MAX = 2 * 1024 * 1024;
 /** The request's own fields: the rest is the LLM settings (parseLlmRequestOptions). */
-const OWN = ['action', 'id', 'castId', 'source', 'pilot', 'kept', 'mood', 'cast', 'inUse', 'adult'];
+const OWN = [
+  'action',
+  'id',
+  'castId',
+  'source',
+  'pilot',
+  'kept',
+  'mood',
+  'cast',
+  'inUse',
+  'adult',
+  'fallbacks',
+];
 
 function ownerOf(request: Request): { owner: string | null } | Response {
   if (!isAuthEnabled()) return { owner: null };
@@ -119,6 +132,10 @@ export async function POST(request: Request) {
   const bible = normalizeScriptBible(keptRaw.bible);
   const summary = text(keptRaw.summary, 1600);
   const follows = text(keptRaw.follows, 80);
+  // Where the LLM gave up writing it (the writer's sheet): said with the autopilot's own.
+  const fallbacks = (Array.isArray(body.fallbacks) ? body.fallbacks : [])
+    .slice(0, 12)
+    .flatMap(entry => normalizeFallbackTally(entry) ?? []);
   const job = startAutopilotJob({
     ...handOn,
     castId,
@@ -129,6 +146,7 @@ export async function POST(request: Request) {
       ...(bible ? { bible } : {}),
     },
     llm: llmOf(body),
+    ...(fallbacks.length ? { fallbacks } : {}),
     scope: kvScopeForUser(userId),
     owner: who.owner,
     watched: true,

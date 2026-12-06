@@ -1793,6 +1793,10 @@ test('Make the episode: the autopilot keeps, plans, prepares and starts the run'
   await expect(sheet.locator('[data-testid^="episode-scene-"]')).toHaveCount(2);
   await sheet.getByTestId('episode-write-scenes').click();
   await expect(sheet.getByTestId('episode-use')).toContainText('Put it in the script box');
+  // No silent fallbacks: the stand-in's story notes were empty, and the sheet says so.
+  await expect(sheet.getByTestId('episode-fallbacks')).toContainText(
+    'Story notes: 2 of 2 scenes not added to the story bible, not the LLM — it gave an empty reply (2).'
+  );
   await sheet.getByTestId('episode-autopilot-on').check();
   await sheet.getByTestId('episode-autopilot-redo').selectOption('2');
   await expect(sheet.getByTestId('episode-use')).toHaveText('Make the episode');

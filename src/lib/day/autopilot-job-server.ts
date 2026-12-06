@@ -45,7 +45,7 @@ import {
 } from './scene-scripts';
 import { resolveSpeakers, type ScriptCastMember } from './script-cast';
 import { partDisplayName, recurringScriptParts } from './script-new-cast';
-import { parseScriptRead, scriptReadDigest } from './script-read';
+import { parseScriptRead, scriptReadDigest, scriptReadAnswered } from './script-read';
 import { scriptBibleForPrompt, type ScriptBible } from './script-bible';
 import { draftShots, shotsForScene, withSceneShots, type PlannedShot } from './script-shots';
 import { sceneForShotDraft, writeShotDraft } from './script-shots-server';
@@ -122,6 +122,8 @@ export type AutopilotJobStart = {
   owner: string | null;
   /** A page is watching (it was started from one): no notice unless it goes. */
   watched?: boolean;
+  /** Where the LLM gave up writing it (the writer's fallbacks): said with its own. */
+  fallbacks?: LlmFallbackTally[];
 };
 
 type StoredAutopilotJob = AutopilotJob & {
@@ -359,7 +361,7 @@ async function runSteps(job: Entry): Promise<void> {
         });
       const notes = text ? parseScriptRead(text, parsed.scenes) : [];
       // "NO NOTES" is an answer; anything else that reads as no notes wasn't understood.
-      const answered = notes.length > 0 || /\bno notes\b/i.test(text ?? '');
+      const answered = scriptReadAnswered(text, notes);
       tally(
         READ_THROUGH,
         failed ? llmFailureReason(failed) : !text?.trim() ? 'empty' : answered ? null : 'unreadable'
@@ -445,6 +447,7 @@ export function startAutopilotJob(input: AutopilotJobStart): AutopilotJob {
     draftedText: {},
     shots: 0,
     toCast: [],
+    ...(input.fallbacks?.length ? { fallbacks: input.fallbacks } : {}),
     startedAt: now,
     updatedAt: now,
     input: { ...input, llm: withoutKey(input.llm) },

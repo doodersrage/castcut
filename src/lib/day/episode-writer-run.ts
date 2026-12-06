@@ -9,6 +9,12 @@
  */
 import { episodeSceneTail, episodeStorySoFar, type EpisodeOutline } from './episode-writer';
 import { betterScene, checkWrittenScene } from './scene-check';
+import {
+  countFallback,
+  llmFailureReason,
+  newFallbackTally,
+  type LlmFallbackTally,
+} from '../llm/fallback-tally';
 import { scriptBibleForPrompt, withSceneNote, type ScriptBible } from './script-bible';
 
 export type EpisodeWriterPost = <T>(body: Record<string, unknown>) => Promise<T>;
@@ -29,6 +35,8 @@ export type EpisodeScenesInput = {
   bestOfTwo: boolean;
   /** One of your rewrites, to write the way you do (writer-edits.ts writerEditFor). */
   yourEdit?: unknown;
+  /** Where the LLM gave up so far (the bible's draft, the scenes before): counted on from here. */
+  fallbacks?: LlmFallbackTally[];
 };
 
 /** Where it got to: the scenes and notes written, the bible grown, and why it stopped early. */
@@ -37,7 +45,40 @@ export type EpisodeScenesState = {
   notes: string[];
   bible: ScriptBible;
   error?: string;
+  /**
+   * Where the LLM gave up and the writer went on without it (no silent fallbacks): a rewrite
+   * that failed (the scene kept as written), the editor's read skipped, a story note not added,
+   * a second draft not written — how many and why (fallback-tally.ts).
+   */
+  fallbacks?: LlmFallbackTally[];
 };
+
+/** The writer's steps counted where the LLM can give up (as said, fallbackLine). */
+export const WRITER_FALLBACK_STEPS = {
+  revise: ['Scene checks', 'kept as written (not rewritten for its notes)', 'scene'],
+  critique: ['The editor’s read', 'skipped', 'scene'],
+  note: ['Story notes', 'not added to the story bible', 'scene'],
+  second: ['Best of two', 'kept its first draft (no second)', 'scene'],
+  bible: ['The story bible', 'started from the Cast', 'draft'],
+} as const;
+
+/** One more outcome of a writer step on a list of tallies (a new list). */
+export function countWriterFallback(
+  list: readonly LlmFallbackTally[] | undefined,
+  step: keyof typeof WRITER_FALLBACK_STEPS,
+  failed: unknown | null
+): LlmFallbackTally[] {
+  const [name, instead, unit] = WRITER_FALLBACK_STEPS[step];
+  const all = [...(list ?? [])];
+  const at = all.findIndex(tally => tally.step === name);
+  const tally = countFallback(
+    at >= 0 ? all[at]! : newFallbackTally(name, instead, unit),
+    failed === null ? null : llmFailureReason(failed)
+  );
+  if (at >= 0) all[at] = tally;
+  else all.push(tally);
+  return all;
+}
 
 export async function writeEpisodeScenes(
   input: EpisodeScenesInput,
@@ -58,6 +99,7 @@ export async function writeEpisodeScenes(
   let notes = [...input.notes];
   let bible = input.bible;
   let error: string | undefined;
+  let fallbacks = [...(input.fallbacks ?? [])];
   for (let index = done.length; index < outline.scenes.length; index += 1) {
     if (stopped()) break;
     deps.onStage?.(`Writing scene ${index + 1} of ${outline.scenes.length}…`);
@@ -91,7 +133,15 @@ export async function writeEpisodeScenes(
       deps.onStage?.(
         `Writing scene ${index + 1} of ${outline.scenes.length} again, to keep the better…`
       );
+      const keepError = error;
       const second = await writeOnce();
+      fallbacks = countWriterFallback(
+        fallbacks,
+        'second',
+        second ? null : new Error(error?.split(': ').slice(1).join(': ') || 'not written')
+      );
+      // The first draft stands: the scene isn't stopped for its second.
+      error = keepError;
       if (second) text = betterScene([text, second], done);
     }
     if (!text) break;
@@ -99,20 +149,23 @@ export async function writeEpisodeScenes(
     // what they find, kept if no worse (scene-check.ts).
     if (input.checkScenes || input.editScenes) {
       const of = `${index + 1} of ${outline.scenes.length}`;
-      text = (
-        await checkWrittenScene({
-          text,
-          post: body => post({ ...base, ...body }),
-          check: input.checkScenes,
-          edit: input.editScenes,
-          summary: outline.scenes[index]!.summary,
-          earlier: done,
-          onStage: stage =>
-            deps.onStage?.(
-              stage === 'editing' ? `Reading scene ${of} as an editor…` : `Checking scene ${of}…`
-            ),
-        })
-      ).text;
+      const checked = await checkWrittenScene({
+        text,
+        post: body => post({ ...base, ...body }),
+        check: input.checkScenes,
+        edit: input.editScenes,
+        summary: outline.scenes[index]!.summary,
+        earlier: done,
+        onStage: stage =>
+          deps.onStage?.(
+            stage === 'editing' ? `Reading scene ${of} as an editor…` : `Checking scene ${of}…`
+          ),
+      });
+      text = checked.text;
+      if (input.editScenes)
+        fallbacks = countWriterFallback(fallbacks, 'critique', checked.failed?.critique ?? null);
+      if (checked.asked)
+        fallbacks = countWriterFallback(fallbacks, 'revise', checked.failed?.revise ?? null);
     }
     done.push(text);
     // What it made true, and what is unresolved now: the bible grows, for the scenes after it.
@@ -123,13 +176,40 @@ export async function writeEpisodeScenes(
       scene: text,
       story: episodeStorySoFar(notes.slice(0, index)),
       open: bible.open,
-    }).catch(() => ({ text: '' }) as { text: string; open?: string });
+    }).catch(
+      error =>
+        ({ text: '', failed: error ?? new Error('failed') }) as {
+          text: string;
+          open?: string;
+          failed?: unknown;
+        }
+    );
+    fallbacks = countWriterFallback(
+      fallbacks,
+      'note',
+      'failed' in note && note.failed
+        ? note.failed
+        : note.text?.trim()
+          ? null
+          : new Error('empty reply')
+    );
     notes = [...notes.slice(0, index), note.text];
     bible = withSceneNote(
       { ...bible, happened: bible.happened.slice(0, input.seriesHappened + index) },
       { happened: note.text, ...(note.open !== undefined ? { open: note.open } : {}) }
     );
-    deps.onScene?.({ written: [...done], notes, bible });
+    deps.onScene?.({
+      written: [...done],
+      notes,
+      bible,
+      ...(fallbacks.length ? { fallbacks } : {}),
+    });
   }
-  return { written: done, notes, bible, ...(error ? { error } : {}) };
+  return {
+    written: done,
+    notes,
+    bible,
+    ...(error ? { error } : {}),
+    ...(fallbacks.length ? { fallbacks } : {}),
+  };
 }

@@ -234,3 +234,14 @@ export function normalizeScriptReadNotes(value: unknown): ScriptReadNote[] | und
     .slice(0, SCRIPT_READ_NOTES_MAX * 2);
   return notes;
 }
+
+/**
+ * Whether a read-through reply was an answer: notes it gave, or its "NO NOTES". Anything else
+ * that parses to no notes wasn't understood — said, not taken as "it reads through".
+ */
+export function scriptReadAnswered(
+  reply: string | null | undefined,
+  notes: readonly unknown[]
+): boolean {
+  return notes.length > 0 || /\bno notes\b/i.test(reply ?? '');
+}

@@ -10,6 +10,7 @@ import {
   scriptReadDigest,
   scriptReadMessages,
   scriptRunningTime,
+  scriptReadAnswered,
 } from './script-read';
 import { draftShots } from './script-shots';
 
@@ -113,5 +114,14 @@ describe('the editor’s read', () => {
     assert.equal(setScriptReadNotesPatch(cache, 'nope', []), null);
     assert.deepEqual(normalizeScriptReadNotes([{ text: '' }, { text: 'Ok', kind: 'bogus' }]), [{ kind: 'other', text: 'Ok' }]);
     assert.equal(normalizeSavedScript(JSON.parse(JSON.stringify(script)))!.readNotes, undefined);
+  });
+
+  it('tells “no notes” apart from a reply it could not read', () => {
+    assert.equal(scriptReadAnswered('NO NOTES', []), true);
+    assert.equal(scriptReadAnswered('No notes.', []), true);
+    assert.equal(scriptReadAnswered('SCENE 1 | REPEAT | x', [{}]), true);
+    assert.equal(scriptReadAnswered('Lovely script, well done!', []), false);
+    assert.equal(scriptReadAnswered('', []), false);
+    assert.equal(scriptReadAnswered(undefined, []), false);
   });
 });

@@ -42,6 +42,7 @@ import {
   newFallbackTally,
   tallyFromOutcomes,
   type LlmFallbackReason,
+  type LlmFallbackTally,
 } from '@/lib/llm/fallback-tally';
 import {
   carryOnAutopilotOnServer,
@@ -969,7 +970,9 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
       summary?: string;
       follows?: string;
       bible?: import('@/lib/day/script-bible').ScriptBible;
-    }
+    },
+    /** Where the LLM gave up writing it (the writer's sheet): said with the autopilot's own. */
+    fallbacks?: LlmFallbackTally[]
   ) => {
     const room = await roomForScript();
     if (!room) {
@@ -1008,6 +1011,7 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
       inUse: [...scriptsInUse(scenes)],
       adult: adultAllowed && scriptMoodIsAdult(mood),
       llm: llmBody ?? { llmEnabled: false },
+      ...(fallbacks?.length ? { fallbacks } : {}),
     });
     if (job) {
       setDrivenId(job.id);
@@ -1035,7 +1039,7 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
     setOpenId(script.id);
     try {
       setAutopilotNote(keepOpenRef.current);
-      const started = await autopilotOnward(script, current, pilot);
+      const started = await autopilotOnward(script, current, pilot, undefined, { fallbacks });
       setAutopilotNote(startedNote(started, pilot));
     } catch (error) {
       setAutopilotNote(stoppedNote(error));
