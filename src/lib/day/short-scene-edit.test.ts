@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { parseScript } from '../script/parse';
 import { draftShots } from './script-shots';
-import { patchedMomentScene, replannedMomentShots } from './short-scene-edit';
+import { patchedMomentScene, replannedMomentShots, withLlmMomentPlan } from './short-scene-edit';
 
 const SOURCE = [
   'Title: Rooftop',
@@ -192,3 +192,51 @@ describe('a scene written again whole (Write it, live 2026-11-20)', () => {
     assert.equal(planned.find(shot => shot.purpose === 'establishing')!.madeSceneId, 'old-0');
   });
 });
+
+describe('an edit re-planned by the rules is said, and the LLM can plan it (2026-12-06)', () => {
+  const edited = () => {
+    const out = patchedMomentScene(lines, scene, { ...base, heading: scene.heading, line: 'I always do.' })!;
+    return parseScript(out.join('\n')).scenes[0]!;
+  };
+
+  it('marks only the shots no shot it had matched; a cover plan is never marked', () => {
+    const before = draftShots(scene).map((shot, index) => ({ ...shot, madeSceneId: `s-${index}` }));
+    const after = replannedMomentShots(before, edited(), undefined, undefined, { markByRules: true });
+    const ruled = after.filter(shot => shot.byRules);
+    assert.deepEqual(
+      ruled.map(shot => [shot.speaker, shot.line, shot.madeSceneId]),
+      [['MARA', 'I always do.', undefined]]
+    );
+    assert.ok(after.filter(shot => !shot.byRules).every(shot => shot.madeSceneId));
+    // Not asked to mark (Cover this moment's plan), or nothing before: unmarked.
+    assert.ok(!replannedMomentShots(before, edited()).some(shot => shot.byRules));
+    assert.ok(!replannedMomentShots([], edited(), undefined, undefined, { markByRules: true }).some(shot => shot.byRules));
+    // A second edit keeps the first one's mark on a shot it carries.
+    const again = replannedMomentShots(after, edited(), undefined, undefined, { markByRules: true });
+    assert.ok(again.find(shot => shot.speaker === 'MARA' && shot.purpose === 'dialogue')!.byRules);
+  });
+
+  it('Plan with the LLM: the rules’ shots replaced, the kept ones where the LLM has their like', () => {
+    const before = draftShots(scene).map((shot, index) => ({ ...shot, madeSceneId: `s-${index}` }));
+    const moved = edited();
+    const current = replannedMomentShots(before, moved, undefined, undefined, { markByRules: true });
+    const theo = current.find(shot => shot.speaker === 'THEO' && shot.line === 'You came.')!;
+    const llm = [
+      { ...theo, id: 'llm-1', madeSceneId: undefined, framing: 'close' as const },
+      { id: 'llm-2', sceneId: moved.id, purpose: 'insert' as never, framing: 'close' as never, who: [], action: 'Two cups steam on the rail.', seconds: 2 },
+      { id: 'llm-3', sceneId: moved.id, purpose: 'dialogue' as const, framing: 'medium' as never, who: ['MARA'], speaker: 'MARA', line: 'I always do.', seconds: 3 },
+    ];
+    const planned = withLlmMomentPlan(current, llm as never, moved.id);
+    assert.ok(!planned.some(shot => shot.byRules), 'no shot is the rules’ any more');
+    // Theo's line kept its shot and its Scene, in the LLM's place for it.
+    assert.equal(planned[0]!.id, theo.id);
+    assert.equal(planned[0]!.madeSceneId, theo.madeSceneId);
+    // The LLM's insert and her new line are new shots.
+    assert.deepEqual(planned.slice(1, 3).map(shot => shot.action ?? shot.line), ['Two cups steam on the rail.', 'I always do.']);
+    // A made shot the LLM's plan doesn't have stays at the end: its Scene is never dropped.
+    const made = current.filter(shot => shot.madeSceneId).map(shot => shot.madeSceneId).sort();
+    assert.deepEqual(planned.filter(shot => shot.madeSceneId).map(shot => shot.madeSceneId).sort(), made);
+    assert.equal(new Set(planned.map(shot => shot.id)).size, planned.length);
+  });
+});
+

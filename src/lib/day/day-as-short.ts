@@ -328,7 +328,9 @@ export function dayAsShort(input: {
           sceneOfSlot.get(slot.id)!,
           lineBefore !== slot.line
             ? { speaker: leadSpeaker, from: lineBefore, to: slot.line }
-            : undefined
+            : undefined,
+          undefined,
+          { markByRules: true }
         )
       : undefined;
     // A card let go of its shot (cards don't render, shortShotScenes) stays let go: `<scene>-card`.

@@ -236,7 +236,8 @@ export function withMomentDialogue(input: {
     moment.shots.map(entry => entry.shot),
     scene,
     undefined,
-    old
+    old,
+    { markByRules: true }
   );
   // The card's own Scene: on its shot if it kept one, else her first line's, else the first free.
   const card = [...moment.shots.map(entry => entry.scene), ...moment.loose].find(

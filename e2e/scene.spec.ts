@@ -4990,6 +4990,43 @@ test('Write it with dialogue writes each moment’s scene; the card shows its li
   const scene = page.getByTestId('short-moment-scene-morning').first();
   await expect(scene).toContainText('Theo: Is one mine?', { timeout: 30_000 });
   await expect(scene).toContainText('If you ask nicely.');
+  // Its lines written, the moment's shots were planned again by the rules: said, with Plan with
+  // the LLM (2026-12-06) — the LLM's plan replaces those, the kept ones stay.
+  const replan = page.getByTestId('short-rules-replan-morning').first();
+  await expect(replan).toContainText('planned again by the rules');
+  await page.route('**/api/script-shots', async route => {
+    const sent = route.request().postDataJSON() as { scene: { id: string } };
+    const shot = (n: number, extra: Record<string, unknown>) => ({
+      id: `${sent.scene.id}-llm-${n}`,
+      sceneId: sent.scene.id,
+      framing: 'waist',
+      who: [],
+      seconds: 3,
+      ...extra,
+    });
+    await route.fulfill({
+      json: {
+        shots: [
+          shot(1, { purpose: 'establishing', action: 'The kitchen, morning light.' }),
+          shot(2, { purpose: 'insert', action: 'Two cups steam on the counter.' }),
+          shot(3, { purpose: 'dialogue', who: ['THEO'], speaker: 'THEO', line: 'Is one mine?' }),
+          shot(4, { purpose: 'dialogue', who: ['SCENE CAST'], speaker: 'SCENE CAST', line: 'If you ask nicely.' }),
+          shot(5, { purpose: 'reaction', who: ['THEO'], action: 'Theo smiles.' }),
+        ],
+      },
+    });
+  });
+  await page.getByTestId('short-plan-llm-morning').first().click();
+  await expect(page.getByTestId('short-rules-replan-morning')).toHaveCount(0, { timeout: 15_000 });
+  await expect
+    .poll(async () => {
+      const tool = JSON.parse((await storedSceneTool(page)) || '{}');
+      const shots = (tool.scripts?.[0]?.shots ?? []) as Array<{ sceneId: string; action?: string; byRules?: boolean }>;
+      const insert = shots.find(shot => shot.action === 'Two cups steam on the counter.');
+      // That moment's shots are the LLM's now (the other moments keep theirs, said on their cards).
+      return [Boolean(insert), shots.some(shot => shot.sceneId === insert?.sceneId && shot.byRules)];
+    })
+    .toEqual([true, false]);
 
   // Render the short (Step 5d): every shot of every moment, animated — the written scenes' new
   // shots made into Scenes first.
