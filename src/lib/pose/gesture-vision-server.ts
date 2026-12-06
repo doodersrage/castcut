@@ -11,8 +11,10 @@ import {
   parseGestureAnswers,
   type GestureAnswer,
   type GestureQuestion,
+  type GestureVisionUnchecked,
 } from './gesture';
 import { parseRealismReply, realismVisionPrompt } from '../still/realism';
+import { llmFailureReason, type LlmFallbackReason } from '../llm/fallback-tally';
 import {
   decidePlace,
   PLACE_DESCRIBE_PROMPT,
@@ -26,7 +28,9 @@ import {
  * realism rating (`still-realism.ts`) in the same request but as its own model call: folded into
  * the question prompt it stopped seeing computer-made stills (2026-10-04: caught 4 of 20 merged,
  * 15 of 20 alone). `answers` null when nothing was asked or the reply can't be read; both null
- * when no vision model is set up. A failed realism call is null (never a miss).
+ * when no vision model is set up. A failed realism call is null (never a miss). `unchecked` says
+ * why each part asked got no answer (the LLM off, no vision model, busy, unreadable) — a part
+ * that couldn't answer is never read as passing.
  */
 export async function askGestureVision(options: {
   imageDataUrl: string;
@@ -41,15 +45,23 @@ export async function askGestureVision(options: {
   answers: GestureAnswer[] | null;
   realism: number | null;
   place: PlaceVerdict | null;
+  unchecked?: GestureVisionUnchecked;
 }> {
   const questions = options.questions.slice(0, MAX_STILL_VISION_QUESTIONS);
   const realism = options.realism === true;
   const planned = options.place?.trim();
   const none = { answers: null, realism: null, place: null };
   if (questions.length === 0 && !realism && !planned) return none;
-  if (!resolveRequestLlmEnabled(options.llm)) return none;
+  // Every part asked, unanswered for one reason.
+  const all = (reason: LlmFallbackReason): GestureVisionUnchecked => ({
+    ...(questions.length ? { answers: reason } : {}),
+    ...(realism ? { realism: reason } : {}),
+    ...(planned ? { place: reason } : {}),
+  });
+  if (!resolveRequestLlmEnabled(options.llm)) return { ...none, unchecked: all('off') };
   const model = await resolveVisionModel(options.llm);
-  if (!model) return none;
+  if (!model) return { ...none, unchecked: all('novision') };
+  const unchecked: GestureVisionUnchecked = {};
   const ask = (textPrompt: string, maxTokens: number) =>
     visionCompletion({
       systemPrompt: '',
@@ -65,10 +77,18 @@ export async function askGestureVision(options: {
     questions.length > 0
       ? parseGestureAnswers(await ask(gestureVisionPrompt(questions), 300), questions)
       : null;
+  if (questions.length > 0 && !answers) unchecked.answers = 'unreadable';
   const rating = realism
     ? await ask(realismVisionPrompt(), 60)
-        .then(parseRealismReply)
-        .catch(() => null)
+        .then(reply => {
+          const read = parseRealismReply(reply);
+          if (read === null) unchecked.realism = 'unreadable';
+          return read;
+        })
+        .catch((error: unknown) => {
+          unchecked.realism = llmFailureReason(error);
+          return null;
+        })
     : null;
   // Describe, then judge text-only on the same model, as calibrated. A failed call is no verdict.
   const place = planned
@@ -88,7 +108,19 @@ export async function askGestureVision(options: {
             })
           )
         )
-        .catch(() => null)
+        .then(verdict => {
+          if (!verdict) unchecked.place = 'unreadable';
+          return verdict;
+        })
+        .catch((error: unknown) => {
+          unchecked.place = llmFailureReason(error);
+          return null;
+        })
     : null;
-  return { answers, realism: rating, place };
+  return {
+    answers,
+    realism: rating,
+    place,
+    ...(Object.keys(unchecked).length ? { unchecked } : {}),
+  };
 }

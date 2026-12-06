@@ -2,6 +2,7 @@ import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { clipDrift } from '@/lib/clip/drift-server';
+import { checkNotRun } from '@/lib/gallery/play-checks';
 import { parseLlmRequestOptions, type LlmRequestBody } from '@/lib/llm/request-options';
 
 export const runtime = 'nodejs';
@@ -12,7 +13,8 @@ export async function GET() {
 }
 
 /**
- * POST { clipUrl, entryId?, …LLM options } → { checked, drifted?, reasons? }: whether the clip's
+ * POST { clipUrl, entryId?, …LLM options } → { checked, drifted?, reasons?, unchecked?, detail? }
+ * (unchecked: why it couldn't look): whether the clip's
  * last frame left the shot its first frame set up (new people, a close-up, another shot).
  */
 export async function POST(request: Request) {
@@ -33,5 +35,14 @@ export async function POST(request: Request) {
     userId: user?.id ?? null,
     requestOrigin: new URL(request.url).origin,
   });
-  return apiJson(drift ? { checked: true, ...drift } : { checked: false });
+  // Couldn't look: why (the run records it unchecked — never read as holding its shot).
+  return apiJson(
+    checkNotRun(drift)
+      ? {
+          checked: false,
+          unchecked: drift.unchecked,
+          ...(drift.detail ? { detail: drift.detail } : {}),
+        }
+      : { checked: true, ...drift }
+  );
 }

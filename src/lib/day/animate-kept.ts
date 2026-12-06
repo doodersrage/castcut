@@ -6,6 +6,12 @@
  * (run-animate-server.ts): each passes its own steps.
  */
 import type { GalleryPlayChecks } from '../gallery/comfyui-gallery-entry';
+import {
+  checkNotRun,
+  uncheckedCheckPhrase,
+  uncheckedEntry,
+  type CheckNotRun,
+} from '../gallery/play-checks';
 
 /**
  * A drifted clip with no line, animated again: only the shot as it stands, so nothing the still
@@ -32,7 +38,11 @@ export type AnimateKeptSteps = {
   /** The kept take's clip as it is now. */
   kept: () => KeptClip;
   hear: (kept: KeptClip, line: string) => Promise<ClipHearingVerdict>;
-  drift: (kept: KeptClip) => Promise<{ drifted: boolean; reasons: string[] } | null>;
+  /**
+   * Did it hold its shot; `{ unchecked: why }` when it couldn't be looked at (the LLM busy, off,
+   * no vision model, the clip unreadable); null when there was nothing to look at (no clip).
+   */
+  drift: (kept: KeptClip) => Promise<{ drifted: boolean; reasons: string[] } | CheckNotRun | null>;
   /** On the clip's Gallery entry (its play checks). */
   recordChecks: (clipPromptId: string, checks: Partial<GalleryPlayChecks>) => void;
   log: (event: 'redo' | 'animated', detail: string) => void;
@@ -45,6 +55,8 @@ export type AnimateKeptOutcome = {
   /** The run log's last entry for it. */
   event: 'animated' | 'flagged';
   detail: string;
+  /** Its clip's drift couldn't be checked: why (recorded on the clip, and in the flag). */
+  unchecked?: CheckNotRun;
 };
 
 export async function animateKeptWithChecks(input: {
@@ -56,11 +68,27 @@ export async function animateKeptWithChecks(input: {
   const { name, line, steps } = input;
   let ok = await steps.animateOnce();
   let heardWrong = '';
+  let driftUnchecked: CheckNotRun | null = null;
   for (let attempt = 0; ok && attempt <= CLIP_HEAR_RETRIES; attempt += 1) {
     const hearing = await steps.hear(steps.kept(), line);
     if (!hearing?.wrong) {
       heardWrong = '';
+      driftUnchecked = null;
       const drift = await steps.drift(steps.kept());
+      const clipId = steps.kept()?.clipPromptId;
+      if (checkNotRun(drift)) {
+        // Couldn't look: unchecked on the clip, and said — never read as holding its shot.
+        driftUnchecked = drift;
+        if (clipId) {
+          steps.recordChecks(clipId, {
+            unchecked: [uncheckedEntry('drift', drift.unchecked, drift.detail)],
+          });
+        }
+        break;
+      }
+      if (drift && clipId) {
+        steps.recordChecks(clipId, { clipDrift: drift.drifted ? drift.reasons.join(', ') : '' });
+      }
       if (!drift?.drifted) break;
       steps.log(
         attempt < CLIP_HEAR_RETRIES ? 'redo' : 'animated',
@@ -100,6 +128,20 @@ export async function animateKeptWithChecks(input: {
       flag: `its clip says “${heardWrong.slice(0, 80)}”`,
       event: 'flagged',
       detail: `${name}: its clip still doesn’t say its line — kept for review`,
+    };
+  }
+  if (ok && driftUnchecked) {
+    const said = uncheckedCheckPhrase({
+      check: 'drift',
+      reason: driftUnchecked.unchecked,
+      ...(driftUnchecked.detail ? { detail: driftUnchecked.detail } : {}),
+    });
+    return {
+      ok,
+      flag: said,
+      event: 'flagged',
+      detail: `${name}: animated — ${said}`,
+      unchecked: driftUnchecked,
     };
   }
   return ok

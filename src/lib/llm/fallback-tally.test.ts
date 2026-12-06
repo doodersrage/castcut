@@ -27,6 +27,16 @@ describe('LLM fallbacks, counted and said (no silent fallbacks)', () => {
       llmFailureReason(new Error('This scene has no action or lines to draft.')),
       'nothing'
     );
+    // No vision model is not the LLM off (the marks check's and the slot review's words).
+    assert.equal(
+      llmFailureReason(new Error('The marks check needs a vision model on the LLM server.')),
+      'novision'
+    );
+    assert.equal(
+      llmFailureReason(new Error('No vision model found on the LLM server. Pull one (e.g. qwen2.5vl)')),
+      'novision'
+    );
+    assert.equal(llmFailureReason(new Error('The marks check needs a vision-capable LLM.')), 'off');
     assert.equal(llmFailureReason(new Error('something odd')), 'other');
     assert.equal(llmFailureReason(undefined), 'other');
   });
@@ -56,5 +66,20 @@ describe('LLM fallbacks, counted and said (no silent fallbacks)', () => {
     assert.deepEqual(normalizeFallbackTally(JSON.parse(JSON.stringify(sum))), sum);
     assert.equal(normalizeFallbackTally({ fellBack: 2 }), null);
     assert.deepEqual(normalizeFallbackTally({ step: 'X', reasons: { nope: 3, busy: -1, gpu: 2 } })?.reasons, { gpu: 2 });
+  });
+
+  it('says no vision model apart from the LLM off; a take tally says no "not the LLM"', () => {
+    let tally = newFallbackTally('Take checks', 'kept unchecked, to check', 'take');
+    tally = countFallback(tally, null);
+    tally = countFallback(tally, 'novision');
+    assert.equal(
+      fallbackLine(tally, { notTheLlm: false }),
+      'Take checks: 1 of 2 takes kept unchecked, to check — no vision model is set up.'
+    );
+    // Stored before novision: still read; stored with it: kept.
+    assert.deepEqual(normalizeFallbackTally({ step: 'S', of: 2, fellBack: 1, reasons: { off: 1 } })?.reasons, {
+      off: 1,
+    });
+    assert.deepEqual(normalizeFallbackTally(JSON.parse(JSON.stringify(tally)))?.reasons, { novision: 1 });
   });
 });

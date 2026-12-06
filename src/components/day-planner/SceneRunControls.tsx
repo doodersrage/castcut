@@ -3,6 +3,7 @@
 import { Button } from '@/components/ui/Button';
 import { runProgress, type SceneRun } from '@/lib/day/scene-run';
 import type { SavedScene } from '@/lib/day/scenes';
+import { fallbackLine } from '@/lib/llm/fallback-tally';
 
 const STATE_LABELS: Record<SceneRun['state'], string> = {
   prepared: 'Ready',
@@ -39,6 +40,8 @@ export default function SceneRunControls({
 }) {
   const progress = runProgress(run, scenes);
   const nameOf = (id?: string) => scenes.find(scene => scene.id === id)?.name ?? id ?? '';
+  // The takes it kept with checks that couldn't run (the LLM busy, off, no vision model).
+  const checkLine = run.checkTally ? fallbackLine(run.checkTally, { notTheLlm: false }) : null;
   const finished = run.state === 'done' || run.state === 'cancelled';
   // Rendering on the server (one run mode, Scene brief item 5): the page has no loop of its own
   // to watch, but Pause and Cancel work the same — the server stops after the take it is on.
@@ -141,20 +144,31 @@ export default function SceneRunControls({
           Every take is in ComfyUI’s queue — this page can close. Each lands on its own shot.
         </p>
       ) : null}
-      {run.planNotes?.length ? (
-        // Where the LLM gave up planning it (no silent fallbacks): said, not only logged.
+      {run.planNotes?.length || checkLine ? (
+        // Where the LLM gave up planning it, or checking its takes (no silent fallbacks): said,
+        // not only logged.
         <ul className="space-y-0.5" data-testid="scene-run-plan-notes">
-          {run.planNotes.map(note => (
+          {(run.planNotes ?? []).map(note => (
             <li key={note} className="type-caption ui-status-warning">
               {note}
             </li>
           ))}
+          {checkLine ? (
+            <li className="type-caption ui-status-warning" data-testid="scene-run-check-tally">
+              {checkLine}
+            </li>
+          ) : null}
         </ul>
       ) : null}
       <details data-testid="scene-run-log">
         <summary className="type-caption cursor-pointer text-[var(--text-muted)]">
-          What it did ({run.log.length + (run.planNotes?.length ?? 0)})
+          What it did ({run.log.length + (run.planNotes?.length ?? 0) + (checkLine ? 1 : 0)})
         </summary>
+        {checkLine ? (
+          <p className="mt-1 type-caption" data-event="unchecked">
+            <span className="font-medium">checks</span> · {checkLine}
+          </p>
+        ) : null}
         {run.planNotes?.length ? (
           <ul className="mt-1 space-y-0.5" data-testid="scene-run-log-plan">
             {run.planNotes.map(note => (

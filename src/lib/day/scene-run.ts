@@ -7,6 +7,7 @@
  */
 import { keptClipNeeded } from './continuous-take';
 import { parseScript } from '../script/parse';
+import { normalizeFallbackTally, type LlmFallbackTally } from '../llm/fallback-tally';
 import { episodeAnimates, normalizeEpisodeRunAuto, type EpisodeRunAuto } from './episode-run';
 import {
   isFinalEngineChoice,
@@ -148,6 +149,12 @@ export type SceneRun = {
    * last entries, so a long run still shows them.
    */
   planNotes?: string[];
+  /**
+   * The takes an episode run kept with checks that couldn't run (the LLM busy, off, no vision
+   * model — play-checks.ts), of the takes it kept: said in What it did beside planNotes, so a
+   * run that couldn't check isn't read as clean. Absent on runs before 2026-12-06.
+   */
+  checkTally?: LlmFallbackTally;
   log: SceneRunLogEntry[];
   createdAt: number;
   updatedAt: number;
@@ -429,6 +436,9 @@ export function normalizeSceneRun(raw: unknown): SceneRun | undefined {
             .slice(0, RUN_PLAN_NOTES_MAX)
             .map(note => note.trim().slice(0, 400)),
         }
+      : {}),
+    ...(normalizeFallbackTally(run.checkTally)
+      ? { checkTally: normalizeFallbackTally(run.checkTally)! }
       : {}),
     log: (Array.isArray(run.log) ? run.log : []).slice(-RUN_LOG_MAX) as SceneRunLogEntry[],
     createdAt: whole(run.createdAt, 0, Number.MAX_SAFE_INTEGER, 0),
