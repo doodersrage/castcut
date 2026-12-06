@@ -406,6 +406,107 @@ describe('a Scene run on the server (Phase 3, step 8)', () => {
     }
   });
 
+  for (const [name, adultGate] of [
+    // No check wired into this server: withheld, never kept unchecked (2026-12-06).
+    ['no adult check on the server', undefined],
+    // The check said it could not run (no vision model, the LLM off).
+    [
+      'the check could not run',
+      async () => ({
+        verdict: 'withhold',
+        reason: 'the adult check could not run (no vision model found)',
+        cause: 'unchecked',
+      }),
+    ],
+    // The check itself threw (the route, the LLM): redone once, then withheld.
+    [
+      'the check threw',
+      async () => {
+        throw new Error('LLM request failed (400): Failed to load model');
+      },
+    ],
+  ] as const) {
+    it(`an adult take the check couldn't look at is withheld, never kept: ${name}`, async () => {
+      const original = globalThis.fetch;
+      const { bundle, deps, patches } = await harness(tool => {
+        (tool.scenes[1] as { dayMood: string }).dayMood = 'suggestive';
+      });
+      globalThis.fetch = deps.fetchImpl;
+      try {
+        const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+        const state = serverRunState(bundle as never)!;
+        const run = await runSceneRunOnServer(bundle as never, state, {
+          ...deps,
+          checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+          ...(adultGate ? { adultGate } : {}),
+        } as never);
+        assert.equal(run?.outcomes?.s1, 'landed', 'Everyday is never asked');
+        assert.equal(run?.outcomes?.s2, 'failed');
+        const window = state.sceneTool.scenes!.find(entry => entry.id === 's2')!;
+        assert.deepEqual([window.takes.length, window.keptTakeId], [0, undefined]);
+        const states = patches.flatMap(
+          patch =>
+            (patch as { takes?: { adultCheck?: { state: string } }[] }).takes?.map(
+              take => take.adultCheck?.state
+            ) ?? []
+        )
+          .filter(Boolean);
+        assert.ok(states.length >= 1);
+        assert.ok(states.every(state => state === 'withheld'), JSON.stringify(states));
+        if (name !== 'the check threw') {
+          assert.equal(run?.attempts?.s2, 1, 'withheld at once: a redo could not be checked either');
+          assert.ok(
+            run?.log.some(entry => /the adult check could not run/.test(entry.detail ?? '')),
+            'says why'
+          );
+        }
+      } finally {
+        globalThis.fetch = original;
+      }
+    });
+  }
+
+  it('the picture decides, not the mood setting: an adult beat played as Everyday is checked (2026-12-06)', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps, queued } = await harness(tool => {
+      // An Everyday Scene whose beat is adult: the mood setting says Everyday, the words don't.
+      const window = tool.scenes[1] as { slot: { sceneHints: string } };
+      window.slot.sceneHints = 'posing in black lingerie by the window, sultry and seductive';
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      const asked: string[] = [];
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+        adultGate: async ({ imageUrl }: { imageUrl: string }) => {
+          asked.push(imageUrl);
+          return { verdict: 'pass', reason: 'clearly adult (95%)' };
+        },
+      } as never);
+      const stills = queued.filter(prompt => !/outfit try-on/i.test(prompt));
+      assert.ok(stills.some(prompt => /lingerie|sultry|seductive/i.test(prompt)), 'the adult beat was sent');
+      assert.equal(asked.length, 1, 'only the adult take was checked; the Everyday kitchen was not');
+      assert.equal(run?.outcomes?.s2, 'landed');
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('serverTakeNeedsAdultCheck: mood as played, the words sent, a place-only shot only by its words', async () => {
+    const { serverTakeNeedsAdultCheck } = await import('./run-loop-server');
+    assert.equal(serverTakeNeedsAdultCheck({ mood: 'everyday', prompt: 'stirring risotto' }), false);
+    assert.equal(serverTakeNeedsAdultCheck({ mood: 'everyday', prompt: 'she is naked on the bed' }), true);
+    assert.equal(serverTakeNeedsAdultCheck({ mood: 'suggestive', prompt: 'dancing in the kitchen' }), true);
+    assert.equal(serverTakeNeedsAdultCheck({ mood: 'intimate', prompt: 'a bedroom', placeOnly: true }), false);
+    assert.equal(
+      serverTakeNeedsAdultCheck({ mood: 'everyday', prompt: 'a nude figure on the sheets', placeOnly: true }),
+      true
+    );
+  });
+
   it('a Preview queues the next draft while one renders; each lands on its own Scene; a restart waits for both', async () => {
     const original = globalThis.fetch;
     const { bundle, deps, queued, saved } = await harness(tool => {

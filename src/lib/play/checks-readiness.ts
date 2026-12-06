@@ -29,7 +29,7 @@ export type PlayChecksReadiness = {
   review?: PlayCheckReadiness;
   /**
    * The adult-appearance gate on adult Day / Story stills (adult-appearance-gate.ts). Always on;
-   * with no vision model, adult stills are shown unchecked (the age wording still applies).
+   * with no vision model, adult stills are withheld (none is shown unchecked).
    */
   adultGate?: PlayCheckReadiness;
   /** The face pass on talking clips (ReActor + a CodeFormer / GFPGAN model); absent on older probes. */
@@ -125,7 +125,7 @@ export function buildPlayChecksReadiness(input: {
       : {
           ready: false,
           detail:
-            'no vision model — adult stills are shown unchecked; the adult age wording still applies',
+            'no vision model — adult stills are withheld until one is set up (none is shown unchecked)',
         };
   const restore = input.faceRestore;
   const restoreModel = restore?.models.find(name => /codeformer|gfpgan/i.test(name));

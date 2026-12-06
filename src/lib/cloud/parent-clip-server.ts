@@ -11,6 +11,14 @@ export async function readParentClip(
   requestOrigin?: string,
   userId?: string | null
 ): Promise<{ bytes: Buffer; contentType?: string }> {
+  // A clip the adult check hasn't passed (or one made from such a take) never goes to a cloud
+  // engine (adult-held-server.ts).
+  const { adultHeldIndexFor } = await import('@/lib/gallery/adult-held-server');
+  if (adultHeldIndexFor(userId).held({ url })) {
+    throw new Error(
+      "This clip can't go to a cloud engine: the adult check hasn't passed it, or the picture it was made from."
+    );
+  }
   const { fetchFilmShotBytes } = await import('@/lib/video/shot-fetch');
   const fetched = await fetchFilmShotBytes({ url, requestOrigin, userId: userId ?? null });
   return { bytes: fetched.buffer, contentType: fetched.contentType };

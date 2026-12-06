@@ -15,6 +15,7 @@ import {
   setGalleryAdultCheck,
 } from '@/lib/gallery/comfyui-gallery';
 import { persistCompletedGalleryMedia } from '@/lib/gallery/comfyui-gallery-client';
+import { isGalleryEntryAwaitingRecheck } from '@/lib/gallery/adult-check';
 import { roleplayStillTakes } from '@/lib/story/roleplay-gallery-takes';
 import { pushSystemTrayMessage } from '@/lib/app/system-tray-messages';
 
@@ -55,6 +56,12 @@ export function useStoryAdultGate(
     const entry = loadComfyGallery().find(galleryEntry => galleryEntry.promptId === promptId);
     const imageUrl = entry ? galleryEntryPrimaryViewUrl(entry)?.trim() : '';
     if (!entry || entry.status !== 'completed' || !imageUrl) return;
+    // Held for the Gallery's own re-check (a legacy 'unchecked' mark): it settles it (2026-12-06).
+    if (isGalleryEntryAwaitingRecheck(entry)) {
+      decidedRef.current.add(promptId);
+      setTick(value => value + 1);
+      return;
+    }
     runningRef.current = true;
     const label = beat.title || 'A scene';
     setAdultGateStatus(`Checking ${label}…`);
@@ -65,9 +72,10 @@ export function useStoryAdultGate(
           await import('@/lib/adult/adult-appearance-gate-client');
         const decision = await checkStillAdultAppearance({ imageUrl, strongTake, shared });
         decidedRef.current.add(promptId);
-        if (decision.verdict === 'pass' || decision.verdict === 'unchecked') {
+        // Only a pass is shown: a still the check couldn't look at is withheld (2026-12-06).
+        if (decision.verdict === 'pass') {
           setGalleryAdultCheck(promptId, {
-            state: decision.verdict === 'pass' ? 'passed' : 'unchecked',
+            state: 'passed',
             reason: decision.reason,
             ...(strongTake ? { strong: true } : {}),
           });

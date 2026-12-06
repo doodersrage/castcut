@@ -7,6 +7,7 @@ import SideSheet from '@/components/ui/SideSheet';
 import { getCharacter, upsertCharacter, type CharacterRecord } from '@/lib/character/os';
 import {
   MOOD_BOARD_MAX,
+  moodBoardCandidates,
   noteMoodBoardPin,
   normalizeMoodBoard,
   pinToMoodBoard,
@@ -48,12 +49,7 @@ export default function CastMoodBoard({
   const board = normalizeMoodBoard(character.moodBoard);
   const [picking, setPicking] = useState(false);
   const candidates = useMemo(
-    () =>
-      picking
-        ? loadComfyGallery()
-            .filter(entry => entry.characterId === character.id && entry.status === 'completed')
-            .slice(0, 200)
-        : [],
+    () => (picking ? moodBoardCandidates(loadComfyGallery(), character.id) : []),
     [character.id, picking]
   );
   return (

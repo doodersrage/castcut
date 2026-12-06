@@ -7,6 +7,7 @@ import {
 } from './scheduled-batch-profile';
 import { mapWithConcurrency } from '../queue/concurrency';
 import { getLlmMaxInflight } from '../llm/backpressure';
+import type { ComfyGalleryEntry } from '../gallery/comfyui-gallery-entry';
 
 type StoredScheduledBatch = {
   config?: ScheduledBatchConfig;
@@ -140,6 +141,39 @@ async function fetchJson<T>(path: string, body: unknown): Promise<T> {
   return (await response.json()) as T;
 }
 
+/**
+ * The Gallery row a server-queued batch job gets. An Adult generator batch carries
+ * `adultTarget`, so the browser holds it for the adult check when it arrives (server-sync.ts
+ * withArrivalAdultCheck) whatever its words say.
+ */
+export function serverBatchGalleryEntry(input: {
+  id: string;
+  promptId: string;
+  prompt: string;
+  target: ScheduledBatchConfig['target'];
+  model?: string;
+  comfyUrl?: string;
+  queueParams?: ComfyGalleryEntry['queueParams'];
+  queueQualityProfile?: ComfyGalleryEntry['queueQualityProfile'];
+  queuedAt: number;
+}): ComfyGalleryEntry {
+  return {
+    id: input.id,
+    promptId: input.promptId,
+    prompt: input.prompt,
+    tool: 'scheduled-batch',
+    ...(input.target === 'nsfw-generator' ? { adultTarget: true } : {}),
+    model: input.model,
+    comfyUrl: input.comfyUrl ?? '',
+    queueParams: input.queueParams,
+    queueQualityProfile: input.queueQualityProfile,
+    status: 'pending',
+    statusMessage: 'Queued via server scheduled batch',
+    queuedAt: input.queuedAt,
+    images: [],
+  };
+}
+
 export async function runServerScheduledBatch(
   configInput?: Partial<ScheduledBatchConfig>
 ): Promise<{ prompts: string[]; queued: number }> {
@@ -262,20 +296,17 @@ export async function runServerScheduledBatch(
       queuedPromptIds.push(result.promptId);
       queuedPromptTexts.push(finalPrompts[index] ?? '');
       return [
-        {
+        serverBatchGalleryEntry({
           id: crypto.randomUUID(),
           promptId: result.promptId,
           prompt: finalPrompts[index] ?? '',
-          tool: 'scheduled-batch',
+          target: config.target,
           model,
           comfyUrl: result.comfyUrl,
           queueParams: paramsPerPrompt[index],
           queueQualityProfile: profile.qualityProfile,
-          status: 'pending' as const,
-          statusMessage: 'Queued via server scheduled batch',
           queuedAt,
-          images: [],
-        },
+        }),
       ];
     });
     await appendServerGalleryEntries(entries);

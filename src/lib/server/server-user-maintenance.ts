@@ -61,7 +61,12 @@ export async function runServerUserMaintenance(): Promise<{
       continue;
     }
     const history = readUserServerStorage<unknown>(user.id, 'prompt-history');
-    const gallery = readUserServerStorage<unknown>(user.id, 'comfy-gallery');
+    // The scheduled export carries no take the adult check hasn't passed (adult-held-server.ts).
+    const { adultBackupGallery, adultHeldIndexFor } = await import('../gallery/adult-held-server');
+    const gallery = adultBackupGallery(
+      readUserServerStorage<unknown>(user.id, 'comfy-gallery'),
+      adultHeldIndexFor(user.id)
+    );
     if (!history && !gallery) {
       continue;
     }

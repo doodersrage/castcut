@@ -63,7 +63,12 @@ import { celebrateSystemTray } from '../app/system-tray-celebrate';
 import { galleryCardCaption } from './card-caption';
 import { notePoseTakeOutcome } from '../pose/outcome-stats';
 import {
-  isGalleryEntryHidden,
+  adultCheckForNewEntry,
+  adultEntriesThatMayLeave,
+  adultEntryMayLeave,
+  adultParentLookup,
+  isGalleryEntryHiddenIn,
+  propagateAdultCheck,
   withoutHiddenGalleryEntries,
   type GalleryAdultCheck,
 } from './adult-check';
@@ -325,6 +330,22 @@ export function loadVisibleComfyGallery(): ComfyGalleryEntry[] {
   return withoutHiddenGalleryEntries(loadComfyGallery());
 }
 
+/**
+ * The entries that may leave the app — a file, ZIP, export, Cast file or cloud upload: not held,
+ * withheld or stored 'unchecked', nor made from such a take, its sources looked up in this
+ * gallery (adult-check.ts adultEntryMayLeave).
+ */
+export function galleryEntriesThatMayLeave<T extends ComfyGalleryEntry>(
+  entries: readonly T[]
+): T[] {
+  return adultEntriesThatMayLeave(entries, [...entries, ...loadComfyGallery()]);
+}
+
+/** One entry: may it leave the app (galleryEntriesThatMayLeave)? */
+export function galleryEntryMayLeave(entry: ComfyGalleryEntry | null | undefined): boolean {
+  return adultEntryMayLeave(entry, adultParentLookup(loadComfyGallery()));
+}
+
 export async function loadComfyGalleryAsync(): Promise<ComfyGalleryEntry[]> {
   await initGalleryStore();
   return loadComfyGallery();
@@ -475,11 +496,12 @@ export function filterComfyGalleryEntries(
       )
     : null;
 
+  // Held or withheld by the adult-appearance gate — or made from such a take: never listed.
+  const parentOf = adultParentLookup(entries);
   let filtered: ComfyGalleryEntry[] = [];
   let idx = 0;
   for (const entry of entries) {
-    // Held or withheld by the adult-appearance gate: never listed.
-    if (isGalleryEntryHidden(entry)) {
+    if (isGalleryEntryHiddenIn(entry, parentOf)) {
       idx += 1;
       continue;
     }
@@ -778,6 +800,9 @@ export function addComfyGalleryEntry(
   }
 ): ComfyGalleryEntry {
   const userId = getActiveUserId();
+  const existing = loadComfyGallery();
+  // Made from a take: it starts with that take's mark, or its own when stricter (adult-check.ts).
+  const adultCheck = adultCheckForNewEntry(input, existing);
   const entry: ComfyGalleryEntry = {
     queuedAt: Date.now(),
     status: input.status ?? 'pending',
@@ -786,9 +811,10 @@ export function addComfyGalleryEntry(
     id: input.id?.trim() || crypto.randomUUID(),
     userId: input.userId ?? userId ?? undefined,
   };
+  if (adultCheck) entry.adultCheck = adultCheck;
 
   (entry as { _corpus?: string })._corpus = galleryEntryCorpus(entry);
-  saveComfyGallery([entry, ...loadComfyGallery()]);
+  saveComfyGallery([entry, ...existing]);
   void import('./server-sync').then(({ pushGallerySnapshotToServer }) => {
     void pushGallerySnapshotToServer();
   });
@@ -1080,6 +1106,24 @@ export function recordGalleryPlayerVerdict(
  * Set the adult-appearance gate's mark on a still (matched by ComfyUI prompt id). A withheld
  * entry loses its durable copies' paths; the next sync push makes the server delete its row.
  */
+function withoutDurableCopies(entry: ComfyGalleryEntry): ComfyGalleryEntry {
+  if (
+    !entry.durableThumbPath &&
+    !entry.durableOriginalPath &&
+    !entry.durableThumbPaths &&
+    !entry.durableOriginalPaths &&
+    !entry.favorite
+  )
+    return entry;
+  const updated = { ...entry };
+  delete updated.durableThumbPath;
+  delete updated.durableOriginalPath;
+  delete updated.durableThumbPaths;
+  delete updated.durableOriginalPaths;
+  delete updated.favorite;
+  return updated;
+}
+
 export function setGalleryAdultCheck(
   promptId: string | null | undefined,
   check: Omit<GalleryAdultCheck, 'at'>
@@ -1087,9 +1131,11 @@ export function setGalleryAdultCheck(
   const id = promptId?.trim();
   if (!id) return false;
   let changed = false;
-  const next = loadComfyGallery().map(entry => {
+  const marked: string[] = [];
+  const updatedList = loadComfyGallery().map(entry => {
     if (entry.promptId !== id) return entry;
     changed = true;
+    marked.push(entry.id);
     const updated: ComfyGalleryEntry = {
       ...entry,
       adultCheck: { ...check, at: Date.now() },
@@ -1104,6 +1150,12 @@ export function setGalleryAdultCheck(
     return updated;
   });
   if (!changed) return false;
+  // What was made from it follows its mark (a clip of a still withheld later is withheld too).
+  const next = propagateAdultCheck(updatedList, marked).map(entry =>
+    entry.adultCheck?.state === 'withheld' && entry.adultCheck.inherited
+      ? withoutDurableCopies(entry)
+      : entry
+  );
   saveComfyGallery(next);
   void import('./server-sync').then(({ pushGallerySnapshotToServer }) => {
     void pushGallerySnapshotToServer();

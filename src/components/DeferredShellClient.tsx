@@ -44,6 +44,11 @@ const EngineHealthWatcher = dynamic(() => import('@/components/EngineHealthWatch
   ssr: false,
 });
 
+// The Gallery's own adult check: held pictures no page gate checks, while the LLM is free.
+const GalleryAdultRecheck = dynamic(() => import('@/components/GalleryAdultRecheck'), {
+  ssr: false,
+});
+
 const FirstQueueSetupModal = dynamic(() => import('@/components/FirstQueueSetupModal'), {
   ssr: false,
 });
@@ -131,6 +136,7 @@ export default function DeferredShellClient() {
           <AppUpdateWatcher />
           <WorkflowLibraryWatcher />
           {playwright ? null : <EngineHealthWatcher />}
+          {playwright ? null : <GalleryAdultRecheck />}
         </>
       ) : null}
     </>

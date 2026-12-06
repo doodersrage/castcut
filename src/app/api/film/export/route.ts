@@ -6,6 +6,7 @@ import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { isCutRecipe } from '@/lib/video/cut-recipe';
 import { buildFilmNleExport } from '@/lib/film/nle-export-server';
+import { adultHeldIndexFor, refuseAdultHeldShots } from '@/lib/gallery/adult-held-server';
 
 export const runtime = 'nodejs';
 export const maxDuration = 600;
@@ -43,6 +44,14 @@ export async function POST(request: Request) {
     return apiError('This film has no cut recipe to export (cut before 2.6).', 400);
   }
   if (body.recipe.shots.length > 120) return apiError('Too many shots.', 400);
+  // An editor package never carries a shot the adult check hasn't passed (adult-held-server.ts).
+  const held = refuseAdultHeldShots(
+    adultHeldIndexFor(isAuthEnabled() ? who : null),
+    body.recipe.shots,
+    'editor package',
+    [{ url: body.recipe.logo?.url }]
+  );
+  if (held) return held;
   const name =
     typeof body.name === 'string' && body.name.trim()
       ? body.name.trim().slice(0, 80)

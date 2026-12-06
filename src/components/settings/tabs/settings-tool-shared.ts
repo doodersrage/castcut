@@ -93,6 +93,13 @@ export type HealthResponse = {
     maxInflight?: number;
     busy?: boolean;
   };
+  /** ComfyUI reachable from other machines (lib/comfyui/exposure.ts): said in Heal & ready. */
+  comfyuiExposure?: {
+    exposed: boolean;
+    address?: string;
+    reason?: 'remote-url' | 'lan-listen';
+    warning: string;
+  };
   comfyui: {
     ok: boolean;
     url: string;

@@ -1,9 +1,13 @@
 import { buildPromptSidecar } from '../prompt/sidecar';
-import { galleryEntryDownloadUrls, type ComfyGalleryEntry } from './comfyui-gallery';
+import {
+  galleryEntriesThatMayLeave,
+  galleryEntryDownloadUrls,
+  galleryEntryMayLeave,
+  type ComfyGalleryEntry,
+} from './comfyui-gallery';
 import { buildComfyViewPath } from '../comfyui/outputs';
 import { getGalleryEntryById } from './db-store';
 import { stripGalleryWorkflowJsonForExport } from './workflow-hygiene';
-import { isGalleryEntryHidden, withoutHiddenGalleryEntries } from './adult-check';
 
 export { readSidecarOutputImage, sidecarOutputViewUrl } from '../prompt/sidecar';
 
@@ -103,8 +107,9 @@ export async function downloadGalleryImage(
   imageIndex = 0
 ): Promise<void> {
   const image = entry.images[imageIndex];
-  // Held or withheld by the adult-appearance gate: never exported.
-  if (!image || isGalleryEntryHidden(entry)) {
+  // Held, withheld or unchecked by the adult-appearance gate (or made from such a take): never
+  // exported (adult-check.ts).
+  if (!image || !galleryEntryMayLeave(entry)) {
     return;
   }
 
@@ -121,7 +126,7 @@ export async function downloadGalleryImage(
 }
 
 export function downloadGallerySidecarBundle(allEntries: ComfyGalleryEntry[]): void {
-  const entries = withoutHiddenGalleryEntries(allEntries);
+  const entries = galleryEntriesThatMayLeave(allEntries);
   if (entries.length === 0) {
     return;
   }
@@ -150,7 +155,7 @@ export async function downloadGalleryImagesSequential(
 ): Promise<number> {
   let downloaded = 0;
 
-  for (const entry of withoutHiddenGalleryEntries(entries)) {
+  for (const entry of galleryEntriesThatMayLeave(entries)) {
     if (entry.status !== 'completed' || entry.images.length === 0) {
       continue;
     }

@@ -174,7 +174,9 @@ export async function persistGalleryMedia(
 /** Persist a user-picked still as the durable original + thumb for a gallery id. */
 export async function persistGalleryOriginal(
   entryId: string,
-  file: File
+  file: File,
+  /** Held for the adult check: the server marks it before writing the copy (never served first). */
+  options: { adultHold?: boolean } = {}
 ): Promise<{
   skipped?: boolean;
   thumbUrl?: string;
@@ -193,6 +195,7 @@ export async function persistGalleryOriginal(
     const form = new FormData();
     form.append('kind', 'original');
     form.append('galleryEntryId', id);
+    if (options.adultHold) form.append('adultHold', 'pending');
     form.append('file', file, file.name || 'upload.png');
     const response = await fetch('/api/gallery/media/persist', {
       method: 'POST',

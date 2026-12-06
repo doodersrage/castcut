@@ -215,6 +215,7 @@ async function renderOnServer(
         });
         return decideAdultGate({
           visionAvailable: vision.available,
+          ...(vision.why ? { unavailableWhy: vision.why } : {}),
           reply: vision.reply,
           strongTake,
           clothed,

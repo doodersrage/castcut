@@ -4,8 +4,14 @@ import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { contentTypeForViewBytes, isHtmlVideoContentType } from '@/lib/comfyui/outputs';
 import { readGalleryMediaVariant } from '@/lib/gallery/media-store';
+import {
+  adultFileChecksActive,
+  adultFileVerdict,
+  sha256Hex,
+} from '@/lib/gallery/adult-seal-server';
 import { parseRangeHeader } from '@/lib/server/http-range';
 import { isServerStorageEnabled } from '@/lib/storage/server-storage';
+import { galleryEntryIdAdultMarks } from '@/lib/sqlite/gallery';
 
 export const runtime = 'nodejs';
 
@@ -34,9 +40,20 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   const rawIndex = Number(searchParams.get('index'));
   const index = Number.isInteger(rawIndex) && rawIndex >= 0 ? rawIndex : undefined;
   try {
+    // The adult check (2026-12-06): a withheld take's kept copies — its own mark or one it
+    // inherits, by entry or by content — go to nobody; a held one (pending, a legacy
+    // 'unchecked') only to its owner (adult-seal-server.ts adultFileVerdict).
+    const rowMarks = galleryEntryIdAdultMarks(userId?.trim() || '', id);
+    const refused = (sha256: string | null) =>
+      adultFileVerdict(userId, { entryId: id, sha256 }, rowMarks).verdict === 'refuse';
+    if (refused(null)) {
+      return apiError('Not found.', 404);
+    }
+    const contentRefused = (buffer: Uint8Array) =>
+      adultFileChecksActive() && refused(sha256Hex(buffer));
     if (variant === 'original') {
       const original = readGalleryMediaVariant({ userId, entryId: id, index, variant });
-      if (!original) {
+      if (!original || contentRefused(original.buffer)) {
         return apiError('Original not found.', 404);
       }
       const filename = original.filename?.replace(/[\r\n"]+/g, '') || 'original';
@@ -74,7 +91,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
       });
     }
     const file = readGalleryMediaVariant({ userId, entryId: id, index, variant: 'thumb' });
-    if (!file) {
+    if (!file || contentRefused(file.buffer)) {
       return apiError('Durable thumb not found.', 404);
     }
     return new NextResponse(new Uint8Array(file.buffer), {

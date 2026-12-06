@@ -49,11 +49,12 @@ async function gateCandidate(
   if (!decision) {
     return { pass: false, reason: 'the check took too long — is LM Studio busy?' };
   }
-  const pass = decision.verdict === 'pass' || decision.verdict === 'unchecked';
+  // Only a pass is shown: a fix the check couldn't look at is withheld (2026-12-06).
+  const pass = decision.verdict === 'pass';
   return {
     pass,
     reason: decision.reason,
-    ...(pass ? { verdict: decision.verdict === 'pass' ? 'passed' : 'unchecked' } : {}),
+    ...(pass ? { verdict: 'passed' } : {}),
   } as FixAreaGateVerdict;
 }
 

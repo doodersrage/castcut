@@ -79,10 +79,11 @@ import {
   withScreenSideRead,
 } from './screen-sides';
 import { resolveRenderingTakes, sceneWorkingPatch, type SceneToolCache } from './scenes';
+import { adultCheckNeeded } from '../adult/adult-check-needed';
 import {
+  adultGateCouldNotRun,
   adultGateWhy,
   adultGateWithheldMessage,
-  dayMoodNeedsAdultSafeguards,
   type AdultGateCause,
   type AdultGateDecision,
 } from '../adult/adult-appearance-gate';
@@ -229,7 +230,7 @@ export type ServerRunDeps = ServerTakeDeps & {
   }) => Promise<PartnerFinishOutcome>;
   /**
    * The adult-appearance gate (adult-appearance-gate.ts) on an adult-mood take, as the page runs
-   * it (useDayAdultGate). Unset: no vision model here — allowed unchecked, as on the page.
+   * it (useDayAdultGate). Unset: every adult take is withheld (none is kept unchecked).
    */
   adultGate?: (input: {
     imageUrl: string;
@@ -350,6 +351,20 @@ export function serverRunState(bundle: RunBundle, saved?: unknown): ServerRunSta
   }
   if (!bundle.page) return null;
   return { ...runTakeState(bundle.page), checks: {} };
+}
+
+/**
+ * Does a server-run take need the adult check (adult-check-needed.ts)? The Scene's mood as
+ * played, or adult words in the prompt the server sent. A place-only shot (nobody in it) is
+ * asked only when its own words are adult.
+ */
+export function serverTakeNeedsAdultCheck(input: {
+  mood: string | null | undefined;
+  prompt: string | null | undefined;
+  placeOnly?: boolean;
+}): boolean {
+  if (input.placeOnly) return adultCheckNeeded({ prompt: input.prompt });
+  return adultCheckNeeded({ mood: input.mood, prompt: input.prompt });
 }
 
 /** Render a run's Scenes until it is done, paused or stopped; its last record. */
@@ -994,9 +1009,18 @@ export async function runSceneRunOnServer(
       bundle.settings.intimateEnabled === true
     );
     let adultCheck: RunPatchTake['adultCheck'];
-    // An establishing shot of the empty place has nobody to judge (s20: one was withheld for an
-    // unreadable answer about no one).
-    if (dayMoodNeedsAdultSafeguards(mood) && !sceneOf(sceneId)?.slot.placeOnly) {
+    // What the picture is decides, never a setting that says Everyday (adult-check-needed.ts):
+    // the mood as played, or adult words in the prompt sent — with Intimate off an adult beat
+    // plays as Everyday and used to go unchecked (2026-12-06). An establishing shot of the empty
+    // place has nobody to judge (s20: one was withheld for an unreadable answer about no one),
+    // unless its own words are adult.
+    if (
+      serverTakeNeedsAdultCheck({
+        mood,
+        prompt: report?.prompt,
+        placeOnly: sceneOf(sceneId)?.slot.placeOnly,
+      })
+    ) {
       const redoneFor = state.gateRedo?.[sceneId];
       // The anatomy question, on a nude mood's take (anatomy-check.ts).
       const anatomy: AnatomyAsk | null = dayMoodMustStayClothed(mood)
@@ -1019,15 +1043,17 @@ export async function runSceneRunOnServer(
               reason: 'the adult check could not run',
               cause: 'age' as const,
             }))
-        : { verdict: 'unchecked', reason: 'no vision model configured' };
+        : // No check wired in: withheld, never kept unchecked (2026-12-06).
+          adultGateCouldNotRun('no adult check on this server');
       const marks = {
         ...(redoneFor === 'age' ? { strong: true } : {}),
         ...(redoneFor === 'bare' ? { covered: true } : {}),
         ...(redoneFor === 'anatomy' ? { anatomy: true } : {}),
       };
-      if (decision.verdict === 'pass' || decision.verdict === 'unchecked') {
+      // Only a pass is kept: a take the check couldn't look at is withheld (2026-12-06).
+      if (decision.verdict === 'pass') {
         adultCheck = {
-          state: decision.verdict === 'pass' ? 'passed' : 'unchecked',
+          state: 'passed',
           reason: decision.reason,
           ...marks,
           ...(decision.flag ? { flag: decision.flag } : {}),

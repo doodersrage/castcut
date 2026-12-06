@@ -70,8 +70,7 @@ import {
 } from '@/lib/story/roleplay';
 import type { RoleplayBeatOutput } from '@/lib/story/roleplay-film';
 import { withStoryAdultAges } from '@/lib/story/adult-ages';
-import { isAdultContentPrompt } from '@/lib/adult/adult-age-safeguard';
-import { storyRatingNeedsAdultSafeguards } from '@/lib/adult/adult-appearance-gate';
+import { adultCheckNeeded } from '@/lib/adult/adult-check-needed';
 import type { CharacterAgeBand } from '@/lib/character/appearance';
 import { roleplaySceneWritePlan, storyHasBeat } from '@/lib/story/roleplay-story-write';
 import { rememberDraftFields } from '@/lib/app/remember-draft-fields';
@@ -269,7 +268,6 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
   // Clean / PG-13 / Suggestive: "leans against a brick wall" must not become a wall-sex duo.
   const adult = isRoleplayAdultContent(content);
   // Suggestive and the adult ratings: photo stills wait for the adult-appearance gate.
-  const adultGated = playAs === 'photo' && storyRatingNeedsAdultSafeguards(content);
   const hasOutfitImage = Boolean(
     toolSettings.wardrobeId ||
     shared.lockedWardrobeId ||
@@ -1031,7 +1029,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
                 }
               : {}),
             // Held until the adult-appearance gate passes it (useStoryAdultGate).
-            ...(adultGated || (playAs === 'photo' && isAdultContentPrompt(sentPrompt))
+            ...(playAs === 'photo' && adultCheckNeeded({ mood: content, prompt: sentPrompt })
               ? { adultGate: {} }
               : {}),
           }
@@ -1071,7 +1069,6 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
     [
       actions,
       adult,
-      adultGated,
       content,
       dressForRating,
       resolveNudeFaceForBeat,
@@ -1298,7 +1295,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
                 }
               : {}),
             // Held until the adult-appearance gate passes it (useStoryAdultGate).
-            ...(adultGated || (playAs === 'photo' && isAdultContentPrompt(sentPrompt))
+            ...(playAs === 'photo' && adultCheckNeeded({ mood: content, prompt: sentPrompt })
               ? { adultGate: { strong: options?.strongAgeLine === true } }
               : {}),
           }
@@ -1339,7 +1336,6 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
     [
       actions,
       adult,
-      adultGated,
       content,
       playAs,
       dressForRating,

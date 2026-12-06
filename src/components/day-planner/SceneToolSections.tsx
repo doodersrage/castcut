@@ -34,7 +34,8 @@ import type { useScenePage } from '@/hooks/day-planner/useScenePage';
 import type { useDayPlannerToolOrchestration } from '@/hooks/useDayPlannerToolOrchestration';
 import { DAY_PARTS, slotDayPart } from '@/lib/day/parts';
 import { isDayAdultMood, type DaySlotId } from '@/lib/day/planner';
-import { sceneSummary } from '@/lib/day/scenes';
+import { sceneSummary, sceneThumbUrl } from '@/lib/day/scenes';
+import { useHeldGalleryPromptIds } from '@/hooks/gallery/useHeldGalleryPromptIds';
 import { chainIsStale, previousShotOf } from '@/lib/day/continuous-take';
 
 const ACCENT = SCENE_ACCENT;
@@ -60,6 +61,8 @@ type Props = {
  */
 export default function SceneToolSections({ vm, page, runner }: Props) {
   const views = useSceneToolViews(vm, page);
+  // Takes the adult check holds (a legacy 'unchecked' one too) never show on a tile.
+  const heldTakes = useHeldGalleryPromptIds();
   const {
     shared,
     toolSettings,
@@ -276,9 +279,7 @@ export default function SceneToolSections({ vm, page, runner }: Props) {
                   id: scene.id,
                   label: scene.name,
                   title: sceneSummary(scene) || scene.name,
-                  thumb:
-                    scene.takes.find(take => take.id === scene.keptTakeId)?.imageUrl ??
-                    scene.takes.at(-1)?.imageUrl,
+                  thumb: sceneThumbUrl(scene, heldTakes),
                   glyph: '—',
                   status: scene.keptTakeId ? ('done' as const) : ('todo' as const),
                   caption: scene.keptTakeId

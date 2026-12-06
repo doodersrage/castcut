@@ -7,6 +7,7 @@
  * Gallery entries and kept copies. The archive and the chunked restore are the Pictures backup's
  * (media-backup-server.ts); this adds which files, and adding the Cast from its data file.
  */
+import { importedEntryAdultCheck } from '../gallery/adult-check';
 import {
   getCharacter,
   loadCharacters,
@@ -29,6 +30,7 @@ import {
   type MediaRestoreStatus,
 } from '../storage/media-backup-client';
 import { isAssembledFilmEntry } from '../media/kind';
+import { adultEntriesThatMayLeave } from '../gallery/adult-check';
 import { DEFAULT_DAY_TOOL_CACHE } from '../play/settings';
 import {
   getRoleplayLibrarySession,
@@ -54,8 +56,23 @@ export type CastBundleData = {
   dressPlates: DayDressPlateEntry[];
 };
 
-/** The Cast's Gallery entries a bundle carries: its films, and its stills when asked. */
+/**
+ * The Cast's Gallery entries a bundle carries: its films, and its stills when asked — never one
+ * the adult check hasn't passed, nor one made from such a take (adult-check.ts).
+ */
 export function castBundleEntries(
+  gallery: ComfyGalleryEntry[],
+  characterId: string,
+  includeStills: boolean
+): ComfyGalleryEntry[] {
+  return adultEntriesThatMayLeave(
+    castBundleCandidates(gallery, characterId, includeStills),
+    gallery
+  );
+}
+
+/** The Cast's entries a bundle would carry before the adult check's say. */
+function castBundleCandidates(
   gallery: ComfyGalleryEntry[],
   characterId: string,
   includeStills: boolean
@@ -126,12 +143,16 @@ function castDayPlan(character: CharacterRecord): CastFileDay | undefined {
 export async function downloadCastBundle(
   characterId: string,
   options: { includeStills: boolean }
-): Promise<{ entries: number; pictures: number }> {
+): Promise<{ entries: number; pictures: number; adultHeldLeftOut: number }> {
   const character = getCharacter(characterId);
   if (!character) throw new Error('That Cast character is not on this device.');
   const sessionId = roleplayLibraryIdForCharacter(character.id);
   const story = sessionId ? getRoleplayLibrarySession(sessionId) : null;
-  const galleryEntries = castBundleEntries(loadComfyGallery(), character.id, options.includeStills);
+  const gallery = loadComfyGallery();
+  const galleryEntries = castBundleEntries(gallery, character.id, options.includeStills);
+  const heldEntries =
+    castBundleCandidates(gallery, character.id, options.includeStills).length -
+    galleryEntries.length;
   const dressPlates = castBundleDressPlates(loadDressPlates(), character);
   const data: CastBundleData = {
     kind: CAST_BUNDLE_KIND,
@@ -169,14 +190,23 @@ export async function downloadCastBundle(
       comfyUrl: loadComfyUiSettings().apiUrl?.trim() || undefined,
     }),
   });
-  const body = (await response.json().catch(() => ({}))) as { url?: string; error?: string };
+  const body = (await response.json().catch(() => ({}))) as {
+    url?: string;
+    error?: string;
+    /** Files the server left out: the adult check hasn't passed them. */
+    adultHeldLeftOut?: number;
+  };
   if (!response.ok || !body.url) throw new Error(body.error ?? `HTTP ${response.status}`);
   const link = document.createElement('a');
   link.href = body.url;
   document.body.appendChild(link);
   link.click();
   link.remove();
-  return { entries: galleryEntries.length, pictures: comfyFiles.length };
+  return {
+    entries: galleryEntries.length,
+    pictures: comfyFiles.length,
+    adultHeldLeftOut: heldEntries + (body.adultHeldLeftOut ?? 0),
+  };
 }
 
 /**
@@ -227,6 +257,27 @@ export type CastBundleImportResult = {
   missing: string[];
 };
 
+/**
+ * A bundle's Gallery entry as it is added here. A bundle is a file from outside: an adult mark
+ * it carries (a 'passed' one too) can't be shown to be this app's own, so the picture is held for
+ * the Gallery's adult re-check; with no mark, adult words — or none — hold it too
+ * (adult-check-needed.ts). A withheld mark stays withheld.
+ */
+export function castBundleGalleryEntry(
+  entry: ComfyGalleryEntry,
+  characterId: string,
+  comfyUrl: string
+): ComfyGalleryEntry {
+  const { adultCheck: carried, ...rest } = entry;
+  const adultCheck = importedEntryAdultCheck({
+    prompt: entry.prompt,
+    workflowJson: entry.workflowJson,
+    tool: entry.tool,
+    adultCheck: carried ?? null,
+  });
+  return { ...rest, characterId, comfyUrl, ...(adultCheck ? { adultCheck } : {}) };
+}
+
 /** Add a Cast from a bundle's data, after its files were restored here. Never replaces a Cast. */
 export function addCastFromBundle(raw: CastBundleData): {
   character: CharacterRecord;
@@ -272,7 +323,7 @@ export function addCastFromBundle(raw: CastBundleData): {
   const have = new Set(gallery.map(entry => entry.id));
   const added = data.galleryEntries
     .filter(entry => entry?.id && !have.has(entry.id))
-    .map(entry => ({ ...entry, characterId: character.id, comfyUrl: comfyUrl ?? '' }));
+    .map(entry => castBundleGalleryEntry(entry, character.id, comfyUrl ?? ''));
   if (added.length) saveComfyGallery([...added, ...gallery]);
   const plates = loadDressPlates();
   const plateKeys = new Set(plates.map(plate => plate.key));

@@ -8,6 +8,7 @@ import { loadCharacters } from '../character/os';
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
 import { toArchiveEntryDescriptor, type GalleryArchiveEntryDescriptor } from './archive-job-client';
 import { partitionGalleryForArchivePurge } from './protected-ids';
+import { adultEntryMayLeave, adultHeldLeftOutMessage, adultParentLookup } from './adult-check';
 
 export type ArchiveThenPurgeResult = {
   archived: number;
@@ -435,7 +436,13 @@ export async function archiveThenPurgeGalleryEntries(
   }
 ): Promise<ArchiveThenPurgeResult> {
   const characters = options.characters ?? loadCharacters();
-  const { protected: kept, purgeable } = partitionGalleryForArchivePurge(entries, characters);
+  const partition = partitionGalleryForArchivePurge(entries, characters);
+  // A take the adult check hasn't passed can't go in the ZIP, so it is not purged either: it stays
+  // in the Gallery (adult-check.ts).
+  const parentOf = adultParentLookup(entries);
+  const held = partition.purgeable.filter(entry => !adultEntryMayLeave(entry, parentOf));
+  const purgeable = partition.purgeable.filter(entry => adultEntryMayLeave(entry, parentOf));
+  const kept = [...partition.protected, ...held];
 
   if (purgeable.length === 0) {
     return {
@@ -508,7 +515,7 @@ export async function archiveThenPurgeGalleryEntries(
       };
     }
 
-    return await finishDownloadAndPurge({
+    const done = await finishDownloadAndPurge({
       jobId,
       purgeIds: purgeable.map(entry => entry.id),
       keptCount: kept.length,
@@ -518,6 +525,9 @@ export async function archiveThenPurgeGalleryEntries(
       onProgress: options.onProgress,
       downloadArchive: options.downloadArchive,
     });
+    return held.length > 0
+      ? { ...done, message: `${done.message} ${adultHeldLeftOutMessage(held.length)}` }
+      : done;
   } catch (error) {
     // Leave pending in sessionStorage so a remount can resume after refresh.
     throw error;

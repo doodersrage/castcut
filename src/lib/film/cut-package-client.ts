@@ -22,6 +22,11 @@ import {
 } from './cut-package';
 import type { MediaUrlStatus } from './cut-missing';
 import type { ShortPackage } from './short-package';
+import {
+  adultHeldBlockedMessage,
+  adultHeldIndexFromEntries,
+  type AdultHeldIndex,
+} from '../gallery/adult-check';
 
 const EXT_BY_TYPE: Record<string, string> = {
   'image/png': 'png',
@@ -50,6 +55,12 @@ function extensionOf(url: string, contentType: string): string {
   return match ? match[1]!.toLowerCase() : 'bin';
 }
 
+/** This page's gallery as the held list (adult-check.ts). */
+async function galleryHeldIndex(): Promise<AdultHeldIndex> {
+  const { loadComfyGallery } = await import('../gallery/comfyui-gallery');
+  return adultHeldIndexFromEntries(loadComfyGallery());
+}
+
 export async function buildCutPackage(input: {
   cut: CutPackageManifest['cut'];
   /** The short the cut is of (format 2): its script, Scenes, board and Cast travel with it. */
@@ -59,10 +70,24 @@ export async function buildCutPackage(input: {
   full: boolean;
   fetcher?: typeof fetch;
   now?: number;
+  /** What may not leave (default: this page's gallery). */
+  heldIndex?: AdultHeldIndex;
 }): Promise<{ blob: Blob; media: number; packed: number; unreadable: string[] }> {
   const fetcher = input.fetcher ?? fetch;
   // The cut's media and the short's: its takes, stills and the Cast's pictures by address.
   const urls = cutMediaUrls({ cut: input.cut, short: input.short });
+  // A package never carries a take the adult check hasn't passed — not its file, not its
+  // address (adult-check.ts): refused, saying how many, before anything is fetched.
+  const held = (input.heldIndex ?? (await galleryHeldIndex())).held;
+  const heldUrls = urls.filter(url => held({ url }));
+  if (heldUrls.length > 0) {
+    throw new Error(
+      adultHeldBlockedMessage(
+        heldUrls.map((_url, index) => `media ${index + 1}`),
+        'package'
+      )
+    );
+  }
   const files: ZipFileEntry[] = [];
   const media: CutPackageMedia[] = [];
   const unreadable: string[] = [];

@@ -152,6 +152,16 @@ export function SettingsOverviewSetupSection({
             ))}
           </ul>
         ) : null}
+        {health?.comfyuiExposure?.exposed ? (
+          <p
+            role="alert"
+            className="mt-3 text-sm text-[var(--warning)]"
+            data-testid="comfyui-exposed-warning"
+          >
+            {health.comfyuiExposure.warning}
+            {health.comfyuiExposure.address ? ` (${health.comfyuiExposure.address})` : ''}
+          </p>
+        ) : null}
         {/* Film's own checks (pose, face, cut, still review…) — moved here from the ComfyUI tab's
             "First run" panel, which repeated this card's Heal & ready. */}
         {APP_HAS_PLAY ? (

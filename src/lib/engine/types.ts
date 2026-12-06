@@ -62,6 +62,8 @@ export type EngineViewPathOptions = {
 
 export type EngineUploadInput = {
   file: File;
+  /** The gallery address the picture was read from, when known (cloud uploads check it). */
+  sourceUrl?: string;
   engineUrl?: string;
   /** Optional model hint for runtime URL resolution (Comfy path). */
   model?: string;

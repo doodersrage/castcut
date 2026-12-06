@@ -72,11 +72,38 @@ async function blobToDataUrl(blob: Blob): Promise<string> {
   });
 }
 
+/**
+ * What a Cast file may not carry (adult-check.ts): a picture of a take the adult check holds,
+ * withheld or never passed, or one made from it — matched by address against this gallery.
+ */
+type HeldFilter = { held(url: string): boolean; leftOut: number };
+
+async function heldFilter(): Promise<HeldFilter> {
+  const [{ loadComfyGallery }, { adultHeldIndexFromEntries }] = await Promise.all([
+    import('../gallery/comfyui-gallery'),
+    import('../gallery/adult-check'),
+  ]);
+  const index = adultHeldIndexFromEntries(loadComfyGallery());
+  const filter: HeldFilter = {
+    leftOut: 0,
+    held: url => {
+      if (!url || !index.held({ url })) return false;
+      filter.leftOut += 1;
+      return true;
+    },
+  };
+  return filter;
+}
+
+const NOTHING_HELD: HeldFilter = { held: () => false, leftOut: 0 };
+
 async function pictureAt(
   url: string,
-  name: string
+  name: string,
+  held: HeldFilter = NOTHING_HELD
 ): Promise<{ name: string; dataUrl: string } | null> {
   if (!url) return null;
+  if (held.held(url)) return null;
   try {
     const response = await fetch(url, { credentials: 'same-origin' });
     if (!response.ok) return null;
@@ -97,12 +124,14 @@ function fileSlug(name: string): string {
 
 /** The clothing and shoe photos of the Cast's outfits (kept per look, the Wardrobe). */
 async function outfitPictures(
-  character: CharacterRecord
+  character: CharacterRecord,
+  held: HeldFilter = NOTHING_HELD
 ): Promise<{ pictures: CastFileOutfitPicture[]; missing: number }> {
   const comfyUrl = loadComfyUiSettings().apiUrl?.trim() || undefined;
   const pictures: CastFileOutfitPicture[] = [];
   let missing = 0;
   for (const ref of castOutfitPhotoRefs(character)) {
+    if (held.held(ref.url ?? '')) continue;
     try {
       const blob = await loadImageBlobFromUrls(
         collectIsolateSourceUrls({ imageUrl: ref.url, filename: ref.filename, comfyUrl })
@@ -119,12 +148,17 @@ async function outfitPictures(
 
 /** A still for each Wardrobe entry: its latest Gallery still, else the one it was imported with. */
 async function wardrobeStills(
-  character: CharacterRecord
+  character: CharacterRecord,
+  held: HeldFilter = NOTHING_HELD
 ): Promise<{ pictures: CastFileOutfitPicture[]; missing: number }> {
   const items = Array.isArray(character.wardrobe) ? character.wardrobe : [];
   if (!items.length) return { pictures: [], missing: 0 };
-  const { loadComfyGallery, galleryEntryPrimaryViewUrl, galleryEntryPrimaryThumbUrl } =
-    await import('../gallery/comfyui-gallery');
+  const {
+    loadComfyGallery,
+    galleryEntryMayLeave,
+    galleryEntryPrimaryViewUrl,
+    galleryEntryPrimaryThumbUrl,
+  } = await import('../gallery/comfyui-gallery');
   const gallery = loadComfyGallery();
   const pictures: CastFileOutfitPicture[] = [];
   let missing = 0;
@@ -132,18 +166,20 @@ async function wardrobeStills(
     const urls = [
       ...(item.promptIds ?? []).flatMap(id => {
         const entry = gallery.find(candidate => candidate.promptId === id);
-        return entry
-          ? [galleryEntryPrimaryViewUrl(entry), galleryEntryPrimaryThumbUrl(entry)].filter(
-              (url): url is string => Boolean(url)
-            )
-          : [];
+        return entry && !galleryEntryMayLeave(entry)
+          ? (held.leftOut++, [])
+          : entry
+            ? [galleryEntryPrimaryViewUrl(entry), galleryEntryPrimaryThumbUrl(entry)].filter(
+                (url): url is string => Boolean(url)
+              )
+            : [];
       }),
       ...(item.pictureUrl ? [item.pictureUrl] : []),
     ];
     if (!urls.length) continue;
     let picture: { name: string; dataUrl: string } | null = null;
     for (const url of urls) {
-      picture = await pictureAt(url, `wardrobe-${pictures.length + 1}.png`);
+      picture = await pictureAt(url, `wardrobe-${pictures.length + 1}.png`, held);
       if (picture) break;
     }
     if (picture) pictures.push({ key: item.key, ...picture });
@@ -154,7 +190,8 @@ async function wardrobeStills(
 
 /** Each look's reference sheet renders. */
 async function sheetPictures(
-  character: CharacterRecord
+  character: CharacterRecord,
+  held: HeldFilter = NOTHING_HELD
 ): Promise<{ pictures: CastFileOutfitPicture[]; missing: number }> {
   const slug = fileSlug(character.name) || 'cast';
   const pictures: CastFileOutfitPicture[] = [];
@@ -163,7 +200,8 @@ async function sheetPictures(
     for (const view of look?.referenceSheet ?? []) {
       const picture = await pictureAt(
         view.url,
-        `${slug}-${fileSlug(look.name) || 'look'}-${fileSlug(view.id)}.png`
+        `${slug}-${fileSlug(look.name) || 'look'}-${fileSlug(view.id)}.png`,
+        held
       );
       if (picture) pictures.push({ key: sheetPictureKey(look.id, view.id), ...picture });
       else missing += 1;
@@ -206,7 +244,8 @@ async function placeOutfitPictures(
 
 /** Every look besides the active one with a picture of its own. */
 async function otherLookPictures(
-  character: CharacterRecord
+  character: CharacterRecord,
+  held: HeldFilter = NOTHING_HELD
 ): Promise<{ pictures: CastFileLookPicture[]; missing: number }> {
   const active = activeLook(character).id;
   const slug = fileSlug(character.name) || 'cast';
@@ -216,7 +255,7 @@ async function otherLookPictures(
     if (look.id === active) continue;
     const url = lookPictureUrl(look);
     if (!url) continue;
-    const picture = await pictureAt(url, `${slug}-${fileSlug(look.name) || 'look'}.png`);
+    const picture = await pictureAt(url, `${slug}-${fileSlug(look.name) || 'look'}.png`, held);
     if (picture) pictures.push({ lookId: look.id, ...picture });
     else missing += 1;
   }
@@ -224,9 +263,13 @@ async function otherLookPictures(
 }
 
 /** Build the file for a Cast. `pictureMissing` when one of its pictures could not be read. */
-export async function exportCast(
-  characterId: string
-): Promise<{ file: CastFile; filename: string; pictureMissing: boolean }> {
+export async function exportCast(characterId: string): Promise<{
+  file: CastFile;
+  filename: string;
+  pictureMissing: boolean;
+  /** Pictures left out because the adult check hasn't passed them (adult-check.ts). */
+  adultHeldLeftOut: number;
+}> {
   const character = getCharacter(characterId);
   if (!character) throw new Error('That Cast character is not on this device.');
   const sessionId = roleplayLibraryIdForCharacter(character.id);
@@ -240,12 +283,16 @@ export async function exportCast(
     normalizeSavedScenes(loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE).scenes),
     character.id
   );
+  const held = await heldFilter();
   const activeUrl = lookPictureUrl(activeLook(character)) || castPictureUrl(character);
-  const picture = await pictureAt(activeUrl, `${slugCharacterName(character.name) || 'cast'}.png`);
-  const looks = await otherLookPictures(character);
-  const outfits = await outfitPictures(character);
-  const stills = await wardrobeStills(character);
-  const sheets = await sheetPictures(character);
+  const activeHeld = Boolean(activeUrl) && held.held(activeUrl);
+  const picture = activeHeld
+    ? null
+    : await pictureAt(activeUrl, `${slugCharacterName(character.name) || 'cast'}.png`, held);
+  const looks = await otherLookPictures(character, held);
+  const outfits = await outfitPictures(character, held);
+  const stills = await wardrobeStills(character, held);
+  const sheets = await sheetPictures(character, held);
   return {
     file: buildCastFile({
       character,
@@ -260,13 +307,16 @@ export async function exportCast(
     }),
     filename: castFileName(character.name),
     pictureMissing:
-      (Boolean(activeUrl) && !picture) ||
+      (Boolean(activeUrl) && !picture && !activeHeld) ||
       looks.missing + outfits.missing + stills.missing + sheets.missing > 0,
+    adultHeldLeftOut: held.leftOut,
   };
 }
 
-export async function downloadCastFile(characterId: string): Promise<{ pictureMissing: boolean }> {
-  const { file, filename, pictureMissing } = await exportCast(characterId);
+export async function downloadCastFile(
+  characterId: string
+): Promise<{ pictureMissing: boolean; adultHeldLeftOut: number }> {
+  const { file, filename, pictureMissing, adultHeldLeftOut } = await exportCast(characterId);
   const blob = new Blob([JSON.stringify(file)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
@@ -276,7 +326,7 @@ export async function downloadCastFile(characterId: string): Promise<{ pictureMi
   link.click();
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-  return { pictureMissing };
+  return { pictureMissing, adultHeldLeftOut };
 }
 
 function newCastId(): string {
