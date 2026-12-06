@@ -2155,3 +2155,99 @@ test('render queue: a version renders on the server with the page closed', async
   ).toBe(404);
   await later.close();
 });
+
+// Stage 1, narration lines: a line Cut read is kept on the server under the same key as this
+// browser's cache, and asked there first — so another browser (nothing in its cache) cuts the
+// film with the same read, without reading the line again.
+test('a line read for a cut is kept on the server: another browser cuts with the same read', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(240_000);
+  // Unique per run: the e2e server's data folder is shared by every spec.
+  const line = `The sea was calm that night (${Date.now()}).`;
+  const key = `narration:woman:${line}`;
+  const cutIn = async (tab: import('@playwright/test').Page, reads: string) => {
+    await seedSettingsCacheOnNextLoad(tab, {
+      shared: { activeCharacterId: CAST },
+      characters: {
+        version: 1,
+        characters: [{ id: CAST, name: 'Rae', version: 1, updatedAt: Date.now() }],
+        removedIds: [],
+      },
+      tools: {
+        roleplay: {
+          story: [
+            {
+              id: 'beat-calm',
+              at: 1,
+              title: 'The calm',
+              text: 'Rae looks out to sea.',
+              narration: line,
+              stillStatus: 'completed',
+              imageUrl: thumb,
+            },
+          ],
+        },
+      },
+    });
+    const asked: string[] = [];
+    await tab.route('**/api/film/narration', route => {
+      const body = route.request().postDataJSON() as { line?: string };
+      if (body.line === line) asked.push(body.line);
+      return route.fulfill({ json: { url: reads, seconds: 2 } });
+    });
+    let cut: unknown = null;
+    await tab.route('**/api/film/assemble', route => {
+      if (route.request().method() === 'GET') {
+        return route.fulfill({ json: { ok: true, available: true, encoder: 'ffmpeg' } });
+      }
+      cut = route.request().postDataJSON();
+      return route.fulfill({ status: 503, json: { error: 'e2e: no encode' } });
+    });
+    await gotoStable(tab, '/cut');
+    await dismissBlockingOverlays(tab);
+    await expect(tab.getByTestId('cut-source-story')).toContainText('Story · 1 shot', {
+      timeout: 30_000,
+    });
+    await tab.getByTestId('cut-film').first().click();
+    await expect
+      .poll(
+        async () => {
+          for (const id of ['confirm-dialog-confirm', 'cut-problems-cut-anyway']) {
+            const anyway = tab.getByTestId(id);
+            if (await anyway.isVisible().catch(() => false)) await anyway.click();
+          }
+          return cut !== null;
+        },
+        { timeout: 120_000 }
+      )
+      .toBe(true);
+    return { asked, cut: JSON.stringify(cut) };
+  };
+
+  const first = await cutIn(page, '/e2e-read-first.wav');
+  expect(first.asked).toHaveLength(1);
+  expect(first.cut).toContain('/e2e-read-first.wav');
+  // Kept on the server under the browser cache's key.
+  await expect
+    .poll(async () => {
+      const answer = await page.request.post('/api/film/read-lines', { data: { keys: [key] } });
+      return ((await answer.json()) as { lines?: Record<string, string> }).lines?.[key];
+    })
+    .toBe('/e2e-read-first.wav');
+
+  // Another browser: its cache is empty, the server's read is used — the film plays the same line.
+  const context = await browser.newContext();
+  try {
+    const other = await context.newPage();
+    await isolateServerStorage(other);
+    await ensureAuthenticated(other);
+    const second = await cutIn(other, '/e2e-read-again.wav');
+    expect(second.asked).toHaveLength(0);
+    expect(second.cut).toContain('/e2e-read-first.wav');
+    expect(second.cut).not.toContain('/e2e-read-again.wav');
+  } finally {
+    await context.close();
+  }
+});

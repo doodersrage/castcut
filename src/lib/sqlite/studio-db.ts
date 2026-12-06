@@ -276,6 +276,18 @@ export const STUDIO_DB_MIGRATIONS: ReadonlyArray<(db: DatabaseSync) => void> = [
       json TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS server_notices_owner ON server_notices (owner, seq);`),
+  // 9 (2026-12-05, stage 1 narration lines): lines read aloud, kept on the server under the keys
+  // Cut's browser cache uses (film/read-lines.ts), so a cut on any page — or a server job — reuses
+  // them (sqlite/read-lines.ts). Only added: the browser cache stays as it is, nothing moves.
+  db =>
+    db.exec(`CREATE TABLE IF NOT EXISTS read_lines (
+      owner TEXT NOT NULL,
+      key TEXT NOT NULL,
+      value TEXT NOT NULL,
+      at INTEGER NOT NULL,
+      PRIMARY KEY (owner, key)
+    );
+    CREATE INDEX IF NOT EXISTS read_lines_age ON read_lines (owner, at);`),
 ];
 export const STUDIO_DB_VERSION = STUDIO_DB_MIGRATIONS.length;
 
