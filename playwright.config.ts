@@ -86,6 +86,9 @@ export default defineConfig({
       // The writer job's steps (writer-job-server.ts): a stand-in the spec answers
       // (e2e/helpers/fake-writer.ts), never an LLM.
       CASTCUT_WRITER_STEPS_URL: process.env.CASTCUT_WRITER_STEPS_URL ?? 'http://127.0.0.1:47943',
+      // Cut's lines read by the server's job: a stand-in a spec answers (e2e/helpers/fake-narration.ts);
+      // nothing listening, the job's reads fail fast and the page reads them, as before.
+      CASTCUT_NARRATION_URL: process.env.CASTCUT_NARRATION_URL ?? 'http://127.0.0.1:47944',
     },
   },
 });

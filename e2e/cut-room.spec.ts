@@ -6,6 +6,7 @@ import { gotoStable } from './helpers/navigation';
 import { replaceGalleryIdb, seedSettingsCacheOnNextLoad } from './helpers/idb';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
+import { routeNarration } from './helpers/fake-narration';
 
 test.beforeEach(async ({ page }) => {
   await isolateServerStorage(page);
@@ -2156,8 +2157,8 @@ test('render queue: a version renders on the server with the page closed', async
   await later.close();
 });
 
-// Stage 1, narration lines: a line Cut read is kept on the server under the same key as this
-// browser's cache, and asked there first — so another browser (nothing in its cache) cuts the
+// Stage 1, narration lines: a line Cut needs is read by the server's job and kept there under the
+// same key as this browser's cache, and asked there first — so another browser (nothing in its cache) cuts the
 // film with the same read, without reading the line again.
 test('a line read for a cut is kept on the server: another browser cuts with the same read', async ({
   page,
@@ -2192,10 +2193,9 @@ test('a line read for a cut is kept on the server: another browser cuts with the
       },
     });
     const asked: string[] = [];
-    await tab.route('**/api/film/narration', route => {
-      const body = route.request().postDataJSON() as { line?: string };
-      if (body.line === line) asked.push(body.line);
-      return route.fulfill({ json: { url: reads, seconds: 2 } });
+    await routeNarration(tab, ({ body, from }) => {
+      if (body.line === line) asked.push(from);
+      return { json: { url: reads, seconds: 2 } };
     });
     let cut: unknown = null;
     await tab.route('**/api/film/assemble', route => {
@@ -2227,7 +2227,8 @@ test('a line read for a cut is kept on the server: another browser cuts with the
   };
 
   const first = await cutIn(page, '/e2e-read-first.wav');
-  expect(first.asked).toHaveLength(1);
+  // Read once, by the server's job (the page could close while it reads).
+  expect(first.asked).toEqual(['server']);
   expect(first.cut).toContain('/e2e-read-first.wav');
   // Kept on the server under the browser cache's key.
   await expect

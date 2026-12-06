@@ -90,6 +90,10 @@ export async function registerNode(
       void postInstrumentationRoute('/api/script-episode/writer/resume').catch(error =>
         console.warn('[writer] resume failed', error)
       );
+      // Cut's lines being read (line-read-job-server.ts): carried on from the next line.
+      void postInstrumentationRoute('/api/film/read-lines/job/resume').catch(error =>
+        console.warn('[read-lines] resume failed', error)
+      );
     }, 30_000);
     writerTimer.unref?.();
   }
