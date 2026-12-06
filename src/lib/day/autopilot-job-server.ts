@@ -41,7 +41,7 @@ import { parseScriptRead, scriptReadDigest } from './script-read';
 import { scriptBibleForPrompt, type ScriptBible } from './script-bible';
 import { draftShots, shotsForScene, withSceneShots, type PlannedShot } from './script-shots';
 import { sceneForShotDraft, writeShotDraft } from './script-shots-server';
-import { serverWriterPost } from './writer-job-server';
+import { serverWriterPost } from './writer-steps-server';
 
 export type AutopilotJobStatus =
   /** Keeping the script, Who's who, the notes pass, drafting. */

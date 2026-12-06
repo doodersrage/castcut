@@ -20,7 +20,7 @@ import {
   startAutopilotJob,
   stopAutopilotJob,
 } from '@/lib/day/autopilot-job-server';
-import { normalizeEpisodeAutopilot } from '@/lib/day/episode-autopilot';
+import { autopilotHandOnFrom } from '@/lib/day/autopilot-input';
 import { normalizeScriptBible } from '@/lib/day/script-bible';
 import { SCRIPT_SOURCE_MAX } from '@/lib/day/scene-scripts';
 import { kvScopeForUser } from '@/lib/sqlite/kv';
@@ -108,8 +108,8 @@ export async function POST(request: Request) {
   const source = typeof body.source === 'string' ? body.source : '';
   if (!castId || !source.trim()) return apiError('castId and source are required.', 400);
   if (source.length > SCRIPT_SOURCE_MAX) return apiError('That script is too long to keep.', 413);
-  const adult = body.adult === true;
-  if (adult && !isNsfwGeneratorEnabledServer()) {
+  const handOn = autopilotHandOnFrom(body);
+  if (handOn.adult && !isNsfwGeneratorEnabledServer()) {
     return apiError('Adult writing is off on this server (its adult content setting).', 403);
   }
   const keptRaw = (body.kept && typeof body.kept === 'object' ? body.kept : {}) as Record<
@@ -119,30 +119,16 @@ export async function POST(request: Request) {
   const bible = normalizeScriptBible(keptRaw.bible);
   const summary = text(keptRaw.summary, 1600);
   const follows = text(keptRaw.follows, 80);
-  const cast = (Array.isArray(body.cast) ? body.cast : []).slice(0, 500).flatMap(entry => {
-    if (!entry || typeof entry !== 'object') return [];
-    const { id, name, sex } = entry as Record<string, unknown>;
-    const at = text(id, 200);
-    const called = text(name, 120);
-    if (!at || !called) return [];
-    return [{ id: at, name: called, ...(sex === 'man' || sex === 'woman' ? { sex } : {}) }];
-  });
   const job = startAutopilotJob({
+    ...handOn,
     castId,
     source,
-    pilot: normalizeEpisodeAutopilot(body.pilot),
     kept: {
       ...(summary ? { summary } : {}),
       ...(follows ? { follows } : {}),
       ...(bible ? { bible } : {}),
     },
-    ...(text(body.mood, 40) ? { mood: text(body.mood, 40) } : {}),
-    cast,
-    inUse: (Array.isArray(body.inUse) ? body.inUse : [])
-      .slice(0, 2000)
-      .filter((id): id is string => typeof id === 'string'),
     llm: llmOf(body),
-    adult,
     scope: kvScopeForUser(userId),
     owner: who.owner,
     watched: true,

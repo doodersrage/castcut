@@ -65,6 +65,8 @@ export default function SceneScripts(props: SceneScriptsProps) {
     goAutopilot,
     carryOnAutopilot,
     stopAutopilot,
+    autopilotHandOn,
+    followAutopilot,
     cache,
   } = s;
   const autopilotScript = autopilotJob?.scriptId
@@ -176,6 +178,8 @@ export default function SceneScripts(props: SceneScriptsProps) {
             }
           }}
           canAutopilot={Boolean(prepareRun && onStartRun)}
+          autopilotHandOn={autopilotHandOn}
+          onHandedOn={followAutopilot}
         />
       ) : null}
 

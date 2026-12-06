@@ -70,6 +70,8 @@ export default function EpisodeWriterSheet({
   onClose,
   onDone,
   canAutopilot = false,
+  autopilotHandOn,
+  onHandedOn,
   seed,
   castId,
   writerJobId,
@@ -86,6 +88,13 @@ export default function EpisodeWriterSheet({
   seed?: EpisodeWriteSeed | null;
   /** Offer "Make the whole episode for me" (the page can prepare and start a run). */
   canAutopilot?: boolean;
+  /**
+   * What the autopilot needs past the script (the Cast, the scripts in use, the mood), for one
+   * chosen before the screenplay is written: the server's writer hands on to it when it's done.
+   */
+  autopilotHandOn?: (pilot: EpisodeAutopilot) => Record<string, unknown>;
+  /** The writer handed on to the autopilot (its job id): the sheet closes, Script follows it. */
+  onHandedOn?: (autopilotId: string) => void;
   lead: string;
   cast: readonly EpisodeCastMember[];
   /** The film's places (Locations' names): the outline uses them before inventing new ones. */
@@ -203,6 +212,9 @@ export default function EpisodeWriterSheet({
   // The server's writer job for this sheet (castId given), and its poll.
   const jobIdRef = useRef<string | null>(null);
   const pollRef = useRef<number | null>(null);
+  /** The job writing has the autopilot to hand on to: the page can close. */
+  const [handsOn, setHandsOn] = useState(false);
+  const handedRef = useRef<string | null>(null);
   const stopPolling = () => {
     if (pollRef.current !== null) window.clearTimeout(pollRef.current);
     pollRef.current = null;
@@ -216,6 +228,17 @@ export default function EpisodeWriterSheet({
     notesRef.current = job.notes;
     bibleRef.current = job.bible;
     setBible(job.bible);
+    setHandsOn(Boolean(job.autopilot));
+    if (job.autopilotId) {
+      stopPolling();
+      setBusy(null);
+      markWriterNoticeSaid(job.id, job.written.length);
+      if (handedRef.current !== job.autopilotId) {
+        handedRef.current = job.autopilotId;
+        onHandedOn?.(job.autopilotId);
+      }
+      return;
+    }
     if (job.status === 'running') {
       setBusy(job.stage || 'Writing…');
       stopPolling();
@@ -296,6 +319,7 @@ export default function EpisodeWriterSheet({
             bestOfTwo,
             adult: adultAsked,
           },
+          ...(autopilotOn && autopilotHandOn ? { autopilot: autopilotHandOn(pilot) } : {}),
         });
         showJob(job);
       } catch (err) {
@@ -639,7 +663,12 @@ export default function EpisodeWriterSheet({
                     : `Use the ${written.length} written so far`}
               </Button>
             </div>
-            {canAutopilot && written.length ? (
+            {handsOn && busy ? (
+              <p className="type-caption font-medium" role="status" data-testid="episode-hands-on">
+                You can close this page now; you’ll get a notice when it’s ready to render.
+              </p>
+            ) : null}
+            {canAutopilot && !handsOn ? (
               <fieldset
                 className="space-y-1.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] p-2 text-sm"
                 data-testid="episode-autopilot"
@@ -656,7 +685,12 @@ export default function EpisodeWriterSheet({
                 <p className="type-caption text-[var(--text-muted)]">
                   Keeps the script, confirms Who&apos;s who, plans every scene&apos;s shots, makes
                   them shots and renders each — keeping the best take by its checks — then cuts the
-                  film. Hours for a half hour: keep this page open (overnight is fine).
+                  film. Hours for a half hour.{' '}
+                  {written.length
+                    ? 'Make the episode starts it: keep this page open until the run starts.'
+                    : castId
+                      ? 'Ticked before you write the screenplay, it starts by itself when the last scene is written, and you can close this page.'
+                      : 'Make the episode starts it once the screenplay is written.'}
                 </p>
                 {autopilotOn ? (
                   <div className="flex flex-wrap items-center gap-3">
