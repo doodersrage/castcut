@@ -14,6 +14,7 @@ import {
 } from '../vision/scan-still';
 import { judgeStillBackdrop } from '../checks/still-backdrop';
 import { measureStillBackdrop } from '../checks/still-backdrop-client';
+import { isDurableGalleryMediaUrl } from '../gallery/media-client';
 
 type VisionShared = Pick<
   SharedToolSettings,
@@ -47,13 +48,17 @@ export async function checkStillAdultAppearance(input: {
   anatomy?: AnatomyAsk | null;
   /** This take is already the anatomy redo. */
   anatomyTake?: boolean;
+  /** Not a Short / Story still (the Gallery's re-check): no "no scene" test, only the question. */
+  skipBackdrop?: boolean;
   shared?: VisionShared;
 }): Promise<AdultGateDecision & { reply: AdultGateReply | null }> {
   // No scene (the plate handed back, a white void): pixels first, no vision call needed.
-  const noScene = decideBackdropGate(
-    judgeStillBackdrop(await measureStillBackdrop(input.imageUrl), { place: input.place }),
-    input.backdropTake === true
-  );
+  const noScene = input.skipBackdrop
+    ? null
+    : decideBackdropGate(
+        judgeStillBackdrop(await measureStillBackdrop(input.imageUrl), { place: input.place }),
+        input.backdropTake === true
+      );
   if (noScene) return { ...noScene, reply: null };
   const decide = (visionAvailable: boolean, reply: AdultGateReply | null, why?: string) =>
     decideAdultGate({
@@ -73,19 +78,24 @@ export async function checkStillAdultAppearance(input: {
   let why: string | undefined;
   let reply: AdultGateReply | null = null;
   try {
-    const still = await resolveStillFileForVisionScan({
-      file: null,
-      urls: [input.imageUrl],
-      fallbackName: 'adult-check-still.png',
-    });
-    const { image, mimeType } = await prepareVisionScanImagePayload(still);
+    // A kept copy of a held picture is not served (/api/gallery/media/[id]): the server reads
+    // it itself for the question.
+    const durable = isDurableGalleryMediaUrl(input.imageUrl);
+    const payload = durable
+      ? { durableUrl: input.imageUrl }
+      : await prepareVisionScanImagePayload(
+          await resolveStillFileForVisionScan({
+            file: null,
+            urls: [input.imageUrl],
+            fallbackName: 'adult-check-still.png',
+          })
+        );
     const response = await fetch('/api/adult-check', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'same-origin',
       body: JSON.stringify({
-        image,
-        mimeType,
+        ...payload,
         ...(input.clothed ? { clothed: true } : {}),
         ...(input.anatomy && !input.clothed ? { anatomy: input.anatomy } : {}),
         ...(input.anatomy && !input.clothed && input.imageUrl.startsWith('/api/comfyui/view?')

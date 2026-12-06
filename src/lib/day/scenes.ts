@@ -654,6 +654,28 @@ export function nextSceneName(
   return 'Shot';
 }
 
+/**
+ * A scene's takes as shown: a take whose Gallery entry the adult check holds or withheld — a
+ * legacy 'unchecked' take filed before 2026-12-06 too — is left out until its re-check passes it
+ * (`held`: heldGalleryPromptIds). Display only: the scene's stored takes are not changed.
+ */
+export function shownSceneTakes<T extends Pick<SceneTake, 'id' | 'promptId'>>(
+  takes: readonly T[],
+  held: ReadonlySet<string>
+): T[] {
+  if (!held.size) return [...takes];
+  return takes.filter(take => !held.has((take.promptId ?? take.id).trim()));
+}
+
+/** A scene tile's picture: its kept take, else its last — never a held one. */
+export function sceneThumbUrl(
+  scene: Pick<SavedScene, 'takes' | 'keptTakeId'>,
+  held: ReadonlySet<string>
+): string | undefined {
+  const shown = shownSceneTakes(scene.takes, held);
+  return (shown.find(take => take.id === scene.keptTakeId) ?? shown.at(-1))?.imageUrl;
+}
+
 /** What a scene shows as in a list: its name, then where and what. */
 export function sceneSummary(scene: SavedScene): string {
   const where = scene.slot.location?.trim();
@@ -1147,7 +1169,8 @@ export function resolveRenderingTakes(
       continue;
     }
     if (entry.status !== 'completed' || entry.adultCheck?.state === 'withheld') continue;
-    if (entry.adultCheck?.state === 'pending') {
+    // A legacy 'unchecked' mark waits for its re-check like a pending one (2026-12-06).
+    if (entry.adultCheck?.state === 'pending' || entry.adultCheck?.state === 'unchecked') {
       checking.push(id);
       continue;
     }
@@ -1187,7 +1210,7 @@ function resolveCheckingTakes(
     if (
       entry &&
       entry.status !== 'error' &&
-      (entry.status !== 'completed' || state === 'pending')
+      (entry.status !== 'completed' || state === 'pending' || state === 'unchecked')
     ) {
       waiting.push(id);
       continue;

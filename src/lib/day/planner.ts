@@ -5103,7 +5103,10 @@ export function mergeDaySlotStills(
       const held =
         match &&
         !match.isClip &&
-        (match.adultCheck === 'pending' || match.adultCheck === 'withheld');
+        // A legacy 'unchecked' mark is held like a pending one until it is re-checked (2026-12-06).
+        (match.adultCheck === 'pending' ||
+          match.adultCheck === 'unchecked' ||
+          match.adultCheck === 'withheld');
       if (held) {
         // Held by the adult-appearance gate: never an image on the board. A finished render
         // being checked reads as in flight ("Checking…"); a withheld one as failed.

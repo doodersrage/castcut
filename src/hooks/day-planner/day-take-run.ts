@@ -31,8 +31,7 @@ import {
 } from '@/lib/day/still-prompt';
 import { withoutSelfPair } from '@/lib/day/script-shot-other';
 import { isFaceDownNudeSolo } from '@/lib/pose/face-down-solo';
-import { dayMoodNeedsAdultSafeguards } from '@/lib/adult/adult-appearance-gate';
-import { isAdultContentPrompt } from '@/lib/adult/adult-age-safeguard';
+import { adultCheckNeeded } from '@/lib/adult/adult-check-needed';
 import {
   repairStillPrompt,
   stillPromptCheckRecord,
@@ -1559,9 +1558,9 @@ export async function runDayTake(
     if (options?.anatomyLine === true) {
       finalized = withAnatomyRedoLine(finalized, anatomyCastFromPrompt(finalized));
     }
-    // An adult beat played with Intimate off still reads as adult content: gate it too.
-    const adultSafeguards =
-      dayMoodNeedsAdultSafeguards(dayMoodForPrompt) || isAdultContentPrompt(finalized);
+    // What the picture is decides (adult-check-needed.ts): an adult mood as played, or adult
+    // words in the prompt sent — an adult beat played with Intimate off is gated too.
+    const adultSafeguards = adultCheckNeeded({ mood: dayMoodForPrompt, prompt: finalized });
     setOutput(finalized);
     steps.record.draftFields({
       toolKey: TOOL_ID,

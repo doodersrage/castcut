@@ -25,7 +25,14 @@ import {
   setJobCompletionEmailActiveCounter,
 } from '../server/job-completion-email';
 import { autoTagGalleryEntry } from './auto-vision-tags';
-import { adultEntryMayLeave, adultParentLookup, isGalleryEntryHidden } from './adult-check';
+import {
+  adultEntryMayLeave,
+  adultParentLookup,
+  importedEntryAdultCheck,
+  isGalleryEntryHidden,
+  sweepAdultCheck,
+} from './adult-check';
+import { adultCheckSignals } from '../adult/adult-check-needed';
 import { backfillHistoryGalleryLink } from '../prompt/lineage';
 import { mapWithConcurrency } from '../queue/concurrency';
 import {
@@ -109,6 +116,8 @@ export type RegisterComfyGalleryJobInput = {
   clientId?: string;
   /** Held by the adult-appearance gate from the start (gallery-adult-check.ts). */
   adultCheck?: ComfyGalleryEntry['adultCheck'];
+  /** Made for the Adult generator (a scheduled batch's target): held for the adult check. */
+  adultTarget?: boolean;
 };
 
 export type PollComfyGalleryJobOptions = {
@@ -266,9 +275,16 @@ export function registerComfyGalleryJob(input: RegisterComfyGalleryJobInput): Co
       });
     });
   }
-  // Held by the adult-appearance gate when asked for; what it inherits from the take it was made
-  // from (parentGalleryEntryId) is added by addComfyGalleryEntry (adultCheckForNewEntry).
-  const adultCheck = input.adultCheck;
+  // Held by the adult-appearance gate when asked for; with no page gate, what the picture is
+  // decides (adult-check-needed.ts) — the words sent, the Adult generator, an adult parent — and
+  // the Gallery's re-check checks it. What it inherits from the take it was made from
+  // (parentGalleryEntryId) is added by addComfyGalleryEntry (adultCheckForNewEntry): the strictest
+  // of the two is kept.
+  const parentId = input.parentGalleryEntryId?.trim();
+  const parent = parentId
+    ? loadComfyGallery().find(galleryEntry => galleryEntry.id === parentId)
+    : undefined;
+  const adultCheck = input.adultCheck ?? registeredJobAdultCheck(input, parent);
   const entry = addComfyGalleryEntry({
     promptId: input.promptId,
     prompt: input.prompt,
@@ -312,6 +328,35 @@ export function registerComfyGalleryJob(input: RegisterComfyGalleryJobInput): Co
   }
   backfillHistoryGalleryLink(entry);
   return entry;
+}
+
+/**
+ * The pending mark a registered job gets when no page gate asked for one and the picture needs
+ * the adult check (adult-check-needed.ts). Claimed host jobs come from outside: with no words to
+ * read they need it too.
+ */
+export function registeredJobAdultCheck(
+  input: Pick<
+    RegisterComfyGalleryJobInput,
+    'prompt' | 'workflowJson' | 'tool' | 'adultTarget' | 'derivedKind'
+  >,
+  parent?: Pick<ComfyGalleryEntry, 'adultCheck'> | null,
+  now = Date.now()
+): ComfyGalleryEntry['adultCheck'] {
+  // A job made from a picture (a clip, an upscale, an edit) takes its parent's mark instead
+  // (inheritedAdultCheck); a variation is a fresh render.
+  if (input.derivedKind && input.derivedKind !== 'variation') return undefined;
+  return sweepAdultCheck(
+    adultCheckSignals({
+      prompt: input.prompt,
+      graph: input.workflowJson,
+      tool: input.tool,
+      adultTarget: input.adultTarget === true,
+      parent: parent ?? null,
+      external: input.tool === 'comfyui-import',
+    }),
+    now
+  );
 }
 
 /** Pure merge for history → gallery (import + upgrade thin duplicates). */
@@ -385,6 +430,13 @@ export function mergeHistoryImportItems(
         : {}),
       ...(clamped.omitted ? { workflowJsonOmitted: true } : {}),
     };
+    // From ComfyUI's history (a host job, a server-run take before its verdict): an adult prompt
+    // or graph — or no prompt at all — arrives held, and the Gallery's re-check checks it.
+    const adultCheck = importedEntryAdultCheck(
+      { prompt: item.prompt, workflowJson: item.workflowJson },
+      now()
+    );
+    if (adultCheck) entry.adultCheck = adultCheck;
     imported.push(entry);
     byPromptId.set(item.promptId, entry);
   }

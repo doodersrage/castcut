@@ -221,6 +221,11 @@ export type ComfyGalleryEntry = {
    * server can refuse to send them out without keeping their names.
    */
   adultMediaKeys?: string[];
+  /**
+   * Made for the Adult generator (a scheduled batch targeting it, queued on the server): the
+   * browser marks it for the adult check when it arrives (adult-check-needed.ts).
+   */
+  adultTarget?: boolean;
   /** Cached aesthetic score (0–100) from heuristic or vision. */
   aestheticScore?: number;
   /** How aestheticScore was produced. */

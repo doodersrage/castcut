@@ -4,7 +4,8 @@ import { capGalleryEntriesForLocalStorage } from './cap';
 import { loadCharacters } from '../character/os';
 import { collectGalleryProtectedEntryIds } from './protected-ids';
 import { MAX_GALLERY_ENTRIES } from './comfyui-gallery-storage-meta';
-import { isGalleryEntryHidden } from './adult-check';
+import { isGalleryEntryHidden, sweepAdultCheck } from './adult-check';
+import { adultCheckSignals } from '../adult/adult-check-needed';
 import {
   filterOutDeletedGalleryEntries,
   loadGalleryDeletedIds,
@@ -32,6 +33,32 @@ export type GalleryMergeResult<T extends MergeableGalleryEntry> = {
 };
 
 /**
+ * An entry this browser first sees from the server (a scheduled batch the server queued, another
+ * browser's take) with no adult mark: when the picture needs the adult check
+ * (adult-check-needed.ts) it arrives held, and the Gallery's re-check checks it. A mark it
+ * carries was written by this app's own server store and is kept.
+ */
+export function withArrivalAdultCheck<T extends MergeableGalleryEntry>(entry: T): T {
+  if (entry.adultCheck) return entry;
+  const loose = entry as T & {
+    prompt?: string;
+    workflowJson?: string;
+    tool?: string;
+    adultTarget?: boolean;
+  };
+  const adultCheck = sweepAdultCheck(
+    adultCheckSignals({
+      prompt: loose.prompt,
+      graph: loose.workflowJson,
+      tool: loose.tool,
+      adultTarget: loose.adultTarget === true,
+      external: loose.tool === 'comfyui-import',
+    })
+  );
+  return adultCheck ? { ...entry, adultCheck } : entry;
+}
+
+/**
  * Merges a server-pulled gallery snapshot into the local list, deduping by
  * id and preferring whichever side is newer by completedAt (falling back to
  * queuedAt). Tombstoned ids are never re-added from the server.
@@ -55,7 +82,7 @@ export function mergeGalleryWithServer<
     }
     const localEntry = byId.get(serverEntry.id);
     if (!localEntry) {
-      byId.set(serverEntry.id, serverEntry);
+      byId.set(serverEntry.id, withArrivalAdultCheck(serverEntry));
       addedFromServer += 1;
       continue;
     }

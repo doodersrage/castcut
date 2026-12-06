@@ -6,6 +6,11 @@
  */
 
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
+import {
+  adultCheckSignalReason,
+  adultCheckSignals,
+  type AdultCheckSignal,
+} from '../adult/adult-check-needed';
 
 export type GalleryAdultCheckState =
   /** Queued as an adult still; not checked yet. Hidden. */
@@ -14,7 +19,8 @@ export type GalleryAdultCheckState =
   | 'passed'
   /**
    * Stored before 2026-12-06, when a still with no vision model was let through unchecked. No
-   * longer written: a still the check can't look at is withheld.
+   * longer written. Read as withheld until the Gallery's re-check (adult-recheck.ts) looks at it
+   * when the LLM is free: a pass shows it, anything else keeps it withheld with the reason.
    */
   | 'unchecked'
   /** Did not read as clearly adult. Hidden for good. */
@@ -37,6 +43,12 @@ export type GalleryAdultCheck = {
   backdrop?: boolean;
   /** This take is the one redo after its anatomy didn't match (anatomy-check.ts). */
   anatomy?: boolean;
+  /**
+   * Pending with no page gate to check it (the Generate page, a batch, a requeue, an import —
+   * adult-check-needed.ts): the Gallery's own re-check (adult-recheck.ts) looks at it once it
+   * has a picture and the LLM is free.
+   */
+  sweep?: boolean;
   /** Passed but flagged for review: the anatomy redo still didn't match. */
   flag?: 'anatomy';
   /** Why it was withheld / passed, in a few words. */
@@ -57,10 +69,62 @@ export type GalleryAdultCheck = {
 
 type WithAdultCheck = { adultCheck?: GalleryAdultCheck | null };
 
-/** Pending or withheld: never shown, filmed, exported or synced. */
+/**
+ * Pending, withheld or a legacy 'unchecked' mark (withheld until re-checked — 2026-12-06): never
+ * shown, filmed, exported or synced.
+ */
 export function isGalleryEntryHidden(entry: WithAdultCheck | null | undefined): boolean {
   const state = entry?.adultCheck?.state;
-  return state === 'pending' || state === 'withheld';
+  return state === 'pending' || state === 'withheld' || state === 'unchecked';
+}
+
+/**
+ * Waiting for the Gallery's own re-check (adult-recheck.ts): a legacy 'unchecked' mark, a pending
+ * one no page gate owns (`sweep`), or a take withheld only because the check could not run (cause
+ * 'unchecked', #97) — re-checked when the LLM is free, released or kept withheld on the result.
+ */
+export function isGalleryEntryAwaitingRecheck(entry: WithAdultCheck | null | undefined): boolean {
+  const check = entry?.adultCheck;
+  return (
+    check?.state === 'unchecked' ||
+    (check?.state === 'pending' && check.sweep === true) ||
+    (check?.state === 'withheld' && check.cause === 'unchecked')
+  );
+}
+
+/** The prompt ids of entries the adult check holds or withheld (never shown on a card). */
+export function heldGalleryPromptIds(
+  entries: ReadonlyArray<WithAdultCheck & { promptId?: string }>
+): Set<string> {
+  const held = new Set<string>();
+  for (const entry of entries) {
+    const id = entry.promptId?.trim();
+    if (id && isGalleryEntryHidden(entry)) held.add(id);
+  }
+  return held;
+}
+
+/**
+ * The adult mark as a held card reads it: a legacy 'unchecked' mark is held like a pending one
+ * (the card says Checking… until the re-check settles it), never shown.
+ */
+export function galleryAdultHoldState(
+  check: GalleryAdultCheck | null | undefined
+): Exclude<GalleryAdultCheckState, 'unchecked'> | undefined {
+  if (!check) return undefined;
+  return check.state === 'unchecked' ? 'pending' : check.state;
+}
+
+/**
+ * The pending mark for a picture that needs the adult check and has no page gate to check it
+ * (adult-check-needed.ts): the Gallery's re-check looks at it. Undefined when it doesn't need one.
+ */
+export function sweepAdultCheck(
+  signals: readonly AdultCheckSignal[],
+  now = Date.now()
+): GalleryAdultCheck | undefined {
+  if (!signals.length) return undefined;
+  return { state: 'pending', sweep: true, reason: adultCheckSignalReason(signals), at: now };
 }
 
 export function isGalleryEntryWithheld(entry: WithAdultCheck | null | undefined): boolean {
@@ -678,4 +742,33 @@ export function adultHeldShotTitles(
   held: readonly { shot: AdultShotLike; position: number }[]
 ): string[] {
   return held.map(({ shot, position }) => shot.title?.trim() || `Shot ${position + 1}`);
+}
+
+/**
+ * The adult mark of a picture brought in from outside this install — an upload, a Cast bundle,
+ * a ComfyUI history import (adult-check-needed.ts): a withheld mark stays withheld; any other
+ * adult mark it carries (a 'passed' one too) can't be shown to be this app's own, so it is held
+ * for the Gallery's re-check; with no mark, adult words — or no words at all — hold it too.
+ * `prompt` is the words it really carries (not a file name standing in for them).
+ */
+export function importedEntryAdultCheck(
+  input: {
+    prompt?: string | null;
+    workflowJson?: string | null;
+    tool?: string | null;
+    adultCheck?: GalleryAdultCheck | null;
+  },
+  now = Date.now()
+): GalleryAdultCheck | undefined {
+  if (input.adultCheck?.state === 'withheld') return input.adultCheck;
+  return sweepAdultCheck(
+    adultCheckSignals({
+      prompt: input.prompt,
+      graph: input.workflowJson,
+      tool: input.tool,
+      parent: input.adultCheck ? { adultCheck: input.adultCheck } : null,
+      external: true,
+    }),
+    now
+  );
 }
