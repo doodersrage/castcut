@@ -3,6 +3,7 @@ import { resolveRequestUser } from '@/lib/auth/access';
 import { writeUserExportSnapshot } from '@/lib/storage/user-server-storage';
 import { encryptExportPayload } from '@/lib/storage/export-encryption';
 import { readUserServerStorage } from '@/lib/storage/user-server-storage';
+import { adultBackupGallery, adultHeldIndexFor } from '@/lib/gallery/adult-held-server';
 
 export const runtime = 'nodejs';
 
@@ -13,7 +14,11 @@ export async function POST(request: Request) {
   }
   const body = (await request.json()) as { passphrase?: string };
   const history = readUserServerStorage<unknown>(user.id, 'prompt-history');
-  const gallery = readUserServerStorage<unknown>(user.id, 'comfy-gallery');
+  // The backup carries no take the adult check hasn't passed, nor one made from it.
+  const gallery = adultBackupGallery(
+    readUserServerStorage<unknown>(user.id, 'comfy-gallery'),
+    adultHeldIndexFor(user.id)
+  );
   const payload = {
     exportedAt: Date.now(),
     username: user.username,

@@ -4,6 +4,7 @@ import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { contentTypeForViewBytes, isHtmlVideoContentType } from '@/lib/comfyui/outputs';
 import { readGalleryMediaVariant } from '@/lib/gallery/media-store';
+import { adultHeldIndexFor } from '@/lib/gallery/adult-held-server';
 import { parseRangeHeader } from '@/lib/server/http-range';
 import { isServerStorageEnabled } from '@/lib/storage/server-storage';
 
@@ -29,6 +30,12 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     return apiError('Sign in required.', 401);
   }
   const { id } = await context.params;
+  // The kept copy of a take the adult check holds or withheld (or one made from it) is never
+  // served — not even to the app, which never shows it (adult-held-server.ts).
+  const mark = adultHeldIndexFor(userId).state({ entryId: id });
+  if (mark === 'withheld' || mark === 'pending') {
+    return apiError('Not found.', 404);
+  }
   const searchParams = new URL(request.url).searchParams;
   const variant = searchParams.get('variant')?.trim() || 'thumb';
   const rawIndex = Number(searchParams.get('index'));

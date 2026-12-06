@@ -2,6 +2,17 @@ import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { cutShotFromMaster } from '@/lib/day/scene-master-server';
+import { recordAdultHeldDerived } from '@/lib/sqlite/adult-held';
+
+function recordAdultHeldDerivedSafe(
+  ...args: Parameters<typeof recordAdultHeldDerived>
+): string | null {
+  try {
+    return recordAdultHeldDerived(...args);
+  } catch {
+    return null;
+  }
+}
 
 export const runtime = 'nodejs';
 export const maxDuration = 900;
@@ -41,5 +52,18 @@ export async function POST(request: Request) {
     plain: body.plain === true,
   });
   if (!result.available) console.warn(`[scene-master] ${who}/${shot} not cut: ${result.reason}`);
-  return apiJson(result);
+  // A cut of a master the adult check holds or withheld is held as its master is (adult-check.ts):
+  // the server won't send it out either.
+  const adultHeld =
+    result.available && result.image
+      ? recordAdultHeldDerivedSafe(
+          user?.id ?? null,
+          {
+            url: masterUrl,
+            entryId: typeof body.masterEntryId === 'string' ? body.masterEntryId : undefined,
+          },
+          [result.image]
+        )
+      : null;
+  return apiJson(adultHeld ? { ...result, adultHeld } : result);
 }

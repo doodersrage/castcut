@@ -5,6 +5,8 @@
  * only: it does not change a render. Pure.
  */
 
+import { adultEntriesThatMayLeave, type AdultMarked } from '../gallery/adult-check';
+
 export type MoodBoardPin = { id: string; url: string; note?: string };
 
 export const MOOD_BOARD_MAX = 24;
@@ -44,4 +46,18 @@ export function noteMoodBoardPin(board: unknown, id: string, note: string): Mood
   return normalizeMoodBoard(
     normalizeMoodBoard(board).map(entry => (entry.id === id ? { ...entry, note } : entry))
   );
+}
+
+/**
+ * The Gallery stills the picker offers for a Cast's board: its finished ones — never one the
+ * adult check holds, withheld or never passed, nor one made from such a take, since a pin goes
+ * wherever the Cast goes (a Cast file, a package) (adult-check.ts).
+ */
+export function moodBoardCandidates<
+  T extends AdultMarked & { characterId?: string; status?: string },
+>(gallery: readonly T[], characterId: string, max = 200): T[] {
+  return adultEntriesThatMayLeave(
+    gallery.filter(entry => entry.characterId === characterId && entry.status === 'completed'),
+    gallery
+  ).slice(0, max);
 }

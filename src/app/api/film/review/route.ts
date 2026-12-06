@@ -9,6 +9,7 @@ import {
   setFilmReviewCommentResolved,
 } from '@/lib/film/review-store';
 import { readGalleryOriginalFile } from '@/lib/gallery/media-store';
+import { adultHeldFilmRefusal } from '@/lib/gallery/adult-held-server';
 
 export const runtime = 'nodejs';
 
@@ -39,6 +40,9 @@ export async function POST(request: Request) {
   }
   const entryId = typeof body.entryId === 'string' ? body.entryId.trim() : '';
   if (!entryId) return apiError('entryId is required.', 400);
+  // A film with a shot the adult check hasn't passed is never shared (adult-held-server.ts).
+  const held = adultHeldFilmRefusal(who, entryId, 'review link');
+  if (held) return held;
   // Only a film this account has a kept copy of (the link plays that file).
   if (!readGalleryOriginalFile({ userId: who, entryId })) {
     return apiError('That film has no kept copy on the server to share.', 404);

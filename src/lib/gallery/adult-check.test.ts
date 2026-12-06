@@ -84,7 +84,8 @@ describe('gallery adult check (withheld / pending entries)', () => {
   });
 
   it('never exports them (LoRA dataset, even when picked)', () => {
-    assert.deepEqual(selectLoraDatasetEntries(ALL).map(e => e.id), ['ok', 'free', 'plain']);
+    // A stored 'unchecked' one may not leave the app either (2026-12-06).
+    assert.deepEqual(selectLoraDatasetEntries(ALL).map(e => e.id), ['ok', 'plain']);
     assert.deepEqual(
       selectLoraDatasetEntries(ALL, { selectedIds: ['gone', 'wait', 'ok'] }).map(e => e.id),
       ['ok']
@@ -128,11 +129,12 @@ describe('gallery adult check (withheld / pending entries)', () => {
     assert.ok(isGalleryEntryHidden(merged[0]));
   });
 
-  it('hides what is made from a hidden picture, not a fresh variation', () => {
+  it('hides what is made from a hidden picture — a variation too (2026-12-06)', () => {
     assert.equal(inheritedAdultCheck(withheld, 'soft-pass', 5)?.state, 'withheld');
     assert.equal(inheritedAdultCheck(pending, 'i2v', 5)?.state, 'pending');
-    assert.equal(inheritedAdultCheck(withheld, 'variation', 5), undefined);
-    assert.equal(inheritedAdultCheck(visible, 'refine', 5), undefined);
+    assert.equal(inheritedAdultCheck(withheld, 'variation', 5)?.state, 'withheld');
+    assert.equal(inheritedAdultCheck(visible, 'refine', 5)?.state, 'passed');
+    assert.equal(inheritedAdultCheck(plain, 'refine', 5), undefined);
   });
 
   it('keeps the mark that a take is the one no-scene redo (so a reload still knows)', () => {

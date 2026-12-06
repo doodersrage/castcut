@@ -2,6 +2,7 @@ import { arriveEngineUpload } from '@/lib/media/arrival-upload-server';
 import { NextResponse } from 'next/server';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { parseEngineUploadRequest } from '@/lib/engine/upload-parse';
+import { refuseAdultHeldCloudUpload } from '@/lib/gallery/adult-held-server';
 import { storeRunwayUpload } from '@/lib/cloud/runway-client';
 import { RUNWAY_API_HOST } from '@/lib/engine/capabilities';
 
@@ -14,6 +15,9 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const incoming = await parseEngineUploadRequest(request);
+    // A take the adult check hasn't passed never goes to a cloud engine (adult-held-server.ts).
+    const held = await refuseAdultHeldCloudUpload(request, incoming);
+    if (held) return held;
     // The picture made ready for the engine (upright, sRGB, personal metadata removed).
     const ready = await arriveEngineUpload(
       {

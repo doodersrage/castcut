@@ -216,6 +216,11 @@ export type ComfyGalleryEntry = {
    * (gallery-adult-check.ts).
    */
   adultCheck?: import('./adult-check').GalleryAdultCheck;
+  /**
+   * Only on a sync stub of a held entry (galleryEntriesForSync): fingerprints of its files, so the
+   * server can refuse to send them out without keeping their names.
+   */
+  adultMediaKeys?: string[];
   /** Cached aesthetic score (0–100) from heuristic or vision. */
   aestheticScore?: number;
   /** How aestheticScore was produced. */

@@ -4,6 +4,7 @@ import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
 import { characterHomeHref } from '@/lib/character/os';
+import { adultHeldLeftOutMessage } from '@/lib/gallery/adult-check';
 
 /** "Export" for one Cast: a file with its record, picture, Story and Day plan; or a bundle. */
 export function CastExportButton({ characterId }: { characterId: string }) {
@@ -22,11 +23,12 @@ export function CastExportButton({ characterId }: { characterId: string }) {
           setNote(null);
           void import('@/lib/cast/transfer-client')
             .then(({ downloadCastFile }) => downloadCastFile(characterId))
-            .then(({ pictureMissing }) =>
+            .then(({ pictureMissing, adultHeldLeftOut }) =>
               setNote(
-                pictureMissing
+                (pictureMissing
                   ? 'Exported — without some pictures (their files could not be read).'
-                  : 'Exported.'
+                  : 'Exported.') +
+                  (adultHeldLeftOut ? ` ${adultHeldLeftOutMessage(adultHeldLeftOut)}` : '')
               )
             )
             .catch(err => setNote(err instanceof Error ? err.message : 'Could not export.'))
@@ -100,9 +102,10 @@ function CastBundleExport({
           onNote(null);
           void import('@/lib/cast/bundle-client')
             .then(({ downloadCastBundle }) => downloadCastBundle(characterId, { includeStills }))
-            .then(({ entries, pictures }) => {
+            .then(({ entries, pictures, adultHeldLeftOut }) => {
               onNote(
-                `Download started: the Cast, ${pictures} pictures and ${entries} Gallery ${entries === 1 ? 'entry' : 'entries'}. Import it on the other install with Import a Cast file.`
+                `Download started: the Cast, ${pictures} pictures and ${entries} Gallery ${entries === 1 ? 'entry' : 'entries'}. Import it on the other install with Import a Cast file.` +
+                  (adultHeldLeftOut ? ` ${adultHeldLeftOutMessage(adultHeldLeftOut)}` : '')
               );
               setOpen(false);
             })

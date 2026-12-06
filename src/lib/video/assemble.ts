@@ -615,6 +615,23 @@ async function assembleFilmBlobOnServer(
   }
 }
 
+async function refuseHeldFilmShots(shots: readonly FilmPlaylistShot[]): Promise<void> {
+  const [{ loadComfyGallery }, adult] = await Promise.all([
+    import('../gallery/comfyui-gallery'),
+    import('../gallery/adult-check'),
+  ]);
+  let gallery: ReturnType<typeof loadComfyGallery> = [];
+  try {
+    gallery = loadComfyGallery();
+  } catch {
+    // No gallery store here (a test page): the server's own check still refuses held shots.
+  }
+  const held = adult.adultHeldShots(shots, adult.adultHeldIndexFromEntries(gallery));
+  if (held.length > 0) {
+    throw new Error(adult.adultHeldBlockedMessage(adult.adultHeldShotTitles(held)));
+  }
+}
+
 export async function assembleFilmBlob(
   shots: FilmPlaylistShot[],
   options?: AssembleFilmOptions
@@ -622,6 +639,9 @@ export async function assembleFilmBlob(
   if (shots.length === 0) {
     throw new Error('Include at least one shot in the cut.');
   }
+  // A shot the adult check hasn't passed never goes into a film — here as on the server (which
+  // refuses it too), and for the browser recorder, which the server never sees (adult-check.ts).
+  await refuseHeldFilmShots(shots);
 
   const server = await assembleFilmBlobOnServer(shots, options);
   if (server) {

@@ -24,6 +24,9 @@ export type GalleryArchiveEntryDescriptor = {
   reviewRating?: ComfyGalleryEntry['reviewRating'];
   characterId?: string;
   lookId?: string;
+  /** Its adult mark and source, so the server can leave out what may not leave (adult-check.ts). */
+  adultCheck?: ComfyGalleryEntry['adultCheck'];
+  parentGalleryEntryId?: string;
 };
 
 export function toArchiveEntryDescriptor(entry: ComfyGalleryEntry): GalleryArchiveEntryDescriptor {
@@ -46,5 +49,7 @@ export function toArchiveEntryDescriptor(entry: ComfyGalleryEntry): GalleryArchi
     reviewRating: entry.reviewRating,
     characterId: entry.characterId,
     lookId: entry.lookId,
+    ...(entry.adultCheck ? { adultCheck: entry.adultCheck } : {}),
+    ...(entry.parentGalleryEntryId ? { parentGalleryEntryId: entry.parentGalleryEntryId } : {}),
   };
 }

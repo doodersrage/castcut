@@ -5,7 +5,10 @@ import {
   type ComfyFileRef,
 } from '@/lib/storage/media-backup-refs';
 import { mediaBackupComfyUrl, mediaBackupRequestOwner } from '@/lib/storage/media-backup-route';
+import { adultHeldIndexFor } from '@/lib/gallery/adult-held-server';
+import { adultHeldLeftOutMessage } from '@/lib/gallery/adult-check';
 import {
+  comfyRefViewUrl,
   createMediaBackupTicket,
   mediaBackupWebStream,
   takeMediaBackupTicket,
@@ -48,13 +51,23 @@ export async function POST(request: Request) {
   } catch {
     return apiError('Invalid JSON body.', 400);
   }
-  const comfyFiles = cleanRefs(body.comfyFiles);
+  // Pictures of takes the adult check hasn't passed are left out, and said (adult-check.ts); the
+  // archive checks again as it is written.
+  const heldIndex = adultHeldIndexFor(owner);
+  const askedFiles = cleanRefs(body.comfyFiles);
+  const comfyFiles = askedFiles.filter(ref => !heldIndex.held({ url: comfyRefViewUrl(ref) }));
   // A Cast bundle: only its Gallery entries' copies, plus its data file.
-  const galleryEntryIds = Array.isArray(body.galleryEntryIds)
+  const askedIds = Array.isArray(body.galleryEntryIds)
     ? body.galleryEntryIds
         .filter((id): id is string => typeof id === 'string' && /^[A-Za-z0-9._-]{1,128}$/.test(id))
         .slice(0, 20_000)
     : undefined;
+  const galleryEntryIds = askedIds?.filter(id => !heldIndex.held({ entryId: id }));
+  const adultHeldLeftOut =
+    askedFiles.length -
+    comfyFiles.length +
+    (askedIds?.length ?? 0) -
+    (galleryEntryIds?.length ?? 0);
   const castData = typeof body.castData === 'string' ? body.castData : undefined;
   if (castData && castData.length > 64 * 1024 * 1024) {
     return apiError('That Cast is too large to bundle.', 413);
@@ -75,6 +88,9 @@ export async function POST(request: Request) {
     url: `/api/storage/media-backup?ticket=${ticket}`,
     comfyFiles: comfyFiles.length,
     serverStorage: isServerStorageEnabled(),
+    ...(adultHeldLeftOut > 0
+      ? { adultHeldLeftOut, message: adultHeldLeftOutMessage(adultHeldLeftOut) }
+      : {}),
   });
 }
 

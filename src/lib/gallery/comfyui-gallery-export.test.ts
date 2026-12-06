@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 import type { ComfyGalleryEntry } from "./comfyui-gallery-entry";
+import { adultEntriesThatMayLeave, adultEntryMayLeave } from "./adult-check";
 
 const getGalleryEntryById = mock.fn((_id: string): ComfyGalleryEntry | undefined => undefined);
 mock.module("./db-store", { namedExports: { getGalleryEntryById } });
@@ -26,7 +27,14 @@ const galleryEntryDownloadUrls = mock.fn((entry: ComfyGalleryEntry) => ({
   url: entry.images.map(img => `download://${img.filename}`),
   filename: entry.images.map(img => img.filename),
 }));
-mock.module("./comfyui-gallery", { namedExports: { galleryEntryDownloadUrls } });
+// The adult check's "may it leave?" as the real module answers it, for these entries alone.
+mock.module("./comfyui-gallery", {
+  namedExports: {
+    galleryEntryDownloadUrls,
+    galleryEntriesThatMayLeave: (entries: ComfyGalleryEntry[]) => adultEntriesThatMayLeave(entries),
+    galleryEntryMayLeave: (entry: ComfyGalleryEntry) => adultEntryMayLeave(entry),
+  },
+});
 
 function entry(overrides: Partial<ComfyGalleryEntry> = {}): ComfyGalleryEntry {
   return {

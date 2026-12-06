@@ -11,6 +11,29 @@ import { addComfyGalleryEntry, loadComfyGallery } from '../gallery/comfyui-galle
 import type { ComfyGalleryEntry, GalleryPlayChecks } from '../gallery/comfyui-gallery-entry';
 import { loadComfyUiSettings } from '../comfyui/settings';
 import { persistGalleryOriginal } from '../gallery/media-client';
+import { adultSourceEntryForUrl } from '../gallery/adult-check';
+
+/**
+ * The take a kept result was made from: by entry id, by job id, or — when neither is known (a
+ * slot's clip that was never a gallery entry of its own) — by the address it was made from, so
+ * the new entry inherits its mark (adult-check.ts).
+ */
+function findSource(input: {
+  sourceEntryId?: string;
+  sourcePromptId?: string;
+  sourceUrl?: string;
+}): ComfyGalleryEntry | undefined {
+  const gallery = loadComfyGallery();
+  const byId =
+    input.sourceEntryId || input.sourcePromptId
+      ? gallery.find(entry =>
+          input.sourceEntryId
+            ? entry.id === input.sourceEntryId
+            : entry.promptId === input.sourcePromptId
+        )
+      : undefined;
+  return byId ?? (input.sourceUrl ? adultSourceEntryForUrl(gallery, input.sourceUrl) : undefined);
+}
 
 const CLIP_KEEP_NAME = {
   extend: 'extended',
@@ -52,6 +75,8 @@ export async function keepClipInGallery(input: {
   sourceEntryId?: string;
   /** Checks the clip already carries (a longer clip's failed keyframe, M12 T3). */
   checks?: Omit<GalleryPlayChecks, 'at'>;
+  /** The address it was made from, when the source has no id here (its mark is inherited). */
+  sourceUrl?: string;
   fetchImpl?: typeof fetch;
 }): Promise<{ url: string; entryId?: string; promptId?: string }> {
   try {
@@ -67,14 +92,7 @@ export async function keepClipInGallery(input: {
     if (!persisted || persisted.skipped || !persisted.originalPath || !persisted.originalUrl) {
       return { url: input.url };
     }
-    const source: ComfyGalleryEntry | undefined =
-      input.sourceEntryId || input.sourcePromptId
-        ? loadComfyGallery().find(entry =>
-            input.sourceEntryId
-              ? entry.id === input.sourceEntryId
-              : entry.promptId === input.sourcePromptId
-          )
-        : undefined;
+    const source = findSource(input);
     addComfyGalleryEntry({
       id,
       promptId: `${input.kind}-${id}`,
@@ -113,6 +131,7 @@ export async function keepStillInGallery(input: {
   prompt: string;
   tool: 'day' | 'roleplay';
   sourcePromptId?: string;
+  sourceUrl?: string;
   fetchImpl?: typeof fetch;
 }): Promise<{ url: string; entryId?: string; promptId?: string }> {
   try {
@@ -128,9 +147,7 @@ export async function keepStillInGallery(input: {
     if (!persisted || persisted.skipped || !persisted.originalPath || !persisted.originalUrl) {
       return { url: input.url };
     }
-    const source: ComfyGalleryEntry | undefined = input.sourcePromptId
-      ? loadComfyGallery().find(entry => entry.promptId === input.sourcePromptId)
-      : undefined;
+    const source = findSource(input);
     addComfyGalleryEntry({
       id,
       promptId: `${input.kind}-${id}`,
@@ -148,7 +165,6 @@ export async function keepStillInGallery(input: {
       durableOriginalPath: persisted.originalPath,
       durableThumbPath: persisted.thumbPath,
       sourceImageUrl: persisted.originalUrl,
-      ...(source?.adultCheck ? { adultCheck: source.adultCheck } : {}),
       userTags: [STILL_KEEP_NAME[input.kind]],
     });
     return { url: persisted.originalUrl, entryId: id, promptId: `${input.kind}-${id}` };

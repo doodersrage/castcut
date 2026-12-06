@@ -1,6 +1,7 @@
 import type { ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery-entry';
 import { decodeJson, encodeJson, getStudioDb, withStudioTransaction } from './studio-db';
 import { isGalleryEntryHidden } from '@/lib/gallery/adult-check';
+import { recordAdultHeldPush } from './adult-held';
 
 /** Soft cap on gallery rows returned through the blob `/api/storage` API. */
 export const MAX_SERVER_GALLERY_READ = 20_000;
@@ -56,6 +57,9 @@ export function upsertGalleryEntries(owner: string, data: unknown): void {
       );
     }
   });
+  // What may not leave the app (pending, withheld, unchecked, or made from such a take): the
+  // routes that send media out refuse it (adult-held.ts).
+  recordAdultHeldPush(owner, entries);
 }
 
 export function readGalleryEntries(owner: string): ComfyGalleryEntry[] {

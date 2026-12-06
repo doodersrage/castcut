@@ -1,8 +1,11 @@
 import { buildGallerySidecar } from './comfyui-gallery-export';
-import { galleryEntryDownloadUrls, type ComfyGalleryEntry } from './comfyui-gallery';
+import {
+  galleryEntriesThatMayLeave,
+  galleryEntryDownloadUrls,
+  type ComfyGalleryEntry,
+} from './comfyui-gallery';
 import { mapWithConcurrency } from '../queue/concurrency';
 import { buildZipBlob, type ZipFileEntry } from './zip-core';
-import { withoutHiddenGalleryEntries } from './adult-check';
 
 export type { ZipFileEntry } from './zip-core';
 export { buildZipBlob } from './zip-core';
@@ -14,8 +17,9 @@ export async function downloadGalleryZipBundle(
   entries: ComfyGalleryEntry[],
   options?: { filename?: string }
 ): Promise<{ entryCount: number; imageCount: number }> {
-  // Held or withheld by the adult-appearance gate: never exported.
-  entries = withoutHiddenGalleryEntries(entries);
+  // Held, withheld or unchecked by the adult-appearance gate, or made from such a take: never
+  // exported (adult-check.ts).
+  entries = galleryEntriesThatMayLeave(entries);
   // Per-entry sidecar.json is synchronous; only the /view image fetch is
   // async, so mapWithConcurrency parallelizes just that instead of
   // serializing every entry's fetch behind the last one (was a plain

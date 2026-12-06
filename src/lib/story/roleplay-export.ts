@@ -13,6 +13,7 @@ import {
   type RoleplayBio,
   type RoleplayStoryBeat,
 } from './roleplay';
+import { adultHeldIndexFromEntries, adultHeldLeftOutMessage } from '../gallery/adult-check';
 
 function triggerDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
@@ -94,6 +95,10 @@ function stillUrlForBeat(beat: RoleplayStoryBeat): string | null {
 }
 
 export async function downloadRoleplayUrl(url: string, filename: string): Promise<void> {
+  // A take the adult check hasn't passed is never downloaded (adult-check.ts).
+  if (adultHeldIndexFromEntries(loadComfyGallery()).held({ url })) {
+    throw new Error(adultHeldLeftOutMessage(1));
+  }
   const response = await fetch(url);
   if (!response.ok) {
     throw new Error(`Download failed (HTTP ${response.status})`);
@@ -109,14 +114,23 @@ export async function downloadRoleplayStoryBundle(input: {
   content?: string;
   personaLabel?: string;
   film?: { filename: string; data: Uint8Array } | null;
-}): Promise<{ files: number; stills: number; clips: number }> {
+}): Promise<{ files: number; stills: number; clips: number; adultHeldLeftOut: number }> {
+  // Stills and clips the adult check hasn't passed (or made from such a take) are left out, and
+  // the ZIP says so (adult-check.ts).
+  const held = adultHeldIndexFromEntries(loadComfyGallery());
+  let heldLeftOut = 0;
+  const isHeld = (url: string, promptId?: string) => {
+    if (!held.held({ url, promptId })) return false;
+    heldLeftOut += 1;
+    return true;
+  };
   const stillFilenames: Array<string | null> = [];
   const clipFilenames: Array<string | null> = [];
   const files: Array<{ filename: string; data: Uint8Array }> = [];
 
   for (const [index, beat] of input.story.entries()) {
     const url = stillUrlForBeat(beat);
-    if (!url) {
+    if (!url || isHeld(url, beat.promptId)) {
       stillFilenames.push(null);
     } else {
       try {
@@ -138,7 +152,7 @@ export async function downloadRoleplayStoryBundle(input: {
     }
 
     const clipUrl = clipUrlForBeat(beat);
-    if (!clipUrl) {
+    if (!clipUrl || isHeld(clipUrl, beat.clipPromptId)) {
       clipFilenames.push(null);
       continue;
     }
@@ -182,6 +196,12 @@ export async function downloadRoleplayStoryBundle(input: {
     filename: 'story.md',
     data: new TextEncoder().encode(markdown),
   });
+  if (heldLeftOut > 0) {
+    files.push({
+      filename: 'left-out.txt',
+      data: new TextEncoder().encode(`${adultHeldLeftOutMessage(heldLeftOut)}\n`),
+    });
+  }
 
   const blob = buildZipBlob(files);
   const who = slugRoleplayExportPart(input.bio?.name || 'story', 'story');
@@ -191,5 +211,6 @@ export async function downloadRoleplayStoryBundle(input: {
     files: files.length,
     stills: stillFilenames.filter(Boolean).length,
     clips: clipFilenames.filter(Boolean).length,
+    adultHeldLeftOut: heldLeftOut,
   };
 }

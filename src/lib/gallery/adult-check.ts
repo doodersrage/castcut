@@ -47,6 +47,11 @@ export type GalleryAdultCheck = {
    * it should be (anatomy-check.ts; the take is hidden while its redo renders).
    */
   cause?: 'age' | 'bare' | 'backdrop' | 'anatomy' | 'unchecked';
+  /**
+   * The mark was taken from the picture this one was made from (inheritedAdultCheck), not given
+   * by its own check: it follows that picture's later mark (propagateAdultCheck).
+   */
+  inherited?: boolean;
   at: number;
 };
 
@@ -84,33 +89,593 @@ export function galleryEntriesForSync(entries: readonly ComfyGalleryEntry[]): Co
           ...(entry.completedAt ? { completedAt: entry.completedAt } : {}),
           images: [],
           adultCheck: entry.adultCheck,
+          // Fingerprints of its files, never their names: the server refuses to send them out.
+          ...(adultMediaKeys(entry).length ? { adultMediaKeys: adultMediaKeys(entry) } : {}),
         }
       : entry
   );
 }
 
+/* ------------------------------------------------------------------------------------------ *
+ * What happens to a take after it has a mark (2026-12-06, the user): a withheld take can't leave
+ * the app — not in a Cast file, a Story export, a Cut or film, a package, a review share, an
+ * editor export, a ZIP, a backup or an upload to a cloud engine — and the mark and the withheld
+ * state are inherited by everything made from a take.
+ * ------------------------------------------------------------------------------------------ */
+
+/** What the walk up a take's sources needs of an entry. */
+export type AdultMarked = WithAdultCheck & {
+  id?: string;
+  promptId?: string;
+  parentGalleryEntryId?: string;
+  /** A film's cut: each shot is a source too (one held shot holds the film). */
+  cutRecipe?: { shots?: readonly { entryId?: string; url?: string; pipUrl?: string }[] } | null;
+};
+
+/** The entry a parent id names, if it is known. */
+export type AdultParentLookup = (id: string) => AdultMarked | null | undefined;
+
+const ADULT_STATE_RANK: Record<GalleryAdultCheckState, number> = {
+  passed: 0,
+  unchecked: 1,
+  pending: 2,
+  withheld: 3,
+};
+
+/** A long or looping chain of sources is cut short (a broken parent link must not hang). */
+const ADULT_ANCESTOR_DEPTH = 32;
+
+/** The entries by id, for the walk up a take's sources. */
+export function adultParentLookup(entries: readonly AdultMarked[]): AdultParentLookup {
+  const byId = new Map<string, AdultMarked>();
+  for (const entry of entries) if (entry.id) byId.set(entry.id, entry);
+  return id => byId.get(id);
+}
+
+/** One entry's own mark keeps it in the app: pending, withheld, or (stored before) unchecked. */
+function ownMarkKeepsIn(entry: AdultMarked): boolean {
+  return isGalleryEntryHidden(entry) || entry.adultCheck?.state === 'unchecked';
+}
+
+/** The ids of the takes an entry was made from: its parent, and a film's shots. */
+function sourceIdsOf(entry: AdultMarked): string[] {
+  const ids: string[] = [];
+  const parentId = entry.parentGalleryEntryId?.trim();
+  if (parentId) ids.push(parentId);
+  for (const shot of entry.cutRecipe?.shots ?? []) {
+    const id = shot?.entryId?.trim();
+    if (id) ids.push(id);
+  }
+  return ids;
+}
+
+/** Every mark on an entry and on the takes it was made from (each visited once). */
+function marksUpTheChain(entry: AdultMarked, parentOf?: AdultParentLookup): AdultMarked[] {
+  const found: AdultMarked[] = [];
+  const seen = new Set<string>();
+  const walk = (node: AdultMarked | null | undefined, depth: number) => {
+    if (!node || depth > ADULT_ANCESTOR_DEPTH) return;
+    found.push(node);
+    if (!parentOf) return;
+    for (const id of sourceIdsOf(node)) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      walk(parentOf(id), depth + 1);
+    }
+  };
+  if (entry.id) seen.add(entry.id);
+  walk(entry, 0);
+  return found;
+}
+
 /**
- * A job made from a hidden entry's picture (soft pass, refine, upscale, clip) is hidden too: a
- * withheld parent makes it withheld, a pending one pending (the gate checks it when it lands).
- * A fresh render that only names the entry as its lineage (a variation, text-to-video) is not.
+ * The one test every route that sends a take out of the app asks: may it leave? Not when its own
+ * mark — or the mark of any picture it was made from (its parent, that one's parent…, a film's
+ * shots) — is pending, withheld or a stored 'unchecked'. Without a lookup only its own counts.
+ */
+export function adultEntryMayLeave(
+  entry: AdultMarked | null | undefined,
+  parentOf?: AdultParentLookup
+): boolean {
+  if (!entry) return true;
+  return !marksUpTheChain(entry, parentOf).some(ownMarkKeepsIn);
+}
+
+/** The entries that may leave the app (adultEntryMayLeave, sources looked up among `all`). */
+export function adultEntriesThatMayLeave<T extends AdultMarked>(
+  entries: readonly T[],
+  all: readonly AdultMarked[] = entries
+): T[] {
+  const parentOf = adultParentLookup(all);
+  return entries.filter(entry => adultEntryMayLeave(entry, parentOf));
+}
+
+/** The strictest of two marks (withheld › pending › unchecked › passed); a tie keeps `own`. */
+export function strictestAdultCheck(
+  own: GalleryAdultCheck | null | undefined,
+  inherited: GalleryAdultCheck | null | undefined
+): GalleryAdultCheck | undefined {
+  if (!own) return inherited ?? undefined;
+  if (!inherited) return own;
+  return ADULT_STATE_RANK[inherited.state] > ADULT_STATE_RANK[own.state] ? inherited : own;
+}
+
+/** The strictest mark on a picture or any picture it was made from (undefined: none has one). */
+export function effectiveAdultCheck(
+  entry: AdultMarked | null | undefined,
+  parentOf?: AdultParentLookup
+): GalleryAdultCheck | undefined {
+  if (!entry) return undefined;
+  let mark: GalleryAdultCheck | undefined;
+  for (const node of marksUpTheChain(entry, parentOf)) {
+    mark = strictestAdultCheck(mark, node.adultCheck ?? undefined);
+  }
+  return mark;
+}
+
+/**
+ * The mark a take made from `parent` starts with — every kind (a clip, an extend, an upscale, a
+ * crop, an edit or fixed area, a copy, a variation, a text-to-video of it, a voice or restyle
+ * result): the source's own mark, or its sources' when stricter. A withheld source makes it
+ * withheld, a pending one pending (it follows the source's verdict), a stored 'unchecked' one
+ * unchecked, a passed one passed. A check of its own, when one runs, is combined with it by
+ * strictestAdultCheck — so new imagery is never less strict than the picture it came from.
+ * `derivedKind` is kept for callers; it no longer exempts anything.
  */
 export function inheritedAdultCheck(
-  parent: WithAdultCheck | null | undefined,
+  parent: AdultMarked | null | undefined,
   derivedKind?: ComfyGalleryEntry['derivedKind'],
-  now = Date.now()
+  now = Date.now(),
+  parentOf?: AdultParentLookup
 ): GalleryAdultCheck | undefined {
-  if (derivedKind === 'variation' || derivedKind === 't2v') return undefined;
-  const state = parent?.adultCheck?.state;
-  if (state === 'withheld')
-    return { state: 'withheld', reason: 'derived from a withheld still', at: now };
-  if (state === 'pending') {
+  void derivedKind;
+  const source = effectiveAdultCheck(parent, parentOf);
+  if (!source) return undefined;
+  if (source.state === 'withheld')
+    return { state: 'withheld', reason: 'derived from a withheld still', inherited: true, at: now };
+  if (source.state === 'pending') {
     return {
       state: 'pending',
-      strong: parent?.adultCheck?.strong,
-      ...(parent?.adultCheck?.covered ? { covered: true } : {}),
-      ...(parent?.adultCheck?.backdrop ? { backdrop: true } : {}),
+      strong: source.strong,
+      ...(source.covered ? { covered: true } : {}),
+      ...(source.backdrop ? { backdrop: true } : {}),
+      inherited: true,
       at: now,
     };
   }
-  return undefined;
+  if (source.state === 'unchecked')
+    return {
+      state: 'unchecked',
+      reason: 'derived from an unchecked still',
+      inherited: true,
+      at: now,
+    };
+  return { state: 'passed', reason: 'derived from a passed still', inherited: true, at: now };
+}
+
+/**
+ * The mark a new entry is stored with: its own (the gate's pending, a fix that passed) combined
+ * with what it inherits from `parentGalleryEntryId` among `all`. Undefined: no mark either way.
+ */
+export function adultCheckForNewEntry(
+  input: {
+    adultCheck?: GalleryAdultCheck | null;
+    parentGalleryEntryId?: string;
+    derivedKind?: ComfyGalleryEntry['derivedKind'];
+    cutRecipe?: AdultMarked['cutRecipe'];
+  },
+  all: readonly AdultMarked[],
+  now = Date.now()
+): GalleryAdultCheck | undefined {
+  const parentOf = adultParentLookup(all);
+  // Its sources: the parent, and a film's shots (the strictest of them).
+  const sources = { parentGalleryEntryId: input.parentGalleryEntryId, cutRecipe: input.cutRecipe };
+  const inherited =
+    input.parentGalleryEntryId?.trim() || input.cutRecipe?.shots?.length
+      ? inheritedAdultCheck(sources, input.derivedKind, now, parentOf)
+      : undefined;
+  return strictestAdultCheck(input.adultCheck ?? undefined, inherited);
+}
+
+/**
+ * A film or master cut made of many takes: the strictest mark among them (one withheld shot makes
+ * the film withheld). Undefined when none has a mark.
+ */
+export function adultCheckForCompilation(
+  sources: readonly (AdultMarked | null | undefined)[],
+  all: readonly AdultMarked[] = [],
+  now = Date.now()
+): GalleryAdultCheck | undefined {
+  const parentOf = adultParentLookup(all);
+  let mark: GalleryAdultCheck | undefined;
+  for (const source of sources) {
+    const inherited = inheritedAdultCheck(source, undefined, now, parentOf);
+    mark = strictestAdultCheck(mark, inherited);
+  }
+  return mark;
+}
+
+/**
+ * After a take's mark changes (`rootIds`), the takes made from it — and from those — follow: one
+ * whose mark was inherited takes the new inherited mark; one with a mark of its own keeps it
+ * unless the source's is stricter. Returns the same array when nothing changed.
+ */
+export function propagateAdultCheck<T extends AdultMarked>(
+  entries: readonly T[],
+  rootIds: readonly string[],
+  now = Date.now()
+): T[] {
+  const children = new Map<string, number[]>();
+  entries.forEach((entry, index) => {
+    const parentId = entry.parentGalleryEntryId?.trim();
+    if (!parentId) return;
+    const list = children.get(parentId) ?? [];
+    list.push(index);
+    children.set(parentId, list);
+  });
+  const next = [...entries];
+  let changed = false;
+  const queue = [...rootIds];
+  const seen = new Set<string>(rootIds);
+  while (queue.length > 0) {
+    const parentId = queue.shift()!;
+    const parent = next.find(entry => entry.id === parentId);
+    for (const index of children.get(parentId) ?? []) {
+      const entry = next[index]!;
+      if (entry.id && !seen.has(entry.id)) {
+        seen.add(entry.id);
+        queue.push(entry.id);
+      }
+      const inherited = inheritedAdultCheck(parent, undefined, now);
+      if (!inherited) continue;
+      const own = entry.adultCheck;
+      const mark = !own || own.inherited ? inherited : strictestAdultCheck(own, inherited)!;
+      if (own && own.state === mark.state && Boolean(own.inherited) === Boolean(mark.inherited))
+        continue;
+      next[index] = { ...entry, adultCheck: mark };
+      changed = true;
+    }
+  }
+  return changed ? next : (entries as T[]);
+}
+
+/* ---- fingerprints of a take's files, and the server's list of what may not leave ---- */
+
+/** FNV-1a, two seeds: a short stable fingerprint (not a secret — it only stands for a name). */
+function fingerprint(text: string): string {
+  let a = 0x811c9dc5;
+  let b = 0x9747b28c;
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    a = Math.imul(a ^ code, 0x01000193);
+    b = Math.imul(b ^ code, 0x5bd1e995);
+  }
+  return `${(a >>> 0).toString(16).padStart(8, '0')}${(b >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+/** The key for one engine output file (ComfyUI's view, a cloud engine's or the Diffusers view). */
+export function adultFileKey(file: {
+  filename?: string;
+  subfolder?: string;
+  type?: string;
+}): string | null {
+  const filename = file.filename?.trim();
+  if (!filename) return null;
+  return `f:${fingerprint(`${file.type?.trim() || 'output'}|${file.subfolder?.trim() ?? ''}|${filename}`)}`;
+}
+
+/** Keys of an entry's files (its outputs and the address of its source picture). */
+export function adultMediaKeys(entry: {
+  images?: readonly { filename?: string; subfolder?: string; type?: string }[];
+  adultMediaKeys?: readonly string[];
+}): string[] {
+  const keys = new Set<string>(
+    (entry.adultMediaKeys ?? []).filter(
+      key => typeof key === 'string' && /^f:[0-9a-f]{16}$/.test(key)
+    )
+  );
+  for (const image of entry.images ?? []) {
+    const key = adultFileKey(image);
+    if (key) keys.add(key);
+  }
+  return [...keys];
+}
+
+/** A reference to media a route is asked to send out: an address, a gallery entry or a job. */
+export type AdultMediaRef = {
+  url?: string | null;
+  entryId?: string | null;
+  promptId?: string | null;
+};
+
+/** The keys a reference may match: `e:` an entry id, `p:` a job id, `f:` a file. */
+export function adultRefKeys(ref: AdultMediaRef): string[] {
+  const keys: string[] = [];
+  const entryId = ref.entryId?.trim();
+  if (entryId) keys.push(`e:${entryId}`);
+  const promptId = ref.promptId?.trim();
+  if (promptId) keys.push(`p:${promptId}`);
+  const raw = ref.url?.trim();
+  if (raw && !raw.startsWith('data:')) {
+    try {
+      const url = new URL(raw, 'http://castcut.local');
+      const media = /^\/api\/gallery\/media\/([^/]+)\/?$/.exec(url.pathname);
+      if (media?.[1]) keys.push(`e:${decodeURIComponent(media[1])}`);
+      const file = adultFileKey({
+        filename: url.searchParams.get('filename') ?? undefined,
+        subfolder: url.searchParams.get('subfolder') ?? undefined,
+        type: url.searchParams.get('type') ?? undefined,
+      });
+      if (file) keys.push(file);
+    } catch {
+      // Not an address: nothing to match.
+    }
+  }
+  return keys;
+}
+
+/** The gallery entry an address shows (its durable copy, or one of its engine files), if any. */
+export function adultSourceEntryForUrl<
+  T extends AdultMarked & {
+    images?: readonly { filename?: string; subfolder?: string; type?: string }[];
+  },
+>(entries: readonly T[], url: string | null | undefined): T | undefined {
+  const keys = adultRefKeys({ url });
+  if (keys.length === 0) return undefined;
+  return entries.find(
+    entry =>
+      (entry.id && keys.includes(`e:${entry.id}`)) ||
+      adultMediaKeys(entry).some(key => keys.includes(key))
+  );
+}
+
+/** One take the server must not send out, by entry id. */
+export type AdultHeldRecord = {
+  /** The job id. */
+  p?: string;
+  /** Its files' keys. */
+  k: string[];
+  /** Its mark, or the stricter one of a picture it was made from. */
+  s: GalleryAdultCheckState;
+  t: number;
+  /**
+   * Made on the server from this entry's picture (a master cut — withAdultHeldDerived): it follows
+   * that entry, and goes when that entry may leave.
+   */
+  from?: string;
+};
+
+/** What may not leave, as the server keeps it (kv `adult-held`): keys only, nothing to show. */
+export type AdultHeldRegister = { v: 1; entries: Record<string, AdultHeldRecord> };
+
+export const ADULT_HELD_REGISTER_MAX = 50_000;
+
+export function emptyAdultHeldRegister(): AdultHeldRegister {
+  return { v: 1, entries: {} };
+}
+
+export function normalizeAdultHeldRegister(raw: unknown): AdultHeldRegister {
+  const register = emptyAdultHeldRegister();
+  const entries = (raw as { entries?: unknown } | null)?.entries;
+  if (!entries || typeof entries !== 'object') return register;
+  for (const [id, value] of Object.entries(entries as Record<string, unknown>)) {
+    const record = value as Partial<AdultHeldRecord> | null;
+    if (!id || !record || typeof record !== 'object') continue;
+    const s = record.s;
+    if (s !== 'pending' && s !== 'withheld' && s !== 'unchecked') continue;
+    register.entries[id] = {
+      ...(typeof record.p === 'string' && record.p ? { p: record.p } : {}),
+      ...(typeof record.from === 'string' && record.from ? { from: record.from } : {}),
+      k: Array.isArray(record.k)
+        ? record.k.filter((key): key is string => typeof key === 'string')
+        : [],
+      s,
+      t: typeof record.t === 'number' ? record.t : 0,
+    };
+  }
+  return register;
+}
+
+/**
+ * The register after a gallery push: each pushed entry that may not leave (its own mark or a
+ * source's) is recorded with its keys; each that may is taken off (a pending take that passed).
+ * Entries not in the push stay as they were. The oldest records go past the cap.
+ */
+export function nextAdultHeldRegister(
+  previous: AdultHeldRegister,
+  pushed: readonly (AdultMarked & {
+    images?: readonly { filename?: string; subfolder?: string; type?: string }[];
+    adultMediaKeys?: readonly string[];
+  })[],
+  now = Date.now()
+): AdultHeldRegister {
+  const entries: Record<string, AdultHeldRecord> = { ...previous.entries };
+  const pushedById = adultParentLookup(pushed);
+  const parentOf: AdultParentLookup = id => {
+    const fresh = pushedById(id);
+    if (fresh) return fresh;
+    const held = entries[id];
+    return held ? { id, adultCheck: { state: held.s, at: held.t } } : undefined;
+  };
+  // A film's shots named only by address (no entry id): matched against what is held already.
+  const heldBefore = adultHeldIndex({ v: 1, entries });
+  const heldShot = (entry: AdultMarked) => {
+    for (const shot of (entry.cutRecipe?.shots ?? []) as readonly AdultShotLike[]) {
+      const found = shot
+        ? (heldBefore.heldBy({ url: shot.url, entryId: shot.entryId }) ??
+          (shot.pipUrl ? heldBefore.heldBy({ url: shot.pipUrl }) : null))
+        : null;
+      if (found) return found;
+    }
+    return null;
+  };
+  for (const entry of pushed) {
+    if (!entry.id) continue;
+    const shotHeld = heldShot(entry);
+    if (shotHeld && adultEntryMayLeave(entry, parentOf)) {
+      entries[entry.id] = {
+        ...(entry.promptId ? { p: entry.promptId } : {}),
+        k: adultMediaKeys(entry),
+        s: shotHeld.state,
+        t: now,
+      };
+      continue;
+    }
+    if (adultEntryMayLeave(entry, parentOf)) {
+      delete entries[entry.id];
+      // What the server made from it follows (a master cut of a still that passed).
+      for (const [id, record] of Object.entries(entries)) {
+        if (record.from === entry.id) delete entries[id];
+      }
+      continue;
+    }
+    const state = effectiveAdultCheck(entry, parentOf)?.state ?? 'withheld';
+    entries[entry.id] = {
+      ...(entry.promptId ? { p: entry.promptId } : {}),
+      k: adultMediaKeys(entry),
+      s: state === 'passed' ? 'withheld' : state,
+      t: now,
+    };
+  }
+  const ids = Object.keys(entries);
+  if (ids.length > ADULT_HELD_REGISTER_MAX) {
+    ids
+      .sort((a, b) => entries[a]!.t - entries[b]!.t)
+      .slice(0, ids.length - ADULT_HELD_REGISTER_MAX)
+      .forEach(id => delete entries[id]);
+  }
+  return { v: 1, entries };
+}
+
+/** A built index of a register (or several): does a reference name a take that may not leave? */
+export type AdultHeldIndex = {
+  held(ref: AdultMediaRef): boolean;
+  /** The held entry a reference names (the strictest), or null. */
+  heldBy(ref: AdultMediaRef): { id: string; state: GalleryAdultCheckState } | null;
+  /** The strictest mark among the held takes a reference names; null when none. */
+  state(ref: AdultMediaRef): GalleryAdultCheckState | null;
+  size: number;
+};
+
+export function adultHeldIndex(...registers: readonly AdultHeldRegister[]): AdultHeldIndex {
+  const keys = new Map<string, { id: string; state: GalleryAdultCheckState }>();
+  const add = (key: string, id: string, state: GalleryAdultCheckState) => {
+    const was = keys.get(key);
+    if (!was || ADULT_STATE_RANK[state] > ADULT_STATE_RANK[was.state]) keys.set(key, { id, state });
+  };
+  for (const register of registers) {
+    for (const [id, record] of Object.entries(register.entries)) {
+      const owner = record.from ?? id;
+      add(`e:${id}`, owner, record.s);
+      if (record.p) add(`p:${record.p}`, owner, record.s);
+      for (const key of record.k) add(key, owner, record.s);
+    }
+  }
+  const heldBy = (ref: AdultMediaRef) => {
+    if (keys.size === 0) return null;
+    let found: { id: string; state: GalleryAdultCheckState } | null = null;
+    for (const key of adultRefKeys(ref)) {
+      const mark = keys.get(key);
+      if (mark && (!found || ADULT_STATE_RANK[mark.state] > ADULT_STATE_RANK[found.state]))
+        found = mark;
+    }
+    return found;
+  };
+  return {
+    size: keys.size,
+    held: ref => heldBy(ref) !== null,
+    heldBy,
+    state: ref => heldBy(ref)?.state ?? null,
+  };
+}
+
+/**
+ * The register with media the server made from a held take (a master cut): each output file is
+ * held as its source is, until the source may leave.
+ */
+export function withAdultHeldDerived(
+  register: AdultHeldRegister,
+  source: { id: string; state: GalleryAdultCheckState },
+  outputs: readonly { filename?: string; subfolder?: string; type?: string }[],
+  now = Date.now()
+): AdultHeldRegister {
+  const entries = { ...register.entries };
+  for (const output of outputs) {
+    const key = adultFileKey(output);
+    if (!key) continue;
+    entries[`derived:${key}`] = { k: [key], s: source.state, t: now, from: source.id };
+  }
+  return { v: 1, entries };
+}
+
+/** A shot as the film, Cut and package routes receive it. */
+export type AdultShotLike = {
+  url?: string | null;
+  entryId?: string | null;
+  promptId?: string | null;
+  title?: string | null;
+  /** A picture-in-picture or cutaway over it. */
+  pipUrl?: string | null;
+};
+
+/** Does any of a shot's media name a take that may not leave? */
+export function adultShotHeld(shot: AdultShotLike, index: AdultHeldIndex): boolean {
+  if (index.size === 0) return false;
+  const refs: AdultMediaRef[] = [
+    { url: shot.url, entryId: shot.entryId, promptId: shot.promptId },
+    ...(shot.pipUrl ? [{ url: shot.pipUrl }] : []),
+  ];
+  return refs.some(ref => index.held(ref));
+}
+
+/** The shots (with their place in the list) that may not leave. */
+export function adultHeldShots<T extends AdultShotLike>(
+  shots: readonly T[],
+  index: AdultHeldIndex
+): Array<{ shot: T; position: number }> {
+  const held: Array<{ shot: T; position: number }> = [];
+  shots.forEach((shot, position) => {
+    if (adultShotHeld(shot, index)) held.push({ shot, position });
+  });
+  return held;
+}
+
+/** The register for a page's own gallery (the same test the server runs, run in the page). */
+export function adultHeldIndexFromEntries(entries: readonly AdultMarked[]): AdultHeldIndex {
+  return adultHeldIndex(nextAdultHeldRegister(emptyAdultHeldRegister(), entries));
+}
+
+/* ---- what a route says when it leaves a take out or refuses ---- */
+
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
+
+/** "2 withheld pictures left out" — the note a route that skips held takes sends back. */
+export function adultHeldLeftOutMessage(count: number, noun = 'picture'): string {
+  return `${plural(count, `withheld ${noun}`)} left out — the adult check hasn't passed ${count === 1 ? 'it' : 'them'}.`;
+}
+
+/**
+ * The refusal of a film, cut, package or share that holds a take the adult check hasn't passed:
+ * which shots, and what to do.
+ */
+export function adultHeldBlockedMessage(titles: readonly string[], what = 'film'): string {
+  const named = titles.slice(0, 6).map(title => title.trim() || 'a shot');
+  const more = titles.length > named.length ? ` and ${titles.length - named.length} more` : '';
+  return (
+    `This ${what} can't leave the app: ${plural(titles.length, 'shot')} ` +
+    `(${named.join(', ')}${more}) ${titles.length === 1 ? 'is' : 'are'} withheld or not passed by the adult check. ` +
+    'Take them out of the cut and try again.'
+  );
+}
+
+/** A cloud engine upload of a take that may not leave. */
+export function adultHeldUploadMessage(): string {
+  return "This picture can't go to a cloud engine: the adult check hasn't passed it, or the picture it was made from.";
+}
+
+/** The titles of a film's held shots ("Shot 3" when it has none), for adultHeldBlockedMessage. */
+export function adultHeldShotTitles(
+  held: readonly { shot: AdultShotLike; position: number }[]
+): string[] {
+  return held.map(({ shot, position }) => shot.title?.trim() || `Shot ${position + 1}`);
 }

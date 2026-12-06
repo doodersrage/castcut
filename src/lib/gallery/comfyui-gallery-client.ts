@@ -25,7 +25,7 @@ import {
   setJobCompletionEmailActiveCounter,
 } from '../server/job-completion-email';
 import { autoTagGalleryEntry } from './auto-vision-tags';
-import { inheritedAdultCheck, isGalleryEntryHidden } from './adult-check';
+import { adultEntryMayLeave, adultParentLookup, isGalleryEntryHidden } from './adult-check';
 import { backfillHistoryGalleryLink } from '../prompt/lineage';
 import { mapWithConcurrency } from '../queue/concurrency';
 import {
@@ -266,14 +266,9 @@ export function registerComfyGalleryJob(input: RegisterComfyGalleryJobInput): Co
       });
     });
   }
-  // Held by the adult-appearance gate: asked for, or derived from a held / withheld still.
-  const parentId = input.parentGalleryEntryId?.trim();
-  const adultCheck =
-    input.adultCheck ??
-    inheritedAdultCheck(
-      parentId ? loadComfyGallery().find(galleryEntry => galleryEntry.id === parentId) : undefined,
-      input.derivedKind
-    );
+  // Held by the adult-appearance gate when asked for; what it inherits from the take it was made
+  // from (parentGalleryEntryId) is added by addComfyGalleryEntry (adultCheckForNewEntry).
+  const adultCheck = input.adultCheck;
   const entry = addComfyGalleryEntry({
     promptId: input.promptId,
     prompt: input.prompt,
@@ -792,10 +787,13 @@ function applyComfyJobStatus(
   }
   if (entry?.status === 'completed') {
     backfillHistoryGalleryLink(entry);
+    // A take that may not leave the app (adult-check.ts) is counted, never quoted, in an email
+    // or a webhook.
+    const mayLeave = adultEntryMayLeave(entry, adultParentLookup(loadComfyGallery()));
     noteJobCompletionEmail({
       promptId,
       status: 'completed',
-      prompt: entry.prompt,
+      prompt: mayLeave ? entry.prompt : '',
     });
     const shouldParkComfy =
       !isCloudEngine(entry.engineId) &&
@@ -817,7 +815,7 @@ function applyComfyJobStatus(
     // engine cleans up its own output history. See gallery-media-client.ts.
     if (!held) void persistCompletedGalleryMedia(entry);
     noteScheduledBatchJobComplete(entry.tool);
-    if (!held)
+    if (!held && mayLeave)
       void dispatchWebhook({
         event: 'comfyui.job.completed',
         promptId,

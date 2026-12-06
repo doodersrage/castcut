@@ -14,6 +14,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { resolvePromptDataDir } from '../prompt/data-paths';
 import { type ComfyFileRef } from './media-backup-refs';
+import type { AdultHeldIndex } from '../gallery/adult-check';
 import {
   hasComfyInputCopy,
   keepComfyInputCopy,
@@ -81,7 +82,14 @@ export type MediaBackupCounts = {
   identityFiles: number;
   comfyFiles: number;
   comfyMissing: number;
+  /** Files left out: takes the adult check hasn't passed (adult-check.ts). */
+  adultHeldLeftOut?: number;
 };
+
+/** A ComfyUI file as the held list's address test reads it. */
+export function comfyRefViewUrl(ref: ComfyFileRef): string {
+  return `/view?${new URLSearchParams({ filename: ref.filename, subfolder: ref.subfolder, type: ref.type }).toString()}`;
+}
 
 /** The whole Pictures backup as one tar stream. */
 export async function* mediaBackupTar(input: {
@@ -93,7 +101,13 @@ export async function* mediaBackupTar(input: {
   /** A Cast bundle's data file, written first. */
   castData?: string;
   fetchImpl?: FetchLike;
+  /** What may not leave (default: the owner's held list); such files are left out. */
+  heldIndex?: AdultHeldIndex;
 }): AsyncGenerator<Uint8Array> {
+  const heldIndex =
+    input.heldIndex ??
+    (await import('../gallery/adult-held-server')).adultHeldIndexFor(input.owner);
+  let heldLeftOut = 0;
   const bundle = Array.isArray(input.galleryEntryIds);
   const onlyEntries = bundle ? new Set(input.galleryEntryIds) : null;
   if (input.castData) {
@@ -119,9 +133,14 @@ export async function* mediaBackupTar(input: {
   for (const section of sections) {
     const root = path.join(/* turbopackIgnore: true */ dataRoot(), section.prefix, input.owner);
     for (const rel of walkFiles(root)) {
-      if (onlyEntries && section.prefix === 'gallery-media') {
+      if (section.prefix === 'gallery-media') {
         const entryId = rel.split('/')[0] ?? '';
-        if (!onlyEntries.has(entryId)) continue;
+        if (onlyEntries && !onlyEntries.has(entryId)) continue;
+        // A kept copy of a take the adult check hasn't passed never leaves (adult-check.ts).
+        if (heldIndex.held({ entryId })) {
+          heldLeftOut += 1;
+          continue;
+        }
       }
       const filePath = path.join(root, rel);
       let stat: fs.Stats;
@@ -140,6 +159,10 @@ export async function* mediaBackupTar(input: {
   const base = input.comfyUrl.replace(/\/+$/, '');
   const missing: string[] = [];
   for (const ref of input.comfyFiles) {
+    if (heldIndex.held({ url: comfyRefViewUrl(ref) })) {
+      heldLeftOut += 1;
+      continue;
+    }
     const params = new URLSearchParams({
       filename: ref.filename,
       subfolder: ref.subfolder,
@@ -175,7 +198,7 @@ export async function* mediaBackupTar(input: {
         kind: bundle ? 'cast-bundle' : 'media-backup',
         version: 1,
         exportedAt: new Date().toISOString(),
-        counts,
+        counts: heldLeftOut ? { ...counts, adultHeldLeftOut: heldLeftOut } : counts,
         // ComfyUI files the data names that the exporting install no longer had.
         missing: missing.slice(0, 200),
       },

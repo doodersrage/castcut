@@ -1,0 +1,147 @@
+/**
+ * The server's side of "a withheld take can't leave the app" (adult-check.ts): every route that
+ * sends media out — a film or Cut render, an editor package, a review link, a ZIP, a backup, a
+ * cloud engine upload — asks here first, against the list the gallery pushes keep
+ * (sqlite/adult-held.ts). A film or package with such a shot is refused, naming the shots; a ZIP
+ * or a backup leaves the take out and says how many.
+ */
+
+import { apiError } from '@/lib/api/response';
+import { adultHeldIndexForUser } from '@/lib/sqlite/adult-held';
+import { readGalleryEntries } from '@/lib/sqlite/gallery';
+import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
+import {
+  adultEntryMayLeave,
+  adultHeldBlockedMessage,
+  adultHeldShotTitles,
+  adultHeldShots,
+  type AdultShotLike,
+  adultHeldUploadMessage,
+  adultParentLookup,
+  type AdultHeldIndex,
+  type AdultMediaRef,
+} from './adult-check';
+
+export { adultHeldShots, adultShotHeld, type AdultShotLike } from './adult-check';
+
+/** The index for a request's user; never throws (no store: nothing is known to be held). */
+export function adultHeldIndexFor(userId: string | null | undefined): AdultHeldIndex {
+  try {
+    return adultHeldIndexForUser(userId);
+  } catch {
+    return { size: 0, held: () => false, heldBy: () => null, state: () => null };
+  }
+}
+
+/**
+ * A 409 naming the shots when a film, cut, package or share holds one that may not leave; null
+ * when it may go. `extra` media (a music bed, a logo) are checked too.
+ */
+export function refuseAdultHeldShots(
+  index: AdultHeldIndex,
+  shots: readonly AdultShotLike[],
+  what = 'film',
+  extra: readonly AdultMediaRef[] = []
+): Response | null {
+  const held = adultHeldShots(shots, index);
+  const extraHeld = extra.filter(ref => index.size > 0 && index.held(ref)).length;
+  if (held.length === 0 && extraHeld === 0) return null;
+  const titles = [
+    ...adultHeldShotTitles(held),
+    ...Array.from({ length: extraHeld }, () => 'its sound or overlay'),
+  ];
+  return apiError(adultHeldBlockedMessage(titles, what), 409, {
+    adultHeld: held.map(({ position }) => position),
+  });
+}
+
+/**
+ * A kept film (a Gallery entry) about to be shared: refused when the film is held, or when the
+ * cut it keeps (its recipe on the server's copy) has a shot that is. Null when it may go.
+ */
+export function adultHeldFilmRefusal(
+  userId: string | null | undefined,
+  entryId: string,
+  what = 'film',
+  deps: {
+    index?: AdultHeldIndex;
+    readEntries?: (owner: string) => readonly ComfyGalleryEntry[];
+  } = {}
+): Response | null {
+  const index = deps.index ?? adultHeldIndexFor(userId);
+  if (index.size === 0) return null;
+  if (index.held({ entryId })) {
+    return apiError(
+      `This ${what} can't be made: the film is withheld or holds a shot the adult check hasn't passed.`,
+      409
+    );
+  }
+  let shots: readonly AdultShotLike[] = [];
+  try {
+    const read = deps.readEntries ?? readGalleryEntries;
+    const owner = userId?.trim() && userId !== '_global' ? userId.trim() : '';
+    const film =
+      read(owner).find(entry => entry.id === entryId) ??
+      (owner ? read('').find(entry => entry.id === entryId) : undefined);
+    shots = film?.cutRecipe?.shots ?? [];
+  } catch {
+    shots = [];
+  }
+  return refuseAdultHeldShots(index, shots, what);
+}
+
+/**
+ * A gallery as a backup or export may carry it: without the takes that may not leave — by their
+ * own mark, a source's, or the held list. Anything that isn't a list is passed through.
+ */
+export function adultBackupGallery(gallery: unknown, index: AdultHeldIndex): unknown {
+  if (!Array.isArray(gallery)) return gallery;
+  const entries = gallery.filter((entry): entry is ComfyGalleryEntry =>
+    Boolean(entry && typeof entry === 'object')
+  );
+  const parentOf = adultParentLookup(entries);
+  return entries.filter(
+    entry =>
+      adultEntryMayLeave(entry, parentOf) &&
+      !index.held({ entryId: entry.id, promptId: entry.promptId })
+  );
+}
+
+/** The user a request is from (null: sign-in off). */
+async function requestUserId(request: Request): Promise<string | null> {
+  const [{ isAuthEnabled }, { resolveRequestUser }] = await Promise.all([
+    import('@/lib/auth/store'),
+    import('@/lib/auth/access'),
+  ]);
+  if (!isAuthEnabled()) return null;
+  return resolveRequestUser(request)?.id ?? null;
+}
+
+/**
+ * A picture uploaded for a cloud engine: refused (409) when the gallery address it was read
+ * from, or the ComfyUI file it names, is a take that may not leave. Null when it may go.
+ */
+export async function refuseAdultHeldCloudUpload(
+  request: Request,
+  incoming: {
+    sourceUrl?: string;
+    originalRef?: { filename: string; subfolder?: string; type?: string };
+  },
+  deps: { index?: AdultHeldIndex } = {}
+): Promise<Response | null> {
+  const refs: AdultMediaRef[] = [];
+  if (incoming.sourceUrl) refs.push({ url: incoming.sourceUrl });
+  if (incoming.originalRef?.filename) {
+    refs.push({
+      url: `/view?${new URLSearchParams({
+        filename: incoming.originalRef.filename,
+        subfolder: incoming.originalRef.subfolder ?? '',
+        type: incoming.originalRef.type ?? '',
+      }).toString()}`,
+    });
+  }
+  if (refs.length === 0) return null;
+  const index = deps.index ?? adultHeldIndexFor(await requestUserId(request));
+  if (!refs.some(ref => index.held(ref))) return null;
+  return apiError(adultHeldUploadMessage(), 409);
+}
