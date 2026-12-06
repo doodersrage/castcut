@@ -1554,6 +1554,7 @@ test('Write an episode: an outline, scenes written one by one, kept as a script'
   const bibles: string[] = [];
   const reads: string[] = [];
   let sceneCalls = 0;
+  let outlineCalls = 0;
   await routeScriptEpisode(page, async route => {
     const sent = route.request().postDataJSON() as { step: string; index?: number; before?: string; outline?: { scenes: { heading: string }[] } };
     // The story bible (Script brief item 1): drafted after the outline.
@@ -1577,6 +1578,7 @@ test('Write an episode: an outline, scenes written one by one, kept as a script'
     if (sent.step === 'scene') bibles.push((sent as { bible?: string }).bible ?? '');
     steps.push(sent.index === undefined ? sent.step : `${sent.step}:${sent.index}`);
     if (sent.step === 'outline') {
+      outlineCalls += 1;
       await route.fulfill({
         json: {
           outline: {
@@ -1588,6 +1590,8 @@ test('Write an episode: an outline, scenes written one by one, kept as a script'
               { heading: 'INT. CAFE - NIGHT', summary: 'She opens the café again.', who: [] },
             ],
           },
+          // The first came back longer than asked: said, with Write it again.
+          ...(outlineCalls === 1 ? { overrun: { asked: 2, wrote: 3, kept: 3 } } : {}),
         },
       });
       return;
@@ -1612,6 +1616,9 @@ test('Write an episode: an outline, scenes written one by one, kept as a script'
   await sheet.getByTestId('episode-minutes').fill('5');
   await sheet.getByTestId('episode-write-outline').click();
   await expect(sheet.getByTestId('episode-outline')).toContainText('The Letter');
+  await expect(sheet.getByTestId('episode-outline-overrun')).toContainText('wrote 3 scenes, not the 2 asked');
+  await sheet.getByTestId('episode-outline-again').click();
+  await expect(sheet.getByTestId('episode-outline-overrun')).toHaveCount(0);
   await expect(sheet.locator('[data-testid^="episode-scene-"]')).toHaveCount(3);
   // Its story bible, drafted from the outline, to read and edit before the scenes are written.
   const bibleBox = sheet.getByTestId('episode-bible');
@@ -1630,7 +1637,7 @@ test('Write an episode: an outline, scenes written one by one, kept as a script'
   await sheet.getByTestId('episode-write-scenes').click();
   await expect(sheet.getByTestId('episode-use')).toContainText('Put it in the script box');
   // Each scene after the first is told how the one before ended.
-  expect(steps).toEqual(['outline', 'scene:0', 'scene:1', 'scene:1', 'scene:1', 'scene:2']);
+  expect(steps).toEqual(['outline', 'outline', 'scene:0', 'scene:1', 'scene:1', 'scene:1', 'scene:2']);
   // Every scene reads the bible (as edited), and what the scenes before made true is in it.
   expect(bibles.every(text => text.includes('Never says sorry.'))).toBe(true);
   expect(bibles.at(-1)).toContain('She read the letter');

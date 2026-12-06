@@ -18,6 +18,9 @@ import {
   episodeSceneTail,
   normalizeEpisodeHeading,
   parseEpisodeOutline,
+  episodeOutlineReplyCount,
+  episodeOutlineOverrun,
+  episodeOutlineOverrunNote,
   parseEpisodeScene,
   dayShortMoodAvailable,
   dayShortSeed,
@@ -52,6 +55,35 @@ describe('writing an episode (Part 19 G3)', () => {
     });
     assert.match(messages[1]!.content, /Mara \(a woman\), Lena/);
     assert.match(messages[1]!.content, /exactly 40 scenes/);
+  });
+
+  it('says when an outline comes back longer than asked, and when its ending was left out', () => {
+    const reply = (n: number) =>
+      JSON.stringify({
+        title: 'T',
+        logline: 'x',
+        scenes: Array.from({ length: n }, (_, i) => ({
+          heading: `INT. ROOM ${i + 1} - DAY`,
+          summary: `Scene ${i + 1}.`,
+          who: [],
+        })),
+      });
+    // Asked 12, wrote 15: all 15 kept, and said.
+    const fifteen = parseEpisodeOutline(reply(15))!;
+    assert.equal(episodeOutlineReplyCount(reply(15)), 15);
+    const over = episodeOutlineOverrun(12, 15, fifteen.scenes.length)!;
+    assert.deepEqual(over, { asked: 12, wrote: 15, kept: 15 });
+    assert.match(episodeOutlineOverrunNote(over), /wrote 15 scenes, not the 12 asked/);
+    assert.doesNotMatch(episodeOutlineOverrunNote(over), /ending/);
+    // Asked 40, wrote 52: the first 40 kept, and the ending's loss said.
+    const capped = parseEpisodeOutline(reply(52))!;
+    assert.equal(capped.scenes.length, 40);
+    const lost = episodeOutlineOverrun(40, episodeOutlineReplyCount(reply(52)), 40)!;
+    assert.match(episodeOutlineOverrunNote(lost), /last 12 — and its ending — were left out/);
+    // As asked (or fewer): nothing to say.
+    assert.equal(episodeOutlineOverrun(40, 40, 40), null);
+    assert.equal(episodeOutlineOverrun(12, 10, 10), null);
+    assert.equal(episodeOutlineReplyCount('no json'), 0);
   });
 
   it('reads an outline, its headings made screenplay headings', () => {
