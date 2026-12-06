@@ -80,6 +80,10 @@ export function useRoleplaySceneFlow({
   const [scenes, setScenes] = scenesState ?? ownScenes;
   const [scenesLoading, setScenesLoading] = useState(false);
   const [playingId, setPlayingId] = useState<string | null>(null);
+  /** Built-in cards in this hand where the LLM's should be (no silent fallbacks): said with it. */
+  const [rollNote, setRollNote] = useState<{ ids: string; text: string } | null>(null);
+  const handIds = scenes.map(scene => scene.id).join('|');
+  const scenesNote = rollNote && rollNote.ids === handIds ? rollNote.text : null;
 
   const rememberRejectedScenes = useCallback(
     (offered: RoleplayScene[], chosen?: RoleplayScene | null) => {
@@ -120,7 +124,19 @@ export function useRoleplaySceneFlow({
       if (sessionRef && sessionRef.current !== rolledFor) {
         return;
       }
-      setScenes(Array.isArray(data.scenes) ? data.scenes : []);
+      const hand = Array.isArray(data.scenes) ? data.scenes : [];
+      setScenes(hand);
+      const fell = data.fallback;
+      setRollNote(
+        fell && fell.cards > 0
+          ? {
+              ids: hand.map(scene => scene.id).join('|'),
+              text: `Built-in cards: ${
+                fell.cards === fell.of ? `all ${fell.of}` : `${fell.cards} of ${fell.of}`
+              }, not the LLM’s — ${fell.reason}.`,
+            }
+          : null
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not roll scenes.');
     } finally {
@@ -221,6 +237,7 @@ export function useRoleplaySceneFlow({
     scenes,
     setScenes,
     scenesLoading,
+    scenesNote,
     playingId,
     rollScenes,
     playScene,

@@ -160,12 +160,12 @@ export default function SceneScripts(props: SceneScriptsProps) {
           places={locations.map(location => location.name)}
           llmBody={llmBody}
           onClose={() => setWritingEpisode(false)}
-          onDone={(fountain, pilot, kept) => {
+          onDone={(fountain, pilot, kept, fallbacks) => {
             setWritingEpisode(false);
             setOpenId(null);
             setError(null);
             setDraftSeries(kept ?? null);
-            if (pilot) void runAutopilot(fountain, pilot, kept);
+            if (pilot) void runAutopilot(fountain, pilot, kept, fallbacks);
             else {
               setDraft(fountain);
               writtenRef.current = {

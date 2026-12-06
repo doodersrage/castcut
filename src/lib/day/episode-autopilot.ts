@@ -71,7 +71,12 @@ export function partsToConfirm(
  * The prepared run as the autopilot starts it: an episode run (keep the best take, the redos,
  * the animation), its limits fitted to the script — a take per Scene and its redos, a day.
  */
-export function autopilotRun(run: SceneRun, pilot: EpisodeAutopilot): SceneRun {
+export function autopilotRun(
+  run: SceneRun,
+  pilot: EpisodeAutopilot,
+  /** Where the LLM gave up planning it (fallbackLines): kept with the run and in its log. */
+  planNotes: readonly string[] = []
+): SceneRun {
   const included = run.items.filter(item => item.include).length;
   const auto: EpisodeRunAuto = {
     keep: true,
@@ -89,6 +94,8 @@ export function autopilotRun(run: SceneRun, pilot: EpisodeAutopilot): SceneRun {
     // Unattended: a reload (a restart, a crash) goes on by itself.
     resumeOnReload: true,
     ...(pilot.onServer ? { onServer: true } : {}),
+    // Pinned at the top of What it did (SceneRunControls), past the log's own limit.
+    ...(planNotes.length ? { planNotes: [...planNotes] } : {}),
   };
 }
 

@@ -141,10 +141,29 @@ export default function SceneRunControls({
           Every take is in ComfyUI’s queue — this page can close. Each lands on its own shot.
         </p>
       ) : null}
+      {run.planNotes?.length ? (
+        // Where the LLM gave up planning it (no silent fallbacks): said, not only logged.
+        <ul className="space-y-0.5" data-testid="scene-run-plan-notes">
+          {run.planNotes.map(note => (
+            <li key={note} className="type-caption ui-status-warning">
+              {note}
+            </li>
+          ))}
+        </ul>
+      ) : null}
       <details data-testid="scene-run-log">
         <summary className="type-caption cursor-pointer text-[var(--text-muted)]">
-          What it did ({run.log.length})
+          What it did ({run.log.length + (run.planNotes?.length ?? 0)})
         </summary>
+        {run.planNotes?.length ? (
+          <ul className="mt-1 space-y-0.5" data-testid="scene-run-log-plan">
+            {run.planNotes.map(note => (
+              <li key={note} className="type-caption" data-event="fallback">
+                <span className="font-medium">planned</span> · {note}
+              </li>
+            ))}
+          </ul>
+        ) : null}
         <ol className="mt-1 max-h-48 space-y-0.5 overflow-auto">
           {[...run.log].reverse().map((entry, index) => (
             <li key={`${entry.at}-${index}`} className="type-caption" data-event={entry.event}>

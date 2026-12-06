@@ -1793,6 +1793,10 @@ test('Make the episode: the autopilot keeps, plans, prepares and starts the run'
   await expect(sheet.locator('[data-testid^="episode-scene-"]')).toHaveCount(2);
   await sheet.getByTestId('episode-write-scenes').click();
   await expect(sheet.getByTestId('episode-use')).toContainText('Put it in the script box');
+  // No silent fallbacks: the stand-in's story notes were empty, and the sheet says so.
+  await expect(sheet.getByTestId('episode-fallbacks')).toContainText(
+    'Story notes: 2 of 2 scenes not added to the story bible, not the LLM — it gave an empty reply (2).'
+  );
   await sheet.getByTestId('episode-autopilot-on').check();
   await sheet.getByTestId('episode-autopilot-redo').selectOption('2');
   await expect(sheet.getByTestId('episode-use')).toHaveText('Make the episode');
@@ -1805,6 +1809,14 @@ test('Make the episode: the autopilot keeps, plans, prepares and starts the run'
   );
   await expect(page.getByTestId('script-autopilot')).toContainText(
     /The run has started: \d+ shots, one at a time\. You can close this page now/,
+    { timeout: 60_000 }
+  );
+  // No silent fallbacks: the rules planned both scenes, said here and kept with the run.
+  await expect(page.getByTestId('script-autopilot')).toContainText(
+    'Shot plans: 2 of 2 scenes planned by the rules, not the LLM'
+  );
+  await expect(page.getByTestId('scene-run-plan-notes')).toContainText(
+    'Shot plans: 2 of 2 scenes planned by the rules, not the LLM',
     { timeout: 60_000 }
   );
 
@@ -1907,6 +1919,14 @@ test('the autopilot ticked before writing: the server hands on when written, the
   await expect(sheet).toHaveCount(0, { timeout: 60_000 });
   await expect(page.getByTestId('script-autopilot')).toContainText(
     /The run has started: \d+ shots, one at a time\. You can close this page now/,
+    { timeout: 60_000 }
+  );
+  // No silent fallbacks: the rules planned both scenes, said here and kept with the run.
+  await expect(page.getByTestId('script-autopilot')).toContainText(
+    'Shot plans: 2 of 2 scenes planned by the rules, not the LLM'
+  );
+  await expect(page.getByTestId('scene-run-plan-notes')).toContainText(
+    'Shot plans: 2 of 2 scenes planned by the rules, not the LLM',
     { timeout: 60_000 }
   );
 

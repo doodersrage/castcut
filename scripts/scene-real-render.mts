@@ -3878,16 +3878,29 @@ const phases: Record<string, Phase> = {
         const before = await page.locator(`[data-testid^="script-shot-${sceneId}~"]`).count();
         if (before) return;
         const llm = page.getByTestId(`script-shots-draft-llm-${sceneId}`);
-        if (await llm.isVisible().catch(() => false)) {
+        // Wait for the button: the scene was just opened, and an instant isVisible() missed it
+        // for 37 of 40 scenes (2026-11-20) — the LLM was never asked, and the rules drafted them.
+        const asked = await llm
+          .waitFor({ state: 'visible', timeout: 15_000 })
+          .then(() => true)
+          .catch(() => false);
+        let why = asked ? '' : 'no Draft with the LLM button (is the LLM on?)';
+        if (asked) {
           await llm.click();
-          await page
-            .locator(`[data-testid^="script-shot-${sceneId}~"]`)
-            .first()
-            .waitFor({ timeout: 180_000 })
-            .catch(() => undefined);
+          const error = page.getByTestId(`script-shots-draft-error-${sceneId}`);
+          await Promise.race([
+            page
+              .locator(`[data-testid^="script-shot-${sceneId}~"]`)
+              .first()
+              .waitFor({ timeout: 180_000 }),
+            error.waitFor({ timeout: 180_000 }),
+          ]).catch(() => undefined);
+          if (await error.isVisible().catch(() => false)) why = (await error.innerText()).trim();
+          else if (!(await page.locator(`[data-testid^="script-shot-${sceneId}~"]`).count()))
+            why = 'timed out after 180 s';
         }
         if (!(await page.locator(`[data-testid^="script-shot-${sceneId}~"]`).count())) {
-          log(sceneId, 'LLM draft gave nothing — the rules draft it');
+          log(sceneId, `LLM draft gave nothing (${why}) — the rules draft it`);
           await page.getByTestId(`script-shots-draft-${sceneId}`).click();
           await page.locator(`[data-testid^="script-shot-${sceneId}~"]`).first().waitFor();
         }

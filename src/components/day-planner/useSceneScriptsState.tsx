@@ -35,6 +35,16 @@ import {
   type EpisodeAutopilot,
 } from '@/lib/day/episode-autopilot';
 import {
+  countFallback,
+  fallbackLines,
+  LLM_FALLBACK_REASON_TEXT,
+  llmFailureReason,
+  newFallbackTally,
+  tallyFromOutcomes,
+  type LlmFallbackReason,
+  type LlmFallbackTally,
+} from '@/lib/llm/fallback-tally';
+import {
   carryOnAutopilotOnServer,
   fetchAutopilotJob,
   markAutopilotStartedOnServer,
@@ -614,8 +624,16 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
    */
   const makeCast = async (
     speakers: string[],
-    /** The script to cast for (the autopilot's, just kept): the open one when not said. */
-    on?: { script: SavedScript; parsed: ParsedScript; cache: ScriptsCache }
+    /**
+     * The script to cast for (the autopilot's, just kept): the open one when not said; and each
+     * part's outcome counted (null: cast; else why not).
+     */
+    on?: {
+      script: SavedScript;
+      parsed: ParsedScript;
+      cache: ScriptsCache;
+      count?: (reason: LlmFallbackReason | null) => void;
+    }
   ): Promise<ScriptsCache> => {
     const script = on?.script ?? open;
     const parsed = on?.parsed ?? openParsed;
@@ -623,6 +641,7 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
     if (!script || !parsed || !llmBody) return current;
     const made: string[] = [];
     const missed: string[] = [];
+    const missedWhy: string[] = [];
     const noPlate: string[] = [];
     for (const speaker of speakers) {
       const name = partDisplayName(speaker);
@@ -642,8 +661,11 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
         });
         const data = (await response.json().catch(() => ({}))) as {
           draft?: CharacterAppearanceFormDraft;
+          error?: string;
         };
-        if (!response.ok || !data.draft) throw new Error('not cast');
+        if (!response.ok || !data.draft) {
+          throw new Error(data.error ?? 'The LLM did not write a usable part.');
+        }
         const record = createBlankCharacter(name, data.draft);
         upsertCharacter(record);
         const patch = setScriptCastPatch(current, script.id, speaker, record.id);
@@ -675,8 +697,12 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
           }
         }
         made.push(name);
-      } catch {
+        on?.count?.(null);
+      } catch (error) {
+        const reason = llmFailureReason(error);
         missed.push(name);
+        missedWhy.push(LLM_FALLBACK_REASON_TEXT[reason]);
+        on?.count?.(reason);
       }
     }
     setCasting(null);
@@ -686,7 +712,11 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
         noPlate.length
           ? `No plate yet for ${noPlate.join(', ')} — make it on their Cast page (Looks).`
           : '',
-        missed.length ? `Not cast (try again): ${missed.join(', ')}.` : '',
+        missed.length
+          ? `Not cast (try again): ${missed
+              .map((name, index) => `${name} (${missedWhy[index]})`)
+              .join(', ')}.`
+          : '',
       ]
         .filter(Boolean)
         .join(' ')
@@ -831,9 +861,14 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
     script: SavedScript,
     start: ScriptsCache,
     pilot: EpisodeAutopilot,
-    redraft?: readonly ScriptScene[]
-  ): Promise<SceneRun> => {
+    redraft?: readonly ScriptScene[],
+    /** The server's steps: where its LLM gave up (the job's fallbacks, its rules-planned scenes). */
+    fromServer?: Pick<AutopilotJob, 'fallbacks' | 'ruledScenes'>
+  ): Promise<{ started: SceneRun; notes: string[] }> => {
     let current = start;
+    // No silent fallbacks: every scene the rules plan, every part not cast — counted, and why.
+    const ruled: Record<string, LlmFallbackReason> = { ...fromServer?.ruledScenes };
+    let cast = newFallbackTally('Making Cast', 'not cast (make them by hand)', 'part');
     const apply = (patch: ScriptsCache | null) => {
       if (!patch) return;
       current = { ...current, ...patch };
@@ -858,32 +893,65 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
       );
       current = await makeCast(
         recurring.map(part => part.speaker),
-        { script: now(), parsed, cache: current }
+        {
+          script: now(),
+          parsed,
+          cache: current,
+          count: reason => {
+            cast = countFallback(cast, reason);
+          },
+        }
       );
     }
     const toDraft = redraft ?? parsed.scenes;
     for (const [index, scene] of toDraft.entries()) {
       setAutopilotNote(`Planning the shots: scene ${index + 1} of ${toDraft.length}…`);
       let shots: PlannedShot[] = [];
-      if (llmBody)
+      let reason: LlmFallbackReason | null = llmBody ? null : 'off';
+      if (llmBody) {
         shots = await requestShotDraft(scene, llmBody, {
           adult: adultAllowed && scriptMoodIsAdult(now().mood),
-        }).catch(() => []);
+        }).catch(error => {
+          reason = llmFailureReason(error);
+          return [];
+        });
+        if (!shots.length) reason ??= 'empty';
+      }
+      if (reason) ruled[scene.id] = reason;
+      else delete ruled[scene.id];
       if (!shots.length) shots = draftShots(scene);
       apply(setScriptShotsPatch(current, script.id, withSceneShots(now().shots, scene.id, shots)));
     }
+    const shotPlans = tallyFromOutcomes(
+      newFallbackTally('Shot plans', 'planned by the rules', 'scene'),
+      parsed.scenes.length,
+      Object.fromEntries(
+        Object.entries(ruled).filter(([id]) => parsed.scenes.some(scene => scene.id === id))
+      )
+    );
+    const notes = fallbackLines([
+      ...(fromServer?.fallbacks ?? []).filter(tally => tally.step !== shotPlans.step),
+      shotPlans,
+      cast,
+    ]);
     setAutopilotNote('Making the shots…');
     const result = prepareFor(now(), parsed);
     if (!result?.run) throw new Error('the run could not be prepared');
-    const started = autopilotRun(result.run, pilot);
+    const started = autopilotRun(result.run, pilot, notes);
     onStartRun?.(started, { wideStills: pilot.wideStills !== false });
-    return started;
+    return { started, notes };
   };
 
-  const startedNote = (started: SceneRun, pilot: EpisodeAutopilot) =>
-    `The run has started: ${started.items.length} shots, one at a time. You can close this page now${
-      pilot.cutWhenDone ? ' — open when the run ends, it cuts the film too' : ''
-    }.`;
+  const startedNote = (
+    { started, notes }: { started: SceneRun; notes: string[] },
+    pilot: EpisodeAutopilot
+  ) =>
+    [
+      `The run has started: ${started.items.length} shots, one at a time. You can close this page now${
+        pilot.cutWhenDone ? ' — open when the run ends, it cuts the film too' : ''
+      }.`,
+      ...notes,
+    ].join(' ');
   const stoppedNote = (error: unknown) =>
     `The autopilot stopped: ${error instanceof Error ? error.message : 'something went wrong'} — go on by hand from here.`;
   /** How long the steps before the run take, as the page says it while they go. */
@@ -902,7 +970,9 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
       summary?: string;
       follows?: string;
       bible?: import('@/lib/day/script-bible').ScriptBible;
-    }
+    },
+    /** Where the LLM gave up writing it (the writer's sheet): said with the autopilot's own. */
+    fallbacks?: LlmFallbackTally[]
   ) => {
     const room = await roomForScript();
     if (!room) {
@@ -941,6 +1011,7 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
       inUse: [...scriptsInUse(scenes)],
       adult: adultAllowed && scriptMoodIsAdult(mood),
       llm: llmBody ?? { llmEnabled: false },
+      ...(fallbacks?.length ? { fallbacks } : {}),
     });
     if (job) {
       setDrivenId(job.id);
@@ -968,7 +1039,7 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
     setOpenId(script.id);
     try {
       setAutopilotNote(keepOpenRef.current);
-      const started = await autopilotOnward(script, current, pilot);
+      const started = await autopilotOnward(script, current, pilot, undefined, { fallbacks });
       setAutopilotNote(startedNote(started, pilot));
     } catch (error) {
       setAutopilotNote(stoppedNote(error));
@@ -998,7 +1069,7 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
       update({ scripts: scriptsNow });
       setOpenId(script.id);
       const redraft = scenesToRedraft(parseScript(script.source), job.draftedText);
-      const started = await autopilotOnward(script, start, job.pilot, redraft);
+      const started = await autopilotOnward(script, start, job.pilot, redraft, job);
       await markAutopilotStartedOnServer(job.id);
       setDrivenId(null);
       setAutopilotJob(null);

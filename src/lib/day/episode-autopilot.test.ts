@@ -7,7 +7,7 @@ import {
   partsToConfirm,
 } from './episode-autopilot';
 import { normalizeEpisodeRunAuto } from './episode-run';
-import type { SceneRun } from './scene-run';
+import { normalizeSceneRun, type SceneRun } from './scene-run';
 
 const run = (items: number): SceneRun => ({
   id: 'r1',
@@ -57,6 +57,22 @@ describe('episode autopilot', () => {
     const still = autopilotRun(run(3), { ...DEFAULT_EPISODE_AUTOPILOT, cutWhenDone: false });
     assert.deepEqual(still.auto, { keep: true, redo: 1, animate: false });
     assert.equal(still.onServer, undefined, 'on the page unless asked');
+  });
+
+  it('keeps where the LLM gave up planning it with the run, and reads it back (old runs: none)', () => {
+    const note = 'Shot plans: 2 of 11 scenes planned by the rules, not the LLM — the LLM is off (2).';
+    const started = autopilotRun(run(11), DEFAULT_EPISODE_AUTOPILOT, [note]);
+    assert.deepEqual(started.planNotes, [note]);
+    const back = normalizeSceneRun(JSON.parse(JSON.stringify(started)))!;
+    assert.deepEqual(back.planNotes, [note]);
+    assert.equal(autopilotRun(run(3), DEFAULT_EPISODE_AUTOPILOT).planNotes, undefined);
+    // A run stored before plan notes, and one with a broken list.
+    const { planNotes: _gone, ...old } = started;
+    assert.equal(normalizeSceneRun(JSON.parse(JSON.stringify(old)))!.planNotes, undefined);
+    const broken = normalizeSceneRun(
+      JSON.parse(JSON.stringify({ ...started, planNotes: [3, '', ' kept ', null] }))
+    )!;
+    assert.deepEqual(broken.planNotes, ['kept']);
   });
 
   it('Render the short: the server renders it, its clips too', () => {

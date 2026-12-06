@@ -25,8 +25,9 @@ import {
   type EpisodeWriteSeed,
 } from '@/lib/day/episode-writer';
 import { DEFAULT_EPISODE_AUTOPILOT, type EpisodeAutopilot } from '@/lib/day/episode-autopilot';
+import { fallbackLines, type LlmFallbackTally } from '@/lib/llm/fallback-tally';
 import { SCENE_EDITOR_DEFAULT } from '@/lib/day/scene-check';
-import { writeEpisodeScenes } from '@/lib/day/episode-writer-run';
+import { countWriterFallback, writeEpisodeScenes } from '@/lib/day/episode-writer-run';
 import {
   fetchWriterJob,
   keepWriterJobOnServer,
@@ -108,7 +109,9 @@ export default function EpisodeWriterSheet({
   onDone: (
     fountain: string,
     autopilot: EpisodeAutopilot | null,
-    kept?: { summary?: string; follows?: string; bible?: ScriptBible }
+    kept?: { summary?: string; follows?: string; bible?: ScriptBible },
+    /** Where the LLM gave up writing it: said with the autopilot's own. */
+    fallbacks?: LlmFallbackTally[]
   ) => void;
 }) {
   const [premise, setPremise] = useState(seed?.premise ?? '');
@@ -158,6 +161,8 @@ export default function EpisodeWriterSheet({
   );
   const adult = adultAllowed && adultAsked;
   const [pilot, setPilot] = useState<EpisodeAutopilot>(DEFAULT_EPISODE_AUTOPILOT);
+  /** Where the LLM gave up so far (the bible's draft, the scenes' steps): said, and handed on. */
+  const [fallbacks, setFallbacks] = useState<LlmFallbackTally[]>([]);
 
   const base = {
     lead,
@@ -191,12 +196,24 @@ export default function EpisodeWriterSheet({
       // Its story bible, drafted from the outline: who they are, how they talk, what is open.
       setBusy('Drafting the story bible…');
       const start = seed?.bible ?? scriptBibleFromCast(lead, cast);
+      let bibleFailed: unknown = null;
       const draft = await post<{ people?: string; open?: string }>({
         ...base,
         step: 'bible',
         outline: data.outline,
         ...(seed?.bible ? { before: scriptBibleForPrompt(seed.bible, BIBLE_PROMPT_MAX) } : {}),
-      }).catch(() => null);
+      }).catch(error => {
+        bibleFailed = error ?? new Error('failed');
+        return null;
+      });
+      // The bible's draft: counted, so a fallback to the Cast's notes is said (no silent ones).
+      setFallbacks(
+        countWriterFallback(
+          [],
+          'bible',
+          bibleFailed ?? (draft?.people?.trim() ? null : new Error('empty reply'))
+        )
+      );
       setBible({
         people: draft?.people?.trim() || start.people,
         happened: start.happened,
@@ -225,6 +242,7 @@ export default function EpisodeWriterSheet({
     jobIdRef.current = job.id;
     setOutline(job.outline);
     setWritten(job.written);
+    if (job.fallbacks) setFallbacks(job.fallbacks);
     notesRef.current = job.notes;
     bibleRef.current = job.bible;
     setBible(job.bible);
@@ -301,6 +319,7 @@ export default function EpisodeWriterSheet({
       editScenes,
       bestOfTwo,
       yourEdit: writerEditFor(yourEdits, tone),
+      fallbacks,
     };
     if (castId) {
       // On the server: the page can close; this sheet finds it again when opened.
@@ -337,6 +356,7 @@ export default function EpisodeWriterSheet({
         notesRef.current = next.notes;
         bibleRef.current = next.bible;
         setBible(next.bible);
+        if (next.fallbacks) setFallbacks(next.fallbacks);
       },
       stopped: () => stopRef.current,
     });
@@ -649,11 +669,16 @@ export default function EpisodeWriterSheet({
                   if (jobIdRef.current) {
                     void keepWriterJobOnServer(jobIdRef.current).catch(() => undefined);
                   }
-                  onDone(episodeFountain(outline, written), autopilotOn ? pilot : null, {
-                    summary: episodeStorySoFar(notesRef.current, 1600),
-                    ...(seed?.follows ? { follows: seed.follows } : {}),
-                    bible,
-                  });
+                  onDone(
+                    episodeFountain(outline, written),
+                    autopilotOn ? pilot : null,
+                    {
+                      summary: episodeStorySoFar(notesRef.current, 1600),
+                      ...(seed?.follows ? { follows: seed.follows } : {}),
+                      bible,
+                    },
+                    fallbacks
+                  );
                 }}
               >
                 {autopilotOn
@@ -663,6 +688,15 @@ export default function EpisodeWriterSheet({
                     : `Use the ${written.length} written so far`}
               </Button>
             </div>
+            {fallbackLines(fallbacks).length ? (
+              <ul className="space-y-0.5" data-testid="episode-fallbacks">
+                {fallbackLines(fallbacks).map(line => (
+                  <li key={line} className="type-caption ui-status-warning">
+                    {line}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
             {handsOn && busy ? (
               <p className="type-caption font-medium" role="status" data-testid="episode-hands-on">
                 You can close this page now; you’ll get a notice when it’s ready to render.

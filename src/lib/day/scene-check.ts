@@ -26,6 +26,13 @@ export type CheckedScene = {
   revised: boolean;
   /** What it was revised for (the rule's notes, then the editor's). */
   notes: string[];
+  /**
+   * Where the LLM gave up (no silent fallbacks): the editor's read that failed (skipped), the
+   * rewrite that failed or came back unreadable (the scene kept as written). Each its error.
+   */
+  failed?: { critique?: unknown; revise?: unknown };
+  /** A rewrite was asked for (the scene had notes). */
+  asked?: boolean;
 };
 
 function readScene(fountain: string, earlier: readonly ScriptScene[]) {
@@ -55,6 +62,7 @@ export async function checkWrittenScene(input: {
   if (!read || (!input.check && !input.edit)) return { text, revised: false, notes: [] };
   const ruled = input.check ? read.notes.map(note => `${note.evidence} — ${note.suggestion}`) : [];
   let edited: string[] = [];
+  const failed: NonNullable<CheckedScene['failed']> = {};
   if (input.edit) {
     input.onStage?.('editing');
     edited = await post<{ notes?: unknown }>({
@@ -67,15 +75,25 @@ export async function checkWrittenScene(input: {
           ? data.notes.filter((note): note is string => typeof note === 'string')
           : []
       )
-      .catch(() => []);
+      .catch(error => {
+        failed.critique = error ?? new Error('failed');
+        return [];
+      });
   }
+  const failedField = () => (Object.keys(failed).length ? { failed } : {});
   const notes = [...ruled, ...edited].slice(0, 6);
-  if (!notes.length) return { text, revised: false, notes: [] };
+  if (!notes.length) return { text, revised: false, notes: [], ...failedField() };
   input.onStage?.('checking');
   const revision = await post<{ text?: unknown }>({ step: 'revise', scene: text, notes })
     .then(data => (typeof data.text === 'string' ? data.text : null))
-    .catch(() => null);
+    .catch(error => {
+      failed.revise = error ?? new Error('failed');
+      return null;
+    });
   const after = revision ? readScene(revision, earlier) : null;
+  if (!failed.revise && !after) {
+    failed.revise = new Error(revision?.trim() ? 'unreadable rewrite' : 'empty rewrite');
+  }
   const before = input.check ? read.notes.length : 0;
   const ruledAfter = after && input.check ? after.notes.length : 0;
   const kept =
@@ -83,7 +101,9 @@ export async function checkWrittenScene(input: {
     after.lines >= Math.ceil(read.lines / 2) &&
     // The rule's notes fewer; or, with the editor's notes, no more than before.
     (edited.length ? ruledAfter <= before : ruledAfter < before);
-  return kept ? { text: revision!, revised: true, notes } : { text, revised: false, notes };
+  return kept
+    ? { text: revision!, revised: true, notes, asked: true, ...failedField() }
+    : { text, revised: false, notes, asked: true, ...failedField() };
 }
 
 /**

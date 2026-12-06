@@ -19,6 +19,8 @@ import type { EnrichedToolGenerateResult } from '../specialized/types';
 import { buildFittingGarmentReferenceExtras } from '../wardrobe/garment-thumbs';
 
 export type RoleplayApiPayload = EnrichedToolGenerateResult & {
+  /** A roll's built-in cards where the LLM's should be: how many, and why (no silent fallbacks). */
+  fallback?: { cards: number; of: number; reason: string };
   error?: string;
   bio?: RoleplayBio;
   scenes?: RoleplayScene[];

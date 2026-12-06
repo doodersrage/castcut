@@ -3,6 +3,7 @@
 import { Button } from '@/components/ui/Button';
 import type { AutopilotJob } from '@/lib/day/autopilot-job-client';
 import { clockOf, scriptRunningTime } from '@/lib/day/script-read';
+import { fallbackLines } from '@/lib/llm/fallback-tally';
 import type { SavedScript } from '@/lib/day/scene-scripts';
 import { parseScript } from '@/lib/script/parse';
 
@@ -60,6 +61,15 @@ export function AutopilotPanel({
           <p className="type-caption font-medium">
             “{review.title}” is ready to render — rendering hasn’t begun.
           </p>
+          {fallbackLines(review.fallbacks).map(line => (
+            <p
+              key={line}
+              className="type-caption ui-status-warning"
+              data-testid="script-autopilot-fallback"
+            >
+              {line}
+            </p>
+          ))}
           <p className="type-caption">
             {review.shots} shots planned
             {time ? ` · about ${clockOf(time.seconds)} running time` : ''}

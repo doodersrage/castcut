@@ -142,6 +142,12 @@ export type SceneRun = {
   attempts?: Record<string, number>;
   /** Scenes kept with a take that still failed its checks: what it missed (for review). */
   flagged?: Record<string, string>;
+  /**
+   * How the run was planned where the LLM gave up (fallback-tally.ts): "Shot plans: 37 of 40
+   * scenes planned by the rules, not the LLM — …". Kept apart from the log, which keeps only its
+   * last entries, so a long run still shows them.
+   */
+  planNotes?: string[];
   log: SceneRunLogEntry[];
   createdAt: number;
   updatedAt: number;
@@ -157,6 +163,7 @@ export const RUN_MAX_ITEMS = 600;
 /** Takes one run may render: every Scene, and its redos. */
 export const RUN_MAX_TAKES = RUN_MAX_ITEMS * 4;
 export const RUN_LOG_MAX = 200;
+export const RUN_PLAN_NOTES_MAX = 12;
 
 /**
  * A script's planned shots that aren't Scenes yet, in script order, and how many fit under the
@@ -414,6 +421,15 @@ export function normalizeSceneRun(raw: unknown): SceneRun | undefined {
     ...countsField('flagged', run.flagged, value =>
       typeof value === 'string' && value.trim() ? value.trim().slice(0, 200) : null
     ),
+    ...(Array.isArray(run.planNotes) &&
+    run.planNotes.some(note => typeof note === 'string' && note.trim())
+      ? {
+          planNotes: run.planNotes
+            .filter((note): note is string => typeof note === 'string' && Boolean(note.trim()))
+            .slice(0, RUN_PLAN_NOTES_MAX)
+            .map(note => note.trim().slice(0, 400)),
+        }
+      : {}),
     log: (Array.isArray(run.log) ? run.log : []).slice(-RUN_LOG_MAX) as SceneRunLogEntry[],
     createdAt: whole(run.createdAt, 0, Number.MAX_SAFE_INTEGER, 0),
     updatedAt: whole(run.updatedAt, 0, Number.MAX_SAFE_INTEGER, 0),

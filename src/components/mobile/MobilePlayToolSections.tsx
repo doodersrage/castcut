@@ -97,6 +97,7 @@ export default function MobilePlayToolSections({ description: _description, ...v
     playScene,
     rollScenes,
     scenesLoading,
+    scenesNote,
     animateAllReady,
     queueBeat,
     beatEdit,
@@ -556,6 +557,11 @@ export default function MobilePlayToolSections({ description: _description, ...v
               data-testid="story-queue-block-reason"
             >
               {queueBlockReason}
+            </p>
+          ) : null}
+          {scenes.length > 0 && scenesNote ? (
+            <p className="type-caption ui-status-warning" data-testid="story-roll-fallback">
+              {scenesNote}
             </p>
           ) : null}
           {scenes.length > 0 ? (

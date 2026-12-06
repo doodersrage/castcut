@@ -27,6 +27,7 @@ import {
 } from './episode-autopilot';
 import { createScript, normalizeSavedScript, SCRIPTS_PER_CAST } from './scene-scripts';
 import { shotsForScene, type PlannedShot } from './script-shots';
+import { fallbackLines } from '../llm/fallback-tally';
 
 const SOURCE = `Title: The Harbour
 
@@ -143,6 +144,12 @@ describe('the episode autopilot’s steps before the run, on the server (stage 1
     assert.equal(shotsForScene(script!.shots, parsed.scenes[0]!.id).length, 2);
     assert.ok(shotsForScene(script!.shots, parsed.scenes[2]!.id).length >= 1);
     assert.equal(done.draftedText[parsed.scenes[1]!.id], sceneTextOf(parsed.scenes[1]!));
+    // No silent fallbacks: the night scene the rules planned is counted, and why.
+    assert.deepEqual(done.ruledScenes, { [parsed.scenes[2]!.id]: 'unreadable' });
+    assert.deepEqual(
+      fallbackLines(done.fallbacks),
+      ['Shot plans: 1 of 3 scenes planned by the rules, not the LLM — its reply could not be read.']
+    );
     // The page was watching (it started it): no notice.
     assert.equal(readServerNotices({ owner: null, sinceAt: 0 }).notices.length, 0);
     assert.equal(pendingAutopilotJob(null, 'cast-nora')?.id, job.id);
@@ -156,6 +163,10 @@ describe('the episode autopilot’s steps before the run, on the server (stage 1
     await waitFor(() => getAutopilotJob(job.id)?.status === 'ready');
     assert.equal(drafted.length, 0);
     assert.equal(reads, 0);
+    assert.deepEqual(fallbackLines(getAutopilotJob(job.id)!.fallbacks), [
+      'The read-through: 1 pass skipped (no notes to review), not the LLM — the LLM is off.',
+      'Shot plans: 3 of 3 scenes planned by the rules, not the LLM — the LLM is off (3).',
+    ]);
     const [script] = stored();
     for (const scene of parseScript(script!.source).scenes) {
       assert.ok(shotsForScene(script!.shots, scene.id).length >= 1);
@@ -169,7 +180,26 @@ describe('the episode autopilot’s steps before the run, on the server (stage 1
     assert.equal(notice!.title, 'One click needed: make Fisherman a Cast member');
     assert.match(notice!.body ?? '', /Rendering hasn’t begun\./);
     assert.match(notice!.body ?? '', /6 shots|[0-9]+ shots/);
+    assert.match(notice!.body ?? '', /Shot plans: 1 of 3 scenes planned by the rules/);
     assert.equal(notice!.href, `/script?character=cast-nora&autopilot=${job.id}`);
+  });
+
+  it('a read-through reply it can’t read is counted, not taken as “no notes”', async () => {
+    setAutopilotStepsForTest({
+      draft: async scene => [shot(scene, 1)],
+      read: async () => 'This script is lovely, well done.',
+    });
+    const job = start();
+    await waitFor(() => getAutopilotJob(job.id)?.status === 'ready');
+    assert.deepEqual(fallbackLines(getAutopilotJob(job.id)!.fallbacks), [
+      'The read-through: 1 pass skipped (no notes to review), not the LLM — its reply could not be read.',
+    ]);
+    assert.equal(stored()[0]!.readNotes, undefined);
+    resetAutopilotJobsForTest();
+    setAutopilotStepsForTest({ draft: async scene => [shot(scene, 1)], read: async () => 'NO NOTES' });
+    const again = start({ source: SOURCE.replace('The Harbour', 'The Harbour 2') });
+    await waitFor(() => getAutopilotJob(again.id)?.status === 'ready');
+    assert.deepEqual(fallbackLines(getAutopilotJob(again.id)!.fallbacks), []);
   });
 
   it('over the script limit it stops and asks, archiving nothing; it carries on once there is room', async () => {

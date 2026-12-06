@@ -11,6 +11,7 @@ import { apiError, apiJson } from '@/lib/api/response';
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { normalizeScriptBible } from '@/lib/day/script-bible';
+import { normalizeFallbackTally } from '@/lib/llm/fallback-tally';
 import { isNsfwGeneratorEnabledServer } from '@/lib/adult/nsfw-generator-env';
 import { autopilotHandOnFrom } from '@/lib/day/autopilot-input';
 import { kvScopeForUser } from '@/lib/sqlite/kv';
@@ -130,6 +131,10 @@ export async function POST(request: Request) {
     handOn = { ...from, scope: kvScopeForUser(userId), ...(follows ? { follows } : {}) };
   }
 
+  // Where the LLM gave up before the job (the bible's draft): counted on from here.
+  const fallbacks = (Array.isArray(body.fallbacks) ? body.fallbacks : [])
+    .slice(0, 12)
+    .flatMap(entry => normalizeFallbackTally(entry) ?? []);
   const job = startWriterJob({
     input: {
       base,
@@ -142,6 +147,7 @@ export async function POST(request: Request) {
       editScenes: body.editScenes === true,
       bestOfTwo: body.bestOfTwo === true,
       ...(record(body.yourEdit) ? { yourEdit: body.yourEdit } : {}),
+      ...(fallbacks.length ? { fallbacks } : {}),
     },
     castId,
     sheet,

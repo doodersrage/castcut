@@ -38,6 +38,8 @@ export function startAutopilotOnServer(body: {
   inUse: string[];
   adult: boolean;
   llm: Record<string, unknown>;
+  /** Where the LLM gave up writing it (the writer's sheet). */
+  fallbacks?: unknown[];
 }): Promise<AutopilotJob | null> {
   const { llm, ...rest } = body;
   return post({ action: 'start', ...llm, ...rest });
