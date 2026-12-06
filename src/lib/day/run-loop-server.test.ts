@@ -941,6 +941,34 @@ describe('marks repair and Face finish on a server run', () => {
 });
 
 describe('Animate on a server run', () => {
+  it('line delivery is asked once, before the first take; lines left without one are said in What it did', async () => {
+    const { bundle, deps, queued, saved } = await harness(tool => {
+      tool.run.items = [{ sceneId: 's1', include: true }];
+    });
+    const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+    const state = serverRunState(bundle as never)!;
+    const calls: number[] = [];
+    const run = await runSceneRunOnServer(bundle as never, state, {
+      ...deps,
+      checkTake: async () => ({ face: 0.9 }),
+      prepareDeliveries: async () => {
+        calls.push(queued.length);
+        return { byLine: { 'dinner is ready.': 'warm' }, asked: 3, missed: 2, reason: 'gpu' };
+      },
+    } as never);
+    assert.equal(run?.state, 'done');
+    assert.deepEqual(calls, [0], 'once, before anything was queued');
+    assert.ok(
+      run?.planNotes?.some(note => /^Line delivery: 2 of 3 lines got none before the run/.test(note))
+    );
+    assert.deepEqual((saved() as { deliveries?: { byLine: object } }).deliveries?.byLine, {
+      'dinner is ready.': 'warm',
+    });
+    // Picked up again (a restart): not asked twice.
+    const again = serverRunState(bundle as never, saved())!;
+    assert.equal(again.deliveries?.asked, 3);
+  });
+
   it('an episode run animates its kept take: the clip filed on it, heard, redone once when it says the wrong thing', async () => {
     const original = globalThis.fetch;
     const { bundle, deps, patches } = await harness(tool => {
