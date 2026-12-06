@@ -65,6 +65,21 @@ describe('shared dressed-plate store', () => {
     assert.equal(findDressPlate('new')?.shoesChecked, 2);
   });
 
+  it('a plate the shoe check could not look at keeps why; old and odd values read safely', () => {
+    replaceDressPlates([
+      { key: 'u', filename: 'u.png', at: 1, shoesUnchecked: 'timeout' },
+      { key: 'odd', filename: 'o.png', at: 2, shoesUnchecked: 'zzz' as never },
+      { key: 'bad', filename: 'b.png', at: 3, shoesUnchecked: 7 as never },
+      // Saved before the field: no mark.
+      { key: 'old', filename: 'old.png', at: 4, shoesChecked: 1 },
+    ]);
+    assert.equal(findDressPlate('u')?.shoesUnchecked, 'timeout');
+    assert.equal(findDressPlate('odd')?.shoesUnchecked, 'other');
+    assert.equal('shoesUnchecked' in (findDressPlate('bad') ?? {}), false);
+    assert.equal('shoesUnchecked' in (findDressPlate('old') ?? {}), false);
+    assert.equal(findDressPlate('old')?.shoesChecked, 1);
+  });
+
   it('a saved plate keeps its engine and is found again (each scene re-rendered it)', () => {
     const now = Date.now();
     saveDressPlate({ key: 'k', filename: 'p.png', at: now, engine: 'qwen-image-edit-2511-lightning-8' });

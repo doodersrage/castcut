@@ -8,6 +8,7 @@
 import type { GalleryPlayChecks } from '../gallery/comfyui-gallery-entry';
 import {
   checkNotRun,
+  checksOffByChoice,
   uncheckedCheckPhrase,
   uncheckedEntry,
   type CheckNotRun,
@@ -129,6 +130,10 @@ export async function animateKeptWithChecks(input: {
       event: 'flagged',
       detail: `${name}: its clip still doesn’t say its line — kept for review`,
     };
+  }
+  // The LLM off by choice: counted (the run's one "Checks are off" line), not flagged to check.
+  if (ok && driftUnchecked && checksOffByChoice(driftUnchecked.unchecked)) {
+    return { ok, event: 'animated', detail: `${name}: animated`, unchecked: driftUnchecked };
   }
   if (ok && driftUnchecked) {
     const said = uncheckedCheckPhrase({

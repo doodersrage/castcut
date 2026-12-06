@@ -127,6 +127,12 @@ describe('a prepared run (M5 W3)', () => {
       [3, 1, { busy: 1 }]
     );
     assert.equal(normalizeSceneRun({ ...run, checkTally: 'junk' })!.checkTally, undefined);
+    // Takes kept with the LLM off by choice (2026-12-06): a count; absent before, junk dropped.
+    assert.equal(stored.checksOff, undefined);
+    assert.equal(normalizeSceneRun({ ...run, checksOff: 4 })!.checksOff, 4);
+    assert.equal(normalizeSceneRun({ ...run, checksOff: 0 })!.checksOff, undefined);
+    assert.equal(normalizeSceneRun({ ...run, checksOff: 'x' })!.checksOff, undefined);
+    assert.equal(normalizeSceneRun({ ...run, checksOff: -2 })!.checksOff, undefined);
     let logged = run;
     for (let i = 0; i < 250; i += 1) logged = withRunLog(logged, { at: i, event: 'skipped' });
     assert.equal(logged.log.length, 200);

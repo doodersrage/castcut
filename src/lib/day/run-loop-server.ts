@@ -21,7 +21,7 @@ import { COMFY_PROMPT_LOST_MESSAGE, type ComfyPromptStatus } from '@/lib/comfyui
 import type { GalleryPlayChecks } from '@/lib/gallery/comfyui-gallery-entry';
 import {
   bestSceneTake,
-  countKeptTakeChecks,
+  countKeptTake,
   episodeRedosFor,
   keptTakeToCheck,
   takeUncheckedReasons,
@@ -522,14 +522,7 @@ export async function runSceneRunOnServer(
     // Its clip's drift couldn't be checked: the take counts as kept unchecked (What it did).
     const counted = keptUncheckedFor.get(sceneId) ?? [];
     const tallied = outcome.unchecked
-      ? {
-          ...latest,
-          checkTally: countKeptTakeChecks(
-            latest.checkTally,
-            [outcome.unchecked.unchecked],
-            counted
-          ),
-        }
+      ? { ...latest, ...countKeptTake(latest, [outcome.unchecked.unchecked], counted) }
       : latest;
     if (outcome.unchecked) keptUncheckedFor.set(sceneId, [...counted, outcome.unchecked.unchecked]);
     setRun(
@@ -1245,7 +1238,8 @@ export async function runSceneRunOnServer(
     if (!placeOnly) {
       const reasons = takeUncheckedReasons(keptChecks);
       keptUncheckedFor.set(sceneId, reasons);
-      next = { ...next, checkTally: countKeptTakeChecks(next.checkTally, reasons) };
+      // The LLM off by choice: counted for one "Checks are off" line, not listed to check.
+      next = { ...next, ...countKeptTake(next, reasons) };
     }
     if (pick.misses.length || pick.advisories.length || unchecked.length) {
       const why = [...pick.misses, ...pick.advisories, ...unchecked].filter(Boolean).join(', ');

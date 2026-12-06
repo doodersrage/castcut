@@ -5,7 +5,11 @@
  * a later check of that kind that runs clears it. Pure; client and server.
  */
 
-import { LLM_FALLBACK_REASON_TEXT, type LlmFallbackReason } from '../llm/fallback-tally';
+import {
+  LLM_FALLBACK_REASON_TEXT,
+  llmFailureReason,
+  type LlmFallbackReason,
+} from '../llm/fallback-tally';
 import type { GalleryPlayChecks, TakeCheckKind, TakeUncheckedCheck } from './comfyui-gallery-entry';
 
 export type { TakeCheckKind, TakeUncheckedCheck } from './comfyui-gallery-entry';
@@ -47,6 +51,17 @@ export function checkNotRun(value: unknown): value is CheckNotRun {
   );
 }
 
+/**
+ * The LLM switched off in Settings (2026-12-06): a choice, not a failure — a run says once that
+ * checks are off ("Checks are off: N takes unchecked") and doesn't send those takes to "To check".
+ * Every other reason — busy, timed out, couldn't load, unreachable, and no vision model (the LLM
+ * is on but nothing can look at a picture: a setup gap the user may not know of) — is a failure,
+ * and the take is listed to check.
+ */
+export function checksOffByChoice(reason: LlmFallbackReason): boolean {
+  return reason === 'off';
+}
+
 /** One unchecked entry for a check that didn't run. */
 export function uncheckedEntry(
   check: TakeCheckKind,
@@ -56,6 +71,37 @@ export function uncheckedEntry(
 ): TakeUncheckedCheck {
   const said = detail?.trim();
   return { check, reason, ...(said ? { detail: said.slice(0, 200) } : {}), at };
+}
+
+/**
+ * An unchecked entry from a check's "couldn't run" message (the marks check's `unavailable`, a
+ * pose call's error): its reason read from the words, and the words kept as the detail only when
+ * they say more than a known reason does.
+ */
+export function uncheckedFromMessage(
+  check: TakeCheckKind,
+  message: unknown,
+  at = Date.now()
+): TakeUncheckedCheck {
+  const reason = llmFailureReason(message);
+  const words =
+    message instanceof Error ? message.message : typeof message === 'string' ? message : '';
+  return uncheckedEntry(check, reason, reason === 'other' ? words : undefined, at);
+}
+
+/**
+ * The unchecked entries for a pose vision call's `unchecked` (gesture-vision-client.ts
+ * checkStillPoseVision / checkStillRealismAndPlace): the posture or gesture questions as 'pose',
+ * the rating as 'realism'. Empty when everything asked was answered.
+ */
+export function visionUncheckedEntries(
+  unchecked: { pose?: LlmFallbackReason; realism?: LlmFallbackReason } | undefined,
+  at = Date.now()
+): TakeUncheckedCheck[] {
+  return [
+    ...(unchecked?.pose ? [uncheckedEntry('pose', unchecked.pose, undefined, at)] : []),
+    ...(unchecked?.realism ? [uncheckedEntry('realism', unchecked.realism, undefined, at)] : []),
+  ];
 }
 
 /**

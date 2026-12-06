@@ -16,6 +16,7 @@ import {
   type DayDressPlateEntry,
 } from '@/lib/day/dress-plate-cache';
 
+import { LLM_FALLBACK_REASON_TEXT, type LlmFallbackReason } from '../llm/fallback-tally';
 import { recordListSpec } from '../storage/record-list-sync';
 import { trackRecordListWrite } from '../storage/record-tombstones';
 
@@ -49,6 +50,14 @@ function normalize(items: unknown): DayDressPlateEntry[] {
         : typeof entry.shoesChecked === 'number' && entry.shoesChecked > 0
           ? { shoesChecked: entry.shoesChecked }
           : {}),
+      // Why the shoe check couldn't run (an unknown reason reads as 'other').
+      ...(typeof entry.shoesUnchecked === 'string' && entry.shoesUnchecked.trim()
+        ? {
+            shoesUnchecked: (entry.shoesUnchecked in LLM_FALLBACK_REASON_TEXT
+              ? entry.shoesUnchecked
+              : 'other') as LlmFallbackReason,
+          }
+        : {}),
       ...(typeof entry.updatedAt === 'number' && Number.isFinite(entry.updatedAt)
         ? { updatedAt: entry.updatedAt }
         : {}),

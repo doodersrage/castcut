@@ -33,6 +33,7 @@ import { buildFootwearReferenceImage, hasFootwearImage } from '@/lib/wardrobe/fo
 import { loadImageBlobFromUrls } from '@/lib/edit/isolate-subject';
 import { resolveQueueInputImage } from '@/lib/queue/input-image';
 import { PAGE_PICTURE_IO, type PictureIo } from '@/lib/media/picture-io';
+import type { LlmFallbackReason } from '@/lib/llm/fallback-tally';
 
 export type DayDressPlateRequest = DayDressPlateKeyInput & {
   subject: 'she' | 'he';
@@ -139,33 +140,56 @@ const FEET_PASS_WAIT_MS = 6 * 60_000;
 /**
  * Look at the plate's feet; when the shoes are missing or wrong (barefoot, flats for heels, the
  * pair set down beside her), one feet pass on Edit 2511 puts them on — Image 1 the plate, Image 2
- * the shoe picture alone. Returns the image to keep (the pass's, or the plate as it was) and
- * whether the check ran. Never throws: a failed check or pass keeps the plate.
+ * the shoe picture alone. Returns the image to keep (the pass's, or the plate as it was), whether
+ * the check ran and, when it couldn't (2026-12-06), why — a plate whose feet were never looked at
+ * is not stamped checked. Never throws: a failed check or pass keeps the plate.
  */
 async function fixDressPlateFeet(
   request: DayDressPlateRequest,
   deps: DayDressPlateDeps,
-  imageUrl: string
-): Promise<{ imageUrl: string; checked: boolean; passed: boolean }> {
-  const kept = { imageUrl, checked: false, passed: false };
-  if (!plateWantsShoes(request)) return kept;
+  imageUrl: string,
+  /**
+   * With no verdict, put the shoes on anyway (a plate's first look). False for a plate that
+   * already had that blind pass: only a check that sees them wrong passes it again.
+   */
+  blindPass = true
+): Promise<{
+  imageUrl: string;
+  checked: boolean;
+  passed: boolean;
+  uncheckedReason?: LlmFallbackReason;
+}> {
+  if (!plateWantsShoes(request)) return { imageUrl, checked: false, passed: false };
   const shoeWords = normalizeFootwear(request.footwear);
   // No vision model, or the check failed (LM Studio could not load it while ComfyUI held the
-  // card): pass anyway — picked shoes land ~1 of 10 without it, the pass puts them on 9 of 9.
+  // card): pass anyway — picked shoes land ~1 of 10 without it, the pass puts them on 9 of 9 —
+  // but the plate is unchecked, with why, and checked again when next used.
+  let uncheckedReason: LlmFallbackReason | undefined;
   const verdict =
     !deps.visionShared && !deps.checkFootwear
       ? null
-      : await (deps.checkFootwear ?? checkStillFootwear)({
-          imageUrl,
-          shoeWords,
-          shared: deps.visionShared,
-        });
-  if (!footwearNeedsFeetPass(verdict, true)) return { ...kept, checked: true };
+      : await (deps.checkFootwear ?? checkStillFootwear)(
+          {
+            imageUrl,
+            shoeWords,
+            shared: deps.visionShared,
+          },
+          { onUnchecked: reason => (uncheckedReason ??= reason) }
+        );
+  const checked = Boolean(verdict);
+  if (!checked) uncheckedReason ??= !deps.visionShared && !deps.checkFootwear ? 'off' : 'other';
+  const kept = {
+    imageUrl,
+    checked,
+    passed: false,
+    ...(checked ? {} : { uncheckedReason }),
+  };
+  if (!footwearNeedsFeetPass(verdict, blindPass)) return kept;
   const passModel = resolveFeetPassModel(
     request.model,
     deps.installed !== undefined ? deps.installed : cachedInstalledModelCheck()
   );
-  if (!passModel) return { ...kept, checked: true };
+  if (!passModel) return kept;
   try {
     deps.onShoePass?.();
     const blob = await ioOf(deps).loadBlob([imageUrl]);
@@ -218,10 +242,10 @@ async function fixDressPlateFeet(
     const [entry] = await wait([id], { timeoutMs: FEET_PASS_WAIT_MS, pollMs: 2_500 });
     const passUrl = entry?.status === 'completed' ? resultUrlOf(deps, entry) : undefined;
     if (!passUrl) throw new Error('the shoe pass did not finish');
-    return { imageUrl: passUrl, checked: true, passed: true };
+    return { ...kept, imageUrl: passUrl, passed: true };
   } catch (error) {
     console.warn('Dress plate shoe pass skipped:', error);
-    return { ...kept, checked: true };
+    return kept;
   }
 }
 
@@ -371,8 +395,17 @@ async function finishDressPlateJob(
     imageUrl: comfyInputViewUrl(filename) ?? feet.imageUrl,
     at: Date.now(),
     engine,
-    ...(feet.checked ? { shoesChecked: FOOTWEAR_CHECK_VERSION } : {}),
+    ...shoeMark(feet),
   };
+}
+
+/** What a plate's entry says of its shoe check: checked (this version), or unchecked with why. */
+function shoeMark(feet: {
+  checked: boolean;
+  uncheckedReason?: LlmFallbackReason;
+}): Pick<DayDressPlateEntry, 'shoesChecked' | 'shoesUnchecked'> {
+  if (feet.checked) return { shoesChecked: FOOTWEAR_CHECK_VERSION };
+  return feet.uncheckedReason ? { shoesUnchecked: feet.uncheckedReason } : {};
 }
 
 /**
@@ -386,12 +419,15 @@ async function recheckStoredPlateFeet(
 ): Promise<DayDressPlateEntry> {
   const url = cached.imageUrl?.trim() || comfyInputViewUrl(cached.filename);
   if (!url) return cached;
-  const feet = await fixDressPlateFeet(request, deps, url);
-  if (!feet.checked) {
-    shoeCheckSkippedAt.set(cached.key, Date.now());
-    return cached;
-  }
-  if (!feet.passed) return { ...cached, shoesChecked: FOOTWEAR_CHECK_VERSION };
+  // A plate already marked unchecked had its blind pass when it was made: only a verdict that
+  // sees the shoes wrong passes it again (else each check the LLM couldn't answer re-rendered).
+  const feet = await fixDressPlateFeet(request, deps, url, !cached.shoesUnchecked);
+  // Couldn't check: not asked again for a while; the plate stays unchecked, with why.
+  if (!feet.checked) shoeCheckSkippedAt.set(cached.key, Date.now());
+  const marked: DayDressPlateEntry = { ...cached, ...shoeMark(feet) };
+  // A check that ran clears the plate's earlier "couldn't check".
+  if (feet.checked) delete marked.shoesUnchecked;
+  if (!feet.passed) return marked;
   try {
     const blob = await ioOf(deps).loadBlob([feet.imageUrl]);
     const name = `day-dress-plate-${Date.now()}.png`;
@@ -400,7 +436,7 @@ async function recheckStoredPlateFeet(
       request.model
     );
     const filename = uploaded?.filename?.trim();
-    if (!filename) return { ...cached, shoesChecked: FOOTWEAR_CHECK_VERSION };
+    if (!filename) return marked;
     verified.add(`${cached.key}::${filename}`);
     return {
       key: cached.key,
@@ -408,10 +444,10 @@ async function recheckStoredPlateFeet(
       imageUrl: comfyInputViewUrl(filename) ?? feet.imageUrl,
       at: Date.now(),
       ...(cached.engine ? { engine: cached.engine } : {}),
-      shoesChecked: FOOTWEAR_CHECK_VERSION,
+      ...shoeMark(feet),
     };
   } catch {
-    return { ...cached, shoesChecked: FOOTWEAR_CHECK_VERSION };
+    return marked;
   }
 }
 
