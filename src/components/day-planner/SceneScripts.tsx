@@ -16,6 +16,7 @@ import {
   type SceneScriptsProps,
 } from '@/components/day-planner/useSceneScriptsState';
 import { SceneScriptReading } from '@/components/day-planner/SceneScriptReading';
+import { AutopilotPanel } from '@/components/day-planner/AutopilotPanel';
 
 /**
  * The Scene page's Script section (M3 S2): import a screenplay (Fountain or plain text) for the
@@ -58,13 +59,36 @@ export default function SceneScripts(props: SceneScriptsProps) {
     keep,
     restore,
     runAutopilot,
+    autopilotNote,
+    autopilotJob,
+    autopilotDriven,
+    goAutopilot,
+    carryOnAutopilot,
+    stopAutopilot,
+    cache,
   } = s;
+  const autopilotScript = autopilotJob?.scriptId
+    ? (cache.scripts?.find(entry => entry.id === autopilotJob.scriptId) ?? null)
+    : null;
   return (
     <ToolSection id="scene-scripts" data-testid="scene-scripts" title="Script">
       <p className="type-caption mb-2 text-[var(--text-muted)]">
         A screenplay for {castName ?? 'this Cast'} — Fountain or plain text. See how it reads, scene
         by scene, then plan each scene&apos;s shots and make them shots.
       </p>
+      <AutopilotPanel
+        note={autopilotNote}
+        job={autopilotJob}
+        driven={autopilotDriven}
+        script={autopilotScript}
+        onGo={goAutopilot}
+        onCarryOn={() => void carryOnAutopilot()}
+        onStop={() => void stopAutopilot()}
+        onOpenScript={id => {
+          setDraft(null);
+          setOpenId(id);
+        }}
+      />
       <div className="flex flex-wrap items-center gap-2">
         {scripts.map(script => (
           <Button

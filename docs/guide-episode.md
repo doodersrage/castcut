@@ -72,7 +72,7 @@ and the button becomes **Make the episode**. Its choices:
 | **Cut the film when it's done**   | on      | Opens Cut when the run ends and cuts it (step 6)                                                |
 | **16:9 stills**                   | on      | Shoots every still wide (nothing to widen in the cut); sets Shot's **Frame** to 16:9            |
 
-**Make the episode** then, with nobody at the page:
+**Make the episode** then:
 
 1. keeps the script;
 2. confirms Who's who where a name matches one Cast member (a part with two possible matches, or
@@ -85,8 +85,28 @@ and the button becomes **Make the episode**. Its choices:
    film, music by scene, then **Cut film**. Shots the pre-cut check would ask about are cut anyway:
    they are on the run's _To check_ list.
 
-The line under the script says where it is (_Planning the shots: scene 12 of 40…_, _Running…_), and
-on Cut the line above the status does. The film lands in **Your films** like any other.
+Steps 1, 2 and 4, and a read-through of the script (its notes, as **Read it through** gives
+them), run on the server. Steps 3 and 5 need the page: the Cast's plates and the run's settings are
+this browser's. So **keep the page open until the run starts**: the line above the scripts says
+about how long that is, from the script's size: about half a minute a scene with the LLM, plus a
+minute and a half for each part made Cast; a 12-scene short is about 7 minutes and a 40-scene
+episode about 20 minutes plus its parts. Once it says _The run has started_, you can close the page;
+the run and the cut go on without it.
+
+**If the page is closed before the run starts**, the server finishes its steps and stops there,
+with a notice: _One click needed: make … a Cast member_ (or _start rendering “…”_). Rendering
+hasn't begun. The notice opens the script, with its shot count, running time and read-through
+notes. Read it, change it if you like (a scene you change is planned again when you start), then
+click **Make … and start the run** (or **Start the run**). **Don't render it** leaves the script as
+it is. The same panel shows on Script for this Cast until you choose.
+
+If keeping the new script would go over this Cast's script limit, the autopilot waits and asks.
+It never archives a script by itself: choose one to archive, and it carries on. If the server
+restarts during its steps, it carries on by itself; if your LLM needs a key, it stops and says so
+instead (the key is never written down), and **Carry on** on Script picks up where it was.
+
+The line above the scripts says where it is (_Planning the shots: scene 12 of 40…_, _Running…_),
+and on Cut the line above the status does. The film lands in **Your films** like any other.
 
 ### What it can't do for you
 

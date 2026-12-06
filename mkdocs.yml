@@ -126,6 +126,7 @@ nav:
       - Pose reference credits: pose-reference-credits.md
   - Contributors:
       - Architecture: architecture.md
+      - Moving work off the page: off-the-page.md
       - Releases: releasing.md
       - Plugin iframe host: plugin-iframe-host.md
       - Performance & scripts: performance/guide.md

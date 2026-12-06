@@ -71,7 +71,6 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
     setReimportUndo,
     prepareNote,
     casting,
-    autopilotNote,
     board,
     setBoard,
     open,
@@ -323,11 +322,6 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
             casting={casting}
             {...(llmBody ? { onMakeCast: speakers => void makeCast(speakers) } : {})}
           />
-          {autopilotNote ? (
-            <p className="type-caption font-medium" role="status" data-testid="script-autopilot">
-              {autopilotNote}
-            </p>
-          ) : null}
           {prepareNote ? (
             <p className="type-caption" data-testid="script-prepare-note">
               {prepareNote}

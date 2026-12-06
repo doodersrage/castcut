@@ -1,0 +1,254 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, it } from 'node:test';
+import { closeStudioDb } from '../sqlite/studio-db';
+import { readSceneScripts, writeSceneScript } from '../sqlite/scene-scripts';
+import { readServerNotices } from '../sqlite/server-notices';
+import { restartServerJobsForTest } from '../sqlite/server-jobs';
+import { parseScript, type ScriptScene } from '@/lib/script/parse';
+import {
+  carryOnAutopilotJob,
+  getAutopilotJob,
+  markAutopilotStarted,
+  pendingAutopilotJob,
+  resetAutopilotJobsForTest,
+  resumeAutopilotJobs,
+  setAutopilotStepsForTest,
+  startAutopilotJob,
+  type AutopilotJobStart,
+} from './autopilot-job-server';
+import {
+  autopilotMinutesBeforeRun,
+  DEFAULT_EPISODE_AUTOPILOT,
+  sceneTextOf,
+  scenesToRedraft,
+} from './episode-autopilot';
+import { createScript, normalizeSavedScript, SCRIPTS_PER_CAST } from './scene-scripts';
+import { shotsForScene, type PlannedShot } from './script-shots';
+
+const SOURCE = `Title: The Harbour
+
+INT. CAFE - DAY
+
+Nora wipes the counter.
+
+NORA
+Morning.
+
+FISHERMAN
+The usual.
+
+EXT. HARBOUR - DUSK
+
+The boats come in.
+
+FISHERMAN
+Rough out there.
+
+NORA
+Always is.
+
+INT. CAFE - NIGHT
+
+Nora locks up alone.
+`;
+
+const waitFor = async (check: () => boolean, ms = 3000) => {
+  const deadline = Date.now() + ms;
+  while (!check()) {
+    if (Date.now() > deadline) throw new Error('timed out');
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+};
+
+const shot = (scene: ScriptScene, n: number): PlannedShot =>
+  ({
+    id: `${scene.id}~${n}`,
+    sceneId: scene.id,
+    purpose: 'establishing',
+    framing: 'wide',
+    who: [],
+    seconds: 3,
+  }) as unknown as PlannedShot;
+
+describe('the episode autopilot’s steps before the run, on the server (stage 1)', () => {
+  const previousDataDir = process.env.PROMPT_DATA_DIR;
+  let tempDir = '';
+  let drafted: Array<{ scene: string; key?: unknown; adult: boolean }> = [];
+  let reads = 0;
+  const start = (over: Partial<AutopilotJobStart> = {}) =>
+    startAutopilotJob({
+      castId: 'cast-nora',
+      source: SOURCE,
+      pilot: DEFAULT_EPISODE_AUTOPILOT,
+      cast: [{ id: 'cast-nora', name: 'Nora' }],
+      inUse: [],
+      llm: { llmEnabled: true },
+      adult: false,
+      scope: 'global',
+      owner: null,
+      ...over,
+    });
+  const stored = () => readSceneScripts('global').scripts.map(entry => normalizeSavedScript(entry)!);
+
+  beforeEach(() => {
+    closeStudioDb();
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cps-autopilot-job-'));
+    process.env.PROMPT_DATA_DIR = tempDir;
+    drafted = [];
+    reads = 0;
+    setAutopilotStepsForTest({
+      draft: async (scene, llm, adult) => {
+        drafted.push({ scene: scene.id, key: llm.llmApiKey, adult });
+        await new Promise(resolve => setTimeout(resolve, 2));
+        // The night scene: the LLM says nothing usable — the rules draft it.
+        if (scene.heading.includes('NIGHT')) throw new Error('nothing usable');
+        return [shot(scene, 1), shot(scene, 2)];
+      },
+      read: async () => {
+        reads += 1;
+        return 'SCENE 1 | REPEAT | The counter again.';
+      },
+    });
+  });
+  afterEach(() => {
+    setAutopilotStepsForTest(null);
+    resetAutopilotJobsForTest();
+    closeStudioDb();
+    if (previousDataDir === undefined) delete process.env.PROMPT_DATA_DIR;
+    else process.env.PROMPT_DATA_DIR = previousDataDir;
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  it('keeps the script, confirms Who’s who, reads it through, drafts each scene, then waits', async () => {
+    const job = start();
+    await waitFor(() => getAutopilotJob(job.id)?.status === 'ready');
+    const done = getAutopilotJob(job.id)!;
+    const [script] = stored();
+    assert.ok(script);
+    assert.equal(done.scriptId, script!.id);
+    assert.equal(done.title, 'The Harbour');
+    // Nora is the Cast's Nora; the fisherman speaks in two scenes: a part to make Cast.
+    assert.deepEqual(script!.castMap, { NORA: 'cast-nora' });
+    assert.deepEqual(done.toCast, ['Fisherman']);
+    assert.equal(reads, 1);
+    assert.ok(script!.readNotes?.length);
+    // Every scene planned: the LLM's two shots, and the rules' where the LLM said nothing.
+    const parsed = parseScript(script!.source);
+    assert.equal(done.scenes, 3);
+    assert.equal(done.drafted, 3);
+    assert.deepEqual(drafted.map(entry => entry.scene), parsed.scenes.map(scene => scene.id));
+    assert.equal(shotsForScene(script!.shots, parsed.scenes[0]!.id).length, 2);
+    assert.ok(shotsForScene(script!.shots, parsed.scenes[2]!.id).length >= 1);
+    assert.equal(done.draftedText[parsed.scenes[1]!.id], sceneTextOf(parsed.scenes[1]!));
+    // The page was watching (it started it): no notice.
+    assert.equal(readServerNotices({ owner: null, sinceAt: 0 }).notices.length, 0);
+    assert.equal(pendingAutopilotJob(null, 'cast-nora')?.id, job.id);
+    markAutopilotStarted(job.id);
+    assert.equal(getAutopilotJob(job.id)?.status, 'started');
+    assert.equal(pendingAutopilotJob(null, 'cast-nora'), null);
+  });
+
+  it('with the LLM off: the rules draft every scene and nothing is read through', async () => {
+    const job = start({ llm: { llmEnabled: false } });
+    await waitFor(() => getAutopilotJob(job.id)?.status === 'ready');
+    assert.equal(drafted.length, 0);
+    assert.equal(reads, 0);
+    const [script] = stored();
+    for (const scene of parseScript(script!.source).scenes) {
+      assert.ok(shotsForScene(script!.shots, scene.id).length >= 1);
+    }
+  });
+
+  it('with no page watching, the review point is one notice: what is waiting, nothing rendered', async () => {
+    const job = start({ watched: false });
+    await waitFor(() => readServerNotices({ owner: null, sinceAt: 0 }).notices.length === 1);
+    const [notice] = readServerNotices({ owner: null, sinceAt: 0 }).notices;
+    assert.equal(notice!.title, 'One click needed: make Fisherman a Cast member');
+    assert.match(notice!.body ?? '', /Rendering hasn’t begun\./);
+    assert.match(notice!.body ?? '', /6 shots|[0-9]+ shots/);
+    assert.equal(notice!.href, `/script?character=cast-nora&autopilot=${job.id}`);
+  });
+
+  it('over the script limit it stops and asks, archiving nothing; it carries on once there is room', async () => {
+    for (let n = 0; n < SCRIPTS_PER_CAST; n += 1) {
+      writeSceneScript('global', createScript({ castId: 'cast-nora', source: `INT. ROOM ${n} - DAY\n\nA room.\n`, now: 1000 + n, id: `old-${n}` }));
+    }
+    const job = start({ watched: false });
+    // Asked without marking it watched (a page asking would be told, not sent a notice).
+    await waitFor(() => pendingAutopilotJob(null, 'cast-nora')?.status === 'waiting');
+    await waitFor(() => readServerNotices({ owner: null, sinceAt: 0 }).notices.length === 1);
+    assert.equal(pendingAutopilotJob(null, 'cast-nora')?.waiting, 'room');
+    assert.equal(stored().length, SCRIPTS_PER_CAST);
+    const [notice] = readServerNotices({ owner: null, sinceAt: 0 }).notices;
+    assert.match(notice!.title, /waiting/);
+    assert.match(notice!.body ?? '', /nothing was archived/);
+    // A script in use by the page's Scenes doesn't count: room now.
+    const later = start({ inUse: ['old-0'] });
+    await waitFor(() => getAutopilotJob(later.id)?.status === 'ready');
+    // The first, carried on after a script is archived on the page.
+    writeSceneScript('global', { ...createScript({ castId: 'cast-nora', source: 'INT. ROOM 1 - DAY\n\nA room.\n', now: 1001, id: 'old-1' })!, archivedAt: Date.now(), updatedAt: Date.now() });
+    writeSceneScript('global', { ...createScript({ castId: 'cast-nora', source: 'INT. ROOM 2 - DAY\n\nA room.\n', now: 1002, id: 'old-2' })!, archivedAt: Date.now(), updatedAt: Date.now() });
+    carryOnAutopilotJob(job.id);
+    await waitFor(() => getAutopilotJob(job.id)?.status === 'ready');
+  });
+
+  it('after a restart it carries on from the next scene; a key the page sent is never written', async () => {
+    let release: () => void = () => {};
+    setAutopilotStepsForTest({
+      draft: async scene => {
+        drafted.push({ scene: scene.id, adult: false });
+        if (drafted.length === 2) await new Promise<void>(resolve => (release = resolve));
+        return [shot(scene, 1)];
+      },
+      read: async () => undefined,
+    });
+    const job = start();
+    await waitFor(() => drafted.length === 2);
+    resetAutopilotJobsForTest();
+    restartServerJobsForTest();
+    release();
+    drafted = [];
+    setAutopilotStepsForTest({
+      draft: async scene => {
+        drafted.push({ scene: scene.id, adult: false });
+        return [shot(scene, 1)];
+      },
+      read: async () => undefined,
+    });
+    assert.equal(resumeAutopilotJobs(), 1);
+    await waitFor(() => getAutopilotJob(job.id)?.status === 'ready');
+    // Scene 1 was drafted before the restart; scenes 2 and 3 after it.
+    assert.equal(drafted.length, 2);
+    assert.equal(getAutopilotJob(job.id)?.drafted, 3);
+
+    // With the page's key: it reaches the LLM, but nothing written holds it.
+    const keyed = start({ llm: { llmEnabled: true, llmApiKey: 'sk-secret-e2e' } });
+    await waitFor(() => getAutopilotJob(keyed.id)?.status === 'ready');
+    // Every file the server wrote (the database and its WAL alike).
+    for (const name of fs.readdirSync(tempDir, { recursive: true }) as string[]) {
+      const file = path.join(tempDir, name);
+      if (!fs.statSync(file).isFile()) continue;
+      assert.ok(!fs.readFileSync(file).toString('latin1').includes('sk-secret-e2e'), name);
+    }
+  });
+
+  it('a scene changed at the review point, and a new one, are drafted again; the rest are not', () => {
+    const before = parseScript(SOURCE);
+    const draftedText = Object.fromEntries(
+      before.scenes.map(scene => [scene.id, sceneTextOf(scene)])
+    );
+    const edited = SOURCE.replace('The boats come in.', 'The boats come in late.') +
+      '\nEXT. PIER - NIGHT\n\nShe watches the water.\n';
+    const changed = scenesToRedraft(parseScript(edited), draftedText).map(scene => scene.heading);
+    assert.deepEqual(changed, ['EXT. HARBOUR - DUSK', 'EXT. PIER - NIGHT']);
+  });
+
+  it('says about how long the steps before the run take', () => {
+    assert.equal(autopilotMinutesBeforeRun({ scenes: 12, parts: 0, llm: true }), 7);
+    assert.equal(autopilotMinutesBeforeRun({ scenes: 40, parts: 2, llm: true }), 24);
+    assert.equal(autopilotMinutesBeforeRun({ scenes: 40, parts: 0, llm: false }), 1);
+  });
+});

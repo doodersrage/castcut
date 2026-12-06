@@ -27,7 +27,21 @@ import {
 import { orphanedShots } from '@/lib/day/script-reimport';
 import { requestShotDraft, scriptMoodIsAdult } from '@/lib/day/script-shots-llm';
 import { RUN_MAX_ITEMS, shotsToPrepare, type SceneRun } from '@/lib/day/scene-run';
-import { autopilotRun, partsToConfirm, type EpisodeAutopilot } from '@/lib/day/episode-autopilot';
+import {
+  autopilotMinutesBeforeRun,
+  autopilotRun,
+  partsToConfirm,
+  scenesToRedraft,
+  type EpisodeAutopilot,
+} from '@/lib/day/episode-autopilot';
+import {
+  carryOnAutopilotOnServer,
+  fetchAutopilotJob,
+  markAutopilotStartedOnServer,
+  startAutopilotOnServer,
+  stopAutopilotOnServer,
+  type AutopilotJob,
+} from '@/lib/day/autopilot-job-client';
 import type { PlannedShot } from '@/lib/day/script-shots';
 import type { SavedScene, SceneScriptLink } from '@/lib/day/scenes';
 import {
@@ -219,6 +233,15 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
   const [writeSeedKey, setWriteSeedKey] = useState(0);
   /** A writer job to open (the writer's notice, ?writer=<id>). */
   const [writerJobId, setWriterJobId] = useState<string | null>(null);
+  /**
+   * The autopilot's steps before the run on the server (autopilot-job-server.ts): this Cast's one
+   * still to start its run. One this page started goes on by itself when it's ready; one found
+   * here (its notice, a page opened later) waits for the click — the review point.
+   */
+  const [autopilotJob, setAutopilotJob] = useState<AutopilotJob | null>(null);
+  /** The job this page started: it goes on from it by itself. */
+  const [drivenId, setDrivenId] = useState<string | null>(null);
+  const finishingRef = useRef(false);
   const scriptsRef = useRef(cache.scripts);
   useEffect(() => {
     scriptsRef.current = cache.scripts;
@@ -249,6 +272,18 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
         writer: params.get('writer')?.trim().slice(0, 80) || '',
       };
     };
+    // The autopilot's notice (?autopilot=<job id>): the job, its script open (the review point).
+    const pilotId = new URLSearchParams(window.location.search).get('autopilot')?.trim();
+    if (pilotId) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('autopilot');
+      window.history.replaceState(window.history.state, '', url);
+      void fetchAutopilotJob({ id: pilotId.slice(0, 80) }).then(got => {
+        if (!got?.job) return;
+        setAutopilotJob(got.job);
+        if (got.job.scriptId) setOpenId(got.job.scriptId);
+      });
+    }
     const first = asked();
     if (!first.seed && !first.importing && !first.next && !first.writer) return;
     const timer = window.setTimeout(() => {
@@ -659,98 +694,6 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
     return current;
   };
 
-  /**
-   * The episode autopilot (episode-autopilot.ts): a written episode to a running episode run —
-   * keep the script, confirm Who's who, make the recurring parts Cast, draft every scene's shots,
-   * prepare the run and start it with the episode settings. Each step builds on the last one's
-   * store (not this render's).
-   */
-  const runAutopilot = async (
-    source: string,
-    pilot: EpisodeAutopilot,
-    kept?: {
-      summary?: string;
-      follows?: string;
-      bible?: import('@/lib/day/script-bible').ScriptBible;
-    }
-  ) => {
-    const room = await roomForScript();
-    if (!room) {
-      setDraft(source);
-      writtenRef.current = { text: source, ...(writeSeed?.tone ? { tone: writeSeed.tone } : {}) };
-      setDraftMood(writeSeed?.mood ?? null);
-      return;
-    }
-    const script = createScript({
-      castId,
-      source,
-      mood: moodKept(writeSeed?.mood),
-      ...(kept ?? {}),
-    });
-    if (!script) {
-      setError('The episode could not be kept as a script (too long?).');
-      return;
-    }
-    let current: ScriptsCache = { ...room, ...addScriptPatch(room, script) };
-    update(current);
-    setDraft(null);
-    setError(null);
-    setOpenId(script.id);
-    const apply = (patch: ScriptsCache | null) => {
-      if (!patch) return;
-      current = { ...current, ...patch };
-      update(patch);
-    };
-    const now = () => current.scripts?.find(entry => entry.id === script.id) ?? script;
-    const parsed = parseScript(script.source);
-    const speakers = () =>
-      resolveSpeakers(
-        parsed.scenes.flatMap(scene => scene.speakers),
-        loadCharacters().map(member => ({ id: member.id, name: member.name })),
-        now().castMap
-      );
-    try {
-      setAutopilotNote('Who’s who…');
-      for (const part of partsToConfirm(speakers())) {
-        apply(setScriptCastPatch(current, script.id, part.speaker, part.castId));
-      }
-      const recurring = recurringScriptParts(parsed, speakers());
-      if (pilot.makeCast && recurring.length) {
-        setAutopilotNote(
-          `Casting ${recurring.length} recurring part${recurring.length === 1 ? '' : 's'}…`
-        );
-        current = await makeCast(
-          recurring.map(part => part.speaker),
-          { script: now(), parsed, cache: current }
-        );
-      }
-      for (const [index, scene] of parsed.scenes.entries()) {
-        setAutopilotNote(`Planning the shots: scene ${index + 1} of ${parsed.scenes.length}…`);
-        let shots: PlannedShot[] = [];
-        if (llmBody)
-          shots = await requestShotDraft(scene, llmBody, {
-            adult: adultAllowed && scriptMoodIsAdult(now().mood),
-          }).catch(() => []);
-        if (!shots.length) shots = draftShots(scene);
-        apply(
-          setScriptShotsPatch(current, script.id, withSceneShots(now().shots, scene.id, shots))
-        );
-      }
-      setAutopilotNote('Making the shots…');
-      const result = prepareFor(now(), parsed);
-      if (!result?.run) throw new Error('the run could not be prepared');
-      const started = autopilotRun(result.run, pilot);
-      onStartRun?.(started, { wideStills: pilot.wideStills !== false });
-      setAutopilotNote(
-        `Running: ${started.items.length} shots, one at a time${pilot.cutWhenDone ? ' — then the cut' : ''}. Keep this page open.`
-      );
-    } catch (error) {
-      setAutopilotNote(
-        `The autopilot stopped: ${error instanceof Error ? error.message : 'something went wrong'} — go on by hand from here.`
-      );
-    }
-  };
-
   /** Make the script's (or one scene's) planned shots into Scenes and list the run. */
   /**
    * A script note fixed by the LLM (script-notes.ts): its scene rewritten as little as the note
@@ -870,6 +813,265 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
     return result;
   };
 
+  /** The Cast as it is now (members made since the page drew included), as Who's who reads it. */
+  const castNow = (): ScriptCastMember[] =>
+    loadCharacters().map(member => ({
+      id: member.id,
+      name: member.name,
+      ...(member.traits?.sex ? { sex: member.traits.sex } : {}),
+    }));
+
+  /**
+   * The episode autopilot from a kept script on (episode-autopilot.ts): confirm Who's who, make the
+   * recurring parts Cast, draft the scenes' shots (every scene, or only `redraft`), prepare the run
+   * and start it with the episode settings. Each step builds on the last one's store (not this
+   * render's). The page's own steps, and the page going on from the server's.
+   */
+  const autopilotOnward = async (
+    script: SavedScript,
+    start: ScriptsCache,
+    pilot: EpisodeAutopilot,
+    redraft?: readonly ScriptScene[]
+  ): Promise<SceneRun> => {
+    let current = start;
+    const apply = (patch: ScriptsCache | null) => {
+      if (!patch) return;
+      current = { ...current, ...patch };
+      update(patch);
+    };
+    const now = () => current.scripts?.find(entry => entry.id === script.id) ?? script;
+    const parsed = parseScript(script.source);
+    const speakers = () =>
+      resolveSpeakers(
+        parsed.scenes.flatMap(scene => scene.speakers),
+        castNow(),
+        now().castMap
+      );
+    setAutopilotNote('Who’s who…');
+    for (const part of partsToConfirm(speakers())) {
+      apply(setScriptCastPatch(current, script.id, part.speaker, part.castId));
+    }
+    const recurring = recurringScriptParts(parsed, speakers());
+    if (pilot.makeCast && recurring.length) {
+      setAutopilotNote(
+        `Casting ${recurring.length} recurring part${recurring.length === 1 ? '' : 's'}…`
+      );
+      current = await makeCast(
+        recurring.map(part => part.speaker),
+        { script: now(), parsed, cache: current }
+      );
+    }
+    const toDraft = redraft ?? parsed.scenes;
+    for (const [index, scene] of toDraft.entries()) {
+      setAutopilotNote(`Planning the shots: scene ${index + 1} of ${toDraft.length}…`);
+      let shots: PlannedShot[] = [];
+      if (llmBody)
+        shots = await requestShotDraft(scene, llmBody, {
+          adult: adultAllowed && scriptMoodIsAdult(now().mood),
+        }).catch(() => []);
+      if (!shots.length) shots = draftShots(scene);
+      apply(setScriptShotsPatch(current, script.id, withSceneShots(now().shots, scene.id, shots)));
+    }
+    setAutopilotNote('Making the shots…');
+    const result = prepareFor(now(), parsed);
+    if (!result?.run) throw new Error('the run could not be prepared');
+    const started = autopilotRun(result.run, pilot);
+    onStartRun?.(started, { wideStills: pilot.wideStills !== false });
+    return started;
+  };
+
+  const startedNote = (started: SceneRun, pilot: EpisodeAutopilot) =>
+    `The run has started: ${started.items.length} shots, one at a time. You can close this page now${
+      pilot.cutWhenDone ? ' — open when the run ends, it cuts the film too' : ''
+    }.`;
+  const stoppedNote = (error: unknown) =>
+    `The autopilot stopped: ${error instanceof Error ? error.message : 'something went wrong'} — go on by hand from here.`;
+  /** How long the steps before the run take, as the page says it while they go. */
+  const keepOpenRef = useRef('');
+
+  /**
+   * The episode autopilot: a written episode to a running episode run. Its steps before the run
+   * go on the server (autopilot-job-server.ts) — keep the script, Who's who, the notes pass, every
+   * scene's shots — and this page goes on from them: makes the Cast and starts the run, which need
+   * this browser. A server that can't take them leaves them all to the page, as before.
+   */
+  const runAutopilot = async (
+    source: string,
+    pilot: EpisodeAutopilot,
+    kept?: {
+      summary?: string;
+      follows?: string;
+      bible?: import('@/lib/day/script-bible').ScriptBible;
+    }
+  ) => {
+    const room = await roomForScript();
+    if (!room) {
+      setDraft(source);
+      writtenRef.current = { text: source, ...(writeSeed?.tone ? { tone: writeSeed.tone } : {}) };
+      setDraftMood(writeSeed?.mood ?? null);
+      return;
+    }
+    const parsed = parseScript(source);
+    const parts = pilot.makeCast
+      ? recurringScriptParts(
+          parsed,
+          resolveSpeakers(
+            parsed.scenes.flatMap(scene => scene.speakers),
+            castNow(),
+            undefined
+          )
+        ).length
+      : 0;
+    const minutes = autopilotMinutesBeforeRun({
+      scenes: parsed.scenes.length,
+      parts,
+      llm: Boolean(llmBody),
+    });
+    keepOpenRef.current = `Keep this page open until the run starts (about ${minutes} minute${
+      minutes === 1 ? '' : 's'
+    }). After that you can close it.`;
+    const mood = moodKept(writeSeed?.mood);
+    const job = await startAutopilotOnServer({
+      castId,
+      source,
+      pilot,
+      ...(kept ? { kept } : {}),
+      ...(mood ? { mood } : {}),
+      cast: castNow(),
+      inUse: [...scriptsInUse(scenes)],
+      adult: adultAllowed && scriptMoodIsAdult(mood),
+      llm: llmBody ?? { llmEnabled: false },
+    });
+    if (job) {
+      setDrivenId(job.id);
+      setAutopilotJob(job);
+      setDraft(null);
+      setError(null);
+      setAutopilotNote(`${job.stage} ${keepOpenRef.current}`);
+      return;
+    }
+    // Without the server's steps: the page does them all, as before.
+    const script = createScript({
+      castId,
+      source,
+      mood,
+      ...(kept ?? {}),
+    });
+    if (!script) {
+      setError('The episode could not be kept as a script (too long?).');
+      return;
+    }
+    const current: ScriptsCache = { ...room, ...addScriptPatch(room, script) };
+    update(current);
+    setDraft(null);
+    setError(null);
+    setOpenId(script.id);
+    try {
+      setAutopilotNote(keepOpenRef.current);
+      const started = await autopilotOnward(script, current, pilot);
+      setAutopilotNote(startedNote(started, pilot));
+    } catch (error) {
+      setAutopilotNote(stoppedNote(error));
+    }
+  };
+
+  /**
+   * Go on from the server's steps: its script taken into this browser's store (a newer copy made
+   * here kept), the scenes changed since it drafted them drafted again, the Cast made, the run
+   * started — then the server is told, and the page can close.
+   */
+  const finishAutopilot = async (job: AutopilotJob) => {
+    if (finishingRef.current) return;
+    finishingRef.current = true;
+    try {
+      setAutopilotNote('Taking the planned script…');
+      const got = await fetchAutopilotJob({ id: job.id, withScript: true });
+      const fromServer = got?.script;
+      if (!fromServer) throw new Error('its script could not be read from the server');
+      const mine = (scriptsRef.current ?? []).find(entry => entry.id === fromServer.id);
+      const script = mine && mine.updatedAt > fromServer.updatedAt ? mine : fromServer;
+      const scriptsNow = [
+        ...(scriptsRef.current ?? []).filter(entry => entry.id !== script.id),
+        script,
+      ];
+      const start: ScriptsCache = { ...cache, scripts: scriptsNow };
+      update({ scripts: scriptsNow });
+      setOpenId(script.id);
+      const redraft = scenesToRedraft(parseScript(script.source), job.draftedText);
+      const started = await autopilotOnward(script, start, job.pilot, redraft);
+      await markAutopilotStartedOnServer(job.id);
+      setDrivenId(null);
+      setAutopilotJob(null);
+      setAutopilotNote(startedNote(started, job.pilot));
+    } catch (error) {
+      setAutopilotNote(stoppedNote(error));
+    } finally {
+      finishingRef.current = false;
+    }
+  };
+
+  // While the server's steps go: asked every two seconds. One this page started goes on by
+  // itself when it's ready; one that stops to ask leaves it to the review panel.
+  useEffect(() => {
+    const job = autopilotJob;
+    if (!job) return;
+    const driven = drivenId === job.id;
+    if (driven && job.status === 'running') setAutopilotNote(`${job.stage} ${keepOpenRef.current}`);
+    if (driven && job.status === 'ready') {
+      void finishAutopilot(job);
+      return;
+    }
+    if (driven && job.status !== 'running') {
+      setDrivenId(null);
+      setAutopilotNote(null);
+    }
+    if (job.status !== 'running') return;
+    let gone = false;
+    const timer = window.setTimeout(() => {
+      void fetchAutopilotJob({ id: job.id }).then(got => {
+        if (!gone && got?.job) setAutopilotJob(got.job);
+      });
+    }, 2000);
+    return () => {
+      gone = true;
+      window.clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autopilotJob, drivenId]);
+
+  // This Cast's autopilot still to start its run (its page closed): its review point, here.
+  useEffect(() => {
+    if (!castId) return;
+    let gone = false;
+    void fetchAutopilotJob({ castId }).then(got => {
+      if (!gone && got?.job) setAutopilotJob(current => current ?? got.job);
+    });
+    return () => {
+      gone = true;
+    };
+  }, [castId]);
+
+  /** The review point's click: make the Cast and start the run. */
+  const goAutopilot = () => {
+    if (autopilotJob?.status === 'ready') void finishAutopilot(autopilotJob);
+  };
+  /** Carry on after it stopped to ask (room made here first) or stopped by a restart. */
+  const carryOnAutopilot = async () => {
+    const job = autopilotJob;
+    if (!job) return;
+    if (job.status === 'waiting' && job.waiting === 'room' && !(await roomForScript())) return;
+    const next = await carryOnAutopilotOnServer(job.id, llmBody ?? { llmEnabled: false });
+    if (next) setAutopilotJob(next);
+  };
+  const stopAutopilot = async () => {
+    const job = autopilotJob;
+    if (!job) return;
+    await stopAutopilotOnServer(job.id);
+    setDrivenId(null);
+    setAutopilotJob(null);
+    setAutopilotNote(null);
+  };
+
   return {
     castId,
     castName,
@@ -934,6 +1136,11 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
     setShelfNote,
     autopilotNote,
     setAutopilotNote,
+    autopilotJob,
+    autopilotDriven: Boolean(autopilotJob && drivenId === autopilotJob.id),
+    goAutopilot,
+    carryOnAutopilot,
+    stopAutopilot,
     board,
     setBoard,
     open,
