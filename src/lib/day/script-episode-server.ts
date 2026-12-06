@@ -31,6 +31,7 @@ import {
 import { newCastPartMessages, parseNewCastPart, partCanBeCast } from '@/lib/day/script-new-cast';
 import { BIBLE_PROMPT_MAX, parseBibleDraft, parseSceneNote } from '@/lib/day/script-bible';
 import { chatCompletion } from '@/lib/llm/client';
+import { LLM_STEP_SLOT_WAIT_MS } from '@/lib/llm/backpressure';
 import { WRITER_EDIT_CHARS } from '@/lib/day/writer-edits';
 import {
   parseLlmRequestOptions,
@@ -110,6 +111,8 @@ export async function scriptEpisodeStep(body: Record<string, unknown>): Promise<
       model: resolveWriterLlmModel(llm),
       endpoint: resolveRequestLlmEndpoint(llm),
       usageContext: { route: 'script-episode' },
+      // Wait for a free slot rather than fall back as busy at once.
+      waitForSlotMs: LLM_STEP_SLOT_WAIT_MS,
     });
   // Adult writing only where the server allows adult content (PROMPT_NSFW_GENERATOR_ENABLED).
   const adult = body.adult === true;

@@ -1,4 +1,5 @@
 import { chatCompletion } from '../llm/client';
+import { LLM_STEP_SLOT_WAIT_MS } from '../llm/backpressure';
 import {
   resolveRequestLlmEnabled,
   resolveRequestLlmEndpoint,
@@ -25,6 +26,8 @@ export async function writeShotDraft(
     model: resolveRequestLlmModel(llm),
     endpoint: resolveRequestLlmEndpoint(llm),
     usageContext: { route: 'script-shots' },
+    // Wait for a free slot rather than fall back as busy at once.
+    waitForSlotMs: LLM_STEP_SLOT_WAIT_MS,
   });
   const shots = parseShotDraft(reply, scene);
   if (!shots) throw new Error('The LLM did not write a usable shot list. Try again.');
