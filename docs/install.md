@@ -45,17 +45,31 @@ pictures. You need all three — Castcut can install the LLM for you.
 
 === "From source"
 
-    Needs **Node.js 22+**.
+    Needs **Node.js 24+**. Castcut uses **npm**: its lock file is `package-lock.json`, and CI,
+    the Docker image and the desktop builds all install with `npm ci`.
 
     ```bash
     git clone https://github.com/doodersrage/castcut.git
     cd castcut
-    npm install
+    npm ci
     cp .env.example .env.local   # set COMFYUI_API_URL
     npm run dev
     ```
 
     Open [http://localhost:47832](http://localhost:47832).
+
+    **To update** a source install, stop the app, then:
+
+    ```bash
+    git pull
+    npm ci            # exactly the versions in package-lock.json
+    npm run build
+    npm start         # http://localhost:47832
+    ```
+
+    Use npm, not pnpm or yarn. They don't read `package-lock.json`, so they install other
+    versions than the ones Castcut is tested with (Next.js and Playwright among them). pnpm
+    also installs by itself before `pnpm run …` when it thinks packages are out of date.
 
 ## 2. Connect ComfyUI
 
