@@ -24,7 +24,7 @@ import {
   noteJobCompletionEmail,
   setJobCompletionEmailActiveCounter,
 } from '../server/job-completion-email';
-import { autoTagGalleryEntry } from './auto-vision-tags';
+import { autoTagLandedEntry, sceneRunGoing } from './auto-vision-tags';
 import {
   adultEntryMayLeave,
   adultParentLookup,
@@ -860,7 +860,8 @@ function applyComfyJobStatus(
     // A still the adult-appearance gate holds (or withheld) is not tagged, copied to durable
     // storage or announced; the gate's pass copies it (persistPassedGalleryMedia).
     const held = isGalleryEntryHidden(entry);
-    if (!held) void autoTagGalleryEntry(entry);
+    // Tagged after a going run ends: mid-run, the vision LLM loads beside ComfyUI's models.
+    if (!held) autoTagLandedEntry(entry, sceneRunGoing());
     // Best-effort: pull every output in this job (image or video, any engine)
     // into durable storage — including every frame of a multi-image batch,
     // not just the first — so the gallery still has it once the source

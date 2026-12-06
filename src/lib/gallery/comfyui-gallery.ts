@@ -74,6 +74,7 @@ import {
 } from './adult-check';
 
 export type { ComfyGalleryEntry, GalleryPlayChecks } from './comfyui-gallery-entry';
+import { mergeGalleryPlayChecks } from './play-checks';
 export type { ComfyGalleryJobStatus } from './comfyui-gallery-types';
 export {
   COMFYUI_GALLERY_KEY,
@@ -1043,49 +1044,8 @@ export function setGalleryReviewRating(
   );
 }
 
-/**
- * A still's checks with new ones merged in. Measured values only — an unmeasured side keeps what
- * was there; a check given as empty ran and passed, and clears an earlier miss. Pure.
- */
-export function mergeGalleryPlayChecks(
-  previous: GalleryPlayChecks | undefined,
-  checks: Omit<GalleryPlayChecks, 'at'>,
-  now = Date.now()
-): GalleryPlayChecks {
-  const merged: GalleryPlayChecks = { ...previous, at: now };
-  if (typeof checks.pose === 'number') {
-    merged.pose = checks.pose;
-    merged.poseMiss = checks.poseMiss === true;
-  }
-  if (typeof checks.face === 'number') {
-    merged.face = checks.face;
-    merged.faceMiss = checks.faceMiss === true;
-  }
-  if (typeof checks.partnerFace === 'number') merged.partnerFace = checks.partnerFace;
-  if ('clipCutAt' in checks) merged.clipCutAt = checks.clipCutAt;
-  if ('clipSilent' in checks) merged.clipSilent = checks.clipSilent;
-  if ('clipLineEnd' in checks) merged.clipLineEnd = checks.clipLineEnd;
-  if ('clipSpeechMiss' in checks) {
-    merged.clipSpeechMiss = checks.clipSpeechMiss?.trim() || undefined;
-  }
-  if ('clipTalks' in checks) merged.clipTalks = checks.clipTalks;
-  if ('clipTalksAt' in checks) merged.clipTalksAt = checks.clipTalksAt;
-  if ('marksMissing' in checks) merged.marksMissing = checks.marksMissing?.trim() || undefined;
-  // Auto-review's verdicts (M7 T2): a check that ran and passed clears an earlier miss.
-  if ('outfitMiss' in checks) {
-    merged.outfitMiss = checks.outfitMiss?.trim() || undefined;
-    merged.outfitChecked = true;
-  }
-  if (checks.outfitChecked) merged.outfitChecked = true;
-  if ('realismMiss' in checks) merged.realismMiss = checks.realismMiss?.trim() || undefined;
-  if ('placeMiss' in checks) merged.placeMiss = checks.placeMiss?.trim() || undefined;
-  if ('roomMiss' in checks) merged.roomMiss = checks.roomMiss?.trim() || undefined;
-  if ('anatomyMiss' in checks) merged.anatomyMiss = checks.anatomyMiss === true || undefined;
-  if ('gestureMiss' in checks) merged.gestureMiss = checks.gestureMiss?.trim() || undefined;
-  if ('keyframeMiss' in checks) merged.keyframeMiss = checks.keyframeMiss?.trim() || undefined;
-  if ('poseUnjudged' in checks) merged.poseUnjudged = checks.poseUnjudged?.trim() || undefined;
-  return merged;
-}
+// The merge is shared with the server's runs (play-checks.ts).
+export { mergeGalleryPlayChecks } from './play-checks';
 
 /**
  * Store a still's Play checks on its gallery entry (matched by ComfyUI prompt id). Measured

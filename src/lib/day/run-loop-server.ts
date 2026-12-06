@@ -19,9 +19,18 @@
 import { comfyOutputViewUrl } from '@/lib/comfyui/job-wait-server';
 import { COMFY_PROMPT_LOST_MESSAGE, type ComfyPromptStatus } from '@/lib/comfyui/status';
 import type { GalleryPlayChecks } from '@/lib/gallery/comfyui-gallery-entry';
-import { bestSceneTake, episodeRedosFor } from './episode-run';
+import {
+  bestSceneTake,
+  countKeptTakeChecks,
+  episodeRedosFor,
+  keptTakeToCheck,
+  takeUncheckedReasons,
+} from './episode-run';
+import { uncheckedEntry, withPlayChecks, type CheckNotRun } from '../gallery/play-checks';
+import { llmFailureReason, type LlmFallbackReason } from '../llm/fallback-tally';
 import { normalizeDaySlotStills, upsertDaySlotStill } from './planner';
 import type { RunBundle } from './run-bundle';
+import { runDeliveriesNote, type RunDeliveries } from './run-deliveries-server';
 import {
   runServerTake,
   runTakeState,
@@ -132,6 +141,8 @@ export type ServerRunState = RunTakeState & {
   review?: { ledger: SlotQualityLedger; hints: Record<string, TakeReviewHints> };
   /** Each take's still prompt as queued (a clip reads it: its engine, its words). */
   takePrompts?: Record<string, string>;
+  /** How each line is said, written before the first take (run-deliveries-server.ts). */
+  deliveries?: RunDeliveries;
 };
 
 export type ServerRunDeps = ServerTakeDeps & {
@@ -168,6 +179,11 @@ export type ServerRunDeps = ServerTakeDeps & {
     bundle: RunBundle;
     options?: DayAnimateOptions;
   }) => Promise<ServerAnimateResult>;
+  /**
+   * How each line its clips say is said, asked of the LLM before the first take renders
+   * (run-deliveries-server.ts). Unset: each clip asks for its own line, as before.
+   */
+  prepareDeliveries?: (bundle: RunBundle, run: SceneRun | undefined) => Promise<RunDeliveries>;
   /** A continuous take's start: the shot before's last frame (continuous-take.ts). */
   chainStart?: (
     scene: SavedScene,
@@ -184,8 +200,10 @@ export type ServerRunDeps = ServerTakeDeps & {
   }) => Promise<{ imageUrl?: string; reason?: string; noDetail?: boolean }>;
   /** Does the clip say its line (or nothing): ClipHearing as the page reads it. */
   hearClip?: (kept: KeptClip, line: string) => Promise<ClipHearingVerdict>;
-  /** Does the clip stay on its shot. */
-  clipDrift?: (kept: KeptClip) => Promise<{ drifted: boolean; reasons: string[] } | null>;
+  /** Does the clip stay on its shot (`{ unchecked: why }`: it couldn't be looked at). */
+  clipDrift?: (
+    kept: KeptClip
+  ) => Promise<{ drifted: boolean; reasons: string[] } | CheckNotRun | null>;
   /**
    * Her marks checked and, on a miss, repaired before the take is filed (run-checks-server.ts
    * repairServerMarks). Unset: checked with the rest, unrepaired (a miss redoes the Scene).
@@ -328,6 +346,7 @@ export function serverRunState(bundle: RunBundle, saved?: unknown): ServerRunSta
       ...(restored.gateRedo ? { gateRedo: restored.gateRedo } : {}),
       ...(restored.review ? { review: restored.review } : {}),
       ...(restored.takePrompts ? { takePrompts: restored.takePrompts } : {}),
+      ...(restored.deliveries ? { deliveries: restored.deliveries } : {}),
     } as ServerRunState;
   }
   if (!bundle.page) return null;
@@ -468,6 +487,12 @@ export async function runSceneRunOnServer(
     return clipOfCard(sceneId, name, card, { draft: true }, log);
   };
 
+  /**
+   * What each Scene's kept take was counted unchecked for in the run's checkTally (episode keep),
+   * so its clip's drift left unchecked turns it, never counts it twice. Lost on a restart: a
+   * Scene counted before it is taken as counted clean.
+   */
+  const keptUncheckedFor = new Map<string, LlmFallbackReason[]>();
   const animateKept = async (sceneId: string, name: string) => {
     const log = (event: 'redo' | 'animated' | 'flagged', detail: string) => {
       setRun(withRunLog(runOf()!, { at: now(), sceneId, event, detail }));
@@ -503,23 +528,36 @@ export async function runSceneRunOnServer(
         hear: (kept, said) => (deps.hearClip ? deps.hearClip(kept, said) : Promise.resolve(null)),
         drift: kept => (deps.clipDrift ? deps.clipDrift(kept) : Promise.resolve(null)),
         recordChecks: (clipId, checks) => {
-          state.checks[clipId] = { ...(state.checks[clipId] ?? { at: now() }), ...checks };
+          state.checks[clipId] = withPlayChecks(state.checks[clipId], checks, now());
         },
         log,
       },
     });
     const latest = runOf()!;
+    // Its clip's drift couldn't be checked: the take counts as kept unchecked (What it did).
+    const counted = keptUncheckedFor.get(sceneId) ?? [];
+    const tallied = outcome.unchecked
+      ? {
+          ...latest,
+          checkTally: countKeptTakeChecks(
+            latest.checkTally,
+            [outcome.unchecked.unchecked],
+            counted
+          ),
+        }
+      : latest;
+    if (outcome.unchecked) keptUncheckedFor.set(sceneId, [...counted, outcome.unchecked.unchecked]);
     setRun(
       withRunLog(
         outcome.flag
           ? {
-              ...latest,
+              ...tallied,
               flagged: {
-                ...(latest.flagged ?? {}),
-                [sceneId]: [latest.flagged?.[sceneId], outcome.flag].filter(Boolean).join('; '),
+                ...(tallied.flagged ?? {}),
+                [sceneId]: [tallied.flagged?.[sceneId], outcome.flag].filter(Boolean).join('; '),
               },
             }
-          : latest,
+          : tallied,
         { at: now(), sceneId, event: outcome.event, detail: outcome.detail }
       )
     );
@@ -616,6 +654,18 @@ export async function runSceneRunOnServer(
     );
     setRun(run);
     emit();
+  }
+  // How every line is said, asked before the first take: ComfyUI is idle now, so the LLM has
+  // room; asked per clip mid-run, its load failed beside ComfyUI's models (2026-12-06).
+  if (deps.prepareDeliveries && !state.deliveries) {
+    const prepared = await deps.prepareDeliveries(bundle, runOf()).catch(() => null);
+    if (prepared) {
+      state.deliveries = prepared;
+      const note = runDeliveriesNote(prepared);
+      const latest = runOf()!;
+      if (note) setRun({ ...latest, planNotes: [...(latest.planNotes ?? []), note] });
+      emit();
+    }
   }
 
   for (;;) {
@@ -911,9 +961,13 @@ export async function runSceneRunOnServer(
       setRun(withRunLog(runOf()!, { at: now(), sceneId, event: 'finished', detail }));
     let marks: MarksRepairOutcome = null;
     if (deps.repairMarks && report && runOf()?.tier !== 'preview') {
-      marks = await deps.repairMarks({ imageUrl, report }).catch(() => null);
+      marks = await deps.repairMarks({ imageUrl, report }).catch((error: unknown) => ({
+        unchecked: llmFailureReason(error),
+        note: 'her marks couldn’t be checked',
+      }));
       if (marks?.imageUrl) imageUrl = marks.imageUrl;
-      if (marks && (marks.imageUrl || marks.marksMissing)) logged(`${scene.name}: ${marks.note}`);
+      if (marks && ('unchecked' in marks || marks.imageUrl || marks.marksMissing))
+        logged(`${scene.name}: ${marks.note}`);
     }
     let faceFinished = false;
     if (deps.finishLead && report && runOf()?.tier !== 'preview') {
@@ -1013,10 +1067,11 @@ export async function runSceneRunOnServer(
         };
         // Kept, flagged for review: keep-best lists it (episode-run.ts takeCheckAdvisories).
         if (decision.flag === 'anatomy') {
-          state.checks[promptId] = {
-            ...(state.checks[promptId] ?? { at: now() }),
-            anatomyMiss: true,
-          };
+          state.checks[promptId] = withPlayChecks(
+            state.checks[promptId],
+            { anatomyMiss: true },
+            now()
+          );
         }
         if (state.gateRedo?.[sceneId]) {
           const { [sceneId]: _done, ...rest } = state.gateRedo;
@@ -1088,26 +1143,47 @@ export async function runSceneRunOnServer(
               bundle,
             })
             .catch(() => undefined);
-    if (checks) state.checks[promptId] = { ...(state.checks[promptId] ?? {}), ...checks };
+    if (checks) state.checks[promptId] = withPlayChecks(state.checks[promptId], checks, now());
     if (report?.prompt)
       state.takePrompts = { ...(state.takePrompts ?? {}), [promptId]: report.prompt };
-    // What the marks repair left wrong (a miss counts, as the after-checks' own).
-    if (marks?.marksMissing) {
-      state.checks[promptId] = {
-        ...(state.checks[promptId] ?? { at: now() }),
-        marksMissing: marks.marksMissing,
-      };
+    // What the marks repair left wrong (a miss counts, as the after-checks' own), or that it
+    // couldn't read her marks at all (unchecked, with why).
+    if (marks && 'unchecked' in marks) {
+      state.checks[promptId] = withPlayChecks(
+        state.checks[promptId],
+        { unchecked: [uncheckedEntry('marks', marks.unchecked, marks.detail, now())] },
+        now()
+      );
+    } else if (marks?.marksMissing) {
+      state.checks[promptId] = withPlayChecks(
+        state.checks[promptId],
+        { marksMissing: marks.marksMissing },
+        now()
+      );
     }
-    // Auto-review (the run's settings have it on): its findings join the take's checks.
+    // Auto-review (the run's settings have it on): its findings join the take's checks. Lost
+    // entirely (the LLM busy, off, no vision model), the take is unchecked for it, with why.
+    let reviewLost: CheckNotRun | null = null;
     const reviewed =
       tier !== 'preview' && report && deps.reviewTake && report.toolSettings.autoReviewStills
-        ? await deps.reviewTake({ imageUrl, sceneId, report, state, bundle }).catch(() => null)
+        ? await deps
+            .reviewTake({ imageUrl, sceneId, report, state, bundle })
+            .catch((error: unknown) => {
+              reviewLost = { unchecked: llmFailureReason(error) };
+              return null;
+            })
         : null;
+    // (Set in the catch above: read back past TypeScript's narrowing of the `null` it starts as.)
+    const lost = reviewLost as CheckNotRun | null;
+    if (lost) {
+      state.checks[promptId] = withPlayChecks(
+        state.checks[promptId],
+        { unchecked: [uncheckedEntry('review', lost.unchecked, lost.detail, now())] },
+        now()
+      );
+    }
     if (reviewed) {
-      state.checks[promptId] = {
-        ...(state.checks[promptId] ?? { at: now() }),
-        ...reviewed.checks,
-      };
+      state.checks[promptId] = withPlayChecks(state.checks[promptId], reviewed.checks, now());
       const review = state.review ?? { ledger: {}, hints: {} };
       const variant = review.hints[sceneId]?.poseVariant ?? 0;
       state.review = {
@@ -1125,7 +1201,7 @@ export async function runSceneRunOnServer(
       };
     }
     if (partnerFace !== undefined) {
-      state.checks[promptId] = { ...(state.checks[promptId] ?? { at: now() }), partnerFace };
+      state.checks[promptId] = withPlayChecks(state.checks[promptId], { partnerFace }, now());
     }
     const take: RunPatchTake = {
       promptId,
@@ -1187,17 +1263,18 @@ export async function runSceneRunOnServer(
     let kept = keepSceneTake(filedScene, pick.take.id, now());
     if (kept.keptTakeId !== pick.take.id) kept = filedScene; // keeping it again would let it go
     let next: SceneRun = { ...now0, attempts: { ...(now0.attempts ?? {}), [sceneId]: tries } };
-    // No check recorded on the kept take: said, not counted as passed (as the page says it).
+    // No check recorded on the kept take, or a check that couldn't run on it (the LLM busy, off,
+    // no vision model): said, not counted as passed (as the page says it) — to check.
     const keptChecks = state.checks[pick.take.promptId ?? pick.take.id];
-    const unchecked = filedScene.slot.placeOnly
-      ? ''
-      : !pick.checked
-        ? 'not checked'
-        : keptChecks?.poseUnjudged
-          ? `pose not judged (${keptChecks.poseUnjudged})`
-          : '';
-    if (pick.misses.length || pick.advisories.length || unchecked) {
-      const why = [...pick.misses, ...pick.advisories, unchecked].filter(Boolean).join(', ');
+    const placeOnly = filedScene.slot.placeOnly === true;
+    const unchecked = keptTakeToCheck(pick, keptChecks, { placeOnly });
+    if (!placeOnly) {
+      const reasons = takeUncheckedReasons(keptChecks);
+      keptUncheckedFor.set(sceneId, reasons);
+      next = { ...next, checkTally: countKeptTakeChecks(next.checkTally, reasons) };
+    }
+    if (pick.misses.length || pick.advisories.length || unchecked.length) {
+      const why = [...pick.misses, ...pick.advisories, ...unchecked].filter(Boolean).join(', ');
       kept = setSceneTakeNotes(
         kept,
         pick.take.id,

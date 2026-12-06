@@ -24,6 +24,8 @@ import {
   normalizeEpisodeHeading,
   parseEpisodeCritique,
   parseEpisodeOutline,
+  episodeOutlineReplyCount,
+  episodeOutlineOverrun,
   parseEpisodeScene,
   type EpisodeCastMember,
   type EpisodeOutline,
@@ -131,31 +133,35 @@ export async function scriptEpisodeStep(body: Record<string, unknown>): Promise<
       const scenes = normalizeEpisodeScenes(body.scenes);
       // Once more when the reply doesn't read as an outline (a 12B model, ~1 in 10: 2026-11-10).
       let outline: EpisodeOutline | null = null;
+      let wrote = 0;
+      const asked = episodeLengthScenes({ minutes, scenes });
       for (let attempt = 0; attempt < 2 && !outline; attempt += 1) {
-        outline = parseEpisodeOutline(
-          // 3,000 fit 24 scenes; a half hour's 40 ran past it and the outline was cut off.
-          await call(
-            episodeOutlineMessages({
-              premise,
-              lead,
-              cast,
-              minutes,
-              scenes,
-              tone,
-              adult,
-              series: text(body.series, 2400) || undefined,
-              places: (Array.isArray(body.places) ? body.places : [])
-                .map(place => text(place, 60))
-                .filter(Boolean)
-                .slice(0, 12),
-            }),
-            episodeOutlineTokens(episodeLengthScenes({ minutes, scenes }))
-          )
+        // 3,000 fit 24 scenes; a half hour's 40 ran past it and the outline was cut off.
+        const reply = await call(
+          episodeOutlineMessages({
+            premise,
+            lead,
+            cast,
+            minutes,
+            scenes,
+            tone,
+            adult,
+            series: text(body.series, 2400) || undefined,
+            places: (Array.isArray(body.places) ? body.places : [])
+              .map(place => text(place, 60))
+              .filter(Boolean)
+              .slice(0, 12),
+          }),
+          episodeOutlineTokens(asked)
         );
+        outline = parseEpisodeOutline(reply);
+        wrote = episodeOutlineReplyCount(reply);
       }
       if (!outline)
         return apiError('The model did not write an outline this time — try again.', 502);
-      return apiJson({ outline });
+      // More scenes than asked (past 40, the ending is left out): said on the sheet, with Again.
+      const overrun = episodeOutlineOverrun(asked, wrote, outline.scenes.length);
+      return apiJson({ outline, ...(overrun ? { overrun } : {}) });
     }
     if (body.step === 'scene') {
       const outline = outlineFrom(body.outline);

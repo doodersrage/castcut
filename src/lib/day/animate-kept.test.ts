@@ -13,7 +13,7 @@ import {
 
 function steps(input: {
   hearings?: Array<{ wrong: boolean; transcript?: string; lineEndSec?: number; talksAtSec?: number } | null>;
-  drifts?: Array<{ drifted: boolean; reasons: string[] } | null>;
+  drifts?: Array<{ drifted: boolean; reasons: string[] } | { unchecked: 'busy' | 'off' } | null>;
   renders?: boolean[];
 }) {
   const calls: Array<{ direction?: string; holdShot?: boolean }> = [];
@@ -74,5 +74,28 @@ describe('a kept take animated, heard and checked (shared by the page and server
     const out = await animateKeptWithChecks({ name: 'Door', line: '', steps: s });
     assert.equal(out.ok, false);
     assert.equal(out.flag, 'its clip didn’t render');
+  });
+
+  it('its drift couldn’t be checked: unchecked on the clip, flagged with why — not "animated"', async () => {
+    const { s, calls, checks } = steps({ drifts: [{ unchecked: 'busy' }] });
+    const out = await animateKeptWithChecks({ name: 'Window', line: '', steps: s });
+    assert.equal(calls.length, 1, 'not animated again for it');
+    assert.equal(out.ok, true);
+    assert.equal(out.event, 'flagged');
+    assert.equal(out.flag, 'its clip’s drift not checked (the LLM was busy with other requests)');
+    assert.deepEqual(out.unchecked, { unchecked: 'busy' });
+    const [id, recorded] = checks.at(-1)!;
+    assert.equal(id, 'clip-1');
+    assert.deepEqual(
+      (recorded as { unchecked: Array<{ check: string; reason: string }> }).unchecked.map(entry => [
+        entry.check,
+        entry.reason,
+      ]),
+      [['drift', 'busy']]
+    );
+    // Checked and held: said on the clip ('' — the check ran), so a later look clears unchecked.
+    const held = steps({});
+    await animateKeptWithChecks({ name: 'Window', line: '', steps: held.s });
+    assert.deepEqual(held.checks.at(-1), ['clip-1', { clipDrift: '' }]);
   });
 });

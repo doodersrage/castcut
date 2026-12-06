@@ -19,6 +19,7 @@
  * review, Redo pose misses, Best of two, the Gallery badge) acts on it.
  */
 
+import type { LlmFallbackReason } from '../llm/fallback-tally';
 import type { NormalizedBody } from '@/lib/pose/library';
 import { poseLayoutCue } from '@/lib/pose/coaching';
 import { bodyReferenceLength } from '@/lib/pose/posture';
@@ -887,3 +888,14 @@ export function gestureFixNudge(
   const subject = PRONOUNS[lead].subject;
   return `GESTURE (missed last time): ${subject} must be visibly ${missed}${cue ? ` — ${cue}` : ''}.`;
 }
+
+/**
+ * Why each part of a still's vision call (askGestureVision: the questions, the realism rating,
+ * the place) got no answer — the LLM off, no vision model, busy, an unreadable reply. A part that
+ * couldn't answer is never read as passing (unchecked takes, play-checks.ts).
+ */
+export type GestureVisionUnchecked = {
+  answers?: LlmFallbackReason;
+  realism?: LlmFallbackReason;
+  place?: LlmFallbackReason;
+};

@@ -135,7 +135,9 @@ export function replannedMomentShots(
   scene: ScriptScene,
   lineSwap?: { speaker: string; from?: string; to?: string },
   /** The scene as it was, when it was written again whole (Write it). */
-  sceneBefore?: ScriptScene
+  sceneBefore?: ScriptScene,
+  /** An edit's re-plan: a shot no shot it had matched is marked `byRules` (said on the card). */
+  options: { markByRules?: boolean } = {}
 ): PlannedShot[] {
   const unused = [...before];
   const keyOf = sceneBefore ? rewrittenShotKey : shotKey;
@@ -164,6 +166,8 @@ export function replannedMomentShots(
       ...(was.madeSceneId ? { madeSceneId: was.madeSceneId } : {}),
       ...(was.priority ? { priority: was.priority } : {}),
       ...(was.cover ? { cover: true } : {}),
+      // Still the rules' plan until the LLM plans it (a second edit doesn't hide the first).
+      ...(was.byRules ? { byRules: true } : {}),
     };
   });
   // A new shot's id must not be a carried one's, nor one a dropped shot's Scene still names.
@@ -177,7 +181,8 @@ export function replannedMomentShots(
     let id = shot.id;
     while (taken.has(id)) id = `${scene.id}~${++n}`;
     taken.add(id);
-    return id === shot.id ? shot : { ...shot, id };
+    const marked = options.markByRules && before.length ? { ...shot, byRules: true } : shot;
+    return id === shot.id ? marked : { ...marked, id };
   });
   // Cover this moment's close and reaction (no line's, no action's): carried as they were, on
   // whoever of theirs is still seen here — a reaction on someone gone from the scene goes.
@@ -254,4 +259,35 @@ export function coverMomentShots(
     });
   if (!added.length && planned.length <= own.length) return null;
   return [...planned, ...added];
+}
+
+/**
+ * Plan with the LLM (Short, 2026-12-06): the moment's shots the rules planned again after an edit
+ * (`byRules`) replaced by the LLM's plan of the scene. The shots it kept as they were stay, each
+ * where the LLM's plan has its like (same line, or same purpose); one the LLM's plan doesn't have
+ * stays at the end, so a made Scene is never dropped. Pure.
+ */
+export function withLlmMomentPlan(
+  current: readonly PlannedShot[],
+  llm: readonly PlannedShot[],
+  sceneId: string
+): PlannedShot[] {
+  const kept = current.filter(shot => !shot.byRules || shot.madeSceneId);
+  const unused = [...kept];
+  const taken = new Set(current.map(shot => shot.id));
+  let n = current.length;
+  const planned = llm.map(shot => {
+    const at = unused.findIndex(was => shotKey(was) === shotKey(shot));
+    if (at >= 0) {
+      const [was] = unused.splice(at, 1);
+      const { byRules: _ruled, ...rest } = was!;
+      return rest;
+    }
+    let id = shot.id;
+    while (taken.has(id)) id = `${sceneId}~${++n}`;
+    taken.add(id);
+    const { byRules: _ruled, ...fresh } = { ...shot, id, sceneId };
+    return fresh;
+  });
+  return [...planned, ...unused];
 }

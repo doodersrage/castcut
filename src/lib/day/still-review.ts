@@ -9,7 +9,9 @@
  * — the page through the app's routes, the server through the functions behind them.
  */
 
-import type { GalleryPlayChecks } from '../gallery/comfyui-gallery-entry';
+import type { GalleryPlayChecks, TakeUncheckedCheck } from '../gallery/comfyui-gallery-entry';
+import { uncheckedEntry } from '../gallery/play-checks';
+import { LLM_FALLBACK_REASON_TEXT, type LlmFallbackReason } from '../llm/fallback-tally';
 import type { NormalizedBody } from '../pose/library';
 import {
   checkStillPoseVision,
@@ -160,6 +162,9 @@ export async function reviewStill(
   let detectedAspect = 1;
   let poseCheckOff: string | undefined;
   let faceCheckOff: string | undefined;
+  // The checks that couldn't run (the LLM busy, off, no vision model): recorded with why, never
+  // read as a pass (unchecked takes, play-checks.ts).
+  const unchecked: TakeUncheckedCheck[] = [];
   // Two-person intimate stills: no pose check (it can't judge them and only caused false
   // rerolls); the face and vision review still run.
   const intimateDuo = isIntimateDuoStillPrompt(input.stillPrompt);
@@ -182,7 +187,8 @@ export async function reviewStill(
         // action: one vision call asks both.
         if (poseMatch.score >= DEFAULT_MIN_POSE_MATCH) {
           status(`Checking ${label} gesture…`);
-          ({ match: poseMatch } = await checkStillPoseVision({
+          let visionUnchecked: { pose?: LlmFallbackReason } | undefined;
+          ({ match: poseMatch, unchecked: visionUnchecked } = await checkStillPoseVision({
             imageUrl: input.imageUrl,
             beat: expectation.beat ?? input.beat,
             poseKey: expectation.poseKey,
@@ -194,6 +200,7 @@ export async function reviewStill(
             shared: input.shared,
             ask: checks.askGesture,
           }));
+          if (visionUnchecked?.pose) unchecked.push(uncheckedEntry('pose', visionUnchecked.pose));
         }
         detectedPeople = detected.pose.people;
         const { width, height } = detected.pose.canvas;
@@ -204,6 +211,7 @@ export async function reviewStill(
       }
     } catch (error) {
       poseNote = `pose check skipped (${error instanceof Error ? error.message : 'error'})`;
+      unchecked.push(uncheckedEntry('pose', 'other', 'the pose couldn’t be read'));
     }
     // The map's posture against the scene's own words (a standing map, "she sits"): the words
     // drew the still, so the map cannot judge it.
@@ -236,7 +244,23 @@ export async function reviewStill(
     ...(input.moment?.trim() ? { moment: input.moment } : {}),
     shared: input.shared,
     ask: checks.askGesture,
-  }).catch(() => ({ realism: null, place: null }));
+  }).catch(() => ({
+    realism: null,
+    place: null,
+    unchecked: { realism: 'other' as const, place: 'other' as const },
+  }));
+  if (looked.unchecked?.realism)
+    unchecked.push(uncheckedEntry('realism', looked.unchecked.realism));
+  // Auto-review's place check got no answer: the review is unchecked for it.
+  if (looked.unchecked?.place && (input.place ?? input.setting)?.trim()) {
+    unchecked.push(
+      uncheckedEntry(
+        'review',
+        looked.unchecked.place,
+        `its place check: ${LLM_FALLBACK_REASON_TEXT[looked.unchecked.place]}`
+      )
+    );
+  }
   const report = await checks.slotReview({
     imageUrl: pair ?? input.imageUrl,
     ...(pair ? { outfitImageUrl: input.imageUrl } : {}),
@@ -318,6 +342,7 @@ export async function reviewStill(
         place: looked.place,
         gesture: poseMatch ? { missed: gestureMissWords(poseMatch) } : null,
       }),
+      ...(unchecked.length ? { unchecked } : {}),
     },
     ...(poseCheckOff ? { poseCheckOff } : {}),
     ...(faceCheckOff ? { faceCheckOff } : {}),

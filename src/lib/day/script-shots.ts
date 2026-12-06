@@ -66,6 +66,11 @@ export type PlannedShot = {
    * are no line's and no action paragraph's, so the plan from its text wouldn't carry them).
    */
   cover?: boolean;
+  /**
+   * Planned again by the rules after the moment was edited on Short (short-scene-edit.ts,
+   * 2026-12-06): no shot it had matched it. Said on the card, with Plan with the LLM.
+   */
+  byRules?: boolean;
 };
 
 export type ShotPriority = 'must' | 'nice';
@@ -331,6 +336,7 @@ export function normalizePlannedShots(value: unknown): PlannedShot[] | undefined
       ...(shot.priority === 'must' || shot.priority === 'nice' ? { priority: shot.priority } : {}),
       ...(shot.offscreen === true ? { offscreen: true } : {}),
       ...(shot.cover === true ? { cover: true } : {}),
+      ...(shot.byRules === true ? { byRules: true } : {}),
     });
     if (out.length >= SHOTS_PER_SCRIPT) break;
   }

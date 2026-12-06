@@ -5,7 +5,10 @@
  * opens. The rules are day/scenes.ts.
  */
 import { parseScript } from '../script/parse';
-import { coverMomentShots } from './short-scene-edit';
+import { coverMomentShots, withLlmMomentPlan } from './short-scene-edit';
+import { requestShotDraft, scriptMoodIsAdult } from './script-shots-llm';
+import { sharedLlmRequestBody } from '../llm/request-options';
+import { loadSettingsCache } from '../settings/cache';
 import { coveredMasterCuts } from './scene-master';
 import { loadToolSettings, saveToolSettings } from '../settings/cache';
 import { DEFAULT_SCENE_TOOL_CACHE, type DayToolCache } from '../play/settings';
@@ -340,6 +343,48 @@ export function coverShortMoment(input: {
           ...(script.shots ?? []).slice(at).filter(shot => shot.sceneId !== scene.id),
         ];
   const patch = setScriptShotsPatch(scriptsCacheOf(store), script.id, ordered);
+  if (patch) applySceneScriptsPatch(patch);
+  return null;
+}
+
+/**
+ * Plan with the LLM (Short, 2026-12-06): a moment whose shots the rules planned again after an
+ * edit (`byRules`) asks the LLM for the scene's plan; the shots it kept stay (withLlmMomentPlan).
+ * The error to show, or null when done.
+ */
+export async function planShortMomentWithLlm(input: {
+  scriptId: string;
+  sceneId: string;
+  /** Adult writing is allowed on this server (its adult content setting). */
+  adultAllowed: boolean;
+}): Promise<string | null> {
+  const script = loadSceneScriptStore().scripts.find(entry => entry.id === input.scriptId);
+  if (!script) return 'Its script is gone.';
+  const scene = parseScript(script.source).scenes.find(entry => entry.id === input.sceneId);
+  if (!scene) return 'Its scene is gone from the script.';
+  const llm = await requestShotDraft(scene, sharedLlmRequestBody(loadSettingsCache().shared), {
+    adult: input.adultAllowed && scriptMoodIsAdult(script.mood),
+  }).catch((error: unknown) => (error instanceof Error ? error.message : 'The LLM draft failed.'));
+  if (typeof llm === 'string') return `The LLM didn't plan it: ${llm}`;
+  if (!llm.length) return 'The LLM gave no shots — the rules’ plan stays.';
+  // Read again: the script may have changed while the LLM planned.
+  const store = loadSceneScriptStore();
+  const now = store.scripts.find(entry => entry.id === input.scriptId);
+  if (!now) return 'Its script is gone.';
+  const all = now.shots ?? [];
+  const own = all.filter(shot => shot.sceneId === scene.id);
+  const at = all.findIndex(shot => shot.sceneId === scene.id);
+  const planned = withLlmMomentPlan(own, llm, scene.id);
+  const others = all.filter(shot => shot.sceneId !== scene.id);
+  const ordered =
+    at < 0
+      ? [...others, ...planned]
+      : [
+          ...all.slice(0, at).filter(shot => shot.sceneId !== scene.id),
+          ...planned,
+          ...all.slice(at).filter(shot => shot.sceneId !== scene.id),
+        ];
+  const patch = setScriptShotsPatch(scriptsCacheOf(store), now.id, ordered);
   if (patch) applySceneScriptsPatch(patch);
   return null;
 }

@@ -5,6 +5,8 @@ import { activeDayEvent } from '@/lib/day/event';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DayPlannerToolOrchestrationCore } from '@/hooks/day-planner/useDayPlannerToolOrchestrationCore';
 import { loadComfyGallery, recordGalleryPlayChecks } from '@/lib/gallery/comfyui-gallery';
+import { uncheckedEntry } from '@/lib/gallery/play-checks';
+import type { LlmFallbackReason } from '@/lib/llm/fallback-tally';
 import { isIntimateDuoStillPrompt } from '@/lib/still/clip-prompt';
 import { isDayHardPose } from '@/lib/day/best-of-two';
 import { dayTwoTakesJudged, dayTwoTakesPending } from '@/lib/day/two-takes';
@@ -238,14 +240,20 @@ export function useDayPoseMissRedo(
       void (async () => {
         try {
           setStatus(`Checking ${target.label}…`);
-          const { checkStillRealism } = await import('@/lib/pose/gesture-vision-client');
-          const realism = await checkStillRealism({ imageUrl, shared });
-          // Kept on the take: a run must not keep a computer-made take as passing.
+          const { checkStillRealismAndPlace } = await import('@/lib/pose/gesture-vision-client');
+          const looked = await checkStillRealismAndPlace({ imageUrl, shared });
+          const realism = looked.realism;
+          // Kept on the take: a run must not keep a computer-made take as passing — nor one it
+          // couldn't rate as one that passed (unchecked, with why).
           if (realism) {
             recordGalleryPlayChecks(still.promptId, {
               realismMiss: realism.computerMade
                 ? `looked computer-made (${realism.rating}/10)`
                 : '',
+            });
+          } else if (looked.unchecked?.realism) {
+            recordGalleryPlayChecks(still.promptId, {
+              unchecked: [uncheckedEntry('realism', looked.unchecked.realism)],
             });
           }
           const decision = poseRedoDecision({
@@ -306,10 +314,15 @@ export function useDayPoseMissRedo(
         // Posture unread or the beat has an action: one vision call checks both, and rates how
         // real the still looks.
         let realism: RealismVerdict | null = null;
+        let visionUnchecked: { pose?: LlmFallbackReason; realism?: LlmFallbackReason } | undefined;
         if (match.score >= DEFAULT_MIN_POSE_MATCH) {
           setStatus(`Checking ${target.label} gesture…`);
           const { checkStillPoseVision } = await import('@/lib/pose/gesture-vision-client');
-          ({ match, realism } = await checkStillPoseVision({
+          ({
+            match,
+            realism,
+            unchecked: visionUnchecked,
+          } = await checkStillPoseVision({
             imageUrl,
             beat: expectation.beat ?? target.sceneHints,
             poseKey: expectation.poseKey,
@@ -355,6 +368,17 @@ export function useDayPoseMissRedo(
                 realismMiss: realism.computerMade
                   ? `looked computer-made (${realism.rating}/10)`
                   : '',
+              }
+            : {}),
+          // What its vision call couldn't answer (the LLM busy, off, no vision model): unchecked.
+          ...(visionUnchecked?.pose || visionUnchecked?.realism
+            ? {
+                unchecked: [
+                  ...(visionUnchecked.pose ? [uncheckedEntry('pose', visionUnchecked.pose)] : []),
+                  ...(visionUnchecked.realism
+                    ? [uncheckedEntry('realism', visionUnchecked.realism)]
+                    : []),
+                ],
               }
             : {}),
         });

@@ -285,7 +285,7 @@ export function episodeOutlineMessages(input: {
       role: 'system',
       content:
         'You are a television writer breaking a story into scenes. Reply with JSON only, no prose: ' +
-        '{"title": string, "logline": string, "scenes": [{"heading": string, "summary": string, "who": string[]}]}. ' +
+        '{"title": string, "logline": string, "scenes": [{"n": number, "heading": string, "summary": string, "who": string[]}]}. ' +
         'Each heading is a screenplay scene heading in capitals — INT. or EXT., the place, a dash, the time of day ' +
         '(MORNING, DAY, EVENING or NIGHT) — e.g. "INT. KITCHEN - MORNING". "who" names the people in the scene. ' +
         `${EPISODE_CRAFT_OUTLINE} ` +
@@ -312,6 +312,9 @@ export function episodeOutlineMessages(input: {
         scenes
           ? `Length: a short — write exactly ${count} scenes, about ${onScreen <= 1 ? 'a minute' : `${onScreen} minutes`} on screen.`
           : `Length: about ${Math.round(input.minutes)} minutes on screen — write exactly ${count} scenes.`,
+        // Asked for 40 unnumbered, the model wrote 42, 49 and 87 (2026-12-06) and the parser kept the
+        // first 40, so the ending was lost; numbered, with a last scene named, 6 of 6 came back as 40.
+        episodeOutlineCountLine(count),
       ]
         .filter(Boolean)
         .join('\n'),
@@ -358,14 +361,22 @@ function jsonIn(reply: string | null | undefined): unknown {
 }
 
 /** Tokens to ask for an outline of `scenes` scenes: ~70 a scene, with room for title and logline. */
-export function episodeOutlineTokens(scenes: number): number {
-  return Math.min(8000, 600 + scenes * 110);
+/** The outline's numbering rule: a set count, a named last scene that ends the story. */
+export function episodeOutlineCountLine(count: number): string {
+  return `Number the scenes: give each one "n", from 1 to ${count}. Scene ${count} is the last scene and ends the story. Stop after scene ${count}.`;
 }
 
-export function parseEpisodeOutline(reply: string | null | undefined): EpisodeOutline | null {
-  const json = jsonIn(reply) as Record<string, unknown> | null;
-  if (!json || !Array.isArray(json.scenes)) return null;
-  const scenes = json.scenes
+/**
+ * The outline's reply budget. Numbered 40-scene outlines took 3,254–4,276 tokens (2026-12-06):
+ * 130 a scene leaves room, and with the ~820-token prompt stays inside an 8,192 context.
+ */
+export function episodeOutlineTokens(scenes: number): number {
+  return Math.min(7000, 600 + scenes * 130);
+}
+
+/** The scenes an outline reply wrote that read as scenes, before any past the cap are left out. */
+function outlineReplyScenes(json: Record<string, unknown>): EpisodeOutline['scenes'] {
+  return (json.scenes as unknown[])
     .map(raw => (raw ?? {}) as Record<string, unknown>)
     .map(scene => ({
       heading: typeof scene.heading === 'string' ? normalizeEpisodeHeading(scene.heading) : '',
@@ -375,8 +386,38 @@ export function parseEpisodeOutline(reply: string | null | undefined): EpisodeOu
         .map(name => name.trim().slice(0, 40))
         .slice(0, 6),
     }))
-    .filter(scene => scene.heading && scene.summary)
-    .slice(0, EPISODE_SCENES_MAX);
+    .filter(scene => scene.heading && scene.summary);
+}
+
+/** How many scenes an outline reply wrote (before the 40 cap): 0 when it isn't an outline. */
+export function episodeOutlineReplyCount(reply: string | null | undefined): number {
+  const json = jsonIn(reply) as Record<string, unknown> | null;
+  return json && Array.isArray(json.scenes) ? outlineReplyScenes(json).length : 0;
+}
+
+/** An outline that came back longer than asked: said, never cut short silently. */
+export type EpisodeOutlineOverrun = { asked: number; wrote: number; kept: number };
+
+export function episodeOutlineOverrun(
+  asked: number,
+  wrote: number,
+  kept: number
+): EpisodeOutlineOverrun | null {
+  return wrote > asked ? { asked, wrote, kept } : null;
+}
+
+/** What the sheet says of an overrun: the scenes left out (and the ending with them), if any. */
+export function episodeOutlineOverrunNote(overrun: EpisodeOutlineOverrun): string {
+  const { asked, wrote, kept } = overrun;
+  return wrote > kept
+    ? `The model wrote ${wrote} scenes, not the ${asked} asked. Only the first ${kept} fit, so its last ${wrote - kept} — and its ending — were left out. Write the outline again?`
+    : `The model wrote ${wrote} scenes, not the ${asked} asked. Keep these, or write the outline again.`;
+}
+
+export function parseEpisodeOutline(reply: string | null | undefined): EpisodeOutline | null {
+  const json = jsonIn(reply) as Record<string, unknown> | null;
+  if (!json || !Array.isArray(json.scenes)) return null;
+  const scenes = outlineReplyScenes(json).slice(0, EPISODE_SCENES_MAX);
   if (scenes.length < 2) return null;
   const title = typeof json.title === 'string' ? json.title.trim().slice(0, 80) : '';
   const logline = typeof json.logline === 'string' ? json.logline.trim().slice(0, 400) : '';

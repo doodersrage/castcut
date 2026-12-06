@@ -17,6 +17,7 @@ let visionUnavailable: string | null = null;
 /** Tests only. */
 export function resetGalleryAutoTagStateForTests(): void {
   visionUnavailable = null;
+  endedRuns.clear();
 }
 
 /** The route's answer when no vision model is set up: `{ unavailable }` (asked with `optional`). */
@@ -110,6 +111,74 @@ export async function autoTagGalleryEntry(entry: ComfyGalleryEntry): Promise<voi
   } catch {
     // optional enrichment
   }
+}
+
+/** Runs this page saw end (RunEndWatcher): its stored copy can still say "running". */
+const endedRuns = new Set<string>();
+
+export function noteSceneRunEnded(runId: string): void {
+  endedRuns.add(runId);
+}
+
+/** A Scene run renders now, as this page knows it (the run kept in the Scene tool's settings). */
+export function sceneRunGoing(): boolean {
+  const run = (loadSettingsCache().tools as { scene?: { run?: { id?: unknown; state?: unknown } } })
+    ?.scene?.run;
+  return run?.state === 'running' && !(typeof run.id === 'string' && endedRuns.has(run.id));
+}
+
+/** Landed while a run renders: tagged when it ends (ids, oldest first). */
+export const AUTO_TAG_AFTER_RUN_KEY = 'castcut-autotag-after-run-v1';
+const AFTER_RUN_MAX = 2000;
+
+function readAfterRun(): string[] {
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(AUTO_TAG_AFTER_RUN_KEY) ?? '[]') as unknown;
+    return Array.isArray(raw) ? raw.filter((id): id is string => typeof id === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeAfterRun(ids: readonly string[]): void {
+  try {
+    if (ids.length)
+      window.localStorage.setItem(
+        AUTO_TAG_AFTER_RUN_KEY,
+        JSON.stringify(ids.slice(-AFTER_RUN_MAX))
+      );
+    else window.localStorage.removeItem(AUTO_TAG_AFTER_RUN_KEY);
+  } catch {
+    // no storage: tagged now instead (see autoTagLandedEntry)
+  }
+}
+
+/**
+ * A take (any job) that just landed: tagged now, or — while a Scene run renders — when it ends
+ * (2026-12-06). Mid-run, every tag asked the vision LLM to load beside ComfyUI's models; when that
+ * failed for room the still went untagged. `runGoing` is the run's state as this page knows it.
+ */
+export function autoTagLandedEntry(entry: ComfyGalleryEntry, runGoing: boolean): void {
+  if (runGoing && typeof window !== 'undefined' && window.localStorage) {
+    const ids = readAfterRun();
+    if (!ids.includes(entry.id)) writeAfterRun([...ids, entry.id]);
+    return;
+  }
+  void autoTagGalleryEntry(entry);
+}
+
+/** The run ended: the takes it held back are tagged, one at a time. How many were queued. */
+export function tagHeldBackAfterRun(entries: readonly ComfyGalleryEntry[]): number {
+  if (typeof window === 'undefined') return 0;
+  const ids = readAfterRun();
+  if (!ids.length) return 0;
+  writeAfterRun([]);
+  const byId = new Map(entries.map(entry => [entry.id, entry]));
+  const held = ids
+    .map(id => byId.get(id))
+    .filter((entry): entry is ComfyGalleryEntry => Boolean(entry));
+  queueGalleryVisionScans(held);
+  return held.length;
 }
 
 /** Sequential so a batch of uploads does not stampede the vision LLM. */

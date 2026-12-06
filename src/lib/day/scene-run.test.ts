@@ -105,6 +105,28 @@ describe('a prepared run (M5 W3)', () => {
     assert.equal(stored.maxTakes, RUN_MAX_TAKES);
     assert.equal(stored.state, 'prepared');
     assert.equal(normalizeSceneRun({ id: 'x' }), undefined);
+    // Its take-check tally (unchecked takes, 2026-12-06): kept; a run saved before has none.
+    assert.equal(stored.checkTally, undefined);
+    const tallied = normalizeSceneRun(
+      JSON.parse(
+        JSON.stringify({
+          ...run,
+          checkTally: {
+            step: 'Take checks',
+            instead: 'kept unchecked, to check',
+            unit: 'take',
+            of: 3,
+            fellBack: 1,
+            reasons: { busy: 1, bogus: 4 },
+          },
+        })
+      )
+    )!;
+    assert.deepEqual(
+      [tallied.checkTally?.of, tallied.checkTally?.fellBack, tallied.checkTally?.reasons],
+      [3, 1, { busy: 1 }]
+    );
+    assert.equal(normalizeSceneRun({ ...run, checkTally: 'junk' })!.checkTally, undefined);
     let logged = run;
     for (let i = 0; i < 250; i += 1) logged = withRunLog(logged, { at: i, event: 'skipped' });
     assert.equal(logged.log.length, 200);

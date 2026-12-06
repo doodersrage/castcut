@@ -80,6 +80,44 @@ describe('Auto-review (shared by the page and server runs)', () => {
     assert.equal(redo.newLayout, true);
   });
 
+  it('realism and place unanswered (the LLM busy): unchecked with why on its checks, never a pass', async () => {
+    const { checks } = fakes({
+      askGesture: async () => ({
+        answers: null,
+        realism: null,
+        place: null,
+        unchecked: { realism: 'busy', place: 'busy' },
+      }),
+    });
+    const review = await reviewStill(input(), checks);
+    assert.equal(review.checks.placeMiss, undefined, 'no place verdict: not read as the right place');
+    assert.deepEqual(
+      review.checks.unchecked?.map(entry => [entry.check, entry.reason]),
+      [
+        ['realism', 'busy'],
+        ['review', 'busy'],
+      ]
+    );
+    // The vision call throwing (the LLM unreachable): the same, with that reason.
+    const down = await reviewStill(
+      input(),
+      fakes({
+        askGesture: async () => {
+          throw new TypeError('fetch failed');
+        },
+      }).checks
+    );
+    assert.deepEqual(
+      down.checks.unchecked?.map(entry => [entry.check, entry.reason]),
+      [
+        ['realism', 'unreachable'],
+        ['review', 'unreachable'],
+      ]
+    );
+    // Answered: nothing unchecked.
+    assert.equal((await reviewStill(input(), fakes().checks)).checks.unchecked, undefined);
+  });
+
   it('out of redos: flagged, not redone', async () => {
     const { checks } = fakes({
       faceMatch: async () => ({ available: true, similarity: 0.1, distance: 0.9, metric: 'cosine' }),

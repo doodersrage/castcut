@@ -5,6 +5,8 @@ import { runEndNotice, normalizeSceneRun, type SceneRun } from '@/lib/day/scene-
 import { appliedServerSeq, fetchServerRunPatches } from '@/lib/day/run-patches-client';
 import { announceRunEnd } from '@/lib/day/run-notice-client';
 import { loadSettingsCache } from '@/lib/settings/cache';
+import { loadComfyGallery } from '@/lib/gallery/comfyui-gallery';
+import { noteSceneRunEnded, tagHeldBackAfterRun } from '@/lib/gallery/auto-vision-tags';
 
 /** How often a going run is asked after, on a page with no runner (seconds). */
 const WATCH_EVERY_MS = 20_000;
@@ -25,13 +27,17 @@ export default function RunEndWatcher() {
       const raw = (loadSettingsCache().tools as { scene?: { run?: unknown } } | undefined)?.scene
         ?.run;
       const stored = normalizeSceneRun(raw);
-      if (!stored?.onServer) return;
+      // No run going (or it ended): the takes it landed are tagged now (auto-vision-tags.ts).
+      const catchUp = () => tagHeldBackAfterRun(loadComfyGallery());
+      if (!stored || (!stored.onServer && stored.state !== 'running')) return void catchUp();
+      if (!stored.onServer) return;
       const before = seen.get(stored.id) ?? {
         seq: appliedServerSeq(stored.id),
         state: stored.state,
       };
       if (before.state !== 'running') {
         seen.set(stored.id, { ...before, state: stored.state });
+        catchUp();
         return;
       }
       const answer = await fetchServerRunPatches(stored.id, before.seq);
@@ -47,6 +53,10 @@ export default function RunEndWatcher() {
       seen.set(stored.id, { seq, state: now.state });
       const notice = runEndNotice('running', now);
       if (notice) announceRunEnd(now, notice, now.castId);
+      if (now.state !== 'running') {
+        noteSceneRunEnded(now.id);
+        catchUp();
+      }
     };
     void check();
     const timer = window.setInterval(() => void check(), WATCH_EVERY_MS);

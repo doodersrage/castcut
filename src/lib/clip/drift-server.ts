@@ -6,7 +6,9 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import type { CheckNotRun } from '../gallery/play-checks';
 import { visionCompletion } from '../llm/client';
+import { llmFailureReason, type LlmFallbackReason } from '../llm/fallback-tally';
 import {
   resolveRequestLlmEnabled,
   resolveRequestLlmEndpoint,
@@ -51,25 +53,35 @@ function frameJpeg(ffmpeg: string, file: string, at: 'first' | 'middle' | 'last'
   });
 }
 
-/** Null when it can't be looked at (no vision model, no ffmpeg, the clip unreachable). */
+/**
+ * Did the clip hold its shot. `{ unchecked: why }` when it couldn't be looked at — the LLM off or
+ * failing, no vision model, no ffmpeg, the clip unreachable — never read as holding its shot.
+ */
 export async function clipDrift(input: {
   url: string;
   entryId?: string;
   llm?: LlmRequestOptions;
   userId?: string | null;
   requestOrigin?: string;
-}): Promise<ClipDrift | null> {
-  if (!resolveRequestLlmEnabled(input.llm)) return null;
+}): Promise<ClipDrift | CheckNotRun> {
+  if (!resolveRequestLlmEnabled(input.llm)) return { unchecked: 'off' };
   const ffmpeg = await resolveFfmpegBinary();
-  const model = await resolveVisionModel(input.llm).catch(() => null);
-  if (!ffmpeg || !model) return null;
+  if (!ffmpeg) return { unchecked: 'other', detail: 'ffmpeg is missing' };
+  let model: string | undefined;
+  try {
+    model = await resolveVisionModel(input.llm);
+  } catch (error) {
+    return { unchecked: llmFailureReason(error) };
+  }
+  if (!model) return { unchecked: 'novision' };
+  const unreadable: CheckNotRun = { unchecked: 'other', detail: 'the clip could not be read' };
   const fetched = await fetchFilmShotBytes({
     url: input.url,
     entryId: input.entryId,
     userId: input.userId,
     requestOrigin: input.requestOrigin,
   }).catch(() => null);
-  if (!fetched?.buffer.byteLength) return null;
+  if (!fetched?.buffer.byteLength) return unreadable;
   const file = path.join(await readyFilmTempOsDir(), `castcut-drift-${randomUUID()}.mp4`);
   try {
     await fs.writeFile(/* turbopackIgnore: true */ file, fetched.buffer);
@@ -78,8 +90,10 @@ export async function clipDrift(input: {
       frameJpeg(ffmpeg, file, 'middle'),
       frameJpeg(ffmpeg, file, 'last'),
     ]);
-    if (!first.length || !last.length) return null;
+    if (!first.length || !last.length) return unreadable;
     const dataUrl = (bytes: Buffer) => `data:image/jpeg;base64,${bytes.toString('base64')}`;
+    // Why the first look that failed did (said when no look answered).
+    let failed: LlmFallbackReason | null = null;
     const ask = (later: Buffer) =>
       visionCompletion({
         systemPrompt: CLIP_DRIFT_SYSTEM,
@@ -91,14 +105,21 @@ export async function clipDrift(input: {
         model,
         endpoint: resolveRequestLlmEndpoint(input.llm),
       })
-        .then(parseClipDrift)
-        .catch(() => null);
+        .then(reply => {
+          const read = parseClipDrift(reply);
+          if (!read) failed ??= 'unreadable';
+          return read;
+        })
+        .catch((error: unknown) => {
+          failed ??= llmFailureReason(error);
+          return null;
+        });
     // The end against the start, then the middle (a zoom in that snapped back to the still).
     const atEnd = await ask(last);
-    if (atEnd?.drifted || !middle.length) return atEnd;
-    const atMiddle = await ask(middle);
+    if (atEnd?.drifted) return atEnd;
+    const atMiddle = middle.length ? await ask(middle) : null;
     if (atMiddle?.drifted) return atMiddle;
-    return atEnd ?? atMiddle;
+    return atEnd ?? atMiddle ?? { unchecked: failed ?? 'other' };
   } finally {
     await fs.rm(/* turbopackIgnore: true */ file, { force: true }).catch(() => undefined);
   }

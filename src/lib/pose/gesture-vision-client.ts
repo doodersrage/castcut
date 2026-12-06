@@ -9,7 +9,9 @@ import {
   type GestureLead,
   type GestureQuestion,
   type GestureVerdict,
+  type GestureVisionUnchecked,
 } from './gesture';
+import { llmFailureReason, type LlmFallbackReason } from '../llm/fallback-tally';
 import { applyPostureAnswer, postureQuestion } from './posture-question';
 import { DEFAULT_MIN_POSE_MATCH, type DetectedPose, type PoseMatchResult } from './score';
 import type { SharedToolSettings } from '../settings/cache';
@@ -58,12 +60,14 @@ export async function checkStillPoseVision(input: {
   match: PoseMatchResult;
   gesture: GestureVerdict | null;
   realism: RealismVerdict | null;
+  /**
+   * What was asked and got no answer, and why (the LLM off, no vision model, busy, unreadable):
+   * the posture or gesture questions (`pose`), the realism rating — never read as passing.
+   */
+  unchecked?: { pose?: LlmFallbackReason; realism?: LlmFallbackReason };
 }> {
   const { match } = input;
-  // LLM turned off: no vision model to ask, and the hand reads alone never call a miss.
-  if (input.shared?.sessionLlmEnabled === false || match.score < DEFAULT_MIN_POSE_MATCH) {
-    return { match, gesture: null, realism: null };
-  }
+  if (match.score < DEFAULT_MIN_POSE_MATCH) return { match, gesture: null, realism: null };
   const posture = postureQuestion(match, input.lead, {
     body: input.guide[0],
     aspect: input.guideAspect,
@@ -73,28 +77,51 @@ export async function checkStillPoseVision(input: {
   const questions = [...(posture ? [posture] : []), ...plan.questions];
   const askRealism = input.realism === true;
   if (questions.length === 0 && !askRealism) return { match, gesture: null, realism: null };
+  const notAnswered = (poseWhy?: LlmFallbackReason, realismWhy?: LlmFallbackReason) => {
+    const pose = questions.length ? poseWhy : undefined;
+    const realism = askRealism ? realismWhy : undefined;
+    return pose || realism
+      ? { unchecked: { ...(pose ? { pose } : {}), ...(realism ? { realism } : {}) } }
+      : {};
+  };
+  // LLM turned off: no vision model to ask, and the hand reads alone never call a miss — but
+  // what it would have asked is unchecked, not passed.
+  if (input.shared?.sessionLlmEnabled === false) {
+    return { match, gesture: null, realism: null, ...notAnswered('off', 'off') };
+  }
+  let failed: LlmFallbackReason | undefined;
   const reply = await (input.ask ?? askStillGesture)({
     imageUrl: input.imageUrl,
     questions,
     realism: askRealism,
     shared: input.shared,
-  }).catch(() => null);
+  }).catch((error: unknown) => {
+    failed = llmFailureReason(error);
+    return null;
+  });
   const answers = reply?.answers ?? null;
   const realism = decideRealism(reply?.realism);
+  const why = failed
+    ? notAnswered(failed, failed)
+    : notAnswered(
+        questions.length && !answers ? (reply?.unchecked?.answers ?? 'unreadable') : undefined,
+        askRealism && !realism ? (reply?.unchecked?.realism ?? 'unreadable') : undefined
+      );
   const checked = applyPostureAnswer(match, posture, answers);
-  if (plan.questions.length === 0) return { match: checked, gesture: null, realism };
+  if (plan.questions.length === 0) return { match: checked, gesture: null, realism, ...why };
   const ids = new Set(plan.questions.map(question => question.id));
   const gesture = decideGesture({
     questions: plan.questions,
     answers: answers?.filter(answer => ids.has(answer.id)) ?? null,
     hands: plan.hands,
   });
-  return { match: applyGestureVerdict(checked, gesture), gesture, realism };
+  return { match: applyGestureVerdict(checked, gesture), gesture, realism, ...why };
 }
 
 /**
  * The realism rating alone for a still no pose check looks at (no guide): one vision call. Null
- * when the LLM is off, no vision model is set up or the call fails (never a miss).
+ * when the LLM is off, no vision model is set up or the call fails (never a miss; why is in
+ * checkStillRealismAndPlace's `unchecked`).
  */
 export async function checkStillRealism(input: {
   imageUrl: string;
@@ -112,8 +139,26 @@ export async function checkStillRealismAndPlace(input: {
   shared?: VisionShared;
   /** The vision call (default: the app's /api/pose-gesture; a server run passes its own). */
   ask?: typeof askStillGesture;
-}): Promise<{ realism: RealismVerdict | null; place: PlaceVerdict | null }> {
-  if (input.shared?.sessionLlmEnabled === false) return { realism: null, place: null };
+}): Promise<{
+  realism: RealismVerdict | null;
+  place: PlaceVerdict | null;
+  /** What got no answer, and why (never read as passing). */
+  unchecked?: { realism?: LlmFallbackReason; place?: LlmFallbackReason };
+}> {
+  const askPlace = Boolean(input.place?.trim());
+  const notAnswered = (realism?: LlmFallbackReason, place?: LlmFallbackReason) =>
+    realism || (askPlace && place)
+      ? {
+          unchecked: {
+            ...(realism ? { realism } : {}),
+            ...(askPlace && place ? { place } : {}),
+          },
+        }
+      : {};
+  if (input.shared?.sessionLlmEnabled === false) {
+    return { realism: null, place: null, ...notAnswered('off', 'off') };
+  }
+  let failed: LlmFallbackReason | undefined;
   const reply = await (input.ask ?? askStillGesture)({
     imageUrl: input.imageUrl,
     questions: [],
@@ -121,8 +166,22 @@ export async function checkStillRealismAndPlace(input: {
     ...(input.place?.trim() ? { place: input.place.trim() } : {}),
     ...(input.moment?.trim() ? { moment: input.moment.trim() } : {}),
     shared: input.shared,
-  }).catch(() => null);
-  return { realism: decideRealism(reply?.realism), place: reply?.place ?? null };
+  }).catch((error: unknown) => {
+    failed = llmFailureReason(error);
+    return null;
+  });
+  const realism = decideRealism(reply?.realism);
+  const place = reply?.place ?? null;
+  return {
+    realism,
+    place,
+    ...(failed
+      ? notAnswered(failed, failed)
+      : notAnswered(
+          realism ? undefined : (reply?.unchecked?.realism ?? 'unreadable'),
+          place ? undefined : (reply?.unchecked?.place ?? 'unreadable')
+        )),
+  };
 }
 import type { PlaceVerdict } from '../still/place';
 import {
@@ -189,6 +248,8 @@ export async function askStillGesture(options: {
   answers: GestureAnswer[] | null;
   realism: number | null;
   place: PlaceVerdict | null;
+  /** Why a part asked got no answer (the route's askGestureVision). */
+  unchecked?: GestureVisionUnchecked;
 } | null> {
   if (options.questions.length === 0 && options.realism !== true) return null;
   const still = await resolveStillFileForVisionScan({
@@ -217,6 +278,7 @@ export async function askStillGesture(options: {
       answers?: GestureAnswer[] | null;
       realism?: number | null;
       place?: PlaceVerdict | null;
+      unchecked?: GestureVisionUnchecked;
       error?: string;
     }>(response);
     return { response, data };
@@ -236,5 +298,6 @@ export async function askStillGesture(options: {
       data.place && typeof data.place.match === 'boolean' && typeof data.place.seen === 'string'
         ? data.place
         : null,
+    ...(data.unchecked && typeof data.unchecked === 'object' ? { unchecked: data.unchecked } : {}),
   };
 }
