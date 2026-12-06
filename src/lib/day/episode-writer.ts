@@ -285,7 +285,7 @@ export function episodeOutlineMessages(input: {
       role: 'system',
       content:
         'You are a television writer breaking a story into scenes. Reply with JSON only, no prose: ' +
-        '{"title": string, "logline": string, "scenes": [{"heading": string, "summary": string, "who": string[]}]}. ' +
+        '{"title": string, "logline": string, "scenes": [{"n": number, "heading": string, "summary": string, "who": string[]}]}. ' +
         'Each heading is a screenplay scene heading in capitals — INT. or EXT., the place, a dash, the time of day ' +
         '(MORNING, DAY, EVENING or NIGHT) — e.g. "INT. KITCHEN - MORNING". "who" names the people in the scene. ' +
         `${EPISODE_CRAFT_OUTLINE} ` +
@@ -312,6 +312,9 @@ export function episodeOutlineMessages(input: {
         scenes
           ? `Length: a short — write exactly ${count} scenes, about ${onScreen <= 1 ? 'a minute' : `${onScreen} minutes`} on screen.`
           : `Length: about ${Math.round(input.minutes)} minutes on screen — write exactly ${count} scenes.`,
+        // Asked for 40 unnumbered, the model wrote 42, 49 and 87 (2026-12-06) and the parser kept the
+        // first 40, so the ending was lost; numbered, with a last scene named, 6 of 6 came back as 40.
+        episodeOutlineCountLine(count),
       ]
         .filter(Boolean)
         .join('\n'),
@@ -358,8 +361,17 @@ function jsonIn(reply: string | null | undefined): unknown {
 }
 
 /** Tokens to ask for an outline of `scenes` scenes: ~70 a scene, with room for title and logline. */
+/** The outline's numbering rule: a set count, a named last scene that ends the story. */
+export function episodeOutlineCountLine(count: number): string {
+  return `Number the scenes: give each one "n", from 1 to ${count}. Scene ${count} is the last scene and ends the story. Stop after scene ${count}.`;
+}
+
+/**
+ * The outline's reply budget. Numbered 40-scene outlines took 3,254–4,276 tokens (2026-12-06):
+ * 130 a scene leaves room, and with the ~820-token prompt stays inside an 8,192 context.
+ */
 export function episodeOutlineTokens(scenes: number): number {
-  return Math.min(8000, 600 + scenes * 110);
+  return Math.min(7000, 600 + scenes * 130);
 }
 
 export function parseEpisodeOutline(reply: string | null | undefined): EpisodeOutline | null {

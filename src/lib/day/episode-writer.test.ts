@@ -77,7 +77,9 @@ describe('writing an episode (Part 19 G3)', () => {
       cut?.scenes.map(scene => scene.summary),
       ['One.', 'Two.']
     );
-    assert.equal(episodeOutlineTokens(40), 5000);
+    // Numbered 40-scene outlines took up to 4,276 tokens (2026-12-06); the budget leaves room.
+    assert.equal(episodeOutlineTokens(40), 5800);
+    assert.ok(episodeOutlineTokens(40) + 900 < 8192);
     assert.ok(episodeOutlineTokens(episodeSceneCount(30)) > 3000);
     assert.equal(normalizeEpisodeHeading('int. cafe - night'), 'INT. CAFE - NIGHT');
   });
@@ -121,6 +123,11 @@ describe('a short from Day', () => {
     assert.equal(episodeLengthScenes({ minutes: 30 }), 40);
     const messages = episodeOutlineMessages({ premise: 'A rainy Saturday', lead: 'Mara', cast: [], minutes: 30, scenes: 5 });
     assert.match(messages.at(-1)!.content, /a short — write exactly 5 scenes, about 4 minutes on screen/);
+    // Numbered, with the last scene named: unnumbered, a 40-scene ask came back with 42 to 87.
+    assert.match(messages.at(-1)!.content, /give each one "n", from 1 to 5\. Scene 5 is the last scene and ends the story\. Stop after scene 5\./);
+    const episode = episodeOutlineMessages({ premise: 'A rainy Saturday', lead: 'Mara', cast: [], minutes: 30 });
+    assert.match(episode.at(-1)!.content, /from 1 to 40\. Scene 40 is the last scene/);
+    assert.match(episode[0]!.content, /"n": number/);
   });
 
   it('carries the idea, its mood and its moments to the Scene page, and back', () => {
