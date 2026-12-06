@@ -93,6 +93,16 @@ describe('a kept take animated, heard and checked (shared by the page and server
       ]),
       [['drift', 'busy']]
     );
+    // The LLM off by choice: unchecked on the clip and counted, but not flagged to check.
+    const off = steps({ drifts: [{ unchecked: 'off' }] });
+    const offOut = await animateKeptWithChecks({ name: 'Window', line: '', steps: off.s });
+    assert.equal(offOut.event, 'animated');
+    assert.equal(offOut.flag, undefined);
+    assert.deepEqual(offOut.unchecked, { unchecked: 'off' });
+    assert.equal(
+      (off.checks.at(-1)![1] as { unchecked: Array<{ reason: string }> }).unchecked[0]!.reason,
+      'off'
+    );
     // Checked and held: said on the clip ('' — the check ran), so a later look clears unchecked.
     const held = steps({});
     await animateKeptWithChecks({ name: 'Window', line: '', steps: held.s });

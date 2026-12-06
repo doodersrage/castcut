@@ -13,15 +13,20 @@ describe('the shoe check on the server (Phase 3)', () => {
   it('no LLM: null (the plate keeps its unchecked rule), never a throw', async () => {
     const { checkStillFootwearOnServer } = await import('./footwear-check-server');
     const png = await still();
+    const reasons: string[] = [];
     const verdict = await checkStillFootwearOnServer(
       {
         imageUrl: '/api/comfyui/view?filename=p.png&type=output',
         shoeWords: 'black heels',
         shared: { sessionLlmEnabled: false } as never,
       },
-      { loadBlob: async () => new Blob([new Uint8Array(png)], { type: 'image/png' }) }
+      { loadBlob: async () => new Blob([new Uint8Array(png)], { type: 'image/png' }) },
+      { onUnchecked: reason => reasons.push(reason) }
     );
     assert.equal(verdict, null);
+    // Said why (2026-12-06): the plate is left unchecked with it, not stamped checked.
+    assert.equal(reasons.length, 1);
+    assert.equal(reasons[0], 'off');
   });
 
   it('the still read with the run’s steps and judged by the vision model', async () => {

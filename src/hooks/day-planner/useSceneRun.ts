@@ -53,7 +53,7 @@ import {
 } from '@/lib/day/scene-run';
 import {
   bestSceneTake,
-  countKeptTakeChecks,
+  countKeptTake,
   episodeAnimates,
   episodeRedosFor,
   keptTakeToCheck,
@@ -361,11 +361,7 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
       const tallied = outcome.unchecked
         ? {
             ...latest,
-            checkTally: countKeptTakeChecks(
-              latest.checkTally,
-              [outcome.unchecked.unchecked],
-              counted
-            ),
+            ...countKeptTake(latest, [outcome.unchecked.unchecked], counted),
           }
         : latest;
       save(
@@ -489,7 +485,8 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
       });
       const uncheckedFor = placeOnly ? [] : takeUncheckedReasons(keptChecks);
       if (!placeOnly) {
-        run = { ...run, checkTally: countKeptTakeChecks(run.checkTally, uncheckedFor) };
+        // The LLM off by choice: counted for one "Checks are off" line, not listed to check.
+        run = { ...run, ...countKeptTake(run, uncheckedFor) };
       }
       if (pick.misses.length || pick.advisories.length || unchecked.length) {
         const why = [...pick.misses, ...pick.advisories, ...unchecked].filter(Boolean).join(', ');

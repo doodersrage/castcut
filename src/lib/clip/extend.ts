@@ -7,6 +7,9 @@
 
 import { markServerNoticeSaid } from '../app/server-notices-client';
 import type { SpokenLineHeat } from '../audio/spoken-line';
+import type { GalleryPlayChecks } from '../gallery/comfyui-gallery-entry';
+import { uncheckedEntry } from '../gallery/play-checks';
+import { LLM_FALLBACK_REASON_TEXT, type LlmFallbackReason } from '../llm/fallback-tally';
 
 /** Where "Make it 30 s" stops. */
 export const CLIP_EXTEND_TARGET_SECONDS = 30;
@@ -678,6 +681,181 @@ export function extendKeyframeMiss(misses: readonly string[] | undefined): strin
 }
 
 /**
+ * One vision question asked of a keyframe draft (extend-server.ts addsSomething, personChanged,
+ * stillHolds): its answer, or null with why it couldn't say (2026-12-06: a check that didn't run
+ * was read as "no", so a keyframe never looked at was called clean).
+ */
+export type KeyframeCheckAnswer = { answer: boolean | null; reason?: LlmFallbackReason };
+
+/** What one keyframe draft was found to have (extend-server.ts keyframeEditor). */
+export type KeyframeDraftChecks = {
+  /** Still held, one answer per thing held before. */
+  held: readonly KeyframeCheckAnswer[];
+  /** Something new in the place. */
+  adds: KeyframeCheckAnswer;
+  /** Something put on, taken off or brought in on the person. */
+  personChanged: KeyframeCheckAnswer;
+  /** Faces more or fewer than the shot has (0 when not counted). */
+  faceOff: number;
+  /** Hands over two a person (0 when not counted). */
+  handsOver: number;
+  /** Share of the picture that changed (0–1). */
+  moved: number;
+};
+
+/** A keyframe draft's score: its weighted misses, the misses said, and the checks it didn't get. */
+export type KeyframeDraftScore = {
+  extra: number;
+  misses: string[];
+  /** "new things in the place not checked (the LLM timed out)" — empty when every check answered. */
+  unchecked: string[];
+  /** Why each unanswered check couldn't say (same order as `unchecked`). */
+  uncheckedReasons: LlmFallbackReason[];
+};
+
+/** Share of a picture's cells that changed past which a keyframe has left the place. */
+export const KEYFRAME_PLACE_CHANGED = 0.5;
+
+/**
+ * A keyframe draft's checks scored (pure). Misses weigh as they always did (a dropped thing 5, a
+ * new thing or a change on the person 4, the place gone 10, a face or hand 1); a check that
+ * couldn't answer is not a pass — it is listed as unchecked, with why.
+ */
+export function scoreKeyframeDraft(checks: KeyframeDraftChecks): KeyframeDraftScore {
+  const dropped = checks.held.filter(item => item.answer === false).length;
+  const added = checks.adds.answer === true ? 4 : 0;
+  const changed = checks.personChanged.answer === true ? 4 : 0;
+  const moved = checks.moved > KEYFRAME_PLACE_CHANGED;
+  const extra =
+    dropped * 5 + added + changed + checks.faceOff + checks.handsOver + (moved ? 10 : 0);
+  const misses = [
+    dropped ? `dropped ${dropped === 1 ? 'what was held' : `${dropped} things held`}` : '',
+    added ? 'something new in the place' : '',
+    changed ? 'something put on or taken off' : '',
+    checks.faceOff
+      ? `${checks.faceOff === 1 ? 'a face' : `${checks.faceOff} faces`} too many or missing`
+      : '',
+    checks.handsOver ? 'an extra hand' : '',
+    moved ? 'the place changed' : '',
+  ].filter(Boolean);
+  const unchecked: string[] = [];
+  const uncheckedReasons: LlmFallbackReason[] = [];
+  const unanswered = (what: string, check: KeyframeCheckAnswer | undefined) => {
+    if (!check || check.answer !== null) return;
+    const reason = check.reason ?? 'other';
+    unchecked.push(`${what} not checked (${LLM_FALLBACK_REASON_TEXT[reason]})`);
+    uncheckedReasons.push(reason);
+  };
+  unanswered(
+    'what was held',
+    checks.held.find(item => item.answer === null)
+  );
+  unanswered('new things in the place', checks.adds);
+  unanswered('what is worn or held', checks.personChanged);
+  return { extra, misses, unchecked, uncheckedReasons };
+}
+
+/** Clean: no misses, and every check answered (an unchecked draft is never clean). */
+export function keyframeDraftClean(score: KeyframeDraftScore): boolean {
+  return score.extra === 0 && score.unchecked.length === 0;
+}
+
+/**
+ * Whether drawing the keyframe again could tell more: false once it is clean, or when it has no
+ * misses and every check that didn't answer can't on any draft (the LLM off, no vision model) —
+ * a redraw would cost a render and come back unchecked again.
+ */
+export function keyframeDraftWorthRedrawing(score: KeyframeDraftScore): boolean {
+  if (score.extra > 0) return true;
+  return score.uncheckedReasons.some(reason => reason !== 'off' && reason !== 'novision');
+}
+
+/** Whether draft `a` beats `b`: fewer misses (weighted), then fewer unchecked. */
+export function betterKeyframeDraft(a: KeyframeDraftScore, b: KeyframeDraftScore | null): boolean {
+  if (!b) return true;
+  if (a.extra !== b.extra) return a.extra < b.extra;
+  return a.unchecked.length < b.unchecked.length;
+}
+
+/** What the longer clip's job says of a part whose keyframe wasn't fully checked. */
+export function keyframeUncheckedLine(part: number, unchecked: readonly string[]): string {
+  return `part ${part}: ${unchecked.join(', ')}`;
+}
+
+/** A job's keyframeUnchecked as read (old jobs have none; anything unreadable is dropped). */
+export function normalizeKeyframeUnchecked(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((line): line is string => typeof line === 'string' && Boolean(line.trim()))
+    : [];
+}
+
+/** The parts named in a job's keyframeUnchecked lines ("part 3: …"), in order. */
+function uncheckedParts(lines: readonly string[]): number[] {
+  return lines.flatMap(line => {
+    const match = /^part (\d+)\b/i.exec(line.trim());
+    return match ? [Number(match[1])] : [];
+  });
+}
+
+function partsSaid(parts: readonly number[]): string {
+  return parts.length === 1
+    ? `part ${parts[0]}`
+    : `parts ${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+}
+
+/**
+ * The toast for a longer clip whose keyframes weren't all checked: '' when every one was.
+ * "Part 3's keyframe couldn't be checked — look at it."
+ */
+export function extendKeyframeUncheckedNote(unchecked: unknown): string {
+  const lines = normalizeKeyframeUnchecked(unchecked);
+  if (!lines.length) return '';
+  const parts = uncheckedParts(lines);
+  if (parts.length === 1) return `Part ${parts[0]}’s keyframe couldn’t be checked — look at it.`;
+  if (parts.length > 1) {
+    return `Parts ${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}’s keyframes couldn’t be checked — look at them.`;
+  }
+  return 'A keyframe couldn’t be checked — look at it.';
+}
+
+/**
+ * The longer clip's keyframe checks for its Gallery entry: the failed parts (keyframeMiss) and,
+ * for parts a check couldn't look at, an unchecked 'keyframe' entry with why — never read as a
+ * pass. Undefined when there is nothing to record.
+ */
+export function extendKeyframeChecks(
+  job: Pick<ClipExtendJob, 'keyframeMisses' | 'keyframeUnchecked' | 'keyframeUncheckedReason'>,
+  at = Date.now()
+): Omit<GalleryPlayChecks, 'at'> | undefined {
+  const miss = extendKeyframeMiss(job.keyframeMisses);
+  const lines = normalizeKeyframeUnchecked(job.keyframeUnchecked);
+  const reason: LlmFallbackReason =
+    typeof job.keyframeUncheckedReason === 'string' &&
+    job.keyframeUncheckedReason in LLM_FALLBACK_REASON_TEXT
+      ? job.keyframeUncheckedReason
+      : 'other';
+  const parts = uncheckedParts(lines);
+  const checks: Omit<GalleryPlayChecks, 'at'> = {
+    ...(miss ? { keyframeMiss: miss } : {}),
+    ...(lines.length
+      ? {
+          unchecked: [
+            uncheckedEntry(
+              'keyframe',
+              reason,
+              parts.length
+                ? `${partsSaid(parts)} — ${LLM_FALLBACK_REASON_TEXT[reason]}`
+                : undefined,
+              at
+            ),
+          ],
+        }
+      : {}),
+  };
+  return Object.keys(checks).length ? checks : undefined;
+}
+
+/**
  * The clip's own prompt with a part's beat as its action (M11 T1): the `Action: …` (still-clip
  * template) or `Scene: …` (intimate template) sentence swapped, so every other line — the place,
  * the clothes holding, the people, ages and the quality words — stays word for word, and the first
@@ -792,6 +970,13 @@ export type ClipExtendJob = {
   faces?: Array<number | null>;
   /** Parts whose keyframe failed every draft (M12 T3): "part 3: something new in the place". */
   keyframeMisses?: string[];
+  /**
+   * Parts whose keyframe a check couldn't look at (2026-12-06): "part 3: new things in the place
+   * not checked (the LLM timed out)" — never clean. Jobs recorded before it have none.
+   */
+  keyframeUnchecked?: string[];
+  /** Why the first of those couldn't be checked. */
+  keyframeUncheckedReason?: LlmFallbackReason;
   error?: string;
 };
 
