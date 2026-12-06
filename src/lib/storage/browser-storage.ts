@@ -101,6 +101,7 @@ export const RAW_LOCALSTORAGE_KEYS = new Set([
   'wardrobe-kit-recent-ids',
   'castcut-server-notice-seq-v1',
   'castcut-server-notice-said-v1',
+  'castcut-autotag-after-run-v1',
 ]);
 
 /** Families of raw localStorage keys (one key per run). */

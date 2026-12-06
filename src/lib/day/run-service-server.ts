@@ -28,7 +28,8 @@ import { serverFacePlateOps } from './face-plate-ops-server';
 import { planFaceFinishInComfy, runFaceFinishInComfy } from '@/lib/face/finish-server';
 import { isDayAdultMood, normalizeDayIntimateMix, normalizeDayMood } from './planner';
 import { reviewServerTake } from './run-review-server';
-import { runServerAnimate } from './run-animate-server';
+import { runLlmOptions, runServerAnimate } from './run-animate-server';
+import { prepareRunDeliveries, runDeliveryAsks } from './run-deliveries-server';
 import { carriedStateDropped } from './story-carry';
 import type { SavedScene } from './scenes';
 import { cutShotFromMaster } from './scene-master-server';
@@ -286,8 +287,12 @@ async function renderOnServer(
             },
           },
           id => now.takePrompts?.[id],
-          options
+          options,
+          now.deliveries?.byLine
         ),
+      // How each line is said, written before the first take (run-deliveries-server.ts).
+      prepareDeliveries: (runBundle, run) =>
+        prepareRunDeliveries(runDeliveryAsks(runBundle, run), runLlmOptions(runBundle)),
       chainStart: async (scene, scenes) => {
         const plan = chainPlanFor(scene, scenes);
         if (!plan.chain) return undefined;

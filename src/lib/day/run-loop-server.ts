@@ -22,6 +22,7 @@ import type { GalleryPlayChecks } from '@/lib/gallery/comfyui-gallery-entry';
 import { bestSceneTake, episodeRedosFor } from './episode-run';
 import { normalizeDaySlotStills, upsertDaySlotStill } from './planner';
 import type { RunBundle } from './run-bundle';
+import { runDeliveriesNote, type RunDeliveries } from './run-deliveries-server';
 import {
   runServerTake,
   runTakeState,
@@ -131,6 +132,8 @@ export type ServerRunState = RunTakeState & {
   review?: { ledger: SlotQualityLedger; hints: Record<string, TakeReviewHints> };
   /** Each take's still prompt as queued (a clip reads it: its engine, its words). */
   takePrompts?: Record<string, string>;
+  /** How each line is said, written before the first take (run-deliveries-server.ts). */
+  deliveries?: RunDeliveries;
 };
 
 export type ServerRunDeps = ServerTakeDeps & {
@@ -167,6 +170,11 @@ export type ServerRunDeps = ServerTakeDeps & {
     bundle: RunBundle;
     options?: DayAnimateOptions;
   }) => Promise<ServerAnimateResult>;
+  /**
+   * How each line its clips say is said, asked of the LLM before the first take renders
+   * (run-deliveries-server.ts). Unset: each clip asks for its own line, as before.
+   */
+  prepareDeliveries?: (bundle: RunBundle, run: SceneRun | undefined) => Promise<RunDeliveries>;
   /** A continuous take's start: the shot before's last frame (continuous-take.ts). */
   chainStart?: (
     scene: SavedScene,
@@ -327,6 +335,7 @@ export function serverRunState(bundle: RunBundle, saved?: unknown): ServerRunSta
       ...(restored.gateRedo ? { gateRedo: restored.gateRedo } : {}),
       ...(restored.review ? { review: restored.review } : {}),
       ...(restored.takePrompts ? { takePrompts: restored.takePrompts } : {}),
+      ...(restored.deliveries ? { deliveries: restored.deliveries } : {}),
     } as ServerRunState;
   }
   if (!bundle.page) return null;
@@ -601,6 +610,18 @@ export async function runSceneRunOnServer(
     );
     setRun(run);
     emit();
+  }
+  // How every line is said, asked before the first take: ComfyUI is idle now, so the LLM has
+  // room; asked per clip mid-run, its load failed beside ComfyUI's models (2026-12-06).
+  if (deps.prepareDeliveries && !state.deliveries) {
+    const prepared = await deps.prepareDeliveries(bundle, runOf()).catch(() => null);
+    if (prepared) {
+      state.deliveries = prepared;
+      const note = runDeliveriesNote(prepared);
+      const latest = runOf()!;
+      if (note) setRun({ ...latest, planNotes: [...(latest.planNotes ?? []), note] });
+      emit();
+    }
   }
 
   for (;;) {
