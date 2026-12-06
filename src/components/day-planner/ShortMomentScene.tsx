@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import type { DayShortLink } from '@/lib/day/scene-links';
-import { coverShortMoment, scenePagePath } from '@/lib/day/scene-links';
+import { coverShortMoment, planShortMomentWithLlm, scenePagePath } from '@/lib/day/scene-links';
+import { useNsfwGeneratorEnabled } from '@/hooks/useNsfwGeneratorEnabled';
 import { DEFAULT_SCENE_TOOL_CACHE } from '@/lib/play/settings';
 import { loadToolSettings, saveToolSettings } from '@/lib/settings/cache';
 import { sceneScriptSides, screenSideKey, withScreenSideSwapped } from '@/lib/day/screen-sides';
@@ -88,6 +89,13 @@ export default function ShortMomentScene({
   if (!moment) return null;
   if (!shortMomentHasMore(moment, leadSpeakers)) {
     const scriptId = moment.shots[0]?.scene?.fromScript?.scriptId;
+    const ruled = moment.shots.some(entry => entry.shot.byRules);
+    if (ruled)
+      return (
+        <div className="border-t border-[var(--border-subtle)] px-3 py-1.5">
+          <RulesReplan moment={moment} />
+        </div>
+      );
     return scriptId && moment.shots.length === 1 ? (
       <CoverMoment moment={moment} scriptId={scriptId} leadSpeakers={leadSpeakers} />
     ) : null;
@@ -120,6 +128,7 @@ export default function ShortMomentScene({
         </ul>
       ) : null}
       <ScreenSideSwap moment={moment} leadSpeakers={leadSpeakers} />
+      <RulesReplan moment={moment} />
       {moment.shots.length > 1 ? (
         <div className="mt-1.5">
           <p className="type-caption text-[var(--text-muted)]">
@@ -261,5 +270,57 @@ function ScreenSideSwap({
         Swap
       </Button>
     </p>
+  );
+}
+
+/**
+ * The moment's shots the rules planned again after an edit (2026-12-06): said, with Plan with the
+ * LLM — the shots that still matched stay as they were.
+ */
+function RulesReplan({ moment }: { moment: ShortMoment }) {
+  const adultAllowed = useNsfwGeneratorEnabled();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const ruled = moment.shots.filter(entry => entry.shot.byRules);
+  const scriptId = moment.shots.find(entry => entry.scene?.fromScript)?.scene?.fromScript?.scriptId;
+  if (!ruled.length || !scriptId) return null;
+  const slot = moment.daySlot ?? moment.sceneId;
+  const which = ruled
+    .map(entry => moment.shots.indexOf(entry) + 1)
+    .map(n => `shot ${n}`)
+    .join(', ');
+  return (
+    <div
+      className="mt-1.5 flex flex-wrap items-center gap-2"
+      role="status"
+      data-testid={`short-rules-replan-${slot}`}
+    >
+      <p className="type-caption text-[var(--text-muted)]">
+        After your edit, {ruled.length === 1 ? `${which} was` : `${which} were`} planned again by
+        the rules, not the LLM.
+      </p>
+      <Button
+        variant="link"
+        size="sm"
+        loading={busy}
+        loadingLabel="Planning"
+        data-testid={`short-plan-llm-${slot}`}
+        title="Ask the LLM to plan this moment's shots; the ones that still matched stay as they are"
+        onClick={() => {
+          setBusy(true);
+          setError(null);
+          void planShortMomentWithLlm({ scriptId, sceneId: moment.sceneId, adultAllowed })
+            .then(setError)
+            .finally(() => setBusy(false));
+        }}
+      >
+        Plan with the LLM
+      </Button>
+      {error ? (
+        <p className="type-caption ui-status-danger" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </div>
   );
 }
