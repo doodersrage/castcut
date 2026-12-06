@@ -5,6 +5,7 @@ import path from 'node:path';
 import sharp from 'sharp';
 import { test, expect, type Page } from '@playwright/test';
 import { ensureAuthenticated } from './helpers/auth';
+import { getOnFreshConnection } from './helpers/fresh-request';
 import { seedSettingsCacheOnNextLoad } from './helpers/idb';
 import { gotoStable } from './helpers/navigation';
 import { dismissBlockingOverlays } from './helpers/overlays';
@@ -203,8 +204,9 @@ test('a gallery import re-sent by a server run: the stored original untouched, C
     const plate = plates.find(Boolean);
     expect(plate, 'the plate reached ComfyUI').toBeTruthy();
     expect(closeTo(await srgbPixel(plate!), [200, 60, 40])).toBe(true);
-    // Still the original in the gallery.
-    expect((await (await page.request.get(plateUrl)).body()).equals(p3)).toBe(true);
+    // Still the original in the gallery. Read on a new connection: after minutes of polling the
+    // run, page.request's pooled one can be closed by the server as it is reused (#75).
+    expect((await getOnFreshConnection(page, plateUrl)).equals(p3)).toBe(true);
   } finally {
     await comfy.close();
   }
