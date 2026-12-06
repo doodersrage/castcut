@@ -1,6 +1,11 @@
 import type { ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery-entry';
 import { decodeJson, encodeJson, getStudioDb, withStudioTransaction } from './studio-db';
-import { galleryEntriesForSync, isGalleryEntryHidden } from '@/lib/gallery/adult-check';
+import {
+  galleryEntriesForSync,
+  isGalleryEntryHidden,
+  type AdultHeldMark,
+} from '@/lib/gallery/adult-check';
+import { kvScopeForUser } from './kv';
 import { recordAdultHeldPush } from './adult-held';
 
 /** Soft cap on gallery rows returned through the blob `/api/storage` API. */
@@ -114,6 +119,28 @@ export function isGalleryEntryIdHidden(owner: string, id: string): boolean {
       return false;
     }
   });
+}
+
+/**
+ * The adult marks on this entry's rows (this owner's and the shared ones) that keep it hidden,
+ * with whose row it is — for the file readers' per-user decision (adultServeVerdict).
+ */
+export function galleryEntryIdAdultMarks(owner: string, id: string): AdultHeldMark[] {
+  const rows = getStudioDb()
+    .prepare(`SELECT owner, json FROM gallery_entries WHERE id = ? AND owner IN (?, '')`)
+    .all(id, owner) as Array<{ owner: string; json?: string }>;
+  const marks: AdultHeldMark[] = [];
+  for (const row of rows) {
+    if (typeof row.json !== 'string') continue;
+    try {
+      const entry = decodeJson<ComfyGalleryEntry>(row.json);
+      if (!isGalleryEntryHidden(entry) || !entry.adultCheck) continue;
+      marks.push({ id, state: entry.adultCheck.state, owner: kvScopeForUser(row.owner) });
+    } catch {
+      // unreadable row: nothing known
+    }
+  }
+  return marks;
 }
 
 /**

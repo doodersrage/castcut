@@ -53,9 +53,25 @@ describe('uploads held for the adult check', () => {
     return response.status;
   }
 
-  it('a held upload is never served — not even before the browser syncs — until it passes', async () => {
+  it('a held upload is held on the server before the browser syncs: its owner only, withheld nobody', async () => {
     await upload('up-held', true);
     assert.equal(isGalleryEntryIdHidden('', 'up-held'), true);
+    // Pending: served to its owner only (the user, 2026-12-06) — sign-in off, the local user;
+    // another user's request is refused (adult-seal.test.ts, the readers' rule per user).
+    assert.equal(await served('up-held', 'original'), 200);
+    // The check withholds it: served to nobody.
+    upsertGalleryEntries('', [
+      {
+        id: 'up-held',
+        promptId: 'upload-up-held',
+        prompt: '',
+        comfyUrl: '',
+        status: 'completed',
+        queuedAt: 1,
+        images: [],
+        adultCheck: { state: 'withheld', reason: 'not clearly adult', at: 2 },
+      } as ComfyGalleryEntry,
+    ]);
     assert.equal(await served('up-held', 'original'), 404);
     assert.equal(await served('up-held', 'thumb'), 404);
     // The browser's re-check passes it and syncs it: served.

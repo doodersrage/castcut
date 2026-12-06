@@ -6,6 +6,8 @@ import path from 'node:path';
 export type CachedViewImage = {
   buffer: Buffer;
   contentType: string;
+  /** sha256 of the original file the thumbnail was made from (the adult check reads it). */
+  sha256?: string;
 };
 
 export type ViewCacheFormat = 'jpeg' | 'webp' | 'avif';
@@ -162,7 +164,11 @@ export function readViewCache(key: string, format: ViewCacheFormat): CachedViewI
     // Update access stats for cache hit
     touchMemory(key, mem);
     cacheStats.hits++;
-    return { buffer: mem.buffer, contentType: mem.contentType };
+    return {
+      buffer: mem.buffer,
+      contentType: mem.contentType,
+      ...(mem.sha256 ? { sha256: mem.sha256 } : {}),
+    };
   }
 
   if (mem) {
@@ -173,7 +179,11 @@ export function readViewCache(key: string, format: ViewCacheFormat): CachedViewI
   try {
     const { filePath, metaPath } = diskPaths(key, format);
     const metaRaw = fs.readFileSync(/* turbopackIgnore: true */ metaPath, 'utf8');
-    const meta = JSON.parse(metaRaw) as { expiresAt?: number; contentType?: string };
+    const meta = JSON.parse(metaRaw) as {
+      expiresAt?: number;
+      contentType?: string;
+      sha256?: string;
+    };
 
     if (
       typeof meta.expiresAt !== 'number' ||
@@ -184,9 +194,11 @@ export function readViewCache(key: string, format: ViewCacheFormat): CachedViewI
     }
 
     const buffer = fs.readFileSync(/* turbopackIgnore: true */ filePath);
+    const sha256 = typeof meta.sha256 === 'string' ? meta.sha256 : undefined;
     const entry: MemoryEntry = {
       buffer,
       contentType: meta.contentType,
+      ...(sha256 ? { sha256 } : {}),
       expiresAt: meta.expiresAt,
       accessCount: 0,
       lastAccessed: Date.now(),
@@ -195,7 +207,7 @@ export function readViewCache(key: string, format: ViewCacheFormat): CachedViewI
     touchMemory(key, entry);
     cacheStats.diskReads++;
     cacheStats.hits++;
-    return { buffer, contentType: meta.contentType };
+    return { buffer, contentType: meta.contentType, ...(sha256 ? { sha256 } : {}) };
   } catch {
     cacheStats.misses++;
     return null;
@@ -222,7 +234,11 @@ export function writeViewCache(
     fs.writeFileSync(/* turbopackIgnore: true */ filePath, image.buffer);
     fs.writeFileSync(
       /* turbopackIgnore: true */ metaPath,
-      JSON.stringify({ expiresAt, contentType: image.contentType })
+      JSON.stringify({
+        expiresAt,
+        contentType: image.contentType,
+        ...(image.sha256 ? { sha256: image.sha256 } : {}),
+      })
     );
     cacheStats.diskWrites++;
   } catch {

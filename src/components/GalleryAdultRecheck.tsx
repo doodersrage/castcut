@@ -16,10 +16,16 @@ export default function GalleryAdultRecheck() {
     let cancelled = false;
     // Looked at this round (a held picture with no answer waits for the next round).
     let tried = new Set<string>();
+    // Marks sent for their content hash this session (adult-seal-client.ts).
+    const sealTried = new Set<string>();
     const look = async () => {
       if (running || cancelled) return;
       running = true;
       try {
+        // Every mark tied to its picture's content first: a take whose file changed since its
+        // mark is held again, and this pass then checks it.
+        const { runAdultSealRound } = await import('@/lib/gallery/adult-seal-client');
+        await runAdultSealRound(sealTried);
         const [{ runAdultRecheckOnce }, gallery, client, gate, settings] = await Promise.all([
           import('@/lib/gallery/adult-recheck'),
           import('@/lib/gallery/comfyui-gallery'),

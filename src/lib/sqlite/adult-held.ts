@@ -18,6 +18,7 @@ import {
   type AdultMediaRef,
 } from '@/lib/gallery/adult-check';
 import { kvScopeForUser, readKv, writeKv } from './kv';
+import { decodeJson, getStudioDb } from './studio-db';
 
 const ADULT_HELD_KEY = 'adult-held-register';
 
@@ -52,6 +53,36 @@ export function readAdultHeldRegister(owner: string | null | undefined): AdultHe
 /** Test hook: forget the registers read. */
 export function resetAdultHeldRegisterCache(): void {
   cache.clear();
+  allOwners = null;
+}
+
+/** Every owner's register, with whose it is: the file readers refuse a withheld file to anyone. */
+let allOwners: { dir: string; index: AdultHeldIndex } | null = null;
+
+export function adultHeldIndexAllOwners(): AdultHeldIndex {
+  const dir = process.env.PROMPT_DATA_DIR ?? '';
+  if (allOwners?.dir === dir) return allOwners.index;
+  const rows = getStudioDb()
+    .prepare('SELECT scope, json FROM kv WHERE key = ?')
+    .all(ADULT_HELD_KEY) as Array<{ scope: string; json?: string }>;
+  const owned = rows.flatMap(row => {
+    if (typeof row.json !== 'string') return [];
+    try {
+      return [
+        { owner: row.scope, register: normalizeAdultHeldRegister(decodeJson<unknown>(row.json)) },
+      ];
+    } catch {
+      return [];
+    }
+  });
+  const index = adultHeldIndex(...owned);
+  allOwners = { dir, index };
+  return index;
+}
+
+/** The kv scope a request's user is the owner in ('global' with sign-in off). */
+export function adultOwnerScope(userId: string | null | undefined): string {
+  return ownerScope(userId);
 }
 
 /** After a gallery push by `owner`: record what may not leave, take off what now may. */
@@ -65,6 +96,7 @@ export function recordAdultHeldPush(
   if (JSON.stringify(next.entries) === JSON.stringify(previous.entries)) return;
   writeKv(ownerScope(owner), ADULT_HELD_KEY, next);
   cache.set(cacheKey(owner), next);
+  allOwners = null;
 }
 
 /**
@@ -104,5 +136,6 @@ export function recordAdultHeldDerived(
   const next = withAdultHeldDerived(readAdultHeldRegister(owner), heldBy, outputs);
   writeKv(ownerScope(owner), ADULT_HELD_KEY, next);
   cache.set(cacheKey(owner), next);
+  allOwners = null;
   return heldBy.state;
 }

@@ -28,6 +28,14 @@ export type GalleryAdultCheckState =
 
 export type GalleryAdultCheck = {
   state: GalleryAdultCheckState;
+  /**
+   * sha256 (hex) of the bytes of the picture this mark is about — its first file, as ComfyUI
+   * serves it (adult-seal.ts). A mark applies to that content only: a file that later carries
+   * the same name with other bytes (ComfyUI's counter restarts after its output folder is
+   * cleaned) is a new picture and goes through the gate. Missing on marks from before
+   * 2026-12-06 until the hash rollout seals them.
+   */
+  sha256?: string;
   /** This take used the stronger age sentence (the one requeue after a withheld take). */
   strong?: boolean;
   /**
@@ -467,7 +475,19 @@ export type AdultMediaRef = {
   url?: string | null;
   entryId?: string | null;
   promptId?: string | null;
+  /**
+   * sha256 of the bytes about to be sent, when the route has them: a mark recorded under the
+   * file's name for other content does not apply, and a held content hash applies under any name.
+   */
+  sha256?: string | null;
 };
+
+/** A sha256 hex digest, or null. */
+export function normalizeAdultSha256(raw: unknown): string | null {
+  return typeof raw === 'string' && /^[0-9a-f]{64}$/.test(raw.trim().toLowerCase())
+    ? raw.trim().toLowerCase()
+    : null;
+}
 
 /** The keys a reference may match: `e:` an entry id, `p:` a job id, `f:` a file. */
 export function adultRefKeys(ref: AdultMediaRef): string[] {
@@ -519,6 +539,8 @@ export type AdultHeldRecord = {
   /** Its mark, or the stricter one of a picture it was made from. */
   s: GalleryAdultCheckState;
   t: number;
+  /** sha256 of its picture's bytes (the mark's own): held under any name, and only that content. */
+  h?: string;
   /**
    * Made on the server from this entry's picture (a master cut — withAdultHeldDerived): it follows
    * that entry, and goes when that entry may leave.
@@ -544,8 +566,10 @@ export function normalizeAdultHeldRegister(raw: unknown): AdultHeldRegister {
     if (!id || !record || typeof record !== 'object') continue;
     const s = record.s;
     if (s !== 'pending' && s !== 'withheld' && s !== 'unchecked') continue;
+    const h = normalizeAdultSha256(record.h);
     register.entries[id] = {
       ...(typeof record.p === 'string' && record.p ? { p: record.p } : {}),
+      ...(h ? { h } : {}),
       ...(typeof record.from === 'string' && record.from ? { from: record.from } : {}),
       k: Array.isArray(record.k)
         ? record.k.filter((key): key is string => typeof key === 'string')
@@ -555,6 +579,11 @@ export function normalizeAdultHeldRegister(raw: unknown): AdultHeldRegister {
     };
   }
   return register;
+}
+
+function heldHash(entry: AdultMarked): { h?: string } {
+  const h = normalizeAdultSha256(entry.adultCheck?.sha256);
+  return h ? { h } : {};
 }
 
 /**
@@ -596,6 +625,7 @@ export function nextAdultHeldRegister(
     if (shotHeld && adultEntryMayLeave(entry, parentOf)) {
       entries[entry.id] = {
         ...(entry.promptId ? { p: entry.promptId } : {}),
+        ...heldHash(entry),
         k: adultMediaKeys(entry),
         s: shotHeld.state,
         t: now,
@@ -613,6 +643,7 @@ export function nextAdultHeldRegister(
     const state = effectiveAdultCheck(entry, parentOf)?.state ?? 'withheld';
     entries[entry.id] = {
       ...(entry.promptId ? { p: entry.promptId } : {}),
+      ...heldHash(entry),
       k: adultMediaKeys(entry),
       s: state === 'passed' ? 'withheld' : state,
       t: now,
@@ -628,6 +659,15 @@ export function nextAdultHeldRegister(
   return { v: 1, entries };
 }
 
+/** One held take a reference names: whose register it is in, its mark, its content hash. */
+export type AdultHeldMark = {
+  id: string;
+  state: GalleryAdultCheckState;
+  /** The register's owner scope (kv scope: 'global' or 'user:<id>'), when the index knows it. */
+  owner?: string;
+  h?: string;
+};
+
 /** A built index of a register (or several): does a reference name a take that may not leave? */
 export type AdultHeldIndex = {
   held(ref: AdultMediaRef): boolean;
@@ -635,39 +675,99 @@ export type AdultHeldIndex = {
   heldBy(ref: AdultMediaRef): { id: string; state: GalleryAdultCheckState } | null;
   /** The strictest mark among the held takes a reference names; null when none. */
   state(ref: AdultMediaRef): GalleryAdultCheckState | null;
+  /** Every held take a reference names (owners included), for a per-user decision. */
+  marks?(ref: AdultMediaRef): AdultHeldMark[];
+  /** Any content hash recorded (a route then hashes what it sends). */
+  hashes?: number;
   size: number;
 };
 
-export function adultHeldIndex(...registers: readonly AdultHeldRegister[]): AdultHeldIndex {
-  const keys = new Map<string, { id: string; state: GalleryAdultCheckState }>();
-  const add = (key: string, id: string, state: GalleryAdultCheckState) => {
-    const was = keys.get(key);
-    if (!was || ADULT_STATE_RANK[state] > ADULT_STATE_RANK[was.state]) keys.set(key, { id, state });
+/** A register and whose it is (adultHeldIndex). */
+export type AdultOwnedRegister = { owner: string; register: AdultHeldRegister };
+
+const isOwned = (value: AdultHeldRegister | AdultOwnedRegister): value is AdultOwnedRegister =>
+  'register' in value;
+
+export function adultHeldIndex(
+  ...registers: ReadonlyArray<AdultHeldRegister | AdultOwnedRegister>
+): AdultHeldIndex {
+  const keys = new Map<string, AdultHeldMark[]>();
+  let hashes = 0;
+  const add = (key: string, mark: AdultHeldMark) => {
+    const list = keys.get(key);
+    if (list) list.push(mark);
+    else keys.set(key, [mark]);
   };
-  for (const register of registers) {
+  for (const item of registers) {
+    const register = isOwned(item) ? item.register : item;
+    const owner = isOwned(item) ? item.owner : undefined;
     for (const [id, record] of Object.entries(register.entries)) {
-      const owner = record.from ?? id;
-      add(`e:${id}`, owner, record.s);
-      if (record.p) add(`p:${record.p}`, owner, record.s);
-      for (const key of record.k) add(key, owner, record.s);
+      const mark: AdultHeldMark = {
+        id: record.from ?? id,
+        state: record.s,
+        ...(owner !== undefined ? { owner } : {}),
+        ...(record.h ? { h: record.h } : {}),
+      };
+      add(`e:${id}`, mark);
+      if (record.p) add(`p:${record.p}`, mark);
+      for (const key of record.k) add(key, mark);
+      if (record.h) {
+        add(`h:${record.h}`, mark);
+        hashes += 1;
+      }
     }
   }
-  const heldBy = (ref: AdultMediaRef) => {
-    if (keys.size === 0) return null;
-    let found: { id: string; state: GalleryAdultCheckState } | null = null;
-    for (const key of adultRefKeys(ref)) {
-      const mark = keys.get(key);
-      if (mark && (!found || ADULT_STATE_RANK[mark.state] > ADULT_STATE_RANK[found.state]))
-        found = mark;
+  const marks = (ref: AdultMediaRef): AdultHeldMark[] => {
+    if (keys.size === 0) return [];
+    const sha = normalizeAdultSha256(ref.sha256);
+    const found: AdultHeldMark[] = [];
+    for (const key of [...adultRefKeys(ref), ...(sha ? [`h:${sha}`] : [])]) {
+      for (const mark of keys.get(key) ?? []) {
+        // Recorded under this name for other bytes: a new picture now carries the name — that
+        // mark is not about it (it goes through the gate as new).
+        if (key.startsWith('f:') && sha && mark.h && mark.h !== sha) continue;
+        if (!found.includes(mark)) found.push(mark);
+      }
     }
     return found;
   };
+  const heldBy = (ref: AdultMediaRef) => {
+    let found: AdultHeldMark | null = null;
+    for (const mark of marks(ref)) {
+      if (!found || ADULT_STATE_RANK[mark.state] > ADULT_STATE_RANK[found.state]) found = mark;
+    }
+    return found ? { id: found.id, state: found.state } : null;
+  };
   return {
     size: keys.size,
+    hashes,
     held: ref => heldBy(ref) !== null,
     heldBy,
     state: ref => heldBy(ref)?.state ?? null,
+    marks,
   };
+}
+
+/**
+ * May these bytes be sent to this user (the file readers — /api/comfyui/view and
+ * /api/gallery/media/[id])? Withheld (its own mark or inherited, by name or by content): to
+ * nobody. Held for the check (pending, a legacy 'unchecked'): to its owner only — the page gate
+ * and the re-check read it as its owner. `requester` is the kv scope of the user asking; the
+ * shared ('global') register is the local user's with sign-in off, and shows in every signed-in
+ * user's gallery, so it counts as theirs.
+ */
+export function adultServeVerdict(
+  marks: readonly AdultHeldMark[],
+  requester: string
+): 'serve' | 'refuse' {
+  let pendingForOthers = false;
+  for (const mark of marks) {
+    if (mark.state === 'withheld') return 'refuse';
+    if (mark.state === 'passed') continue;
+    const mine = mark.owner === undefined || mark.owner === requester || mark.owner === 'global';
+    if (!mine) pendingForOthers = true;
+  }
+  return pendingForOthers ? 'refuse' : 'serve';
 }
 
 /**
