@@ -3,6 +3,7 @@ import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { parseLlmRequestOptions, type LlmRequestBody } from '@/lib/llm/request-options';
 import { serverPictureIo } from '@/lib/media/picture-io-server';
+import { checkNotRun } from '@/lib/gallery/play-checks';
 import { askSameRoom } from '@/lib/still/room-server';
 
 export const runtime = 'nodejs';
@@ -18,7 +19,10 @@ function ownPath(value: unknown): string | null {
   return url;
 }
 
-/** Same room? A take beside its scene's reference (still/room.ts; advisory). */
+/**
+ * Same room? A take beside its scene's reference (still/room.ts; advisory). → { verdict }, or
+ * { verdict: null, unchecked, detail? } when it couldn't look.
+ */
 export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as
     ({ imageUrl?: unknown; referenceUrl?: unknown } & LlmRequestBody) | null;
@@ -26,7 +30,7 @@ export async function POST(request: Request) {
   const referenceUrl = ownPath(body?.referenceUrl);
   if (!imageUrl || !referenceUrl)
     return apiError('Two of the app’s own picture paths are needed.', 400);
-  const verdict = await askSameRoom({
+  const outcome = await askSameRoom({
     io: serverPictureIo({
       appOrigin: new URL(request.url).origin,
       // Kept pictures read as the caller's (the server's own fetch of them has no session).
@@ -36,5 +40,12 @@ export async function POST(request: Request) {
     imageUrl,
     llm: parseLlmRequestOptions(body ?? {}),
   });
-  return apiJson({ verdict });
+  // No verdict when it couldn't look: why instead (never read as the same room).
+  return checkNotRun(outcome)
+    ? apiJson({
+        verdict: null,
+        unchecked: outcome.unchecked,
+        ...(outcome.detail ? { detail: outcome.detail } : {}),
+      })
+    : apiJson({ verdict: outcome });
 }

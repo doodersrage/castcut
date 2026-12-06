@@ -2,6 +2,8 @@ import 'server-only';
 
 import sharp from 'sharp';
 import { visionCompletion } from '../llm/client';
+import { llmFailureReason } from '../llm/fallback-tally';
+import type { CheckNotRun } from '../gallery/play-checks';
 import {
   resolveRequestLlmEnabled,
   resolveRequestLlmEndpoint,
@@ -15,19 +17,26 @@ import { parseRoomReply, ROOM_COMPARE_PROMPT, type RoomVerdict } from './room';
 const SIDE = { width: 640, height: 360 } as const;
 
 /**
- * Server: the take beside its scene's reference, one picture, and the same-room question. Null
- * when the LLM is off, no vision model is set up, a picture can't be read or the reply can't be
- * — no verdict (the check is advisory: nothing waits on it).
+ * Server: the take beside its scene's reference, one picture, and the same-room question. When
+ * it can't answer — the LLM off, no vision model set up, the model busy or failing, a picture or
+ * the reply unreadable — `{ unchecked: why }`: never a verdict, and never read as the same room
+ * (the take is listed to check).
  */
 export async function askSameRoom(input: {
   io: Pick<PictureIo, 'loadBlob'>;
   referenceUrl: string;
   imageUrl: string;
   llm?: LlmRequestOptions;
-}): Promise<RoomVerdict | null> {
-  if (!resolveRequestLlmEnabled(input.llm)) return null;
-  const model = await resolveVisionModel(input.llm);
-  if (!model) return null;
+}): Promise<RoomVerdict | CheckNotRun> {
+  if (!resolveRequestLlmEnabled(input.llm)) return { unchecked: 'off' };
+  let model: string | undefined;
+  try {
+    model = await resolveVisionModel(input.llm);
+  } catch (error) {
+    return { unchecked: llmFailureReason(error) };
+  }
+  if (!model) return { unchecked: 'novision' };
+  let pair: Buffer;
   try {
     const [left, right] = await Promise.all(
       [input.referenceUrl, input.imageUrl].map(async url => {
@@ -37,7 +46,7 @@ export async function askSameRoom(input: {
           .toBuffer();
       })
     );
-    const pair = await sharp({
+    pair = await sharp({
       create: { width: SIDE.width * 2 + 20, height: SIDE.height, channels: 3, background: '#fff' },
     })
       .composite([
@@ -46,6 +55,10 @@ export async function askSameRoom(input: {
       ])
       .jpeg({ quality: 85 })
       .toBuffer();
+  } catch {
+    return { unchecked: 'other', detail: 'a picture could not be read' };
+  }
+  try {
     const text = await visionCompletion({
       systemPrompt: '',
       textPrompt: ROOM_COMPARE_PROMPT,
@@ -56,8 +69,8 @@ export async function askSameRoom(input: {
       endpoint: resolveRequestLlmEndpoint(input.llm),
       usageContext: { route: 'room-check' },
     });
-    return parseRoomReply(text);
-  } catch {
-    return null;
+    return parseRoomReply(text) ?? { unchecked: 'unreadable' };
+  } catch (error) {
+    return { unchecked: llmFailureReason(error) };
   }
 }

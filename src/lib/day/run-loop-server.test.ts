@@ -938,6 +938,93 @@ describe('marks repair and Face finish on a server run', () => {
       globalThis.fetch = original;
     }
   });
+
+  it('Auto-review lost (the LLM busy): the take is unchecked for it, kept, flagged to check, counted — never redone', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps, queued } = await harness(tool => {
+      (tool as { autoReviewStills?: boolean }).autoReviewStills = true;
+      tool.run.items = [{ sceneId: 's1', include: true }];
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => ({ outfitChecked: true, face: 0.9 }),
+        reviewTake: async () => {
+          const busy = new Error('The LLM is busy handling other requests.');
+          busy.name = 'LlmBusyError';
+          throw busy;
+        },
+      } as never);
+      assert.equal(run?.state, 'done');
+      const stills = queued.filter(prompt => !/outfit try-on/i.test(prompt));
+      assert.equal(stills.length, 1, 'unchecked is not a miss: no redo');
+      const kitchen = state.sceneTool.scenes!.find(entry => entry.id === 's1')!;
+      assert.equal(kitchen.keptTakeId, kitchen.takes[0]!.id, 'kept');
+      assert.deepEqual(
+        state.checks['job-1']?.unchecked?.map(entry => [entry.check, entry.reason]),
+        [['review', 'busy']]
+      );
+      assert.equal(state.checks['job-1']?.face, 0.9, 'what did run is kept beside it');
+      assert.match(
+        run?.flagged?.s1 ?? '',
+        /Auto-review not checked \(the LLM was busy with other requests\)/
+      );
+      assert.equal(run?.checkTally?.of, 1);
+      assert.equal(run?.checkTally?.fellBack, 1);
+      assert.deepEqual(run?.checkTally?.reasons, { busy: 1 });
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('the server’s merges keep a take’s unchecked list; a check of that kind that ran clears it', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps } = await harness(tool => {
+      (tool as { autoReviewStills?: boolean }).autoReviewStills = true;
+      tool.run.items = [{ sceneId: 's1', include: true }];
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        // The room couldn't be asked; the marks repair couldn't read her.
+        repairMarks: async () => ({ unchecked: 'novision', note: 'her marks couldn’t be checked' }),
+        checkTake: async () => ({
+          outfitChecked: true,
+          face: 0.9,
+          unchecked: [{ check: 'room', reason: 'off', at: 1 }],
+        }),
+        // Auto-review ran: its realism couldn't, its findings join the take's checks.
+        reviewTake: async () =>
+          ({
+            review: { decision: { action: 'keep', reasons: [], warnings: [] } },
+            redo: null,
+            checks: {
+              outfitMiss: '',
+              unchecked: [{ check: 'realism', reason: 'timeout', at: 2 }],
+            },
+          }) as never,
+      } as never);
+      assert.equal(run?.state, 'done');
+      assert.deepEqual(
+        state.checks['job-1']?.unchecked?.map(entry => entry.check).sort(),
+        ['marks', 'realism', 'room']
+      );
+      const flagged = run?.flagged?.s1 ?? '';
+      assert.match(flagged, /the room not checked \(the LLM is off\)/);
+      assert.match(flagged, /her marks not checked \(no vision model is set up\)/);
+      assert.match(flagged, /how real it looks not checked \(the LLM timed out\)/);
+      assert.deepEqual(run?.checkTally?.reasons, { off: 1, novision: 1, timeout: 1 });
+      assert.equal(run?.checkTally?.fellBack, 1, 'one take, kept unchecked');
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
 });
 
 describe('Animate on a server run', () => {
@@ -1023,6 +1110,47 @@ describe('Animate on a server run', () => {
         )
       );
       assert.ok(sent, 'the page hears of it');
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('its clip’s drift couldn’t be checked: unchecked on the clip, flagged, the take counted unchecked once', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps } = await harness(tool => {
+      tool.run.items = [{ sceneId: 's1', include: true }];
+      tool.run.auto = { keep: true, redo: 0, animate: true };
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => ({ outfitChecked: true, face: 0.9 }),
+        jobStatus: async (promptId: string) => ({
+          promptId,
+          status: 'completed' as const,
+          comfyUrl: COMFY,
+          images: promptId.startsWith('clip-')
+            ? [{ filename: `${promptId}.mp4`, subfolder: '', type: 'output' }]
+            : [{ filename: `${promptId}.png`, subfolder: '', type: 'output' }],
+        }),
+        animate: async () => ({ promptId: 'clip-1', endPoseNote: '' }),
+        hearClip: async () => ({ wrong: false }),
+        clipDrift: async () => ({ unchecked: 'busy' }),
+      } as never);
+      assert.equal(run?.state, 'done');
+      assert.deepEqual(
+        state.checks['clip-1']?.unchecked?.map(entry => [entry.check, entry.reason]),
+        [['drift', 'busy']]
+      );
+      assert.match(run?.flagged?.s1 ?? '', /its clip’s drift not checked \(the LLM was busy/);
+      assert.deepEqual(
+        [run?.checkTally?.of, run?.checkTally?.fellBack, run?.checkTally?.reasons],
+        [1, 1, { busy: 1 }],
+        'the kept take counted once, turned unchecked'
+      );
     } finally {
       globalThis.fetch = original;
     }

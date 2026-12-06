@@ -335,3 +335,90 @@ describe('her marks repaired on the server, before the take is filed', () => {
     assert.equal(fake.sent.length, 0);
   });
 });
+
+describe('a check that couldn’t run is unchecked, with why — never a pass', () => {
+  const busy = () => {
+    const error = new Error('The LLM is busy handling other requests.');
+    error.name = 'LlmBusyError';
+    return error;
+  };
+
+  it('the room and her marks, failing with the LLM busy: unchecked "busy", no verdict', async () => {
+    const { checkServerTake } = await import('./run-checks-server');
+    const checks = await checkServerTake({
+      imageUrl: '/api/comfyui/view?filename=t.png&type=output',
+      report: report(),
+      shared: { sessionLlmEnabled: true } as never,
+      comfyUrl: 'http://127.0.0.1:8188',
+      io,
+      roomReferenceUrl: '/first.png',
+      sameRoom: async () => {
+        throw busy();
+      },
+      outfitCheck: async () => ({ match: true, seen: 'a black romper' }) as never,
+      faceMatch: async () => ({ available: true, similarity: 0.8 }) as never,
+      readMarks: async () => {
+        throw busy();
+      },
+    });
+    assert.equal(checks?.roomMiss, undefined, 'not read as the same room');
+    assert.equal(checks?.marksMissing, undefined);
+    assert.deepEqual(
+      checks?.unchecked?.map(entry => [entry.check, entry.reason]),
+      [
+        ['room', 'busy'],
+        ['marks', 'busy'],
+      ]
+    );
+    // The room check answering why it couldn't look (no vision model): said as that.
+    const novision = await checkServerTake({
+      imageUrl: '/api/comfyui/view?filename=t.png&type=output',
+      report: report({ drawnPeople: 2, prompt: 'she cooks beside a tall man' }),
+      shared: {} as never,
+      comfyUrl: 'http://127.0.0.1:8188',
+      io,
+      roomReferenceUrl: '/first.png',
+      sameRoom: async () => ({ unchecked: 'novision' }),
+      outfitCheck: async () => ({ match: true, seen: 'a black romper' }) as never,
+    });
+    assert.deepEqual(
+      novision?.unchecked?.map(entry => [entry.check, entry.reason]),
+      [['room', 'novision']]
+    );
+  });
+
+  it('the marks repair that can’t read her: unchecked "busy", nothing queued', async () => {
+    const { repairServerMarks } = await import('./run-checks-server');
+    let sent = 0;
+    const outcome = await repairServerMarks({
+      imageUrl: '/t.png',
+      report: report({
+        edit: {
+          send: async () => {
+            sent += 1;
+            return 'x';
+          },
+        },
+      }),
+      shared: {} as never,
+      io,
+      readMarks: async () => {
+        throw busy();
+      },
+    });
+    assert.equal(outcome && 'unchecked' in outcome ? outcome.unchecked : null, 'busy');
+    assert.equal(outcome?.marksMissing, undefined, 'never "her marks look right"');
+    assert.equal(sent, 0);
+    // The marks check's own words for no vision model.
+    const none = await repairServerMarks({
+      imageUrl: '/t.png',
+      report: report(),
+      shared: {} as never,
+      io,
+      readMarks: async () => {
+        throw new Error('The marks check needs a vision model on the LLM server.');
+      },
+    });
+    assert.equal(none && 'unchecked' in none ? none.unchecked : null, 'novision');
+  });
+});

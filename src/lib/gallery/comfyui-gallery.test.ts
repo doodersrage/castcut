@@ -74,6 +74,71 @@ describe('comfyui-gallery pure/self-contained helpers', () => {
       assert.equal(mergeGalleryPlayChecks(fake, { realismMiss: '' }, 11).realismMiss, undefined);
       assert.equal(mergeGalleryPlayChecks({ pose: 1, at: 1 }, { pose: 1 }, 2).outfitChecked, undefined);
     });
+
+    it('keeps a check that couldn’t run, one per kind; a check of that kind that ran clears it', () => {
+      const busy = mergeGalleryPlayChecks(
+        { face: 0.8, at: 1 },
+        {
+          unchecked: [
+            { check: 'room', reason: 'busy', at: 2 },
+            { check: 'marks', reason: 'novision', at: 2 },
+          ],
+        },
+        2
+      );
+      assert.deepEqual(
+        busy.unchecked?.map(entry => entry.check),
+        ['room', 'marks']
+      );
+      assert.equal(busy.face, 0.8);
+      // Unrelated checks keep it; a newer one of the same kind replaces it.
+      const later = mergeGalleryPlayChecks(
+        busy,
+        { pose: 0.7, unchecked: [{ check: 'room', reason: 'timeout', at: 3 }] },
+        3
+      );
+      assert.deepEqual(
+        later.unchecked?.map(entry => [entry.check, entry.reason]),
+        [
+          ['marks', 'novision'],
+          ['room', 'timeout'],
+        ]
+      );
+      // The room asked again and answered (a pass): cleared; then her marks read.
+      const room = mergeGalleryPlayChecks(later, { roomMiss: '' }, 4);
+      assert.deepEqual(room.unchecked?.map(entry => entry.check), ['marks']);
+      const marks = mergeGalleryPlayChecks(room, { marksMissing: '' }, 5);
+      assert.equal(marks.unchecked, undefined);
+      assert.equal('unchecked' in marks, false);
+      // Each field clears its kind: gesture → pose, place → review, drift ('' held) → drift.
+      const all = mergeGalleryPlayChecks(
+        undefined,
+        {
+          unchecked: (['pose', 'review', 'drift', 'realism', 'keyframe'] as const).map(check => ({
+            check,
+            reason: 'off' as const,
+            at: 1,
+          })),
+        },
+        1
+      );
+      const ran = mergeGalleryPlayChecks(
+        all,
+        { gestureMiss: '', placeMiss: '', clipDrift: '', realismMiss: '', keyframeMiss: '' },
+        2
+      );
+      assert.equal(ran.unchecked, undefined);
+      assert.equal(ran.clipDrift, '');
+      // Checks saved before it (no unchecked) load as they were; a malformed list is read safely.
+      const old = mergeGalleryPlayChecks({ pose: 0.9, poseMiss: false, at: 1 }, { face: 0.7 }, 2);
+      assert.equal(old.unchecked, undefined);
+      const odd = mergeGalleryPlayChecks(
+        { at: 1, unchecked: [null, { check: 'nope' }, { check: 'room', reason: 'weird' }] } as never,
+        {},
+        2
+      );
+      assert.deepEqual(odd.unchecked, [{ check: 'room', reason: 'other', at: 0 }]);
+    });
   });
 
   describe('galleryEntryRenderKey', () => {

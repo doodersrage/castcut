@@ -37,6 +37,7 @@ import { comfyViewUrlForStill } from '@/lib/comfyui/still-comfy-url';
 import { outfitWearerFor } from '@/lib/still/outfit-check';
 import { checkStillOutfit } from '@/lib/still/outfit-check-client';
 import { checkStillRoom } from '@/lib/still/room-client';
+import { checkNotRun, uncheckedEntry } from '@/lib/gallery/play-checks';
 import { roomReferenceFor } from '@/lib/day/room-reference';
 import type { SceneToolCache } from '@/lib/day/scenes';
 import { reviewOutfitLabel } from '@/lib/play/slot-quality';
@@ -175,7 +176,12 @@ export function useDayStillAfterChecks(
         referenceUrl: roomReference,
         shared,
       });
-      if (room) {
+      if (checkNotRun(room)) {
+        // Couldn't look: unchecked, with why — never read as the same room.
+        recordGalleryPlayChecks(still.promptId, {
+          unchecked: [uncheckedEntry('room', room.unchecked, room.detail)],
+        });
+      } else if (room) {
         recordGalleryPlayChecks(still.promptId, {
           roomMiss: room.same ? '' : room.note || 'another room',
         });

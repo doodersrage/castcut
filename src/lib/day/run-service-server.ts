@@ -38,6 +38,7 @@ import { chainPlanFor } from './continuous-take';
 import { clipEndFrameUrl } from '@/lib/clip/continue-server';
 import { hearClip } from '@/lib/clip/hear-server';
 import { clipDrift } from '@/lib/clip/drift-server';
+import { llmFailureReason } from '@/lib/llm/fallback-tally';
 import { slotRerollsUsed } from '@/lib/play/slot-quality';
 import { runPartnerFaceFinishInComfy } from '@/lib/face/finish-server';
 import { faceSimilarityFromDistance } from '@/lib/face/match';
@@ -324,16 +325,17 @@ async function renderOnServer(
         }).catch(() => null);
         return hearing?.heard ? hearing : null;
       },
+      // Couldn't look (the LLM busy, off, no vision model, the clip unreadable): why — the run
+      // records the clip unchecked and says so, never "held its shot".
       clipDrift: async kept => {
         const url = kept?.clipUrl?.trim();
         if (!url) return null;
-        const drift = await clipDrift({
+        return clipDrift({
           url,
           llm: parseLlmRequestOptions(sharedLlmRequestBody(bundle.queue!.shared)),
           requestOrigin: appOrigin,
           userId,
-        }).catch(() => null);
-        return drift;
+        }).catch((error: unknown) => ({ unchecked: llmFailureReason(error) }));
       },
       // Her marks, repaired on a miss (two passes at most), before the take is filed.
       repairMarks: ({ imageUrl, report }) =>

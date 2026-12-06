@@ -7,6 +7,8 @@
 /** Why an LLM call didn't give a usable answer, from its error (or what came back). */
 export type LlmFallbackReason =
   | 'off'
+  /** The LLM is on, but no vision model is set up to look at a picture. */
+  | 'novision'
   | 'busy'
   | 'gpu'
   | 'timeout'
@@ -19,6 +21,7 @@ export type LlmFallbackReason =
 
 export const LLM_FALLBACK_REASON_TEXT: Record<LlmFallbackReason, string> = {
   off: 'the LLM is off',
+  novision: 'no vision model is set up',
   busy: 'the LLM was busy with other requests',
   gpu: 'the LLM could not load (the GPU was full)',
   timeout: 'the LLM timed out',
@@ -41,6 +44,15 @@ export function llmFailureReason(error: unknown): LlmFallbackReason {
         : '';
   if (!text.trim()) return 'other';
   if (/no action or lines/i.test(text)) return 'nothing';
+  // Asked of a picture with the LLM on but no model that can see (readMarksInStill, the slot
+  // review): not the LLM off.
+  if (
+    /no vision model|needs a vision model|vision model (?:found|on the LLM server)|pick a session vision model/i.test(
+      text
+    )
+  )
+    return 'novision';
+  if (/needs a (?:vision-capable LLM|hosted vision model)/i.test(text)) return 'off';
   if (/needs the LLM|turn it on|LLM is (off|disabled)/i.test(text)) return 'off';
   if (/LlmBusyError|LLM is busy|busy handling/i.test(text)) return 'busy';
   if (
@@ -102,9 +114,13 @@ const plural = (n: number, unit: string) => `${n} ${unit}${n === 1 ? '' : 's'}`;
 /**
  * Said as one line, or null when nothing fell back: "Shot plans: 37 of 40 scenes planned by the
  * rules, not the LLM — the LLM was busy with other requests (30), the LLM could not load (the
- * GPU was full) (7)."
+ * GPU was full) (7)." `notTheLlm: false` leaves out "not the LLM" where nothing stood in for it
+ * ("Take checks: 2 of 9 takes kept unchecked, to check — the LLM was busy …").
  */
-export function fallbackLine(tally: LlmFallbackTally): string | null {
+export function fallbackLine(
+  tally: LlmFallbackTally,
+  options: { notTheLlm?: boolean } = {}
+): string | null {
   if (!tally.fellBack) return null;
   const why = REASONS.filter(reason => tally.reasons[reason])
     .sort((a, b) => tally.reasons[b]! - tally.reasons[a]!)
@@ -116,7 +132,7 @@ export function fallbackLine(tally: LlmFallbackTally): string | null {
     .join(', ');
   const count =
     tally.of > 1 ? `${tally.fellBack} of ${plural(tally.of, tally.unit)}` : plural(1, tally.unit);
-  return `${tally.step}: ${count} ${tally.instead}, not the LLM — ${why}.`;
+  return `${tally.step}: ${count} ${tally.instead}${options.notTheLlm === false ? '' : ', not the LLM'} — ${why}.`;
 }
 
 /** The lines for every step that fell back. */
