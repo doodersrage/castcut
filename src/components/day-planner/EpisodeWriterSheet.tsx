@@ -15,6 +15,7 @@ import {
   EPISODE_MINUTES_MAX,
   EPISODE_MINUTES_MIN,
   episodeFountain,
+  episodeOutlineOverrunNote,
   episodeSceneCount,
   episodeStorySoFar,
   EPISODE_SCENES_MAX,
@@ -22,6 +23,7 @@ import {
   EPISODE_SECONDS_PER_SCENE,
   type EpisodeCastMember,
   type EpisodeOutline,
+  type EpisodeOutlineOverrun,
   type EpisodeWriteSeed,
 } from '@/lib/day/episode-writer';
 import { DEFAULT_EPISODE_AUTOPILOT, type EpisodeAutopilot } from '@/lib/day/episode-autopilot';
@@ -120,6 +122,8 @@ export default function EpisodeWriterSheet({
   const [scenes, setScenes] = useState<number | null>(seed?.scenes ?? null);
   const [tone, setTone] = useState(seed?.tone ?? '');
   const [outline, setOutline] = useState<EpisodeOutline | null>(null);
+  // The outline came back longer than asked (its ending left out past 40): said, with Again.
+  const [overrun, setOverrun] = useState<EpisodeOutlineOverrun | null>(null);
   // Written scenes, by outline index.
   const [written, setWritten] = useState<string[]>([]);
   // What each written scene made true (the story so far, episodeStoryNoteMessages), by index.
@@ -175,8 +179,9 @@ export default function EpisodeWriterSheet({
   const writeOutline = async () => {
     setBusy('Writing the outline…');
     setError(null);
+    setOverrun(null);
     try {
-      const data = await post<{ outline: EpisodeOutline }>({
+      const data = await post<{ outline: EpisodeOutline; overrun?: EpisodeOutlineOverrun }>({
         ...base,
         step: 'outline',
         premise,
@@ -186,6 +191,7 @@ export default function EpisodeWriterSheet({
         ...(scenes ? { scenes } : {}),
       });
       setOutline(data.outline);
+      setOverrun(data.overrun ?? null);
       setWritten([]);
       notesRef.current = [];
       // A new outline: the writer job before it is put aside (not offered again).
@@ -569,6 +575,24 @@ export default function EpisodeWriterSheet({
             {outline ? 'Write a new outline' : 'Write the outline'}
           </Button>
         </div>
+        {outline && overrun ? (
+          <div
+            className="flex flex-wrap items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] p-2"
+            role="status"
+            data-testid="episode-outline-overrun"
+          >
+            <p className="type-caption flex-1">{episodeOutlineOverrunNote(overrun)}</p>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={busy !== null || !premise.trim()}
+              data-testid="episode-outline-again"
+              onClick={() => void writeOutline()}
+            >
+              Write it again
+            </Button>
+          </div>
+        ) : null}
 
         {outline ? (
           <ScriptBibleFields
