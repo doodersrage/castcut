@@ -42,3 +42,21 @@ export function loadReadLines(): ReadLines {
 export function rememberReadLine(key: string, url: string): void {
   writeBrowserValue(READ_LINES_KEY, withReadLine(loadReadLines(), key, url));
 }
+
+/**
+ * What each key was read as: the server's kept value first, then this browser's (stage 1,
+ * narration lines). The same key holds the same read in both, so the choice never changes a film;
+ * the server's comes first so every page and device cuts with one set of reads.
+ */
+export function pickReadLines(
+  keys: readonly string[],
+  server: Record<string, string>,
+  browser: ReadLines
+): Record<string, string> {
+  const picked: Record<string, string> = {};
+  for (const key of keys) {
+    const value = server[key] || browser[key];
+    if (value) picked[key] = value;
+  }
+  return picked;
+}

@@ -169,6 +169,12 @@ import { renderNarrationLine, renderSpokenLine } from '@/lib/film/narration-clie
 import { stillIsWide, widenStillForFilm } from '@/lib/film/widen-client';
 import { loadWideStills, rememberWideStill } from '@/lib/film/wide-stills';
 import { loadReadLines, rememberReadLine } from '@/lib/film/read-lines';
+import {
+  fetchServerReadLines,
+  keepReadLineEverywhere,
+  keepServerReadLines,
+  readLinesKept,
+} from '@/lib/film/read-lines-client';
 import { requestLineDeliveries, type LineDeliveryAsk } from '@/lib/film/line-delivery';
 import { cutLineNotes } from '@/lib/film/line-delivery-cut';
 import { isAssembledFilmEntry } from '@/lib/media/kind';
@@ -309,6 +315,9 @@ function unprefixed(shots: KeyedShot[]): KeyedShot[] {
 export function isUnmadeCard(key: string): boolean {
   return splitCutRoomKey(key).source === 'script';
 }
+
+/** Where a talking clip says its line (POST /api/film/speech-spans), as kept. */
+type LineSpan = { startSec: number; endSec: number; resumeSec?: number };
 
 export function useCutRoom() {
   const cut = useCachedSettings('cut', DEFAULT_CUT_TOOL_CACHE);
@@ -615,35 +624,57 @@ export function useCutRoom() {
   // The talking clips whose speech isn't known yet: found (POST /api/film/speech-spans), kept.
   useEffect(() => {
     if (!tightLinesOn) return;
-    const remembered = loadReadLines();
-    const unknown = sceneShots.filter(
+    const talking = sceneShots.filter(
       shot =>
-        shot.kind === 'clip' &&
-        shot.spoken?.trim() &&
-        shot.url &&
-        !(shot.url in speechSpanMap) &&
-        !remembered[`line-span-v4:${shot.url}`]
+        shot.kind === 'clip' && shot.spoken?.trim() && shot.url && !(shot.url in speechSpanMap)
     );
-    if (!unknown.length) return;
+    if (!talking.length) return;
     let cancelled = false;
-    void requestSpeechSpans(
-      unknown.map(shot => ({
-        key: shot.url,
-        url: shot.url,
-        ...(shot.entryId ? { entryId: shot.entryId } : {}),
-        ...(shot.spoken?.trim() ? { spoken: shot.spoken.trim() } : {}),
-      }))
-    ).then(spans => {
+    const spanKey = (url: string) => `line-span-v4:${url}`;
+    void (async () => {
+      // Kept on the server first (stage 1, narration lines), then in this browser.
+      const server = await fetchServerReadLines(talking.map(shot => spanKey(shot.url)));
       if (cancelled) return;
+      const remembered = loadReadLines();
+      // Every kept span goes in the map (the server's first), so this runs once for them.
+      const keptSpans = Object.fromEntries(
+        talking.flatMap((shot): [string, LineSpan | null][] => {
+          const kept = server[spanKey(shot.url)] || remembered[spanKey(shot.url)];
+          if (!kept) return [];
+          if (kept === 'none') return [[shot.url, null]];
+          try {
+            return [[shot.url, JSON.parse(kept) as LineSpan]];
+          } catch {
+            return []; // Unreadable: found again.
+          }
+        })
+      );
+      if (Object.keys(keptSpans).length) {
+        setSpeechSpanMap(current => ({ ...current, ...keptSpans }));
+      }
+      const unknown = talking.filter(shot => !(shot.url in keptSpans));
+      if (!unknown.length) return;
+      const spans = await requestSpeechSpans(
+        unknown.map(shot => ({
+          key: shot.url,
+          url: shot.url,
+          ...(shot.entryId ? { entryId: shot.entryId } : {}),
+          ...(shot.spoken?.trim() ? { spoken: shot.spoken.trim() } : {}),
+        }))
+      );
+      if (cancelled) return;
+      const found: Record<string, string> = {};
       for (const shot of unknown) {
         const span = spans[shot.url] ?? null;
-        rememberReadLine(`line-span-v4:${shot.url}`, span ? JSON.stringify(span) : 'none');
+        found[spanKey(shot.url)] = span ? JSON.stringify(span) : 'none';
+        rememberReadLine(spanKey(shot.url), found[spanKey(shot.url)]!);
       }
+      void keepServerReadLines(found);
       setSpeechSpanMap(current => ({
         ...current,
         ...Object.fromEntries(unknown.map(shot => [shot.url, spans[shot.url] ?? null])),
       }));
-    });
+    })();
     return () => {
       cancelled = true;
     };
@@ -2851,13 +2882,15 @@ export function useCutRoom() {
     persisted: boolean;
   } | null>(null);
   const storyNarrationCache = useRef(new Map<string, string>());
-  // A line read before — this cut, or a cut before it (read-lines.ts): reused, not read again.
-  const readLineBefore = (key: string): string | undefined =>
-    storyNarrationCache.current.get(key) ?? loadReadLines()[key];
-  const keepReadLine = (key: string, url: string) => {
-    storyNarrationCache.current.set(key, url);
-    rememberReadLine(key, url);
-  };
+  // Lines read before — this cut, or a cut before it (read-lines.ts): reused, not read again.
+  // Kept on the server first, then in this browser (stage 1, narration lines); the same key is
+  // the same read in both, so a film cut again plays the same lines.
+  const readLinesBefore = (keys: readonly string[]) =>
+    readLinesKept(storyNarrationCache.current, keys);
+  const readLineBefore = async (key: string): Promise<string | undefined> =>
+    (await readLinesKept(storyNarrationCache.current, [key]))[key];
+  const keepReadLine = (key: string, url: string) =>
+    keepReadLineEverywhere(storyNarrationCache.current, key, url);
   const wideCache = useRef(new Map<string, string>());
 
   const { updateToolSettings: updateDay } = day;
@@ -3065,7 +3098,7 @@ export function useCutRoom() {
                 : (beat.narration?.trim() ?? '');
           if (!line) continue;
           const narrationKey = `narration:${storyMan ? 'man' : 'woman'}:${line}`;
-          let url = readLineBefore(narrationKey);
+          let url = await readLineBefore(narrationKey);
           if (!url) {
             setStatus(`Recording the narration for ${shot.title}…`);
             url = await renderNarrationLine({
@@ -3136,8 +3169,11 @@ export function useCutRoom() {
             spokenLines.map(({ shot, said }) => ({ key: shot.key, text: said.text }))
           );
           const asks: LineDeliveryAsk[] = [];
+          const deliveredBefore = await readLinesBefore(
+            spokenLines.map(({ shot, said }) => deliveryKey(shot.key, said.text))
+          );
           for (const { shot, said } of spokenLines) {
-            const known = readLineBefore(deliveryKey(shot.key, said.text));
+            const known = deliveredBefore[deliveryKey(shot.key, said.text)];
             if (known) {
               deliveries[shot.key] = known;
               continue;
@@ -3195,8 +3231,9 @@ export function useCutRoom() {
             // Said in the scene (acted, the scene's sound at one loudness): a line read before
             // that, or with the first (too quiet) scene sound, isn't kept.
             const cacheKey = `sline2:${who?.id ?? sex}:${seed}:${sample ?? ''}:${delivery}:${said.text}`;
-            let url = readLineBefore(cacheKey);
-            let seconds = Number(readLineBefore(`secs:${cacheKey}`)) || undefined;
+            const before = await readLinesBefore([cacheKey, `secs:${cacheKey}`]);
+            let url: string | undefined = before[cacheKey];
+            let seconds = Number(before[`secs:${cacheKey}`]) || undefined;
             // A kept read too short for its words is read again (the server tries another seed).
             if (url && lineSoundsCut(said.text, seconds)) url = undefined;
             if (!url) {
@@ -3244,7 +3281,9 @@ export function useCutRoom() {
                 ]
               : []
           );
-          const unknown = talking.filter(entry => !readLineBefore(`line-span-v4:${entry.url}`));
+          const spanKey = (url: string) => `line-span-v4:${url}`;
+          const spansBefore = await readLinesBefore(talking.map(entry => spanKey(entry.url)));
+          const unknown = talking.filter(entry => !spansBefore[spanKey(entry.url)]);
           if (unknown.length) {
             setStatus(
               `Finding the lines in ${unknown.length} talking clip${unknown.length === 1 ? '' : 's'}…`
@@ -3259,11 +3298,13 @@ export function useCutRoom() {
             );
             for (const entry of unknown) {
               const span = spans[entry.key];
-              keepReadLine(`line-span-v4:${entry.url}`, span ? JSON.stringify(span) : 'none');
+              const value = span ? JSON.stringify(span) : 'none';
+              keepReadLine(spanKey(entry.url), value);
+              spansBefore[spanKey(entry.url)] = value;
             }
           }
           for (const entry of talking) {
-            const kept = readLineBefore(`line-span-v4:${entry.url}`);
+            const kept = spansBefore[spanKey(entry.url)];
             const span =
               kept && kept !== 'none'
                 ? (JSON.parse(kept) as { startSec: number; endSec: number; resumeSec?: number })
@@ -3306,7 +3347,7 @@ export function useCutRoom() {
             const readFile = entry?.queueParams?.videoVoiceRead?.trim();
             if (!readFile) continue;
             const fitKey = `fit:${shot.url}:${readFile}`;
-            let url = readLineBefore(fitKey);
+            let url = await readLineBefore(fitKey);
             if (!url) {
               setStatus(`Fitting ${shot.title}’s line in its kept voice…`);
               url = await fitLineToClip({
@@ -3331,7 +3372,7 @@ export function useCutRoom() {
             const line = audioDescriptionLine(shotBeatText[shot.key] ?? shot.caption ?? '');
             if (!line) continue;
             const describeKey = `ad:${leadMan ? 'woman' : 'man'}:${line}`;
-            let url = readLineBefore(describeKey);
+            let url = await readLineBefore(describeKey);
             if (!url) {
               setStatus(`Describing ${shot.title}…`);
               url = await renderNarrationLine({
