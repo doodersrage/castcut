@@ -174,6 +174,8 @@ import {
   keepReadLineEverywhere,
   keepServerReadLines,
   readLinesKept,
+  readLinesOnServer,
+  type LineToReadOnServer,
 } from '@/lib/film/read-lines-client';
 import { requestLineDeliveries, type LineDeliveryAsk } from '@/lib/film/line-delivery';
 import { cutLineNotes } from '@/lib/film/line-delivery-cut';
@@ -3078,26 +3080,69 @@ export function useCutRoom() {
             dayStillsRef.current
           ).shots.map(shot => [cutRoomKey('day', shot.key), shot])
         );
+        // The lines this cut still needs read, read by the server (stage 1, narration lines): one
+        // at a time, each kept there as it finishes, so a page closed halfway loses none. What it
+        // couldn't read — or a server that can't take them — the loops below read here, as before.
+        const justRead = new Set<string>();
+        const readOnServer = async (
+          lines: LineToReadOnServer[],
+          doing: string,
+          needed = (line: LineToReadOnServer, known: Record<string, string>) => !known[line.key]
+        ) => {
+          const unique = [...new Map(lines.map(line => [line.key, line])).values()];
+          if (!unique.length) return;
+          const known = await readLinesBefore(
+            unique.flatMap(line => (line.secsKey ? [line.key, line.secsKey] : [line.key]))
+          );
+          const ask = unique.filter(line => needed(line, known));
+          if (!ask.length) return;
+          const read = await readLinesOnServer(ask, filmScriptName || name, (done, total) =>
+            setStatus(`${doing}: ${done} of ${total} on the server…`)
+          );
+          for (const [key, value] of Object.entries(read ?? {})) {
+            storyNarrationCache.current.set(key, value);
+            justRead.add(key);
+          }
+        };
         const beatByKey = new Map(beats.map(beat => [`${beat.id}@${beat.at}`, beat]));
         const narrateAll = cutOptions.narrate === true;
         const storyMan = getCharacter(storyCast?.id ?? '')?.traits?.sex === 'man';
-        for (const [index, shot] of picked.entries()) {
+        const storyLineOf = (shot: (typeof picked)[number]): string => {
           const { source, key } = splitCutRoomKey(shot.key);
-          if (source === 'day') {
-            const done = dayNarrated.get(shot.key);
-            if (done) picked[index] = { ...done, key: shot.key };
-            continue;
-          }
+          if (source === 'day') return '';
           const beat = beatByKey.get(key);
-          const line = !beat
+          return !beat
             ? ''
             : narrateAll
               ? storyNarrationLine(beat)
               : beat.line?.trim()
                 ? ''
                 : (beat.narration?.trim() ?? '');
+        };
+        const narrationKeyOf = (line: string) => `narration:${storyMan ? 'man' : 'woman'}:${line}`;
+        await readOnServer(
+          picked.flatMap(shot => {
+            const line = storyLineOf(shot);
+            return line
+              ? [
+                  {
+                    key: narrationKeyOf(line),
+                    input: { line, speaker: storyMan ? 'man' : 'woman' },
+                  },
+                ]
+              : [];
+          }),
+          'Recording the narration'
+        );
+        for (const [index, shot] of picked.entries()) {
+          if (splitCutRoomKey(shot.key).source === 'day') {
+            const done = dayNarrated.get(shot.key);
+            if (done) picked[index] = { ...done, key: shot.key };
+            continue;
+          }
+          const line = storyLineOf(shot);
           if (!line) continue;
-          const narrationKey = `narration:${storyMan ? 'man' : 'woman'}:${line}`;
+          const narrationKey = narrationKeyOf(line);
           let url = await readLineBefore(narrationKey);
           if (!url) {
             setStatus(`Recording the narration for ${shot.title}…`);
@@ -3203,10 +3248,10 @@ export function useCutRoom() {
               keepReadLine(deliveryKey(ask.id, ask.text), delivery);
             }
           }
-          for (const [index, shot] of picked.entries()) {
-            if (shot.narrationUrl) continue;
+          const spokenReadOf = (shot: (typeof picked)[number]) => {
+            if (shot.narrationUrl) return null;
             const said = stillLineOf(shot);
-            if (!said) continue;
+            if (!said) return null;
             const who = speakerOf(said);
             const delivery = deliveries[shot.key] ?? '';
             const sex: 'woman' | 'man' =
@@ -3231,22 +3276,48 @@ export function useCutRoom() {
             // Said in the scene (acted, the scene's sound at one loudness): a line read before
             // that, or with the first (too quiet) scene sound, isn't kept.
             const cacheKey = `sline2:${who?.id ?? sex}:${seed}:${sample ?? ''}:${delivery}:${said.text}`;
+            const input = {
+              line: said.text,
+              speaker: sex,
+              seed,
+              inScene: true,
+              ...(sample ? { voiceSample: sample } : {}),
+              ...(castVoiceIsBase(voice) ? { voiceBase: true } : {}),
+              ...(delivery ? { delivery } : {}),
+            };
+            return { said, cacheKey, input };
+          };
+          // A kept read too short for its words is read again (the server tries another seed);
+          // one read for this cut is taken as it came, as a read on the page was.
+          const keptReadCut = (text: string, key: string, known: Record<string, string>) =>
+            !justRead.has(key) && lineSoundsCut(text, Number(known[`secs:${key}`]) || undefined);
+          await readOnServer(
+            picked.flatMap(shot => {
+              const spoken = spokenReadOf(shot);
+              return spoken
+                ? [
+                    {
+                      key: spoken.cacheKey,
+                      secsKey: `secs:${spoken.cacheKey}`,
+                      input: spoken.input,
+                    },
+                  ]
+                : [];
+            }),
+            'Reading the lines',
+            (line, known) => !known[line.key] || keptReadCut(line.input.line, line.key, known)
+          );
+          for (const [index, shot] of picked.entries()) {
+            const spoken = spokenReadOf(shot);
+            if (!spoken) continue;
+            const { said, cacheKey, input } = spoken;
             const before = await readLinesBefore([cacheKey, `secs:${cacheKey}`]);
             let url: string | undefined = before[cacheKey];
             let seconds = Number(before[`secs:${cacheKey}`]) || undefined;
-            // A kept read too short for its words is read again (the server tries another seed).
-            if (url && lineSoundsCut(said.text, seconds)) url = undefined;
+            if (url && keptReadCut(said.text, cacheKey, before)) url = undefined;
             if (!url) {
               setStatus(`Reading ${shot.title}’s line…`);
-              const read = await renderSpokenLine({
-                line: said.text,
-                speaker: sex,
-                seed,
-                inScene: true,
-                ...(sample ? { voiceSample: sample } : {}),
-                ...(castVoiceIsBase(voice) ? { voiceBase: true } : {}),
-                ...(delivery ? { delivery } : {}),
-              }).catch(() => undefined);
+              const read = await renderSpokenLine(input).catch(() => undefined);
               url = read?.url;
               seconds = read?.seconds;
               if (url) keepReadLine(cacheKey, url);
@@ -3367,11 +3438,29 @@ export function useCutRoom() {
         if (cutOptions.audioDescription === true) {
           const leadMan =
             (withDay ? dayCast : storyCast)?.traits?.sex === 'man' || (!withDay && storyMan);
+          const describedOf = (shot: (typeof picked)[number]) =>
+            shot.narrationUrl || shot.spoken?.trim()
+              ? ''
+              : audioDescriptionLine(shotBeatText[shot.key] ?? shot.caption ?? '');
+          const describeKeyOf = (line: string) => `ad:${leadMan ? 'woman' : 'man'}:${line}`;
+          await readOnServer(
+            picked.flatMap(shot => {
+              const line = describedOf(shot);
+              return line
+                ? [
+                    {
+                      key: describeKeyOf(line),
+                      input: { line, speaker: leadMan ? 'woman' : 'man' },
+                    },
+                  ]
+                : [];
+            }),
+            'Describing the shots'
+          );
           for (const [index, shot] of picked.entries()) {
-            if (shot.narrationUrl || shot.spoken?.trim()) continue;
-            const line = audioDescriptionLine(shotBeatText[shot.key] ?? shot.caption ?? '');
+            const line = describedOf(shot);
             if (!line) continue;
-            const describeKey = `ad:${leadMan ? 'woman' : 'man'}:${line}`;
+            const describeKey = describeKeyOf(line);
             let url = await readLineBefore(describeKey);
             if (!url) {
               setStatus(`Describing ${shot.title}…`);

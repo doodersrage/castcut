@@ -87,3 +87,80 @@ export function keepReadLineEverywhere(
   rememberReadLine(key, value);
   void keepServerReadLines({ [key]: value });
 }
+
+/** One line for the server to read (line-read-job-server.ts): its key and what the route takes. */
+export type LineToReadOnServer = {
+  key: string;
+  secsKey?: string;
+  input: Record<string, unknown> & { line: string };
+};
+
+type LineReadJobView = {
+  id: string;
+  status: 'running' | 'completed' | 'error';
+  total: number;
+  done: number;
+  read: Record<string, string>;
+};
+
+const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+/**
+ * Read `lines` on the server (POST /api/film/read-lines/job), one at a time, each kept there as
+ * it finishes, so the page can close: the reads as kept (key → value; a length under its
+ * secsKey), and in this browser's cache too. Null when the server can't take them (an older
+ * one): the page reads them itself, as before. A line the server couldn't read isn't in the
+ * answer: the page reads it.
+ */
+export async function readLinesOnServer(
+  lines: readonly LineToReadOnServer[],
+  label: string,
+  onProgress?: (done: number, total: number) => void,
+  pollMs = 1500
+): Promise<Record<string, string> | null> {
+  if (!lines.length) return {};
+  let job: LineReadJobView | undefined;
+  try {
+    const response = await fetch('/api/film/read-lines/job', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ label, lines }),
+    });
+    if (!response.ok) return null;
+    job = ((await response.json().catch(() => ({}))) as { job?: LineReadJobView }).job;
+  } catch {
+    return null;
+  }
+  if (!job?.id) return null;
+  let current: LineReadJobView = job;
+  let misses = 0;
+  while (current.status === 'running') {
+    onProgress?.(current.done, current.total);
+    await wait(pollMs);
+    try {
+      const response: Response = await fetch(
+        `/api/film/read-lines/job?id=${encodeURIComponent(current.id)}`,
+        {
+          credentials: 'same-origin',
+        }
+      );
+      if (response.status === 404) break;
+      const next: LineReadJobView | undefined = response.ok
+        ? ((await response.json().catch(() => ({}))) as { job?: LineReadJobView }).job
+        : undefined;
+      if (next) {
+        current = next;
+        misses = 0;
+      } else if (++misses > 40) break; // A minute without an answer: the page reads the rest.
+    } catch {
+      if (++misses > 40) break;
+    }
+  }
+  onProgress?.(current.done, current.total);
+  const read = current.read ?? {};
+  for (const [key, value] of Object.entries(read)) {
+    if (typeof value === 'string' && value) rememberReadLine(key, value);
+  }
+  return read;
+}

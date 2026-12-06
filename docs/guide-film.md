@@ -333,11 +333,17 @@ room around the voice. Each still with a line is held for the line as read and a
 24 GB GPU shared with an LLM; there a base voice's lines read on their seed alone (about twice as
 fast and as alike), and a voice you audition or record in Cast → Voice steers them.
 
+The lines a cut needs read — narration, the lines on stills, audio description — are read by the
+server, one at a time, each kept as it finishes; the status line counts them. Close the page
+halfway and nothing read is lost: the server reads on (after a restart too, from the next line), a
+notice says when they're all read, and cutting again uses them. A line the server couldn't read
+is read by the page, as before.
+
 Every line read, its delivery and where a talking clip says its line are kept: on the server, and
 in this browser as before. Cutting again, on this page or another browser, uses them instead of
 reading the lines again. Cut asks the server first, then this browser; a line kept in both is the
 same read, so a film cut again plays the same lines. Without server storage they are kept in this
-browser only.
+browser only, and the server's reads go on only while the server does.
 
 **Music by scene**: where the film's feeling turns — happy, then sad, then tense — a cue in that
 style for each stretch (ACE-Step, about ten seconds each), placed at its start and stopped where

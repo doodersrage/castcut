@@ -1,0 +1,65 @@
+/**
+ * A stand-in for the voice (/api/film/narration), for specs that answer it. Cut reads the lines a
+ * cut needs on the server (line-read-job-server.ts), whose test server is pointed here with
+ * CASTCUT_NARRATION_URL, and reads on the page what the server couldn't. One answer serves both,
+ * in the spec's own process, as `page.route` did when the page read them all.
+ */
+import http from 'node:http';
+import type { Page } from '@playwright/test';
+
+/** Where the test server's line-read job asks (playwright.config.ts). */
+export const FAKE_NARRATION_URL =
+  process.env.CASTCUT_NARRATION_URL?.trim() || 'http://127.0.0.1:47944';
+
+/** What a read was asked with, and who asked: the page or the server's job. */
+export type NarrationAsk = { body: Record<string, unknown>; from: 'page' | 'server' };
+
+let open: http.Server | null = null;
+
+/** Answer /api/film/narration for this page and for the server's job alike. Closed with the page. */
+export async function routeNarration(
+  page: Page,
+  answer: (ask: NarrationAsk) => { status?: number; json: unknown }
+): Promise<void> {
+  await page.route('**/api/film/narration', route => {
+    const reply = answer({
+      body: (route.request().postDataJSON() ?? {}) as Record<string, unknown>,
+      from: 'page',
+    });
+    return route.fulfill({ status: reply.status ?? 200, json: reply.json });
+  });
+  if (open) await new Promise<void>(resolve => open!.close(() => resolve()));
+  const server = http.createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on('data', chunk => chunks.push(chunk as Buffer));
+    req.on('end', () => {
+      let body: Record<string, unknown> = {};
+      try {
+        body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') as Record<
+          string,
+          unknown
+        >;
+      } catch {
+        body = {};
+      }
+      let reply: { status?: number; json: unknown };
+      try {
+        reply = answer({ body, from: 'server' });
+      } catch (error) {
+        reply = { status: 500, json: { error: error instanceof Error ? error.message : 'error' } };
+      }
+      res.writeHead(reply.status ?? 200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(reply.json ?? {}));
+    });
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(Number(new URL(FAKE_NARRATION_URL).port), '127.0.0.1', resolve);
+  });
+  open = server;
+  page.once('close', () => {
+    server.closeAllConnections();
+    server.close();
+    if (open === server) open = null;
+  });
+}
