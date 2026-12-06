@@ -16,7 +16,7 @@ import { randomUUID } from 'node:crypto';
 import { isServerStorageEnabled } from '@/lib/storage/server-storage';
 import { decodeJson, encodeJson, getStudioDb } from './studio-db';
 
-export type ServerJobKind = 'clip' | 'extend' | 'film';
+export type ServerJobKind = 'clip' | 'extend' | 'film' | 'writer';
 
 /** How long a finished or stopped job's row is kept. */
 export const SERVER_JOB_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
@@ -87,6 +87,62 @@ export function readJournaledServerJob<T extends { status: string }>(
   } catch (error) {
     console.warn(`Could not read a ${kind} job:`, error);
     return null;
+  }
+}
+
+/** Every recorded job of a kind, newest first, read as readJournaledServerJob reads one. */
+export function listServerJobs<T extends { status: string }>(
+  kind: ServerJobKind
+): Array<T & { error?: string }> {
+  try {
+    if (!isServerStorageEnabled()) return [];
+    const rows = getStudioDb()
+      .prepare(
+        'SELECT status, boot, json FROM server_jobs WHERE kind = ? ORDER BY updated_at DESC LIMIT 200'
+      )
+      .all(kind) as Array<{ status: string; boot: string; json: string }>;
+    return rows.flatMap(row => {
+      try {
+        const job = decodeJson<T & { error?: string }>(row.json);
+        if (!job || typeof job !== 'object') return [];
+        return [
+          ACTIVE.has(row.status) && row.boot !== bootId()
+            ? { ...job, status: 'error', error: SERVER_JOB_RESTARTED_ERROR }
+            : job,
+        ];
+      } catch {
+        return [];
+      }
+    });
+  } catch (error) {
+    console.warn(`Could not list ${kind} jobs:`, error);
+    return [];
+  }
+}
+
+/**
+ * The jobs of a kind an earlier server process left running (stopped by the restart), as they
+ * were recorded: for a job that carries on by itself after a restart (the writer).
+ */
+export function listInterruptedServerJobs<T>(kind: ServerJobKind): T[] {
+  try {
+    if (!isServerStorageEnabled()) return [];
+    const rows = getStudioDb()
+      .prepare(
+        "SELECT json FROM server_jobs WHERE kind = ? AND status IN ('queued', 'running') AND boot != ?"
+      )
+      .all(kind, bootId()) as Array<{ json: string }>;
+    return rows.flatMap(row => {
+      try {
+        const job = decodeJson<T>(row.json);
+        return job && typeof job === 'object' ? [job] : [];
+      } catch {
+        return [];
+      }
+    });
+  } catch (error) {
+    console.warn(`Could not list stopped ${kind} jobs:`, error);
+    return [];
   }
 }
 

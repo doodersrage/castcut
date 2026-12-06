@@ -83,6 +83,17 @@ export async function registerNode(
     rendersTimer.unref?.();
   }
 
+  // The episode writer (writer-job-server.ts): a screenplay being written when the server stopped
+  // carries on from its last scene, without waiting for its page to open.
+  if (process.env.PROMPT_DATA_DIR?.trim()) {
+    const writerTimer = setTimeout(() => {
+      void postInstrumentationRoute('/api/script-episode/writer/resume').catch(error =>
+        console.warn('[writer] resume failed', error)
+      );
+    }, 30_000);
+    writerTimer.unref?.();
+  }
+
   // Scene runs the server was rendering when it stopped (FINISHING_PLAN Phase 3): picked up
   // again once the app is up — each waits for the take it had in flight, never queues a second.
   if (process.env.PROMPT_DATA_DIR?.trim() && process.env.CASTCUT_SERVER_RUNS !== 'off') {

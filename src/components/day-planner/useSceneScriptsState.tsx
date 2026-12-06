@@ -217,6 +217,8 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
   const [writeSeed, setWriteSeed] = useState<EpisodeWriteSeed | null>(null);
   /** A new writer for each seed (its fields start from it). */
   const [writeSeedKey, setWriteSeedKey] = useState(0);
+  /** A writer job to open (the writer's notice, ?writer=<id>). */
+  const [writerJobId, setWriterJobId] = useState<string | null>(null);
   const scriptsRef = useRef(cache.scripts);
   useEffect(() => {
     scriptsRef.current = cache.scripts;
@@ -243,20 +245,27 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
         importing: params.get('script') === 'import',
         // Short's "Its next short →": ?script=<id>&write=next.
         next: params.get('write') === 'next' ? params.get('script')?.trim() || '' : '',
+        // The writer's notice (writer-job-server.ts): ?writer=<job id> opens it as it was.
+        writer: params.get('writer')?.trim().slice(0, 80) || '',
       };
     };
     const first = asked();
-    if (!first.seed && !first.importing && !first.next) return;
+    if (!first.seed && !first.importing && !first.next && !first.writer) return;
     const timer = window.setTimeout(() => {
-      const { seed, importing, next } = asked();
-      if (!seed && !importing && !next) return;
+      const { seed, importing, next, writer } = asked();
+      if (!seed && !importing && !next && !writer) return;
       // Off the URL, so a reload doesn't open it again (in the timer: Strict Mode runs this twice).
       const url = new URL(window.location.href);
-      for (const key of ['write', 'premise', 'scenes', 'tone', 'mood', 'script'])
+      for (const key of ['write', 'premise', 'scenes', 'tone', 'mood', 'script', 'writer'])
         url.searchParams.delete(key);
       window.history.replaceState(window.history.state, '', url);
       const following = next ? scriptsRef.current?.find(entry => entry.id === next) : undefined;
-      if (following) {
+      if (writer) {
+        setWriterJobId(writer);
+        setWriteSeed(null);
+        setWriteSeedKey(key => key + 1);
+        setWritingEpisode(true);
+      } else if (following) {
         writeNext(following);
       } else if (seed) {
         setWriteSeed(seed);
@@ -899,6 +908,7 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
     setWritingEpisode,
     revealScripts,
     writeSeed,
+    writerJobId,
     setWriteSeed,
     writeSeedKey,
     setWriteSeedKey,

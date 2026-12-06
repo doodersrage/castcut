@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import { routeScriptEpisode } from './helpers/fake-writer';
 import { ensureAuthenticated } from './helpers/auth';
 import { editStoredTools, putAppKv, seedSettingsCacheOnNextLoad } from './helpers/idb';
 import { closeDaySheets, openDaySlotSheet } from './helpers/day';
@@ -1331,7 +1332,7 @@ test('Edit a scene in place: its shots stay, a changed line is flagged, Rewrite 
     },
   });
   const rewrites: Array<Record<string, unknown>> = [];
-  await page.route('**/api/script-episode', async route => {
+  await routeScriptEpisode(page, async route => {
     const sent = route.request().postDataJSON() as Record<string, unknown>;
     if (sent.step !== 'rewrite') return route.fulfill({ status: 400, json: { error: 'e2e' } });
     rewrites.push(sent);
@@ -1553,7 +1554,7 @@ test('Write an episode: an outline, scenes written one by one, kept as a script'
   const bibles: string[] = [];
   const reads: string[] = [];
   let sceneCalls = 0;
-  await page.route('**/api/script-episode', async route => {
+  await routeScriptEpisode(page, async route => {
     const sent = route.request().postDataJSON() as { step: string; index?: number; before?: string; outline?: { scenes: { heading: string }[] } };
     // The story bible (Script brief item 1): drafted after the outline.
     if ((sent as { step: string }).step === 'bible') return route.fulfill({ json: { people: 'NORA — dry, few words.', open: 'Who sent the letter?' } });
@@ -1678,7 +1679,7 @@ test('Make it a short: Day’s idea opens the writer, counted in scenes', async 
     tools: { day: { stillsCharacterId: CAST, dayMood: 'everyday' }, scene: sceneWithTakes() },
   });
   const outlines: Array<{ scenes?: number; minutes?: number; premise?: string; tone?: string }> = [];
-  await page.route('**/api/script-episode', async route => {
+  await routeScriptEpisode(page, async route => {
     outlines.push(route.request().postDataJSON());
     await route.fulfill({ status: 502, json: { error: 'e2e: no outline' } });
   });
@@ -1746,7 +1747,7 @@ test('Make the episode: the autopilot keeps, plans, prepares and starts the run'
     comfyUi: { apiUrl: fake.url },
     tools: { scene: sceneWithTakes() },
   });
-  await page.route('**/api/script-episode', async route => {
+  await routeScriptEpisode(page, async route => {
     const sent = route.request().postDataJSON() as {
       step: string;
       index?: number;
@@ -2432,7 +2433,7 @@ test('Who’s who makes a recurring part a Cast member, with a plate, and gives 
 }) => {
   const queued = await stubComfyQueue(page);
   const asked: Array<Record<string, unknown>> = [];
-  await page.route('**/api/script-episode', async route => {
+  await routeScriptEpisode(page, async route => {
     const body = JSON.parse(route.request().postData() || '{}') as Record<string, unknown>;
     asked.push(body);
     await route.fulfill({
@@ -3451,7 +3452,7 @@ test('Make it a short in Sport: the mood goes with the script', async ({ page })
     characters: cast,
     tools: { day: { stillsCharacterId: CAST, dayMood: 'sport' }, scene: sceneWithTakes() },
   });
-  await page.route('**/api/script-episode', async route => {
+  await routeScriptEpisode(page, async route => {
     const sent = route.request().postDataJSON() as { step: string; index?: number; outline?: { scenes: { heading: string }[] } };
     // The story bible (Script brief item 1): drafted after the outline.
     if ((sent as { step: string }).step === 'bible') return route.fulfill({ json: { people: 'NORA — dry, few words.', open: 'Who sent the letter?' } });
@@ -4733,7 +4734,7 @@ test('Write it with dialogue writes each moment’s scene; the card shows its li
     })
   );
   const asked: Array<{ heading: string; who: string[] }> = [];
-  await page.route('**/api/script-episode', async route => {
+  await routeScriptEpisode(page, async route => {
     const body = route.request().postDataJSON() as {
       step: string;
       index: number;
@@ -5119,7 +5120,7 @@ test('Write it titles each moment at one time; Time sets every moment', async ({
 // new version of that scene, reviewed before it's used.
 test('script notes flag a crowded scene; Fix with the LLM offers a new version to review', async ({ page }) => {
   const asked: Array<Record<string, unknown>> = [];
-  await page.route('**/api/script-episode', async route => {
+  await routeScriptEpisode(page, async route => {
     const body = route.request().postDataJSON() as Record<string, unknown>;
     // The story bible (Script brief item 1): drafted after the outline.
     if ((body as { step: string }).step === 'bible') return route.fulfill({ json: { people: 'NORA — dry, few words.', open: 'Who sent the letter?' } });

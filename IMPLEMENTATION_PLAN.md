@@ -55,15 +55,15 @@ other existing generation integrations should remain usable.
 
 ## Implementation order
 
-| Milestone | Scope                                                                                                                        |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| **M0**    | Repository audit, architecture map, feature inventory, data-flow trace, and baseline tests                                   |
+| Milestone | Scope                                                                                                                           |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| **M0**    | Repository audit, architecture map, feature inventory, data-flow trace, and baseline tests                                      |
 | **M1**    | Production reliability: take history, generation provenance, queue diagnostics, safe retries, restoration, Cut-safe replacement |
-| **M2**    | Production bible and continuity: reusable references, scene state, deterministic checks, reviewable findings, evaluation tests |
-| **M3**    | Screenplay-to-shot planning: script import, scene parsing, editable shot lists, coverage, stable identifiers, safe reimport  |
-| **M4**    | Editing and delivery: save/recovery, non-destructive clip operations, audio, subtitles, export validation, portable packaging |
-| **M5**    | Film Director production workspace and bounded orchestration                                                                 |
-| **Final** | Regression coverage, project migration compatibility, backup/restore validation, documentation, and release readiness        |
+| **M2**    | Production bible and continuity: reusable references, scene state, deterministic checks, reviewable findings, evaluation tests  |
+| **M3**    | Screenplay-to-shot planning: script import, scene parsing, editable shot lists, coverage, stable identifiers, safe reimport     |
+| **M4**    | Editing and delivery: save/recovery, non-destructive clip operations, audio, subtitles, export validation, portable packaging   |
+| **M5**    | Film Director production workspace and bounded orchestration                                                                    |
+| **Final** | Regression coverage, project migration compatibility, backup/restore validation, documentation, and release readiness           |
 
 Do not start later phases before their prerequisites are satisfied. Reorder only when the audit
 provides a clear technical reason.
@@ -153,28 +153,28 @@ are relative to the repo root.
 
 Legend: ✅ implemented and tested · 🟡 implemented, missing important behaviour · 🟠 partial · ⬜ absent.
 
-| Roadmap area                | State | Evidence                                                                                                                                                                                                                                                         |
-| --------------------------- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Several takes per shot      | 🟡    | Scene: `SavedScene.takes` + `keptTakeId` (`src/lib/day/scenes.ts`), capped at `SCENE_TAKE_LIMIT = 24`. Story: still/clip takes capped at 8 (`MAX_ROLEPLAY_*_TAKES`, `story/roleplay.ts`). **Day: one still per slot**, plus a single `previousTake` for best-of-two / two-takes / fix-area (`day/planner.ts` `DaySlotStill`). |
-| Approve / restore a take    | 🟡    | Scene ★ Keep / un-keep / remove (`keepSceneTake`, `removeSceneTake`; `components/day-planner/SceneTakes.tsx`). No rejected / superseded states; restore only within the 24 kept in the list. Removing the kept take has no confirmation or undo.                          |
-| Attempt vs media            | 🟠    | The Gallery entry is the attempt record (status, error, timings); a take is a thin pointer `{id = promptId, imageUrl, rawUrl, framedUrl, clipUrl, clipPromptId, at}`. Failed attempts are not linked to a scene.                                                   |
-| Generation provenance       | 🟡    | `ComfyGalleryEntry` (`gallery/comfyui-gallery-entry.ts`) keeps prompt, negative, model, `queueParams` (seed …), `workflowJson`, `sourceImageUrl`, `controlImageUrls`, LoRA stack, quality profile, engine, `characterId`/`lookId`, timings. **No checksum; no scene/take id on the entry; `workflowJson` is pruned** (see D2). |
-| Queue statuses              | 🟡    | `pending · running · completed · error` only (`gallery/comfyui-gallery-types.ts`). No cancelled / interrupted. Lost jobs → error "Job not found (engine restarted)"; poll timeout → error with "claim orphans" hint. Failure toasts routed by `queue/failure-playbook.ts`. |
-| Safe retry / recovery       | 🟠    | Polls resume after reload (`resumePendingGalleryPolls`); final history reconciliation before timeout; one OOM auto-retry (`queue/oom-retry.ts`). Server clip, Make longer and film jobs are recorded when they start and end (`sqlite/server-jobs.ts`, 2026-12-05): after a restart a finished one still gives its result, and one that was running reads as stopped by the restart (Retry). |
-| Safe replacement in Cut     | ⬜    | Cut is a live projection (see D3): changing a kept take silently changes every occurrence and every saved version.                                                                                                                                              |
-| Atomic saves                | ✅    | Dexie transactions; SQLite WAL. The risk is in merge, not in writes (D4).                                                                                                                                                                                         |
-| Schema versioning           | 🟠    | SQLite has `schema_version`; the backup file is versioned (v1–v5). The settings blob has no version: compatibility comes from tolerant normalizers (`normalizeSavedScene`, `normalizeDaySlotStills`, …).                                                            |
-| Backup / restore            | 🟡    | `src/lib/storage/studio-backup.ts` (JSON v5: settings, gallery, extras) + Pictures backup (`storage/media-backup-*`). Restore previews counts and downloads a copy of the current state first (`components/BackupRestoreFlow.tsx`), then **replaces** the state. 4 unit tests; no round-trip test with Scenes/Cut. |
-| Protect referenced assets   | 🟠    | Protected ids = favourites, ≥4★, Cast look keepers and plates (`gallery/protected-ids.ts`). Gallery delete removes `gallery-media` copies unless the **server's** stored JSON links them (`gallery/media-cleanup-server.ts`). Scene takes and Cut shots are not in the protected set. |
-| Missing media               | 🟡    | Delivery check probes each shot (missing file, black frames, missing sound, duplicates, text) before export (`film/delivery-check*.ts`). No relink.                                                                                                              |
-| Character bible / looks     | ✅    | Cast records with looks, plates, outfits and dressed plates (`character/os.ts`, `play/cast.ts`); identity lock; reference checks (`checks/reference-*`).                                                                                                    |
-| Continuity checks           | 🟠    | Deterministic and vision checks exist per still: pose/face scores (`playChecks`), duo-still counts, reference health, scene check (`story/scene-check.ts`), adult gate. No scene-state model and no findings/decisions record.                                    |
-| Script import               | 🟠    | Fountain or outline → up to 8 Day cards (`day/script-import.ts`, tested). No screenplay → Scenes, no reimport reconciliation.                                                                                                                                  |
-| Cut editing                 | 🟡    | Order, trims, holds, framing, transitions, speed / reverse, J/L cuts, lower thirds, PiP, text cards, bridges, generated shots, "Make longer", 12 named versions (`film/cut-room.ts`, `film/cut-plan.ts`, `hooks/useCutRoom.ts`).                               |
-| Audio                       | 🟡    | Music bed, ACE-Step score, narration, talking-clip sound, per-clip volume, sound lane (`film/score*`, `film/narration*`, `components/cut/CutSoundLane.tsx`). No separate dialogue/ambience/SFX tracks.                                                           |
-| Subtitles                   | 🟡    | Cues from lines, SRT out (`video/cut-subtitles.ts`). No caption editing track and no SRT import.                                                                                                                                                              |
-| Export / handoff            | 🟡    | Vertical / square / widescreen encodes; FCPXML 1.9 + CMX 3600 EDL + SRT (`film/nle-export*.ts`); project export (`video/cut-project-export*.ts`); review links (`film/review-store.ts`). A rendered film keeps a `cutRecipe` snapshot of its shots.            |
-| Film Director workspace     | ⬜    | Not started (the existing `director/` is the pose/move tool).                                                                                                                                                                                                  |
+| Roadmap area              | State | Evidence                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ------------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Several takes per shot    | 🟡    | Scene: `SavedScene.takes` + `keptTakeId` (`src/lib/day/scenes.ts`), capped at `SCENE_TAKE_LIMIT = 24`. Story: still/clip takes capped at 8 (`MAX_ROLEPLAY_*_TAKES`, `story/roleplay.ts`). **Day: one still per slot**, plus a single `previousTake` for best-of-two / two-takes / fix-area (`day/planner.ts` `DaySlotStill`).                                                                                                                                                                                                                                                                                                               |
+| Approve / restore a take  | 🟡    | Scene ★ Keep / un-keep / remove (`keepSceneTake`, `removeSceneTake`; `components/day-planner/SceneTakes.tsx`). No rejected / superseded states; restore only within the 24 kept in the list. Removing the kept take has no confirmation or undo.                                                                                                                                                                                                                                                                                                                                                                                            |
+| Attempt vs media          | 🟠    | The Gallery entry is the attempt record (status, error, timings); a take is a thin pointer `{id = promptId, imageUrl, rawUrl, framedUrl, clipUrl, clipPromptId, at}`. Failed attempts are not linked to a scene.                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Generation provenance     | 🟡    | `ComfyGalleryEntry` (`gallery/comfyui-gallery-entry.ts`) keeps prompt, negative, model, `queueParams` (seed …), `workflowJson`, `sourceImageUrl`, `controlImageUrls`, LoRA stack, quality profile, engine, `characterId`/`lookId`, timings. **No checksum; no scene/take id on the entry; `workflowJson` is pruned** (see D2).                                                                                                                                                                                                                                                                                                              |
+| Queue statuses            | 🟡    | `pending · running · completed · error` only (`gallery/comfyui-gallery-types.ts`). No cancelled / interrupted. Lost jobs → error "Job not found (engine restarted)"; poll timeout → error with "claim orphans" hint. Failure toasts routed by `queue/failure-playbook.ts`.                                                                                                                                                                                                                                                                                                                                                                  |
+| Safe retry / recovery     | 🟠    | Polls resume after reload (`resumePendingGalleryPolls`); final history reconciliation before timeout; one OOM auto-retry (`queue/oom-retry.ts`). Server clip, Make longer and film jobs are recorded when they start and end (`sqlite/server-jobs.ts`, 2026-12-05): after a restart a finished one still gives its result, and one that was running reads as stopped by the restart (Retry). The episode writer runs as a server job too (`day/writer-job-server.ts`, kind `writer`): recorded after every scene, carried on after a restart from the last scene written (not when the page sent an LLM key, which is held in memory only). |
+| Safe replacement in Cut   | ⬜    | Cut is a live projection (see D3): changing a kept take silently changes every occurrence and every saved version.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Atomic saves              | ✅    | Dexie transactions; SQLite WAL. The risk is in merge, not in writes (D4).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Schema versioning         | 🟠    | SQLite has `schema_version`; the backup file is versioned (v1–v5). The settings blob has no version: compatibility comes from tolerant normalizers (`normalizeSavedScene`, `normalizeDaySlotStills`, …).                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Backup / restore          | 🟡    | `src/lib/storage/studio-backup.ts` (JSON v5: settings, gallery, extras) + Pictures backup (`storage/media-backup-*`). Restore previews counts and downloads a copy of the current state first (`components/BackupRestoreFlow.tsx`), then **replaces** the state. 4 unit tests; no round-trip test with Scenes/Cut.                                                                                                                                                                                                                                                                                                                          |
+| Protect referenced assets | 🟠    | Protected ids = favourites, ≥4★, Cast look keepers and plates (`gallery/protected-ids.ts`). Gallery delete removes `gallery-media` copies unless the **server's** stored JSON links them (`gallery/media-cleanup-server.ts`). Scene takes and Cut shots are not in the protected set.                                                                                                                                                                                                                                                                                                                                                       |
+| Missing media             | 🟡    | Delivery check probes each shot (missing file, black frames, missing sound, duplicates, text) before export (`film/delivery-check*.ts`). No relink.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Character bible / looks   | ✅    | Cast records with looks, plates, outfits and dressed plates (`character/os.ts`, `play/cast.ts`); identity lock; reference checks (`checks/reference-*`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Continuity checks         | 🟠    | Deterministic and vision checks exist per still: pose/face scores (`playChecks`), duo-still counts, reference health, scene check (`story/scene-check.ts`), adult gate. No scene-state model and no findings/decisions record.                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Script import             | 🟠    | Fountain or outline → up to 8 Day cards (`day/script-import.ts`, tested). No screenplay → Scenes, no reimport reconciliation.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Cut editing               | 🟡    | Order, trims, holds, framing, transitions, speed / reverse, J/L cuts, lower thirds, PiP, text cards, bridges, generated shots, "Make longer", 12 named versions (`film/cut-room.ts`, `film/cut-plan.ts`, `hooks/useCutRoom.ts`).                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Audio                     | 🟡    | Music bed, ACE-Step score, narration, talking-clip sound, per-clip volume, sound lane (`film/score*`, `film/narration*`, `components/cut/CutSoundLane.tsx`). No separate dialogue/ambience/SFX tracks.                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Subtitles                 | 🟡    | Cues from lines, SRT out (`video/cut-subtitles.ts`). No caption editing track and no SRT import.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Export / handoff          | 🟡    | Vertical / square / widescreen encodes; FCPXML 1.9 + CMX 3600 EDL + SRT (`film/nle-export*.ts`); project export (`video/cut-project-export*.ts`); review links (`film/review-store.ts`). A rendered film keeps a `cutRecipe` snapshot of its shots.                                                                                                                                                                                                                                                                                                                                                                                         |
+| Film Director workspace   | ⬜    | Not started (the existing `director/` is the pose/move tool).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 ## 2.3 Data flow: scene → queue → take → Cut → save / restore
 
@@ -207,14 +207,14 @@ Legend: ✅ implemented and tested · 🟡 implemented, missing important behavi
 
 ## 2.4 Test baseline (2026-10-25, local)
 
-| Check                                              | Result                                                                    |
-| -------------------------------------------------- | ------------------------------------------------------------------------- |
-| `npm test` (882 files: unit + desktop target + compose validate) | **pass** — 8,737 tests, 0 fail, 0 skipped, 150 s                 |
-| `npm run lint` (ESLint + client/server import check) | **pass** (892 client files scanned)                                     |
-| `npx tsc --noEmit` (cold, scratch build-info file) | **pass**                                                                  |
-| `npm run build`, `npm run size`                    | **not run locally:** the build writes `.next`, which the pm2 instance serves. CI ran both green on `ddcfd5a0`. |
-| `npm run test:e2e` (31 Playwright specs)           | **not run locally** (starts its own dev server). CI e2e green on `ddcfd5a0`. |
-| `npm run check:core`                               | not run locally; CI `core` job green on `ddcfd5a0`.                       |
+| Check                                                            | Result                                                                                                         |
+| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `npm test` (882 files: unit + desktop target + compose validate) | **pass** — 8,737 tests, 0 fail, 0 skipped, 150 s                                                               |
+| `npm run lint` (ESLint + client/server import check)             | **pass** (892 client files scanned)                                                                            |
+| `npx tsc --noEmit` (cold, scratch build-info file)               | **pass**                                                                                                       |
+| `npm run build`, `npm run size`                                  | **not run locally:** the build writes `.next`, which the pm2 instance serves. CI ran both green on `ddcfd5a0`. |
+| `npm run test:e2e` (31 Playwright specs)                         | **not run locally** (starts its own dev server). CI e2e green on `ddcfd5a0`.                                   |
+| `npm run check:core`                                             | not run locally; CI `core` job green on `ddcfd5a0`.                                                            |
 
 **Pre-existing failures:** none on HEAD. One **flaky e2e**:
 `e2e/scene.spec.ts:696` ("a take at the adult check: another scene opens, and the verdict lands on its
@@ -406,7 +406,7 @@ labelled; pin and unpin by hand._
   `e2e/cut-room.spec.ts` "pins: …". Docs: `docs/guide-film.md` "When a shot gets a new take".
 - Not done at the time (both since fixed — M6 D6):
   - "Use it here" reset a trimmed clip's trim rather than clamping it — F2 fits it.
-  - The pre-cut check read a Scene shot's checks from the scene's *current* kept take, even
+  - The pre-cut check read a Scene shot's checks from the scene's _current_ kept take, even
     when the shot was pinned to an older one — fixed in C1.
 
 **R6 — Record-level merge for `tools.scene` (fixes D4).** _Done 2026-10-25._
@@ -428,7 +428,7 @@ labelled; pin and unpin by hand._
   re-adding a removed take that's still on it. `deleteScenePatch` stamps `removedSceneAt`.
 - Tests: `storage/tool-record-merge.test.ts` (7, including the startup-pull and server-push
   cases), `day/scenes.test.ts` (1).
-- Not covered: two devices editing the *same* scene's settings (the shot, mood, outfit) at once:
+- Not covered: two devices editing the _same_ scene's settings (the shot, mood, outfit) at once:
   the newer copy wins those fields. Takes are merged, settings aren't. Day slots and Story beats
   are single records per tool, so their tools still merge whole.
 
@@ -478,15 +478,15 @@ labelled; pin and unpin by hand._
 
 **M1 gate (ROADMAP §4, "Acceptance criteria").** Each criterion and the tests that hold it:
 
-| Criterion | Held by |
-| --------- | ------- |
-| A failed job cannot erase an approved take | `day/scenes.test.ts` "a failed render or a retry never touches the kept take"; R1b protection (`gallery/protected-ids.test.ts`, `gallery/workflow-hygiene.test.ts`); R2 cap (`day/scenes.test.ts`) |
-| A previous take can be restored after generating a replacement | Scene takes list (`day/scenes.test.ts`, `e2e/scene.spec.ts` "keep a take…"); Cut "Keep this one" / Undo (`film/cut-pins.test.ts`, `e2e/cut-room.spec.ts` "pins: …") |
-| Provenance survives a restart | `gallery/db-store.test.ts` "stored workflows survive a save…"; `storage/studio-backup.test.ts` "studio backup round trip (M1)"; `e2e/scene.spec.ts` "a take says how it was made…" |
-| A Cut containing approved media reopens intact | `film/cut-pins.test.ts`; `storage/studio-backup.test.ts` round trip (pins and versions); `e2e/cut-room.spec.ts` "pins: …" |
-| Queue failures have actionable explanations | `gallery/stalled-recovery.test.ts` (Cancelled / Lost / Timed out / Failed); `queue/failure-playbook` tests; `e2e/queue-recovery.spec.ts` |
-| Retries don't silently create duplicate approved work | `day/scenes.test.ts` "a failed render or a retry…" (a retry adds a take, the kept one stays); R8 recovery hands found jobs to the existing poll, so it never queues again (`gallery/stalled-recovery.test.ts`) |
-| Existing project data migrates without losing relationships | Normalizer tests (`day/scenes.test.ts` "stored and read back"); merge across devices (`storage/tool-record-merge.test.ts`); keys stay local (`settings/secret-fields.test.ts`, `storage/sync.test.ts`) |
+| Criterion                                                      | Held by                                                                                                                                                                                                        |
+| -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A failed job cannot erase an approved take                     | `day/scenes.test.ts` "a failed render or a retry never touches the kept take"; R1b protection (`gallery/protected-ids.test.ts`, `gallery/workflow-hygiene.test.ts`); R2 cap (`day/scenes.test.ts`)             |
+| A previous take can be restored after generating a replacement | Scene takes list (`day/scenes.test.ts`, `e2e/scene.spec.ts` "keep a take…"); Cut "Keep this one" / Undo (`film/cut-pins.test.ts`, `e2e/cut-room.spec.ts` "pins: …")                                            |
+| Provenance survives a restart                                  | `gallery/db-store.test.ts` "stored workflows survive a save…"; `storage/studio-backup.test.ts` "studio backup round trip (M1)"; `e2e/scene.spec.ts` "a take says how it was made…"                             |
+| A Cut containing approved media reopens intact                 | `film/cut-pins.test.ts`; `storage/studio-backup.test.ts` round trip (pins and versions); `e2e/cut-room.spec.ts` "pins: …"                                                                                      |
+| Queue failures have actionable explanations                    | `gallery/stalled-recovery.test.ts` (Cancelled / Lost / Timed out / Failed); `queue/failure-playbook` tests; `e2e/queue-recovery.spec.ts`                                                                       |
+| Retries don't silently create duplicate approved work          | `day/scenes.test.ts` "a failed render or a retry…" (a retry adds a take, the kept one stays); R8 recovery hands found jobs to the existing poll, so it never queues again (`gallery/stalled-recovery.test.ts`) |
+| Existing project data migrates without losing relationships    | Normalizer tests (`day/scenes.test.ts` "stored and read back"); merge across devices (`storage/tool-record-merge.test.ts`); keys stay local (`settings/secret-fields.test.ts`, `storage/sync.test.ts`)         |
 
 Restart during a render is held by `gallery/comfyui-gallery-poller.test.ts` (`planGalleryPollResume`)
 and R8's recovery. Under Playwright the background poller is switched off, so a reload-mid-render
@@ -525,23 +525,23 @@ field of its own.
 
 ## 3.1 What exists vs ROADMAP §5
 
-| ROADMAP §5 | State | Evidence |
-| ---------- | ----- | -------- |
-| 5.1 Character profile: name, role, traits, voice, consistency notes | ✅ | `CharacterRecord` (`character/os.ts`): `traits`, `plateTraits`, `descriptor`, `notes`, `voice`, `speech` (pronunciations, catchphrases), `relationships`, `biblePicture` |
-| 5.1 Approved identity references | 🟡 | Look plate, `reference`, `ipAdapter` face lock, `keeperEntryIds` (look keepers), `plateHistory` (earlier plates); likeness guard on new plates (`character/look-plate-guard.ts`). No preferred / approved / deprecated status on a reference |
-| 5.1 Distinguishing traits | ✅ | `marks` (what / where / detail) with a marks check and repair pass after each Day still (`cast/marks-check.ts`) |
-| 5.2 Looks separate from identity, no duplicate Cast per outfit | ✅ | `looks[]` per Cast, `activeLookId`, `keptOutfit`, `lockedWardrobeId`; Day slots can wear another look (`DaySlot.lookId`) |
-| 5.2 Front / side / rear references | ✅ | Look `referenceSheet` (three-quarter, side, back + expressions; `cast/reference-sheet.ts`) |
-| 5.2 Outfit continuity, outfit changes | 🟡 | One look and outfit per Day with stated per-slot exceptions (`day/outfit-scope.ts`); Story carries the last-named outfit into the next beat (`story/roleplay-continuity`); worn-outfit history (`CastWornOutfit`). No cross-shot check |
-| 5.3 Locations | 🟡 | Cast `places` (home / work) with `placePhotos`; location catalog (`scene/location-catalog*`); slot `location` text. Not reusable place records beyond home / work |
-| 5.3 Props | 🟡 | Cast `props` (name + how it looks), one line added when a beat names one (`cast/props.ts`) |
-| 5.3 Visual style | 🟡 | Look `lookNotes` (mood, light, palette, place); Cut film look (`video/cut-look.ts`) |
-| 5.4 Scene state and chronology | 🟠 | A shot's state is spread over its source: Day slot (time of day, location, look, kit, people, line), Scene (one slot + outfit + mood), Story beat. No single per-shot record, no injuries / story-state fields, no chronology apart from edit order |
-| 5.5 Layer 1, deterministic checks | 🟡 | Reference check (right kind of picture per slot, `checks/reference-check.ts`), reference health, delivery check before a cut (missing file, black, silent), prompt audit, Story scene check (`story/scene-check.ts`) |
-| 5.5 Layer 2, visual similarity | 🟡 | Face match and pose match per still (`playChecks`), plate likeness guard, duo-still counts |
-| 5.5 Layer 3, semantic review | 🟡 | Vision checks: marks, shoes, clip cut-in-the-middle, adult gate, still realism |
-| 5.5 Layer 4, user approval with evidence | 🟠 | Day `playerVerdict` (kept / passed over / looks wrong); Cut's pre-cut dialog (Retry / Leave out / Cut anyway), not stored. No findings record and no dismissals |
-| 5.5 Evaluation against reviewed examples | ⬜ | `playerVerdict` is a start for two-person stills; nothing measures each check's false positives / negatives |
+| ROADMAP §5                                                          | State | Evidence                                                                                                                                                                                                                                            |
+| ------------------------------------------------------------------- | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 5.1 Character profile: name, role, traits, voice, consistency notes | ✅    | `CharacterRecord` (`character/os.ts`): `traits`, `plateTraits`, `descriptor`, `notes`, `voice`, `speech` (pronunciations, catchphrases), `relationships`, `biblePicture`                                                                            |
+| 5.1 Approved identity references                                    | 🟡    | Look plate, `reference`, `ipAdapter` face lock, `keeperEntryIds` (look keepers), `plateHistory` (earlier plates); likeness guard on new plates (`character/look-plate-guard.ts`). No preferred / approved / deprecated status on a reference        |
+| 5.1 Distinguishing traits                                           | ✅    | `marks` (what / where / detail) with a marks check and repair pass after each Day still (`cast/marks-check.ts`)                                                                                                                                     |
+| 5.2 Looks separate from identity, no duplicate Cast per outfit      | ✅    | `looks[]` per Cast, `activeLookId`, `keptOutfit`, `lockedWardrobeId`; Day slots can wear another look (`DaySlot.lookId`)                                                                                                                            |
+| 5.2 Front / side / rear references                                  | ✅    | Look `referenceSheet` (three-quarter, side, back + expressions; `cast/reference-sheet.ts`)                                                                                                                                                          |
+| 5.2 Outfit continuity, outfit changes                               | 🟡    | One look and outfit per Day with stated per-slot exceptions (`day/outfit-scope.ts`); Story carries the last-named outfit into the next beat (`story/roleplay-continuity`); worn-outfit history (`CastWornOutfit`). No cross-shot check              |
+| 5.3 Locations                                                       | 🟡    | Cast `places` (home / work) with `placePhotos`; location catalog (`scene/location-catalog*`); slot `location` text. Not reusable place records beyond home / work                                                                                   |
+| 5.3 Props                                                           | 🟡    | Cast `props` (name + how it looks), one line added when a beat names one (`cast/props.ts`)                                                                                                                                                          |
+| 5.3 Visual style                                                    | 🟡    | Look `lookNotes` (mood, light, palette, place); Cut film look (`video/cut-look.ts`)                                                                                                                                                                 |
+| 5.4 Scene state and chronology                                      | 🟠    | A shot's state is spread over its source: Day slot (time of day, location, look, kit, people, line), Scene (one slot + outfit + mood), Story beat. No single per-shot record, no injuries / story-state fields, no chronology apart from edit order |
+| 5.5 Layer 1, deterministic checks                                   | 🟡    | Reference check (right kind of picture per slot, `checks/reference-check.ts`), reference health, delivery check before a cut (missing file, black, silent), prompt audit, Story scene check (`story/scene-check.ts`)                                |
+| 5.5 Layer 2, visual similarity                                      | 🟡    | Face match and pose match per still (`playChecks`), plate likeness guard, duo-still counts                                                                                                                                                          |
+| 5.5 Layer 3, semantic review                                        | 🟡    | Vision checks: marks, shoes, clip cut-in-the-middle, adult gate, still realism                                                                                                                                                                      |
+| 5.5 Layer 4, user approval with evidence                            | 🟠    | Day `playerVerdict` (kept / passed over / looks wrong); Cut's pre-cut dialog (Retry / Leave out / Cut anyway), not stored. No findings record and no dismissals                                                                                     |
+| 5.5 Evaluation against reviewed examples                            | ⬜    | `playerVerdict` is a start for two-person stills; nothing measures each check's false positives / negatives                                                                                                                                         |
 
 ## 3.2 M2 tasks (ordered)
 
@@ -550,7 +550,7 @@ field of its own.
 - `src/lib/checks/findings.ts`: `findingsForGalleryEntry(entry)` reads what the checks stored on
   a render (face miss, pose miss, marks missing after the repair, clip cuts midway, talking clip
   with no sound, withheld by the adult check, your Looks wrong) as findings `{ id:
-  "<prompt id>:<rule>", rule, subject, severity, source, evidence, suggestion }`. Also
+"<prompt id>:<rule>", rule, subject, severity, source, evidence, suggestion }`. Also
   `sourceGoneFinding` (R5 pins) and `isFindingDismissed`. No check changed.
 - Tests: `checks/findings.test.ts` (3).
 
@@ -571,14 +571,14 @@ field of its own.
 - Not done: Story keeps its pose and face matches on the beat, not on the Gallery entry, so
   Story shots' findings show in the pre-cut check but not in this list yet. The finding note
   isn't editable in the UI (the store keeps one). (M6 D6: Story has written its checks to the
-  Gallery entry since 2026-09-25; a Story *clip* shot still had none until M6 D3 read them from
+  Gallery entry since 2026-09-25; a Story _clip_ shot still had none until M6 D3 read them from
   its beat's still.)
 
 **C3 — Per-shot state (pure).** _Done 2026-10-26._
 
 - `src/lib/film/shot-state.ts`: `slotShotState` (Day slot, or a Scene's slot with its own
   clothing and partner) and `storyShotState` give `{ castId, castName, others, look, lookId,
-  outfit, shoes, place, time, props, line, changeStated }`. They read only what the source
+outfit, shoes, place, time, props, line, changeStated }`. They read only what the source
   already holds; names come through `resolve`. `shotStateSummary` makes one line.
 - Cut: each sourced shot's card shows it (`cut-shot-state-<key>`, `useCutRoom.shotStates`).
 - Story beats keep no place or time, so a Story shot has neither.
@@ -593,7 +593,7 @@ field of its own.
   - `look-mismatch`: rendered in another look (its Gallery entry's `lookId`) than the one it
     uses now;
   - `plate-drift`: its look's plate failed the likeness guard (`lookPlateDrifted`).
-  All warn and none block. They join Cut's Continuity list, with decisions as in C2.
+    All warn and none block. They join Cut's Continuity list, with decisions as in C2.
 - Tests: `film/continuity-rules.test.ts` (4), `e2e/cut-room.spec.ts` "continuity rules: …".
 
 **C5 — How good each check is (evaluation).** _Done 2026-10-26._
@@ -646,13 +646,13 @@ Read-only planning pass against ROADMAP §6. No code changed.
 
 ## 4.1 What exists
 
-| ROADMAP §6 | State | Evidence |
-| ---------- | ----- | -------- |
-| 6.1 Script import (plain text, Fountain) | 🟠 | `day/script-import.ts` (`parseDayScript`): scene headings → place and time of day, the first action paragraph as the beat, dialogue `{ who, line }`, or an outline. Turns into at most 8 Day cards (`DayScriptImport.tsx`). Keeps neither the original text nor ids. Later action, parentheticals, transitions and notes are dropped without a report |
-| 6.2 Scene breakdown, names → records | 🟠 | The lead's own line is picked by name (`leadLine`). Nothing else resolves characters, places or props |
-| 6.3 Shot list | ⬜ | A Castcut **Scene** is one shot (`SavedScene`: one slot with place, beat, line, pose, camera height / direction / shot / lens). A screenplay scene has no grouping of shots |
-| 6.4 Coverage | ⬜ | Cut knows which Scenes have a kept take (`sceneCutShots`); nothing ties them back to a script |
-| 6.5 Integration and stable ids | ⬜ | No script record; reimport means starting over |
+| ROADMAP §6                               | State | Evidence                                                                                                                                                                                                                                                                                                                                              |
+| ---------------------------------------- | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 6.1 Script import (plain text, Fountain) | 🟠    | `day/script-import.ts` (`parseDayScript`): scene headings → place and time of day, the first action paragraph as the beat, dialogue `{ who, line }`, or an outline. Turns into at most 8 Day cards (`DayScriptImport.tsx`). Keeps neither the original text nor ids. Later action, parentheticals, transitions and notes are dropped without a report |
+| 6.2 Scene breakdown, names → records     | 🟠    | The lead's own line is picked by name (`leadLine`). Nothing else resolves characters, places or props                                                                                                                                                                                                                                                 |
+| 6.3 Shot list                            | ⬜    | A Castcut **Scene** is one shot (`SavedScene`: one slot with place, beat, line, pose, camera height / direction / shot / lens). A screenplay scene has no grouping of shots                                                                                                                                                                           |
+| 6.4 Coverage                             | ⬜    | Cut knows which Scenes have a kept take (`sceneCutShots`); nothing ties them back to a script                                                                                                                                                                                                                                                         |
+| 6.5 Integration and stable ids           | ⬜    | No script record; reimport means starting over                                                                                                                                                                                                                                                                                                        |
 
 Story (`story/roleplay*`) is a separate, LLM-written sequence of beats and stays as it is.
 
@@ -688,7 +688,7 @@ replaces Scenes or Story.
 **S2 — The Script record and import.** _Done 2026-10-26._
 
 - `src/lib/day/scene-scripts.ts`: `SavedScript { id, castId, name, source, createdAt,
-  updatedAt }`, kept in `tools.scene.scripts`.
+updatedAt }`, kept in `tools.scene.scripts`.
   - Only the text is stored; the reading is made again when shown.
   - At most 200,000 characters (refused, never cut) and 12 per Cast.
   - It is named from the title page, else the first heading.
@@ -716,7 +716,7 @@ replaces Scenes or Story.
 **S4 — Shot list per script scene.** _Done 2026-10-26._
 
 - `src/lib/day/script-shots.ts`: `PlannedShot { id, sceneId, purpose, framing, who, action?,
-  line?, speaker?, seconds, madeSceneId? }`, kept on the script (`SavedScript.shots`).
+line?, speaker?, seconds, madeSceneId? }`, kept on the script (`SavedScript.shots`).
   - The draft is deterministic: an establishing wide, then each line of dialogue (a medium for a
     speaker's first line, close-ups after), and a reaction when an exchange ends. A scene with no
     dialogue gets up to three action shots. Lengths come from the words (about 2.5 a second).
@@ -805,18 +805,18 @@ new surfaces.
 
 ## 5.1 What exists (audited 2026-10-26)
 
-| Roadmap item | In Castcut today | Gap |
-| --- | --- | --- |
-| §7.1 Edit model | `CutShotEdit` (`film/cut-plan.ts`): include, caption, hold, trim in/out, speed, reverse, volume, J/L cut, transition, still framing and moves, lower third, picture-in-picture, R5 pin. Copies (`~n`) reuse a source's media without duplicating it. | None for M4; it already covers the list. |
-| §7.2 Save / reopen | The edit lives in `tools.cut` (settings blob), saved automatically. Up to 12 named versions (`saveCutVersion`). | Settings merge across devices is newest-blob-wins for `tools.cut` (only Scene lists merge per record since R6): a version or added shot saved on one device can be lost. |
-| §7.2 Undo / redo | `useCutRoom` history (quick changes grouped, discrete actions their own step). | In memory only: a reload or crash loses it. Nothing restores the recent edit state. |
-| §7.2 Take replacement | R5: an offered take is never swapped in; "Use it here" pins it. | `takeOfferedCutMedia` always drops the trim (`withoutTrim`), even when it would fit the new clip. No way back to the earlier take. |
-| §7.2 Missing media | The pre-cut delivery check probes files (`unreachable`, black, silent); C1's `source-gone` finding for pins. | Found only when you cut. No list of what is missing, and no relink. |
-| §7.3 Audio | Music bed (start point, fades, waveform), ambience, lines level, per-clip volume, J/L cuts, narration voice-over, a mix preview. | No mute / solo per track. No loudness measure: `volumedetect` max dB only finds silence. No sound-effects track. |
-| §7.4 Subtitles | Lines, replies and narration become subtitles (burned in or not). The last cut's `.srt` can be downloaded. | Their text and timing can't be edited apart from the line. No SRT import. No overlap, gap or encoding check. SRT only after a cut. |
-| §7.5 Export | Shape (widescreen, vertical, square…), 720p or 1080p, re-cut from a film's recipe (`film/recut.ts`), editor handoff (`/api/film/export`: FCPXML, EDL, SRT and media in a zip). | No named profiles (preview vs master vs social vs handoff). |
-| §7.6 Export validation | Pre-cut delivery check, with a line saying which checks ran. | The output isn't verified (duration, size, frame rate, audio stream). No loudness or true-peak figure. No free-space check before an encode. |
-| §7.7 Portable delivery | Studio backup (settings, Gallery with workflows); the editor handoff zip. | No project package (the cut, its media manifest and media) that restores elsewhere, and no restore test. |
+| Roadmap item           | In Castcut today                                                                                                                                                                                                                                     | Gap                                                                                                                                                                      |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| §7.1 Edit model        | `CutShotEdit` (`film/cut-plan.ts`): include, caption, hold, trim in/out, speed, reverse, volume, J/L cut, transition, still framing and moves, lower third, picture-in-picture, R5 pin. Copies (`~n`) reuse a source's media without duplicating it. | None for M4; it already covers the list.                                                                                                                                 |
+| §7.2 Save / reopen     | The edit lives in `tools.cut` (settings blob), saved automatically. Up to 12 named versions (`saveCutVersion`).                                                                                                                                      | Settings merge across devices is newest-blob-wins for `tools.cut` (only Scene lists merge per record since R6): a version or added shot saved on one device can be lost. |
+| §7.2 Undo / redo       | `useCutRoom` history (quick changes grouped, discrete actions their own step).                                                                                                                                                                       | In memory only: a reload or crash loses it. Nothing restores the recent edit state.                                                                                      |
+| §7.2 Take replacement  | R5: an offered take is never swapped in; "Use it here" pins it.                                                                                                                                                                                      | `takeOfferedCutMedia` always drops the trim (`withoutTrim`), even when it would fit the new clip. No way back to the earlier take.                                       |
+| §7.2 Missing media     | The pre-cut delivery check probes files (`unreachable`, black, silent); C1's `source-gone` finding for pins.                                                                                                                                         | Found only when you cut. No list of what is missing, and no relink.                                                                                                      |
+| §7.3 Audio             | Music bed (start point, fades, waveform), ambience, lines level, per-clip volume, J/L cuts, narration voice-over, a mix preview.                                                                                                                     | No mute / solo per track. No loudness measure: `volumedetect` max dB only finds silence. No sound-effects track.                                                         |
+| §7.4 Subtitles         | Lines, replies and narration become subtitles (burned in or not). The last cut's `.srt` can be downloaded.                                                                                                                                           | Their text and timing can't be edited apart from the line. No SRT import. No overlap, gap or encoding check. SRT only after a cut.                                       |
+| §7.5 Export            | Shape (widescreen, vertical, square…), 720p or 1080p, re-cut from a film's recipe (`film/recut.ts`), editor handoff (`/api/film/export`: FCPXML, EDL, SRT and media in a zip).                                                                       | No named profiles (preview vs master vs social vs handoff).                                                                                                              |
+| §7.6 Export validation | Pre-cut delivery check, with a line saying which checks ran.                                                                                                                                                                                         | The output isn't verified (duration, size, frame rate, audio stream). No loudness or true-peak figure. No free-space check before an encode.                             |
+| §7.7 Portable delivery | Studio backup (settings, Gallery with workflows); the editor handoff zip.                                                                                                                                                                            | No project package (the cut, its media manifest and media) that restores elsewhere, and no restore test.                                                                 |
 
 ## 5.2 M4 tasks (ordered)
 
@@ -864,7 +864,7 @@ new surfaces.
 **F3 — Missing media and relink.** _Done 2026-10-26._
 
 - `film/cut-media-check.ts`: each shot's file is checked with a one-byte GET (`Range:
-  bytes=0-0`), abandoned at the headers. Route handlers here define GET, not HEAD (the Next
+bytes=0-0`), abandoned at the headers. Route handlers here define GET, not HEAD (the Next
   docs list HEAD as its own handler).
   - 404 / 410 is **missing**. Any other failure (offline, auth, another site's CORS) is
     **unknown**, never reported as missing.
@@ -1048,13 +1048,13 @@ new surfaces.
 
 **M4 gate (ROADMAP §7 acceptance):**
 
-| Criterion | Where |
-| --- | --- |
-| An edit can be saved, reopened, modified and exported without losing structure | F1 (merge, undo across reload); the encode-request fix (`47253fc3`) keeps every edit in a server encode |
-| Replacing a source take doesn't silently destroy clip timing | F2 (trim kept, clamped or reset, and said; Back to the earlier take) |
-| Missing media is reported and can be relinked | F3 |
-| Audio and subtitles survive export per the chosen profile | F4 (mutes left out and said), F5 (subtitle overrides reach the encode), F6 (profiles; the output read back: size, sound, loudness) |
-| A portable package restores in another location or machine | F7 (e2e restore into a clean context) |
+| Criterion                                                                      | Where                                                                                                                              |
+| ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| An edit can be saved, reopened, modified and exported without losing structure | F1 (merge, undo across reload); the encode-request fix (`47253fc3`) keeps every edit in a server encode                            |
+| Replacing a source take doesn't silently destroy clip timing                   | F2 (trim kept, clamped or reset, and said; Back to the earlier take)                                                               |
+| Missing media is reported and can be relinked                                  | F3                                                                                                                                 |
+| Audio and subtitles survive export per the chosen profile                      | F4 (mutes left out and said), F5 (subtitle overrides reach the encode), F6 (profiles; the output read back: size, sound, loudness) |
+| A portable package restores in another location or machine                     | F7 (e2e restore into a clean context)                                                                                              |
 
 ## 5.3 Risks and compatibility
 
@@ -1078,11 +1078,11 @@ second status system: every count is read from the records M1–M4 made reliable
 
 ## 6.1 What exists (audited 2026-10-26)
 
-| Need | In Castcut today | Gap |
-| --- | --- | --- |
-| §8.1 Overview | Each tool shows its own state: Scene (takes, kept, checking), Script coverage (S5), Cut (Continuity C1–C4, Missing media F3, preflight F6, Your films), Queue (job outcomes, R8 stalled recovery). The Film page (`/play`) has an onboarding funnel strip ("mission control"). | Nothing puts them side by side for a Cast's production. |
-| §8.2 Next actions | `resolveNextPlayAction` (`play/metrics.ts`) suggests the next onboarding step: first film, then a second Day. | No production-level actions (review new takes, fix a finding, cover a gap, retry a failed job, relink before export). |
-| §8.3 Orchestration | Day's "queue the day" loop (`useDayPlannerToolOrchestrationPart2`): queue a slot, wait for its render (`waitForGalleryPromptIds`), stop on a failure. Scheduled batches for Studio tools (`batch/`). `mapWithConcurrency` (`queue/concurrency.ts`). R8 re-asks lost jobs. | Rendering is page-bound (the Day engine's `queueSlot` inside the Scene page's hooks): no batch over a script's Scenes, no pause / resume, no run record that survives a restart, no log of what automation did. |
+| Need               | In Castcut today                                                                                                                                                                                                                                                               | Gap                                                                                                                                                                                                             |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| §8.1 Overview      | Each tool shows its own state: Scene (takes, kept, checking), Script coverage (S5), Cut (Continuity C1–C4, Missing media F3, preflight F6, Your films), Queue (job outcomes, R8 stalled recovery). The Film page (`/play`) has an onboarding funnel strip ("mission control"). | Nothing puts them side by side for a Cast's production.                                                                                                                                                         |
+| §8.2 Next actions  | `resolveNextPlayAction` (`play/metrics.ts`) suggests the next onboarding step: first film, then a second Day.                                                                                                                                                                  | No production-level actions (review new takes, fix a finding, cover a gap, retry a failed job, relink before export).                                                                                           |
+| §8.3 Orchestration | Day's "queue the day" loop (`useDayPlannerToolOrchestrationPart2`): queue a slot, wait for its render (`waitForGalleryPromptIds`), stop on a failure. Scheduled batches for Studio tools (`batch/`). `mapWithConcurrency` (`queue/concurrency.ts`). R8 re-asks lost jobs.      | Rendering is page-bound (the Day engine's `queueSlot` inside the Scene page's hooks): no batch over a script's Scenes, no pause / resume, no run record that survives a restart, no log of what automation did. |
 
 ## 6.2 M5 tasks (ordered)
 
@@ -1224,13 +1224,13 @@ second status system: every count is read from the records M1–M4 made reliable
 
 **M5 gate (ROADMAP §8 acceptance):**
 
-| Criterion | Where |
-| --- | --- |
-| The workspace reflects actual production state | W1: every count derived from the records (Scenes, scripts, Gallery jobs, decisions, Cut), none kept separately |
-| Guided actions use the existing Queue, Scene, continuity and Cut systems | W2: each action is a deep link into the tool (`/scene?scene=`, `?script=`, `/queue`, Cut's Continuity) |
-| Pausing or cancelling orchestration doesn't corrupt work | W4 / W5: Pause and Cancel act after the take in flight; e2e for both |
-| A restart leaves no ambiguous or duplicate jobs | W4: the job in flight is recorded; after a reload the run is paused and Resume waits for that job (e2e: one new job only) |
-| Automated operations are visible, auditable and bounded | W3 limits (takes, minutes, the 60-Scene room); the W4 log, shown on the Scene page and in Film Director (W5) |
+| Criterion                                                                | Where                                                                                                                     |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
+| The workspace reflects actual production state                           | W1: every count derived from the records (Scenes, scripts, Gallery jobs, decisions, Cut), none kept separately            |
+| Guided actions use the existing Queue, Scene, continuity and Cut systems | W2: each action is a deep link into the tool (`/scene?scene=`, `?script=`, `/queue`, Cut's Continuity)                    |
+| Pausing or cancelling orchestration doesn't corrupt work                 | W4 / W5: Pause and Cancel act after the take in flight; e2e for both                                                      |
+| A restart leaves no ambiguous or duplicate jobs                          | W4: the job in flight is recorded; after a reload the run is paused and Resume waits for that job (e2e: one new job only) |
+| Automated operations are visible, auditable and bounded                  | W3 limits (takes, minutes, the 60-Scene room); the W4 log, shown on the Scene page and in Film Director (W5)              |
 
 ## 6.3 Risks and compatibility
 
@@ -1255,22 +1255,23 @@ screens exist. Release it when its core workflow survives realistic failure and 
 
 **The minimum regression scenarios (ROADMAP §10) against today's tests:**
 
-| Scenario | Covered by | Gap |
-| --- | --- | --- |
-| App restart during generation | R8 `stalled-recovery` (unit, `e2e/queue-recovery`); W4 reload → paused → Resume waits (e2e) | — |
-| Engine disconnect during a job | R8 unit tests (lost or timed-out outcomes) | No e2e: a job whose engine stops answering mid-run (Queue row, a W4 run pausing with the reason) |
-| Output produced but metadata persistence failing | R1a / R9 unit tests on stored workflows | No test where the Gallery save fails after a render: the take mustn't be lost silently |
-| Missing model or invalid workflow | Workflow heal and failure-playbook unit tests | No e2e from queue to the message and fix the user sees |
-| Disk-full or write-permission failure | F6 preflight (free space, unit + e2e) | No test where the encode's write fails: the job must error clearly and leave no half file |
-| Multiple takes for the same shot | Scene e2e (takes, keep) | — |
-| Restoring a superseded take | R7 / F2 (Back to the earlier take, e2e) | — |
-| Replacing a take already used in Cut | R5 / F2 pins e2e | — |
-| Deleting or moving a referenced asset | R1b protection (unit); F3 missing media and relink (e2e) | — |
-| Backup restoration with media | R9 backup round trip (settings, Gallery records, workflows); the **Pictures backup** (Settings → Data, commit 819d10ef: kept Gallery media, identity lock and the Cast's ComfyUI pictures as one .tar, chunked restore; `media-backup-server.test.ts` restores into a cleared data folder); F7 cut package (e2e) | — (corrected in H3: this audit first missed the Pictures backup) |
-| Opening projects from the previous version | Normalizers tolerate missing new fields (unit, per feature) | No fixture of a whole older data set opened by the current app |
-| Cancelling a batch while jobs are active | W5 run Cancel (e2e) | Queue-level batch cancel isn't covered |
+| Scenario                                         | Covered by                                                                                                                                                                                                                                                                                                       | Gap                                                                                              |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| App restart during generation                    | R8 `stalled-recovery` (unit, `e2e/queue-recovery`); W4 reload → paused → Resume waits (e2e)                                                                                                                                                                                                                      | —                                                                                                |
+| Engine disconnect during a job                   | R8 unit tests (lost or timed-out outcomes)                                                                                                                                                                                                                                                                       | No e2e: a job whose engine stops answering mid-run (Queue row, a W4 run pausing with the reason) |
+| Output produced but metadata persistence failing | R1a / R9 unit tests on stored workflows                                                                                                                                                                                                                                                                          | No test where the Gallery save fails after a render: the take mustn't be lost silently           |
+| Missing model or invalid workflow                | Workflow heal and failure-playbook unit tests                                                                                                                                                                                                                                                                    | No e2e from queue to the message and fix the user sees                                           |
+| Disk-full or write-permission failure            | F6 preflight (free space, unit + e2e)                                                                                                                                                                                                                                                                            | No test where the encode's write fails: the job must error clearly and leave no half file        |
+| Multiple takes for the same shot                 | Scene e2e (takes, keep)                                                                                                                                                                                                                                                                                          | —                                                                                                |
+| Restoring a superseded take                      | R7 / F2 (Back to the earlier take, e2e)                                                                                                                                                                                                                                                                          | —                                                                                                |
+| Replacing a take already used in Cut             | R5 / F2 pins e2e                                                                                                                                                                                                                                                                                                 | —                                                                                                |
+| Deleting or moving a referenced asset            | R1b protection (unit); F3 missing media and relink (e2e)                                                                                                                                                                                                                                                         | —                                                                                                |
+| Backup restoration with media                    | R9 backup round trip (settings, Gallery records, workflows); the **Pictures backup** (Settings → Data, commit 819d10ef: kept Gallery media, identity lock and the Cast's ComfyUI pictures as one .tar, chunked restore; `media-backup-server.test.ts` restores into a cleared data folder); F7 cut package (e2e) | — (corrected in H3: this audit first missed the Pictures backup)                                 |
+| Opening projects from the previous version       | Normalizers tolerate missing new fields (unit, per feature)                                                                                                                                                                                                                                                      | No fixture of a whole older data set opened by the current app                                   |
+| Cancelling a batch while jobs are active         | W5 run Cancel (e2e)                                                                                                                                                                                                                                                                                              | Queue-level batch cancel isn't covered                                                           |
 
 **Other findings:**
+
 - **Docs:** `guide-scene.md` and `guide-film.md` predate M3–M5: Script, shots, coverage,
   reimport, runs, Missing media, tracks, loudness, subtitles, export profiles, packages. There
   is no Film Director guide. `CHANGELOG.md` has nothing under Unreleased.
@@ -1287,6 +1288,7 @@ screens exist. Release it when its core workflow survives realistic failure and 
 
 **H1 — Close the regression gaps.** _Done 2026-10-26._ Each gap now has a test, engine
 stubbed:
+
 - **Engine disconnect during a job** (`e2e/scene.spec.ts` "engine lost the job mid-run…"): the
   engine no longer knows the job after a restart. The W4 run pauses with the reason, no second
   job is queued, Film Director counts the job as lost, and "the run is paused" is a next action.
@@ -1398,12 +1400,12 @@ version** (H2) and **Backup restoration with media** (H3).
 
 ## 7.4 Release gate (ROADMAP §12 "Hardening")
 
-| Gate | Where |
-| --- | --- |
-| Critical end-to-end tests | Every ROADMAP §10 scenario has a test (7.1, H1); CI runs them on a production build |
-| Upgrade compatibility | H2: v2.12.36 data opens intact in Scene, Cut, Film Director and the Queue |
-| Backup restoration | R9 (JSON round trip), the Pictures backup (`media-backup-server.test.ts`), F7 (cut package restored in a clean context) |
-| Release docs | H5 |
+| Gate                      | Where                                                                                                                   |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Critical end-to-end tests | Every ROADMAP §10 scenario has a test (7.1, H1); CI runs them on a production build                                     |
+| Upgrade compatibility     | H2: v2.12.36 data opens intact in Scene, Cut, Film Director and the Queue                                               |
+| Backup restoration        | R9 (JSON round trip), the Pictures backup (`media-backup-server.test.ts`), F7 (cut package restored in a clean context) |
+| Release docs              | H5                                                                                                                      |
 
 ## 7.3 Recommended first task
 
@@ -1453,27 +1455,27 @@ generation engines, no autonomous filmmaking (ROADMAP §13).
 
 **Confirmed defects** (seen in code or tests, with a user-visible effect):
 
-| # | Defect | Evidence |
-| --- | --- | --- |
-| D1 | **Cut film** encodes even when the preflight shows ✗ (a gone file, no disk space) | F6 "Not done"; `CutExport` only displays `preflight.blocks` |
-| D2 | A shot's empty Scene can be pruned by the 60-Scene limit, and the shot shows *Planned* again | S4 "Not done"; `cappedCastScenes` protects only Scenes with takes |
-| D3 | Story shots never get continuity findings: Story keeps its pose and face results on the beat, not on the Gallery entry C1 reads | C1 "Not done" (Part 3) |
-| D4 | Two screenplay readers: Day's import (`day/script-import.ts`) doesn't use `parseScript`, so the same text can read differently in Day and on the Scene page | S1 / S2 "Not done" |
-| D5 | The browser encode (no server ffmpeg) ignores subtitle from / to and isn't read back | F5 / F6 "Not done" |
-| D6 | The plan has stale statements, e.g. Part 3 still says "Use it here resets a trimmed clip's trim" (fixed in F2) | Part 3, line ~405 |
+| #   | Defect                                                                                                                                                      | Evidence                                                          |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| D1  | **Cut film** encodes even when the preflight shows ✗ (a gone file, no disk space)                                                                           | F6 "Not done"; `CutExport` only displays `preflight.blocks`       |
+| D2  | A shot's empty Scene can be pruned by the 60-Scene limit, and the shot shows _Planned_ again                                                                | S4 "Not done"; `cappedCastScenes` protects only Scenes with takes |
+| D3  | Story shots never get continuity findings: Story keeps its pose and face results on the beat, not on the Gallery entry C1 reads                             | C1 "Not done" (Part 3)                                            |
+| D4  | Two screenplay readers: Day's import (`day/script-import.ts`) doesn't use `parseScript`, so the same text can read differently in Day and on the Scene page | S1 / S2 "Not done"                                                |
+| D5  | The browser encode (no server ffmpeg) ignores subtitle from / to and isn't read back                                                                        | F5 / F6 "Not done"                                                |
+| D6  | The plan has stale statements, e.g. Part 3 still says "Use it here resets a trimmed clip's trim" (fixed in F2)                                              | Part 3, line ~405                                                 |
 
 **Unverified concerns** (plausible, not yet measured or seen):
 
-| # | Concern | Why it is plausible |
-| --- | --- | --- |
-| U1 | The M3–M5 flow fails or misbehaves on a real engine: run timing, checks, real clip lengths, real loudness | Every M3–M5 test stubs the engine |
-| U2 | Upgrading the user's real data volume to 3.0.0 loses or misreads something | H2 used fixtures, not a real install |
-| U3 | Settings sync grows heavy: slow pushes, IndexedDB quota | Whole-blob pushes; new large fields; no budget |
-| U4 | Pages slow down on a big project (60 Scenes, a long script, a 100-shot cut) | New per-render and per-edit work: script parsing, coverage, the `updateCut` comparison, decision snapshots; the perf test measures nothing |
-| U5 | The continuity checks' precision and recall are unknown | No reviewed dataset (ROADMAP §13: "expensive continuity AI not measured against reviewed examples") |
-| U6 | Long films: loudness is measured in one request; packages are built in browser memory | F4 / F7 "Not done" |
-| U7 | The desktop builds behave differently (ffmpeg availability, file storage) on the new routes | Desktop installers are built but not exercised by any test |
-| U8 | A job ComfyUI lost for good still needs a manual **Retry** | R8 "Not done": the effect is known, the user impact isn't |
+| #   | Concern                                                                                                   | Why it is plausible                                                                                                                        |
+| --- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| U1  | The M3–M5 flow fails or misbehaves on a real engine: run timing, checks, real clip lengths, real loudness | Every M3–M5 test stubs the engine                                                                                                          |
+| U2  | Upgrading the user's real data volume to 3.0.0 loses or misreads something                                | H2 used fixtures, not a real install                                                                                                       |
+| U3  | Settings sync grows heavy: slow pushes, IndexedDB quota                                                   | Whole-blob pushes; new large fields; no budget                                                                                             |
+| U4  | Pages slow down on a big project (60 Scenes, a long script, a 100-shot cut)                               | New per-render and per-edit work: script parsing, coverage, the `updateCut` comparison, decision snapshots; the perf test measures nothing |
+| U5  | The continuity checks' precision and recall are unknown                                                   | No reviewed dataset (ROADMAP §13: "expensive continuity AI not measured against reviewed examples")                                        |
+| U6  | Long films: loudness is measured in one request; packages are built in browser memory                     | F4 / F7 "Not done"                                                                                                                         |
+| U7  | The desktop builds behave differently (ffmpeg availability, file storage) on the new routes               | Desktop installers are built but not exercised by any test                                                                                 |
+| U8  | A job ComfyUI lost for good still needs a manual **Retry**                                                | R8 "Not done": the effect is known, the user impact isn't                                                                                  |
 
 **Optional enhancements** (not M6 unless validation shows they block real use): phone layouts
 for Script, Run and Film Director; an LLM shot draft; reordering shots; prepare from one script
@@ -1493,6 +1495,7 @@ Effort: **S** about half a day, **M** 1–2 days, **L** 3–5 days, of my work. 
 also need the user's ComfyUI time; _you_ marks steps only the user can do.
 
 **V1 — Upgrade the real install to 3.0.0, safely** (U2) · S + _you_
+
 - Gap: H2 proved fixtures, not the user's data. 3.0.0 is now published and will be pulled.
 - Impact: the user's projects. A silent loss here is the worst outcome.
 - Scope:
@@ -1514,6 +1517,7 @@ also need the user's ComfyUI time; _you_ marks steps only the user can do.
   yours.
 
 **V2 — Real-engine end-to-end run of the full workflow** (U1) · M + _GPU_
+
 - Gap: no M3–M5 step has run against a real engine.
 - Impact: the core promise, script to film, is unproven on real renders.
 - Scope: new phases in `scripts/scene-real-render.mts`:
@@ -1536,6 +1540,7 @@ also need the user's ComfyUI time; _you_ marks steps only the user can do.
   server for the package.
 
 **V3 — Consistency evaluation on a small reviewed set** (U5) · M + _GPU_ + _you_ (review)
+
 - Gap: C1–C5 checks are unmeasured.
 - Impact: findings people trust, or learn to ignore.
 - Scope:
@@ -1556,6 +1561,7 @@ also need the user's ComfyUI time; _you_ marks steps only the user can do.
   flagged by nothing. Found D10–D12 and three gaps no check covers (place, garment colour, shoes).
 
 **V4 — Fix the confirmed defects** (D1–D6) · M overall, each S
+
 - D1: **Cut film** asks first when the preflight shows ✗, naming what blocks it; it doesn't
   silently refuse.
 - D2: Scenes linked from a script shot are protected from the cap like Scenes with takes.
@@ -1623,7 +1629,7 @@ also need the user's ComfyUI time; _you_ marks steps only the user can do.
     was logged landed at the moment its redo's checks finished.
   - D3–D6 (2026-10-27):
     - D3: Story already wrote its checks to the Gallery entry (since 2026-09-25); what was left
-      was a Story *clip* shot, whose entry is the clip's — its checks are on the beat's still.
+      was a Story _clip_ shot, whose entry is the clip's — its checks are on the beat's still.
       Cut now reads a clip shot's checks from its still for Story as for Day
       (`cutShotCheckSubjects` in `film/cut-room.ts`, with tests).
     - D4: Day's import reads through `parseScript` (`parseDayScript` adapts it); Day had missed
@@ -1634,6 +1640,7 @@ also need the user's ComfyUI time; _you_ marks steps only the user can do.
       Day import, F5's browser note).
 
 **V5 — Usability walkthrough, Cast to restore** · M + _you_
+
 - Gap: each feature was tested alone, never as one person's session.
 - Scope:
   - A scripted session: new Cast → reference → script → shots → run → choose keepers → Cut →
@@ -1647,6 +1654,7 @@ also need the user's ComfyUI time; _you_ marks steps only the user can do.
 - Verify: a second session after the fixes.
 
 **V6 — Storage and sync budgets** (U3) · S–M
+
 - Scope:
   - A size report: settings blob per tool and field, IndexedDB usage via
     `navigator.storage.estimate()`, `gallery-media/`, `film-output/`, `backups/`.
@@ -1667,6 +1675,7 @@ also need the user's ComfyUI time; _you_ marks steps only the user can do.
   entry), the picture cache is capped by count (200).
 
 **V7 — Performance on a large project** (U4) · M
+
 - Scope:
   - A Playwright timing script on a production build, with a seeded large project: Cut,
     Scene with a long script, and Film Director load and edit latency.
@@ -1683,6 +1692,7 @@ also need the user's ComfyUI time; _you_ marks steps only the user can do.
   feature script put ~10,000 folded elements on the page. Fixed all three; now 120–128 ms.
 
 **V8 — Long films and the desktop build** (U6, U7, U8) · S–M + _you_ (desktop)
+
 - Scope:
   - A 10-minute film through loudness (in one request) and a large package; move to a
     background job only if it times out.
@@ -1760,12 +1770,12 @@ it right, can it be made again — mostly with checks that already run.
 
 ## 9.1 Audit findings this plan acts on
 
-| Gap | Evidence | Status |
-| --- | --- | --- |
-| A take is kept or not: no approved / rejected state, no compare within a Scene; "Looks wrong" re-renders | `SceneTakes.tsx`, `keptTakeId` (`day/scenes.ts`), `playerVerdict` | shallow |
-| Auto-review's outfit and place verdicts (and the gesture check) never become findings | `play/slot-quality.ts` (`outfitSeen`, `place`), `useDaySlotQualityGate.ts`, `checks/findings.ts` | partial |
-| A take stores the template graph and its params, not the graph that was submitted; replay tested against a mock only | `queue-single-post-prompt.ts` (`workflowJson: runtime?.workflowJson`), `e2e/gallery-exact-replay.spec.ts` | unverified |
-| Face match never measured against two different people | V3: both Casts shared one plate | measured (T5: own 0.40–0.70, other 0.00–0.29) |
+| Gap                                                                                                                  | Evidence                                                                                                  | Status                                        |
+| -------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| A take is kept or not: no approved / rejected state, no compare within a Scene; "Looks wrong" re-renders             | `SceneTakes.tsx`, `keptTakeId` (`day/scenes.ts`), `playerVerdict`                                         | shallow                                       |
+| Auto-review's outfit and place verdicts (and the gesture check) never become findings                                | `play/slot-quality.ts` (`outfitSeen`, `place`), `useDaySlotQualityGate.ts`, `checks/findings.ts`          | partial                                       |
+| A take stores the template graph and its params, not the graph that was submitted; replay tested against a mock only | `queue-single-post-prompt.ts` (`workflowJson: runtime?.workflowJson`), `e2e/gallery-exact-replay.spec.ts` | unverified                                    |
+| Face match never measured against two different people                                                               | V3: both Casts shared one plate                                                                           | measured (T5: own 0.40–0.70, other 0.00–0.29) |
 
 Left for later milestones (the audit's sequence): location records and editable scene state
 (M8); storyboard, animatic, shot-list editing and production search (M9); a sound-effects track,
@@ -1774,6 +1784,7 @@ multi-cue subtitles, trash / undo, accessibility of the production pages and pho
 ## 9.2 Tasks (ordered)
 
 **T1 — A CI gate.** · S
+
 - A check that `main`'s last CI run is green, run before starting a task and before a release
   (a script or the release workflow's first step).
 - Acceptance: a release refuses to start on a red `main`.
@@ -1784,6 +1795,7 @@ multi-cue subtitles, trash / undo, accessibility of the production pages and pho
   passed. Unit-tested (`src/lib/__tests__/ci-status.test.ts`); `docs/releasing.md` says so.
 
 **T2 — Vision verdicts as findings.** · M
+
 - Auto-review's outfit and place verdicts and the gesture verdict recorded on the Gallery entry
   (`playChecks`), turned into findings by `findingsForGalleryEntry`, decidable in Needs a look
   and Cut, counted by C5.
@@ -1800,6 +1812,7 @@ multi-cue subtitles, trash / undo, accessibility of the production pages and pho
   that is T5, with Auto-review on.
 
 **T3 — Take review states and compare.** · M
+
 - Candidate / approved / rejected on Scene takes, set without rendering; rejected takes hidden by
   default and restorable; the take Cut plays marked on the strip.
 - Two takes side by side with their provenance.
@@ -1815,6 +1828,7 @@ multi-cue subtitles, trash / undo, accessibility of the production pages and pho
   reads only `keptTakeId`, so its pins are untouched.
 
 **T4 — The submitted graph, and replay on the real engine.** · S–M
+
 - Keep the graph as submitted (with its input file names) beside the template.
 - A real-engine check: a stored take replayed reproduces its seed and inputs, or names the input
   that is gone.
@@ -1842,6 +1856,7 @@ multi-cue subtitles, trash / undo, accessibility of the production pages and pho
   (`scene.spec.ts`; IndexedDB refuses the write, so it fails without the journal on any machine).
 
 **T5 — Re-run the reviewed set.** · M + _GPU_ + _you_
+
 - V3's set again with two Casts of different faces, Auto-review on, the review sheet extended to
   the new rules and the review states.
 - Acceptance: `docs/consistency-report.md` gains per-rule precision and misses for every rule;
@@ -1899,15 +1914,15 @@ hand, which day it is — has nowhere to live, so the next shot can't keep it.
 
 ## 10.1 What exists (audited 2026-10-28)
 
-| Piece | Where | Status |
-| --- | --- | --- |
+| Piece                                                                                             | Where                                                                                     | Status                                               |
+| ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ---------------------------------------------------- |
 | Home and workplace per Cast: a fixed design (shared look + each room's pieces), own words, or off | `cast/places.ts` (`withCastPlace`, `resolveCastPlace`), `CastPlaces` in `character/os.ts` | verified (live 2026-10-09: one apartment throughout) |
-| A room photo per Cast room, sent as Image 3 in place of the pose guide | `castPlacePhotoFor`, `withPlacePhotoInPrompt`, `useDayPlannerToolOrchestrationCore.ts` | verified (live 2026-10-16, Edit 2511 and Rapid AIO) |
-| A script place maps to home / work / elsewhere | `placeMap` (`day/scene-scripts.ts`), `sceneLocationOf` (`day/script-shots.ts`) | verified; "elsewhere" is a word |
-| A slot's place | `DaySlot.location` (free text) | a word per shot |
-| Per-shot state: people, look, outfit, place, time, props named in the beat | `film/shot-state.ts` (C3) | derived only; nothing editable |
-| Cross-shot rules | `film/continuity-rules.ts` (outfit jump, look mismatch, plate drift) | verified (outfit jump exact on V3 and T5) |
-| Synced record lists | e.g. `comfy-continuity-decisions-v1` via `app/studio-extras.ts` | the pattern to follow |
+| A room photo per Cast room, sent as Image 3 in place of the pose guide                            | `castPlacePhotoFor`, `withPlacePhotoInPrompt`, `useDayPlannerToolOrchestrationCore.ts`    | verified (live 2026-10-16, Edit 2511 and Rapid AIO)  |
+| A script place maps to home / work / elsewhere                                                    | `placeMap` (`day/scene-scripts.ts`), `sceneLocationOf` (`day/script-shots.ts`)            | verified; "elsewhere" is a word                      |
+| A slot's place                                                                                    | `DaySlot.location` (free text)                                                            | a word per shot                                      |
+| Per-shot state: people, look, outfit, place, time, props named in the beat                        | `film/shot-state.ts` (C3)                                                                 | derived only; nothing editable                       |
+| Cross-shot rules                                                                                  | `film/continuity-rules.ts` (outfit jump, look mismatch, plate drift)                      | verified (outfit jump exact on V3 and T5)            |
+| Synced record lists                                                                               | e.g. `comfy-continuity-decisions-v1` via `app/studio-extras.ts`                           | the pattern to follow                                |
 
 Rules kept from M2: state stays derived where it already is (one source of truth); new fields
 add to it. Records sync and back up like the other studio extras; storage budgets apply
@@ -1917,6 +1932,7 @@ add to it. Records sync and back up like the other studio extras; storage budget
 ## 10.2 Tasks (ordered)
 
 **T1 — Location records.** · M
+
 - A record per place: name, interior / exterior, its fixed look in words (as a home design: what
   every shot of it shares), the script place names it answers to, an optional photo (a ComfyUI
   input file), created / updated.
@@ -1935,6 +1951,7 @@ add to it. Records sync and back up like the other studio extras; storage budget
   the e2e fails with the slot field dropped. Desk only for now (phone parity is M10's).
 
 **T2 — Scenes and script places use a location.** · M
+
 - A Scene's slot names a location (`locationId`; the words stay as they are for older Scenes).
 - The still prompt's Setting carries the location's look (as `withCastPlace` does for a room of
   her home); its photo, when it has one, goes as Image 3 through the existing room-photo path.
@@ -1960,6 +1977,7 @@ add to it. Records sync and back up like the other studio extras; storage budget
   to the Corner café; its shot's Scene is set there).
 
 **T3 — A location's picture.** · S + _GPU_
+
 - "Make its picture": one render of the empty place from its words (no people), kept as the
   location's photo when the user keeps it; or the user's own photo.
 - Acceptance: a kept picture is used by T2's path; a real render on one engine.
@@ -1978,6 +1996,7 @@ add to it. Records sync and back up like the other studio extras; storage budget
   graph, kept). Needs Qwen-Image 2.1 Turbo; without it the location says so.
 
 **T4 — Checks that know the location.** · M
+
 - Auto-review's place check asks about the location (its name and look), and its finding names it.
 - A deterministic finding: a script place used by two or more shots with no location record
   ("the café in 6A and 7A is drawn fresh each time — make it a location").
@@ -1993,6 +2012,7 @@ add to it. Records sync and back up like the other studio extras; storage budget
   name (the Gallery entry doesn't carry it) — left as is.
 
 **T5 — Editable scene state.** · L
+
 - Per Scene: props carried or used, physical changes (an injury, wet hair), story day and time,
   the beat's emotion, notes — edited on the Scene page, added to its derived state (C3), shown on
   Cut's shot card.
@@ -2012,6 +2032,7 @@ add to it. Records sync and back up like the other studio extras; storage budget
   now: time within a day is the shot's time of day.
 
 **T6 — State that carries over.** · M
+
 - A state item can carry over ("until stated otherwise"): later shots in story order inherit it.
 - Cut rule: a later shot at the same story time without a carried item gets a finding
   ("6A carries the red umbrella; 7A, a minute later, doesn't").
@@ -2027,6 +2048,7 @@ add to it. Records sync and back up like the other studio extras; storage budget
   "put down" record yet.
 
 **T7 — Measure.** · M + _GPU_ + _you_
+
 - V3's pairs again with location records (with and without a picture): is it the same room?
   Plus carried state across a pair.
 - Acceptance: `docs/consistency-report.md` gains the place numbers before any of it becomes a gate.
@@ -2069,18 +2091,19 @@ doesn't find a Scene, a script or a location by name.
 
 ## 11.1 What exists (audited 2026-10-28)
 
-| Piece | Where | Status |
-| --- | --- | --- |
-| Planned shots per script scene (purpose, framing, who, action, line, seconds, the Scene made from it) | `PlannedShot` in `day/script-shots.ts`, `SceneScriptShots.tsx` | verified; no reorder, split, merge or priority |
-| Reimport keeps shots by scene id | `day/script-reimport.ts` (S6) | verified |
-| Coverage per script scene | `day/script-coverage.ts` (S5, M8 T4) | verified |
-| Cut's extras: media, text cards, copies, bridges | `CutExtra` in `film/cut-room.ts` | verified; nothing stands in for a planned shot |
-| Take review states and the kept take | `day/scenes.ts` (M7 T3) | verified |
-| Global search: History, Gallery, presets | `search/global-search.ts` | partial: no Cast, Scenes, scripts, locations or Cut versions |
+| Piece                                                                                                 | Where                                                          | Status                                                       |
+| ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------ |
+| Planned shots per script scene (purpose, framing, who, action, line, seconds, the Scene made from it) | `PlannedShot` in `day/script-shots.ts`, `SceneScriptShots.tsx` | verified; no reorder, split, merge or priority               |
+| Reimport keeps shots by scene id                                                                      | `day/script-reimport.ts` (S6)                                  | verified                                                     |
+| Coverage per script scene                                                                             | `day/script-coverage.ts` (S5, M8 T4)                           | verified                                                     |
+| Cut's extras: media, text cards, copies, bridges                                                      | `CutExtra` in `film/cut-room.ts`                               | verified; nothing stands in for a planned shot               |
+| Take review states and the kept take                                                                  | `day/scenes.ts` (M7 T3)                                        | verified                                                     |
+| Global search: History, Gallery, presets                                                              | `search/global-search.ts`                                      | partial: no Cast, Scenes, scripts, locations or Cut versions |
 
 ## 11.2 Tasks (ordered)
 
 **T1 — Production search.** · S
+
 - Global search also finds Cast members, Scenes, scripts, locations and Cut versions by name, and
   opens each where it lives.
 - Acceptance: typing a Scene's or a script's name opens it (unit test on the matching; e2e).
@@ -2092,6 +2115,7 @@ doesn't find a Scene, a script or a location by name.
   opens it — failing with the source unregistered). A Cut version opens Cut, not the version.
 
 **T2 — Shot-list editing.** · M
+
 - Planned shots can be reordered, split (one shot into two, the beat or the lines shared), merged
   (two next to each other into one) and given a priority — each keeping a stable id (a split keeps
   the first half's id), so a reimport, the coverage and a Scene made from a shot all still match.
@@ -2105,6 +2129,7 @@ doesn't find a Scene, a script or a location by name.
   per operation and a reimport after an edit (ids and order kept); an e2e (split, moved, merged).
 
 **T3 — Storyboard.** · M
+
 - A script's planned shots as a board, in script order, scene by scene: each with its kept take,
   else its latest take, else a card saying what it is (purpose, framing, the beat or the line).
 - Opening a card opens its Scene, or makes it.
@@ -2118,6 +2143,7 @@ doesn't find a Scene, a script or a location by name.
   kept take on one card, a card on the other, which makes its Scene).
 
 **T4 — Animatic in Cut.** · M
+
 - Add a script's planned shots to Cut as timed cards (a new extra tied to the planned shot): each
   plays as a card for its seconds until its Scene has a kept take, then plays that take, keeping
   the card's timing.
@@ -2136,6 +2162,7 @@ doesn't find a Scene, a script or a location by name.
   function on the next render (unit-tested); not re-driven in the e2e.
 
 **T5 — From script to animatic.** · S
+
 - One walk through: a script imported, its shots drafted and edited, the board, the animatic in
   Cut, a take kept and swapped in — as an e2e, with screenshots for the docs.
 - Status 2026-10-28: covered by two e2e — a script imported, its shots drafted, split, moved and
@@ -2170,17 +2197,18 @@ and the phone has no Script or run.
 
 ## 12.1 What exists (audited 2026-10-28)
 
-| Piece | Where | Status |
-| --- | --- | --- |
-| axe on 14 pages | `e2e/accessibility.spec.ts` | verified; not `/scene`, `/cut`, `/production` (checked by hand in the audit: clean) |
-| Deleting a Gallery entry or a Scene take | confirm dialogs, protected renders, sync tombstones | no undo, no trash (only the workflow library has "Recently deleted") |
-| Sound tracks: clip sound, narration, music, ambience; mute / solo; ducking | `video/cut-sound.ts`, `components/cut/CutTracks.tsx` | verified; no effects track |
-| Subtitles: per-shot text and window, checks, SRT import / export | `video/cut-subtitle-track.ts`, `components/cut/CutSubtitles.tsx` | one cue per shot; the browser encode burns in none |
-| Phone Scene page | `/m/scene`, `MobileSceneToolSections.tsx` | no Script section, no run controls |
+| Piece                                                                      | Where                                                            | Status                                                                              |
+| -------------------------------------------------------------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| axe on 14 pages                                                            | `e2e/accessibility.spec.ts`                                      | verified; not `/scene`, `/cut`, `/production` (checked by hand in the audit: clean) |
+| Deleting a Gallery entry or a Scene take                                   | confirm dialogs, protected renders, sync tombstones              | no undo, no trash (only the workflow library has "Recently deleted")                |
+| Sound tracks: clip sound, narration, music, ambience; mute / solo; ducking | `video/cut-sound.ts`, `components/cut/CutTracks.tsx`             | verified; no effects track                                                          |
+| Subtitles: per-shot text and window, checks, SRT import / export           | `video/cut-subtitle-track.ts`, `components/cut/CutSubtitles.tsx` | one cue per shot; the browser encode burns in none                                  |
+| Phone Scene page                                                           | `/m/scene`, `MobileSceneToolSections.tsx`                        | no Script section, no run controls                                                  |
 
 ## 12.2 Tasks (ordered)
 
 **T1 — Accessibility of the production pages.** · S
+
 - `/scene` (with takes, a script, the storyboard, locations), `/cut` (with shots, the animatic) and
   `/production` in the axe spec, no serious or critical violations; fix what it finds.
 - Status 2026-10-28: `/scene`, `/cut`, `/production` and `/m/scene` are in
@@ -2190,6 +2218,7 @@ and the phone has no Script or run.
   needs a person.
 
 **T2 — A trash for takes and Gallery entries.** · M
+
 - Removing a Scene take or deleting a Gallery entry puts it in a trash for 14 days; **Restore**
   puts it back where it was; the media stays until the trash is emptied or the days run out.
   Sync and backup carry the trash; nothing is purged without the user's say or the time limit.
@@ -2208,6 +2237,7 @@ and the phone has no Script or run.
   kept, restored with its media copied and its picture loading.
 
 **T3 — Multi-cue subtitles.** · M
+
 - A shot's subtitle split into timed cues (at a sentence break, editable times), shown in the
   monitor, exported to .srt and burned in by the server encode at their times.
 - Acceptance: unit tests (split, the .srt, the burn-in filter); e2e: split, exported.
@@ -2221,6 +2251,7 @@ and the phone has no Script or run.
   second at 2.7 s; its .srt has both. The browser encode still burns in none (M6 D5).
 
 **T4 — A sound-effects track.** · M
+
 - A track of placed sounds: a sound (from the Gallery or a file) at a time, with its level and
   mute, played in the monitor and mixed by the encode.
 - Acceptance: a sound at 12.4 s plays there in the monitor and the encode (unit tests on the
@@ -2237,6 +2268,7 @@ and the phone has no Script or run.
   shots before them change length; the browser encode leaves them out.
 
 **T5 — Script and runs on the phone.** · M
+
 - `/m/scene` gains the Script section (import, read, shots, storyboard) and the run controls.
 - Acceptance: e2e on a phone viewport: a script imported, a shot made a Scene, a run prepared and
   started.
@@ -2269,18 +2301,19 @@ the Animate sheet, with **Write the beats** as "Make it 30 s" has.
 
 ## 13.1 What exists (audited 2026-10-28)
 
-| Piece | Where | Finding |
-| --- | --- | --- |
-| Parts after the first clip | `clip/extend-server.ts` `extendClip` | each part starts on the last frame of the part before |
-| An H3 part's prompt | `engine/h3-renderer.ts` `h3PartPrompt(clipPrompt, { beat })` | the first clip's whole prompt — the player's "What happens in the clip" with it — follows the part's beat: the action repeats |
-| A WAN part's prompt | `clip/extend.ts` `patchWanReplayGraph` | the beat is put in front of the clip's own text: the same |
-| The Animate sheet's H3 chain | `DayAnimateSheet.tsx` | every part gets `DAY_H3_CARRY_ON_BEAT`; no per-part beat, length or Write the beats |
-| The start frame | `extendClip` | grabbed from the re-encoded piece (engine output → x264 → PNG), colour-matched; sharpened back only on WAN |
-| The Cast | — | nothing re-anchors a part to the Cast's face, outfit or look |
+| Piece                        | Where                                                        | Finding                                                                                                                       |
+| ---------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| Parts after the first clip   | `clip/extend-server.ts` `extendClip`                         | each part starts on the last frame of the part before                                                                         |
+| An H3 part's prompt          | `engine/h3-renderer.ts` `h3PartPrompt(clipPrompt, { beat })` | the first clip's whole prompt — the player's "What happens in the clip" with it — follows the part's beat: the action repeats |
+| A WAN part's prompt          | `clip/extend.ts` `patchWanReplayGraph`                       | the beat is put in front of the clip's own text: the same                                                                     |
+| The Animate sheet's H3 chain | `DayAnimateSheet.tsx`                                        | every part gets `DAY_H3_CARRY_ON_BEAT`; no per-part beat, length or Write the beats                                           |
+| The start frame              | `extendClip`                                                 | grabbed from the re-encoded piece (engine output → x264 → PNG), colour-matched; sharpened back only on WAN                    |
+| The Cast                     | —                                                            | nothing re-anchors a part to the Cast's face, outfit or look                                                                  |
 
 ## 13.2 Tasks (ordered)
 
 **T1 — Each part does its own thing.** · S
+
 - `partPrompts` on the extend request: each part's prompt built the way the first clip's was
   (`buildDaySlotClipPrompt`) from that part's beat, used in place of the replayed clip prompt (H3,
   WAN). The first clip's direction stays in the first clip.
@@ -2293,19 +2326,20 @@ the Animate sheet, with **Write the beats** as "Make it 30 s" has.
   swaps only its `Action:` / `Scene:` sentence for the part's beat (H3 in `extendClip`, WAN in
   `patchWanReplayGraph`); the client sends beats only.
 - Real H3 chains (local MiniMax-H3, a clip of her standing up from the couch, two parts each):
-  | Chain | Beats | Seen |
-  | --- | --- | --- |
-  | before | written: to the window, turns back | did both; face softer by part 2 |
-  | before | "carries straight on" (the Animate sheet's default) | framing crept in part over part — head cut off by part 2 |
-  | swap | written | did both; dress, shoes and hair held; a studio light appeared (the quality line's "studio-grade lighting") |
-  | swap | "carries straight on" | pushed in to her thigh and invented a tattoo |
-  | swap + framing held + empty beats written | written by the LLM | framing held, dress / shoes / hair held, no loss visible; props from the beats (a glass, a phone) and a TV appeared |
+  | Chain                                     | Beats                                               | Seen                                                                                                                |
+  | ----------------------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+  | before                                    | written: to the window, turns back                  | did both; face softer by part 2                                                                                     |
+  | before                                    | "carries straight on" (the Animate sheet's default) | framing crept in part over part — head cut off by part 2                                                            |
+  | swap                                      | written                                             | did both; dress, shoes and hair held; a studio light appeared (the quality line's "studio-grade lighting")          |
+  | swap                                      | "carries straight on"                               | pushed in to her thigh and invented a tattoo                                                                        |
+  | swap + framing held + empty beats written | written by the LLM                                  | framing held, dress / shoes / hair held, no loss visible; props from the beats (a glass, a phone) and a TV appeared |
 - So also: the Animate sheet no longer sends "carries straight on" — an empty part is written
   from the scene when it starts (`resolveBeats` fills in place); every H3 part holds the framing,
   said positively (H3 has no negative prompt); "on a tripod" and "studio-grade lighting" are left
   out of part prompts.
 
 **T2 — Per-part beats and lengths in Animate.** · M
+
 - The Animate sheet's longer clip lists its parts: each with what happens in it, **Write the
   beats** (the plan endpoint "Make it 30 s" uses), and its length where the engine allows one
   (a shorter part is trimmed; the next starts from its new last frame).
@@ -2318,6 +2352,7 @@ the Animate sheet, with **Write the beats** as "Make it 30 s" has.
   kept. The trim itself has not been rendered on a real chain.
 
 **T3 — Picture quality from part to part.** · M
+
 - The start frame from the part's own download (one encode fewer), sharpened back toward the first
   clip's detail on every engine, not only WAN. Measured: detail (Laplacian variance) of each part's
   last frame on real chains, before and after.
@@ -2330,30 +2365,32 @@ the Animate sheet, with **Write the beats** as "Make it 30 s" has.
   with the change keep their detail. The test clip's faces were too small for face match.
 
 **T4 — The Cast holds from part to part.** · M–L
+
 - The outfit and look words of the still in every part's prompt; each part checked against the
   Cast (face match, outfit check — the existing checks) and the result shown; measured on real
   chains. Re-anchoring the face per part (a face pass on the start frame) only if the measurement
   says the prompt is not enough.
 - Status 2026-10-28: done. Measured on a front-facing H3 clip (a woman on a beach towel), three
   parts, face match (FaceAnalysis, cosine) against the first clip at 4 s:
-  | Chain | 6 s | 7.5 | 10 | 12.5 | 14.5 | 16.5 | end |
-  | --- | --- | --- | --- | --- | --- | --- | --- |
-  | before M11 (carry-on beats) | 0.82 | 0.86 | 0.72 | 0.43 | 0.65 | 0.62 | 0.54 |
-  | T1–T3, written beats | 0.82 | 0.75 | 0.39 | 0.36 | 0.34 | 0.29 | 0.30 |
-  | + face anchor | 0.82 | 0.66 | 0.65 | 0.30 | 0.61 | 0.62 | 0.61 |
-  More action meant a part could end on a turned face, and the next one invented a new face. Now
-  the next part starts from the frame of the last second whose face best matches
-  (`faceAnchorFrame`, `pickAnchorFrame`; the part is cut there, never the player's own clip),
-  written beats end with the face in view, and a part whose start face scores under 0.40 is
-  named in a toast (`extendFacesNote`). With the anchor the place held too (no new sea, the same
-  towel); the 0.30 is a face half in shadow. Tried and dropped: H3's reference mode
-  (`MiniMaxH3ReferenceToVideo` + `AddGuide` at frame 0) — faces 0.48–0.51 against 0.41–0.48, but
-  it cut to a new shot rebuilt from the reference after the first frame.
+  | Chain                                                                                          | 6 s  | 7.5  | 10   | 12.5 | 14.5 | 16.5 | end  |
+  | ---------------------------------------------------------------------------------------------- | ---- | ---- | ---- | ---- | ---- | ---- | ---- |
+  | before M11 (carry-on beats)                                                                    | 0.82 | 0.86 | 0.72 | 0.43 | 0.65 | 0.62 | 0.54 |
+  | T1–T3, written beats                                                                           | 0.82 | 0.75 | 0.39 | 0.36 | 0.34 | 0.29 | 0.30 |
+  | + face anchor                                                                                  | 0.82 | 0.66 | 0.65 | 0.30 | 0.61 | 0.62 | 0.61 |
+  | More action meant a part could end on a turned face, and the next one invented a new face. Now |
+  | the next part starts from the frame of the last second whose face best matches                 |
+  | (`faceAnchorFrame`, `pickAnchorFrame`; the part is cut there, never the player's own clip),    |
+  | written beats end with the face in view, and a part whose start face scores under 0.40 is      |
+  | named in a toast (`extendFacesNote`). With the anchor the place held too (no new sea, the same |
+  | towel); the 0.30 is a face half in shadow. Tried and dropped: H3's reference mode              |
+  | (`MiniMaxH3ReferenceToVideo` + `AddGuide` at frame 0) — faces 0.48–0.51 against 0.41–0.48, but |
+  | it cut to a new shot rebuilt from the reference after the first frame.                         |
 - Also from these runs: per-part length checked (part 2 at 3 s: 18.3 s out, ~20.4 s without);
   props — beats keep to what is in the shot, part prompts keep "the place" as it was. Still seen:
   small details drift (a hat gained a band).
 
 **T5 — Colour holds across the joins** (user report, 2026-10-28). · S
+
 - Seen: colour and saturation jump where parts join. Measured (consecutive-frame RGB and
   saturation through the joined clip): steps of 25–32 at every seam, saturation 78 → 57 at the
   first. Cause: both each part's start frame and the finished part were matched to the colours of
@@ -2368,20 +2405,21 @@ the Animate sheet, with **Write the beats** as "Make it 30 s" has.
   ask of the face; the toast names such parts.
 
 **T6 — H3 parts see the Cast (reference model)** (user, 2026-10-28). · M
+
 - Tested one part each from the same hard start (a frame whose face had drifted, match 0.30), the
   same beat and seed; continuity = SSIM of the part's first frame against the start; faces 1.5–5 s:
-  | Variant | Continuity | Face | Seen |
-  | --- | --- | --- | --- |
-  | first/last-frame model, as before (2 seeds) | 0.99 | 0.34–0.48 | stays someone else |
-  | that model + reference conditioning (3 ways) | 0.79–0.99 | 0.44–0.59 | cut to the reference's shot |
-  | reference model, start frame only | 0.97 | 0.40–0.45 | no gain |
-  | + face crop + body cropped from a frame (3 seeds) | 0.98 / 0.92 / 0.36 | 0.63–0.70 | one seed cut at once |
-  | + also the first frame pinned (AddGuide) | 0.99 | 0.49–0.74 | cut to the body picture's shot |
-  | + no appearance words | 0.91 | 0.59–0.72 | cut to the body picture's shot |
-  | **start + face + plain-background plate + appearance (3 seeds)** | **0.92–0.98** | **0.62–0.70** | one continuous shot, the hat's stray band gone |
-  | start + plate only (2 seeds) | 0.96–0.98 | 0.50–0.63 | |
-  | full 14 steps, no Turbo LoRA | 0.88 | 0.36–0.64 | slower (302 s vs ~190 s) |
-  | the plate in another outfit (blue) (3) | 0.98 | 0.62–0.69 | clothes stayed as in the start frame |
+  | Variant                                                          | Continuity         | Face          | Seen                                           |
+  | ---------------------------------------------------------------- | ------------------ | ------------- | ---------------------------------------------- |
+  | first/last-frame model, as before (2 seeds)                      | 0.99               | 0.34–0.48     | stays someone else                             |
+  | that model + reference conditioning (3 ways)                     | 0.79–0.99          | 0.44–0.59     | cut to the reference's shot                    |
+  | reference model, start frame only                                | 0.97               | 0.40–0.45     | no gain                                        |
+  | + face crop + body cropped from a frame (3 seeds)                | 0.98 / 0.92 / 0.36 | 0.63–0.70     | one seed cut at once                           |
+  | + also the first frame pinned (AddGuide)                         | 0.99               | 0.49–0.74     | cut to the body picture's shot                 |
+  | + no appearance words                                            | 0.91               | 0.59–0.72     | cut to the body picture's shot                 |
+  | **start + face + plain-background plate + appearance (3 seeds)** | **0.92–0.98**      | **0.62–0.70** | one continuous shot, the hat's stray band gone |
+  | start + plate only (2 seeds)                                     | 0.96–0.98          | 0.50–0.63     |                                                |
+  | full 14 steps, no Turbo LoRA                                     | 0.88               | 0.36–0.64     | slower (302 s vs ~190 s)                       |
+  | the plate in another outfit (blue) (3)                           | 0.98               | 0.62–0.69     | clothes stayed as in the start frame           |
 - Done: `withH3References` (`h3-renderer.ts`: the reference transformer and its Turbo LoRA, 8 steps,
   <Picture 1> the start frame on its own loader), `h3ReferencePictures` (`extend-server.ts`: only
   when ComfyUI has `MiniMaxH3ReferenceToVideo`, the transformer and the LoRA), the request's
@@ -2402,12 +2440,13 @@ the Animate sheet, with **Write the beats** as "Make it 30 s" has.
   `/api/cut/phantom`, followed through ComfyUI's history (a reload or restart keeps it)._
 
 **T7 — The T5 Casts, the take's outfit, Scene, and LTX** (user, 2026-10-29). · M
+
 - The T5 Casts (Mara, Lena), a 4 s H3 clip each from their park take, made 13 s longer (three
   parts, beats written); faces against the Cast's face lock, every 2 s from 9 s on:
-  | Cast | Without references | Face lock + look plate | Face lock + dressed plate |
-  | --- | --- | --- | --- |
-  | Mara | 0.00–0.14 | 0.52–0.64, dress went white, pushed in | 0.43–0.60, dress back to mint, pink shoes back, framing wide |
-  | Lena | 0.15–0.25, face gone 7–11 s | 0.14–0.73, a close-up, then her back | 0.35–0.50 in every sample, full length, dress and shoes held |
+  | Cast | Without references          | Face lock + look plate                 | Face lock + dressed plate                                    |
+  | ---- | --------------------------- | -------------------------------------- | ------------------------------------------------------------ |
+  | Mara | 0.00–0.14                   | 0.52–0.64, dress went white, pushed in | 0.43–0.60, dress back to mint, pink shoes back, framing wide |
+  | Lena | 0.15–0.25, face gone 7–11 s | 0.14–0.73, a close-up, then her back   | 0.35–0.50 in every sample, full length, dress and shoes held |
 - With the dressed plate the face is smaller (the framing stays full length), so it scores lower
   than the look plate's close-ups, but it never leaves the frame; largest colour step 5.8–6.3.
 - Mara's mint dress turned beige inside the first H3 clip itself (no part involved): the start
@@ -2425,6 +2464,7 @@ the Animate sheet, with **Write the beats** as "Make it 30 s" has.
   installed and is reference-to-video too (no start frame) — not tried.
 
 **T8 — Spike: a directed part in a longer clip** (user, 2026-10-29). · S — measured, not built
+
 - Copy moves (Wan Animate 2) from the last frame of the T7 clips (Mara, Lena), driven by the
   Director's videos, joined on: colour step at the join 0.5–0.8 (text parts' seams: up to 6),
   motion at the join 0.73–1.08× normal (no jump), faces as the clip's end (Mara 0.35–0.46, Lena
@@ -2439,6 +2479,7 @@ the Animate sheet, with **Write the beats** as "Make it 30 s" has.
   on the part's start frame with the framing held, `minterpolate` to 24 fps, room tone under it.
 
 **T9 — Director moves from real motion capture** (user, 2026-10-29: "super robotic"). · M
+
 - The hand-keyed moves swung a limb while the body stood still, every move eased evenly. Nine of
   the ten now play a CMU capture (`scripts/director-mocap/harvest.py` →
   `src/lib/data/director-mocap-moves.json`, 369 KB, 95 KB gzipped, in the Director's chunk only;
@@ -2458,6 +2499,7 @@ the Animate sheet, with **Write the beats** as "Make it 30 s" has.
   pass unchanged.
 
 **T10 — Director: a move from your own video** (user, 2026-10-29). · M
+
 - "From a video…" in the Director: the server reads the body in every frame
   (`/api/director/video-pose`, a background job: DWPose over the whole video at 16 fps in one
   ComfyUI job, `video-pose-server.ts`), and `video-motion.ts` (in a worker) follows the lead
@@ -2478,6 +2520,7 @@ the Animate sheet, with **Write the beats** as "Make it 30 s" has.
   e2e `director.spec.ts` "a move from your own video…" (mocked read).
 
 **T11 — Continue a clip with a directed move** (from T8). · M
+
 - A finished clip's ⋯ → "Continue with a directed move…": `/api/clip/frame` puts its last frame
   in ComfyUI's input, the Director opens on it (`continuing`), and Render sends a Copy moves job
   with `continueClip`: Wan Animate from that frame, then `continue-server.ts` joins it on (the
@@ -2507,6 +2550,7 @@ the Animate sheet, with **Write the beats** as "Make it 30 s" has.
 
 **T12 — Longer clips: detail in the last parts** (user, 2026-10-29: "noticeable degradation by
 the last two segments" of a 30 s H3 clip). · S
+
 - Measured on the beach clip, 5 → 30 s (5 parts, no references): by parts 5–6 the skin went waxy
   and hair soft, saturation 75–79 → 50. The start frames' unsharp mask restores edges, not texture.
 - Tried: SeedVR2 (installed; Sharpen & smooth's restorer) on every start frame at 2× and set back —
@@ -2521,6 +2565,7 @@ the last two segments" of a 30 s H3 clip). · S
 
 **T13–T14 — Longer clips without the build-up** (user: "any way to prevent the degradation?";
 "do everything you can"). · L
+
 - The cause is the chain: each part starts from a frame another part generated. Three levers, all
   in (`extend-server.ts`), measured on the beach clip 5 → 30 s (texture = mean |frame − blur|; the
   baseline's fell from 2.25 to 1.45–1.6 by the last parts):
@@ -2556,8 +2601,9 @@ the last two segments" of a 30 s H3 clip). · S
 
 **T15 — Nothing pops in or out** (user, on the 30 s balcony clip: "stuff popping in and out like
 her phone and some steps"). · M
+
 - Found in the user's run (the parts' and keyframes' own metadata): the beats invented what the
-  picture lacked — "Steps pause mid-stair" (the clip's words said *climbing the stairs*; the
+  picture lacked — "Steps pause mid-stair" (the clip's words said _climbing the stairs_; the
   picture is a flat balcony; the beat writer's own rule said "small, believable steps"), "breath
   visible in air" (a puff of smoke), "raises phone torch" after an "adjust the collar" keyframe
   had dropped the phone — and nothing checked a keyframe for what it lost or gained.
@@ -2579,6 +2625,7 @@ her phone and some steps"). · M
 
 **T16 — A voice that sounds like her, and like a person** (user: "she had a different voice in
 each segment"; "voices kind of sound robotic"). · M
+
 - Measured on a talking beach clip, 5 → 30 s, a line a part (DNSMOS P.835 SIG for naturalness;
   median speech pitch for the voice, as WavLM speaker similarity could not tell clips apart):
   H3 writes a new voice per part — pitch 216 Hz in the clip, then 182 / 167 / 188 / 180 / 213.
@@ -2612,6 +2659,7 @@ each segment"; "voices kind of sound robotic"). · M
 
 **T17 — The same voice on LTX-2.5** (user: "Anything we can do to make it consistent with
 LTX?"). · S
+
 - LTX talking clips only used a kept voice with Steer on (the ID-LoRA, which warped faces), so by
   default each invented one. Two new clips (different lines and stills), four ways: no voice
   (258 / 232 Hz), Steer (242 / 193, SIG 2.88 / 2.96), the sample as reference tokens alone
@@ -2623,6 +2671,7 @@ LTX?"). · S
 
 **T18 — A line for each part in Animate** (user: "For the animate popover dialogue, can we add
 line options for each part?"). · S
+
 - MiniMax-H3's Animate parts (Then… and a length each) take an optional line; a part with one says
   it in the Cast's kept voice. With no kept voice and a wordless first clip, the first part that
   speaks sets the voice for the rest. Live on the balcony clip (wordless; parts: none, a line, a
@@ -2643,6 +2692,7 @@ line options for each part?"). · S
 
 **T19 — A part that says more than its line is rendered again** (the user picked Whisper in
 ComfyUI). · S
+
 - Castcut nodes 1.8.0: `CastcutTranscribe` (AUDIO → text, also in the job's history as
   `castcut_text`; Whisper through ComfyUI's own transformers, whisper-base, ~290 MB on first use;
   near-silent audio gives ''). After a voice-anchored H3 part with a line renders, Make longer
@@ -2676,6 +2726,7 @@ ComfyUI). · S
 now and then). Make longer is built for one person today: keyframes say "one person" and count a
 second face as a defect, every line is the lead's in the lead's voice, beats are written for one
 person, and Day's two-person talk is a single LTX clip with Make it 30 s off. In steps:
+
 1. Two-person parts (now): the shot inventory counts the people in view; with two, beats are
    written for both (both stay in view, things they do together or to each other), keyframes
    keep both people and what each wears, expect two faces and up to four hands, and the part
@@ -2685,6 +2736,7 @@ person, and Day's two-person talk is a single LTX clip with Make it 30 s off. In
 3. Two voices: the partner's kept voice (a Cast member's) as a second H3 voice reference — a
    listening test first (does H3's reference model keep each voice on the right person?).
 4. The speech checks carry over (the line check per speaker).
+
 - Step 1 live (v3.4.4, two women at a beach bar): both stayed in every part and moved on their
   own; but the H3 first clip had turned their two glasses into one shared glass, the inventory
   listed only "the main person's" things ("a glass in her left hand", "a straw in her right
@@ -2827,6 +2879,7 @@ person, and Day's two-person talk is a single LTX clip with Make it 30 s off. In
 
 **T20 — Queue all: a run that carries on with the tab closed** (Part 14, option A; the user's
 pick). · M
+
 - `SceneRun.handOff` (Scene ids fixed at Start by `runQueue`'s limits, and the prompt id handed
   for each) and a `handed` state. The runner puts together each take with the page's own Render,
   records it as handed, and opens the next Scene with `openScene(id, { carryOn: true })`. The take
@@ -2863,7 +2916,8 @@ flight). The server can already queue plain prompts and record them in the Galle
 (`server-scheduled-batch.ts`), not Scene takes.
 
 **Options.**
-- **A — Queue the whole run up front** (recommended first). *Start the run* assembles every
+
+- **A — Queue the whole run up front** (recommended first). _Start the run_ assembles every
   take in the browser, one after another (the same Render code; outfit plates dressed in order),
   and hands them all to ComfyUI's queue with the run's limits applied; then the tab can close.
   ComfyUI renders them; each lands in the Gallery as it is recorded today, and the checks run when
@@ -2883,7 +2937,6 @@ Scenes with their checks; nothing is queued twice (the run record lists the prom
 Cancel before the hand-off still work, and Cancel after it removes the not-yet-started jobs from
 ComfyUI's queue.
 
-
 # Part 15 — M12 plan: heavy jobs that don't take ComfyUI down, and checks that don't go quiet (2026-11-04)
 
 An outside review (ChatGPT, pasted by the user) proposed eight areas. Checked against the code:
@@ -2892,6 +2945,7 @@ the production runner (T20), take review states and findings (M7), Whisper's dia
 exist. What it rightly raised, and two open items from T21, are this part. The user: "do all".
 
 **T1 — Sharpen & smooth in time chunks.** · M
+
 - `finishClip` gave ComfyUI the whole clip: every stage (resize, SeedVR2, decode, colour fix, RIFE
   at twice the frames) held its own full-size copy of every frame — ~40 GB for 30 s, and ComfyUI
   went down. The clip is now cut into ~5 s chunks sharing one frame at each join (RIFE turns n
@@ -2904,6 +2958,7 @@ exist. What it rightly raised, and two open items from T21, are this part. The u
   result has the whole clip's frame count and sound; unit tests for the chunk plan and the join.
 
 **T2 — Two people: the face locate waits, or says why.** · S
+
 - A two-person longer clip found both faces with a 60 s check that waits behind whatever ComfyUI
   is running; on a busy queue it timed out, read as "no faces", and the clip quietly fell back to
   the one-person path (the partner then had no face reference). The locate now waits as long as
@@ -2913,6 +2968,7 @@ exist. What it rightly raised, and two open items from T21, are this part. The u
   pair behaves as today.
 
 **T3 — A keyframe that failed its checks is a finding on the clip.** · S
+
 - When every draft of a part's keyframe fails (something added, put on or dropped, a face or hand
   too many, the place changed), the least-bad one is used. The clip now carries that as a
   `keyframeMiss` check: a "warns" finding (`keyframe-miss`), in Needs a look and on the card's
@@ -2921,6 +2977,7 @@ exist. What it rightly raised, and two open items from T21, are this part. The u
   30 s (unit-tested rule; merge clears it when a later check passes).
 
 **T4 — The replay harness, documented.** · S
+
 - The comparisons made this week (the user's renders replayed with a change, same seeds, a contact
   sheet) were run from scratch scripts — but the repo already has that harness,
   `scripts/play-ab.mjs` (replace / latent / steps / inputs / nodes per variant, face distance per
@@ -2930,6 +2987,7 @@ exist. What it rightly raised, and two open items from T21, are this part. The u
 Order: T1 (it can take ComfyUI down), T2, T3, T4.
 
 **Status 2026-11-04: T1–T4 done** (unit 9,127 pass, lint and `tsc` clean).
+
 - T1, live on the user's 30 s two-person clip (768×1024, 717 frames): ComfyUI's free RAM (13.9 GB)
   set 67-frame chunks → 10 parts, 14.6 min. ComfyUI's memory peaked at 10.9 GB (8.6 GB before),
   where the whole clip had taken ~40 GB and ComfyUI down. Result 960×1280, 717 frames, the sound
@@ -3007,6 +3065,7 @@ the model catalog (`clip-vace`). Memory: the two experts with everything else op
 machine to 3 GB free once; with less open, a run peaked fine.
 
 **T4 — Replace, tracking, your own look, memory (2026-11-04, "do all").**
+
 - Replace: Remove's dialog takes "What goes there instead?" — the masked area painted as that.
 - Tracking: SAM 3.1 (core `SAM3_VideoTrack` with the first frame's painted mask) follows it
   through the whole clip once; each chunk gets its slice of the mask video (rerenderClipInChunks
@@ -3017,6 +3076,7 @@ machine to 3 GB free once; with less open, a run peaked fine.
 - Memory: VACE jobs unload ComfyUI's models when done (`freeAfter`): ComfyUI 30 GB → 2 GB.
 
 **T5 — Overnight (2026-11-04/05, "do it").**
+
 - Motion brush (Gallery still ⋯ → Make it move): strokes → WAN-Move tracks (motionTracks, an even
   pace per stroke; one click = a pin), 4 LightX2V steps. Live: a mug carried up to her lips along
   the drawn path, feet pinned, 81 frames in ~1 min. WAN-Move fp8 (16.4 GB) downloaded, catalogued.
@@ -3078,6 +3138,7 @@ Animate camera, accent); CI runs them.
 
 **Live checks and round 2 (2026-11-05, the user: "run the live camera move and scottish audition
 first", then "close the gaps").**
+
 - Accent: three LTX auditions (Scottish ×2, the same voice without one) — the user: "scottish
   auditions sound good".
 - Camera moves, Day's own LTX-2.5 graph (the queue's stub converted, still held at 0.85), one
@@ -3185,11 +3246,11 @@ first", then "close the gaps").**
   write your own on one row, the four beats in one row, **Still / Still + clip** beside Story
   settings, the cut row as its footer via the extracted `StoryCutActions`); the auto-queue box
   became the inverse **Write each scene's prompt, don't queue it** inside Story settings; disabled
-  Cut film says *Needs a scene first*; the side column (Cast collapsible, outfit, requirements)
+  Cut film says _Needs a scene first_; the side column (Cast collapsible, outfit, requirements)
   folded into a `story-cast-chip` → `story-cast-sheet`, the reel full width, Animate the stills
   under it; filmstrip dots (rendering), ▶ (has a clip), hover **Redo** / **Clip**; keys 1–4 R U ← →.
   Mobile Story unchanged (it doesn't pass `composer` / `cutInComposer`). `html[data-theme]
-  .ui-card.ui-sticky-surface` made a sticky card opaque (the light theme's card mix is 88 %).
+.ui-card.ui-sticky-surface` made a sticky card opaque (the light theme's card mix is 88 %).
   e2e: story-layout.spec; roleplay-video-extend renamed Clip → Still + clip. Looked at on the
   running app empty and mid-story (read-only probe; the thumbnails' pictures not seen — the probe
   only had .webp stills, which read as clips).
@@ -3199,7 +3260,7 @@ first", then "close the gaps").**
   (Start a film with… · New character · Import — the "Film loop" and "Cast files" sections gone),
   search + sort past four. A Cast's page leads with `CastProfileHeader` (plate or an **Add a plate**
   frame that uploads, the facts line, look chips, voice line → Bible → Voice, `CastChecklist
-  compact` — one line + the next step's button, the seven on a click —, the action row); the status
+compact` — one line + the next step's button, the seven on a click —, the action row); the status
   strip keeps only plate progress / errors (the plate hint is the frame now); tabs sticky; Bible has
   a jump row to its nine sections; Film & media opens with `CastFilmsShowcase` (newest film playing,
   the rest as posters — `PlayFilmsShelf` with `allHref` optional); Looks tiles `size="lg"`, the
@@ -3239,7 +3300,7 @@ first", then "close the gaps").**
   the Gallery its url becomes `/api/gallery/media/<id>?variant=original` (no extension) —
   `looksLikeMotionUrl` said no, so the card swapped the playing `<video>` for an `<img>` of the
   MP4. RoleplayStillFrame now treats any finished clip as motion and tells MotionMedia `kind:
-  'video'` (new prop; a Gallery copy tries video first, WebP still falls back). The filmstrip shows
+'video'` (new prop; a Gallery copy tries video first, WebP still falls back). The filmstrip shows
   the scene's still (it took the preview url — the clip — and rejected it as motion), or a clip's
   first frame. Checked on the running app with the user's real saved clip (read-only probe: plays
   40 s steady, thumb shows the still).
@@ -3288,7 +3349,7 @@ the other agent's uncommitted ShotCardMenu portal change — passes with that fi
 4. **Render just a part** — film-finish.ts + `finishFilmFile` in server-encode: re-encoded cut from
    the range, .srt cut to it; times are monitor seconds, moved past a recap by `leadShots` (the part
    itself skips the recap). `assembleAndStampFilm({ range })` downloads without stamping; `cutNow(…,
-   part)` pins nothing. UI: `CutPartRender` under Cut film.
+part)` pins nothing. UI: `CutPartRender` under Cut film.
 5. **Music level points** — `sound.musicKeys` (cut-sound.ts: normalize, `levelKeyGainAt`,
    `levelKeysExpr` → `volume='…':eval=frame` on the bed); the monitor multiplies the same line.
    `CutMusicLevelLine` on the music lane. Real encode: music band −35 → −49 dB from 2 s to 8 s.
@@ -3508,10 +3569,10 @@ failure (scene-layout:69, a disabled button) fails the same on HEAD in the isola
   hand on node:crypto; C2PA refuses self-signed signers), kept in `<data>/c2pa/`;
   `CASTCUT_C2PA_CERT_FILE`/`_KEY_FILE` use a trusted one instead. scripts/c2pa-sign.mjs runs per
   film as its own process (Wasm memory never shrinks), reads the film in slices (file-backed Blob
-  + a FileReaderSync stand-in) and builds the COSE_Sign1 itself (the Wasm signer hands back the
-  whole COSE). Checked: native c2pa-rs reads the episode film as Valid (signer untrusted), a
-  3-byte change → Invalid (bmffHash mismatch); 290 MB / 20 min signs in 1.4 s, ~1.4 GB peak, so
-  films over 1.5 GB aren't signed. Not signed: browser encodes, WebM, stills.
+  - a FileReaderSync stand-in) and builds the COSE_Sign1 itself (the Wasm signer hands back the
+    whole COSE). Checked: native c2pa-rs reads the episode film as Valid (signer untrusted), a
+    3-byte change → Invalid (bmffHash mismatch); 290 MB / 20 min signs in 1.4 s, ~1.4 GB peak, so
+    films over 1.5 GB aren't signed. Not signed: browser encodes, WebM, stills.
 
 ## Part 19 — a half-hour episode (user request 2026-11-05: "do all, lets close those gaps")
 
@@ -3526,7 +3587,7 @@ The gaps between Castcut and an unattended 30-minute episode, closed in order of
   (2:20) in 13 s and 600 shots (20:00) in 101 s from test media — picture, sound, one subtitle
   track, chapters, −14 LUFS. Limits: joins are hard cuts; no stems; the file is still read into
   memory once at the end (a long ProRes master is very large).
-- **G1 episode pipeline — done.** An *episode run* (`SceneRun.auto`, episode-run.ts): after
+- **G1 episode pipeline — done.** An _episode run_ (`SceneRun.auto`, episode-run.ts): after
   each take settles (the run already waited for the face finish, Auto-review and pose redo),
   `bestSceneTake` ranks the Scene's takes by the Gallery `playChecks` (no miss, then face + pose
   score, then newest; never a rejected one); a failing best is redone up to `auto.redo` times
@@ -3764,6 +3825,7 @@ speaker, `pairDuoLines`, longer clips), Cut plays one script's Scenes in order
 (`scenesScriptId`).
 
 **Decided (user, 2026-11-09):**
+
 - The board keeps its cards — a **scene card**: place and time, the beat, the lines by speaker,
   a strip of its shots with their takes. A shot's details (pose, camera, outfit, light) open on
   Scene.
@@ -3778,6 +3840,7 @@ settings keep the link and the board's own settings (mood, length, plan), not th
 A Short with no short (parked, never edited) keeps its `slots` as today until it links.
 
 **Increments** (each released and run clean before the next touches stored data):
+
 - **5a — the reader** (pure, no behaviour change): `shortMomentsOf(script, scenes)` → per scene:
   heading, beat, lines with speakers, shots with their Scenes and kept takes, how far rendered.
   Today's one-shot shorts read as one-shot scenes. Tests on today's shape and a multi-shot one.
@@ -3793,7 +3856,7 @@ A Short with no short (parked, never edited) keeps its `slots` as today until it
 - **5d — rendering**: Make the short = the episode run with `animate: 'all'` over every shot;
   Quick stills = the first shot of each scene. Resume, checks, best take, redo as the run has.
 - **5e — Cut**: a cut takes scenes from more than one script — `scenesFrom: [{ scriptId,
-  sceneIds? }]` read with the old `scenesScriptId` as a one-entry list. **Append to a cut**
+sceneIds? }]` read with the old `scenesScriptId` as a one-entry list. **Append to a cut**
   (from Short or Cut): this short's scene(s) placed after a chosen scene of another cut, via the
   shot list's order edits. **Expand on Script**: Its script opens it to add scenes (exists).
 - **5f — one record**: a linked Short stops reading `tools.day.slots/stills`; it writes a last
@@ -3963,6 +4026,7 @@ more). The editor's read added ~30 s a short on both models with no gain the not
 off by default. The revision may now cut when a note asks (it kept every paragraph before).
 
 **Fixes after (user, 2026-11-10):**
+
 - **Cast → a card's ⋯ did nothing:** the card clips (its plate fills it) and the menu's panel
   opened under its bottom row, cut off whole. The menu is portaled now (`ActionMenu portal`).
 - **A short sent to Cut came after other scenes, out of order:** three causes. A Scene no shot
@@ -3985,6 +4049,7 @@ left out.
 **The overnight Short on Nemo (2026-11-11):** 3 scenes written in 25 s; 26 shots in 133 min, all
 kept with a clip; 12 flagged — 9 "the pose missed" (9 of the kitchen's 10), 3 "the face doesn't
 match" (all on the lead's misspelt cue). Fixes:
+
 - **A misspelt cue** (OIREL for Oriel) was nobody in Who's who, and her shots read "Oirel says".
   A cue one slip (a letter changed, added, dropped, two swapped) from exactly one known name, four
   letters or more, is written as that name (`withKnownCues`, short-dialogue.ts).
@@ -4013,6 +4078,7 @@ match" (all on the lead's misspelt cue). Fixes:
 
 **From stills to film (2026-11-11, user: "anything else we should change since changing focus to
 film generation?"):** what the overnight run's pictures showed, and what changed.
+
 - **One partner a film:** "Someone new" is a different stranger on each two-person still — the
   kitchen had a different man in each of its ten shots. On a script's shots it is now one stand-in
   of the other sex for the whole film, rendered once and reused (`dayPartnerChoiceFor`); a pick
@@ -4049,6 +4115,7 @@ film generation?"):** what the overnight run's pictures showed, and what changed
 **The rerun (2026-11-11 evening, castcut-s7-run, build 2bb837d5, one room a scene on):** 21 shots
 in 150 min, all kept, 7 flagged — 1 pose missed (9 the night before), 2 pose not judged, 4 face.
 The pictures showed six things the flags didn't, all fixed (user: "fix it all"):
+
 - **An unchecked twin kept as passing:** the pose step redoes a take that looks computer-made the
   moment it lands, so the first take never had its outfit or face checked — and a take with no
   miss on it ranked above its twin whose outfit check said "naked". Bookshop 2F was kept topless,
@@ -4085,6 +4152,7 @@ all kept, 9 flagged (2 outfit "naked", 5 face, 1 pose, 1 looked computer-made). 
 checks, no line was drawn, the kitchen was hers alone, the room went with her solo shots (Edit
 2511 still ignored it on 2C, 2E, 2G). What the stills showed, all fixed (user: "fix the still
 open"):
+
 - **The partner was never sent:** the stand-in portrait rendered fine, but its head crop asked
   for 0.58 of the height under a 0.4 cap — a forehead. The face check refused it on every
   two-person shot, which then went out with neither partner nor room, and the engine invented a
@@ -4116,6 +4184,7 @@ open"):
 12 flagged. The partner photo went with every two-person shot, no twin, no drawn quote — but 6 of
 the 15 kept stills were topless. Found by replaying stored graphs on ComfyUI (3 shots × 3 seeds),
 not by guessing from the flags (user: "do some test rendering for just those"):
+
 - **Why topless:** every s9 shot wore a kit the Short picked for itself, and on Edit 2511 an auto
   kit never got a dress plate (`dressPlateAutoKit` was 2.1-only), so Image 1 was the undressed
   plate. The KSampler's negative carries no reference latents, so CFG pushes Image 1 — underwear
@@ -4178,6 +4247,7 @@ not by guessing from the flags (user: "do some test rendering for just those"):
 product is "the short" (Outfit's "Continue to Short", the palette's "Queue the short"); a Short
 with a script gets a **Shot list** view (slate, scene, size, who, line, takes, kept / to check /
 no take yet / not made); a finished run says how many failed ("1 of 2 Scenes, 1 failed").
+
 - **The moment cards, fixed (2026-11-12):** a script Scene now wears what its own script scene's
   other shots wear first (`scriptSceneOutfitKit`), else the part of the day as before — every shot
   of a scene, one outfit, whichever renders first. The Clothes chip says it ("one outfit a scene").
@@ -4238,7 +4308,6 @@ from it: `SavedDataWait` on Scene, Script and the phone Film / Scene pages — i
 your scene", apart from the route's "Loading scene" code skeleton) and, after 8 s, what it waits for
 and a Reload button.
 
-
 ## Part 21 — finishing (FINISHING_PLAN.md, user, 2026-11-13: feature freeze, six phases)
 
 The plan is on branch `docs/finishing-plan`. Phases 1–2 started 2026-11-13.
@@ -4251,6 +4320,7 @@ notice (an LLM-down notice landing after the error hid it behind "+1"). Both fix
 smoke test, the V5 walkthrough. CI: green since 24b5ee7f.
 
 **Phase 2 — one record, one road.**
+
 - Step 5f's tombstone gap: the browser's merge writes a slim card whole from its Scene's last
   copy as a delete from another device drops it (a56dc7f3; 5f note above).
 - Stored state versioned in place (user's choice: no data moves; 0ce133da). `settings/tool-schema.ts`:
@@ -4281,6 +4351,7 @@ browser applies; pose guides on the server through `@napi-rs/canvas`). Order: ru
 lease → job watcher → freeze the run's inputs at Start → split `queueSlot` (plan / execute, one
 path at a time; the riskiest) → server image steps → server queue steps → server checks and
 keep-best → the runner loop.
+
 - **Runs pause no more on a slow open** (54cc64d8): a run asked a Scene to open once; the page
   refuses while a take lands on the card, so s15 paused at 11 of 24. It asks every 3 s for 2 min.
   s16 (Suggestive, 19 shots) ran without a pause.
@@ -4349,7 +4420,7 @@ keep-best → the runner loop.
   (`sendTakePartnerFace`) — in day/take-partner-face.ts, with the server's steps passable; the
   hook keeps what changed (its stand-ins). Golden take requests unchanged.
 - **queueSlot's body is a function** (hooks/day-planner/day-take-run.ts, `runDayTake(ctx, slot,
-  options)`): the page passes `DayTakeContext` (its settings, refs, setters and six helpers; of the
+options)`): the page passes `DayTakeContext` (its settings, refs, setters and six helpers; of the
   queue actions only sendComfyUi, finalizePrompt, resetStatuses). The group still's third and
   fourth faces in day/take-group.ts. Next: the browser stores the body still reads directly
   (ComfyUI settings, Cast lookup, locations, pose library, toasts, uploads) become context steps,
@@ -4415,6 +4486,7 @@ keep-best → the runner loop.
   server.
 
 **Phase 4 — continuity you can measure.**
+
 - **Pose match is advisory** (user's choice, 2026-11-14; docs/consistency-report.md, last
   section). 44% right on T5 against the 70% bar for a check that rerolls; no threshold held on
   both T5 and V3. A pose or gesture miss is recorded and flagged, never redone: Day's switch reads
@@ -4441,6 +4513,7 @@ preview are left out (`sceneHeldFromFinals`). Keep-best never keeps a preview. C
 shows a shot's preview until it has a kept take. The run panel's Tier control and budget line
 (takes, minutes, engine). Open: the live gate — a 12-scene short's animatic under 15 minutes,
 finals overnight unattended.
+
 - **The adult-appearance gate on the server** (gap found in s19's previews, 2026-11-14): a
   server-rendered adult-mood take (Suggestive / Intimate / Raunchy as played) skipped the page's
   gate (useDayAdultGate) — Phase 3 runs, previews and finals alike. Now the loop asks it as the
@@ -4484,6 +4557,7 @@ check stays as it was (Auto-review). On the page too (useDayStillAfterChecks →
 own paths only). The run panel's **One room a scene** switch (an episode/Final run): each script
 scene's empty room rendered once and every shot set in it — the room photo takes the pose map's
 place, so it stays a choice until a live run weighs rooms kept against poses.
+
 - **s22 (2026-11-14, s19's Short again, Final on Edit 2511, One room a scene on, one redo):**
   112 min (s19: 83), 43 Scenes, 23 flagged — 19 "maybe not the scene's room", 3 face (s19: 9).
   Side by side with s19's keeps: the café's eight shots and the kitchens now hold one room
@@ -4536,9 +4610,9 @@ place, so it stays a choice until a live run weighs rooms kept against poses.
   - Cut: a server run's takes not yet in this browser are said (06621ba6, 4e5c9f25); a pinned
     still plays its take's clip once animated (55a27ec4, 7a5ad175); Edit 2511 falls back to fp8
     when bf16 is not installed (55a27ec4 — the bf16 file left the install mid-film).
-  Still weak: 9D (an empty room under Jason's line, three tries), 5B indoors, 6A's orange tights;
-  the outfit check read an empty room as "naked" and a dressed lead as "topless" several times.
-  Publishing it is the user's call.
+    Still weak: 9D (an empty room under Jason's line, three tries), 5B indoors, 6A's orange tights;
+    the outfit check read an empty room as "naked" and a dressed lead as "topless" several times.
+    Publishing it is the user's call.
 - **The Spare Key, take three (2026-11-15, after the user's review: "body distortions, talking
   without voice, bad lipsyncing, harsh scene jumps"):** Qwen-Image 2.1 Turbo stills (the user's
   own engine — every 2.1 still in their backup was Turbo), MiniMax-H3 clips with kept voices,
@@ -4554,9 +4628,9 @@ place, so it stays a choice until a live run weighs rooms kept against poses.
     auditions rendered from base-layer plates, and put her in a bra and a man in his underwear
     into two shots (940e786c);
   - Cut: Dip to black between scenes (91c1a9fe).
-  Left: one late-night shot draws Jason twice for a moment; the voice auditions themselves are
-  rendered from the base-layer plate (a topless hello clip on the Cast page) — they should be
-  rendered dressed; the two-voice conversation path still anchors on clips.
+    Left: one late-night shot draws Jason twice for a moment; the voice auditions themselves are
+    rendered from the base-layer plate (a topless hello clip on the Cast page) — they should be
+    rendered dressed; the two-voice conversation path still anchors on clips.
 
 **Phase 6 — prove it and prune it.** Copy that defaulted to "her" is neutral (4bb1d67f; prompts
 unchanged; lines that already pick he/she from the Cast kept). The other two pruning items were
@@ -4567,6 +4641,7 @@ the classic Prompt Studio profile still lists them. The user chose "Film + Full"
 on a question that wrongly said Castcut had four; asked again, they agreed to keep "Studio"
 (2026-11-14) — revisit if the outside testers can't find their way from Film to it.
 Left to people: the flagship film and five outside testers.
+
 - **E2E, full suite on a production build (2026-11-14):** 414 / 416 then 18 / 18 for the fixed
   accessibility spec. The two-takes flake was a product bug (1cc485ca: the board linking to a
   Short mid-pick kept take 2 and dropped the pick); "day end pose" and the accessibility scan
