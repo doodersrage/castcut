@@ -1,4 +1,5 @@
 import { chatCompletion } from '../llm/client';
+import { LLM_STEP_SLOT_WAIT_MS } from '../llm/backpressure';
 import {
   resolveRequestLlmEnabled,
   resolveRequestLlmEndpoint,
@@ -27,6 +28,8 @@ export async function suggestSpokenLine(
       model: resolveRequestLlmModel(llm),
       endpoint: resolveRequestLlmEndpoint(llm),
       usageContext: { route: 'spoken-line' },
+      // Wait for a free slot rather than fall back as busy at once.
+      waitForSlotMs: LLM_STEP_SLOT_WAIT_MS,
     });
     // A next line never says one already said.
     const line = pickSpokenLine(reply, {

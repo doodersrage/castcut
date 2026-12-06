@@ -1,4 +1,5 @@
 import { chatCompletion } from '../llm/client';
+import { LLM_STEP_SLOT_WAIT_MS } from '../llm/backpressure';
 import {
   resolveRequestLlmEnabled,
   resolveRequestLlmEndpoint,
@@ -32,6 +33,8 @@ export async function writeLineDeliveries(
     model: resolveRequestLlmModel(llm),
     endpoint: resolveRequestLlmEndpoint(llm),
     usageContext: { route: 'film-line-delivery' },
+    // Wait for a free slot rather than fall back as busy at once.
+    waitForSlotMs: LLM_STEP_SLOT_WAIT_MS,
   });
   const byNumber = parseLineDelivery(
     reply,
