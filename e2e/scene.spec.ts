@@ -1807,6 +1807,14 @@ test('Make the episode: the autopilot keeps, plans, prepares and starts the run'
     /The run has started: \d+ shots, one at a time\. You can close this page now/,
     { timeout: 60_000 }
   );
+  // No silent fallbacks: the rules planned both scenes, said here and kept with the run.
+  await expect(page.getByTestId('script-autopilot')).toContainText(
+    'Shot plans: 2 of 2 scenes planned by the rules, not the LLM'
+  );
+  await expect(page.getByTestId('scene-run-plan-notes')).toContainText(
+    'Shot plans: 2 of 2 scenes planned by the rules, not the LLM',
+    { timeout: 60_000 }
+  );
 
   // Its run starts on the server, its panel here on Script, under the script (Script brief item 6).
   await expect(page).toHaveURL(/\/script\?/);
@@ -1907,6 +1915,14 @@ test('the autopilot ticked before writing: the server hands on when written, the
   await expect(sheet).toHaveCount(0, { timeout: 60_000 });
   await expect(page.getByTestId('script-autopilot')).toContainText(
     /The run has started: \d+ shots, one at a time\. You can close this page now/,
+    { timeout: 60_000 }
+  );
+  // No silent fallbacks: the rules planned both scenes, said here and kept with the run.
+  await expect(page.getByTestId('script-autopilot')).toContainText(
+    'Shot plans: 2 of 2 scenes planned by the rules, not the LLM'
+  );
+  await expect(page.getByTestId('scene-run-plan-notes')).toContainText(
+    'Shot plans: 2 of 2 scenes planned by the rules, not the LLM',
     { timeout: 60_000 }
   );
 

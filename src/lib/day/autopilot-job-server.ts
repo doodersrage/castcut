@@ -12,6 +12,14 @@
  * stops at a restart and the page carries it on. Over the Cast's script limit it stops and asks:
  * it never archives or drops a script itself.
  */
+import {
+  countFallback,
+  fallbackLines,
+  llmFailureReason,
+  newFallbackTally,
+  type LlmFallbackReason,
+  type LlmFallbackTally,
+} from '../llm/fallback-tally';
 import { randomUUID } from 'node:crypto';
 import { parseScript, type ScriptScene } from '@/lib/script/parse';
 import {
@@ -42,6 +50,10 @@ import { scriptBibleForPrompt, type ScriptBible } from './script-bible';
 import { draftShots, shotsForScene, withSceneShots, type PlannedShot } from './script-shots';
 import { sceneForShotDraft, writeShotDraft } from './script-shots-server';
 import { serverWriterPost } from './writer-steps-server';
+
+/** The steps the autopilot counts its fallbacks under (as said). */
+export const SHOT_PLANS = 'Shot plans';
+export const READ_THROUGH = 'The read-through';
 
 export type AutopilotJobStatus =
   /** Keeping the script, Who's who, the notes pass, drafting. */
@@ -77,6 +89,13 @@ export type AutopilotJob = {
   toCast: string[];
   /** Why it waits: the Cast's script list is full. */
   waiting?: 'room';
+  /**
+   * Where the LLM gave up and something else stood in (no silent fallbacks): the shots the rules
+   * planned, a read-through that didn't happen — how many and why.
+   */
+  fallbacks?: LlmFallbackTally[];
+  /** The scenes the rules planned, and why the LLM didn't (the page's re-plans replace them). */
+  ruledScenes?: Record<string, LlmFallbackReason>;
   error?: string;
   startedAt: number;
   updatedAt: number;
@@ -225,7 +244,11 @@ function notice(job: Entry): void {
         : `One click needed: start rendering “${job.title}”`,
       body: `“${job.title}” is written and its ${job.shots} shots are planned. ${
         names.length ? 'Make the Cast and start the run' : 'Start the run'
-      } from Script — read it first if you like. Rendering hasn’t begun.`,
+      } from Script — read it first if you like. Rendering hasn’t begun.${fallbackLines(
+        job.fallbacks
+      )
+        .map(line => ` ${line}`)
+        .join('')}`,
       href,
       tone: 'success',
     });
@@ -304,22 +327,50 @@ async function runSteps(job: Entry): Promise<void> {
     : [];
   record(job);
   const llm = llmOf(job);
+  const tally = (step: string, reason: LlmFallbackReason | null) => {
+    const list = job.fallbacks ?? [];
+    const at = list.findIndex(entry => entry.step === step);
+    const base =
+      at >= 0
+        ? list[at]!
+        : step === SHOT_PLANS
+          ? newFallbackTally(SHOT_PLANS, 'planned by the rules', 'scene')
+          : newFallbackTally(READ_THROUGH, 'skipped (no notes to review)', 'pass');
+    const next = countFallback(base, reason);
+    job.fallbacks = at >= 0 ? list.map((entry, i) => (i === at ? next : entry)) : [...list, next];
+  };
   // 3. The notes pass (once), for the review point.
-  if (live() && llmOn(llm) && !script.readNotes?.length && job.drafted === 0) {
-    at('Reading it through…');
-    const text = await steps
-      .read({
-        ...llm,
-        step: 'read',
-        title: script.name,
-        digest: scriptReadDigest(parsed.scenes),
-        ...(script.bible ? { bible: scriptBibleForPrompt(script.bible) } : {}),
-      })
-      .catch(() => undefined);
-    if (text) {
-      const notes = parseScriptRead(text, parsed.scenes);
-      script = saveScript(job, script, cache => setScriptReadNotesPatch(cache, script!.id, notes));
+  if (live() && !script.readNotes?.length && job.drafted === 0) {
+    if (!llmOn(llm)) tally(READ_THROUGH, 'off');
+    else {
+      at('Reading it through…');
+      let failed: unknown = null;
+      const text = await steps
+        .read({
+          ...llm,
+          step: 'read',
+          title: script.name,
+          digest: scriptReadDigest(parsed.scenes),
+          ...(script.bible ? { bible: scriptBibleForPrompt(script.bible) } : {}),
+        })
+        .catch(error => {
+          failed = error ?? new Error('failed');
+          return undefined;
+        });
+      const notes = text ? parseScriptRead(text, parsed.scenes) : [];
+      // "NO NOTES" is an answer; anything else that reads as no notes wasn't understood.
+      const answered = notes.length > 0 || /\bno notes\b/i.test(text ?? '');
+      tally(
+        READ_THROUGH,
+        failed ? llmFailureReason(failed) : !text?.trim() ? 'empty' : answered ? null : 'unreadable'
+      );
+      if (answered) {
+        script = saveScript(job, script, cache =>
+          setScriptReadNotesPatch(cache, script!.id, notes)
+        );
+      }
     }
+    record(job);
   }
   // 4. Every scene's shots: the LLM's, else the rules' — as the page drafted them.
   for (const [index, scene] of parsed.scenes.entries()) {
@@ -327,7 +378,16 @@ async function runSteps(job: Entry): Promise<void> {
     if (job.draftedText[scene.id] !== undefined) continue;
     at(`Planning the shots: scene ${index + 1} of ${parsed.scenes.length}…`);
     let shots: PlannedShot[] = [];
-    if (llmOn(llm)) shots = await steps.draft(scene, llm, input.adult).catch(() => []);
+    let reason: LlmFallbackReason | null = llmOn(llm) ? null : 'off';
+    if (!reason) {
+      shots = await steps.draft(scene, llm, input.adult).catch(error => {
+        reason = llmFailureReason(error);
+        return [];
+      });
+      if (!shots.length) reason ??= 'empty';
+    }
+    tally(SHOT_PLANS, reason);
+    if (reason) job.ruledScenes = { ...job.ruledScenes, [scene.id]: reason };
     if (!shots.length) shots = draftShots(scene);
     script = saveScript(job, script, cache =>
       setScriptShotsPatch(

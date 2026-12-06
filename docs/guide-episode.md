@@ -108,6 +108,12 @@ It never archives a script by itself: choose one to archive, and it carries on. 
 restarts during its steps, it carries on by itself; if your LLM needs a key, it stops and says so
 instead (the key is never written down), and **Carry on** on Script picks up where it was.
 
+**Where the LLM gives up, it says so.** A scene the LLM couldn't plan is planned by the rules, a
+read-through it couldn't do is skipped, and a part it couldn't cast is left for you, but never
+silently: the review point, its notice, the line above the scripts and the run's panel (pinned at
+the top of **What it did**) say how many and why, for example _Shot plans: 3 of 40 scenes planned
+by the rules, not the LLM — the LLM could not load (the GPU was full) (3)._
+
 The line above the scripts says where it is (_Planning the shots: scene 12 of 40…_, _Running…_),
 and on Cut the line above the status does. The film lands in **Your films** like any other.
 
