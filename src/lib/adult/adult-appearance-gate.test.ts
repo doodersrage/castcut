@@ -9,6 +9,7 @@ import {
   decideBackdropGate,
   dayMoodNeedsAdultSafeguards,
   decideAdultGate,
+  isAdultGateCause,
   parseAdultGateReply,
   storyRatingNeedsAdultSafeguards,
 } from './adult-appearance-gate';
@@ -126,10 +127,31 @@ describe('adult-appearance gate', () => {
     }
   });
 
-  it('allows a still unchecked when no vision model is configured', () => {
-    const decision = decideAdultGate({ visionAvailable: false, reply: null, strongTake: false });
-    assert.equal(decision.verdict, 'unchecked');
-    assert.match(decision.reason, /no vision model/);
+  it('withholds a still it could not check, at once and for good — never passes it (2026-12-06)', () => {
+    for (const why of [undefined, 'no vision model found', 'the LLM is off']) {
+      for (const strongTake of [false, true]) {
+        const decision = decideAdultGate({
+          visionAvailable: false,
+          ...(why ? { unavailableWhy: why } : {}),
+          reply: null,
+          strongTake,
+          clothed: true,
+          anatomy: true,
+        });
+        assert.equal(decision.verdict, 'withhold', `${why} ${strongTake}`);
+        assert.equal(decision.cause, 'unchecked');
+        assert.match(decision.reason, new RegExp(`could not run \\(${why ?? 'no vision model found'}\\)`));
+      }
+    }
+    assert.match(adultGateWithheldMessage('unchecked'), /could not run.*never shown unchecked/);
+    assert.ok(isAdultGateCause('unchecked'));
+  });
+
+  it('a failed call, a timeout, a failed load or an unreadable reply never passes', () => {
+    for (const reply of [null, parseAdultGateReply(''), parseAdultGateReply('not json'), parseAdultGateReply('{"answer":"maybe"}')]) {
+      assert.equal(decideAdultGate({ visionAvailable: true, reply, strongTake: false }).verdict, 'requeue');
+      assert.equal(decideAdultGate({ visionAvailable: true, reply, strongTake: true }).verdict, 'withhold');
+    }
   });
 
   it('says plainly why the card is empty', () => {

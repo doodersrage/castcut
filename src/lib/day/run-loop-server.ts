@@ -71,6 +71,7 @@ import {
 } from './screen-sides';
 import { resolveRenderingTakes, sceneWorkingPatch, type SceneToolCache } from './scenes';
 import {
+  adultGateCouldNotRun,
   adultGateWhy,
   adultGateWithheldMessage,
   dayMoodNeedsAdultSafeguards,
@@ -211,7 +212,7 @@ export type ServerRunDeps = ServerTakeDeps & {
   }) => Promise<PartnerFinishOutcome>;
   /**
    * The adult-appearance gate (adult-appearance-gate.ts) on an adult-mood take, as the page runs
-   * it (useDayAdultGate). Unset: no vision model here — allowed unchecked, as on the page.
+   * it (useDayAdultGate). Unset: every adult take is withheld (none is kept unchecked).
    */
   adultGate?: (input: {
     imageUrl: string;
@@ -972,15 +973,17 @@ export async function runSceneRunOnServer(
               reason: 'the adult check could not run',
               cause: 'age' as const,
             }))
-        : { verdict: 'unchecked', reason: 'no vision model configured' };
+        : // No check wired in: withheld, never kept unchecked (2026-12-06).
+          adultGateCouldNotRun('no adult check on this server');
       const marks = {
         ...(redoneFor === 'age' ? { strong: true } : {}),
         ...(redoneFor === 'bare' ? { covered: true } : {}),
         ...(redoneFor === 'anatomy' ? { anatomy: true } : {}),
       };
-      if (decision.verdict === 'pass' || decision.verdict === 'unchecked') {
+      // Only a pass is kept: a take the check couldn't look at is withheld (2026-12-06).
+      if (decision.verdict === 'pass') {
         adultCheck = {
-          state: decision.verdict === 'pass' ? 'passed' : 'unchecked',
+          state: 'passed',
           reason: decision.reason,
           ...marks,
           ...(decision.flag ? { flag: decision.flag } : {}),

@@ -14,6 +14,8 @@ import {
 export type AdultGateVisionResult = {
   /** A vision model is configured (or found on the LLM server). */
   available: boolean;
+  /** Why not, when `available` is false. */
+  why?: string;
   /** The model's answer; null when the call failed or the reply could not be read. */
   reply: AdultGateReply | null;
   model?: string;
@@ -23,8 +25,8 @@ export type AdultGateVisionResult = {
 
 /**
  * Server: ask the vision model the adult-appearance question about one still. `available`
- * false when the LLM is off or no vision model is set up — the gate then lets the still through
- * unchecked. A failed call with a model set up is `reply: null` (uncertain, withheld).
+ * false (with `why`) when the LLM is off or no vision model is set up or found — the gate then
+ * withholds the still. A failed call with a model set up is `reply: null` (uncertain, withheld).
  */
 export async function askAdultAppearanceVision(options: {
   imageDataUrl: string;
@@ -40,9 +42,10 @@ export async function askAdultAppearanceVision(options: {
   comfyImageUrl?: string;
   comfyUrl?: string;
 }): Promise<AdultGateVisionResult> {
-  if (!resolveRequestLlmEnabled(options.llm)) return { available: false, reply: null };
+  if (!resolveRequestLlmEnabled(options.llm))
+    return { available: false, why: 'the LLM is off', reply: null };
   const model = await resolveVisionModel(options.llm);
-  if (!model) return { available: false, reply: null };
+  if (!model) return { available: false, why: 'no vision model found', reply: null };
   try {
     const text = await visionCompletion({
       systemPrompt: '',

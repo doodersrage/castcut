@@ -28,8 +28,8 @@ type VisionShared = Pick<
 
 /**
  * Ask `/api/adult-check` about one landed adult still and decide (adult-appearance-gate.ts).
- * The LLM switched off counts as no vision model (allowed unchecked). Any other failure — the
- * still could not be read, the route failed — is uncertain, and uncertain is withheld.
+ * A still it can't check — the LLM switched off, no vision model — is withheld at once. Any other
+ * failure — the still could not be read, the route failed — is uncertain, and uncertain is withheld.
  */
 export async function checkStillAdultAppearance(input: {
   imageUrl: string;
@@ -55,9 +55,10 @@ export async function checkStillAdultAppearance(input: {
     input.backdropTake === true
   );
   if (noScene) return { ...noScene, reply: null };
-  const decide = (visionAvailable: boolean, reply: AdultGateReply | null) =>
+  const decide = (visionAvailable: boolean, reply: AdultGateReply | null, why?: string) =>
     decideAdultGate({
       visionAvailable,
+      ...(why ? { unavailableWhy: why } : {}),
       reply,
       strongTake: input.strongTake,
       clothed: input.clothed === true,
@@ -66,9 +67,10 @@ export async function checkStillAdultAppearance(input: {
       anatomyTake: input.anatomyTake === true,
     });
   if (input.shared?.sessionLlmEnabled === false) {
-    return { ...decide(false, null), reply: null };
+    return { ...decide(false, null, 'the LLM is off'), reply: null };
   }
   let available = true;
+  let why: string | undefined;
   let reply: AdultGateReply | null = null;
   try {
     const still = await resolveStillFileForVisionScan({
@@ -94,15 +96,17 @@ export async function checkStillAdultAppearance(input: {
     });
     const data = await parseVisionScanApiResponse<{
       available?: boolean;
+      why?: string;
       reply?: AdultGateReply | null;
       error?: string;
     }>(response);
     if (response.ok) {
       available = data.available !== false;
+      why = typeof data.why === 'string' ? data.why : undefined;
       reply = data.reply ?? null;
     }
   } catch {
     reply = null;
   }
-  return { ...decide(available, reply), reply };
+  return { ...decide(available, reply, why), reply };
 }

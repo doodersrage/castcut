@@ -406,6 +406,66 @@ describe('a Scene run on the server (Phase 3, step 8)', () => {
     }
   });
 
+  for (const [name, adultGate] of [
+    // No check wired into this server: withheld, never kept unchecked (2026-12-06).
+    ['no adult check on the server', undefined],
+    // The check said it could not run (no vision model, the LLM off).
+    [
+      'the check could not run',
+      async () => ({
+        verdict: 'withhold',
+        reason: 'the adult check could not run (no vision model found)',
+        cause: 'unchecked',
+      }),
+    ],
+    // The check itself threw (the route, the LLM): redone once, then withheld.
+    [
+      'the check threw',
+      async () => {
+        throw new Error('LLM request failed (400): Failed to load model');
+      },
+    ],
+  ] as const) {
+    it(`an adult take the check couldn't look at is withheld, never kept: ${name}`, async () => {
+      const original = globalThis.fetch;
+      const { bundle, deps, patches } = await harness(tool => {
+        (tool.scenes[1] as { dayMood: string }).dayMood = 'suggestive';
+      });
+      globalThis.fetch = deps.fetchImpl;
+      try {
+        const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+        const state = serverRunState(bundle as never)!;
+        const run = await runSceneRunOnServer(bundle as never, state, {
+          ...deps,
+          checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+          ...(adultGate ? { adultGate } : {}),
+        } as never);
+        assert.equal(run?.outcomes?.s1, 'landed', 'Everyday is never asked');
+        assert.equal(run?.outcomes?.s2, 'failed');
+        const window = state.sceneTool.scenes!.find(entry => entry.id === 's2')!;
+        assert.deepEqual([window.takes.length, window.keptTakeId], [0, undefined]);
+        const states = patches.flatMap(
+          patch =>
+            (patch as { takes?: { adultCheck?: { state: string } }[] }).takes?.map(
+              take => take.adultCheck?.state
+            ) ?? []
+        )
+          .filter(Boolean);
+        assert.ok(states.length >= 1);
+        assert.ok(states.every(state => state === 'withheld'), JSON.stringify(states));
+        if (name !== 'the check threw') {
+          assert.equal(run?.attempts?.s2, 1, 'withheld at once: a redo could not be checked either');
+          assert.ok(
+            run?.log.some(entry => /the adult check could not run/.test(entry.detail ?? '')),
+            'says why'
+          );
+        }
+      } finally {
+        globalThis.fetch = original;
+      }
+    });
+  }
+
   it('a Preview queues the next draft while one renders; each lands on its own Scene; a restart waits for both', async () => {
     const original = globalThis.fetch;
     const { bundle, deps, queued, saved } = await harness(tool => {

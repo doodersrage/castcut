@@ -12,8 +12,9 @@ export async function GET() {
 
 /**
  * The adult-appearance gate's vision question about one still (adult-appearance-gate.ts):
- * `{ available, reply }`. `available` false: no vision model is set up (the still is allowed
- * unchecked). `reply` null with `available` true: the model gave no readable answer (withheld).
+ * `{ available, why?, reply }`. `available` false: the LLM is off or no vision model is set up
+ * or found (withheld, `why` says which). `reply` null with `available` true: the model gave no
+ * readable answer (withheld).
  */
 export async function POST(request: Request) {
   try {
@@ -52,7 +53,12 @@ export async function POST(request: Request) {
         ? { comfyImageUrl: body.comfyImageUrl.slice(0, 600) }
         : {}),
     });
-    return apiJson({ available: result.available, reply: result.reply, model: result.model });
+    return apiJson({
+      available: result.available,
+      ...(result.why ? { why: result.why } : {}),
+      reply: result.reply,
+      model: result.model,
+    });
   } catch (error) {
     return apiError(error instanceof Error ? error.message : 'Adult check failed.', 500);
   }

@@ -65,9 +65,10 @@ export function useStoryAdultGate(
           await import('@/lib/adult/adult-appearance-gate-client');
         const decision = await checkStillAdultAppearance({ imageUrl, strongTake, shared });
         decidedRef.current.add(promptId);
-        if (decision.verdict === 'pass' || decision.verdict === 'unchecked') {
+        // Only a pass is shown: a still the check couldn't look at is withheld (2026-12-06).
+        if (decision.verdict === 'pass') {
           setGalleryAdultCheck(promptId, {
-            state: decision.verdict === 'pass' ? 'passed' : 'unchecked',
+            state: 'passed',
             reason: decision.reason,
             ...(strongTake ? { strong: true } : {}),
           });

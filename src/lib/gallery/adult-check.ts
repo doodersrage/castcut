@@ -12,7 +12,10 @@ export type GalleryAdultCheckState =
   | 'pending'
   /** The vision model read every person as clearly adult. */
   | 'passed'
-  /** No vision model configured — allowed unchecked. */
+  /**
+   * Stored before 2026-12-06, when a still with no vision model was let through unchecked. No
+   * longer written: a still the check can't look at is withheld.
+   */
   | 'unchecked'
   /** Did not read as clearly adult. Hidden for good. */
   | 'withheld';
@@ -43,7 +46,7 @@ export type GalleryAdultCheck = {
    * (the Cast plate on white, a white void — still-backdrop.ts), or a body that doesn't match who
    * it should be (anatomy-check.ts; the take is hidden while its redo renders).
    */
-  cause?: 'age' | 'bare' | 'backdrop' | 'anatomy';
+  cause?: 'age' | 'bare' | 'backdrop' | 'anatomy' | 'unchecked';
   at: number;
 };
 

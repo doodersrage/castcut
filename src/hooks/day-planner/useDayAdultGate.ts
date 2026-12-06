@@ -146,9 +146,10 @@ export function useDayAdultGate(ctx: DayPlannerToolOrchestrationCore) {
           ...(backdropTake ? { backdrop: true } : {}),
           ...(anatomyTake ? { anatomy: true } : {}),
         };
-        if (decision.verdict === 'pass' || decision.verdict === 'unchecked') {
+        // Only a pass is shown: a still the check couldn't look at is withheld (2026-12-06).
+        if (decision.verdict === 'pass') {
           setGalleryAdultCheck(promptId, {
-            state: decision.verdict === 'pass' ? 'passed' : 'unchecked',
+            state: 'passed',
             reason: decision.reason,
             ...takeMarks,
             ...(decision.flag ? { flag: decision.flag } : {}),
