@@ -237,8 +237,12 @@ export default function EpisodeWriterSheet({
   useEffect(() => {
     if (!open || !castId || restoredRef.current) return;
     restoredRef.current = true;
+    // The job this sheet started, or the notice's; else the Cast's latest draft — unless it was
+    // opened to start something new (a short's idea, the next episode).
+    const askId = jobIdRef.current ?? writerJobId ?? null;
+    if (seed && !askId) return;
     let cancelled = false;
-    void fetchWriterJob(writerJobId ? { id: writerJobId } : { castId })
+    void fetchWriterJob(askId ? { id: askId } : { castId })
       .then(job => {
         if (cancelled || !job || job.kept) return;
         const sheet = job.sheet;
