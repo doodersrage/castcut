@@ -30,8 +30,48 @@ import {
   uploadComfyInputCopy,
 } from '@/lib/comfyui/input-store-server';
 import { NextResponse } from 'next/server';
+import { resolveRequestUser } from '@/lib/auth/access';
+import { isAuthEnabled } from '@/lib/auth/store';
+import {
+  adultFileChecksActive,
+  adultFileVerdict,
+  lastModifiedMs,
+  resolveMissingSealOnRead,
+  sha256Hex,
+} from '@/lib/gallery/adult-seal-server';
 
 export const runtime = 'nodejs';
+
+/** The signed-in user asking (null with sign-in off: the local user). */
+function resolveViewUserId(request: Request): string | null {
+  if (!isAuthEnabled()) return null;
+  const user = resolveRequestUser(request);
+  return user?.enabled ? user.id : null;
+}
+
+/**
+ * The hash of a file a range request reads (a video being scrubbed), without fetching it whole on
+ * every seek: kept per file, its modified time and size (what ComfyUI's range answer says).
+ */
+const rangeHashes = new Map<string, string>();
+const RANGE_HASHES_MAX = 500;
+
+async function rangeContentSha(viewUrl: string, rangeResponse: Response): Promise<string | null> {
+  const total = rangeResponse.headers.get('content-range')?.split('/')[1] ?? '';
+  const memoKey = `${viewUrl}|${rangeResponse.headers.get('last-modified') ?? ''}|${total}`;
+  const known = rangeHashes.get(memoKey);
+  if (known) return known;
+  try {
+    const whole = await fetch(viewUrl, { signal: AbortSignal.timeout(60_000), redirect: 'manual' });
+    if (!whole.ok) return null;
+    const sha = sha256Hex(new Uint8Array(await whole.arrayBuffer()));
+    if (rangeHashes.size >= RANGE_HASHES_MAX) rangeHashes.clear();
+    rangeHashes.set(memoKey, sha);
+    return sha;
+  } catch {
+    return null;
+  }
+}
 
 function parseThumbWidth(raw: string | null): number | null {
   if (!raw?.trim()) {
@@ -98,6 +138,19 @@ export async function GET(request: Request) {
 
   const format = negotiateViewFormat(request.headers.get('accept'));
 
+  // The adult check (2026-12-06): a withheld file — by its name's mark when the bytes are the
+  // ones marked, or by content under any name, inherited marks too — goes to nobody; a held one
+  // (pending, a legacy 'unchecked') to its owner only. A file whose bytes don't match the mark
+  // recorded for its name is a new picture: that mark does not apply (adult-seal.ts).
+  const userId = resolveViewUserId(request);
+  const adultActive = adultFileChecksActive();
+  const fileRef = { filename, subfolder, type };
+  const adultVerdict = (sha256: string | null) =>
+    adultActive
+      ? adultFileVerdict(userId, { file: fileRef, sha256 })
+      : { verdict: 'serve' as const, marked: false };
+  const adultRefused = () => apiError('Not found.', 404);
+
   // Range requests (video seeking/scrubbing) bypass the thumbnail cache and
   // are proxied straight through so the browser can stream/seek video.
   const rangeHeader = request.headers.get('range');
@@ -117,6 +170,13 @@ export async function GET(request: Request) {
       if (!rangeResponse.ok && rangeResponse.status !== 206) {
         return apiError(`ComfyUI view returned HTTP ${rangeResponse.status}`, 502);
       }
+      const rangeAdult = adultActive
+        ? adultVerdict(await rangeContentSha(rangeViewUrl.toString(), rangeResponse))
+        : adultVerdict(null);
+      if (rangeAdult.verdict === 'refuse') {
+        await rangeResponse.body?.cancel().catch(() => {});
+        return adultRefused();
+      }
 
       const rangeBuffer = Buffer.from(await rangeResponse.arrayBuffer());
       const rangeType = contentTypeForViewBytes(
@@ -125,7 +185,9 @@ export async function GET(request: Request) {
       );
       const passthroughHeaders: Record<string, string> = {
         'Content-Type': rangeType,
-        'Cache-Control': 'public, max-age=3600, stale-while-revalidate=86400',
+        'Cache-Control': rangeAdult.marked
+          ? 'private, no-store'
+          : 'public, max-age=3600, stale-while-revalidate=86400',
         'Accept-Ranges': 'bytes',
       };
       const contentRange = rangeResponse.headers.get('content-range');
@@ -158,8 +220,23 @@ export async function GET(request: Request) {
     if (
       cached &&
       !shouldSkipGalleryThumbProxy(filename) &&
-      !isHtmlVideoContentType(cached.contentType)
+      !isHtmlVideoContentType(cached.contentType) &&
+      // With adult records kept, only a thumbnail that knows its file's hash (else: fetched again).
+      (!adultActive || cached.sha256)
     ) {
+      const cachedAdult = adultVerdict(cached.sha256 ?? null);
+      if (cachedAdult.verdict === 'refuse') return adultRefused();
+      if (cachedAdult.marked) {
+        return new NextResponse(new Uint8Array(cached.buffer), {
+          status: 200,
+          headers: {
+            'Content-Type': cached.contentType,
+            'Cache-Control': 'private, no-store',
+            'X-Image-Variant': 'thumb',
+            'X-Image-Cache': 'hit',
+          },
+        });
+      }
       return new NextResponse(new Uint8Array(cached.buffer), {
         status: 200,
         headers: {
@@ -211,6 +288,19 @@ export async function GET(request: Request) {
       }
     }
 
+    const sha256 = sha256Hex(buffer);
+    if (adultActive) {
+      const modified = response?.ok ? lastModifiedMs(response.headers.get('last-modified')) : null;
+      try {
+        resolveMissingSealOnRead(fileRef, sha256, modified);
+      } catch {
+        // best-effort: judged on the next read
+      }
+    }
+    const fullAdult = adultVerdict(sha256);
+    if (fullAdult.verdict === 'refuse') return adultRefused();
+    const cacheControl = (shared: string) => (fullAdult.marked ? 'private, no-store' : shared);
+
     const contentType = contentTypeForViewBytes(filename, upstreamType, buffer);
     const isVideo = isHtmlVideoContentType(contentType);
     const isAnimatedImage = isAnimatedImageBytes(filename, buffer);
@@ -242,13 +332,14 @@ export async function GET(request: Request) {
         writeViewCache(cacheKey, format, {
           buffer: resized,
           contentType: encodedType,
+          sha256,
         });
 
         return new NextResponse(new Uint8Array(resized), {
           status: 200,
           headers: {
             'Content-Type': encodedType,
-            'Cache-Control': 'public, max-age=86400, stale-while-revalidate=604800',
+            'Cache-Control': cacheControl('public, max-age=86400, stale-while-revalidate=604800'),
             'X-Image-Variant': 'thumb',
             'X-Image-Cache': 'miss',
           },
@@ -262,7 +353,7 @@ export async function GET(request: Request) {
       status: 200,
       headers: {
         'Content-Type': contentType,
-        'Cache-Control': 'public, max-age=3600, stale-while-revalidate=86400',
+        'Cache-Control': cacheControl('public, max-age=3600, stale-while-revalidate=86400'),
         'X-Image-Variant': 'original',
         ...(isVideo ? { 'Accept-Ranges': 'bytes' } : {}),
       },

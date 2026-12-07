@@ -63,12 +63,20 @@ import { celebrateSystemTray } from '../app/system-tray-celebrate';
 import { galleryCardCaption } from './card-caption';
 import { notePoseTakeOutcome } from '../pose/outcome-stats';
 import {
-  isGalleryEntryHidden,
+  adultEntriesThatMayLeave,
+  adultEntryMayLeave,
+  adultParentLookup,
+  isGalleryEntryHiddenIn,
+  isGalleryEntryOwnerVisiblePending,
+  propagateAdultCheck,
+  withPictureHoldReleased,
   withoutHiddenGalleryEntries,
   type GalleryAdultCheck,
 } from './adult-check';
+import { addedEntryAdultMark } from './picture-check';
 
 export type { ComfyGalleryEntry, GalleryPlayChecks } from './comfyui-gallery-entry';
+import { mergeGalleryPlayChecks } from './play-checks';
 export type { ComfyGalleryJobStatus } from './comfyui-gallery-types';
 export {
   COMFYUI_GALLERY_KEY,
@@ -125,6 +133,12 @@ export type ComfyGalleryFilter = {
   lookId?: string;
   /** Only stills whose pose or face check missed. */
   playCheckMissOnly?: boolean;
+  /**
+   * The owner's own Gallery view: imports still held for their checks are listed (with a
+   * Checking… badge — adult-check.ts isGalleryEntryOwnerVisiblePending). Never set for a film,
+   * the Cut room or a picker: there they stay left out.
+   */
+  ownerPendingImports?: boolean;
 };
 
 export type ComfyGallerySort =
@@ -324,6 +338,36 @@ export function loadVisibleComfyGallery(): ComfyGalleryEntry[] {
   return withoutHiddenGalleryEntries(loadComfyGallery());
 }
 
+/**
+ * The gallery as its owner's own Gallery view lists it: loadVisibleComfyGallery's, plus imports
+ * still held for their checks (shown with a Checking… badge; they still never leave the app —
+ * adult-check.ts isGalleryEntryOwnerVisiblePending).
+ */
+export function loadOwnerGalleryView(): ComfyGalleryEntry[] {
+  const entries = loadComfyGallery();
+  const parentOf = adultParentLookup(entries);
+  return entries.filter(
+    entry =>
+      !isGalleryEntryHiddenIn(entry, parentOf) || isGalleryEntryOwnerVisiblePending(entry, parentOf)
+  );
+}
+
+/**
+ * The entries that may leave the app — a file, ZIP, export, Cast file or cloud upload: not held,
+ * withheld or stored 'unchecked', nor made from such a take, its sources looked up in this
+ * gallery (adult-check.ts adultEntryMayLeave).
+ */
+export function galleryEntriesThatMayLeave<T extends ComfyGalleryEntry>(
+  entries: readonly T[]
+): T[] {
+  return adultEntriesThatMayLeave(entries, [...entries, ...loadComfyGallery()]);
+}
+
+/** One entry: may it leave the app (galleryEntriesThatMayLeave)? */
+export function galleryEntryMayLeave(entry: ComfyGalleryEntry | null | undefined): boolean {
+  return adultEntryMayLeave(entry, adultParentLookup(loadComfyGallery()));
+}
+
 export async function loadComfyGalleryAsync(): Promise<ComfyGalleryEntry[]> {
   await initGalleryStore();
   return loadComfyGallery();
@@ -474,11 +518,15 @@ export function filterComfyGalleryEntries(
       )
     : null;
 
+  // Held or withheld by the adult-appearance gate — or made from such a take: never listed.
+  const parentOf = adultParentLookup(entries);
   let filtered: ComfyGalleryEntry[] = [];
   let idx = 0;
   for (const entry of entries) {
-    // Held or withheld by the adult-appearance gate: never listed.
-    if (isGalleryEntryHidden(entry)) {
+    if (
+      isGalleryEntryHiddenIn(entry, parentOf) &&
+      !(filter.ownerPendingImports && isGalleryEntryOwnerVisiblePending(entry, parentOf))
+    ) {
       idx += 1;
       continue;
     }
@@ -774,9 +822,22 @@ export function addComfyGalleryEntry(
     id?: string;
     status?: ComfyGalleryJobStatus;
     images?: ComfyOutputImage[];
-  }
+  },
+  options: {
+    /**
+     * An entry that was in the Gallery before (Restore from Recently deleted, an undo): not a new
+     * take — it comes back with the mark it had (or the stricter one it inherits), never a fresh
+     * picture-check hold.
+     */
+    restored?: boolean;
+  } = {}
 ): ComfyGalleryEntry {
   const userId = getActiveUserId();
+  const existing = loadComfyGallery();
+  // Made from a take: it starts with that take's mark, or its own when stricter (adult-check.ts).
+  // A new take with no mark either way is held while the picture check reads it
+  // (picture-check.ts): the classifier's flag gives it the adult check whatever its prompt said.
+  const adultCheck = addedEntryAdultMark(input, existing, options);
   const entry: ComfyGalleryEntry = {
     queuedAt: Date.now(),
     status: input.status ?? 'pending',
@@ -785,9 +846,10 @@ export function addComfyGalleryEntry(
     id: input.id?.trim() || crypto.randomUUID(),
     userId: input.userId ?? userId ?? undefined,
   };
+  if (adultCheck) entry.adultCheck = adultCheck;
 
   (entry as { _corpus?: string })._corpus = galleryEntryCorpus(entry);
-  saveComfyGallery([entry, ...loadComfyGallery()]);
+  saveComfyGallery([entry, ...existing]);
   void import('./server-sync').then(({ pushGallerySnapshotToServer }) => {
     void pushGallerySnapshotToServer();
   });
@@ -1017,49 +1079,8 @@ export function setGalleryReviewRating(
   );
 }
 
-/**
- * A still's checks with new ones merged in. Measured values only — an unmeasured side keeps what
- * was there; a check given as empty ran and passed, and clears an earlier miss. Pure.
- */
-export function mergeGalleryPlayChecks(
-  previous: GalleryPlayChecks | undefined,
-  checks: Omit<GalleryPlayChecks, 'at'>,
-  now = Date.now()
-): GalleryPlayChecks {
-  const merged: GalleryPlayChecks = { ...previous, at: now };
-  if (typeof checks.pose === 'number') {
-    merged.pose = checks.pose;
-    merged.poseMiss = checks.poseMiss === true;
-  }
-  if (typeof checks.face === 'number') {
-    merged.face = checks.face;
-    merged.faceMiss = checks.faceMiss === true;
-  }
-  if (typeof checks.partnerFace === 'number') merged.partnerFace = checks.partnerFace;
-  if ('clipCutAt' in checks) merged.clipCutAt = checks.clipCutAt;
-  if ('clipSilent' in checks) merged.clipSilent = checks.clipSilent;
-  if ('clipLineEnd' in checks) merged.clipLineEnd = checks.clipLineEnd;
-  if ('clipSpeechMiss' in checks) {
-    merged.clipSpeechMiss = checks.clipSpeechMiss?.trim() || undefined;
-  }
-  if ('clipTalks' in checks) merged.clipTalks = checks.clipTalks;
-  if ('clipTalksAt' in checks) merged.clipTalksAt = checks.clipTalksAt;
-  if ('marksMissing' in checks) merged.marksMissing = checks.marksMissing?.trim() || undefined;
-  // Auto-review's verdicts (M7 T2): a check that ran and passed clears an earlier miss.
-  if ('outfitMiss' in checks) {
-    merged.outfitMiss = checks.outfitMiss?.trim() || undefined;
-    merged.outfitChecked = true;
-  }
-  if (checks.outfitChecked) merged.outfitChecked = true;
-  if ('realismMiss' in checks) merged.realismMiss = checks.realismMiss?.trim() || undefined;
-  if ('placeMiss' in checks) merged.placeMiss = checks.placeMiss?.trim() || undefined;
-  if ('roomMiss' in checks) merged.roomMiss = checks.roomMiss?.trim() || undefined;
-  if ('anatomyMiss' in checks) merged.anatomyMiss = checks.anatomyMiss === true || undefined;
-  if ('gestureMiss' in checks) merged.gestureMiss = checks.gestureMiss?.trim() || undefined;
-  if ('keyframeMiss' in checks) merged.keyframeMiss = checks.keyframeMiss?.trim() || undefined;
-  if ('poseUnjudged' in checks) merged.poseUnjudged = checks.poseUnjudged?.trim() || undefined;
-  return merged;
-}
+// The merge is shared with the server's runs (play-checks.ts).
+export { mergeGalleryPlayChecks } from './play-checks';
 
 /**
  * Store a still's Play checks on its gallery entry (matched by ComfyUI prompt id). Measured
@@ -1120,6 +1141,24 @@ export function recordGalleryPlayerVerdict(
  * Set the adult-appearance gate's mark on a still (matched by ComfyUI prompt id). A withheld
  * entry loses its durable copies' paths; the next sync push makes the server delete its row.
  */
+function withoutDurableCopies(entry: ComfyGalleryEntry): ComfyGalleryEntry {
+  if (
+    !entry.durableThumbPath &&
+    !entry.durableOriginalPath &&
+    !entry.durableThumbPaths &&
+    !entry.durableOriginalPaths &&
+    !entry.favorite
+  )
+    return entry;
+  const updated = { ...entry };
+  delete updated.durableThumbPath;
+  delete updated.durableOriginalPath;
+  delete updated.durableThumbPaths;
+  delete updated.durableOriginalPaths;
+  delete updated.favorite;
+  return updated;
+}
+
 export function setGalleryAdultCheck(
   promptId: string | null | undefined,
   check: Omit<GalleryAdultCheck, 'at'>
@@ -1127,9 +1166,11 @@ export function setGalleryAdultCheck(
   const id = promptId?.trim();
   if (!id) return false;
   let changed = false;
-  const next = loadComfyGallery().map(entry => {
+  const marked: string[] = [];
+  const updatedList = loadComfyGallery().map(entry => {
     if (entry.promptId !== id) return entry;
     changed = true;
+    marked.push(entry.id);
     const updated: ComfyGalleryEntry = {
       ...entry,
       adultCheck: { ...check, at: Date.now() },
@@ -1144,6 +1185,27 @@ export function setGalleryAdultCheck(
     return updated;
   });
   if (!changed) return false;
+  // What was made from it follows its mark (a clip of a still withheld later is withheld too).
+  const next = propagateAdultCheck(updatedList, marked).map(entry =>
+    entry.adultCheck?.state === 'withheld' && entry.adultCheck.inherited
+      ? withoutDurableCopies(entry)
+      : entry
+  );
+  saveComfyGallery(next);
+  void import('./server-sync').then(({ pushGallerySnapshotToServer }) => {
+    void pushGallerySnapshotToServer();
+  });
+  return true;
+}
+
+/**
+ * The picture check read this take clean (or it had nothing to read): its hold comes off, and
+ * what was made from it while it was held follows (withPictureHoldReleased). False when it isn't
+ * held for the picture check any more.
+ */
+export function releaseGalleryPictureHold(entryId: string): boolean {
+  const next = withPictureHoldReleased(loadComfyGallery(), entryId);
+  if (!next) return false;
   saveComfyGallery(next);
   void import('./server-sync').then(({ pushGallerySnapshotToServer }) => {
     void pushGallerySnapshotToServer();

@@ -68,7 +68,7 @@ export function useMobilePlayToolOrchestrationPart2(ctx: MobilePlayToolOrchestra
     referenceMissingMessage: 'Capture a plate first.',
     sessionRef,
   });
-  const { rollScenes, playScene, scenesLoading, playingId } = sceneFlow;
+  const { rollScenes, playScene, scenesLoading, scenesNote, playingId } = sceneFlow;
 
   const animateAllReady = useCallback(async () => {
     for (const beat of story) {
@@ -181,6 +181,7 @@ export function useMobilePlayToolOrchestrationPart2(ctx: MobilePlayToolOrchestra
   return {
     rollScenes,
     scenesLoading,
+    scenesNote,
     playingId,
     animateAllReady,
     playScene,

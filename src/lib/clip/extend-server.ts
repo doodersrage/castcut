@@ -62,7 +62,15 @@ import {
   WORDLESS_SPEECH_DB,
   SHOT_INVENTORY_SYSTEM,
   type ShotInventory,
+  betterKeyframeDraft,
+  keyframeDraftClean,
+  keyframeDraftWorthRedrawing,
+  keyframeUncheckedLine,
+  scoreKeyframeDraft,
+  type KeyframeCheckAnswer,
+  type KeyframeDraftScore,
 } from './extend';
+import { llmFailureReason, type LlmFallbackReason } from '../llm/fallback-tally';
 import {
   buildLtx25ExtendGraph,
   extendSegmentPrompt,
@@ -189,16 +197,28 @@ async function describeShot(png: Buffer, llm?: LlmRequestOptions): Promise<ShotI
   }
 }
 
+/** A yes/no reply read; neither is an answer it couldn't give ('unreadable'). */
+function yesNoAnswer(reply: string): KeyframeCheckAnswer {
+  const answer = reply
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .trim()
+    .toLowerCase();
+  if (/^yes\b/.test(answer)) return { answer: true };
+  if (/^no\b/.test(answer)) return { answer: false };
+  return { answer: null, reason: answer ? 'unreadable' : 'empty' };
+}
+
 /**
  * Whether `after` (the same place moments later) shows an object, light or part of the place that
- * `before` does not — the vision model with both pictures (null when it can't say). Measured on
- * live keyframes: 4 of 5 right; its miss called a streetlight's glow new (one redraw too many).
+ * `before` does not — the vision model with both pictures (no answer, with why, when it can't
+ * say). Measured on live keyframes: 4 of 5 right; its miss called a streetlight's glow new (one
+ * redraw too many).
  */
 async function addsSomething(
   before: Buffer,
   after: Buffer,
   llm?: LlmRequestOptions
-): Promise<boolean | null> {
+): Promise<KeyframeCheckAnswer> {
   try {
     const { resolveGalleryVisionTarget } = await import('../gallery/vision-review');
     const target = await resolveGalleryVisionTarget({ llm });
@@ -213,15 +233,9 @@ async function addsSomething(
       temperature: 0,
       usageContext: { route: 'clip-extend' },
     });
-    const answer = reply
-      .replace(/<think>[\s\S]*?<\/think>/gi, '')
-      .trim()
-      .toLowerCase();
-    if (/^yes\b/.test(answer)) return true;
-    if (/^no\b/.test(answer)) return false;
-    return null;
-  } catch {
-    return null;
+    return yesNoAnswer(reply);
+  } catch (error) {
+    return { answer: null, reason: llmFailureReason(error) };
   }
 }
 
@@ -234,8 +248,8 @@ const PEOPLE_CHANGED_QUESTION =
   'The second picture is the same two people a few seconds after the first. Ignoring how they pose or move, does either person wear or hold anything in one picture that they do not wear or hold in the other — sunglasses, glasses, a hat, a scarf, jewellery, a bag, a phone, a cup, a glass, a book — or is one of the two people missing?';
 
 /**
- * Whether the person wears or holds something in one picture and not the other (null when the
- * vision model can't say). Live (2026-10-31): a keyframe put sunglasses on her that the first
+ * Whether the person wears or holds something in one picture and not the other (no answer, with
+ * why, when the vision model can't say). Live (2026-10-31): a keyframe put sunglasses on her that the first
  * clip never showed, and a later one took them off — addsSomething looks past the person.
  */
 async function personChanged(
@@ -243,7 +257,7 @@ async function personChanged(
   after: Buffer,
   llm?: LlmRequestOptions,
   people = 1
-): Promise<boolean | null> {
+): Promise<KeyframeCheckAnswer> {
   try {
     const { resolveGalleryVisionTarget } = await import('../gallery/vision-review');
     const target = await resolveGalleryVisionTarget({ llm });
@@ -257,24 +271,18 @@ async function personChanged(
       temperature: 0,
       usageContext: { route: 'clip-extend' },
     });
-    const answer = reply
-      .replace(/<think>[\s\S]*?<\/think>/gi, '')
-      .trim()
-      .toLowerCase();
-    if (/^yes\b/.test(answer)) return true;
-    if (/^no\b/.test(answer)) return false;
-    return null;
-  } catch {
-    return null;
+    return yesNoAnswer(reply);
+  } catch (error) {
+    return { answer: null, reason: llmFailureReason(error) };
   }
 }
 
-/** Whether the person in `png` still holds `item` (null when the vision model can't say). */
+/** Whether the person in `png` still holds `item` (no answer, with why, when it can't say). */
 async function stillHolds(
   png: Buffer,
   item: string,
   llm?: LlmRequestOptions
-): Promise<boolean | null> {
+): Promise<KeyframeCheckAnswer> {
   try {
     const { resolveGalleryVisionTarget } = await import('../gallery/vision-review');
     const target = await resolveGalleryVisionTarget({ llm });
@@ -287,20 +295,11 @@ async function stillHolds(
       temperature: 0,
       usageContext: { route: 'clip-extend' },
     });
-    const answer = reply
-      .replace(/<think>[\s\S]*?<\/think>/gi, '')
-      .trim()
-      .toLowerCase();
-    if (/^yes\b/.test(answer)) return true;
-    if (/^no\b/.test(answer)) return false;
-    return null;
-  } catch {
-    return null;
+    return yesNoAnswer(reply);
+  } catch (error) {
+    return { answer: null, reason: llmFailureReason(error) };
   }
 }
-
-/** Share of a picture's cells that changed past which a keyframe has left the place. */
-const PLACE_CHANGED = 0.5;
 
 /** The share of a 24 × 24 grid whose brightness changed a lot between two pictures (0–1). */
 async function pictureChanged(a: Buffer, b: Buffer): Promise<number> {
@@ -332,6 +331,10 @@ async function keyframeEditor(
     beat: string;
     /** What the used draft still failed when every draft did (the least-bad one), else none. */
     misses: string[];
+    /** The used draft's checks that couldn't look (never clean): "… not checked (why)". */
+    unchecked: string[];
+    /** Why the first of those couldn't. */
+    uncheckedReason?: LlmFallbackReason;
   }>;
 } | null> {
   const response = await fetch(`${baseUrl}/models/checkpoints`, {
@@ -366,11 +369,11 @@ async function keyframeEditor(
           ? ` Still held exactly as before: ${held.join(' and ')} — the same number of each, nothing doubled, each one firmly in a hand.`
           : ` ${lead === 'man' ? 'He' : 'She'} is still holding ${held.join(' and ')}, in the same hand, firmly.`
         : '';
-      let best: { png: Buffer; extra: number; beat: string; misses: string[] } | null = null;
+      let best: { png: Buffer; beat: string; score: KeyframeDraftScore } | null = null;
       // Every draft failed its checks (live: all three put on sunglasses the beat asked for):
       // one more with a safe beat, rather than the least-bad draft.
       for (let attempt = 0; attempt <= KEYFRAME_TRIES; attempt += 1) {
-        if (attempt === KEYFRAME_TRIES && (!best || best.extra === 0)) break;
+        if (attempt === KEYFRAME_TRIES && (!best || best.score.extra === 0)) break;
         const drawnBeat = attempt === KEYFRAME_TRIES ? safeExtendBeat(seed, people) : beat;
         const action = drawnBeat.trim().replace(/[.\s]+$/, '');
         const run = await runComfyUtilityGraph<ComfyImageRef>({
@@ -424,35 +427,44 @@ async function keyframeEditor(
         // most of the picture changed — a redraw, ranked last.
         const moved = await pictureChanged(png, drawn);
         // What she held is still in her hand (live: an "adjust the collar" keyframe dropped her
-        // phone, and a later one raised it again) — asked of the vision model; unknown counts as kept.
-        const dropped = held.length
-          ? (await Promise.all(held.map(item => stillHolds(drawn, item, llm)))).filter(
-              kept => kept === false
-            ).length
-          : 0;
+        // phone, and a later one raised it again) — asked of the vision model.
+        const heldAnswers = held.length
+          ? await Promise.all(held.map(item => stillHolds(drawn, item, llm)))
+          : [];
         // Nothing new in the place (live: a beat that lit up "string lamps above" hung a
         // chandelier that stayed for the rest of the clip).
-        const added = (await addsSomething(png, drawn, llm)) ? 4 : 0;
+        const adds = await addsSomething(png, drawn, llm);
         // Nothing put on, taken off or brought in on the person (sunglasses came and went).
-        const changed = (await personChanged(png, drawn, llm, people)) ? 4 : 0;
+        const changed = await personChanged(png, drawn, llm, people);
         // A face more or fewer than the shot has (two people: one dropped is a defect too).
         const faceOff = counts ? Math.abs((counts.faces ?? people) - people) : 0;
         const handsOver = counts ? Math.max(0, (counts.hands ?? 2 * people) - 2 * people) : 0;
-        const extra =
-          dropped * 5 + added + changed + faceOff + handsOver + (moved > PLACE_CHANGED ? 10 : 0);
-        const misses = [
-          dropped ? `dropped ${dropped === 1 ? 'what was held' : `${dropped} things held`}` : '',
-          added ? 'something new in the place' : '',
-          changed ? 'something put on or taken off' : '',
-          faceOff ? `${faceOff === 1 ? 'a face' : `${faceOff} faces`} too many or missing` : '',
-          handsOver ? 'an extra hand' : '',
-          moved > PLACE_CHANGED ? 'the place changed' : '',
-        ].filter(Boolean);
-        if (!best || extra < best.extra) best = { png: drawn, extra, beat: drawnBeat, misses };
-        if (extra === 0) break;
+        // A check that couldn't answer is not a pass (2026-12-06): the draft is unchecked, not
+        // clean, and a checked draft with the same misses is preferred.
+        const score = scoreKeyframeDraft({
+          held: heldAnswers,
+          adds,
+          personChanged: changed,
+          faceOff,
+          handsOver,
+          moved,
+        });
+        if (betterKeyframeDraft(score, best?.score ?? null)) {
+          best = { png: drawn, beat: drawnBeat, score };
+        }
+        // Stop at a clean draft (or one no redraw could check better: the LLM off, no vision).
+        if (keyframeDraftClean(score) || !keyframeDraftWorthRedrawing(score)) break;
       }
       if (!best) throw new Error('A keyframe could not be drawn — check the ComfyUI log.');
-      return { png: best.png, beat: best.beat, misses: best.extra > 0 ? best.misses : [] };
+      return {
+        png: best.png,
+        beat: best.beat,
+        misses: best.score.extra > 0 ? best.score.misses : [],
+        unchecked: best.score.unchecked,
+        ...(best.score.uncheckedReasons[0]
+          ? { uncheckedReason: best.score.uncheckedReasons[0] }
+          : {}),
+      };
     },
   };
 }
@@ -1499,6 +1511,8 @@ export async function extendClip(
   seconds: number;
   faces?: Array<number | null>;
   keyframeMisses?: string[];
+  keyframeUnchecked?: string[];
+  keyframeUncheckedReason?: LlmFallbackReason;
 }> {
   const ffmpeg = await resolveFfmpegBinary();
   if (!ffmpeg) throw new Error('ffmpeg is not available on this server.');
@@ -1687,6 +1701,9 @@ export async function extendClip(
     }
     const faces: Array<number | null> = [];
     const keyframeMisses: string[] = [];
+    // Parts whose keyframe a check couldn't look at: said, never "clean" (2026-12-06).
+    const keyframeUnchecked: string[] = [];
+    let keyframeUncheckedReason: LlmFallbackReason | undefined;
     // Each voice clip's pitch, read once (two people talking: whose voice a part spoke in).
     const voicePitch: Record<string, number> = {};
     for (let k = 0; k < renders; k += 1) {
@@ -1797,6 +1814,10 @@ export async function extendClip(
         const png = drawn.png;
         // Every draft failed and the least-bad one is used (M12 T3): said on the clip.
         if (drawn.misses.length) keyframeMisses.push(`part ${k + 2}: ${drawn.misses.join(', ')}`);
+        if (drawn.unchecked.length) {
+          keyframeUnchecked.push(keyframeUncheckedLine(k + 2, drawn.unchecked));
+          keyframeUncheckedReason ??= drawn.uncheckedReason;
+        }
         // The part runs the beat its keyframe was drawn with (a safe one when every draft failed).
         beats[k] = drawn.beat;
         await fs.writeFile(/* turbopackIgnore: true */ at(`keyframe${k + 1}.png`), png);
@@ -2218,6 +2239,12 @@ export async function extendClip(
       seconds: Math.round((done.frames / 24) * 10) / 10,
       ...(faces.length ? { faces } : {}),
       ...(keyframeMisses.length ? { keyframeMisses } : {}),
+      ...(keyframeUnchecked.length
+        ? {
+            keyframeUnchecked,
+            ...(keyframeUncheckedReason ? { keyframeUncheckedReason } : {}),
+          }
+        : {}),
     };
   } finally {
     await fs

@@ -12,7 +12,12 @@ import { scorePoseMatch } from '@/lib/pose/score';
 import { reviewOutfitLabel, type SlotQualityReport } from '@/lib/play/slot-quality';
 import { reviewDaySlotStill } from '@/lib/play/slot-review-client';
 import type { SharedToolSettings } from '@/lib/settings/cache';
-import { loadComfyGallery } from '@/lib/gallery/comfyui-gallery';
+import { loadComfyGallery, recordGalleryPlayChecks } from '@/lib/gallery/comfyui-gallery';
+import {
+  uncheckedEntry,
+  uncheckedFromMessage,
+  visionUncheckedEntries,
+} from '@/lib/gallery/play-checks';
 import { comfyViewUrlForStill } from '@/lib/comfyui/still-comfy-url';
 import { picturesLookTheSame } from '@/lib/search/image-similarity-client';
 
@@ -55,7 +60,8 @@ export function useFittingTryOnReview(input: {
   const runningRef = useRef(false);
   const faceOffRef = useRef(false);
   const visionOffRef = useRef(false);
-  const poseOffRef = useRef(false);
+  /** Why the pose check is off this session (DWPose unavailable), else ''. */
+  const poseOffRef = useRef('');
   const [tick, setTick] = useState(0);
 
   useEffect(() => {
@@ -152,14 +158,29 @@ export function useFittingTryOnReview(input: {
                   shared,
                 });
                 poseMatch = checked.match.score;
+                // Its unsure posture couldn't be asked (the LLM busy, off, no vision model):
+                // unchecked on the try-on's take, with why — never read as the pose it took.
+                const unchecked = visionUncheckedEntries(checked.unchecked);
+                if (unchecked.length) recordGalleryPlayChecks(target.promptId, { unchecked });
               }
             } else {
-              poseOffRef.current = true;
+              poseOffRef.current = detected.reason || 'the pose check is unavailable';
               setChecksOff(previous => [...previous, `Pose check off — ${detected.reason}`]);
+              recordGalleryPlayChecks(target.promptId, {
+                unchecked: [uncheckedEntry('pose', 'other', poseOffRef.current)],
+              });
             }
           } catch (error) {
             console.warn('Try-on pose check skipped:', error);
+            recordGalleryPlayChecks(target.promptId, {
+              unchecked: [uncheckedFromMessage('pose', error)],
+            });
           }
+        } else if (guide && customPose && poseOffRef.current) {
+          // Off for the session: each try-on it skips is unchecked for its pose, with why.
+          recordGalleryPlayChecks(target.promptId, {
+            unchecked: [uncheckedEntry('pose', 'other', poseOffRef.current)],
+          });
         }
         let report: SlotQualityReport | null = null;
         if (!visionOffRef.current) {

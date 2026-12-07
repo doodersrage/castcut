@@ -2,7 +2,8 @@
  * The episode writer as a server job (writer-job-server.ts): the screenplay written scene by scene
  * on the server, so the page can close.
  * - `GET ?id=` → `{ job }`; `GET ?castId=` → `{ job }`, the Cast's latest not yet kept (or null)
- * - `POST { action: 'start', castId, sheet, base, outline, written, notes, bible, … }` → `{ job }`
+ * - `POST { action: 'start', castId, sheet, base, outline, written, notes, bible, autopilot?, … }`
+ *   → `{ job }` (`autopilot`: { pilot, mood?, cast, inUse, adult, follows? } — handed on when written)
  *   (409 while this person's writer is already writing)
  * - `POST { action: 'stop' | 'keep', id }` → `{ job }`
  */
@@ -10,6 +11,12 @@ import { apiError, apiJson } from '@/lib/api/response';
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { normalizeScriptBible } from '@/lib/day/script-bible';
+import { normalizeFallbackTally } from '@/lib/llm/fallback-tally';
+import { isNsfwGeneratorEnabledServer } from '@/lib/adult/nsfw-generator-env';
+import { autopilotHandOnFrom } from '@/lib/day/autopilot-input';
+import { kvScopeForUser } from '@/lib/sqlite/kv';
+import { isServerStorageEnabled } from '@/lib/storage/server-storage';
+import { resolveStorageUser } from '@/lib/storage/storage-user';
 import { outlineFrom } from '@/lib/day/script-episode-server';
 import {
   getWriterJob,
@@ -19,6 +26,7 @@ import {
   startWriterJob,
   stopWriterJob,
   writerJobOwner,
+  type WriterHandOn,
 } from '@/lib/day/writer-job-server';
 import { EPISODE_SCENES_MAX } from '@/lib/day/episode-writer';
 
@@ -108,6 +116,25 @@ export async function POST(request: Request) {
       ? Math.min(Math.floor(body.seriesHappened), bible.happened.length)
       : 0;
 
+  // The autopilot chosen at the start: it starts by itself when the last scene is written. It keeps
+  // the script on the server, so without server storage the page's Make the episode does it.
+  let handOn: WriterHandOn | undefined;
+  const asked = record(body.autopilot);
+  if (asked && isServerStorageEnabled()) {
+    const userId = resolveStorageUser(request);
+    if (isAuthEnabled() && !userId) return apiError('Sign in required.', 401);
+    const from = autopilotHandOnFrom(asked);
+    if (from.adult && !isNsfwGeneratorEnabledServer()) {
+      return apiError('Adult writing is off on this server (its adult content setting).', 403);
+    }
+    const follows = typeof asked.follows === 'string' ? asked.follows.trim().slice(0, 80) : '';
+    handOn = { ...from, scope: kvScopeForUser(userId), ...(follows ? { follows } : {}) };
+  }
+
+  // Where the LLM gave up before the job (the bible's draft): counted on from here.
+  const fallbacks = (Array.isArray(body.fallbacks) ? body.fallbacks : [])
+    .slice(0, 12)
+    .flatMap(entry => normalizeFallbackTally(entry) ?? []);
   const job = startWriterJob({
     input: {
       base,
@@ -120,10 +147,12 @@ export async function POST(request: Request) {
       editScenes: body.editScenes === true,
       bestOfTwo: body.bestOfTwo === true,
       ...(record(body.yourEdit) ? { yourEdit: body.yourEdit } : {}),
+      ...(fallbacks.length ? { fallbacks } : {}),
     },
     castId,
     sheet,
     owner: who.owner,
+    ...(handOn ? { handOn } : {}),
   });
   if (!job) {
     return apiError('The writer is already writing — stop it first.', 409, {

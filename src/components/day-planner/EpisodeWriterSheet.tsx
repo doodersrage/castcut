@@ -15,6 +15,7 @@ import {
   EPISODE_MINUTES_MAX,
   EPISODE_MINUTES_MIN,
   episodeFountain,
+  episodeOutlineOverrunNote,
   episodeSceneCount,
   episodeStorySoFar,
   EPISODE_SCENES_MAX,
@@ -22,11 +23,13 @@ import {
   EPISODE_SECONDS_PER_SCENE,
   type EpisodeCastMember,
   type EpisodeOutline,
+  type EpisodeOutlineOverrun,
   type EpisodeWriteSeed,
 } from '@/lib/day/episode-writer';
 import { DEFAULT_EPISODE_AUTOPILOT, type EpisodeAutopilot } from '@/lib/day/episode-autopilot';
+import { fallbackLines, type LlmFallbackTally } from '@/lib/llm/fallback-tally';
 import { SCENE_EDITOR_DEFAULT } from '@/lib/day/scene-check';
-import { writeEpisodeScenes } from '@/lib/day/episode-writer-run';
+import { countWriterFallback, writeEpisodeScenes } from '@/lib/day/episode-writer-run';
 import {
   fetchWriterJob,
   keepWriterJobOnServer,
@@ -70,6 +73,8 @@ export default function EpisodeWriterSheet({
   onClose,
   onDone,
   canAutopilot = false,
+  autopilotHandOn,
+  onHandedOn,
   seed,
   castId,
   writerJobId,
@@ -86,6 +91,13 @@ export default function EpisodeWriterSheet({
   seed?: EpisodeWriteSeed | null;
   /** Offer "Make the whole episode for me" (the page can prepare and start a run). */
   canAutopilot?: boolean;
+  /**
+   * What the autopilot needs past the script (the Cast, the scripts in use, the mood), for one
+   * chosen before the screenplay is written: the server's writer hands on to it when it's done.
+   */
+  autopilotHandOn?: (pilot: EpisodeAutopilot) => Record<string, unknown>;
+  /** The writer handed on to the autopilot (its job id): the sheet closes, Script follows it. */
+  onHandedOn?: (autopilotId: string) => void;
   lead: string;
   cast: readonly EpisodeCastMember[];
   /** The film's places (Locations' names): the outline uses them before inventing new ones. */
@@ -99,7 +111,9 @@ export default function EpisodeWriterSheet({
   onDone: (
     fountain: string,
     autopilot: EpisodeAutopilot | null,
-    kept?: { summary?: string; follows?: string; bible?: ScriptBible }
+    kept?: { summary?: string; follows?: string; bible?: ScriptBible },
+    /** Where the LLM gave up writing it: said with the autopilot's own. */
+    fallbacks?: LlmFallbackTally[]
   ) => void;
 }) {
   const [premise, setPremise] = useState(seed?.premise ?? '');
@@ -108,6 +122,8 @@ export default function EpisodeWriterSheet({
   const [scenes, setScenes] = useState<number | null>(seed?.scenes ?? null);
   const [tone, setTone] = useState(seed?.tone ?? '');
   const [outline, setOutline] = useState<EpisodeOutline | null>(null);
+  // The outline came back longer than asked (its ending left out past 40): said, with Again.
+  const [overrun, setOverrun] = useState<EpisodeOutlineOverrun | null>(null);
   // Written scenes, by outline index.
   const [written, setWritten] = useState<string[]>([]);
   // What each written scene made true (the story so far, episodeStoryNoteMessages), by index.
@@ -149,6 +165,8 @@ export default function EpisodeWriterSheet({
   );
   const adult = adultAllowed && adultAsked;
   const [pilot, setPilot] = useState<EpisodeAutopilot>(DEFAULT_EPISODE_AUTOPILOT);
+  /** Where the LLM gave up so far (the bible's draft, the scenes' steps): said, and handed on. */
+  const [fallbacks, setFallbacks] = useState<LlmFallbackTally[]>([]);
 
   const base = {
     lead,
@@ -161,8 +179,9 @@ export default function EpisodeWriterSheet({
   const writeOutline = async () => {
     setBusy('Writing the outline…');
     setError(null);
+    setOverrun(null);
     try {
-      const data = await post<{ outline: EpisodeOutline }>({
+      const data = await post<{ outline: EpisodeOutline; overrun?: EpisodeOutlineOverrun }>({
         ...base,
         step: 'outline',
         premise,
@@ -172,6 +191,7 @@ export default function EpisodeWriterSheet({
         ...(scenes ? { scenes } : {}),
       });
       setOutline(data.outline);
+      setOverrun(data.overrun ?? null);
       setWritten([]);
       notesRef.current = [];
       // A new outline: the writer job before it is put aside (not offered again).
@@ -182,12 +202,24 @@ export default function EpisodeWriterSheet({
       // Its story bible, drafted from the outline: who they are, how they talk, what is open.
       setBusy('Drafting the story bible…');
       const start = seed?.bible ?? scriptBibleFromCast(lead, cast);
+      let bibleFailed: unknown = null;
       const draft = await post<{ people?: string; open?: string }>({
         ...base,
         step: 'bible',
         outline: data.outline,
         ...(seed?.bible ? { before: scriptBibleForPrompt(seed.bible, BIBLE_PROMPT_MAX) } : {}),
-      }).catch(() => null);
+      }).catch(error => {
+        bibleFailed = error ?? new Error('failed');
+        return null;
+      });
+      // The bible's draft: counted, so a fallback to the Cast's notes is said (no silent ones).
+      setFallbacks(
+        countWriterFallback(
+          [],
+          'bible',
+          bibleFailed ?? (draft?.people?.trim() ? null : new Error('empty reply'))
+        )
+      );
       setBible({
         people: draft?.people?.trim() || start.people,
         happened: start.happened,
@@ -203,6 +235,9 @@ export default function EpisodeWriterSheet({
   // The server's writer job for this sheet (castId given), and its poll.
   const jobIdRef = useRef<string | null>(null);
   const pollRef = useRef<number | null>(null);
+  /** The job writing has the autopilot to hand on to: the page can close. */
+  const [handsOn, setHandsOn] = useState(false);
+  const handedRef = useRef<string | null>(null);
   const stopPolling = () => {
     if (pollRef.current !== null) window.clearTimeout(pollRef.current);
     pollRef.current = null;
@@ -213,9 +248,21 @@ export default function EpisodeWriterSheet({
     jobIdRef.current = job.id;
     setOutline(job.outline);
     setWritten(job.written);
+    if (job.fallbacks) setFallbacks(job.fallbacks);
     notesRef.current = job.notes;
     bibleRef.current = job.bible;
     setBible(job.bible);
+    setHandsOn(Boolean(job.autopilot));
+    if (job.autopilotId) {
+      stopPolling();
+      setBusy(null);
+      markWriterNoticeSaid(job.id, job.written.length);
+      if (handedRef.current !== job.autopilotId) {
+        handedRef.current = job.autopilotId;
+        onHandedOn?.(job.autopilotId);
+      }
+      return;
+    }
     if (job.status === 'running') {
       setBusy(job.stage || 'Writing…');
       stopPolling();
@@ -278,6 +325,7 @@ export default function EpisodeWriterSheet({
       editScenes,
       bestOfTwo,
       yourEdit: writerEditFor(yourEdits, tone),
+      fallbacks,
     };
     if (castId) {
       // On the server: the page can close; this sheet finds it again when opened.
@@ -296,6 +344,7 @@ export default function EpisodeWriterSheet({
             bestOfTwo,
             adult: adultAsked,
           },
+          ...(autopilotOn && autopilotHandOn ? { autopilot: autopilotHandOn(pilot) } : {}),
         });
         showJob(job);
       } catch (err) {
@@ -313,6 +362,7 @@ export default function EpisodeWriterSheet({
         notesRef.current = next.notes;
         bibleRef.current = next.bible;
         setBible(next.bible);
+        if (next.fallbacks) setFallbacks(next.fallbacks);
       },
       stopped: () => stopRef.current,
     });
@@ -525,6 +575,24 @@ export default function EpisodeWriterSheet({
             {outline ? 'Write a new outline' : 'Write the outline'}
           </Button>
         </div>
+        {outline && overrun ? (
+          <div
+            className="flex flex-wrap items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] p-2"
+            role="status"
+            data-testid="episode-outline-overrun"
+          >
+            <p className="type-caption flex-1">{episodeOutlineOverrunNote(overrun)}</p>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={busy !== null || !premise.trim()}
+              data-testid="episode-outline-again"
+              onClick={() => void writeOutline()}
+            >
+              Write it again
+            </Button>
+          </div>
+        ) : null}
 
         {outline ? (
           <ScriptBibleFields
@@ -625,11 +693,16 @@ export default function EpisodeWriterSheet({
                   if (jobIdRef.current) {
                     void keepWriterJobOnServer(jobIdRef.current).catch(() => undefined);
                   }
-                  onDone(episodeFountain(outline, written), autopilotOn ? pilot : null, {
-                    summary: episodeStorySoFar(notesRef.current, 1600),
-                    ...(seed?.follows ? { follows: seed.follows } : {}),
-                    bible,
-                  });
+                  onDone(
+                    episodeFountain(outline, written),
+                    autopilotOn ? pilot : null,
+                    {
+                      summary: episodeStorySoFar(notesRef.current, 1600),
+                      ...(seed?.follows ? { follows: seed.follows } : {}),
+                      bible,
+                    },
+                    fallbacks
+                  );
                 }}
               >
                 {autopilotOn
@@ -639,7 +712,21 @@ export default function EpisodeWriterSheet({
                     : `Use the ${written.length} written so far`}
               </Button>
             </div>
-            {canAutopilot && written.length ? (
+            {fallbackLines(fallbacks).length ? (
+              <ul className="space-y-0.5" data-testid="episode-fallbacks">
+                {fallbackLines(fallbacks).map(line => (
+                  <li key={line} className="type-caption ui-status-warning">
+                    {line}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {handsOn && busy ? (
+              <p className="type-caption font-medium" role="status" data-testid="episode-hands-on">
+                You can close this page now; you’ll get a notice when it’s ready to render.
+              </p>
+            ) : null}
+            {canAutopilot && !handsOn ? (
               <fieldset
                 className="space-y-1.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] p-2 text-sm"
                 data-testid="episode-autopilot"
@@ -656,7 +743,12 @@ export default function EpisodeWriterSheet({
                 <p className="type-caption text-[var(--text-muted)]">
                   Keeps the script, confirms Who&apos;s who, plans every scene&apos;s shots, makes
                   them shots and renders each — keeping the best take by its checks — then cuts the
-                  film. Hours for a half hour: keep this page open (overnight is fine).
+                  film. Hours for a half hour.{' '}
+                  {written.length
+                    ? 'Make the episode starts it: keep this page open until the run starts.'
+                    : castId
+                      ? 'Ticked before you write the screenplay, it starts by itself when the last scene is written, and you can close this page.'
+                      : 'Make the episode starts it once the screenplay is written.'}
                 </p>
                 {autopilotOn ? (
                   <div className="flex flex-wrap items-center gap-3">

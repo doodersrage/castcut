@@ -10,6 +10,7 @@ import {
   scriptReadDigest,
   scriptRunningTime,
   type ScriptReadNote,
+  scriptReadAnswered,
 } from '@/lib/day/script-read';
 import type { ScriptScene } from '@/lib/script/parse';
 
@@ -74,7 +75,16 @@ export default function ScriptReadPanel({
       });
       const data = (await response.json().catch(() => ({}))) as { text?: string; error?: string };
       if (!response.ok) throw new Error(data.error ?? 'The LLM could not read it.');
-      onNotes(parseScriptRead(data.text, scenes));
+      const found = parseScriptRead(data.text, scenes);
+      // No silent fallbacks: a reply it can't read isn't "no notes".
+      if (!scriptReadAnswered(data.text, found)) {
+        throw new Error(
+          data.text?.trim()
+            ? 'The LLM’s reply wasn’t in the notes format, so it couldn’t be read — read it through again.'
+            : 'The LLM gave an empty reply — read it through again.'
+        );
+      }
+      onNotes(found);
       setRead(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'The LLM could not read it.');

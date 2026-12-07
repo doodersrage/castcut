@@ -297,11 +297,19 @@ export async function startFilmAssembleJob(
 ): Promise<FilmAssembleJob> {
   pruneJobs();
   sweepOnce();
-  if (!(await isServerFilmEncodeAvailable())) {
-    throw new Error('ffmpeg is not available. Install ffmpeg or use browser Cut.');
-  }
   if (!Array.isArray(input.shots) || input.shots.length === 0) {
     throw new Error('Include at least one shot in the cut.');
+  }
+  // Checked again as it starts: a queued render's shot may have been withheld since it was lined
+  // up (adult-held-server.ts).
+  const { adultHeldIndexFor, adultHeldShots } = await import('../gallery/adult-held-server');
+  const held = adultHeldShots(input.shots, adultHeldIndexFor(input.userId));
+  if (held.length > 0) {
+    const { adultHeldBlockedMessage, adultHeldShotTitles } = await import('../gallery/adult-check');
+    throw new Error(adultHeldBlockedMessage(adultHeldShotTitles(held)));
+  }
+  if (!(await isServerFilmEncodeAvailable())) {
+    throw new Error('ffmpeg is not available. Install ffmpeg or use browser Cut.');
   }
 
   const id = randomUUID();

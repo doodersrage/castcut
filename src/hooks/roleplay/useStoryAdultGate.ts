@@ -15,6 +15,11 @@ import {
   setGalleryAdultCheck,
 } from '@/lib/gallery/comfyui-gallery';
 import { persistCompletedGalleryMedia } from '@/lib/gallery/comfyui-gallery-client';
+import {
+  isGalleryEntryAwaitingPictureCheck,
+  isGalleryEntryAwaitingRecheck,
+} from '@/lib/gallery/adult-check';
+import { COMFYUI_GALLERY_UPDATED_EVENT } from '@/lib/gallery/comfyui-gallery-storage-meta';
 import { roleplayStillTakes } from '@/lib/story/roleplay-gallery-takes';
 import { pushSystemTrayMessage } from '@/lib/app/system-tray-messages';
 
@@ -35,6 +40,17 @@ export function useStoryAdultGate(
   const runningRef = useRef(false);
   const decidedRef = useRef<Set<string>>(new Set());
   const [tick, setTick] = useState(0);
+  /** A take still being read by the picture check: looked at again on the next gallery update. */
+  const waitingRef = useRef(false);
+  useEffect(() => {
+    const retry = () => {
+      if (!waitingRef.current) return;
+      waitingRef.current = false;
+      setTick(value => value + 1);
+    };
+    window.addEventListener(COMFYUI_GALLERY_UPDATED_EVENT, retry);
+    return () => window.removeEventListener(COMFYUI_GALLERY_UPDATED_EVENT, retry);
+  }, []);
 
   useEffect(() => {
     if (runningRef.current) return;
@@ -55,6 +71,17 @@ export function useStoryAdultGate(
     const entry = loadComfyGallery().find(galleryEntry => galleryEntry.promptId === promptId);
     const imageUrl = entry ? galleryEntryPrimaryViewUrl(entry)?.trim() : '';
     if (!entry || entry.status !== 'completed' || !imageUrl) return;
+    // Still being read by the picture check (picture-check.ts): not this gate's take yet.
+    if (isGalleryEntryAwaitingPictureCheck(entry)) {
+      waitingRef.current = true;
+      return;
+    }
+    // Held for the Gallery's own re-check (a legacy 'unchecked' mark): it settles it (2026-12-06).
+    if (isGalleryEntryAwaitingRecheck(entry)) {
+      decidedRef.current.add(promptId);
+      setTick(value => value + 1);
+      return;
+    }
     runningRef.current = true;
     const label = beat.title || 'A scene';
     setAdultGateStatus(`Checking ${label}…`);
@@ -65,9 +92,10 @@ export function useStoryAdultGate(
           await import('@/lib/adult/adult-appearance-gate-client');
         const decision = await checkStillAdultAppearance({ imageUrl, strongTake, shared });
         decidedRef.current.add(promptId);
-        if (decision.verdict === 'pass' || decision.verdict === 'unchecked') {
+        // Only a pass is shown: a still the check couldn't look at is withheld (2026-12-06).
+        if (decision.verdict === 'pass') {
           setGalleryAdultCheck(promptId, {
-            state: decision.verdict === 'pass' ? 'passed' : 'unchecked',
+            state: 'passed',
             reason: decision.reason,
             ...(strongTake ? { strong: true } : {}),
           });

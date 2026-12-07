@@ -57,6 +57,13 @@ export function acquireLlmSlot(): () => void {
   };
 }
 
+/**
+ * How long the writing and planning steps (the writer's steps, shot plans, line delivery and line
+ * suggestions) wait for a free slot before falling back as busy. Before 2026-12-06 they failed at
+ * once whenever two other LLM requests were running, and fell back to the rules.
+ */
+export const LLM_STEP_SLOT_WAIT_MS = 90_000;
+
 /** How often a waiting caller looks for a free slot. */
 const SLOT_POLL_MS = 250;
 

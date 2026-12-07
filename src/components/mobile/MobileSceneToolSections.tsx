@@ -41,7 +41,8 @@ import {
   type DaySlotId,
 } from '@/lib/day/planner';
 import { dayQualityPresetLabel } from '@/lib/day/quality-preset';
-import { sceneSummary } from '@/lib/day/scenes';
+import { sceneSummary, sceneThumbUrl } from '@/lib/day/scenes';
+import { useHeldGalleryPromptIds } from '@/hooks/gallery/useHeldGalleryPromptIds';
 import { DAY_THEME_OPTIONS, dayThemeOf } from '@/lib/day/themes';
 
 const PART_LABELS: Record<(typeof DAY_PARTS)[number], string> = {
@@ -129,6 +130,8 @@ function SummaryRow({
  */
 export default function MobileSceneToolSections({ vm, page, runner }: Props) {
   const views = useSceneToolViews(vm, page);
+  // Takes the adult check holds (a legacy 'unchecked' one too) never show on a tile.
+  const heldTakes = useHeldGalleryPromptIds();
   const actionBarRef = useActionBarHeightRef();
   // Opened as Script (/script → #scene-scripts): the browser's own jump ran before this page
   // rendered, so go to the scripts once it has.
@@ -269,9 +272,7 @@ export default function MobileSceneToolSections({ vm, page, runner }: Props) {
                 id: scene.id,
                 label: scene.name,
                 title: sceneSummary(scene) || scene.name,
-                thumb:
-                  scene.takes.find(take => take.id === scene.keptTakeId)?.imageUrl ??
-                  scene.takes.at(-1)?.imageUrl,
+                thumb: sceneThumbUrl(scene, heldTakes),
                 glyph: '—',
                 caption: scene.keptTakeId
                   ? 'Take kept'

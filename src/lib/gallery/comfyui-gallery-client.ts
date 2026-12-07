@@ -24,8 +24,16 @@ import {
   noteJobCompletionEmail,
   setJobCompletionEmailActiveCounter,
 } from '../server/job-completion-email';
-import { autoTagGalleryEntry } from './auto-vision-tags';
-import { inheritedAdultCheck, isGalleryEntryHidden } from './adult-check';
+import { autoTagLandedEntry, sceneRunGoing } from './auto-vision-tags';
+import {
+  adultEntryMayLeave,
+  adultParentLookup,
+  isGalleryEntryAwaitingPictureCheck,
+  isGalleryEntryHidden,
+  sweepAdultCheck,
+} from './adult-check';
+import { adultCheckSignals } from '../adult/adult-check-needed';
+import { importedEntryAdultMark } from './picture-check';
 import { backfillHistoryGalleryLink } from '../prompt/lineage';
 import { mapWithConcurrency } from '../queue/concurrency';
 import {
@@ -109,6 +117,8 @@ export type RegisterComfyGalleryJobInput = {
   clientId?: string;
   /** Held by the adult-appearance gate from the start (gallery-adult-check.ts). */
   adultCheck?: ComfyGalleryEntry['adultCheck'];
+  /** Made for the Adult generator (a scheduled batch's target): held for the adult check. */
+  adultTarget?: boolean;
 };
 
 export type PollComfyGalleryJobOptions = {
@@ -247,6 +257,53 @@ export async function persistCompletedGalleryMedia(entry: ComfyGalleryEntry): Pr
   updateComfyGalleryEntryById(entry.id, patch);
 }
 
+/** Landed while held only for the picture check: tagged, copied and announced when let go. */
+const landedAwaitingPictureCheck = new Set<string>();
+
+/**
+ * A landed take that may be shown: vision tags (after a going run), durable copies of every
+ * output, and the completion webhook when it may leave the app.
+ */
+function shareLandedGalleryEntry(entry: ComfyGalleryEntry, mayLeave: boolean): void {
+  // Tagged after a going run ends: mid-run, the vision LLM loads beside ComfyUI's models.
+  autoTagLandedEntry(entry, sceneRunGoing());
+  // Best-effort: pull every output in this job (image or video, any engine)
+  // into durable storage — including every frame of a multi-image batch,
+  // not just the first — so the gallery still has it once the source
+  // engine cleans up its own output history. See gallery-media-client.ts.
+  void persistCompletedGalleryMedia(entry);
+  if (mayLeave)
+    void dispatchWebhook({
+      event: 'comfyui.job.completed',
+      promptId: entry.promptId,
+      prompt: entry.prompt,
+      negativePrompt: entry.negativePrompt,
+      model: entry.model,
+      tool: entry.tool,
+      status: entry.status,
+      imageCount: entry.images.length,
+      queueParams: entry.queueParams,
+      completedAt: entry.completedAt ?? Date.now(),
+    });
+}
+
+/**
+ * The picture check let a landed take go (a clean read): what its landing held back now happens —
+ * tags, copies and the webhook for a job this page saw land; copies only for anything else (an
+ * import, an upload, a take from another page load).
+ */
+export function shareGalleryEntryAfterPictureCheck(entry: ComfyGalleryEntry): void {
+  if (entry.status !== 'completed') return;
+  if (landedAwaitingPictureCheck.delete(entry.id)) {
+    shareLandedGalleryEntry(
+      entry,
+      adultEntryMayLeave(entry, adultParentLookup(loadComfyGallery()))
+    );
+    return;
+  }
+  void persistCompletedGalleryMedia(entry);
+}
+
 export function registerComfyGalleryJob(input: RegisterComfyGalleryJobInput): ComfyGalleryEntry {
   const imageUrls = buildGalleryImageUrlsFromQueueParams({
     comfyUrl: input.comfyUrl,
@@ -266,14 +323,16 @@ export function registerComfyGalleryJob(input: RegisterComfyGalleryJobInput): Co
       });
     });
   }
-  // Held by the adult-appearance gate: asked for, or derived from a held / withheld still.
+  // Held by the adult-appearance gate when asked for; with no page gate, what the picture is
+  // decides (adult-check-needed.ts) — the words sent, the Adult generator, an adult parent — and
+  // the Gallery's re-check checks it. What it inherits from the take it was made from
+  // (parentGalleryEntryId) is added by addComfyGalleryEntry (adultCheckForNewEntry): the strictest
+  // of the two is kept.
   const parentId = input.parentGalleryEntryId?.trim();
-  const adultCheck =
-    input.adultCheck ??
-    inheritedAdultCheck(
-      parentId ? loadComfyGallery().find(galleryEntry => galleryEntry.id === parentId) : undefined,
-      input.derivedKind
-    );
+  const parent = parentId
+    ? loadComfyGallery().find(galleryEntry => galleryEntry.id === parentId)
+    : undefined;
+  const adultCheck = input.adultCheck ?? registeredJobAdultCheck(input, parent);
   const entry = addComfyGalleryEntry({
     promptId: input.promptId,
     prompt: input.prompt,
@@ -311,12 +370,42 @@ export function registerComfyGalleryJob(input: RegisterComfyGalleryJobInput): Co
     statusMessage: 'Queued',
     ...(adultCheck ? { adultCheck } : {}),
   });
-  if (isGalleryEntryHidden(entry)) {
-    // Held by the adult-appearance gate: no live frames while it renders either.
+  if (isGalleryEntryHidden(entry) && !isGalleryEntryAwaitingPictureCheck(entry)) {
+    // Held by the adult-appearance gate: no live frames while it renders either. (Held only for
+    // the picture check, its render shows as before: the check reads the finished picture.)
     suppressComfyLivePreview(entry.promptId);
   }
   backfillHistoryGalleryLink(entry);
   return entry;
+}
+
+/**
+ * The pending mark a registered job gets when no page gate asked for one and the picture needs
+ * the adult check (adult-check-needed.ts). Claimed host jobs come from outside: with no words to
+ * read they need it too.
+ */
+export function registeredJobAdultCheck(
+  input: Pick<
+    RegisterComfyGalleryJobInput,
+    'prompt' | 'workflowJson' | 'tool' | 'adultTarget' | 'derivedKind'
+  >,
+  parent?: Pick<ComfyGalleryEntry, 'adultCheck'> | null,
+  now = Date.now()
+): ComfyGalleryEntry['adultCheck'] {
+  // A job made from a picture (a clip, an upscale, an edit) takes its parent's mark instead
+  // (inheritedAdultCheck); a variation is a fresh render.
+  if (input.derivedKind && input.derivedKind !== 'variation') return undefined;
+  return sweepAdultCheck(
+    adultCheckSignals({
+      prompt: input.prompt,
+      graph: input.workflowJson,
+      tool: input.tool,
+      adultTarget: input.adultTarget === true,
+      parent: parent ?? null,
+      external: input.tool === 'comfyui-import',
+    }),
+    now
+  );
 }
 
 /** Pure merge for history → gallery (import + upgrade thin duplicates). */
@@ -390,6 +479,14 @@ export function mergeHistoryImportItems(
         : {}),
       ...(clamped.omitted ? { workflowJsonOmitted: true } : {}),
     };
+    // From ComfyUI's history (a host job, a server-run take before its verdict): an adult prompt
+    // or graph — or no prompt at all — arrives held, and the Gallery's re-check checks it.
+    // With neither, its picture is read before it shows (picture-check.ts).
+    const adultCheck = importedEntryAdultMark(
+      { prompt: item.prompt, workflowJson: item.workflowJson },
+      now()
+    );
+    if (adultCheck) entry.adultCheck = adultCheck;
     imported.push(entry);
     byPromptId.set(item.promptId, entry);
   }
@@ -792,10 +889,13 @@ function applyComfyJobStatus(
   }
   if (entry?.status === 'completed') {
     backfillHistoryGalleryLink(entry);
+    // A take that may not leave the app (adult-check.ts) is counted, never quoted, in an email
+    // or a webhook.
+    const mayLeave = adultEntryMayLeave(entry, adultParentLookup(loadComfyGallery()));
     noteJobCompletionEmail({
       promptId,
       status: 'completed',
-      prompt: entry.prompt,
+      prompt: mayLeave ? entry.prompt : '',
     });
     const shouldParkComfy =
       !isCloudEngine(entry.engineId) &&
@@ -808,28 +908,14 @@ function applyComfyJobStatus(
       void freeComfyUiMemory(entry.engineId === 'diffusers' ? undefined : entry.comfyUrl);
     }
     // A still the adult-appearance gate holds (or withheld) is not tagged, copied to durable
-    // storage or announced; the gate's pass copies it (persistPassedGalleryMedia).
+    // storage or announced; the gate's pass copies it (persistPassedGalleryMedia). One held only
+    // while the picture check reads it gets all three when it is let go (picture-check.ts).
     const held = isGalleryEntryHidden(entry);
-    if (!held) void autoTagGalleryEntry(entry);
-    // Best-effort: pull every output in this job (image or video, any engine)
-    // into durable storage — including every frame of a multi-image batch,
-    // not just the first — so the gallery still has it once the source
-    // engine cleans up its own output history. See gallery-media-client.ts.
-    if (!held) void persistCompletedGalleryMedia(entry);
+    if (held && isGalleryEntryAwaitingPictureCheck(entry)) {
+      landedAwaitingPictureCheck.add(entry.id);
+    }
+    if (!held) shareLandedGalleryEntry(entry, mayLeave);
     noteScheduledBatchJobComplete(entry.tool);
-    if (!held)
-      void dispatchWebhook({
-        event: 'comfyui.job.completed',
-        promptId,
-        prompt: entry.prompt,
-        negativePrompt: entry.negativePrompt,
-        model: entry.model,
-        tool: entry.tool,
-        status: entry.status,
-        imageCount: entry.images.length,
-        queueParams: entry.queueParams,
-        completedAt: entry.completedAt ?? Date.now(),
-      });
 
     // Simple-mode first completed render (success metric beyond queue accept).
     void import('../app/workspace-mode').then(({ isLeanWorkspaceMode, loadWorkspaceMode }) => {

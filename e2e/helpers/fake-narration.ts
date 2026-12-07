@@ -9,7 +9,7 @@ import type { Page } from '@playwright/test';
 
 /** Where the test server's line-read job asks (playwright.config.ts). */
 export const FAKE_NARRATION_URL =
-  process.env.CASTCUT_NARRATION_URL?.trim() || 'http://127.0.0.1:47944';
+  process.env.CASTCUT_NARRATION_URL?.trim() || 'http://127.0.0.1:27944';
 
 /** What a read was asked with, and who asked: the page or the server's job. */
 export type NarrationAsk = { body: Record<string, unknown>; from: 'page' | 'server' };

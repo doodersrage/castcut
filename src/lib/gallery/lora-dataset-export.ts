@@ -1,5 +1,5 @@
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
-import { withoutHiddenGalleryEntries } from './adult-check';
+import { adultEntriesThatMayLeave } from './adult-check';
 import { buildComfyViewPath, type ComfyOutputImage } from '../comfyui/outputs';
 import { buildZipBlob, type ZipFileEntry } from './zip-export';
 import { isAssembledFilmEntry } from '../media/kind';
@@ -44,7 +44,8 @@ export function selectLoraDatasetEntries(
       ? entries.filter(entry => selectedIdSet.has(entry.id))
       : entries.filter(entry => entry.favorite === true || (entry.reviewRating ?? 0) >= minRating);
 
-  return withoutHiddenGalleryEntries(candidates).filter(
+  // Nothing the adult check hasn't passed, nor anything made from it (adult-check.ts).
+  return adultEntriesThatMayLeave(candidates, entries).filter(
     entry =>
       entry.status === 'completed' && entry.images.length > 0 && Boolean(entry.prompt?.trim())
   );

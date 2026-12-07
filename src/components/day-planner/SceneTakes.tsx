@@ -8,7 +8,8 @@ import { Button } from '@/components/ui/Button';
 import type { useScenePage } from '@/hooks/day-planner/useScenePage';
 import type { useDayPlannerToolOrchestration } from '@/hooks/useDayPlannerToolOrchestration';
 import { clipUrlIsVideo } from '@/lib/clip/media-kind';
-import type { SceneTake } from '@/lib/day/scenes';
+import { shownSceneTakes, type SceneTake } from '@/lib/day/scenes';
+import { useHeldGalleryPromptIds } from '@/hooks/gallery/useHeldGalleryPromptIds';
 import { trashedTakesOf } from '@/lib/gallery/trash';
 import {
   SceneTakeCompareDialog,
@@ -93,11 +94,17 @@ export function SceneTakeCard({
  * buttons (the phone); else a wrapping grid.
  */
 export function SceneTakeList({ page, strip = false }: { page: Page; strip?: boolean }) {
-  const { active, still, showTake, keepTake, reviewTake, noteTake, removeTake, restoreTake } = page;
+  const { still, showTake, keepTake, reviewTake, noteTake, removeTake, restoreTake } = page;
   const [madeIndex, setMadeIndex] = useState<number | null>(null);
   const [showRejected, setShowRejected] = useState(false);
   const [comparing, setComparing] = useState(false);
   const trash = useTrash();
+  // A take the adult check holds or withheld (a legacy 'unchecked' one too) is left out until its
+  // re-check passes it — shown only; the scene's stored takes are unchanged.
+  const held = useHeldGalleryPromptIds();
+  const active = page.active
+    ? { ...page.active, takes: shownSceneTakes(page.active.takes, held) }
+    : null;
   if (!active) return null;
   // Takes removed from this scene (M10 T2): Restore puts one back where it stood. Keyed, so it
   // stays open as the first take comes back.

@@ -406,6 +406,190 @@ describe('a Scene run on the server (Phase 3, step 8)', () => {
     }
   });
 
+  for (const [name, adultGate] of [
+    // No check wired into this server: withheld, never kept unchecked (2026-12-06).
+    ['no adult check on the server', undefined],
+    // The check said it could not run (no vision model, the LLM off).
+    [
+      'the check could not run',
+      async () => ({
+        verdict: 'withhold',
+        reason: 'the adult check could not run (no vision model found)',
+        cause: 'unchecked',
+      }),
+    ],
+    // The check itself threw (the route, the LLM): redone once, then withheld.
+    [
+      'the check threw',
+      async () => {
+        throw new Error('LLM request failed (400): Failed to load model');
+      },
+    ],
+  ] as const) {
+    it(`an adult take the check couldn't look at is withheld, never kept: ${name}`, async () => {
+      const original = globalThis.fetch;
+      const { bundle, deps, patches } = await harness(tool => {
+        (tool.scenes[1] as { dayMood: string }).dayMood = 'suggestive';
+      });
+      globalThis.fetch = deps.fetchImpl;
+      try {
+        const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+        const state = serverRunState(bundle as never)!;
+        const run = await runSceneRunOnServer(bundle as never, state, {
+          ...deps,
+          checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+          ...(adultGate ? { adultGate } : {}),
+        } as never);
+        assert.equal(run?.outcomes?.s1, 'landed', 'Everyday is never asked');
+        assert.equal(run?.outcomes?.s2, 'failed');
+        const window = state.sceneTool.scenes!.find(entry => entry.id === 's2')!;
+        assert.deepEqual([window.takes.length, window.keptTakeId], [0, undefined]);
+        const states = patches.flatMap(
+          patch =>
+            (patch as { takes?: { adultCheck?: { state: string } }[] }).takes?.map(
+              take => take.adultCheck?.state
+            ) ?? []
+        )
+          .filter(Boolean);
+        assert.ok(states.length >= 1);
+        assert.ok(states.every(state => state === 'withheld'), JSON.stringify(states));
+        if (name !== 'the check threw') {
+          assert.equal(run?.attempts?.s2, 1, 'withheld at once: a redo could not be checked either');
+          assert.ok(
+            run?.log.some(entry => /the adult check could not run/.test(entry.detail ?? '')),
+            'says why'
+          );
+        }
+      } finally {
+        globalThis.fetch = original;
+      }
+    });
+  }
+
+  it('the picture decides, not the mood setting: an adult beat played as Everyday is checked (2026-12-06)', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps, queued } = await harness(tool => {
+      // An Everyday Scene whose beat is adult: the mood setting says Everyday, the words don't.
+      const window = tool.scenes[1] as { slot: { sceneHints: string } };
+      window.slot.sceneHints = 'posing in black lingerie by the window, sultry and seductive';
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      const asked: string[] = [];
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+        adultGate: async ({ imageUrl }: { imageUrl: string }) => {
+          asked.push(imageUrl);
+          return { verdict: 'pass', reason: 'clearly adult (95%)' };
+        },
+      } as never);
+      const stills = queued.filter(prompt => !/outfit try-on/i.test(prompt));
+      assert.ok(stills.some(prompt => /lingerie|sultry|seductive/i.test(prompt)), 'the adult beat was sent');
+      assert.equal(asked.length, 1, 'only the adult take was checked; the Everyday kitchen was not');
+      assert.equal(run?.outcomes?.s2, 'landed');
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  for (const [name, pictureCheck, gated] of [
+    ['flags an Everyday take', async () => ({ flag: 'adult' as const, score: 0.6 }), true],
+    ['could not run', async () => ({ flag: 'unknown' as const, why: 'fetch failed' }), true],
+    [
+      'threw',
+      async () => {
+        throw new Error('decode failed');
+      },
+      true,
+    ],
+    ['read it clean', async () => ({ flag: 'clean' as const, score: 0.01 }), false],
+  ] as const) {
+    it(`the picture check (2026-12-07): when it ${name}, ${gated ? 'the take gets the full gate whatever its prompt said' : 'nothing changes'}`, async () => {
+      const original = globalThis.fetch;
+      const { bundle, deps, patches } = await harness(tool => {
+        Object.assign(tool.run, { items: [{ sceneId: 's1', include: true }] });
+      });
+      globalThis.fetch = deps.fetchImpl;
+      try {
+        const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+        const state = serverRunState(bundle as never)!;
+        const read: string[] = [];
+        const gatedUrls: string[] = [];
+        const run = await runSceneRunOnServer(bundle as never, state, {
+          ...deps,
+          checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+          pictureCheck: async ({ imageUrl }: { imageUrl: string }) => {
+            read.push(imageUrl);
+            return pictureCheck();
+          },
+          adultGate: async ({ imageUrl }: { imageUrl: string }) => {
+            gatedUrls.push(imageUrl);
+            return { verdict: 'pass', reason: 'clearly adult (95%)' };
+          },
+        } as never);
+        assert.equal(run?.outcomes?.s1, 'landed');
+        assert.equal(read.length, 1, 'the Everyday take was read');
+        assert.equal(gatedUrls.length, gated ? 1 : 0);
+        const marks = patches.flatMap(
+          patch =>
+            (patch as { takes?: { adultCheck?: { state: string; picture?: { flag: string } } }[] })
+              .takes ?? []
+        );
+        if (gated) {
+          const mark = marks.find(take => take.adultCheck)?.adultCheck;
+          assert.equal(mark?.state, 'passed');
+          assert.ok(mark?.picture, 'why the gate was asked stays on the mark');
+        } else {
+          assert.ok(marks.every(take => !take.adultCheck), 'no mark for a clean read');
+        }
+      } finally {
+        globalThis.fetch = original;
+      }
+    });
+  }
+
+  it('the picture check is not run on a take its words already send to the gate', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps } = await harness(tool => {
+      for (const entry of tool.scenes) (entry as { dayMood: string }).dayMood = 'suggestive';
+      tool.dayMood = 'suggestive';
+      Object.assign(tool.run, { items: [{ sceneId: 's1', include: true }] });
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      let read = 0;
+      await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => ({ face: 0.8 }),
+        pictureCheck: async () => {
+          read += 1;
+          return { flag: 'clean' };
+        },
+        adultGate: async () => ({ verdict: 'pass', reason: 'clearly adult (95%)' }),
+      } as never);
+      assert.equal(read, 0);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('serverTakeNeedsAdultCheck: mood as played, the words sent, a place-only shot only by its words', async () => {
+    const { serverTakeNeedsAdultCheck } = await import('./run-loop-server');
+    assert.equal(serverTakeNeedsAdultCheck({ mood: 'everyday', prompt: 'stirring risotto' }), false);
+    assert.equal(serverTakeNeedsAdultCheck({ mood: 'everyday', prompt: 'she is naked on the bed' }), true);
+    assert.equal(serverTakeNeedsAdultCheck({ mood: 'suggestive', prompt: 'dancing in the kitchen' }), true);
+    assert.equal(serverTakeNeedsAdultCheck({ mood: 'intimate', prompt: 'a bedroom', placeOnly: true }), false);
+    assert.equal(
+      serverTakeNeedsAdultCheck({ mood: 'everyday', prompt: 'a nude figure on the sheets', placeOnly: true }),
+      true
+    );
+  });
+
   it('a Preview queues the next draft while one renders; each lands on its own Scene; a restart waits for both', async () => {
     const original = globalThis.fetch;
     const { bundle, deps, queued, saved } = await harness(tool => {
@@ -938,9 +1122,165 @@ describe('marks repair and Face finish on a server run', () => {
       globalThis.fetch = original;
     }
   });
+
+  it('Auto-review lost (the LLM busy): the take is unchecked for it, kept, flagged to check, counted — never redone', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps, queued } = await harness(tool => {
+      (tool as { autoReviewStills?: boolean }).autoReviewStills = true;
+      tool.run.items = [{ sceneId: 's1', include: true }];
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => ({ outfitChecked: true, face: 0.9 }),
+        reviewTake: async () => {
+          const busy = new Error('The LLM is busy handling other requests.');
+          busy.name = 'LlmBusyError';
+          throw busy;
+        },
+      } as never);
+      assert.equal(run?.state, 'done');
+      const stills = queued.filter(prompt => !/outfit try-on/i.test(prompt));
+      assert.equal(stills.length, 1, 'unchecked is not a miss: no redo');
+      const kitchen = state.sceneTool.scenes!.find(entry => entry.id === 's1')!;
+      assert.equal(kitchen.keptTakeId, kitchen.takes[0]!.id, 'kept');
+      assert.deepEqual(
+        state.checks['job-1']?.unchecked?.map(entry => [entry.check, entry.reason]),
+        [['review', 'busy']]
+      );
+      assert.equal(state.checks['job-1']?.face, 0.9, 'what did run is kept beside it');
+      // Kept for the re-check after the run (run-recheck.ts): what Auto-review reads, as text.
+      const recheck = state.recheck?.['job-1'];
+      assert.equal(recheck?.sceneId, 's1');
+      assert.deepEqual(recheck?.kinds, ['review']);
+      assert.equal(recheck?.report?.toolSettings.autoReviewStills, true);
+      assert.equal(typeof recheck?.report?.wardrobeLabel, 'string');
+      assert.ok(recheck?.report?.slot, 'its slot');
+      assert.doesNotThrow(() => JSON.stringify(state.recheck), 'storable');
+      assert.match(
+        run?.flagged?.s1 ?? '',
+        /Auto-review not checked \(the LLM was busy with other requests\)/
+      );
+      assert.equal(run?.checkTally?.of, 1);
+      assert.equal(run?.checkTally?.fellBack, 1);
+      assert.deepEqual(run?.checkTally?.reasons, { busy: 1 });
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('the LLM off by choice: the take is kept, not flagged to check; the run counts it once', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps } = await harness(tool => {
+      tool.run.items = [{ sceneId: 's1', include: true }];
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => ({
+          outfitChecked: true,
+          face: 0.9,
+          unchecked: [{ check: 'room', reason: 'off', at: 1 }],
+        }),
+      } as never);
+      assert.equal(run?.state, 'done');
+      assert.equal(run?.flagged?.s1, undefined, 'not sent to "To check"');
+      assert.equal(run?.checksOff, 1);
+      assert.equal(run?.checkTally?.fellBack, 0);
+      assert.deepEqual(
+        state.checks['job-1']?.unchecked?.map(entry => [entry.check, entry.reason]),
+        [['room', 'off']],
+        'still said on the take'
+      );
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('the server’s merges keep a take’s unchecked list; a check of that kind that ran clears it', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps } = await harness(tool => {
+      (tool as { autoReviewStills?: boolean }).autoReviewStills = true;
+      tool.run.items = [{ sceneId: 's1', include: true }];
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        // The room couldn't be asked; the marks repair couldn't read her.
+        repairMarks: async () => ({ unchecked: 'novision', note: 'her marks couldn’t be checked' }),
+        checkTake: async () => ({
+          outfitChecked: true,
+          face: 0.9,
+          unchecked: [{ check: 'room', reason: 'off', at: 1 }],
+        }),
+        // Auto-review ran: its realism couldn't, its findings join the take's checks.
+        reviewTake: async () =>
+          ({
+            review: { decision: { action: 'keep', reasons: [], warnings: [] } },
+            redo: null,
+            checks: {
+              outfitMiss: '',
+              unchecked: [{ check: 'realism', reason: 'timeout', at: 2 }],
+            },
+          }) as never,
+      } as never);
+      assert.equal(run?.state, 'done');
+      assert.deepEqual(
+        state.checks['job-1']?.unchecked?.map(entry => entry.check).sort(),
+        ['marks', 'realism', 'room']
+      );
+      const flagged = run?.flagged?.s1 ?? '';
+      // The room's LLM off by choice: on the take, said once for the run, not listed to check.
+      assert.doesNotMatch(flagged, /the room not checked/);
+      assert.match(flagged, /her marks not checked \(no vision model is set up\)/);
+      assert.match(flagged, /how real it looks not checked \(the LLM timed out\)/);
+      assert.deepEqual(run?.checkTally?.reasons, { novision: 1, timeout: 1 });
+      assert.equal(run?.checkTally?.fellBack, 1, 'one take, kept unchecked');
+      assert.equal(run?.checksOff, 1);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
 });
 
 describe('Animate on a server run', () => {
+  it('line delivery is asked once, before the first take; lines left without one are said in What it did', async () => {
+    const { bundle, deps, queued, saved } = await harness(tool => {
+      tool.run.items = [{ sceneId: 's1', include: true }];
+    });
+    const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+    const state = serverRunState(bundle as never)!;
+    const calls: number[] = [];
+    const run = await runSceneRunOnServer(bundle as never, state, {
+      ...deps,
+      checkTake: async () => ({ face: 0.9 }),
+      prepareDeliveries: async () => {
+        calls.push(queued.length);
+        return { byLine: { 'dinner is ready.': 'warm' }, asked: 3, missed: 2, reason: 'gpu' };
+      },
+    } as never);
+    assert.equal(run?.state, 'done');
+    assert.deepEqual(calls, [0], 'once, before anything was queued');
+    assert.ok(
+      run?.planNotes?.some(note => /^Line delivery: 2 of 3 lines got none before the run/.test(note))
+    );
+    assert.deepEqual((saved() as { deliveries?: { byLine: object } }).deliveries?.byLine, {
+      'dinner is ready.': 'warm',
+    });
+    // Picked up again (a restart): not asked twice.
+    const again = serverRunState(bundle as never, saved())!;
+    assert.equal(again.deliveries?.asked, 3);
+  });
+
   it('an episode run animates its kept take: the clip filed on it, heard, redone once when it says the wrong thing', async () => {
     const original = globalThis.fetch;
     const { bundle, deps, patches } = await harness(tool => {
@@ -995,6 +1335,47 @@ describe('Animate on a server run', () => {
         )
       );
       assert.ok(sent, 'the page hears of it');
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('its clip’s drift couldn’t be checked: unchecked on the clip, flagged, the take counted unchecked once', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps } = await harness(tool => {
+      tool.run.items = [{ sceneId: 's1', include: true }];
+      tool.run.auto = { keep: true, redo: 0, animate: true };
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => ({ outfitChecked: true, face: 0.9 }),
+        jobStatus: async (promptId: string) => ({
+          promptId,
+          status: 'completed' as const,
+          comfyUrl: COMFY,
+          images: promptId.startsWith('clip-')
+            ? [{ filename: `${promptId}.mp4`, subfolder: '', type: 'output' }]
+            : [{ filename: `${promptId}.png`, subfolder: '', type: 'output' }],
+        }),
+        animate: async () => ({ promptId: 'clip-1', endPoseNote: '' }),
+        hearClip: async () => ({ wrong: false }),
+        clipDrift: async () => ({ unchecked: 'busy' }),
+      } as never);
+      assert.equal(run?.state, 'done');
+      assert.deepEqual(
+        state.checks['clip-1']?.unchecked?.map(entry => [entry.check, entry.reason]),
+        [['drift', 'busy']]
+      );
+      assert.match(run?.flagged?.s1 ?? '', /its clip’s drift not checked \(the LLM was busy/);
+      assert.deepEqual(
+        [run?.checkTally?.of, run?.checkTally?.fellBack, run?.checkTally?.reasons],
+        [1, 1, { busy: 1 }],
+        'the kept take counted once, turned unchecked'
+      );
     } finally {
       globalThis.fetch = original;
     }
@@ -1215,6 +1596,195 @@ describe("a scene's screen direction on a server run (screen-sides.ts)", () => {
       const s2 = state.sceneTool.scenes!.find(entry => entry.id === 's2')!;
       assert.equal(s2.slot.poseLookSide, 'left');
       assert.ok(run?.log.some(entry => /the scene's sides — her on the right/.test(entry.detail ?? '')));
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+});
+
+describe('a take ComfyUI ran out of memory on (the LLM unloaded, tried once more)', () => {
+  const OOM =
+    'KSamplerAdvanced #12: Allocation on device 0 would exceed allowed memory. (out of memory)';
+  const landedOr = (fail: (promptId: string) => string | null) => async (promptId: string) => {
+    const message = fail(promptId);
+    return message
+      ? { promptId, status: 'error' as const, statusMessage: message, comfyUrl: COMFY }
+      : {
+          promptId,
+          status: 'completed' as const,
+          comfyUrl: COMFY,
+          images: promptId.startsWith('clip-')
+            ? [{ filename: `${promptId}.mp4`, subfolder: '', type: 'output' }]
+            : [{ filename: `${promptId}.png`, subfolder: '', type: 'output' }],
+        };
+  };
+
+  it('a still: the LLM unloaded, a new take of the Scene queued, it lands — counted recovered', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps, queued, patches } = await harness(tool => {
+      tool.run.items = [{ sceneId: 's1', include: true }];
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const { outOfMemoryLine } = await import('./run-oom');
+      const state = serverRunState(bundle as never)!;
+      let freed = 0;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+        jobStatus: landedOr(promptId => (promptId === 'job-1' ? OOM : null)),
+        freeLlmForOom: async () => {
+          freed += 1;
+        },
+      } as never);
+      assert.equal(run?.state, 'done');
+      assert.equal(freed, 1, 'the LLM unloaded once');
+      assert.equal(queued.length, 2, 'the take, and its one retry');
+      assert.deepEqual(run?.outcomes, { s1: 'landed' });
+      assert.deepEqual(run?.outOfMemory, { takes: 1, recovered: 1 });
+      assert.equal(
+        outOfMemoryLine(run?.outOfMemory),
+        'Out of memory: 1 take — the LLM was unloaded and it was retried once (1 recovered).'
+      );
+      assert.ok(
+        run?.log.some(
+          entry => entry.event === 'redo' && /ran out of memory — the LLM was unloaded/.test(entry.detail ?? '')
+        )
+      );
+      const takes = patches.flatMap(
+        patch => (patch as { takes?: Array<{ promptId: string; status: string }> }).takes ?? []
+      );
+      assert.ok(takes.some(take => take.promptId === 'job-1' && take.status === 'error'));
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('only once per take: its retry out of memory too stops the run as a failed take', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps, queued } = await harness(tool => {
+      tool.run.items = [{ sceneId: 's1', include: true }];
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      let freed = 0;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+        jobStatus: landedOr(() => OOM),
+        freeLlmForOom: async () => {
+          freed += 1;
+        },
+      } as never);
+      assert.equal(run?.state, 'paused');
+      assert.equal(freed, 1);
+      assert.equal(queued.length, 2, 'retried once, not again');
+      assert.deepEqual(run?.outOfMemory, { takes: 1, recovered: 0 });
+      assert.match(run?.stopReason ?? '', /take failed/);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('its retry out of memory again with a model loaded by hand: named on the take and in What it did', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps } = await harness(tool => {
+      tool.run.items = [{ sceneId: 's1', include: true }];
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const { outOfMemoryLine } = await import('./run-oom');
+      const state = serverRunState(bundle as never)!;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+        jobStatus: landedOr(() => OOM),
+        // The run's model unloaded; one loaded by hand left alone and still taking room.
+        freeLlmForOom: async () => ({ freed: ['run-model'], alsoLoaded: ['my-chat-model'] }),
+      } as never);
+      assert.equal(run?.state, 'paused');
+      assert.deepEqual(run?.outOfMemory, { takes: 1, recovered: 0, alsoLoaded: ['my-chat-model'] });
+      assert.match(
+        run?.stopReason ?? '',
+        /out of memory; my-chat-model is also loaded and is taking room/
+      );
+      assert.match(
+        outOfMemoryLine(run?.outOfMemory),
+        /Still out of memory; my-chat-model is also loaded and is taking room\.$/
+      );
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('another error, or no way to unload the LLM: not retried, not counted (as before)', async () => {
+    const original = globalThis.fetch;
+    globalThis.fetch = (await harness()).deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      for (const [message, withFree] of [
+        ['VAEDecode #8: CUDA error: an illegal memory access was encountered', true],
+        [OOM, false],
+      ] as const) {
+        const { bundle, deps, queued } = await harness(tool => {
+          tool.run.items = [{ sceneId: 's1', include: true }];
+        });
+        let freed = 0;
+        const run = await runSceneRunOnServer(bundle as never, serverRunState(bundle as never)!, {
+          ...deps,
+          checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+          jobStatus: landedOr(() => message),
+          ...(withFree ? { freeLlmForOom: async () => void (freed += 1) } : {}),
+        } as never);
+        assert.equal(run?.state, 'paused', message);
+        assert.equal(freed, 0);
+        assert.equal(queued.length, 1);
+        assert.equal(run?.outOfMemory, undefined);
+      }
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('a clip: queued again once after the LLM is unloaded, filed on the kept take', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps } = await harness(tool => {
+      tool.run.items = [{ sceneId: 's1', include: true }];
+      tool.run.auto = { keep: true, redo: 0, animate: true };
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      let clips = 0;
+      let freed = 0;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => ({ outfitChecked: true, face: 0.9 }),
+        jobStatus: landedOr(promptId =>
+          promptId === 'clip-1' ? 'LTXVSampler #40: CUDA out of memory. Tried to allocate 2.00 GiB' : null
+        ),
+        animate: async () => {
+          clips += 1;
+          return { promptId: `clip-${clips}`, endPoseNote: '' };
+        },
+        hearClip: async () => ({ wrong: false }),
+        clipDrift: async () => ({ drifted: false, reasons: [] }),
+        freeLlmForOom: async () => {
+          freed += 1;
+        },
+      } as never);
+      assert.equal(run?.state, 'done');
+      assert.equal(clips, 2);
+      assert.equal(freed, 1);
+      assert.deepEqual(run?.outOfMemory, { takes: 1, recovered: 1 });
+      const kitchen = state.sceneTool.scenes!.find(entry => entry.id === 's1')!;
+      const kept = kitchen.takes.find(take => take.id === kitchen.keptTakeId)!;
+      assert.equal(kept.clipPromptId, 'clip-2');
     } finally {
       globalThis.fetch = original;
     }

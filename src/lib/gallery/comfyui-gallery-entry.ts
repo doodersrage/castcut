@@ -1,6 +1,24 @@
 import type { ComfyOutputImage } from '../comfyui/outputs';
 import type { WorkflowParamValues } from '../comfyui/config';
 import type { ComfyGalleryJobStatus } from './comfyui-gallery-types';
+import type { LlmFallbackReason } from '../llm/fallback-tally';
+
+/**
+ * A take check that can be left unchecked (the LLM busy, off, no vision model): the same room,
+ * a clip's drift, realism, her marks, the pose and gesture, Auto-review, a longer clip's
+ * keyframes, the shoes (play-checks.ts says them).
+ */
+export type TakeCheckKind =
+  'room' | 'drift' | 'realism' | 'marks' | 'pose' | 'review' | 'keyframe' | 'shoes';
+
+/** A check that couldn't run on the take, and why — never read as a check it passed. */
+export type TakeUncheckedCheck = {
+  check: TakeCheckKind;
+  reason: LlmFallbackReason;
+  /** Said instead of the reason's words when the LLM wasn't why ("the clip could not be read"). */
+  detail?: string;
+  at: number;
+};
 
 export type GalleryPlayChecks = {
   pose?: number;
@@ -84,6 +102,23 @@ export type GalleryPlayChecks = {
    * words). Not a miss — a run lists it to check (2026-11-11: six shots were skipped so, silently).
    */
   poseUnjudged?: string;
+  /**
+   * The drift check on a clip (clip/drift.ts) ran: what it saw drift ('' when it held its shot).
+   * Advisory — said, never redone for here (the run animates again on its own).
+   */
+  clipDrift?: string;
+  /**
+   * The checks that couldn't run on it, one per kind, with why (play-checks.ts): a take with any
+   * is not "passed" — keep-best ranks it below a checked twin and a run lists it to check. A
+   * later check of that kind that runs clears it. Absent on takes saved before (2026-12-06).
+   */
+  unchecked?: TakeUncheckedCheck[];
+  /**
+   * Sent with checks, never kept: the kinds of check that ran when the fields they leave don't
+   * show it (a re-check after the run whose review found nothing to record) — each clears its
+   * "couldn't check" (play-checks.ts takeCheckKindsRan).
+   */
+  ran?: TakeCheckKind[];
   at: number;
 };
 
@@ -216,6 +251,16 @@ export type ComfyGalleryEntry = {
    * (gallery-adult-check.ts).
    */
   adultCheck?: import('./adult-check').GalleryAdultCheck;
+  /**
+   * Only on a sync stub of a held entry (galleryEntriesForSync): fingerprints of its files, so the
+   * server can refuse to send them out without keeping their names.
+   */
+  adultMediaKeys?: string[];
+  /**
+   * Made for the Adult generator (a scheduled batch targeting it, queued on the server): the
+   * browser marks it for the adult check when it arrives (adult-check-needed.ts).
+   */
+  adultTarget?: boolean;
   /** Cached aesthetic score (0–100) from heuristic or vision. */
   aestheticScore?: number;
   /** How aestheticScore was produced. */

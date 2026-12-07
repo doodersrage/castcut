@@ -29,6 +29,7 @@ const RAW_WRITERS: Record<string, readonly string[]> = {
   'src/lib/day/run-lock.ts': ['castcut-run-lock-v1'],
   'src/lib/day/run-notice-client.ts': ['castcut-run-end-said:'],
   'src/lib/day/run-patches-client.ts': ['castcut-server-run-seq:'],
+  'src/lib/gallery/auto-vision-tags.ts': ['castcut-autotag-after-run-v1'],
   'src/lib/gallery/manage-mode.ts': ['comfy-gallery-manage-v1'],
   'src/lib/gallery/session-state.ts': ['comfy-gallery-session-v1'],
   'src/lib/pose/library.ts': ['castcut.poseLibrary.v1'],

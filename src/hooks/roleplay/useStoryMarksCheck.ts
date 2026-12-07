@@ -28,6 +28,7 @@ import {
   type RoleplayStoryBeat,
 } from '@/lib/story/roleplay';
 import { comfyViewUrlForStill } from '@/lib/comfyui/still-comfy-url';
+import { uncheckedFromMessage } from '@/lib/gallery/play-checks';
 
 /** The first solo scene whose shown still has had its pose check but not its marks check. */
 export function nextStoryMarksCheck(
@@ -96,21 +97,30 @@ export function useStoryMarksCheck(options: UseRoleplayBeatQueueOptions): {
       try {
         const checkUrl = comfyViewUrlForStill(beat, loadComfyGallery()) ?? shownUrl;
         const comfyUrl = loadComfyUiSettings().apiUrl?.trim() || undefined;
-        const judge = async (url: string): Promise<MarksCheckIssue[] | null> => {
+        const judge = async (url: string, landed = false): Promise<MarksCheckIssue[] | null> => {
           const result = await checkStillMarks({ imageUrl: url, shared, comfyUrl });
           if ('unavailable' in result) {
             setStatus(`Marks check skipped on ${title} — ${result.unavailable}`);
+            // Couldn't read her on the still as it landed: unchecked on its take, with why —
+            // never "her marks look right" (2026-12-06).
+            if (landed) {
+              recordGalleryPlayChecks(beat.promptId, {
+                unchecked: [uncheckedFromMessage('marks', result.unavailable)],
+              });
+            }
             return null;
           }
           return marksCheckVerdict(result.reading, expected, marks).issues;
         };
         setStatus(`Checking the marks on ${title}…`);
-        let issues = await judge(checkUrl);
+        let issues = await judge(checkUrl, true);
         if (!issues) {
           skipRef.current.add(shownUrl);
           return;
         }
         if (issues.length === 0) {
+          // Ran and passed: on the take too (clears an earlier "couldn't check" of its marks).
+          recordGalleryPlayChecks(beat.promptId, { marksMissing: '' });
           record({ marksCheck: { imageUrl: shownUrl, note: '' } });
           setStatus(null);
           return;

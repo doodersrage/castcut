@@ -72,7 +72,7 @@ export function serverDressPlateDeps(input: {
     io,
     // The shoe check on the server: the same vision check, the still read with the run's steps.
     visionShared: input.settings.shared,
-    checkFootwear: options => checkStillFootwearOnServer(options, io),
+    checkFootwear: (options, hook) => checkStillFootwearOnServer(options, io, hook),
     store: input.store,
     comfyUrl: input.comfyUrl,
     installed: installed ? modelId => installed.has(modelId) : null,

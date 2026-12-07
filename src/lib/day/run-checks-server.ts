@@ -22,6 +22,8 @@ import { comfyInputViewUrl } from '@/lib/face/match-client';
 import { measureLeadFaceInComfy } from '@/lib/face/finish-server';
 import { measureFaceMatchInComfy } from '@/lib/face/match-server';
 import type { GalleryPlayChecks } from '@/lib/gallery/comfyui-gallery-entry';
+import { checkNotRun, uncheckedEntry, type CheckNotRun } from '@/lib/gallery/play-checks';
+import { llmFailureReason, type LlmFallbackReason } from '@/lib/llm/fallback-tally';
 import { parseLlmRequestOptions, sharedLlmRequestBody } from '@/lib/llm/request-options';
 import type { PictureIo } from '@/lib/media/picture-io';
 import { reviewOutfitLabel } from '@/lib/play/slot-quality';
@@ -66,6 +68,14 @@ export function serverChecksPlan(report: ServerTakeReport, autoReview: boolean) 
   return { solo, outfit, wearer, mood };
 }
 
+/** A check that couldn't run, on the take's checks (one per kind). */
+function unchecked(checks: GalleryPlayChecks, entry: ReturnType<typeof uncheckedEntry>) {
+  checks.unchecked = [
+    ...(checks.unchecked ?? []).filter(item => item.check !== entry.check),
+    entry,
+  ];
+}
+
 async function dataUrlOf(io: Pick<PictureIo, 'loadBlob'>, url: string): Promise<string> {
   const blob = await io.loadBlob([url]);
   const bytes = Buffer.from(await blob.arrayBuffer());
@@ -103,8 +113,13 @@ export async function checkServerTake(input: {
       referenceUrl: reference,
       imageUrl: input.imageUrl,
       llm: parseLlmRequestOptions(sharedLlmRequestBody(shared)),
-    }).catch(() => null);
-    if (verdict) checks.roomMiss = verdict.same ? '' : verdict.note || 'another room';
+    }).catch((error: unknown): CheckNotRun => ({ unchecked: llmFailureReason(error) }));
+    // Couldn't look: unchecked, with why — never read as the same room.
+    if (checkNotRun(verdict)) {
+      unchecked(checks, uncheckedEntry('room', verdict.unchecked, verdict.detail));
+    } else if (verdict) {
+      checks.roomMiss = verdict.same ? '' : verdict.note || 'another room';
+    }
   };
   const autoReview = report.toolSettings.autoReviewStills === true;
   const { solo, outfit, wearer, mood } = serverChecksPlan(report, autoReview);
@@ -193,8 +208,11 @@ export async function checkServerTake(input: {
     const reading = await (input.readMarks ?? readMarksInStill)({
       imageDataUrl: await still(),
       llm,
-    }).catch(() => null);
-    if (reading) {
+    }).catch((error: unknown): CheckNotRun => ({ unchecked: llmFailureReason(error) }));
+    if (checkNotRun(reading)) {
+      // Couldn't read her: unchecked, with why — never "her marks look right".
+      unchecked(checks, uncheckedEntry('marks', reading.unchecked, reading.detail));
+    } else {
       const issues = marksCheckVerdict(reading, expected, marks).issues;
       if (issues.length) checks.marksMissing = marksCheckNote(issues);
     }
@@ -214,20 +232,54 @@ function expectedMarks(report: ServerTakeReport) {
   return report.toolSettings.checkMarks === false ? { marks, expected: [] } : { marks, expected };
 }
 
-export type MarksRepairOutcome = {
-  /** The repaired still, when a pass was kept. */
-  imageUrl?: string;
-  /** What is still wrong ('' when right). */
-  marksMissing: string;
-  /** For the run's log. */
-  note: string;
-} | null;
+/**
+ * Her marks read on a kept take, nothing repaired (the re-check after the run,
+ * run-recheck-server.ts — the take is kept; no edit is queued on it now): what is missing ('' when
+ * right), why it couldn't read her, or null when there is nothing to check.
+ */
+export async function readServerMarks(input: {
+  imageUrl: string;
+  report: ServerTakeReport;
+  shared: SharedToolSettings;
+  io: Pick<PictureIo, 'loadBlob'>;
+  readMarks?: typeof readMarksInStill;
+}): Promise<{ marksMissing: string } | CheckNotRun | null> {
+  const { marks, expected } = expectedMarks(input.report);
+  if (!expected.length) return null;
+  const reading = await (input.readMarks ?? readMarksInStill)({
+    imageDataUrl: await dataUrlOf(input.io, input.imageUrl),
+    llm: parseLlmRequestOptions(sharedLlmRequestBody(input.shared)),
+  }).catch((error: unknown): CheckNotRun => ({ unchecked: llmFailureReason(error) }));
+  if (checkNotRun(reading)) return reading;
+  const issues = marksCheckVerdict(reading, expected, marks).issues;
+  return { marksMissing: issues.length ? marksCheckNote(issues) : '' };
+}
+
+export type MarksRepairOutcome =
+  | {
+      /** The repaired still, when a pass was kept. */
+      imageUrl?: string;
+      /** What is still wrong ('' when right). */
+      marksMissing: string;
+      /** For the run's log. */
+      note: string;
+    }
+  /** Her marks couldn't be read (the LLM busy, off, no vision model): unchecked, with why. */
+  | {
+      unchecked: LlmFallbackReason;
+      detail?: string;
+      note: string;
+      imageUrl?: undefined;
+      marksMissing?: undefined;
+    }
+  | null;
 
 /**
  * Her marks on a landed take (glasses, the tattoos that should show), as the page's after-checks
  * do them (useDayStillAfterChecks): read; on a miss, up to two edit passes on the take's own
  * queue, each kept only when it is no worse; then what is still wrong. Null: nothing to check
- * (no marks that show, the check off, two in frame, no vision answer).
+ * (no marks that show, the check off, two in frame). `unchecked`: the vision model gave no
+ * reading of the take (why).
  */
 export async function repairServerMarks(input: {
   imageUrl: string;
@@ -247,15 +299,20 @@ export async function repairServerMarks(input: {
   const { marks, expected } = expectedMarks(report);
   if (!expected.length) return null;
   const llm = parseLlmRequestOptions(sharedLlmRequestBody(shared));
+  let failed: LlmFallbackReason = 'other';
   const judge = async (url: string) => {
     const reading = await (input.readMarks ?? readMarksInStill)({
       imageDataUrl: await dataUrlOf(input.io, url),
       llm,
-    }).catch(() => null);
+    }).catch((error: unknown) => {
+      failed = llmFailureReason(error);
+      return null;
+    });
     return reading ? marksCheckVerdict(reading, expected, marks).issues : null;
   };
   let issues = await judge(input.imageUrl);
-  if (!issues) return null;
+  // Couldn't read her on the take as it landed: unchecked — never "her marks look right".
+  if (!issues) return { unchecked: failed, note: 'her marks couldn’t be checked' };
   if (!issues.length) return { marksMissing: '', note: 'her marks look right' };
   const edit = report.edit;
   let current = input.imageUrl;

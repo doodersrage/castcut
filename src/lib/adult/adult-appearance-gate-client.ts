@@ -14,6 +14,7 @@ import {
 } from '../vision/scan-still';
 import { judgeStillBackdrop } from '../checks/still-backdrop';
 import { measureStillBackdrop } from '../checks/still-backdrop-client';
+import { isDurableGalleryMediaUrl } from '../gallery/media-client';
 
 type VisionShared = Pick<
   SharedToolSettings,
@@ -28,8 +29,8 @@ type VisionShared = Pick<
 
 /**
  * Ask `/api/adult-check` about one landed adult still and decide (adult-appearance-gate.ts).
- * The LLM switched off counts as no vision model (allowed unchecked). Any other failure — the
- * still could not be read, the route failed — is uncertain, and uncertain is withheld.
+ * A still it can't check — the LLM switched off, no vision model — is withheld at once. Any other
+ * failure — the still could not be read, the route failed — is uncertain, and uncertain is withheld.
  */
 export async function checkStillAdultAppearance(input: {
   imageUrl: string;
@@ -47,17 +48,31 @@ export async function checkStillAdultAppearance(input: {
   anatomy?: AnatomyAsk | null;
   /** This take is already the anatomy redo. */
   anatomyTake?: boolean;
+  /** Not a Short / Story still (the Gallery's re-check): no "no scene" test, only the question. */
+  skipBackdrop?: boolean;
+  /**
+   * A clip (the picture check flagged it — nudity-classifier.ts): the server asks the question
+   * about its frames — `frames` (seconds; its highest-scoring ones), or ones it picks.
+   */
+  clip?: { frames?: readonly number[] };
   shared?: VisionShared;
 }): Promise<AdultGateDecision & { reply: AdultGateReply | null }> {
+  const byReference =
+    input.imageUrl.startsWith('/api/comfyui/view?') ||
+    input.imageUrl.startsWith('/api/gallery/media/');
   // No scene (the plate handed back, a white void): pixels first, no vision call needed.
-  const noScene = decideBackdropGate(
-    judgeStillBackdrop(await measureStillBackdrop(input.imageUrl), { place: input.place }),
-    input.backdropTake === true
-  );
+  const noScene =
+    input.skipBackdrop || input.clip
+      ? null
+      : decideBackdropGate(
+          judgeStillBackdrop(await measureStillBackdrop(input.imageUrl), { place: input.place }),
+          input.backdropTake === true
+        );
   if (noScene) return { ...noScene, reply: null };
-  const decide = (visionAvailable: boolean, reply: AdultGateReply | null) =>
+  const decide = (visionAvailable: boolean, reply: AdultGateReply | null, why?: string) =>
     decideAdultGate({
       visionAvailable,
+      ...(why ? { unavailableWhy: why } : {}),
       reply,
       strongTake: input.strongTake,
       clothed: input.clothed === true,
@@ -66,24 +81,36 @@ export async function checkStillAdultAppearance(input: {
       anatomyTake: input.anatomyTake === true,
     });
   if (input.shared?.sessionLlmEnabled === false) {
-    return { ...decide(false, null), reply: null };
+    return { ...decide(false, null, 'the LLM is off'), reply: null };
   }
   let available = true;
+  let why: string | undefined;
   let reply: AdultGateReply | null = null;
   try {
-    const still = await resolveStillFileForVisionScan({
-      file: null,
-      urls: [input.imageUrl],
-      fallbackName: 'adult-check-still.png',
-    });
-    const { image, mimeType } = await prepareVisionScanImagePayload(still);
+    // A kept copy of a held picture is not served (/api/gallery/media/[id]): the server reads
+    // it itself for the question.
+    const durable = isDurableGalleryMediaUrl(input.imageUrl);
+    const payload =
+      input.clip && byReference
+        ? {
+            pictureUrl: input.imageUrl,
+            ...(input.clip.frames?.length ? { frames: [...input.clip.frames] } : {}),
+          }
+        : durable
+          ? { durableUrl: input.imageUrl }
+          : await prepareVisionScanImagePayload(
+              await resolveStillFileForVisionScan({
+                file: null,
+                urls: [input.imageUrl],
+                fallbackName: 'adult-check-still.png',
+              })
+            );
     const response = await fetch('/api/adult-check', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'same-origin',
       body: JSON.stringify({
-        image,
-        mimeType,
+        ...payload,
         ...(input.clothed ? { clothed: true } : {}),
         ...(input.anatomy && !input.clothed ? { anatomy: input.anatomy } : {}),
         ...(input.anatomy && !input.clothed && input.imageUrl.startsWith('/api/comfyui/view?')
@@ -94,15 +121,17 @@ export async function checkStillAdultAppearance(input: {
     });
     const data = await parseVisionScanApiResponse<{
       available?: boolean;
+      why?: string;
       reply?: AdultGateReply | null;
       error?: string;
     }>(response);
     if (response.ok) {
       available = data.available !== false;
+      why = typeof data.why === 'string' ? data.why : undefined;
       reply = data.reply ?? null;
     }
   } catch {
     reply = null;
   }
-  return { ...decide(available, reply), reply };
+  return { ...decide(available, reply, why), reply };
 }

@@ -235,10 +235,12 @@ function drive(jobId: string): Promise<KeptClip> {
           ? new ClipJobMissingModelsError(message, job.missing)
           : new Error(failureText(entry, message));
       }
+      // Where it was made from: the kept entry inherits that take's adult mark (gallery-keep.ts).
+      const source = entry.source ? { sourceUrl: entry.source } : {};
       const kept =
         entry.keep.media === 'still'
-          ? await deps.keepStill({ ...entry.keep, url: job.url })
-          : await deps.keep({ ...entry.keep, url: job.url });
+          ? await deps.keepStill({ ...entry.keep, url: job.url, ...source })
+          : await deps.keep({ ...entry.keep, url: job.url, ...source });
       const done = update(jobId, { state: 'kept', job, kept });
       markServerNoticeSaid(`clip:${jobId}`);
       deps.notify({

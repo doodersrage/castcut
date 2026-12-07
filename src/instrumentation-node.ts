@@ -52,6 +52,24 @@ export async function registerNode(
   }, 60_000);
   inputStoreTimer.unref?.();
 
+  // Adult marks tied to each picture's content (adult-seal.ts): marks from before have no hash —
+  // once per data folder, in the background, resumable; a notice and a log line say the counts.
+  const adultHashTimer = setTimeout(() => {
+    void (async () => {
+      const { isServerStorageEnabled } = await import('@/lib/storage/server-storage');
+      if (!isServerStorageEnabled()) return;
+      const { runAdultHashRollout } = await import('@/lib/gallery/adult-seal-server');
+      const { getComfyUiBaseUrl } = await import('@/lib/comfyui/client');
+      const trust = process.env.CASTCUT_ADULT_ROLLOUT_TRUST_MTIMES?.trim().toLowerCase();
+      await runAdultHashRollout({
+        baseUrl: getComfyUiBaseUrl(),
+        trustTimes: trust === '1' || trust === 'true' || trust === 'yes',
+        log: line => console.info(line),
+      });
+    })().catch(error => console.warn('[adult-hash] rollout failed', error));
+  }, 90_000);
+  adultHashTimer.unref?.();
+
   // The server's watch over Queue-all runs (FINISHING_PLAN Phase 3): their finished takes kept,
   // lost ones queued again — the page can be closed. Once a minute, with server storage.
   if (process.env.PROMPT_DATA_DIR?.trim() && process.env.CASTCUT_RUN_WATCH !== 'off') {
@@ -89,6 +107,10 @@ export async function registerNode(
     const writerTimer = setTimeout(() => {
       void postInstrumentationRoute('/api/script-episode/writer/resume').catch(error =>
         console.warn('[writer] resume failed', error)
+      );
+      // The episode autopilot's steps before the run (autopilot-job-server.ts): from the next one.
+      void postInstrumentationRoute('/api/script-episode/autopilot/resume').catch(error =>
+        console.warn('[autopilot] resume failed', error)
       );
       // Cut's lines being read (line-read-job-server.ts): carried on from the next line.
       void postInstrumentationRoute('/api/film/read-lines/job/resume').catch(error =>

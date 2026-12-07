@@ -5,6 +5,7 @@ import { GalleryPanelHeader, GalleryPickDock } from '@/components/gallery/Galler
 import StatusToastStrip from '@/components/ui/StatusToastStrip';
 import type { GalleryHandoffPayload } from '@/lib/gallery/handoff';
 import { toneForStatusText } from '@/lib/app/status-progress';
+import { useImportCheckProgressLine } from '@/hooks/gallery/useImportCheckProgress';
 
 type GalleryPanelStatusSectionProps = {
   showHeader: boolean;
@@ -33,6 +34,8 @@ export default function GalleryPanelStatusSection({
   requeueStatus,
   pickFor,
 }: GalleryPanelStatusSectionProps) {
+  // Imported pictures checked in the background: shown here (Checking… on each card) meanwhile.
+  const importChecks = useImportCheckProgressLine();
   return (
     <>
       {showHeader ? (
@@ -60,6 +63,14 @@ export default function GalleryPanelStatusSection({
                 tone: toneForStatusText(requeueStatus),
               },
             ]}
+          />
+        </div>
+      ) : null}
+
+      {importChecks ? (
+        <div data-testid="gallery-import-check-progress" role="status">
+          <StatusToastStrip
+            notes={[{ id: 'gallery-import-checks', text: importChecks, tone: 'info' }]}
           />
         </div>
       ) : null}

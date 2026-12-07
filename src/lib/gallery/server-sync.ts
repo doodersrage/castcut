@@ -4,7 +4,9 @@ import { capGalleryEntriesForLocalStorage } from './cap';
 import { loadCharacters } from '../character/os';
 import { collectGalleryProtectedEntryIds } from './protected-ids';
 import { MAX_GALLERY_ENTRIES } from './comfyui-gallery-storage-meta';
-import { isGalleryEntryHidden } from './adult-check';
+import { isGalleryEntryHidden, pictureCheckHold, sweepAdultCheck } from './adult-check';
+import { PICTURE_CHECK_SINCE, pictureCheckHoldWanted } from './picture-check';
+import { adultCheckSignals } from '../adult/adult-check-needed';
 import {
   filterOutDeletedGalleryEntries,
   loadGalleryDeletedIds,
@@ -32,6 +34,47 @@ export type GalleryMergeResult<T extends MergeableGalleryEntry> = {
 };
 
 /**
+ * A take the server made itself (a server scheduled batch) since the picture check came in, seen
+ * here for the first time with no mark: held while its picture is read (picture-check.ts) — the
+ * server keeps no row for a held take, so it can't carry the hold itself. Another browser's take
+ * arrives already read (a held one is never sent), and one from before is not read again.
+ */
+function arrivalPictureCheckHold(
+  entry: MergeableGalleryEntry & { tool?: string }
+): ComfyGalleryEntry['adultCheck'] {
+  if (entry.tool !== 'scheduled-batch') return undefined;
+  if ((entry.queuedAt ?? 0) < PICTURE_CHECK_SINCE) return undefined;
+  return pictureCheckHoldWanted(entry) ? pictureCheckHold() : undefined;
+}
+
+/**
+ * An entry this browser first sees from the server (a scheduled batch the server queued, another
+ * browser's take) with no adult mark: when the picture needs the adult check
+ * (adult-check-needed.ts) it arrives held, and the Gallery's re-check checks it. A mark it
+ * carries was written by this app's own server store and is kept.
+ */
+export function withArrivalAdultCheck<T extends MergeableGalleryEntry>(entry: T): T {
+  if (entry.adultCheck) return entry;
+  const loose = entry as T & {
+    prompt?: string;
+    workflowJson?: string;
+    tool?: string;
+    adultTarget?: boolean;
+  };
+  const adultCheck =
+    sweepAdultCheck(
+      adultCheckSignals({
+        prompt: loose.prompt,
+        graph: loose.workflowJson,
+        tool: loose.tool,
+        adultTarget: loose.adultTarget === true,
+        external: loose.tool === 'comfyui-import',
+      })
+    ) ?? arrivalPictureCheckHold(entry);
+  return adultCheck ? { ...entry, adultCheck } : entry;
+}
+
+/**
  * Merges a server-pulled gallery snapshot into the local list, deduping by
  * id and preferring whichever side is newer by completedAt (falling back to
  * queuedAt). Tombstoned ids are never re-added from the server.
@@ -55,7 +98,7 @@ export function mergeGalleryWithServer<
     }
     const localEntry = byId.get(serverEntry.id);
     if (!localEntry) {
-      byId.set(serverEntry.id, serverEntry);
+      byId.set(serverEntry.id, withArrivalAdultCheck(serverEntry));
       addedFromServer += 1;
       continue;
     }

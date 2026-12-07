@@ -37,6 +37,7 @@ import { comfyViewUrlForStill } from '@/lib/comfyui/still-comfy-url';
 import { outfitWearerFor } from '@/lib/still/outfit-check';
 import { checkStillOutfit } from '@/lib/still/outfit-check-client';
 import { checkStillRoom } from '@/lib/still/room-client';
+import { checkNotRun, uncheckedEntry, uncheckedFromMessage } from '@/lib/gallery/play-checks';
 import { roomReferenceFor } from '@/lib/day/room-reference';
 import type { SceneToolCache } from '@/lib/day/scenes';
 import { reviewOutfitLabel } from '@/lib/play/slot-quality';
@@ -175,7 +176,12 @@ export function useDayStillAfterChecks(
         referenceUrl: roomReference,
         shared,
       });
-      if (room) {
+      if (checkNotRun(room)) {
+        // Couldn't look: unchecked, with why — never read as the same room.
+        recordGalleryPlayChecks(still.promptId, {
+          unchecked: [uncheckedEntry('room', room.unchecked, room.detail)],
+        });
+      } else if (room) {
         recordGalleryPlayChecks(still.promptId, {
           roomMiss: room.same ? '' : room.note || 'another room',
         });
@@ -296,18 +302,29 @@ export function useDayStillAfterChecks(
         });
         if (!expected.length || toolSettings.checkMarks === false) return;
         const comfyUrl = loadComfyUiSettings().apiUrl?.trim() || undefined;
-        const judge = async (url: string): Promise<MarksCheckIssue[] | null> => {
+        const judge = async (url: string, landed = false): Promise<MarksCheckIssue[] | null> => {
           const result = await checkStillMarks({ imageUrl: url, shared, comfyUrl });
           if ('unavailable' in result) {
             setStatus(`Marks check skipped on ${target.label} — ${result.unavailable}`);
+            // Couldn't read her on the still as it landed: unchecked, with why — never "her
+            // marks look right" (as the server's run says it, run-checks-server.ts).
+            if (landed) {
+              recordGalleryPlayChecks(targetStill.promptId, {
+                unchecked: [uncheckedFromMessage('marks', result.unavailable)],
+              });
+            }
             return null;
           }
           return marksCheckVerdict(result.reading, expected, marks).issues;
         };
         setStatus(`Checking ${target.label}'s marks…`);
-        let issues = await judge(comfyStillUrl);
+        let issues = await judge(comfyStillUrl, true);
         if (!issues || issues.length === 0) {
-          if (issues) setStatus(`${target.label}: marks look right.`);
+          if (issues) {
+            setStatus(`${target.label}: marks look right.`);
+            // Ran and passed: said on the take (clears an earlier "couldn't check" of its marks).
+            recordGalleryPlayChecks(targetStill.promptId, { marksMissing: '' });
+          }
           return;
         }
         let currentUrl = comfyStillUrl;

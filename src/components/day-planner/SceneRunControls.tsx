@@ -1,8 +1,16 @@
 'use client';
 
 import { Button } from '@/components/ui/Button';
-import { runProgress, type SceneRun } from '@/lib/day/scene-run';
+import { checksOffLine } from '@/lib/day/episode-run';
+import { outOfMemoryLine } from '@/lib/day/run-oom';
+import {
+  runProgress,
+  runRecheckDoneLine,
+  runRecheckLine,
+  type SceneRun,
+} from '@/lib/day/scene-run';
 import type { SavedScene } from '@/lib/day/scenes';
+import { fallbackLine } from '@/lib/llm/fallback-tally';
 
 const STATE_LABELS: Record<SceneRun['state'], string> = {
   prepared: 'Ready',
@@ -39,6 +47,23 @@ export default function SceneRunControls({
 }) {
   const progress = runProgress(run, scenes);
   const nameOf = (id?: string) => scenes.find(scene => scene.id === id)?.name ?? id ?? '';
+  // The takes it kept with checks that couldn't run (the LLM busy, off, no vision model).
+  const checkLine = run.checkTally ? fallbackLine(run.checkTally, { notTheLlm: false }) : null;
+  // The LLM switched off by choice: said once, its takes not listed to check.
+  const offLine = checksOffLine(run.checksOff);
+  // Its missed checks waiting for the LLM, or running again, after the run (run-recheck-server.ts).
+  const recheckLine = runRecheckLine(run);
+  // What the re-check did, once over: from the run's record, so it always shows.
+  const recheckDone = runRecheckDoneLine(run);
+  // Takes ComfyUI ran out of memory on (the LLM unloaded, each tried once more): counted.
+  const oomLine = outOfMemoryLine(run.outOfMemory);
+  const whatItDid =
+    run.log.length +
+    (run.planNotes?.length ?? 0) +
+    (checkLine ? 1 : 0) +
+    (offLine ? 1 : 0) +
+    (recheckDone ? 1 : 0) +
+    (oomLine ? 1 : 0);
   const finished = run.state === 'done' || run.state === 'cancelled';
   // Rendering on the server (one run mode, Scene brief item 5): the page has no loop of its own
   // to watch, but Pause and Cancel work the same — the server stops after the take it is on.
@@ -141,10 +166,85 @@ export default function SceneRunControls({
           Every take is in ComfyUI’s queue — this page can close. Each lands on its own shot.
         </p>
       ) : null}
+      {recheckLine ? (
+        <p
+          className="type-caption text-[var(--text-muted)]"
+          data-testid="scene-run-recheck"
+          data-state={run.recheck?.state}
+        >
+          {recheckLine}
+        </p>
+      ) : null}
+      {run.planNotes?.length || checkLine || offLine || recheckDone || oomLine ? (
+        // Where the LLM gave up planning it, or checking its takes (no silent fallbacks): said,
+        // not only logged.
+        <ul className="space-y-0.5" data-testid="scene-run-plan-notes">
+          {(run.planNotes ?? []).map(note => (
+            <li key={note} className="type-caption ui-status-warning">
+              {note}
+            </li>
+          ))}
+          {checkLine ? (
+            <li className="type-caption ui-status-warning" data-testid="scene-run-check-tally">
+              {checkLine}
+            </li>
+          ) : null}
+          {offLine ? (
+            <li
+              className="type-caption text-[var(--text-muted)]"
+              data-testid="scene-run-checks-off"
+            >
+              {offLine}
+            </li>
+          ) : null}
+          {recheckDone ? (
+            <li
+              className="type-caption text-[var(--text-muted)]"
+              data-testid="scene-run-recheck-done"
+            >
+              {recheckDone}
+            </li>
+          ) : null}
+          {oomLine ? (
+            <li className="type-caption ui-status-warning" data-testid="scene-run-out-of-memory">
+              {oomLine}
+            </li>
+          ) : null}
+        </ul>
+      ) : null}
       <details data-testid="scene-run-log">
         <summary className="type-caption cursor-pointer text-[var(--text-muted)]">
-          What it did ({run.log.length})
+          What it did ({whatItDid})
         </summary>
+        {offLine ? (
+          <p className="mt-1 type-caption" data-event="checks-off">
+            <span className="font-medium">checks</span> · {offLine}
+          </p>
+        ) : null}
+        {recheckDone ? (
+          <p className="mt-1 type-caption" data-event="rechecked">
+            <span className="font-medium">checks</span> · {recheckDone}
+          </p>
+        ) : null}
+        {oomLine ? (
+          <p className="mt-1 type-caption" data-event="out-of-memory">
+            <span className="font-medium">memory</span> · {oomLine}
+          </p>
+        ) : null}
+        {checkLine ? (
+          <p className="mt-1 type-caption" data-event="unchecked">
+            <span className="font-medium">checks</span> · {checkLine}
+          </p>
+        ) : null}
+        {run.planNotes?.length ? (
+          <ul className="mt-1 space-y-0.5" data-testid="scene-run-log-plan">
+            {run.planNotes.map(note => (
+              <li key={note} className="type-caption" data-event="fallback">
+                <span className="font-medium">planned</span> · {note}
+              </li>
+            ))}
+          </ul>
+        ) : null}
         <ol className="mt-1 max-h-48 space-y-0.5 overflow-auto">
           {[...run.log].reverse().map((entry, index) => (
             <li key={`${entry.at}-${index}`} className="type-caption" data-event={entry.event}>

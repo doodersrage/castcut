@@ -67,6 +67,7 @@ export async function resolveQueueInputImage(
       comfyUrl: options.comfyUrl,
       kind: options.kind,
       originalRef: options.originalRef,
+      sourceUrl: options.imageUrl,
     });
     return {
       filename: uploaded.name,

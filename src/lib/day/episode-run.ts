@@ -8,6 +8,19 @@
  */
 
 import type { GalleryPlayChecks } from '../gallery/comfyui-gallery-entry';
+import {
+  normalizeTakeUnchecked,
+  takeUncheckedPhrases,
+  uncheckedCheckPhrase,
+  checksOffByChoice,
+} from '../gallery/play-checks';
+
+export { checksOffByChoice } from '../gallery/play-checks';
+import {
+  newFallbackTally,
+  type LlmFallbackReason,
+  type LlmFallbackTally,
+} from '../llm/fallback-tally';
 import { POSE_MISS_MAY_ACT } from '../pose/score';
 import type { SavedScene, SceneTake } from './scenes';
 
@@ -54,6 +67,15 @@ export function takeCheckMisses(checks: GalleryPlayChecks | undefined): string[]
   return misses;
 }
 
+/**
+ * What a take's checks couldn't look at, in words — "the room not checked (the LLM was busy with
+ * other requests)" (play-checks.ts). Not a miss and never redone for, but not a pass either:
+ * keep-best ranks a checked twin above it, and a run lists it to check.
+ */
+export function takeUnchecked(checks: GalleryPlayChecks | undefined): string[] {
+  return takeUncheckedPhrases(checks);
+}
+
 /** The checks a take can have run, by what they leave on it. */
 const CHECK_KINDS: { kind: string; ran: (checks: GalleryPlayChecks) => boolean }[] = [
   {
@@ -95,6 +117,12 @@ export type EpisodeTakePick = {
   misses: string[];
   /** Advisory findings on it (takeCheckAdvisories): listed for a look, never redone for. */
   advisories: string[];
+  /**
+   * The checks that couldn't run on it (takeUnchecked): said on the take and listed to check;
+   * never redone for.
+   */
+  unchecked: string[];
+  /** Checks recorded on it, and none of them left unchecked. */
   checked: boolean;
   /** Its outfit check found her undressed (takeIsBare). */
   bare?: boolean;
@@ -102,7 +130,8 @@ export type EpisodeTakePick = {
 
 /**
  * The take to keep: never a rejected one; a take its outfit check passed, then one never looked
- * at, then an undressed one (takeIsBare); then fewest misses, then fewest advisories, then the
+ * at, then an undressed one (takeIsBare); then fewest misses, then fewest checks left unchecked
+ * (a take that passed beats one that couldn't be checked), then fewest advisories, then the
  * higher face score, then the newest. Pose and action advisories, and the pose score, count only
  * with `missesMayAct`; they are said on the take either way. Null when the Scene has no take to
  * keep.
@@ -118,6 +147,7 @@ export function bestSceneTake(
   const ranked = takes
     .map((take, order) => {
       const checks = allChecks[order];
+      const unchecked = takeUnchecked(checks);
       return {
         take,
         misses: [...takeCheckMisses(checks), ...takeChecksSkipped(checks, allChecks)],
@@ -127,7 +157,8 @@ export function bestSceneTake(
             ? checks
             : { ...checks, poseMiss: undefined, gestureMiss: undefined }
         ).length,
-        checked: Boolean(checks),
+        unchecked,
+        checked: Boolean(checks) && unchecked.length === 0,
         bare: takeIsBare(checks),
         // Dressed, then not looked at, then undressed.
         dress: takeIsBare(checks) ? 2 : checks && CHECK_KINDS[0]!.ran(checks) ? 0 : 1,
@@ -139,6 +170,7 @@ export function bestSceneTake(
       (a, b) =>
         a.dress - b.dress ||
         a.misses.length - b.misses.length ||
+        a.unchecked.length - b.unchecked.length ||
         a.counted - b.counted ||
         b.score - a.score ||
         b.take.at - a.take.at ||
@@ -150,10 +182,101 @@ export function bestSceneTake(
         take: best.take,
         misses: best.misses,
         advisories: best.advisories,
+        unchecked: best.unchecked,
         checked: best.checked,
         ...(best.bare ? { bare: true } : {}),
       }
     : null;
+}
+
+/**
+ * What a run says to check on the take it kept, past its misses and advisories: the checks that
+ * couldn't run on it (takeUnchecked's phrases, as they are), "not checked" when nothing was
+ * recorded on it at all (with why when the page's checks were paused), and a pose that couldn't
+ * be judged. Nothing for the empty place (nobody to check). A check left undone because the LLM
+ * is switched off by choice is not listed: the run says that once (checksOffLine), not on every
+ * take. The page's run and the server's.
+ */
+export function keptTakeToCheck(
+  pick: Pick<EpisodeTakePick, 'checked' | 'unchecked'>,
+  checks: GalleryPlayChecks | undefined,
+  options: { placeOnly?: boolean; checksPaused?: string | null } = {}
+): string[] {
+  if (options.placeOnly) return [];
+  if (!pick.checked && !pick.unchecked.length) {
+    return [
+      `not checked${options.checksPaused ? ` (checks paused: ${options.checksPaused})` : ''}`,
+    ];
+  }
+  const offByChoice = new Set(
+    (normalizeTakeUnchecked(checks?.unchecked) ?? [])
+      .filter(entry => checksOffByChoice(entry.reason))
+      .map(uncheckedCheckPhrase)
+  );
+  return [
+    ...pick.unchecked.filter(phrase => !offByChoice.has(phrase)),
+    ...(checks?.poseUnjudged ? [`pose not judged (${checks.poseUnjudged})`] : []),
+  ];
+}
+
+/** What a run says once of the takes it kept with the checks off: '' when none. */
+export function checksOffLine(takes: number | undefined): string {
+  const count = typeof takes === 'number' && Number.isFinite(takes) ? Math.round(takes) : 0;
+  if (count <= 0) return '';
+  return `Checks are off: ${count} ${count === 1 ? 'take' : 'takes'} unchecked (the LLM is switched off in Settings).`;
+}
+
+/**
+ * One kept take counted in a run's two tallies: the checks that failed (checkTally, its takes
+ * listed to check) and the takes left unchecked because the LLM is off by choice (checksOff,
+ * said once). `counted` as for countKeptTakeChecks.
+ */
+export function countKeptTake(
+  tallies: { checkTally?: LlmFallbackTally; checksOff?: number },
+  reasons: readonly LlmFallbackReason[],
+  counted?: readonly LlmFallbackReason[]
+): { checkTally: LlmFallbackTally; checksOff?: number } {
+  const failed = (list: readonly LlmFallbackReason[]) =>
+    list.filter(reason => !checksOffByChoice(reason));
+  const checkTally = countKeptTakeChecks(
+    tallies.checkTally,
+    failed(reasons),
+    counted ? failed(counted) : undefined
+  );
+  const offNow = reasons.some(checksOffByChoice) && !(counted ?? []).some(checksOffByChoice);
+  const checksOff = (tallies.checksOff ?? 0) + (offNow ? 1 : 0);
+  return { checkTally, ...(checksOff ? { checksOff } : {}) };
+}
+
+/** Why a take's checks couldn't run (each reason once). */
+export function takeUncheckedReasons(checks: GalleryPlayChecks | undefined): LlmFallbackReason[] {
+  return [...new Set((normalizeTakeUnchecked(checks?.unchecked) ?? []).map(entry => entry.reason))];
+}
+
+/** A run's tally of the takes it kept unchecked (What it did; fallback-tally.ts). */
+export function newTakeCheckTally(): LlmFallbackTally {
+  return newFallbackTally('Take checks', 'kept unchecked, to check', 'take');
+}
+
+/**
+ * One kept take counted: of one more, kept unchecked when it has reasons. `counted` (what it was
+ * counted with already) for a check that couldn't run after it was kept (its clip's drift): the
+ * take isn't counted again, only turned unchecked, and only its new reasons are added.
+ */
+export function countKeptTakeChecks(
+  tally: LlmFallbackTally | undefined,
+  reasons: readonly LlmFallbackReason[],
+  counted?: readonly LlmFallbackReason[]
+): LlmFallbackTally {
+  const base = tally ?? newTakeCheckTally();
+  const fresh = [...new Set(reasons)].filter(reason => !counted?.includes(reason));
+  const turned = fresh.length > 0 && (!counted || counted.length === 0);
+  const of = counted ? base.of : base.of + 1;
+  const fellBack = base.fellBack + (turned ? 1 : 0);
+  const next = { ...base.reasons };
+  for (const reason of fresh) next[reason] = (next[reason] ?? 0) + 1;
+  // A take kept outside keep-best (cut from its wide) is in no count: never more unchecked than of.
+  return { ...base, of: Math.max(of, fellBack), fellBack, reasons: next };
 }
 
 /**

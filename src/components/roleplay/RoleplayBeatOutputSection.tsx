@@ -42,6 +42,8 @@ export type RoleplayBeatOutputSectionProps = {
   bioPresent: boolean;
   scenesLoading: boolean;
   scenes: RoleplayScene[];
+  /** The hand's built-in cards where the LLM's should be, and why (no silent fallbacks). */
+  scenesNote?: string | null;
   /** The pose each offered scene's still would be drawn in, by scene id. */
   scenePoses?: ReadonlyMap<string, StoryScenePose>;
   playingId: string | null;
@@ -83,6 +85,7 @@ export default function RoleplayBeatOutputSection({
   bioPresent,
   scenesLoading,
   scenes,
+  scenesNote,
   scenePoses,
   playingId,
   error,
@@ -271,6 +274,11 @@ export default function RoleplayBeatOutputSection({
               data-testid="story-queue-block-reason"
             >
               {queueBlockReason}
+            </p>
+          ) : null}
+          {scenes.length > 0 && scenesNote ? (
+            <p className="type-caption ui-status-warning" data-testid="story-roll-fallback">
+              {scenesNote}
             </p>
           ) : null}
           {scenes.length > 0 ? (

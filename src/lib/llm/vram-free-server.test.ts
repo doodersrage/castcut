@@ -50,3 +50,36 @@ describe('lmStudioLoadedContextLength', () => {
     assert.equal(lmStudioLoadedContextLength({ data: [] }, 'x'), null);
   });
 });
+
+describe('freeLocalLlmVram with a pick (the end of a run)', () => {
+  it('unloads only the LM Studio instances picked, by instance id', async () => {
+    const posted: unknown[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
+      const href = String(url);
+      if (href.endsWith('/api/v1/models') && !init?.method) {
+        return new Response(
+          JSON.stringify({
+            models: [
+              { key: 'run-model', loaded_instances: [{ id: 'run-model' }] },
+              { key: 'by-hand', loaded_instances: [{ id: 'by-hand' }] },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      if (href.endsWith('/api/v1/models/unload')) {
+        posted.push(JSON.parse(String(init?.body)));
+        return new Response('{}', { status: 200 });
+      }
+      return new Response('', { status: 404 });
+    }) as typeof fetch;
+    try {
+      const result = await freeLocalLlmVram('http://127.0.0.1:1234/v1', model => model.key === 'run-model');
+      assert.deepEqual(result.freed, ['run-model']);
+      assert.deepEqual(posted, [{ instance_id: 'run-model' }]);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+});

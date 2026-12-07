@@ -44,6 +44,20 @@ import { runTierEngine } from './run-tier';
 import type { RunTakeState, ServerTakeDeps } from './run-take-server';
 import { sceneSlotOf, sceneWorkingPatch, type SceneToolCache } from './scenes';
 import { dayMoodFlavor } from './mood-flavor';
+import { preparedDeliveries } from './run-deliveries-server';
+
+/** The LLM a run's steps ask: its Settings as the run's bundle kept them. */
+export function runLlmOptions(bundle: { queue?: { shared: RunQueueShared } }) {
+  const shared = bundle.queue?.shared;
+  return parseLlmRequestOptions({
+    llmTemperature: shared?.sessionLlmTemperature,
+    allowTemplateFallback: shared?.sessionAllowTemplateFallback,
+    llmModel: shared?.sessionLlmModel,
+    llmVisionModel: shared?.sessionLlmVisionModel,
+    llmEnabled: shared?.sessionLlmEnabled,
+  });
+}
+type RunQueueShared = NonNullable<RunBundle['queue']>['shared'];
 
 export type ServerAnimateResult = DayAnimateResult & { error?: string };
 
@@ -71,7 +85,9 @@ export async function runServerAnimate(
   sceneId: string,
   deps: ServerTakeDeps,
   prompts: (promptId: string) => string | undefined,
-  options?: DayAnimateOptions
+  options?: DayAnimateOptions,
+  /** How the run's lines are said, written before it started (run-deliveries-server.ts). */
+  deliveries?: Record<string, string>
 ): Promise<ServerAnimateResult> {
   const { queue } = bundle;
   if (!queue)
@@ -133,13 +149,7 @@ export async function runServerAnimate(
     locate: async (blob: Blob) => (faceOps.locate ? faceOps.locate(blob) : null),
     comfyUrl: deps.comfyUrl,
   };
-  const llm = parseLlmRequestOptions({
-    llmTemperature: shared.sessionLlmTemperature,
-    allowTemplateFallback: shared.sessionAllowTemplateFallback,
-    llmModel: shared.sessionLlmModel,
-    llmVisionModel: shared.sessionLlmVisionModel,
-    llmEnabled: shared.sessionLlmEnabled,
-  });
+  const llm = runLlmOptions({ queue: { ...queue, shared } });
 
   try {
     return await runDayAnimate({
@@ -182,7 +192,11 @@ export async function runServerAnimate(
           return filename ? { inputImageFilename: filename } : null;
         },
         stillBody: (url, prompt) => talkingStillBodyOnServer(framingSteps, url, prompt),
-        lineDeliveries: lines => writeLineDeliveries(lines, llm).catch(() => ({})),
+        // Written before the run; a line changed since is asked now, as before.
+        lineDeliveries: lines =>
+          Promise.resolve(preparedDeliveries(deliveries, lines)).then(
+            prepared => prepared ?? writeLineDeliveries(lines, llm).catch(() => ({}))
+          ),
         readLine: async input => {
           const id = input.castId?.trim();
           const voice = castVoiceOf(id, lookup);

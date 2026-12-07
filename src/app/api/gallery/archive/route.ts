@@ -8,6 +8,12 @@ import {
   runGalleryArchiveJob,
   type GalleryArchiveEntryDescriptor,
 } from '@/lib/gallery/archive-job';
+import { adultHeldIndexFor } from '@/lib/gallery/adult-held-server';
+import {
+  adultHeldLeftOutMessage,
+  adultParentLookup,
+  adultEntryMayLeave,
+} from '@/lib/gallery/adult-check';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -64,8 +70,31 @@ export async function POST(request: Request) {
     });
   }
 
+  // A take the adult check hasn't passed (its own mark, a source's, or the server's list) is
+  // left out of the ZIP — and so never purged for having been archived (adult-check.ts).
+  const heldIndex = adultHeldIndexFor(ownerId);
+  const parentOf = adultParentLookup(normalized);
+  const leaving = normalized.filter(
+    entry =>
+      adultEntryMayLeave(entry, parentOf) &&
+      !heldIndex.held({ entryId: entry.id, promptId: entry.promptId }) &&
+      !entry.images.some(image =>
+        heldIndex.held({
+          url: `/view?${new URLSearchParams({
+            filename: String(image?.filename ?? ''),
+            subfolder: String(image?.subfolder ?? ''),
+            type: String(image?.type ?? ''),
+          }).toString()}`,
+        })
+      )
+  );
+  const leftOut = normalized.length - leaving.length;
+  normalized.splice(0, normalized.length, ...leaving);
+
   if (normalized.length === 0) {
-    return apiError('No valid entries to archive.', 400);
+    return leftOut > 0
+      ? apiError(adultHeldLeftOutMessage(leftOut), 409, { adultHeldLeftOut: leftOut })
+      : apiError('No valid entries to archive.', 400);
   }
 
   cleanupStaleGalleryArchiveJobs();
@@ -83,6 +112,9 @@ export async function POST(request: Request) {
     jobId: job.id,
     status: job.status,
     total: job.total,
+    ...(leftOut > 0
+      ? { adultHeldLeftOut: leftOut, message: adultHeldLeftOutMessage(leftOut) }
+      : {}),
   });
 }
 

@@ -20,6 +20,7 @@ import { diffusersEngineAvailability } from '@/lib/engine/diffusers-engine-insta
 import { apiJson } from '@/lib/api/response';
 import { getAuthBootstrapInfo } from '@/lib/auth/store';
 import { getServerEnvSummary } from '@/lib/server/server-env-summary';
+import { comfyUiExposureCached, COMFYUI_EXPOSED_WARNING } from '@/lib/comfyui/exposure';
 
 export const runtime = 'nodejs';
 
@@ -87,31 +88,45 @@ export async function GET(request: Request) {
 
   const diffusersUrlHint = searchParams.get('diffusersUrl')?.trim() || undefined;
 
-  const [llm, comfyui, workflow, comfyuiPool, diffusers, collab] = await Promise.all([
-    checkLlmHealth(),
-    getExpandedComfyUiHealth(runtime),
-    (async () => {
-      try {
-        return await getComfyUiWorkflowSummary(runtime);
-      } catch (error) {
-        return {
-          apiUrl: comfyUiUrl,
-          workflowSource: 'none' as const,
-          error: error instanceof Error ? error.message : 'Invalid ComfyUI config',
-        };
-      }
-    })(),
-    checkComfyUiPoolHealth(loadPersistedComfyPoolUrls()),
-    // Not installed and no engine URL: nothing to probe (the engine is an optional add-on).
-    diffusersUrlHint || diffusersEngineAvailability().available
-      ? checkDiffusersHealth(diffusersUrlHint)
-      : Promise.resolve(undefined),
-    checkCollabHealth(),
-  ]);
+  const [llm, comfyui, workflow, comfyuiPool, diffusers, collab, comfyExposure] = await Promise.all(
+    [
+      checkLlmHealth(),
+      getExpandedComfyUiHealth(runtime),
+      (async () => {
+        try {
+          return await getComfyUiWorkflowSummary(runtime);
+        } catch (error) {
+          return {
+            apiUrl: comfyUiUrl,
+            workflowSource: 'none' as const,
+            error: error instanceof Error ? error.message : 'Invalid ComfyUI config',
+          };
+        }
+      })(),
+      checkComfyUiPoolHealth(loadPersistedComfyPoolUrls()),
+      // Not installed and no engine URL: nothing to probe (the engine is an optional add-on).
+      diffusersUrlHint || diffusersEngineAvailability().available
+        ? checkDiffusersHealth(diffusersUrlHint)
+        : Promise.resolve(undefined),
+      checkCollabHealth(),
+      // Its own port serves every file to anyone who reaches it (exposure.ts): said, never changed.
+      comfyUiUrl ? comfyUiExposureCached(comfyUiUrl).catch(() => null) : Promise.resolve(null),
+    ]
+  );
 
   return apiJson({
     llm,
     comfyui,
+    ...(comfyExposure?.exposed
+      ? {
+          comfyuiExposure: {
+            exposed: true,
+            address: comfyExposure.address,
+            reason: comfyExposure.reason,
+            warning: COMFYUI_EXPOSED_WARNING,
+          },
+        }
+      : {}),
     comfyuiPool,
     diffusers,
     collab,

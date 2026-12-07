@@ -4,6 +4,11 @@
  */
 
 import { insightFaceInstallCommand } from '../comfyui/node-pack-catalog';
+import { NUDITY_MODEL_DOWNLOAD_MB } from '../adult/nudity-classifier';
+
+/** The picture check's measured rates, as Settings says them (nudity-classifier.ts). */
+const PICTURE_CHECK_RATES =
+  'A second trigger that catches most unexpected results, not a guarantee: on 160 labelled pictures it missed 0 of 34 nude stills and 0 of 13 nude clips, and flagged 6 of 73 that were neither nude nor revealing.';
 
 export type PlayCheckReadiness = {
   ready: boolean;
@@ -29,9 +34,14 @@ export type PlayChecksReadiness = {
   review?: PlayCheckReadiness;
   /**
    * The adult-appearance gate on adult Day / Story stills (adult-appearance-gate.ts). Always on;
-   * with no vision model, adult stills are shown unchecked (the age wording still applies).
+   * with no vision model, adult stills are withheld (none is shown unchecked).
    */
   adultGate?: PlayCheckReadiness;
+  /**
+   * The picture check (nudity-classifier.ts): a small local nudity classifier that sends a take
+   * to the adult check whatever its prompt said. Absent on older probes.
+   */
+  pictureCheck?: PlayCheckReadiness;
   /** The face pass on talking clips (ReActor + a CodeFormer / GFPGAN model); absent on older probes. */
   talkFace?: PlayCheckReadiness;
   /** Score this film (ACE-Step 1.5 nodes + model); absent on older probes. */
@@ -83,6 +93,13 @@ export function buildPlayChecksReadiness(input: {
   faceRestore?: { node: boolean; models: string[] } | null;
   /** ACE-Step 1.5 nodes and model (null: not probed; model null: could not tell). */
   filmScore?: { nodes: boolean; model: boolean | null } | null;
+  /** The picture check's state on this server (nudity-classifier-server nudityClassifierStatus). */
+  pictureCheck?: {
+    enabled: boolean;
+    loaded: boolean;
+    backend: string | null;
+    lastError?: string;
+  } | null;
 }): PlayChecksReadiness {
   const { faceNodes, ffmpeg } = input;
   const faceMissing = [
@@ -125,8 +142,31 @@ export function buildPlayChecksReadiness(input: {
       : {
           ready: false,
           detail:
-            'no vision model — adult stills are shown unchecked; the adult age wording still applies',
+            'no vision model — adult stills are withheld until one is set up (none is shown unchecked)',
         };
+  const picture = input.pictureCheck;
+  const pictureCheck: PlayCheckReadiness | undefined = !picture
+    ? undefined
+    : !picture.enabled
+      ? {
+          ready: false,
+          detail:
+            'switched off on this server (CASTCUT_NUDITY_CLASSIFIER=off) — only the words decide',
+        }
+      : picture.loaded
+        ? {
+            ready: true,
+            detail: `every still and clip is read (${picture.backend}); a flag sends it to the adult check. ${PICTURE_CHECK_RATES}`,
+          }
+        : picture.lastError
+          ? {
+              ready: false,
+              detail: `the model could not be loaded (${picture.lastError}) — every take goes to the adult check until it can`,
+            }
+          : {
+              ready: true,
+              detail: `the model (~${NUDITY_MODEL_DOWNLOAD_MB} MB) downloads on the first take. ${PICTURE_CHECK_RATES}`,
+            };
   const restore = input.faceRestore;
   const restoreModel = restore?.models.find(name => /codeformer|gfpgan/i.test(name));
   const talkFace: PlayCheckReadiness | undefined = !restore
@@ -168,6 +208,7 @@ export function buildPlayChecksReadiness(input: {
     ...(talkFace ? { talkFace } : {}),
     ...(filmScore ? { filmScore } : {}),
     ...(adultGate ? { adultGate } : {}),
+    ...(pictureCheck ? { pictureCheck } : {}),
     comfyReachable: input.comfyReachable,
     pose: input.poseNode
       ? { ready: true, detail: input.poseNode }

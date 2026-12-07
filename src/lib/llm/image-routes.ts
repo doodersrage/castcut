@@ -310,6 +310,10 @@ export function llmImageUploadHandlers(engineId: LlmImageEngineId) {
     async POST(request: Request) {
       try {
         const incoming = await parseEngineUploadRequest(request);
+        // A take the adult check hasn't passed never goes to a cloud engine (adult-held-server.ts).
+        const { refuseAdultHeldCloudUpload } = await import('@/lib/gallery/adult-held-server');
+        const held = await refuseAdultHeldCloudUpload(request, incoming);
+        if (held) return held;
         // The picture made ready for the engine (upright, sRGB, personal metadata removed).
         const ready = await arriveEngineUpload(
           {

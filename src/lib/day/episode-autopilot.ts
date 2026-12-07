@@ -11,6 +11,7 @@
 import { RUN_MAX_TAKES, type SceneRun } from './scene-run';
 import { EPISODE_REDO_MAX, type EpisodeRunAuto } from './episode-run';
 import type { SpeakerResolution } from './script-cast';
+import type { ParsedScript, ScriptScene } from '@/lib/script/parse';
 
 export type EpisodeAutopilot = {
   /** Make the recurring parts Cast members (plates and all). */
@@ -70,7 +71,12 @@ export function partsToConfirm(
  * The prepared run as the autopilot starts it: an episode run (keep the best take, the redos,
  * the animation), its limits fitted to the script — a take per Scene and its redos, a day.
  */
-export function autopilotRun(run: SceneRun, pilot: EpisodeAutopilot): SceneRun {
+export function autopilotRun(
+  run: SceneRun,
+  pilot: EpisodeAutopilot,
+  /** Where the LLM gave up planning it (fallbackLines): kept with the run and in its log. */
+  planNotes: readonly string[] = []
+): SceneRun {
   const included = run.items.filter(item => item.include).length;
   const auto: EpisodeRunAuto = {
     keep: true,
@@ -88,5 +94,51 @@ export function autopilotRun(run: SceneRun, pilot: EpisodeAutopilot): SceneRun {
     // Unattended: a reload (a restart, a crash) goes on by itself.
     resumeOnReload: true,
     ...(pilot.onServer ? { onServer: true } : {}),
+    // Pinned at the top of What it did (SceneRunControls), past the log's own limit.
+    ...(planNotes.length ? { planNotes: [...planNotes] } : {}),
   };
+}
+
+/**
+ * A scene's words as written (its heading, then each element: who, what kind, the text), to see
+ * later whether it was changed — the same wherever in the script it moved. Pure.
+ */
+export function sceneTextOf(scene: Pick<ScriptScene, 'heading' | 'elements'>): string {
+  return [
+    scene.heading.trim(),
+    ...scene.elements.map(
+      element => `${element.kind}|${element.speaker ?? ''}|${element.text.trim()}`
+    ),
+  ].join('\n');
+}
+
+/**
+ * The scenes to draft again before the run: new ones, and those whose words changed since the
+ * autopilot drafted them (the review point's edits). Pure.
+ */
+export function scenesToRedraft(
+  parsed: Pick<ParsedScript, 'scenes'>,
+  draftedText: Record<string, string>
+): ScriptScene[] {
+  return parsed.scenes.filter(scene => draftedText[scene.id] !== sceneTextOf(scene));
+}
+
+/** About how long the LLM takes to draft one scene's shots (local model, 2026-11 runs: 23–39 s). */
+export const AUTOPILOT_DRAFT_SECONDS_PER_SCENE = 30;
+/** About how long making one Cast member takes on the page (the LLM's cast, then the plate). */
+export const AUTOPILOT_CAST_SECONDS_PER_PART = 90;
+
+/**
+ * About how long the steps before the run take, in whole minutes (at least 1): drafting each
+ * scene's shots (with the LLM; the rules are instant), the notes pass, making the Cast.
+ */
+export function autopilotMinutesBeforeRun(input: {
+  scenes: number;
+  parts: number;
+  llm: boolean;
+}): number {
+  const seconds =
+    (input.llm ? input.scenes * AUTOPILOT_DRAFT_SECONDS_PER_SCENE + 30 : 0) +
+    input.parts * AUTOPILOT_CAST_SECONDS_PER_PART;
+  return Math.max(1, Math.round(seconds / 60));
 }

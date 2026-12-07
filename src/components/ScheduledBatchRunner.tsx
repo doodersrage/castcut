@@ -128,6 +128,8 @@ export default function ScheduledBatchRunner() {
                     prompt: prompts[index] ?? '',
                     negativePrompt,
                     tool: 'scheduled-batch',
+                    // An Adult generator batch is held for the adult check (adult-check-needed.ts).
+                    ...(config.target === 'nsfw-generator' ? { adultTarget: true } : {}),
                     model,
                     comfyUrl,
                     clientId: queued.clientId,

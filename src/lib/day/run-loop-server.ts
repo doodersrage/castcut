@@ -19,9 +19,19 @@
 import { comfyOutputViewUrl } from '@/lib/comfyui/job-wait-server';
 import { COMFY_PROMPT_LOST_MESSAGE, type ComfyPromptStatus } from '@/lib/comfyui/status';
 import type { GalleryPlayChecks } from '@/lib/gallery/comfyui-gallery-entry';
-import { bestSceneTake, episodeRedosFor } from './episode-run';
+import {
+  bestSceneTake,
+  countKeptTake,
+  episodeRedosFor,
+  keptTakeToCheck,
+  takeUncheckedReasons,
+} from './episode-run';
+import { uncheckedEntry, withPlayChecks, type CheckNotRun } from '../gallery/play-checks';
+import { normalizeRunRecheckQueue, recheckEntryOf, type RunRecheckQueue } from './run-recheck';
+import { llmFailureReason, type LlmFallbackReason } from '../llm/fallback-tally';
 import { normalizeDaySlotStills, upsertDaySlotStill } from './planner';
 import type { RunBundle } from './run-bundle';
+import { runDeliveriesNote, type RunDeliveries } from './run-deliveries-server';
 import {
   runServerTake,
   runTakeState,
@@ -38,6 +48,20 @@ import type { ChainStart } from './continuous-take-client';
 import { animateKeptWithChecks, type ClipHearingVerdict, type KeptClip } from './animate-kept';
 import { normalizeSpokenLine } from '../video/ltx25-renderer';
 import { keptTakeNeedsClip } from './scene-run';
+import {
+  alsoLoadedNote,
+  clipOomKey,
+  isComfyOutOfMemory,
+  withOomAlsoLoaded,
+  withOomFailure,
+  withOomSettled,
+} from './run-oom';
+
+/** The other models an out-of-memory unload left loaded (freeRunLoadedLlm's `alsoLoaded`). */
+function alsoLoadedOf(result: unknown): string[] {
+  const list = (result as { alsoLoaded?: unknown } | null | undefined)?.alsoLoaded;
+  return Array.isArray(list) ? list.filter((name): name is string => typeof name === 'string') : [];
+}
 import type { DaySlotStill } from './planner';
 import { recordSlotDecision, type SlotQualityLedger } from '../play/slot-quality';
 import {
@@ -70,14 +94,16 @@ import {
   withScreenSideRead,
 } from './screen-sides';
 import { resolveRenderingTakes, sceneWorkingPatch, type SceneToolCache } from './scenes';
+import { adultCheckNeeded } from '../adult/adult-check-needed';
 import {
+  adultGateCouldNotRun,
   adultGateWhy,
   adultGateWithheldMessage,
-  dayMoodNeedsAdultSafeguards,
   type AdultGateCause,
   type AdultGateDecision,
 } from '../adult/adult-appearance-gate';
 import type { GalleryAdultCheck } from '../gallery/adult-check';
+import type { NudityRead } from '../adult/nudity-classifier';
 import { dayMoodMustStayClothed } from '../wardrobe/clothed-coverage';
 import { anatomyCastFromPrompt, type AnatomyAsk } from '../adult/anatomy-check';
 import { dayPlayedMood } from './still-prompt';
@@ -131,6 +157,13 @@ export type ServerRunState = RunTakeState & {
   review?: { ledger: SlotQualityLedger; hints: Record<string, TakeReviewHints> };
   /** Each take's still prompt as queued (a clip reads it: its engine, its words). */
   takePrompts?: Record<string, string>;
+  /** How each line is said, written before the first take (run-deliveries-server.ts). */
+  deliveries?: RunDeliveries;
+  /**
+   * The takes whose checks couldn't run, with what each check reads (run-recheck.ts): run again
+   * once the run is over and the LLM is free (run-recheck-server.ts), and pruned as they are.
+   */
+  recheck?: RunRecheckQueue;
 };
 
 export type ServerRunDeps = ServerTakeDeps & {
@@ -167,6 +200,11 @@ export type ServerRunDeps = ServerTakeDeps & {
     bundle: RunBundle;
     options?: DayAnimateOptions;
   }) => Promise<ServerAnimateResult>;
+  /**
+   * How each line its clips say is said, asked of the LLM before the first take renders
+   * (run-deliveries-server.ts). Unset: each clip asks for its own line, as before.
+   */
+  prepareDeliveries?: (bundle: RunBundle, run: SceneRun | undefined) => Promise<RunDeliveries>;
   /** A continuous take's start: the shot before's last frame (continuous-take.ts). */
   chainStart?: (
     scene: SavedScene,
@@ -183,8 +221,10 @@ export type ServerRunDeps = ServerTakeDeps & {
   }) => Promise<{ imageUrl?: string; reason?: string; noDetail?: boolean }>;
   /** Does the clip say its line (or nothing): ClipHearing as the page reads it. */
   hearClip?: (kept: KeptClip, line: string) => Promise<ClipHearingVerdict>;
-  /** Does the clip stay on its shot. */
-  clipDrift?: (kept: KeptClip) => Promise<{ drifted: boolean; reasons: string[] } | null>;
+  /** Does the clip stay on its shot (`{ unchecked: why }`: it couldn't be looked at). */
+  clipDrift?: (
+    kept: KeptClip
+  ) => Promise<{ drifted: boolean; reasons: string[] } | CheckNotRun | null>;
   /**
    * Her marks checked and, on a miss, repaired before the take is filed (run-checks-server.ts
    * repairServerMarks). Unset: checked with the rest, unrepaired (a miss redoes the Scene).
@@ -211,7 +251,7 @@ export type ServerRunDeps = ServerTakeDeps & {
   }) => Promise<PartnerFinishOutcome>;
   /**
    * The adult-appearance gate (adult-appearance-gate.ts) on an adult-mood take, as the page runs
-   * it (useDayAdultGate). Unset: no vision model here — allowed unchecked, as on the page.
+   * it (useDayAdultGate). Unset: every adult take is withheld (none is kept unchecked).
    */
   adultGate?: (input: {
     imageUrl: string;
@@ -227,6 +267,12 @@ export type ServerRunDeps = ServerTakeDeps & {
     /** This take is already the anatomy redo. */
     anatomyTake?: boolean;
   }) => Promise<AdultGateDecision>;
+  /**
+   * The picture check (nudity-classifier.ts) on a take its words and mood didn't send to the
+   * gate: 'adult' or 'unknown' sends it through the gate above. Unset (the check switched off):
+   * only the words and mood decide.
+   */
+  pictureCheck?: (input: { imageUrl: string }) => Promise<NudityRead>;
   /** Where the run's state and patches are kept (sqlite/scene-run-patches.ts). */
   saveState: (state: ServerRunState) => void;
   appendPatch: (patch: RunPatch) => void;
@@ -245,6 +291,11 @@ export type ServerRunDeps = ServerTakeDeps & {
     sceneId: string,
     status?: ComfyPromptStatus
   ) => void;
+  /**
+   * A take or clip ComfyUI ran out of GPU memory on: unload the same-machine LLM before it is
+   * tried once more (run-oom.ts). Unset: it fails as before.
+   */
+  freeLlmForOom?: () => Promise<unknown>;
   /** Stop asked (Pause on the page, the lease lost): the run stops before its next step. */
   shouldStop?: () => string | null;
   now?: () => number;
@@ -327,10 +378,26 @@ export function serverRunState(bundle: RunBundle, saved?: unknown): ServerRunSta
       ...(restored.gateRedo ? { gateRedo: restored.gateRedo } : {}),
       ...(restored.review ? { review: restored.review } : {}),
       ...(restored.takePrompts ? { takePrompts: restored.takePrompts } : {}),
+      ...(restored.deliveries ? { deliveries: restored.deliveries } : {}),
+      ...(restored.recheck ? { recheck: normalizeRunRecheckQueue(restored.recheck) } : {}),
     } as ServerRunState;
   }
   if (!bundle.page) return null;
   return { ...runTakeState(bundle.page), checks: {} };
+}
+
+/**
+ * Does a server-run take need the adult check (adult-check-needed.ts)? The Scene's mood as
+ * played, or adult words in the prompt the server sent. A place-only shot (nobody in it) is
+ * asked only when its own words are adult.
+ */
+export function serverTakeNeedsAdultCheck(input: {
+  mood: string | null | undefined;
+  prompt: string | null | undefined;
+  placeOnly?: boolean;
+}): boolean {
+  if (input.placeOnly) return adultCheckNeeded({ prompt: input.prompt });
+  return adultCheckNeeded({ mood: input.mood, prompt: input.prompt });
 }
 
 /** Render a run's Scenes until it is done, paused or stopped; its last record. */
@@ -342,6 +409,8 @@ export async function runSceneRunOnServer(
   const now = deps.now ?? (() => Date.now());
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>(done => setTimeout(done, ms)));
   const runOf = () => state.sceneTool.run as SceneRun | undefined;
+  /** Per take being retried out of memory: the other models still loaded on the LLM server. */
+  const oomAlsoLoaded = new Map<string, string[]>();
   const setRun = (run: SceneRun) => {
     state.sceneTool = { ...state.sceneTool, run };
   };
@@ -384,17 +453,6 @@ export async function runSceneRunOnServer(
     // The take on the card (as the page opens a Scene): the still the clip is filed on.
     const working = sceneWorkingPatch(card);
     state.sceneTool = { ...state.sceneTool, ...working, activeSceneId: sceneId };
-    const queued = await deps
-      .animate({ sceneId, state, bundle, options: { manageBusy: false, ...options } })
-      .catch((error): ServerAnimateResult => ({
-        endPoseNote: '',
-        error: error instanceof Error ? error.message : 'not queued',
-      }));
-    if (!queued.promptId) {
-      log('redo', `${name}: its clip didn't queue${queued.error ? ` — ${queued.error}` : ''}`);
-      return false;
-    }
-    const clipPromptId = queued.promptId;
     const marked = (patch: Partial<DaySlotStill>) => {
       const still = activeStill(state);
       if (!still) return;
@@ -403,33 +461,87 @@ export async function runSceneRunOnServer(
         stills: upsertDaySlotStill(state.sceneTool.stills, { ...still, ...patch }),
       };
     };
-    marked({
-      clipPromptId,
-      clipRenderPromptId: undefined,
-      clipStatus: 'queued',
-      clipUrl: undefined,
-      ...(queued.dialogue ? { pendingDialogue: queued.dialogue } : {}),
-      clipChain: queued.clipChain,
-    });
-    save();
-    const landed = await waitForJob(clipPromptId, sceneId, deps, sleep, now, () => undefined);
-    if (landed === 'stopped' || landed === 'unresponsive' || landed.status !== 'completed') {
-      marked({ clipStatus: 'error' });
-      return false;
+    // A clip ComfyUI ran out of memory on: the LLM unloaded, tried once more (run-oom.ts).
+    const oomKey = clipOomKey(sceneId);
+    const settled = (landedOk: boolean) => setRun(withOomSettled(runOf()!, oomKey, landedOk));
+    for (;;) {
+      const queued = await deps
+        .animate({ sceneId, state, bundle, options: { manageBusy: false, ...options } })
+        .catch((error): ServerAnimateResult => ({
+          endPoseNote: '',
+          error: error instanceof Error ? error.message : 'not queued',
+        }));
+      if (!queued.promptId) {
+        settled(false);
+        log('redo', `${name}: its clip didn't queue${queued.error ? ` — ${queued.error}` : ''}`);
+        return false;
+      }
+      const clipPromptId = queued.promptId;
+      marked({
+        clipPromptId,
+        clipRenderPromptId: undefined,
+        clipStatus: 'queued',
+        clipUrl: undefined,
+        ...(queued.dialogue ? { pendingDialogue: queued.dialogue } : {}),
+        clipChain: queued.clipChain,
+      });
+      save();
+      const landed = await waitForJob(clipPromptId, sceneId, deps, sleep, now, () => undefined);
+      if (landed === 'stopped' || landed === 'unresponsive' || landed.status !== 'completed') {
+        marked({ clipStatus: 'error' });
+        if (
+          typeof landed === 'object' &&
+          deps.freeLlmForOom &&
+          isComfyOutOfMemory(landed.statusMessage)
+        ) {
+          const counted = withOomFailure(runOf()!, oomKey);
+          setRun(counted.run);
+          if (counted.retry && !deps.shouldStop?.()) {
+            log(
+              'redo',
+              `${name}: ComfyUI ran out of memory on its clip — the LLM was unloaded and the clip tried once more`
+            );
+            oomAlsoLoaded.set(
+              oomKey,
+              alsoLoadedOf(await deps.freeLlmForOom().catch(() => undefined))
+            );
+            continue;
+          }
+          // Its retry ran out of memory again: other models loaded (never unloaded by the run) said.
+          const also = oomAlsoLoaded.get(oomKey) ?? [];
+          if (also.length) {
+            setRun(
+              withRunLog(withOomAlsoLoaded(runOf()!, also), {
+                at: now(),
+                sceneId,
+                event: 'failed',
+                detail: `${name}: its clip ran ${alsoLoadedNote(also)}`,
+              })
+            );
+          }
+          settled(false);
+          save();
+          return false;
+        }
+        settled(false);
+        return false;
+      }
+      const output = clipOutputOf(landed.images);
+      const clipUrl = output
+        ? comfyOutputViewUrl({ images: [output], comfyUrl: landed.comfyUrl })
+        : null;
+      if (!clipUrl) {
+        marked({ clipStatus: 'error' });
+        settled(false);
+        return false;
+      }
+      settled(true);
+      marked({ clipStatus: 'completed', clipUrl });
+      const filed = scenesWithWorking(state.sceneTool, now());
+      if (filed) state.sceneTool = { ...state.sceneTool, scenes: filed };
+      emit({ scene: sceneOf(sceneId) });
+      return true;
     }
-    const output = clipOutputOf(landed.images);
-    const clipUrl = output
-      ? comfyOutputViewUrl({ images: [output], comfyUrl: landed.comfyUrl })
-      : null;
-    if (!clipUrl) {
-      marked({ clipStatus: 'error' });
-      return false;
-    }
-    marked({ clipStatus: 'completed', clipUrl });
-    const filed = scenesWithWorking(state.sceneTool, now());
-    if (filed) state.sceneTool = { ...state.sceneTool, scenes: filed };
-    emit({ scene: sceneOf(sceneId) });
-    return true;
   };
 
   /**
@@ -453,6 +565,12 @@ export async function runSceneRunOnServer(
     return clipOfCard(sceneId, name, card, { draft: true }, log);
   };
 
+  /**
+   * What each Scene's kept take was counted unchecked for in the run's checkTally (episode keep),
+   * so its clip's drift left unchecked turns it, never counts it twice. Lost on a restart: a
+   * Scene counted before it is taken as counted clean.
+   */
+  const keptUncheckedFor = new Map<string, LlmFallbackReason[]>();
   const animateKept = async (sceneId: string, name: string) => {
     const log = (event: 'redo' | 'animated' | 'flagged', detail: string) => {
       setRun(withRunLog(runOf()!, { at: now(), sceneId, event, detail }));
@@ -488,23 +606,29 @@ export async function runSceneRunOnServer(
         hear: (kept, said) => (deps.hearClip ? deps.hearClip(kept, said) : Promise.resolve(null)),
         drift: kept => (deps.clipDrift ? deps.clipDrift(kept) : Promise.resolve(null)),
         recordChecks: (clipId, checks) => {
-          state.checks[clipId] = { ...(state.checks[clipId] ?? { at: now() }), ...checks };
+          state.checks[clipId] = withPlayChecks(state.checks[clipId], checks, now());
         },
         log,
       },
     });
     const latest = runOf()!;
+    // Its clip's drift couldn't be checked: the take counts as kept unchecked (What it did).
+    const counted = keptUncheckedFor.get(sceneId) ?? [];
+    const tallied = outcome.unchecked
+      ? { ...latest, ...countKeptTake(latest, [outcome.unchecked.unchecked], counted) }
+      : latest;
+    if (outcome.unchecked) keptUncheckedFor.set(sceneId, [...counted, outcome.unchecked.unchecked]);
     setRun(
       withRunLog(
         outcome.flag
           ? {
-              ...latest,
+              ...tallied,
               flagged: {
-                ...(latest.flagged ?? {}),
-                [sceneId]: [latest.flagged?.[sceneId], outcome.flag].filter(Boolean).join('; '),
+                ...(tallied.flagged ?? {}),
+                [sceneId]: [tallied.flagged?.[sceneId], outcome.flag].filter(Boolean).join('; '),
               },
             }
-          : latest,
+          : tallied,
         { at: now(), sceneId, event: outcome.event, detail: outcome.detail }
       )
     );
@@ -601,6 +725,18 @@ export async function runSceneRunOnServer(
     );
     setRun(run);
     emit();
+  }
+  // How every line is said, asked before the first take: ComfyUI is idle now, so the LLM has
+  // room; asked per clip mid-run, its load failed beside ComfyUI's models (2026-12-06).
+  if (deps.prepareDeliveries && !state.deliveries) {
+    const prepared = await deps.prepareDeliveries(bundle, runOf()).catch(() => null);
+    if (prepared) {
+      state.deliveries = prepared;
+      const note = runDeliveriesNote(prepared);
+      const latest = runOf()!;
+      if (note) setRun({ ...latest, planNotes: [...(latest.planNotes ?? []), note] });
+      emit();
+    }
   }
 
   for (;;) {
@@ -855,8 +991,46 @@ export async function runSceneRunOnServer(
     }
     let imageUrl = landed.status === 'completed' ? comfyOutputViewUrl(landed) : null;
     if (!imageUrl) {
-      const why = landed.statusMessage?.trim() || landed.status || 'it timed out';
+      let why = landed.statusMessage?.trim() || landed.status || 'it timed out';
       markStill(state, promptId, { status: 'error' });
+      // Out of memory (the LLM stays loaded for the run): the LLM unloaded and the take tried
+      // once more — a new take of the same Scene, queued next; its retry failing again stops the
+      // run as any failed take does (run-oom.ts).
+      if (deps.freeLlmForOom && isComfyOutOfMemory(why)) {
+        const counted = withOomFailure(runOf()!, sceneId);
+        setRun(counted.run);
+        if (counted.retry && !deps.shouldStop?.()) {
+          setRun(
+            withRunLog(
+              { ...runOf()!, current: { sceneId, at: now() } },
+              {
+                at: now(),
+                sceneId,
+                event: 'redo',
+                detail: `${scene.name}: ComfyUI ran out of memory — the LLM was unloaded and the take tried once more`,
+              }
+            )
+          );
+          emit({
+            scene: sceneOf(sceneId),
+            takes: [{ promptId, sceneId, status: 'error', comfyUrl: deps.comfyUrl }],
+          });
+          oomAlsoLoaded.set(
+            sceneId,
+            alsoLoadedOf(await deps.freeLlmForOom().catch(() => undefined))
+          );
+          continue;
+        }
+        // Stopping instead: no retry pending. Other models loaded (never unloaded by the run): said.
+        const also = oomAlsoLoaded.get(sceneId) ?? [];
+        if (also.length) {
+          setRun(withOomAlsoLoaded(runOf()!, also));
+          why = `${why} — ${alsoLoadedNote(also)}`;
+        }
+        setRun(withOomSettled(runOf()!, sceneId, false));
+      } else {
+        setRun(withOomSettled(runOf()!, sceneId, false));
+      }
       setRun({
         ...withRunOutcome(runOf()!, sceneId, 'failed', `${scene.name}: ${why}`, now()),
         state: 'paused',
@@ -868,6 +1042,9 @@ export async function runSceneRunOnServer(
       });
       return runOf()!;
     }
+
+    // Landed: an out-of-memory take's retry counted as recovered (run-oom.ts).
+    setRun(withOomSettled(runOf()!, sceneId, true));
 
     // A two-person take: the partner's face finished against the crop they were sent, before the
     // take is filed (its picture is the finished one). A Preview is a draft: left as it is.
@@ -896,9 +1073,13 @@ export async function runSceneRunOnServer(
       setRun(withRunLog(runOf()!, { at: now(), sceneId, event: 'finished', detail }));
     let marks: MarksRepairOutcome = null;
     if (deps.repairMarks && report && runOf()?.tier !== 'preview') {
-      marks = await deps.repairMarks({ imageUrl, report }).catch(() => null);
+      marks = await deps.repairMarks({ imageUrl, report }).catch((error: unknown) => ({
+        unchecked: llmFailureReason(error),
+        note: 'her marks couldn’t be checked',
+      }));
       if (marks?.imageUrl) imageUrl = marks.imageUrl;
-      if (marks && (marks.imageUrl || marks.marksMissing)) logged(`${scene.name}: ${marks.note}`);
+      if (marks && ('unchecked' in marks || marks.imageUrl || marks.marksMissing))
+        logged(`${scene.name}: ${marks.note}`);
     }
     let faceFinished = false;
     if (deps.finishLead && report && runOf()?.tier !== 'preview') {
@@ -947,9 +1128,34 @@ export async function runSceneRunOnServer(
       bundle.settings.intimateEnabled === true
     );
     let adultCheck: RunPatchTake['adultCheck'];
-    // An establishing shot of the empty place has nobody to judge (s20: one was withheld for an
-    // unreadable answer about no one).
-    if (dayMoodNeedsAdultSafeguards(mood) && !sceneOf(sceneId)?.slot.placeOnly) {
+    // What the picture is decides, never a setting that says Everyday (adult-check-needed.ts):
+    // the mood as played, or adult words in the prompt sent — with Intimate off an adult beat
+    // plays as Everyday and used to go unchecked (2026-12-06). An establishing shot of the empty
+    // place has nobody to judge (s20: one was withheld for an unreadable answer about no one),
+    // unless its own words are adult.
+    // The picture check (nudity-classifier.ts) on a take its words and mood didn't send to the
+    // gate: a flag — or no read — sends it there all the same (2026-12-07).
+    const wordsAsk = serverTakeNeedsAdultCheck({
+      mood,
+      prompt: report?.prompt,
+      placeOnly: sceneOf(sceneId)?.slot.placeOnly,
+    });
+    const pictureRead =
+      !wordsAsk && deps.pictureCheck
+        ? await deps
+            .pictureCheck({ imageUrl })
+            .catch((): NudityRead => ({ flag: 'unknown', why: 'the picture check failed' }))
+        : null;
+    const pictureMark =
+      pictureRead && pictureRead.flag !== 'clean'
+        ? {
+            picture: {
+              flag: pictureRead.flag,
+              ...(typeof pictureRead.score === 'number' ? { score: pictureRead.score } : {}),
+            },
+          }
+        : {};
+    if (wordsAsk || pictureRead?.flag === 'adult' || pictureRead?.flag === 'unknown') {
       const redoneFor = state.gateRedo?.[sceneId];
       // The anatomy question, on a nude mood's take (anatomy-check.ts).
       const anatomy: AnatomyAsk | null = dayMoodMustStayClothed(mood)
@@ -972,25 +1178,29 @@ export async function runSceneRunOnServer(
               reason: 'the adult check could not run',
               cause: 'age' as const,
             }))
-        : { verdict: 'unchecked', reason: 'no vision model configured' };
+        : // No check wired in: withheld, never kept unchecked (2026-12-06).
+          adultGateCouldNotRun('no adult check on this server');
       const marks = {
+        ...pictureMark,
         ...(redoneFor === 'age' ? { strong: true } : {}),
         ...(redoneFor === 'bare' ? { covered: true } : {}),
         ...(redoneFor === 'anatomy' ? { anatomy: true } : {}),
       };
-      if (decision.verdict === 'pass' || decision.verdict === 'unchecked') {
+      // Only a pass is kept: a take the check couldn't look at is withheld (2026-12-06).
+      if (decision.verdict === 'pass') {
         adultCheck = {
-          state: decision.verdict === 'pass' ? 'passed' : 'unchecked',
+          state: 'passed',
           reason: decision.reason,
           ...marks,
           ...(decision.flag ? { flag: decision.flag } : {}),
         };
         // Kept, flagged for review: keep-best lists it (episode-run.ts takeCheckAdvisories).
         if (decision.flag === 'anatomy') {
-          state.checks[promptId] = {
-            ...(state.checks[promptId] ?? { at: now() }),
-            anatomyMiss: true,
-          };
+          state.checks[promptId] = withPlayChecks(
+            state.checks[promptId],
+            { anatomyMiss: true },
+            now()
+          );
         }
         if (state.gateRedo?.[sceneId]) {
           const { [sceneId]: _done, ...rest } = state.gateRedo;
@@ -1062,26 +1272,47 @@ export async function runSceneRunOnServer(
               bundle,
             })
             .catch(() => undefined);
-    if (checks) state.checks[promptId] = { ...(state.checks[promptId] ?? {}), ...checks };
+    if (checks) state.checks[promptId] = withPlayChecks(state.checks[promptId], checks, now());
     if (report?.prompt)
       state.takePrompts = { ...(state.takePrompts ?? {}), [promptId]: report.prompt };
-    // What the marks repair left wrong (a miss counts, as the after-checks' own).
-    if (marks?.marksMissing) {
-      state.checks[promptId] = {
-        ...(state.checks[promptId] ?? { at: now() }),
-        marksMissing: marks.marksMissing,
-      };
+    // What the marks repair left wrong (a miss counts, as the after-checks' own), or that it
+    // couldn't read her marks at all (unchecked, with why).
+    if (marks && 'unchecked' in marks) {
+      state.checks[promptId] = withPlayChecks(
+        state.checks[promptId],
+        { unchecked: [uncheckedEntry('marks', marks.unchecked, marks.detail, now())] },
+        now()
+      );
+    } else if (marks?.marksMissing) {
+      state.checks[promptId] = withPlayChecks(
+        state.checks[promptId],
+        { marksMissing: marks.marksMissing },
+        now()
+      );
     }
-    // Auto-review (the run's settings have it on): its findings join the take's checks.
+    // Auto-review (the run's settings have it on): its findings join the take's checks. Lost
+    // entirely (the LLM busy, off, no vision model), the take is unchecked for it, with why.
+    let reviewLost: CheckNotRun | null = null;
     const reviewed =
       tier !== 'preview' && report && deps.reviewTake && report.toolSettings.autoReviewStills
-        ? await deps.reviewTake({ imageUrl, sceneId, report, state, bundle }).catch(() => null)
+        ? await deps
+            .reviewTake({ imageUrl, sceneId, report, state, bundle })
+            .catch((error: unknown) => {
+              reviewLost = { unchecked: llmFailureReason(error) };
+              return null;
+            })
         : null;
+    // (Set in the catch above: read back past TypeScript's narrowing of the `null` it starts as.)
+    const lost = reviewLost as CheckNotRun | null;
+    if (lost) {
+      state.checks[promptId] = withPlayChecks(
+        state.checks[promptId],
+        { unchecked: [uncheckedEntry('review', lost.unchecked, lost.detail, now())] },
+        now()
+      );
+    }
     if (reviewed) {
-      state.checks[promptId] = {
-        ...(state.checks[promptId] ?? { at: now() }),
-        ...reviewed.checks,
-      };
+      state.checks[promptId] = withPlayChecks(state.checks[promptId], reviewed.checks, now());
       const review = state.review ?? { ledger: {}, hints: {} };
       const variant = review.hints[sceneId]?.poseVariant ?? 0;
       state.review = {
@@ -1099,8 +1330,14 @@ export async function runSceneRunOnServer(
       };
     }
     if (partnerFace !== undefined) {
-      state.checks[promptId] = { ...(state.checks[promptId] ?? { at: now() }), partnerFace };
+      state.checks[promptId] = withPlayChecks(state.checks[promptId], { partnerFace }, now());
     }
+    // A check that couldn't run: what it reads kept, to run again after the run (run-recheck.ts).
+    const recheck =
+      tier === 'preview'
+        ? null
+        : recheckEntryOf({ sceneId, imageUrl, checks: state.checks[promptId], report });
+    if (recheck) state.recheck = { ...(state.recheck ?? {}), [promptId]: recheck };
     const take: RunPatchTake = {
       promptId,
       sceneId,
@@ -1161,17 +1398,19 @@ export async function runSceneRunOnServer(
     let kept = keepSceneTake(filedScene, pick.take.id, now());
     if (kept.keptTakeId !== pick.take.id) kept = filedScene; // keeping it again would let it go
     let next: SceneRun = { ...now0, attempts: { ...(now0.attempts ?? {}), [sceneId]: tries } };
-    // No check recorded on the kept take: said, not counted as passed (as the page says it).
+    // No check recorded on the kept take, or a check that couldn't run on it (the LLM busy, off,
+    // no vision model): said, not counted as passed (as the page says it) — to check.
     const keptChecks = state.checks[pick.take.promptId ?? pick.take.id];
-    const unchecked = filedScene.slot.placeOnly
-      ? ''
-      : !pick.checked
-        ? 'not checked'
-        : keptChecks?.poseUnjudged
-          ? `pose not judged (${keptChecks.poseUnjudged})`
-          : '';
-    if (pick.misses.length || pick.advisories.length || unchecked) {
-      const why = [...pick.misses, ...pick.advisories, unchecked].filter(Boolean).join(', ');
+    const placeOnly = filedScene.slot.placeOnly === true;
+    const unchecked = keptTakeToCheck(pick, keptChecks, { placeOnly });
+    if (!placeOnly) {
+      const reasons = takeUncheckedReasons(keptChecks);
+      keptUncheckedFor.set(sceneId, reasons);
+      // The LLM off by choice: counted for one "Checks are off" line, not listed to check.
+      next = { ...next, ...countKeptTake(next, reasons) };
+    }
+    if (pick.misses.length || pick.advisories.length || unchecked.length) {
+      const why = [...pick.misses, ...pick.advisories, ...unchecked].filter(Boolean).join(', ');
       kept = setSceneTakeNotes(
         kept,
         pick.take.id,

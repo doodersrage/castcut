@@ -8,6 +8,7 @@ import {
   type FootwearCheckVerdict,
 } from '@/lib/wardrobe/footwear-check';
 import { visionCompletion } from '@/lib/llm/client';
+import { llmFailureReason, type LlmFallbackReason } from '@/lib/llm/fallback-tally';
 import {
   parseLlmRequestOptions,
   resolveRequestLlmEnabled,
@@ -79,7 +80,7 @@ const VISION_STILL_MAX_BYTES = 6_000_000;
  * checkStillFootwear's shape on the server (FINISHING_PLAN Phase 3): the still read with the
  * run's picture steps and checked as /api/footwear-check checks it. Null when the check cannot
  * run (no vision model, unreadable picture or reply) — the caller keeps its unchecked rule, as
- * the page's does. Never throws.
+ * the page's does, and `hook.onUnchecked` hears why. Never throws.
  */
 export async function checkStillFootwearOnServer(
   options: {
@@ -87,7 +88,8 @@ export async function checkStillFootwearOnServer(
     shoeWords: string;
     shared?: Parameters<typeof sharedLlmRequestBody>[0];
   },
-  io: { loadBlob: (urls: string[]) => Promise<Blob> }
+  io: { loadBlob: (urls: string[]) => Promise<Blob> },
+  hook?: { onUnchecked?: (reason: LlmFallbackReason) => void }
 ): Promise<FootwearCheckVerdict | null> {
   try {
     const blob = await io.loadBlob([options.imageUrl]);
@@ -102,9 +104,12 @@ export async function checkStillFootwearOnServer(
       shoeWords: options.shoeWords.slice(0, 300),
       llm: parseLlmRequestOptions(options.shared ? sharedLlmRequestBody(options.shared) : {}),
     });
-    return typeof result.verdict?.ok === 'boolean' ? result.verdict : null;
+    if (typeof result.verdict?.ok === 'boolean') return result.verdict;
+    hook?.onUnchecked?.('unreadable');
+    return null;
   } catch (error) {
     console.warn('Shoe check skipped:', error instanceof Error ? error.message : error);
+    hook?.onUnchecked?.(llmFailureReason(error));
     return null;
   }
 }

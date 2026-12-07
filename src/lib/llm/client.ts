@@ -10,6 +10,7 @@ import { prepareVisionImageDataUrl, splitImageDataUrl } from '../vision/image-pr
 import { PRODUCT_NAME } from '../app/brand';
 import { ensureLocalLlmFor, localLlmEndpoint } from './local';
 import { fetchLlm } from './request-timeout';
+import { LLM_RUN_TTL_SECONDS, llmHeldForRun, noteRunLlmUrl } from './run-hold';
 
 export { allowTemplateFallback, getLlmTemperature, isLlmEnabled } from './env';
 export { LlmBusyError, getLlmInflightCount, getLlmMaxInflight, isLlmBusy } from './backpressure';
@@ -704,7 +705,7 @@ async function openAiCompatibleChatCompletion(options: {
       stream: false,
       top_p: 0.9,
       think: false,
-      ...llmIdleTtlBody(options.baseUrl),
+      ...llmIdleTtlBody(options.baseUrl, undefined, undefined, options.model),
       ...options.extraBody,
     });
   } catch (error) {
@@ -863,12 +864,19 @@ async function* ollamaNativeChatCompletionStream(options: {
  * {@link LLM_IDLE_TTL_DEFAULT_SECONDS}; 0 keeps the model loaded. Only for an LLM server on this
  * machine (it shares the GPU). Two A/Bs of a 43-Scene Final run (ENGINE_PLAN phase 6): 82 → 69 min
  * and 72 → 63 min with 10 s, the same flags, no load failure.
+ *
+ * While a run is going (run-hold.ts) the ttl is {@link LLM_RUN_TTL_SECONDS} instead, so the model
+ * stays loaded from one of the run's checks to the next; back to this when the last run ends.
  */
 export const LLM_IDLE_TTL_DEFAULT_SECONDS = 10;
 
 export function llmIdleTtlBody(
   baseUrl: string,
-  env: Record<string, string | undefined> = typeof process === 'undefined' ? {} : process.env
+  env: Record<string, string | undefined> = typeof process === 'undefined' ? {} : process.env,
+  /** A run is going (injected in tests). */
+  runGoing: boolean = llmHeldForRun(),
+  /** The model asked for: noted while a run is going, so its end unloads only that one. */
+  model?: string
 ): { ttl?: number } {
   const raw = env.LLM_IDLE_TTL_SECONDS?.trim();
   const seconds = raw ? Math.round(Number(raw)) : LLM_IDLE_TTL_DEFAULT_SECONDS;
@@ -878,6 +886,10 @@ export function llmIdleTtlBody(
     if (!['127.0.0.1', 'localhost', '::1', '[::1]'].includes(host)) return {};
   } catch {
     return {};
+  }
+  if (runGoing) {
+    noteRunLlmUrl(baseUrl, model);
+    return { ttl: Math.max(seconds, LLM_RUN_TTL_SECONDS) };
   }
   return { ttl: seconds };
 }
@@ -904,7 +916,7 @@ async function* openAiCompatibleChatCompletionStream(options: {
       stream: true,
       top_p: 0.9,
       think: false,
-      ...llmIdleTtlBody(options.baseUrl),
+      ...llmIdleTtlBody(options.baseUrl, undefined, undefined, options.model),
       ...options.extraBody,
     }),
   });

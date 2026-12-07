@@ -44,18 +44,29 @@ async function postJson(url: string, body: unknown): Promise<boolean> {
   return response.ok;
 }
 
-/** LM Studio `GET /api/v1/models` → loaded instance ids. */
-export function lmStudioLoadedInstanceIds(payload: unknown): string[] {
+/** A model loaded on a same-machine LLM server: its instance id (Ollama: its name) and key. */
+export type LoadedLlmModel = { id: string; key?: string };
+
+/** LM Studio `GET /api/v1/models` → loaded instances, each with its model's key. */
+export function lmStudioLoadedInstances(payload: unknown): LoadedLlmModel[] {
   const models = (payload as { models?: unknown } | null)?.models;
   if (!Array.isArray(models)) return [];
   return models.flatMap(model => {
-    const instances = (model as { loaded_instances?: unknown }).loaded_instances;
+    const record = model as { key?: unknown; loaded_instances?: unknown };
+    const key = typeof record.key === 'string' && record.key.trim() ? record.key : undefined;
+    const instances = record.loaded_instances;
     return Array.isArray(instances)
       ? instances
           .map(instance => (instance as { id?: unknown }).id)
           .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+          .map(id => (key ? { id, key } : { id }))
       : [];
   });
+}
+
+/** LM Studio `GET /api/v1/models` → loaded instance ids. */
+export function lmStudioLoadedInstanceIds(payload: unknown): string[] {
+  return lmStudioLoadedInstances(payload).map(instance => instance.id);
 }
 
 /**
@@ -119,8 +130,35 @@ function isLocalLlm(baseUrl: string): boolean {
   return baseUrl.replace(/\/$/, '') === localLlmEndpoint()?.baseUrl;
 }
 
+/**
+ * What a same-machine LM Studio or Ollama has loaded now, or null when it can't be told (a server
+ * elsewhere, the built-in LLM, another kind of server, no answer). Never throws.
+ */
+export async function loadedLocalLlmModels(baseUrl: string): Promise<LoadedLlmModel[] | null> {
+  if (!isLoopbackUrl(baseUrl) || isLocalLlm(baseUrl)) return null;
+  try {
+    const origin = new URL(baseUrl).origin;
+    const lmStudio = await getJson(`${origin}/api/v1/models`).catch(() => null);
+    if (lmStudio && (lmStudio as { models?: unknown }).models) {
+      return lmStudioLoadedInstances(lmStudio);
+    }
+    const ollama = await getJson(`${origin}/api/ps`).catch(() => null);
+    if (ollama && (ollama as { models?: unknown }).models) {
+      return ollamaLoadedModelNames(ollama).map(id => ({ id }));
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Unload what a same-machine LLM server has loaded — every model, or (with `only`) just those it
+ * picks: the end of a run unloads only the models the run loaded (run-hold-server.ts).
+ */
 export async function freeLocalLlmVram(
-  baseUrl = getLlmConfig().baseUrl
+  baseUrl = getLlmConfig().baseUrl,
+  only?: (model: LoadedLlmModel) => boolean
 ): Promise<FreeLlmVramResult> {
   if (!isLoopbackUrl(baseUrl)) {
     return { freed: [], skipped: 'LLM server is not on this machine' };
@@ -134,7 +172,9 @@ export async function freeLocalLlmVram(
   const origin = new URL(baseUrl).origin;
   try {
     const lmStudio = await getJson(`${origin}/api/v1/models`).catch(() => null);
-    const lmIds = lmStudioLoadedInstanceIds(lmStudio);
+    const lmIds = lmStudioLoadedInstances(lmStudio)
+      .filter(model => !only || only(model))
+      .map(model => model.id);
     if (lmStudio && (lmStudio as { models?: unknown }).models) {
       const freed: string[] = [];
       for (const id of lmIds) {
@@ -149,7 +189,7 @@ export async function freeLocalLlmVram(
     const ollama = await getJson(`${origin}/api/ps`).catch(() => null);
     if (ollama && (ollama as { models?: unknown }).models) {
       const freed: string[] = [];
-      for (const name of ollamaLoadedModelNames(ollama)) {
+      for (const name of ollamaLoadedModelNames(ollama).filter(id => !only || only({ id }))) {
         if (
           await postJson(`${origin}/api/generate`, { model: name, keep_alive: 0 }).catch(
             () => false

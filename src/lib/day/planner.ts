@@ -682,7 +682,7 @@ export type DaySlotStill = {
    */
   adultHold?: 'checking' | 'withheld';
   /** What a withheld take failed on: the age read, or bare skin on a Suggestive still. */
-  adultHoldCause?: 'age' | 'bare' | 'backdrop' | 'anatomy';
+  adultHoldCause?: 'age' | 'bare' | 'backdrop' | 'anatomy' | 'unchecked';
   /** Queued as an adult still: the gate checks it, and no live preview is shown while it renders. */
   adultGated?: boolean;
   /**
@@ -5083,7 +5083,7 @@ export type DayGalleryEntry = {
   /** The adult-appearance gate's mark (gallery-adult-check.ts). */
   adultCheck?: 'pending' | 'passed' | 'unchecked' | 'withheld';
   /** Why a withheld take was withheld (the card's message). */
-  adultCheckCause?: 'age' | 'bare' | 'backdrop' | 'anatomy';
+  adultCheckCause?: 'age' | 'bare' | 'backdrop' | 'anatomy' | 'unchecked';
 };
 
 /** Merge gallery poll results into day slot stills by promptId (stills + clips). */
@@ -5103,7 +5103,10 @@ export function mergeDaySlotStills(
       const held =
         match &&
         !match.isClip &&
-        (match.adultCheck === 'pending' || match.adultCheck === 'withheld');
+        // A legacy 'unchecked' mark is held like a pending one until it is re-checked (2026-12-06).
+        (match.adultCheck === 'pending' ||
+          match.adultCheck === 'unchecked' ||
+          match.adultCheck === 'withheld');
       if (held) {
         // Held by the adult-appearance gate: never an image on the board. A finished render
         // being checked reads as in flight ("Checking…"); a withheld one as failed.

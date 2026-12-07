@@ -10,6 +10,10 @@ import {
 } from '@/lib/adult/adult-appearance-gate';
 import { dayMoodMustStayClothed } from '@/lib/wardrobe/clothed-coverage';
 import {
+  isGalleryEntryAwaitingPictureCheck,
+  isGalleryEntryAwaitingRecheck,
+} from '@/lib/gallery/adult-check';
+import {
   galleryEntryPrimaryViewUrl,
   loadComfyGallery,
   recordGalleryPlayChecks,
@@ -108,11 +112,25 @@ export function useDayAdultGate(ctx: DayPlannerToolOrchestrationCore) {
     const promptId = target.promptId;
     const entry = loadComfyGallery().find(galleryEntry => galleryEntry.promptId === promptId);
     const imageUrl = entry ? galleryEntryPrimaryViewUrl(entry)?.trim() : '';
-    if (!entry || entry.status !== 'completed' || !imageUrl) {
+    // Still being read by the picture check (picture-check.ts): not this gate's take yet — a
+    // flag hands it to the Gallery's re-check, a clean read shows it.
+    if (
+      !entry ||
+      entry.status !== 'completed' ||
+      !imageUrl ||
+      isGalleryEntryAwaitingPictureCheck(entry)
+    ) {
       waitingForEntryRef.current = true;
       return;
     }
     waitingForEntryRef.current = false;
+    // Held for the Gallery's own re-check (a legacy 'unchecked' mark, a pending one no page gate
+    // asked for): it settles it when the LLM is free — this gate never redoes it (2026-12-06).
+    if (isGalleryEntryAwaitingRecheck(entry)) {
+      decidedRef.current.add(promptId);
+      setTick(value => value + 1);
+      return;
+    }
     runningRef.current = true;
     const label = slots.find(slot => slot.id === target.slotId)?.label ?? 'A still';
     setAdultGateStatus(`Checking ${label}…`);
@@ -146,9 +164,10 @@ export function useDayAdultGate(ctx: DayPlannerToolOrchestrationCore) {
           ...(backdropTake ? { backdrop: true } : {}),
           ...(anatomyTake ? { anatomy: true } : {}),
         };
-        if (decision.verdict === 'pass' || decision.verdict === 'unchecked') {
+        // Only a pass is shown: a still the check couldn't look at is withheld (2026-12-06).
+        if (decision.verdict === 'pass') {
           setGalleryAdultCheck(promptId, {
-            state: decision.verdict === 'pass' ? 'passed' : 'unchecked',
+            state: 'passed',
             reason: decision.reason,
             ...takeMarks,
             ...(decision.flag ? { flag: decision.flag } : {}),

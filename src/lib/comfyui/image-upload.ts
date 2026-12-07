@@ -148,6 +148,8 @@ export async function uploadComfyInputImage(input: {
    * sent again — so use the returned `name`, never `file.name`.
    */
   keepName?: boolean;
+  /** The gallery address the picture was read from: a cloud engine never gets a held take's. */
+  sourceUrl?: string;
 }): Promise<ComfyUploadedImage> {
   const runtime = input.model ? resolveRuntimeForModel(input.model as ComfyImageModel) : undefined;
   const comfyUrl = input.comfyUrl?.trim() || runtime?.apiUrl?.trim() || undefined;
@@ -183,10 +185,21 @@ export async function uploadComfyInputImage(input: {
   const { getEngineAdapter } = await import('../engine');
   const adapter = getEngineAdapter();
   if (adapter.id !== 'comfyui') {
+    const { isCloudEngine } = await import('../engine/capabilities');
+    if (isCloudEngine(adapter.id) && input.sourceUrl) {
+      // A take the adult check hasn't passed never goes to a cloud engine (adult-check.ts); the
+      // upload route refuses it too.
+      const [{ loadComfyGallery }, { adultHeldIndexFromEntries, adultHeldUploadMessage }] =
+        await Promise.all([import('../gallery/comfyui-gallery'), import('../gallery/adult-check')]);
+      if (adultHeldIndexFromEntries(loadComfyGallery()).held({ url: input.sourceUrl })) {
+        throw new Error(adultHeldUploadMessage());
+      }
+    }
     const uploaded = await adapter.uploadInputImage({
       file: prepared,
       engineUrl: comfyUrl,
       model: typeof input.model === 'string' ? input.model : undefined,
+      ...(input.sourceUrl ? { sourceUrl: input.sourceUrl } : {}),
     });
     return {
       name: uploaded.name,

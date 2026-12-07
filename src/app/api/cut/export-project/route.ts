@@ -4,6 +4,7 @@ import { apiError, apiMethodNotAllowed } from '@/lib/api/response';
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { packCutProject, type ProjectExportShot } from '@/lib/video/cut-project-export-server';
+import { adultHeldIndexFor, refuseAdultHeldShots } from '@/lib/gallery/adult-held-server';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -50,6 +51,9 @@ export async function POST(request: Request) {
       ];
     });
   if (shots.length === 0) return apiError('No shots to export.', 400);
+  // An editor project never carries a shot the adult check hasn't passed (adult-held-server.ts).
+  const held = refuseAdultHeldShots(adultHeldIndexFor(user?.id ?? null), shots, 'editor project');
+  if (held) return held;
   const name =
     (typeof body.name === 'string' ? body.name.trim().slice(0, 80) : '') || 'Castcut film';
   const music =

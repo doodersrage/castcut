@@ -187,7 +187,7 @@ export function twoTakeFromGallery(
   let next: DayTwoTake;
   if (entry.adultCheck === 'withheld') {
     next = { promptId: take.promptId, status: 'error', adultHold: 'withheld' };
-  } else if (entry.adultCheck === 'pending') {
+  } else if (entry.adultCheck === 'pending' || entry.adultCheck === 'unchecked') {
     next =
       status === 'completed'
         ? { promptId: take.promptId, status: 'running', adultHold: 'checking' }

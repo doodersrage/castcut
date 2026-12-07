@@ -9,6 +9,46 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.12.0] - 2026-12-07
+
+- Runs keep the LLM loaded; an out-of-memory take is retried once
+
+## [v4.11.0] - 2026-12-07
+
+- e2e: stand-in services on ports below the outgoing-connection range
+- Picture check: Restore keeps its mark; holds never stuck
+- Adult check: imports checked in the background, ordered by the picture check
+- Adult check: a local nudity classifier as a second trigger
+
+## [v4.10.0] - 2026-12-07
+
+- Heal & ready: warn when ComfyUI is reachable from other machines
+- Adult check: marks tied to the picture's content; the file readers judge per user
+- Adult check: legacy unchecked kept copies refused; older takes of a held picture hidden
+- Adult check: a held take can't leave the app; what's made from it keeps its mark
+- Adult check: decided by what the picture is, on every path
+- Unchecked takes, part 2: Make longer keyframes, the shoe check, checks off
+- Take checks that couldn't run say so: unchecked, with why
+- Short: an edit's re-plan by the rules is said, with Plan with the LLM
+- Adult check: a still it can't check is withheld, never shown unchecked
+- List the held-back tags key with the raw localStorage writers
+- Runs: line delivery written before the first take; gallery tags after the run ends
+- Outline: say when it comes back longer than asked, with Write it again
+- Outline: numbered scenes, so a 40-scene episode keeps its ending
+- LLM steps wait for a free slot instead of falling back as busy at once
+- e2e: read the last gallery check on a new connection (#75)
+- Real-render harness: wait for Draft with the LLM, and log why a draft fell back
+- No silent fallbacks: Story's rolls say when the cards are built in, and why
+- No silent fallbacks: the writer says where the LLM gave up, and why
+- No silent fallbacks: the autopilot says where the LLM gave up, and why
+- Autopilot: choosable when writing starts; the writer hands on when written
+- Autopilot: the steps before the run on the server, with a review point
+- Narration lines: the server reads the lines a cut needs
+- Narration lines: kept on the server, asked there first
+- Writer: a new short or next episode opens on its own idea, not the last draft
+- Docs: install and update a source install with npm ci
+- Writer: the screenplay written by the server, so the page can close
+
 ## [v4.9.0] - 2026-12-05
 
 - "Done" notices come from the server

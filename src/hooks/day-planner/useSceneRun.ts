@@ -50,18 +50,31 @@ import {
   withRunRedo,
   type SceneRun,
   runEndNotice,
+  serverRunNeedsPolling,
 } from '@/lib/day/scene-run';
-import { bestSceneTake, episodeAnimates, episodeRedosFor } from '@/lib/day/episode-run';
+import {
+  bestSceneTake,
+  countKeptTake,
+  episodeAnimates,
+  episodeRedosFor,
+  keptTakeToCheck,
+  takeUncheckedReasons,
+} from '@/lib/day/episode-run';
+import { checkNotRun, type CheckNotRun } from '@/lib/gallery/play-checks';
+import type { LlmFallbackReason } from '@/lib/llm/fallback-tally';
 import { SCENE_TAKE_NOTE_MAX } from '@/lib/day/scenes';
 import { normalizeSpokenLine } from '@/lib/video/ltx25-renderer';
 import { sharedLlmRequestBody } from '@/lib/llm/request-options';
 import { animateKeptWithChecks } from '@/lib/day/animate-kept';
 import { loadSettingsCache } from '@/lib/settings/cache';
 
-/** Whether the kept take's clip held its shot (/api/clip/drift); null when not looked at. */
+/**
+ * Whether the kept take's clip held its shot (/api/clip/drift); `{ unchecked: why }` when it
+ * couldn't be looked at; null when there is no clip.
+ */
 async function driftOfKeptClip(
   kept: { clipUrl?: string; clipPromptId?: string } | null | undefined
-): Promise<{ drifted: boolean; reasons: string[] } | null> {
+): Promise<{ drifted: boolean; reasons: string[] } | CheckNotRun | null> {
   const clipUrl = kept?.clipUrl?.trim();
   if (!clipUrl) return null;
   const entry = kept?.clipPromptId
@@ -77,15 +90,25 @@ async function driftOfKeptClip(
       ...sharedLlmRequestBody(loadSettingsCache().shared),
     }),
   }).catch(() => null);
-  if (!response?.ok) return null;
+  if (!response?.ok) return { unchecked: 'unreachable' };
   const json = (await response.json().catch(() => null)) as {
     checked?: boolean;
     drifted?: boolean;
     reasons?: string[];
+    unchecked?: unknown;
+    detail?: unknown;
   } | null;
-  return json?.checked
-    ? { drifted: Boolean(json.drifted), reasons: Array.isArray(json.reasons) ? json.reasons : [] }
-    : null;
+  if (json?.checked) {
+    return {
+      drifted: Boolean(json.drifted),
+      reasons: Array.isArray(json.reasons) ? json.reasons : [],
+    };
+  }
+  const why = {
+    unchecked: json?.unchecked,
+    ...(typeof json?.detail === 'string' ? { detail: json.detail } : {}),
+  };
+  return checkNotRun(why) ? why : { unchecked: 'other' };
 }
 
 /** What the kept take's clip says against its line (/api/clip/hear); null when not heard. */
@@ -257,7 +280,13 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
    * A clip that fails is flagged; the still is used.
    */
   const animateKept = useCallback(
-    async (sceneId: string, name: string, keptPromptId: string | undefined) => {
+    async (
+      sceneId: string,
+      name: string,
+      keptPromptId: string | undefined,
+      /** What the keep counted the take unchecked for (the run's checkTally), when it just did. */
+      counted: readonly LlmFallbackReason[] = []
+    ) => {
       // The kept take is on the card once nothing renders there; then the page's Animate.
       await until(
         () => !pageRef.current.inFlight && pageRef.current.still?.promptId === keptPromptId,
@@ -329,17 +358,24 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
       });
       const latest = runRef.current;
       if (!latest) return;
+      // Its clip's drift couldn't be checked: the take counts as kept unchecked (What it did).
+      const tallied = outcome.unchecked
+        ? {
+            ...latest,
+            ...countKeptTake(latest, [outcome.unchecked.unchecked], counted),
+          }
+        : latest;
       save(
         withRunLog(
           outcome.flag
             ? {
-                ...latest,
+                ...tallied,
                 flagged: {
                   ...(latest.flagged ?? {}),
                   [sceneId]: [latest.flagged?.[sceneId], outcome.flag].filter(Boolean).join('; '),
                 },
               }
-            : latest,
+            : tallied,
           { at: Date.now(), sceneId, event: outcome.event, detail: outcome.detail }
         )
       );
@@ -440,18 +476,21 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
       // No check recorded on the kept take: said, not counted as passed. A 2026-11-11 run kept
       // six shots "not checked" and called the run clean — Auto-review was off and the pose step
       // skipped them; any take with nothing on it is flagged now, with why when the checks paused.
-      const unjudged = checks.get(pick.take.promptId ?? pick.take.id)?.poseUnjudged;
+      // A check that couldn't run on it (the LLM busy, off, no vision model) is said too.
+      const keptChecks = checks.get(pick.take.promptId ?? pick.take.id) ?? undefined;
       // The empty place (placeOnly) has nobody to check.
       const placeOnly = pageRef.current.active?.slot.placeOnly === true;
-      const unchecked = placeOnly
-        ? ''
-        : !pick.checked
-          ? `not checked${vmRef.current.checksPaused ? ` (checks paused: ${vmRef.current.checksPaused})` : ''}`
-          : unjudged
-            ? `pose not judged (${unjudged})`
-            : '';
-      if (pick.misses.length || pick.advisories.length || unchecked) {
-        const why = [...pick.misses, ...pick.advisories, unchecked].filter(Boolean).join(', ');
+      const unchecked = keptTakeToCheck(pick, keptChecks, {
+        placeOnly,
+        checksPaused: vmRef.current.checksPaused,
+      });
+      const uncheckedFor = placeOnly ? [] : takeUncheckedReasons(keptChecks);
+      if (!placeOnly) {
+        // The LLM off by choice: counted for one "Checks are off" line, not listed to check.
+        run = { ...run, ...countKeptTake(run, uncheckedFor) };
+      }
+      if (pick.misses.length || pick.advisories.length || unchecked.length) {
+        const why = [...pick.misses, ...pick.advisories, ...unchecked].filter(Boolean).join(', ');
         pageRef.current.noteTake(pick.take.id, {
           note: `Kept by the run — check it: ${why}`.slice(0, SCENE_TAKE_NOTE_MAX),
         });
@@ -470,7 +509,7 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
       save(run);
 
       if (episodeAnimates(auto, pageRef.current.active?.slot ?? {}) && !pick.take.clipUrl) {
-        await animateKept(sceneId, name, pick.take.promptId);
+        await animateKept(sceneId, name, pick.take.promptId, uncheckedFor);
       }
       save(withRunOutcome(runRef.current ?? run, sceneId, 'landed', `${name}: done`));
       return true;
@@ -772,11 +811,11 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
   }, [afterEpisodeTake, animateKept, animatePreview, me, save]);
 
   // A run the server renders: what it did, applied here in order (each patch once), while the
-  // page is open — and when it opens again, everything since. Stops asking once it has ended.
+  // page is open — and when it opens again, everything since. Stops asking once it has ended and
+  // its missed checks have run again (their results reach the Gallery this way).
   const [serverTick, setServerTick] = useState(0);
   const serverRunId = page.run?.onServer ? page.run.id : '';
-  const serverRunLive =
-    Boolean(serverRunId) && (page.run?.state === 'running' || page.run?.state === 'paused');
+  const serverRunLive = Boolean(serverRunId) && serverRunNeedsPolling(page.run);
   useEffect(() => {
     if (!serverRunId || !serverRunLive) return;
     let stopped = false;

@@ -275,3 +275,55 @@ describe("queueGalleryVisionScans", async () => {
     assert.deepEqual(order, ["fetch:a", "fetch:b"]);
   });
 });
+
+describe("autoTagLandedEntry: tagged after a going run ends", async () => {
+  const { autoTagLandedEntry, tagHeldBackAfterRun, AUTO_TAG_AFTER_RUN_KEY } = await import(
+    "./auto-vision-tags"
+  );
+
+  it("held while a run renders, tagged once it ends; with no run, tagged at once", async () => {
+    const store = new Map<string, string>();
+    const originalWindow = (globalThis as { window?: unknown }).window;
+    (globalThis as { window?: unknown }).window = {
+      localStorage: {
+        getItem: (key: string) => store.get(key) ?? null,
+        setItem: (key: string, value: string) => void store.set(key, value),
+        removeItem: (key: string) => void store.delete(key),
+      },
+    };
+    autoVisionTags = true;
+    const stub = installBrowserApis(url =>
+      url.startsWith("thumb://")
+        ? new Response(new Blob(["png"], { type: "image/png" }), { status: 200 })
+        : jsonResponse({ suggestedRating: 4, tags: ["kitchen"], critique: "" })
+    );
+    try {
+      const a = entry({ id: "take-a", promptId: "take-a" });
+      const b = entry({ id: "take-b", promptId: "take-b" });
+      autoTagLandedEntry(a, true);
+      autoTagLandedEntry(b, true);
+      autoTagLandedEntry(a, true);
+      await new Promise(done => setTimeout(done, 10));
+      assert.equal(stub.calls.length, 0, "nothing asked of the vision LLM mid-run");
+      assert.deepEqual(JSON.parse(store.get(AUTO_TAG_AFTER_RUN_KEY)!), ["take-a", "take-b"]);
+
+      // The run ended: both tagged, in the order they landed; the list emptied.
+      assert.equal(tagHeldBackAfterRun([b, a, entry({ id: "other" })]), 2);
+      await new Promise(done => setTimeout(done, 20));
+      assert.deepEqual(
+        stub.calls.filter(call => call.url.startsWith("thumb://")).map(call => call.url),
+        ["thumb://take-a", "thumb://take-b"]
+      );
+      assert.equal(store.has(AUTO_TAG_AFTER_RUN_KEY), false);
+      assert.equal(tagHeldBackAfterRun([a]), 0, "said once");
+
+      // No run going: tagged as it lands.
+      autoTagLandedEntry(entry({ id: "take-c", promptId: "take-c" }), false);
+      await new Promise(done => setTimeout(done, 10));
+      assert.ok(stub.calls.some(call => call.url === "thumb://take-c"));
+    } finally {
+      stub.restore();
+      (globalThis as { window?: unknown }).window = originalWindow;
+    }
+  });
+});

@@ -6,8 +6,9 @@
  * with a stronger age sentence (adult-age-safeguard.ts), and if that take is withheld too the
  * card says so and nothing more is queued.
  *
- * The gate is independent of Day's Auto-review switch. With no vision model configured, adult
- * stills are allowed (Settings → Play checks says so); the wording safeguards always apply.
+ * The gate is independent of Day's Auto-review switch. A still it can't check — the LLM off, no
+ * vision model found, the call or the model's load failing, a reply it can't read — is withheld,
+ * never shown unchecked (2026-12-06); the wording safeguards always apply.
  *
  * Pure: the question, the reply parser and the decision. The vision call is
  * adult-appearance-gate-server.ts (server) / adult-appearance-gate-client.ts (client).
@@ -124,8 +125,6 @@ export const ADULT_GATE_MIN_APPARENT_AGE = 20;
 export type AdultGateVerdict =
   /** Every person read clearly adult. */
   | 'pass'
-  /** No vision model is configured — allowed unchecked (the wording safeguards applied). */
-  | 'unchecked'
   /** Withheld; requeue once with the stronger age sentence. */
   | 'requeue'
   /** Withheld after the stronger take too — stop and say so. */
@@ -148,11 +147,20 @@ export type AdultGateDecision = {
   flag?: 'anatomy';
 };
 
-/** What a withheld take failed on ('anatomy': a body that doesn't match — redone, never withheld). */
-export type AdultGateCause = 'age' | 'bare' | 'backdrop' | 'anatomy';
+/**
+ * What a withheld take failed on ('anatomy': a body that doesn't match — redone, never withheld;
+ * 'unchecked': the check could not run at all — withheld at once, a redo couldn't be checked either).
+ */
+export type AdultGateCause = 'age' | 'bare' | 'backdrop' | 'anatomy' | 'unchecked';
 
 export function isAdultGateCause(value: unknown): value is AdultGateCause {
-  return value === 'age' || value === 'bare' || value === 'backdrop' || value === 'anatomy';
+  return (
+    value === 'age' ||
+    value === 'bare' ||
+    value === 'backdrop' ||
+    value === 'anatomy' ||
+    value === 'unchecked'
+  );
 }
 
 /**
@@ -165,6 +173,8 @@ export function isAdultGateCause(value: unknown): value is AdultGateCause {
  */
 export function decideAdultGate(input: {
   visionAvailable: boolean;
+  /** Why the check couldn't run, when `visionAvailable` is false (the LLM off, no vision model). */
+  unavailableWhy?: string;
   reply: AdultGateReply | null;
   /** This take already used the stronger age sentence. */
   strongTake: boolean;
@@ -177,9 +187,7 @@ export function decideAdultGate(input: {
   /** This take is already the anatomy redo. */
   anatomyTake?: boolean;
 }): AdultGateDecision {
-  if (!input.visionAvailable) {
-    return { verdict: 'unchecked', reason: 'no vision model configured' };
-  }
+  if (!input.visionAvailable) return adultGateCouldNotRun(input.unavailableWhy);
   const reply = input.reply;
   const fail = (reason: string): AdultGateDecision => ({
     verdict: input.strongTake ? 'withhold' : 'requeue',
@@ -248,6 +256,18 @@ export const BACKDROP_GATE_REQUEUE_MESSAGE =
   'A still came back with no scene (the Cast plate on white) — it is hidden and being redone on a new seed.';
 
 /** The card's message when the second take is withheld too. */
+export const UNCHECKED_GATE_WITHHELD_MESSAGE =
+  'Withheld: the adult check could not run, and an adult picture is never shown unchecked — check the LLM in Settings, then render it again';
+
+/** A take the adult check couldn't look at (no vision model, the LLM off): withheld at once. */
+export function adultGateCouldNotRun(why?: string): AdultGateDecision {
+  return {
+    verdict: 'withhold',
+    reason: `the adult check could not run (${why?.trim() || 'no vision model found'})`,
+    cause: 'unchecked',
+  };
+}
+
 export const ADULT_GATE_WITHHELD_MESSAGE =
   'Withheld: the picture did not read as clearly adult — try a different seed or beat';
 
@@ -299,7 +319,9 @@ export function adultGateWithheldMessage(cause: AdultGateCause | null | undefine
     ? CLOTHED_GATE_WITHHELD_MESSAGE
     : cause === 'backdrop'
       ? BACKDROP_GATE_WITHHELD_MESSAGE
-      : ADULT_GATE_WITHHELD_MESSAGE;
+      : cause === 'unchecked'
+        ? UNCHECKED_GATE_WITHHELD_MESSAGE
+        : ADULT_GATE_WITHHELD_MESSAGE;
 }
 
 /** The tray line for a withheld take being redone, by what it failed on. */

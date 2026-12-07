@@ -12,6 +12,7 @@ import {
 } from '@/lib/video/assemble-jobs';
 import { isServerFilmEncodeAvailable } from '@/lib/video/server-encode';
 import { parseFilmAssembleRequest } from '@/lib/video/assemble-request';
+import { adultHeldIndexFor, refuseAdultHeldShots } from '@/lib/gallery/adult-held-server';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -103,6 +104,11 @@ export async function POST(request: Request) {
   if (!input) {
     return apiError('Include at least one shot with url and kind.', 400);
   }
+  // A shot the adult check hasn't passed never goes into a film (adult-held-server.ts).
+  const held = refuseAdultHeldShots(adultHeldIndexFor(input.userId), input.shots, 'film', [
+    { url: input.logo?.url },
+  ]);
+  if (held) return held;
 
   try {
     const job = await startFilmAssembleJob(input);

@@ -34,7 +34,8 @@ pictures. You need all three — Castcut can install the LLM for you.
     ```
 
     Open `http://<host>:47832`. ComfyUI on the Docker host is
-    `http://host.docker.internal:8188` (start it with `--listen`). Optional extras:
+    `http://host.docker.internal:8188` (start it with `--listen`, bound as in
+    [Keep ComfyUI on this machine](#2-connect-comfyui)). Optional extras:
 
     - `--profile llm` — an LLM in a container (NVIDIA GPU) — the built-in LLM can't run
       inside the Castcut image; see [Built-in LLM in Docker](configuration.md#llm-in-docker)
@@ -76,6 +77,16 @@ pictures. You need all three — Castcut can install the LLM for you.
 1. **Settings → ComfyUI → Connection** — enter the address (`http://127.0.0.1:8188` on the same machine).
 2. **Settings → Overview → Heal & ready** — installs the node packs Castcut uses and turns on its workflows.
 3. **Settings → ComfyUI → Models** — install the models for what you want to make. See [Models](models.md).
+
+!!! warning "Keep ComfyUI on this machine"
+    ComfyUI's own port serves every file it made to anyone who can reach it — no sign-in, no
+    adult check; Castcut can't guard that port. If **Heal & ready** says *"ComfyUI is reachable
+    from other machines: its files can be fetched without sign-in or checks. Start it with
+    --listen 127.0.0.1 (or bind it to this machine) to close that."*, start ComfyUI with
+    `--listen 127.0.0.1`. With Castcut in Docker and ComfyUI on the host, ComfyUI has to listen
+    where the container reaches it: bind it to the Docker bridge address (for example
+    `--listen 172.17.0.1`) or block port 8188 from the network with a firewall, rather than
+    `--listen` on all addresses.
 
 !!! tip
     The Castcut node pack (**Settings → ComfyUI → Castcut nodes**) makes checks and cut-outs
