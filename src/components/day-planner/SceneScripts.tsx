@@ -62,6 +62,8 @@ export default function SceneScripts(props: SceneScriptsProps) {
     autopilotNote,
     autopilotJob,
     autopilotDriven,
+    givenVoices,
+    answerGivenVoices,
     goAutopilot,
     carryOnAutopilot,
     stopAutopilot,
@@ -84,6 +86,8 @@ export default function SceneScripts(props: SceneScriptsProps) {
         driven={autopilotDriven}
         script={autopilotScript}
         onGo={goAutopilot}
+        givenVoices={givenVoices}
+        onVoicesAnswer={answerGivenVoices}
         onCarryOn={() => void carryOnAutopilot()}
         onStop={() => void stopAutopilot()}
         onOpenScript={id => {

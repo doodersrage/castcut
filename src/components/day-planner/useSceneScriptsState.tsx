@@ -82,6 +82,8 @@ import {
 import { parseScript, type ParsedScript, type ScriptScene } from '@/lib/script/parse';
 import { resolveSpeakers, type ScriptCastMember } from '@/lib/day/script-cast';
 import { castVoiceOf } from '@/lib/cast/voice';
+import { membersToVoice, voiceGivenNoteFor } from '@/lib/cast/voice-given';
+import { normalizeSavedScenes } from '@/lib/day/scenes';
 import { giveBaseVoices } from '@/lib/film/base-voices-client';
 import { useLocations } from '@/components/location/useLocations';
 import type { SavedScript } from '@/lib/day/scene-scripts';
@@ -345,6 +347,18 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
   const [shelfNote, setShelfNote] = useState<string | null>(null);
   /** Where the episode autopilot is (null: not running). */
   const [autopilotNote, setAutopilotNote] = useState<string | null>(null);
+  /**
+   * Voices just given before the run (cast/voice-given.ts): listed to hear or change, and the run
+   * waits for Start the run (true) or Don't render it (false).
+   */
+  const [givenVoices, setGivenVoices] = useState<string[] | null>(null);
+  const givenVoicesAnswerRef = useRef<((start: boolean) => void) | null>(null);
+  const answerGivenVoices = (start: boolean) => {
+    const answer = givenVoicesAnswerRef.current;
+    givenVoicesAnswerRef.current = null;
+    setGivenVoices(null);
+    answer?.(start);
+  };
   // M9 T3: the open script as a storyboard instead of its reading.
   const [board, setBoard] = useState(false);
   const open = scripts.find(script => script.id === openId) ?? null;
@@ -936,25 +950,44 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
       shotPlans,
       cast,
     ]);
-    // Voices before the run (stage 1, "then the cut"): a Cast member in the script who speaks and
-    // has none is given the base voice Cut would give them (the same function, line and seed), so
-    // the server can read their lines ahead of the cut. Only when the run animates nothing: a clip
-    // reads its lines in the kept voice, and the clips would then speak in it where today they
-    // don't — those lines are left to the cut, as before.
-    if (pilot.cutWhenDone && pilot.animate === 'none') {
-      const unvoiced = [
-        ...new Set(
-          speakers().flatMap(part =>
-            part.status === 'confirmed' && part.castId ? [part.castId] : []
-          )
-        ),
-      ]
-        .map(id => getCharacter(id))
-        .filter((member): member is NonNullable<typeof member> =>
-          Boolean(member && !castVoiceOf(member.id))
+    // Voices before the run (stage 1, 2026-12-07): a Cast member in the script who speaks and has
+    // no kept voice is given the base voice Cut would give them (the same function, line and
+    // seed), so their talking clips and their read lines speak in the same voice — and the server
+    // can read their lines ahead of the cut. Anyone with a kept voice is left as they are. A member
+    // whose talking clips were made before without one gets a note on their Cast page. The run then
+    // waits: who was given a voice is listed to hear or change, and starting the run accepts them.
+    const unvoiced = membersToVoice(
+      speakers().flatMap(part => (part.status === 'confirmed' && part.castId ? [part.castId] : [])),
+      getCharacter
+    );
+    if (unvoiced.length) {
+      const at = Date.now();
+      const madeScenes = normalizeSavedScenes(
+        loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE).scenes
+      );
+      await giveBaseVoices(unvoiced, who => setAutopilotNote(`Giving ${who.name} a voice…`));
+      const given = unvoiced.filter(member => castVoiceOf(member.id));
+      for (const member of given) {
+        const note = voiceGivenNoteFor({
+          member,
+          scenes: madeScenes,
+          at,
+          script: { id: script.id, name: now().name },
+        });
+        const record = note ? getCharacter(member.id) : undefined;
+        if (note && record) upsertCharacter({ ...record, voiceGivenNote: note });
+      }
+      if (given.length) {
+        setAutopilotNote(
+          `${given.length === 1 ? 'A voice was' : 'Voices were'} given — hear ${
+            given.length === 1 ? 'it' : 'them'
+          } below, then start the run.`
         );
-      if (unvoiced.length) {
-        await giveBaseVoices(unvoiced, who => setAutopilotNote(`Giving ${who.name} a voice…`));
+        const start = await new Promise<boolean>(resolve => {
+          givenVoicesAnswerRef.current = resolve;
+          setGivenVoices(given.map(member => member.id));
+        });
+        if (!start) throw new Error('you chose not to render it');
       }
     }
     setAutopilotNote('Making the shots…');
@@ -1268,6 +1301,8 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
     setAutopilotNote,
     autopilotJob,
     autopilotDriven: Boolean(autopilotJob && drivenId === autopilotJob.id),
+    givenVoices,
+    answerGivenVoices,
     goAutopilot,
     carryOnAutopilot,
     stopAutopilot,

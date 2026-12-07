@@ -6,6 +6,7 @@ import { clockOf, scriptRunningTime } from '@/lib/day/script-read';
 import { fallbackLines } from '@/lib/llm/fallback-tally';
 import type { SavedScript } from '@/lib/day/scene-scripts';
 import { parseScript } from '@/lib/script/parse';
+import { GivenVoicesList } from './GivenVoicesList';
 
 const names = (list: readonly string[]) => list.join(', ').replace(/, ([^,]*)$/, ' and $1');
 
@@ -23,6 +24,8 @@ export function AutopilotPanel({
   onCarryOn,
   onStop,
   onOpenScript,
+  givenVoices,
+  onVoicesAnswer,
 }: {
   note: string | null;
   job: AutopilotJob | null;
@@ -34,9 +37,14 @@ export function AutopilotPanel({
   onCarryOn: () => void;
   onStop: () => void;
   onOpenScript: (id: string) => void;
+  /** Cast ids just given a voice: the run waits for Start the run (true) or Don't render it. */
+  givenVoices?: readonly string[] | null;
+  onVoicesAnswer?: (start: boolean) => void;
 }) {
-  const review = job && !driven ? job : null;
-  if (!note && !review) return null;
+  const voices = givenVoices?.length ? givenVoices : null;
+  // While the voices wait, the run is already being started: no second Start.
+  const review = job && !driven && !voices ? job : null;
+  if (!note && !review && !voices) return null;
   const parsed = review && script ? parseScript(script.source) : null;
   const time = parsed && script ? scriptRunningTime(parsed.scenes, script.shots) : null;
   const notes = script?.readNotes?.filter(entry => !entry.dismissed).length ?? 0;
@@ -49,6 +57,16 @@ export function AutopilotPanel({
         <p className="type-caption font-medium" role="status" data-testid="script-autopilot">
           {note}
         </p>
+      ) : null}
+      {voices ? (
+        <GivenVoicesList
+          memberIds={voices}
+          onStart={() => onVoicesAnswer?.(true)}
+          onStop={() => {
+            onVoicesAnswer?.(false);
+            onStop();
+          }}
+        />
       ) : null}
       {review?.status === 'running' ? (
         <p className="type-caption" data-testid="script-autopilot-review">

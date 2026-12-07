@@ -94,9 +94,17 @@ render (see below). Its choices:
 couldn't read) and about how long the cut takes — music by scene and the encode, plus a minute for
 each line left. The next time any page is open, **Cut it now** opens Cut and cuts it as above;
 **Not now** hides it until the next visit. Once Cut keeps the film, the offer goes. The run's
-_What it did_ says the same count. A run that animates nothing gives anyone in the script who
-speaks and has no voice their base voice before it starts (Cut would give them the same one), so
-their lines are read ahead too; a run that animates leaves that to the cut, as before.
+_What it did_ says the same count.
+
+**Voices before the run.** Anyone in the script who speaks and has no voice is given their base voice
+before the run starts — the one Cut would give them — so their talking clips and their read lines
+sound the same, and their lines are read ahead too. Anyone with a voice already is left as they
+are. The run then waits for you: each person given a voice is listed with a play button, **Hear
+other voices** and **Use my own recording**, as on their Cast page; **Start the run** keeps the
+voices as they are then (**Don't render it** stops there). Someone whose talking clips were made
+before, without a voice, gets a note on their Cast page: _Voice given on … for …. Clips made before
+this may sound different._ So with the page open, the autopilot stops once more before the run when
+it gives a voice: the run starts after that click.
 
 Steps 1, 2 and 4, and a read-through of the script (its notes, as **Read it through** gives
 them), run on the server. Steps 3 and 5 need the page: the Cast's plates and the run's settings are

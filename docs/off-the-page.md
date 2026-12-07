@@ -65,12 +65,23 @@ not paused, cancelled or stopped) is **marked ready to cut** and its lines are *
    script, the mark is cleared. A page watching the run when it ends still goes to Cut by itself,
    as before.
 
-**Voices before the run.** When the episode autopilot makes the Cast and starts the run, a Cast
-member in the script who speaks and has no voice is given the base voice Cut would give them
-(`giveBaseVoices`, `src/lib/film/base-voices-client.ts`, the function Cut calls: the same line, sex
-and seed), kept on their Cast record (`voice: { sample, clip?, clipWords?, fromClipUrl, base: true,
-at }`). Only when the run animates nothing: a run's clips read their lines in the kept voice, so
-giving it earlier would change the clips; those lines are left to the cut.
+**Voices before the run** (2026-12-07, every run). When the episode autopilot makes the Cast and
+starts the run, a Cast member in the script who speaks and has no kept voice is given the base
+voice Cut would give them (`giveBaseVoices`, `src/lib/film/base-voices-client.ts`, the function Cut
+calls: the same line, sex and seed), kept on their Cast record (`voice: { sample, clip?, clipWords?,
+fromClipUrl, base: true, at }`). Who gets one is `membersToVoice` (`src/lib/cast/voice-given.ts`):
+anyone with a kept voice — auditioned, recorded, or a base voice already — is left as they are. So
+a run's talking clips and its read lines speak in the same voice. The run then waits: the members
+given a voice are listed (Script → the autopilot panel, `GivenVoicesList`), each to play, with
+**Hear other voices** and **Use my own recording** from Cast → Voice (`CastVoiceChoices`, one copy);
+**Start the run** accepts them as they are then.
+
+A member who had talking clips made before, without a voice, gets `voiceGivenNote: { at,
+scriptName, scriptId? }` on their Cast record (`normalizeCastVoiceGivenNote`), and Cast → Voice says
+"Voice given on <date> for <script>. Clips made before this may sound different." _Had clips_ is
+read from the Scenes (all Casts'): a take with a clip made before the voice was given, in a Scene
+whose line is theirs — the lead's line in their own Scene, or a line given to their name ("Rob
+says: …") in anyone's, as Cut reads lines (`spokeInClipsBefore`).
 
 **Stored:** a `cut-ready` job row per run (`server_jobs`): `id` (the run's), `status` (`running`,
 `ready`, `cut`, `error`), `castId`, `scriptId`, `label`, `step`, `linesJobId`, `coverage`,
