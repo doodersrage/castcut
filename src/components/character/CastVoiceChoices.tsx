@@ -138,22 +138,37 @@ export function castVoiceSampleSrc(sample: string): string {
   return `/api/comfyui/view?${new URLSearchParams({ filename: sample, type: 'input' }).toString()}`;
 }
 
-/** The audition button. */
+/** The audition button; without a picture of them it can't run, and says why beside it. */
 export function CastVoiceAuditionButton({ choices }: { choices: CastVoiceChoicesState }) {
   const voice = castVoiceOf(choices.character.id);
+  const noPicture = !choices.plateUrl;
   return (
-    <Button
-      size="sm"
-      variant={voice ? 'secondary' : 'primary'}
-      loading={choices.running}
-      loadingLabel="Rendering auditions"
-      disabled={choices.running || choices.busy || !choices.plateUrl}
-      title={choices.plateUrl ? undefined : 'Give this Cast a picture first.'}
-      data-testid="cast-voice-audition"
-      onClick={() => void choices.audition()}
-    >
-      {voice ? 'Hear other voices' : 'Audition voices'}
-    </Button>
+    <div className="flex flex-wrap items-center gap-2">
+      <Button
+        size="sm"
+        variant={voice ? 'secondary' : 'primary'}
+        loading={choices.running}
+        loadingLabel="Rendering auditions"
+        disabled={choices.running || choices.busy || noPicture}
+        title={noPicture ? 'Give this Cast a picture first.' : undefined}
+        aria-describedby={
+          noPicture ? `cast-voice-needs-picture-${choices.character.id}` : undefined
+        }
+        data-testid="cast-voice-audition"
+        onClick={() => void choices.audition()}
+      >
+        {voice ? 'Hear other voices' : 'Audition voices'}
+      </Button>
+      {noPicture ? (
+        <span
+          id={`cast-voice-needs-picture-${choices.character.id}`}
+          className="type-caption text-[var(--text-muted)]"
+          data-testid="cast-voice-needs-picture"
+        >
+          Needs a picture of them first
+        </span>
+      ) : null}
+    </div>
   );
 }
 

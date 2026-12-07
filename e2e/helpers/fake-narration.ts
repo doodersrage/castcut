@@ -63,3 +63,60 @@ export async function routeNarration(
     if (open === server) open = null;
   });
 }
+
+/** A small valid WAV (16-bit mono PCM, 8 kHz, a quarter second of a quiet tone). */
+export const FAKE_WAV: Buffer = (() => {
+  const rate = 8000;
+  const samples = rate / 4;
+  const data = Buffer.alloc(samples * 2);
+  for (let i = 0; i < samples; i += 1) {
+    data.writeInt16LE(Math.round(Math.sin((2 * Math.PI * 440 * i) / rate) * 2000), i * 2);
+  }
+  const head = Buffer.alloc(44);
+  head.write('RIFF', 0);
+  head.writeUInt32LE(36 + data.length, 4);
+  head.write('WAVE', 8);
+  head.write('fmt ', 12);
+  head.writeUInt32LE(16, 16);
+  head.writeUInt16LE(1, 20);
+  head.writeUInt16LE(1, 22);
+  head.writeUInt32LE(rate, 24);
+  head.writeUInt32LE(rate * 2, 28);
+  head.writeUInt16LE(2, 32);
+  head.writeUInt16LE(16, 34);
+  head.write('data', 36);
+  head.writeUInt32LE(data.length, 40);
+  return Buffer.concat([head, data]);
+})();
+
+/**
+ * Base voices given in a spec (film/base-voices-client.ts): each read answered with a WAV of
+ * this stand-in's, the voice kept from it (/api/cast-voice, its sample named after the read), and
+ * any `.wav` asked of ComfyUI's view served as that WAV — so a kept voice plays. Needs the
+ * spec's service workers blocked (the gallery's answers /api/comfyui/view itself). Returns the
+ * lines read, in order.
+ */
+export async function routeBaseVoices(page: Page): Promise<string[]> {
+  const read: string[] = [];
+  await routeNarration(page, ({ body }) => {
+    read.push(String(body.line ?? ''));
+    return {
+      json: {
+        url: `/api/comfyui/view?filename=e2e-read-${read.length}.wav&type=output`,
+        seconds: 1,
+      },
+    };
+  });
+  let kept = 0;
+  await page.route('**/api/cast-voice', route => {
+    kept += 1;
+    return route.fulfill({ json: { sample: `e2e-voice-${kept}.wav` } });
+  });
+  await page.route(
+    url =>
+      url.pathname === '/api/comfyui/view' &&
+      /\.wav$/i.test(url.searchParams.get('filename') ?? ''),
+    route => route.fulfill({ status: 200, contentType: 'audio/wav', body: FAKE_WAV })
+  );
+  return read;
+}

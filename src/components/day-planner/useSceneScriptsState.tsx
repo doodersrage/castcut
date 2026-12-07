@@ -992,13 +992,8 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
         .filter(id => getCharacter(id) && !given.some(member => member.id === id)),
     ];
     if (voicesWaitBeforeRun({ animate: pilot.animate, given: listed.length })) {
-      setAutopilotNote(
-        `${listed.length === 1 ? 'A voice was' : 'Voices were'} given — hear ${
-          listed.length === 1 ? 'it' : 'them'
-        } below, then start the run (its talking clips speak in ${
-          listed.length === 1 ? 'it' : 'them'
-        }).`
-      );
+      // The list says it (GivenVoicesList): no second line above it.
+      setAutopilotNote(null);
       const jobId = fromServer?.id;
       if (jobId) {
         void markAutopilotVoicesOnServer(
