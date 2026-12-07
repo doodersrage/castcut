@@ -11,7 +11,7 @@ import type { Page } from '@playwright/test';
 
 /** Where the test server's jobs ask their steps (playwright.config.ts). */
 export const FAKE_WRITER_URL =
-  process.env.CASTCUT_WRITER_STEPS_URL?.trim() || 'http://127.0.0.1:47943';
+  process.env.CASTCUT_WRITER_STEPS_URL?.trim() || 'http://127.0.0.1:27943';
 
 /** The part of a Playwright route a spec's answer uses. */
 export type WriterStepRoute = {

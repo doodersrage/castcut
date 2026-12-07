@@ -48,6 +48,7 @@ import type { ChainStart } from './continuous-take-client';
 import { animateKeptWithChecks, type ClipHearingVerdict, type KeptClip } from './animate-kept';
 import { normalizeSpokenLine } from '../video/ltx25-renderer';
 import { keptTakeNeedsClip } from './scene-run';
+import { clipOomKey, isComfyOutOfMemory, withOomFailure, withOomSettled } from './run-oom';
 import type { DaySlotStill } from './planner';
 import { recordSlotDecision, type SlotQualityLedger } from '../play/slot-quality';
 import {
@@ -89,6 +90,7 @@ import {
   type AdultGateDecision,
 } from '../adult/adult-appearance-gate';
 import type { GalleryAdultCheck } from '../gallery/adult-check';
+import type { NudityRead } from '../adult/nudity-classifier';
 import { dayMoodMustStayClothed } from '../wardrobe/clothed-coverage';
 import { anatomyCastFromPrompt, type AnatomyAsk } from '../adult/anatomy-check';
 import { dayPlayedMood } from './still-prompt';
@@ -252,6 +254,12 @@ export type ServerRunDeps = ServerTakeDeps & {
     /** This take is already the anatomy redo. */
     anatomyTake?: boolean;
   }) => Promise<AdultGateDecision>;
+  /**
+   * The picture check (nudity-classifier.ts) on a take its words and mood didn't send to the
+   * gate: 'adult' or 'unknown' sends it through the gate above. Unset (the check switched off):
+   * only the words and mood decide.
+   */
+  pictureCheck?: (input: { imageUrl: string }) => Promise<NudityRead>;
   /** Where the run's state and patches are kept (sqlite/scene-run-patches.ts). */
   saveState: (state: ServerRunState) => void;
   appendPatch: (patch: RunPatch) => void;
@@ -270,6 +278,11 @@ export type ServerRunDeps = ServerTakeDeps & {
     sceneId: string,
     status?: ComfyPromptStatus
   ) => void;
+  /**
+   * A take or clip ComfyUI ran out of GPU memory on: unload the same-machine LLM before it is
+   * tried once more (run-oom.ts). Unset: it fails as before.
+   */
+  freeLlmForOom?: () => Promise<unknown>;
   /** Stop asked (Pause on the page, the lease lost): the run stops before its next step. */
   shouldStop?: () => string | null;
   now?: () => number;
@@ -425,17 +438,6 @@ export async function runSceneRunOnServer(
     // The take on the card (as the page opens a Scene): the still the clip is filed on.
     const working = sceneWorkingPatch(card);
     state.sceneTool = { ...state.sceneTool, ...working, activeSceneId: sceneId };
-    const queued = await deps
-      .animate({ sceneId, state, bundle, options: { manageBusy: false, ...options } })
-      .catch((error): ServerAnimateResult => ({
-        endPoseNote: '',
-        error: error instanceof Error ? error.message : 'not queued',
-      }));
-    if (!queued.promptId) {
-      log('redo', `${name}: its clip didn't queue${queued.error ? ` — ${queued.error}` : ''}`);
-      return false;
-    }
-    const clipPromptId = queued.promptId;
     const marked = (patch: Partial<DaySlotStill>) => {
       const still = activeStill(state);
       if (!still) return;
@@ -444,33 +446,72 @@ export async function runSceneRunOnServer(
         stills: upsertDaySlotStill(state.sceneTool.stills, { ...still, ...patch }),
       };
     };
-    marked({
-      clipPromptId,
-      clipRenderPromptId: undefined,
-      clipStatus: 'queued',
-      clipUrl: undefined,
-      ...(queued.dialogue ? { pendingDialogue: queued.dialogue } : {}),
-      clipChain: queued.clipChain,
-    });
-    save();
-    const landed = await waitForJob(clipPromptId, sceneId, deps, sleep, now, () => undefined);
-    if (landed === 'stopped' || landed === 'unresponsive' || landed.status !== 'completed') {
-      marked({ clipStatus: 'error' });
-      return false;
+    // A clip ComfyUI ran out of memory on: the LLM unloaded, tried once more (run-oom.ts).
+    const oomKey = clipOomKey(sceneId);
+    const settled = (landedOk: boolean) => setRun(withOomSettled(runOf()!, oomKey, landedOk));
+    for (;;) {
+      const queued = await deps
+        .animate({ sceneId, state, bundle, options: { manageBusy: false, ...options } })
+        .catch((error): ServerAnimateResult => ({
+          endPoseNote: '',
+          error: error instanceof Error ? error.message : 'not queued',
+        }));
+      if (!queued.promptId) {
+        settled(false);
+        log('redo', `${name}: its clip didn't queue${queued.error ? ` — ${queued.error}` : ''}`);
+        return false;
+      }
+      const clipPromptId = queued.promptId;
+      marked({
+        clipPromptId,
+        clipRenderPromptId: undefined,
+        clipStatus: 'queued',
+        clipUrl: undefined,
+        ...(queued.dialogue ? { pendingDialogue: queued.dialogue } : {}),
+        clipChain: queued.clipChain,
+      });
+      save();
+      const landed = await waitForJob(clipPromptId, sceneId, deps, sleep, now, () => undefined);
+      if (landed === 'stopped' || landed === 'unresponsive' || landed.status !== 'completed') {
+        marked({ clipStatus: 'error' });
+        if (
+          typeof landed === 'object' &&
+          deps.freeLlmForOom &&
+          isComfyOutOfMemory(landed.statusMessage)
+        ) {
+          const counted = withOomFailure(runOf()!, oomKey);
+          setRun(counted.run);
+          if (counted.retry && !deps.shouldStop?.()) {
+            log(
+              'redo',
+              `${name}: ComfyUI ran out of memory on its clip — the LLM was unloaded and the clip tried once more`
+            );
+            await deps.freeLlmForOom().catch(() => undefined);
+            continue;
+          }
+          settled(false);
+          save();
+          return false;
+        }
+        settled(false);
+        return false;
+      }
+      const output = clipOutputOf(landed.images);
+      const clipUrl = output
+        ? comfyOutputViewUrl({ images: [output], comfyUrl: landed.comfyUrl })
+        : null;
+      if (!clipUrl) {
+        marked({ clipStatus: 'error' });
+        settled(false);
+        return false;
+      }
+      settled(true);
+      marked({ clipStatus: 'completed', clipUrl });
+      const filed = scenesWithWorking(state.sceneTool, now());
+      if (filed) state.sceneTool = { ...state.sceneTool, scenes: filed };
+      emit({ scene: sceneOf(sceneId) });
+      return true;
     }
-    const output = clipOutputOf(landed.images);
-    const clipUrl = output
-      ? comfyOutputViewUrl({ images: [output], comfyUrl: landed.comfyUrl })
-      : null;
-    if (!clipUrl) {
-      marked({ clipStatus: 'error' });
-      return false;
-    }
-    marked({ clipStatus: 'completed', clipUrl });
-    const filed = scenesWithWorking(state.sceneTool, now());
-    if (filed) state.sceneTool = { ...state.sceneTool, scenes: filed };
-    emit({ scene: sceneOf(sceneId) });
-    return true;
   };
 
   /**
@@ -922,6 +963,36 @@ export async function runSceneRunOnServer(
     if (!imageUrl) {
       const why = landed.statusMessage?.trim() || landed.status || 'it timed out';
       markStill(state, promptId, { status: 'error' });
+      // Out of memory (the LLM stays loaded for the run): the LLM unloaded and the take tried
+      // once more — a new take of the same Scene, queued next; its retry failing again stops the
+      // run as any failed take does (run-oom.ts).
+      if (deps.freeLlmForOom && isComfyOutOfMemory(why)) {
+        const counted = withOomFailure(runOf()!, sceneId);
+        setRun(counted.run);
+        if (counted.retry && !deps.shouldStop?.()) {
+          setRun(
+            withRunLog(
+              { ...runOf()!, current: { sceneId, at: now() } },
+              {
+                at: now(),
+                sceneId,
+                event: 'redo',
+                detail: `${scene.name}: ComfyUI ran out of memory — the LLM was unloaded and the take tried once more`,
+              }
+            )
+          );
+          emit({
+            scene: sceneOf(sceneId),
+            takes: [{ promptId, sceneId, status: 'error', comfyUrl: deps.comfyUrl }],
+          });
+          await deps.freeLlmForOom().catch(() => undefined);
+          continue;
+        }
+        // Stopping instead: no retry pending.
+        setRun(withOomSettled(runOf()!, sceneId, false));
+      } else {
+        setRun(withOomSettled(runOf()!, sceneId, false));
+      }
       setRun({
         ...withRunOutcome(runOf()!, sceneId, 'failed', `${scene.name}: ${why}`, now()),
         state: 'paused',
@@ -933,6 +1004,9 @@ export async function runSceneRunOnServer(
       });
       return runOf()!;
     }
+
+    // Landed: an out-of-memory take's retry counted as recovered (run-oom.ts).
+    setRun(withOomSettled(runOf()!, sceneId, true));
 
     // A two-person take: the partner's face finished against the crop they were sent, before the
     // take is filed (its picture is the finished one). A Preview is a draft: left as it is.
@@ -1021,13 +1095,29 @@ export async function runSceneRunOnServer(
     // plays as Everyday and used to go unchecked (2026-12-06). An establishing shot of the empty
     // place has nobody to judge (s20: one was withheld for an unreadable answer about no one),
     // unless its own words are adult.
-    if (
-      serverTakeNeedsAdultCheck({
-        mood,
-        prompt: report?.prompt,
-        placeOnly: sceneOf(sceneId)?.slot.placeOnly,
-      })
-    ) {
+    // The picture check (nudity-classifier.ts) on a take its words and mood didn't send to the
+    // gate: a flag — or no read — sends it there all the same (2026-12-07).
+    const wordsAsk = serverTakeNeedsAdultCheck({
+      mood,
+      prompt: report?.prompt,
+      placeOnly: sceneOf(sceneId)?.slot.placeOnly,
+    });
+    const pictureRead =
+      !wordsAsk && deps.pictureCheck
+        ? await deps
+            .pictureCheck({ imageUrl })
+            .catch((): NudityRead => ({ flag: 'unknown', why: 'the picture check failed' }))
+        : null;
+    const pictureMark =
+      pictureRead && pictureRead.flag !== 'clean'
+        ? {
+            picture: {
+              flag: pictureRead.flag,
+              ...(typeof pictureRead.score === 'number' ? { score: pictureRead.score } : {}),
+            },
+          }
+        : {};
+    if (wordsAsk || pictureRead?.flag === 'adult' || pictureRead?.flag === 'unknown') {
       const redoneFor = state.gateRedo?.[sceneId];
       // The anatomy question, on a nude mood's take (anatomy-check.ts).
       const anatomy: AnatomyAsk | null = dayMoodMustStayClothed(mood)
@@ -1053,6 +1143,7 @@ export async function runSceneRunOnServer(
         : // No check wired in: withheld, never kept unchecked (2026-12-06).
           adultGateCouldNotRun('no adult check on this server');
       const marks = {
+        ...pictureMark,
         ...(redoneFor === 'age' ? { strong: true } : {}),
         ...(redoneFor === 'bare' ? { covered: true } : {}),
         ...(redoneFor === 'anatomy' ? { anatomy: true } : {}),

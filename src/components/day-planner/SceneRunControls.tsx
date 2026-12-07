@@ -2,6 +2,7 @@
 
 import { Button } from '@/components/ui/Button';
 import { checksOffLine } from '@/lib/day/episode-run';
+import { outOfMemoryLine } from '@/lib/day/run-oom';
 import {
   runProgress,
   runRecheckDoneLine,
@@ -54,12 +55,15 @@ export default function SceneRunControls({
   const recheckLine = runRecheckLine(run);
   // What the re-check did, once over: from the run's record, so it always shows.
   const recheckDone = runRecheckDoneLine(run);
+  // Takes ComfyUI ran out of memory on (the LLM unloaded, each tried once more): counted.
+  const oomLine = outOfMemoryLine(run.outOfMemory);
   const whatItDid =
     run.log.length +
     (run.planNotes?.length ?? 0) +
     (checkLine ? 1 : 0) +
     (offLine ? 1 : 0) +
-    (recheckDone ? 1 : 0);
+    (recheckDone ? 1 : 0) +
+    (oomLine ? 1 : 0);
   const finished = run.state === 'done' || run.state === 'cancelled';
   // Rendering on the server (one run mode, Scene brief item 5): the page has no loop of its own
   // to watch, but Pause and Cancel work the same — the server stops after the take it is on.
@@ -171,7 +175,7 @@ export default function SceneRunControls({
           {recheckLine}
         </p>
       ) : null}
-      {run.planNotes?.length || checkLine || offLine || recheckDone ? (
+      {run.planNotes?.length || checkLine || offLine || recheckDone || oomLine ? (
         // Where the LLM gave up planning it, or checking its takes (no silent fallbacks): said,
         // not only logged.
         <ul className="space-y-0.5" data-testid="scene-run-plan-notes">
@@ -201,6 +205,11 @@ export default function SceneRunControls({
               {recheckDone}
             </li>
           ) : null}
+          {oomLine ? (
+            <li className="type-caption ui-status-warning" data-testid="scene-run-out-of-memory">
+              {oomLine}
+            </li>
+          ) : null}
         </ul>
       ) : null}
       <details data-testid="scene-run-log">
@@ -215,6 +224,11 @@ export default function SceneRunControls({
         {recheckDone ? (
           <p className="mt-1 type-caption" data-event="rechecked">
             <span className="font-medium">checks</span> · {recheckDone}
+          </p>
+        ) : null}
+        {oomLine ? (
+          <p className="mt-1 type-caption" data-event="out-of-memory">
+            <span className="font-medium">memory</span> · {oomLine}
           </p>
         ) : null}
         {checkLine ? (

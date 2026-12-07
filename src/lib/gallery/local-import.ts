@@ -1,4 +1,4 @@
-import { importedEntryAdultCheck } from './adult-check';
+import { importedEntryAdultMark } from './picture-check';
 import { addComfyGalleryEntry } from './comfyui-gallery';
 import { persistGalleryOriginal } from './media-client';
 import { loadComfyUiSettings } from '../comfyui/settings';
@@ -89,7 +89,8 @@ export async function importLocalImagesToGallery(
       const prompt = await promptFromUploadFile(file);
       // An upload's words are its PNG's own prompt, if any (a file name says nothing): with
       // adult words, or none, it is held for the Gallery's adult re-check (adult-check-needed.ts).
-      const adultCheck = importedEntryAdultCheck({
+      // With neither, it is held while its picture is read (picture-check.ts).
+      const adultCheck = importedEntryAdultMark({
         prompt: prompt === galleryUploadPromptFallback(file.name || 'upload.png') ? '' : prompt,
       });
       // Marked on the server before its copy is written: never served before the check.

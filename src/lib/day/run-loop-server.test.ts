@@ -495,6 +495,89 @@ describe('a Scene run on the server (Phase 3, step 8)', () => {
     }
   });
 
+  for (const [name, pictureCheck, gated] of [
+    ['flags an Everyday take', async () => ({ flag: 'adult' as const, score: 0.6 }), true],
+    ['could not run', async () => ({ flag: 'unknown' as const, why: 'fetch failed' }), true],
+    [
+      'threw',
+      async () => {
+        throw new Error('decode failed');
+      },
+      true,
+    ],
+    ['read it clean', async () => ({ flag: 'clean' as const, score: 0.01 }), false],
+  ] as const) {
+    it(`the picture check (2026-12-07): when it ${name}, ${gated ? 'the take gets the full gate whatever its prompt said' : 'nothing changes'}`, async () => {
+      const original = globalThis.fetch;
+      const { bundle, deps, patches } = await harness(tool => {
+        Object.assign(tool.run, { items: [{ sceneId: 's1', include: true }] });
+      });
+      globalThis.fetch = deps.fetchImpl;
+      try {
+        const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+        const state = serverRunState(bundle as never)!;
+        const read: string[] = [];
+        const gatedUrls: string[] = [];
+        const run = await runSceneRunOnServer(bundle as never, state, {
+          ...deps,
+          checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+          pictureCheck: async ({ imageUrl }: { imageUrl: string }) => {
+            read.push(imageUrl);
+            return pictureCheck();
+          },
+          adultGate: async ({ imageUrl }: { imageUrl: string }) => {
+            gatedUrls.push(imageUrl);
+            return { verdict: 'pass', reason: 'clearly adult (95%)' };
+          },
+        } as never);
+        assert.equal(run?.outcomes?.s1, 'landed');
+        assert.equal(read.length, 1, 'the Everyday take was read');
+        assert.equal(gatedUrls.length, gated ? 1 : 0);
+        const marks = patches.flatMap(
+          patch =>
+            (patch as { takes?: { adultCheck?: { state: string; picture?: { flag: string } } }[] })
+              .takes ?? []
+        );
+        if (gated) {
+          const mark = marks.find(take => take.adultCheck)?.adultCheck;
+          assert.equal(mark?.state, 'passed');
+          assert.ok(mark?.picture, 'why the gate was asked stays on the mark');
+        } else {
+          assert.ok(marks.every(take => !take.adultCheck), 'no mark for a clean read');
+        }
+      } finally {
+        globalThis.fetch = original;
+      }
+    });
+  }
+
+  it('the picture check is not run on a take its words already send to the gate', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps } = await harness(tool => {
+      for (const entry of tool.scenes) (entry as { dayMood: string }).dayMood = 'suggestive';
+      tool.dayMood = 'suggestive';
+      Object.assign(tool.run, { items: [{ sceneId: 's1', include: true }] });
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      let read = 0;
+      await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => ({ face: 0.8 }),
+        pictureCheck: async () => {
+          read += 1;
+          return { flag: 'clean' };
+        },
+        adultGate: async () => ({ verdict: 'pass', reason: 'clearly adult (95%)' }),
+      } as never);
+      assert.equal(read, 0);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
   it('serverTakeNeedsAdultCheck: mood as played, the words sent, a place-only shot only by its words', async () => {
     const { serverTakeNeedsAdultCheck } = await import('./run-loop-server');
     assert.equal(serverTakeNeedsAdultCheck({ mood: 'everyday', prompt: 'stirring risotto' }), false);
@@ -1513,6 +1596,163 @@ describe("a scene's screen direction on a server run (screen-sides.ts)", () => {
       const s2 = state.sceneTool.scenes!.find(entry => entry.id === 's2')!;
       assert.equal(s2.slot.poseLookSide, 'left');
       assert.ok(run?.log.some(entry => /the scene's sides — her on the right/.test(entry.detail ?? '')));
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+});
+
+describe('a take ComfyUI ran out of memory on (the LLM unloaded, tried once more)', () => {
+  const OOM =
+    'KSamplerAdvanced #12: Allocation on device 0 would exceed allowed memory. (out of memory)';
+  const landedOr = (fail: (promptId: string) => string | null) => async (promptId: string) => {
+    const message = fail(promptId);
+    return message
+      ? { promptId, status: 'error' as const, statusMessage: message, comfyUrl: COMFY }
+      : {
+          promptId,
+          status: 'completed' as const,
+          comfyUrl: COMFY,
+          images: promptId.startsWith('clip-')
+            ? [{ filename: `${promptId}.mp4`, subfolder: '', type: 'output' }]
+            : [{ filename: `${promptId}.png`, subfolder: '', type: 'output' }],
+        };
+  };
+
+  it('a still: the LLM unloaded, a new take of the Scene queued, it lands — counted recovered', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps, queued, patches } = await harness(tool => {
+      tool.run.items = [{ sceneId: 's1', include: true }];
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const { outOfMemoryLine } = await import('./run-oom');
+      const state = serverRunState(bundle as never)!;
+      let freed = 0;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+        jobStatus: landedOr(promptId => (promptId === 'job-1' ? OOM : null)),
+        freeLlmForOom: async () => {
+          freed += 1;
+        },
+      } as never);
+      assert.equal(run?.state, 'done');
+      assert.equal(freed, 1, 'the LLM unloaded once');
+      assert.equal(queued.length, 2, 'the take, and its one retry');
+      assert.deepEqual(run?.outcomes, { s1: 'landed' });
+      assert.deepEqual(run?.outOfMemory, { takes: 1, recovered: 1 });
+      assert.equal(
+        outOfMemoryLine(run?.outOfMemory),
+        'Out of memory: 1 take — the LLM was unloaded and it was retried once (1 recovered).'
+      );
+      assert.ok(
+        run?.log.some(
+          entry => entry.event === 'redo' && /ran out of memory — the LLM was unloaded/.test(entry.detail ?? '')
+        )
+      );
+      const takes = patches.flatMap(
+        patch => (patch as { takes?: Array<{ promptId: string; status: string }> }).takes ?? []
+      );
+      assert.ok(takes.some(take => take.promptId === 'job-1' && take.status === 'error'));
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('only once per take: its retry out of memory too stops the run as a failed take', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps, queued } = await harness(tool => {
+      tool.run.items = [{ sceneId: 's1', include: true }];
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      let freed = 0;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+        jobStatus: landedOr(() => OOM),
+        freeLlmForOom: async () => {
+          freed += 1;
+        },
+      } as never);
+      assert.equal(run?.state, 'paused');
+      assert.equal(freed, 1);
+      assert.equal(queued.length, 2, 'retried once, not again');
+      assert.deepEqual(run?.outOfMemory, { takes: 1, recovered: 0 });
+      assert.match(run?.stopReason ?? '', /take failed/);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('another error, or no way to unload the LLM: not retried, not counted (as before)', async () => {
+    const original = globalThis.fetch;
+    globalThis.fetch = (await harness()).deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      for (const [message, withFree] of [
+        ['VAEDecode #8: CUDA error: an illegal memory access was encountered', true],
+        [OOM, false],
+      ] as const) {
+        const { bundle, deps, queued } = await harness(tool => {
+          tool.run.items = [{ sceneId: 's1', include: true }];
+        });
+        let freed = 0;
+        const run = await runSceneRunOnServer(bundle as never, serverRunState(bundle as never)!, {
+          ...deps,
+          checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+          jobStatus: landedOr(() => message),
+          ...(withFree ? { freeLlmForOom: async () => void (freed += 1) } : {}),
+        } as never);
+        assert.equal(run?.state, 'paused', message);
+        assert.equal(freed, 0);
+        assert.equal(queued.length, 1);
+        assert.equal(run?.outOfMemory, undefined);
+      }
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('a clip: queued again once after the LLM is unloaded, filed on the kept take', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps } = await harness(tool => {
+      tool.run.items = [{ sceneId: 's1', include: true }];
+      tool.run.auto = { keep: true, redo: 0, animate: true };
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      let clips = 0;
+      let freed = 0;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => ({ outfitChecked: true, face: 0.9 }),
+        jobStatus: landedOr(promptId =>
+          promptId === 'clip-1' ? 'LTXVSampler #40: CUDA out of memory. Tried to allocate 2.00 GiB' : null
+        ),
+        animate: async () => {
+          clips += 1;
+          return { promptId: `clip-${clips}`, endPoseNote: '' };
+        },
+        hearClip: async () => ({ wrong: false }),
+        clipDrift: async () => ({ drifted: false, reasons: [] }),
+        freeLlmForOom: async () => {
+          freed += 1;
+        },
+      } as never);
+      assert.equal(run?.state, 'done');
+      assert.equal(clips, 2);
+      assert.equal(freed, 1);
+      assert.deepEqual(run?.outOfMemory, { takes: 1, recovered: 1 });
+      const kitchen = state.sceneTool.scenes!.find(entry => entry.id === 's1')!;
+      const kept = kitchen.takes.find(take => take.id === kitchen.keptTakeId)!;
+      assert.equal(kept.clipPromptId, 'clip-2');
     } finally {
       globalThis.fetch = original;
     }

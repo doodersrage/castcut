@@ -39,12 +39,18 @@ import { clipEndFrameUrl } from '@/lib/clip/continue-server';
 import { hearClip } from '@/lib/clip/hear-server';
 import { clipDrift } from '@/lib/clip/drift-server';
 import { llmFailureReason } from '@/lib/llm/fallback-tally';
+import { startRunLlmHold } from '@/lib/llm/run-hold-server';
+import { freeLocalLlmVram } from '@/lib/llm/vram-free-server';
 import { slotRerollsUsed } from '@/lib/play/slot-quality';
 import { runPartnerFaceFinishInComfy } from '@/lib/face/finish-server';
 import { faceSimilarityFromDistance } from '@/lib/face/match';
 import { comfyInputViewUrl } from '@/lib/face/match-client';
 import { comfyOutputViewUrl } from '@/lib/comfyui/job-wait-server';
 import { decideAdultGate, decideBackdropGate } from '@/lib/adult/adult-appearance-gate';
+import {
+  classifyPictureBytes,
+  nudityClassifierEnabled,
+} from '@/lib/adult/nudity-classifier-server';
 import { judgeStillBackdrop } from '@/lib/checks/still-backdrop';
 import { measureStillBackdropBytes } from '@/lib/checks/still-backdrop-server';
 import { askAdultAppearanceVision } from '@/lib/adult/adult-appearance-gate-server';
@@ -101,9 +107,13 @@ export function startServerRun(
   }
   const entry: Active = { stop: null, done: Promise.resolve(null) };
   active.set(key, entry);
+  // The LLM stays loaded while it renders (run-hold.ts); the last run to stop — done, paused,
+  // cancelled or failed — unloads it, and requests go back to the normal idle ttl.
+  const endLlmHold = startRunLlmHold(key);
   entry.done = renderOnServer(scope, runId, bundle, state, entry, appOrigin).finally(() => {
     active.delete(key);
     releaseRunLease(scope, runId, SERVER_RUN_HOLDER);
+    endLlmHold();
     // Over: the checks that couldn't run on its takes, run again once the LLM is free.
     recheckAfterRun(scope, runId, appOrigin);
   });
@@ -268,6 +278,15 @@ async function renderOnServer(
           anatomyTake: anatomyTake === true,
         });
       },
+      // The picture check on a take its words didn't send to the gate (nudity-classifier.ts).
+      ...(nudityClassifierEnabled()
+        ? {
+            pictureCheck: async ({ imageUrl }: { imageUrl: string }) => {
+              const blob = await io.loadBlob([imageUrl]);
+              return classifyPictureBytes(new Uint8Array(await blob.arrayBuffer()));
+            },
+          }
+        : {}),
       // A two-person take: the partner's face finished against the crop they were sent.
       finishPartner: async ({ imageUrl, report }) => {
         const sent = report.partnerFace;
@@ -473,6 +492,8 @@ async function renderOnServer(
         // The run's record as the server renders it (what the watcher and the run list read).
         writeSceneRun(scope, patch.run);
       },
+      // ComfyUI ran out of memory on a take: the LLM unloaded before it is tried once more.
+      freeLlmForOom: () => freeLocalLlmVram(),
       shouldStop: () => entry.stop ?? (leaseLost ? 'Another device took the run over.' : null),
     });
   } catch (error) {

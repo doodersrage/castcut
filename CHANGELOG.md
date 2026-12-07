@@ -9,6 +9,17 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.12.0] - 2026-12-07
+
+- Runs keep the LLM loaded; an out-of-memory take is retried once
+
+## [v4.11.0] - 2026-12-07
+
+- e2e: stand-in services on ports below the outgoing-connection range
+- Picture check: Restore keeps its mark; holds never stuck
+- Adult check: imports checked in the background, ordered by the picture check
+- Adult check: a local nudity classifier as a second trigger
+
 ## [v4.10.0] - 2026-12-07
 
 - Heal & ready: warn when ComfyUI is reachable from other machines

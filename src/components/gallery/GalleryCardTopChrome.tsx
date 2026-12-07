@@ -6,6 +6,7 @@ import type { AestheticScoreResult } from '@/lib/vision/aesthetic-score';
 import type { ComfyGalleryEntry, GalleryLayoutMode } from '@/lib/gallery/comfyui-gallery';
 import { CustomGroupBadge, statusLabel, statusTone } from '@/components/gallery/galleryCardStatus';
 import { hasLocalStoredWorkflow } from '@/lib/gallery/comfyui-gallery';
+import { isGalleryEntryPendingImport } from '@/lib/gallery/adult-check';
 
 type Props = {
   entry: ComfyGalleryEntry;
@@ -58,6 +59,19 @@ export function GalleryCardTopChrome({
             {statusLabel(entry.status, entry)}
           </span>
         )}
+        {/* An import still being checked (listed for its owner only; it can't leave the app). */}
+        {isGalleryEntryPendingImport(entry) ? (
+          <span
+            className="ui-badge"
+            data-tone="warning"
+            data-size="xs"
+            data-on-media="true"
+            data-testid="gallery-card-checking"
+            title="Imported — the adult check hasn't looked at it yet. Only you see it, and it can't be exported or shared until it passes."
+          >
+            Checking…
+          </span>
+        ) : null}
         {entry.reviewRating ? (
           <span className="ui-badge" data-tone="accent" data-size="xs" data-on-media="true">
             {entry.reviewRating}★

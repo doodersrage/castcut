@@ -94,8 +94,12 @@ export async function applyServerRunTakes(
   owner: { characterId?: string }
 ): Promise<void> {
   if (takes?.length) {
-    const { loadComfyGallery, recordGalleryPlayChecks, setGalleryAdultCheck } =
-      await import('@/lib/gallery/comfyui-gallery');
+    const {
+      loadComfyGallery,
+      recordGalleryPlayChecks,
+      setGalleryAdultCheck,
+      updateComfyGalleryByPromptId,
+    } = await import('@/lib/gallery/comfyui-gallery');
     const { registerComfyGalleryJob } = await import('@/lib/gallery/comfyui-gallery-client');
     const { scheduleComfyGalleryPoll } = await import('@/lib/gallery/comfyui-gallery-poller');
     const known = new Set(loadComfyGallery().map(entry => entry.promptId));
@@ -113,6 +117,9 @@ export async function applyServerRunTakes(
           comfyUrl: take.comfyUrl ?? 'http://127.0.0.1:8188',
         } as Parameters<typeof registerComfyGalleryJob>[0]);
         known.add(take.promptId);
+        // The server run retries its own takes (an out-of-memory take once, the LLM unloaded:
+        // run-oom.ts): this page's gallery doesn't queue a second copy of a failed one.
+        updateComfyGalleryByPromptId(take.promptId, { oomRetryAttempted: true });
         if (adult) setGalleryAdultCheck(take.promptId, adult);
         // Its picture and status, from ComfyUI (the page's own poll).
         void scheduleComfyGalleryPoll(take.promptId, { comfyUrl: take.comfyUrl });

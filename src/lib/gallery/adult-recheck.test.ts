@@ -9,6 +9,7 @@ import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
 import type { GalleryAdultCheck } from './adult-check';
 import {
   adultRecheckOutcome,
+  isAdultRecheckClip,
   isAdultRecheckable,
   runAdultRecheckOnce,
   type AdultRecheckSteps,
@@ -60,7 +61,7 @@ describe('the Gallery re-check of held pictures', () => {
   const swept = entry('gen', { state: 'pending', sweep: true, at: 1 });
   const dayOwned = entry('day', { state: 'pending', at: 1 });
 
-  it('looks only at legacy unchecked and gallery-owned pending stills that have finished', () => {
+  it('looks only at legacy unchecked and gallery-owned pending takes that have finished', () => {
     assert.equal(isAdultRecheckable(legacy), true);
     assert.equal(isAdultRecheckable(swept), true);
     assert.equal(isAdultRecheckable(dayOwned), false, 'the Short page gate owns it');
@@ -69,7 +70,15 @@ describe('the Gallery re-check of held pictures', () => {
     const clip = entry('clip', { state: 'unchecked', at: 1 }, {
       images: [{ filename: 'clip.mp4', subfolder: '', type: 'output' }],
     });
-    assert.equal(isAdultRecheckable(clip), false, 'a clip has no still to ask about: stays held');
+    // A clip is asked about on its frames (2026-12-07; before, it stayed held for good).
+    assert.equal(isAdultRecheckable(clip), true);
+    assert.equal(isAdultRecheckClip(clip), true);
+    assert.equal(isAdultRecheckClip(legacy), false);
+    // Held only while the picture check reads it: not the re-check's yet.
+    assert.equal(
+      isAdultRecheckable(entry('read', { state: 'pending', classify: true, at: 1 })),
+      false
+    );
   });
 
   it('legacy unchecked re-checked and passed: shown, its copies kept', async () => {

@@ -11,6 +11,7 @@ import {
   adultCheckSignals,
   type AdultCheckSignal,
 } from '../adult/adult-check-needed';
+import { nudityReadReason, type NudityRead } from '../adult/nudity-classifier';
 
 export type GalleryAdultCheckState =
   /** Queued as an adult still; not checked yet. Hidden. */
@@ -57,6 +58,25 @@ export type GalleryAdultCheck = {
    * has a picture and the LLM is free.
    */
   sweep?: boolean;
+  /**
+   * Held while the picture check reads it (nudity-classifier.ts): a take with no other reason
+   * for the adult check is held from the moment it is added until the classifier has read its
+   * picture. A clean read takes this mark off (the take then has none); a flag — or no read —
+   * turns it into a `sweep` mark with `picture`, and the Gallery's re-check runs the full gate.
+   */
+  classify?: boolean;
+  /**
+   * What the picture check read when it asked for the gate (a clip: its top frames, seconds). On
+   * an import held for the full check anyway, a 'clean' read too: it only orders the queue.
+   */
+  picture?: { flag: 'adult' | 'unknown' | 'clean'; score?: number; frames?: number[] };
+  /**
+   * Brought in from outside (a ComfyUI history import or claim, an upload, a Gallery import, a
+   * Cast transfer — picture-check.ts importedEntryAdultMark): while pending it is shown to its
+   * owner in their own Gallery with a Checking… badge (never anywhere else, never leaves the
+   * app), and its checks wait while a run renders (2026-12-07).
+   */
+  imported?: boolean;
   /** Passed but flagged for review: the anatomy redo still didn't match. */
   flag?: 'anatomy';
   /** Why it was withheld / passed, in a few words. */
@@ -75,14 +95,25 @@ export type GalleryAdultCheck = {
   at: number;
 };
 
-type WithAdultCheck = { adultCheck?: GalleryAdultCheck | null };
+type WithAdultCheck = { adultCheck?: GalleryAdultCheck | null; status?: string };
 
 /**
  * Pending, withheld or a legacy 'unchecked' mark (withheld until re-checked — 2026-12-06): never
- * shown, filmed, exported or synced.
+ * shown, filmed, exported or synced. A job still queued or rendering that is held only for the
+ * picture check (nudity-classifier.ts) is not hidden yet: it has no picture to read or show, and
+ * its card shows progress as before; it is hidden from the moment it lands until it is read.
  */
 export function isGalleryEntryHidden(entry: WithAdultCheck | null | undefined): boolean {
-  const state = entry?.adultCheck?.state;
+  const check = entry?.adultCheck;
+  const state = check?.state;
+  if (
+    state === 'pending' &&
+    check?.classify &&
+    !check.sweep &&
+    (entry?.status === 'pending' || entry?.status === 'running')
+  ) {
+    return false;
+  }
   return state === 'pending' || state === 'withheld' || state === 'unchecked';
 }
 
@@ -98,6 +129,25 @@ export function isGalleryEntryAwaitingRecheck(entry: WithAdultCheck | null | und
     (check?.state === 'pending' && check.sweep === true) ||
     (check?.state === 'withheld' && check.cause === 'unchecked')
   );
+}
+
+/** An import still held for its checks (pending, `imported`). */
+export function isGalleryEntryPendingImport(entry: WithAdultCheck | null | undefined): boolean {
+  const check = entry?.adultCheck;
+  return check?.state === 'pending' && check.imported === true;
+}
+
+/**
+ * Shown to its owner in their own Gallery while held (with a Checking… badge): an import whose
+ * only hold is its own pending mark — never one made from a held or withheld take. Everywhere
+ * else (films, exports, sync, other users) it stays hidden: isGalleryEntryHidden is unchanged.
+ */
+export function isGalleryEntryOwnerVisiblePending(
+  entry: AdultMarked,
+  parentOf: AdultParentLookup
+): boolean {
+  if (!isGalleryEntryPendingImport(entry)) return false;
+  return !isGalleryEntryHiddenIn({ ...entry, adultCheck: undefined }, parentOf);
 }
 
 /** The prompt ids of entries the adult check holds or withheld (never shown on a card). */
@@ -132,6 +182,47 @@ export function sweepAdultCheck(
 ): GalleryAdultCheck | undefined {
   if (!signals.length) return undefined;
   return { state: 'pending', sweep: true, reason: adultCheckSignalReason(signals), at: now };
+}
+
+/** Held only while the picture check reads it (`classify`): no gate has been asked for yet. */
+export function isGalleryEntryAwaitingPictureCheck(
+  entry: WithAdultCheck | null | undefined
+): boolean {
+  const check = entry?.adultCheck;
+  return check?.state === 'pending' && check.classify === true;
+}
+
+/** The hold a take with no other reason for the adult check gets until its picture is read. */
+export function pictureCheckHold(now = Date.now()): GalleryAdultCheck {
+  return { state: 'pending', classify: true, reason: 'held while the picture is read', at: now };
+}
+
+/**
+ * The mark after the picture check read a held take: undefined for a clean read (the hold comes
+ * off — 'clean' never adds or removes anything else); a pending `sweep` mark with the read for a
+ * flag or no read, so the Gallery's re-check runs the full gate (a clip: on its top frames).
+ */
+export function adultCheckAfterPictureRead(
+  read: Pick<NudityRead, 'flag' | 'score' | 'top' | 'why' | 'sha256'>,
+  now = Date.now()
+): GalleryAdultCheck | undefined {
+  // The one decision (adult-check-needed.ts): 'adult' or 'unknown' asks for the check.
+  if (read.flag === 'clean' || adultCheckSignals({ pictureFlag: read.flag }).length === 0) {
+    return undefined;
+  }
+  const sha256 = normalizeAdultSha256(read.sha256);
+  return {
+    state: 'pending',
+    sweep: true,
+    reason: nudityReadReason(read),
+    picture: {
+      flag: read.flag,
+      ...(typeof read.score === 'number' ? { score: read.score } : {}),
+      ...(read.top?.length ? { frames: read.top.slice(0, 4) } : {}),
+    },
+    ...(sha256 ? { sha256 } : {}),
+    at: now,
+  };
 }
 
 export function isGalleryEntryWithheld(entry: WithAdultCheck | null | undefined): boolean {
@@ -426,6 +517,47 @@ export function propagateAdultCheck<T extends AdultMarked>(
     }
   }
   return changed ? next : (entries as T[]);
+}
+
+/**
+ * The entries after the picture check let `id` go (a clean read): its hold comes off, and what was
+ * made from it while it was held follows — a take that only carried the inherited hold gets the
+ * strictest mark its other sources still give, or (a clip or edit of it, no adult source left) a
+ * picture-check hold of its own, so it is read too. A film's mark is recomputed from its shots.
+ * Null when `id` isn't held for the picture check (a mark set meanwhile is never undone).
+ */
+export function withPictureHoldReleased<T extends AdultMarked>(
+  entries: readonly T[],
+  id: string,
+  now = Date.now()
+): T[] | null {
+  const index = entries.findIndex(entry => entry.id === id);
+  if (index < 0 || !isGalleryEntryAwaitingPictureCheck(entries[index])) return null;
+  const next = [...entries];
+  const { adultCheck: _released, ...released } = next[index]!;
+  next[index] = released as T;
+  const queue = [id];
+  const seen = new Set<string>(queue);
+  while (queue.length > 0) {
+    const sourceId = queue.shift()!;
+    next.forEach((entry, position) => {
+      const fromParent = entry.parentGalleryEntryId?.trim() === sourceId;
+      const fromShots = entry.cutRecipe?.shots?.some(shot => shot?.entryId?.trim() === sourceId);
+      if ((!fromParent && !fromShots) || !entry.id || seen.has(entry.id)) return;
+      seen.add(entry.id);
+      queue.push(entry.id);
+      if (!entry.adultCheck?.inherited) return;
+      const inherited = adultCheckForNewEntry(
+        { parentGalleryEntryId: entry.parentGalleryEntryId, cutRecipe: entry.cutRecipe },
+        next,
+        now
+      );
+      const { adultCheck: _old, ...rest } = entry;
+      const mark = inherited ?? (fromShots && !fromParent ? undefined : pictureCheckHold(now));
+      next[position] = (mark ? { ...rest, adultCheck: mark } : rest) as T;
+    });
+  }
+  return next;
 }
 
 /* ---- fingerprints of a take's files, and the server's list of what may not leave ---- */

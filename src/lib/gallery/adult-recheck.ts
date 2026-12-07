@@ -40,28 +40,89 @@ export function adultRecheckOutcome(
 
 const MOTION_FILE = /\.(?:mp4|webm|mov|mkv|m4v|avi|gif)$/i;
 
-/** A held picture the re-check can look at: finished, with a still image. */
-export function isAdultRecheckable(entry: ComfyGalleryEntry): boolean {
-  if (!isGalleryEntryAwaitingRecheck(entry) || entry.status !== 'completed') return false;
-  const first = entry.images?.[0]?.filename ?? '';
-  return Boolean(first) && !MOTION_FILE.test(first);
+/**
+ * A held take that moves: a video file, or one the picture check read as a clip (its frames are
+ * on the mark). The gate is a still's: the server asks it about the clip's frames.
+ */
+export function isAdultRecheckClip(entry: ComfyGalleryEntry): boolean {
+  const first = entry.images?.[0];
+  if (!first?.filename) return false;
+  if (MOTION_FILE.test(first.filename)) return true;
+  if (/^video\//i.test(first.format ?? '')) return true;
+  return Boolean(entry.adultCheck?.picture?.frames?.length);
 }
 
-/** The next entry to re-check, skipping those already tried this round. */
+/**
+ * A held picture the re-check can look at: finished, with a file. A clip is looked at on its
+ * frames (before 2026-12-07 clips were skipped and stayed held for good).
+ */
+export function isAdultRecheckable(entry: ComfyGalleryEntry): boolean {
+  if (!isGalleryEntryAwaitingRecheck(entry) || entry.status !== 'completed') return false;
+  // Its picture is still being read (an import: the read orders the queue first).
+  if (entry.adultCheck?.classify) return false;
+  return Boolean(entry.images?.[0]?.filename);
+}
+
+/**
+ * Where a held take waits in the re-check's queue (lower first): new takes before imports (a
+ * page may be waiting for them); then what the picture check read — flagged, then unknown (or not
+ * read), then clean — and within each, the highest nudity score first (2026-12-07, the user).
+ */
+export function adultRecheckOrder(entry: ComfyGalleryEntry): [number, number, number] {
+  const picture = entry.adultCheck?.picture;
+  const tier = picture?.flag === 'adult' ? 0 : picture?.flag === 'clean' ? 2 : 1;
+  const score = typeof picture?.score === 'number' ? picture.score : 0;
+  return [entry.adultCheck?.imported ? 1 : 0, tier, -score];
+}
+
+function compareOrder(a: readonly number[], b: readonly number[]): number {
+  for (let index = 0; index < a.length; index += 1) {
+    if (a[index] !== b[index]) return a[index]! - b[index]!;
+  }
+  return 0;
+}
+
+/**
+ * The next entry to re-check (adultRecheckOrder), skipping those already tried this round —
+ * and imports while `importsPaused` (a run renders: they wait for it to end).
+ */
 export function nextAdultRecheckEntry(
   entries: readonly ComfyGalleryEntry[],
-  tried: ReadonlySet<string>
+  tried: ReadonlySet<string>,
+  options: { importsPaused?: boolean } = {}
 ): ComfyGalleryEntry | null {
-  return entries.find(entry => isAdultRecheckable(entry) && !tried.has(entry.id)) ?? null;
+  let best: ComfyGalleryEntry | null = null;
+  let bestOrder: [number, number, number] | null = null;
+  for (const entry of entries) {
+    if (!isAdultRecheckable(entry) || tried.has(entry.id)) continue;
+    if (options.importsPaused && entry.adultCheck?.imported) continue;
+    const order = adultRecheckOrder(entry);
+    if (!bestOrder || compareOrder(order, bestOrder) < 0) {
+      best = entry;
+      bestOrder = order;
+    }
+  }
+  return best;
 }
 
 export type AdultRecheckSteps = {
   /** The LLM has nothing running (a run's checks, the writer) — the re-check only asks then. */
   llmFree: () => Promise<boolean>;
+  /**
+   * A run renders now (this page's, or one the server holds a lease for): imports wait for it to
+   * end — their checks run in the background, never during a run.
+   */
+  runGoing?: () => boolean | Promise<boolean>;
   entries: () => readonly ComfyGalleryEntry[];
   imageUrl: (entry: ComfyGalleryEntry) => string | null;
-  /** The adult gate's vision question (checkStillAdultAppearance, no backdrop test). */
-  check: (imageUrl: string) => Promise<AdultGateDecision & { reply: AdultGateReply | null }>;
+  /**
+   * The adult gate's vision question (checkStillAdultAppearance, no backdrop test). `clip`: the
+   * take moves — asked about its frames (`frames`: the picture check's highest-scoring ones).
+   */
+  check: (
+    imageUrl: string,
+    clip?: { frames?: readonly number[] }
+  ) => Promise<AdultGateDecision & { reply: AdultGateReply | null }>;
   setMark: (promptId: string, check: Omit<GalleryAdultCheck, 'at'>) => void;
   /** A passed picture's durable copies (as the page gates do on a pass). */
   persist?: (entry: ComfyGalleryEntry) => void;
@@ -78,7 +139,8 @@ export async function runAdultRecheckOnce(
   steps: AdultRecheckSteps,
   tried: Set<string>
 ): Promise<AdultRecheckResult> {
-  const entry = nextAdultRecheckEntry(steps.entries(), tried);
+  const importsPaused = Boolean(await steps.runGoing?.());
+  const entry = nextAdultRecheckEntry(steps.entries(), tried, { importsPaused });
   if (!entry) return { status: 'none' };
   if (!(await steps.llmFree())) return { status: 'busy' };
   tried.add(entry.id);
@@ -86,7 +148,12 @@ export async function runAdultRecheckOnce(
   if (!imageUrl) return { status: 'held', id: entry.id };
   let outcome: AdultRecheckOutcome = null;
   try {
-    outcome = adultRecheckOutcome(await steps.check(imageUrl));
+    const clip = isAdultRecheckClip(entry)
+      ? { frames: entry.adultCheck?.picture?.frames ?? [] }
+      : undefined;
+    outcome = adultRecheckOutcome(
+      await (clip ? steps.check(imageUrl, clip) : steps.check(imageUrl))
+    );
   } catch {
     outcome = null;
   }
@@ -96,6 +163,8 @@ export async function runAdultRecheckOnce(
     state: outcome.state,
     ...(outcome.reason ? { reason: outcome.reason } : {}),
     ...(outcome.cause ? { cause: outcome.cause } : {}),
+    // What the picture check read stays on the mark (why it was asked).
+    ...(previous?.picture ? { picture: previous.picture } : {}),
     ...(previous?.strong ? { strong: true } : {}),
     ...(previous?.covered ? { covered: true } : {}),
   });

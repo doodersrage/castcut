@@ -28,10 +28,14 @@ describe('Cast transfer and the adult check (2026-12-06)', () => {
     assert.equal(added.comfyUrl, '');
   });
 
-  it('unmarked adult words, or no words, are held; plain words are not; withheld stays withheld', () => {
-    assert.equal(castBundleGalleryEntry(entry('naked on the bed'), 'c', '').adultCheck?.state, 'pending');
-    assert.equal(castBundleGalleryEntry(entry(''), 'c', '').adultCheck?.state, 'pending');
-    assert.equal(castBundleGalleryEntry(entry('a lighthouse at dusk'), 'c', '').adultCheck, undefined);
+  it('unmarked adult words, or no words, are held for the check; plain words are read by the picture check; withheld stays withheld', () => {
+    assert.equal(castBundleGalleryEntry(entry('naked on the bed'), 'c', '').adultCheck?.sweep, true);
+    assert.equal(castBundleGalleryEntry(entry(''), 'c', '').adultCheck?.sweep, true);
+    // Plain words: held only while its picture is read (picture-check.ts, 2026-12-07).
+    const plain = castBundleGalleryEntry(entry('a lighthouse at dusk'), 'c', '').adultCheck;
+    assert.equal(plain?.state, 'pending');
+    assert.equal(plain?.classify, true);
+    assert.equal(plain?.sweep, undefined);
     const withheld = castBundleGalleryEntry(
       entry('naked', { state: 'withheld', reason: 'read as not clearly adult', at: 1 }),
       'c',

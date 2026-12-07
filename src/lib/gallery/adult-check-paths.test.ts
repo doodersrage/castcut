@@ -89,7 +89,7 @@ describe('every path that brings a picture in', () => {
     ...(workflowJson ? { workflowJson } : {}),
   });
 
-  it('ComfyUI history import (and a claim with pictures): adult or unknown → pending; plain → none', () => {
+  it('ComfyUI history import (and a claim with pictures): adult or unknown → pending; plain → read by the picture check', () => {
     const { entries } = mergeHistoryImportItems(
       [],
       [
@@ -107,7 +107,9 @@ describe('every path that brings a picture in', () => {
     const byPrompt = new Map(entries.map(entry => [entry.promptId, entry]));
     held(byPrompt.get('a')!.adultCheck);
     held(byPrompt.get('b')!.adultCheck);
-    assert.equal(byPrompt.get('c')!.adultCheck, undefined);
+    // Plain words: held only while its picture is read (picture-check.ts, 2026-12-07).
+    assert.equal(byPrompt.get('c')!.adultCheck?.classify, true);
+    assert.equal(byPrompt.get('c')!.adultCheck?.sweep, undefined);
     held(byPrompt.get('d')!.adultCheck);
   });
 
