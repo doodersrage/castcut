@@ -78,7 +78,7 @@ import {
   SCENE_TAKE_NOTE_MAX,
   keepSceneTake,
   keptTakeOf,
-  scenesWithWorking,
+  scenesWithWorkingUnreconciled,
   sceneSlotOf,
   setSceneTakeNotes,
   upsertScene,
@@ -545,7 +545,7 @@ export async function runSceneRunOnServer(
       }
       settled(true);
       marked({ clipStatus: 'completed', clipUrl });
-      const filed = scenesWithWorking(state.sceneTool, now());
+      const filed = scenesWithWorkingUnreconciled(state.sceneTool, now());
       if (filed) state.sceneTool = { ...state.sceneTool, scenes: filed };
       emit({ scene: sceneOf(sceneId) });
       return true;
@@ -1107,7 +1107,7 @@ export async function runSceneRunOnServer(
       // Face-finished (dayStillIsFaceFinished): the page doesn't finish it again.
       ...(faceFinished ? { finishedUrl: imageUrl, finishedFor: promptId } : {}),
     });
-    const filed = scenesWithWorking(state.sceneTool, now());
+    const filed = scenesWithWorkingUnreconciled(state.sceneTool, now());
     if (filed) state.sceneTool = { ...state.sceneTool, scenes: filed };
     // Its Scene isn't the open one (a Preview's next take opened another): it lands there, as a
     // take handed off lands on its Scene (resolveRenderingTakes).

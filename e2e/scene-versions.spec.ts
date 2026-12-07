@@ -1,0 +1,320 @@
+import { test, expect, type Locator, type Page } from '@playwright/test';
+import { ensureAuthenticated } from './helpers/auth';
+import { editStoredTools, seedSettingsCacheOnNextLoad } from './helpers/idb';
+import { closeDaySheets, openDaySlotSheet } from './helpers/day';
+import { gotoStable } from './helpers/navigation';
+import { dismissBlockingOverlays } from './helpers/overlays';
+import { isolateServerStorage } from './helpers/storage';
+
+/**
+ * Scene revisions, steps 2 and 3 (2026-12-07): a shot changed in two places is never picked
+ * silently. Both versions wait on the Scene; Shot (desk and phone) shows them side by side with
+ * the differing fields marked, the Short card says so, and Film Director lists it. Old data with
+ * no revision record goes as before: no chooser.
+ */
+
+const CAST = 'e2e-versions';
+const SHOTS = process.env.SCENE_VERSION_SHOTS_DIR;
+const cast = {
+  version: 1,
+  characters: [
+    {
+      id: CAST,
+      name: 'Vera Lane',
+      version: 1,
+      updatedAt: Date.now(),
+      descriptor: 'a woman in her thirties with short dark hair',
+      traits: { sex: 'woman' },
+      ipAdapter: { imageFilename: 'e2e-versions.png', imageUrl: '/icon.svg' },
+    },
+  ],
+  removedIds: [],
+};
+const board = {
+  stillsCharacterId: CAST,
+  isolateSubject: false,
+  dayMood: 'everyday',
+  slots: [
+    { id: 'morning', label: 'Morning', location: 'small kitchen', sceneHints: 'making coffee', line: 'Coffee first.' },
+    { id: 'afternoon', label: 'Afternoon' },
+    { id: 'evening', label: 'Evening' },
+    { id: 'night', label: 'Night', location: 'bedroom', sceneHints: 'reading in bed' },
+  ],
+};
+
+test.beforeEach(async ({ page }) => {
+  await isolateServerStorage(page);
+  await ensureAuthenticated(page);
+});
+
+async function prepare(page: Page): Promise<void> {
+  await isolateServerStorage(page);
+  await ensureAuthenticated(page);
+}
+
+/** Click until the page moves there (a click before hydration is lost). */
+async function clickUntilAt(page: Page, target: Locator, url: RegExp): Promise<void> {
+  await expect(async () => {
+    if (url.test(page.url())) return;
+    await target.click({ timeout: 10_000 });
+    await expect(page).toHaveURL(url, { timeout: 10_000 });
+  }).toPass({ timeout: 90_000 });
+}
+
+type StoredScene = {
+  id: string;
+  name: string;
+  fromDaySlot?: string;
+  rev?: number;
+  slot: { line?: string; sceneHints?: string };
+  pendingEdit?: { slot: { line?: string }; from: string };
+};
+type StoredTool = { scenes?: StoredScene[]; scripts?: Array<{ id: string; source: string }> };
+
+/** tools.scene as stored (with the scripts from their own store). */
+async function storedTool(page: Page): Promise<StoredTool> {
+  const json = await page
+    .evaluate(
+      () =>
+        new Promise<string>(resolve => {
+          const request = indexedDB.open('comfy-prompt-studio-v1');
+          request.onerror = () => resolve('');
+          request.onsuccess = () => {
+            const db = request.result;
+            if (!db.objectStoreNames.contains('kv')) {
+              db.close();
+              resolve('');
+              return;
+            }
+            const store = db.transaction('kv', 'readonly').objectStore('kv');
+            const get = store.get('comfy-prompt-tool-settings-tools-v1');
+            const own = store.get('castcut-scene-scripts-v1');
+            own.onsuccess = () => {
+              db.close();
+              const scene = get.result?.value?.tools?.scene ?? {};
+              const scripts = own.result?.value?.scripts;
+              resolve(JSON.stringify(Array.isArray(scripts) ? { ...scene, scripts } : scene));
+            };
+            own.onerror = () => {
+              db.close();
+              resolve('');
+            };
+          };
+        })
+    )
+    .catch(() => '');
+  return JSON.parse(json || '{}') as StoredTool;
+}
+
+const morningOf = (tool: StoredTool) => tool.scenes?.find(scene => scene.fromDaySlot === 'morning');
+
+async function shot(page: Page, name: string): Promise<void> {
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: false });
+}
+
+/** The Day made a short (its script and a Scene per moment); the morning's Scene id. */
+async function makeShort(page: Page): Promise<string> {
+  await seedSettingsCacheOnNextLoad(
+    page,
+    { shared: { activeCharacterId: CAST }, characters: cast, tools: { day: board } },
+    { once: true }
+  );
+  await gotoStable(page, `/day?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  await clickUntilAt(page, page.getByTestId('day-as-short').first(), /\/script\?.*script=/);
+  await expect(page.getByTestId('script-reading')).toBeVisible({ timeout: 60_000 });
+  await expect.poll(async () => morningOf(await storedTool(page))?.id ?? '', { timeout: 30_000 }).not.toBe('');
+  return morningOf(await storedTool(page))!.id;
+}
+
+/** The morning's Scene with a version waiting, as a clash leaves it. */
+async function seedClash(page: Page): Promise<void> {
+  await editStoredTools(page, tools => {
+    const scenes = tools.scene!.scenes as Array<Record<string, unknown>>;
+    const morning = scenes.find(scene => scene.fromDaySlot === 'morning')!;
+    const slot = morning.slot as Record<string, unknown>;
+    morning.slot = { ...slot, line: 'Said on Shot.' };
+    morning.rev = 3;
+    morning.pendingEdit = {
+      slot: { ...slot, line: 'Written on the card.' },
+      dayMood: morning.dayMood,
+      baseRev: 1,
+      at: Date.now(),
+      from: 'short',
+    };
+    morning.updatedAt = Date.now();
+  });
+}
+
+async function openChooser(page: Page, sceneId: string, path = '/scene'): Promise<Locator> {
+  await gotoStable(page, `${path}?character=${CAST}&scene=${sceneId}`);
+  await dismissBlockingOverlays(page);
+  const chooser = page.getByTestId(`scene-version-choice-${sceneId}`);
+  await expect(chooser).toBeVisible({ timeout: 60_000 });
+  return chooser;
+}
+
+test('a line written on Shot and on its Short card at once: both kept, shown, and chosen', async ({ page }) => {
+  test.setTimeout(300_000);
+  const sceneId = await makeShort(page);
+  // Short open, in step with its short; its timers held while the card is written (the edit
+  // waits to go in — as it does for a moment after typing).
+  await page.clock.install();
+  await gotoStable(page, `/day?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('day-short-sync').first()).toContainText('stay in step', { timeout: 60_000 });
+  await openDaySlotSheet(page, 'morning');
+  const cardLine = page.getByTestId('day-slot-sheet').getByTestId('day-slot-line-input');
+  await expect(cardLine).toHaveValue('Coffee first.', { timeout: 30_000 });
+  await page.clock.pauseAt(Date.now() + 1000);
+  await cardLine.fill('Written on the card.');
+  await cardLine.press('Enter');
+
+  // Meanwhile on Shot, in another tab: the same line edited and saved.
+  const shotPage = await page.context().newPage();
+  await prepare(shotPage);
+  await gotoStable(shotPage, `/scene?character=${CAST}&scene=${sceneId}`);
+  await dismissBlockingOverlays(shotPage);
+  const shotLine = shotPage.getByTestId('day-slot-line-input').first();
+  await expect(shotLine).toHaveValue('Coffee first.', { timeout: 60_000 });
+  await shotLine.fill('Said on Shot.');
+  await shotLine.press('Enter');
+  await expect.poll(async () => morningOf(await storedTool(shotPage))?.slot.line, { timeout: 30_000 }).toBe('Said on Shot.');
+  await shotPage.close();
+
+  // Short's edit goes in now: not over the Scene — both versions kept.
+  await page.clock.resume();
+  await expect
+    .poll(async () => morningOf(await storedTool(page))?.pendingEdit?.slot.line, { timeout: 60_000 })
+    .toBe('Written on the card.');
+  const stored = morningOf(await storedTool(page))!;
+  expect(stored.slot.line).toBe('Said on Shot.');
+  expect(stored.pendingEdit?.from).toBe('short');
+  // The script took neither line over the other: still as it was.
+  const tool = await storedTool(page);
+  expect(tool.scripts?.some(script => script.source.includes('Written on the card.'))).toBe(false);
+  await closeDaySheets(page);
+
+  // The Short card says so, and opens Shot.
+  await gotoStable(page, `/day?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  const badge = page.getByTestId('short-two-versions-morning').first();
+  await expect(badge).toBeVisible({ timeout: 60_000 });
+  await expect(badge).toHaveText('Two versions — choose on Shot');
+  await expect(badge).toHaveAttribute('href', new RegExp(`scene=${sceneId}`));
+  await badge.scrollIntoViewIfNeeded();
+  await shot(page, 'short-badge');
+
+  // Reloaded on Shot: both versions, the line marked as the field that differs.
+  const chooser = await openChooser(page, sceneId);
+  const line = chooser.getByTestId('scene-version-row-line');
+  await expect(line).toHaveAttribute('data-differs', 'true');
+  await expect(line).toContainText('Written on the card.');
+  await expect(line).toContainText('Said on Shot.');
+  await expect(chooser.getByTestId('scene-version-row-place')).toHaveAttribute('data-differs', 'false');
+  await expect(chooser).toContainText('its Short card');
+  // It blocks nothing: the shot's own line can be edited with it there.
+  await expect(page.getByTestId('day-slot-line-input').first()).toBeEnabled();
+  await chooser.scrollIntoViewIfNeeded();
+  await shot(page, 'chooser-shot');
+
+  // Keep this page's (the card's): the Scene's line, and its script's, with no chooser left.
+  await chooser.getByTestId('scene-version-keep-page').click();
+  await expect(chooser).toHaveCount(0);
+  await expect.poll(async () => morningOf(await storedTool(page))?.slot.line, { timeout: 30_000 }).toBe('Written on the card.');
+  expect(morningOf(await storedTool(page))?.pendingEdit).toBeUndefined();
+  await expect(page.getByTestId('day-slot-line-input').first()).toHaveValue('Written on the card.');
+  await expect
+    .poll(async () => (await storedTool(page)).scripts?.some(script => script.source.includes('Written on the card.')), {
+      timeout: 30_000,
+    })
+    .toBe(true);
+});
+
+test('Keep the saved one, and Keep both; the phone shows the chooser too', async ({ page }) => {
+  test.setTimeout(240_000);
+  const sceneId = await makeShort(page);
+
+  await seedClash(page);
+  // On the phone: the same chooser, under the shot list.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const phone = await openChooser(page, sceneId, '/m/scene');
+  await expect(phone.getByTestId('scene-version-row-line')).toHaveAttribute('data-differs', 'true');
+  await phone.scrollIntoViewIfNeeded();
+  await shot(page, 'chooser-phone');
+  await page.setViewportSize({ width: 1280, height: 900 });
+
+  // Keep the saved one: the card's version dropped, Shot's line stays.
+  let chooser = await openChooser(page, sceneId);
+  await chooser.getByTestId('scene-version-keep-saved').click();
+  await expect(chooser).toHaveCount(0);
+  await expect.poll(async () => morningOf(await storedTool(page))?.pendingEdit, { timeout: 30_000 }).toBeUndefined();
+  expect(morningOf(await storedTool(page))?.slot.line).toBe('Said on Shot.');
+  await expect(page.getByTestId('day-slot-line-input').first()).toHaveValue('Said on Shot.');
+
+  // Keep both: Shot's stays, the card's becomes a shot of its own beside it.
+  await seedClash(page);
+  chooser = await openChooser(page, sceneId);
+  await chooser.getByTestId('scene-version-keep-both').click();
+  await expect(chooser).toHaveCount(0);
+  await expect
+    .poll(async () => (await storedTool(page)).scenes?.find(scene => /other version/.test(scene.name))?.slot.line, {
+      timeout: 30_000,
+    })
+    .toBe('Written on the card.');
+  const after = await storedTool(page);
+  expect(morningOf(after)?.slot.line).toBe('Said on Shot.');
+  expect(morningOf(after)?.pendingEdit).toBeUndefined();
+});
+
+test('Film Director lists a shot with two versions in What next, linked to it', async ({ page }) => {
+  test.setTimeout(180_000);
+  const sceneId = await makeShort(page);
+  await seedClash(page);
+  await gotoStable(page, `/production?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  const entry = page.getByTestId('director-next-choose-version');
+  await expect(entry).toBeVisible({ timeout: 60_000 });
+  await expect(entry).toContainText('has two versions');
+  await expect(entry.getByRole('link', { name: 'Choose' })).toHaveAttribute('href', new RegExp(`scene=${sceneId}`));
+  await shot(page, 'film-what-next');
+});
+
+test('old data (no revision, no base record): no chooser, the Scene’s line kept', async ({ page }) => {
+  test.setTimeout(120_000);
+  const scene = {
+    id: 'e2e-old-scene',
+    castId: CAST,
+    name: 'Cafe',
+    slot: { id: 'evening', label: 'Evening', location: 'cafe', line: 'We were never here.' },
+    dayMood: 'everyday',
+    takes: [],
+    createdAt: 1,
+    updatedAt: 1,
+  };
+  await seedSettingsCacheOnNextLoad(
+    page,
+    {
+      shared: { activeCharacterId: CAST },
+      characters: cast,
+      tools: {
+        scene: {
+          isolateSubject: false,
+          scenes: [scene],
+          activeSceneId: scene.id,
+          // A working copy left behind with another line, as an older release kept it.
+          slots: [{ ...scene.slot, line: 'An old copy.' }],
+        },
+      },
+    },
+    { once: true }
+  );
+  await gotoStable(page, `/scene?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('day-slot-line-input').first()).toHaveValue('We were never here.', { timeout: 60_000 });
+  await page.waitForTimeout(4000);
+  await expect(page.getByTestId('scene-version-choice')).toHaveCount(0);
+  const stored = (await storedTool(page)).scenes?.find(entry => entry.id === scene.id);
+  expect(stored?.slot.line).toBe('We were never here.');
+  expect(stored?.pendingEdit).toBeUndefined();
+});

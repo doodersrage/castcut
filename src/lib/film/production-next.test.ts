@@ -78,4 +78,22 @@ describe('Film Director next actions (M5 W2)', () => {
     });
     assert.deepEqual(nextProductionActions(calm, { hasReference: true }), []);
   });
+
+  it('lists a shot with two versions waiting (Scene revisions), linked to the shot, near the top', () => {
+    const base = overview();
+    const withTwo = overview({
+      scenes: {
+        ...base.scenes,
+        items: base.scenes.items.map(item => (item.id === 's-rev' ? { ...item, twoVersions: true } : item)),
+      },
+    });
+    const actions = nextProductionActions(withTwo, { hasReference: true });
+    const choose = actions.find(action => action.kind === 'choose-version')!;
+    assert.equal(choose.id, 'choose-version:s-rev');
+    assert.equal(choose.title, 'Kitchen has two versions');
+    assert.equal(choose.href, '/scene?character=nora&scene=s-rev');
+    assert.equal(actions[0]!.kind, 'choose-version');
+    // None waiting: none listed.
+    assert.equal(nextProductionActions(base, { hasReference: true }).some(action => action.kind === 'choose-version'), false);
+  });
 });

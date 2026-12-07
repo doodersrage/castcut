@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import ShortMomentScene from '@/components/day-planner/ShortMomentScene';
+import ShortMomentScene, { ShortTwoVersionsBadge } from '@/components/day-planner/ShortMomentScene';
 import { DayShortPanel } from '@/components/day-planner/DayShort';
 import DayDubControl from '@/components/day-planner/DayDubControl';
 import DayContinuityLocks from '@/components/day-planner/DayContinuityLocks';
@@ -410,12 +410,15 @@ export function DayBoardSection({ s }: { s: DayPlannerSectionsState }) {
         ) : (
           <DaySlotBoard
             slotFooter={slotId => (
-              <ShortMomentScene
-                moment={shortMoments.bySlot[slotId]}
-                castId={short.castId}
-                leadSpeakers={shortMoments.leadSpeakers}
-                flagged={shortMoments.flagged}
-              />
+              <>
+                <ShortTwoVersionsBadge moment={shortMoments.bySlot[slotId]} castId={short.castId} />
+                <ShortMomentScene
+                  moment={shortMoments.bySlot[slotId]}
+                  castId={short.castId}
+                  leadSpeakers={shortMoments.leadSpeakers}
+                  flagged={shortMoments.flagged}
+                />
+              </>
             )}
             castName={character?.name}
             castId={character?.id}

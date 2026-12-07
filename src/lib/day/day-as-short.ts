@@ -23,8 +23,10 @@ import {
   keptTakeOf,
   normalizeSavedScenes,
   sceneFromDaySlot,
-  scenesWithWorking,
+  settleWorking,
+  sceneRevOf,
   takeAsStill,
+  withPendingEdit,
   sceneRevised,
   sceneWorkingBaseOf,
   upsertScene,
@@ -77,6 +79,17 @@ export function dayMomentHeading(slot: Pick<DaySlot, 'id' | 'label' | 'location'
     .toUpperCase();
   const time = TIME_OF_PART[slotDayPart(slot)] ?? 'DAY';
   // Inside or out by the whole setting ("… damp pavement light outside" is out).
+  return `${OUTSIDE.test(setting) ? 'EXT.' : 'INT.'} ${place} - ${time}`;
+}
+
+/**
+ * The heading as releases before 2026-11-09 wrote it: the whole setting, not only its place
+ * ("INT. KITCHEN LIT BY MORNING SUN - MORNING"). A script still saying it hasn't been edited.
+ */
+function longMomentHeading(slot: Pick<DaySlot, 'id' | 'label' | 'location'>): string {
+  const setting = slot.location?.trim() || slot.label?.trim() || 'Home';
+  const time = TIME_OF_PART[slotDayPart(slot)] ?? 'DAY';
+  const place = setting.replace(/\s+/g, ' ').toUpperCase();
   return `${OUTSIDE.test(setting) ? 'EXT.' : 'INT.'} ${place} - ${time}`;
 }
 
@@ -161,11 +174,24 @@ export function dayAsShort(input: {
    * has one short however often it's made.
    */
   existing?: { script: SavedScript; scenes: readonly SavedScene[] };
+  /**
+   * The board as it last matched its short (the Short page's in-step board): each card's base.
+   * A moment whose Scene changed since (on Shot, another tab) while its card changed too is a
+   * clash (Scene revision design, step 2). Unknown (null): a Scene changed elsewhere isn't told
+   * from one in step, and the card's edit goes in, as before.
+   */
+  cardBase?: Pick<DayToolCache, 'slots' | 'dayLength'> | null;
+  /**
+   * The short's script was changed on Script since the board last went in (its `updatedAt` past
+   * the link's `syncedAt`): a field the card and the script both changed since is a clash.
+   * Unknown (false): the script's text isn't taken for an edit, and the card's goes in.
+   */
+  scriptEditedSince?: boolean;
 }): DayAsShort | null {
   const castId = input.castId.trim();
   // In the board's order (Step 5f): a new moment's scene goes after the card before it there.
-  const moments = orderDaySlots(momentsOf(input.day), input.day.slotOrder);
-  if (!castId || !moments.length) return null;
+  const moments0 = orderDaySlots(momentsOf(input.day), input.day.slotOrder);
+  if (!castId || !moments0.length) return null;
   const now = input.now ?? Date.now();
   const title =
     input.title?.trim() ||
@@ -204,6 +230,42 @@ export function dayAsShort(input: {
   const sceneMoments = new Map(
     [...priorMoments].filter(([, entry]) => entry.whole).map(([id, entry]) => [id, entry])
   );
+  // A card's field changed while its Scene's (since the board last matched it: `cardBase`) or
+  // its script's (edited on Script since: `scriptEditedSince`) changed too, to something else
+  // (Scene revision design, step 2 — "no silent winner", 2026-12-07; before, the card's went in):
+  // that field is left as the Scene has it, in the script and the Scene alike, and the card's
+  // version waits on the Scene as its pending edit, to be chosen on Shot.
+  const priorSceneOf = (slotId: DaySlotId) =>
+    prior0?.scenes.find(
+      entry => entry.fromScript?.scriptId === prior0.script.id && entry.fromDaySlot === slotId
+    );
+  const baseSlots = input.cardBase
+    ? normalizeDaySlots(input.cardBase.slots, input.cardBase.dayLength)
+    : [];
+  const clashOf = new Map<DaySlotId, MomentField[]>();
+  const daySlots = normalizeDaySlots(input.day.slots, input.day.dayLength).map(slot => {
+    const own = priorMoments.get(slot.id);
+    const synced = syncedSlotOf(priorSceneOf(slot.id));
+    if (!own || !synced) return slot;
+    const base = baseSlots.find(entry => entry.id === slot.id);
+    const fields = new Set<MomentField>([
+      ...(base ? momentSceneClashFields({ card: slot, base, scene: synced }) : []),
+      ...(input.scriptEditedSince
+        ? momentClashFields({
+            card: slot,
+            synced,
+            scene: own.scene,
+            leads,
+            leadName: input.leadName,
+          })
+        : []),
+    ]);
+    if (!fields.size) return slot;
+    clashOf.set(slot.id, [...fields]);
+    return withFieldsOf(slot, synced, [...fields]);
+  });
+  const day: DayToolCache = clashOf.size ? { ...input.day, slots: daySlots } : input.day;
+  const moments = clashOf.size ? orderDaySlots(momentsOf(day), day.slotOrder) : moments0;
   // The card as it last went into the short (its Scene's slot): only what changed since is
   // written — a beat rewritten on Script isn't put back by a card that never touched it.
   const syncedOf = (slotId: DaySlotId) =>
@@ -344,7 +406,7 @@ export function dayAsShort(input: {
     const id = before?.id ?? (taken.has(byPosition) ? `scene-${script.id}-${slot.id}` : byPosition);
     taken.add(id);
     const fromSlot = sceneFromDaySlot({
-      day: input.day,
+      day,
       slotId: slot.id,
       castId,
       name: slot.label?.trim() || `Moment ${index + 1}`,
@@ -352,6 +414,11 @@ export function dayAsShort(input: {
       now: now + index,
     });
     if (!fromSlot) return;
+    // A clash: the card as it is, which waits on the Scene.
+    const cardShot = clashOf.has(slot.id)
+      ? sceneFromDaySlot({ day: input.day, slotId: slot.id, castId, name: fromSlot.name, id, now })
+          ?.slot
+      : undefined;
     // The card's shot shows whom its written scene shows: her alone when nobody else is seen.
     const company = sceneShowsOthers(sceneOfSlot.get(slot.id)!, [
       leadSpeaker,
@@ -423,6 +490,23 @@ export function dayAsShort(input: {
         fromScript,
         updatedAt: now + index,
       });
+      if (cardShot) {
+        const pending = withPendingEdit(
+          scenes[scenes.length - 1]!,
+          {
+            slot: cardShot,
+            ...sceneMoodOf(before),
+            ...(before.outfit ? { outfit: before.outfit } : {}),
+            baseRev: sceneRevOf(before),
+            at: now,
+            from: 'short',
+          },
+          // A page's edit already waiting on it: the card's is kept as a Scene beside it.
+          { now: now + index, keepBoth: true }
+        );
+        scenes[scenes.length - 1] = pending.scene;
+        if (pending.extra) alongside.push(pending.extra);
+      }
     } else {
       // The Day's still is the one its cut uses: kept here too. Two takes waiting for the pick:
       // the card's own take — the second isn't chosen until the player picks it (a full e2e
@@ -582,13 +666,12 @@ export function shortSceneCachePatch(input: {
   inStep: DayToolCache | null;
   link: { castId: string; scriptId: string };
   now?: number;
-}):
-  (Pick<SceneToolCache, 'scenes'> & Partial<Pick<SceneToolCache, 'slots' | 'workingBase'>>) | null {
+}): (Partial<SceneToolCache> & { scenes: SavedScene[] }) | null {
   const now = input.now ?? Date.now();
-  const scenes = normalizeSavedScenes(
-    scenesWithWorking(input.cache, now) ?? input.cache.scenes ?? [],
-    now
-  );
+  // The open Scene's working copy written back by the revision rule (a stale or clashing copy
+  // never over the Scene: scenes.ts reconcileWorking).
+  const settled = settleWorking(input.cache, now);
+  const scenes = normalizeSavedScenes(settled.scenes ?? input.cache.scenes ?? [], now);
   const changed = shortScenesWithBoard({ ...input, scenes, now });
   if (!changed) return null;
   const saved = changed.reduce((all, scene) => upsertScene(all, scene), scenes);
@@ -598,7 +681,9 @@ export function shortSceneCachePatch(input: {
   return {
     scenes: saved,
     // Its working copy now holds the Scene as saved: its base record with it (revision design).
-    ...(open ? { slots: [open.slot], workingBase: sceneWorkingBaseOf(open) } : {}),
+    ...(open
+      ? { slots: [open.slot], workingBase: sceneWorkingBaseOf(open) }
+      : (settled.working ?? {})),
   };
 }
 
@@ -615,14 +700,12 @@ export function shortKeptTakeCachePatch(input: {
   takeId: string | undefined;
   link: { castId: string; scriptId: string };
   now?: number;
-}): Pick<SceneToolCache, 'scenes'> | null {
+}): (Partial<SceneToolCache> & { scenes: SavedScene[] }) | null {
   const now = input.now ?? Date.now();
   const takeId = input.takeId?.trim();
   if (!takeId) return null;
-  const scenes = normalizeSavedScenes(
-    scenesWithWorking(input.cache, now) ?? input.cache.scenes ?? [],
-    now
-  );
+  const settled = settleWorking(input.cache, now);
+  const scenes = normalizeSavedScenes(settled.scenes ?? input.cache.scenes ?? [], now);
   const scene = scenes.find(
     entry =>
       entry.fromScript?.scriptId === input.link.scriptId &&
@@ -632,7 +715,7 @@ export function shortKeptTakeCachePatch(input: {
   const take = scene?.takes.find(entry => entry.id === takeId || entry.promptId === takeId);
   if (!scene || !take || scene.keptTakeId === take.id) return null;
   const kept = keepSceneTake(scene, take.id, Math.max(now, scene.updatedAt + 1));
-  return { scenes: upsertScene(scenes, kept) };
+  return { scenes: upsertScene(scenes, kept), ...(settled.working ?? {}) };
 }
 
 /**
@@ -937,8 +1020,10 @@ export function slimDayBoard<
 /**
  * The moments where the board and the script both changed the same thing since the short last
  * took the board (Step 5b-ii, 2026-11-09): the heading (place, time), the beat or the lead's
- * line — each to something else. Only then is it asked which goes on; any other mix of edits
- * goes in (the card's into the scene, the script's kept). Their labels; empty: no clash. Pure.
+ * line — each to something else ({@link momentClashFields}). dayAsShort leaves such a field as
+ * the Scene had it and keeps the card's version as the Scene's pending edit (Scene revision
+ * design, step 2); any other mix of edits goes in (the card's into the scene, the script's
+ * kept). Their labels; empty: no clash. Pure.
  */
 export function shortEditClashes(input: {
   day: Pick<DayToolCache, 'slots' | 'dayLength'>;
@@ -947,7 +1032,6 @@ export function shortEditClashes(input: {
   castId: string;
   leadName: string;
 }): string[] {
-  const flat = (text: string | undefined) => (text ?? '').replace(/\s+/g, ' ').trim();
   const lead = speakerKey(input.leadName);
   const leads = [
     lead,
@@ -971,27 +1055,178 @@ export function shortEditClashes(input: {
       )
     );
     if (!scene || !synced) continue;
-    const both = (card: string, was: string, written: string) =>
-      card !== was && written !== was && card !== written;
-    // The beat the board writes for an empty one ("She is here.") is no edit of the script's.
-    const placeholder = flat(`${input.leadName.trim() || 'She'} is here.`);
-    const action = flat(scene.elements.find(element => element.kind === 'action')?.text);
-    const leadLine = flat(
-      scene.elements.find(
-        element =>
-          element.kind === 'dialogue' && leads.includes((element.speaker ?? '').toUpperCase())
-      )?.text
-    );
-    if (
-      both(dayMomentHeading(slot), dayMomentHeading(synced), scene.heading) ||
-      both(
-        flat(slot.sceneHints),
-        flat(synced.sceneHints),
-        !flat(synced.sceneHints) && action === placeholder ? '' : action
-      ) ||
-      both(flat(slot.line), flat(synced.line), leadLine)
-    )
+    if (momentClashFields({ card: slot, synced, scene, leads, leadName: input.leadName }).length)
       clashes.push(slot.label?.trim() || slot.id);
   }
   return clashes;
+}
+
+/** What a card owns of its moment's scene: the heading (place, time), the beat, the lead's line. */
+export type MomentField = 'heading' | 'beat' | 'line';
+
+/**
+ * The fields of a moment that the card and the script both changed since the Scene last took
+ * the card (`synced`, syncedSlotOf: the card as the script last took it), each to something
+ * else. Empty: no clash. Pure.
+ */
+export function momentClashFields(input: {
+  card: DaySlot;
+  synced: DaySlot;
+  scene: ScriptScene;
+  leads: readonly string[];
+  leadName: string;
+}): MomentField[] {
+  const { card, synced, scene, leads } = input;
+  const flat = (text: string | undefined) => (text ?? '').replace(/\s+/g, ' ').trim();
+  const both = (now: string, was: string, written: string) =>
+    now !== was && written !== was && now !== written;
+  // The beat the board writes for an empty one ("She is here.") is no edit of the script's.
+  const placeholder = flat(`${input.leadName.trim() || 'She'} is here.`);
+  const action = flat(scene.elements.find(element => element.kind === 'action')?.text);
+  const leadLine = flat(
+    scene.elements.find(
+      element =>
+        element.kind === 'dialogue' && leads.includes((element.speaker ?? '').toUpperCase())
+    )?.text
+  );
+  const fields: MomentField[] = [];
+  // A heading in the long form an earlier release wrote is the card's as it was, not an edit.
+  const written =
+    scene.heading === longMomentHeading(synced) ? dayMomentHeading(synced) : scene.heading;
+  if (both(dayMomentHeading(card), dayMomentHeading(synced), written)) fields.push('heading');
+  if (
+    both(
+      flat(card.sceneHints),
+      flat(synced.sceneHints),
+      !flat(synced.sceneHints) && action === placeholder ? '' : action
+    )
+  )
+    fields.push('beat');
+  if (both(flat(card.line), flat(synced.line), leadLine)) fields.push('line');
+  return fields;
+}
+
+/**
+ * The fields of a moment that its card and its Scene both changed since the board last matched
+ * the short (`base`: the card then), each to something else. Empty: no clash. Pure.
+ */
+export function momentSceneClashFields(input: {
+  card: DaySlot;
+  base: DaySlot;
+  /** The Scene's own shot (syncedSlotOf: the card as the script last took it, or edited since). */
+  scene: DaySlot;
+}): MomentField[] {
+  const flat = (text: string | undefined) => (text ?? '').replace(/\s+/g, ' ').trim();
+  const values = (slot: DaySlot): Record<MomentField, string> => ({
+    heading: dayMomentHeading(slot),
+    beat: flat(slot.sceneHints),
+    line: flat(slot.line),
+  });
+  const card = values(input.card);
+  const base = values(input.base);
+  const scene = values(input.scene);
+  return (['heading', 'beat', 'line'] as const).filter(
+    field =>
+      card[field] !== base[field] && scene[field] !== base[field] && card[field] !== scene[field]
+  );
+}
+
+/** `slot` with `fields` as `from` has them (a clash: the Scene's, not the card's). */
+function withFieldsOf(slot: DaySlot, from: DaySlot, fields: readonly MomentField[]): DaySlot {
+  const keys: Array<keyof DaySlot> = [];
+  if (fields.includes('heading')) keys.push('location', 'label', 'timeOfDay');
+  if (fields.includes('beat')) keys.push('sceneHints');
+  if (fields.includes('line')) keys.push('line');
+  const next: Record<string, unknown> = { ...slot };
+  for (const key of keys) {
+    if (from[key] === undefined) delete next[key];
+    else next[key] = from[key];
+  }
+  return next as DaySlot;
+}
+
+/** A Scene's mood fields, as a pending edit carries them. */
+function sceneMoodOf(
+  scene: SavedScene
+): Pick<
+  SavedScene,
+  | 'dayMood'
+  | 'intimatePlayful'
+  | 'intimateMix'
+  | 'allowCompanions'
+  | 'dayWeather'
+  | 'partnerCharacterId'
+> {
+  const { dayMood, intimatePlayful, intimateMix, allowCompanions, dayWeather, partnerCharacterId } =
+    scene;
+  return {
+    ...(dayMood !== undefined ? { dayMood } : {}),
+    ...(intimatePlayful !== undefined ? { intimatePlayful } : {}),
+    ...(intimateMix !== undefined ? { intimateMix } : {}),
+    ...(allowCompanions !== undefined ? { allowCompanions } : {}),
+    ...(dayWeather !== undefined ? { dayWeather } : {}),
+    ...(partnerCharacterId !== undefined ? { partnerCharacterId } : {}),
+  };
+}
+
+/**
+ * "Keep this page's" on a Short card's pending edit (Scene revision design, step 3): the card's
+ * heading, beat and line — now the Scene's shot — written into its short's script as well, in
+ * the moment's own lines (patchedMomentScene: another speaker's lines, the rest of its action
+ * stay), and its own shot's action and line with them. Null when nothing changes (no such
+ * script or scene, or it says that already). Pure.
+ */
+export function shortScriptWithCard(
+  script: SavedScript,
+  scene: Pick<SavedScene, 'id' | 'castId' | 'slot' | 'fromScript'>,
+  now = Date.now()
+): SavedScript | null {
+  const link = scene.fromScript;
+  if (!link || link.scriptId !== script.id) return null;
+  const own = parseScript(script.source).scenes.find(entry => entry.id === link.sceneId);
+  if (!own) return null;
+  const mapped = Object.entries(script.castMap ?? {})
+    .filter(([, id]) => id === scene.castId)
+    .map(([speaker]) => speaker.toUpperCase());
+  // No one cast yet (Who's who): a card's moment has only her lines — its first speaker is her.
+  const first = own.elements.find(element => element.kind === 'dialogue')?.speaker?.toUpperCase();
+  const leads = mapped.length ? mapped : first ? [first] : [];
+  const leadCue = leads[0] ?? 'HER';
+  const speakers = leads.length ? leads : [leadCue];
+  const said = own.elements.find(
+    element =>
+      element.kind === 'dialogue' && speakers.includes((element.speaker ?? '').toUpperCase())
+  )?.text;
+  const lines = script.source.split('\n');
+  const patched = patchedMomentScene(lines, own, {
+    heading: dayMomentHeading(scene.slot),
+    beat: scene.slot.sceneHints,
+    line: scene.slot.line,
+    lineBefore: said,
+    leadSpeakers: speakers,
+    leadCue,
+  });
+  if (!patched) return null;
+  const source = [...lines.slice(0, own.from - 1), ...patched, ...lines.slice(own.to)].join('\n');
+  if (source === script.source) return null;
+  const beat = scene.slot.sceneHints?.trim();
+  const line = scene.slot.line?.trim();
+  return {
+    ...script,
+    source,
+    ...(script.shots
+      ? {
+          shots: script.shots.map(shot =>
+            shot.madeSceneId === scene.id && shot.sceneId === link.sceneId
+              ? {
+                  ...shot,
+                  ...(beat ? { action: beat.slice(0, 400) } : {}),
+                  ...(line && shot.line !== undefined ? { line: line.slice(0, 400) } : {}),
+                }
+              : shot
+          ),
+        }
+      : {}),
+    updatedAt: now,
+  };
 }

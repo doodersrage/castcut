@@ -70,6 +70,39 @@ export function useShortMoments(
 }
 
 /**
+ * On a Short card whose shot was changed both here and elsewhere (Scene revision design, step 3:
+ * the card's edit and the Scene's, or the script's, each since the other — SavedScene.pendingEdit):
+ * a badge that opens the shot on Shot, where both versions are shown to choose from.
+ */
+export function ShortTwoVersionsBadge({
+  moment,
+  castId,
+}: {
+  moment: ShortMoment | undefined;
+  castId: string;
+}) {
+  if (!moment) return null;
+  const scenes = [...moment.shots.map(entry => entry.scene), ...moment.loose];
+  const waiting =
+    scenes.find(scene => scene?.pendingEdit && scene.fromDaySlot === moment.daySlot) ??
+    scenes.find(scene => scene?.pendingEdit);
+  if (!waiting) return null;
+  const href = `${scenePagePath()}?${new URLSearchParams({ character: castId, scene: waiting.id }).toString()}`;
+  return (
+    <div className="border-t border-[var(--border-subtle)] px-3 py-1.5">
+      <a
+        href={href}
+        className="ui-chip inline-flex items-center gap-1 border-[var(--tint-warning-border)] bg-[var(--tint-warning-bg)] text-[var(--tint-warning-text)]"
+        data-testid={`short-two-versions-${moment.daySlot ?? moment.sceneId}`}
+        title="This moment was changed here and elsewhere since — both are kept; choose one on Shot"
+      >
+        Two versions — choose on Shot
+      </a>
+    </div>
+  );
+}
+
+/**
  * Under a Short card: the moment as a scene — its lines by speaker, its shots with the take kept
  * on each (a shot opens its Scene). Shown only when there is more than the card says already; a
  * moment that is one shot offers Cover this moment (its wide, a close, a reaction).

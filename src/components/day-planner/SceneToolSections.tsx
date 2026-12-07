@@ -31,6 +31,7 @@ import { Button, ButtonLink } from '@/components/ui/Button';
 import { FieldError, FieldLabel, SelectInput, TextInput } from '@/components/ui/Field';
 import { ToolActionRow, ToolLayout, ToolSection } from '@/components/ui/ToolPageShell';
 import type { useScenePage } from '@/hooks/day-planner/useScenePage';
+import SceneVersionChoice from '@/components/day-planner/SceneVersionChoice';
 import type { useDayPlannerToolOrchestration } from '@/hooks/useDayPlannerToolOrchestration';
 import { DAY_PARTS, slotDayPart } from '@/lib/day/parts';
 import { isDayAdultMood, type DaySlotId } from '@/lib/day/planner';
@@ -309,6 +310,13 @@ export default function SceneToolSections({ vm, page, runner }: Props) {
           ) : null}
         </ToolSection>
 
+        {/* A shot changed in two places: both versions, to choose (it blocks nothing here). */}
+        <SceneVersionChoice
+          scenes={page.twoVersions}
+          activeId={active?.id}
+          onChoose={page.chooseVersion}
+          onOpen={openScene}
+        />
         {active ? (
           <>
             {/* The shot beside its takes (they were one long column: edit at the top, scroll down

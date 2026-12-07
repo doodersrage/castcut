@@ -14,6 +14,7 @@ import { SCENE_ACCENT, useSceneToolViews } from '@/components/day-planner/useSce
 import { ToolLayout } from '@/components/ui/ToolPageShell';
 import SavedDataWait from '@/components/ui/SavedDataWait';
 import { useScenePage } from '@/hooks/day-planner/useScenePage';
+import SceneVersionChoice from '@/components/day-planner/SceneVersionChoice';
 import { useDayPlannerToolOrchestration } from '@/hooks/useDayPlannerToolOrchestration';
 
 /**
@@ -24,7 +25,7 @@ import { useDayPlannerToolOrchestration } from '@/hooks/useDayPlannerToolOrchest
  */
 export default function ScriptTool() {
   const vm = useDayPlannerToolOrchestration('scene');
-  const page = useScenePage(vm);
+  const page = useScenePage(vm, { from: 'script' });
   const views = useSceneToolViews(vm, page);
   const runner = useSceneRun(vm, page);
   const startRunIdRef = useSceneRunStart(vm, page, runner);
@@ -51,6 +52,14 @@ export default function ScriptTool() {
           </div>
         }
       >
+        {/* A shot changed in two places: both versions, to choose (it blocks nothing here). */}
+        <SceneVersionChoice
+          className="mb-3"
+          scenes={page.twoVersions}
+          activeId={page.active?.id}
+          onChoose={page.chooseVersion}
+          onOpen={sceneId => router.push(sceneHref(`scene=${encodeURIComponent(sceneId)}`))}
+        />
         <SceneScriptPart
           vm={vm}
           page={page}

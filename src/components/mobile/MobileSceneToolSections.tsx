@@ -28,6 +28,7 @@ import { FieldError, TextInput } from '@/components/ui/Field';
 import PortraitTileStrip from '@/components/ui/PortraitTileStrip';
 import SideSheet from '@/components/ui/SideSheet';
 import type { useScenePage } from '@/hooks/day-planner/useScenePage';
+import SceneVersionChoice from '@/components/day-planner/SceneVersionChoice';
 import type { useSceneRun } from '@/hooks/day-planner/useSceneRun';
 import SceneScriptAndRun, { ShotRunStatus } from '@/components/day-planner/SceneScriptAndRun';
 import type { useDayPlannerToolOrchestration } from '@/hooks/useDayPlannerToolOrchestration';
@@ -302,6 +303,14 @@ export default function MobileSceneToolSections({ vm, page, runner }: Props) {
           </p>
         ) : null}
       </section>
+
+      {/* A shot changed in two places: both versions, to choose (it blocks nothing here). */}
+      <SceneVersionChoice
+        scenes={page.twoVersions}
+        activeId={active?.id}
+        onChoose={page.chooseVersion}
+        onOpen={openScene}
+      />
 
       {active ? (
         <>

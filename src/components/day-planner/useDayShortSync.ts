@@ -228,7 +228,10 @@ export function useDayShortSync(input: {
     const timer = window.setTimeout(() => {
       const { day: now, link: current, updateDay: update, leadName } = latest.current;
       if (!current) return;
-      const result = saveDayAsShort({ day: now, castId, leadName, link: current });
+      // The board as it last matched the short: a card's base (a Scene changed since, elsewhere,
+      // while the card changed too is two versions to choose from — Scene revision design).
+      const inStep = inStepRef.current?.scriptId === script.id ? inStepRef.current.day : null;
+      const result = saveDayAsShort({ day: now, castId, leadName, link: current, inStep });
       // Changed on Script too: the card's own fields go in, the script's other edits stay.
       if ('link' in result) update({ shortLink: result.link });
     }, SYNC_AFTER_MS);

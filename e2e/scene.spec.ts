@@ -5851,9 +5851,11 @@ test("an episode opened again from the Cast page leaves the current short's scri
   await expect.poll(script, { timeout: 10_000 }).toBe('true|false');
 });
 
-// Both changed the same moment (2026-12-03): the card's edit goes in — no "Use it as it is / Copy
-// again" to choose — and the script's other edits on Script stay.
-test("a moment changed on the board and on Script: the board's edit goes in, nothing to choose", async ({ page }) => {
+// Both changed the same moment: no silent winner (Scene revisions, 2026-12-07 — before, the card's
+// edit went in over Script's). The script keeps Script's beat and its other edits; the card's
+// waits on the moment's Scene, and the card says to choose on Shot. Still no "Use it as it is /
+// Copy again" box for the whole short.
+test("a moment changed on the board and on Script: both kept, chosen on Shot", async ({ page }) => {
   const moment = (id: string, slotId: string, sceneId: string, location: string, beat: string, n: number) => ({
     id,
     castId: CAST,
@@ -5929,7 +5931,20 @@ test("a moment changed on the board and on Script: the board's edit goes in, not
     const own = scene.scripts?.find(entry => entry.id === 'short-both')?.source ?? '';
     return `${/turns off the lamp/.test(own)}|${/falls asleep/.test(own)}|${/The radio hums\./.test(own)}`;
   };
-  await expect.poll(source, { timeout: 15_000 }).toBe('true|false|true');
+  await expect
+    .poll(
+      async () => {
+        const scene = JSON.parse((await storedSceneTool(page)) || '{}') as {
+          scenes?: Array<{ id: string; pendingEdit?: { slot: { sceneHints?: string }; from: string } }>;
+        };
+        const edit = scene.scenes?.find(entry => entry.id === 'both-night')?.pendingEdit;
+        return edit ? `${edit.slot.sceneHints}|${edit.from}` : '';
+      },
+      { timeout: 15_000 }
+    )
+    .toBe('turns off the lamp|short');
+  await expect.poll(source, { timeout: 15_000 }).toBe('false|true|true');
+  await expect(page.getByTestId('short-two-versions-night').first()).toBeVisible({ timeout: 15_000 });
   await expect(page.getByTestId('day-short-sync')).toContainText('stay in step');
   await expect(page.getByTestId('day-short-choice')).toHaveCount(0);
 });

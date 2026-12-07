@@ -34,6 +34,8 @@ export type OverviewScene = {
   /** Its kept take was marked "Looks wrong". */
   keptLooksWrong: boolean;
   inCut: boolean;
+  /** A shot edit clashed with the saved one and waits to be chosen (SavedScene.pendingEdit). */
+  twoVersions?: boolean;
 };
 
 export type ProductionOverview = {
@@ -121,6 +123,7 @@ export function productionOverview(input: {
       takes: scene.takes.length,
       keptLooksWrong: keptEntry?.playerVerdict?.verdict === 'looks-wrong',
       inCut: sceneCutUse(input.cut, scene) !== 'none',
+      ...(scene.pendingEdit ? { twoVersions: true } : {}),
     };
   });
   const count = (state: SceneState) => items.filter(item => item.state === state).length;

@@ -62,6 +62,14 @@ export default function SpokenLineField({
   catchphrases?: string[];
 }) {
   const [value, setValue] = useState(line ?? '');
+  // The line changed from outside (its Scene's shot put back on the card, saved on another page):
+  // shown — unless something typed here is still waiting to be saved. Kept as it was, a blur
+  // saved the old words back over the new line (Scene revisions, 2026-12-07).
+  const [shownLine, setShownLine] = useState(line ?? '');
+  if ((line ?? '') !== shownLine) {
+    setShownLine(line ?? '');
+    if (value === shownLine) setValue(line ?? '');
+  }
   const [roomSound, setRoomSound] = useState(
     () => loadToolSettings('video', DEFAULT_VIDEO_TOOL_CACHE).talkAmbience !== false
   );
