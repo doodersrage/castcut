@@ -16,7 +16,15 @@ import { randomUUID } from 'node:crypto';
 import { isServerStorageEnabled } from '@/lib/storage/server-storage';
 import { decodeJson, encodeJson, getStudioDb } from './studio-db';
 
-export type ServerJobKind = 'clip' | 'extend' | 'film' | 'writer' | 'lines' | 'autopilot';
+export type ServerJobKind =
+  | 'clip'
+  | 'extend'
+  | 'film'
+  | 'writer'
+  | 'lines'
+  | 'autopilot'
+  /** A run done with "cut when done": its lines read ahead, then ready to cut (cut-ready-server.ts). */
+  | 'cut-ready';
 
 /** How long a finished or stopped job's row is kept. */
 export const SERVER_JOB_KEEP_MS = 7 * 24 * 60 * 60 * 1000;

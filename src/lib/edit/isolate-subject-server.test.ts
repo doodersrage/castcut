@@ -5,6 +5,7 @@ import {
   compositeRgbaOnFill as realCompositeRgbaOnFill,
   cutoutLooksIsolated as realCutoutLooksIsolated,
 } from './isolate-subject';
+import { skipIfModelDownloadUnavailable } from '../model/download-unavailable';
 
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
 
@@ -44,14 +45,13 @@ afterEach(() => {
 // `await import('@huggingface/transformers')` inside a module-private
 // getSegmenter() helper — per the established mock.module() limitation,
 // dynamic imports reached at call time cannot be intercepted, so the real
-// @huggingface/transformers pipeline always runs for every test here. This
-// is safe and deterministic in THIS environment because the `Xenova/modnet`
-// weights are already present in the package's local .cache/ directory
-// (verified via a throwaway probe before writing this file, which resolved
-// in well under a second with no network round trip observed). If that
-// cache is ever absent, these tests would need network access to
-// huggingface.co and would be slower/flakier — there is no way to avoid
-// that given the unmockable dynamic import.
+// @huggingface/transformers pipeline always runs for the tests that reach the
+// matte. Its `Xenova/modnet` files (pinned commit, isolate-model.ts) come from
+// the transformers cache — CASTCUT_ISOLATE_MODEL_DIR, which CI caches by the pin —
+// or, when absent, from huggingface.co. When that download can't be had for a
+// network reason (the Hub's 429, a 5xx, a reset, no DNS), those tests skip
+// with the reason instead of failing (2026-12-07, the user); any other error
+// still fails them.
 async function makeSolidPng(width: number, height: number): Promise<Buffer> {
   return sharp({
     create: { width, height, channels: 3, background: { r: 30, g: 140, b: 220 } },
@@ -88,11 +88,17 @@ describe('isolate-subject-server', async () => {
     assert.deepEqual([...out], [...pixels]);
   });
 
-  it('returns a decodable PNG buffer when the (forced-isolated) cutout succeeds', async () => {
+  it('returns a decodable PNG buffer when the (forced-isolated) cutout succeeds', async t => {
     cutoutOverride = true;
     const bytes = await makeSolidPng(8, 8);
     const blob = new Blob([bytes as unknown as BlobPart], { type: 'image/png' });
-    const result = await isolateSubjectOnWhiteBuffer(blob, LOCAL);
+    let result: Buffer;
+    try {
+      result = await isolateSubjectOnWhiteBuffer(blob, LOCAL);
+    } catch (error) {
+      if (skipIfModelDownloadUnavailable(t, error)) return;
+      throw error;
+    }
     assert.ok(Buffer.isBuffer(result));
     const meta = await sharp(result).metadata();
     assert.equal(meta.format, 'png');
@@ -105,13 +111,16 @@ describe('isolate-subject-server', async () => {
     await assert.rejects(() => isolateSubjectOnWhiteBuffer(blob, LOCAL));
   });
 
-  it('throws a clear error when cutoutLooksIsolated reports the background was not removed', async () => {
+  it('throws a clear error when cutoutLooksIsolated reports the background was not removed', async t => {
     cutoutOverride = false;
     const bytes = await makeSolidPng(8, 8);
     const blob = new Blob([bytes as unknown as BlobPart], { type: 'image/png' });
-    await assert.rejects(
-      () => isolateSubjectOnWhiteBuffer(blob, LOCAL),
-      /Could not cut the subject out of that photo\./
+    const error = await isolateSubjectOnWhiteBuffer(blob, LOCAL).then(
+      () => null,
+      (err: unknown) => err
     );
+    if (skipIfModelDownloadUnavailable(t, error)) return;
+    assert.ok(error instanceof Error, 'expected a rejection');
+    assert.match(error.message, /Could not cut the subject out of that photo\./);
   });
 });

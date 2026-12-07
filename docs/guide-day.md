@@ -11,7 +11,7 @@ Top to bottom, the way a short is made:
 
 | Part | What's in it |
 | --- | --- |
-| **Idea** | Start from words: one idea box with **Write it** (the short as moments here: a title, a beat and a place each, all close together in time — one stretch of the story, not a tour of the day) and **Write it as a script →** (scenes with lines, any length, on [Script](guide-scene.md#script)); a short or one event; **Import a script… (on Script)** |
+| **Idea** | Start from words: one idea box with **Write it** (the short as moments here: a title, a beat and a place each, all close together in time — one stretch of the story, not a tour of the day) and **Write it as a script →** (scenes with lines, any length, on [Script](guide-script.md)); a short or one event; **Import a script… (on Script)** |
 | **Plan bar** | Stills (2, 3, 4, 6, 8 — or − and + for any count from 2 to 12) · **Time** (every moment at one time of day — a short is one stretch of time, so its stills cut together; *Mixed* when they differ) · Mood · People · Weather · Quality · Advanced (the clip engine is in there too) |
 | **Slot cards** | One per moment, all the same size — tap a card to open its **slot sheet**; hover for **Retry**, **Animate** and **Edit** |
 | **As a script** | Once the short has its script: in step or not, how its run is going, **Its script →** · **Cut this short →** · **Its next short →** |
@@ -60,7 +60,7 @@ silly / raunchy.
     doesn't know leaves that moment as it was.
 
 !!! tip "Write it as a script"
-    Typed an idea? **Write it as a script →** takes it to Script's [Write an episode](guide-scene.md#script)
+    Typed an idea? **Write it as a script →** takes it to Script's [Write an episode](guide-script.md)
     as a short script — a scene per moment, starting from the short's number of moments and as many as you like
     there (2–40) — then planned, rendered and cut like an episode, by hand or with **Make the whole
     episode for me** ([Make an episode](guide-episode.md)). The mood goes with it — Everyday,
@@ -103,7 +103,7 @@ silly / raunchy.
     **Render the short** does the same and renders it: each moment without a kept
     still is rendered in turn, the best take kept by its checks (one redo when it misses one), and
     Cut cuts the short when it's done — its own shots only, in the script's order — Quick stills with the checks of an
-    [episode run](guide-scene.md#episode-runs). Beside it, what it animates: **stills** (the
+    [episode run](guide-script.md#episode-runs). Beside it, what it animates: **stills** (the
     default), **animate the lines** (a talking clip for each moment with a line) or **animate every
     moment** — clips take many times longer than stills.
 

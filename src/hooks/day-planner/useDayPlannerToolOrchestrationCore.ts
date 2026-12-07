@@ -15,6 +15,7 @@ import {
 import { withCastPlace } from '@/lib/cast/places';
 import { applyDayNarration } from '@/lib/day/narration';
 import type { KeyedShot } from '@/lib/film/cut-plan';
+import { lineCastOf, lineSpeakerNames } from '@/lib/film/cut-lines';
 
 import { useRenderBackend } from '@/lib/engine/render-backend-status';
 import { realKitId } from '@/lib/fitting/outfit-handoff';
@@ -69,6 +70,7 @@ import {
   characterFromPartnerStandIn,
   looksOf,
   getCharacter,
+  loadCharacters,
   getCharactersSnapshot,
   getServerCharactersSnapshot,
   subscribeCharacters,
@@ -993,6 +995,11 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
           .map(id => getCharacter(id))
           .filter((record): record is NonNullable<typeof record> => Boolean(record)),
         scenes,
+        // Who says its lines, as Cut finds them (the server reads them ahead of the cut).
+        lineCast: lineCastOf(
+          lineSpeakerNames((sceneCacheRef.current.scenes ?? []).filter(scene => ids.has(scene.id))),
+          loadCharacters()
+        ),
         metrics: {
           weakLayouts: [...weakPoseLayouts()],
           poseReport: blendedPoseEngineReport(),

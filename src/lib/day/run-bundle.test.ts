@@ -242,3 +242,20 @@ describe('a bundle’s page section (Phase 3)', () => {
     );
   });
 });
+
+describe('who says the run’s lines (lineCast, 2026-12-07)', () => {
+  it('a bundle from before has none; a malformed one is dropped; names lower-cased', () => {
+    assert.equal(normalizeRunBundle(JSON.parse(JSON.stringify(bundle)))?.lineCast, undefined);
+    for (const lineCast of [null, 'x', { names: 'rob' }, { names: [], members: {} }]) {
+      assert.equal(normalizeRunBundle({ ...bundle, lineCast })?.lineCast, undefined);
+    }
+    const rob = { id: 'rob', name: 'Rob', version: 1, updatedAt: 1 };
+    assert.deepEqual(
+      normalizeRunBundle({
+        ...bundle,
+        lineCast: { names: [' Rob ', 3, ''], members: [rob, { id: 'x' }, null, { name: 'n' }] },
+      })?.lineCast,
+      { names: ['rob'], members: [rob] }
+    );
+  });
+});

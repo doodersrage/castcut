@@ -14,6 +14,7 @@ import {
   type CastBiblePictureSwap,
 } from './bible-picture';
 import type { CharacterIdentityBundle } from './identity-bundle';
+import { normalizeCastVoiceGivenNote, type CastVoiceGivenNote } from './voice-given-note';
 import { normalizePlateStance, type PlateStance } from '../plate/stance';
 import { applyCharacterIdentityBundle, buildCharacterIdentityBundle } from './identity-bundle';
 import { normalizeComposeIdentityKind } from '../prompt/compose-identity-lock';
@@ -104,6 +105,11 @@ export type CharacterRecord = CharacterFeatureFields & {
    */
   voice?: CastVoice;
   /**
+   * A voice was given to them before a run (cast/voice-given.ts) when talking clips of theirs had
+   * been made without one: the Cast page says so. Read through normalizeCastVoiceGivenNote.
+   */
+  voiceGivenNote?: CastVoiceGivenNote;
+  /**
    * The look of everything this Cast's films render (day/shot-look.ts): a ready style's id and /
    * or words of their own — a STYLE line on each still. Unset: as before.
    */
@@ -174,6 +180,8 @@ export type CastVoice = {
   base?: boolean;
   at: number;
 };
+
+export type { CastVoiceGivenNote } from './voice-given-note';
 
 /** A tattoo, scar, mole, freckles or glasses kept from still to still (cast-marks.ts). */
 export type CastMarkSpot =
@@ -736,6 +744,9 @@ export function normalizeCharacterRecord(character: CharacterRecord): CharacterR
       // Only when set — an extra undefined key would differ in strict deep-equal checks.
       ...('biblePicture' in character
         ? { biblePicture: normalizeCastBiblePicture(character.biblePicture) }
+        : {}),
+      ...('voiceGivenNote' in character
+        ? { voiceGivenNote: normalizeCastVoiceGivenNote(character.voiceGivenNote) }
         : {}),
       activeLookId: current.id,
     },

@@ -26,6 +26,8 @@ export type AppSlotProps = {
   'shell.welcome': Record<never, never>;
   /** App-wide, once the shell is ready: a feature's dialogs opened from shared menus (Play: Remove from clip). */
   'shell.overlays': Record<never, never>;
+  /** App-wide, under the shell's own banners (ComfyUI / LLM offline): a feature's notices (Play: ready to cut). */
+  'shell.banners': Record<never, never>;
   'gallery.empty': GalleryEmptySlotProps;
   /** Settings → Connection first run: feature checks, re-read when `refreshKey` changes. */
   'settings.firstRunChecks': { refreshKey: string };

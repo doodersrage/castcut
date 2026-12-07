@@ -81,6 +81,11 @@ converted is never guessed at: the photo is used exactly as stored, and the note
 
 Talking clips are then steered toward that voice.
 
+Someone in an episode who speaks and has no voice is given one when the episode's run starts (the
+guide to episodes, *Voices before the run*). If they had talking clips made before that, without a
+voice, Voice says so: *Voice given on 7 Dec 2026 for The Spare Key. Clips made before this may
+sound different.*
+
 **Accent** sets how they speak — American, Southern American, New York, Canadian, British, London,
 Scottish, Irish, Welsh, Australian, New Zealand, South African, Indian, Jamaican, French, Spanish,
 Mexican, Italian, German, Russian or Brazilian. Auditions are asked for it ("…in a warm, low voice,
