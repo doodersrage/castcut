@@ -26,5 +26,7 @@ export async function restoreGalleryTrashItem(trashId: string): Promise<ComfyGal
   // Media not copied (server storage off, or none kept): the old links still lead to what there
   // is — ComfyUI's outputs — so only the id changes.
   const entry = copied ? restoredGalleryEntry(item.entry, newId) : { ...item.entry, id: newId };
-  return addComfyGalleryEntry(entry);
+  // Not a new take: it comes back with the adult mark it had (none: none), not a picture-check
+  // hold — a restored render was listed before and is listed again.
+  return addComfyGalleryEntry(entry, { restored: true });
 }

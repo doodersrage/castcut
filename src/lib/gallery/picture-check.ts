@@ -27,14 +27,27 @@ import type { NudityRead } from '../adult/nudity-classifier';
 export const PICTURE_CHECK_SINCE = Date.UTC(2026, 11, 7);
 
 /**
- * The server said the check is switched off (CASTCUT_NUDITY_CLASSIFIER=off — the e2e harness):
- * new takes are then added without the hold. Unknown until the page asks (held meanwhile).
+ * The server said the check is switched off (CASTCUT_NUDITY_CLASSIFIER=off): new takes are then
+ * added without the hold, and holds added before the page knew come off (runPictureCheckOnce).
+ * Unknown until the page asks (held meanwhile). A Playwright build starts off: it never mounts
+ * the reader (GalleryAdultRecheck — DeferredShellClient), so a hold there would never come off;
+ * its test server runs with the classifier off too (playwright.config.ts).
  */
-let pictureCheckOff = false;
+let pictureCheckOff = process.env.NEXT_PUBLIC_PLAYWRIGHT === '1';
 
 export function setPictureCheckOff(off: boolean): void {
   pictureCheckOff = off;
 }
+
+export function isPictureCheckOff(): boolean {
+  return pictureCheckOff;
+}
+
+/**
+ * A take whose file couldn't be read this many times (ComfyUI down, the route not answering) is
+ * not held for another try: it goes to the adult check as an unknown read — never stuck held.
+ */
+export const PICTURE_CHECK_MAX_RETRIES = 6;
 
 /** Should a take with no other mark be held for the picture check when it is added? */
 export function pictureCheckHoldWanted(input: {
@@ -87,6 +100,22 @@ export function newEntryAdultMark(
   );
 }
 
+/**
+ * The mark an entry is added with (addComfyGalleryEntry): a new take's (newEntryAdultMark), or —
+ * `restored`, an entry that was in the Gallery before (Restore from Recently deleted, an undo) —
+ * the mark it had, or the stricter one it inherits; never a fresh picture-check hold.
+ */
+export function addedEntryAdultMark(
+  input: Parameters<typeof newEntryAdultMark>[0],
+  existing: readonly AdultMarked[],
+  options: { restored?: boolean } = {},
+  now = Date.now()
+): GalleryAdultCheck | undefined {
+  return options.restored
+    ? adultCheckForNewEntry(input, existing, now)
+    : newEntryAdultMark(input, existing, now);
+}
+
 /** What /api/adult-classify answered. */
 export type PictureCheckAnswer =
   | (Pick<NudityRead, 'flag' | 'score' | 'top' | 'why' | 'sha256'> & { off?: boolean })
@@ -119,13 +148,14 @@ export function nextPictureCheckEntry(
   for (const entry of entries) {
     if (
       !isGalleryEntryAwaitingPictureCheck(entry) ||
-      (entry.status !== 'completed' && entry.status !== 'error') ||
+      // Switched off: every hold comes off, rendering or not (nothing will read it).
+      (!pictureCheckOff && entry.status !== 'completed' && entry.status !== 'error') ||
       tried.has(entry.id)
     ) {
       continue;
     }
     if (!entry.adultCheck?.imported) return entry;
-    if (!options.importsPaused) firstImport ??= entry;
+    if (!options.importsPaused || pictureCheckOff) firstImport ??= entry;
   }
   return firstImport;
 }
@@ -146,6 +176,8 @@ export type PictureCheckSteps = {
   mark: (entry: ComfyGalleryEntry, check: Omit<GalleryAdultCheck, 'at'>) => void;
   /** A run renders now (this page's, or one the server holds a lease for): imports wait. */
   importsPaused?: () => boolean | Promise<boolean>;
+  /** How many times this take's file could not be read before (PICTURE_CHECK_MAX_RETRIES). */
+  retries?: (entry: ComfyGalleryEntry) => number;
 };
 
 export type PictureCheckResult =
@@ -162,6 +194,13 @@ export async function runPictureCheckOnce(
   const entry = nextPictureCheckEntry(steps.entries(), tried, { importsPaused });
   if (!entry) return { status: 'none' };
   tried.add(entry.id);
+  if (pictureCheckOff) {
+    // Added before the page knew the check is off (CASTCUT_NUDITY_CLASSIFIER=off): nothing will
+    // read it, so the hold comes off — and only the hold (an import held for the full check
+    // keeps that).
+    letGoUnread(steps, entry);
+    return { status: 'released', id: entry.id };
+  }
   if (pictureCheckNeedsNoRead(entry)) {
     steps.release(entry);
     return { status: 'released', id: entry.id };
@@ -178,10 +217,20 @@ export async function runPictureCheckOnce(
           });
   } catch {
     // The route didn't answer (the server restarting): another look later.
-    return { status: 'retry', id: entry.id };
+    answer = { retry: true };
   }
-  if ('retry' in answer) return { status: 'retry', id: entry.id };
-  if (answer.off) setPictureCheckOff(true);
+  if ('retry' in answer) {
+    if ((steps.retries?.(entry) ?? 0) < PICTURE_CHECK_MAX_RETRIES) {
+      return { status: 'retry', id: entry.id };
+    }
+    // Tried long enough: it goes to the adult check, never held for good.
+    answer = { flag: 'unknown', why: 'its file could not be read' };
+  }
+  if (answer.off) {
+    setPictureCheckOff(true);
+    letGoUnread(steps, entry);
+    return { status: 'released', id: entry.id };
+  }
   const previous = entry.adultCheck;
   if (previous?.sweep) {
     // Held for the full check anyway (an import with no words, adult words, a carried mark): the
@@ -198,6 +247,17 @@ export async function runPictureCheckOnce(
   const { at: _at, ...mark } = check;
   steps.mark(entry, { ...mark, ...(previous?.imported ? { imported: true } : {}) });
   return { status: answer.flag === 'adult' ? 'adult' : 'unknown', id: entry.id };
+}
+
+/** The picture-check hold off, unread: released, or (held for the full check) just unmarked. */
+function letGoUnread(steps: PictureCheckSteps, entry: ComfyGalleryEntry): void {
+  const previous = entry.adultCheck;
+  if (previous?.sweep) {
+    const { at: _was, classify: _read, ...kept } = previous;
+    steps.mark(entry, kept);
+    return;
+  }
+  steps.release(entry);
 }
 
 /** The read kept on a held import's mark: its flag, score and (a clip) top frames. */

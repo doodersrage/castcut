@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
 import {
+  PICTURE_CHECK_MAX_RETRIES,
   PICTURE_CHECK_SINCE,
   importedEntryAdultMark,
   newEntryAdultMark,
@@ -301,5 +302,59 @@ describe('a clip the picture check flagged gets the gate on its top frames', () 
       assert.equal(marks[0]!.state, state);
       assert.equal(marks[0]!.picture?.flag, 'adult', 'why it was asked stays on the mark');
     }
+  });
+});
+
+describe('a hold never stays stuck', () => {
+  it('learned off after takes were held: the holds come off, unread — rendering ones too', async () => {
+    const landed = entry('a');
+    const rendering = entry('r', { status: 'running', images: [] });
+    const importForCheck = entry('i', {
+      adultCheck: importedEntryAdultMark({ prompt: '' }, 1),
+    });
+    const { steps, asked, marked, list } = harness([landed, rendering, importForCheck], () => ({
+      flag: 'adult',
+    }));
+    setPictureCheckOff(true);
+    const tried = new Set<string>();
+    for (let go = 0; go < 4; go += 1) await runPictureCheckOnce(steps, tried);
+    assert.equal(asked.length, 0, 'nothing is read');
+    const byId = new Map(list().map(item => [item.id, item]));
+    assert.equal(byId.get('a')!.adultCheck, undefined);
+    assert.equal(byId.get('r')!.adultCheck, undefined);
+    // An import with no words keeps the full check — only the read is dropped.
+    assert.equal(marked[0]!.check.sweep, true);
+    assert.equal(marked[0]!.check.classify, undefined);
+  });
+
+  it('the route answering "off" lets that take go too', async () => {
+    const { steps, list } = harness([entry('a')], () => ({ flag: 'clean', off: true }));
+    assert.equal((await runPictureCheckOnce(steps, new Set())).status, 'released');
+    assert.equal(list()[0]!.adultCheck, undefined);
+  });
+
+  it('a file that can never be read goes to the adult check after a few tries — never held for good', async () => {
+    const { steps, marked } = harness([entry('a')], () => ({ retry: true }));
+    let tries = 0;
+    steps.retries = () => tries;
+    for (; tries < PICTURE_CHECK_MAX_RETRIES; tries += 1) {
+      assert.equal((await runPictureCheckOnce(steps, new Set())).status, 'retry');
+    }
+    assert.equal((await runPictureCheckOnce(steps, new Set())).status, 'unknown');
+    assert.equal(marked[0]!.check.sweep, true);
+    assert.equal(marked[0]!.check.picture?.flag, 'unknown');
+  });
+
+  it('a job still queued or rendering is listed with its progress; hidden once it lands', () => {
+    const hold = pictureCheckHold(1);
+    assert.equal(isGalleryEntryHidden({ adultCheck: hold, status: 'running' }), false);
+    assert.equal(isGalleryEntryHidden({ adultCheck: hold, status: 'pending' }), false);
+    assert.equal(isGalleryEntryHidden({ adultCheck: hold, status: 'completed' }), true);
+    // Held for the adult check itself (a page gate, adult words): hidden while it renders, as before.
+    assert.equal(isGalleryEntryHidden({ adultCheck: { state: 'pending', at: 1 }, status: 'running' }), true);
+    assert.equal(
+      isGalleryEntryHidden({ adultCheck: { state: 'pending', sweep: true, classify: true, at: 1 }, status: 'running' }),
+      true
+    );
   });
 });

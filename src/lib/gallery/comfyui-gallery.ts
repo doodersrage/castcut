@@ -73,7 +73,7 @@ import {
   withoutHiddenGalleryEntries,
   type GalleryAdultCheck,
 } from './adult-check';
-import { newEntryAdultMark } from './picture-check';
+import { addedEntryAdultMark } from './picture-check';
 
 export type { ComfyGalleryEntry, GalleryPlayChecks } from './comfyui-gallery-entry';
 import { mergeGalleryPlayChecks } from './play-checks';
@@ -822,14 +822,22 @@ export function addComfyGalleryEntry(
     id?: string;
     status?: ComfyGalleryJobStatus;
     images?: ComfyOutputImage[];
-  }
+  },
+  options: {
+    /**
+     * An entry that was in the Gallery before (Restore from Recently deleted, an undo): not a new
+     * take — it comes back with the mark it had (or the stricter one it inherits), never a fresh
+     * picture-check hold.
+     */
+    restored?: boolean;
+  } = {}
 ): ComfyGalleryEntry {
   const userId = getActiveUserId();
   const existing = loadComfyGallery();
   // Made from a take: it starts with that take's mark, or its own when stricter (adult-check.ts).
-  // With no mark either way it is held while the picture check reads it (picture-check.ts): the
-  // classifier's flag gives it the adult check whatever its prompt said.
-  const adultCheck = newEntryAdultMark(input, existing);
+  // A new take with no mark either way is held while the picture check reads it
+  // (picture-check.ts): the classifier's flag gives it the adult check whatever its prompt said.
+  const adultCheck = addedEntryAdultMark(input, existing, options);
   const entry: ComfyGalleryEntry = {
     queuedAt: Date.now(),
     status: input.status ?? 'pending',

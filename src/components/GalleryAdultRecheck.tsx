@@ -130,6 +130,8 @@ export default function GalleryAdultRecheck() {
     let readAgain = false;
     /** A take whose file couldn't be read (ComfyUI down): not asked again before this time. */
     const retryAt = new Map<string, number>();
+    /** How many times each take's file could not be read (it goes to the gate after a few). */
+    const retryCount = new Map<string, number>();
     const read = async () => {
       if (cancelled) return;
       if (reading) {
@@ -178,12 +180,18 @@ export default function GalleryAdultRecheck() {
               },
               mark: (entry, check) => void gallery.setGalleryAdultCheck(entry.promptId, check),
               importsPaused: () => importsPaused,
+              retries: entry => retryCount.get(entry.id) ?? 0,
             },
             triedNow
           );
           if (result.status === 'none') break;
-          if (result.status === 'retry') retryAt.set(result.id, Date.now() + 30_000);
-          else retryAt.delete(result.id);
+          if (result.status === 'retry') {
+            retryAt.set(result.id, Date.now() + 30_000);
+            retryCount.set(result.id, (retryCount.get(result.id) ?? 0) + 1);
+          } else {
+            retryAt.delete(result.id);
+            retryCount.delete(result.id);
+          }
         }
       } catch {
         // Next update or interval.

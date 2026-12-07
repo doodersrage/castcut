@@ -95,14 +95,25 @@ export type GalleryAdultCheck = {
   at: number;
 };
 
-type WithAdultCheck = { adultCheck?: GalleryAdultCheck | null };
+type WithAdultCheck = { adultCheck?: GalleryAdultCheck | null; status?: string };
 
 /**
  * Pending, withheld or a legacy 'unchecked' mark (withheld until re-checked — 2026-12-06): never
- * shown, filmed, exported or synced.
+ * shown, filmed, exported or synced. A job still queued or rendering that is held only for the
+ * picture check (nudity-classifier.ts) is not hidden yet: it has no picture to read or show, and
+ * its card shows progress as before; it is hidden from the moment it lands until it is read.
  */
 export function isGalleryEntryHidden(entry: WithAdultCheck | null | undefined): boolean {
-  const state = entry?.adultCheck?.state;
+  const check = entry?.adultCheck;
+  const state = check?.state;
+  if (
+    state === 'pending' &&
+    check?.classify &&
+    !check.sweep &&
+    (entry?.status === 'pending' || entry?.status === 'running')
+  ) {
+    return false;
+  }
   return state === 'pending' || state === 'withheld' || state === 'unchecked';
 }
 
