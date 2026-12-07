@@ -47,6 +47,10 @@ import { faceSimilarityFromDistance } from '@/lib/face/match';
 import { comfyInputViewUrl } from '@/lib/face/match-client';
 import { comfyOutputViewUrl } from '@/lib/comfyui/job-wait-server';
 import { decideAdultGate, decideBackdropGate } from '@/lib/adult/adult-appearance-gate';
+import {
+  classifyPictureBytes,
+  nudityClassifierEnabled,
+} from '@/lib/adult/nudity-classifier-server';
 import { judgeStillBackdrop } from '@/lib/checks/still-backdrop';
 import { measureStillBackdropBytes } from '@/lib/checks/still-backdrop-server';
 import { askAdultAppearanceVision } from '@/lib/adult/adult-appearance-gate-server';
@@ -230,6 +234,15 @@ async function renderOnServer(
           anatomyTake: anatomyTake === true,
         });
       },
+      // The picture check on a take its words didn't send to the gate (nudity-classifier.ts).
+      ...(nudityClassifierEnabled()
+        ? {
+            pictureCheck: async ({ imageUrl }: { imageUrl: string }) => {
+              const blob = await io.loadBlob([imageUrl]);
+              return classifyPictureBytes(new Uint8Array(await blob.arrayBuffer()));
+            },
+          }
+        : {}),
       // A two-person take: the partner's face finished against the crop they were sent.
       finishPartner: async ({ imageUrl, report }) => {
         const sent = report.partnerFace;

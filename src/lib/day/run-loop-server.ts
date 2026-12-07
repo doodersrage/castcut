@@ -89,6 +89,7 @@ import {
   type AdultGateDecision,
 } from '../adult/adult-appearance-gate';
 import type { GalleryAdultCheck } from '../gallery/adult-check';
+import type { NudityRead } from '../adult/nudity-classifier';
 import { dayMoodMustStayClothed } from '../wardrobe/clothed-coverage';
 import { anatomyCastFromPrompt, type AnatomyAsk } from '../adult/anatomy-check';
 import { dayPlayedMood } from './still-prompt';
@@ -247,6 +248,12 @@ export type ServerRunDeps = ServerTakeDeps & {
     /** This take is already the anatomy redo. */
     anatomyTake?: boolean;
   }) => Promise<AdultGateDecision>;
+  /**
+   * The picture check (nudity-classifier.ts) on a take its words and mood didn't send to the
+   * gate: 'adult' or 'unknown' sends it through the gate above. Unset (the check switched off):
+   * only the words and mood decide.
+   */
+  pictureCheck?: (input: { imageUrl: string }) => Promise<NudityRead>;
   /** Where the run's state and patches are kept (sqlite/scene-run-patches.ts). */
   saveState: (state: ServerRunState) => void;
   appendPatch: (patch: RunPatch) => void;
@@ -1081,13 +1088,29 @@ export async function runSceneRunOnServer(
     // plays as Everyday and used to go unchecked (2026-12-06). An establishing shot of the empty
     // place has nobody to judge (s20: one was withheld for an unreadable answer about no one),
     // unless its own words are adult.
-    if (
-      serverTakeNeedsAdultCheck({
-        mood,
-        prompt: report?.prompt,
-        placeOnly: sceneOf(sceneId)?.slot.placeOnly,
-      })
-    ) {
+    // The picture check (nudity-classifier.ts) on a take its words and mood didn't send to the
+    // gate: a flag — or no read — sends it there all the same (2026-12-07).
+    const wordsAsk = serverTakeNeedsAdultCheck({
+      mood,
+      prompt: report?.prompt,
+      placeOnly: sceneOf(sceneId)?.slot.placeOnly,
+    });
+    const pictureRead =
+      !wordsAsk && deps.pictureCheck
+        ? await deps
+            .pictureCheck({ imageUrl })
+            .catch((): NudityRead => ({ flag: 'unknown', why: 'the picture check failed' }))
+        : null;
+    const pictureMark =
+      pictureRead && pictureRead.flag !== 'clean'
+        ? {
+            picture: {
+              flag: pictureRead.flag,
+              ...(typeof pictureRead.score === 'number' ? { score: pictureRead.score } : {}),
+            },
+          }
+        : {};
+    if (wordsAsk || pictureRead?.flag === 'adult' || pictureRead?.flag === 'unknown') {
       const redoneFor = state.gateRedo?.[sceneId];
       // The anatomy question, on a nude mood's take (anatomy-check.ts).
       const anatomy: AnatomyAsk | null = dayMoodMustStayClothed(mood)
@@ -1113,6 +1136,7 @@ export async function runSceneRunOnServer(
         : // No check wired in: withheld, never kept unchecked (2026-12-06).
           adultGateCouldNotRun('no adult check on this server');
       const marks = {
+        ...pictureMark,
         ...(redoneFor === 'age' ? { strong: true } : {}),
         ...(redoneFor === 'bare' ? { covered: true } : {}),
         ...(redoneFor === 'anatomy' ? { anatomy: true } : {}),

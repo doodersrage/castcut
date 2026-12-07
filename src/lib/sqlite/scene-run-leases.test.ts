@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import { closeStudioDb, getStudioDb, studioDbPath, studioDbVersion } from './studio-db';
 import {
   claimRunLease,
+  freshRunLeaseCount,
   readRunLease,
   releaseRunLease,
   RUN_LEASE_FRESH_MS,
@@ -82,5 +83,15 @@ describe('a Scene run’s lease on the server (Phase 3)', () => {
     assert.equal((await post({ runId: 'run-9', action: 'claim' })).status, 400);
     assert.equal((await post({ runId: 'run-9', holder: 'a', action: 'steal' })).status, 400);
     assert.equal((await GET(new Request('http://x/api/scene-runs/lease'))).status, 400);
+  });
+
+  it('runs rendering now, anywhere: fresh leases only (imported pictures wait for them)', () => {
+    assert.equal(freshRunLeaseCount(1000), 0);
+    claimRunLease('global', 'run-1', 'tab-a', 1000);
+    claimRunLease('user-b', 'run-2', 'castcut-server', 2000);
+    assert.equal(freshRunLeaseCount(2500), 2);
+    assert.equal(freshRunLeaseCount(1000 + RUN_LEASE_FRESH_MS), 1, 'a stopped renderer is not a run');
+    releaseRunLease('user-b', 'run-2', 'castcut-server');
+    assert.equal(freshRunLeaseCount(2500), 1);
   });
 });

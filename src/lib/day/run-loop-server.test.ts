@@ -495,6 +495,89 @@ describe('a Scene run on the server (Phase 3, step 8)', () => {
     }
   });
 
+  for (const [name, pictureCheck, gated] of [
+    ['flags an Everyday take', async () => ({ flag: 'adult' as const, score: 0.6 }), true],
+    ['could not run', async () => ({ flag: 'unknown' as const, why: 'fetch failed' }), true],
+    [
+      'threw',
+      async () => {
+        throw new Error('decode failed');
+      },
+      true,
+    ],
+    ['read it clean', async () => ({ flag: 'clean' as const, score: 0.01 }), false],
+  ] as const) {
+    it(`the picture check (2026-12-07): when it ${name}, ${gated ? 'the take gets the full gate whatever its prompt said' : 'nothing changes'}`, async () => {
+      const original = globalThis.fetch;
+      const { bundle, deps, patches } = await harness(tool => {
+        Object.assign(tool.run, { items: [{ sceneId: 's1', include: true }] });
+      });
+      globalThis.fetch = deps.fetchImpl;
+      try {
+        const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+        const state = serverRunState(bundle as never)!;
+        const read: string[] = [];
+        const gatedUrls: string[] = [];
+        const run = await runSceneRunOnServer(bundle as never, state, {
+          ...deps,
+          checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+          pictureCheck: async ({ imageUrl }: { imageUrl: string }) => {
+            read.push(imageUrl);
+            return pictureCheck();
+          },
+          adultGate: async ({ imageUrl }: { imageUrl: string }) => {
+            gatedUrls.push(imageUrl);
+            return { verdict: 'pass', reason: 'clearly adult (95%)' };
+          },
+        } as never);
+        assert.equal(run?.outcomes?.s1, 'landed');
+        assert.equal(read.length, 1, 'the Everyday take was read');
+        assert.equal(gatedUrls.length, gated ? 1 : 0);
+        const marks = patches.flatMap(
+          patch =>
+            (patch as { takes?: { adultCheck?: { state: string; picture?: { flag: string } } }[] })
+              .takes ?? []
+        );
+        if (gated) {
+          const mark = marks.find(take => take.adultCheck)?.adultCheck;
+          assert.equal(mark?.state, 'passed');
+          assert.ok(mark?.picture, 'why the gate was asked stays on the mark');
+        } else {
+          assert.ok(marks.every(take => !take.adultCheck), 'no mark for a clean read');
+        }
+      } finally {
+        globalThis.fetch = original;
+      }
+    });
+  }
+
+  it('the picture check is not run on a take its words already send to the gate', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps } = await harness(tool => {
+      for (const entry of tool.scenes) (entry as { dayMood: string }).dayMood = 'suggestive';
+      tool.dayMood = 'suggestive';
+      Object.assign(tool.run, { items: [{ sceneId: 's1', include: true }] });
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      let read = 0;
+      await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => ({ face: 0.8 }),
+        pictureCheck: async () => {
+          read += 1;
+          return { flag: 'clean' };
+        },
+        adultGate: async () => ({ verdict: 'pass', reason: 'clearly adult (95%)' }),
+      } as never);
+      assert.equal(read, 0);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
   it('serverTakeNeedsAdultCheck: mood as played, the words sent, a place-only shot only by its words', async () => {
     const { serverTakeNeedsAdultCheck } = await import('./run-loop-server');
     assert.equal(serverTakeNeedsAdultCheck({ mood: 'everyday', prompt: 'stirring risotto' }), false);

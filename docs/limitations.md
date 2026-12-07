@@ -36,6 +36,14 @@ setup time, and it's easy to miss when it's scattered across a dozen feature bul
   The gesture / posture questions, the adult check and the shoe check need a vision model and
   are skipped without one — except the adult check: without it, adult stills are withheld,
   never shown unchecked.
+- **The picture check is a second trigger, not a guarantee.** The local nudity classifier
+  (Falconsai ViT, threshold 0.1) that sends a take to the adult check whatever its prompt said
+  missed 0 of 34 nude stills and 0 of 13 nude clips on 160 labelled pictures from one real
+  gallery — a small sample — and flags some clothed pictures (6 of 73 neither nude nor
+  revealing). A clip is read on about one frame a second (at least 8), so a brief moment between
+  frames can be missed. A cloud engine's clip is read on one frame the page can fetch. Takes made
+  before it came in are not read again. With no model and no network, every take waits
+  for the LLM's adult check.
 - **Save poster** is a center-crop of one existing still (optionally with the film title
   over it) — there is no separate poster render or frame grabbed from a motion clip.
   **Cut titles and captions** need an ffmpeg with drawtext and a font (Docker ships
