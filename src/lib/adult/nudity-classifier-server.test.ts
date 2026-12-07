@@ -175,3 +175,15 @@ describe('frames for the gate', () => {
     assert.equal((await gate()).frameReplyPasses(null), false);
   });
 });
+
+describe('the model files', () => {
+  it('are fetched from the pinned commit, never main', async () => {
+    const { nudityModelFileUrl } = await server();
+    const { NUDITY_MODEL_REVISION } = await import('./nudity-classifier');
+    assert.match(NUDITY_MODEL_REVISION, /^[0-9a-f]{40}$/);
+    assert.equal(
+      nudityModelFileUrl('https://huggingface.co', 'onnx/model_quantized.onnx'),
+      `https://huggingface.co/onnx-community/nsfw_image_detection-ONNX/resolve/${NUDITY_MODEL_REVISION}/onnx/model_quantized.onnx`
+    );
+  });
+});

@@ -4,8 +4,7 @@ import sharp from 'sharp';
 import { cutoutLooksIsolated } from './isolate-subject';
 import { compositeThroughMask, imageAlreadyOnFill, repairSubjectMask } from './isolate-mask';
 import { comfyCastcutCutout, comfySubjectMask } from './isolate-matte-comfy-server';
-
-const ISOLATE_MODEL_ID = 'Xenova/modnet';
+import { ISOLATE_MODEL_ID, ISOLATE_MODEL_REVISION } from './isolate-model';
 
 /** No cut-out to be had: ComfyUI offered none, and this server can't run the local model. */
 export const LOCAL_MATTE_UNAVAILABLE =
@@ -62,11 +61,19 @@ async function getSegmenter(): Promise<(source: Blob) => Promise<CutoutRaw>> {
       });
       env.allowLocalModels = false;
       env.allowRemoteModels = true;
+      // HF_ENDPOINT: a Hugging Face mirror, as for the picture check's model.
+      const endpoint = process.env.HF_ENDPOINT?.trim();
+      if (endpoint) env.remoteHost = `${endpoint.replace(/\/+$/, '')}/`;
+      // CASTCUT_ISOLATE_MODEL_DIR: where the files are kept (CI caches it); unset, the
+      // package's own .cache folder, as before.
+      const cacheDir = process.env.CASTCUT_ISOLATE_MODEL_DIR?.trim();
       let lastError: Error | null = null;
       for (const dtype of ISOLATE_DTYPES) {
         try {
           const segmenter = await pipeline('background-removal', ISOLATE_MODEL_ID, {
             dtype,
+            revision: ISOLATE_MODEL_REVISION,
+            ...(cacheDir ? { cache_dir: cacheDir } : {}),
           });
           return async (source: Blob) => {
             const output = await segmenter(source);

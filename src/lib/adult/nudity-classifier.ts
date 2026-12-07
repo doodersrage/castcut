@@ -21,6 +21,12 @@ import type { AdultPictureFlag } from './adult-check-needed';
 
 /** The model, as Hugging Face names it. */
 export const NUDITY_MODEL_ID = 'onnx-community/nsfw_image_detection-ONNX';
+/**
+ * The commit its files are fetched from (huggingface.co/api/models/<id> → sha, 2026-12-07), not
+ * `main`: a change upstream would otherwise fail the weights' sha256 check on every new install.
+ * Its onnx/model_quantized.onnx is the file measured (NUDITY_MODEL_SHA256, checked 2026-12-07).
+ */
+export const NUDITY_MODEL_REVISION = '1ceb3c7fe1e9f3f2507e6df577437f23a9149fd5';
 /** The weights used (q8): the file measured. */
 export const NUDITY_MODEL_FILE = 'onnx/model_quantized.onnx';
 /** About this much is downloaded on first use. */
