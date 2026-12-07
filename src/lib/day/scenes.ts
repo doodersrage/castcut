@@ -649,7 +649,11 @@ export function sceneShotFingerprint(input: SceneShotSource): string {
   const outfit = sceneOutfitOf(
     scene ? ((input as SavedScene).outfit as Record<string, unknown> | undefined) : record
   );
-  return shortHash(stableJson({ slot, mood: moodFieldsOf(record), outfit }));
+  // (No intimate mix recorded reads as Mixed, as normalizeDayIntimateMix: a run or page that
+  // fills the default in hasn't changed the shot — a false clash otherwise, 2026-12-07.)
+  const mood = moodFieldsOf(record);
+  if (mood.intimateMix === 'mixed') delete mood.intimateMix;
+  return shortHash(stableJson({ slot, mood, outfit }));
 }
 
 /** The base record of a scene put into the working fields: its id, revision and shot. */
@@ -1593,20 +1597,135 @@ export function scenesWithWorking(
 }
 
 /**
- * The open scene saved with the working fields as before Scene revisions (the copy always
- * recorded). Only the server's run loop (run-loop-server.ts) still writes back this way: its
- * working copy is the run's own, put in from the Scene it renders. Scene revision design step 4
- * decides that write-back (and applyServerPatch / RunPatch.scene) too.
+ * The server run's write-back of its working copy (run-loop-server.ts; Scene revision design,
+ * step 4): {@link settleWorking}, its base record kept on the run's card. The run's copy is put
+ * in from the Scene it renders, so a take landing files its takes (never an edit), and what the
+ * take changed in the shot (the screen side, a blank setting or beat filled, a line cleared for a
+ * retake) is recorded — one revision on. A run state saved before base records were kept writes
+ * back as it always did.
  */
-export function scenesWithWorkingUnreconciled(
-  cache: SceneToolCache,
-  now = Date.now()
-): SavedScene[] | null {
-  const scenes = cache.scenes ?? [];
-  const active = scenes.find(scene => scene.id === cache.activeSceneId);
-  if (!active) return null;
-  const recorded = withCardJobs(recordSceneFromWorking(active, cache, now), cache);
-  return recorded === active ? null : upsertScene(scenes, recorded);
+export function serverRunWriteBack(cache: SceneToolCache, now = Date.now()): SceneToolCache {
+  const settled = settleWorking(cache, now);
+  if (!settled.scenes && !settled.working) return cache;
+  return {
+    ...cache,
+    ...(settled.working ?? {}),
+    ...(settled.scenes ? { scenes: settled.scenes } : {}),
+  };
+}
+
+/** A Scene a server run sent ({@link sceneFromServerRun}), over the page's copy of it. */
+export type ServerSceneMerge = {
+  /** The Scene to save: the run's takes, jobs and checks, with the shot as decided. */
+  scene: SavedScene;
+  /** A Scene to add beside it: the page's clashing shot, while another edit already waits. */
+  extra?: SavedScene;
+  /**
+   * {@link reconcileWorking}'s decision, the page's shot as the copy and the run's as saved:
+   * `record` the page's shot is ahead and stays; `stale` the run's shot is taken; `conflict` the
+   * run's shot is saved and the page's waits as the pending edit. `unknown`: the patch carries no
+   * base (written before Scene revisions) — the run's Scene is taken whole, as before.
+   */
+  decision: WorkingDecision | 'unknown';
+};
+
+/** `target` with `source`'s shot: its slot, mood and outfit. */
+function withShotOf(target: SavedScene, source: SavedScene): SavedScene {
+  const next: Record<string, unknown> = { ...target, slot: source.slot };
+  for (const field of SCENE_MOOD_FIELDS) next[field] = source[field];
+  next.outfit = source.outfit;
+  for (const key of Object.keys(next)) if (next[key] === undefined) delete next[key];
+  return next as SavedScene;
+}
+
+/**
+ * A Scene as a server run sent it (RunPatch.scene) over the page's copy (Scene revision design,
+ * step 4: the live gap where a run overwrote a line being edited). The run's takes, jobs and
+ * checks always land; its shot is decided by the same rule as a working copy's
+ * ({@link reconcileWorking}): `sentBase` is the shot the run last sent of this Scene (or put in
+ * from the page, for its first) — the page's copy is "ahead" when the run's shot is still that
+ * one, "stale" when the page's is. Both changed: the run's shot is saved and the page's waits as
+ * its pending edit (from `from`), for the chooser — never a silent pick. A take landing is no
+ * edit (the fingerprint never reads takes). The page's own pending edit is kept (the run's copy
+ * holds the one from when it started). No page copy: the run's Scene, as it is. Pure.
+ */
+export function sceneFromServerRun(
+  page: SavedScene | undefined,
+  server: SavedScene,
+  sentBase: unknown,
+  options: { from?: ScenePendingFrom; now?: number } = {}
+): ServerSceneMerge {
+  if (!page) return { scene: server, decision: 'none' };
+  const { pendingEdit: _runs, ...serverRest } = server;
+  const kept: SavedScene = page.pendingEdit
+    ? { ...serverRest, pendingEdit: page.pendingEdit }
+    : serverRest;
+  const base = normalizeSceneWorkingBase(sentBase);
+  if (!base || base.sceneId !== server.id) return { scene: kept, decision: 'unknown' };
+  const decision = reconcileWorking(server, { ...sceneShotWorking(page), workingBase: base });
+  if (decision === 'none' || decision === 'stale') return { scene: kept, decision };
+  if (decision === 'record') return { scene: withShotOf(kept, page), decision };
+  const now = options.now ?? Date.now();
+  const edit = pendingEditOf(sceneShotWorking(page), {
+    baseRev: base.rev,
+    at: now,
+    from: options.from ?? 'shot',
+  });
+  const waiting = page.pendingEdit;
+  if (!waiting) return { scene: { ...serverRest, pendingEdit: edit }, decision };
+  // An edit already waits: the page's clashing shot is kept as a Scene of its own beside it.
+  if (sceneShotFingerprint(waiting) === sceneShotFingerprint(edit))
+    return { scene: kept, decision };
+  return { scene: kept, extra: sceneOfPendingEdit(server, edit, now), decision };
+}
+
+/**
+ * A server run's Scene applied on the page (useScenePage.applyServerPatch): `scenes` with it
+ * merged ({@link sceneFromServerRun}), and — when it is the open one — the card's new fields.
+ * The card always takes the run's takes and stills; it takes the Scene's shot (and its base
+ * record) only when nothing on it is yours: never on a clash (it stays yours, as
+ * {@link workingWriteBack} leaves it), and never when the card's shot moved on from its own base
+ * record (an edit not yet written back — the page's next write-back reconciles it). A card with
+ * no base record takes the Scene's shot, as before. Pure.
+ */
+export function serverScenePatch(
+  cache: Partial<SceneToolCache>,
+  scenes: readonly SavedScene[],
+  server: SavedScene,
+  sentBase: unknown,
+  options: { from?: ScenePendingFrom; now?: number } = {}
+): {
+  scenes: SavedScene[];
+  working: Partial<SceneToolCache> | null;
+  decision: ServerSceneMerge['decision'];
+} {
+  const page = scenes.find(scene => scene.id === server.id);
+  const merged = sceneFromServerRun(page, server, sentBase, options);
+  const list = upsertScene(scenes, merged.scene);
+  if (merged.extra)
+    list.splice(list.findIndex(scene => scene.id === server.id) + 1, 0, merged.extra);
+  if (server.id !== cache.activeSceneId) {
+    return { scenes: list, working: null, decision: merged.decision };
+  }
+  const saved = list.find(scene => scene.id === server.id) ?? merged.scene;
+  const { partnerStandIn: _p, partnerSentFace: _f, ...full } = sceneWorkingPatch(saved);
+  const cardBase = normalizeSceneWorkingBase(cache.workingBase);
+  const cardAhead =
+    hasWorkingSlot(cache.slots) &&
+    cardBase?.sceneId === server.id &&
+    sceneShotFingerprint(page?.outfit ? cache : withoutOutfit(cache)) !== cardBase.shot;
+  if (merged.decision !== 'conflict' && !cardAhead) {
+    return { scenes: list, working: full, decision: merged.decision };
+  }
+  const working: Record<string, unknown> = { ...full };
+  for (const field of ['slots', 'workingBase', ...SCENE_MOOD_FIELDS, ...SCENE_OUTFIT_FIELDS]) {
+    delete working[field];
+  }
+  return {
+    scenes: list,
+    working: working as Partial<SceneToolCache>,
+    decision: merged.decision,
+  };
 }
 
 /** Takes still at the adult check, or still rendering, on the card: they go with its scene. */

@@ -35,10 +35,10 @@ import {
   scenesForCast,
   setSceneTakeReview,
   setSceneTakeNotes,
+  serverScenePatch,
   settleWorking,
   workingWriteBack,
   sceneWorkingBaseOf,
-  sceneWorkingPatch,
   swapSceneForCast,
   takeAsStill,
   upsertScene,
@@ -389,12 +389,16 @@ export function useScenePage(
   /**
    * What the server did on a run it renders (FINISHING_PLAN Phase 3; day/run-loop-server.ts): its
    * Scene as the server has it (on the card too when it is the open one), the run's record, the
-   * stand-ins and rooms a take made. Applied in order, each once.
+   * stand-ins and rooms a take made. Applied in order, each once. The Scene by the revision rule
+   * (Scene revision design, step 4; scenes.ts serverScenePatch): its takes, jobs and checks always
+   * land; a shot you changed since the run last sent it stays yours — when the run changed it
+   * too, both are kept for the chooser — and a card being edited keeps its shot.
    */
   const applyServerPatch = useCallback(
     (patch: {
       run?: SceneRun;
       scene?: SavedScene;
+      sceneBase?: unknown;
       scriptPartners?: unknown;
       scriptRooms?: unknown;
       scriptSides?: unknown;
@@ -404,18 +408,16 @@ export function useScenePage(
         // On the Scenes as the patch before left them: several applied in one go (the page
         // catching up on a run it was closed for) each started from the render's copy, and the
         // last one wrote over the others' — a clip filed on a kept take was lost (live, 2026-12-03).
-        next.scenes = upsertScene(serverScenesRef.current, patch.scene);
+        const applied = serverScenePatch(
+          cache,
+          serverScenesRef.current,
+          patch.scene,
+          patch.sceneBase,
+          { from: pageFrom }
+        );
+        next.scenes = applied.scenes;
         serverScenesRef.current = next.scenes;
-        if (patch.scene.id === cache.activeSceneId) {
-          const {
-            partnerStandIn: _p,
-            partnerSentFace: _f,
-            ...working
-          } = sceneWorkingPatch(patch.scene);
-          // Its base record is the copy now saved (upsertScene may have raised its revision).
-          const saved = next.scenes.find(scene => scene.id === patch.scene!.id) ?? patch.scene;
-          Object.assign(next, working, { workingBase: sceneWorkingBaseOf(saved) });
-        }
+        if (applied.working) Object.assign(next, applied.working);
       }
       if (patch.run) next.run = patch.run;
       if (patch.scriptPartners && typeof patch.scriptPartners === 'object') {
@@ -433,7 +435,7 @@ export function useScenePage(
       }
       if (Object.keys(next).length) write(next);
     },
-    [cache.activeSceneId, cache.scriptSides, castId, write]
+    [cache, castId, pageFrom, write]
   );
   /** Change the prepared run (its list, limits), or drop it (null). */
   const updateRun = useCallback(
