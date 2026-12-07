@@ -404,14 +404,19 @@ desktop when Settings → ComfyUI → _Notify when ComfyUI jobs complete_ is on.
 **The LLM stays loaded while a run renders.** Between runs a local LLM (LM Studio) unloads its
 model 10 s after its last request (`LLM_IDLE_TTL_SECONDS`); during a run it stays loaded from one
 check to the next, so no check waits for it to load again. When the last run ends — done, paused,
-cancelled or stopped by an error — Castcut unloads it and goes back to the normal setting (a
-restart mid-run can't leave it loaded: it unloads by itself after an hour idle). Measured on a
+cancelled or stopped by an error — Castcut unloads the model the run loaded and goes back to the
+normal setting (a restart mid-run can't leave it loaded: it unloads by itself after an hour idle).
+Only that model: one already loaded when the run started — loaded by hand, or by another app — is
+left alone, as is any model the run never asked for. If Castcut can't tell what was loaded before
+(the LLM server didn't answer), it unloads nothing and the model unloads by itself after an hour idle. Measured on a
 24 GB card (9 jobs, 3 tries each, with and without; the LLM about 7 GB, ComfyUI peaking at about
 24 GB either way, no out-of-memory): **about 10 s more per H3 reference clip, a few seconds per
 LTX clip, stills unaffected**. If ComfyUI runs out of memory on a take or a clip anyway, the run
-unloads the LLM and tries that take once more, and **What it did** counts it: _Out of memory:
+unloads the model the run loaded (again never one loaded by hand or by another app) and tries that take once more, and **What it did** counts it: _Out of memory:
 2 takes — the LLM was unloaded and each retried once (2 recovered)._ A retry that runs out of
-memory again stops the run as any failed take does.
+memory again stops the run as any failed take does; if other models are loaded on that LLM server,
+the take and **What it did** name them — _out of memory; my-chat-model is also loaded and is taking
+room_ — and Castcut leaves them loaded: unload them yourself in LM Studio if the run needs the room.
 
 **Render on the server (the page can be closed)** — on a run, and always for Preview and Final —
 hands the run to the server: close the page and come back to the takes. Each take gets the same

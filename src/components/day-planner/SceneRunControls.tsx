@@ -3,7 +3,12 @@
 import { Button } from '@/components/ui/Button';
 import { checksOffLine } from '@/lib/day/episode-run';
 import { outOfMemoryLine } from '@/lib/day/run-oom';
-import { runProgress, type SceneRun } from '@/lib/day/scene-run';
+import {
+  runProgress,
+  runRecheckDoneLine,
+  runRecheckLine,
+  type SceneRun,
+} from '@/lib/day/scene-run';
 import type { SavedScene } from '@/lib/day/scenes';
 import { fallbackLine } from '@/lib/llm/fallback-tally';
 import { useEffect, useState } from 'react';
@@ -78,6 +83,10 @@ export default function SceneRunControls({
   const checkLine = run.checkTally ? fallbackLine(run.checkTally, { notTheLlm: false }) : null;
   // The LLM switched off by choice: said once, its takes not listed to check.
   const offLine = checksOffLine(run.checksOff);
+  // Its missed checks waiting for the LLM, or running again, after the run (run-recheck-server.ts).
+  const recheckLine = runRecheckLine(run);
+  // What the re-check did, once over: from the run's record, so it always shows.
+  const recheckDone = runRecheckDoneLine(run);
   // Takes ComfyUI ran out of memory on (the LLM unloaded, each tried once more): counted.
   const oomLine = outOfMemoryLine(run.outOfMemory);
   // The lines read ahead of its cut (a server run done with "cut when done").
@@ -88,6 +97,7 @@ export default function SceneRunControls({
     (run.planNotes?.length ?? 0) +
     (checkLine ? 1 : 0) +
     (offLine ? 1 : 0) +
+    (recheckDone ? 1 : 0) +
     (oomLine ? 1 : 0);
   const finished = run.state === 'done' || run.state === 'cancelled';
   // Rendering on the server (one run mode, Scene brief item 5): the page has no loop of its own
@@ -191,7 +201,16 @@ export default function SceneRunControls({
           Every take is in ComfyUI’s queue — this page can close. Each lands on its own shot.
         </p>
       ) : null}
-      {run.planNotes?.length || checkLine || offLine || oomLine ? (
+      {recheckLine ? (
+        <p
+          className="type-caption text-[var(--text-muted)]"
+          data-testid="scene-run-recheck"
+          data-state={run.recheck?.state}
+        >
+          {recheckLine}
+        </p>
+      ) : null}
+      {run.planNotes?.length || checkLine || offLine || recheckDone || oomLine ? (
         // Where the LLM gave up planning it, or checking its takes (no silent fallbacks): said,
         // not only logged.
         <ul className="space-y-0.5" data-testid="scene-run-plan-notes">
@@ -211,6 +230,14 @@ export default function SceneRunControls({
               data-testid="scene-run-checks-off"
             >
               {offLine}
+            </li>
+          ) : null}
+          {recheckDone ? (
+            <li
+              className="type-caption text-[var(--text-muted)]"
+              data-testid="scene-run-recheck-done"
+            >
+              {recheckDone}
             </li>
           ) : null}
           {oomLine ? (
@@ -236,6 +263,11 @@ export default function SceneRunControls({
         {offLine ? (
           <p className="mt-1 type-caption" data-event="checks-off">
             <span className="font-medium">checks</span> · {offLine}
+          </p>
+        ) : null}
+        {recheckDone ? (
+          <p className="mt-1 type-caption" data-event="rechecked">
+            <span className="font-medium">checks</span> · {recheckDone}
           </p>
         ) : null}
         {oomLine ? (

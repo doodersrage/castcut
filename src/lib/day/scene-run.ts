@@ -62,7 +62,9 @@ export type SceneRunLogEntry = {
     | 'flagged'
     | 'animated'
     /** A take's picture finished on the server (the partner's face, partner-finish-server.ts). */
-    | 'finished';
+    | 'finished'
+    /** A kept take's missed checks run again after the run (run-recheck-server.ts). */
+    | 'rechecked';
   detail?: string;
 };
 
@@ -163,6 +165,13 @@ export type SceneRun = {
    */
   checksOff?: number;
   /**
+   * The checks that couldn't run on its takes, run again once the run is over and the LLM is free
+   * (run-recheck-server.ts): waiting, checking, or done — and how many cleared, how many found
+   * something to check, how many still couldn't run. Absent on runs before 2026-12-06 and on runs
+   * with nothing to check again.
+   */
+  recheck?: SceneRunRecheck;
+  /**
    * Its takes ComfyUI ran out of GPU memory on, each tried once more with the LLM unloaded, and
    * how many of those landed (run-oom.ts): said in What it did. Absent before 2026-12-06 and when
    * none.
@@ -172,6 +181,99 @@ export type SceneRun = {
   createdAt: number;
   updatedAt: number;
 };
+
+/** A run's missed checks, run again after it (run-recheck-server.ts). */
+export type SceneRunRecheck = {
+  /** Waiting for the LLM (or for another run to finish), checking now, or done. */
+  state: 'waiting' | 'checking' | 'done';
+  /** The checks queued to run again (one per take and kind). */
+  total: number;
+  /** Ran and found nothing wrong: their "not checked" taken off To check. */
+  cleared: number;
+  /** Ran and found something: on To check now with what they found. */
+  flagged: number;
+  /** Still couldn't run (the LLM failed again, nothing to compare with): left to check. */
+  left?: number;
+  /**
+   * Waiting for the LLM to be switched on or a vision model (nothing could look): run at the
+   * server's next start.
+   */
+  waitingSetup?: number;
+  at: number;
+};
+
+const RECHECK_STATES: SceneRunRecheck['state'][] = ['waiting', 'checking', 'done'];
+
+/** As stored: a recheck that can be read, or undefined. Runs before it have none. */
+export function normalizeSceneRunRecheck(raw: unknown): SceneRunRecheck | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const value = raw as Partial<SceneRunRecheck>;
+  if (!RECHECK_STATES.includes(value.state as SceneRunRecheck['state'])) return undefined;
+  const count = (n: unknown) =>
+    typeof n === 'number' && Number.isFinite(n) ? Math.min(100_000, Math.max(0, Math.round(n))) : 0;
+  const left = count(value.left);
+  const waitingSetup = count(value.waitingSetup);
+  return {
+    state: value.state as SceneRunRecheck['state'],
+    total: count(value.total),
+    cleared: count(value.cleared),
+    flagged: count(value.flagged),
+    ...(left ? { left } : {}),
+    ...(waitingSetup ? { waitingSetup } : {}),
+    at: count(value.at) || 0,
+  };
+}
+
+/** Its missed checks are still to run again after it: the page keeps asking the server. */
+export function runRecheckPending(run: Pick<SceneRun, 'recheck'> | null | undefined): boolean {
+  return run?.recheck?.state === 'waiting' || run?.recheck?.state === 'checking';
+}
+
+/**
+ * A server run the page asks after: while it renders or is paused, and after it while its missed
+ * checks run again (their results reach the Gallery that way).
+ */
+export function serverRunNeedsPolling(
+  run: Pick<SceneRun, 'onServer' | 'state' | 'recheck'> | null | undefined
+): boolean {
+  if (!run?.onServer) return false;
+  return run.state === 'running' || run.state === 'paused' || runRecheckPending(run);
+}
+
+/** What the run says while its missed checks wait or run again ('' when neither). */
+export function runRecheckLine(run: Pick<SceneRun, 'recheck'> | null | undefined): string {
+  const recheck = run?.recheck;
+  if (!recheck || !runRecheckPending(run)) return '';
+  const done = recheck.cleared + recheck.flagged + (recheck.left ?? 0);
+  const waiting = Math.max(0, recheck.total - done);
+  const checks = (n: number) => `${n} ${n === 1 ? 'check' : 'checks'}`;
+  if (recheck.state === 'checking') {
+    return `Checking again: ${done} of ${checks(recheck.total)} done.`;
+  }
+  return `${checks(waiting)} waiting for the LLM — run again once it is free.`;
+}
+
+/**
+ * What the re-check did, once it is over: "After the run: 14 checks run again — 11 cleared, 3 to
+ * check." Read from the run's record (never its planNotes, which the page keeps 12 of), so it is
+ * always said. '' while it waits or runs, and when nothing ran or waits.
+ */
+export function runRecheckDoneLine(run: Pick<SceneRun, 'recheck'> | null | undefined): string {
+  const recheck = run?.recheck;
+  if (!recheck || recheck.state !== 'done') return '';
+  const checks = (n: number) => `${n} ${n === 1 ? 'check' : 'checks'}`;
+  const left = recheck.left ?? 0;
+  const ran = recheck.cleared + recheck.flagged + left;
+  const setup = recheck.waitingSetup ?? 0;
+  if (!ran && !setup) return '';
+  const parts = [`${recheck.cleared} cleared`, `${recheck.flagged} to check`];
+  if (left) parts.push(`${left} still couldn’t run`);
+  const head = ran ? `After the run: ${checks(ran)} run again — ${parts.join(', ')}.` : '';
+  const waits = setup
+    ? `${ran ? '' : 'After the run: '}${checks(setup)} wait for the LLM to be switched on or a vision model.`
+    : '';
+  return [head, waits].filter(Boolean).join(' ');
+}
 
 export const RUN_DEFAULT_MAX_TAKES = 8;
 export const RUN_DEFAULT_MAX_MINUTES = 30;
@@ -455,6 +557,9 @@ export function normalizeSceneRun(raw: unknown): SceneRun | undefined {
       : {}),
     ...(typeof run.checksOff === 'number' && Number.isFinite(run.checksOff) && run.checksOff >= 1
       ? { checksOff: Math.min(Math.round(run.checksOff), 100_000) }
+      : {}),
+    ...(normalizeSceneRunRecheck(run.recheck)
+      ? { recheck: normalizeSceneRunRecheck(run.recheck)! }
       : {}),
     ...(normalizeRunOutOfMemory(run.outOfMemory)
       ? { outOfMemory: normalizeRunOutOfMemory(run.outOfMemory)! }

@@ -81,6 +81,18 @@ describe('a take ComfyUI ran out of memory on (run-oom.ts)', () => {
     );
   });
 
+  it('a retry still out of memory with other models loaded: said, and kept as stored', () => {
+    assert.equal(
+      outOfMemoryLine({ takes: 1, recovered: 0, alsoLoaded: ['a', 'b'] }),
+      'Out of memory: 1 take — the LLM was unloaded and it was retried once (0 recovered). Still out of memory; a, b are also loaded and are taking room.'
+    );
+    assert.deepEqual(normalizeRunOutOfMemory({ takes: 1, recovered: 0, alsoLoaded: ['a', 'a', 3, ' '] }), {
+      takes: 1,
+      recovered: 0,
+      alsoLoaded: ['a'],
+    });
+  });
+
   it('normalised as stored: old runs have none, bad values dropped', () => {
     assert.equal(normalizeRunOutOfMemory(undefined), undefined);
     assert.equal(normalizeRunOutOfMemory('3'), undefined);

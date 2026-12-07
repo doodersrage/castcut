@@ -232,6 +232,29 @@ function expectedMarks(report: ServerTakeReport) {
   return report.toolSettings.checkMarks === false ? { marks, expected: [] } : { marks, expected };
 }
 
+/**
+ * Her marks read on a kept take, nothing repaired (the re-check after the run,
+ * run-recheck-server.ts — the take is kept; no edit is queued on it now): what is missing ('' when
+ * right), why it couldn't read her, or null when there is nothing to check.
+ */
+export async function readServerMarks(input: {
+  imageUrl: string;
+  report: ServerTakeReport;
+  shared: SharedToolSettings;
+  io: Pick<PictureIo, 'loadBlob'>;
+  readMarks?: typeof readMarksInStill;
+}): Promise<{ marksMissing: string } | CheckNotRun | null> {
+  const { marks, expected } = expectedMarks(input.report);
+  if (!expected.length) return null;
+  const reading = await (input.readMarks ?? readMarksInStill)({
+    imageDataUrl: await dataUrlOf(input.io, input.imageUrl),
+    llm: parseLlmRequestOptions(sharedLlmRequestBody(input.shared)),
+  }).catch((error: unknown): CheckNotRun => ({ unchecked: llmFailureReason(error) }));
+  if (checkNotRun(reading)) return reading;
+  const issues = marksCheckVerdict(reading, expected, marks).issues;
+  return { marksMissing: issues.length ? marksCheckNote(issues) : '' };
+}
+
 export type MarksRepairOutcome =
   | {
       /** The repaired still, when a pass was kept. */
