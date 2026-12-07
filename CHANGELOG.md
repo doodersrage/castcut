@@ -9,6 +9,10 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.18.0] - 2026-12-07
+
+- Scene revisions, steps 2 and 3: a stale copy is dropped, a clash is kept for you to choose
+
 ## [v4.17.0] - 2026-12-07
 
 - Scene revisions, step 1: every save raises a Scene's revision
