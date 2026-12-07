@@ -27,6 +27,7 @@ import {
   takeUncheckedReasons,
 } from './episode-run';
 import { uncheckedEntry, withPlayChecks, type CheckNotRun } from '../gallery/play-checks';
+import { normalizeRunRecheckQueue, recheckEntryOf, type RunRecheckQueue } from './run-recheck';
 import { llmFailureReason, type LlmFallbackReason } from '../llm/fallback-tally';
 import { normalizeDaySlotStills, upsertDaySlotStill } from './planner';
 import type { RunBundle } from './run-bundle';
@@ -47,7 +48,20 @@ import type { ChainStart } from './continuous-take-client';
 import { animateKeptWithChecks, type ClipHearingVerdict, type KeptClip } from './animate-kept';
 import { normalizeSpokenLine } from '../video/ltx25-renderer';
 import { keptTakeNeedsClip } from './scene-run';
-import { clipOomKey, isComfyOutOfMemory, withOomFailure, withOomSettled } from './run-oom';
+import {
+  alsoLoadedNote,
+  clipOomKey,
+  isComfyOutOfMemory,
+  withOomAlsoLoaded,
+  withOomFailure,
+  withOomSettled,
+} from './run-oom';
+
+/** The other models an out-of-memory unload left loaded (freeRunLoadedLlm's `alsoLoaded`). */
+function alsoLoadedOf(result: unknown): string[] {
+  const list = (result as { alsoLoaded?: unknown } | null | undefined)?.alsoLoaded;
+  return Array.isArray(list) ? list.filter((name): name is string => typeof name === 'string') : [];
+}
 import type { DaySlotStill } from './planner';
 import { recordSlotDecision, type SlotQualityLedger } from '../play/slot-quality';
 import {
@@ -145,6 +159,11 @@ export type ServerRunState = RunTakeState & {
   takePrompts?: Record<string, string>;
   /** How each line is said, written before the first take (run-deliveries-server.ts). */
   deliveries?: RunDeliveries;
+  /**
+   * The takes whose checks couldn't run, with what each check reads (run-recheck.ts): run again
+   * once the run is over and the LLM is free (run-recheck-server.ts), and pruned as they are.
+   */
+  recheck?: RunRecheckQueue;
 };
 
 export type ServerRunDeps = ServerTakeDeps & {
@@ -360,6 +379,7 @@ export function serverRunState(bundle: RunBundle, saved?: unknown): ServerRunSta
       ...(restored.review ? { review: restored.review } : {}),
       ...(restored.takePrompts ? { takePrompts: restored.takePrompts } : {}),
       ...(restored.deliveries ? { deliveries: restored.deliveries } : {}),
+      ...(restored.recheck ? { recheck: normalizeRunRecheckQueue(restored.recheck) } : {}),
     } as ServerRunState;
   }
   if (!bundle.page) return null;
@@ -389,6 +409,8 @@ export async function runSceneRunOnServer(
   const now = deps.now ?? (() => Date.now());
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>(done => setTimeout(done, ms)));
   const runOf = () => state.sceneTool.run as SceneRun | undefined;
+  /** Per take being retried out of memory: the other models still loaded on the LLM server. */
+  const oomAlsoLoaded = new Map<string, string[]>();
   const setRun = (run: SceneRun) => {
     state.sceneTool = { ...state.sceneTool, run };
   };
@@ -479,8 +501,23 @@ export async function runSceneRunOnServer(
               'redo',
               `${name}: ComfyUI ran out of memory on its clip — the LLM was unloaded and the clip tried once more`
             );
-            await deps.freeLlmForOom().catch(() => undefined);
+            oomAlsoLoaded.set(
+              oomKey,
+              alsoLoadedOf(await deps.freeLlmForOom().catch(() => undefined))
+            );
             continue;
+          }
+          // Its retry ran out of memory again: other models loaded (never unloaded by the run) said.
+          const also = oomAlsoLoaded.get(oomKey) ?? [];
+          if (also.length) {
+            setRun(
+              withRunLog(withOomAlsoLoaded(runOf()!, also), {
+                at: now(),
+                sceneId,
+                event: 'failed',
+                detail: `${name}: its clip ran ${alsoLoadedNote(also)}`,
+              })
+            );
           }
           settled(false);
           save();
@@ -954,7 +991,7 @@ export async function runSceneRunOnServer(
     }
     let imageUrl = landed.status === 'completed' ? comfyOutputViewUrl(landed) : null;
     if (!imageUrl) {
-      const why = landed.statusMessage?.trim() || landed.status || 'it timed out';
+      let why = landed.statusMessage?.trim() || landed.status || 'it timed out';
       markStill(state, promptId, { status: 'error' });
       // Out of memory (the LLM stays loaded for the run): the LLM unloaded and the take tried
       // once more — a new take of the same Scene, queued next; its retry failing again stops the
@@ -978,10 +1015,18 @@ export async function runSceneRunOnServer(
             scene: sceneOf(sceneId),
             takes: [{ promptId, sceneId, status: 'error', comfyUrl: deps.comfyUrl }],
           });
-          await deps.freeLlmForOom().catch(() => undefined);
+          oomAlsoLoaded.set(
+            sceneId,
+            alsoLoadedOf(await deps.freeLlmForOom().catch(() => undefined))
+          );
           continue;
         }
-        // Stopping instead: no retry pending.
+        // Stopping instead: no retry pending. Other models loaded (never unloaded by the run): said.
+        const also = oomAlsoLoaded.get(sceneId) ?? [];
+        if (also.length) {
+          setRun(withOomAlsoLoaded(runOf()!, also));
+          why = `${why} — ${alsoLoadedNote(also)}`;
+        }
         setRun(withOomSettled(runOf()!, sceneId, false));
       } else {
         setRun(withOomSettled(runOf()!, sceneId, false));
@@ -1287,6 +1332,12 @@ export async function runSceneRunOnServer(
     if (partnerFace !== undefined) {
       state.checks[promptId] = withPlayChecks(state.checks[promptId], { partnerFace }, now());
     }
+    // A check that couldn't run: what it reads kept, to run again after the run (run-recheck.ts).
+    const recheck =
+      tier === 'preview'
+        ? null
+        : recheckEntryOf({ sceneId, imageUrl, checks: state.checks[promptId], report });
+    if (recheck) state.recheck = { ...(state.recheck ?? {}), [promptId]: recheck };
     const take: RunPatchTake = {
       promptId,
       sceneId,

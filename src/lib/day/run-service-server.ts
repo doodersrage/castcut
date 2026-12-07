@@ -39,8 +39,7 @@ import { clipEndFrameUrl } from '@/lib/clip/continue-server';
 import { hearClip } from '@/lib/clip/hear-server';
 import { clipDrift } from '@/lib/clip/drift-server';
 import { llmFailureReason } from '@/lib/llm/fallback-tally';
-import { startRunLlmHold } from '@/lib/llm/run-hold-server';
-import { freeLocalLlmVram } from '@/lib/llm/vram-free-server';
+import { freeRunLoadedLlm, startRunLlmHold } from '@/lib/llm/run-hold-server';
 import { slotRerollsUsed } from '@/lib/play/slot-quality';
 import { runPartnerFaceFinishInComfy } from '@/lib/face/finish-server';
 import { faceSimilarityFromDistance } from '@/lib/face/match';
@@ -62,6 +61,12 @@ import {
   type ServerRunState,
 } from './run-loop-server';
 import type { SceneRun } from './scene-run';
+import {
+  beginRunRecheck,
+  recheckDue,
+  scheduleRunRecheck,
+  serverRecheckDeps,
+} from './run-recheck-server';
 
 /** The server's name on a run's lease. */
 export const SERVER_RUN_HOLDER = 'castcut-server';
@@ -108,6 +113,8 @@ export function startServerRun(
     active.delete(key);
     releaseRunLease(scope, runId, SERVER_RUN_HOLDER);
     endLlmHold();
+    // Over: the checks that couldn't run on its takes, run again once the LLM is free.
+    recheckAfterRun(scope, runId, appOrigin);
   });
   return { ok: true, started: true };
 }
@@ -132,14 +139,50 @@ export function resumeServerRuns(appOrigin: string): number {
   let resumed = 0;
   for (const row of rows) {
     try {
-      const saved = JSON.parse(row.json) as { sceneTool?: { run?: { state?: string } } };
-      if (saved.sceneTool?.run?.state !== 'running') continue;
+      const saved = JSON.parse(row.json) as {
+        sceneTool?: { run?: { state?: string; recheck?: unknown } };
+        recheck?: unknown;
+      };
+      if (saved.sceneTool?.run?.state !== 'running') {
+        // A run over whose missed checks are still to run again (restart-safe).
+        if (saved.recheck || saved.sceneTool?.run?.recheck) {
+          recheckAfterRun(row.scope, row.run_id, appOrigin);
+        }
+        continue;
+      }
       if (startServerRun(row.scope, row.run_id, appOrigin).ok) resumed += 1;
     } catch {
       // A row that can't be read is left for the page.
     }
   }
   return resumed;
+}
+
+/**
+ * A run over (done or cancelled): what is still unchecked on its takes queued, and run again in the
+ * background while no run renders and the LLM is free (run-recheck-server.ts). Also at start, for
+ * a re-check a restart cut short.
+ */
+function recheckAfterRun(scope: string, runId: string, appOrigin: string) {
+  try {
+    const store = {
+      readState: () => readRunState(scope, runId),
+      writeState: (state: unknown) => writeRunState(scope, runId, state),
+      appendPatch: (patch: RunPatch) => {
+        appendRunPatch(scope, runId, patch);
+        writeSceneRun(scope, patch.run);
+      },
+    };
+    const saved = store.readState() as { sceneTool?: { run?: { recheck?: unknown } } } | null;
+    // Queued once, when it ends (a restart before that finds it collected but not queued).
+    if (!saved?.sceneTool?.run?.recheck) beginRunRecheck(store);
+    if (!recheckDue(store.readState())) return;
+    scheduleRunRecheck(keyOf(scope, runId), () =>
+      serverRecheckDeps({ scope, runId, appOrigin, isRendering: () => active.size > 0 })
+    );
+  } catch (error) {
+    console.error('[run-recheck] not queued:', error);
+  }
 }
 
 async function renderOnServer(
@@ -449,7 +492,7 @@ async function renderOnServer(
         writeSceneRun(scope, patch.run);
       },
       // ComfyUI ran out of memory on a take: the LLM unloaded before it is tried once more.
-      freeLlmForOom: () => freeLocalLlmVram(),
+      freeLlmForOom: () => freeRunLoadedLlm(),
       shouldStop: () => entry.stop ?? (leaseLost ? 'Another device took the run over.' : null),
     });
   } catch (error) {

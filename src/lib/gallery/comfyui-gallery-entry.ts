@@ -113,6 +113,12 @@ export type GalleryPlayChecks = {
    * later check of that kind that runs clears it. Absent on takes saved before (2026-12-06).
    */
   unchecked?: TakeUncheckedCheck[];
+  /**
+   * Sent with checks, never kept: the kinds of check that ran when the fields they leave don't
+   * show it (a re-check after the run whose review found nothing to record) — each clears its
+   * "couldn't check" (play-checks.ts takeCheckKindsRan).
+   */
+  ran?: TakeCheckKind[];
   at: number;
 };
 

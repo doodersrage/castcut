@@ -140,7 +140,14 @@ export function takeCheckKindsRan(checks: Partial<GalleryPlayChecks>): TakeCheck
     has('keyframeMiss') ? 'keyframe' : null,
     has('clipDrift') ? 'drift' : null,
     // 'shoes': its check records nothing yet (a later change gives it its field).
-  ].filter((kind): kind is TakeCheckKind => kind !== null);
+    // Said outright (a re-check after the run, run-recheck-server.ts).
+    ...(Array.isArray(checks.ran) ? checks.ran : []),
+  ].filter(
+    (kind, index, all): kind is TakeCheckKind =>
+      kind !== null &&
+      TAKE_CHECK_KINDS.includes(kind as TakeCheckKind) &&
+      all.indexOf(kind) === index
+  );
 }
 
 /**
@@ -225,6 +232,8 @@ export function withPlayChecks(
   const unchecked = mergeTakeUnchecked(previous?.unchecked, checks);
   if (unchecked) merged.unchecked = unchecked;
   else delete merged.unchecked;
+  // Sent, never kept.
+  delete merged.ran;
   return merged;
 }
 

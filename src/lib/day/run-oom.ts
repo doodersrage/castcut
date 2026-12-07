@@ -14,7 +14,29 @@ export type RunOutOfMemory = {
   recovered: number;
   /** The takes being tried again now (a still's Scene id, a clip's `clip:` + Scene id). */
   retrying?: string[];
+  /**
+   * Other models on the LLM server — loaded by hand or by another app, never unloaded by the run
+   * — when a retry ran out of memory again: said in What it did and on the take (2026-12-07).
+   */
+  alsoLoaded?: string[];
 };
+
+const ALSO_LOADED_MAX = 10;
+
+/** Said on a take whose retry ran out of memory again with other models loaded. */
+export function alsoLoadedNote(models: string[]): string {
+  if (!models.length) return '';
+  const verb = models.length === 1 ? 'is' : 'are';
+  return `out of memory; ${models.join(', ')} ${verb} also loaded and ${verb} taking room`;
+}
+
+/** A retry ran out of memory again with these other models loaded: remembered for What it did. */
+export function withOomAlsoLoaded(run: SceneRun, models: string[]): SceneRun {
+  if (!models.length) return run;
+  const now = run.outOfMemory ?? empty;
+  const merged = [...new Set([...(now.alsoLoaded ?? []), ...models])].slice(0, ALSO_LOADED_MAX);
+  return { ...run, outOfMemory: { ...now, alsoLoaded: merged } };
+}
 
 const RETRYING_MAX = 50;
 
@@ -38,7 +60,8 @@ export const clipOomKey = (sceneId: string) => `clip:${sceneId}`;
 const empty: RunOutOfMemory = { takes: 0, recovered: 0 };
 
 /**
- * A take of the run failed out of memory. `retry`: try it again once (the LLM unloaded first);
+ * A take of the run failed out of memory. `retry`: try it again once (the models the run loaded
+ * unloaded first — never one loaded by hand or by another app: run-hold-server.ts);
  * false when this was already its retry — then it fails as any take does. Counted once per take.
  */
 export function withOomFailure(run: SceneRun, key: string): { run: SceneRun; retry: boolean } {
@@ -91,7 +114,9 @@ export function outOfMemoryLine(oom: RunOutOfMemory | undefined): string {
   if (!oom?.takes) return '';
   const takes = `${oom.takes} ${oom.takes === 1 ? 'take' : 'takes'}`;
   const each = oom.takes === 1 ? 'it was' : 'each';
-  return `Out of memory: ${takes} — the LLM was unloaded and ${each} retried once (${oom.recovered} recovered).`;
+  const line = `Out of memory: ${takes} — the LLM was unloaded and ${each} retried once (${oom.recovered} recovered).`;
+  const also = oom.alsoLoaded?.length ? alsoLoadedNote(oom.alsoLoaded) : '';
+  return also ? `${line} Still ${also}.` : line;
 }
 
 /** As stored: absent on runs before 2026-12-06 and when none ran out of memory. */
@@ -108,9 +133,19 @@ export function normalizeRunOutOfMemory(value: unknown): RunOutOfMemory | undefi
         .map(key => key.slice(0, 200))
         .slice(-RETRYING_MAX)
     : [];
+  const alsoLoaded = Array.isArray(raw.alsoLoaded)
+    ? [
+        ...new Set(
+          raw.alsoLoaded
+            .filter((name): name is string => typeof name === 'string' && Boolean(name.trim()))
+            .map(name => name.trim().slice(0, 120))
+        ),
+      ].slice(0, ALSO_LOADED_MAX)
+    : [];
   return {
     takes,
     recovered: Math.min(count(raw.recovered), takes),
     ...(retrying.length ? { retrying } : {}),
+    ...(alsoLoaded.length ? { alsoLoaded } : {}),
   };
 }

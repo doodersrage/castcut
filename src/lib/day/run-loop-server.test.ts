@@ -1152,6 +1152,14 @@ describe('marks repair and Face finish on a server run', () => {
         [['review', 'busy']]
       );
       assert.equal(state.checks['job-1']?.face, 0.9, 'what did run is kept beside it');
+      // Kept for the re-check after the run (run-recheck.ts): what Auto-review reads, as text.
+      const recheck = state.recheck?.['job-1'];
+      assert.equal(recheck?.sceneId, 's1');
+      assert.deepEqual(recheck?.kinds, ['review']);
+      assert.equal(recheck?.report?.toolSettings.autoReviewStills, true);
+      assert.equal(typeof recheck?.report?.wardrobeLabel, 'string');
+      assert.ok(recheck?.report?.slot, 'its slot');
+      assert.doesNotThrow(() => JSON.stringify(state.recheck), 'storable');
       assert.match(
         run?.flagged?.s1 ?? '',
         /Auto-review not checked \(the LLM was busy with other requests\)/
@@ -1676,6 +1684,38 @@ describe('a take ComfyUI ran out of memory on (the LLM unloaded, tried once more
       assert.equal(queued.length, 2, 'retried once, not again');
       assert.deepEqual(run?.outOfMemory, { takes: 1, recovered: 0 });
       assert.match(run?.stopReason ?? '', /take failed/);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('its retry out of memory again with a model loaded by hand: named on the take and in What it did', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps } = await harness(tool => {
+      tool.run.items = [{ sceneId: 's1', include: true }];
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const { outOfMemoryLine } = await import('./run-oom');
+      const state = serverRunState(bundle as never)!;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+        jobStatus: landedOr(() => OOM),
+        // The run's model unloaded; one loaded by hand left alone and still taking room.
+        freeLlmForOom: async () => ({ freed: ['run-model'], alsoLoaded: ['my-chat-model'] }),
+      } as never);
+      assert.equal(run?.state, 'paused');
+      assert.deepEqual(run?.outOfMemory, { takes: 1, recovered: 0, alsoLoaded: ['my-chat-model'] });
+      assert.match(
+        run?.stopReason ?? '',
+        /out of memory; my-chat-model is also loaded and is taking room/
+      );
+      assert.match(
+        outOfMemoryLine(run?.outOfMemory),
+        /Still out of memory; my-chat-model is also loaded and is taking room\.$/
+      );
     } finally {
       globalThis.fetch = original;
     }
