@@ -187,7 +187,8 @@ export function placeShortPackage(
   return {
     // Changed now: newer than any deletion of it here, so the store and other devices keep it.
     script: { ...script, updatedAt: Math.max(now, script.updatedAt + 1) },
-    scenes: remapPackageIds(short.scenes, ids).map(scene => ({
+    // New Scenes here: their revisions start again (Scene revision design, step 1).
+    scenes: remapPackageIds(short.scenes, ids).map(({ rev: _rev, ...scene }) => ({
       ...scene,
       updatedAt: Math.max(now, (scene.updatedAt ?? 0) + 1),
     })),

@@ -25,6 +25,8 @@ import {
   sceneFromDaySlot,
   scenesWithWorking,
   takeAsStill,
+  sceneRevised,
+  sceneWorkingBaseOf,
   upsertScene,
   type SavedScene,
   type SceneTake,
@@ -500,7 +502,14 @@ export function dayAsShort(input: {
   // In the script's order (Cut and the run read shots in order).
   const order = new Map(parsed.scenes.map((scene, at) => [scene.id, at]));
   shots.sort((a, b) => (order.get(a.sceneId) ?? 0) - (order.get(b.sceneId) ?? 0));
-  return { script, shots, scenes: [...scenes, ...alongside], leadSpeaker };
+  // A Scene it changed is a save of it: one revision on (Scene revision design, step 1).
+  const revised = [...scenes, ...alongside].map(scene =>
+    sceneRevised(
+      prior?.scenes.find(entry => entry.id === scene.id),
+      scene
+    )
+  );
+  return { script, shots, scenes: revised, leadSpeaker };
 }
 
 /**
@@ -550,12 +559,14 @@ export function shortScenesWithBoard(input: {
     const moment = momentOf(input.day, scene, slot.id);
     if (!moment || JSON.stringify(moment) === JSON.stringify(scene.slot)) continue;
     const { shortSynced: _synced, ...rest } = scene;
-    changed.push({
-      ...rest,
-      slot: moment,
-      ...(JSON.stringify(moment) === JSON.stringify(synced) ? {} : { shortSynced: synced }),
-      updatedAt: Math.max(now, scene.updatedAt + 1),
-    });
+    changed.push(
+      sceneRevised(scene, {
+        ...rest,
+        slot: moment,
+        ...(JSON.stringify(moment) === JSON.stringify(synced) ? {} : { shortSynced: synced }),
+        updatedAt: Math.max(now, scene.updatedAt + 1),
+      })
+    );
   }
   return changed.length ? changed : null;
 }
@@ -571,7 +582,8 @@ export function shortSceneCachePatch(input: {
   inStep: DayToolCache | null;
   link: { castId: string; scriptId: string };
   now?: number;
-}): (Pick<SceneToolCache, 'scenes'> & Partial<Pick<SceneToolCache, 'slots'>>) | null {
+}):
+  (Pick<SceneToolCache, 'scenes'> & Partial<Pick<SceneToolCache, 'slots' | 'workingBase'>>) | null {
   const now = input.now ?? Date.now();
   const scenes = normalizeSavedScenes(
     scenesWithWorking(input.cache, now) ?? input.cache.scenes ?? [],
@@ -579,10 +591,14 @@ export function shortSceneCachePatch(input: {
   );
   const changed = shortScenesWithBoard({ ...input, scenes, now });
   if (!changed) return null;
-  const open = changed.find(scene => scene.id === input.cache.activeSceneId);
+  const saved = changed.reduce((all, scene) => upsertScene(all, scene), scenes);
+  const open = saved.find(
+    scene => scene.id === input.cache.activeSceneId && changed.some(entry => entry.id === scene.id)
+  );
   return {
-    scenes: changed.reduce((all, scene) => upsertScene(all, scene), scenes),
-    ...(open ? { slots: [open.slot] } : {}),
+    scenes: saved,
+    // Its working copy now holds the Scene as saved: its base record with it (revision design).
+    ...(open ? { slots: [open.slot], workingBase: sceneWorkingBaseOf(open) } : {}),
   };
 }
 
@@ -631,11 +647,14 @@ export function shortScenesUnedited(
 ): SavedScene[] | null {
   const back = scenes
     .filter(scene => scene.shortSynced && scene.fromScript?.scriptId === scriptId)
-    .map(({ shortSynced, ...scene }) => ({
-      ...scene,
-      slot: shortSynced!,
-      updatedAt: Math.max(now, scene.updatedAt + 1),
-    }));
+    .map(scene => {
+      const { shortSynced, ...rest } = scene;
+      return sceneRevised(scene, {
+        ...rest,
+        slot: shortSynced!,
+        updatedAt: Math.max(now, scene.updatedAt + 1),
+      });
+    });
   return back.length ? back : null;
 }
 

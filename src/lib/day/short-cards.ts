@@ -21,7 +21,7 @@ import {
   type DaySlot,
   type DaySlotId,
 } from './planner';
-import { sceneFromDaySlot, type SavedScene } from './scenes';
+import { sceneFromDaySlot, sceneRevised, type SavedScene } from './scenes';
 import type { SavedScript } from './scene-scripts';
 import { parseScript } from '../script/parse';
 import { cueOf } from './short-dialogue';
@@ -143,17 +143,19 @@ export function shortCardsForScriptScenes(input: {
       moment.loose[0];
     if (anchor) {
       const held = anchor.slot;
-      changed.push({
-        ...anchor,
-        fromDaySlot: slotId,
-        slot: {
-          ...held,
-          ...(label ? { label } : {}),
-          // A card with nothing on it isn't a moment (the short would drop its scene).
-          ...(empty(held) ? { location: place.slice(0, 160) } : {}),
-        },
-        updatedAt: now,
-      });
+      changed.push(
+        sceneRevised(anchor, {
+          ...anchor,
+          fromDaySlot: slotId,
+          slot: {
+            ...held,
+            ...(label ? { label } : {}),
+            // A card with nothing on it isn't a moment (the short would drop its scene).
+            ...(empty(held) ? { location: place.slice(0, 160) } : {}),
+          },
+          updatedAt: now,
+        })
+      );
       continue;
     }
     // No Scene yet: one made from the card, on her first line's shot (else the first) with none.
@@ -288,7 +290,7 @@ export function shortCardsOfRemovedScenes(input: {
       .filter(scene => gone.has(scene.fromDaySlot!))
       .map(scene => {
         const { fromDaySlot: _card, ...rest } = scene;
-        return { ...rest, updatedAt: now };
+        return sceneRevised(scene, { ...rest, updatedAt: now });
       }),
     cleared,
   };

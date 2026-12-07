@@ -11,7 +11,7 @@ import { dayMoodTone, episodeSceneTail } from '@/lib/day/episode-writer';
 import { SCENE_EDITOR_DEFAULT, checkWrittenScene } from '@/lib/day/scene-check';
 import { episodeCastAbout } from '@/lib/day/episode-cast';
 import { writerEditFor } from '@/lib/day/writer-edits';
-import { normalizeSavedScenes, upsertScene } from '@/lib/day/scenes';
+import { normalizeSavedScenes, sceneWorkingBaseOf, upsertScene } from '@/lib/day/scenes';
 import { addScriptPatch } from '@/lib/day/scene-scripts';
 import { scriptsCacheOf } from '@/lib/day/scene-script-store';
 import { applySceneScriptsPatch, loadSceneScriptStore } from '@/lib/day/scene-script-store-client';
@@ -198,11 +198,14 @@ export function useShortDialogue(input: {
         );
         // The Scene open on Scene takes its new line in its page's working copy too, or that
         // page wrote its old one (none) back over it (2026-12-07).
-        const open = result.scenes.find(scene => scene.id === sceneCache.activeSceneId);
+        const saved = result.scenes.reduce((all, scene) => upsertScene(all, scene), scenes);
+        const open = result.scenes.some(scene => scene.id === sceneCache.activeSceneId)
+          ? saved.find(scene => scene.id === sceneCache.activeSceneId)
+          : undefined;
         saveToolSettings('scene', {
           ...sceneCache,
-          scenes: result.scenes.reduce((all, scene) => upsertScene(all, scene), scenes),
-          ...(open ? { slots: [open.slot] } : {}),
+          scenes: saved,
+          ...(open ? { slots: [open.slot], workingBase: sceneWorkingBaseOf(open) } : {}),
         });
         // The card says her first line; the link moves with it, so the board doesn't write the
         // scene back over itself.
