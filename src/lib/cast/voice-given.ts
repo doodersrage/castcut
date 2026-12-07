@@ -96,3 +96,17 @@ export function voiceGivenNoteText(note: CastVoiceGivenNote, locale?: string): s
   });
   return `Voice given on ${date} for ${note.scriptName}. Clips made before this may sound different.`;
 }
+
+/**
+ * Whether the run waits on the voices before it starts: only when someone was just given a voice
+ * AND the run makes talking clips — its Animate is "the shots with a line" or "every shot"
+ * (episode-autopilot.ts `animate` 'lines' | 'all'), both of which animate the shots that have a
+ * line, and a clip speaks in the kept voice. A stills-only run ('none') starts straight away: its
+ * lines are only read, and a voice changed before the cut is read again (its key names the voice).
+ */
+export function voicesWaitBeforeRun(input: {
+  animate: 'none' | 'lines' | 'all';
+  given: number;
+}): boolean {
+  return input.given > 0 && input.animate !== 'none';
+}

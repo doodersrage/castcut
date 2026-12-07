@@ -6,7 +6,14 @@ import { storyboard } from '../day/storyboard';
 import { parseScript } from '../script/parse';
 import { cutScriptShots } from './cut-scripts';
 import { applyCutShotEdits } from './cut-plan';
-import { cutSpeakerOf, lineCastOf, lineSpeakerNames, spokenLinesToRead, spokenReadOf } from './cut-lines';
+import {
+  cutSpeakerOf,
+  lineCastOf,
+  lineSpeakerNames,
+  spokenLineNeeded,
+  spokenLinesToRead,
+  spokenReadOf,
+} from './cut-lines';
 import {
   cutReadyCandidates,
   cutReadyCoverageLine,
@@ -181,6 +188,43 @@ describe('reading ahead: every line the server reads has the key the page builds
       planCutReadyLines({ candidates: cutReadyCandidates(cutReadyShots(run, scenes), none), speakers: none, deliveries }).lines.length,
       0
     );
+  });
+});
+
+describe('a voice changed after the read-ahead (a stills-only run): that speaker’s lines are read again', () => {
+  it('the changed speaker’s key changes and the page reads it; the others’ keys stay', () => {
+    const deliveries = { 'scenes:s1': 'sharp', 'scenes:s2': 'flat', 'scenes:s4': 'bored' };
+    const speakers = cutReadySpeakers(bundleCast);
+    const ahead = planCutReadyLines({
+      candidates: cutReadyCandidates(cutReadyShots(run, scenes), speakers),
+      speakers,
+      deliveries,
+    });
+    // What the server kept, under the keys it read with.
+    const known = Object.fromEntries(ahead.lines.map(line => [line.key, '/read.wav']));
+    // Rob's base voice swapped for one heard on the Cast page (Hear other voices → Use this voice).
+    const changed = cast.map(member =>
+      member.id === 'rob' ? { ...member, voice: voice('rob-audition.wav') } : member
+    );
+    const before = pageKeys(deliveries);
+    const after = pageKeys(deliveries, changed);
+    assert.notEqual(after.get('scenes:s2'), before.get('scenes:s2'));
+    for (const key of ['scenes:s1', 'scenes:s4']) assert.equal(after.get(key), before.get(key), key);
+    // The page's list for the cut now: Rob's line is needed (no read kept under its new key)…
+    const pageList = spokenLinesToRead(pageShots(), {
+      speakerOf: said => cutSpeakerOf(said, { lead: mara, people: changed }),
+      voiceOf: id => changed.find(entry => entry.id === id)?.voice ?? null,
+      deliveries,
+      castSex: 'woman',
+    });
+    const needed = pageList.filter(line => spokenLineNeeded(line, known)).map(line => line.input.line);
+    assert.ok(needed.includes('Out.'));
+    // …in the new voice (its sample, no longer a base voice); Mara's and Teo's reads are used.
+    const rob = pageList.find(line => line.input.line === 'Out.')!;
+    assert.equal(rob.input.voiceSample, 'rob-audition.wav');
+    assert.equal(rob.input.voiceBase, undefined);
+    assert.ok(!needed.includes('Where were you?'));
+    assert.ok(!needed.includes('Nobody asked me.'));
   });
 });
 

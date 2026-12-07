@@ -71,10 +71,16 @@ voice Cut would give them (`giveBaseVoices`, `src/lib/film/base-voices-client.ts
 calls: the same line, sex and seed), kept on their Cast record (`voice: { sample, clip?, clipWords?,
 fromClipUrl, base: true, at }`). Who gets one is `membersToVoice` (`src/lib/cast/voice-given.ts`):
 anyone with a kept voice — auditioned, recorded, or a base voice already — is left as they are. So
-a run's talking clips and its read lines speak in the same voice. The run then waits: the members
-given a voice are listed (Script → the autopilot panel, `GivenVoicesList`), each to play, with
-**Hear other voices** and **Use my own recording** from Cast → Voice (`CastVoiceChoices`, one copy);
-**Start the run** accepts them as they are then.
+a run's talking clips and its read lines speak in the same voice. The members given a voice are
+listed (Script → the autopilot panel, `GivenVoicesList`), each to play, with **Hear other voices**
+and **Use my own recording** from Cast → Voice (`CastVoiceChoices`, one copy). The run waits on
+them only when someone was given a voice **and** its Animate is "the shots with a line" or "every
+shot" (`voicesWaitBeforeRun`): **Start the run** accepts them. The wait reaches the server (the
+autopilot job's `voices`, action `voices`): the page asks every 5 s while it waits; once nobody
+has asked for 15 s, the notice reads _One click needed: choose voices for … before … renders_, and
+the review point lists the same people again. Otherwise the run starts straight away and the list
+stays on the panel until Done: a voice changed before the cut changes that speaker's line keys, so
+the page reads those lines again and uses the rest as read ahead.
 
 A member who had talking clips made before, without a voice, gets `voiceGivenNote: { at,
 scriptName, scriptId? }` on their Cast record (`normalizeCastVoiceGivenNote`), and Cast → Voice says

@@ -37,13 +37,16 @@ export function AutopilotPanel({
   onCarryOn: () => void;
   onStop: () => void;
   onOpenScript: (id: string) => void;
-  /** Cast ids just given a voice: the run waits for Start the run (true) or Don't render it. */
-  givenVoices?: readonly string[] | null;
+  /**
+   * Cast ids just given a voice. `waiting`: the run waits for Start the run (true) or Don't
+   * render it (false); else the run has started and the list stays until Done.
+   */
+  givenVoices?: { ids: readonly string[]; waiting: boolean } | null;
   onVoicesAnswer?: (start: boolean) => void;
 }) {
-  const voices = givenVoices?.length ? givenVoices : null;
+  const voices = givenVoices?.ids.length ? givenVoices : null;
   // While the voices wait, the run is already being started: no second Start.
-  const review = job && !driven && !voices ? job : null;
+  const review = job && !driven && !voices?.waiting ? job : null;
   if (!note && !review && !voices) return null;
   const parsed = review && script ? parseScript(script.source) : null;
   const time = parsed && script ? scriptRunningTime(parsed.scenes, script.shots) : null;
@@ -60,11 +63,12 @@ export function AutopilotPanel({
       ) : null}
       {voices ? (
         <GivenVoicesList
-          memberIds={voices}
+          memberIds={voices.ids}
+          waiting={voices.waiting}
           onStart={() => onVoicesAnswer?.(true)}
           onStop={() => {
             onVoicesAnswer?.(false);
-            onStop();
+            if (voices.waiting) onStop();
           }}
         />
       ) : null}

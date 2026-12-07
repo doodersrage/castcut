@@ -99,12 +99,19 @@ _What it did_ says the same count.
 **Voices before the run.** Anyone in the script who speaks and has no voice is given their base voice
 before the run starts — the one Cut would give them — so their talking clips and their read lines
 sound the same, and their lines are read ahead too. Anyone with a voice already is left as they
-are. The run then waits for you: each person given a voice is listed with a play button, **Hear
-other voices** and **Use my own recording**, as on their Cast page; **Start the run** keeps the
-voices as they are then (**Don't render it** stops there). Someone whose talking clips were made
-before, without a voice, gets a note on their Cast page: _Voice given on … for …. Clips made before
-this may sound different._ So with the page open, the autopilot stops once more before the run when
-it gives a voice: the run starts after that click.
+are. Each person given a voice is listed with a play button, **Hear other voices** and **Use my
+own recording**, as on their Cast page.
+
+- **When the run makes talking clips** (Animate: the shots with a line, or every shot), it waits
+  for you before it starts: **Start the run** keeps the voices as they are then (**Don't render
+  it** stops there). Close the page while it waits and the notice says so: _One click needed:
+  choose voices for … before … renders_.
+- **Otherwise** (nobody new needs a voice, or Animate is nothing) the run starts straight away and
+  the list stays on the Script page until **Done**. Change a voice before the cut and that person's
+  lines are read again in it; the others' reads are used as they are.
+
+Someone whose talking clips were made before, without a voice, gets a note on their Cast page:
+_Voice given on … for …. Clips made before this may sound different._
 
 Steps 1, 2 and 4, and a read-through of the script (its notes, as **Read it through** gives
 them), run on the server. Steps 3 and 5 need the page: the Cast's plates and the run's settings are

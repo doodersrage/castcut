@@ -56,17 +56,21 @@ function GivenVoice({ member }: { member: CharacterRecord }) {
 }
 
 /**
- * The episode autopilot, before its run starts: who was just given a voice (the base voice Cut
- * would give them, cast/voice-given.ts), each to hear — or change, as on the Cast page. Starting
- * the run accepts the voices as they are then.
+ * The episode autopilot: who was just given a voice (the base voice Cut would give them,
+ * cast/voice-given.ts), each to hear — or change, as on the Cast page. `waiting` (the run makes
+ * talking clips): before the run, and Start the run accepts the voices as they are then. Else on
+ * the started run (stills only), until Done: a voice changed before the cut is read again.
  */
 export function GivenVoicesList({
   memberIds,
+  waiting,
   onStart,
   onStop,
 }: {
   memberIds: readonly string[];
+  waiting: boolean;
   onStart: () => void;
+  /** Don't render it (waiting), or Done. */
   onStop: () => void;
 }) {
   const members = memberIds
@@ -76,8 +80,10 @@ export function GivenVoicesList({
     <div className="space-y-1.5" data-testid="script-autopilot-voices">
       <p className="type-caption font-medium">
         {members.length === 1 ? 'One Cast member was' : `${members.length} Cast members were`} given
-        a voice for this episode — their talking clips and read lines will speak in it. Hear{' '}
-        {members.length === 1 ? 'it' : 'them'}, change any, then start the run.
+        a voice for this episode — their talking clips and read lines will speak in it.{' '}
+        {waiting
+          ? `Hear ${members.length === 1 ? 'it' : 'them'}, change any, then start the run.`
+          : `The run has started (stills only): change any before the cut and their lines are read again in the new voice.`}
       </p>
       <ul className="space-y-1.5">
         {members.map(member => (
@@ -85,22 +91,35 @@ export function GivenVoicesList({
         ))}
       </ul>
       <div className="flex flex-wrap gap-2">
-        <Button
-          size="sm"
-          variant="primary"
-          data-testid="script-autopilot-voices-start"
-          onClick={onStart}
-        >
-          Start the run
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          data-testid="script-autopilot-voices-stop"
-          onClick={onStop}
-        >
-          Don’t render it
-        </Button>
+        {waiting ? (
+          <>
+            <Button
+              size="sm"
+              variant="primary"
+              data-testid="script-autopilot-voices-start"
+              onClick={onStart}
+            >
+              Start the run
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              data-testid="script-autopilot-voices-stop"
+              onClick={onStop}
+            >
+              Don’t render it
+            </Button>
+          </>
+        ) : (
+          <Button
+            size="sm"
+            variant="ghost"
+            data-testid="script-autopilot-voices-done"
+            onClick={onStop}
+          >
+            Done
+          </Button>
+        )}
       </div>
     </div>
   );

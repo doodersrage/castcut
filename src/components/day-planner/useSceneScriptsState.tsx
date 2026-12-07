@@ -48,6 +48,7 @@ import {
   carryOnAutopilotOnServer,
   fetchAutopilotJob,
   markAutopilotStartedOnServer,
+  markAutopilotVoicesOnServer,
   startAutopilotOnServer,
   stopAutopilotOnServer,
   type AutopilotJob,
@@ -82,7 +83,7 @@ import {
 import { parseScript, type ParsedScript, type ScriptScene } from '@/lib/script/parse';
 import { resolveSpeakers, type ScriptCastMember } from '@/lib/day/script-cast';
 import { castVoiceOf } from '@/lib/cast/voice';
-import { membersToVoice, voiceGivenNoteFor } from '@/lib/cast/voice-given';
+import { membersToVoice, voiceGivenNoteFor, voicesWaitBeforeRun } from '@/lib/cast/voice-given';
 import { normalizeSavedScenes } from '@/lib/day/scenes';
 import { giveBaseVoices } from '@/lib/film/base-voices-client';
 import { useLocations } from '@/components/location/useLocations';
@@ -94,6 +95,7 @@ import {
 } from '@/lib/day/script-new-cast';
 import {
   createBlankCharacter,
+  type CharacterRecord,
   getCharacter,
   loadCharacters,
   upsertCharacter,
@@ -348,10 +350,11 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
   /** Where the episode autopilot is (null: not running). */
   const [autopilotNote, setAutopilotNote] = useState<string | null>(null);
   /**
-   * Voices just given before the run (cast/voice-given.ts): listed to hear or change, and the run
-   * waits for Start the run (true) or Don't render it (false).
+   * Voices just given before the run (cast/voice-given.ts): listed to hear or change. `waiting`:
+   * the run makes talking clips, so it waits for Start the run (true) or Don't render it (false);
+   * otherwise the run has started and the list stays until Done.
    */
-  const [givenVoices, setGivenVoices] = useState<string[] | null>(null);
+  const [givenVoices, setGivenVoices] = useState<{ ids: string[]; waiting: boolean } | null>(null);
   const givenVoicesAnswerRef = useRef<((start: boolean) => void) | null>(null);
   const answerGivenVoices = (start: boolean) => {
     const answer = givenVoicesAnswerRef.current;
@@ -879,7 +882,8 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
     pilot: EpisodeAutopilot,
     redraft?: readonly ScriptScene[],
     /** The server's steps: where its LLM gave up (the job's fallbacks, its rules-planned scenes). */
-    fromServer?: Pick<AutopilotJob, 'fallbacks' | 'ruledScenes'>
+    fromServer?: Pick<AutopilotJob, 'fallbacks' | 'ruledScenes'> &
+      Partial<Pick<AutopilotJob, 'id' | 'voices'>>
   ): Promise<{ started: SceneRun; notes: string[] }> => {
     let current = start;
     // No silent fallbacks: every scene the rules plan, every part not cast — counted, and why.
@@ -954,19 +958,21 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
     // no kept voice is given the base voice Cut would give them (the same function, line and
     // seed), so their talking clips and their read lines speak in the same voice — and the server
     // can read their lines ahead of the cut. Anyone with a kept voice is left as they are. A member
-    // whose talking clips were made before without one gets a note on their Cast page. The run then
-    // waits: who was given a voice is listed to hear or change, and starting the run accepts them.
+    // whose talking clips were made before without one gets a note on their Cast page. Who was
+    // given one is listed to hear or change: before the run, which waits for Start the run, when
+    // it makes talking clips (voicesWaitBeforeRun); else on the run, which starts straight away.
     const unvoiced = membersToVoice(
       speakers().flatMap(part => (part.status === 'confirmed' && part.castId ? [part.castId] : [])),
       getCharacter
     );
+    let given: CharacterRecord[] = [];
     if (unvoiced.length) {
       const at = Date.now();
       const madeScenes = normalizeSavedScenes(
         loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE).scenes
       );
       await giveBaseVoices(unvoiced, who => setAutopilotNote(`Giving ${who.name} a voice…`));
-      const given = unvoiced.filter(member => castVoiceOf(member.id));
+      given = unvoiced.filter(member => castVoiceOf(member.id));
       for (const member of given) {
         const note = voiceGivenNoteFor({
           member,
@@ -977,18 +983,42 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
         const record = note ? getCharacter(member.id) : undefined;
         if (note && record) upsertCharacter({ ...record, voiceGivenNote: note });
       }
-      if (given.length) {
-        setAutopilotNote(
-          `${given.length === 1 ? 'A voice was' : 'Voices were'} given — hear ${
-            given.length === 1 ? 'it' : 'them'
-          } below, then start the run.`
+    }
+    // A wait the page left (closed, then opened from the notice): the same people listed again.
+    const listed = [
+      ...given.map(member => member.id),
+      ...(fromServer?.voices ?? [])
+        .map(voice => voice.id)
+        .filter(id => getCharacter(id) && !given.some(member => member.id === id)),
+    ];
+    if (voicesWaitBeforeRun({ animate: pilot.animate, given: listed.length })) {
+      setAutopilotNote(
+        `${listed.length === 1 ? 'A voice was' : 'Voices were'} given — hear ${
+          listed.length === 1 ? 'it' : 'them'
+        } below, then start the run (its talking clips speak in ${
+          listed.length === 1 ? 'it' : 'them'
+        }).`
+      );
+      const jobId = fromServer?.id;
+      if (jobId) {
+        void markAutopilotVoicesOnServer(
+          jobId,
+          listed.map(id => ({ id, name: getCharacter(id)?.name ?? id }))
         );
-        const start = await new Promise<boolean>(resolve => {
-          givenVoicesAnswerRef.current = resolve;
-          setGivenVoices(given.map(member => member.id));
-        });
-        if (!start) throw new Error('you chose not to render it');
       }
+      // Asked while it waits: a page is watching, so the server's notice waits too.
+      const beat = jobId
+        ? window.setInterval(() => void fetchAutopilotJob({ id: jobId }), 5000)
+        : undefined;
+      const start = await new Promise<boolean>(resolve => {
+        givenVoicesAnswerRef.current = resolve;
+        setGivenVoices({ ids: listed, waiting: true });
+      }).finally(() => window.clearInterval(beat));
+      if (!start) throw new Error('you chose not to render it');
+    } else if (listed.length) {
+      // Stills only: the run starts now; the list stays on its panel (a voice changed before the
+      // cut is read again — its lines' keys name the voice).
+      setGivenVoices({ ids: listed, waiting: false });
     }
     setAutopilotNote('Making the shots…');
     const result = prepareFor(now(), parsed);

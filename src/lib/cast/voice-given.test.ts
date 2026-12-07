@@ -8,6 +8,7 @@ import {
   spokeInClipsBefore,
   voiceGivenNoteFor,
   voiceGivenNoteText,
+  voicesWaitBeforeRun,
   type SceneWithClips,
 } from './voice-given';
 
@@ -110,5 +111,15 @@ describe('a note for members who had talking clips made without a voice', () => 
       voiceGivenNote: { at: 5, scriptName: 'Ep', scriptId: 'ep' },
     });
     assert.deepEqual(kept.voiceGivenNote, { at: 5, scriptName: 'Ep', scriptId: 'ep' });
+  });
+});
+
+describe('the run waits on new voices only when it makes talking clips', () => {
+  it('someone given a voice and Animate on the lines or every shot: waits; else starts', () => {
+    assert.equal(voicesWaitBeforeRun({ animate: 'lines', given: 1 }), true);
+    assert.equal(voicesWaitBeforeRun({ animate: 'all', given: 2 }), true);
+    assert.equal(voicesWaitBeforeRun({ animate: 'none', given: 3 }), false);
+    assert.equal(voicesWaitBeforeRun({ animate: 'lines', given: 0 }), false);
+    assert.equal(voicesWaitBeforeRun({ animate: 'all', given: 0 }), false);
   });
 });
