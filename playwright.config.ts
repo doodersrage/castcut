@@ -78,17 +78,20 @@ export default defineConfig({
       // CI, server storage at all — without it a server-rendered run is refused (503) and its
       // test failed every CI run (scene.spec.ts, "a run rendered on the server…", 2026-11-18).
       PROMPT_DATA_DIR: e2eDataDir(),
+      // The stand-ins below listen on 279xx, below Linux's range for outgoing connections
+      // (32768–60999): on 4794x a long run's own connections could take the port before a spec
+      // started its stand-in (EADDRINUSE on 47942, picture-arrival.spec.ts, 2026-12-07).
       // Luma is never the real one in a test: a stand-in on this port (e2e/helpers/fake-luma.ts).
-      LUMA_API_URL: process.env.LUMA_API_URL ?? 'http://127.0.0.1:47941',
+      LUMA_API_URL: process.env.LUMA_API_URL ?? 'http://127.0.0.1:27941',
       // The test server's ComfyUI: a stand-in's port, where nothing answers unless a spec starts
       // one (e2e/helpers/fake-comfyui.ts FAKE_COMFY_URL) — never the user's ComfyUI.
-      COMFYUI_API_URL: process.env.COMFYUI_API_URL ?? 'http://127.0.0.1:47942',
+      COMFYUI_API_URL: process.env.COMFYUI_API_URL ?? 'http://127.0.0.1:27942',
       // The writer job's steps (writer-job-server.ts): a stand-in the spec answers
       // (e2e/helpers/fake-writer.ts), never an LLM.
-      CASTCUT_WRITER_STEPS_URL: process.env.CASTCUT_WRITER_STEPS_URL ?? 'http://127.0.0.1:47943',
+      CASTCUT_WRITER_STEPS_URL: process.env.CASTCUT_WRITER_STEPS_URL ?? 'http://127.0.0.1:27943',
       // Cut's lines read by the server's job: a stand-in a spec answers (e2e/helpers/fake-narration.ts);
       // nothing listening, the job's reads fail fast and the page reads them, as before.
-      CASTCUT_NARRATION_URL: process.env.CASTCUT_NARRATION_URL ?? 'http://127.0.0.1:47944',
+      CASTCUT_NARRATION_URL: process.env.CASTCUT_NARRATION_URL ?? 'http://127.0.0.1:27944',
       // The picture check's model is never fetched in a test (and the stand-in's pictures say
       // nothing): off, takes are read by their words only (nudity-classifier.ts).
       CASTCUT_NUDITY_CLASSIFIER: process.env.CASTCUT_NUDITY_CLASSIFIER ?? 'off',

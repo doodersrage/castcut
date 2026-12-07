@@ -8,7 +8,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 /** Where the test server looks for Luma (playwright.config.ts gives it LUMA_API_URL). */
-export const FAKE_LUMA_URL = process.env.LUMA_API_URL?.trim() || 'http://127.0.0.1:47941';
+export const FAKE_LUMA_URL = process.env.LUMA_API_URL?.trim() || 'http://127.0.0.1:27941';
 
 export type FakeLumaRequest = { method: string; path: string; body: string; auth: string };
 
