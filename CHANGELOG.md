@@ -9,6 +9,11 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.16.0] - 2026-12-07
+
+- Re-run CI after the GitHub Actions outage
+- Models pinned to a commit; CI caches the test model; a network failure is a visible skip
+
 ## [v4.15.0] - 2026-12-07
 
 - Dev dependencies: cross-spawn 7.1.2, ws 7.5.14, minimatch 11.0.10
