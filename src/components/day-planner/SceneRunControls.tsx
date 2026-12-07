@@ -2,7 +2,7 @@
 
 import { Button } from '@/components/ui/Button';
 import { checksOffLine } from '@/lib/day/episode-run';
-import { runProgress, type SceneRun } from '@/lib/day/scene-run';
+import { runProgress, runRecheckLine, type SceneRun } from '@/lib/day/scene-run';
 import type { SavedScene } from '@/lib/day/scenes';
 import { fallbackLine } from '@/lib/llm/fallback-tally';
 
@@ -45,6 +45,8 @@ export default function SceneRunControls({
   const checkLine = run.checkTally ? fallbackLine(run.checkTally, { notTheLlm: false }) : null;
   // The LLM switched off by choice: said once, its takes not listed to check.
   const offLine = checksOffLine(run.checksOff);
+  // Its missed checks waiting for the LLM, or running again, after the run (run-recheck-server.ts).
+  const recheckLine = runRecheckLine(run);
   const whatItDid =
     run.log.length + (run.planNotes?.length ?? 0) + (checkLine ? 1 : 0) + (offLine ? 1 : 0);
   const finished = run.state === 'done' || run.state === 'cancelled';
@@ -147,6 +149,15 @@ export default function SceneRunControls({
       {run.state === 'handed' ? (
         <p className="type-caption text-[var(--text-muted)]" data-testid="scene-run-handed-note">
           Every take is in ComfyUI’s queue — this page can close. Each lands on its own shot.
+        </p>
+      ) : null}
+      {recheckLine ? (
+        <p
+          className="type-caption text-[var(--text-muted)]"
+          data-testid="scene-run-recheck"
+          data-state={run.recheck?.state}
+        >
+          {recheckLine}
         </p>
       ) : null}
       {run.planNotes?.length || checkLine || offLine ? (

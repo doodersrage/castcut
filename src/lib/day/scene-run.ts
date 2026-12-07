@@ -61,7 +61,9 @@ export type SceneRunLogEntry = {
     | 'flagged'
     | 'animated'
     /** A take's picture finished on the server (the partner's face, partner-finish-server.ts). */
-    | 'finished';
+    | 'finished'
+    /** A kept take's missed checks run again after the run (run-recheck-server.ts). */
+    | 'rechecked';
   detail?: string;
 };
 
@@ -161,10 +163,81 @@ export type SceneRun = {
    * 2026-12-06 and when none.
    */
   checksOff?: number;
+  /**
+   * The checks that couldn't run on its takes, run again once the run is over and the LLM is free
+   * (run-recheck-server.ts): waiting, checking, or done — and how many cleared, how many found
+   * something to check, how many still couldn't run. Absent on runs before 2026-12-06 and on runs
+   * with nothing to check again.
+   */
+  recheck?: SceneRunRecheck;
   log: SceneRunLogEntry[];
   createdAt: number;
   updatedAt: number;
 };
+
+/** A run's missed checks, run again after it (run-recheck-server.ts). */
+export type SceneRunRecheck = {
+  /** Waiting for the LLM (or for another run to finish), checking now, or done. */
+  state: 'waiting' | 'checking' | 'done';
+  /** The checks queued to run again (one per take and kind). */
+  total: number;
+  /** Ran and found nothing wrong: their "not checked" taken off To check. */
+  cleared: number;
+  /** Ran and found something: on To check now with what they found. */
+  flagged: number;
+  /** Still couldn't run (the LLM failed again, nothing to compare with): left to check. */
+  left?: number;
+  at: number;
+};
+
+const RECHECK_STATES: SceneRunRecheck['state'][] = ['waiting', 'checking', 'done'];
+
+/** As stored: a recheck that can be read, or undefined. Runs before it have none. */
+export function normalizeSceneRunRecheck(raw: unknown): SceneRunRecheck | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const value = raw as Partial<SceneRunRecheck>;
+  if (!RECHECK_STATES.includes(value.state as SceneRunRecheck['state'])) return undefined;
+  const count = (n: unknown) =>
+    typeof n === 'number' && Number.isFinite(n) ? Math.min(100_000, Math.max(0, Math.round(n))) : 0;
+  const left = count(value.left);
+  return {
+    state: value.state as SceneRunRecheck['state'],
+    total: count(value.total),
+    cleared: count(value.cleared),
+    flagged: count(value.flagged),
+    ...(left ? { left } : {}),
+    at: count(value.at) || 0,
+  };
+}
+
+/** Its missed checks are still to run again after it: the page keeps asking the server. */
+export function runRecheckPending(run: Pick<SceneRun, 'recheck'> | null | undefined): boolean {
+  return run?.recheck?.state === 'waiting' || run?.recheck?.state === 'checking';
+}
+
+/**
+ * A server run the page asks after: while it renders or is paused, and after it while its missed
+ * checks run again (their results reach the Gallery that way).
+ */
+export function serverRunNeedsPolling(
+  run: Pick<SceneRun, 'onServer' | 'state' | 'recheck'> | null | undefined
+): boolean {
+  if (!run?.onServer) return false;
+  return run.state === 'running' || run.state === 'paused' || runRecheckPending(run);
+}
+
+/** What the run says while its missed checks wait or run again ('' when neither). */
+export function runRecheckLine(run: Pick<SceneRun, 'recheck'> | null | undefined): string {
+  const recheck = run?.recheck;
+  if (!recheck || !runRecheckPending(run)) return '';
+  const done = recheck.cleared + recheck.flagged + (recheck.left ?? 0);
+  const waiting = Math.max(0, recheck.total - done);
+  const checks = (n: number) => `${n} ${n === 1 ? 'check' : 'checks'}`;
+  if (recheck.state === 'checking') {
+    return `Checking again: ${done} of ${checks(recheck.total)} done.`;
+  }
+  return `${checks(waiting)} waiting for the LLM — run again once it is free.`;
+}
 
 export const RUN_DEFAULT_MAX_TAKES = 8;
 export const RUN_DEFAULT_MAX_MINUTES = 30;
@@ -448,6 +521,9 @@ export function normalizeSceneRun(raw: unknown): SceneRun | undefined {
       : {}),
     ...(typeof run.checksOff === 'number' && Number.isFinite(run.checksOff) && run.checksOff >= 1
       ? { checksOff: Math.min(Math.round(run.checksOff), 100_000) }
+      : {}),
+    ...(normalizeSceneRunRecheck(run.recheck)
+      ? { recheck: normalizeSceneRunRecheck(run.recheck)! }
       : {}),
     log: (Array.isArray(run.log) ? run.log : []).slice(-RUN_LOG_MAX) as SceneRunLogEntry[],
     createdAt: whole(run.createdAt, 0, Number.MAX_SAFE_INTEGER, 0),

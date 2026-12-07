@@ -27,6 +27,7 @@ import {
   takeUncheckedReasons,
 } from './episode-run';
 import { uncheckedEntry, withPlayChecks, type CheckNotRun } from '../gallery/play-checks';
+import { normalizeRunRecheckQueue, recheckEntryOf, type RunRecheckQueue } from './run-recheck';
 import { llmFailureReason, type LlmFallbackReason } from '../llm/fallback-tally';
 import { normalizeDaySlotStills, upsertDaySlotStill } from './planner';
 import type { RunBundle } from './run-bundle';
@@ -143,6 +144,11 @@ export type ServerRunState = RunTakeState & {
   takePrompts?: Record<string, string>;
   /** How each line is said, written before the first take (run-deliveries-server.ts). */
   deliveries?: RunDeliveries;
+  /**
+   * The takes whose checks couldn't run, with what each check reads (run-recheck.ts): run again
+   * once the run is over and the LLM is free (run-recheck-server.ts), and pruned as they are.
+   */
+  recheck?: RunRecheckQueue;
 };
 
 export type ServerRunDeps = ServerTakeDeps & {
@@ -347,6 +353,7 @@ export function serverRunState(bundle: RunBundle, saved?: unknown): ServerRunSta
       ...(restored.review ? { review: restored.review } : {}),
       ...(restored.takePrompts ? { takePrompts: restored.takePrompts } : {}),
       ...(restored.deliveries ? { deliveries: restored.deliveries } : {}),
+      ...(restored.recheck ? { recheck: normalizeRunRecheckQueue(restored.recheck) } : {}),
     } as ServerRunState;
   }
   if (!bundle.page) return null;
@@ -1196,6 +1203,12 @@ export async function runSceneRunOnServer(
     if (partnerFace !== undefined) {
       state.checks[promptId] = withPlayChecks(state.checks[promptId], { partnerFace }, now());
     }
+    // A check that couldn't run: what it reads kept, to run again after the run (run-recheck.ts).
+    const recheck =
+      tier === 'preview'
+        ? null
+        : recheckEntryOf({ sceneId, imageUrl, checks: state.checks[promptId], report });
+    if (recheck) state.recheck = { ...(state.recheck ?? {}), [promptId]: recheck };
     const take: RunPatchTake = {
       promptId,
       sceneId,

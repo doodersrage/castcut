@@ -50,6 +50,7 @@ import {
   withRunRedo,
   type SceneRun,
   runEndNotice,
+  serverRunNeedsPolling,
 } from '@/lib/day/scene-run';
 import {
   bestSceneTake,
@@ -810,11 +811,11 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
   }, [afterEpisodeTake, animateKept, animatePreview, me, save]);
 
   // A run the server renders: what it did, applied here in order (each patch once), while the
-  // page is open — and when it opens again, everything since. Stops asking once it has ended.
+  // page is open — and when it opens again, everything since. Stops asking once it has ended and
+  // its missed checks have run again (their results reach the Gallery this way).
   const [serverTick, setServerTick] = useState(0);
   const serverRunId = page.run?.onServer ? page.run.id : '';
-  const serverRunLive =
-    Boolean(serverRunId) && (page.run?.state === 'running' || page.run?.state === 'paused');
+  const serverRunLive = Boolean(serverRunId) && serverRunNeedsPolling(page.run);
   useEffect(() => {
     if (!serverRunId || !serverRunLive) return;
     let stopped = false;

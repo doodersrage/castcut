@@ -1069,6 +1069,14 @@ describe('marks repair and Face finish on a server run', () => {
         [['review', 'busy']]
       );
       assert.equal(state.checks['job-1']?.face, 0.9, 'what did run is kept beside it');
+      // Kept for the re-check after the run (run-recheck.ts): what Auto-review reads, as text.
+      const recheck = state.recheck?.['job-1'];
+      assert.equal(recheck?.sceneId, 's1');
+      assert.deepEqual(recheck?.kinds, ['review']);
+      assert.equal(recheck?.report?.toolSettings.autoReviewStills, true);
+      assert.equal(typeof recheck?.report?.wardrobeLabel, 'string');
+      assert.ok(recheck?.report?.slot, 'its slot');
+      assert.doesNotThrow(() => JSON.stringify(state.recheck), 'storable');
       assert.match(
         run?.flagged?.s1 ?? '',
         /Auto-review not checked \(the LLM was busy with other requests\)/
