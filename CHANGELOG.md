@@ -9,6 +9,10 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.12.0] - 2026-12-07
+
+- Runs keep the LLM loaded; an out-of-memory take is retried once
+
 ## [v4.11.0] - 2026-12-07
 
 - e2e: stand-in services on ports below the outgoing-connection range
