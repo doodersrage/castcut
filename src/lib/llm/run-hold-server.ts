@@ -15,7 +15,13 @@
 import { getLlmInflightCount } from './backpressure';
 import { getLlmConfig, llmIdleTtlBody } from './client';
 import { localLlmEndpoint } from './local';
-import { endLlmRunHold, holdLlmForRun, llmHeldForRun, takeRunLlmModels } from './run-hold';
+import {
+  endLlmRunHold,
+  holdLlmForRun,
+  llmHeldForRun,
+  peekRunLlmModels,
+  takeRunLlmModels,
+} from './run-hold';
 import {
   freeLocalLlmVram,
   loadedLocalLlmModels,
@@ -154,6 +160,54 @@ export function startRunLlmHold(
       () => undefined
     );
   };
+}
+
+/** What the out-of-memory unload did: the models it unloaded, and the others still loaded. */
+export type RunOomFree = { freed: string[]; alsoLoaded: string[] };
+
+const modelName = (model: LoadedLlmModel) => model.key ?? model.id;
+
+/**
+ * ComfyUI ran out of memory on a run's take (run-oom.ts): unload the models the runs loaded — the
+ * same rule as the end of a run, never one loaded by hand or by another app — and say which other
+ * models are still loaded on those servers, so a retry that fails again can name them. The runs
+ * keep their hold (the next check loads the model again). Never throws.
+ */
+export async function freeRunLoadedLlm(
+  deps: Pick<RunLlmReleaseDeps, 'free' | 'loaded' | 'servers'> = {}
+): Promise<RunOomFree> {
+  const loaded = deps.loaded ?? loadedLocalLlmModels;
+  const builtIn = localLlmEndpoint()?.baseUrl;
+  const asked = new Map(peekRunLlmModels().map(entry => [trimUrl(entry.baseUrl), entry.models]));
+  const urls = new Set([...asked.keys(), ...before().keys()]);
+  const out: RunOomFree = { freed: [], alsoLoaded: [] };
+  for (const url of urls) {
+    try {
+      const models = asked.get(url) ?? [];
+      if (url === builtIn) {
+        // The app's own LLM: stopping it frees all of it, and it is only ever the run's.
+        if (models.length)
+          out.freed.push(...(await (deps.free ?? freeLocalLlmVram)(url, () => true)).freed);
+        continue;
+      }
+      const loadedBefore = await (before().get(url) ?? Promise.resolve(null));
+      if (loadedBefore && models.length) {
+        const already = new Set(loadedBefore.map(model => model.id));
+        const result = await (deps.free ?? freeLocalLlmVram)(
+          url,
+          model => isAskedModel(model, models) && !already.has(model.id)
+        );
+        out.freed.push(...result.freed);
+      }
+      const now = (await loaded(url).catch(() => null)) ?? [];
+      const freed = new Set(out.freed);
+      out.alsoLoaded.push(...now.filter(model => !freed.has(model.id)).map(modelName));
+    } catch {
+      // Nothing unloaded on that server: the retry goes ahead as it is.
+    }
+  }
+  out.alsoLoaded = [...new Set(out.alsoLoaded)];
+  return out;
 }
 
 /** Test-only: forget what was loaded before the runs. */

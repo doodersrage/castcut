@@ -412,9 +412,11 @@ left alone, as is any model the run never asked for. If Castcut can't tell what 
 24 GB card (9 jobs, 3 tries each, with and without; the LLM about 7 GB, ComfyUI peaking at about
 24 GB either way, no out-of-memory): **about 10 s more per H3 reference clip, a few seconds per
 LTX clip, stills unaffected**. If ComfyUI runs out of memory on a take or a clip anyway, the run
-unloads the LLM (every model on that LLM server, to free the most memory) and tries that take once more, and **What it did** counts it: _Out of memory:
+unloads the model the run loaded (again never one loaded by hand or by another app) and tries that take once more, and **What it did** counts it: _Out of memory:
 2 takes — the LLM was unloaded and each retried once (2 recovered)._ A retry that runs out of
-memory again stops the run as any failed take does.
+memory again stops the run as any failed take does; if other models are loaded on that LLM server,
+the take and **What it did** name them — _out of memory; my-chat-model is also loaded and is taking
+room_ — and Castcut leaves them loaded: unload them yourself in LM Studio if the run needs the room.
 
 **Render on the server (the page can be closed)** — on a run, and always for Preview and Final —
 hands the run to the server: close the page and come back to the takes. Each take gets the same

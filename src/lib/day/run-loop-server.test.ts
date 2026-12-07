@@ -1689,6 +1689,38 @@ describe('a take ComfyUI ran out of memory on (the LLM unloaded, tried once more
     }
   });
 
+  it('its retry out of memory again with a model loaded by hand: named on the take and in What it did', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps } = await harness(tool => {
+      tool.run.items = [{ sceneId: 's1', include: true }];
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const { outOfMemoryLine } = await import('./run-oom');
+      const state = serverRunState(bundle as never)!;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+        jobStatus: landedOr(() => OOM),
+        // The run's model unloaded; one loaded by hand left alone and still taking room.
+        freeLlmForOom: async () => ({ freed: ['run-model'], alsoLoaded: ['my-chat-model'] }),
+      } as never);
+      assert.equal(run?.state, 'paused');
+      assert.deepEqual(run?.outOfMemory, { takes: 1, recovered: 0, alsoLoaded: ['my-chat-model'] });
+      assert.match(
+        run?.stopReason ?? '',
+        /out of memory; my-chat-model is also loaded and is taking room/
+      );
+      assert.match(
+        outOfMemoryLine(run?.outOfMemory),
+        /Still out of memory; my-chat-model is also loaded and is taking room\.$/
+      );
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
   it('another error, or no way to unload the LLM: not retried, not counted (as before)', async () => {
     const original = globalThis.fetch;
     globalThis.fetch = (await harness()).deps.fetchImpl;

@@ -62,7 +62,8 @@ setup time, and it's easy to miss when it's scattered across a dozen feature bul
   with and without; LLM about 7 GB, ComfyUI peaking at about 24 GB either way, no
   out-of-memory): about 10 s more per H3 reference clip, a few seconds per LTX clip, stills
   unaffected. ComfyUI's peak was at the card's limit in nearly every job, so a take that runs
-  out of memory is retried once with the LLM unloaded (every model on that server) and counted in the run's **What it did**.
+  out of memory is retried once with the run's own model unloaded (models loaded by hand or by
+  another app are left loaded, and named if the retry runs out of memory again) and counted in the run's **What it did**.
   Only runs rendered on the server do this (every run starts there now); the hold is per server
   process, so a restart mid-run leaves the model to unload by itself after an hour idle.
 - **Diffusers is an optional stills sidecar — not the product bet.** txt2img/img2img

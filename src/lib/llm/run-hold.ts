@@ -67,6 +67,11 @@ export function takeRunLlmUrls(): string[] {
   return takeRunLlmModels().map(entry => entry.baseUrl);
 }
 
+/** The LLM servers asked with the run ttl so far, with their models — kept (a run still going). */
+export function peekRunLlmModels(): Array<{ baseUrl: string; models: string[] }> {
+  return [...state().urls].map(([baseUrl, models]) => ({ baseUrl, models: [...models] }));
+}
+
 /** The LLM servers asked with the run ttl since the last release, with the models asked for on each. */
 export function takeRunLlmModels(): Array<{ baseUrl: string; models: string[] }> {
   const out = [...state().urls].map(([baseUrl, models]) => ({ baseUrl, models: [...models] }));

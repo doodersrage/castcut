@@ -3,6 +3,7 @@ import { afterEach, describe, it } from 'node:test';
 import { llmIdleTtlBody } from './client';
 import { LLM_RUN_TTL_SECONDS, llmHeldForRun, resetLlmRunHoldsForTests } from './run-hold';
 import {
+  freeRunLoadedLlm,
   isAskedModel,
   releaseLlmAfterRuns,
   resetLlmRunSnapshotsForTests,
@@ -228,5 +229,51 @@ describe('the LLM kept loaded while a run is going (run-hold.ts)', () => {
     assert.equal(isAskedModel({ id: 'inst-7', key: MODEL }, [MODEL]), true);
     assert.equal(isAskedModel({ id: `${MODEL}:3` }, [MODEL]), true);
     assert.equal(isAskedModel({ id: 'qwen3-vl-8b-instruct' }, [MODEL]), false);
+  });
+
+  it('out of memory mid-run: only the run’s model unloads; the hand-loaded one is named, kept', async () => {
+    const byHand = { id: 'my-chat-model', key: 'my-chat-model' };
+    const runModel = { id: MODEL, key: MODEL };
+    let loadedNow: LoadedLlmModel[] = [byHand];
+    const unloaded: string[] = [];
+    const hold = deps();
+    const end = startRunLlmHold('run-1', {
+      ...hold.deps,
+      loaded: async () => loadedNow,
+    });
+    loadedNow = [byHand, runModel]; // the run's check loaded its model
+    ask();
+    await settle();
+    const result = await freeRunLoadedLlm({
+      loaded: async () => loadedNow,
+      free: async (_url, only) => {
+        const picked = loadedNow.filter(only).map(model => model.id);
+        unloaded.push(...picked);
+        loadedNow = loadedNow.filter(model => !picked.includes(model.id));
+        return { freed: picked };
+      },
+    });
+    assert.deepEqual(unloaded, [MODEL]);
+    assert.deepEqual(result, { freed: [MODEL], alsoLoaded: ['my-chat-model'] });
+    assert.equal(llmHeldForRun(), true, 'the run keeps its hold');
+    end();
+  });
+
+  it('out of memory with what was loaded before unknown: nothing unloaded, the others named', async () => {
+    const hold = deps({ loadedBefore: null });
+    const end = startRunLlmHold('run-1', hold.deps);
+    ask();
+    await settle();
+    let freedCalls = 0;
+    const result = await freeRunLoadedLlm({
+      loaded: async () => [{ id: MODEL, key: MODEL }],
+      free: async () => {
+        freedCalls += 1;
+        return { freed: [] };
+      },
+    });
+    assert.equal(freedCalls, 0);
+    assert.deepEqual(result, { freed: [], alsoLoaded: [MODEL] });
+    end();
   });
 });

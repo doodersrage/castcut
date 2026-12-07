@@ -39,8 +39,7 @@ import { clipEndFrameUrl } from '@/lib/clip/continue-server';
 import { hearClip } from '@/lib/clip/hear-server';
 import { clipDrift } from '@/lib/clip/drift-server';
 import { llmFailureReason } from '@/lib/llm/fallback-tally';
-import { startRunLlmHold } from '@/lib/llm/run-hold-server';
-import { freeLocalLlmVram } from '@/lib/llm/vram-free-server';
+import { freeRunLoadedLlm, startRunLlmHold } from '@/lib/llm/run-hold-server';
 import { slotRerollsUsed } from '@/lib/play/slot-quality';
 import { runPartnerFaceFinishInComfy } from '@/lib/face/finish-server';
 import { faceSimilarityFromDistance } from '@/lib/face/match';
@@ -493,7 +492,7 @@ async function renderOnServer(
         writeSceneRun(scope, patch.run);
       },
       // ComfyUI ran out of memory on a take: the LLM unloaded before it is tried once more.
-      freeLlmForOom: () => freeLocalLlmVram(),
+      freeLlmForOom: () => freeRunLoadedLlm(),
       shouldStop: () => entry.stop ?? (leaseLost ? 'Another device took the run over.' : null),
     });
   } catch (error) {
