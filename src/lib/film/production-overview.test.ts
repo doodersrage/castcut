@@ -101,4 +101,26 @@ describe('Film Director overview (M5 W1)', () => {
     assert.equal(dismissed.continuity.open, 1);
     assert.deepEqual(dismissed.continuity.sceneIds, ['wrong']);
   });
+
+  it('marks a Scene with two versions waiting (a pending edit, Scene revisions)', () => {
+    const waiting = scene('waiting', {
+      pendingEdit: { slot: { id: 'evening', label: 'Evening', line: 'Hi.' }, baseRev: 0, at: 1, from: 'short' },
+    });
+    const overview = productionOverview({
+      castId: 'nora',
+      scenes: [scene('plain'), waiting],
+      scripts: [],
+      gallery: [],
+      decisions: new Map(),
+      cut: {},
+      now: NOW,
+    });
+    assert.deepEqual(
+      overview.scenes.items.map(item => [item.id, Boolean(item.twoVersions)]),
+      [
+        ['plain', false],
+        ['waiting', true],
+      ]
+    );
+  });
 });

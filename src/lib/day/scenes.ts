@@ -168,8 +168,41 @@ export type SavedScene = {
    * before revisions were kept). Older releases drop it; the next save here starts again from 0.
    */
   rev?: number;
+  /**
+   * A shot edit that clashed with the saved one (Scene revision design, step 2, 2026-12-07): it
+   * was changed on a page, or on its Short card, while the saved shot changed too since that page
+   * took it. Nothing was written back: it waits here for "Keep this page's", "Keep the saved
+   * one" or "Keep both" ({@link chooseSceneVersion}). Missing: none. Older releases drop it (the
+   * saved shot stays; the clashing edit is lost there, as it was lost before).
+   */
+  pendingEdit?: ScenePendingEdit;
   createdAt: number;
   updatedAt: number;
+};
+
+/** Where a clashing shot edit was made: a page's working copy, or a Short card. */
+export type ScenePendingFrom = 'shot' | 'script' | 'short' | 'phone';
+const SCENE_PENDING_FROM: readonly ScenePendingFrom[] = ['shot', 'script', 'short', 'phone'];
+
+/**
+ * A shot edit not written back ({@link SavedScene.pendingEdit}): the shot's content as that
+ * page or card had it (its slot, mood and outfit — what {@link sceneShotFingerprint} reads), the
+ * revision it was made from, when, and where.
+ */
+export type ScenePendingEdit = Pick<
+  SavedScene,
+  | 'slot'
+  | 'outfit'
+  | 'dayMood'
+  | 'intimatePlayful'
+  | 'intimateMix'
+  | 'allowCompanions'
+  | 'dayWeather'
+  | 'partnerCharacterId'
+> & {
+  baseRev: number;
+  at: number;
+  from: ScenePendingFrom;
 };
 
 /**
@@ -636,6 +669,295 @@ export function normalizeSceneWorkingBase(value: unknown): SceneWorkingBase | un
   return { sceneId, rev, shot };
 }
 
+/**
+ * A stored {@link SavedScene.pendingEdit} read back: its shot cleaned as a scene's is, a bad
+ * revision read as 0, a bad time as `now`, an unknown source as the Shot page's. Undefined when
+ * it holds no shot (an older or hand-edited copy: nothing to choose).
+ */
+export function normalizeScenePendingEdit(
+  value: unknown,
+  now = Date.now()
+): ScenePendingEdit | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const edit = value as Partial<ScenePendingEdit>;
+  if (!edit.slot || typeof edit.slot !== 'object') return undefined;
+  const baseRev =
+    typeof edit.baseRev === 'number' && Number.isSafeInteger(edit.baseRev) && edit.baseRev >= 0
+      ? edit.baseRev
+      : 0;
+  return {
+    slot: sceneSlotOf([edit.slot as DaySlot]),
+    ...moodFieldsOf(edit as Record<string, unknown>),
+    ...(edit.outfit && typeof edit.outfit === 'object'
+      ? { outfit: sceneOutfitOf(edit.outfit as Record<string, unknown>) }
+      : {}),
+    baseRev,
+    at: time(edit.at, now),
+    from: SCENE_PENDING_FROM.includes(edit.from as ScenePendingFrom)
+      ? (edit.from as ScenePendingFrom)
+      : 'shot',
+  };
+}
+
+/**
+ * What to do with the open scene's working copy as it is written back (Scene revision design,
+ * step 2 — the user's rule, 2026-12-07):
+ * - `none`: nothing of the shot to write (no working shot, or the copy is the saved shot);
+ * - `record`: the copy is ahead — the saved shot hasn't changed since the copy was put in (the
+ *   Step 5f rule): it is written back;
+ * - `stale`: the copy is behind — it is as it was put in, and the saved shot changed since: the
+ *   scene keeps its shot, and the shot goes back on the card;
+ * - `conflict`: both changed — nothing is written back; the copy waits on the scene as its
+ *   {@link SavedScene.pendingEdit} until you choose. Never picked silently.
+ * Shots are compared by {@link sceneShotFingerprint} (never takes or checks: a take landing is not
+ * an edit) against the working copy's base record. With no base for this scene — settings saved
+ * before it was kept, a base for another scene, or one from a later revision than the scene has
+ * (an older release saved over it) — the revision can't say, and it goes as before (PR #107): a
+ * copy that differs from the scene the first time the page sees it open (`firstSeen`) is stale;
+ * otherwise it is recorded. Never a conflict then. Pure.
+ */
+export type WorkingDecision = 'none' | 'record' | 'stale' | 'conflict';
+
+export function reconcileWorking(
+  scene: SavedScene,
+  cache: Partial<SceneToolCache>,
+  options: { firstSeen?: boolean } = {}
+): WorkingDecision {
+  if (!hasWorkingSlot(cache.slots)) return 'none';
+  // A scene saved before outfits were kept wears what the page has (sceneWorkingPatch leaves it):
+  // the page's outfit is no edit of it.
+  const copy = sceneShotFingerprint(scene.outfit ? cache : withoutOutfit(cache));
+  const saved = sceneShotFingerprint(scene);
+  const base = normalizeSceneWorkingBase(cache.workingBase);
+  if (!base || base.sceneId !== scene.id || base.rev > sceneRevOf(scene)) {
+    if (options.firstSeen && workingSlotDiffers(scene, cache.slots)) return 'stale';
+    return copy === saved ? 'none' : 'record';
+  }
+  if (copy === saved) return 'none';
+  // The saved shot as it was put in (a take landing raises the revision, not the shot).
+  if (saved === base.shot) return 'record';
+  if (copy === base.shot) return 'stale';
+  return 'conflict';
+}
+
+/** The working fields without the outfit and plate. */
+function withoutOutfit(working: Partial<SceneToolCache>): Partial<SceneToolCache> {
+  const rest: Record<string, unknown> = { ...working };
+  for (const field of SCENE_OUTFIT_FIELDS) delete rest[field];
+  return rest as Partial<SceneToolCache>;
+}
+
+/** The working fields holding `scene`'s shot (slot, mood, outfit) and its base record. */
+export function sceneShotWorking(scene: SavedScene): Partial<SceneToolCache> {
+  const patch: Partial<SceneToolCache> = {
+    slots: [scene.slot],
+    workingBase: sceneWorkingBaseOf(scene),
+  };
+  for (const field of SCENE_MOOD_FIELDS) {
+    (patch as Record<string, unknown>)[field] = scene[field];
+  }
+  if (scene.outfit) {
+    for (const field of SCENE_OUTFIT_FIELDS) {
+      (patch as Record<string, unknown>)[field] = scene.outfit[field];
+    }
+  }
+  return patch;
+}
+
+/** The working copy's shot as a pending edit. */
+function pendingEditOf(
+  working: Partial<SceneToolCache>,
+  meta: Pick<ScenePendingEdit, 'baseRev' | 'at' | 'from'>
+): ScenePendingEdit {
+  return {
+    slot: sceneSlotOf(working.slots),
+    ...moodFieldsOf(working as Record<string, unknown>),
+    outfit: sceneOutfitOf(working as Record<string, unknown>),
+    ...meta,
+  };
+}
+
+/** A pending edit as working fields (to record it as the scene's shot). */
+function pendingAsWorking(edit: ScenePendingEdit): Partial<SceneToolCache> {
+  const working: Partial<SceneToolCache> = { slots: [edit.slot] };
+  for (const field of SCENE_MOOD_FIELDS) {
+    (working as Record<string, unknown>)[field] = edit[field];
+  }
+  for (const field of SCENE_OUTFIT_FIELDS) {
+    (working as Record<string, unknown>)[field] = edit.outfit?.[field];
+  }
+  return working;
+}
+
+/** A page's copy and a Short card's are two places: one never replaces the other's edit. */
+const pendingPlace = (from: ScenePendingFrom) => (from === 'short' ? 'short' : 'page');
+
+/**
+ * `edit` as the scene's pending edit: the same place's newer edit replaces its older one (a
+ * card, or the one working copy, edited on); an edit from the other place, while one waits,
+ * isn't written over it — it is kept as a Scene of its own beside it (`extra`, "Keep both"),
+ * when `keepBoth`; else not stored (the caller still holds it). The scene unchanged when it holds
+ * the same shot already.
+ */
+export function withPendingEdit(
+  scene: SavedScene,
+  edit: ScenePendingEdit,
+  options: { now?: number; keepBoth?: boolean } = {}
+): { scene: SavedScene; extra?: SavedScene } {
+  const now = options.now ?? Date.now();
+  const waiting = scene.pendingEdit;
+  if (waiting && pendingPlace(waiting.from) !== pendingPlace(edit.from)) {
+    return options.keepBoth ? { scene, extra: sceneOfPendingEdit(scene, edit, now) } : { scene };
+  }
+  if (waiting && sceneShotFingerprint(waiting) === sceneShotFingerprint(edit)) return { scene };
+  return {
+    scene: sceneRevised(scene, {
+      ...scene,
+      pendingEdit: edit,
+      updatedAt: Math.max(now, scene.updatedAt + 1),
+    }),
+  };
+}
+
+/** "Keep both": a new scene beside `scene` with the pending shot — no takes, no links. */
+function sceneOfPendingEdit(scene: SavedScene, edit: ScenePendingEdit, now: number): SavedScene {
+  const {
+    pendingEdit: _pending,
+    takes: _takes,
+    keptTakeId: _kept,
+    fromScript: _script,
+    fromDaySlot: _day,
+    shortSynced: _synced,
+    continuesFrom: _continues,
+    continuousTake: _continuous,
+    checkingTakeIds: _checking,
+    renderingTakeIds: _rendering,
+    removedTakeIds: _removed,
+    rev: _rev,
+    ...rest
+  } = scene;
+  const base: SavedScene = {
+    ...rest,
+    id: newSceneId(now),
+    name: `${scene.name.slice(0, 44)} (other version)`,
+    takes: [],
+    createdAt: now,
+    updatedAt: now,
+  };
+  return recordSceneFromWorking(base, pendingAsWorking(edit), now);
+}
+
+/** The write-back of the open scene's working copy ({@link workingWriteBack}). */
+export type WorkingWriteBack = {
+  decision: WorkingDecision;
+  /** The open scene to save (the same object when nothing changed). */
+  scene: SavedScene;
+  /** A Scene to add beside it: a clashing copy kept whole while another place's edit waits. */
+  extra?: SavedScene;
+  /** Working fields to write — the saved shot back on the card, the base record — or null. */
+  working: Partial<SceneToolCache> | null;
+};
+
+/**
+ * The open scene's working copy written back by {@link reconcileWorking}'s decision. Takes that
+ * landed on the card are filed on the scene whatever it is (they are not edits). `record`: the
+ * shot recorded, its base record moved on. `none`: the base record brought up to date. `stale`:
+ * the saved shot back on the card (with no base record, only the slot, as PR #107 did). `conflict`:
+ * the shot not written; the copy kept as the scene's pending edit (from `from`), the card left as
+ * it is — it is still yours to keep editing; with `leaving` (the card is about to hold another
+ * scene) a copy that can't wait there is kept as a Scene beside it. Pure.
+ */
+export function workingWriteBack(
+  scene: SavedScene,
+  cache: Partial<SceneToolCache>,
+  now = Date.now(),
+  options: { firstSeen?: boolean; from?: ScenePendingFrom; leaving?: boolean } = {}
+): WorkingWriteBack {
+  const decision = reconcileWorking(scene, cache, options);
+  const known = normalizeSceneWorkingBase(cache.workingBase);
+  const baseNow = (saved: SavedScene) => {
+    const next = sceneWorkingBaseOf(saved);
+    return JSON.stringify(next) === JSON.stringify(known) ? null : { workingBase: next };
+  };
+  if (decision === 'record') {
+    const recorded = recordSceneFromWorking(scene, cache, now);
+    return { decision, scene: recorded, working: baseNow(recorded) };
+  }
+  // Nothing of the shot to write — but a scene with no outfit kept takes the page's, as before.
+  const filed = recordSceneFromWorking(scene, cache, now, {
+    shot: decision === 'none' && !scene.outfit && hasWorkingSlot(cache.slots),
+  });
+  if (decision === 'none') {
+    // No working shot at all: no base record for a card with nothing on it.
+    return { decision, scene: filed, working: hasWorkingSlot(cache.slots) ? baseNow(filed) : null };
+  }
+  if (decision === 'stale') {
+    const unknown = !known || known.sceneId !== scene.id || known.rev > sceneRevOf(scene);
+    return {
+      decision,
+      scene: filed,
+      working: unknown
+        ? { slots: [filed.slot], workingBase: sceneWorkingBaseOf(filed) }
+        : sceneShotWorking(filed),
+    };
+  }
+  const edit = pendingEditOf(cache, {
+    baseRev: known?.rev ?? 0,
+    at: now,
+    from: options.from ?? 'shot',
+  });
+  const pending = withPendingEdit(filed, edit, { now, keepBoth: options.leaving });
+  return {
+    decision,
+    scene: pending.scene,
+    ...(pending.extra ? { extra: pending.extra } : {}),
+    working: null,
+  };
+}
+
+/**
+ * The scene's two versions resolved (the chooser, Scene revision design step 3):
+ * - `page` ("Keep this page's"): the pending edit recorded as the scene's shot (one revision on);
+ * - `saved` ("Keep the saved one"): the pending edit dropped;
+ * - `both` ("Keep both"): the saved one kept, the pending edit saved as a new scene beside it.
+ * The pending edit is gone after each. When the scene is open, its shot as now saved goes on the
+ * card (with its base record). Null when the scene has no pending edit. Pure.
+ */
+export type SceneVersionChoice = 'page' | 'saved' | 'both';
+
+export function chooseSceneVersion(
+  cache: Pick<SceneToolCache, 'scenes' | 'activeSceneId'>,
+  sceneId: string,
+  choice: SceneVersionChoice,
+  now = Date.now()
+): { patch: Partial<SceneToolCache> & { scenes: SavedScene[] }; chosen: SavedScene } | null {
+  const scenes = cache.scenes ?? [];
+  const index = scenes.findIndex(entry => entry.id === sceneId);
+  const scene = scenes[index];
+  const edit = scene?.pendingEdit;
+  if (!scene || !edit) return null;
+  const { pendingEdit: _pending, ...rest } = scene;
+  const updatedAt = Math.max(now, scene.updatedAt + 1);
+  let chosen: SavedScene;
+  if (choice === 'page') {
+    // A card's edit (a Short's) is the script's now too: the card as it took it goes with it.
+    const { shortSynced: _synced, ...unsynced } = rest;
+    const base = edit.from === 'short' ? unsynced : rest;
+    chosen = sceneRevised(scene, {
+      ...recordSceneFromWorking({ ...base, updatedAt }, pendingAsWorking(edit), updatedAt),
+    });
+  } else {
+    chosen = sceneRevised(scene, { ...rest, updatedAt });
+  }
+  const list = [...scenes];
+  list[index] = chosen;
+  if (choice === 'both') list.splice(index + 1, 0, sceneOfPendingEdit(scene, edit, now));
+  return {
+    patch: { scenes: list, ...(cache.activeSceneId === scene.id ? sceneShotWorking(chosen) : {}) },
+    chosen,
+  };
+}
+
 export function normalizeSavedScene(raw: unknown, now = Date.now()): SavedScene | null {
   if (!raw || typeof raw !== 'object') return null;
   const scene = raw as Partial<SavedScene>;
@@ -673,9 +995,15 @@ export function normalizeSavedScene(raw: unknown, now = Date.now()): SavedScene 
     ...renderingIdsField(scene.renderingTakeIds),
     ...removedTakesField(scene.removedTakeIds),
     ...revField(scene.rev),
+    ...pendingEditField(scene.pendingEdit, now),
     createdAt,
     updatedAt: time(scene.updatedAt, createdAt),
   };
+}
+
+function pendingEditField(value: unknown, now: number): Pick<SavedScene, 'pendingEdit'> {
+  const pendingEdit = normalizeScenePendingEdit(value, now);
+  return pendingEdit ? { pendingEdit } : {};
 }
 
 function continuationField(value: unknown): Pick<SavedScene, 'continuesFrom'> {
@@ -993,24 +1321,8 @@ export function workingSlotDiffers(
   return !sameJson(sceneSlotOf(slots), sceneSlotOf([scene.slot]));
 }
 
-/**
- * The open scene with what the Day engine holds now: its slot as edited, its mood, and any take
- * that landed (a take already listed keeps its place and picks up its finish or clip). The same
- * object when nothing changed, so a caller can skip the write. No working slot at all
- * ({@link hasWorkingSlot}): the scene keeps its shot.
- */
-export function recordSceneFromWorking(
-  scene: SavedScene,
-  working: Partial<SceneToolCache>,
-  now = Date.now()
-): SavedScene {
-  const slot = hasWorkingSlot(working.slots) ? sceneSlotOf(working.slots) : scene.slot;
-  const mood = moodFieldsOf(working as Record<string, unknown>);
-  const stills = normalizeDaySlotStills(working.stills);
-  const landed = takesOfStill(
-    stills.find(still => still.slotId === slot.id),
-    now
-  );
+/** The scene's takes with those that landed on the card filed (the same list when none did). */
+function withLandedTakes(scene: SavedScene, landed: SceneTake[]): SceneTake[] {
   let takes = scene.takes;
   const removed = new Set(scene.removedTakeIds ?? []);
   for (const take of landed) {
@@ -1035,7 +1347,38 @@ export function recordSceneFromWorking(
       }
     }
   }
-  takes = takes === scene.takes ? takes : boundedTakes(takes, scene.keptTakeId);
+  return takes === scene.takes ? takes : boundedTakes(takes, scene.keptTakeId);
+}
+
+/**
+ * The open scene with what the Day engine holds now: its slot as edited, its mood, and any take
+ * that landed (a take already listed keeps its place and picks up its finish or clip). The same
+ * object when nothing changed, so a caller can skip the write. No working slot at all
+ * ({@link hasWorkingSlot}): the scene keeps its shot.
+ */
+export function recordSceneFromWorking(
+  scene: SavedScene,
+  working: Partial<SceneToolCache>,
+  now = Date.now(),
+  /**
+   * `shot: false`: only the takes that landed on the card are filed — the scene keeps its shot
+   * (a stale or clashing copy, reconcileWorking). The card's takes are read on the card's slot.
+   */
+  options: { shot?: boolean } = {}
+): SavedScene {
+  const cardSlot = hasWorkingSlot(working.slots) ? sceneSlotOf(working.slots) : scene.slot;
+  const stills = normalizeDaySlotStills(working.stills);
+  const landed = takesOfStill(
+    stills.find(still => still.slotId === cardSlot.id),
+    now
+  );
+  if (options.shot === false) {
+    const takes = withLandedTakes(scene, landed);
+    return takes === scene.takes ? scene : sceneRevised(scene, { ...scene, takes, updatedAt: now });
+  }
+  const slot = cardSlot;
+  const mood = moodFieldsOf(working as Record<string, unknown>);
+  const takes = withLandedTakes(scene, landed);
   const moodNow: SceneMoodFields = {};
   for (const field of SCENE_MOOD_FIELDS) {
     if (scene[field] !== undefined) (moodNow as Record<string, unknown>)[field] = scene[field];
@@ -1210,16 +1553,69 @@ export function removeScene(
   return (scenes ?? []).filter(scene => scene.id !== id);
 }
 
-/** The open scene, saved with the working fields (same list when nothing changed). */
-export function scenesWithWorking(cache: SceneToolCache, now = Date.now()): SavedScene[] | null {
+/**
+ * The open scene written back from the working fields (Scene revision design, step 2: by
+ * {@link reconcileWorking}'s decision — a copy behind or clashing with the saved shot isn't
+ * written over it), and takes still at the adult check or rendering filed with it. `scenes`:
+ * the scene list to save, null when nothing changed. `working`: the working fields to save with
+ * it when the scene stays open (its shot back on a stale card, its base record), or null.
+ * `leaving`: the card is about to hold another scene (open, add, the Cast changed).
+ */
+export function settleWorking(
+  cache: SceneToolCache,
+  now = Date.now(),
+  options: { from?: ScenePendingFrom; leaving?: boolean } = {}
+): {
+  scenes: SavedScene[] | null;
+  working: Partial<SceneToolCache> | null;
+  decision?: WorkingDecision;
+} {
+  const scenes = cache.scenes ?? [];
+  const active = scenes.find(scene => scene.id === cache.activeSceneId);
+  if (!active) return { scenes: null, working: null };
+  const back = workingWriteBack(active, cache, now, options);
+  const recorded = withCardJobs(back.scene, cache);
+  if (recorded === active && !back.extra) {
+    return { scenes: null, working: back.working, decision: back.decision };
+  }
+  const saved = upsertScene(scenes, recorded);
+  if (back.extra) saved.splice(saved.indexOf(recorded) + 1, 0, back.extra);
+  return { scenes: saved, working: back.working, decision: back.decision };
+}
+
+/** The open scene, saved with the working fields (same list when nothing changed): settleWorking's scenes. */
+export function scenesWithWorking(
+  cache: SceneToolCache,
+  now = Date.now(),
+  options: { from?: ScenePendingFrom; leaving?: boolean; firstSeen?: boolean } = {}
+): SavedScene[] | null {
+  return settleWorking(cache, now, options).scenes;
+}
+
+/**
+ * The open scene saved with the working fields as before Scene revisions (the copy always
+ * recorded). Only the server's run loop (run-loop-server.ts) still writes back this way: its
+ * working copy is the run's own, put in from the Scene it renders. Scene revision design step 4
+ * decides that write-back (and applyServerPatch / RunPatch.scene) too.
+ */
+export function scenesWithWorkingUnreconciled(
+  cache: SceneToolCache,
+  now = Date.now()
+): SavedScene[] | null {
   const scenes = cache.scenes ?? [];
   const active = scenes.find(scene => scene.id === cache.activeSceneId);
   if (!active) return null;
-  let recorded = recordSceneFromWorking(active, cache, now);
+  const recorded = withCardJobs(recordSceneFromWorking(active, cache, now), cache);
+  return recorded === active ? null : upsertScene(scenes, recorded);
+}
+
+/** Takes still at the adult check, or still rendering, on the card: they go with its scene. */
+function withCardJobs(scene: SavedScene, cache: Partial<SceneToolCache>): SavedScene {
+  let recorded = scene;
+  const cardSlotId = hasWorkingSlot(cache.slots) ? sceneSlotOf(cache.slots).id : scene.slot.id;
+  const card = normalizeDaySlotStills(cache.stills).find(still => still.slotId === cardSlotId);
   // A take still at the adult check goes with its scene (resolveSceneChecks adds it on a pass).
-  const checking = checkingTakeIdsOf(
-    normalizeDaySlotStills(cache.stills).find(still => still.slotId === recorded.slot.id)
-  );
+  const checking = checkingTakeIdsOf(card);
   if (checking.length) {
     recorded = {
       ...recorded,
@@ -1227,16 +1623,16 @@ export function scenesWithWorking(cache: SceneToolCache, now = Date.now()): Save
     };
   }
   // A take still rendering goes with its scene too, and lands there (M5 run hand-off).
-  const rendering = renderingTakeIdsOf(
-    normalizeDaySlotStills(cache.stills).find(still => still.slotId === recorded.slot.id)
-  ).filter(id => !recorded.takes.some(take => take.id === id));
+  const rendering = renderingTakeIdsOf(card).filter(
+    id => !recorded.takes.some(take => take.id === id)
+  );
   if (rendering.length) {
     recorded = {
       ...recorded,
       ...renderingIdsField([...(recorded.renderingTakeIds ?? []), ...rendering]),
     };
   }
-  return recorded === active ? null : upsertScene(scenes, recorded);
+  return recorded;
 }
 
 /** The card's takes still rendering (queued or running, not at the adult check). */
@@ -1404,7 +1800,14 @@ export function swapSceneForCast(
   nextCast: string,
   now = Date.now()
 ): Partial<SceneToolCache> {
-  const saved = scenesWithWorking(cache, now) ?? cache.scenes ?? [];
+  // The open scene already this Cast's (a page loading, the Cast set again): its working copy is
+  // seen for the first time — a differing one with no base record is stale (PR #107), not
+  // recorded over it.
+  const open = cache.scenes?.find(scene => scene.id === cache.activeSceneId);
+  const saved =
+    scenesWithWorking(cache, now, { leaving: true, firstSeen: open?.castId === nextCast }) ??
+    cache.scenes ??
+    [];
   const mine = scenesForCast(saved, nextCast);
   // The scene they had open last, else their newest.
   const last = cache.openByCast?.[nextCast];
@@ -1443,7 +1846,7 @@ export function openScenePatch(
   sceneId: string,
   now = Date.now()
 ): Partial<SceneToolCache> | null {
-  const saved = scenesWithWorking(cache, now) ?? cache.scenes ?? [];
+  const saved = scenesWithWorking(cache, now, { leaving: true }) ?? cache.scenes ?? [];
   const scene = saved.find(entry => entry.id === sceneId);
   if (!scene) return null;
   const scenes = withOpenedScene(saved, scene);
@@ -1460,7 +1863,7 @@ export function addScenePatch(
   scene: SavedScene,
   now = Date.now()
 ): Partial<SceneToolCache> {
-  const saved = scenesWithWorking(cache, now) ?? cache.scenes ?? [];
+  const saved = scenesWithWorking(cache, now, { leaving: true }) ?? cache.scenes ?? [];
   const scenes = normalizeSavedScenes(upsertScene(saved, scene), now);
   return {
     scenes,

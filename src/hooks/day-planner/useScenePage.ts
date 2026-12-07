@@ -21,7 +21,8 @@ import {
   nextSceneName,
   normalizeSavedScenes,
   openScenePatch,
-  recordSceneFromWorking,
+  chooseSceneVersion,
+  hasWorkingSlot,
   recordSceneJobs,
   removeSceneTake,
   resolveSceneChecks,
@@ -34,19 +35,26 @@ import {
   scenesForCast,
   setSceneTakeReview,
   setSceneTakeNotes,
-  scenesWithWorking,
-  workingSlotDiffers,
+  settleWorking,
+  workingWriteBack,
   sceneWorkingBaseOf,
   sceneWorkingPatch,
   swapSceneForCast,
   takeAsStill,
   upsertScene,
   type SavedScene,
+  type ScenePendingFrom,
+  type SceneVersionChoice,
   type SceneTake,
   type SceneTakeReview,
   type SceneToolCache,
 } from '@/lib/day/scenes';
-import { dayPagePath, loadDayForScenes, sendSceneToDaySlot } from '@/lib/day/scene-links';
+import {
+  dayPagePath,
+  loadDayForScenes,
+  sendSceneToDaySlot,
+  writeCardEditIntoShort,
+} from '@/lib/day/scene-links';
 import { normalizeSceneRun, runFromScript, type SceneRun } from '@/lib/day/scene-run';
 import type { SavedScript } from '@/lib/day/scene-scripts';
 import { applySceneScriptsPatch, loadSceneScriptStore } from '@/lib/day/scene-script-store-client';
@@ -70,7 +78,12 @@ type DayEngineView = ReturnType<typeof useDayPlannerToolOrchestration>;
  * takes that land), and the page's actions — new / open / rename / delete a scene, keep a take,
  * put the kept take on the card for Make it move, send the scene to a Day slot.
  */
-export function useScenePage(vm: DayEngineView) {
+export function useScenePage(
+  vm: DayEngineView,
+  /** Which page this is: a shot edit that clashes is kept as made here (Scene revisions). */
+  options: { from?: Exclude<ScenePendingFrom, 'short'> } = {}
+) {
+  const pageFrom: ScenePendingFrom = options.from ?? 'shot';
   const { mounted, toolSettings, updateToolSettings, stillsRef, character, stills, slots } = vm;
   const cache = toolSettings as SceneToolCache;
   const castId = character?.id ?? '';
@@ -110,31 +123,52 @@ export function useScenePage(vm: DayEngineView) {
     if (mismatch) write(swapSceneForCast({ ...cache, scenes }, castId));
   }, [cache, castId, castScenes.length, mounted, scenes, write]);
 
-  // Keep the open scene in step with the engine: the shot as edited, the mood, takes that land.
-  // As the page loads (or another scene opens), the scene is the record: a working copy that
-  // differs from its shot was left behind (the scene was changed elsewhere since — a line
-  // written on Short) or never put in, and the scene's shot goes back on the card. Recorded from
-  // it instead, loading the page took the line away (2026-12-07). Edits on the page are recorded.
+  // Keep the open scene in step with the engine: the shot as edited, the mood, takes that land —
+  // by the revision rule (Scene revision design, step 2; scenes.ts reconcileWorking): a copy
+  // ahead of the saved shot is recorded; one behind it (the scene was changed elsewhere since —
+  // a line written on Short) takes the scene's shot back; when both changed, nothing is written
+  // over the scene — the copy waits on it as its pending edit, for the chooser. With no base
+  // record (settings saved before it was kept) it goes as PR #107 did: the first time a scene is
+  // seen open, a copy that differs is stale (recorded from it, loading the page took the line
+  // away, 2026-12-07), and with no working copy at all the scene's shot goes on the card.
   const checkedRef = useRef<string | null>(null);
   useEffect(() => {
     if (!mounted || !active) return;
-    if (checkedRef.current !== active.id) {
-      checkedRef.current = active.id;
-      if (workingSlotDiffers(active, cache.slots)) {
-        write({ slots: [active.slot], workingBase: sceneWorkingBaseOf(active) });
-        return;
-      }
+    const firstSeen = checkedRef.current !== active.id;
+    checkedRef.current = active.id;
+    if (firstSeen && !hasWorkingSlot(cache.slots)) {
+      write({ slots: [active.slot], workingBase: sceneWorkingBaseOf(active) });
+      return;
     }
-    const next = recordSceneFromWorking(active, cache);
+    const back = workingWriteBack(active, cache, Date.now(), { firstSeen, from: pageFrom });
     // The jobs it queues, by id: the Queue page labels them "Scene" (their prompt says Day).
     const jobLog = recordSceneJobs(cache.jobLog, still, active.name, active.id);
-    if (next !== active || jobLog !== cache.jobLog) {
-      write({
-        ...(next !== active ? { scenes: upsertScene(scenes, next) } : {}),
-        ...(jobLog !== cache.jobLog ? { jobLog } : {}),
-      });
+    const patch: Partial<SceneToolCache> = { ...(back.working ?? {}) };
+    if (back.scene !== active || back.extra) {
+      const saved = upsertScene(scenes, back.scene);
+      if (back.extra) saved.push(back.extra);
+      patch.scenes = saved;
     }
-  }, [active, cache, mounted, scenes, still, write]);
+    if (jobLog !== cache.jobLog) patch.jobLog = jobLog;
+    if (Object.keys(patch).length) write(patch);
+  }, [active, cache, mounted, pageFrom, scenes, still, write]);
+
+  // Shots with two versions waiting (a clashing edit, SavedScene.pendingEdit): this Cast's.
+  const twoVersions = useMemo(() => castScenes.filter(scene => scene.pendingEdit), [castScenes]);
+  /**
+   * The chooser (Scene revision design, step 3): keep this page's version, the saved one, or both
+   * (the page's as a new shot beside it). A Short card's version kept goes into its script too.
+   */
+  const chooseVersion = useCallback(
+    (sceneId: string, choice: SceneVersionChoice) => {
+      const result = chooseSceneVersion({ ...cache, scenes }, sceneId, choice);
+      if (!result) return;
+      const fromShort = scenes.find(scene => scene.id === sceneId)?.pendingEdit?.from === 'short';
+      write(result.patch);
+      if (choice === 'page' && fromShort) writeCardEditIntoShort(result.chosen);
+    },
+    [cache, scenes, write]
+  );
 
   // Takes left at the adult check, or still rendering (Queue all), on other scenes: settled from
   // the gallery as they land.
@@ -298,7 +332,8 @@ export function useScenePage(vm: DayEngineView) {
     ): { created: number; run: SceneRun } | null => {
       if (!castId || script.castId !== castId) return null;
       const now = Date.now();
-      const saved = scenesWithWorking(cache, now) ?? cache.scenes ?? [];
+      const settled = settleWorking(cache, now, { from: pageFrom });
+      const saved = settled.scenes ?? cache.scenes ?? [];
       const created = made.map(({ shot, draft }, index) =>
         createScene({
           castId,
@@ -340,7 +375,7 @@ export function useScenePage(vm: DayEngineView) {
         now,
         ...(onlySceneId ? { onlySceneId } : {}),
       });
-      write({ scenes: allScenes, run });
+      write({ ...(settled.working ?? {}), scenes: allScenes, run });
       // Its shots now name their Scenes (scripts keep their own store: scene-script-store.ts).
       applySceneScriptsPatch({
         scripts: loadSceneScriptStore().scripts.map(entry =>
@@ -349,7 +384,7 @@ export function useScenePage(vm: DayEngineView) {
       });
       return { created: created.length, run };
     },
-    [cache, castId, write]
+    [cache, castId, pageFrom, write]
   );
   /**
    * What the server did on a run it renders (FINISHING_PLAN Phase 3; day/run-loop-server.ts): its
@@ -706,6 +741,8 @@ export function useScenePage(vm: DayEngineView) {
     daySlots,
     refreshDaySlots,
     sendToDay,
+    twoVersions,
+    chooseVersion,
   };
 }
 

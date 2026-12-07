@@ -23,7 +23,10 @@ import type { KeyedShot } from '@/lib/film/cut-plan';
 import CutProblemsDialog from '@/components/CutProblemsDialog';
 import Link from 'next/link';
 import { useShortDialogue } from '@/components/day-planner/useShortDialogue';
-import ShortMomentScene, { useShortMoments } from '@/components/day-planner/ShortMomentScene';
+import ShortMomentScene, {
+  ShortTwoVersionsBadge,
+  useShortMoments,
+} from '@/components/day-planner/ShortMomentScene';
 import { DayShortPanel, useDayShort } from '@/components/day-planner/DayShort';
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useId, useMemo, useState, useSyncExternalStore } from 'react';
@@ -1008,12 +1011,15 @@ export default function MobileDayToolSections(vm: ViewModel) {
         ) : null}
         <DaySlotBoard
           slotFooter={slotId => (
-            <ShortMomentScene
-              moment={shortMoments.bySlot[slotId]}
-              castId={short.castId}
-              leadSpeakers={shortMoments.leadSpeakers}
-              flagged={shortMoments.flagged}
-            />
+            <>
+              <ShortTwoVersionsBadge moment={shortMoments.bySlot[slotId]} castId={short.castId} />
+              <ShortMomentScene
+                moment={shortMoments.bySlot[slotId]}
+                castId={short.castId}
+                leadSpeakers={shortMoments.leadSpeakers}
+                flagged={shortMoments.flagged}
+              />
+            </>
           )}
           castName={character?.name}
           castId={character?.id}

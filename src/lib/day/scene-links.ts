@@ -18,7 +18,7 @@ import {
   normalizeSavedScenes,
   sceneFromDaySlot,
   sceneSlotOf,
-  scenesWithWorking,
+  settleWorking,
   sceneWorkingBaseOf,
   sendSceneToDayPatch,
   upsertScene,
@@ -29,6 +29,7 @@ import {
   dayShortFingerprint,
   shortKeptTakeCachePatch,
   shortScenesUnedited,
+  shortScriptWithCard,
 } from './day-as-short';
 import { shortShotScenes } from './short-render';
 import { loadCharacters } from '../character/os';
@@ -127,6 +128,22 @@ export function sendSceneToDaySlot(input: {
   return null;
 }
 
+/**
+ * "Keep this page's" on a Short card's pending edit, kept as the Scene's shot: the card's heading,
+ * beat and line into its short's script too (shortScriptWithCard), so the script, the Scene and
+ * the card say one thing. Whether the script changed.
+ */
+export function writeCardEditIntoShort(scene: SavedScene): boolean {
+  const scriptId = scene.fromScript?.scriptId;
+  if (!scriptId) return false;
+  const scripts = scriptsCacheOf(loadSceneScriptStore());
+  const script = scripts.scripts?.find(entry => entry.id === scriptId);
+  const next = script ? shortScriptWithCard(script, scene) : null;
+  if (!next) return false;
+  applySceneScriptsPatch(addScriptPatch(scripts, next));
+  return true;
+}
+
 /** The Day the scene would be sent to, read fresh (its slots for the picker). */
 export function loadDayForScenes(): DayToolCache {
   return loadDayBoard();
@@ -178,9 +195,10 @@ export function keepCardTakeOnShort(input: {
  * changed. Made once, then kept up to date: a Day changed since is synced into the same script
  * (each moment's Scene keeps its takes). Each moment's card owns its heading, beat and lead line:
  * only what the card changed since its Scene last took it is written, the rest of the script
- * kept as written on Script — and when both changed the same one, the card's (the later edit)
- * goes in (2026-12-03; before, nothing was written until "Use it as it is" or "Copy again" was
- * chosen). `fresh`: a new copy whatever the link says. A short's script never counts in the 12
+ * kept as written on Script. When both changed the same one, neither wins silently (Scene
+ * revision design, step 2, 2026-12-07): that field stays as the Scene had it and the card's
+ * version waits on the Scene as its pending edit, chosen on Shot (2026-12-03 to 12-07 the card's
+ * went in; before that, nothing was written until "Use it as it is" or "Copy again"). `fresh`: a new copy whatever the link says. A short's script never counts in the 12
  * a Cast keeps, and this never replaces a run on Scene.
  */
 export function saveDayAsShort(input: {
@@ -192,6 +210,11 @@ export function saveDayAsShort(input: {
   /** The Day's short so far (Short's settings). */
   link?: DayShortLink;
   fresh?: boolean;
+  /**
+   * The board as it last matched its short (the Short page's): a card whose Scene changed
+   * since, elsewhere, while the card changed too is a clash (dayAsShort `cardBase`).
+   */
+  inStep?: DayToolCache | null;
 }): { scriptId: string; runId?: string; link: DayShortLink } | { error: string } {
   const castId = input.castId.trim();
   // One run at a time on Scene: one going (or paused, or listed) is never replaced.
@@ -213,7 +236,10 @@ export function saveDayAsShort(input: {
       : undefined;
   const fingerprint = dayShortFingerprint(input.day);
   const cache = loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE);
-  const saved = scenesWithWorking(cache) ?? cache.scenes ?? [];
+  // The open Scene's working copy written back by the revision rule (scenes.ts reconcileWorking):
+  // a stale copy goes back to the Scene's shot, a clashing one waits on it as its pending edit.
+  const settled = settleWorking(cache);
+  const saved = settled.scenes ?? cache.scenes ?? [];
   let scenes = normalizeSavedScenes(saved);
   let scriptId: string;
   const boardChanged = fingerprint !== input.link?.fingerprint;
@@ -226,14 +252,18 @@ export function saveDayAsShort(input: {
     if (back) scenes = back.reduce<SavedScene[]>((all, scene) => upsertScene(all, scene), scenes);
   } else {
     // A short's script is used by its Scenes: it never counts in the 12 a Cast keeps (nor goes).
+    const { inStep, ...rest } = input;
     const short = dayAsShort({
-      ...input,
+      ...rest,
       ...(linked
         ? {
             existing: {
               script: linked,
               scenes: scenes.filter(scene => scene.fromScript?.scriptId === linked.id),
             },
+            cardBase: inStep ?? null,
+            // Changed on Script since the board last went in (Short's "edited since").
+            scriptEditedSince: linked.updatedAt > (input.link?.syncedAt ?? 0),
           }
         : {}),
     });
@@ -302,7 +332,13 @@ export function saveDayAsShort(input: {
     open && JSON.stringify(sceneSlotOf(cache.slots)) !== JSON.stringify(open.slot)
       ? { slots: [open.slot], workingBase: sceneWorkingBaseOf(open) }
       : {};
-  saveToolSettings('scene', { ...cache, scenes, ...working, ...(run ? { run } : {}) });
+  saveToolSettings('scene', {
+    ...cache,
+    scenes,
+    ...(settled.working ?? {}),
+    ...working,
+    ...(run ? { run } : {}),
+  });
   return {
     scriptId,
     ...(run ? { runId: run.id } : {}),

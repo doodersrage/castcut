@@ -10,7 +10,7 @@ import { useDayPlannerToolOrchestration } from '@/hooks/useDayPlannerToolOrchest
 /** Phone Scene (/m/scene): Day's engine on one shot, laid out for a phone. */
 export default function MobileSceneTool() {
   const vm = useDayPlannerToolOrchestration('scene');
-  const page = useScenePage(vm);
+  const page = useScenePage(vm, { from: 'phone' });
   // The run (M10 T5): prepared from a script, started and paused here as on the desk.
   const runner = useSceneRun(vm, page);
   // 44 px tap targets for every control on the page and in its sheets (globals.css): Day's

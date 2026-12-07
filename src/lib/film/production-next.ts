@@ -8,6 +8,7 @@ import type { ProductionOverview } from './production-overview';
 
 export type ProductionActionKind =
   | 'cast-reference'
+  | 'choose-version'
   | 'retry-jobs'
   | 'run-paused'
   | 'replace-wrong'
@@ -31,6 +32,7 @@ export type ProductionAction = {
 
 const RANK: Record<ProductionActionKind, number> = {
   'cast-reference': 0,
+  'choose-version': 0.5,
   'retry-jobs': 1,
   'run-paused': 1.5,
   'replace-wrong': 2,
@@ -65,6 +67,20 @@ export function nextProductionActions(
       href: `/characters/${id}`,
       cta: 'Open the Cast',
     });
+  }
+  // A shot changed in two places (Scene revision design): nothing was written over either —
+  // both wait on Shot to be chosen. Listed until chosen.
+  for (const scene of overview.scenes.items) {
+    if (scene.twoVersions) {
+      actions.push({
+        id: `choose-version:${scene.id}`,
+        kind: 'choose-version',
+        title: `${scene.name} has two versions`,
+        detail: 'It was changed in two places — choose which to keep on Shot.',
+        href: sceneHref(scene.id),
+        cta: 'Choose',
+      });
+    }
   }
   const broken = overview.jobs.failed + overview.jobs.lost;
   if (broken) {
