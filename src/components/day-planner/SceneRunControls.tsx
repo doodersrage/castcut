@@ -6,6 +6,38 @@ import { outOfMemoryLine } from '@/lib/day/run-oom';
 import { runProgress, type SceneRun } from '@/lib/day/scene-run';
 import type { SavedScene } from '@/lib/day/scenes';
 import { fallbackLine } from '@/lib/llm/fallback-tally';
+import { useEffect, useState } from 'react';
+import { cutReadyCoverageLine, type CutReadyMark } from '@/lib/film/cut-ready';
+import { fetchCutReadyMark } from '@/lib/film/ready-to-cut-client';
+
+/**
+ * A server run done with "cut when done": how far the server got reading its lines ahead of the
+ * cut (cut-ready-server.ts), asked once the run is done (again while it is still reading).
+ */
+function useReadAheadLine(run: SceneRun): string | null {
+  const [mark, setMark] = useState<CutReadyMark | null>(null);
+  const asking = run.onServer === true && run.state === 'done';
+  const runId = run.id;
+  const reading = mark?.status === 'running';
+  useEffect(() => {
+    if (!asking) return;
+    let stopped = false;
+    const ask = () =>
+      void fetchCutReadyMark(runId).then(found => {
+        if (!stopped) setMark(found);
+      });
+    ask();
+    const timer = reading ? window.setInterval(ask, 30_000) : undefined;
+    return () => {
+      stopped = true;
+      if (timer) window.clearInterval(timer);
+    };
+  }, [asking, reading, runId]);
+  if (!asking || !mark) return null;
+  if (mark.status === 'running') return 'reading the lines ahead of the cut…';
+  if (mark.status === 'error') return `the lines weren’t read ahead: ${mark.error ?? 'it stopped'}`;
+  return mark.coverage ? cutReadyCoverageLine(mark.coverage) : null;
+}
 
 const STATE_LABELS: Record<SceneRun['state'], string> = {
   prepared: 'Ready',
@@ -48,8 +80,11 @@ export default function SceneRunControls({
   const offLine = checksOffLine(run.checksOff);
   // Takes ComfyUI ran out of memory on (the LLM unloaded, each tried once more): counted.
   const oomLine = outOfMemoryLine(run.outOfMemory);
+  // The lines read ahead of its cut (a server run done with "cut when done").
+  const readAheadLine = useReadAheadLine(run);
   const whatItDid =
     run.log.length +
+    (readAheadLine ? 1 : 0) +
     (run.planNotes?.length ?? 0) +
     (checkLine ? 1 : 0) +
     (offLine ? 1 : 0) +
@@ -189,6 +224,15 @@ export default function SceneRunControls({
         <summary className="type-caption cursor-pointer text-[var(--text-muted)]">
           What it did ({whatItDid})
         </summary>
+        {readAheadLine ? (
+          <p
+            className="mt-1 type-caption"
+            data-event="read-ahead"
+            data-testid="scene-run-read-ahead"
+          >
+            <span className="font-medium">the cut</span> · {readAheadLine}
+          </p>
+        ) : null}
         {offLine ? (
           <p className="mt-1 type-caption" data-event="checks-off">
             <span className="font-medium">checks</span> · {offLine}

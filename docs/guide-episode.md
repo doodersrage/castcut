@@ -88,6 +88,16 @@ render (see below). Its choices:
    film, music by scene, then **Cut film**. Shots the pre-cut check would ask about are cut anyway:
    they are on the run's _To check_ list.
 
+**When the run ends with no page open**, the server reads the episode's lines ahead and marks it
+**ready to cut**: a notice says _Your episode is ready to cut_, how many lines were read ahead
+(and how many are left to the cut, and why: no voice yet, a line it couldn't be sure of, a line it
+couldn't read) and about how long the cut takes — music by scene and the encode, plus a minute for
+each line left. The next time any page is open, **Cut it now** opens Cut and cuts it as above;
+**Not now** hides it until the next visit. Once Cut keeps the film, the offer goes. The run's
+_What it did_ says the same count. A run that animates nothing gives anyone in the script who
+speaks and has no voice their base voice before it starts (Cut would give them the same one), so
+their lines are read ahead too; a run that animates leaves that to the cut, as before.
+
 Steps 1, 2 and 4, and a read-through of the script (its notes, as **Read it through** gives
 them), run on the server. Steps 3 and 5 need the page: the Cast's plates and the run's settings are
 this browser's. So **keep the page open until the run starts**: the line above the scripts says

@@ -81,6 +81,8 @@ import {
 } from '@/lib/day/scene-scripts';
 import { parseScript, type ParsedScript, type ScriptScene } from '@/lib/script/parse';
 import { resolveSpeakers, type ScriptCastMember } from '@/lib/day/script-cast';
+import { castVoiceOf } from '@/lib/cast/voice';
+import { giveBaseVoices } from '@/lib/film/base-voices-client';
 import { useLocations } from '@/components/location/useLocations';
 import type { SavedScript } from '@/lib/day/scene-scripts';
 import {
@@ -934,6 +936,27 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
       shotPlans,
       cast,
     ]);
+    // Voices before the run (stage 1, "then the cut"): a Cast member in the script who speaks and
+    // has none is given the base voice Cut would give them (the same function, line and seed), so
+    // the server can read their lines ahead of the cut. Only when the run animates nothing: a clip
+    // reads its lines in the kept voice, and the clips would then speak in it where today they
+    // don't — those lines are left to the cut, as before.
+    if (pilot.cutWhenDone && pilot.animate === 'none') {
+      const unvoiced = [
+        ...new Set(
+          speakers().flatMap(part =>
+            part.status === 'confirmed' && part.castId ? [part.castId] : []
+          )
+        ),
+      ]
+        .map(id => getCharacter(id))
+        .filter((member): member is NonNullable<typeof member> =>
+          Boolean(member && !castVoiceOf(member.id))
+        );
+      if (unvoiced.length) {
+        await giveBaseVoices(unvoiced, who => setAutopilotNote(`Giving ${who.name} a voice…`));
+      }
+    }
     setAutopilotNote('Making the shots…');
     const result = prepareFor(now(), parsed);
     if (!result?.run) throw new Error('the run could not be prepared');

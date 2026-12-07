@@ -160,4 +160,40 @@ describe('Cut’s lines read by the server (stage 1, narration lines)', () => {
       ]
     );
   });
+
+  it('a line another job read meanwhile is not read again', async () => {
+    const first = startLineReadJob({ lines: [line(1), line(2)], label: 'ahead', owner: null, quiet: true });
+    const second = startLineReadJob({ lines: [line(2), line(3)], label: 'Rae’s episode', owner: null });
+    await waitFor(() => getLineReadJob(second.id)?.status === 'completed');
+    assert.equal(getLineReadJob(first.id)?.status, 'completed');
+    // Line 2 read once (by the first), taken as it is by the second.
+    assert.deepEqual(
+      asked.map(input => input.line),
+      ['Line 1.', 'Line 2.', 'Line 3.']
+    );
+    assert.equal(getLineReadJob(second.id)!.read[line(2).key], '/read/Line 2..wav');
+    assert.equal(getLineReadJob(second.id)!.done, 2);
+  });
+
+  it('a quiet job (reading ahead for a cut) leaves no notice, even resumed with no page asking', async () => {
+    const quiet = startLineReadJob({ lines: [line(7)], label: 'x', owner: null, quiet: true });
+    resetLineReadJobsForTest();
+    restartServerJobsForTest();
+    resumeLineReadJobs();
+    await waitFor(() => getLineReadJob(quiet.id)?.status === 'completed');
+    await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(readServerNotices({ owner: null, sinceAt: 0 }).notices.length, 0);
+  });
+
+  it('a line kept before the job started is read again when asked (a read too short)', async () => {
+    const before = startLineReadJob({ lines: [line(5)], label: 'x', owner: null });
+    await waitFor(() => getLineReadJob(before.id)?.status === 'completed');
+    await new Promise(resolve => setTimeout(resolve, 2));
+    const again = startLineReadJob({ lines: [line(5)], label: 'x', owner: null });
+    await waitFor(() => getLineReadJob(again.id)?.status === 'completed');
+    assert.deepEqual(
+      asked.map(input => input.line),
+      ['Line 5.', 'Line 5.']
+    );
+  });
 });

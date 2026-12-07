@@ -12,6 +12,7 @@ import PlayHabitNudgeBanner from '@/components/PlayHabitNudgeBanner';
 import PlayGalleryEmptyPanel from '@/components/play/PlayGalleryEmptyPanel';
 import PlayChecksReadinessRows from '@/components/play/PlayChecksReadinessRows';
 import PlayStudioFilmContext from '@/components/play/PlayStudioFilmContext';
+import ReadyToCutBanner from '@/components/play/ReadyToCutBanner';
 import { usePlayChecksReadiness } from '@/hooks/usePlayChecksReadiness';
 
 /** Play's cards in shared screens (AppSlot), registered once by PlayFeatures. */
@@ -61,3 +62,6 @@ registerAppSlot('shell.overlays', 'play-motion-brush', MotionBrushHost, 2);
 
 // Studio sidebar: the film in progress (Cast, progress, next step, back to Film).
 registerAppSlot('nav.top', 'play-film-context', PlayStudioFilmContext, 0);
+
+// Any page: an episode the server finished and read ahead is ready to cut (Cut it now).
+registerAppSlot('shell.banners', 'play-ready-to-cut', ReadyToCutBanner, 0);

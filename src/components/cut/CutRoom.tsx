@@ -71,6 +71,7 @@ import CutReviewNotes from '@/components/cut/CutReviewNotes';
 import { normalizeSubtitleStyle, wordChunks } from '@/lib/video/subtitle-style';
 import CutTranscript from '@/components/cut/CutTranscript';
 import { useCutReviewNotes } from '@/hooks/useCutReviewNotes';
+import { clearCutReadyMarks } from '@/lib/film/ready-to-cut-client';
 import { useCutAutopilot } from '@/components/cut/useCutAutopilot';
 import CutGeneratePanel from '@/components/cut/CutGeneratePanel';
 import { useCutPreview } from '@/hooks/useCutPreview';
@@ -204,6 +205,16 @@ export default function CutRoom() {
     [shotBeatText, shotStates]
   );
   const autopilotNote = useCutAutopilot({ vm, loaded: preview.loaded, feelingOf });
+  // Cut kept the film of an episode the server marked ready to cut: the mark goes (cut-ready.ts).
+  const keptFilm = vm.cutDone?.persisted === true ? vm.cutDone : null;
+  const keptScriptId = vm.scenesScript?.id;
+  useEffect(() => {
+    if (!keptFilm?.castId) return;
+    void clearCutReadyMarks({
+      castId: keptFilm.castId,
+      ...(keptScriptId ? { scriptId: keptScriptId } : {}),
+    });
+  }, [keptFilm, keptScriptId]);
   // The music's beat grid, for snapping an edge on the beat (the tempo "Fit to the music" reads).
   const bedUrl = vm.options.audioBedUrl.trim();
   const [beatSec, setBeatSec] = useState<{ url: string; sec: number } | null>(null);

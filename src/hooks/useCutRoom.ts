@@ -22,7 +22,6 @@ import {
 import type { FilmChapter, FilmRange } from '@/lib/video/film-finish';
 import { formatCutTimecode } from '@/lib/film/cut-preview';
 import { cutMarkerChapters } from '@/lib/film/cut-markers';
-import { audioDescriptionLine } from '@/lib/film/audio-description';
 import { normalizeFilmCredits } from '@/lib/video/polish';
 import type { ShotSubtitleCue } from '@/lib/media/kind';
 import { planReel, type ReelLength } from '@/lib/video/cut-reel';
@@ -41,8 +40,26 @@ import { useCutRenders } from '@/hooks/useCutRenders';
 import { useCachedSettings } from '@/hooks/useCachedSettings';
 import { usePromptResultActions } from '@/hooks/usePromptResultActions';
 import { BROWSER_STORAGE_HEALTH_EVENT } from '@/lib/storage/browser-storage';
-import { castVoiceIsBase, castVoiceOf, takeCastVoiceFromClip } from '@/lib/cast/voice';
-import { baseVoiceLine, speakerSeed, stillLineOf } from '@/lib/film/still-lines';
+import { castVoiceOf } from '@/lib/cast/voice';
+import { type StillLine } from '@/lib/film/still-lines';
+import {
+  cutSpeakerOf,
+  deliveryKeyOf,
+  describedLineOf,
+  describedLinesToRead,
+  describeKeyOf as describeKeyOfLine,
+  keptReadCut as keptReadCutOf,
+  lineDeliveryAskOf,
+  narrationKeyOf as narrationKeyOfLine,
+  narrationLinesToRead,
+  spokenLineNeeded,
+  spokenLinesOf,
+  spokenLinesToRead,
+  spokenReadOf as spokenReadOfShot,
+  type CutSpeakers,
+  type SpokenReadContext,
+} from '@/lib/film/cut-lines';
+import { giveBaseVoices } from '@/lib/film/base-voices-client';
 import {
   assembleAndStampFilm,
   downloadFilmBlob,
@@ -3119,19 +3136,9 @@ export function useCutRoom() {
                 ? ''
                 : (beat.narration?.trim() ?? '');
         };
-        const narrationKeyOf = (line: string) => `narration:${storyMan ? 'man' : 'woman'}:${line}`;
+        const narrationKeyOf = (line: string) => narrationKeyOfLine(line, storyMan);
         await readOnServer(
-          picked.flatMap(shot => {
-            const line = storyLineOf(shot);
-            return line
-              ? [
-                  {
-                    key: narrationKeyOf(line),
-                    input: { line, speaker: storyMan ? 'man' : 'woman' },
-                  },
-                ]
-              : [];
-          }),
+          narrationLinesToRead(picked, storyLineOf, storyMan),
           'Recording the narration'
         );
         for (const [index, shot] of picked.entries()) {
@@ -3168,48 +3175,29 @@ export function useCutRoom() {
         if (cutOptions.readLines === true) {
           const people = loadCharacters();
           const leadId = cast?.id;
-          const speakerOf = (said: NonNullable<ReturnType<typeof stillLineOf>>) =>
-            said.speaker.lead
-              ? leadId
-                ? getCharacter(leadId)
-                : undefined
-              : people.find(
-                  member =>
-                    member.name.trim().toLowerCase() ===
-                    (said.speaker as { name: string }).name.toLowerCase()
-                );
+          const speakers: CutSpeakers = {
+            lead: leadId ? getCharacter(leadId) : undefined,
+            people,
+          };
+          const speakerOf = (said: StillLine) => cutSpeakerOf(said, speakers);
           // A Cast member with no voice gets a base voice first — one introduction line on their
           // own seed, kept as their voice like an audition — or every line is someone new.
           const unvoiced = new Map<string, NonNullable<ReturnType<typeof speakerOf>>>();
-          for (const shot of picked) {
-            const said = shot.narrationUrl ? null : stillLineOf(shot);
-            const who = said ? speakerOf(said) : undefined;
+          for (const { said } of spokenLinesOf(picked)) {
+            const who = speakerOf(said);
             if (who && !castVoiceOf(who.id)) unvoiced.set(who.id, who);
           }
-          for (const who of unvoiced.values()) {
-            setStatus(`Giving ${who.name} a voice…`);
-            const sex: 'woman' | 'man' = who.traits?.sex === 'man' ? 'man' : 'woman';
-            const url = await renderNarrationLine({
-              line: baseVoiceLine(who.name),
-              speaker: sex,
-              seed: speakerSeed(who.id),
-            }).catch(() => undefined);
-            if (
-              url &&
-              !(await takeCastVoiceFromClip({ castId: who.id, clipUrl: url, base: true }))
-            ) {
-              gaveVoices.push(who.name);
-            }
-          }
+          gaveVoices.push(
+            ...(await giveBaseVoices([...unvoiced.values()], who =>
+              setStatus(`Giving ${who.name} a voice…`)
+            ))
+          );
           // How each line is said (line-delivery.ts): the script's note above it and the shot's
           // moment, turned by the LLM into a short delivery the voice engine reads it with —
           // without one every line came out flat. Remembered, so cutting again asks nothing.
-          const spokenLines = picked.flatMap(shot => {
-            const said = shot.narrationUrl ? null : stillLineOf(shot);
-            return said ? [{ shot, said }] : [];
-          });
+          const spokenLines = spokenLinesOf(picked);
           const deliveries: Record<string, string> = {};
-          const deliveryKey = (key: string, text: string) => `delivery:${key}:${text}`;
+          const deliveryKey = deliveryKeyOf;
           const { notes, adult } = cutLineNotes(
             spokenLines.map(({ shot, said }) => ({ key: shot.key, text: said.text }))
           );
@@ -3223,16 +3211,15 @@ export function useCutRoom() {
               deliveries[shot.key] = known;
               continue;
             }
-            const who = speakerOf(said);
-            asks.push({
-              id: shot.key,
-              speaker:
-                who?.name ??
-                (said.speaker.lead ? cast?.name || 'She' : (said.speaker as { name: string }).name),
-              text: said.text,
-              ...(notes[shot.key] ? { note: notes[shot.key] } : {}),
-              context: (shot.caption ?? '').replace(/\S+ says: “[^”]*”/g, '').trim(),
-            });
+            asks.push(
+              lineDeliveryAskOf({
+                shot,
+                said,
+                who: speakerOf(said),
+                castName: cast?.name,
+                note: notes[shot.key],
+              })
+            );
           }
           if (asks.length) {
             setStatus(`Directing ${asks.length} line${asks.length === 1 ? '' : 's'}…`);
@@ -3248,64 +3235,22 @@ export function useCutRoom() {
               keepReadLine(deliveryKey(ask.id, ask.text), delivery);
             }
           }
-          const spokenReadOf = (shot: (typeof picked)[number]) => {
-            if (shot.narrationUrl) return null;
-            const said = stillLineOf(shot);
-            if (!said) return null;
-            const who = speakerOf(said);
-            const delivery = deliveries[shot.key] ?? '';
-            const sex: 'woman' | 'man' =
-              who?.traits?.sex === 'man'
-                ? 'man'
-                : who?.traits?.sex === 'woman'
-                  ? 'woman'
-                  : said.speaker.lead
-                    ? 'woman'
-                    : cast?.traits?.sex === 'woman'
-                      ? 'man'
-                      : 'woman';
-            // Their kept voice: the voice engine reads in it; without the engine an auditioned
-            // voice steers LTX and a base voice reads on the seed alone (narration-server.ts).
-            const voice = who ? castVoiceOf(who.id) : null;
-            const sample = voice?.sample;
-            // One seed a speaker: their lines keep one voice (a Cast id, else the beat's name).
-            const seed = speakerSeed(
-              who?.id ??
-                `${sex}:${said.speaker.lead ? 'lead' : (said.speaker as { name: string }).name}`
-            );
-            // Said in the scene (acted, the scene's sound at one loudness): a line read before
-            // that, or with the first (too quiet) scene sound, isn't kept.
-            const cacheKey = `sline2:${who?.id ?? sex}:${seed}:${sample ?? ''}:${delivery}:${said.text}`;
-            const input = {
-              line: said.text,
-              speaker: sex,
-              seed,
-              inScene: true,
-              ...(sample ? { voiceSample: sample } : {}),
-              ...(castVoiceIsBase(voice) ? { voiceBase: true } : {}),
-              ...(delivery ? { delivery } : {}),
-            };
-            return { said, cacheKey, input };
+          const spokenContext: SpokenReadContext = {
+            speakerOf,
+            voiceOf: id => castVoiceOf(id),
+            deliveries,
+            castSex: cast?.traits?.sex,
           };
+          const spokenReadOf = (shot: (typeof picked)[number]) =>
+            spokenReadOfShot(shot, spokenContext);
           // A kept read too short for its words is read again (the server tries another seed);
           // one read for this cut is taken as it came, as a read on the page was.
           const keptReadCut = (text: string, key: string, known: Record<string, string>) =>
-            !justRead.has(key) && lineSoundsCut(text, Number(known[`secs:${key}`]) || undefined);
+            keptReadCutOf(text, key, known, justRead);
           await readOnServer(
-            picked.flatMap(shot => {
-              const spoken = spokenReadOf(shot);
-              return spoken
-                ? [
-                    {
-                      key: spoken.cacheKey,
-                      secsKey: `secs:${spoken.cacheKey}`,
-                      input: spoken.input,
-                    },
-                  ]
-                : [];
-            }),
+            spokenLinesToRead(picked, spokenContext),
             'Reading the lines',
-            (line, known) => !known[line.key] || keptReadCut(line.input.line, line.key, known)
+            (line, known) => spokenLineNeeded(line, known, justRead)
           );
           for (const [index, shot] of picked.entries()) {
             const spoken = spokenReadOf(shot);
@@ -3439,22 +3384,10 @@ export function useCutRoom() {
           const leadMan =
             (withDay ? dayCast : storyCast)?.traits?.sex === 'man' || (!withDay && storyMan);
           const describedOf = (shot: (typeof picked)[number]) =>
-            shot.narrationUrl || shot.spoken?.trim()
-              ? ''
-              : audioDescriptionLine(shotBeatText[shot.key] ?? shot.caption ?? '');
-          const describeKeyOf = (line: string) => `ad:${leadMan ? 'woman' : 'man'}:${line}`;
+            describedLineOf(shot, shotBeatText[shot.key]);
+          const describeKeyOf = (line: string) => describeKeyOfLine(line, leadMan);
           await readOnServer(
-            picked.flatMap(shot => {
-              const line = describedOf(shot);
-              return line
-                ? [
-                    {
-                      key: describeKeyOf(line),
-                      input: { line, speaker: leadMan ? 'woman' : 'man' },
-                    },
-                  ]
-                : [];
-            }),
+            describedLinesToRead(picked, key => shotBeatText[key], leadMan),
             'Describing the shots'
           );
           for (const [index, shot] of picked.entries()) {

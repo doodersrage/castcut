@@ -116,6 +116,10 @@ export async function registerNode(
       void postInstrumentationRoute('/api/film/read-lines/job/resume').catch(error =>
         console.warn('[read-lines] resume failed', error)
       );
+      // A run's lines read ahead of its cut (cut-ready-server.ts): planned again, or waited for.
+      void postInstrumentationRoute('/api/film/ready-to-cut/resume').catch(error =>
+        console.warn('[cut-ready] resume failed', error)
+      );
     }, 30_000);
     writerTimer.unref?.();
   }
