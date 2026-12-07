@@ -187,6 +187,11 @@ export type SceneRunRecheck = {
   flagged: number;
   /** Still couldn't run (the LLM failed again, nothing to compare with): left to check. */
   left?: number;
+  /**
+   * Waiting for the LLM to be switched on or a vision model (nothing could look): run at the
+   * server's next start.
+   */
+  waitingSetup?: number;
   at: number;
 };
 
@@ -200,12 +205,14 @@ export function normalizeSceneRunRecheck(raw: unknown): SceneRunRecheck | undefi
   const count = (n: unknown) =>
     typeof n === 'number' && Number.isFinite(n) ? Math.min(100_000, Math.max(0, Math.round(n))) : 0;
   const left = count(value.left);
+  const waitingSetup = count(value.waitingSetup);
   return {
     state: value.state as SceneRunRecheck['state'],
     total: count(value.total),
     cleared: count(value.cleared),
     flagged: count(value.flagged),
     ...(left ? { left } : {}),
+    ...(waitingSetup ? { waitingSetup } : {}),
     at: count(value.at) || 0,
   };
 }
@@ -237,6 +244,28 @@ export function runRecheckLine(run: Pick<SceneRun, 'recheck'> | null | undefined
     return `Checking again: ${done} of ${checks(recheck.total)} done.`;
   }
   return `${checks(waiting)} waiting for the LLM — run again once it is free.`;
+}
+
+/**
+ * What the re-check did, once it is over: "After the run: 14 checks run again — 11 cleared, 3 to
+ * check." Read from the run's record (never its planNotes, which the page keeps 12 of), so it is
+ * always said. '' while it waits or runs, and when nothing ran or waits.
+ */
+export function runRecheckDoneLine(run: Pick<SceneRun, 'recheck'> | null | undefined): string {
+  const recheck = run?.recheck;
+  if (!recheck || recheck.state !== 'done') return '';
+  const checks = (n: number) => `${n} ${n === 1 ? 'check' : 'checks'}`;
+  const left = recheck.left ?? 0;
+  const ran = recheck.cleared + recheck.flagged + left;
+  const setup = recheck.waitingSetup ?? 0;
+  if (!ran && !setup) return '';
+  const parts = [`${recheck.cleared} cleared`, `${recheck.flagged} to check`];
+  if (left) parts.push(`${left} still couldn’t run`);
+  const head = ran ? `After the run: ${checks(ran)} run again — ${parts.join(', ')}.` : '';
+  const waits = setup
+    ? `${ran ? '' : 'After the run: '}${checks(setup)} wait for the LLM to be switched on or a vision model.`
+    : '';
+  return [head, waits].filter(Boolean).join(' ');
 }
 
 export const RUN_DEFAULT_MAX_TAKES = 8;

@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it, mock } from 'node:test';
+import { runRecheckDoneLine } from './scene-run';
 
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'castcut-run-recheck-'));
@@ -178,10 +179,12 @@ describe('the missed checks run again after a server run (run-recheck-server.ts)
       flagged: 1,
       at: 1000,
     });
-    assert.ok(
-      run.planNotes?.includes('After the run: 3 checks run again — 2 cleared, 1 to check.'),
-      'one line in What it did'
+    assert.equal(
+      runRecheckDoneLine(run as never),
+      'After the run: 3 checks run again — 2 cleared, 1 to check.',
+      'said from the run’s record'
     );
+    assert.equal(run.planNotes, undefined, 'not a plan note (the page keeps 12 of those)');
     assert.ok(run.log.some(entry => entry.event === 'rechecked'));
     assert.equal(saved.recheck, undefined, 'pruned once done');
     // Never another take kept.
@@ -219,10 +222,9 @@ describe('the missed checks run again after a server run (run-recheck-server.ts)
       'its first why kept (the phrase on To check says it)'
     );
     assert.equal((runOf(saved).recheck as { left?: number }).left, 1);
-    assert.ok(
-      runOf(saved).planNotes?.some(note =>
-        note.startsWith('After the run: 3 checks run again — 2 cleared, 0 to check, 1 still')
-      )
+    assert.match(
+      runRecheckDoneLine(runOf(saved) as never),
+      /^After the run: 3 checks run again — 2 cleared, 0 to check, 1 still couldn’t run\.$/
     );
   });
 
@@ -308,7 +310,10 @@ describe('the missed checks run again after a server run (run-recheck-server.ts)
       const saved = h.saved();
       assert.deepEqual(Object.keys(saved.recheck), ['job-1', 'job-2'], 'kept');
       assert.equal(recheckDue(saved), true, 'asked again at the next start');
-      assert.match(runOf(saved).planNotes?.join(' ') ?? '', /3 checks wait for the LLM/);
+      assert.equal(
+        runRecheckDoneLine(runOf(saved) as never),
+        'After the run: 3 checks wait for the LLM to be switched on or a vision model.'
+      );
       assert.equal(
         runOf(saved).flagged?.s1,
         `the pose may have missed, ${ROOM_BUSY}, ${MARKS_TIMEOUT}`,
@@ -396,5 +401,35 @@ describe('the missed checks run again after a server run (run-recheck-server.ts)
     assert.equal(beginRunRecheck(h.deps), false);
     assert.equal(h.saved().recheck, undefined);
     assert.equal(runOf(h.saved()).recheck, undefined);
+  });
+
+  it('a take counted in "Checks are off" whose checks then run (the LLM on): counted no more', async () => {
+    const { beginRunRecheck, runRecheckPass } = await import('./run-recheck-server');
+    const run = async (offOnClip: boolean) => {
+      const h = harness();
+      const start = h.saved();
+      const offRoom = [{ check: 'room', reason: 'off', at: 1 }];
+      start.checks = {
+        'job-1': { unchecked: offRoom, at: 1 },
+        ...(offOnClip ? { clip: { unchecked: [{ check: 'drift', reason: 'off', at: 1 }], at: 1 } } : {}),
+      } as never;
+      const scene = start.sceneTool.scenes[0] as Record<string, unknown>;
+      scene.takes = [
+        { id: 't1', promptId: 'job-1', imageUrl: '/one.png', at: 1, ...(offOnClip ? { clipPromptId: 'clip' } : {}) },
+      ];
+      Object.assign(start.sceneTool.run, { checksOff: 2 });
+      delete (start.sceneTool.run as { flagged?: unknown }).flagged;
+      start.recheck = { 'job-1': { sceneId: 's1', imageUrl: '/one.png', kinds: ['room'], report } } as never;
+      (h.deps as unknown as { writeState: (s: unknown) => void }).writeState(start);
+      beginRunRecheck(h.deps);
+      assert.equal(await runRecheckPass(h.deps), 'done');
+      return h.saved();
+    };
+    const cleared = await run(false);
+    assert.equal((cleared.sceneTool.run as { checksOff?: number }).checksOff, 1, 'one fewer');
+    assert.equal((cleared.checks['job-1'] as { unchecked?: unknown }).unchecked, undefined);
+    // Its clip's drift still off (no clip to look at): still a take with checks off.
+    const still = await run(true);
+    assert.equal((still.sceneTool.run as { checksOff?: number }).checksOff, 2, 'still counted');
   });
 });

@@ -2,7 +2,12 @@
 
 import { Button } from '@/components/ui/Button';
 import { checksOffLine } from '@/lib/day/episode-run';
-import { runProgress, runRecheckLine, type SceneRun } from '@/lib/day/scene-run';
+import {
+  runProgress,
+  runRecheckDoneLine,
+  runRecheckLine,
+  type SceneRun,
+} from '@/lib/day/scene-run';
 import type { SavedScene } from '@/lib/day/scenes';
 import { fallbackLine } from '@/lib/llm/fallback-tally';
 
@@ -47,8 +52,14 @@ export default function SceneRunControls({
   const offLine = checksOffLine(run.checksOff);
   // Its missed checks waiting for the LLM, or running again, after the run (run-recheck-server.ts).
   const recheckLine = runRecheckLine(run);
+  // What the re-check did, once over: from the run's record, so it always shows.
+  const recheckDone = runRecheckDoneLine(run);
   const whatItDid =
-    run.log.length + (run.planNotes?.length ?? 0) + (checkLine ? 1 : 0) + (offLine ? 1 : 0);
+    run.log.length +
+    (run.planNotes?.length ?? 0) +
+    (checkLine ? 1 : 0) +
+    (offLine ? 1 : 0) +
+    (recheckDone ? 1 : 0);
   const finished = run.state === 'done' || run.state === 'cancelled';
   // Rendering on the server (one run mode, Scene brief item 5): the page has no loop of its own
   // to watch, but Pause and Cancel work the same — the server stops after the take it is on.
@@ -160,7 +171,7 @@ export default function SceneRunControls({
           {recheckLine}
         </p>
       ) : null}
-      {run.planNotes?.length || checkLine || offLine ? (
+      {run.planNotes?.length || checkLine || offLine || recheckDone ? (
         // Where the LLM gave up planning it, or checking its takes (no silent fallbacks): said,
         // not only logged.
         <ul className="space-y-0.5" data-testid="scene-run-plan-notes">
@@ -182,6 +193,14 @@ export default function SceneRunControls({
               {offLine}
             </li>
           ) : null}
+          {recheckDone ? (
+            <li
+              className="type-caption text-[var(--text-muted)]"
+              data-testid="scene-run-recheck-done"
+            >
+              {recheckDone}
+            </li>
+          ) : null}
         </ul>
       ) : null}
       <details data-testid="scene-run-log">
@@ -191,6 +210,11 @@ export default function SceneRunControls({
         {offLine ? (
           <p className="mt-1 type-caption" data-event="checks-off">
             <span className="font-medium">checks</span> · {offLine}
+          </p>
+        ) : null}
+        {recheckDone ? (
+          <p className="mt-1 type-caption" data-event="rechecked">
+            <span className="font-medium">checks</span> · {recheckDone}
           </p>
         ) : null}
         {checkLine ? (

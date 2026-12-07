@@ -17,6 +17,7 @@ import {
 } from './run-recheck';
 import {
   normalizeSceneRun,
+  runRecheckDoneLine,
   runRecheckLine,
   runRecheckPending,
   serverRunNeedsPolling,
@@ -168,6 +169,28 @@ describe('the run’s recheck record (scene-run.ts)', () => {
       })?.recheck,
       { state: 'waiting', total: 4, cleared: 0, flagged: 0, at: 5 }
     );
+  });
+
+  it('says what the re-check did from its record, however many plan notes the run has', () => {
+    const notes = Array.from({ length: 12 }, (_, i) => `note ${i}`);
+    const run = normalizeSceneRun({
+      ...base,
+      planNotes: notes,
+      recheck: { state: 'done', total: 14, cleared: 11, flagged: 3, waitingSetup: 2, at: 1 },
+    })!;
+    assert.equal(run.planNotes?.length, 12);
+    assert.equal(run.recheck?.waitingSetup, 2);
+    assert.equal(
+      runRecheckDoneLine(run),
+      'After the run: 14 checks run again — 11 cleared, 3 to check. 2 checks wait for the LLM to be switched on or a vision model.'
+    );
+    assert.equal(runRecheckDoneLine({ ...run, recheck: { ...run.recheck!, state: 'checking' } }), '');
+    assert.equal(
+      runRecheckDoneLine({ recheck: { state: 'done', total: 1, cleared: 0, flagged: 0, at: 1 } }),
+      '',
+      'nothing ran or waits'
+    );
+    assert.equal(runRecheckDoneLine(normalizeSceneRun(base)), '', 'runs before it');
   });
 
   it('the page keeps asking while its checks wait or run again, and stops once done', () => {

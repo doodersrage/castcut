@@ -59,6 +59,7 @@ import {
   RECHECKABLE_KINDS,
   RECHECK_BUSY_TRIES,
   keptJobsOf,
+  keptTakeCheckedOff,
   normalizeRunRecheckQueue,
   queueRunRecheck,
   recheckDoneNote,
@@ -302,6 +303,7 @@ export async function runRecheckPass(deps: RunRecheckDeps): Promise<'done' | 'wa
     cleared: run.recheck?.cleared ?? 0,
     flagged: run.recheck?.flagged ?? 0,
     left: run.recheck?.left ?? 0,
+    waitingSetup: 0,
   };
   const save = (state: SceneRunRecheck['state'], takes?: RunPatch['takes']) => {
     run = { ...run, recheck: recheckRecord(state, counts, now()), updatedAt: now() };
@@ -324,18 +326,10 @@ export async function runRecheckPass(deps: RunRecheckDeps): Promise<'done' | 'wa
   // Nothing can look (the LLM off, no vision model): they wait for that, kept for the next start.
   const canLook = deps.llmOn() && (await deps.visionReady().catch(() => false));
   if (!canLook) {
-    const waiting = recheckQueueSize(queue);
-    const note = recheckDoneNote(recheckRecord('done', counts, now()), waiting);
-    run = withRunLog(
-      {
-        ...run,
-        planNotes: [
-          ...(run.planNotes ?? []).filter(line => !line.startsWith('After the run:')),
-          note,
-        ],
-      },
-      { at: now(), event: 'rechecked', detail: note }
-    );
+    counts.waitingSetup = recheckQueueSize(queue);
+    // Said from the run's record (SceneRunControls, runRecheckDoneLine), and logged once.
+    const note = recheckDoneNote(recheckRecord('done', counts, now()));
+    run = withRunLog(run, { at: now(), event: 'rechecked', detail: note });
     save('done');
     return 'done';
   }
@@ -368,6 +362,10 @@ export async function runRecheckPass(deps: RunRecheckDeps): Promise<'done' | 'wa
     );
     const given = result.failed.filter(item => !retry.includes(item));
     const ranKinds = [...result.answered];
+    const job = keptJobsOf(raw.sceneTool!).get(entry.sceneId);
+    const stillKept = Boolean(job && (job.still === promptId || job.clip === promptId));
+    // Counted in checksOff (the LLM was off) before: is it still, once these ran?
+    const offBefore = stillKept && keptTakeCheckedOff(checksOf(), job);
     if (ranKinds.length) {
       checksOf()[promptId] = withPlayChecks(before, { ...result.fields, ran: ranKinds }, now());
     } else if (Object.keys(result.fields).length) {
@@ -387,8 +385,11 @@ export async function runRecheckPass(deps: RunRecheckDeps): Promise<'done' | 'wa
     counts.left += given.length;
     // The kept take's To check: the phrases of the checks that ran, out; what they found, in. A
     // check that still couldn't run keeps its phrase. Never another take kept.
-    const job = keptJobsOf(raw.sceneTool!).get(entry.sceneId);
-    const stillKept = Boolean(job && (job.still === promptId || job.clip === promptId));
+    // Its last "switched off" check ran: no longer one of the takes "Checks are off" counts.
+    if (offBefore && !keptTakeCheckedOff(checksOf(), job) && run.checksOff) {
+      const { checksOff: _was, ...rest } = run;
+      run = run.checksOff > 1 ? { ...rest, checksOff: run.checksOff - 1 } : rest;
+    }
     if (stillKept && ranKinds.length) {
       const ranPhrases = pending
         .filter(item => result.answered.has(item.check))
@@ -441,18 +442,10 @@ export async function runRecheckPass(deps: RunRecheckDeps): Promise<'done' | 'wa
     if (retry.length) return wait();
   }
   // Said once (nothing ran: each was cleared some other way — nothing to say).
+  // Said from the run's record (runRecheckDoneLine): logged here once.
   if (counts.cleared + counts.flagged + counts.left > 0) {
     const note = recheckDoneNote(recheckRecord('done', counts, now()));
-    run = withRunLog(
-      {
-        ...run,
-        planNotes: [
-          ...(run.planNotes ?? []).filter(line => !line.startsWith('After the run:')),
-          note,
-        ],
-      },
-      { at: now(), event: 'rechecked', detail: note }
-    );
+    run = withRunLog(run, { at: now(), event: 'rechecked', detail: note });
   }
   save('done');
   return 'done';

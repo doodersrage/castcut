@@ -21,7 +21,7 @@ import type { DayToolCache } from '@/lib/play/settings';
 import { takeCheckAdvisories, takeCheckMisses } from './episode-run';
 import type { DaySlot } from './planner';
 import type { ServerTakeReport } from './run-take-server';
-import type { SceneRunRecheck } from './scene-run';
+import { runRecheckDoneLine, type SceneRunRecheck } from './scene-run';
 import type { StillPoseExpectation } from './still-review';
 
 /** The tool settings the checks read (serverChecksPlan, serverReviewInput, expectedMarks). */
@@ -313,22 +313,31 @@ export function recheckedFlag(
   return next || undefined;
 }
 
-/** The line said once the re-check is over (What it did, beside the run's other notes). */
-export function recheckDoneNote(recheck: SceneRunRecheck, waitingOff = 0): string {
-  const checks = (n: number) => `${n} ${n === 1 ? 'check' : 'checks'}`;
-  const ran = recheck.cleared + recheck.flagged;
-  const parts = [`${recheck.cleared} cleared`, `${recheck.flagged} to check`];
-  if (recheck.left) parts.push(`${recheck.left} still couldn’t run`);
-  const head = `After the run: ${checks(ran + (recheck.left ?? 0))} run again — ${parts.join(', ')}.`;
-  return waitingOff
-    ? `${head} ${checks(waitingOff)} wait for the LLM to be switched on or a vision model.`
-    : head;
+/** The line said once the re-check is over (scene-run.ts runRecheckDoneLine says it). */
+export function recheckDoneNote(recheck: SceneRunRecheck, waitingSetup = 0): string {
+  return runRecheckDoneLine({
+    recheck: { ...recheck, state: 'done', ...(waitingSetup ? { waitingSetup } : {}) },
+  });
+}
+
+/**
+ * Whether a Scene's kept take (its still, or its clip) still has a check left undone because the
+ * LLM is switched off — what the run's checksOff counted it for (episode-run.ts countKeptTake).
+ */
+export function keptTakeCheckedOff(
+  checks: Record<string, Partial<GalleryPlayChecks> | undefined>,
+  job: { still: string; clip?: string } | undefined
+): boolean {
+  if (!job) return false;
+  return [job.still, job.clip].some(id =>
+    id ? (normalizeTakeUnchecked(checks[id]?.unchecked) ?? []).some(e => e.reason === 'off') : false
+  );
 }
 
 /** A run's recheck record (SceneRun.recheck), from its counts. */
 export function recheckRecord(
   state: SceneRunRecheck['state'],
-  counts: { total: number; cleared: number; flagged: number; left: number },
+  counts: { total: number; cleared: number; flagged: number; left: number; waitingSetup?: number },
   at: number
 ): SceneRunRecheck {
   return {
@@ -337,6 +346,7 @@ export function recheckRecord(
     cleared: counts.cleared,
     flagged: counts.flagged,
     ...(counts.left ? { left: counts.left } : {}),
+    ...(counts.waitingSetup ? { waitingSetup: counts.waitingSetup } : {}),
     at,
   };
 }
