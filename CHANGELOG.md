@@ -9,6 +9,11 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.14.0] - 2026-12-07
+
+- Opening a Scene never changes its line
+- Docs: a new README and Pages home page, and Script's own guide
+
 ## [v4.13.0] - 2026-12-07
 
 - Out of memory: unload only the run's model; name the others if it fails again
