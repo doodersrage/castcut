@@ -22,6 +22,14 @@ function devOrigins() {
   return [...hosts];
 }
 
+/** onnxruntime-web's Node build and the WebAssembly it loads (the picture check's fallback). */
+const ORT_WEB_FILES = [
+  './node_modules/onnxruntime-web/package.json',
+  './node_modules/onnxruntime-web/dist/ort.node.min.*',
+  './node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs',
+  './node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm',
+];
+
 /** @type {import('next').NextConfig} */
 const baseConfig = {
   output: 'standalone',
@@ -71,16 +79,23 @@ const baseConfig = {
   },
   // The Castcut node pack the app serves for copy-install (src/app/api/castcut-nodes/file).
   outputFileTracingIncludes: {
+    // The picture check's model runs on onnxruntime-web (WebAssembly) where onnxruntime-node
+    // can't load — the Alpine Docker image (nudity-classifier-server.ts): its .wasm and loader
+    // are read from disk by name, which tracing doesn't follow.
+    '/api/adult-classify': ORT_WEB_FILES,
+    '/api/adult-check': ORT_WEB_FILES,
     // A run the server renders draws pose guides and crops (off-page-canvas-server.ts): the
     // canvas package loads its platform binary by name, which tracing doesn't follow — the
     // Docker image's (Alpine, npm: linux-x64-musl) and a Linux install's are listed here.
     '/api/scene-runs/server': [
+      ...ORT_WEB_FILES,
       './node_modules/@napi-rs/canvas/**',
       './node_modules/@napi-rs/canvas-linux-x64-musl/**',
       './node_modules/@napi-rs/canvas-linux-x64-gnu/**',
       './node_modules/@napi-rs/canvas-linux-arm64-musl/**',
     ],
     '/api/scene-runs/server/resume': [
+      ...ORT_WEB_FILES,
       './node_modules/@napi-rs/canvas/**',
       './node_modules/@napi-rs/canvas-linux-x64-musl/**',
       './node_modules/@napi-rs/canvas-linux-x64-gnu/**',

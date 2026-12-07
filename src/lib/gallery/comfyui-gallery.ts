@@ -63,15 +63,17 @@ import { celebrateSystemTray } from '../app/system-tray-celebrate';
 import { galleryCardCaption } from './card-caption';
 import { notePoseTakeOutcome } from '../pose/outcome-stats';
 import {
-  adultCheckForNewEntry,
   adultEntriesThatMayLeave,
   adultEntryMayLeave,
   adultParentLookup,
   isGalleryEntryHiddenIn,
+  isGalleryEntryOwnerVisiblePending,
   propagateAdultCheck,
+  withPictureHoldReleased,
   withoutHiddenGalleryEntries,
   type GalleryAdultCheck,
 } from './adult-check';
+import { addedEntryAdultMark } from './picture-check';
 
 export type { ComfyGalleryEntry, GalleryPlayChecks } from './comfyui-gallery-entry';
 import { mergeGalleryPlayChecks } from './play-checks';
@@ -131,6 +133,12 @@ export type ComfyGalleryFilter = {
   lookId?: string;
   /** Only stills whose pose or face check missed. */
   playCheckMissOnly?: boolean;
+  /**
+   * The owner's own Gallery view: imports still held for their checks are listed (with a
+   * Checking… badge — adult-check.ts isGalleryEntryOwnerVisiblePending). Never set for a film,
+   * the Cut room or a picker: there they stay left out.
+   */
+  ownerPendingImports?: boolean;
 };
 
 export type ComfyGallerySort =
@@ -331,6 +339,20 @@ export function loadVisibleComfyGallery(): ComfyGalleryEntry[] {
 }
 
 /**
+ * The gallery as its owner's own Gallery view lists it: loadVisibleComfyGallery's, plus imports
+ * still held for their checks (shown with a Checking… badge; they still never leave the app —
+ * adult-check.ts isGalleryEntryOwnerVisiblePending).
+ */
+export function loadOwnerGalleryView(): ComfyGalleryEntry[] {
+  const entries = loadComfyGallery();
+  const parentOf = adultParentLookup(entries);
+  return entries.filter(
+    entry =>
+      !isGalleryEntryHiddenIn(entry, parentOf) || isGalleryEntryOwnerVisiblePending(entry, parentOf)
+  );
+}
+
+/**
  * The entries that may leave the app — a file, ZIP, export, Cast file or cloud upload: not held,
  * withheld or stored 'unchecked', nor made from such a take, its sources looked up in this
  * gallery (adult-check.ts adultEntryMayLeave).
@@ -501,7 +523,10 @@ export function filterComfyGalleryEntries(
   let filtered: ComfyGalleryEntry[] = [];
   let idx = 0;
   for (const entry of entries) {
-    if (isGalleryEntryHiddenIn(entry, parentOf)) {
+    if (
+      isGalleryEntryHiddenIn(entry, parentOf) &&
+      !(filter.ownerPendingImports && isGalleryEntryOwnerVisiblePending(entry, parentOf))
+    ) {
       idx += 1;
       continue;
     }
@@ -797,12 +822,22 @@ export function addComfyGalleryEntry(
     id?: string;
     status?: ComfyGalleryJobStatus;
     images?: ComfyOutputImage[];
-  }
+  },
+  options: {
+    /**
+     * An entry that was in the Gallery before (Restore from Recently deleted, an undo): not a new
+     * take — it comes back with the mark it had (or the stricter one it inherits), never a fresh
+     * picture-check hold.
+     */
+    restored?: boolean;
+  } = {}
 ): ComfyGalleryEntry {
   const userId = getActiveUserId();
   const existing = loadComfyGallery();
   // Made from a take: it starts with that take's mark, or its own when stricter (adult-check.ts).
-  const adultCheck = adultCheckForNewEntry(input, existing);
+  // A new take with no mark either way is held while the picture check reads it
+  // (picture-check.ts): the classifier's flag gives it the adult check whatever its prompt said.
+  const adultCheck = addedEntryAdultMark(input, existing, options);
   const entry: ComfyGalleryEntry = {
     queuedAt: Date.now(),
     status: input.status ?? 'pending',
@@ -1156,6 +1191,21 @@ export function setGalleryAdultCheck(
       ? withoutDurableCopies(entry)
       : entry
   );
+  saveComfyGallery(next);
+  void import('./server-sync').then(({ pushGallerySnapshotToServer }) => {
+    void pushGallerySnapshotToServer();
+  });
+  return true;
+}
+
+/**
+ * The picture check read this take clean (or it had nothing to read): its hold comes off, and
+ * what was made from it while it was held follows (withPictureHoldReleased). False when it isn't
+ * held for the picture check any more.
+ */
+export function releaseGalleryPictureHold(entryId: string): boolean {
+  const next = withPictureHoldReleased(loadComfyGallery(), entryId);
+  if (!next) return false;
   saveComfyGallery(next);
   void import('./server-sync').then(({ pushGallerySnapshotToServer }) => {
     void pushGallerySnapshotToServer();

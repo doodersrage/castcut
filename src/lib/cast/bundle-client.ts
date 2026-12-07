@@ -7,7 +7,7 @@
  * Gallery entries and kept copies. The archive and the chunked restore are the Pictures backup's
  * (media-backup-server.ts); this adds which files, and adding the Cast from its data file.
  */
-import { importedEntryAdultCheck } from '../gallery/adult-check';
+import { importedEntryAdultMark } from '../gallery/picture-check';
 import {
   getCharacter,
   loadCharacters,
@@ -269,7 +269,8 @@ export function castBundleGalleryEntry(
   comfyUrl: string
 ): ComfyGalleryEntry {
   const { adultCheck: carried, ...rest } = entry;
-  const adultCheck = importedEntryAdultCheck({
+  // With neither, it is held while its picture is read (picture-check.ts).
+  const adultCheck = importedEntryAdultMark({
     prompt: entry.prompt,
     workflowJson: entry.workflowJson,
     tool: entry.tool,

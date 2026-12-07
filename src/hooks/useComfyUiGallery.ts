@@ -27,7 +27,7 @@ import {
   initGalleryStore,
   isGalleryStoreReady,
   loadComfyGallery,
-  loadVisibleComfyGallery,
+  loadOwnerGalleryView,
   removeComfyGalleryEntries,
   removeComfyGalleryEntry,
   setComfyGalleryFavorites,
@@ -84,6 +84,11 @@ export function useComfyUiGallery(initialFilter?: ComfyGalleryFilter) {
   const [storeReady, setStoreReady] = useState(false);
   const [entries, setEntries] = useState<ComfyGalleryEntry[]>([]);
   const [filter, setFilter] = useState<ComfyGalleryFilter>(initialFilter ?? { status: 'all' });
+  // The owner's own Gallery: imports held for their checks are listed, badged Checking….
+  const ownerFilter = useMemo<ComfyGalleryFilter>(
+    () => ({ ...filter, ownerPendingImports: true }),
+    [filter]
+  );
   const [embeddingRankIds, setEmbeddingRankIds] = useState<string[] | null>(null);
   const [similarRankIds, setSimilarRankIds] = useState<string[] | null>(null);
   const [embeddingSearchLoading, setEmbeddingSearchLoading] = useState(false);
@@ -92,8 +97,9 @@ export function useComfyUiGallery(initialFilter?: ComfyGalleryFilter) {
 
   const refresh = useCallback(() => {
     startTransition(() => {
-      // Stills the adult-appearance gate holds or withheld are never listed.
-      setEntries(loadVisibleComfyGallery());
+      // Stills the adult-appearance gate holds or withheld are never listed — except the
+      // owner's own imports while their checks run (badged Checking…).
+      setEntries(loadOwnerGalleryView());
     });
   }, []);
 
@@ -167,7 +173,7 @@ export function useComfyUiGallery(initialFilter?: ComfyGalleryFilter) {
     });
 
     const candidates = filterComfyGalleryEntries(entries, {
-      ...filter,
+      ...ownerFilter,
       semanticSearch: false,
       similarToEntryId: undefined,
     });
@@ -246,14 +252,14 @@ export function useComfyUiGallery(initialFilter?: ComfyGalleryFilter) {
 
     if (query && filter.semanticSearch) {
       let base = filterComfyGalleryEntries(entries, {
-        ...filter,
+        ...ownerFilter,
         semanticSearch: false,
         similarToEntryId: undefined,
       });
       if (embeddingRankIds?.length) {
         base = sortByRankIds(base, embeddingRankIds);
       } else {
-        base = filterComfyGalleryEntries(entries, filter);
+        base = filterComfyGalleryEntries(entries, ownerFilter);
       }
       if (filter.similarToEntryId) {
         const reference = entries.find(entry => entry.id === filter.similarToEntryId);
@@ -267,7 +273,7 @@ export function useComfyUiGallery(initialFilter?: ComfyGalleryFilter) {
       return base;
     }
 
-    let base = filterComfyGalleryEntries(entries, { ...filter, similarToEntryId: undefined });
+    let base = filterComfyGalleryEntries(entries, { ...ownerFilter, similarToEntryId: undefined });
     if (filter.similarToEntryId) {
       const reference = entries.find(entry => entry.id === filter.similarToEntryId);
       if (reference) {
@@ -277,12 +283,12 @@ export function useComfyUiGallery(initialFilter?: ComfyGalleryFilter) {
             similarRankIds
           );
         } else {
-          base = filterComfyGalleryEntries(entries, filter);
+          base = filterComfyGalleryEntries(entries, ownerFilter);
         }
       }
     }
     return base;
-  }, [entries, filter, embeddingRankIds, similarRankIds]);
+  }, [entries, filter, ownerFilter, embeddingRankIds, similarRankIds]);
 
   const tools = useMemo(() => uniqueGalleryTools(entries), [entries]);
   const models = useMemo(() => uniqueGalleryModels(entries), [entries]);
