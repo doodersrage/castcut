@@ -7,10 +7,11 @@
  * Decided by what the picture is, never by a setting that says Everyday: the words actually sent
  * (the prompt, the graph's text inputs), the Adult generator as the target, an adult mood or
  * rating as played (Suggestive counts), an adult parent, or — for a picture whose words this app
- * cannot show (imported, uploaded, transferred) — not knowing. `pictureFlag` is the slot for a
- * future picture classifier: 'adult' or 'unknown' asks for the check, 'clean' adds nothing (it
- * never overrides another signal). No vision call is made here: a take that needs the check is
- * marked pending and the gate decides.
+ * cannot show (imported, uploaded, transferred) — not knowing. `pictureFlag` is the picture
+ * check's read (nudity-classifier.ts, a small local classifier run once the picture has landed):
+ * 'adult' or 'unknown' asks for the check, 'clean' adds nothing (it never overrides another
+ * signal). No vision call is made here: a take that needs the check is marked pending and the gate
+ * decides.
  *
  * Pure — shared by client and server.
  */
@@ -21,7 +22,7 @@ import {
   storyRatingNeedsAdultSafeguards,
 } from './adult-appearance-gate';
 
-/** A future picture classifier's read: 'unknown' needs the gate, as 'adult' does. */
+/** The picture check's read (nudity-classifier.ts): 'unknown' needs the gate, as 'adult' does. */
 export type AdultPictureFlag = 'adult' | 'clean' | 'unknown';
 
 /** Why a take needs the check. */
@@ -62,7 +63,7 @@ export type AdultCheckInput = {
   mood?: string | null;
   /** The picture it was made from. Any adult mark on it — passed too — counts. */
   parent?: { adultCheck?: { state?: string } | null } | null;
-  /** A picture classifier's read (none exists yet). */
+  /** The picture check's read (nudity-classifier.ts), once the picture has landed. */
   pictureFlag?: AdultPictureFlag;
 };
 

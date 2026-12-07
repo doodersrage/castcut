@@ -63,15 +63,16 @@ import { celebrateSystemTray } from '../app/system-tray-celebrate';
 import { galleryCardCaption } from './card-caption';
 import { notePoseTakeOutcome } from '../pose/outcome-stats';
 import {
-  adultCheckForNewEntry,
   adultEntriesThatMayLeave,
   adultEntryMayLeave,
   adultParentLookup,
   isGalleryEntryHiddenIn,
   propagateAdultCheck,
+  withPictureHoldReleased,
   withoutHiddenGalleryEntries,
   type GalleryAdultCheck,
 } from './adult-check';
+import { newEntryAdultMark } from './picture-check';
 
 export type { ComfyGalleryEntry, GalleryPlayChecks } from './comfyui-gallery-entry';
 import { mergeGalleryPlayChecks } from './play-checks';
@@ -802,7 +803,9 @@ export function addComfyGalleryEntry(
   const userId = getActiveUserId();
   const existing = loadComfyGallery();
   // Made from a take: it starts with that take's mark, or its own when stricter (adult-check.ts).
-  const adultCheck = adultCheckForNewEntry(input, existing);
+  // With no mark either way it is held while the picture check reads it (picture-check.ts): the
+  // classifier's flag gives it the adult check whatever its prompt said.
+  const adultCheck = newEntryAdultMark(input, existing);
   const entry: ComfyGalleryEntry = {
     queuedAt: Date.now(),
     status: input.status ?? 'pending',
@@ -1156,6 +1159,21 @@ export function setGalleryAdultCheck(
       ? withoutDurableCopies(entry)
       : entry
   );
+  saveComfyGallery(next);
+  void import('./server-sync').then(({ pushGallerySnapshotToServer }) => {
+    void pushGallerySnapshotToServer();
+  });
+  return true;
+}
+
+/**
+ * The picture check read this take clean (or it had nothing to read): its hold comes off, and
+ * what was made from it while it was held follows (withPictureHoldReleased). False when it isn't
+ * held for the picture check any more.
+ */
+export function releaseGalleryPictureHold(entryId: string): boolean {
+  const next = withPictureHoldReleased(loadComfyGallery(), entryId);
+  if (!next) return false;
   saveComfyGallery(next);
   void import('./server-sync').then(({ pushGallerySnapshotToServer }) => {
     void pushGallerySnapshotToServer();
