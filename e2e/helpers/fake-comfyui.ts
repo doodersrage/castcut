@@ -219,4 +219,4 @@ function multipartFile(
 }
 
 /** The test server's ComfyUI (playwright.config.ts): nothing answers there unless a spec starts one. */
-export const FAKE_COMFY_URL = process.env.COMFYUI_API_URL?.trim() || 'http://127.0.0.1:47942';
+export const FAKE_COMFY_URL = process.env.COMFYUI_API_URL?.trim() || 'http://127.0.0.1:27942';
