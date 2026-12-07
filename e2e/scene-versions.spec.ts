@@ -5,7 +5,7 @@ import { closeDaySheets, openDaySlotSheet } from './helpers/day';
 import { gotoStable } from './helpers/navigation';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
-import { sceneShotFingerprint } from '../src/lib/day/scenes';
+import { sceneRunBaseOf, sceneShotFingerprint } from '../src/lib/day/scenes';
 
 /**
  * Scene revisions, steps 2 and 3 (2026-12-07): a shot changed in two places is never picked
@@ -326,12 +326,24 @@ test('old data (no revision, no base record): no chooser, the Scene’s line kep
  * Scene — the line as the run took it — and the shot it last sent (sceneBase). The take lands;
  * the line edited since stays. When the run changed the line too, both wait for the chooser.
  */
-async function runPatchLands(page: Page, runLine: string): Promise<{ sceneId: string }> {
+async function runPatchLands(
+  page: Page,
+  runLine: string,
+  options: { runSide?: boolean } = {}
+): Promise<{ sceneId: string }> {
   const scene = {
     id: 'e2e-run-scene',
     castId: CAST,
     name: 'Cafe',
-    slot: { id: 'evening', label: 'Evening', location: 'cafe', sceneHints: 'waiting by the window', line: 'Before the run.' },
+    slot: {
+      id: 'evening',
+      label: 'Evening',
+      location: 'cafe',
+      sceneHints: 'waiting by the window',
+      line: 'Before the run.',
+      // A two-shot, her on the left (the run sets her side: run-take-server.ts).
+      ...(options.runSide ? { poseLead: 'left' } : {}),
+    },
     dayMood: 'everyday',
     takes: [],
     rev: 1,
@@ -360,7 +372,7 @@ async function runPatchLands(page: Page, runLine: string): Promise<{ sceneId: st
     const take = { id: 'job-e2e-1', promptId: 'job-e2e-1', imageUrl: '/icon.svg', at: Date.now() };
     const sent = {
       ...scene,
-      slot: { ...scene.slot, line: runLine },
+      slot: { ...scene.slot, line: runLine, ...(options.runSide ? { poseLead: 'right' } : {}) },
       takes: [take],
       keptTakeId: take.id,
       rev: 3,
@@ -376,7 +388,9 @@ async function runPatchLands(page: Page, runLine: string): Promise<{ sceneId: st
             patch: {
               run: { ...run, state: 'done', position: 1, updatedAt: Date.now() },
               scene: sent,
-              sceneBase: { sceneId: scene.id, rev: 1, shot: sceneShotFingerprint(scene as never) },
+              sceneBase: options.runSide
+                ? sceneRunBaseOf(scene as never)
+                : { sceneId: scene.id, rev: 1, shot: sceneShotFingerprint(scene as never) },
             },
           },
         ],
@@ -451,4 +465,172 @@ test('a server run changed the line too: the take lands, both lines wait for the
     .poll(async () => (await storedTool(page)).scenes?.find(entry => entry.id === sceneId)?.slot.line, { timeout: 30_000 })
     .toBe('Edited while it ran.');
   expect((await storedTool(page)).scenes?.find(entry => entry.id === sceneId)?.keptTakeId).toBe('job-e2e-1');
+});
+
+/**
+ * Scene revisions, step 4 — the user's decision (2026-12-07): a take kept by hand and a note
+ * written during a run are the user's edits too; the run's patch never replaces them. Its base
+ * (sceneBase, with `own`) is the Scene as the run last sent it. Both kept a take: the user's wins
+ * and the run's choice is listed in What it did (on Script, where the run's panel is).
+ */
+type StoredTake = { id: string; note?: string };
+type StoredRunScene = StoredScene & { keptTakeId?: string; takes: StoredTake[] };
+async function storedRunScene(page: Page, id: string): Promise<StoredRunScene | undefined> {
+  return ((await storedTool(page)).scenes as StoredRunScene[] | undefined)?.find(entry => entry.id === id);
+}
+
+async function keptByHandDuringRun(page: Page, runKeeps: boolean): Promise<{ sceneId: string }> {
+  const before = (id: string, at: number) => ({ id, promptId: id, imageUrl: '/icon.svg', at });
+  const scene = {
+    id: 'e2e-run-kept',
+    castId: CAST,
+    name: 'Cafe',
+    slot: { id: 'evening', label: 'Evening', location: 'cafe', sceneHints: 'waiting by the window', line: 'Before the run.' },
+    dayMood: 'everyday',
+    takes: [before('take-a', 1), before('take-b', 2)],
+    keptTakeId: 'take-a',
+    rev: 1,
+    createdAt: 1,
+    updatedAt: 1,
+  };
+  const run = {
+    id: 'e2e-run-kept-run',
+    castId: CAST,
+    label: 'One shot',
+    items: [{ sceneId: scene.id, include: true }],
+    maxTakes: 4,
+    maxMinutes: 60,
+    skipKept: false,
+    state: 'running',
+    onServer: true,
+    position: 0,
+    log: [],
+    createdAt: 1,
+    updatedAt: 1,
+  };
+  let landed = false;
+  await page.route('**/api/scene-runs/server**', async route => {
+    if (route.request().method() !== 'GET') return route.fulfill({ json: {} });
+    if (!landed) return route.fulfill({ json: { active: true, patches: [] } });
+    const take = { id: 'job-e2e-k', promptId: 'job-e2e-k', imageUrl: '/icon.svg', at: Date.now() };
+    // The run's copy: the Scene as it started (take A kept, no notes), its take landed — kept by
+    // its keep-best when `runKeeps`.
+    const sent = {
+      ...scene,
+      takes: [...scene.takes, take],
+      keptTakeId: runKeeps ? take.id : scene.keptTakeId,
+      rev: 3,
+      updatedAt: Date.now(),
+    };
+    return route.fulfill({
+      json: {
+        active: false,
+        patches: [
+          {
+            seq: 1,
+            at: Date.now(),
+            patch: {
+              run: { ...run, state: 'done', position: 1, updatedAt: Date.now() },
+              scene: sent,
+              sceneBase: sceneRunBaseOf(scene as never),
+            },
+          },
+        ],
+      },
+    });
+  });
+  await seedSettingsCacheOnNextLoad(
+    page,
+    {
+      shared: { activeCharacterId: CAST },
+      characters: cast,
+      tools: { scene: { isolateSubject: false, scenes: [scene], activeSceneId: scene.id, slots: [scene.slot], run } },
+    },
+    { once: true }
+  );
+  await gotoStable(page, `/scene?character=${CAST}&scene=${scene.id}`);
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('scene-take')).toHaveCount(2, { timeout: 60_000 });
+  // While the run renders: take B kept by hand, and a note written on it.
+  await expect(async () => {
+    await page.getByTestId('scene-take-keep-1').click();
+    await expect
+      .poll(async () => (await storedRunScene(page, scene.id))?.keptTakeId, { timeout: 5_000 })
+      .toBe('take-b');
+  }).toPass({ timeout: 60_000 });
+  await expect(async () => {
+    const note = page.getByTestId('scene-take-note-1');
+    await note.fill('best face');
+    await note.press('Enter');
+    await expect
+      .poll(async () => (await storedRunScene(page, scene.id))?.takes.find(t => t.id === 'take-b')?.note, {
+        timeout: 5_000,
+      })
+      .toBe('best face');
+  }).toPass({ timeout: 60_000 });
+  // The run's take lands.
+  landed = true;
+  await expect
+    .poll(async () => (await storedRunScene(page, scene.id))?.takes.some(t => t.id === 'job-e2e-k'), {
+      timeout: 60_000,
+    })
+    .toBe(true);
+  return { sceneId: scene.id };
+}
+
+test('a take kept by hand and a note written during a server run: the run’s take lands, both stay', async ({ page }) => {
+  test.setTimeout(180_000);
+  const { sceneId } = await keptByHandDuringRun(page, false);
+  await page.waitForTimeout(3000);
+  const stored = await storedRunScene(page, sceneId);
+  expect(stored?.keptTakeId).toBe('take-b');
+  expect(stored?.takes.find(t => t.id === 'take-b')?.note).toBe('best face');
+  expect(stored?.takes.map(t => t.id)).toEqual(['take-a', 'take-b', 'job-e2e-k']);
+  await expect(page.getByTestId('scene-take-keep-1')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('scene-take-note-1')).toHaveValue('best face');
+  const run = (await storedTool(page)) as { run?: { keptByHand?: Record<string, string> } };
+  expect(run.run?.keptByHand).toBeUndefined();
+});
+
+test('the run and you both keep a take: yours wins, What it did lists the run’s choice', async ({ page }) => {
+  test.setTimeout(240_000);
+  const { sceneId } = await keptByHandDuringRun(page, true);
+  await expect
+    .poll(
+      async () =>
+        ((await storedTool(page)) as { run?: { keptByHand?: Record<string, string> } }).run?.keptByHand?.[sceneId],
+      { timeout: 30_000 }
+    )
+    .toBe('job-e2e-k');
+  const stored = await storedRunScene(page, sceneId);
+  expect(stored?.keptTakeId).toBe('take-b');
+  expect(stored?.takes.find(t => t.id === 'take-b')?.note).toBe('best face');
+  await expect(page.getByTestId('scene-take-keep-1')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('scene-take-keep-2')).toHaveAttribute('aria-pressed', 'false');
+  // What it did, on Script (the run's panel).
+  await gotoStable(page, `/script?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  const log = page.getByTestId('scene-run-log');
+  await expect(log).toBeVisible({ timeout: 60_000 });
+  await log.locator('summary').click();
+  await expect(log.locator('[data-event="kept-by-hand"]')).toHaveText(
+    'kept · Kept your take for Cafe; the run would have kept take 3.',
+    { timeout: 30_000 }
+  );
+  await shot(page, 'kept-by-hand-what-it-did');
+});
+
+test('a server run set her screen side while the line was edited: no chooser, the line stays, the side lands', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const { sceneId } = await runPatchLands(page, 'Before the run.', { runSide: true });
+  await page.waitForTimeout(3000);
+  const stored = (await storedTool(page)).scenes?.find(entry => entry.id === sceneId) as
+    | (StoredScene & { slot: { poseLead?: string } })
+    | undefined;
+  expect(stored?.slot.line).toBe('Edited while it ran.');
+  expect(stored?.slot.poseLead).toBe('right');
+  expect(stored?.pendingEdit).toBeUndefined();
+  await expect(page.getByTestId(`scene-version-choice-${sceneId}`)).toHaveCount(0);
 });

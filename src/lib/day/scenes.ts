@@ -31,6 +31,12 @@ import {
 import { normalizeDayWeather, type DayWeather } from './weather';
 import { parseScript } from '../script/parse';
 import { slotReactor } from './clip-direction';
+import {
+  sceneScriptSides,
+  screenSideKey,
+  slotWithScreenSide,
+  type ScreenSide,
+} from './screen-sides';
 
 /** One render of a scene. */
 export type SceneTake = {
@@ -258,6 +264,24 @@ export type SceneToolCache = DayToolCache &
 
 /** Which scene, at which revision and shot, the working copy was put in from. */
 export type SceneWorkingBase = { sceneId: string; rev: number; shot: string };
+
+/**
+ * What a server run last sent of a Scene (RunPatch.sceneBase; Scene revision design, step 4): its
+ * shot's base record and — since 2026-12-07 — `own`, fingerprints of what you set on it apart
+ * from the shot ({@link sceneOwnFingerprints}: its name, kept take, take notes, ratings and
+ * reviews…), so a change you made there during the run is kept as your shot edit is. Missing
+ * `own` (a patch or run state saved before): those fields come from the run's copy, as step 4
+ * first had it.
+ */
+export type SceneRunBase = SceneWorkingBase & {
+  own?: Record<string, string>;
+  /**
+   * The shot's fingerprint without its screen side (sceneShotFingerprint `noSide`; the user's
+   * rule, 2026-12-07: a side the run set is its own field — it lands, never an edit or a clash).
+   * Missing (sent before): the side counts as shot content, as step 4 first had it.
+   */
+  shotNoSide?: string;
+};
 
 /**
  * A job the Scene page queued: its take or its clip, the scene's name then, and its id (since
@@ -637,14 +661,19 @@ export type SceneShotSource =
  * its takes, checks, reviews, rendering or checking ids, name or times: a take landing never
  * changes it. Working fields with no shot in them ({@link hasWorkingSlot}) read as no slot.
  */
-export function sceneShotFingerprint(input: SceneShotSource): string {
+export function sceneShotFingerprint(
+  input: SceneShotSource,
+  options: { noSide?: boolean } = {}
+): string {
   const scene = 'slot' in input;
   const record = input as Record<string, unknown>;
-  const slot = scene
+  const read = scene
     ? sceneSlotOf([(input as SavedScene).slot])
     : hasWorkingSlot((input as Partial<SceneToolCache>).slots)
       ? sceneSlotOf((input as Partial<SceneToolCache>).slots)
       : null;
+  // `noSide`: the screen side left out (a server run's own field when it sets it, screen-sides.ts).
+  const slot = read && options.noSide ? withoutScreenSide(read) : read;
   // (No outfit recorded and nothing worn but the defaults read alike, as recordSceneFromWorking.)
   const outfit = sceneOutfitOf(
     scene ? ((input as SavedScene).outfit as Record<string, unknown> | undefined) : record
@@ -656,9 +685,112 @@ export function sceneShotFingerprint(input: SceneShotSource): string {
   return shortHash(stableJson({ slot, mood, outfit }));
 }
 
+/** The slot's screen side (screen-sides.ts): her side in a two-shot, the side she looks to. */
+type ScreenSideFields = Pick<DaySlot, 'poseLead' | 'poseLookSide'>;
+function screenSideOfSlot(slot: DaySlot): ScreenSideFields {
+  return {
+    ...(slot.poseLead ? { poseLead: slot.poseLead } : {}),
+    ...(slot.poseLookSide ? { poseLookSide: slot.poseLookSide } : {}),
+  };
+}
+/** A side's fingerprint for {@link reconcileValue}: '' when the slot has none. */
+function sideFingerprint(slot: DaySlot): string {
+  const side = screenSideOfSlot(slot);
+  return Object.keys(side).length ? ownFingerprint(side) : '';
+}
+function withoutScreenSide(slot: DaySlot): DaySlot {
+  const { poseLead: _lead, poseLookSide: _look, ...rest } = slot;
+  return rest as DaySlot;
+}
+function withSideOf(slot: DaySlot, side: ScreenSideFields): DaySlot {
+  return { ...withoutScreenSide(slot), ...side } as DaySlot;
+}
+
 /** The base record of a scene put into the working fields: its id, revision and shot. */
 export function sceneWorkingBaseOf(scene: SavedScene): SceneWorkingBase {
   return { sceneId: scene.id, rev: sceneRevOf(scene), shot: sceneShotFingerprint(scene) };
+}
+
+/**
+ * A Scene's fields that are yours apart from its shot (Scene revision design, step 4 — the
+ * user's rule, 2026-12-07: "a take I keep by hand, a note or rating I write, or a name I change
+ * during a run must not be replaced by the run's update"): its name, the kept take, a continuous
+ * take or not, and its links (to its script shot, the Scene it continues, its Day slot, the Short
+ * card as last synced). Per take, {@link SCENE_TAKE_OWN_FIELDS}.
+ */
+const SCENE_OWN_FIELDS = [
+  'name',
+  'keptTakeId',
+  'continuousTake',
+  'fromScript',
+  'continuesFrom',
+  'fromDaySlot',
+  'shortSynced',
+] as const;
+/** A take's fields that are yours: your note, your stars, approved or rejected. */
+const SCENE_TAKE_OWN_FIELDS = ['note', 'stars', 'review'] as const;
+/** Fingerprints a {@link SceneRunBase} keeps at most (seven fields, three per take). */
+const SCENE_OWN_MAX = 400;
+
+const takeOwnKey = (takeId: string, field: (typeof SCENE_TAKE_OWN_FIELDS)[number]) =>
+  `take:${takeId}:${field}`;
+
+/** A value's fingerprint for {@link reconcileValue}: '' when unset. */
+function ownFingerprint(value: unknown): string {
+  return value === undefined ? '' : shortHash(stableJson(value));
+}
+
+/**
+ * Fingerprints of a Scene's own fields ({@link SCENE_OWN_FIELDS}, each take's
+ * {@link SCENE_TAKE_OWN_FIELDS}): by field, or `take:<id>:<field>`; unset ones left out.
+ */
+export function sceneOwnFingerprints(scene: SavedScene): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const field of SCENE_OWN_FIELDS) {
+    const print = ownFingerprint(scene[field]);
+    if (print) out[field] = print;
+  }
+  const side = sideFingerprint(sceneSlotOf([scene.slot]));
+  if (side) out.side = side;
+  for (const take of scene.takes) {
+    for (const field of SCENE_TAKE_OWN_FIELDS) {
+      const print = ownFingerprint(take[field]);
+      if (print) out[takeOwnKey(take.id, field)] = print;
+    }
+  }
+  return out;
+}
+
+/** What a server run sends as a Scene's base: its shot's base record and its own fields'. */
+export function sceneRunBaseOf(scene: SavedScene): SceneRunBase {
+  return {
+    ...sceneWorkingBaseOf(scene),
+    own: sceneOwnFingerprints(scene),
+    shotNoSide: sceneShotFingerprint(scene, { noSide: true }),
+  };
+}
+
+/**
+ * A stored {@link SceneRunBase} read back: undefined when its base record isn't one; `own` kept
+ * when it is a map of fingerprints (bad entries dropped), else left out (read as sent before).
+ */
+export function normalizeSceneRunBase(value: unknown): SceneRunBase | undefined {
+  const base = normalizeSceneWorkingBase(value);
+  if (!base) return undefined;
+  const noSide = (value as { shotNoSide?: unknown }).shotNoSide;
+  const sideless =
+    typeof noSide === 'string' && noSide.length <= 40 && /^[0-9a-z]+$/.test(noSide)
+      ? { shotNoSide: noSide }
+      : {};
+  const own = (value as { own?: unknown }).own;
+  if (!own || typeof own !== 'object' || Array.isArray(own)) return { ...base, ...sideless };
+  const out: Record<string, string> = {};
+  for (const [key, print] of Object.entries(own).slice(0, SCENE_OWN_MAX)) {
+    if (key.length > 200 || typeof print !== 'string') continue;
+    if (print.length > 40 || !/^[0-9a-z]+$/.test(print)) continue;
+    out[key] = print;
+  }
+  return { ...base, own: out, ...sideless };
 }
 
 /** A stored `tools.scene.workingBase` read back, or undefined when it isn't one. */
@@ -725,22 +857,34 @@ export type WorkingDecision = 'none' | 'record' | 'stale' | 'conflict';
 export function reconcileWorking(
   scene: SavedScene,
   cache: Partial<SceneToolCache>,
-  options: { firstSeen?: boolean } = {}
+  options: { firstSeen?: boolean; noSide?: boolean } = {}
 ): WorkingDecision {
   if (!hasWorkingSlot(cache.slots)) return 'none';
   // A scene saved before outfits were kept wears what the page has (sceneWorkingPatch leaves it):
-  // the page's outfit is no edit of it.
-  const copy = sceneShotFingerprint(scene.outfit ? cache : withoutOutfit(cache));
-  const saved = sceneShotFingerprint(scene);
+  // the page's outfit is no edit of it. `noSide`: shots read without their screen side (a server
+  // run's Scene, its base the side-less shot it sent — sceneFromServerRun).
+  const print = { noSide: options.noSide === true };
+  const copy = sceneShotFingerprint(scene.outfit ? cache : withoutOutfit(cache), print);
+  const saved = sceneShotFingerprint(scene, print);
   const base = normalizeSceneWorkingBase(cache.workingBase);
   if (!base || base.sceneId !== scene.id || base.rev > sceneRevOf(scene)) {
     if (options.firstSeen && workingSlotDiffers(scene, cache.slots)) return 'stale';
     return copy === saved ? 'none' : 'record';
   }
-  if (copy === saved) return 'none';
   // The saved shot as it was put in (a take landing raises the revision, not the shot).
-  if (saved === base.shot) return 'record';
-  if (copy === base.shot) return 'stale';
+  return reconcileValue(copy, saved, base.shot);
+}
+
+/**
+ * The revision rule on one value, as fingerprints (Scene revision design): the copy's, the
+ * saved one's, and the base both were taken from. `none` alike; `record` only the copy changed;
+ * `stale` only the saved one changed; `conflict` both. {@link reconcileWorking} reads a shot by
+ * it; a server run's Scene ({@link sceneFromServerRun}) its name, kept take and take notes. Pure.
+ */
+export function reconcileValue(copy: string, saved: string, base: string): WorkingDecision {
+  if (copy === saved) return 'none';
+  if (saved === base) return 'record';
+  if (copy === base) return 'stale';
   return 'conflict';
 }
 
@@ -1627,7 +1771,77 @@ export type ServerSceneMerge = {
    * base (written before Scene revisions) — the run's Scene is taken whole, as before.
    */
   decision: WorkingDecision | 'unknown';
+  /**
+   * The take the run kept since it last sent this Scene, when it isn't the kept one now: you kept
+   * another by hand (yours wins), rejected or took out the run's. Said in the run's What it did
+   * (scene-run.ts runKeptByHandLines). Absent otherwise, and for a patch with no `own` base.
+   */
+  runKept?: string;
 };
+
+/**
+ * The run's Scene (`server`) with what is yours from the page's copy (`page`), read against the
+ * fingerprints the run last sent (`own`, {@link sceneOwnFingerprints}) by {@link reconcileValue}
+ * — the user's rule, 2026-12-07: what you changed since stays yours; what only the run changed is
+ * the run's; both changed, yours wins (the shot alone has a chooser). Takes merge by id: the
+ * run's takes, their pictures, clips and tiers always land; a take only the page has stays; a
+ * take either took out (removedTakeIds) stays out; on a take both have, its note, stars and
+ * review go by the rule. A kept take must be a take still there and not rejected, else the other
+ * side's (else none). `runKept`: see {@link ServerSceneMerge.runKept}. Pure.
+ */
+function withYourFields(
+  server: SavedScene,
+  page: SavedScene,
+  own: Record<string, string>
+): { scene: SavedScene; runKept?: string } {
+  const pick = <T>(key: string, mine: T, theirs: T): T =>
+    reconcileValue(ownFingerprint(mine), ownFingerprint(theirs), own[key] ?? '') === 'stale'
+      ? theirs
+      : mine;
+  const removedIds = [...(server.removedTakeIds ?? []), ...(page.removedTakeIds ?? [])];
+  const removed = new Set(removedIds);
+  const pageTakes = new Map(page.takes.map(take => [take.id, take]));
+  const serverIds = new Set(server.takes.map(take => take.id));
+  const merged = server.takes
+    .filter(take => !removed.has(take.id))
+    .map(take => {
+      const mine = pageTakes.get(take.id);
+      if (!mine) return take;
+      const next: Record<string, unknown> = { ...take };
+      for (const field of SCENE_TAKE_OWN_FIELDS) {
+        next[field] = pick(takeOwnKey(take.id, field), mine[field], take[field]);
+        if (next[field] === undefined) delete next[field];
+      }
+      return next as SceneTake;
+    });
+  const pageOnly = page.takes.filter(take => !serverIds.has(take.id) && !removed.has(take.id));
+  const takes = pageOnly.length ? [...merged, ...pageOnly] : merged;
+  const usable = (id: string | undefined) =>
+    id !== undefined && takes.some(take => take.id === id && take.review !== 'rejected');
+  const chosen = pick('keptTakeId', page.keptTakeId, server.keptTakeId);
+  const other = chosen === page.keptTakeId ? server.keptTakeId : page.keptTakeId;
+  // Kept nothing (yours, or the run's): nothing. A take kept that is gone or rejected: the other.
+  const keptTakeId =
+    chosen === undefined || usable(chosen) ? chosen : usable(other) ? other : undefined;
+  const next: Record<string, unknown> = {
+    ...server,
+    takes: pageOnly.length ? boundedTakes(takes, keptTakeId) : takes,
+    keptTakeId,
+    updatedAt: Math.max(server.updatedAt, page.updatedAt),
+  };
+  for (const field of SCENE_OWN_FIELDS) {
+    if (field !== 'keptTakeId') next[field] = pick(field, page[field], server[field]);
+  }
+  const tombstones = removedTakesField(removedIds).removedTakeIds;
+  next.removedTakeIds = tombstones?.length ? tombstones : undefined;
+  for (const key of Object.keys(next)) if (next[key] === undefined) delete next[key];
+  const runChanged = ownFingerprint(server.keptTakeId) !== (own.keptTakeId ?? '');
+  const runKept =
+    runChanged && server.keptTakeId && server.keptTakeId !== keptTakeId
+      ? server.keptTakeId
+      : undefined;
+  return { scene: next as SavedScene, ...(runKept ? { runKept } : {}) };
+}
 
 /** `target` with `source`'s shot: its slot, mood and outfit. */
 function withShotOf(target: SavedScene, source: SavedScene): SavedScene {
@@ -1647,24 +1861,64 @@ function withShotOf(target: SavedScene, source: SavedScene): SavedScene {
  * one, "stale" when the page's is. Both changed: the run's shot is saved and the page's waits as
  * its pending edit (from `from`), for the chooser — never a silent pick. A take landing is no
  * edit (the fingerprint never reads takes). The page's own pending edit is kept (the run's copy
- * holds the one from when it started). No page copy: the run's Scene, as it is. Pure.
+ * holds the one from when it started). Your name, kept take, take notes, ratings and reviews
+ * go by the same rule against the base's `own` ({@link withYourFields}): yours since the run last
+ * sent it stay, and on a clash yours win (the run's kept take is then returned as `runKept`).
+ * A base with no `own` (sent before): those come from the run's Scene. No page copy: the run's
+ * Scene, as it is. Pure.
  */
 export function sceneFromServerRun(
   page: SavedScene | undefined,
   server: SavedScene,
   sentBase: unknown,
-  options: { from?: ScenePendingFrom; now?: number } = {}
+  options: { from?: ScenePendingFrom; now?: number; handSide?: ScreenSide } = {}
 ): ServerSceneMerge {
   if (!page) return { scene: server, decision: 'none' };
-  const { pendingEdit: _runs, ...serverRest } = server;
+  const merged = shotFromServerRun(page, server, sentBase, options);
+  const base = normalizeSceneRunBase(sentBase);
+  if (!base?.own || base.sceneId !== server.id) return merged;
+  // Its screen side (the user's rule, 2026-12-07): a side the run set is its own field and
+  // lands, as its takes do; a side you set by hand stands — on the shot (since the run last sent
+  // it), or swapped for its script scene (`handSide`, scriptSides `set`).
+  const mine = sceneSlotOf([page.slot]);
+  const runs = sceneSlotOf([server.slot]);
+  const changed = reconcileValue(sideFingerprint(mine), sideFingerprint(runs), base.own.side ?? '');
+  const picked = screenSideOfSlot(changed === 'stale' ? runs : mine);
+  const slot = slotWithScreenSide(withSideOf(merged.scene.slot, picked), options.handSide);
+  if (sideFingerprint(slot) === sideFingerprint(merged.scene.slot)) return merged;
+  return { ...merged, scene: { ...merged.scene, slot } };
+}
+
+/** {@link sceneFromServerRun} before its screen side is settled. */
+function shotFromServerRun(
+  page: SavedScene,
+  server: SavedScene,
+  sentBase: unknown,
+  options: { from?: ScenePendingFrom; now?: number }
+): ServerSceneMerge {
+  const { pendingEdit: _runs, ...runs } = server;
+  const base = normalizeSceneRunBase(sentBase);
+  // Your name, kept take, notes… since the run last sent it stay yours (a base with `own`).
+  const yours =
+    base?.own && base.sceneId === server.id ? withYourFields(runs, page, base.own) : null;
+  const serverRest = yours?.scene ?? runs;
+  const flagged = yours?.runKept ? { runKept: yours.runKept } : {};
   const kept: SavedScene = page.pendingEdit
     ? { ...serverRest, pendingEdit: page.pendingEdit }
     : serverRest;
-  const base = normalizeSceneWorkingBase(sentBase);
   if (!base || base.sceneId !== server.id) return { scene: kept, decision: 'unknown' };
-  const decision = reconcileWorking(server, { ...sceneShotWorking(page), workingBase: base });
-  if (decision === 'none' || decision === 'stale') return { scene: kept, decision };
-  if (decision === 'record') return { scene: withShotOf(kept, page), decision };
+  // With the side-less shot it sent: the screen side is no shot content here (settled after).
+  const noSide = Boolean(base.shotNoSide && base.own);
+  const decision = reconcileWorking(
+    server,
+    {
+      ...sceneShotWorking(page),
+      workingBase: noSide ? { sceneId: base.sceneId, rev: base.rev, shot: base.shotNoSide! } : base,
+    },
+    { noSide }
+  );
+  if (decision === 'none' || decision === 'stale') return { scene: kept, decision, ...flagged };
+  if (decision === 'record') return { scene: withShotOf(kept, page), decision, ...flagged };
   const now = options.now ?? Date.now();
   const edit = pendingEditOf(sceneShotWorking(page), {
     baseRev: base.rev,
@@ -1672,11 +1926,11 @@ export function sceneFromServerRun(
     from: options.from ?? 'shot',
   });
   const waiting = page.pendingEdit;
-  if (!waiting) return { scene: { ...serverRest, pendingEdit: edit }, decision };
+  if (!waiting) return { scene: { ...serverRest, pendingEdit: edit }, decision, ...flagged };
   // An edit already waits: the page's clashing shot is kept as a Scene of its own beside it.
   if (sceneShotFingerprint(waiting) === sceneShotFingerprint(edit))
-    return { scene: kept, decision };
-  return { scene: kept, extra: sceneOfPendingEdit(server, edit, now), decision };
+    return { scene: kept, decision, ...flagged };
+  return { scene: kept, extra: sceneOfPendingEdit(server, edit, now), decision, ...flagged };
 }
 
 /**
@@ -1686,7 +1940,8 @@ export function sceneFromServerRun(
  * record) only when nothing on it is yours: never on a clash (it stays yours, as
  * {@link workingWriteBack} leaves it), and never when the card's shot moved on from its own base
  * record (an edit not yet written back — the page's next write-back reconciles it). A card with
- * no base record takes the Scene's shot, as before. Pure.
+ * no base record takes the Scene's shot, as before. `runKept`: the run's kept take that isn't
+ * kept now ({@link ServerSceneMerge.runKept}), for its What it did. Pure.
  */
 export function serverScenePatch(
   cache: Partial<SceneToolCache>,
@@ -1698,14 +1953,22 @@ export function serverScenePatch(
   scenes: SavedScene[];
   working: Partial<SceneToolCache> | null;
   decision: ServerSceneMerge['decision'];
+  runKept?: string;
 } {
   const page = scenes.find(scene => scene.id === server.id);
-  const merged = sceneFromServerRun(page, server, sentBase, options);
+  // A side you swapped for its script scene (Short's card, scriptSides `set`) stands.
+  const sideKey = screenSideKey(page?.fromScript ?? server.fromScript);
+  const swapped = sideKey ? sceneScriptSides(cache.scriptSides)[sideKey] : undefined;
+  const merged = sceneFromServerRun(page, server, sentBase, {
+    ...options,
+    ...(swapped?.set ? { handSide: swapped } : {}),
+  });
   const list = upsertScene(scenes, merged.scene);
   if (merged.extra)
     list.splice(list.findIndex(scene => scene.id === server.id) + 1, 0, merged.extra);
+  const flagged = merged.runKept ? { runKept: merged.runKept } : {};
   if (server.id !== cache.activeSceneId) {
-    return { scenes: list, working: null, decision: merged.decision };
+    return { scenes: list, working: null, decision: merged.decision, ...flagged };
   }
   const saved = list.find(scene => scene.id === server.id) ?? merged.scene;
   const { partnerStandIn: _p, partnerSentFace: _f, ...full } = sceneWorkingPatch(saved);
@@ -1715,16 +1978,34 @@ export function serverScenePatch(
     cardBase?.sceneId === server.id &&
     sceneShotFingerprint(page?.outfit ? cache : withoutOutfit(cache)) !== cardBase.shot;
   if (merged.decision !== 'conflict' && !cardAhead) {
-    return { scenes: list, working: full, decision: merged.decision };
+    return { scenes: list, working: full, decision: merged.decision, ...flagged };
   }
   const working: Record<string, unknown> = { ...full };
   for (const field of ['slots', 'workingBase', ...SCENE_MOOD_FIELDS, ...SCENE_OUTFIT_FIELDS]) {
     delete working[field];
   }
+  // A card being edited, and all the run moved of its shot is the screen side (the run's own
+  // field): the side goes on the card — unless you changed it there — and its base record moves
+  // on to the Scene now saved, so the card's next write-back records your edit, never a clash.
+  const sideOnly =
+    merged.decision !== 'conflict' &&
+    page &&
+    cardBase &&
+    cardBase.shot === sceneShotFingerprint(page) &&
+    sceneShotFingerprint(page, { noSide: true }) ===
+      sceneShotFingerprint(saved, { noSide: true }) &&
+    sceneShotFingerprint(page) !== sceneShotFingerprint(saved);
+  if (sideOnly) {
+    const card = sceneSlotOf(cache.slots);
+    const yours = sideFingerprint(card) !== sideFingerprint(sceneSlotOf([page.slot]));
+    working.slots = [yours ? card : withSideOf(card, screenSideOfSlot(saved.slot))];
+    working.workingBase = sceneWorkingBaseOf(saved);
+  }
   return {
     scenes: list,
     working: working as Partial<SceneToolCache>,
     decision: merged.decision,
+    ...flagged,
   };
 }
 

@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/Button';
 import { checksOffLine } from '@/lib/day/episode-run';
 import { outOfMemoryLine } from '@/lib/day/run-oom';
 import {
+  runKeptByHandLines,
   runProgress,
   runRecheckDoneLine,
   runRecheckLine,
@@ -57,8 +58,11 @@ export default function SceneRunControls({
   const recheckDone = runRecheckDoneLine(run);
   // Takes ComfyUI ran out of memory on (the LLM unloaded, each tried once more): counted.
   const oomLine = outOfMemoryLine(run.outOfMemory);
+  // Shots where the take you kept by hand stood over the run's (Scene revision design, step 4).
+  const keptByHand = runKeptByHandLines(run, scenes);
   const whatItDid =
     run.log.length +
+    keptByHand.length +
     (run.planNotes?.length ?? 0) +
     (checkLine ? 1 : 0) +
     (offLine ? 1 : 0) +
@@ -231,6 +235,11 @@ export default function SceneRunControls({
             <span className="font-medium">memory</span> · {oomLine}
           </p>
         ) : null}
+        {keptByHand.map(line => (
+          <p key={line} className="mt-1 type-caption" data-event="kept-by-hand">
+            <span className="font-medium">kept</span> · {line}
+          </p>
+        ))}
         {checkLine ? (
           <p className="mt-1 type-caption" data-event="unchecked">
             <span className="font-medium">checks</span> · {checkLine}

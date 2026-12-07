@@ -94,13 +94,13 @@ import {
   withScreenSideRead,
 } from './screen-sides';
 import {
-  normalizeSceneWorkingBase,
+  normalizeSceneRunBase,
   resolveRenderingTakes,
   sceneRevised,
-  sceneWorkingBaseOf,
+  sceneRunBaseOf,
   sceneWorkingPatch,
+  type SceneRunBase,
   type SceneToolCache,
-  type SceneWorkingBase,
 } from './scenes';
 import { adultCheckNeeded } from '../adult/adult-check-needed';
 import {
@@ -145,10 +145,12 @@ export type RunPatch = {
   /**
    * With `scene` (Scene revision design, step 4): the shot the run last sent of that Scene — or,
    * for its first, the shot it was put in from the page with. The page reads its own copy against
-   * it (scenes.ts sceneFromServerRun): its edit since then is kept, never written over. Absent
-   * in patches written before (the Scene taken whole, as then).
+   * it (scenes.ts sceneFromServerRun): its edit since then is kept, never written over. With
+   * `own` (2026-12-07), the same for its name, kept take and take notes, ratings and reviews.
+   * Absent in patches written before (the Scene taken whole, as then); `own` absent: those
+   * fields taken from the run's Scene.
    */
-  sceneBase?: SceneWorkingBase;
+  sceneBase?: SceneRunBase;
   takes?: RunPatchTake[];
   /** The script's stand-ins and rooms, when a take made one. */
   scriptPartners?: unknown;
@@ -180,10 +182,11 @@ export type ServerRunState = RunTakeState & {
    */
   recheck?: RunRecheckQueue;
   /**
-   * Per Scene, the shot last sent to the page (RunPatch.sceneBase; Scene revision design, step 4).
+   * Per Scene, the shot (and own fields' fingerprints) last sent to the page (RunPatch.sceneBase;
+   * Scene revision design, step 4).
    * Missing (a run saved before): each Scene's shot as the run has it when it goes on.
    */
-  sentShots?: Record<string, SceneWorkingBase>;
+  sentShots?: Record<string, SceneRunBase>;
 };
 
 export type ServerRunDeps = ServerTakeDeps & {
@@ -392,10 +395,10 @@ export const SERVER_RUN_CANCELLED = 'Cancelled';
 const stoppedState = (why: string) => (why === SERVER_RUN_CANCELLED ? 'cancelled' : 'paused');
 
 /** A saved run state's sent shots read back: each a base record, the rest dropped. */
-function sentShotsOf(value: object): Record<string, SceneWorkingBase> {
-  const out: Record<string, SceneWorkingBase> = {};
+function sentShotsOf(value: object): Record<string, SceneRunBase> {
+  const out: Record<string, SceneRunBase> = {};
   for (const [sceneId, entry] of Object.entries(value)) {
-    const base = normalizeSceneWorkingBase(entry);
+    const base = normalizeSceneRunBase(entry);
     if (base && base.sceneId === sceneId) out[sceneId] = base;
   }
   return out;
@@ -455,18 +458,18 @@ export async function runSceneRunOnServer(
   // (put in from the page; anything it changed since was sent with the Scene).
   if (!state.sentShots) {
     state.sentShots = Object.fromEntries(
-      (state.sceneTool.scenes ?? []).map(scene => [scene.id, sceneWorkingBaseOf(scene)])
+      (state.sceneTool.scenes ?? []).map(scene => [scene.id, sceneRunBaseOf(scene)])
     );
   }
   const emit = (extra: Omit<RunPatch, 'run' | 'sceneBase'> = {}) => {
     const run = runOf();
     if (!run) return;
     // The Scene with the shot the page had of it from the run: the page keeps its own edit since.
-    let sceneBase: SceneWorkingBase | undefined;
+    let sceneBase: SceneRunBase | undefined;
     if (extra.scene) {
       const sent = (state.sentShots ??= {});
-      sceneBase = sent[extra.scene.id] ?? sceneWorkingBaseOf(extra.scene);
-      sent[extra.scene.id] = sceneWorkingBaseOf(extra.scene);
+      sceneBase = sent[extra.scene.id] ?? sceneRunBaseOf(extra.scene);
+      sent[extra.scene.id] = sceneRunBaseOf(extra.scene);
     }
     // Stand-ins and rooms the take made ride along with what it changed.
     const made = state.patches.reduce<Record<string, unknown>>((out, patch) => {

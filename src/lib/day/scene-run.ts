@@ -177,10 +177,73 @@ export type SceneRun = {
    * none.
    */
   outOfMemory?: RunOutOfMemory;
+  /**
+   * Shots where the run kept a take but yours is kept (Scene revision design, step 4, the user's
+   * rule 2026-12-07): you kept another by hand during the run — yours wins — or rejected or took
+   * out the run's. Scene id → the take the run would have kept. Written on the page as it applies
+   * the run's patches (the server's record never has it; each patch's run carries it over,
+   * {@link withRunKeptByHand}); said in What it did ({@link runKeptByHandLines}) while that take
+   * isn't the kept one. Absent before 2026-12-07 and when none.
+   */
+  keptByHand?: Record<string, string>;
   log: SceneRunLogEntry[];
   createdAt: number;
   updatedAt: number;
 };
+
+/**
+ * The run's record as a server patch brings it (`next`, or the page's own when the patch has
+ * none), with the page's {@link SceneRun.keptByHand} carried over (`before`, the same run) and
+ * this Scene's entry set — the run's kept take that isn't kept now (`runKept`) — or cleared, once
+ * the take the run sent is the kept one (`kept`). The same record when nothing changes. Pure.
+ */
+export function withRunKeptByHand(
+  next: SceneRun | undefined,
+  before: SceneRun | undefined,
+  change?: { sceneId: string; runKept?: string; kept?: string; sent?: string }
+): SceneRun | undefined {
+  const run = next ?? before;
+  if (!run) return run;
+  const carried = before?.id === run.id ? before.keptByHand : undefined;
+  const map: Record<string, string> = { ...(carried ?? {}), ...(run.keptByHand ?? {}) };
+  if (change?.runKept) map[change.sceneId] = change.runKept;
+  else if (change && map[change.sceneId] && change.kept && change.kept === change.sent) {
+    delete map[change.sceneId];
+  }
+  const same = JSON.stringify(map) === JSON.stringify(run.keptByHand ?? {});
+  if (same) return run;
+  const { keptByHand: _old, ...rest } = run;
+  return Object.keys(map).length ? { ...rest, keptByHand: map } : rest;
+}
+
+/**
+ * What it did, of the shots where your kept take stood over the run's: "Kept your take for
+ * Kitchen; the run would have kept take 3." — none once the run's take is the kept one. Its take
+ * gone (you took it out): "the run would have kept a take you took out". Kept nothing: "Kitchen:
+ * you rejected take 3, which the run would have kept", or "no take kept, as you left it".
+ */
+export function runKeptByHandLines(
+  run: Pick<SceneRun, 'keptByHand'> | null | undefined,
+  scenes: readonly SavedScene[]
+): string[] {
+  const lines: string[] = [];
+  for (const [sceneId, takeId] of Object.entries(run?.keptByHand ?? {})) {
+    const scene = scenes.find(entry => entry.id === sceneId);
+    if (!scene || takeId === scene.keptTakeId) continue;
+    const at = scene.takes.findIndex(take => take.id === takeId);
+    const take = at < 0 ? 'a take you took out' : `take ${at + 1}`;
+    lines.push(
+      scene.keptTakeId
+        ? `Kept your take for ${scene.name}; the run would have kept ${take}.`
+        : at < 0
+          ? `${scene.name}: the run would have kept a take you took out.`
+          : scene.takes[at]!.review === 'rejected'
+            ? `${scene.name}: you rejected take ${at + 1}, which the run would have kept.`
+            : `${scene.name}: no take kept, as you left it; the run would have kept take ${at + 1}.`
+    );
+  }
+  return lines;
+}
 
 /** A run's missed checks, run again after it (run-recheck-server.ts). */
 export type SceneRunRecheck = {
@@ -564,6 +627,9 @@ export function normalizeSceneRun(raw: unknown): SceneRun | undefined {
     ...(normalizeRunOutOfMemory(run.outOfMemory)
       ? { outOfMemory: normalizeRunOutOfMemory(run.outOfMemory)! }
       : {}),
+    ...countsField('keptByHand', run.keptByHand, value =>
+      typeof value === 'string' && value.trim() ? value.trim().slice(0, 160) : null
+    ),
     log: (Array.isArray(run.log) ? run.log : []).slice(-RUN_LOG_MAX) as SceneRunLogEntry[],
     createdAt: whole(run.createdAt, 0, Number.MAX_SAFE_INTEGER, 0),
     updatedAt: whole(run.updatedAt, 0, Number.MAX_SAFE_INTEGER, 0),
@@ -591,7 +657,7 @@ function masterCutsField(value: unknown): { masterCuts?: Record<string, MasterCu
   return Object.keys(out).length ? { masterCuts: out } : {};
 }
 
-function countsField<K extends 'attempts' | 'flagged'>(
+function countsField<K extends 'attempts' | 'flagged' | 'keptByHand'>(
   key: K,
   raw: unknown,
   clean: (value: unknown) => NonNullable<SceneRun[K]>[string] | null

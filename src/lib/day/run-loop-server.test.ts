@@ -218,9 +218,7 @@ describe('a Scene run on the server (Phase 3, step 8)', () => {
     globalThis.fetch = deps.fetchImpl;
     try {
       const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
-      const { sceneShotFingerprint, sceneWorkingBaseOf, serverScenePatch } = await import(
-        './scenes'
-      );
+      const { sceneShotFingerprint, sceneRunBaseOf, serverScenePatch } = await import('./scenes');
       type Scene = import('./scenes').SavedScene;
       const started = bundle.page.sceneTool.scenes as unknown as Scene[];
       const state = serverRunState(bundle as never)!;
@@ -231,14 +229,14 @@ describe('a Scene run on the server (Phase 3, step 8)', () => {
       assert.equal(run?.state, 'done');
       const sent = patches.filter(patch => (patch as { scene?: unknown }).scene) as Array<{
         scene: Scene;
-        sceneBase?: { sceneId: string; rev: number; shot: string };
+        sceneBase?: { sceneId: string; rev: number; shot: string; own?: Record<string, string> };
       }>;
       assert.ok(sent.length >= 2);
       // Each Scene's first: the shot the run was put in with; after that, the shot sent before.
       const last = new Map<string, Scene>();
       for (const patch of sent) {
         const before = last.get(patch.scene.id) ?? started.find(s => s.id === patch.scene.id)!;
-        assert.deepEqual(patch.sceneBase, sceneWorkingBaseOf(before), patch.scene.id);
+        assert.deepEqual(patch.sceneBase, sceneRunBaseOf(before), patch.scene.id);
         last.set(patch.scene.id, patch.scene);
       }
       // A take landing is no edit: the run's Scenes hold their takes, their shots as they were.
@@ -247,10 +245,12 @@ describe('a Scene run on the server (Phase 3, step 8)', () => {
         assert.ok(scene.takes.length > 0);
         assert.equal(sceneShotFingerprint(scene), sceneShotFingerprint(before), scene.id);
       }
-      // The page: the Window's line written on Script while the run rendered, the Kitchen open.
+      // The page: the Window's line written on Script while the run rendered, and renamed (the
+      // user's rule, 2026-12-07: a name changed during a run is theirs too), the Kitchen open.
       const window = started.find(s => s.id === 's2')!;
       const edited: Scene = {
         ...window,
+        name: 'Window seat',
         slot: { ...window.slot, line: 'Tea, at last.' },
         rev: 1,
         updatedAt: 5,
@@ -262,12 +262,14 @@ describe('a Scene run on the server (Phase 3, step 8)', () => {
       }
       const after = scenes.find(s => s.id === 's2')!;
       assert.equal(after.slot.line, 'Tea, at last.', 'the line edited meanwhile is kept');
+      assert.equal(after.name, 'Window seat', 'and the name');
       assert.ok(after.keptTakeId, 'the run’s take landed on it');
       assert.equal(after.pendingEdit, undefined, 'no clash: the run never changed its shot');
       // Before step 4 (no base on the patch): the run's copy wrote over it.
       let old: Scene[] = started.map(s => (s.id === 's2' ? edited : s));
       for (const patch of sent) old = serverScenePatch(cache, old, patch.scene, undefined).scenes;
       assert.equal(old.find(s => s.id === 's2')!.slot.line, undefined);
+      assert.equal(old.find(s => s.id === 's2')!.name, window.name);
     } finally {
       globalThis.fetch = original;
     }
