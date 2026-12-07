@@ -19,7 +19,8 @@ Common failures, where to click, and what to check in Settings or `.env.local`. 
 
 ??? question "Out of GPU memory"
     A video model and a loaded vision LLM don't both fit on 24 GB. The video tools free the LLM
-    and retry once; for other jobs, unload LM Studio's model or use **Retry as Draft**.
+    and retry once, and so does a Scene run for its takes and clips (its **What it did** counts
+    them); for other jobs, unload LM Studio's model or use **Retry as Draft**.
 
 ??? question "Renders are slow to start"
     ComfyUI runs one job at a time. **Queue** shows what's ahead; quick checks jump ahead of renders.
