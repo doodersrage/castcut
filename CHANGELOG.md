@@ -9,6 +9,14 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.15.0] - 2026-12-07
+
+- Dev dependencies: cross-spawn 7.1.2, ws 7.5.14, minimatch 11.0.10
+- Ready to cut: e2e for both voice lists and the banner; say why a voice can't be auditioned
+- Voices: wait before the run only when it makes talking clips
+- Early base voices in every episode run, heard before it starts
+- Ready to cut: the server reads the episode's lines ahead
+
 ## [v4.14.0] - 2026-12-07
 
 - Opening a Scene never changes its line
