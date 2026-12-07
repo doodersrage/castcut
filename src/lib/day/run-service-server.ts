@@ -61,6 +61,7 @@ import {
   type ServerRunState,
 } from './run-loop-server';
 import type { SceneRun } from './scene-run';
+import { startCutReady } from '@/lib/film/cut-ready-server';
 import {
   beginRunRecheck,
   recheckDue,
@@ -109,13 +110,26 @@ export function startServerRun(
   // The LLM stays loaded while it renders (run-hold.ts); the last run to stop — done, paused,
   // cancelled or failed — unloads it, and requests go back to the normal idle ttl.
   const endLlmHold = startRunLlmHold(key);
-  entry.done = renderOnServer(scope, runId, bundle, state, entry, appOrigin).finally(() => {
-    active.delete(key);
-    releaseRunLease(scope, runId, SERVER_RUN_HOLDER);
-    endLlmHold();
-    // Over: the checks that couldn't run on its takes, run again once the LLM is free.
-    recheckAfterRun(scope, runId, appOrigin);
-  });
+  entry.done = renderOnServer(scope, runId, bundle, state, entry, appOrigin)
+    .finally(() => {
+      active.delete(key);
+      releaseRunLease(scope, runId, SERVER_RUN_HOLDER);
+      endLlmHold();
+      // Over: the checks that couldn't run on its takes, run again once the LLM is free.
+      recheckAfterRun(scope, runId, appOrigin);
+    })
+    .then(run => {
+      // Done with "cut when done" (not paused, cancelled or stopped): ready to cut, its lines
+      // read ahead for the page's cut (cut-ready-server.ts).
+      if (run?.state === 'done' && run.auto?.cutWhenDone) {
+        try {
+          void startCutReady({ scope, run });
+        } catch (error) {
+          console.warn('[cut-ready] could not start:', error);
+        }
+      }
+      return run;
+    });
   return { ok: true, started: true };
 }
 

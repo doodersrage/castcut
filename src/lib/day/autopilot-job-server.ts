@@ -90,6 +90,11 @@ export type AutopilotJob = {
   /** Why it waits: the Cast's script list is full. */
   waiting?: 'room';
   /**
+   * The page gave these Cast members a voice and waits, before the run, for them to be heard or
+   * changed (the run makes talking clips): the notice says a voice needs choosing.
+   */
+  voices?: AutopilotVoice[];
+  /**
    * Where the LLM gave up and something else stood in (no silent fallbacks): the shots the rules
    * planned, a read-through that didn't happen — how many and why.
    */
@@ -100,6 +105,24 @@ export type AutopilotJob = {
   startedAt: number;
   updatedAt: number;
 };
+
+/** A Cast member the page gave a voice before the run. */
+export type AutopilotVoice = { id: string; name: string };
+
+/** The page's list of voices it waits on, as sent: at most 12, each id and name kept short. */
+export function normalizeAutopilotVoices(raw: unknown): AutopilotVoice[] {
+  if (!Array.isArray(raw)) return [];
+  const out: AutopilotVoice[] = [];
+  for (const entry of raw.slice(0, 12)) {
+    const value = entry as { id?: unknown; name?: unknown } | null;
+    const id = typeof value?.id === 'string' ? value.id.trim().slice(0, 200) : '';
+    const name = typeof value?.name === 'string' ? value.name.trim().slice(0, 80) : '';
+    if (id && name && !out.some(voice => voice.id === id)) out.push({ id, name });
+  }
+  return out;
+}
+
+const listOf = (names: readonly string[]) => names.join(', ').replace(/, ([^,]*)$/, ' and $1');
 
 /** What starting one takes. */
 export type AutopilotJobStart = {
@@ -136,7 +159,12 @@ type Entry = StoredAutopilotJob & { stop: boolean; key?: string; askedAt: number
 
 const KEY_FIELD = 'llmApiKey';
 /** A page that asked within this long is watching it. */
-const WATCHED_MS = 15_000;
+let watchedMs = 15_000;
+
+/** Test hook: how long a page's ask counts as watching (null: as shipped). */
+export function setAutopilotWatchedMsForTest(ms: number | null): void {
+  watchedMs = ms ?? 15_000;
+}
 
 const jobs = ((
   globalThis as { __castcutAutopilotJobs?: Map<string, Entry> }
@@ -234,15 +262,25 @@ function llmOn(llm: Record<string, unknown>): boolean {
 }
 
 function notice(job: Entry): void {
-  if (Date.now() - job.askedAt < WATCHED_MS) return;
+  if (Date.now() - job.askedAt < watchedMs) return;
   const href = `/script?character=${encodeURIComponent(job.castId)}&autopilot=${encodeURIComponent(job.id)}`;
-  if (job.status === 'ready') {
+  if (job.status === 'ready' && job.voices?.length) {
+    const names = job.voices.map(voice => voice.name);
+    addServerNotice({
+      key: `autopilot:${job.id}:voices`,
+      owner: job.input.owner,
+      title: `One click needed: choose voices for ${listOf(names)} before “${job.title}” renders`,
+      body: `${listOf(names)} ${names.length === 1 ? 'was' : 'were'} given a voice for “${job.title}”, and its run makes talking clips: hear ${names.length === 1 ? 'it' : 'them'} (or choose another) on Script, then start the run. Rendering hasn’t begun.`,
+      href,
+      tone: 'success',
+    });
+  } else if (job.status === 'ready') {
     const names = job.toCast;
     addServerNotice({
       key: `autopilot:${job.id}:ready`,
       owner: job.input.owner,
       title: names.length
-        ? `One click needed: make ${names.join(', ').replace(/, ([^,]*)$/, ' and $1')} ${names.length === 1 ? 'a Cast member' : 'Cast members'}`
+        ? `One click needed: make ${listOf(names)} ${names.length === 1 ? 'a Cast member' : 'Cast members'}`
         : `One click needed: start rendering “${job.title}”`,
       body: `“${job.title}” is written and its ${job.shots} shots are planned. ${
         names.length ? 'Make the Cast and start the run' : 'Start the run'
@@ -512,6 +550,41 @@ export function markAutopilotStarted(id: string): AutopilotJob | null {
   job.stop = true;
   record(job);
   return publicJob(job);
+}
+
+/**
+ * The page gave voices before the run and waits for them to be heard (the run makes talking
+ * clips): kept on the job, so the review point lists them again and — once no page has asked for
+ * a while — the notice says a voice needs choosing. An empty list: no longer waiting on voices.
+ */
+export function markAutopilotVoices(id: string, raw: unknown): AutopilotJob | null {
+  const job = heldOrStored(id);
+  if (!job) return null;
+  const voices = normalizeAutopilotVoices(raw);
+  if (job.status !== 'ready') return publicJob(job);
+  if (voices.length) job.voices = voices;
+  else delete job.voices;
+  job.askedAt = Date.now();
+  job.updatedAt = Date.now();
+  record(job);
+  if (voices.length) watchVoices(job);
+  return publicJob(job);
+}
+
+/** Once no page has asked for that long (watchedMs) while it waits on voices: the notice, once. */
+function watchVoices(job: Entry): void {
+  const timer = setTimeout(
+    () => {
+      if (jobs.get(job.id) !== job || job.status !== 'ready' || !job.voices?.length) return;
+      if (Date.now() - job.askedAt < watchedMs) {
+        watchVoices(job);
+        return;
+      }
+      notice(job);
+    },
+    watchedMs + Math.min(1000, watchedMs)
+  );
+  (timer as { unref?: () => void }).unref?.();
 }
 
 /**

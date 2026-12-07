@@ -5,7 +5,8 @@
  * - `GET ?id=` → `{ job }` (`&script=1`: and `script`, its script as kept); `GET ?castId=` → `{ job }`, this person's one still to start (or null)
  * - `POST { action: 'start', castId, source, pilot, kept?, mood?, cast, inUse, adult, ...llm }`
  *   → `{ job }` (503 without server storage: the page runs the steps itself, as before)
- * - `POST { action: 'started' | 'stop', id }`; `POST { action: 'carry-on', id, ...llm }` → `{ job }`
+ * - `POST { action: 'started' | 'stop', id }`; `POST { action: 'voices', id, voices: [{ id, name }] }`
+ *   (the page waits on voices before the run: the notice says so); `POST { action: 'carry-on', id, ...llm }` → `{ job }`
  */
 import { apiError, apiJson } from '@/lib/api/response';
 import { resolveRequestUser } from '@/lib/auth/access';
@@ -16,6 +17,7 @@ import {
   carryOnAutopilotJob,
   getAutopilotJob,
   markAutopilotStarted,
+  markAutopilotVoices,
   pendingAutopilotJob,
   startAutopilotJob,
   stopAutopilotJob,
@@ -45,6 +47,7 @@ const OWN = [
   'inUse',
   'adult',
   'fallbacks',
+  'voices',
 ];
 
 function ownerOf(request: Request): { owner: string | null } | Response {
@@ -107,9 +110,11 @@ export async function POST(request: Request) {
         ? markAutopilotStarted(id)
         : action === 'stop'
           ? stopAutopilotJob(id)
-          : action === 'carry-on'
-            ? carryOnAutopilotJob(id, llmOf(body))
-            : undefined;
+          : action === 'voices'
+            ? markAutopilotVoices(id, body.voices)
+            : action === 'carry-on'
+              ? carryOnAutopilotJob(id, llmOf(body))
+              : undefined;
     if (job === undefined) return apiError('Unknown action.', 400);
     return apiJson({ job });
   }

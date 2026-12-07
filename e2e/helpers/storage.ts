@@ -11,6 +11,16 @@ export async function isolateServerStorage(page: Page): Promise<void> {
       ? route.fulfill({ json: { ok: true } })
       : route.fulfill({ json: { data: null } })
   );
+  // Ready to cut (the server's marks, film/cut-ready-server.ts): a run another test left done on
+  // the shared server must not put its banner over this one's page. A spec that wants one routes
+  // its own answer after this.
+  await page.route(/\/api\/film\/ready-to-cut(?:\?.*)?$/, route => {
+    const url = new URL(route.request().url());
+    if (route.request().method() === 'GET' && !url.searchParams.get('runId')) {
+      return route.fulfill({ json: { marks: [] } });
+    }
+    return route.fallback();
+  });
   // Scripts sync one at a time (M6 V6): an empty server that keeps what it is sent — the list it
   // pulls stays empty (as before), but an archived script (Script brief item 7) is listed
   // (?archived=1) and read whole (?id=), as the real server does.

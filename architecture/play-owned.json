@@ -25,6 +25,8 @@
   "src/app/api/film/narration/route.ts",
   "src/app/api/film/read-lines/job/resume/route.ts",
   "src/app/api/film/read-lines/job/route.ts",
+  "src/app/api/film/ready-to-cut/resume/route.ts",
+  "src/app/api/film/ready-to-cut/route.ts",
   "src/app/api/film/review/route.ts",
   "src/app/api/film/score/route.ts",
   "src/app/api/marks-check/route.ts",
