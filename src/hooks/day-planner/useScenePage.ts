@@ -35,6 +35,7 @@ import {
   setSceneTakeReview,
   setSceneTakeNotes,
   scenesWithWorking,
+  workingSlotDiffers,
   sceneWorkingPatch,
   swapSceneForCast,
   takeAsStill,
@@ -109,8 +110,20 @@ export function useScenePage(vm: DayEngineView) {
   }, [cache, castId, castScenes.length, mounted, scenes, write]);
 
   // Keep the open scene in step with the engine: the shot as edited, the mood, takes that land.
+  // As the page loads (or another scene opens), the scene is the record: a working copy that
+  // differs from its shot was left behind (the scene was changed elsewhere since — a line
+  // written on Short) or never put in, and the scene's shot goes back on the card. Recorded from
+  // it instead, loading the page took the line away (2026-12-07). Edits on the page are recorded.
+  const checkedRef = useRef<string | null>(null);
   useEffect(() => {
     if (!mounted || !active) return;
+    if (checkedRef.current !== active.id) {
+      checkedRef.current = active.id;
+      if (workingSlotDiffers(active, cache.slots)) {
+        write({ slots: [active.slot] });
+        return;
+      }
+    }
     const next = recordSceneFromWorking(active, cache);
     // The jobs it queues, by id: the Queue page labels them "Scene" (their prompt says Day).
     const jobLog = recordSceneJobs(cache.jobLog, still, active.name, active.id);
