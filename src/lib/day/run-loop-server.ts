@@ -93,7 +93,12 @@ import {
   slotLooksOffFrame,
   withScreenSideRead,
 } from './screen-sides';
-import { resolveRenderingTakes, sceneWorkingPatch, type SceneToolCache } from './scenes';
+import {
+  resolveRenderingTakes,
+  sceneRevised,
+  sceneWorkingPatch,
+  type SceneToolCache,
+} from './scenes';
 import { adultCheckNeeded } from '../adult/adult-check-needed';
 import {
   adultGateCouldNotRun,
@@ -336,7 +341,10 @@ function withoutSceneTake(tool: SceneToolCache, sceneId: string, promptId: strin
     const removedTakeIds = [...new Set([...(scene.removedTakeIds ?? []), promptId])];
     const kept = takes.some(take => take.id === scene.keptTakeId);
     const { keptTakeId: _gone, ...rest } = scene;
-    return kept ? { ...scene, takes, removedTakeIds } : { ...rest, takes, removedTakeIds };
+    return sceneRevised(
+      scene,
+      kept ? { ...scene, takes, removedTakeIds } : { ...rest, takes, removedTakeIds }
+    );
   });
   return scenes ? { ...tool, scenes } : tool;
 }
@@ -346,12 +354,12 @@ function markPreviewTake(tool: SceneToolCache, sceneId: string, promptId: string
   const scenes = tool.scenes?.map(scene =>
     scene.id !== sceneId
       ? scene
-      : {
+      : sceneRevised(scene, {
           ...scene,
           takes: scene.takes.map(take =>
             (take.promptId ?? take.id) === promptId ? { ...take, tier: 'preview' as const } : take
           ),
-        }
+        })
   );
   return scenes ? { ...tool, scenes } : tool;
 }

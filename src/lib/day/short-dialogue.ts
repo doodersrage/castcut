@@ -12,7 +12,7 @@ import type { DayToolCache } from '../play/settings';
 import { dayMomentHeading } from './day-as-short';
 import type { EpisodeCastMember, EpisodeOutline } from './episode-writer';
 import { normalizeDaySlots, type DaySlot, type DaySlotId } from './planner';
-import type { SavedScene } from './scenes';
+import { sceneRevised, type SavedScene } from './scenes';
 import type { SavedScript } from './scene-scripts';
 import { replannedMomentShots } from './short-scene-edit';
 import { shortMomentsOf } from './short-moments';
@@ -269,12 +269,14 @@ export function withMomentDialogue(input: {
     const isCard = card && entry.id === card.id;
     if (sceneId === link.sceneId && shotId === link.shotId && !isCard) continue;
     const { line: _old, ...slot } = entry.slot;
-    scenes.push({
-      ...entry,
-      ...(isCard ? { slot: line ? { ...slot, line } : slot } : {}),
-      fromScript: { ...link, sceneId, shotId },
-      updatedAt: now,
-    });
+    scenes.push(
+      sceneRevised(entry, {
+        ...entry,
+        ...(isCard ? { slot: line ? { ...slot, line } : slot } : {}),
+        fromScript: { ...link, sceneId, shotId },
+        updatedAt: now,
+      })
+    );
   }
   const shots = [
     ...(input.script.shots ?? [])

@@ -8,7 +8,7 @@
 
 import { parseScript } from '../script/parse';
 import type { DayToolCache } from '../play/settings';
-import { createScene, type SavedScene } from './scenes';
+import { createScene, sceneRevised, type SavedScene } from './scenes';
 import type { SavedScript } from './scene-scripts';
 import type { ScriptCastMember } from './script-cast';
 import {
@@ -80,13 +80,15 @@ export function shortShotScenes(input: {
     const draft = draftOf(shot);
     if (!draft || flat(draft.slot.sceneHints) === flat(card.slot.sceneHints)) continue;
     freed.add(shot.id);
-    untied.push({
-      ...card,
-      // Its moment's card, no shot's (`<scene>-card`: not a shot id — a one-shot moment's own
-      // shot is `<scene>-moment` — read by the board for its picture, dayStillsFromShort).
-      fromScript: { ...card.fromScript, shotId: `${shot.sceneId}-card` },
-      updatedAt: now,
-    });
+    untied.push(
+      sceneRevised(card, {
+        ...card,
+        // Its moment's card, no shot's (`<scene>-card`: not a shot id — a one-shot moment's own
+        // shot is `<scene>-moment` — read by the board for its picture, dayStillsFromShort).
+        fromScript: { ...card.fromScript, shotId: `${shot.sceneId}-card` },
+        updatedAt: now,
+      })
+    );
   }
   const script: SavedScript = freed.size
     ? {

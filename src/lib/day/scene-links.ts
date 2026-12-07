@@ -19,6 +19,7 @@ import {
   sceneFromDaySlot,
   sceneSlotOf,
   scenesWithWorking,
+  sceneWorkingBaseOf,
   sendSceneToDayPatch,
   upsertScene,
   type SavedScene,
@@ -299,7 +300,7 @@ export function saveDayAsShort(input: {
   );
   const working =
     open && JSON.stringify(sceneSlotOf(cache.slots)) !== JSON.stringify(open.slot)
-      ? { slots: [open.slot] }
+      ? { slots: [open.slot], workingBase: sceneWorkingBaseOf(open) }
       : {};
   saveToolSettings('scene', { ...cache, scenes, ...working, ...(run ? { run } : {}) });
   return {

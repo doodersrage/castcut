@@ -36,6 +36,7 @@ import {
   setSceneTakeNotes,
   scenesWithWorking,
   workingSlotDiffers,
+  sceneWorkingBaseOf,
   sceneWorkingPatch,
   swapSceneForCast,
   takeAsStill,
@@ -120,7 +121,7 @@ export function useScenePage(vm: DayEngineView) {
     if (checkedRef.current !== active.id) {
       checkedRef.current = active.id;
       if (workingSlotDiffers(active, cache.slots)) {
-        write({ slots: [active.slot] });
+        write({ slots: [active.slot], workingBase: sceneWorkingBaseOf(active) });
         return;
       }
     }
@@ -376,7 +377,9 @@ export function useScenePage(vm: DayEngineView) {
             partnerSentFace: _f,
             ...working
           } = sceneWorkingPatch(patch.scene);
-          Object.assign(next, working);
+          // Its base record is the copy now saved (upsertScene may have raised its revision).
+          const saved = next.scenes.find(scene => scene.id === patch.scene!.id) ?? patch.scene;
+          Object.assign(next, working, { workingBase: sceneWorkingBaseOf(saved) });
         }
       }
       if (patch.run) next.run = patch.run;

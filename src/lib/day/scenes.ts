@@ -162,6 +162,12 @@ export type SavedScene = {
    * still showing one, does not bring them back (R6, storage/tool-record-merge.ts).
    */
   removedTakeIds?: string[];
+  /**
+   * The scene's revision (Scene revision design, step 1, 2026-12-07): raised by every save that
+   * changes it — its shot, a take landing, a check, a review. Missing: 0 (a new scene, or one saved
+   * before revisions were kept). Older releases drop it; the next save here starts again from 0.
+   */
+  rev?: number;
   createdAt: number;
   updatedAt: number;
 };
@@ -189,6 +195,12 @@ export type SceneToolCache = DayToolCache &
      * bring it back (storage/tool-record-merge.ts).
      */
     removedSceneAt?: Record<string, number>;
+    /**
+     * The scene the working fields were put in from, as it was then (Scene revision design, step 1):
+     * its id, revision and shot fingerprint ({@link sceneShotFingerprint}). Absent on settings saved
+     * before it was kept, and with no scene open. Nothing reads it to decide anything yet.
+     */
+    workingBase?: SceneWorkingBase;
     /** Scenes the writer wrote that you rewrote before keeping them (writer-edits.ts). */
     writerEdits?: import('./writer-edits').WriterEdit[];
     /**
@@ -210,6 +222,9 @@ export type SceneToolCache = DayToolCache &
      */
     scriptPartners?: Record<string, import('./partner-stand-in').DayPartnerStandIn>;
   };
+
+/** Which scene, at which revision and shot, the working copy was put in from. */
+export type SceneWorkingBase = { sceneId: string; rev: number; shot: string };
 
 /**
  * A job the Scene page queued: its take or its clip, the scene's name then, and its id (since
@@ -515,6 +530,112 @@ function scriptLinkField(value: unknown): Pick<SavedScene, 'fromScript'> {
   return scriptId && sceneId && shotId ? { fromScript: { scriptId, sceneId, shotId } } : {};
 }
 
+/** A stored revision: a whole number above 0 (0, missing or malformed: none, read as 0). */
+function revField(value: unknown): Pick<SavedScene, 'rev'> {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
+    ? { rev: value }
+    : {};
+}
+
+/** A scene's revision: 0 for a new one, or one saved before revisions were kept. */
+export function sceneRevOf(scene: Pick<SavedScene, 'rev'> | null | undefined): number {
+  return revField(scene?.rev).rev ?? 0;
+}
+
+function withoutRev(scene: SavedScene): Omit<SavedScene, 'rev'> {
+  const { rev: _rev, ...rest } = scene;
+  return rest;
+}
+
+/**
+ * `after` saved over `before` (Scene revision design, step 1): one revision on when it changed
+ * anything. The same object when nothing changed, or when it already carries a later revision (its
+ * writer raised it, or it is another device's later copy) — so raising twice on one save doesn't
+ * count it twice. A revision never goes back. No `before`: a new scene, as it is.
+ */
+export function sceneRevised(before: SavedScene | null | undefined, after: SavedScene): SavedScene {
+  if (!before || after === before) return after;
+  const base = sceneRevOf(before);
+  const own = sceneRevOf(after);
+  if (own > base) return after;
+  if (sameJson(withoutRev(after), withoutRev(before))) {
+    return own === base ? after : { ...after, rev: base };
+  }
+  return { ...after, rev: base + 1 };
+}
+
+/** `value` as JSON with its keys sorted at every level (undefined fields left out). */
+function stableJson(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null';
+  if (Array.isArray(value)) {
+    return `[${value.map(entry => (entry === undefined ? 'null' : stableJson(entry))).join(',')}]`;
+  }
+  const record = value as Record<string, unknown>;
+  return `{${Object.keys(record)
+    .filter(key => record[key] !== undefined)
+    .sort()
+    .map(key => `${JSON.stringify(key)}:${stableJson(record[key])}`)
+    .join(',')}}`;
+}
+
+/** A short, stable hash of `text` (cyrb53: 53 bits, base 36). Not for security. */
+function shortHash(text: string): string {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+}
+
+/** A saved scene, or the working fields a scene is open in (`slots`, mood and outfit flat). */
+export type SceneShotSource =
+  | Pick<SavedScene, 'slot' | 'outfit' | (typeof SCENE_MOOD_FIELDS)[number]>
+  | Partial<SceneToolCache>;
+
+/**
+ * A fingerprint of a shot's content (Scene revision design, step 1): exactly what
+ * {@link recordSceneFromWorking} writes back to a scene — its slot (line, place, time, beat, pose,
+ * camera, look…), its mood fields and its outfit — cleaned the same way, keys in any order. Never
+ * its takes, checks, reviews, rendering or checking ids, name or times: a take landing never
+ * changes it. Working fields with no shot in them ({@link hasWorkingSlot}) read as no slot.
+ */
+export function sceneShotFingerprint(input: SceneShotSource): string {
+  const scene = 'slot' in input;
+  const record = input as Record<string, unknown>;
+  const slot = scene
+    ? sceneSlotOf([(input as SavedScene).slot])
+    : hasWorkingSlot((input as Partial<SceneToolCache>).slots)
+      ? sceneSlotOf((input as Partial<SceneToolCache>).slots)
+      : null;
+  // (No outfit recorded and nothing worn but the defaults read alike, as recordSceneFromWorking.)
+  const outfit = sceneOutfitOf(
+    scene ? ((input as SavedScene).outfit as Record<string, unknown> | undefined) : record
+  );
+  return shortHash(stableJson({ slot, mood: moodFieldsOf(record), outfit }));
+}
+
+/** The base record of a scene put into the working fields: its id, revision and shot. */
+export function sceneWorkingBaseOf(scene: SavedScene): SceneWorkingBase {
+  return { sceneId: scene.id, rev: sceneRevOf(scene), shot: sceneShotFingerprint(scene) };
+}
+
+/** A stored `tools.scene.workingBase` read back, or undefined when it isn't one. */
+export function normalizeSceneWorkingBase(value: unknown): SceneWorkingBase | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const base = value as Partial<SceneWorkingBase>;
+  const sceneId = text(base.sceneId, 80);
+  const shot = text(base.shot, 40);
+  if (!sceneId || !shot || !/^[0-9a-z]+$/.test(shot)) return undefined;
+  const rev = base.rev;
+  if (typeof rev !== 'number' || !Number.isSafeInteger(rev) || rev < 0) return undefined;
+  return { sceneId, rev, shot };
+}
+
 export function normalizeSavedScene(raw: unknown, now = Date.now()): SavedScene | null {
   if (!raw || typeof raw !== 'object') return null;
   const scene = raw as Partial<SavedScene>;
@@ -551,6 +672,7 @@ export function normalizeSavedScene(raw: unknown, now = Date.now()): SavedScene 
     ...checkingIdsField(scene.checkingTakeIds),
     ...renderingIdsField(scene.renderingTakeIds),
     ...removedTakesField(scene.removedTakeIds),
+    ...revField(scene.rev),
     createdAt,
     updatedAt: time(scene.updatedAt, createdAt),
   };
@@ -780,6 +902,8 @@ export function sceneWorkingPatch(scene: SavedScene): Partial<SceneToolCache> {
         : [];
   const patch: Partial<SceneToolCache> = {
     activeSceneId: scene.id,
+    // Which scene, at which revision and shot, the working copy now holds (revision design, step 1).
+    workingBase: sceneWorkingBaseOf(scene),
     slots: [scene.slot],
     stills,
     stillsCharacterId: scene.castId,
@@ -801,6 +925,7 @@ export function sceneWorkingPatch(scene: SavedScene): Partial<SceneToolCache> {
 /** The working fields with no scene open. */
 export const NO_SCENE_PATCH: Partial<SceneToolCache> = {
   activeSceneId: undefined,
+  workingBase: undefined,
   slots: undefined,
   stills: [],
   stillsCharacterId: undefined,
@@ -935,7 +1060,7 @@ export function recordSceneFromWorking(
     partnerCharacterId: _f,
     ...rest
   } = scene;
-  return { ...rest, ...mood, outfit, slot, takes, updatedAt: now };
+  return sceneRevised(scene, { ...rest, ...mood, outfit, slot, takes, updatedAt: now });
 }
 
 /** Keep `takeId` (Cut uses it, Make it move starts from it); keeping it again lets it go. */
@@ -959,7 +1084,7 @@ export function withKeptNewTake(
 export function keepSceneTake(scene: SavedScene, takeId: string, now = Date.now()): SavedScene {
   if (!scene.takes.some(take => take.id === takeId)) return scene;
   const { keptTakeId: _kept, ...rest } = scene;
-  if (scene.keptTakeId === takeId) return { ...rest, updatedAt: now };
+  if (scene.keptTakeId === takeId) return sceneRevised(scene, { ...rest, updatedAt: now });
   // Keeping a rejected take restores it (M7 T3): Cut never plays a rejected take.
   const takes = scene.takes.some(take => take.id === takeId && take.review === 'rejected')
     ? scene.takes.map(take => {
@@ -968,7 +1093,7 @@ export function keepSceneTake(scene: SavedScene, takeId: string, now = Date.now(
         return restored;
       })
     : scene.takes;
-  return { ...rest, takes, keptTakeId: takeId, updatedAt: now };
+  return sceneRevised(scene, { ...rest, takes, keptTakeId: takeId, updatedAt: now });
 }
 
 /**
@@ -989,11 +1114,11 @@ export function setSceneTakeReview(
   if ((take.review ?? null) === review) return scene;
   const { review: _old, ...rest } = take;
   const next: SceneTake = review ? { ...rest, review } : rest;
-  return {
+  return sceneRevised(scene, {
     ...scene,
     takes: scene.takes.map((entry, at) => (at === index ? next : entry)),
     updatedAt: now,
-  };
+  });
 }
 
 /** Rate a take (1–5, null clears) and / or set its note ('' clears). Cut is untouched. */
@@ -1019,24 +1144,24 @@ export function setSceneTakeNotes(
       : patch.note.replace(/\s+/g, ' ').trim().slice(0, SCENE_TAKE_NOTE_MAX) || undefined;
   if (stars === oldStars && note === oldNote) return scene;
   const next: SceneTake = { ...rest, ...(stars ? { stars } : {}), ...(note ? { note } : {}) };
-  return {
+  return sceneRevised(scene, {
     ...scene,
     takes: scene.takes.map((entry, at) => (at === index ? next : entry)),
     updatedAt: now,
-  };
+  });
 }
 
 /** Drop a take from the scene (it stays in the Gallery). */
 export function removeSceneTake(scene: SavedScene, takeId: string, now = Date.now()): SavedScene {
   if (!scene.takes.some(take => take.id === takeId)) return scene;
   const { keptTakeId, ...rest } = scene;
-  return {
+  return sceneRevised(scene, {
     ...rest,
     takes: scene.takes.filter(take => take.id !== takeId),
     ...(keptTakeId && keptTakeId !== takeId ? { keptTakeId } : {}),
     ...removedTakesField([...(scene.removedTakeIds ?? []), takeId]),
     updatedAt: now,
-  };
+  });
 }
 
 /**
@@ -1057,12 +1182,12 @@ export function restoreSceneTake(
   const keep = options.keep && !scene.keptTakeId;
   return {
     takeId,
-    scene: {
+    scene: sceneRevised(scene, {
       ...scene,
       takes: boundedTakes(takes, keep ? takeId : scene.keptTakeId),
       ...(keep ? { keptTakeId: takeId } : {}),
       updatedAt: now,
-    },
+    }),
   };
 }
 
@@ -1073,7 +1198,8 @@ export function upsertScene(
   const list = [...(scenes ?? [])];
   const index = list.findIndex(entry => entry.id === scene.id);
   if (index < 0) return [...list, scene];
-  list[index] = scene;
+  // Every save of a scene that changes it raises its revision (Scene revision design, step 1).
+  list[index] = sceneRevised(list[index], scene);
   return list;
 }
 
@@ -1169,7 +1295,10 @@ export function resolveSceneChecks(
   gallery: ReadonlyArray<SceneCheckGalleryEntry>,
   now = Date.now()
 ): SavedScene {
-  return resolveCheckingTakes(resolveRenderingTakes(scene, gallery, now), gallery, now);
+  return sceneRevised(
+    scene,
+    settleCheckingTakes(settleRenderingTakes(scene, gallery, now), gallery, now)
+  );
 }
 
 /**
@@ -1181,6 +1310,15 @@ export function resolveRenderingTakes(
   scene: SavedScene,
   gallery: ReadonlyArray<SceneCheckGalleryEntry>,
   now = Date.now()
+): SavedScene {
+  return sceneRevised(scene, settleRenderingTakes(scene, gallery, now));
+}
+
+/** {@link resolveRenderingTakes} without the revision (resolveSceneChecks raises it once). */
+function settleRenderingTakes(
+  scene: SavedScene,
+  gallery: ReadonlyArray<SceneCheckGalleryEntry>,
+  now: number
 ): SavedScene {
   const ids = scene.renderingTakeIds ?? [];
   if (!ids.length) return scene;
@@ -1219,10 +1357,10 @@ export function resolveRenderingTakes(
   };
 }
 
-function resolveCheckingTakes(
+function settleCheckingTakes(
   scene: SavedScene,
   gallery: ReadonlyArray<SceneCheckGalleryEntry>,
-  now = Date.now()
+  now: number
 ): SavedScene {
   const ids = scene.checkingTakeIds ?? [];
   if (!ids.length) return scene;
@@ -1274,7 +1412,9 @@ export function swapSceneForCast(
   const scenes = next ? withOpenedScene(saved, next) : saved;
   return {
     ...(scenes !== cache.scenes ? { scenes } : {}),
-    ...(next ? { ...sceneWorkingPatch(next), openByCast: openFor(cache, next) } : NO_SCENE_PATCH),
+    ...(next
+      ? { ...openedWorkingPatch(scenes, next), openByCast: openFor(cache, next) }
+      : NO_SCENE_PATCH),
   };
 }
 
@@ -1286,6 +1426,15 @@ function withOpenedScene(scenes: SavedScene[], scene: SavedScene): SavedScene[] 
   if (!scene.checkingTakeIds) return scenes;
   const { checkingTakeIds: _ids, ...opened } = scene;
   return upsertScene(scenes, opened);
+}
+
+/**
+ * {@link sceneWorkingPatch} for `scene` as it opens in `scenes` (after withOpenedScene): its base
+ * record is the copy saved in the list, whose revision moved on when its checks came off it.
+ */
+function openedWorkingPatch(scenes: SavedScene[], scene: SavedScene): Partial<SceneToolCache> {
+  const stored = scenes.find(entry => entry.id === scene.id) ?? scene;
+  return { ...sceneWorkingPatch(scene), workingBase: sceneWorkingBaseOf(stored) };
 }
 
 /** Open another of the Cast's scenes: the open one saved first. */
@@ -1300,7 +1449,7 @@ export function openScenePatch(
   const scenes = withOpenedScene(saved, scene);
   return {
     ...(scenes !== cache.scenes ? { scenes } : {}),
-    ...sceneWorkingPatch(scene),
+    ...openedWorkingPatch(scenes, scene),
     openByCast: openFor(cache, scene),
   };
 }
@@ -1312,9 +1461,10 @@ export function addScenePatch(
   now = Date.now()
 ): Partial<SceneToolCache> {
   const saved = scenesWithWorking(cache, now) ?? cache.scenes ?? [];
+  const scenes = normalizeSavedScenes(upsertScene(saved, scene), now);
   return {
-    scenes: normalizeSavedScenes(upsertScene(saved, scene), now),
-    ...sceneWorkingPatch(scene),
+    scenes,
+    ...openedWorkingPatch(scenes, scene),
     openByCast: openFor(cache, scene),
   };
 }
@@ -1339,10 +1489,13 @@ export function deleteScenePatch(
   const removedSceneAt = { ...(cache.removedSceneAt ?? {}), [sceneId]: now };
   if (cache.activeSceneId !== sceneId) return { scenes, removedSceneAt };
   const next = target ? scenesForCast(scenes, target.castId)[0] : undefined;
+  const after = next ? withOpenedScene(scenes, next) : scenes;
   return {
-    scenes: next ? withOpenedScene(scenes, next) : scenes,
+    scenes: after,
     removedSceneAt,
-    ...(next ? { ...sceneWorkingPatch(next), openByCast: openFor(cache, next) } : NO_SCENE_PATCH),
+    ...(next
+      ? { ...openedWorkingPatch(after, next), openByCast: openFor(cache, next) }
+      : NO_SCENE_PATCH),
   };
 }
 

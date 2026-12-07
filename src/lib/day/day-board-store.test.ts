@@ -271,7 +271,8 @@ describe('the board’s edits into its Scenes at once (Step 5f part 3c)', () => 
     assert.match(plain.script.source, /lamplight/);
     assert.equal(early.script.source, plain.script.source);
     assert.deepEqual(early.shots, plain.shots);
-    const strip = (scenes: SavedScene[]) => scenes.map(({ updatedAt: _at, ...scene }) => scene);
+    // (Their revisions differ: the early path saved its Scenes once more — revision design, step 1.)
+    const strip = (scenes: SavedScene[]) => scenes.map(({ updatedAt: _at, rev: _rev, ...scene }) => scene);
     assert.deepEqual(strip(early.scenes), strip(plain.scenes));
     assert.ok(early.scenes.every(scene => !scene.shortSynced));
   });
