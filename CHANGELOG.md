@@ -9,6 +9,18 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.14.0] - 2026-12-07
+
+- Opening a Scene never changes its line
+- Docs: a new README and Pages home page, and Script's own guide
+
+## [v4.13.0] - 2026-12-07
+
+- Out of memory: unload only the run's model; name the others if it fails again
+- End of a run: unload only the model the run loaded
+- Re-check after the run: the end line always shows; checks-off goes down
+- Unchecked takes, part 3: the missed checks run again after the run
+
 ## [v4.12.0] - 2026-12-07
 
 - Runs keep the LLM loaded; an out-of-memory take is retried once

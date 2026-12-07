@@ -1,72 +1,119 @@
-# Castcut
+<p align="center">
+  <img src="docs/assets/brand-mark.svg" alt="" width="72" height="72">
+</p>
 
-**Local character films with ComfyUI.** Cast → Outfit → Short → (Story · Shot · Script) → **Cut**.
+<h1 align="center">Castcut</h1>
 
-Formerly shipped as Prompt Studio / `llm-prompt-studio`. Package and GitHub repo are now [`castcut`](https://github.com/doodersrage/castcut). The classic prompt and image tools, without the film loop, live on as [**Prompt Studio**](https://github.com/doodersrage/prompt-studio), built on the shared core package [`prompt-studio-core`](https://www.npmjs.com/package/prompt-studio-core).
+<p align="center">
+  <b>Local AI filmmaking with ComfyUI.</b><br>
+  Characters who stay themselves, from the first still to the final cut.
+</p>
 
-[![CI](https://github.com/doodersrage/castcut/actions/workflows/ci.yml/badge.svg)](https://github.com/doodersrage/castcut/actions/workflows/ci.yml)
-[![Latest release](https://img.shields.io/github/v/release/doodersrage/castcut)](https://github.com/doodersrage/castcut/releases)
-[![License: MIT](https://img.shields.io/github/license/doodersrage/castcut)](./LICENSE)
+<p align="center">
+  <a href="https://github.com/doodersrage/castcut/actions/workflows/ci.yml"><img src="https://github.com/doodersrage/castcut/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/doodersrage/castcut/releases"><img src="https://img.shields.io/github/v/release/doodersrage/castcut" alt="Latest release"></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/github/license/doodersrage/castcut" alt="License: MIT"></a>
+</p>
 
-**Make a character, give her a day, cut the film — locally, with ComfyUI.** One consistent person across every still and clip.
+<p align="center">
+  <a href="https://doodersrage.github.io/castcut/"><b>Documentation</b></a> ·
+  <a href="https://doodersrage.github.io/castcut/install/">Install</a> ·
+  <a href="https://doodersrage.github.io/castcut/first-film/">Your first film</a> ·
+  <a href="https://github.com/doodersrage/castcut/releases/latest">Download</a>
+</p>
+
+![Castcut's Short page: four stills of one character, from a café in the morning to a rooftop at night](docs/screenshots/day.png)
 
 ## About
 
-Castcut is a free, open-source filmmaking workbench that runs on your own computer, with [ComfyUI](https://github.com/comfyanonymous/ComfyUI) making the pictures and clips. Create a character once, and Castcut keeps their face, look and voice through the whole film: plan a Short or write a script, direct each shot, keep the best takes, then cut, subtitle and finish the film in the same app.
+Castcut is a free, open-source filmmaking workbench that runs on your own computer, with
+[ComfyUI](https://github.com/comfyanonymous/ComfyUI) rendering the pictures and clips. Create a
+character once and Castcut keeps their face, clothes, places and voice through the whole film:
+plan a short or write a script, direct each shot, keep the best takes, then cut, score, subtitle
+and export the film in the same app.
 
-- **Local-first** — your projects and media stay on your machine or your own server, unless you set it up to use an outside service.
-- **Made for films, not single pictures** — characters, places, scripts, takes and the edit are kept together.
-- **You decide** — checks point out likely problems, and you can switch takes yourself. Licensing for what you make is up to you: check the licenses of the models you use.
+- **Local-first.** Projects and media stay on your machine or your own server unless you choose
+  an outside service.
+- **Made for films, not single pictures.** Characters, places, scripts, takes and the edit are
+  kept together, and every take records how it was made.
+- **You stay in charge.** Checks point out likely problems and say so when they couldn't run.
+  You pick the takes, or let a run keep the best and list the ones it wasn't sure of.
 
-### How it works
+## How it works
 
-1. **Cast** — create a character once: a face plate, traits, a voice, her home and workplace.
-2. **Outfit** — dress her: a kit, your own photo, or shoes you pick — and change a piece with the **clothing** and **footwear editors** ("make it red", "a lower heel").
-3. **Short** (it was Day) — plan 2–12 moments from morning to night; each becomes a still, then a clip. **Write it as a script** writes your idea as a script of any length, and **Make the short** renders it on the script road — the best take kept by its checks — and cuts it. Give a moment a **line** and she says it, lip-synced, in her voice. Light, blocking and camera per shot; day templates; printable call sheets and storyboards.
-4. **Story** *(optional)* — the LLM offers four next scenes; pick one or write your own. An **Outline** shows screen time, acts and the story's emotional arc, with notes from the LLM and branches.
-5. **Shot** *(optional)* — one shot, exactly as you want it: setting, beat, line, pose and camera. Render takes, ★ keep the best, then make it move.
-6. **Script** *(optional, its own page)* — import a screenplay (Fountain or plain text), or **Write an episode** from a premise with the LLM; plan each scene's shots and render them all in a **run**.
-7. **Cut** — the film's own step: watch the cut, drag the shots into order, trim and frame them, mix scripts (a short is one), shots and Story, add music (or **Score this film**), subtitles, narration and titles; export vertical, square or widescreen, or for an editor.
+| Step | What you do |
+| --- | --- |
+| **Cast** | Create a character once: a face plate, traits, marks, a voice, their home and workplace. |
+| **Outfit** | Dress them from a kit, your own photo or words. Edit a piece ("make it red", "a lower heel"). |
+| **Short** | Plan a short as moments. Each becomes a still, then a clip. Give a moment a line and it's spoken, lip-synced, in the character's voice. |
+| **Script** | Import a screenplay (Fountain or plain text) or write one from a premise with the LLM. Cast the parts, plan each scene's shots, and render them in a run. |
+| **Shot** | Direct one shot exactly: place, beat, line, pose and camera. Render takes, keep the best, make it move. |
+| **Cut** | Order and trim the shots, then colour, score, subtitle, narrate and title the film, and export it. |
 
-**Whole episodes:** write a half-hour script from a premise, then let an **episode run** render every shot unattended — it keeps the best take by its checks, redoes the ones that fail, can animate each kept take, and lists the few it wasn't sure of for you. Cut renders long films in pieces, lays **Music by scene** under the lines, and can **read the lines on stills** in each speaker's voice for a talking animatic — each line directed from the script (an LLM turns its note and moment into how it's said) and acted, with the scene's sound. The optional **voice engine** (Qwen3-TTS, Settings → Inference engine, or `--profile voice` in Docker) reads a line in a second or two instead of a minute, and lets go of the GPU when it's done.
+**Story** plays a film scene by scene: the LLM offers four next scenes and you pick one or write
+your own. **Film Director** shows the whole production at a glance: what's done, what's next, and
+every run with its log.
 
-**Cut, in depth:** colour correction, LUTs, shot matching and a colour script; scopes and level meters; a transcript you can edit the film from; review notes and review links; a render queue with ProRes masters, chapters, loudness, subtitle tracks and stems; films signed with Content Credentials (C2PA) as made with AI; trailers, a press kit, continuity, dialogue and provenance reports; foley suggestions, **Make a sound** and an audio-described version.
+## Highlights
 
-**Finishing tools** on any still or clip: **Sharpen & smooth** (SeedVR2 + RIFE), **Make more realistic** (WAN 2.2 low-noise re-render), **Copy moves from a video** (Wan Animate 2), **Direct a move** (pose her through a few beats on a 3D body, then render it), **Dance to music** (Wan-Dancer), **Lip-sync to a recording** (InfiniteTalk, one or two people), **Relight**, **Sketch over a still**, **Restyle** and **Remove or replace** (WAN 2.2 Fun VACE), and the **Motion brush** (WAN-Move).
+**Writing and planning**
+- Write a half-hour episode from a premise, with a story bible the writer reads before every scene.
+- Table reads, running time, an editor's notes, coverage per scene, storyboards and call sheets.
 
-**Consistency:** one face (the Cast plate), one dressed plate per outfit, and the Cast's own places — set a photo of a real room and stills set there are built around it.
+**Shooting**
+- One face, one dressed plate per outfit and the Cast's own places carry through every take. Set a
+  photo of a real room and stills set there are built around it.
+- A 3D pose editor (or a pose read from a photo) and one camera row (height, direction, shot,
+  lens) on every moment, beat and shot.
+- **Runs** render a script's shots on the server, so you can close the page or restart the app.
+  An episode run keeps the best take by its checks, redoes the ones that fail, can animate each
+  kept take, and lists the few it wasn't sure of.
 
-**Poses and camera:** a 3D pose editor (drag a hand or foot, start from Stand / Sit / Kneel / Lie down / Walk, or a real pose read from a photo) and one Camera row — height, direction, shot, lens — on every Short moment, Story beat and shot. A pose check flags stills that may have missed the pose, for you to look at.
-
-**Docs:** [doodersrage.github.io/castcut](https://doodersrage.github.io/castcut/) — [Install](https://doodersrage.github.io/castcut/install/) · [Your first film](https://doodersrage.github.io/castcut/first-film/) · [Models](https://doodersrage.github.io/castcut/models/) · [Finishing tools](https://doodersrage.github.io/castcut/finishing-tools/)
-
-**Get it:** [GitHub Releases](https://github.com/doodersrage/castcut/releases) (macOS `.dmg`, Windows `.exe`, Linux `.deb` / `.AppImage`) · `docker pull ghcr.io/doodersrage/castcut:latest` · [how to cut a release](docs/releasing.md)
-
-On Linux, prefer the **`.deb`** (system WebKit, snappier UI) — details in [docs/desktop.md](docs/desktop.md).
+**Editing and finishing**
+- A timeline with slip and roll trims, J / K / L, takes auditioned in place, and a transcript you
+  can edit the film from.
+- Colour correction, LUTs, shot matching and scopes. Every film is delivered as Rec. 709.
+- Music by scene, score generation, foley suggestions, narration and lines read in each speaker's
+  voice, loudness to target, subtitles and dubbing.
+- A render queue with ProRes masters, chapters and stems, long films rendered in pieces, and
+  Content Credentials (C2PA) on films rendered on the server.
+- Finishing tools on any still or clip: sharpen and smooth, make more realistic, copy moves from a
+  video, direct a move, dance to music, lip-sync to a recording, relight, sketch over, restyle,
+  remove or replace, and the motion brush.
 
 ## Screenshots
 
 | | |
 | --- | --- |
-| ![Film: the film so far, its Cast lead and the steps](docs/screenshots/film.png) | ![Short: four stills of one character from morning to night, ready to cut](docs/screenshots/day.png) |
-| **Film** — your film so far, its lead, and the steps: Cast → Outfit → Short → Cut. | **Short** — one character from morning to night, its moments as cards, then **Open Cut**. |
-| ![Story: a reel of scenes picked one at a time](docs/screenshots/story.png) | ![Cut: Short and Story mixed into one cut, with the monitor and options](docs/screenshots/cut.png) |
-| **Story** — pick what happens next; each scene becomes a still (and a clip). | **Cut** — mix scripts, shots and Story; watch it, set the shape, music and titles, then cut. |
-| ![Cast page: the Bible tab's Appearance traits for one character](docs/screenshots/cast.png) | ![3D pose editor: a figure over the Cast's picture, with the Camera panel](docs/screenshots/pose-editor.png) |
-| **Cast** — the Bible tab's Appearance: sex, ethnicity, age, height, body and hair, used in every picture. | **3D pose editor** — drag a hand or foot, start from a quick pose, set the camera. |
+| ![Cut: the monitor, the shot list and the timeline](docs/screenshots/cut.png) | ![Film: the film so far, its lead and the steps](docs/screenshots/film.png) |
+| **Cut**: watch the film, arrange the shots, set sound and titles, then export. | **Film**: your film so far, its lead, and the steps. |
+| ![Story: a reel of scenes picked one at a time](docs/screenshots/story.png) | ![Cast: one character's appearance traits](docs/screenshots/cast.png) |
+| **Story**: pick what happens next. Each scene becomes a still, then a clip. | **Cast**: each character's look, plates, voice and places, used in every picture. |
 
 <p align="center">
-  <img src="docs/screenshots/phone-day.png" alt="Short on a phone: the same stills, ready to cut" width="260">
+  <img src="docs/screenshots/phone-day.png" alt="Short on a phone" width="240">
   &nbsp;&nbsp;
-  <img src="docs/screenshots/phone-scene.png" alt="Shot on a phone: the kept take on the card and a strip of takes" width="260">
+  <img src="docs/screenshots/phone-scene.png" alt="A shot and its takes on a phone" width="240">
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/pose-editor.png" alt="The 3D pose editor with the camera panel" width="420">
 </p>
-<p align="center"><b>Mobile Studio</b> (<code>/m</code>) — the same film loop on a phone: Short, and a shot with its takes.</p>
+<p align="center">The same film workflow on a phone (<code>/m</code>), and the 3D pose editor.</p>
 
-## Quick start
+## Install
 
-Requires **Node.js 24+** and a reachable **ComfyUI**.
+**What you need:** a GPU with 24 GB for the full set of tools (12–16 GB runs stills and short
+clips), ComfyUI on this machine or your network, and about 100 GB of disk for the common models.
+See [Models](https://doodersrage.github.io/castcut/models/) for what each tool needs.
+
+| Option | How |
+| --- | --- |
+| **Desktop app** | [GitHub Releases](https://github.com/doodersrage/castcut/releases/latest): macOS `.dmg`, Windows `.exe`, Linux `.deb` (recommended) or `.AppImage` |
+| **Docker** | `docker pull ghcr.io/doodersrage/castcut:latest`, or `cd docker && cp .env.example .env && docker compose up -d --build` ([Configuration](docs/configuration.md)) |
+| **From source** | Node.js 24+, then the steps below |
 
 ```bash
+git clone https://github.com/doodersrage/castcut.git
+cd castcut
 npm ci
 cp .env.example .env.local   # set COMFYUI_API_URL
 npm run dev
@@ -74,66 +121,50 @@ npm run dev
 
 Open [http://localhost:47832](http://localhost:47832), then:
 
-1. **Settings → Overview → Heal & ready** — installs the node packs and turns on the workflows.
-2. **Settings → LLM → Built-in LLM** — one click for the language + vision model (or point it at LM Studio / Ollama).
-3. **Settings → ComfyUI → Models** — install a still engine and LTX-2.5 ([which models for what](docs/models.md)).
-4. **Film** → **Make a starter film**.
+1. **Settings → Overview → Heal & ready** installs the node packs and turns on the workflows.
+2. **Settings → LLM → Built-in LLM** sets up the language and vision model in one click (or point
+   it at LM Studio or Ollama).
+3. **Settings → ComfyUI → Models** installs a still engine and LTX-2.5.
+4. **Film → Make a starter film.**
 
-Docker: `cd docker && cp .env.example .env && docker compose up -d --build` — see [Configuration](docs/configuration.md). Day-2 ops (second GPU, new machine, users): [Operator guide](docs/operator.md).
-
-## Pages
-
-| Page | Route | What |
-| --- | --- | --- |
-| **Film** | `/play` | Start or resume a film on a Cast lead |
-| **Cast** | `/characters` | Characters: looks, plates, voice, places, films, seasons |
-| **Outfit** | `/fitting` | Clothing, shoes, try-ons, the dressed plate |
-| **Short** | `/day` | The moments, stills, clips, Cut film — and its short as a script |
-| **Story** | `/story` | Scene-by-scene stories with stills and clips |
-| **Shot** | `/scene` | One shot as you want it — takes, keep the best, make it move; scripts, locations and runs |
-| **Cut** | `/cut` | Put the film together: order, trim, colour, sound, titles, export |
-| **Film Director** | `/production` | The whole production at a glance: what's done, what's next, runs and their logs |
-| **Gallery** | `/gallery` | Everything rendered — filters by Cast, look, checks |
-| **Queue** | `/queue` | What ComfyUI is doing |
-| **Video · Compose · Refine · Inpaint** | | Single-shot tools under More |
-| **Mobile Studio** | `/m` | The same film loop on a phone |
-| **Settings** | `/settings` | Heal, LLM, ComfyUI, models, users, backup |
-
-The classic prompt and image tools (Generate, Format, Pet, Fantasy, Topics, Variations, ControlNet…) live on in [**Prompt Studio**](https://github.com/doodersrage/prompt-studio).
+Running a server for others (a second GPU, a new machine, users)? See the
+[Operator guide](docs/operator.md).
 
 ## Engines
 
 | Job | Engines |
 | --- | --- |
-| **Stills** | Qwen-Image 2.1 Turbo (the default for Cast, Shot and Short stills when installed — about 3× faster than Edit 2511), Qwen-Image-2512 / Qwen-Image-Edit 2511 (the fallback when 2.1 isn't installed), Qwen-Image 2.1 Noct-Q / Noct-Q Fast, Qwen Rapid AIO (SFW / NSFW), Bria Fibo 2.0 Edit Turbo, FLUX.2 Klein |
-| **Clips** | LTX-2.5 (talking clips, sound), MiniMax-H3 (longer clips, two people), WAN 2.2 Rapid AIO, Wan 2.1 Phantom (a new shot with a Cast member) |
-| **Finishing** | SeedVR2, RIFE, WAN 2.2 T2V low-noise 14B, Wan Animate 2 (Copy moves, the Director), Wan-Dancer, InfiniteTalk, Qwen-Edit Relight, WAN 2.2 Fun VACE (Restyle, Remove or replace), WAN-Move (Motion brush) |
-| **Music & sound** | ACE-Step 1.5 (scores, music by scene), LTX-2.5 (Make a sound) |
-| **Language / vision** | Built-in llama.cpp, LM Studio, Ollama, or a hosted provider |
+| **Stills** | Qwen-Image 2.1 Turbo (the default when installed), Qwen-Image-2512 / Qwen-Image-Edit 2511, Qwen-Image 2.1 Noct-Q / Noct-Q Fast, Qwen Rapid AIO, Bria Fibo 2.0 Edit Turbo, FLUX.2 Klein |
+| **Clips** | LTX-2.5 (talking clips, sound), MiniMax-H3 (longer clips, two people), WAN 2.2 Rapid AIO, Wan 2.1 Phantom |
+| **Finishing** | SeedVR2, RIFE, WAN 2.2 T2V low-noise 14B, Wan Animate 2, Wan-Dancer, InfiniteTalk, Qwen-Edit Relight, WAN 2.2 Fun VACE, WAN-Move |
+| **Music and sound** | ACE-Step 1.5, LTX-2.5 |
+| **Voice** | Each Cast member's kept voice; the optional voice engine (Qwen3-TTS) reads a line in a second or two |
+| **Language and vision** | Built-in llama.cpp, LM Studio, Ollama, or a hosted provider |
 
-Optional: the [Diffusers engine](https://github.com/doodersrage/castcut-diffusers) and cloud engines (Fal, Replicate, Grok, Gemini, Runway, Luma) for the single-shot tools.
+Optional: the [Diffusers engine](https://github.com/doodersrage/castcut-diffusers) and cloud
+engines (Fal, Replicate, ChatGPT, Gemini, Grok, Runway, Luma) for the single-shot tools.
 
-## ComfyUI integration
+## Documentation
 
-- **Workflow takeover** at queue time — [docs/workflow-takeover.md](docs/workflow-takeover.md)
-- **Castcut nodes** (optional checks inside the job) — [docs/castcut-nodes.md](docs/castcut-nodes.md)
-- **HTTP API** — [docs/http-api.md](docs/http-api.md) (live catalog: `GET /api`; health, probe, invite, SMTP)
-- **Architecture** — [docs/architecture.md](docs/architecture.md)
-- **Operator guide** — [docs/operator.md](docs/operator.md)
-- **Optional Diffusers engine** — [castcut-diffusers](https://github.com/doodersrage/castcut-diffusers) (its own repo; Settings → ComfyUI → *Engine for Generate & Video* installs it)
-- **Optional cloud engines** — Settings → ComfyUI → *Engine for Generate & Video*, behind the cloud toggle (Fal, Replicate, ChatGPT, Gemini, Grok, Runway, Luma). Set the matching env key or a browser key, then queue (Image 1 becomes img2img when present). Fal/Replicate/Grok/Gemini/Runway/Luma can queue clips; ChatGPT is stills-only. Model datalists cover current FLUX.2 / Kling / WAN / Seedream / HiDream / Veo / Gen-4.5 / Ray presets — type a custom endpoint id if your account has access to something newer.
+The full documentation is at **[doodersrage.github.io/castcut](https://doodersrage.github.io/castcut/)**.
 
-## CLI & data scripts
+| | |
+| --- | --- |
+| **Get started** | [Install](https://doodersrage.github.io/castcut/install/) · [Your first film](https://doodersrage.github.io/castcut/first-film/) · [Models](https://doodersrage.github.io/castcut/models/) |
+| **Guides** | [Cast](https://doodersrage.github.io/castcut/guide-cast/) · [Short](https://doodersrage.github.io/castcut/guide-day/) · [Script](https://doodersrage.github.io/castcut/guide-script/) · [Shot](https://doodersrage.github.io/castcut/guide-scene/) · [Cut a film](https://doodersrage.github.io/castcut/guide-film/) · [Make an episode](https://doodersrage.github.io/castcut/guide-episode/) · [Finishing tools](https://doodersrage.github.io/castcut/finishing-tools/) |
+| **Help** | [Troubleshooting](https://doodersrage.github.io/castcut/troubleshooting/) · [Known limitations](https://doodersrage.github.io/castcut/limitations/) |
+| **ComfyUI and the API** | [Workflow takeover](docs/workflow-takeover.md) · [Castcut nodes](docs/castcut-nodes.md) · [HTTP API](docs/http-api.md) (live catalog: `GET /api`) |
+| **Contributors** | [Contributing](CONTRIBUTING.md) · [Architecture](docs/architecture.md) · [Releases](docs/releasing.md) · [Changelog](CHANGELOG.md) |
 
-```bash
-npm run prompt:cli -- duo --hints "..."
-npm run locations:count
-npm run clothing:count
-```
+To browse the docs locally: `pip install -r docs/requirements-docs.txt && npm run docs:serve`,
+then open [http://127.0.0.1:8000](http://127.0.0.1:8000).
 
-Details: [docs/data-catalogs.md](docs/data-catalogs.md) and [docs/performance/guide.md](docs/performance/guide.md).
+## Project history
 
-**Full docs (searchable):** `pip install -r docs/requirements-docs.txt && npm run docs:serve` → [http://127.0.0.1:8000](http://127.0.0.1:8000)
+Castcut was first released as Prompt Studio (`llm-prompt-studio`). The classic prompt and image
+tools, without the film workflow, live on as
+[**Prompt Studio**](https://github.com/doodersrage/prompt-studio), built on the shared core package
+[`prompt-studio-core`](https://www.npmjs.com/package/prompt-studio-core).
 
 ## Development
 

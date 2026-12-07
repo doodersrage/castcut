@@ -5,7 +5,10 @@
  * e2e specs seed it (e2e/helpers/idb.ts, storage.ts), so it needs no demo install and no
  * ComfyUI: the "renders" are the bundled sample stills in public/samples.
  *
- *   npm run screenshots -- [--url http://127.0.0.1:47832] [--only day,phone-day] [--out dir]
+ *   npm run screenshots -- [--url http://127.0.0.1:47832] [--only day,phone-day] [--out dir] [--ready]
+ *
+ * --ready is for an isolated server with no ComfyUI or LLM behind it (the e2e-tests skill's
+ * setup): its health reads as ready, so the offline banners stay out of the pictures.
  *
  * The URL also comes from SCREENSHOTS_URL or PROMPT_API_URL. With sign-in on, it logs in with
  * PROMPT_E2E_USERNAME / PROMPT_E2E_PASSWORD (or PROMPT_ADMIN_*; .env.local is read). Look at
@@ -62,6 +65,7 @@ const only = arg('--only')
   ?.split(',')
   .map(name => name.trim())
   .filter(Boolean);
+const ready = process.argv.includes('--ready');
 
 const DESK = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 };
 const PHONE = {
@@ -319,6 +323,18 @@ async function openPage(context: BrowserContext, path: string): Promise<Page> {
   );
   // Registered after, so it answers /api/storage first (routes run newest first).
   await isolateServerStorage(page);
+  // --ready: an isolated server with no ComfyUI or LLM behind it reads as a ready install, so
+  // the "ComfyUI is offline" and "language model isn't answering" banners stay out of the shots.
+  if (ready) {
+    await page.route('**/api/health', async route => {
+      const response = await route.fetch();
+      const body = (await response.json()) as Record<string, Record<string, unknown> | undefined>;
+      for (const key of ['comfyui', 'llm'] as const) {
+        if (body[key]) body[key] = { ...body[key], ok: true, error: undefined };
+      }
+      await route.fulfill({ response, json: body });
+    });
+  }
   // No "Castcut x.y is available" notice over the picture.
   await page.route('**/api/version', route =>
     route.fulfill({ json: { updateAvailable: false, currentVersion: '0.0.0' } })

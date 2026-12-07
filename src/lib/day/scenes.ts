@@ -845,16 +845,41 @@ function sameJson(a: unknown, b: unknown): boolean {
 }
 
 /**
+ * The working fields hold a shot (a slot with a time-of-day id). With none — settings that never
+ * had the scene's working copy put in (sceneWorkingPatch), only `activeSceneId` — there is no
+ * edit to record: sceneSlotOf would read a blank afternoon, and the scene's own shot (its line,
+ * place and time) was written over with it as a page loaded (2026-12-07).
+ */
+export function hasWorkingSlot(
+  slots: ReadonlyArray<DaySlot | null | undefined> | null | undefined
+): boolean {
+  return (slots ?? []).some(slot => slot && isDaySlotId(slot.id));
+}
+
+/**
+ * The open scene's working copy differs from its saved shot. On a page that has just loaded,
+ * that copy is the stale one (the scene was changed elsewhere since it was put in — the Scene
+ * page records its own edits at once): the scene is the record, and its shot goes back in.
+ */
+export function workingSlotDiffers(
+  scene: SavedScene,
+  slots: ReadonlyArray<DaySlot | null | undefined> | null | undefined
+): boolean {
+  return !sameJson(sceneSlotOf(slots), sceneSlotOf([scene.slot]));
+}
+
+/**
  * The open scene with what the Day engine holds now: its slot as edited, its mood, and any take
  * that landed (a take already listed keeps its place and picks up its finish or clip). The same
- * object when nothing changed, so a caller can skip the write.
+ * object when nothing changed, so a caller can skip the write. No working slot at all
+ * ({@link hasWorkingSlot}): the scene keeps its shot.
  */
 export function recordSceneFromWorking(
   scene: SavedScene,
   working: Partial<SceneToolCache>,
   now = Date.now()
 ): SavedScene {
-  const slot = sceneSlotOf(working.slots);
+  const slot = hasWorkingSlot(working.slots) ? sceneSlotOf(working.slots) : scene.slot;
   const mood = moodFieldsOf(working as Record<string, unknown>);
   const stills = normalizeDaySlotStills(working.stills);
   const landed = takesOfStill(

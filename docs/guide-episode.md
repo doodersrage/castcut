@@ -39,7 +39,7 @@ say in each.
    **Table read** plays it as sound — the lines in the Cast's kept voices — before anything renders.
    **Edit this scene** changes a scene in place (or **Rewrite this scene** to an instruction)
    without losing its shots. **Write the next one…** starts the next episode from this one's
-   bible. ([Script](guide-scene.md#script))
+   bible. ([Script](guide-script.md))
 2. **Who's who.** **Confirm** each part the page suggests. A part that comes back and isn't in the
    Cast is listed: **Make … Cast** casts them from their lines and renders their plate, one at a
    time, so their shots show them instead of the lead.
@@ -51,7 +51,7 @@ say in each.
    Under the limits, **Episode**: **Keep the best take by its checks**, **Redo a failing take**
    (once is a good start), and **Animate** if you want clips. **Start the run**: it renders on
    the server, so the page can be closed, and its panel is on Script, under the script.
-   ([Episode runs](guide-scene.md#episode-runs))
+   ([Episode runs](guide-script.md#episode-runs))
 5. **Look at _To check_.** When it's done, the run lists the shots whose best take still missed a
    check: open each, keep another take or make one. Everything else is kept already.
 6. **Cut it.** Cut → Shots. Under Options: **Read the lines on stills** (a cut of stills then

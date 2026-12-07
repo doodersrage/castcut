@@ -196,9 +196,13 @@ export function useShortDialogue(input: {
         applySceneScriptsPatch(
           addScriptPatch(scriptsCacheOf(loadSceneScriptStore()), result.script)
         );
+        // The Scene open on Scene takes its new line in its page's working copy too, or that
+        // page wrote its old one (none) back over it (2026-12-07).
+        const open = result.scenes.find(scene => scene.id === sceneCache.activeSceneId);
         saveToolSettings('scene', {
           ...sceneCache,
           scenes: result.scenes.reduce((all, scene) => upsertScene(all, scene), scenes),
+          ...(open ? { slots: [open.slot] } : {}),
         });
         // The card says her first line; the link moves with it, so the board doesn't write the
         // scene back over itself.
