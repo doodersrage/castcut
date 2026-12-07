@@ -14,6 +14,7 @@ import {
   runScriptHref,
   shotRunStatus,
 } from '@/lib/day/run-links';
+import { cardClipJob } from '@/lib/day/scene-run';
 import { getCharacter } from '@/lib/character/os';
 import LocationsSection from '@/components/location/LocationsSection';
 import { emptyPlacePhoto } from '@/lib/location/empty-photo-client';
@@ -338,6 +339,7 @@ function SceneRunPanelOf({
             disabled={page.inFlight && !runner.looping}
             onStart={runner.start}
             onStop={runner.stop}
+            clipJob={cardClipJob(page.active?.id, page.still)}
           />
           {/* Not while a run is rendering (here or on the server): a paused run can wait. */}
           {page.run.state !== 'running' && page.run.state !== 'handed' ? (

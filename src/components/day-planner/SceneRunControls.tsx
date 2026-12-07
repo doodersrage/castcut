@@ -1,10 +1,12 @@
 'use client';
 
+import { usePathname, useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
 import { checksOffLine } from '@/lib/day/episode-run';
 import { outOfMemoryLine } from '@/lib/day/run-oom';
 import {
-  runKeptByHandLines,
+  animateKeptHref,
+  runKeptByHandEntries,
   runProgress,
   runRecheckDoneLine,
   runRecheckLine,
@@ -36,9 +38,12 @@ export default function SceneRunControls({
   onStart,
   onQueueAll,
   onStop,
+  clipJob,
 }: {
   run: SceneRun;
   scenes: readonly SavedScene[];
+  /** The clip job going on the card (scene-run.ts cardClipJob): its Animate button waits. */
+  clipJob?: { sceneId: string; takeId: string } | null;
   looping: boolean;
   stopping: 'pause' | 'cancel' | null;
   disabled?: boolean;
@@ -58,8 +63,19 @@ export default function SceneRunControls({
   const recheckDone = runRecheckDoneLine(run);
   // Takes ComfyUI ran out of memory on (the LLM unloaded, each tried once more): counted.
   const oomLine = outOfMemoryLine(run.outOfMemory);
-  // Shots where the take you kept by hand stood over the run's (Scene revision design, step 4).
-  const keptByHand = runKeptByHandLines(run, scenes);
+  const router = useRouter();
+  const pathname = usePathname();
+  // Shots where the take you kept by hand stood over the run's (Scene revision design, step 4) —
+  // and where the run animated its own while yours has no clip: Animate yours, on Shot.
+  const keptByHand = runKeptByHandEntries(
+    run,
+    scenes,
+    (sceneId, takeId) => clipJob?.sceneId === sceneId && clipJob.takeId === takeId
+  );
+  const animateKept = (sceneId: string) =>
+    router.push(
+      animateKeptHref(sceneId, run.castId, pathname?.startsWith('/m/') ? '/m/scene' : '/scene')
+    );
   const whatItDid =
     run.log.length +
     keptByHand.length +
@@ -235,11 +251,37 @@ export default function SceneRunControls({
             <span className="font-medium">memory</span> · {oomLine}
           </p>
         ) : null}
-        {keptByHand.map(line => (
-          <p key={line} className="mt-1 type-caption" data-event="kept-by-hand">
-            <span className="font-medium">kept</span> · {line}
-          </p>
-        ))}
+        {keptByHand.map(entry =>
+          entry.needsClip ? (
+            <p
+              key={entry.sceneId}
+              className="mt-1 type-caption flex flex-wrap items-center gap-x-2 gap-y-1"
+              data-event="kept-no-clip"
+              data-scene={entry.sceneId}
+            >
+              <span>
+                <span className="font-medium">{entry.sceneName}</span> · {entry.line}
+              </span>
+              <Button
+                size="sm"
+                variant="secondary"
+                data-testid={`scene-run-animate-kept-${entry.sceneId}`}
+                disabled={entry.needsClip.running}
+                aria-busy={entry.needsClip.running || undefined}
+                title="Open the shot on Shot with your kept take ready to animate"
+                onClick={() => animateKept(entry.sceneId)}
+              >
+                {entry.needsClip.running
+                  ? `Animating take ${entry.needsClip.take}…`
+                  : `Animate take ${entry.needsClip.take}`}
+              </Button>
+            </p>
+          ) : (
+            <p key={entry.sceneId} className="mt-1 type-caption" data-event="kept-by-hand">
+              <span className="font-medium">kept</span> · {entry.line}
+            </p>
+          )
+        )}
         {checkLine ? (
           <p className="mt-1 type-caption" data-event="unchecked">
             <span className="font-medium">checks</span> · {checkLine}

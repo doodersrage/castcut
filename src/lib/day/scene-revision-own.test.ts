@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  animateKeptHref,
+  cardClipJob,
   normalizeSceneRun,
+  runKeptByHandEntries,
   runKeptByHandLines,
   withRunKeptByHand,
   type SceneRun,
@@ -352,6 +355,89 @@ describe('What it did lists the run’s kept take that yours stood over (scene-r
     assert.deepEqual(stored?.keptByHand, { s1: 'job-1' });
     assert.equal(normalizeSceneRun({ ...run, keptByHand: 'x' })?.keptByHand, undefined);
     assert.equal(normalizeSceneRun(run)?.keptByHand, undefined);
+  });
+});
+
+/**
+ * The user's rule (2026-12-07), until the run re-reads the kept take before animating: "when my
+ * kept take wins and the run animates its own, 'What it did' says so: 'Animated take 3; your kept
+ * take 5 has no clip yet', with a button to animate it."
+ */
+describe('What it did: the run animated its take, your kept take has no clip yet', () => {
+  const run: SceneRun = normalizeSceneRun({
+    id: 'run-1',
+    castId: CAST,
+    items: [{ sceneId: 's1', include: true }],
+    state: 'done',
+    log: [],
+  })!;
+  const mine = withRunKeptByHand(run, undefined, { sceneId: 's1', runKept: 'job-1' })!;
+  const page = keepSceneTake(landed(start, 'job-1'), 't2', 2000);
+  const withClip = (scene: SavedScene, takeId: string): SavedScene => ({
+    ...scene,
+    takes: scene.takes.map(entry =>
+      entry.id === takeId ? { ...entry, clipUrl: `/clips/${takeId}.mp4` } : entry
+    ),
+  });
+  const animated = withClip(page, 'job-1');
+
+  it('the run’s take animated and yours not: the line, in the take numbers the strip shows', () => {
+    assert.deepEqual(runKeptByHandEntries(mine, [animated]), [
+      {
+        sceneId: 's1',
+        sceneName: 'Kitchen',
+        line: 'Animated take 3; your kept take 2 has no clip yet.',
+        needsClip: { takeId: 't2', take: 2, running: false },
+      },
+    ]);
+    // It replaces the shot's "Kept your take" line: one line, not two.
+    assert.deepEqual(runKeptByHandLines(mine, [animated]), [
+      'Kitchen: Animated take 3; your kept take 2 has no clip yet.',
+    ]);
+  });
+
+  it('your kept take already has a clip: no such line (the kept line stays)', () => {
+    const both = withClip(animated, 't2');
+    const entries = runKeptByHandEntries(mine, [both]);
+    assert.equal(entries.length, 1);
+    assert.equal(entries[0]!.needsClip, undefined);
+    assert.equal(entries[0]!.line, 'Kept your take for Kitchen; the run would have kept take 3.');
+  });
+
+  it('the run’s take has no clip: the kept line, no button', () => {
+    const entries = runKeptByHandEntries(mine, [page]);
+    assert.equal(entries[0]!.needsClip, undefined);
+    assert.match(entries[0]!.line, /^Kept your take for Kitchen/);
+  });
+
+  it('your kept take’s clip job going: the line stays, its button waits (running)', () => {
+    const running = (sceneId: string, takeId: string) => sceneId === 's1' && takeId === 't2';
+    assert.equal(runKeptByHandEntries(mine, [animated], running)[0]!.needsClip?.running, true);
+    const other = (sceneId: string, takeId: string) => sceneId === 's1' && takeId === 'job-1';
+    assert.equal(runKeptByHandEntries(mine, [animated], other)[0]!.needsClip?.running, false);
+  });
+
+  it('no keptByHand on the run, or you kept the run’s take: nothing', () => {
+    assert.deepEqual(runKeptByHandEntries(run, [animated]), []);
+    assert.deepEqual(runKeptByHandEntries(null, [animated]), []);
+    assert.deepEqual(runKeptByHandEntries(mine, [keepSceneTake(animated, 'job-1', 3000)]), []);
+  });
+
+  it('the card’s clip job: only while queued or rendering', () => {
+    assert.deepEqual(cardClipJob('s1', { promptId: 't2', clipStatus: 'queued' }), {
+      sceneId: 's1',
+      takeId: 't2',
+    });
+    assert.deepEqual(cardClipJob('s1', { promptId: 't2', clipStatus: 'running' })?.takeId, 't2');
+    assert.equal(cardClipJob('s1', { promptId: 't2', clipStatus: 'completed' }), null);
+    assert.equal(cardClipJob('s1', { promptId: 't2', clipStatus: 'error' }), null);
+    assert.equal(cardClipJob(null, { promptId: 't2', clipStatus: 'queued' }), null);
+    assert.equal(cardClipJob('s1', undefined), null);
+  });
+
+  it('Animate take n opens Shot on the Scene with its kept take ready to animate', () => {
+    assert.equal(animateKeptHref('s1', CAST), `/scene?character=${CAST}&scene=s1&animate=kept`);
+    assert.equal(animateKeptHref('s 1', null, '/m/scene'), '/m/scene?scene=s+1&animate=kept');
   });
 });
 

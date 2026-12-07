@@ -479,7 +479,11 @@ async function storedRunScene(page: Page, id: string): Promise<StoredRunScene | 
   return ((await storedTool(page)).scenes as StoredRunScene[] | undefined)?.find(entry => entry.id === id);
 }
 
-async function keptByHandDuringRun(page: Page, runKeeps: boolean): Promise<{ sceneId: string }> {
+async function keptByHandDuringRun(
+  page: Page,
+  runKeeps: boolean,
+  options: { runAnimates?: boolean } = {}
+): Promise<{ sceneId: string }> {
   const before = (id: string, at: number) => ({ id, promptId: id, imageUrl: '/icon.svg', at });
   const scene = {
     id: 'e2e-run-kept',
@@ -512,7 +516,14 @@ async function keptByHandDuringRun(page: Page, runKeeps: boolean): Promise<{ sce
   await page.route('**/api/scene-runs/server**', async route => {
     if (route.request().method() !== 'GET') return route.fulfill({ json: {} });
     if (!landed) return route.fulfill({ json: { active: true, patches: [] } });
-    const take = { id: 'job-e2e-k', promptId: 'job-e2e-k', imageUrl: '/icon.svg', at: Date.now() };
+    const take = {
+      id: 'job-e2e-k',
+      promptId: 'job-e2e-k',
+      imageUrl: '/icon.svg',
+      at: Date.now(),
+      // Make the short / an episode: the run animated the take it kept (its own).
+      ...(options.runAnimates ? { clipUrl: '/e2e-run-clip.mp4', clipPromptId: 'clip-e2e-k' } : {}),
+    };
     // The run's copy: the Scene as it started (take A kept, no notes), its take landed — kept by
     // its keep-best when `runKeeps`.
     const sent = {
@@ -618,6 +629,114 @@ test('the run and you both keep a take: yours wins, What it did lists the run’
     { timeout: 30_000 }
   );
   await shot(page, 'kept-by-hand-what-it-did');
+});
+
+/**
+ * The user's rule (2026-12-07), until the run re-reads the kept take before animating: "when my
+ * kept take wins and the run animates its own, 'What it did' says so: 'Animated take 3; your kept
+ * take 5 has no clip yet', with a button to animate it." The button opens Shot on that Scene with
+ * its kept take in the Animate sheet — the Shot page's own Animate.
+ */
+test('the run animated its take over yours: What it did says so, and Animate take n animates yours', async ({
+  page,
+}) => {
+  test.setTimeout(300_000);
+  await page.route('**/e2e-run-clip.mp4', route =>
+    route.fulfill({ status: 200, contentType: 'video/mp4', body: Buffer.alloc(16) })
+  );
+  // ComfyUI stubbed: the clip's queue answers, its picture uploads land, nothing else is reached.
+  const queued: string[] = [];
+  await page.context().route(/\/api\/comfyui(?:\/|\?|$)/, async route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname.replace(/\/$/, '');
+    if (request.method() === 'POST' && path === '/api/comfyui') {
+      queued.push(request.postData() ?? '');
+      return route.fulfill({
+        json: { ok: true, promptId: `e2e-clip-${queued.length}`, comfyUrl: 'http://127.0.0.1:8188' },
+      });
+    }
+    if (path === '/api/comfyui/upload') {
+      return route.fulfill({ json: { name: `e2e-upload-${Date.now()}.png`, subfolder: '', type: 'input' } });
+    }
+    if (path === '/api/comfyui/preview') {
+      return route.fulfill({
+        json: {
+          ok: true,
+          workflowSource: 'minimal',
+          replacements: { positive: 1, negative: 0, params: {} },
+          workflowJson: JSON.stringify({
+            '1': { class_type: 'CheckpointLoaderSimple', inputs: { ckpt_name: 'model.safetensors' } },
+          }),
+        },
+      });
+    }
+    if (path.startsWith('/api/comfyui/object-info')) {
+      return route.fulfill({ status: 502, json: { error: 'e2e: no ComfyUI' } });
+    }
+    return route.continue();
+  });
+  const { sceneId } = await keptByHandDuringRun(page, true, { runAnimates: true });
+  await expect
+    .poll(
+      async () =>
+        ((await storedTool(page)) as { run?: { keptByHand?: Record<string, string> } }).run?.keptByHand?.[sceneId],
+      { timeout: 30_000 }
+    )
+    .toBe('job-e2e-k');
+  expect((await storedRunScene(page, sceneId))?.keptTakeId).toBe('take-b');
+
+  // What it did, on Script: one line for the shot (not the plain "Kept your take" too), a button.
+  await gotoStable(page, `/script?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  const log = page.getByTestId('scene-run-log');
+  await expect(log).toBeVisible({ timeout: 60_000 });
+  await log.locator('summary').click();
+  const line = log.locator('[data-event="kept-no-clip"]');
+  await expect(line).toContainText('Cafe · Animated take 3; your kept take 2 has no clip yet.', {
+    timeout: 30_000,
+  });
+  await expect(log.locator('[data-event="kept-by-hand"]')).toHaveCount(0);
+  const button = page.getByTestId(`scene-run-animate-kept-${sceneId}`);
+  await expect(button).toHaveText('Animate take 2');
+  await expect(button).toBeEnabled();
+  if (SHOTS) await log.screenshot({ path: `${SHOTS}/kept-no-clip.png` });
+
+  // From the keyboard: Shot opens on the Scene, its kept take (2) in the Animate sheet.
+  const sheet = page.getByTestId('day-animate-sheet');
+  await expect(async () => {
+    if (!/\/scene\?/.test(page.url())) {
+      await button.focus();
+      await page.keyboard.press('Enter');
+    }
+    await expect(page).toHaveURL(new RegExp(`/scene\\?.*scene=${sceneId}`), { timeout: 10_000 });
+  }).toPass({ timeout: 60_000 });
+  await expect(sheet).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId('scene-take-keep-1')).toHaveAttribute('aria-pressed', 'true');
+  // The `animate` mark is off the address (a reload doesn't open the sheet again).
+  await expect.poll(() => new URL(page.url()).searchParams.get('animate'), { timeout: 10_000 }).toBeNull();
+  const before = queued.length;
+  await sheet.getByTestId('day-animate-submit').click();
+  await expect.poll(() => queued.length, { timeout: 60_000 }).toBeGreaterThan(before);
+  // The clip queued is your kept take's: the card's still is take B, its clip job on it.
+  await expect
+    .poll(
+      async () => {
+        const stills = ((await storedTool(page)) as { stills?: Array<Record<string, unknown>> }).stills ?? [];
+        const still = stills.find(entry => entry.clipPromptId);
+        return still ? `${still.promptId}:${still.clipStatus}` : '';
+      },
+      { timeout: 30_000 }
+    )
+    .toMatch(/^take-b:(queued|running)$/);
+  expect(queued.at(-1)).not.toContain('job-e2e-k');
+
+  // Back on Script while it renders: the button waits.
+  await gotoStable(page, `/script?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  await expect(log).toBeVisible({ timeout: 60_000 });
+  await log.locator('summary').click();
+  await expect(button).toHaveText('Animating take 2…', { timeout: 30_000 });
+  await expect(button).toBeDisabled();
 });
 
 test('a server run set her screen side while the line was edited: no chooser, the line stays, the side lands', async ({

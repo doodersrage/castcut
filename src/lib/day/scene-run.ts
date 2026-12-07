@@ -217,32 +217,107 @@ export function withRunKeptByHand(
 }
 
 /**
+ * One shot where your kept take stood over the run's, for What it did ({@link runKeptByHandEntries}).
+ * `needsClip`: the run animated its own take and yours has no clip yet — said as "Animated take 3;
+ * your kept take 5 has no clip yet", with a way to animate yours (`running` while its clip job is).
+ */
+export type RunKeptByHandEntry = {
+  sceneId: string;
+  sceneName: string;
+  line: string;
+  needsClip?: { takeId: string; take: number; running: boolean };
+};
+
+/**
  * What it did, of the shots where your kept take stood over the run's: "Kept your take for
  * Kitchen; the run would have kept take 3." — none once the run's take is the kept one. Its take
  * gone (you took it out): "the run would have kept a take you took out". Kept nothing: "Kitchen:
  * you rejected take 3, which the run would have kept", or "no take kept, as you left it".
+ *
+ * The run animated its take (it has a clip) while yours has none: "Animated take 3; your kept take
+ * 5 has no clip yet." instead (the user's wording, 2026-12-07) — until the run re-reads the kept
+ * take before animating, a run that animates (Make the short, an episode) makes the clip for its
+ * own. `clipRunning`: whether a clip job is going for that Scene's take (the card's).
  */
-export function runKeptByHandLines(
+export function runKeptByHandEntries(
   run: Pick<SceneRun, 'keptByHand'> | null | undefined,
-  scenes: readonly SavedScene[]
-): string[] {
-  const lines: string[] = [];
+  scenes: readonly SavedScene[],
+  clipRunning?: (sceneId: string, takeId: string) => boolean
+): RunKeptByHandEntry[] {
+  const entries: RunKeptByHandEntry[] = [];
   for (const [sceneId, takeId] of Object.entries(run?.keptByHand ?? {})) {
     const scene = scenes.find(entry => entry.id === sceneId);
     if (!scene || takeId === scene.keptTakeId) continue;
     const at = scene.takes.findIndex(take => take.id === takeId);
     const take = at < 0 ? 'a take you took out' : `take ${at + 1}`;
-    lines.push(
-      scene.keptTakeId
+    const keptAt = scene.keptTakeId
+      ? scene.takes.findIndex(entry => entry.id === scene.keptTakeId)
+      : -1;
+    const base = { sceneId, sceneName: scene.name };
+    if (at >= 0 && keptAt >= 0 && scene.takes[at]!.clipUrl && !scene.takes[keptAt]!.clipUrl) {
+      entries.push({
+        ...base,
+        line: `Animated take ${at + 1}; your kept take ${keptAt + 1} has no clip yet.`,
+        needsClip: {
+          takeId: scene.keptTakeId!,
+          take: keptAt + 1,
+          running: clipRunning?.(sceneId, scene.keptTakeId!) === true,
+        },
+      });
+      continue;
+    }
+    entries.push({
+      ...base,
+      line: scene.keptTakeId
         ? `Kept your take for ${scene.name}; the run would have kept ${take}.`
         : at < 0
           ? `${scene.name}: the run would have kept a take you took out.`
           : scene.takes[at]!.review === 'rejected'
             ? `${scene.name}: you rejected take ${at + 1}, which the run would have kept.`
-            : `${scene.name}: no take kept, as you left it; the run would have kept take ${at + 1}.`
-    );
+            : `${scene.name}: no take kept, as you left it; the run would have kept take ${at + 1}.`,
+    });
   }
-  return lines;
+  return entries;
+}
+
+/** {@link runKeptByHandEntries}' lines, each naming its shot. */
+export function runKeptByHandLines(
+  run: Pick<SceneRun, 'keptByHand'> | null | undefined,
+  scenes: readonly SavedScene[]
+): string[] {
+  return runKeptByHandEntries(run, scenes).map(entry =>
+    entry.needsClip ? `${entry.sceneName}: ${entry.line}` : entry.line
+  );
+}
+
+/**
+ * The Scene and take whose clip job is going on the card (the open Scene's still: queued or
+ * rendering), for {@link runKeptByHandEntries}' `clipRunning`. Null when none.
+ */
+export function cardClipJob(
+  activeSceneId: string | null | undefined,
+  still: { promptId?: string; clipStatus?: string } | null | undefined
+): { sceneId: string; takeId: string } | null {
+  if (!activeSceneId || !still?.promptId) return null;
+  if (still.clipStatus !== 'queued' && still.clipStatus !== 'running') return null;
+  return { sceneId: activeSceneId, takeId: still.promptId };
+}
+
+/**
+ * Shot, opened on a Scene with its kept take ready to animate (`animate=kept`: the Animate sheet
+ * opens on it, useSceneToolViews) — What it did's "Animate take 5". `base` is the Shot page's
+ * path (`/scene`, or `/m/scene` on the phone).
+ */
+export function animateKeptHref(
+  sceneId: string,
+  castId?: string | null,
+  base: '/scene' | '/m/scene' = '/scene'
+): string {
+  const params = new URLSearchParams();
+  if (castId) params.set('character', castId);
+  params.set('scene', sceneId);
+  params.set('animate', 'kept');
+  return `${base}?${params.toString()}`;
 }
 
 /** A run's missed checks, run again after it (run-recheck-server.ts). */

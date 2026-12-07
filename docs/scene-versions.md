@@ -36,6 +36,12 @@ When both changed, yours wins and there is no choice to make:
 - If you keep a take by hand while the run keeps a different one, your take stays kept. The
   run's **What it did** says _Kept your take for Kitchen; the run would have kept take 3._ The
   line goes away once the run's take is the kept one.
+- If the run then animates its own take (Make the short, an episode), your kept take has no clip.
+  **What it did** says _Animated take 3; your kept take 5 has no clip yet_, with an **Animate
+  take 5** button. The button opens the shot on Shot with your kept take in the Animate sheet.
+  While that clip renders, the button reads _Animating take 5…_. Once your take has a clip, the
+  line goes back to _Kept your take…_. This stays until the run checks the kept take again
+  before it animates.
 - A take you removed stays removed. A take the run withheld (the adult check) stays out.
 - If you reject the take the run kept, it is not kept, and **What it did** says so.
 
