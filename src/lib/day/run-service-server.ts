@@ -39,6 +39,8 @@ import { clipEndFrameUrl } from '@/lib/clip/continue-server';
 import { hearClip } from '@/lib/clip/hear-server';
 import { clipDrift } from '@/lib/clip/drift-server';
 import { llmFailureReason } from '@/lib/llm/fallback-tally';
+import { startRunLlmHold } from '@/lib/llm/run-hold-server';
+import { freeLocalLlmVram } from '@/lib/llm/vram-free-server';
 import { slotRerollsUsed } from '@/lib/play/slot-quality';
 import { runPartnerFaceFinishInComfy } from '@/lib/face/finish-server';
 import { faceSimilarityFromDistance } from '@/lib/face/match';
@@ -95,9 +97,13 @@ export function startServerRun(
   }
   const entry: Active = { stop: null, done: Promise.resolve(null) };
   active.set(key, entry);
+  // The LLM stays loaded while it renders (run-hold.ts); the last run to stop — done, paused,
+  // cancelled or failed — unloads it, and requests go back to the normal idle ttl.
+  const endLlmHold = startRunLlmHold(key);
   entry.done = renderOnServer(scope, runId, bundle, state, entry, appOrigin).finally(() => {
     active.delete(key);
     releaseRunLease(scope, runId, SERVER_RUN_HOLDER);
+    endLlmHold();
   });
   return { ok: true, started: true };
 }
@@ -429,6 +435,8 @@ async function renderOnServer(
         // The run's record as the server renders it (what the watcher and the run list read).
         writeSceneRun(scope, patch.run);
       },
+      // ComfyUI ran out of memory on a take: the LLM unloaded before it is tried once more.
+      freeLlmForOom: () => freeLocalLlmVram(),
       shouldStop: () => entry.stop ?? (leaseLost ? 'Another device took the run over.' : null),
     });
   } catch (error) {

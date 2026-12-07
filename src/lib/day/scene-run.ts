@@ -9,6 +9,7 @@ import { keptClipNeeded } from './continuous-take';
 import { parseScript } from '../script/parse';
 import { normalizeFallbackTally, type LlmFallbackTally } from '../llm/fallback-tally';
 import { episodeAnimates, normalizeEpisodeRunAuto, type EpisodeRunAuto } from './episode-run';
+import { normalizeRunOutOfMemory, type RunOutOfMemory } from './run-oom';
 import {
   isFinalEngineChoice,
   isRunTier,
@@ -161,6 +162,12 @@ export type SceneRun = {
    * 2026-12-06 and when none.
    */
   checksOff?: number;
+  /**
+   * Its takes ComfyUI ran out of GPU memory on, each tried once more with the LLM unloaded, and
+   * how many of those landed (run-oom.ts): said in What it did. Absent before 2026-12-06 and when
+   * none.
+   */
+  outOfMemory?: RunOutOfMemory;
   log: SceneRunLogEntry[];
   createdAt: number;
   updatedAt: number;
@@ -448,6 +455,9 @@ export function normalizeSceneRun(raw: unknown): SceneRun | undefined {
       : {}),
     ...(typeof run.checksOff === 'number' && Number.isFinite(run.checksOff) && run.checksOff >= 1
       ? { checksOff: Math.min(Math.round(run.checksOff), 100_000) }
+      : {}),
+    ...(normalizeRunOutOfMemory(run.outOfMemory)
+      ? { outOfMemory: normalizeRunOutOfMemory(run.outOfMemory)! }
       : {}),
     log: (Array.isArray(run.log) ? run.log : []).slice(-RUN_LOG_MAX) as SceneRunLogEntry[],
     createdAt: whole(run.createdAt, 0, Number.MAX_SAFE_INTEGER, 0),
