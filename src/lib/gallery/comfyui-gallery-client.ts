@@ -28,11 +28,12 @@ import { autoTagLandedEntry, sceneRunGoing } from './auto-vision-tags';
 import {
   adultEntryMayLeave,
   adultParentLookup,
-  importedEntryAdultCheck,
+  isGalleryEntryAwaitingPictureCheck,
   isGalleryEntryHidden,
   sweepAdultCheck,
 } from './adult-check';
 import { adultCheckSignals } from '../adult/adult-check-needed';
+import { importedEntryAdultMark } from './picture-check';
 import { backfillHistoryGalleryLink } from '../prompt/lineage';
 import { mapWithConcurrency } from '../queue/concurrency';
 import {
@@ -256,6 +257,53 @@ export async function persistCompletedGalleryMedia(entry: ComfyGalleryEntry): Pr
   updateComfyGalleryEntryById(entry.id, patch);
 }
 
+/** Landed while held only for the picture check: tagged, copied and announced when let go. */
+const landedAwaitingPictureCheck = new Set<string>();
+
+/**
+ * A landed take that may be shown: vision tags (after a going run), durable copies of every
+ * output, and the completion webhook when it may leave the app.
+ */
+function shareLandedGalleryEntry(entry: ComfyGalleryEntry, mayLeave: boolean): void {
+  // Tagged after a going run ends: mid-run, the vision LLM loads beside ComfyUI's models.
+  autoTagLandedEntry(entry, sceneRunGoing());
+  // Best-effort: pull every output in this job (image or video, any engine)
+  // into durable storage — including every frame of a multi-image batch,
+  // not just the first — so the gallery still has it once the source
+  // engine cleans up its own output history. See gallery-media-client.ts.
+  void persistCompletedGalleryMedia(entry);
+  if (mayLeave)
+    void dispatchWebhook({
+      event: 'comfyui.job.completed',
+      promptId: entry.promptId,
+      prompt: entry.prompt,
+      negativePrompt: entry.negativePrompt,
+      model: entry.model,
+      tool: entry.tool,
+      status: entry.status,
+      imageCount: entry.images.length,
+      queueParams: entry.queueParams,
+      completedAt: entry.completedAt ?? Date.now(),
+    });
+}
+
+/**
+ * The picture check let a landed take go (a clean read): what its landing held back now happens —
+ * tags, copies and the webhook for a job this page saw land; copies only for anything else (an
+ * import, an upload, a take from another page load).
+ */
+export function shareGalleryEntryAfterPictureCheck(entry: ComfyGalleryEntry): void {
+  if (entry.status !== 'completed') return;
+  if (landedAwaitingPictureCheck.delete(entry.id)) {
+    shareLandedGalleryEntry(
+      entry,
+      adultEntryMayLeave(entry, adultParentLookup(loadComfyGallery()))
+    );
+    return;
+  }
+  void persistCompletedGalleryMedia(entry);
+}
+
 export function registerComfyGalleryJob(input: RegisterComfyGalleryJobInput): ComfyGalleryEntry {
   const imageUrls = buildGalleryImageUrlsFromQueueParams({
     comfyUrl: input.comfyUrl,
@@ -322,8 +370,9 @@ export function registerComfyGalleryJob(input: RegisterComfyGalleryJobInput): Co
     statusMessage: 'Queued',
     ...(adultCheck ? { adultCheck } : {}),
   });
-  if (isGalleryEntryHidden(entry)) {
-    // Held by the adult-appearance gate: no live frames while it renders either.
+  if (isGalleryEntryHidden(entry) && !isGalleryEntryAwaitingPictureCheck(entry)) {
+    // Held by the adult-appearance gate: no live frames while it renders either. (Held only for
+    // the picture check, its render shows as before: the check reads the finished picture.)
     suppressComfyLivePreview(entry.promptId);
   }
   backfillHistoryGalleryLink(entry);
@@ -432,7 +481,8 @@ export function mergeHistoryImportItems(
     };
     // From ComfyUI's history (a host job, a server-run take before its verdict): an adult prompt
     // or graph — or no prompt at all — arrives held, and the Gallery's re-check checks it.
-    const adultCheck = importedEntryAdultCheck(
+    // With neither, its picture is read before it shows (picture-check.ts).
+    const adultCheck = importedEntryAdultMark(
       { prompt: item.prompt, workflowJson: item.workflowJson },
       now()
     );
@@ -858,29 +908,14 @@ function applyComfyJobStatus(
       void freeComfyUiMemory(entry.engineId === 'diffusers' ? undefined : entry.comfyUrl);
     }
     // A still the adult-appearance gate holds (or withheld) is not tagged, copied to durable
-    // storage or announced; the gate's pass copies it (persistPassedGalleryMedia).
+    // storage or announced; the gate's pass copies it (persistPassedGalleryMedia). One held only
+    // while the picture check reads it gets all three when it is let go (picture-check.ts).
     const held = isGalleryEntryHidden(entry);
-    // Tagged after a going run ends: mid-run, the vision LLM loads beside ComfyUI's models.
-    if (!held) autoTagLandedEntry(entry, sceneRunGoing());
-    // Best-effort: pull every output in this job (image or video, any engine)
-    // into durable storage — including every frame of a multi-image batch,
-    // not just the first — so the gallery still has it once the source
-    // engine cleans up its own output history. See gallery-media-client.ts.
-    if (!held) void persistCompletedGalleryMedia(entry);
+    if (held && isGalleryEntryAwaitingPictureCheck(entry)) {
+      landedAwaitingPictureCheck.add(entry.id);
+    }
+    if (!held) shareLandedGalleryEntry(entry, mayLeave);
     noteScheduledBatchJobComplete(entry.tool);
-    if (!held && mayLeave)
-      void dispatchWebhook({
-        event: 'comfyui.job.completed',
-        promptId,
-        prompt: entry.prompt,
-        negativePrompt: entry.negativePrompt,
-        model: entry.model,
-        tool: entry.tool,
-        status: entry.status,
-        imageCount: entry.images.length,
-        queueParams: entry.queueParams,
-        completedAt: entry.completedAt ?? Date.now(),
-      });
 
     // Simple-mode first completed render (success metric beyond queue accept).
     void import('../app/workspace-mode').then(({ isLeanWorkspaceMode, loadWorkspaceMode }) => {

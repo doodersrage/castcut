@@ -92,6 +92,9 @@ export default defineConfig({
       // Cut's lines read by the server's job: a stand-in a spec answers (e2e/helpers/fake-narration.ts);
       // nothing listening, the job's reads fail fast and the page reads them, as before.
       CASTCUT_NARRATION_URL: process.env.CASTCUT_NARRATION_URL ?? 'http://127.0.0.1:27944',
+      // The picture check's model is never fetched in a test (and the stand-in's pictures say
+      // nothing): off, takes are read by their words only (nudity-classifier.ts).
+      CASTCUT_NUDITY_CLASSIFIER: process.env.CASTCUT_NUDITY_CLASSIFIER ?? 'off',
     },
   },
 });

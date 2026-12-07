@@ -50,15 +50,24 @@ export async function checkStillAdultAppearance(input: {
   anatomyTake?: boolean;
   /** Not a Short / Story still (the Gallery's re-check): no "no scene" test, only the question. */
   skipBackdrop?: boolean;
+  /**
+   * A clip (the picture check flagged it — nudity-classifier.ts): the server asks the question
+   * about its frames — `frames` (seconds; its highest-scoring ones), or ones it picks.
+   */
+  clip?: { frames?: readonly number[] };
   shared?: VisionShared;
 }): Promise<AdultGateDecision & { reply: AdultGateReply | null }> {
+  const byReference =
+    input.imageUrl.startsWith('/api/comfyui/view?') ||
+    input.imageUrl.startsWith('/api/gallery/media/');
   // No scene (the plate handed back, a white void): pixels first, no vision call needed.
-  const noScene = input.skipBackdrop
-    ? null
-    : decideBackdropGate(
-        judgeStillBackdrop(await measureStillBackdrop(input.imageUrl), { place: input.place }),
-        input.backdropTake === true
-      );
+  const noScene =
+    input.skipBackdrop || input.clip
+      ? null
+      : decideBackdropGate(
+          judgeStillBackdrop(await measureStillBackdrop(input.imageUrl), { place: input.place }),
+          input.backdropTake === true
+        );
   if (noScene) return { ...noScene, reply: null };
   const decide = (visionAvailable: boolean, reply: AdultGateReply | null, why?: string) =>
     decideAdultGate({
@@ -81,15 +90,21 @@ export async function checkStillAdultAppearance(input: {
     // A kept copy of a held picture is not served (/api/gallery/media/[id]): the server reads
     // it itself for the question.
     const durable = isDurableGalleryMediaUrl(input.imageUrl);
-    const payload = durable
-      ? { durableUrl: input.imageUrl }
-      : await prepareVisionScanImagePayload(
-          await resolveStillFileForVisionScan({
-            file: null,
-            urls: [input.imageUrl],
-            fallbackName: 'adult-check-still.png',
-          })
-        );
+    const payload =
+      input.clip && byReference
+        ? {
+            pictureUrl: input.imageUrl,
+            ...(input.clip.frames?.length ? { frames: [...input.clip.frames] } : {}),
+          }
+        : durable
+          ? { durableUrl: input.imageUrl }
+          : await prepareVisionScanImagePayload(
+              await resolveStillFileForVisionScan({
+                file: null,
+                urls: [input.imageUrl],
+                fallbackName: 'adult-check-still.png',
+              })
+            );
     const response = await fetch('/api/adult-check', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

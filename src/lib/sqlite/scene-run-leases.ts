@@ -66,3 +66,14 @@ export function releaseRunLease(scope: string, runId: string, holder: string): b
     .run(scope, runId, holder);
   return Number(result.changes) > 0;
 }
+
+/**
+ * How many runs render now, anywhere — a page's or the server's own, any user's: leases renewed
+ * within RUN_LEASE_FRESH_MS. Imported pictures' checks wait while any does (2026-12-07).
+ */
+export function freshRunLeaseCount(now = Date.now()): number {
+  const row = getStudioDb()
+    .prepare('SELECT COUNT(*) AS n FROM scene_run_leases WHERE renewed_at > ?')
+    .get(now - RUN_LEASE_FRESH_MS) as { n: number } | undefined;
+  return Number(row?.n ?? 0);
+}

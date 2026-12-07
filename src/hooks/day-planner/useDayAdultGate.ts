@@ -9,7 +9,10 @@ import {
   type AdultGateCause,
 } from '@/lib/adult/adult-appearance-gate';
 import { dayMoodMustStayClothed } from '@/lib/wardrobe/clothed-coverage';
-import { isGalleryEntryAwaitingRecheck } from '@/lib/gallery/adult-check';
+import {
+  isGalleryEntryAwaitingPictureCheck,
+  isGalleryEntryAwaitingRecheck,
+} from '@/lib/gallery/adult-check';
 import {
   galleryEntryPrimaryViewUrl,
   loadComfyGallery,
@@ -109,7 +112,14 @@ export function useDayAdultGate(ctx: DayPlannerToolOrchestrationCore) {
     const promptId = target.promptId;
     const entry = loadComfyGallery().find(galleryEntry => galleryEntry.promptId === promptId);
     const imageUrl = entry ? galleryEntryPrimaryViewUrl(entry)?.trim() : '';
-    if (!entry || entry.status !== 'completed' || !imageUrl) {
+    // Still being read by the picture check (picture-check.ts): not this gate's take yet — a
+    // flag hands it to the Gallery's re-check, a clean read shows it.
+    if (
+      !entry ||
+      entry.status !== 'completed' ||
+      !imageUrl ||
+      isGalleryEntryAwaitingPictureCheck(entry)
+    ) {
       waitingForEntryRef.current = true;
       return;
     }

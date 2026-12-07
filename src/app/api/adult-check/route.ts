@@ -1,5 +1,6 @@
 import { apiError, apiJson } from '@/lib/api/response';
 import { getLlmInflightCount } from '@/lib/llm/backpressure';
+import { freshRunLeaseCount } from '@/lib/sqlite/scene-run-leases';
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { readGalleryMediaVariant } from '@/lib/gallery/media-store';
@@ -8,6 +9,8 @@ import { askAdultAppearanceVision } from '@/lib/adult/adult-appearance-gate-serv
 import { normalizeAnatomyAsk } from '@/lib/adult/anatomy-check';
 import { parseLlmRequestOptions } from '@/lib/llm/request-options';
 import { normalizeImageDataUrl } from '@/lib/specialized/image-prompt-generator';
+import { isPictureRef, readPictureRef } from '@/lib/adult/picture-ref-server';
+import { askAboutClipFrames } from '@/lib/adult/clip-frame-gate-server';
 
 export const runtime = 'nodejs';
 
@@ -40,11 +43,18 @@ function readHeldDurableStill(
 }
 
 /**
- * `{ llmFree }`: nothing is running on the LLM now — the Gallery's re-check of held pictures
- * (gallery/adult-recheck.ts) only asks then.
+ * `{ llmFree, runGoing }`: nothing is running on the LLM now — the Gallery's re-check of held
+ * pictures (gallery/adult-recheck.ts) only asks then; and whether a Scene run renders anywhere
+ * (a page's or the server's, a fresh lease) — imported pictures' checks wait for it to end.
  */
 export async function GET() {
-  return apiJson({ llmFree: getLlmInflightCount() === 0 });
+  let runGoing = false;
+  try {
+    runGoing = freshRunLeaseCount() > 0;
+  } catch {
+    // No studio database (sign-in or storage off): only this page's run counts.
+  }
+  return apiJson({ llmFree: getLlmInflightCount() === 0, runGoing });
 }
 
 /**
@@ -74,7 +84,48 @@ export async function POST(request: Request) {
       /** The still as a ComfyUI view URL: the anatomy crop check reads its pose there. */
       comfyImageUrl?: string;
       comfyUrl?: string;
+      /**
+       * The picture by reference (a ComfyUI view path or a kept Gallery copy), read here: a clip
+       * is checked on its frames (`frames`, seconds — the picture check's highest-scoring ones).
+       */
+      pictureUrl?: string;
+      frames?: unknown;
     };
+    if (!body.image?.trim() && isPictureRef(body.pictureUrl)) {
+      let userId: string | null = null;
+      if (isAuthEnabled()) {
+        const user = resolveRequestUser(request);
+        if (!user?.enabled) return apiError('Sign in required.', 401);
+        userId = user.id;
+      }
+      const file = await readPictureRef(body.pictureUrl, userId);
+      if (!file.ok) {
+        // Not readable now: no answer (held, looked at again later).
+        return apiJson({ available: true, reply: null, why: `the picture is ${file.error}` });
+      }
+      const llm = parseLlmRequestOptions(body);
+      const clip = await askAboutClipFrames(file.bytes, body.frames, imageDataUrl =>
+        askAdultAppearanceVision({ imageDataUrl, llm })
+      );
+      if (clip) {
+        return apiJson({
+          available: clip.available,
+          ...(clip.why ? { why: clip.why } : {}),
+          reply: clip.reply,
+          model: clip.model,
+          frames: true,
+        });
+      }
+      body.image = file.bytes.toString('base64');
+      const head = file.bytes.subarray(0, 12).toString('latin1');
+      body.mimeType = head.startsWith('\x89PNG')
+        ? 'image/png'
+        : head.startsWith('\xff\xd8')
+          ? 'image/jpeg'
+          : head.slice(8, 12) === 'WEBP'
+            ? 'image/webp'
+            : (body.mimeType ?? 'image/png');
+    }
     // A held picture's kept copy (not served while it is held): read here.
     if (!body.image?.trim() && typeof body.durableUrl === 'string') {
       const kept = readHeldDurableStill(request, body.durableUrl);

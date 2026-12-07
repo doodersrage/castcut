@@ -82,7 +82,18 @@ export async function probePlayChecksReadiness(
       ? { node: Boolean(reactor), models: restoreModelOptions(reactor?.info) }
       : null,
     filmScore: reachable ? await probeFilmScore(baseUrl, { fresh: true }) : null,
+    pictureCheck: await pictureCheckStatus(),
   });
+}
+
+/** The picture check's state (nudity-classifier-server.ts); null when it can't be asked. */
+async function pictureCheckStatus() {
+  try {
+    const { nudityClassifierStatus } = await import('@/lib/adult/nudity-classifier-server');
+    return nudityClassifierStatus();
+  } catch {
+    return null;
+  }
 }
 
 async function getJson(url: string): Promise<unknown | null> {
