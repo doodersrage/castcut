@@ -63,6 +63,34 @@ export function readServerLines(
   return found;
 }
 
+/**
+ * The values of `keys` kept for this owner at or after `since` (ms): a line another job read while
+ * this one waited its turn, so it isn't read twice. Missing keys left out.
+ */
+export function readServerLinesKeptSince(
+  owner: string | null | undefined,
+  keys: readonly string[],
+  since: number
+): Record<string, string> {
+  const found: Record<string, string> = {};
+  try {
+    if (!isServerStorageEnabled()) return found;
+    const wanted = [...new Set(keys.filter(key => usable(key)))];
+    if (!wanted.length) return found;
+    const rows = getStudioDb()
+      .prepare(
+        `SELECT key, value FROM read_lines WHERE owner = ? AND at >= ? AND key IN (${wanted
+          .map(() => '?')
+          .join(', ')})`
+      )
+      .all(ownerKey(owner), since, ...wanted) as { key: string; value: string }[];
+    for (const row of rows) found[row.key] = row.value;
+  } catch (error) {
+    console.warn('Could not read the kept lines:', error);
+  }
+  return found;
+}
+
 let prunedAt = 0;
 
 /** Keep `lines` (key → value) for this owner as the newest. Returns how many were kept. */

@@ -9,6 +9,28 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.17.0] - 2026-12-07
+
+- Scene revisions, step 1: every save raises a Scene's revision
+
+## [v4.16.0] - 2026-12-07
+
+- Re-run CI after the GitHub Actions outage
+- Models pinned to a commit; CI caches the test model; a network failure is a visible skip
+
+## [v4.15.0] - 2026-12-07
+
+- Dev dependencies: cross-spawn 7.1.2, ws 7.5.14, minimatch 11.0.10
+- Ready to cut: e2e for both voice lists and the banner; say why a voice can't be auditioned
+- Voices: wait before the run only when it makes talking clips
+- Early base voices in every episode run, heard before it starts
+- Ready to cut: the server reads the episode's lines ahead
+
+## [v4.14.0] - 2026-12-07
+
+- Opening a Scene never changes its line
+- Docs: a new README and Pages home page, and Script's own guide
+
 ## [v4.13.0] - 2026-12-07
 
 - Out of memory: unload only the run's model; name the others if it fails again

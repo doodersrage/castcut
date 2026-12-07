@@ -10,7 +10,7 @@ Castcut has three levels:
 
 | Level | What it is for | Where |
 | --- | --- | --- |
-| **Film** (default) | Everyday filmmaking — Cast, Look & Outfit, Short / Story, Gallery and Cut | Film dock: Film · Short · Outfit · Story, the rest under More (the same on a phone) |
+| **Film** (default) | Everyday filmmaking — Cast, Outfit, Short, Script, Story, Shot, Cut and Gallery | Film dock: Film · Short · Outfit · Story · Script · Shot · Cut, then Cast · Gallery; the rest under More (on a phone: Film · Short · Outfit · Story · Shot · Cut · More) |
 | **Studio** | More control — prompts, references, model settings, every tool | Sidebar groups; the film in progress stays at the top of the sidebar with its next step and **Back to Film** |
 | **More tools** (inside Studio) | Specialist tools, workflow graphs, integrations | Studio's *More tools* group, ⌘K, Settings → All settings |
 
@@ -18,17 +18,22 @@ Switch in **Profile → Appearance**. Older saved modes map over: Simple → Fil
 
 ---
 
-## Play funnel routes
+## Film pages
 
-| Step | Route | Deep link |
+| Page | Route | What it's for |
 | --- | --- | --- |
-| Film | `/play` | `?character=` · `#lookpack=` |
-| Look | `/moodboard` | `?character=` |
-| Outfit | `/fitting` | `?character=&wardrobe=` |
-| Short | `/day` | `?character=` · `?from=look` |
-| Story | `/story` | `?character=` · `?from=look` |
-| Cast films | `/characters/<id>` | `?media=films` |
-| Phone Film hub | `/m/film` | Same campaign as `/play` |
+| Film | `/play` | Start or resume a film on a Cast lead (`?character=`) |
+| Cast | `/characters` | Characters: looks, plates, voice, places, films (`/characters/<id>?media=films`) |
+| Outfit | `/fitting` | Clothing, shoes, try-ons, the dressed plate (`?character=&wardrobe=`) |
+| Short | `/day` | A short's moments, stills and clips (`?character=`) |
+| Script | `/script` | Import or write a script, plan its shots, run them |
+| Story | `/story` | Scene by scene: pick what happens next (`?character=`) |
+| Shot | `/scene` | One shot: takes, keep the best, make it move |
+| Cut | `/cut` | Put the film together: order, trim, colour, sound, titles, export |
+| Film Director | `/production` | The whole production at a glance; runs and their logs |
+| Phone | `/m` | The same film workflow on a phone (`/m/film` is the Film hub) |
+
+Legacy: `/moodboard` (Look) is retired — a Cast's looks are on its Cast page.
 
 ---
 
@@ -48,7 +53,8 @@ Switch in **Profile → Appearance**. Older saved modes map over: Simple → Fil
 
 Legacy: `/duo` → Character · `/random-scene` → Generate.
 
-Full table: [Tools (GitHub README)](https://github.com/doodersrage/castcut/blob/main/README.md#tools).
+The classic prompt and image tools (Format, Variations, ControlNet and others) are in
+[Prompt Studio](https://github.com/doodersrage/prompt-studio).
 
 ---
 

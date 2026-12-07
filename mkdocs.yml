@@ -1,5 +1,5 @@
 site_name: Castcut
-site_description: Documentation for Castcut — prompts, ComfyUI, Gallery, and the Play film loop
+site_description: Castcut is a free, local-first filmmaking workbench for ComfyUI — consistent characters, scripts, shots, takes and the cut, on your own GPU.
 site_url: https://doodersrage.github.io/castcut/
 repo_url: https://github.com/doodersrage/castcut
 repo_name: doodersrage/castcut
@@ -45,6 +45,8 @@ theme:
         icon: material/brightness-7
         name: Switch to dark mode
   features:
+    - navigation.instant
+    - navigation.instant.progress
     - navigation.tabs
     - navigation.tabs.sticky
     - navigation.sections
@@ -95,16 +97,17 @@ nav:
       - Install: install.md
       - Your first film: first-film.md
       - Models: models.md
-  - Guides:
+  - Make a film:
       - Cast: guide-cast.md
       - Outfit: guide-outfit.md
       - Short: guide-day.md
+      - Script: guide-script.md
+      - Story: guide-story.md
       - Shot: guide-scene.md
       - When a shot changes in two places: scene-versions.md
-      - Story: guide-story.md
       - Cut a film: guide-film.md
-      - Make an episode: guide-episode.md
       - Film Director: guide-director.md
+      - Make an episode: guide-episode.md
       - Finishing tools: finishing-tools.md
       - On your phone: phone.md
   - Help:
@@ -137,8 +140,7 @@ nav:
       - Storage budgets: performance/storage-budgets.md
       - Large-project timings: performance/large-project.md
       - A long film: performance/long-film.md
-  - External:
-      - Main README (GitHub): https://github.com/doodersrage/castcut/blob/main/README.md
+  - Related:
       - Prompt Studio (classic tools): https://github.com/doodersrage/prompt-studio
       - Diffusers engine: https://github.com/doodersrage/castcut-diffusers
 

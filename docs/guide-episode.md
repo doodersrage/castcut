@@ -39,7 +39,7 @@ say in each.
    **Table read** plays it as sound — the lines in the Cast's kept voices — before anything renders.
    **Edit this scene** changes a scene in place (or **Rewrite this scene** to an instruction)
    without losing its shots. **Write the next one…** starts the next episode from this one's
-   bible. ([Script](guide-scene.md#script))
+   bible. ([Script](guide-script.md))
 2. **Who's who.** **Confirm** each part the page suggests. A part that comes back and isn't in the
    Cast is listed: **Make … Cast** casts them from their lines and renders their plate, one at a
    time, so their shots show them instead of the lead.
@@ -51,7 +51,7 @@ say in each.
    Under the limits, **Episode**: **Keep the best take by its checks**, **Redo a failing take**
    (once is a good start), and **Animate** if you want clips. **Start the run**: it renders on
    the server, so the page can be closed, and its panel is on Script, under the script.
-   ([Episode runs](guide-scene.md#episode-runs))
+   ([Episode runs](guide-script.md#episode-runs))
 5. **Look at _To check_.** When it's done, the run lists the shots whose best take still missed a
    check: open each, keep another take or make one. Everything else is kept already.
 6. **Cut it.** Cut → Shots. Under Options: **Read the lines on stills** (a cut of stills then
@@ -87,6 +87,31 @@ render (see below). Its choices:
 6. when the run is done, opens Cut and cuts the film: the lines read, the stills widened for a wide
    film, music by scene, then **Cut film**. Shots the pre-cut check would ask about are cut anyway:
    they are on the run's _To check_ list.
+
+**When the run ends with no page open**, the server reads the episode's lines ahead and marks it
+**ready to cut**: a notice says _Your episode is ready to cut_, how many lines were read ahead
+(and how many are left to the cut, and why: no voice yet, a line it couldn't be sure of, a line it
+couldn't read) and about how long the cut takes — music by scene and the encode, plus a minute for
+each line left. The next time any page is open, **Cut it now** opens Cut and cuts it as above;
+**Not now** hides it until the next visit. Once Cut keeps the film, the offer goes. The run's
+_What it did_ says the same count.
+
+**Voices before the run.** Anyone in the script who speaks and has no voice is given their base voice
+before the run starts — the one Cut would give them — so their talking clips and their read lines
+sound the same, and their lines are read ahead too. Anyone with a voice already is left as they
+are. Each person given a voice is listed with a play button, **Hear other voices** and **Use my
+own recording**, as on their Cast page.
+
+- **When the run makes talking clips** (Animate: the shots with a line, or every shot), it waits
+  for you before it starts: **Start the run** keeps the voices as they are then (**Don't render
+  it** stops there). Close the page while it waits and the notice says so: _One click needed:
+  choose voices for … before … renders_.
+- **Otherwise** (nobody new needs a voice, or Animate is nothing) the run starts straight away and
+  the list stays on the Script page until **Done**. Change a voice before the cut and that person's
+  lines are read again in it; the others' reads are used as they are.
+
+Someone whose talking clips were made before, without a voice, gets a note on their Cast page:
+_Voice given on … for …. Clips made before this may sound different._
 
 Steps 1, 2 and 4, and a read-through of the script (its notes, as **Read it through** gives
 them), run on the server. Steps 3 and 5 need the page: the Cast's plates and the run's settings are

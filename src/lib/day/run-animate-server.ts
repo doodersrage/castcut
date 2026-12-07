@@ -27,7 +27,6 @@ import {
   FILM_WIDEN_PROMPT,
   WIDE_ENOUGH_ASPECT,
 } from '@/lib/film/widen-client';
-import { parseLlmRequestOptions } from '@/lib/llm/request-options';
 import { serverPictureIo } from '@/lib/media/picture-io-server';
 import type { DayToolCache } from '@/lib/play/settings';
 import {
@@ -46,18 +45,8 @@ import { sceneSlotOf, sceneWorkingPatch, type SceneToolCache } from './scenes';
 import { dayMoodFlavor } from './mood-flavor';
 import { preparedDeliveries } from './run-deliveries-server';
 
-/** The LLM a run's steps ask: its Settings as the run's bundle kept them. */
-export function runLlmOptions(bundle: { queue?: { shared: RunQueueShared } }) {
-  const shared = bundle.queue?.shared;
-  return parseLlmRequestOptions({
-    llmTemperature: shared?.sessionLlmTemperature,
-    allowTemplateFallback: shared?.sessionAllowTemplateFallback,
-    llmModel: shared?.sessionLlmModel,
-    llmVisionModel: shared?.sessionLlmVisionModel,
-    llmEnabled: shared?.sessionLlmEnabled,
-  });
-}
-type RunQueueShared = NonNullable<RunBundle['queue']>['shared'];
+export { runLlmOptions } from './run-llm-options';
+import { runLlmOptions } from './run-llm-options';
 
 export type ServerAnimateResult = DayAnimateResult & { error?: string };
 

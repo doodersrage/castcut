@@ -97,7 +97,30 @@ export type RunBundle = {
    * bundles saved before 2026-11-14.
    */
   page?: RunBundlePage;
+  /**
+   * Who says the run's lines (stage 1, "then the cut"), as Cut would find them at Start: the
+   * speaker names its Scenes' lines give ("Rob says: …", lower-cased) and every Cast member of one
+   * of those names, in the Cast's order (Cut takes the first of a name). The server reads the lines
+   * ahead of the cut with them (cut-ready-server.ts). Absent in bundles saved before 2026-12-07:
+   * only the lead's lines are read ahead.
+   */
+  lineCast?: RunLineCast;
 };
+
+export type RunLineCast = { names: string[]; members: CharacterRecord[] };
+
+/** The line Cast from untrusted JSON, or undefined. */
+export function normalizeRunLineCast(raw: unknown): RunLineCast | undefined {
+  if (!isRec(raw) || !Array.isArray(raw.names) || !Array.isArray(raw.members)) return undefined;
+  return {
+    names: raw.names
+      .filter((name): name is string => typeof name === 'string' && Boolean(name.trim()))
+      .map(name => name.trim().toLowerCase()),
+    members: raw.members.filter(
+      entry => isRec(entry) && typeof entry.id === 'string' && typeof entry.name === 'string'
+    ) as unknown as CharacterRecord[],
+  };
+}
 
 export type RunBundlePage = {
   sceneTool: Record<string, unknown>;
@@ -213,6 +236,7 @@ export function normalizeRunBundle(raw: unknown): RunBundle | null {
   const gender = raw.settings.clothingGender;
   const queue = normalizeRunQueueSettings(raw.queue);
   const page = normalizeRunBundlePage(raw.page);
+  const lineCast = normalizeRunLineCast(raw.lineCast);
   return {
     version: RUN_BUNDLE_VERSION,
     runId: raw.runId,
@@ -246,6 +270,7 @@ export function normalizeRunBundle(raw: unknown): RunBundle | null {
     ...(queue ? { queue } : {}),
     ...(isRec(raw.video) ? { video: normalizeDayClipVideoSettings(raw.video) } : {}),
     ...(page ? { page } : {}),
+    ...(lineCast ? { lineCast } : {}),
     metrics: {
       weakLayouts: Array.isArray((raw.metrics as RunBundle['metrics'] | undefined)?.weakLayouts)
         ? (raw.metrics as RunBundle['metrics']).weakLayouts.filter(

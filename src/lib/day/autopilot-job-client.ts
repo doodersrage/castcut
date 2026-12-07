@@ -74,3 +74,8 @@ export const markAutopilotStartedOnServer = (id: string) => post({ action: 'star
 export const stopAutopilotOnServer = (id: string) => post({ action: 'stop', id });
 export const carryOnAutopilotOnServer = (id: string, llm: Record<string, unknown>) =>
   post({ action: 'carry-on', id, ...llm });
+/** The page waits on voices it gave before the run (empty: no longer waiting). */
+export const markAutopilotVoicesOnServer = (
+  id: string,
+  voices: ReadonlyArray<{ id: string; name: string }>
+) => post({ action: 'voices', id, voices });

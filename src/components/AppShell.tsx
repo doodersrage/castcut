@@ -45,6 +45,7 @@ import '@/components/PromptDiagnosticsPanel';
 import '@/components/ToolSetupBanner';
 import RenderOfflineBanner from '@/components/RenderOfflineBanner';
 import LlmOfflineBanner from '@/components/LlmOfflineBanner';
+import AppSlot from '@/components/AppSlot';
 import '@/components/ui/ComfyUiJobStatusPanel';
 import '@/components/ui/PageCanvas';
 import '@/components/ui/StatusToastStrip';
@@ -127,6 +128,7 @@ export default function AppShell({ children, kiosk }: { children: ReactNode; kio
           <div className="px-4">
             <RenderOfflineBanner />
             <LlmOfflineBanner />
+            <AppSlot name="shell.banners" />
           </div>
           {children}
         </div>
@@ -137,6 +139,7 @@ export default function AppShell({ children, kiosk }: { children: ReactNode; kio
           <div className="px-4 lg:px-8">
             <RenderOfflineBanner />
             <LlmOfflineBanner />
+            <AppSlot name="shell.banners" />
           </div>
           {children}
         </>

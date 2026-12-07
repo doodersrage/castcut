@@ -36,7 +36,7 @@ after two) — and **Show them** brings back everything put off.
 | **Shots and takes** | Shots rendering or being checked, with takes to review, kept, with no take yet, kept takes that look wrong, and in the Cut — each shot listed with its state |
 | **Script** | Script scenes and how many are planned, shots planned and made, coverage to look at, and planned scenes with nothing made |
 | **Jobs (last two days)** | Waiting, running, failed, lost or timed out, with the latest problems |
-| **Automation** | The Shot page's run: its state, how far it got, why it stopped, and every step with its time (see [Runs](guide-scene.md#runs)) |
+| **Automation** | The Script page's run: its state, how far it got, why it stopped, and every step with its time (see [Runs](guide-script.md#runs)) |
 | **Continuity and the Cut** | Open findings on kept takes, saved versions, films cut and the last one |
 
 Missing media and the pre-cut checks stay in [Cut](guide-film.md): they need the files themselves.

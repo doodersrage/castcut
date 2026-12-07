@@ -17,7 +17,7 @@ import {
   readJournaledServerJob,
 } from '../sqlite/server-jobs';
 import { addServerNotice } from '../sqlite/server-notices';
-import { keepServerLines, READ_LINE_KEY_MAX } from '../sqlite/read-lines';
+import { keepServerLines, readServerLinesKeptSince, READ_LINE_KEY_MAX } from '../sqlite/read-lines';
 import { narrationInputFrom } from './narration-input';
 
 /** What /api/film/narration takes (narration route): one line's read. */
@@ -45,9 +45,14 @@ export type LineReadJob = {
   updatedAt: number;
 };
 
-type StoredLineReadJob = LineReadJob & { lines: LineToRead[]; owner?: string | null };
+type StoredLineReadJob = LineReadJob & {
+  lines: LineToRead[];
+  owner?: string | null;
+  /** Reading ahead for another job (cut-ready-server.ts): it says the end itself, no notice. */
+  quiet?: boolean;
+};
 
-type Entry = StoredLineReadJob & { askedAt: number };
+type Entry = StoredLineReadJob & { askedAt: number; settled?: Promise<void> };
 
 /** Lines one job takes (a half-hour episode has a few hundred). */
 export const LINE_READ_JOB_MAX = 2000;
@@ -109,19 +114,41 @@ export function setLineReaderForTest(next: typeof serverReadLine | null): void {
 }
 
 function publicJob(job: StoredLineReadJob | Entry): LineReadJob {
-  const { lines: _lines, owner: _owner, askedAt: _askedAt, ...clean } = job as Entry;
+  const {
+    lines: _lines,
+    owner: _owner,
+    askedAt: _askedAt,
+    quiet: _quiet,
+    settled: _settled,
+    ...clean
+  } = job as Entry;
   return clean;
 }
 
 function record(job: Entry): void {
   // Only the live one: a run this process let go of (a restart, in tests) writes nothing.
   if (jobs.get(job.id) !== job) return;
-  const { askedAt: _askedAt, ...stored } = job;
+  const { askedAt: _askedAt, settled: _settled, ...stored } = job;
   journalServerJob('lines', stored);
 }
 
 async function readOne(job: Entry, line: LineToRead): Promise<void> {
   if (jobs.get(job.id) !== job) return;
+  // Read by another job since this one started (the server reading ahead for a cut, and the page
+  // asking for the same lines meanwhile): taken as it is, not read twice. A line kept before this
+  // job started is read again when asked for (a read too short for its words).
+  const meanwhile = readServerLinesKeptSince(
+    job.owner ?? null,
+    line.secsKey ? [line.key, line.secsKey] : [line.key],
+    job.startedAt
+  );
+  if (meanwhile[line.key]) {
+    Object.assign(job.read, meanwhile);
+    job.done += 1;
+    job.updatedAt = Date.now();
+    record(job);
+    return;
+  }
   try {
     const got = await readLine(line.input);
     const kept: Record<string, string> = { [line.key]: got.url };
@@ -146,7 +173,7 @@ function run(job: Entry): void {
     job.status = job.failed === job.total && job.total > 0 ? 'error' : 'completed';
     job.updatedAt = Date.now();
     record(job);
-    if (Date.now() - job.askedAt < WATCHED_MS) return;
+    if (job.quiet || Date.now() - job.askedAt < WATCHED_MS) return;
     const read = job.total - job.failed;
     addServerNotice({
       key: `lines:${job.id}`,
@@ -165,6 +192,7 @@ function run(job: Entry): void {
       href: '/cut',
     });
   });
+  job.settled = queue;
 }
 
 /** Start reading `lines` for this owner. */
@@ -172,6 +200,8 @@ export function startLineReadJob(input: {
   lines: LineToRead[];
   label: string;
   owner: string | null;
+  /** No notice at its end (the job that started it says it). */
+  quiet?: boolean;
 }): LineReadJob {
   resumeLineReadJobs();
   const now = Date.now();
@@ -188,6 +218,7 @@ export function startLineReadJob(input: {
     updatedAt: now,
     lines,
     owner: input.owner,
+    ...(input.quiet ? { quiet: true } : {}),
     askedAt: now,
   };
   jobs.set(job.id, job);
@@ -202,6 +233,21 @@ export function getLineReadJob(id: string): LineReadJob | null {
   const held = jobs.get(id.trim());
   if (held) {
     held.askedAt = Date.now();
+    return publicJob(held);
+  }
+  const stored = readJournaledServerJob<StoredLineReadJob>('lines', id);
+  return stored ? publicJob(stored as StoredLineReadJob) : null;
+}
+
+/**
+ * When a job has ended (read, or failed): as it ended; null when there is no such job. A job an
+ * earlier server process was reading is waited for once resumed (resumeLineReadJobs).
+ */
+export async function lineReadJobSettled(id: string): Promise<LineReadJob | null> {
+  resumeLineReadJobs();
+  const held = jobs.get(id.trim());
+  if (held) {
+    await held.settled;
     return publicJob(held);
   }
   const stored = readJournaledServerJob<StoredLineReadJob>('lines', id);

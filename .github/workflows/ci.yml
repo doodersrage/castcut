@@ -33,9 +33,37 @@ jobs:
           sudo docker cp "$id:/ffprobe" /usr/local/bin/ffprobe
           docker rm "$id"
           ffmpeg -version | head -1
+      # The local matte's model (Xenova/modnet, edit/isolate-subject-server.test.ts) is the only one
+      # a unit test downloads. It's pinned to a commit (edit/isolate-model.ts) and kept between runs
+      # by that pin, so the Hub is asked once per pin, not every push (run 47847132390: HF's 429).
+      # A download that still fails for a network reason skips those tests with the reason shown.
+      # The picture check's model is never fetched in a test (injected; e2e runs with it off).
+      - name: Model cache folder
+        run: echo "CASTCUT_ISOLATE_MODEL_DIR=$HOME/.cache/castcut-test-models" >> "$GITHUB_ENV"
+      - name: Restore the test models
+        id: test-models
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/castcut-test-models
+          key: test-models-${{ hashFiles('src/lib/edit/isolate-model.ts') }}
       - run: npm test
         env:
           CASTCUT_REQUIRE_FFMPEG: '1'
+      # Saved only when the download worked: a run that skipped must not store an empty folder
+      # under the pin's key (it would never be filled again).
+      - name: Check the test models arrived
+        id: test-models-ready
+        if: always() && steps.test-models.outputs.cache-hit != 'true'
+        run: |
+          if find "$CASTCUT_ISOLATE_MODEL_DIR" -name '*.onnx' -size +0 2>/dev/null | grep -q .; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Save the test models
+        if: always() && steps.test-models-ready.outputs.ready == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/castcut-test-models
+          key: ${{ steps.test-models.outputs.cache-primary-key }}
       - run: npm run build
       - run: npm run size
 

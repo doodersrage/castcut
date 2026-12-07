@@ -6,12 +6,12 @@ import 'server-only';
  *
  * The model files are fetched on first use into the data folder
  * (`<PROMPT_DATA_DIR>/models/onnx-community/nsfw_image_detection-ONNX/`, ~84 MB; Docker: the
- * /data volume, so once per install) and checked against the sha256 of the file that was
- * measured. They are run by transformers.js on onnxruntime-node where that loads (the desktop
- * app, a Linux or macOS install) — the setup the rates were measured on — and by onnxruntime-web
- * (WebAssembly) where it doesn't (the Docker image is Alpine: onnxruntime-node ships glibc builds
- * only), with the same preprocessing, pixel for pixel. A model that can't be fetched (offline)
- * or loaded, a file that can't be decoded and a read that takes too long are all 'unknown': the
+ * /data volume, so once per install) from the pinned commit (NUDITY_MODEL_REVISION, never
+ * `main`) and checked against the sha256 of the file that was measured. They are run by
+ * transformers.js on onnxruntime-node where that loads (the desktop app, a Linux or macOS
+ * install) — the setup the rates were measured on — and by onnxruntime-web (WebAssembly) where
+ * it doesn't (the Docker image is Alpine: onnxruntime-node ships glibc builds only), with the
+ * same preprocessing, pixel for pixel. A model that can't be fetched (offline) or loaded, a file that can't be decoded and a read that takes too long are all 'unknown': the
  * take then needs the adult check. Results are kept by the content's sha256.
  */
 
@@ -26,6 +26,7 @@ import {
   NUDITY_INPUT_SIZE,
   NUDITY_MODEL_FILE,
   NUDITY_MODEL_ID,
+  NUDITY_MODEL_REVISION,
   animatedSamplePages,
   clipReadFromFrames,
   clipSampleTimes,
@@ -110,6 +111,11 @@ async function fileExists(file: string): Promise<boolean> {
   }
 }
 
+/** Where a model file is fetched from: the pinned commit, never `main`. */
+export function nudityModelFileUrl(endpoint: string, file: string): string {
+  return `${endpoint}/${NUDITY_MODEL_ID}/resolve/${NUDITY_MODEL_REVISION}/${file}`;
+}
+
 /** Fetch whatever model file is missing; check the weights' hash. Throws on any failure. */
 async function ensureModelFiles(): Promise<string> {
   const endpoint = (process.env.HF_ENDPOINT?.trim() || 'https://huggingface.co').replace(
@@ -120,7 +126,7 @@ async function ensureModelFiles(): Promise<string> {
     const target = modelFilePath(file);
     if (await fileExists(target)) continue;
     await fs.mkdir(/* turbopackIgnore: true */ path.dirname(target), { recursive: true });
-    const response = await fetch(`${endpoint}/${NUDITY_MODEL_ID}/resolve/main/${file}`, {
+    const response = await fetch(nudityModelFileUrl(endpoint, file), {
       signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
     });
     if (!response.ok) throw new Error(`model download failed (HTTP ${response.status})`);

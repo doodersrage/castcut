@@ -12,6 +12,8 @@ import {
   carryOnAutopilotJob,
   getAutopilotJob,
   markAutopilotStarted,
+  markAutopilotVoices,
+  setAutopilotWatchedMsForTest,
   pendingAutopilotJob,
   resetAutopilotJobsForTest,
   resumeAutopilotJobs,
@@ -182,6 +184,60 @@ describe('the episode autopilot’s steps before the run, on the server (stage 1
     assert.match(notice!.body ?? '', /6 shots|[0-9]+ shots/);
     assert.match(notice!.body ?? '', /Shot plans: 1 of 3 scenes planned by the rules/);
     assert.equal(notice!.href, `/script?character=cast-nora&autopilot=${job.id}`);
+  });
+
+  it('waiting on voices before a run that makes talking clips: the notice says a voice needs choosing', async () => {
+    const job = start();
+    await waitFor(() => getAutopilotJob(job.id)?.status === 'ready');
+    setAutopilotWatchedMsForTest(30);
+    try {
+      const waiting = markAutopilotVoices(job.id, [
+        { id: 'cast-fish', name: 'Fisherman' },
+        { id: 'cast-ann', name: 'Ann' },
+        { id: '', name: 'nobody' },
+        'junk',
+      ]);
+      assert.deepEqual(waiting?.voices, [
+        { id: 'cast-fish', name: 'Fisherman' },
+        { id: 'cast-ann', name: 'Ann' },
+      ]);
+      // The page went: no one asks, so the notice says why the run waits.
+      await waitFor(() => readServerNotices({ owner: null, sinceAt: 0 }).notices.length === 1);
+      const [notice] = readServerNotices({ owner: null, sinceAt: 0 }).notices;
+      assert.equal(
+        notice!.title,
+        'One click needed: choose voices for Fisherman and Ann before “The Harbour” renders'
+      );
+      assert.match(notice!.body ?? '', /makes talking clips/);
+      assert.match(notice!.body ?? '', /Rendering hasn’t begun\./);
+      assert.equal(notice!.href, `/script?character=cast-nora&autopilot=${job.id}`);
+      // Kept on the job: the review point lists them again, after a restart too.
+      resetAutopilotJobsForTest();
+      assert.equal(getAutopilotJob(job.id)?.voices?.length, 2);
+      // Started: no longer waiting.
+      markAutopilotStarted(job.id);
+      assert.equal(markAutopilotVoices(job.id, [{ id: 'x', name: 'X' }])?.status, 'started');
+    } finally {
+      setAutopilotWatchedMsForTest(null);
+    }
+  });
+
+  it('a page still asking while it waits on voices: no notice', async () => {
+    const job = start();
+    await waitFor(() => getAutopilotJob(job.id)?.status === 'ready');
+    setAutopilotWatchedMsForTest(60);
+    try {
+      markAutopilotVoices(job.id, [{ id: 'cast-fish', name: 'Fisherman' }]);
+      for (let i = 0; i < 12; i += 1) {
+        getAutopilotJob(job.id);
+        await new Promise(resolve => setTimeout(resolve, 15));
+      }
+      assert.equal(readServerNotices({ owner: null, sinceAt: 0 }).notices.length, 0);
+      // An empty list: no longer waiting on voices.
+      assert.equal(markAutopilotVoices(job.id, [])?.voices, undefined);
+    } finally {
+      setAutopilotWatchedMsForTest(null);
+    }
   });
 
   it('a read-through reply it can’t read is counted, not taken as “no notes”', async () => {

@@ -339,6 +339,11 @@ halfway and nothing read is lost: the server reads on (after a restart too, from
 notice says when they're all read, and cutting again uses them. A line the server couldn't read
 is read by the page, as before.
 
+An episode run that ended with "cut the film when it's done" has its lines read ahead by the server
+(the guide to episodes, step 6): Cut finds them read and goes straight on to the music and the
+film. A line edited after it was read ahead is read again here — what a read is kept under holds
+its words, voice and delivery, so an old read is never used for new words.
+
 Every line read, its delivery and where a talking clip says its line are kept: on the server, and
 in this browser as before. Cutting again, on this page or another browser, uses them instead of
 reading the lines again. Cut asks the server first, then this browser; a line kept in both is the
