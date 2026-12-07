@@ -67,6 +67,7 @@ import {
   adultEntryMayLeave,
   adultParentLookup,
   isGalleryEntryHiddenIn,
+  isGalleryEntryOwnerVisiblePending,
   propagateAdultCheck,
   withPictureHoldReleased,
   withoutHiddenGalleryEntries,
@@ -132,6 +133,12 @@ export type ComfyGalleryFilter = {
   lookId?: string;
   /** Only stills whose pose or face check missed. */
   playCheckMissOnly?: boolean;
+  /**
+   * The owner's own Gallery view: imports still held for their checks are listed (with a
+   * Checking… badge — adult-check.ts isGalleryEntryOwnerVisiblePending). Never set for a film,
+   * the Cut room or a picker: there they stay left out.
+   */
+  ownerPendingImports?: boolean;
 };
 
 export type ComfyGallerySort =
@@ -332,6 +339,20 @@ export function loadVisibleComfyGallery(): ComfyGalleryEntry[] {
 }
 
 /**
+ * The gallery as its owner's own Gallery view lists it: loadVisibleComfyGallery's, plus imports
+ * still held for their checks (shown with a Checking… badge; they still never leave the app —
+ * adult-check.ts isGalleryEntryOwnerVisiblePending).
+ */
+export function loadOwnerGalleryView(): ComfyGalleryEntry[] {
+  const entries = loadComfyGallery();
+  const parentOf = adultParentLookup(entries);
+  return entries.filter(
+    entry =>
+      !isGalleryEntryHiddenIn(entry, parentOf) || isGalleryEntryOwnerVisiblePending(entry, parentOf)
+  );
+}
+
+/**
  * The entries that may leave the app — a file, ZIP, export, Cast file or cloud upload: not held,
  * withheld or stored 'unchecked', nor made from such a take, its sources looked up in this
  * gallery (adult-check.ts adultEntryMayLeave).
@@ -502,7 +523,10 @@ export function filterComfyGalleryEntries(
   let filtered: ComfyGalleryEntry[] = [];
   let idx = 0;
   for (const entry of entries) {
-    if (isGalleryEntryHiddenIn(entry, parentOf)) {
+    if (
+      isGalleryEntryHiddenIn(entry, parentOf) &&
+      !(filter.ownerPendingImports && isGalleryEntryOwnerVisiblePending(entry, parentOf))
+    ) {
       idx += 1;
       continue;
     }

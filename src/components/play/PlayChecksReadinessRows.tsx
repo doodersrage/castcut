@@ -4,6 +4,7 @@ import { useState } from 'react';
 import CastcutNodesHint from '@/components/CastcutNodesHint';
 import VisionModelDownload from '@/components/settings/VisionModelDownload';
 import type { PlayCheckReadiness, PlayChecksReadiness } from '@/lib/play/checks-readiness';
+import { useImportCheckProgressLine } from '@/hooks/gallery/useImportCheckProgress';
 
 const ROWS: Array<{ key: keyof Omit<PlayChecksReadiness, 'comfyReachable'>; label: string }> = [
   { key: 'pose', label: 'Pose check (Auto-review)' },
@@ -116,6 +117,8 @@ export default function PlayChecksReadinessRows({
   const [installNote, setInstallNote] = useState<string | null>(null);
   const [preparing, setPreparing] = useState(false);
   const [prepareNote, setPrepareNote] = useState<string | null>(null);
+  /** Imported pictures waiting for their checks (the Gallery shows the same line). */
+  const importChecks = useImportCheckProgressLine();
   /**
    * Run the face and pose checks once on a sample picture: what they download on first use
    * (InsightFace, DWPose models) comes down now, not during the first check of a Day.
@@ -226,6 +229,15 @@ export default function PlayChecksReadinessRows({
           {checking ? 'Checking ComfyUI node packs and ffmpeg…' : 'Not checked yet.'}
         </p>
       )}
+      {importChecks ? (
+        <p
+          className="type-caption text-[var(--text-muted)]"
+          role="status"
+          data-testid="play-checks-import-progress"
+        >
+          {importChecks}
+        </p>
+      ) : null}
       {readiness?.comfyReachable ? (
         <CastcutNodesHint testId="play-checks-castcut-hint">
           Castcut nodes are not on this ComfyUI: Best of two and cut-outs take extra jobs.

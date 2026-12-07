@@ -65,8 +65,18 @@ export type GalleryAdultCheck = {
    * turns it into a `sweep` mark with `picture`, and the Gallery's re-check runs the full gate.
    */
   classify?: boolean;
-  /** What the picture check read when it asked for the gate (a clip: its top frames, seconds). */
-  picture?: { flag: 'adult' | 'unknown'; score?: number; frames?: number[] };
+  /**
+   * What the picture check read when it asked for the gate (a clip: its top frames, seconds). On
+   * an import held for the full check anyway, a 'clean' read too: it only orders the queue.
+   */
+  picture?: { flag: 'adult' | 'unknown' | 'clean'; score?: number; frames?: number[] };
+  /**
+   * Brought in from outside (a ComfyUI history import or claim, an upload, a Gallery import, a
+   * Cast transfer — picture-check.ts importedEntryAdultMark): while pending it is shown to its
+   * owner in their own Gallery with a Checking… badge (never anywhere else, never leaves the
+   * app), and its checks wait while a run renders (2026-12-07).
+   */
+  imported?: boolean;
   /** Passed but flagged for review: the anatomy redo still didn't match. */
   flag?: 'anatomy';
   /** Why it was withheld / passed, in a few words. */
@@ -108,6 +118,25 @@ export function isGalleryEntryAwaitingRecheck(entry: WithAdultCheck | null | und
     (check?.state === 'pending' && check.sweep === true) ||
     (check?.state === 'withheld' && check.cause === 'unchecked')
   );
+}
+
+/** An import still held for its checks (pending, `imported`). */
+export function isGalleryEntryPendingImport(entry: WithAdultCheck | null | undefined): boolean {
+  const check = entry?.adultCheck;
+  return check?.state === 'pending' && check.imported === true;
+}
+
+/**
+ * Shown to its owner in their own Gallery while held (with a Checking… badge): an import whose
+ * only hold is its own pending mark — never one made from a held or withheld take. Everywhere
+ * else (films, exports, sync, other users) it stays hidden: isGalleryEntryHidden is unchanged.
+ */
+export function isGalleryEntryOwnerVisiblePending(
+  entry: AdultMarked,
+  parentOf: AdultParentLookup
+): boolean {
+  if (!isGalleryEntryPendingImport(entry)) return false;
+  return !isGalleryEntryHiddenIn({ ...entry, adultCheck: undefined }, parentOf);
 }
 
 /** The prompt ids of entries the adult check holds or withheld (never shown on a card). */

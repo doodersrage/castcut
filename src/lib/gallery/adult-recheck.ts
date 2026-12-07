@@ -58,20 +58,61 @@ export function isAdultRecheckClip(entry: ComfyGalleryEntry): boolean {
  */
 export function isAdultRecheckable(entry: ComfyGalleryEntry): boolean {
   if (!isGalleryEntryAwaitingRecheck(entry) || entry.status !== 'completed') return false;
+  // Its picture is still being read (an import: the read orders the queue first).
+  if (entry.adultCheck?.classify) return false;
   return Boolean(entry.images?.[0]?.filename);
 }
 
-/** The next entry to re-check, skipping those already tried this round. */
+/**
+ * Where a held take waits in the re-check's queue (lower first): new takes before imports (a
+ * page may be waiting for them); then what the picture check read — flagged, then unknown (or not
+ * read), then clean — and within each, the highest nudity score first (2026-12-07, the user).
+ */
+export function adultRecheckOrder(entry: ComfyGalleryEntry): [number, number, number] {
+  const picture = entry.adultCheck?.picture;
+  const tier = picture?.flag === 'adult' ? 0 : picture?.flag === 'clean' ? 2 : 1;
+  const score = typeof picture?.score === 'number' ? picture.score : 0;
+  return [entry.adultCheck?.imported ? 1 : 0, tier, -score];
+}
+
+function compareOrder(a: readonly number[], b: readonly number[]): number {
+  for (let index = 0; index < a.length; index += 1) {
+    if (a[index] !== b[index]) return a[index]! - b[index]!;
+  }
+  return 0;
+}
+
+/**
+ * The next entry to re-check (adultRecheckOrder), skipping those already tried this round —
+ * and imports while `importsPaused` (a run renders: they wait for it to end).
+ */
 export function nextAdultRecheckEntry(
   entries: readonly ComfyGalleryEntry[],
-  tried: ReadonlySet<string>
+  tried: ReadonlySet<string>,
+  options: { importsPaused?: boolean } = {}
 ): ComfyGalleryEntry | null {
-  return entries.find(entry => isAdultRecheckable(entry) && !tried.has(entry.id)) ?? null;
+  let best: ComfyGalleryEntry | null = null;
+  let bestOrder: [number, number, number] | null = null;
+  for (const entry of entries) {
+    if (!isAdultRecheckable(entry) || tried.has(entry.id)) continue;
+    if (options.importsPaused && entry.adultCheck?.imported) continue;
+    const order = adultRecheckOrder(entry);
+    if (!bestOrder || compareOrder(order, bestOrder) < 0) {
+      best = entry;
+      bestOrder = order;
+    }
+  }
+  return best;
 }
 
 export type AdultRecheckSteps = {
   /** The LLM has nothing running (a run's checks, the writer) — the re-check only asks then. */
   llmFree: () => Promise<boolean>;
+  /**
+   * A run renders now (this page's, or one the server holds a lease for): imports wait for it to
+   * end — their checks run in the background, never during a run.
+   */
+  runGoing?: () => boolean | Promise<boolean>;
   entries: () => readonly ComfyGalleryEntry[];
   imageUrl: (entry: ComfyGalleryEntry) => string | null;
   /**
@@ -98,7 +139,8 @@ export async function runAdultRecheckOnce(
   steps: AdultRecheckSteps,
   tried: Set<string>
 ): Promise<AdultRecheckResult> {
-  const entry = nextAdultRecheckEntry(steps.entries(), tried);
+  const importsPaused = Boolean(await steps.runGoing?.());
+  const entry = nextAdultRecheckEntry(steps.entries(), tried, { importsPaused });
   if (!entry) return { status: 'none' };
   if (!(await steps.llmFree())) return { status: 'busy' };
   tried.add(entry.id);

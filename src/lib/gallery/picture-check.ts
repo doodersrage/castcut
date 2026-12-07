@@ -51,17 +51,23 @@ export function pictureCheckHoldWanted(input: {
 
 /**
  * The mark a picture brought in from outside starts with (a ComfyUI history import or claim, an
- * upload, a Cast transfer): importedEntryAdultCheck's — adult words, no words, a carried mark —
- * or, when none of those holds it, the picture-check hold: its picture is read either way.
+ * upload, a Gallery import, a Cast transfer): importedEntryAdultCheck's — adult words, no words, a
+ * carried mark — or, when none of those holds it, the picture-check hold. Either way it is marked
+ * `imported` (shown to its owner as Checking…, its checks wait while a run renders) and its
+ * picture is read: for one held for the full check anyway the read only orders the queue —
+ * flagged first, then unknown, then clean, highest score first (2026-12-07, the user).
  */
 export function importedEntryAdultMark(
   input: Parameters<typeof importedEntryAdultCheck>[0],
   now = Date.now()
 ): GalleryAdultCheck | undefined {
-  return (
-    importedEntryAdultCheck(input, now) ??
-    (pictureCheckHoldWanted({}) ? pictureCheckHold(now) : undefined)
-  );
+  const check = importedEntryAdultCheck(input, now);
+  const read = pictureCheckHoldWanted({});
+  if (check) {
+    if (check.state !== 'pending') return check;
+    return { ...check, imported: true, ...(read ? { classify: true } : {}) };
+  }
+  return read ? { ...pictureCheckHold(now), imported: true } : undefined;
 }
 
 /**
@@ -99,19 +105,29 @@ export function pictureCheckNeedsNoRead(entry: ComfyGalleryEntry): boolean {
   });
 }
 
-/** The next held take to read (landed, or failed), skipping those tried this round. */
+/**
+ * The next held take to read (landed, or failed), skipping those tried this round. New takes
+ * first (a page may be waiting for them); imports after them, and none while `importsPaused`
+ * (a run renders).
+ */
 export function nextPictureCheckEntry(
   entries: readonly ComfyGalleryEntry[],
-  tried: ReadonlySet<string>
+  tried: ReadonlySet<string>,
+  options: { importsPaused?: boolean } = {}
 ): ComfyGalleryEntry | null {
-  return (
-    entries.find(
-      entry =>
-        isGalleryEntryAwaitingPictureCheck(entry) &&
-        (entry.status === 'completed' || entry.status === 'error') &&
-        !tried.has(entry.id)
-    ) ?? null
-  );
+  let firstImport: ComfyGalleryEntry | null = null;
+  for (const entry of entries) {
+    if (
+      !isGalleryEntryAwaitingPictureCheck(entry) ||
+      (entry.status !== 'completed' && entry.status !== 'error') ||
+      tried.has(entry.id)
+    ) {
+      continue;
+    }
+    if (!entry.adultCheck?.imported) return entry;
+    if (!options.importsPaused) firstImport ??= entry;
+  }
+  return firstImport;
 }
 
 export type PictureCheckSteps = {
@@ -128,6 +144,8 @@ export type PictureCheckSteps = {
   release: (entry: ComfyGalleryEntry) => void;
   /** Hold it for the full gate. */
   mark: (entry: ComfyGalleryEntry, check: Omit<GalleryAdultCheck, 'at'>) => void;
+  /** A run renders now (this page's, or one the server holds a lease for): imports wait. */
+  importsPaused?: () => boolean | Promise<boolean>;
 };
 
 export type PictureCheckResult =
@@ -140,7 +158,8 @@ export async function runPictureCheckOnce(
   steps: PictureCheckSteps,
   tried: Set<string>
 ): Promise<PictureCheckResult> {
-  const entry = nextPictureCheckEntry(steps.entries(), tried);
+  const importsPaused = Boolean(await steps.importsPaused?.());
+  const entry = nextPictureCheckEntry(steps.entries(), tried, { importsPaused });
   if (!entry) return { status: 'none' };
   tried.add(entry.id);
   if (pictureCheckNeedsNoRead(entry)) {
@@ -163,14 +182,33 @@ export async function runPictureCheckOnce(
   }
   if ('retry' in answer) return { status: 'retry', id: entry.id };
   if (answer.off) setPictureCheckOff(true);
+  const previous = entry.adultCheck;
+  if (previous?.sweep) {
+    // Held for the full check anyway (an import with no words, adult words, a carried mark): the
+    // read never lets it go — it only says where it waits in the re-check's queue.
+    const { at: _was, classify: _read, ...kept } = previous;
+    steps.mark(entry, { ...kept, picture: orderingRead(answer) });
+    return { status: answer.flag, id: entry.id };
+  }
   const check = adultCheckAfterPictureRead(answer);
   if (!check) {
     steps.release(entry);
     return { status: 'clean', id: entry.id };
   }
   const { at: _at, ...mark } = check;
-  steps.mark(entry, mark);
+  steps.mark(entry, { ...mark, ...(previous?.imported ? { imported: true } : {}) });
   return { status: answer.flag === 'adult' ? 'adult' : 'unknown', id: entry.id };
+}
+
+/** The read kept on a held import's mark: its flag, score and (a clip) top frames. */
+function orderingRead(
+  answer: Pick<NudityRead, 'flag' | 'score' | 'top'>
+): NonNullable<GalleryAdultCheck['picture']> {
+  return {
+    flag: answer.flag,
+    ...(typeof answer.score === 'number' ? { score: answer.score } : {}),
+    ...(answer.top?.length ? { frames: answer.top.slice(0, 4) } : {}),
+  };
 }
 
 /** The take's files for /api/adult-classify: only app paths (a cloud engine's URL is not read). */

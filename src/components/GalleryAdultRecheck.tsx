@@ -21,6 +21,32 @@ type PictureCheckReply =
       off?: boolean;
     };
 
+/**
+ * The server's word on the LLM and runs: `llmFree` (nothing on the LLM now) and `runGoing` (a
+ * Scene run renders anywhere — a fresh lease). Null when it didn't answer.
+ */
+async function adultCheckServerState(): Promise<{ llmFree: boolean; runGoing: boolean } | null> {
+  try {
+    const response = await fetch('/api/adult-check', { credentials: 'same-origin' });
+    if (!response.ok) return null;
+    const data = (await response.json()) as { llmFree?: boolean; runGoing?: boolean };
+    return { llmFree: data.llmFree === true, runGoing: data.runGoing === true };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A run renders now (this page's, or any the server knows of): imported pictures' checks wait.
+ * No answer from the server: treated as a run (they wait for the next look).
+ */
+async function runGoingNow(): Promise<boolean> {
+  const { sceneRunGoing } = await import('@/lib/gallery/auto-vision-tags');
+  if (sceneRunGoing()) return true;
+  const state = await adultCheckServerState();
+  return state ? state.runGoing : true;
+}
+
 /** The picture check's route, on one take's files (or a fetched still's bytes). */
 async function postPictureCheck(body: Record<string, unknown>): Promise<PictureCheckReply> {
   const response = await fetch('/api/adult-classify', {
@@ -71,15 +97,9 @@ export default function GalleryAdultRecheck() {
         ]);
         const result = await runAdultRecheckOnce(
           {
-            llmFree: async () => {
-              try {
-                const response = await fetch('/api/adult-check');
-                if (!response.ok) return false;
-                return ((await response.json()) as { llmFree?: boolean }).llmFree === true;
-              } catch {
-                return false;
-              }
-            },
+            llmFree: async () => (await adultCheckServerState())?.llmFree === true,
+            // Imports are checked in the background, never during a run.
+            runGoing: runGoingNow,
             entries: () => gallery.loadComfyGallery(),
             imageUrl: entry => gallery.galleryEntryPrimaryViewUrl(entry),
             check: (imageUrl, clip) =>
@@ -128,6 +148,8 @@ export default function GalleryAdultRecheck() {
         const triedNow = new Set<string>(
           [...retryAt.entries()].filter(([, at]) => at > now).map(([id]) => id)
         );
+        // Looked at once a go: imports wait while a run renders (the next go looks again).
+        const importsPaused = await runGoingNow();
         for (let count = 0; count < PICTURE_CHECK_BATCH && !cancelled; count += 1) {
           const result = await pictureCheck.runPictureCheckOnce(
             {
@@ -155,6 +177,7 @@ export default function GalleryAdultRecheck() {
                 if (released) client.shareGalleryEntryAfterPictureCheck(released);
               },
               mark: (entry, check) => void gallery.setGalleryAdultCheck(entry.promptId, check),
+              importsPaused: () => importsPaused,
             },
             triedNow
           );

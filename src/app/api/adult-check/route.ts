@@ -1,5 +1,6 @@
 import { apiError, apiJson } from '@/lib/api/response';
 import { getLlmInflightCount } from '@/lib/llm/backpressure';
+import { freshRunLeaseCount } from '@/lib/sqlite/scene-run-leases';
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { readGalleryMediaVariant } from '@/lib/gallery/media-store';
@@ -42,11 +43,18 @@ function readHeldDurableStill(
 }
 
 /**
- * `{ llmFree }`: nothing is running on the LLM now — the Gallery's re-check of held pictures
- * (gallery/adult-recheck.ts) only asks then.
+ * `{ llmFree, runGoing }`: nothing is running on the LLM now — the Gallery's re-check of held
+ * pictures (gallery/adult-recheck.ts) only asks then; and whether a Scene run renders anywhere
+ * (a page's or the server's, a fresh lease) — imported pictures' checks wait for it to end.
  */
 export async function GET() {
-  return apiJson({ llmFree: getLlmInflightCount() === 0 });
+  let runGoing = false;
+  try {
+    runGoing = freshRunLeaseCount() > 0;
+  } catch {
+    // No studio database (sign-in or storage off): only this page's run counts.
+  }
+  return apiJson({ llmFree: getLlmInflightCount() === 0, runGoing });
 }
 
 /**
