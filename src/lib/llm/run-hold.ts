@@ -4,7 +4,8 @@
  * the next check; while any run is going, every LLM request this server makes asks for
  * {@link LLM_RUN_TTL_SECONDS} instead (llmIdleTtlBody), so the model stays loaded from one check to
  * the next. When the last run ends (done, paused, cancelled or failed), run-hold-server.ts unloads
- * it and requests go back to the normal ttl.
+ * the models the run loaded — never one already loaded when it started (by hand, or by another
+ * app) — and requests go back to the normal ttl.
  *
  * Measured (9 jobs × 3 tries, with and without, LLM ~7 GB, ComfyUI peaking at ~24 GB either way,
  * no out-of-memory): about 10 s more per H3 reference clip, a few seconds per LTX clip, stills
@@ -21,15 +22,18 @@ export const LLM_RUN_TTL_SECONDS = 3600;
 type RunHoldState = {
   /** The runs going (their keys). */
   holds: Set<string>;
-  /** The LLM servers asked with the run ttl while held: what the release unloads. */
-  urls: Set<string>;
+  /**
+   * The LLM servers asked with the run ttl while held, and the models asked for on each: what the
+   * release may unload (only those, and only if the run loaded them: run-hold-server.ts).
+   */
+  urls: Map<string, Set<string>>;
 };
 
 const STATE_KEY = Symbol.for('castcut.llmRunHold');
 
 function state(): RunHoldState {
   const record = globalThis as typeof globalThis & { [STATE_KEY]?: RunHoldState };
-  record[STATE_KEY] ??= { holds: new Set(), urls: new Set() };
+  record[STATE_KEY] ??= { holds: new Set(), urls: new Map() };
   return record[STATE_KEY];
 }
 
@@ -49,16 +53,25 @@ export function llmHeldForRun(): boolean {
   return state().holds.size > 0;
 }
 
-/** An LLM server asked with the run ttl (released when the last run ends). */
-export function noteRunLlmUrl(baseUrl: string): void {
-  state().urls.add(baseUrl.replace(/\/+$/, ''));
+/** An LLM server asked with the run ttl, and the model asked for (released when the last run ends). */
+export function noteRunLlmUrl(baseUrl: string, model?: string): void {
+  const url = baseUrl.replace(/\/+$/, '');
+  const models = state().urls.get(url) ?? new Set<string>();
+  const name = model?.trim();
+  if (name) models.add(name);
+  state().urls.set(url, models);
 }
 
 /** The LLM servers asked with the run ttl since the last release; forgotten once taken. */
 export function takeRunLlmUrls(): string[] {
-  const urls = [...state().urls];
+  return takeRunLlmModels().map(entry => entry.baseUrl);
+}
+
+/** The LLM servers asked with the run ttl since the last release, with the models asked for on each. */
+export function takeRunLlmModels(): Array<{ baseUrl: string; models: string[] }> {
+  const out = [...state().urls].map(([baseUrl, models]) => ({ baseUrl, models: [...models] }));
   state().urls.clear();
-  return urls;
+  return out;
 }
 
 /** Test-only: no holds, no servers. */

@@ -705,7 +705,7 @@ async function openAiCompatibleChatCompletion(options: {
       stream: false,
       top_p: 0.9,
       think: false,
-      ...llmIdleTtlBody(options.baseUrl),
+      ...llmIdleTtlBody(options.baseUrl, undefined, undefined, options.model),
       ...options.extraBody,
     });
   } catch (error) {
@@ -874,7 +874,9 @@ export function llmIdleTtlBody(
   baseUrl: string,
   env: Record<string, string | undefined> = typeof process === 'undefined' ? {} : process.env,
   /** A run is going (injected in tests). */
-  runGoing: boolean = llmHeldForRun()
+  runGoing: boolean = llmHeldForRun(),
+  /** The model asked for: noted while a run is going, so its end unloads only that one. */
+  model?: string
 ): { ttl?: number } {
   const raw = env.LLM_IDLE_TTL_SECONDS?.trim();
   const seconds = raw ? Math.round(Number(raw)) : LLM_IDLE_TTL_DEFAULT_SECONDS;
@@ -886,7 +888,7 @@ export function llmIdleTtlBody(
     return {};
   }
   if (runGoing) {
-    noteRunLlmUrl(baseUrl);
+    noteRunLlmUrl(baseUrl, model);
     return { ttl: Math.max(seconds, LLM_RUN_TTL_SECONDS) };
   }
   return { ttl: seconds };
@@ -914,7 +916,7 @@ async function* openAiCompatibleChatCompletionStream(options: {
       stream: true,
       top_p: 0.9,
       think: false,
-      ...llmIdleTtlBody(options.baseUrl),
+      ...llmIdleTtlBody(options.baseUrl, undefined, undefined, options.model),
       ...options.extraBody,
     }),
   });
