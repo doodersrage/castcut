@@ -275,7 +275,9 @@ export type AdultMarked = WithAdultCheck & {
   promptId?: string;
   parentGalleryEntryId?: string;
   /** A film's cut: each shot is a source too (one held shot holds the film). */
-  cutRecipe?: { shots?: readonly { entryId?: string; url?: string; pipUrl?: string }[] } | null;
+  cutRecipe?: {
+    shots?: readonly { entryId?: string; url?: string; pipUrl?: string; stillEntryId?: string }[];
+  } | null;
 };
 
 /** The entry a parent id names, if it is known. */
@@ -745,11 +747,26 @@ export function nextAdultHeldRegister(
     for (const shot of (entry.cutRecipe?.shots ?? []) as readonly AdultShotLike[]) {
       const found = shot
         ? (heldBefore.heldBy({ url: shot.url, entryId: shot.entryId }) ??
-          (shot.pipUrl ? heldBefore.heldBy({ url: shot.pipUrl }) : null))
+          (shot.pipUrl ? heldBefore.heldBy({ url: shot.pipUrl }) : null) ??
+          (shot.stillEntryId?.trim()
+            ? heldBefore.heldBy({ promptId: shot.stillEntryId, entryId: shot.stillEntryId })
+            : null))
         : null;
       if (found) return found;
     }
     return null;
+  };
+  // A server run's clip held at landing (adultServerClipRecordId): once the Gallery files that
+  // job (its entry has the clip's job id), the Gallery's own verdict takes over — its gate's pass,
+  // or its picture read with no mark left — never a pass it only inherited from its still (the
+  // clip's own read stands, whatever its still's mark).
+  const releaseServerClips = (entry: AdultMarked & Parameters<typeof adultMediaKeys>[0]) => {
+    const check = entry.adultCheck;
+    if (!entry.promptId || (check && (check.state !== 'passed' || check.inherited))) return;
+    for (const key of adultMediaKeys(entry)) {
+      const id = adultServerClipRecordId(key);
+      if (entries[id]?.p === entry.promptId) delete entries[id];
+    }
   };
   for (const entry of pushed) {
     if (!entry.id) continue;
@@ -766,6 +783,7 @@ export function nextAdultHeldRegister(
     }
     if (adultEntryMayLeave(entry, parentOf)) {
       delete entries[entry.id];
+      releaseServerClips(entry);
       // What the server made from it follows (a master cut of a still that passed).
       for (const [id, record] of Object.entries(entries)) {
         if (record.from === entry.id) delete entries[id];
@@ -921,6 +939,165 @@ export function withAdultHeldDerived(
   return { v: 1, entries };
 }
 
+/**
+ * The register record of a server run's clip, held at landing (run-clip-adult-server.ts): keyed
+ * by its file, apart from the Gallery's ids, so a Gallery push of its still never takes it off.
+ */
+export function adultServerClipRecordId(fileKey: string): string {
+  return `clip:${fileKey}`;
+}
+
+/**
+ * Media held while what it was made from is (2026-12-08): a server run's clip and its still, a
+ * master cut and its master, a kept film and its shots. `k`: the media's own keys (`e:`, `p:`,
+ * `f:`); `src`: its sources' keys — any one held holds it, with the strictest mark among them.
+ * Kept apart from the register (kv `adult-derived-links`) because a source passes and is held
+ * again: the link stays, and the register follows it (withAdultDerivedLinks) on every write.
+ */
+export type AdultDerivedLink = { k: string[]; src: string[]; t: number };
+export type AdultDerivedLinks = { v: 1; links: Record<string, AdultDerivedLink> };
+
+export const ADULT_DERIVED_LINKS_MAX = 50_000;
+
+const LINK_KEY = /^[epfh]:\S{1,300}$/;
+
+export function emptyAdultDerivedLinks(): AdultDerivedLinks {
+  return { v: 1, links: {} };
+}
+
+export function normalizeAdultDerivedLinks(raw: unknown): AdultDerivedLinks {
+  const links = emptyAdultDerivedLinks();
+  const stored = (raw as { links?: unknown } | null)?.links;
+  if (!stored || typeof stored !== 'object') return links;
+  for (const [id, value] of Object.entries(stored as Record<string, unknown>)) {
+    const link = value as Partial<AdultDerivedLink> | null;
+    if (!id || !link || typeof link !== 'object') continue;
+    const keys = (list: unknown) =>
+      Array.isArray(list)
+        ? [
+            ...new Set(
+              list.filter((key): key is string => typeof key === 'string' && LINK_KEY.test(key))
+            ),
+          ]
+        : [];
+    const k = keys(link.k);
+    const src = keys(link.src);
+    if (k.length === 0 || src.length === 0) continue;
+    links.links[id] = { k, src, t: typeof link.t === 'number' ? link.t : 0 };
+  }
+  return links;
+}
+
+/** The links with one added or replaced; the oldest go past the cap. */
+export function withAdultDerivedLink(
+  links: AdultDerivedLinks,
+  id: string,
+  link: AdultDerivedLink
+): AdultDerivedLinks {
+  const next = { ...links.links, [id]: link };
+  const ids = Object.keys(next);
+  if (ids.length > ADULT_DERIVED_LINKS_MAX) {
+    ids
+      .sort((a, b) => next[a]!.t - next[b]!.t)
+      .slice(0, ids.length - ADULT_DERIVED_LINKS_MAX)
+      .forEach(old => delete next[old]);
+  }
+  return { v: 1, links: next };
+}
+
+/** A kept film's link to its shots (each shot's address, entry, job and still), or null. */
+export function adultFilmLink(
+  entry: AdultMarked & Parameters<typeof adultMediaKeys>[0],
+  now = Date.now()
+): AdultDerivedLink | null {
+  const shots = (entry.cutRecipe?.shots ?? []) as readonly AdultShotLike[];
+  if (!entry.id || shots.length === 0) return null;
+  const src = new Set<string>();
+  for (const shot of shots) {
+    if (!shot) continue;
+    for (const key of adultRefKeys({ url: shot.url, entryId: shot.entryId })) src.add(key);
+    if (shot.pipUrl) for (const key of adultRefKeys({ url: shot.pipUrl })) src.add(key);
+    const still = shot.stillEntryId?.trim();
+    if (still) {
+      src.add(`p:${still}`);
+      src.add(`e:${still}`);
+    }
+  }
+  const k = [
+    `e:${entry.id}`,
+    ...(entry.promptId ? [`p:${entry.promptId}`] : []),
+    ...adultMediaKeys(entry),
+  ];
+  // A film is never its own source.
+  for (const key of k) src.delete(key);
+  return src.size ? { k, src: [...src], t: now } : null;
+}
+
+const LINK_RECORD = 'link:';
+
+/**
+ * The register with every link applied: each linked media held exactly while a source is, with
+ * the strictest source mark (a chain — a film of a clip of a still — followed to the end). Records
+ * of links whose sources all may leave are taken off. Returns `register` when nothing changed.
+ */
+export function withAdultDerivedLinks(
+  register: AdultHeldRegister,
+  links: AdultDerivedLinks
+): AdultHeldRegister {
+  const ids = Object.keys(links.links);
+  const base: Record<string, AdultHeldRecord> = {};
+  for (const [id, record] of Object.entries(register.entries)) {
+    if (!id.startsWith(LINK_RECORD)) base[id] = record;
+  }
+  if (ids.length === 0 && Object.keys(base).length === Object.keys(register.entries).length) {
+    return register;
+  }
+  // The strictest mark each key names, from the records so far.
+  const strictest = new Map<string, { id: string; state: GalleryAdultCheckState }>();
+  const note = (key: string, mark: { id: string; state: GalleryAdultCheckState }) => {
+    const known = strictest.get(key);
+    if (!known || ADULT_STATE_RANK[mark.state] > ADULT_STATE_RANK[known.state]) {
+      strictest.set(key, mark);
+    }
+  };
+  const noteRecord = (id: string, record: AdultHeldRecord) => {
+    const mark = { id: record.from ?? id, state: record.s };
+    note(`e:${id}`, mark);
+    if (record.p) note(`p:${record.p}`, mark);
+    if (record.h) note(`h:${record.h}`, mark);
+    for (const key of record.k) note(key, mark);
+  };
+  for (const [id, record] of Object.entries(base)) noteRecord(id, record);
+  const entries = { ...base };
+  let pending = ids;
+  for (let round = 0; round < ADULT_ANCESTOR_DEPTH && pending.length; round += 1) {
+    const later: string[] = [];
+    let added = false;
+    for (const id of pending) {
+      const link = links.links[id]!;
+      let held: { id: string; state: GalleryAdultCheckState } | null = null;
+      for (const key of link.src) {
+        const mark = strictest.get(key);
+        if (mark && (!held || ADULT_STATE_RANK[mark.state] > ADULT_STATE_RANK[held.state])) {
+          held = mark;
+        }
+      }
+      if (!held) {
+        later.push(id);
+        continue;
+      }
+      const record: AdultHeldRecord = { k: link.k, s: held.state, t: link.t, from: held.id };
+      entries[`${LINK_RECORD}${id}`] = record;
+      noteRecord(`${LINK_RECORD}${id}`, record);
+      added = true;
+    }
+    if (!added) break;
+    pending = later;
+  }
+  const next = { v: 1 as const, entries };
+  return JSON.stringify(next.entries) === JSON.stringify(register.entries) ? register : next;
+}
+
 /** A shot as the film, Cut and package routes receive it. */
 export type AdultShotLike = {
   url?: string | null;
@@ -929,14 +1106,22 @@ export type AdultShotLike = {
   title?: string | null;
   /** A picture-in-picture or cutaway over it. */
   pipUrl?: string | null;
+  /**
+   * A clip made from a still (a Scene's kept take, animated — scenes.ts): the still's job id. The
+   * clip is held while its still is (2026-12-08: a server run's clip has no Gallery entry of its
+   * own to inherit the still's mark from).
+   */
+  stillEntryId?: string | null;
 };
 
 /** Does any of a shot's media name a take that may not leave? */
 export function adultShotHeld(shot: AdultShotLike, index: AdultHeldIndex): boolean {
   if (index.size === 0) return false;
+  const still = shot.stillEntryId?.trim();
   const refs: AdultMediaRef[] = [
     { url: shot.url, entryId: shot.entryId, promptId: shot.promptId },
     ...(shot.pipUrl ? [{ url: shot.pipUrl }] : []),
+    ...(still ? [{ promptId: still, entryId: still }] : []),
   ];
   return refs.some(ref => index.held(ref));
 }

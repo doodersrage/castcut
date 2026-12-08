@@ -7,11 +7,19 @@
  */
 
 import {
+  adultFileKey,
+  adultFilmLink,
   adultHeldIndex,
+  adultRefKeys,
+  adultServerClipRecordId,
   emptyAdultHeldRegister,
   nextAdultHeldRegister,
+  normalizeAdultDerivedLinks,
   normalizeAdultHeldRegister,
-  withAdultHeldDerived,
+  normalizeAdultSha256,
+  withAdultDerivedLink,
+  withAdultDerivedLinks,
+  type AdultDerivedLinks,
   type AdultHeldIndex,
   type AdultHeldRegister,
   type AdultMarked,
@@ -21,6 +29,8 @@ import { kvScopeForUser, readKv, writeKv } from './kv';
 import { decodeJson, getStudioDb } from './studio-db';
 
 const ADULT_HELD_KEY = 'adult-held-register';
+/** What follows what (adult-check.ts AdultDerivedLinks): keys only, like the register. */
+const ADULT_LINKS_KEY = 'adult-derived-links';
 
 /** '' / null / '_global' (sign-in off) is the shared owner. */
 function ownerScope(owner: string | null | undefined): string {
@@ -85,7 +95,34 @@ export function adultOwnerScope(userId: string | null | undefined): string {
   return ownerScope(userId);
 }
 
-/** After a gallery push by `owner`: record what may not leave, take off what now may. */
+function readAdultDerivedLinks(owner: string | null | undefined): AdultDerivedLinks {
+  try {
+    return normalizeAdultDerivedLinks(readKv<unknown>(ownerScope(owner), ADULT_LINKS_KEY));
+  } catch {
+    return normalizeAdultDerivedLinks(null);
+  }
+}
+
+/** Write `next` (its links applied) when it differs from what was read. */
+function writeAdultHeldRegister(
+  owner: string | null | undefined,
+  previous: AdultHeldRegister,
+  next: AdultHeldRegister,
+  links: AdultDerivedLinks = readAdultDerivedLinks(owner)
+): AdultHeldRegister {
+  const linked = withAdultDerivedLinks(next, links);
+  if (JSON.stringify(linked.entries) === JSON.stringify(previous.entries)) return previous;
+  writeKv(ownerScope(owner), ADULT_HELD_KEY, linked);
+  cache.set(cacheKey(owner), linked);
+  allOwners = null;
+  return linked;
+}
+
+/**
+ * After a gallery push by `owner`: record what may not leave, take off what now may. A kept film
+ * pushed is linked to its shots (adultFilmLink): held whenever one of them is — a shot held after
+ * the film was cut too — on every route that asks the register.
+ */
 export function recordAdultHeldPush(
   owner: string | null | undefined,
   pushed: readonly AdultMarked[]
@@ -93,10 +130,21 @@ export function recordAdultHeldPush(
   if (pushed.length === 0) return;
   const previous = readAdultHeldRegister(owner);
   const next = nextAdultHeldRegister(previous, pushed);
-  if (JSON.stringify(next.entries) === JSON.stringify(previous.entries)) return;
-  writeKv(ownerScope(owner), ADULT_HELD_KEY, next);
-  cache.set(cacheKey(owner), next);
-  allOwners = null;
+  let links = readAdultDerivedLinks(owner);
+  let linksChanged = false;
+  for (const entry of pushed) {
+    const link = adultFilmLink(entry as Parameters<typeof adultFilmLink>[0]);
+    if (!link || !entry.id) continue;
+    const id = `film:${entry.id}`;
+    const known = links.links[id];
+    if (known && JSON.stringify([known.k, known.src]) === JSON.stringify([link.k, link.src])) {
+      continue;
+    }
+    links = withAdultDerivedLink(links, id, link);
+    linksChanged = true;
+  }
+  if (linksChanged) writeKv(ownerScope(owner), ADULT_LINKS_KEY, links);
+  writeAdultHeldRegister(owner, previous, next, links);
 }
 
 /**
@@ -123,8 +171,11 @@ export function adultHeldIndexForUser(userId: string | null | undefined): AdultH
 }
 
 /**
- * Media the server made from a picture (a master cut): held as that picture is, when it is held
- * — the mark is inherited (adult-check.ts). Returns the source's state, or null when it may leave.
+ * Media the server made from a picture (a master cut, a server run's clip of its still): linked
+ * to that picture, so it is held exactly while the picture is — now, and whenever the picture is
+ * held, passed or held again later (2026-12-08: before, it was recorded only when the picture was
+ * held at that moment, and a later hold never reached it). Returns the source's state now, or
+ * null when it may leave.
  */
 export function recordAdultHeldDerived(
   owner: string | null | undefined,
@@ -132,10 +183,52 @@ export function recordAdultHeldDerived(
   outputs: readonly { filename?: string; subfolder?: string; type?: string }[]
 ): string | null {
   const heldBy = adultHeldIndexForUser(owner).heldBy(source);
-  if (!heldBy || outputs.length === 0) return heldBy?.state ?? null;
-  const next = withAdultHeldDerived(readAdultHeldRegister(owner), heldBy, outputs);
-  writeKv(ownerScope(owner), ADULT_HELD_KEY, next);
-  cache.set(cacheKey(owner), next);
-  allOwners = null;
-  return heldBy.state;
+  const src = adultRefKeys(source);
+  const sha = normalizeAdultSha256(source.sha256);
+  if (sha) src.push(`h:${sha}`);
+  const keys = outputs.map(output => adultFileKey(output)).filter((key): key is string => !!key);
+  if (src.length === 0 || keys.length === 0) return heldBy?.state ?? null;
+  let links = readAdultDerivedLinks(owner);
+  const now = Date.now();
+  for (const key of keys)
+    links = withAdultDerivedLink(links, `file:${key}`, { k: [key], src, t: now });
+  writeKv(ownerScope(owner), ADULT_LINKS_KEY, links);
+  const previous = readAdultHeldRegister(owner);
+  writeAdultHeldRegister(owner, previous, previous, links);
+  return heldBy?.state ?? null;
+}
+
+/**
+ * A server run's clip, by its own picture read (run-clip-adult-server.ts): held ('pending' until
+ * its gate, 'withheld' by the gate) under its file and content hash, or taken off (null) once it
+ * read clean or its gate passed. Kept apart from the Gallery's ids (adultServerClipRecordId); the
+ * Gallery's own verdict on the same job takes over once it is filed (nextAdultHeldRegister).
+ */
+export function recordAdultHeldClip(
+  owner: string | null | undefined,
+  clip: {
+    file: { filename?: string; subfolder?: string; type?: string };
+    promptId?: string;
+    sha256?: string | null;
+  },
+  state: 'pending' | 'withheld' | null
+): void {
+  const key = adultFileKey(clip.file);
+  if (!key) return;
+  const id = adultServerClipRecordId(key);
+  const previous = readAdultHeldRegister(owner);
+  const entries = { ...previous.entries };
+  if (state) {
+    const h = normalizeAdultSha256(clip.sha256);
+    entries[id] = {
+      ...(clip.promptId ? { p: clip.promptId } : {}),
+      ...(h ? { h } : {}),
+      k: [key],
+      s: state,
+      t: Date.now(),
+    };
+  } else {
+    delete entries[id];
+  }
+  writeAdultHeldRegister(owner, previous, { v: 1, entries });
 }

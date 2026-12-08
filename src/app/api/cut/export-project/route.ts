@@ -45,6 +45,10 @@ export async function POST(request: Request) {
           kind,
           title: typeof shot.title === 'string' ? shot.title.slice(0, 80) : '',
           entryId: typeof shot.entryId === 'string' ? shot.entryId : undefined,
+          // A clip's still: held while the still is (adult-check.ts adultShotHeld).
+          ...(kind === 'clip' && typeof shot.stillEntryId === 'string' && shot.stillEntryId.trim()
+            ? { stillEntryId: shot.stillEntryId.trim().slice(0, 200) }
+            : {}),
           fromSec: num(shot.fromSec, 0, 36_000, 0),
           durSec: num(shot.durSec, 0.1, 36_000, 3),
         },
