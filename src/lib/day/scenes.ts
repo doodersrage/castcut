@@ -13,6 +13,7 @@ import { sceneJoinIn, sceneJoinOut } from './continuous-take';
 import type { DayToolCache } from '../play/settings';
 import type { KeyedShot } from '../film/cut-plan';
 import { migrateDayMoodFields } from './mood-flavor';
+import { CLIP_FAILED_REASON_MAX } from './animate-kept';
 import {
   dayStillHasItsFrame,
   dayStillShownImage,
@@ -95,6 +96,12 @@ export type SceneTake = {
    * before 2026-12-07 — unknown, never marked for its master.
    */
   cutFrom?: TakeCutFrom;
+  /**
+   * Its clip failed to render, and why (animate-kept.ts clipFailedReason): marked on the shot
+   * ("Clip failed, showing the still") until a clip lands on it. Only without a clip. Unset: no
+   * clip failed — or a take from before 2026-12-08.
+   */
+  clipFailed?: string;
   at: number;
 };
 
@@ -508,6 +515,8 @@ function normalizeTake(raw: unknown, now: number): SceneTake | null {
   const madeFrom = normalizeTakeMadeFrom(take.madeFrom);
   const clipLine = clipUrl ? normalizeClipLineHash(take.clipLine) : undefined;
   const cutFrom = normalizeTakeCutFrom(take.cutFrom);
+  // A clip that landed clears it: only a take with no clip is marked.
+  const clipFailed = clipUrl ? '' : text(take.clipFailed, CLIP_FAILED_REASON_MAX);
   return {
     id,
     ...(promptId ? { promptId } : {}),
@@ -526,8 +535,41 @@ function normalizeTake(raw: unknown, now: number): SceneTake | null {
     ...(madeFrom ? { madeFrom } : {}),
     ...(clipLine ? { clipLine } : {}),
     ...(cutFrom ? { cutFrom } : {}),
+    ...(clipFailed ? { clipFailed } : {}),
     at: time(take.at, now),
   };
+}
+
+/**
+ * Why its clip failed, while the take has none (the shot's "Clip failed, showing the still");
+ * null otherwise.
+ */
+export function takeClipFailed(
+  take: Pick<SceneTake, 'clipUrl' | 'clipFailed'> | null | undefined
+): string | null {
+  if (!take || take.clipUrl?.trim()) return null;
+  return take.clipFailed?.trim() || null;
+}
+
+/**
+ * `scene` with take `takeId` marked as its clip having failed (`reason`), or the mark cleared
+ * (`reason` undefined). Never on a take with a clip (the clip plays). The same Scene when nothing
+ * changes. Pure.
+ */
+export function withTakeClipFailed(
+  scene: SavedScene,
+  takeId: string | undefined,
+  reason: string | undefined
+): SavedScene {
+  if (!takeId) return scene;
+  const at = scene.takes.findIndex(take => take.id === takeId || take.promptId === takeId);
+  const take = scene.takes[at];
+  if (!take) return scene;
+  const mark = take.clipUrl ? '' : (reason ?? '').trim().slice(0, CLIP_FAILED_REASON_MAX);
+  if ((take.clipFailed ?? '') === mark) return scene;
+  const { clipFailed: _old, ...rest } = take;
+  const next: SceneTake = mark ? { ...rest, clipFailed: mark } : rest;
+  return { ...scene, takes: scene.takes.map((entry, index) => (index === at ? next : entry)) };
 }
 
 /**
@@ -1520,6 +1562,8 @@ function withLandedTakes(scene: SavedScene, landed: SceneTake[]): SceneTake[] {
       if (take.clipUrl && take.clipUrl !== takes[index]!.clipUrl && !take.clipLine) {
         delete merged.clipLine;
       }
+      // A clip landed: its "clip failed" mark goes.
+      if (merged.clipUrl) delete merged.clipFailed;
       if (!sameJson(merged, takes[index])) {
         takes = takes.map((entry, at) => (at === index ? merged : entry));
       }

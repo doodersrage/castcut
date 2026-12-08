@@ -8,7 +8,8 @@ import { useNsfwGeneratorEnabled } from '@/hooks/useNsfwGeneratorEnabled';
 import { DEFAULT_SCENE_TOOL_CACHE } from '@/lib/play/settings';
 import { loadToolSettings, saveToolSettings } from '@/lib/settings/cache';
 import { sceneScriptSides, screenSideKey, withScreenSideSwapped } from '@/lib/day/screen-sides';
-import { normalizeSavedScenes } from '@/lib/day/scenes';
+import { normalizeSavedScenes, takeClipFailed } from '@/lib/day/scenes';
+import { CLIP_FAILED_MARK } from '@/lib/day/animate-kept';
 import { keptStaleLine, keptTakeStaleness } from '@/lib/day/take-made-from';
 import { loadSceneScriptStore } from '@/lib/day/scene-script-store-client';
 import { SCENE_SCRIPTS_CHANGED_EVENT } from '@/lib/day/scene-script-store';
@@ -138,6 +139,54 @@ export function ShortStaleTakeBadge({
       >
         {named}
         {first.line}
+        {more}
+      </a>
+    </div>
+  );
+}
+
+/**
+ * On a Short card whose shot's kept take has a clip that failed to render (scenes.ts
+ * takeClipFailed): "Clip failed, showing the still", with why in its accessible text — never
+ * silent (the user's rule, 2026-12-08). Opens the shot on Shot to animate it again. Gone once a
+ * clip lands.
+ */
+export function ShortClipFailedBadge({
+  moment,
+  castId,
+}: {
+  moment: ShortMoment | undefined;
+  castId: string;
+}) {
+  if (!moment) return null;
+  const scenes = [...moment.shots.map(entry => entry.scene), ...moment.loose].filter(
+    (scene): scene is NonNullable<typeof scene> => Boolean(scene)
+  );
+  const failed = scenes
+    .map(scene => ({
+      scene,
+      reason: takeClipFailed(scene.takes.find(take => take.id === scene.keptTakeId)),
+    }))
+    .filter((entry): entry is { scene: (typeof scenes)[number]; reason: string } =>
+      Boolean(entry.reason)
+    );
+  const first = failed[0];
+  if (!first) return null;
+  const href = `${scenePagePath()}?${new URLSearchParams({ character: castId, scene: first.scene.id }).toString()}`;
+  const more = failed.length > 1 ? ` (+${failed.length - 1} more)` : '';
+  const named = scenes.length > 1 ? `${first.scene.name}: ` : '';
+  return (
+    <div className="border-t border-[var(--border-subtle)] px-3 py-1.5">
+      <a
+        href={href}
+        className="ui-chip inline-flex items-center gap-1 border-[var(--tint-warning-border)] bg-[var(--tint-warning-bg)] text-[var(--tint-warning-text)]"
+        data-testid={`short-clip-failed-${moment.daySlot ?? moment.sceneId}`}
+        data-reason={first.reason}
+        title={`${CLIP_FAILED_MARK}: ${first.reason}. Open it on Shot to animate it again.`}
+      >
+        {named}
+        {CLIP_FAILED_MARK}
+        <span className="sr-only">: {first.reason}</span>
         {more}
       </a>
     </div>

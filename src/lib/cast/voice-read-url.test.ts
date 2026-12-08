@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { comfyInputFileOfViewUrl } from './voice-read-client';
+import { comfyInputFileOfViewUrl } from './voice-read-url';
 
 describe('a read line as a ComfyUI input file', () => {
   it('the input file (with its subfolder); an output or no file is none', () => {

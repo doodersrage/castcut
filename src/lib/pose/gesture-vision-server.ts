@@ -21,6 +21,7 @@ import {
   placeJudgePrompt,
   type PlaceVerdict,
 } from '../still/place';
+import { llmForPictures } from '@/lib/adult/held-picture-llm-server';
 
 /**
  * Server: ask the vision model the pose check's yes/no questions about a still (the beat's
@@ -47,6 +48,8 @@ export async function askGestureVision(options: {
   place: PlaceVerdict | null;
   unchecked?: GestureVisionUnchecked;
 }> {
+  // A picture held for the adult check: the server's own LLM only (held-picture-llm-server.ts).
+  const llm = llmForPictures(options.llm, [options.imageDataUrl]);
   const questions = options.questions.slice(0, MAX_STILL_VISION_QUESTIONS);
   const realism = options.realism === true;
   const planned = options.place?.trim();
@@ -58,8 +61,8 @@ export async function askGestureVision(options: {
     ...(realism ? { realism: reason } : {}),
     ...(planned ? { place: reason } : {}),
   });
-  if (!resolveRequestLlmEnabled(options.llm)) return { ...none, unchecked: all('off') };
-  const model = await resolveVisionModel(options.llm);
+  if (!resolveRequestLlmEnabled(llm)) return { ...none, unchecked: all('off') };
+  const model = await resolveVisionModel(llm);
   if (!model) return { ...none, unchecked: all('novision') };
   const unchecked: GestureVisionUnchecked = {};
   const ask = (textPrompt: string, maxTokens: number) =>
@@ -70,7 +73,7 @@ export async function askGestureVision(options: {
       maxTokens,
       temperature: 0,
       model,
-      endpoint: resolveRequestLlmEndpoint(options.llm),
+      endpoint: resolveRequestLlmEndpoint(llm),
       usageContext: { route: 'pose-gesture' },
     });
   const answers =
@@ -103,7 +106,7 @@ export async function askGestureVision(options: {
               maxTokens: 5,
               temperature: 0,
               model,
-              endpoint: resolveRequestLlmEndpoint(options.llm),
+              endpoint: resolveRequestLlmEndpoint(llm),
               usageContext: { route: 'pose-gesture' },
             })
           )

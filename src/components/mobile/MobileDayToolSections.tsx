@@ -24,6 +24,7 @@ import CutProblemsDialog from '@/components/CutProblemsDialog';
 import Link from 'next/link';
 import { useShortDialogue } from '@/components/day-planner/useShortDialogue';
 import ShortMomentScene, {
+  ShortClipFailedBadge,
   ShortStaleTakeBadge,
   ShortTwoVersionsBadge,
   useShortMoments,
@@ -1015,6 +1016,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
             <>
               <ShortTwoVersionsBadge moment={shortMoments.bySlot[slotId]} castId={short.castId} />
               <ShortStaleTakeBadge moment={shortMoments.bySlot[slotId]} castId={short.castId} />
+              <ShortClipFailedBadge moment={shortMoments.bySlot[slotId]} castId={short.castId} />
               <ShortMomentScene
                 moment={shortMoments.bySlot[slotId]}
                 castId={short.castId}

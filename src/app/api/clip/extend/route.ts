@@ -9,6 +9,7 @@ import {
   type ClipExtendInput,
 } from '@/lib/clip/extend-server';
 import { parseLlmRequestOptions } from '@/lib/llm/request-options';
+import { llmForPictures } from '@/lib/adult/held-picture-llm-server';
 import { normalizeSpokenLineTone } from '@/lib/video/ltx25-renderer';
 
 export const runtime = 'nodejs';
@@ -140,6 +141,17 @@ export async function POST(request: Request) {
     partnerVoiceClipWords: text(body.partnerVoiceClipWords, 300) || undefined,
     llm: parseLlmRequestOptions(body as Parameters<typeof parseLlmRequestOptions>[0]),
   };
+  // A clip held for the adult check: its frames go to the server's own LLM only
+  // (held-picture-llm-server.ts).
+  input.llm = llmForPictures(
+    input.llm,
+    [
+      clipUrl,
+      input.clipPromptId ? { promptId: input.clipPromptId } : null,
+      ...(input.references ?? []).map(reference => reference.url),
+    ],
+    user?.id ?? null
+  );
   if (body.plan === true) {
     try {
       return apiJson({ plan: await planClipExtend(input) });

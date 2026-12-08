@@ -43,6 +43,11 @@ export function parseFilmPlaylistShots(raw: unknown): FilmPlaylistShot[] {
         ? record.holdSec
         : undefined;
     const entryId = typeof record.entryId === 'string' ? record.entryId.trim() : undefined;
+    // The still a clip was made from: the adult check holds the clip while it holds the still.
+    const stillEntryId =
+      clip && typeof record.stillEntryId === 'string'
+        ? record.stillEntryId.trim().slice(0, 200)
+        : '';
     // Edited in the Cut shot list — dropping it burned the shot title instead.
     const caption = typeof record.caption === 'string' ? record.caption.trim() : '';
     const trimStartSec = positiveSec(record.trimStartSec);
@@ -68,6 +73,7 @@ export function parseFilmPlaylistShots(raw: unknown): FilmPlaylistShot[] {
       kind,
       ...(holdSec != null ? { holdSec } : {}),
       ...(entryId ? { entryId } : {}),
+      ...(stillEntryId ? { stillEntryId } : {}),
       ...(caption ? { caption } : {}),
       ...(record.captionless === true ? { captionless: true } : {}),
       ...(record.holdFixed === true ? { holdFixed: true } : {}),

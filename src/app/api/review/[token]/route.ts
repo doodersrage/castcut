@@ -1,4 +1,4 @@
-import { adultHeldIndexFor } from '@/lib/gallery/adult-held-server';
+import { adultHeldFilmRefusal } from '@/lib/gallery/adult-held-server';
 import { apiError, apiJson } from '@/lib/api/response';
 import { addFilmReviewComment, liveFilmReview } from '@/lib/film/review-store';
 
@@ -9,8 +9,9 @@ export async function GET(_request: Request, context: { params: Promise<{ token:
   const { token } = await context.params;
   const review = liveFilmReview(token);
   if (!review) return apiError('This review link has expired or was stopped.', 404);
-  // Withheld since the link was made (a shot of it, or the film): the link stops playing it.
-  if (adultHeldIndexFor(review.ownerId).held({ entryId: review.entryId })) {
+  // Withheld since the link was made (a shot of it, or the film): the link stops playing it —
+  // its cut's shots read now, so a shot held after the film was cut stops it too.
+  if (adultHeldFilmRefusal(review.ownerId, review.entryId, 'review link')) {
     return apiError('This film is withheld and can no longer be shared.', 410);
   }
   return apiJson({

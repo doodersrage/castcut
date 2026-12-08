@@ -229,6 +229,16 @@ export function normalizeRunQueueSettings(raw: unknown): ServerQueueSettings | n
 }
 
 /** A bundle from untrusted JSON, or null. */
+/**
+ * The bundle as this server renders it: Intimate only when the server's own adult setting
+ * (PROMPT_NSFW_GENERATOR_ENABLED) allows it — the page's value can narrow it, never widen it
+ * (2026-12-08: a run took the page's word). Returns `bundle` when nothing changes.
+ */
+export function withServerAdultSetting(bundle: RunBundle, serverAdultOn: boolean): RunBundle {
+  if (serverAdultOn || !bundle.settings.intimateEnabled) return bundle;
+  return { ...bundle, settings: { ...bundle.settings, intimateEnabled: false } };
+}
+
 export function normalizeRunBundle(raw: unknown): RunBundle | null {
   if (!isRec(raw) || raw.version !== RUN_BUNDLE_VERSION) return null;
   if (typeof raw.runId !== 'string' || !raw.runId || typeof raw.castId !== 'string') return null;

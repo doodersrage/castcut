@@ -6,6 +6,7 @@
  * take: choosing stays the player's. Pure.
  */
 import { keptClipNeeded } from './continuous-take';
+import { CLIP_FAILED_REASON_MAX, clipFailedText } from './animate-kept';
 import {
   STALE_PARTS,
   keptStaleOfYours,
@@ -214,6 +215,13 @@ export type SceneRun = {
    * button for it while the run goes on. Absent: a run by a server before 2026-12-07 (or the page).
    */
   readsSaved?: true;
+  /**
+   * Shots whose clip failed to render in this run (the user's rule, 2026-12-08: never silent):
+   * Scene id → the take and why ({@link RunClipFailed}). Said in What it did
+   * ({@link runClipFailedEntries}) while that take still has no clip; cleared when one lands.
+   * Absent before 2026-12-08 and when none.
+   */
+  clipFailed?: Record<string, RunClipFailed>;
   log: SceneRunLogEntry[];
   createdAt: number;
   updatedAt: number;
@@ -414,6 +422,71 @@ export function runKeptByHandEntries(
           : scene.takes[at]!.review === 'rejected'
             ? `${scene.name}: you rejected take ${at + 1}, which the run would have kept.`
             : `${scene.name}: no take kept, as you left it; the run would have kept take ${at + 1}.`,
+    });
+  }
+  return entries;
+}
+
+/** A shot's clip that failed in the run ({@link SceneRun.clipFailed}): its take, why, and when. */
+export type RunClipFailed = { takeId?: string; reason: string; at: number };
+
+function normalizeRunClipFailed(raw: unknown): RunClipFailed | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const entry = raw as Partial<RunClipFailed>;
+  const reason =
+    typeof entry.reason === 'string' ? entry.reason.trim().slice(0, CLIP_FAILED_REASON_MAX) : '';
+  if (!reason) return null;
+  const takeId = typeof entry.takeId === 'string' ? entry.takeId.trim().slice(0, 160) : '';
+  const at =
+    typeof entry.at === 'number' && Number.isFinite(entry.at) && entry.at >= 0
+      ? Math.round(entry.at)
+      : 0;
+  return { ...(takeId ? { takeId } : {}), reason, at };
+}
+
+/**
+ * The run with this Scene's clip failure recorded (`failed`), or cleared (`failed` null: its clip
+ * landed). The same run when nothing changes. Pure.
+ */
+export function withRunClipFailed(
+  run: SceneRun,
+  sceneId: string,
+  failed: RunClipFailed | null
+): SceneRun {
+  const entry = failed ? normalizeRunClipFailed(failed) : null;
+  const had = run.clipFailed?.[sceneId];
+  if (!entry && !had) return run;
+  if (entry && had && JSON.stringify(entry) === JSON.stringify(had)) return run;
+  const { [sceneId]: _old, ...rest } = run.clipFailed ?? {};
+  const map = entry ? { ...rest, [sceneId]: entry } : rest;
+  const { clipFailed: _map, ...base } = run;
+  return Object.keys(map).length ? { ...base, clipFailed: map } : base;
+}
+
+/** One line of What it did for a shot whose clip failed. */
+export type RunClipFailedEntry = { sceneId: string; sceneName: string; line: string };
+
+/**
+ * What it did, of the shots whose clip failed (the user's rule, 2026-12-08): "Kitchen: clip
+ * failed: ComfyUI ran out of memory; showing the still". Shown while the take it was made
+ * for (else the kept take) has no clip — a clip that lands takes the line away.
+ */
+export function runClipFailedEntries(
+  run: Pick<SceneRun, 'clipFailed'> | null | undefined,
+  scenes: readonly Pick<SavedScene, 'id' | 'name' | 'takes' | 'keptTakeId'>[]
+): RunClipFailedEntry[] {
+  const entries: RunClipFailedEntry[] = [];
+  for (const [sceneId, raw] of Object.entries(run?.clipFailed ?? {})) {
+    const entry = normalizeRunClipFailed(raw);
+    const scene = scenes.find(other => other.id === sceneId);
+    if (!entry || !scene) continue;
+    const takeId = entry.takeId ?? scene.keptTakeId;
+    const take = scene.takes.find(other => other.id === takeId || other.promptId === takeId);
+    if (take?.clipUrl?.trim()) continue;
+    entries.push({
+      sceneId,
+      sceneName: scene.name,
+      line: `${scene.name}: ${clipFailedText(entry.reason)}`,
     });
   }
   return entries;
@@ -884,6 +957,7 @@ export function normalizeSceneRun(raw: unknown): SceneRun | undefined {
       typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.round(value) : null
     ),
     ...(run.readsSaved === true ? { readsSaved: true as const } : {}),
+    ...countsField('clipFailed', run.clipFailed, normalizeRunClipFailed),
     log: (Array.isArray(run.log) ? run.log : []).slice(-RUN_LOG_MAX) as SceneRunLogEntry[],
     createdAt: whole(run.createdAt, 0, Number.MAX_SAFE_INTEGER, 0),
     updatedAt: whole(run.updatedAt, 0, Number.MAX_SAFE_INTEGER, 0),
@@ -912,7 +986,7 @@ function masterCutsField(value: unknown): { masterCuts?: Record<string, MasterCu
 }
 
 function countsField<
-  K extends 'attempts' | 'flagged' | 'keptByHand' | 'staleKept' | 'versionWaiting',
+  K extends 'attempts' | 'flagged' | 'keptByHand' | 'staleKept' | 'versionWaiting' | 'clipFailed',
 >(
   key: K,
   raw: unknown,

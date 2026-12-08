@@ -13,17 +13,15 @@ import { resolveCastPlatePrepareModel, snapshotPlate } from '../cast/plate-prepa
 import { galleryEntryPrimaryViewUrl } from '../gallery/comfyui-gallery';
 import type { FittingPlate } from '../fitting/room';
 import type { SendComfyUiOptions } from '@/hooks/prompt-result/comfy-ui-types';
+import {
+  FILM_WIDE_CANVAS,
+  FILM_WIDEN_NEGATIVE,
+  FILM_WIDEN_PROMPT,
+  WIDE_ENOUGH_ASPECT,
+} from './widen';
 
-export const FILM_WIDE_CANVAS = { width: 1472, height: 832 } as const;
-
-export const FILM_WIDEN_PROMPT =
-  'Edit Image 1: the white bands on the left and right are empty — fill them by continuing the ' +
-  'scene naturally, the same place, light and perspective, so it reads as one wide photograph. ' +
-  'Keep the person and everything already in the picture exactly as it is, the same size and ' +
-  'position. No white, no borders, no frame. Photoreal.';
-
-export const FILM_WIDEN_NEGATIVE =
-  'white bands, borders, frame, collage, split screen, different person, different face, extra people, text, logo, blurry';
+/** Kept here for the page's callers; the server imports them from widen.ts. */
+export { FILM_WIDE_CANVAS, FILM_WIDEN_NEGATIVE, FILM_WIDEN_PROMPT, WIDE_ENOUGH_ASPECT };
 
 type SendComfyUi = (
   prompt: string,
@@ -31,9 +29,6 @@ type SendComfyUi = (
   historyId?: undefined,
   options?: SendComfyUiOptions
 ) => Promise<string | undefined | void>;
-
-/** A still this wide or wider is a widescreen picture already: nothing to widen. */
-export const WIDE_ENOUGH_ASPECT = 1.6;
 
 /** Width over height of a picture by its URL (the browser loads it); null when it won't load. */
 export function imageAspect(url: string): Promise<number | null> {

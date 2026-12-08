@@ -1511,6 +1511,75 @@ describe('animating kept takes on a server run (Short’s Animate the ticked mom
     }
   });
 
+  it('a clip that fails is never silent: why in What it did and on its kept take; a clip that lands clears both', async () => {
+    const original = globalThis.fetch;
+    const kept = (id: string) => ({
+      takes: [{ id: `${id}-t`, promptId: `${id}-t`, imageUrl: `/${id}.png`, at: 1 }],
+      keptTakeId: `${id}-t`,
+    });
+    const { bundle, deps } = await harness(tool => {
+      Object.assign(tool.scenes[0]!, kept('s1'));
+      Object.assign(tool.scenes[1]!, kept('s2'));
+      tool.run.skipKept = true;
+      tool.run.auto = { keep: true, redo: 0, animate: true };
+      (tool.run as { onServer?: boolean }).onServer = true;
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => undefined,
+        jobStatus: async (promptId: string) =>
+          promptId === 'clip-s2'
+            ? { promptId, status: 'error' as const, comfyUrl: COMFY, statusMessage: 'VHS_VideoCombine #9: bad frames' }
+            : {
+                promptId,
+                status: 'completed' as const,
+                comfyUrl: COMFY,
+                images: [{ filename: `${promptId}.mp4`, subfolder: '', type: 'output' }],
+              },
+        // s1: the queue throws as a 'use client' stub did on the server (4–6 Dec 2026).
+        animate: async ({ sceneId }: { sceneId: string }) => {
+          if (sceneId === 's1') throw new Error('Attempted to call comfyInputFileOfViewUrl() from the server');
+          return { promptId: `clip-${sceneId}`, endPoseNote: '' };
+        },
+      } as never);
+      assert.equal(run?.state, 'done');
+      const take = (id: string) => {
+        const scene = state.sceneTool.scenes!.find(entry => entry.id === id)!;
+        return scene.takes.find(entry => entry.id === scene.keptTakeId)!;
+      };
+      assert.equal(take('s1').clipUrl, undefined);
+      assert.match(take('s1').clipFailed ?? '', /^it didn’t queue — Attempted to call/);
+      assert.equal(take('s2').clipFailed, 'ComfyUI failed it — VHS_VideoCombine #9: bad frames');
+      assert.equal(run?.outcomes?.s1, 'failed');
+      assert.equal(run?.outcomes?.s2, 'failed');
+      assert.equal(run?.clipFailed?.s1?.takeId, 's1-t');
+      const { runClipFailedEntries } = await import('./scene-run');
+      const lines = runClipFailedEntries(run, state.sceneTool.scenes!).map(entry => entry.line);
+      assert.equal(lines.length, 2);
+      assert.ok(lines.every(line => line.endsWith('; showing the still')), lines.join('\n'));
+      assert.ok(run!.log.some(entry => /clip failed: ComfyUI failed it/.test(entry.detail ?? '')));
+      assert.match(run?.flagged?.s2 ?? '', /clip failed/);
+
+      // Animated again and it lands: the mark and the What it did line go.
+      const { withTakeClipFailed } = await import('./scenes');
+      const s2 = state.sceneTool.scenes!.find(entry => entry.id === 's2')!;
+      const landed = { ...s2, takes: s2.takes.map(entry => ({ ...entry, clipUrl: '/new.mp4' })) };
+      // Never marked on a take with a clip; an old mark goes.
+      assert.equal(withTakeClipFailed(landed, 's2-t', 'x').takes[0]!.clipFailed, undefined);
+      assert.equal(
+        runClipFailedEntries(run, [landed]).length,
+        0,
+        'a clip on the take: no line'
+      );
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
   it('stale takes: a run-kept take made before the beat changed is rendered again and the new take kept; a run-kept clip made before the line changed is animated again', async () => {
     const original = globalThis.fetch;
     const { clipLineHash, sceneShotGroups, staleGroups } = await import('./take-made-from');
@@ -2071,6 +2140,135 @@ describe('a take ComfyUI ran out of memory on (the LLM unloaded, tried once more
       const kitchen = state.sceneTool.scenes!.find(entry => entry.id === 's1')!;
       const kept = kitchen.takes.find(take => take.id === kitchen.keptTakeId)!;
       assert.equal(kept.clipPromptId, 'clip-2');
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+});
+
+describe('the adult check on a server run’s clips (2026-12-08)', () => {
+  it('the adult check (2026-12-08): a still held for it is not animated, said; a clip its own check withheld is never filed', async () => {
+    const original = globalThis.fetch;
+    const kept = (id: string) => ({
+      takes: [{ id: `${id}-t`, promptId: `${id}-t`, imageUrl: `/${id}.png`, at: 1 }],
+      keptTakeId: `${id}-t`,
+    });
+    const { bundle, deps } = await harness(tool => {
+      Object.assign(tool.scenes[0]!, kept('s1'));
+      Object.assign(tool.scenes[1]!, kept('s2'));
+      tool.run.skipKept = true;
+      tool.run.auto = { keep: true, redo: 0, animate: true };
+      (tool.run as { onServer?: boolean }).onServer = true;
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      const animated: string[] = [];
+      const asked: Array<{ promptId?: string; url?: string }> = [];
+      const landed: unknown[] = [];
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => undefined,
+        jobStatus: async (promptId: string) => ({
+          promptId,
+          status: 'completed' as const,
+          comfyUrl: COMFY,
+          images: [{ filename: `${promptId}.mp4`, subfolder: '', type: 'output' }],
+        }),
+        animate: async ({ sceneId }: { sceneId: string }) => {
+          animated.push(sceneId);
+          return { promptId: `clip-${sceneId}`, endPoseNote: '' };
+        },
+        stillHeld: (still: { promptId?: string; url?: string }) => {
+          asked.push(still);
+          return still.promptId === 's1-t' ? 'pending' : null;
+        },
+        clipLanded: async (input: unknown) => {
+          landed.push(input);
+          return { state: 'withheld' as const, reason: 'a frame did not read as clearly adult' };
+        },
+      } as never);
+      assert.equal(run?.state, 'done');
+      assert.deepEqual(animated, ['s2'], 'the held still is never animated');
+      assert.deepEqual(asked[0], { promptId: 's1-t', url: '/s1.png' });
+      const take = (id: string) => {
+        const scene = state.sceneTool.scenes!.find(entry => entry.id === id)!;
+        return scene.takes.find(entry => entry.id === scene.keptTakeId)!;
+      };
+      assert.equal(take('s1').clipUrl, undefined);
+      assert.equal(take('s1').clipFailed, 'its still is held for the adult check');
+      assert.ok(
+        run!.log.some(
+          entry =>
+            entry.detail ===
+            'Moment 1: clip failed: its still is held for the adult check; showing the still'
+        ) || run!.log.some(entry => /clip failed: its still is held for the adult check; showing the still$/.test(entry.detail ?? '')),
+        run!.log.map(entry => entry.detail).join('\n')
+      );
+      // s2: landed, linked to its still, read — withheld by its gate: never on the take.
+      assert.deepEqual(landed[0], {
+        still: { promptId: 's2-t', url: '/s2.png' },
+        clip: {
+          file: { filename: 'clip-s2.mp4', subfolder: '', type: 'output' },
+          promptId: 'clip-s2',
+          url: (landed[0] as { clip: { url: string } }).clip.url,
+        },
+      });
+      assert.match((landed[0] as { clip: { url: string } }).clip.url, /^\/api\/comfyui\/view\?.*clip-s2\.mp4/);
+      assert.equal(take('s2').clipUrl, undefined);
+      assert.equal(take('s2').clipFailed, 'the adult check withheld it — a frame did not read as clearly adult');
+      assert.equal(run?.outcomes?.s2, 'failed');
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('the adult check: a clip held for it is filed for its owner and said; a clear one is filed as before', async () => {
+    const original = globalThis.fetch;
+    const kept = (id: string) => ({
+      takes: [{ id: `${id}-t`, promptId: `${id}-t`, imageUrl: `/${id}.png`, at: 1 }],
+      keptTakeId: `${id}-t`,
+    });
+    const { bundle, deps } = await harness(tool => {
+      Object.assign(tool.scenes[0]!, kept('s1'));
+      Object.assign(tool.scenes[1]!, kept('s2'));
+      tool.run.skipKept = true;
+      tool.run.auto = { keep: true, redo: 0, animate: true };
+      (tool.run as { onServer?: boolean }).onServer = true;
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => undefined,
+        jobStatus: async (promptId: string) => ({
+          promptId,
+          status: 'completed' as const,
+          comfyUrl: COMFY,
+          images: [{ filename: `${promptId}.mp4`, subfolder: '', type: 'output' }],
+        }),
+        animate: async ({ sceneId }: { sceneId: string }) => ({ promptId: `clip-${sceneId}`, endPoseNote: '' }),
+        stillHeld: () => null,
+        clipLanded: async (input: { clip: { promptId: string } }) =>
+          input.clip.promptId === 'clip-s1'
+            ? { state: 'pending' as const, reason: 'held for the adult check: the picture check could not run (no model)' }
+            : { state: 'clear' as const, reason: 'the picture read as clean' },
+      } as never);
+      assert.equal(run?.state, 'done');
+      const take = (id: string) => {
+        const scene = state.sceneTool.scenes!.find(entry => entry.id === id)!;
+        return scene.takes.find(entry => entry.id === scene.keptTakeId)!;
+      };
+      assert.match(take('s1').clipUrl ?? '', /clip-s1\.mp4/);
+      assert.match(take('s2').clipUrl ?? '', /clip-s2\.mp4/);
+      assert.ok(
+        run!.log.some(entry => /its clip is held for the adult check: the picture check could not run/.test(entry.detail ?? '')),
+        run!.log.map(entry => entry.detail).join('\n')
+      );
+      assert.ok(!run!.log.some(entry => /clip-s2|s2.*held for the adult check/.test(entry.detail ?? '')));
     } finally {
       globalThis.fetch = original;
     }
