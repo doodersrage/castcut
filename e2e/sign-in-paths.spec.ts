@@ -6,7 +6,7 @@ import { seedSettingsCacheOnNextLoad } from './helpers/idb';
 import { gotoStable } from './helpers/navigation';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
-import { FAKE_COMFY_URL, isStillJob, startFakeComfyUi } from './helpers/fake-comfyui';
+import { FAKE_COMFY_URL, isStillJob, allowOnTestServer, startFakeComfyUi } from './helpers/fake-comfyui';
 import { startFakeLuma } from './helpers/fake-luma';
 
 /**
@@ -222,6 +222,7 @@ test('render a still: a Shot’s take, from a kept plate', async ({ page }) => {
 test('a run on Script renders its Scenes on the server, from a kept plate', async ({ page }) => {
   test.setTimeout(300_000);
   const fake = await startFakeComfyUi({ renderMs: 300 });
+  await allowOnTestServer(page, fake.url);
   try {
     const [a, b] = [fresh('run-a'), fresh('run-b')];
     const plate = await picture([30, 160, 90]);
@@ -263,6 +264,7 @@ test('a run on Script renders its Scenes on the server, from a kept plate', asyn
 test('Render the short renders on the server, from a kept plate', async ({ page }) => {
   test.setTimeout(300_000);
   const fake = await startFakeComfyUi({ renderMs: 300 });
+  await allowOnTestServer(page, fake.url);
   try {
     const plate = await picture([60, 60, 200]);
     const plateUrl = await keep(page, plate, 'plate');
@@ -304,6 +306,7 @@ test('Render the short renders on the server, from a kept plate', async ({ page 
 test('animate: kept takes become clips on the server', async ({ page }) => {
   test.setTimeout(300_000);
   const fake = await startFakeComfyUi({ renderMs: 300 });
+  await allowOnTestServer(page, fake.url);
   try {
     const plateUrl = await keep(page, await picture([120, 120, 120]), 'plate');
     const stillA = await picture([210, 180, 40]);

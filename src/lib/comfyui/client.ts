@@ -22,6 +22,12 @@ import { noteQueuedComfyJob } from './file-owner-server';
 import { loadServerWorkflowJson } from './server-workflows';
 import { applyUserComfyUiOverride } from './user-comfy-url';
 import {
+  assertConfiguredComfyUiAddress,
+  configuredComfyUiPoolExtras,
+  envComfyUiBaseUrl,
+  isConfiguredComfyUiAddress,
+} from '../server/engine-addresses';
+import {
   ensureComfyUiPoolStatsForQueue,
   getComfyUiPoolStatsCache,
   getDefaultPoolBusyThreshold,
@@ -280,14 +286,6 @@ export function buildComfyPromptPostBody(input: {
   };
 }
 
-function envComfyUiBaseUrl(): string {
-  return (
-    process.env.COMFYUI_API_URL?.trim() ||
-    process.env.COMFY_PROMPT_API_URL?.trim()?.replace(/:\d+$/, ':8188') ||
-    'http://127.0.0.1:8188'
-  );
-}
-
 function isLoopbackComfyUrl(raw: string): boolean {
   try {
     const host = new URL(raw.includes('://') ? raw : `http://${raw}`).hostname.replace(
@@ -321,6 +319,14 @@ export function getComfyUiBaseUrlWithRouting(
   const runtimeWithUser = dropLoopbackClientUrl(applyUserComfyUiOverride(runtime ?? {}));
   const allowedHosts = getComfyUiAllowedHosts();
   const clientUrl = runtimeWithUser.apiUrl?.trim();
+  // Only a configured address (configured-addresses.ts): a `comfyUrl` in a link or a page's own
+  // address is refused, not fetched (2026-12-08: e2e links named the user's real ComfyUI).
+  if (clientUrl) {
+    assertConfiguredComfyUiAddress(clientUrl);
+  }
+  const preferredComfyHost = isConfiguredComfyUiAddress(runtime?.preferredComfyHost)
+    ? runtime?.preferredComfyHost
+    : undefined;
 
   if (clientUrl && isComfyClientUrlAllowed()) {
     return {
@@ -337,10 +343,10 @@ export function getComfyUiBaseUrlWithRouting(
     envUrl: envComfyUiBaseUrl(),
     routingSeed,
     poolStats: getComfyUiPoolStatsCache(),
-    preferredComfyHost: runtime?.preferredComfyHost,
+    preferredComfyHost,
     loadBalance: runtime?.comfyPoolLoadBalance,
     busyThreshold: runtime?.comfyPoolBusyThreshold ?? getDefaultPoolBusyThreshold(),
-    poolUrls: runtime?.comfyPoolUrls,
+    poolUrls: configuredComfyUiPoolExtras(runtime?.comfyPoolUrls),
   });
 
   return {
@@ -409,7 +415,7 @@ async function resolveComfyUiConfigForQueue(
 ): Promise<ResolvedComfyUiConfig & { poolRouting?: ComfyUiPoolRoutingMeta }> {
   await ensureComfyUiPoolStatsForQueue({
     loadBalance: runtime?.comfyPoolLoadBalance,
-    poolUrls: runtime?.comfyPoolUrls,
+    poolUrls: configuredComfyUiPoolExtras(runtime?.comfyPoolUrls),
   });
   return resolveComfyUiConfig(runtime);
 }
@@ -665,7 +671,10 @@ function resolveDeadHostFailoverUrl(
     return undefined;
   }
   markComfyUiPoolEndpointUnhealthy(currentUrl);
-  return pickAlternateComfyUrl(parseComfyUiPool(runtime?.comfyPoolUrls), currentUrl);
+  return pickAlternateComfyUrl(
+    parseComfyUiPool(configuredComfyUiPoolExtras(runtime?.comfyPoolUrls)),
+    currentUrl
+  );
 }
 
 export async function queuePromptToComfyUi(

@@ -4,7 +4,7 @@ import { seedSettingsCacheOnNextLoad } from './helpers/idb';
 import { gotoStable } from './helpers/navigation';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
-import { FAKE_COMFY_URL, startFakeComfyUi } from './helpers/fake-comfyui';
+import { FAKE_COMFY_URL, allowOnTestServer, startFakeComfyUi } from './helpers/fake-comfyui';
 import { routeBaseVoices } from './helpers/fake-narration';
 
 /**
@@ -208,6 +208,7 @@ test('a run that makes talking clips: the new voices are heard before it starts;
   page,
 }) => {
   const fake = await startFakeComfyUi({ renderMs: 400 });
+  await allowOnTestServer(page, fake.url);
   await stubComfy(page);
   const read = await routeBaseVoices(page);
   await seedSettingsCacheOnNextLoad(page, {
@@ -286,6 +287,7 @@ test('a run that makes talking clips: the new voices are heard before it starts;
 
 test('a stills-only run starts at once; the new voices are listed on its panel', async ({ page }) => {
   const fake = await startFakeComfyUi({ renderMs: 400 });
+  await allowOnTestServer(page, fake.url);
   await stubComfy(page);
   await routeBaseVoices(page);
   await seedSettingsCacheOnNextLoad(page, {

@@ -6,7 +6,7 @@
  */
 
 import { normalizeComfyPoolUrlList } from '../comfyui/pool';
-import { checkComfyUiHealth } from './service-health';
+import { checkComfyUiHealthAtCandidate } from './service-health';
 import { normalizeSafeHttpUrl } from './url-safety';
 
 export { sameServiceAddress } from './service-address';
@@ -48,7 +48,7 @@ export function allowedComfyCandidates(): Array<{ url: string; label: string }> 
 export async function discoverComfyUi(): Promise<FoundComfyUi[]> {
   const results = await Promise.all(
     allowedComfyCandidates().map(async candidate => {
-      const health = await withTimeout(checkComfyUiHealth({ apiUrl: candidate.url }), {
+      const health = await withTimeout(checkComfyUiHealthAtCandidate(candidate.url), {
         ok: false,
         url: candidate.url,
       });
