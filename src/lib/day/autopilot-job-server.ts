@@ -12,6 +12,7 @@
  * stops at a restart and the page carries it on. Over the Cast's script limit it stops and asks:
  * it never archives or drops a script itself.
  */
+import { isNsfwGeneratorEnabledServer } from '@/lib/adult/nsfw-generator-env';
 import {
   countFallback,
   fallbackLines,
@@ -206,9 +207,22 @@ type Steps = {
   read: (body: Record<string, unknown>) => Promise<string | undefined>;
 };
 
+/**
+ * Adult shots only while the server's own adult setting is on (2026-12-08 trust audit): a job
+ * stored with `adult` and resumed after the setting was turned off — or handed on by a writer job
+ * — drafts clean shots. The routes check it at Start; this checks it at every draft.
+ */
+export function autopilotDraftAdult(
+  asked: boolean,
+  adultContentEnabled: boolean = isNsfwGeneratorEnabledServer()
+): boolean {
+  return asked && adultContentEnabled;
+}
+
 const serverSteps: Steps = {
   // As the route takes it: a scene with no action or lines isn't asked (the rules draft it).
-  draft: async (scene, llm, adult) => {
+  draft: async (scene, llm, askedAdult) => {
+    const adult = autopilotDraftAdult(askedAdult);
     const asked = sceneForShotDraft(scene);
     if (!asked?.elements.length) throw new Error('This scene has no action or lines to draft.');
     // CASTCUT_WRITER_STEPS_URL (tests only: e2e/helpers/fake-writer.ts): a stand-in answers.

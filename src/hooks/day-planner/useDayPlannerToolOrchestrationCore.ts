@@ -790,7 +790,12 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
           imageUrl: galleryEntryPrimaryViewUrl(entry),
           isClip: isGalleryClipEntry(entry) || clipWanted.has(entry.promptId),
           adultCheck: entry.adultCheck?.state,
-          adultCheckCause: entry.adultCheck?.cause,
+          // Held only until the explicit check can run: the card says the check couldn't run.
+          adultCheckCause:
+            entry.adultCheck?.cause === 'explicit' &&
+            entry.adultCheck.explicit?.verdict === 'unchecked'
+              ? 'unchecked'
+              : entry.adultCheck?.cause,
         }));
       const merged = mergeDaySlotStills(baseStills, gallery);
       if (promoted.changed || merged.changed) {

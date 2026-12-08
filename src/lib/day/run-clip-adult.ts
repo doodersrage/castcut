@@ -17,6 +17,7 @@
 
 import { nudityReadReason, type NudityRead } from '../adult/nudity-classifier';
 import type { AdultGateVisionResult } from '../adult/adult-appearance-gate-server';
+import { EXPLICIT_HELD_MESSAGE, type ExplicitOutcome } from '../adult/explicit-check';
 
 /** What a landed clip may do: leave (clear), stay held for the gate (pending), or never show. */
 export type ServerClipAdultVerdict = {
@@ -25,6 +26,8 @@ export type ServerClipAdultVerdict = {
   reason: string;
   /** The picture check's read, when it ran. */
   read?: NudityRead;
+  /** Adult content off: held as explicit, or until the explicit check can run. */
+  explicit?: 'explicit' | 'unchecked';
 };
 
 export type ServerClipAdultSteps = {
@@ -42,6 +45,11 @@ export type ServerClipAdultSteps = {
   gate?: (frames: readonly number[]) => Promise<AdultGateVisionResult | null>;
   /** A frame's answer that keeps the clip (clip-frame-gate-server.ts frameReplyPasses). */
   passes: (reply: AdultGateVisionResult['reply']) => boolean;
+  /**
+   * Adult content off (the server's own setting): the explicit check on the clip's frames
+   * (explicit-check.ts), once its age check passed. Unset with adult content on — unchanged.
+   */
+  explicit?: (frames: readonly number[]) => Promise<ExplicitOutcome | null>;
 };
 
 export async function serverClipAdultCheck(
@@ -82,6 +90,29 @@ export async function serverClipAdultCheck(
     return { state: 'pending', reason: `${flagged}; the adult check could not run${why}`, read };
   }
   if (steps.passes(result.reply)) {
+    // Adult content off: any frame confirmed explicit holds the clip for the administrator; a
+    // flagged frame the question couldn't look at keeps it held until it can.
+    if (steps.explicit) {
+      let explicit: ExplicitOutcome | null;
+      try {
+        explicit = await steps.explicit(read.top ?? []);
+      } catch {
+        explicit = { verdict: 'unchecked', reason: 'the explicit check failed' };
+      }
+      if (explicit?.verdict === 'explicit') {
+        steps.hold('withheld', explicit.sha256 ?? read.sha256);
+        // The model's words go to the administrator's list, not the run's log.
+        return { state: 'withheld', reason: EXPLICIT_HELD_MESSAGE, read, explicit: 'explicit' };
+      }
+      if (explicit?.verdict === 'unchecked') {
+        return {
+          state: 'pending',
+          reason: `${flagged}; ${explicit.reason ?? 'the explicit check could not run'}`,
+          read,
+          explicit: 'unchecked',
+        };
+      }
+    }
     steps.hold(null);
     return { state: 'clear', reason: 'the adult check passed it', read };
   }

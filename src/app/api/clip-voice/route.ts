@@ -1,4 +1,6 @@
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
+import { isNsfwGeneratorEnabledServer } from '@/lib/adult/nsfw-generator-env';
+import { serverSpokenLineHeat } from '@/lib/audio/spoken-line';
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { dubClipWithVoice } from '@/lib/clip/dub-server';
@@ -25,9 +27,8 @@ export async function POST(request: Request) {
   }
   const clipUrl = text(body.clipUrl, 2000);
   if (!clipUrl) return apiError('clipUrl is required.', 400);
-  const heat = ['flirty', 'sensual', 'explicit'].includes(String(body.heat))
-    ? (body.heat as 'flirty' | 'sensual' | 'explicit')
-    : 'clean';
+  // The server's own adult setting caps it (an adult heat is never the page's to unlock).
+  const heat = serverSpokenLineHeat(body.heat, isNsfwGeneratorEnabledServer());
   try {
     const url = await dubClipWithVoice({
       clipUrl,

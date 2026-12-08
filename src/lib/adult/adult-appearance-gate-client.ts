@@ -15,6 +15,7 @@ import {
 import { judgeStillBackdrop } from '../checks/still-backdrop';
 import { measureStillBackdrop } from '../checks/still-backdrop-client';
 import { isDurableGalleryMediaUrl } from '../gallery/media-client';
+import { isExplicitOutcome, withExplicitOutcome, type ExplicitOutcome } from './explicit-check';
 
 type VisionShared = Pick<
   SharedToolSettings,
@@ -55,6 +56,8 @@ export async function checkStillAdultAppearance(input: {
    * about its frames — `frames` (seconds; its highest-scoring ones), or ones it picks.
    */
   clip?: { frames?: readonly number[] };
+  /** The take's job id: a label on the administrator's list if it is held as explicit. */
+  promptId?: string;
   shared?: VisionShared;
 }): Promise<AdultGateDecision & { reply: AdultGateReply | null }> {
   const byReference =
@@ -86,6 +89,8 @@ export async function checkStillAdultAppearance(input: {
   let available = true;
   let why: string | undefined;
   let reply: AdultGateReply | null = null;
+  // Adult content off on the server: its explicit check (explicit-check.ts), when it applied.
+  let explicit: ExplicitOutcome | null = null;
   try {
     // A kept copy of a held picture is not served (/api/gallery/media/[id]): the server reads
     // it itself for the question.
@@ -116,6 +121,10 @@ export async function checkStillAdultAppearance(input: {
         ...(input.anatomy && !input.clothed && input.imageUrl.startsWith('/api/comfyui/view?')
           ? { comfyImageUrl: input.imageUrl }
           : {}),
+        // The still's own address beside its bytes: the server's explicit check (adult content
+        // off) reads the file itself. The server ignores it with adult content on.
+        ...(byReference && !input.clip ? { ref: input.imageUrl } : {}),
+        ...(input.promptId ? { promptId: input.promptId } : {}),
         ...(input.shared ? sharedLlmRequestBody(input.shared) : {}),
       }),
     });
@@ -124,14 +133,16 @@ export async function checkStillAdultAppearance(input: {
       why?: string;
       reply?: AdultGateReply | null;
       error?: string;
+      explicit?: unknown;
     }>(response);
     if (response.ok) {
       available = data.available !== false;
       why = typeof data.why === 'string' ? data.why : undefined;
       reply = data.reply ?? null;
+      explicit = isExplicitOutcome(data.explicit) ? data.explicit : null;
     }
   } catch {
     reply = null;
   }
-  return { ...decide(available, reply, why), reply };
+  return { ...withExplicitOutcome(decide(available, reply, why), explicit), reply };
 }

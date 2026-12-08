@@ -16,6 +16,12 @@ import {
   recordAdultHeldDerived,
 } from '../sqlite/adult-held';
 import { serverClipAdultCheck, type ServerClipAdultVerdict } from './run-clip-adult';
+import {
+  explicitCheckForClip,
+  explicitStoreSteps,
+  type ExplicitVisionResult,
+} from '../adult/explicit-check-server';
+import { isNsfwGeneratorEnabledServer } from '../adult/nsfw-generator-env';
 
 /** The register's mark on a still (null: it may leave, or no store). Never throws. */
 export function serverStillHeld(
@@ -44,6 +50,11 @@ export async function serverClipLanded(
     load: (url: string) => Promise<Uint8Array>;
     /** One frame (a PNG data URL) put to the vision model; unset: no gate here. */
     ask?: (imageDataUrl: string) => Promise<AdultGateVisionResult>;
+    /**
+     * Adult content off: one frame put to the explicit question (explicit-check-server.ts
+     * askExplicitVision with the run's LLM). Unset: no explicit check (adult content on).
+     */
+    askExplicit?: (imageDataUrl: string) => Promise<ExplicitVisionResult>;
   }
 ): Promise<ServerClipAdultVerdict> {
   let bytes: Promise<Uint8Array> | null = null;
@@ -78,5 +89,23 @@ export async function serverClipLanded(
         }
       : {}),
     passes: frameReplyPasses,
+    // Adult content off on this server: the explicit check on the clip's frames.
+    ...(!isNsfwGeneratorEnabledServer() && io.askExplicit
+      ? {
+          explicit: async (frames: readonly number[]) =>
+            explicitCheckForClip(
+              { bytes: await clipBytes(), frames: [...frames] },
+              {
+                ask: io.askExplicit!,
+                ...(await explicitStoreSteps({
+                  owner,
+                  ref: input.clip.url.startsWith('/api/comfyui/view?') ? input.clip.url : null,
+                  promptId: input.clip.promptId,
+                  age: 'passed',
+                })),
+              }
+            ),
+        }
+      : {}),
   });
 }

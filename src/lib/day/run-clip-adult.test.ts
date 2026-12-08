@@ -160,6 +160,63 @@ describe('a server clip as it lands (run-clip-adult.ts, pure)', () => {
   });
 });
 
+describe('a server clip and the explicit check (adult content off)', () => {
+  const base = () => {
+    const holds: Array<string | null> = [];
+    return {
+      holds,
+      steps: {
+        linkToStill: () => {},
+        hold: (state: 'pending' | 'withheld' | null) => void holds.push(state),
+        passes: (reply: unknown) => reply === 'pass',
+        classify: async () => ({ flag: 'adult' as const, score: 0.7, top: [2], sha256: 'e'.repeat(64) }),
+        gate: async () => ({ available: true, reply: 'pass' as never }),
+      },
+    };
+  };
+  it('a frame confirmed explicit: withheld, whatever its age check said', async () => {
+    const { holds, steps } = base();
+    const verdict = await serverClipAdultCheck({
+      ...steps,
+      explicit: async () => ({ verdict: 'explicit', reason: 'explicit (90%): x', sha256: 'f'.repeat(64) }),
+    });
+    assert.equal(verdict.state, 'withheld');
+    assert.equal(verdict.explicit, 'explicit');
+    assert.doesNotMatch(verdict.reason, /: x/, 'the model words stay off the run log');
+    assert.deepEqual(holds, ['pending', 'pending', 'withheld']);
+  });
+  it('the explicit question could not run: held until it can', async () => {
+    const { holds, steps } = base();
+    const verdict = await serverClipAdultCheck({
+      ...steps,
+      explicit: async () => ({ verdict: 'unchecked', reason: 'no vision model found' }),
+    });
+    assert.equal(verdict.state, 'pending');
+    assert.equal(verdict.explicit, 'unchecked');
+    assert.deepEqual(holds, ['pending', 'pending']);
+    const threw = await serverClipAdultCheck({
+      ...steps,
+      explicit: async () => {
+        throw new Error('gone');
+      },
+    });
+    assert.equal(threw.state, 'pending');
+  });
+  it('not confirmed, released, or adult content on (no step): clear as before', async () => {
+    for (const explicit of [
+      async () => ({ verdict: 'clear' as const }),
+      async () => ({ verdict: 'released' as const, released: { by: 'admin', at: 1 } }),
+      async () => null,
+      undefined,
+    ]) {
+      const { holds, steps } = base();
+      const verdict = await serverClipAdultCheck({ ...steps, ...(explicit ? { explicit } : {}) });
+      assert.equal(verdict.state, 'clear');
+      assert.equal(holds.at(-1), null);
+    }
+  });
+});
+
 describe('the server: a server run clip on the register', () => {
   const previousDataDir = process.env.PROMPT_DATA_DIR;
   let tempDir = '';

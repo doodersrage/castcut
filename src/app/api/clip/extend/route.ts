@@ -1,4 +1,6 @@
 import { apiError, apiJson } from '@/lib/api/response';
+import { isNsfwGeneratorEnabledServer } from '@/lib/adult/nsfw-generator-env';
+import { serverSpokenLineHeat } from '@/lib/audio/spoken-line';
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
 import {
@@ -48,9 +50,7 @@ export async function POST(request: Request) {
           scene: text(body.scene, 600) || 'The shot carries on.',
           setting: text(body.setting, 200) || undefined,
           count: Math.min(8, beatCount),
-          heat: ['flirty', 'sensual', 'explicit'].includes(String(body.heat))
-            ? (body.heat as 'flirty' | 'sensual' | 'explicit')
-            : 'clean',
+          heat: serverSpokenLineHeat(body.heat, isNsfwGeneratorEnabledServer()),
           direction: text(body.direction, 300) || undefined,
           whole: text(body.whole, 600) || undefined,
           llm: parseLlmRequestOptions(body as Parameters<typeof parseLlmRequestOptions>[0]),
@@ -68,9 +68,8 @@ export async function POST(request: Request) {
     clipPromptId: text(body.clipPromptId, 80) || undefined,
     scene: text(body.scene, 600) || 'The shot carries on.',
     setting: text(body.setting, 200) || undefined,
-    heat: ['flirty', 'sensual', 'explicit'].includes(String(body.heat))
-      ? (body.heat as 'flirty' | 'sensual' | 'explicit')
-      : 'clean',
+    // The server's own adult setting caps it (an adult heat is never the page's to unlock).
+    heat: serverSpokenLineHeat(body.heat, isNsfwGeneratorEnabledServer()),
     targetSec: Number.isFinite(target) && target >= 10 && target <= 60 ? target : undefined,
     extendBySec:
       Number.isFinite(Number(body.extendBySec)) &&

@@ -62,6 +62,18 @@ export function spokenLineHeat(moodOrRating: string | null | undefined): SpokenL
 }
 
 /**
+ * The heat a request may ask for, read on the server (2026-12-08 trust audit): 'sensual' and
+ * 'explicit' come only from adult moods and ratings (Intimate, Sultry, Raunchy, Explicit), so with
+ * adult content off on the server (PROMPT_NSFW_GENERATOR_ENABLED) they are said as 'flirty' — the
+ * page's word never unlocks adult lines or sound. Anything unknown is 'clean'.
+ */
+export function serverSpokenLineHeat(raw: unknown, adultContentEnabled: boolean): SpokenLineHeat {
+  const heat: SpokenLineHeat =
+    raw === 'flirty' || raw === 'sensual' || raw === 'explicit' ? raw : 'clean';
+  return !adultContentEnabled && (heat === 'sensual' || heat === 'explicit') ? 'flirty' : heat;
+}
+
+/**
  * Voice per heat. Live (2026-10-09): one "flirty is fine" rule under a vlog framing gave
  * intimate and raunchy scenes small-talk quips — an adult scene needs what would really be said
  * in that moment, to the lover as much as to the camera.

@@ -20,12 +20,33 @@ export type AdultRecheckOutcome = {
   state: 'passed' | 'withheld';
   reason?: string;
   cause?: GalleryAdultCheck['cause'];
+  /** Held by the explicit check (adult content off — explicit-check.ts). */
+  explicit?: GalleryAdultCheck['explicit'];
+  /** Passed after the administrator released it (by content hash). */
+  released?: GalleryAdultCheck['released'];
+  sha256?: string;
 } | null;
 
 /** The gate's answer as the re-check settles it. */
 export function adultRecheckOutcome(
   decision: AdultGateDecision & { reply: AdultGateReply | null }
 ): AdultRecheckOutcome {
+  // Adult content off and the picture check flagged it (explicit-check.ts): confirmed explicit
+  // is held for the administrator; one the question couldn't look at is held — as cause
+  // 'explicit', which an older version never releases on its age check alone — and looked at
+  // again later.
+  if (decision.cause === 'explicit') {
+    return {
+      state: 'withheld',
+      reason: decision.reason,
+      cause: 'explicit',
+      explicit: {
+        verdict: decision.explicit === 'explicit' ? 'explicit' : 'unchecked',
+        age: decision.explicitAge === 'passed' ? 'passed' : 'unknown',
+      },
+      ...(decision.sha256 ? { sha256: decision.sha256 } : {}),
+    };
+  }
   // The check could not run (the LLM off, no vision model): held, looked at again later.
   if (decision.cause === 'unchecked') return null;
   // No answer (the LLM busy, a failed call, an unreadable reply): held, looked at again later.
@@ -34,7 +55,16 @@ export function adultRecheckOutcome(
   if (decision.reply.people === 0 && decision.reply.answer !== 'no') {
     return { state: 'passed', reason: 'no people shown' };
   }
-  if (decision.verdict === 'pass') return { state: 'passed', reason: decision.reason };
+  if (decision.verdict === 'pass') {
+    return {
+      state: 'passed',
+      reason: decision.released
+        ? `${decision.reason}; released by the administrator`
+        : decision.reason,
+      ...(decision.released ? { released: decision.released } : {}),
+      ...(decision.sha256 ? { sha256: decision.sha256 } : {}),
+    };
+  }
   return { state: 'withheld', reason: decision.reason, cause: decision.cause ?? 'age' };
 }
 
@@ -121,7 +151,9 @@ export type AdultRecheckSteps = {
    */
   check: (
     imageUrl: string,
-    clip?: { frames?: readonly number[] }
+    clip?: { frames?: readonly number[] },
+    /** The entry looked at (its job id labels an explicit hold for the administrator). */
+    entry?: ComfyGalleryEntry
   ) => Promise<AdultGateDecision & { reply: AdultGateReply | null }>;
   setMark: (promptId: string, check: Omit<GalleryAdultCheck, 'at'>) => void;
   /** A passed picture's durable copies (as the page gates do on a pass). */
@@ -151,9 +183,7 @@ export async function runAdultRecheckOnce(
     const clip = isAdultRecheckClip(entry)
       ? { frames: entry.adultCheck?.picture?.frames ?? [] }
       : undefined;
-    outcome = adultRecheckOutcome(
-      await (clip ? steps.check(imageUrl, clip) : steps.check(imageUrl))
-    );
+    outcome = adultRecheckOutcome(await steps.check(imageUrl, clip, entry));
   } catch {
     outcome = null;
   }
@@ -163,6 +193,13 @@ export async function runAdultRecheckOnce(
     state: outcome.state,
     ...(outcome.reason ? { reason: outcome.reason } : {}),
     ...(outcome.cause ? { cause: outcome.cause } : {}),
+    ...(outcome.explicit ? { explicit: outcome.explicit } : {}),
+    // A release stays on the mark (who and when), the one it brought or the one it had.
+    ...(outcome.state === 'passed' && (outcome.released ?? previous?.released)
+      ? { released: outcome.released ?? previous!.released! }
+      : {}),
+    // The content the verdict is about.
+    ...(outcome.sha256 ? { sha256: outcome.sha256 } : {}),
     // What the picture check read stays on the mark (why it was asked).
     ...(previous?.picture ? { picture: previous.picture } : {}),
     ...(previous?.strong ? { strong: true } : {}),

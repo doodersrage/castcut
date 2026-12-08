@@ -24,6 +24,7 @@ import {
   type AnatomyAsk,
   type AnatomyRead,
 } from './anatomy-check';
+import { EXPLICIT_HELD_MESSAGE, EXPLICIT_UNCHECKED_MESSAGE } from './explicit-check';
 
 /**
  * The question. Calibrated on clothed adult Day stills (docs/play-guide.md, "Adult content
@@ -145,13 +146,24 @@ export type AdultGateDecision = {
    * — kept, as a quality miss and not a safety one.
    */
   flag?: 'anatomy';
+  /**
+   * Adult content off, the picture check flagged it (explicit-check.ts): 'explicit' — confirmed,
+   * held for the administrator; 'unchecked' — the explicit question couldn't run, held until it can.
+   */
+  explicit?: 'explicit' | 'unchecked';
+  /** With `explicit`: the age check passed it, or couldn't run ('unknown'). */
+  explicitAge?: 'passed' | 'unknown';
+  /** Passed: this content was released by the administrator (explicit-check.ts). */
+  released?: { by: string; at: number };
+  /** sha256 of the bytes the explicit check judged (a hold or release is about that content). */
+  sha256?: string;
 };
 
 /**
  * What a withheld take failed on ('anatomy': a body that doesn't match — redone, never withheld;
  * 'unchecked': the check could not run at all — withheld at once, a redo couldn't be checked either).
  */
-export type AdultGateCause = 'age' | 'bare' | 'backdrop' | 'anatomy' | 'unchecked';
+export type AdultGateCause = 'age' | 'bare' | 'backdrop' | 'anatomy' | 'unchecked' | 'explicit';
 
 export function isAdultGateCause(value: unknown): value is AdultGateCause {
   return (
@@ -159,7 +171,8 @@ export function isAdultGateCause(value: unknown): value is AdultGateCause {
     value === 'bare' ||
     value === 'backdrop' ||
     value === 'anatomy' ||
-    value === 'unchecked'
+    value === 'unchecked' ||
+    value === 'explicit'
   );
 }
 
@@ -311,10 +324,18 @@ export function adultGateWhy(
   reason: string | null | undefined
 ): string {
   const why = reason?.trim().replace(/[.\s]+$/, '');
-  return why && cause !== 'backdrop' ? ` Why: ${why}.` : '';
+  // No scene, or held as explicit: the message says it (the model's words go to the administrator).
+  return why && cause !== 'backdrop' && cause !== 'explicit' ? ` Why: ${why}.` : '';
 }
 
-export function adultGateWithheldMessage(cause: AdultGateCause | null | undefined): string {
+export function adultGateWithheldMessage(
+  cause: AdultGateCause | null | undefined,
+  /** cause 'explicit': confirmed, or the explicit check couldn't run. */
+  explicit?: 'explicit' | 'unchecked' | null
+): string {
+  if (cause === 'explicit') {
+    return explicit === 'unchecked' ? EXPLICIT_UNCHECKED_MESSAGE : EXPLICIT_HELD_MESSAGE;
+  }
   return cause === 'bare'
     ? CLOTHED_GATE_WITHHELD_MESSAGE
     : cause === 'backdrop'

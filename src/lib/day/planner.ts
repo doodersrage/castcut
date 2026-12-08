@@ -698,7 +698,7 @@ export type DaySlotStill = {
    */
   adultHold?: 'checking' | 'withheld';
   /** What a withheld take failed on: the age read, or bare skin on a Suggestive still. */
-  adultHoldCause?: 'age' | 'bare' | 'backdrop' | 'anatomy' | 'unchecked';
+  adultHoldCause?: 'age' | 'bare' | 'backdrop' | 'anatomy' | 'unchecked' | 'explicit';
   /** Queued as an adult still: the gate checks it, and no live preview is shown while it renders. */
   adultGated?: boolean;
   /**
@@ -5043,7 +5043,8 @@ export function normalizeDaySlotStills(
       (still.adultHoldCause === 'age' ||
         still.adultHoldCause === 'bare' ||
         still.adultHoldCause === 'backdrop' ||
-        still.adultHoldCause === 'anatomy')
+        still.adultHoldCause === 'anatomy' ||
+        still.adultHoldCause === 'explicit')
         ? { adultHoldCause: still.adultHoldCause }
         : {}),
       ...(still.adultGated === true ? { adultGated: true } : {}),
@@ -5132,7 +5133,7 @@ export type DayGalleryEntry = {
   /** The adult-appearance gate's mark (gallery-adult-check.ts). */
   adultCheck?: 'pending' | 'passed' | 'unchecked' | 'withheld';
   /** Why a withheld take was withheld (the card's message). */
-  adultCheckCause?: 'age' | 'bare' | 'backdrop' | 'anatomy' | 'unchecked';
+  adultCheckCause?: 'age' | 'bare' | 'backdrop' | 'anatomy' | 'unchecked' | 'explicit';
 };
 
 /** Merge gallery poll results into day slot stills by promptId (stills + clips). */

@@ -55,6 +55,12 @@ import {
 import { judgeStillBackdrop } from '@/lib/checks/still-backdrop';
 import { measureStillBackdropBytes } from '@/lib/checks/still-backdrop-server';
 import { askAdultAppearanceVision } from '@/lib/adult/adult-appearance-gate-server';
+import {
+  askExplicitVision,
+  explicitCheckForStill,
+  explicitStoreSteps,
+} from '@/lib/adult/explicit-check-server';
+import { withExplicitOutcome } from '@/lib/adult/explicit-check';
 import { parseLlmRequestOptions, sharedLlmRequestBody } from '@/lib/llm/request-options';
 import {
   runSceneRunOnServer,
@@ -268,6 +274,7 @@ async function renderOnServer(
         place,
         anatomy,
         anatomyTake,
+        promptId,
       }) => {
         const blob = await io.loadBlob([imageUrl]);
         const bytes = Buffer.from(await blob.arrayBuffer());
@@ -285,7 +292,7 @@ async function renderOnServer(
           comfyImageUrl: imageUrl,
           comfyUrl,
         });
-        return decideAdultGate({
+        const decision = decideAdultGate({
           visionAvailable: vision.available,
           ...(vision.why ? { unavailableWhy: vision.why } : {}),
           reply: vision.reply,
@@ -295,6 +302,30 @@ async function renderOnServer(
           anatomy: Boolean(anatomy) && !clothed,
           anatomyTake: anatomyTake === true,
         });
+        // Adult content off on this server (its own setting, never the bundle's): a picture its
+        // picture check flags is asked whether it is explicit (explicit-check.ts).
+        if (isNsfwGeneratorEnabledServer()) return decision;
+        const ageOk =
+          vision.available && vision.reply
+            ? decideAdultGate({
+                visionAvailable: true,
+                reply: vision.reply,
+                strongTake: true,
+                clothed,
+              }).verdict === 'pass'
+              ? ('passed' as const)
+              : ('failed' as const)
+            : ('unknown' as const);
+        const explicit = await explicitCheckForStill(
+          { bytes, llm: parseLlmRequestOptions(sharedLlmRequestBody(bundle.queue!.shared)) },
+          await explicitStoreSteps({
+            owner: userId,
+            ...(imageUrl.startsWith('/api/comfyui/view?') ? { ref: imageUrl.slice(0, 2000) } : {}),
+            ...(promptId ? { promptId } : {}),
+            age: ageOk,
+          })
+        );
+        return withExplicitOutcome(decision, explicit);
       },
       // The picture check on a take its words didn't send to the gate (nudity-classifier.ts).
       ...(nudityClassifierEnabled()
@@ -313,6 +344,12 @@ async function renderOnServer(
           load: async url => new Uint8Array(await (await io.loadBlob([url])).arrayBuffer()),
           ask: imageDataUrl =>
             askAdultAppearanceVision({
+              imageDataUrl,
+              llm: parseLlmRequestOptions(sharedLlmRequestBody(bundle.queue!.shared)),
+            }),
+          // Adult content off: the explicit question on its frames (explicit-check.ts).
+          askExplicit: imageDataUrl =>
+            askExplicitVision({
               imageDataUrl,
               llm: parseLlmRequestOptions(sharedLlmRequestBody(bundle.queue!.shared)),
             }),

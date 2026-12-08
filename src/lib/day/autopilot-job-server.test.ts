@@ -338,3 +338,12 @@ describe('the episode autopilot’s steps before the run, on the server (stage 1
     assert.equal(autopilotMinutesBeforeRun({ scenes: 40, parts: 0, llm: false }), 1);
   });
 });
+
+describe('the autopilot drafts adult shots only while the server allows them (trust audit 2026-12-08)', () => {
+  it('a stored or handed-on adult job drafts clean shots with adult content off', async () => {
+    const { autopilotDraftAdult } = await import('./autopilot-job-server');
+    assert.equal(autopilotDraftAdult(true, false), false);
+    assert.equal(autopilotDraftAdult(true, true), true);
+    assert.equal(autopilotDraftAdult(false, true), false);
+  });
+});

@@ -10,7 +10,29 @@ import { normalizeAnatomyAsk } from '@/lib/adult/anatomy-check';
 import { parseLlmRequestOptions } from '@/lib/llm/request-options';
 import { normalizeImageDataUrl } from '@/lib/specialized/image-prompt-generator';
 import { isPictureRef, readPictureRef } from '@/lib/adult/picture-ref-server';
-import { askAboutClipFrames } from '@/lib/adult/clip-frame-gate-server';
+import { askAboutClipFrames, frameReplyPasses } from '@/lib/adult/clip-frame-gate-server';
+import { decideAdultGate, type AdultGateReply } from '@/lib/adult/adult-appearance-gate';
+import {
+  explicitCheckForClip,
+  explicitCheckForStill,
+  explicitStoreSteps,
+} from '@/lib/adult/explicit-check-server';
+import { isNsfwGeneratorEnabledServer } from '@/lib/adult/nsfw-generator-env';
+
+/** The age read as the administrator's list notes it (adult-check age of a held picture). */
+function ageRead(
+  available: boolean,
+  passes: boolean,
+  reply: unknown
+): 'passed' | 'failed' | 'unknown' {
+  if (!available || !reply) return 'unknown';
+  return passes ? 'passed' : 'failed';
+}
+
+/** A job id the page names for the administrator's list (a label only — never trusted for a hold). */
+function promptIdLabel(raw: unknown): string | undefined {
+  return typeof raw === 'string' && /^[\w.:-]{1,200}$/.test(raw.trim()) ? raw.trim() : undefined;
+}
 
 export const runtime = 'nodejs';
 
@@ -90,7 +112,23 @@ export async function POST(request: Request) {
        */
       pictureUrl?: string;
       frames?: unknown;
+      /**
+       * The still's app address, beside its inline bytes: with adult content off, the explicit
+       * check (explicit-check.ts) reads the picture there itself, so the hold is on the file's own
+       * content. Ignored with adult content on.
+       */
+      ref?: string;
+      /** The job id, as a label on the administrator's list. */
+      promptId?: string;
     };
+    // Adult content off: the explicit check runs here, on the server's own setting and picture check.
+    const explicitOn = !isNsfwGeneratorEnabledServer();
+    let requestUserId: string | null = null;
+    if (explicitOn && isAuthEnabled()) {
+      const user = resolveRequestUser(request);
+      if (!user?.enabled) return apiError('Sign in required.', 401);
+      requestUserId = user.id;
+    }
     if (!body.image?.trim() && isPictureRef(body.pictureUrl)) {
       let userId: string | null = null;
       if (isAuthEnabled()) {
@@ -108,7 +146,19 @@ export async function POST(request: Request) {
         askAdultAppearanceVision({ imageDataUrl, llm })
       );
       if (clip) {
+        const explicit = explicitOn
+          ? await explicitCheckForClip(
+              { bytes: file.bytes, frames: body.frames, llm },
+              await explicitStoreSteps({
+                owner: userId,
+                ref: body.pictureUrl,
+                promptId: promptIdLabel(body.promptId),
+                age: ageRead(clip.available, frameReplyPasses(clip.reply), clip.reply),
+              })
+            )
+          : null;
         return apiJson({
+          ...(explicit ? { explicit } : {}),
           available: clip.available,
           ...(clip.why ? { why: clip.why } : {}),
           reply: clip.reply,
@@ -151,11 +201,49 @@ export async function POST(request: Request) {
         ? { comfyImageUrl: body.comfyImageUrl.slice(0, 600) }
         : {}),
     });
+    let explicit = null;
+    if (explicitOn) {
+      // The file's own bytes when the page named it (the hold is then on its content), else what
+      // was sent.
+      let bytes: Uint8Array = Buffer.from(body.image.trim().replace(/^data:[^,]*,/, ''), 'base64');
+      let ref: string | undefined;
+      const named = isPictureRef(body.ref)
+        ? body.ref
+        : isPictureRef(body.pictureUrl)
+          ? body.pictureUrl
+          : null;
+      if (named) {
+        const file = await readPictureRef(named, requestUserId);
+        if (file.ok) bytes = file.bytes;
+        ref = named;
+      } else if (typeof body.durableUrl === 'string' && isPictureRef(body.durableUrl)) {
+        ref = body.durableUrl;
+      }
+      const reply: AdultGateReply | null = result.reply;
+      const passes =
+        reply !== null &&
+        decideAdultGate({
+          visionAvailable: true,
+          reply,
+          strongTake: true,
+          clothed: body.clothed === true,
+        }).verdict === 'pass';
+      explicit = await explicitCheckForStill(
+        { bytes, llm: parseLlmRequestOptions(body) },
+        await explicitStoreSteps({
+          owner: requestUserId,
+          ...(ref ? { ref } : {}),
+          promptId: promptIdLabel(body.promptId),
+          age: ageRead(result.available, passes, reply),
+        })
+      );
+    }
     return apiJson({
       available: result.available,
       ...(result.why ? { why: result.why } : {}),
       reply: result.reply,
       model: result.model,
+      ...(explicit ? { explicit } : {}),
     });
   } catch (error) {
     return apiError(error instanceof Error ? error.message : 'Adult check failed.', 500);

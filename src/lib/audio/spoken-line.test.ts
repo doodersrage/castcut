@@ -5,6 +5,7 @@ import {
   parseSpokenLine,
   pickSpokenLine,
   spokenLineHeat,
+  serverSpokenLineHeat,
   parseNarrationLine,
   SPOKEN_LINE_MAX_WORDS,
 } from './spoken-line';
@@ -174,5 +175,21 @@ describe('narration suggestions', () => {
       ),
       'The bridge hums under my wheels.'
     );
+  });
+});
+
+describe('the heat a request may ask for, on the server (trust audit 2026-12-08)', () => {
+  it('adult content off: sensual and explicit are said as flirty; unknown is clean', () => {
+    assert.equal(serverSpokenLineHeat('explicit', false), 'flirty');
+    assert.equal(serverSpokenLineHeat('sensual', false), 'flirty');
+    assert.equal(serverSpokenLineHeat('flirty', false), 'flirty');
+    assert.equal(serverSpokenLineHeat('clean', false), 'clean');
+    assert.equal(serverSpokenLineHeat('raunchy', false), 'clean');
+    assert.equal(serverSpokenLineHeat(undefined, false), 'clean');
+  });
+  it('adult content on: the page’s heat as before', () => {
+    assert.equal(serverSpokenLineHeat('explicit', true), 'explicit');
+    assert.equal(serverSpokenLineHeat('sensual', true), 'sensual');
+    assert.equal(serverSpokenLineHeat({ heat: 'explicit' }, true), 'clean');
   });
 });

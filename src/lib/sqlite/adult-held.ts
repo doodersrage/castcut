@@ -232,3 +232,54 @@ export function recordAdultHeldClip(
   }
   writeAdultHeldRegister(owner, previous, { v: 1, entries });
 }
+
+/* ---- explicit holds (adult content off — adult/explicit-check.ts) ---- */
+
+/** The register record of a picture held as explicit, by its content hash. */
+export function adultExplicitRecordId(sha256: string): string {
+  return `explicit:${sha256}`;
+}
+
+/**
+ * Hold a picture the explicit check confirmed (adult content off), in its owner's register: by
+ * content hash and by the keys its address gives (adultRefKeys of `ref`), withheld from every
+ * route. Kept apart from the Gallery's ids, so no gallery push takes it off — only the
+ * administrator's Release (releaseAdultHeldExplicit).
+ */
+export function recordAdultHeldExplicit(
+  owner: string | null | undefined,
+  input: { sha256: string; ref?: string | null; promptId?: string | null }
+): void {
+  const h = normalizeAdultSha256(input.sha256);
+  if (!h) return;
+  const keys = input.ref
+    ? adultRefKeys({ url: input.ref }).filter(key => !key.startsWith('p:'))
+    : [];
+  const previous = readAdultHeldRegister(owner);
+  const promptId = input.promptId?.trim();
+  writeAdultHeldRegister(owner, previous, {
+    v: 1,
+    entries: {
+      ...previous.entries,
+      [adultExplicitRecordId(h)]: {
+        ...(promptId ? { p: promptId } : {}),
+        h,
+        k: keys,
+        s: 'withheld',
+        t: Date.now(),
+      },
+    },
+  });
+}
+
+/** The administrator released it: its explicit hold comes off its owner's register. */
+export function releaseAdultHeldExplicit(owner: string | null | undefined, sha256: string): void {
+  const h = normalizeAdultSha256(sha256);
+  if (!h) return;
+  const previous = readAdultHeldRegister(owner);
+  const id = adultExplicitRecordId(h);
+  if (!previous.entries[id]) return;
+  const entries = { ...previous.entries };
+  delete entries[id];
+  writeAdultHeldRegister(owner, previous, { v: 1, entries });
+}

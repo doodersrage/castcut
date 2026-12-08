@@ -155,6 +155,7 @@ export function useDayAdultGate(ctx: DayPlannerToolOrchestrationCore) {
           place: slots.find(slot => slot.id === target.slotId)?.location,
           anatomy,
           anatomyTake,
+          promptId,
           shared,
         });
         decidedRef.current.add(promptId);
@@ -168,9 +169,13 @@ export function useDayAdultGate(ctx: DayPlannerToolOrchestrationCore) {
         if (decision.verdict === 'pass') {
           setGalleryAdultCheck(promptId, {
             state: 'passed',
-            reason: decision.reason,
+            reason: decision.released
+              ? `${decision.reason}; released by the administrator`
+              : decision.reason,
             ...takeMarks,
             ...(decision.flag ? { flag: decision.flag } : {}),
+            ...(decision.released ? { released: decision.released } : {}),
+            ...(decision.sha256 ? { sha256: decision.sha256 } : {}),
           });
           // Kept, flagged for review: the card lists it (findings.ts anatomy-miss).
           if (decision.flag === 'anatomy') {
@@ -193,6 +198,17 @@ export function useDayAdultGate(ctx: DayPlannerToolOrchestrationCore) {
           reason: decision.reason,
           cause,
           ...takeMarks,
+          // Adult content off: held as explicit, or until the explicit check can run.
+          ...(decision.explicit
+            ? {
+                explicit: {
+                  verdict: decision.explicit,
+                  age:
+                    decision.explicitAge === 'passed' ? ('passed' as const) : ('unknown' as const),
+                },
+              }
+            : {}),
+          ...(decision.sha256 ? { sha256: decision.sha256 } : {}),
         });
         console.warn('Adult check withheld a Day still:', label, decision.reason);
         // One of two takes withheld while the other is still in play: that one stands alone
@@ -226,7 +242,7 @@ export function useDayAdultGate(ctx: DayPlannerToolOrchestrationCore) {
         } else {
           backdropRedoRef.current.delete(target.slotId);
           pushSystemTrayMessage({
-            text: `${label}: ${adultGateWithheldMessage(cause)}.${adultGateWhy(cause, decision.reason)}`,
+            text: `${label}: ${adultGateWithheldMessage(cause, decision.explicit)}.${adultGateWhy(cause, decision.reason)}`,
             tone: 'warning',
             ttlMs: 20_000,
           });

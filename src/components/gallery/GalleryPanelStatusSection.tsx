@@ -6,6 +6,7 @@ import StatusToastStrip from '@/components/ui/StatusToastStrip';
 import type { GalleryHandoffPayload } from '@/lib/gallery/handoff';
 import { toneForStatusText } from '@/lib/app/status-progress';
 import { useImportCheckProgressLine } from '@/hooks/gallery/useImportCheckProgress';
+import GalleryExplicitHeldSection from '@/components/gallery/GalleryExplicitHeldSection';
 
 type GalleryPanelStatusSectionProps = {
   showHeader: boolean;
@@ -74,6 +75,9 @@ export default function GalleryPanelStatusSection({
           />
         </div>
       ) : null}
+
+      {/* The administrator's explicit holds (adult content off): nothing for anyone else. */}
+      {showHeader && !compact ? <GalleryExplicitHeldSection /> : null}
 
       {pickFor ? <GalleryPickDock pickFor={pickFor} /> : null}
     </>

@@ -529,6 +529,60 @@ describe('a Scene run on the server (Phase 3, step 8)', () => {
     });
   }
 
+  it('adult content off: a take held as explicit is withheld with its explicit mark, off its Scene, not redone', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps, patches } = await harness(tool => {
+      (tool.scenes[1] as { dayMood: string }).dayMood = 'suggestive';
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      const asked: Array<string | undefined> = [];
+      const sha = '9'.repeat(64);
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+        adultGate: async (input: { promptId?: string }) => {
+          asked.push(input.promptId);
+          return {
+            verdict: 'withhold',
+            reason: 'explicit (90%)',
+            cause: 'explicit',
+            explicit: 'explicit',
+            explicitAge: 'passed',
+            sha256: sha,
+          };
+        },
+      } as never);
+      assert.equal(asked.length, 1, 'held at once: never redone');
+      assert.ok(asked[0], 'the job id goes with it (the administrator’s list)');
+      assert.equal(run?.outcomes?.s2, 'failed');
+      const window = state.sceneTool.scenes!.find(entry => entry.id === 's2')!;
+      assert.deepEqual([window.takes.length, window.keptTakeId], [0, undefined]);
+      const marks = patches.flatMap(
+        patch =>
+          (patch as { takes?: { adultCheck?: Record<string, unknown> }[] }).takes?.map(
+            take => take.adultCheck
+          ) ?? []
+      ).filter(Boolean);
+      assert.deepEqual(marks.at(-1), {
+        state: 'withheld',
+        reason: 'explicit (90%)',
+        cause: 'explicit',
+        explicit: { verdict: 'explicit', age: 'passed' },
+        sha256: sha,
+      });
+      assert.ok(
+        run?.log.some(entry => /only the administrator can see it/.test(entry.detail ?? '')),
+        'says it is held for the administrator'
+      );
+      assert.ok(!run?.log.some(entry => /Why: explicit/.test(entry.detail ?? '')));
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
   it('the picture decides, not the mood setting: an adult beat played as Everyday is checked (2026-12-06)', async () => {
     const original = globalThis.fetch;
     const { bundle, deps, queued } = await harness(tool => {

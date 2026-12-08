@@ -311,6 +311,8 @@ export type ServerRunDeps = ServerTakeDeps & {
     anatomy?: AnatomyAsk | null;
     /** This take is already the anatomy redo. */
     anatomyTake?: boolean;
+    /** The take's job id (labels an explicit hold on the administrator's list). */
+    promptId?: string;
   }) => Promise<AdultGateDecision>;
   /**
    * The picture check (nudity-classifier.ts) on a take its words and mood didn't send to the
@@ -1624,6 +1626,7 @@ export async function runSceneRunOnServer(
               place: sceneOf(sceneId)?.slot.location,
               anatomy,
               anatomyTake: redoneFor === 'anatomy',
+              promptId,
             })
             .catch(() => ({
               verdict: redoneFor ? ('withhold' as const) : ('requeue' as const),
@@ -1642,9 +1645,13 @@ export async function runSceneRunOnServer(
       if (decision.verdict === 'pass') {
         adultCheck = {
           state: 'passed',
-          reason: decision.reason,
+          reason: decision.released
+            ? `${decision.reason}; released by the administrator`
+            : decision.reason,
           ...marks,
           ...(decision.flag ? { flag: decision.flag } : {}),
+          ...(decision.released ? { released: decision.released } : {}),
+          ...(decision.sha256 ? { sha256: decision.sha256 } : {}),
         };
         // Kept, flagged for review: keep-best lists it (episode-run.ts takeCheckAdvisories).
         if (decision.flag === 'anatomy') {
@@ -1667,7 +1674,22 @@ export async function runSceneRunOnServer(
           status: 'completed',
           imageUrl,
           comfyUrl: deps.comfyUrl,
-          adultCheck: { state: 'withheld', reason: decision.reason, cause, ...marks },
+          adultCheck: {
+            state: 'withheld',
+            reason: decision.reason,
+            cause,
+            ...marks,
+            // Adult content off: held as explicit, or until the explicit check can run.
+            ...(decision.explicit
+              ? {
+                  explicit: {
+                    verdict: decision.explicit,
+                    age: decision.explicitAge === 'passed' ? 'passed' : 'unknown',
+                  },
+                }
+              : {}),
+            ...(decision.sha256 ? { sha256: decision.sha256 } : {}),
+          },
         };
         if (decision.verdict === 'requeue') {
           state.gateRedo = { ...(state.gateRedo ?? {}), [sceneId]: cause };
@@ -1697,7 +1719,7 @@ export async function runSceneRunOnServer(
               },
               sceneId,
               'failed',
-              `${scene.name}: ${adultGateWithheldMessage(cause)}.${adultGateWhy(cause, decision.reason)}`,
+              `${scene.name}: ${adultGateWithheldMessage(cause, decision.explicit)}.${adultGateWhy(cause, decision.reason)}`,
               now()
             )
           );

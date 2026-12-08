@@ -86,7 +86,21 @@ export type GalleryAdultCheck = {
    * (the Cast plate on white, a white void — still-backdrop.ts), or a body that doesn't match who
    * it should be (anatomy-check.ts; the take is hidden while its redo renders).
    */
-  cause?: 'age' | 'bare' | 'backdrop' | 'anatomy' | 'unchecked';
+  cause?: 'age' | 'bare' | 'backdrop' | 'anatomy' | 'unchecked' | 'explicit';
+  /**
+   * Adult content off, the picture check flagged it, and the explicit question (explicit-check.ts)
+   * held it — stored as `state: 'withheld', cause: 'explicit'`, so a version from before this
+   * field keeps it withheld for good (hidden, never leaves, never re-checked — its re-check only
+   * takes cause 'unchecked'). `verdict` 'explicit': confirmed, for the administrator to release or
+   * delete; 'unchecked': the question couldn't run — re-checked until it can (isGalleryEntryAwaitingRecheck).
+   * `age`: the age check passed it, or couldn't run.
+   */
+  explicit?: { verdict: 'explicit' | 'unchecked'; age?: 'passed' | 'unknown' };
+  /**
+   * Released by the administrator after an explicit hold: who (their user id; 'local' with
+   * sign-in off) and when. Tied to `sha256`: other content under the name is checked again.
+   */
+  released?: { by: string; at: number };
   /**
    * The mark was taken from the picture this one was made from (inheritedAdultCheck), not given
    * by its own check: it follows that picture's later mark (propagateAdultCheck).
@@ -127,8 +141,42 @@ export function isGalleryEntryAwaitingRecheck(entry: WithAdultCheck | null | und
   return (
     check?.state === 'unchecked' ||
     (check?.state === 'pending' && check.sweep === true) ||
-    (check?.state === 'withheld' && check.cause === 'unchecked')
+    (check?.state === 'withheld' && check.cause === 'unchecked') ||
+    (check?.state === 'withheld' &&
+      check.cause === 'explicit' &&
+      check.explicit?.verdict === 'unchecked')
   );
+}
+
+/** Held as confirmed explicit on an adult-off install (explicit-check.ts): the administrator's call. */
+export function isGalleryEntryExplicitHeld(entry: WithAdultCheck | null | undefined): boolean {
+  const check = entry?.adultCheck;
+  return (
+    check?.state === 'withheld' &&
+    check.cause === 'explicit' &&
+    check.explicit?.verdict === 'explicit'
+  );
+}
+
+/**
+ * The mark a released explicit hold gets (the administrator's Release): passed when the age check
+ * had passed it — else held for the Gallery's re-check, which runs the age check (the explicit
+ * question then reads the release by content hash and does not hold it again).
+ */
+export function releasedExplicitMark(
+  previous: GalleryAdultCheck | null | undefined,
+  release: { by: string; at: number; sha256?: string | null; agePassed?: boolean }
+): Omit<GalleryAdultCheck, 'at'> {
+  const sha256 = normalizeAdultSha256(release.sha256) ?? normalizeAdultSha256(previous?.sha256);
+  const agePassed = release.agePassed ?? previous?.explicit?.age === 'passed';
+  return {
+    state: agePassed ? 'passed' : 'pending',
+    ...(agePassed ? {} : { sweep: true }),
+    reason: 'released by the administrator',
+    released: { by: release.by, at: release.at },
+    ...(sha256 ? { sha256 } : {}),
+    ...(previous?.picture ? { picture: previous.picture } : {}),
+  };
 }
 
 /** An import still held for its checks (pending, `imported`). */
@@ -790,7 +838,15 @@ export function nextAdultHeldRegister(
       }
       continue;
     }
-    const state = effectiveAdultCheck(entry, parentOf)?.state ?? 'withheld';
+    const effective = effectiveAdultCheck(entry, parentOf);
+    // Held only until the explicit question can run (explicit-check.ts): its owner's re-check
+    // reads it, so it is held as pending (its owner only), not withheld from everyone.
+    const state =
+      effective?.state === 'withheld' &&
+      effective.cause === 'explicit' &&
+      effective.explicit?.verdict === 'unchecked'
+        ? 'pending'
+        : (effective?.state ?? 'withheld');
     entries[entry.id] = {
       ...(entry.promptId ? { p: entry.promptId } : {}),
       ...heldHash(entry),

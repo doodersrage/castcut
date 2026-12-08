@@ -88,6 +88,10 @@ export default function GalleryAdultRecheck() {
         // mark is held again, and this pass then checks it.
         const { runAdultSealRound } = await import('@/lib/gallery/adult-seal-client');
         await runAdultSealRound(sealTried);
+        // The administrator's Release / Delete of this user's pictures held as explicit (adult
+        // content off — explicit-check.ts).
+        const { applyOwnExplicitDecisions } = await import('@/lib/gallery/explicit-held-client');
+        await applyOwnExplicitDecisions();
         const [{ runAdultRecheckOnce }, gallery, client, gate, settings] = await Promise.all([
           import('@/lib/gallery/adult-recheck'),
           import('@/lib/gallery/comfyui-gallery'),
@@ -102,9 +106,10 @@ export default function GalleryAdultRecheck() {
             runGoing: runGoingNow,
             entries: () => gallery.loadComfyGallery(),
             imageUrl: entry => gallery.galleryEntryPrimaryViewUrl(entry),
-            check: (imageUrl, clip) =>
+            check: (imageUrl, clip, entry) =>
               gate.checkStillAdultAppearance({
                 imageUrl,
+                ...(entry?.promptId ? { promptId: entry.promptId } : {}),
                 // One look, no redo: anything but a clear adult read withholds it.
                 strongTake: true,
                 skipBackdrop: true,
