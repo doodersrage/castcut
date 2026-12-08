@@ -38,7 +38,8 @@ export type AnimateKeptSteps = {
   animateOnce: (direction?: string, holdShot?: boolean) => Promise<boolean>;
   /** The kept take's clip as it is now. */
   kept: () => KeptClip;
-  hear: (kept: KeptClip, line: string) => Promise<ClipHearingVerdict>;
+  /** `partner`: the line is the partner's (heard a bit leniently, lineHeardWrong). */
+  hear: (kept: KeptClip, line: string, partner: boolean) => Promise<ClipHearingVerdict>;
   /**
    * Did it hold its shot; `{ unchecked: why }` when it couldn't be looked at (the LLM busy, off,
    * no vision model, the clip unreadable); null when there was nothing to look at (no clip).
@@ -64,14 +65,17 @@ export async function animateKeptWithChecks(input: {
   name: string;
   /** The line it should say ('' when it has none). */
   line: string;
+  /** The line is the partner's: a two-shot where only the partner speaks. */
+  partner?: boolean;
   steps: AnimateKeptSteps;
 }): Promise<AnimateKeptOutcome> {
   const { name, line, steps } = input;
+  const partner = Boolean(line) && input.partner === true;
   let ok = await steps.animateOnce();
   let heardWrong = '';
   let driftUnchecked: CheckNotRun | null = null;
   for (let attempt = 0; ok && attempt <= CLIP_HEAR_RETRIES; attempt += 1) {
-    const hearing = await steps.hear(steps.kept(), line);
+    const hearing = await steps.hear(steps.kept(), line, partner);
     if (!hearing?.wrong) {
       heardWrong = '';
       driftUnchecked = null;
