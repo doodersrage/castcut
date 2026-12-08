@@ -16,6 +16,9 @@ import { isolateServerStorage } from './helpers/storage';
 const UNCONFIGURED = 'http://127.0.0.1:27949';
 const REFUSED = 'is not one this server is configured with';
 const POINTS_TO_SETTINGS = 'Settings → ComfyUI';
+/** The server never contacted it, so nothing may say it "tried". */
+const NOT_CONTACTED = 'so the server refused it without contacting it';
+const SAVE_STEP = 'click into the ComfyUI API URL field, then out of it';
 
 async function seedUnconfiguredAddress(page: Page) {
   await seedSettingsCacheOnNextLoad(page, {
@@ -43,6 +46,9 @@ test('an unconfigured ComfyUI address: the offline banner and Settings say why a
   await expect(detail).toBeVisible({ timeout: 30_000 });
   await expect(detail).toContainText(REFUSED);
   await expect(detail).toContainText(POINTS_TO_SETTINGS);
+  await expect(detail).toContainText(NOT_CONTACTED);
+  await expect(detail).toContainText(SAVE_STEP);
+  await expect(detail).not.toContainText('The server tried');
   await expect(page.getByTestId('connection-health-chip').first()).toHaveAttribute(
     'data-state',
     'offline'
@@ -60,6 +66,8 @@ test('an unconfigured ComfyUI address: the offline banner and Settings say why a
   const main = page.getByRole('main');
   await expect(main.getByText(REFUSED).first()).toBeVisible({ timeout: 15_000 });
   await expect(main.getByText(POINTS_TO_SETTINGS).first()).toBeVisible();
+  await expect(main.getByText(NOT_CONTACTED).first()).toBeVisible();
+  await expect(main.getByText(SAVE_STEP).first()).toBeVisible();
 });
 
 test('a queue to an unconfigured ComfyUI address: the 400 refusal shows in the page and names Settings', async ({
@@ -124,4 +132,6 @@ test('a queue to an unconfigured ComfyUI address: the 400 refusal shows in the p
   const status = page.getByTestId('gallery-requeue-status');
   await expect(status).toContainText(REFUSED, { timeout: 15_000 });
   await expect(status).toContainText(POINTS_TO_SETTINGS);
+  await expect(status).toContainText(NOT_CONTACTED);
+  await expect(status).toContainText(SAVE_STEP);
 });

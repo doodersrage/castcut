@@ -303,7 +303,7 @@ export class AddressNotConfiguredError extends Error {
   ) {
     super(
       `${service} address ${address.trim().slice(0, 200) || '(empty)'} ${ADDRESS_NOT_CONFIGURED_TEXT}, ` +
-        `so it was refused. ${howToConfigure}`
+        `so the server refused it without contacting it. ${howToConfigure}`
     );
     this.name = 'AddressNotConfiguredError';
   }
