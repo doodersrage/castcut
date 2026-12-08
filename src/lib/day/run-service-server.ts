@@ -20,7 +20,8 @@ import { getClothingSelectOptions } from '@/lib/wardrobe/clothing-catalog';
 import { getClothingCatalogFieldCategories } from '@/lib/wardrobe/clothing-catalog-fields';
 import { loadWardrobeGarmentThumbManifest } from '@/lib/wardrobe/garment-thumbs';
 import type { DayDressPlateEntry } from './dress-plate-cache';
-import { normalizeRunBundle, type RunBundle } from './run-bundle';
+import { normalizeRunBundle, withServerAdultSetting, type RunBundle } from './run-bundle';
+import { isNsfwGeneratorEnabledServer } from '@/lib/adult/nsfw-generator-env';
 import { checkServerTake, repairServerMarks, roomReferenceFor } from './run-checks-server';
 import { resolveCastPlatePrepareModel } from '@/lib/cast/plate-prepare';
 import { resolveDayVacationFaceBreakPlate } from './vacation-face-crop';
@@ -63,6 +64,7 @@ import {
 } from './run-loop-server';
 import type { SceneRun } from './scene-run';
 import { startCutReady } from '@/lib/film/cut-ready-server';
+import { serverClipLanded, serverStillHeld } from './run-clip-adult-server';
 import {
   beginRunRecheck,
   recheckDue,
@@ -90,8 +92,10 @@ export function startServerRun(
 ): StartServerRun {
   const key = keyOf(scope, runId);
   if (active.has(key)) return { ok: true, started: false };
-  const bundle = normalizeRunBundle(readRunBundle(scope, runId));
-  if (!bundle) return { ok: false, error: 'No bundle for that run.', status: 404 };
+  const stored = normalizeRunBundle(readRunBundle(scope, runId));
+  if (!stored) return { ok: false, error: 'No bundle for that run.', status: 404 };
+  // The server's own adult setting decides Intimate, never the page's (run-bundle.ts).
+  const bundle = withServerAdultSetting(stored, isNsfwGeneratorEnabledServer());
   if (!bundle.queue || !bundle.page) {
     return {
       ok: false,
@@ -301,6 +305,18 @@ async function renderOnServer(
             },
           }
         : {}),
+      // A still held for the adult check is not animated; a clip that lands is linked to its
+      // still and read by the picture check, a flagged one put to the gate (run-clip-adult.ts).
+      stillHeld: still => serverStillHeld(userId, still),
+      clipLanded: input =>
+        serverClipLanded(userId, input, {
+          load: async url => new Uint8Array(await (await io.loadBlob([url])).arrayBuffer()),
+          ask: imageDataUrl =>
+            askAdultAppearanceVision({
+              imageDataUrl,
+              llm: parseLlmRequestOptions(sharedLlmRequestBody(bundle.queue!.shared)),
+            }),
+        }),
       // A two-person take: the partner's face finished against the crop they were sent.
       finishPartner: async ({ imageUrl, report }) => {
         const sent = report.partnerFace;

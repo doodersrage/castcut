@@ -61,6 +61,8 @@ export function cutRecipeFrom(input: Omit<CutRecipe, 'version' | 'droppedShots'>
       };
       for (const field of [
         'entryId',
+        // The still a clip was made from (the adult check follows it: adult-check.ts).
+        'stillEntryId',
         'key',
         'holdSec',
         'caption',

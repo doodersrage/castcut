@@ -44,6 +44,18 @@ setup time, and it's easy to miss when it's scattered across a dozen feature bul
   frames can be missed. A cloud engine's clip is read on one frame the page can fetch. Takes made
   before it came in are not read again. With no model and no network, every take waits
   for the LLM's adult check.
+- **A server run's clips** are checked on the server as they land, before their shot shows
+  them. A still the adult check holds is not animated (the run says "clip failed: its still is
+  held for the adult check; showing the still"). A clip is held while its still is held, now or
+  later, and the picture check reads it as above. A flagged clip goes to the adult check on its
+  highest-scoring frames whatever its still's mark: a pass lets it go, a fail withholds it (the
+  shot shows the still), and a check that can't run (no model, no vision model) keeps it held. A
+  held clip plays for its owner but can't leave the app: films, Cut renders, packages, editor
+  projects, review links, ZIPs, backups and cloud uploads refuse it. Clips made by server runs
+  before this release have no record and are not held.
+- **A kept film is held whenever one of its shots is**, including a shot held after the film
+  was cut, on every route that sends it out. A film kept before this release follows its shots
+  once the Gallery sends it to the server again; review links read its cut each time.
 - **Save poster** is a center-crop of one existing still (optionally with the film title
   over it) — there is no separate poster render or frame grabbed from a motion clip.
   **Cut titles and captions** need an ffmpeg with drawtext and a font (Docker ships
