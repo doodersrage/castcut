@@ -102,6 +102,8 @@ export const RAW_LOCALSTORAGE_KEYS = new Set([
   'castcut-server-notice-seq-v1',
   'castcut-server-notice-said-v1',
   'castcut-autotag-after-run-v1',
+  // One tab files older server clips (play/ServerClipBackfillWatcher.tsx): a short-lived lock.
+  'castcut-clip-backfill-lock',
 ]);
 
 /** Families of raw localStorage keys (one key per run). */

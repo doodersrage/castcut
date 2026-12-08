@@ -14,6 +14,7 @@ import { describe, it } from 'node:test';
 const RAW_WRITERS: Record<string, readonly string[]> = {
   'src/components/character/PlateStanceNudge.tsx': ['plate-stance-nudge-dismissed'],
   'src/components/pose/PoseEditor.tsx': ['castcut-pose-editor-mode-v1'],
+  'src/components/play/ServerClipBackfillWatcher.tsx': ['castcut-clip-backfill-lock'],
   'src/components/pose/pose-joint-editor-model.ts': [
     'comfy-pose-editor-backdrop-v1',
     'comfy-pose-editor-start-ghost-v1',

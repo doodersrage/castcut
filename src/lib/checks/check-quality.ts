@@ -7,7 +7,7 @@
  */
 import type { ComfyGalleryEntry } from '../gallery/comfyui-gallery-entry';
 import type { FindingDecision } from './finding-decisions';
-import { findingsForGalleryEntry, type ContinuityRule } from './findings';
+import { REMINDER_RULES, findingsForGalleryEntry, type ContinuityRule } from './findings';
 
 export const CONTINUITY_RULE_LABELS: Record<ContinuityRule, string> = {
   'face-miss': 'Face match',
@@ -24,6 +24,7 @@ export const CONTINUITY_RULE_LABELS: Record<ContinuityRule, string> = {
   'anatomy-miss': 'Anatomy check',
   'keyframe-miss': 'Longer clip: keyframe failed',
   'realism-miss': 'Realism check',
+  'clip-unheard': 'Clip not heard yet',
   'source-gone': 'Cut: source gone',
   'outfit-jump': 'Cut: outfit jump',
   'look-mismatch': 'Cut: look mismatch',
@@ -94,7 +95,10 @@ export function checkQuality(
   const seen = new Set<string>();
   let missed = 0;
   for (const entry of entries) {
-    const findings = findingsForGalleryEntry(entry);
+    // A reminder (a clip not heard yet) is no check's verdict: not measured.
+    const findings = findingsForGalleryEntry(entry).filter(
+      finding => !REMINDER_RULES.has(finding.rule)
+    );
     for (const finding of findings) {
       seen.add(finding.id);
       const target = row(finding.rule);

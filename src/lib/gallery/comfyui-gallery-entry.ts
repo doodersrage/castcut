@@ -6,10 +6,12 @@ import type { LlmFallbackReason } from '../llm/fallback-tally';
 /**
  * A take check that can be left unchecked (the LLM busy, off, no vision model): the same room,
  * a clip's drift, realism, her marks, the pose and gesture, Auto-review, a longer clip's
- * keyframes, the shoes (play-checks.ts says them).
+ * keyframes, the shoes, and a clip's hearing — does it say its line, or nothing when it has none
+ * (play-checks.ts says them). 'hearing' since 2026-12-08 (server clips filed later): versions
+ * before drop it when they read the list (normalizeTakeUnchecked keeps known kinds only).
  */
 export type TakeCheckKind =
-  'room' | 'drift' | 'realism' | 'marks' | 'pose' | 'review' | 'keyframe' | 'shoes';
+  'room' | 'drift' | 'realism' | 'marks' | 'pose' | 'review' | 'keyframe' | 'shoes' | 'hearing';
 
 /** A check that couldn't run on the take, and why — never read as a check it passed. */
 export type TakeUncheckedCheck = {
@@ -120,6 +122,19 @@ export type GalleryPlayChecks = {
    */
   ran?: TakeCheckKind[];
   at: number;
+};
+
+/**
+ * A clip filed in the Gallery after it was made, from a server run that kept no Gallery record
+ * of it (the back-fill, 2026-12-08: clip-backfill.ts): which run, when it was filed, and whether
+ * its take holds another clip now (`replaced` — it was made again). A replaced clip is kept to
+ * look at and follows its still's adult mark, but it is no take's clip: Shot, Make it move and
+ * Cut read a take's clip from the Scene, never from here.
+ */
+export type GalleryFiledFromRun = {
+  runId: string;
+  at: number;
+  replaced?: true;
 };
 
 export type GalleryPlayerVerdict = {
@@ -245,6 +260,8 @@ export type ComfyGalleryEntry = {
    * two-person stills later (the counts alone never reached a usable check).
    */
   playerVerdict?: GalleryPlayerVerdict;
+  /** Filed later from a server run (play-checks.ts normalizeGalleryFiledFromRun reads it). */
+  filedFromRun?: GalleryFiledFromRun;
   /**
    * Adult-appearance gate on an adult Day / Story still (adult-appearance-gate.ts). While
    * `pending` or `withheld` the entry is hidden everywhere: Gallery, films, exports and sync

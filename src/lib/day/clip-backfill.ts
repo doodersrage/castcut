@@ -1,0 +1,451 @@
+/**
+ * The back-fill of server clips (the user's decision, 2026-12-08): clips a server run made before
+ * runs filed their own clips in the page's Gallery (run-patches-client.ts applyServerClipTake,
+ * since 2026-12-08) have no Gallery entry — so they don't follow their still's adult mark, the
+ * storage page can't see them, and their checks were never kept. "Run it automatically, once,
+ * with a notice saying how many were filed. Record the ids; give the way back in the notes. Add a
+ * 'not checked' marker for hearing, and put those clips in the re-check queue." And: "file all
+ * 38 … The 9 replaced clips get entries too, with their still as parent, marked as replaced."
+ *
+ * - Which clips (serverClipCandidates): a clip job in a run's saved state or its patches that is
+ *   not in the run's starting snapshot (its bundle) — the run made it — and has no Gallery entry
+ *   by its job id. Read on the server per owner (clip-backfill-server.ts).
+ * - Filed (clip-backfill-client.ts): through applyServerClipTake, as a run's clip is — its still's
+ *   entry as parent (its adult mark comes from there: addComfyGalleryEntry), no words (they were
+ *   not kept), no workflow, finished with its file. The run's kept checks on it; every check that
+ *   wasn't kept marked not checked (drift, hearing), and queued to run again on the server.
+ * - Recorded (kv `server-clip-backfill`, per owner): the job ids and entry ids filed. An id there
+ *   is never filed again, even if its entry was deleted later. The way back removes exactly the
+ *   entry ids (scripts/clip-backfill-undo.mts; docs/clip-backfill.md).
+ *
+ * Pure; client and server.
+ */
+import type { GalleryPlayChecks, TakeCheckKind } from '../gallery/comfyui-gallery-entry';
+import { normalizeTakeUnchecked, uncheckedEntry } from '../gallery/play-checks';
+import { normalizeSpokenLine } from '../video/ltx25-renderer';
+import type { RunPatchTake } from './run-loop-server';
+
+/** The kv row the back-fill keeps per owner. */
+export const CLIP_BACKFILL_KV_KEY = 'server-clip-backfill';
+
+/** Said on a check that wasn't kept (the unchecked marker's detail). */
+export const CLIP_BACKFILL_UNCHECKED_DETAIL =
+  'filed later from a server run — its checks were not kept';
+
+/** The back-fill's record (kv `server-clip-backfill`). */
+export type ClipBackfillRecord = {
+  v: 1;
+  /** When it was first written. */
+  at: number;
+  /** The clips' job ids filed (or found filed by an earlier, interrupted pass): never again. */
+  ids: string[];
+  /** Their Gallery entries: what the way back removes. */
+  entryIds: string[];
+  /** Of `ids`, those whose take holds another clip now (made again). */
+  replaced?: string[];
+  /** Of `ids`, those queued for their checks on the server (never queued twice). */
+  rechecked?: string[];
+  /** Runs whose re-check results the page applies (run id → the last patch it read). */
+  watch?: Record<string, number>;
+  /** Every clip found was filed (nothing left waiting): the pass doesn't run again. */
+  done?: number;
+  /** The notice was said. */
+  notified?: number;
+  /** The way back removed its entries (scripts/clip-backfill-undo.mts): the ids stay, never refiled. */
+  undone?: number;
+};
+
+const ids = (value: unknown): string[] =>
+  Array.isArray(value)
+    ? [
+        ...new Set(
+          value
+            .filter((id): id is string => typeof id === 'string')
+            .map(id => id.trim())
+            .filter(Boolean)
+        ),
+      ]
+    : [];
+
+const time = (value: unknown): number | undefined =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined;
+
+/** The record as stored; an empty one when none (or unreadable). */
+export function normalizeClipBackfillRecord(raw: unknown, now = Date.now()): ClipBackfillRecord {
+  const value = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const watch: Record<string, number> = {};
+  if (value.watch && typeof value.watch === 'object') {
+    for (const [runId, seq] of Object.entries(value.watch as Record<string, unknown>)) {
+      if (runId.trim() && typeof seq === 'number' && Number.isFinite(seq) && seq >= 0) {
+        watch[runId.trim()] = Math.floor(seq);
+      }
+    }
+  }
+  const replaced = ids(value.replaced);
+  const rechecked = ids(value.rechecked);
+  const done = time(value.done);
+  const notified = time(value.notified);
+  const undone = time(value.undone);
+  return {
+    v: 1,
+    at: time(value.at) ?? now,
+    ids: ids(value.ids),
+    entryIds: ids(value.entryIds),
+    ...(replaced.length ? { replaced } : {}),
+    ...(rechecked.length ? { rechecked } : {}),
+    ...(Object.keys(watch).length ? { watch } : {}),
+    ...(done ? { done } : {}),
+    ...(notified ? { notified } : {}),
+    ...(undone ? { undone } : {}),
+  };
+}
+
+/** A change to the record, merged on the server (never takes an id out). */
+export type ClipBackfillRecordPatch = {
+  filed?: { jobId: string; entryId?: string; replaced?: boolean }[];
+  rechecked?: string[];
+  /** Run id → last patch read; null: not watched any more. */
+  watch?: Record<string, number | null>;
+  done?: boolean;
+  notified?: boolean;
+};
+
+/** The record with a patch merged in: ids only added, watch seqs only moved on. */
+export function mergeClipBackfillRecord(
+  record: ClipBackfillRecord,
+  patch: ClipBackfillRecordPatch,
+  now = Date.now()
+): ClipBackfillRecord {
+  const filed = (patch.filed ?? []).filter(item => item && typeof item.jobId === 'string');
+  const next = normalizeClipBackfillRecord(
+    {
+      ...record,
+      ids: [...record.ids, ...filed.map(item => item.jobId)],
+      entryIds: [
+        ...record.entryIds,
+        ...filed.map(item => (typeof item.entryId === 'string' ? item.entryId : '')),
+      ],
+      replaced: [
+        ...(record.replaced ?? []),
+        ...filed.filter(item => item.replaced === true).map(item => item.jobId),
+      ],
+      rechecked: [...(record.rechecked ?? []), ...ids(patch.rechecked)],
+    },
+    now
+  );
+  const watch = { ...(record.watch ?? {}) };
+  for (const [runId, seq] of Object.entries(patch.watch ?? {})) {
+    if (!runId.trim()) continue;
+    if (seq === null) delete watch[runId];
+    else if (typeof seq === 'number' && Number.isFinite(seq) && seq >= 0) {
+      watch[runId] = Math.max(watch[runId] ?? 0, Math.floor(seq));
+    }
+  }
+  if (Object.keys(watch).length) next.watch = watch;
+  else delete next.watch;
+  if (patch.done && !next.done) next.done = now;
+  if (patch.notified && !next.notified) next.notified = now;
+  return next;
+}
+
+/** A clip a server run made that has no Gallery entry: what the page files. */
+export type ServerClipCandidate = {
+  /** The clip's job id (ComfyUI prompt id): its entry's promptId. */
+  jobId: string;
+  runId: string;
+  castId?: string;
+  sceneId: string;
+  takeId: string;
+  /** The take's still (its job id): the clip's parent entry. */
+  stillPromptId: string;
+  stillImageUrl?: string;
+  clipUrl: string;
+  /** Its file, read from its address (what the Gallery shows). */
+  images: { filename: string; subfolder: string; type: string }[];
+  comfyUrl?: string;
+  /** When it landed (the run's patch that first held it; else the run's last save). */
+  at: number;
+  /** The line its shot had then ('' none): what its hearing listens for. */
+  line: string;
+  /** The checks the run kept on it (by its job id), if any. */
+  checks?: Partial<GalleryPlayChecks>;
+  /**
+   * Still a take's clip in the owner's saved Scenes (the server's copy): true; its take holds
+   * another clip now (made again), or the take is gone: false; no saved Scenes to read: null.
+   */
+  onTake: boolean | null;
+  /** The still's Gallery entry on the server (its id), when there is one. */
+  stillEntryId?: string;
+};
+
+type TakeLike = {
+  id?: unknown;
+  promptId?: unknown;
+  imageUrl?: unknown;
+  clipUrl?: unknown;
+  clipPromptId?: unknown;
+  rejectedClip?: { clipUrl?: unknown; clipPromptId?: unknown } | null;
+};
+type SceneLike = {
+  id?: unknown;
+  takes?: unknown;
+  slot?: { line?: unknown; partnerLine?: unknown } | null;
+};
+
+/** A clip job on a take of a Scene list: its take, scene, still and address. */
+type ClipOnTake = {
+  jobId: string;
+  sceneId: string;
+  takeId: string;
+  stillPromptId: string;
+  stillImageUrl?: string;
+  clipUrl: string;
+  line: string;
+};
+
+const str = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
+
+/** Every clip on the takes of a Scene list (a take's clip, and one set aside on it). */
+export function clipsOnTakes(scenes: unknown): ClipOnTake[] {
+  if (!Array.isArray(scenes)) return [];
+  const out: ClipOnTake[] = [];
+  for (const scene of scenes as SceneLike[]) {
+    const sceneId = str(scene?.id);
+    if (!sceneId || !Array.isArray(scene.takes)) continue;
+    const line =
+      normalizeSpokenLine(scene.slot?.line) || normalizeSpokenLine(scene.slot?.partnerLine);
+    for (const take of scene.takes as TakeLike[]) {
+      const takeId = str(take?.id);
+      if (!takeId) continue;
+      const still = str(take.promptId) || takeId;
+      const stillImageUrl = str(take.imageUrl) || undefined;
+      const add = (jobId: string, clipUrl: string) => {
+        if (jobId && clipUrl) {
+          out.push({
+            jobId,
+            sceneId,
+            takeId,
+            stillPromptId: still,
+            ...(stillImageUrl ? { stillImageUrl } : {}),
+            clipUrl,
+            line,
+          });
+        }
+      };
+      add(str(take.clipPromptId), str(take.clipUrl));
+      add(str(take.rejectedClip?.clipPromptId), str(take.rejectedClip?.clipUrl));
+    }
+  }
+  return out;
+}
+
+/** A clip's file from its address (`…?filename=…&subfolder=…&type=…`), or null. */
+export function clipOutputFromUrl(
+  url: string
+): { image: { filename: string; subfolder: string; type: string }; comfyUrl?: string } | null {
+  try {
+    const parsed = new URL(url, 'http://local.invalid');
+    const filename = parsed.searchParams.get('filename')?.trim() ?? '';
+    if (!filename || filename.includes('/') || filename.includes('\\')) return null;
+    const comfyUrl = parsed.searchParams.get('comfyUrl')?.trim() || undefined;
+    return {
+      image: {
+        filename,
+        subfolder: parsed.searchParams.get('subfolder')?.trim() ?? '',
+        type: parsed.searchParams.get('type')?.trim() || 'output',
+      },
+      ...(comfyUrl ? { comfyUrl } : {}),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** One run as stored, for {@link serverClipCandidates}. */
+export type BackfillRunSource = {
+  runId: string;
+  /** Its saved state (scene_run_state). */
+  state: unknown;
+  /** Its starting snapshot (scene_run_bundles), or null. */
+  bundle: unknown;
+  /** Its patches in order (scene_run_patches). */
+  patches: readonly { at: number; patch: unknown }[];
+  /** When its state was last saved. */
+  updatedAt?: number;
+};
+
+type StateLike = {
+  sceneTool?: { scenes?: unknown; run?: { castId?: unknown; updatedAt?: unknown } };
+  checks?: Record<string, unknown>;
+};
+
+/** The clip's kept checks as the run kept them (its own id's), without `at`. */
+function keptChecksOf(raw: unknown): Partial<GalleryPlayChecks> | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const { at: _at, ran: _ran, ...rest } = raw as GalleryPlayChecks;
+  return Object.keys(rest).length ? rest : undefined;
+}
+
+/**
+ * The clips the runs made that have no Gallery entry (by job id), oldest first — one per job id.
+ * A clip in the run's starting snapshot was there before it (the page made it): not the run's.
+ * `savedScenes`: the owner's Scenes as saved (null: unknown) — whether each is still a take's clip.
+ */
+export function serverClipCandidates(input: {
+  runs: readonly BackfillRunSource[];
+  /** Job ids with a Gallery entry (the owner's, and the shared ones). */
+  filedJobIds: ReadonlySet<string>;
+  /** The Gallery entry id of a still's job id, on the server. */
+  stillEntryIdOf?: (stillPromptId: string) => string | undefined;
+  savedScenes: unknown;
+}): ServerClipCandidate[] {
+  const saved = Array.isArray(input.savedScenes) ? clipsOnTakes(input.savedScenes) : null;
+  const savedJobs = saved ? new Set(saved.map(clip => clip.jobId)) : null;
+  const savedUrls = saved ? new Set(saved.map(clip => clip.clipUrl)) : null;
+  const out = new Map<string, ServerClipCandidate>();
+  for (const run of input.runs) {
+    const state = (run.state && typeof run.state === 'object' ? run.state : {}) as StateLike;
+    const bundle = (run.bundle && typeof run.bundle === 'object' ? run.bundle : {}) as {
+      scenes?: unknown;
+      page?: { sceneTool?: { scenes?: unknown } };
+    };
+    const before = new Set(
+      [...clipsOnTakes(bundle.page?.sceneTool?.scenes), ...clipsOnTakes(bundle.scenes)].map(
+        clip => clip.jobId
+      )
+    );
+    const runRecord = state.sceneTool?.run;
+    const castId = str(runRecord?.castId) || undefined;
+    const lastSaved = time(runRecord?.updatedAt) ?? time(run.updatedAt) ?? 0;
+    // First seen: in a patch (when it landed), else in the saved state.
+    const found = new Map<string, { clip: ClipOnTake; at: number }>();
+    for (const row of run.patches) {
+      const scene = (row.patch as { scene?: unknown } | null)?.scene;
+      if (!scene) continue;
+      for (const clip of clipsOnTakes([scene])) {
+        if (!found.has(clip.jobId)) found.set(clip.jobId, { clip, at: time(row.at) ?? lastSaved });
+      }
+    }
+    for (const clip of clipsOnTakes(state.sceneTool?.scenes)) {
+      if (!found.has(clip.jobId)) found.set(clip.jobId, { clip, at: lastSaved });
+    }
+    for (const [jobId, { clip, at }] of found) {
+      if (before.has(jobId) || input.filedJobIds.has(jobId) || out.has(jobId)) continue;
+      const output = clipOutputFromUrl(clip.clipUrl);
+      if (!output) continue;
+      const checks = keptChecksOf(state.checks?.[jobId]);
+      const stillEntryId = input.stillEntryIdOf?.(clip.stillPromptId);
+      out.set(jobId, {
+        jobId,
+        runId: run.runId,
+        ...(castId ? { castId } : {}),
+        sceneId: clip.sceneId,
+        takeId: clip.takeId,
+        stillPromptId: clip.stillPromptId,
+        ...(clip.stillImageUrl ? { stillImageUrl: clip.stillImageUrl } : {}),
+        clipUrl: clip.clipUrl,
+        images: [output.image],
+        ...(output.comfyUrl ? { comfyUrl: output.comfyUrl } : {}),
+        at,
+        line: clip.line,
+        ...(checks ? { checks } : {}),
+        onTake: savedJobs && savedUrls ? savedJobs.has(jobId) || savedUrls.has(clip.clipUrl) : null,
+        ...(stillEntryId ? { stillEntryId } : {}),
+      });
+    }
+  }
+  return [...out.values()].sort((a, b) => a.at - b.at || a.jobId.localeCompare(b.jobId));
+}
+
+/**
+ * The checks of a clip filed later that weren't kept, so are not checked: its drift unless the
+ * run kept a drift verdict, its hearing unless the run kept what it heard (clipTalks, where Cut
+ * ends it, what it said wrong). A kind the run already left unchecked stays as the run said it.
+ */
+export function backfillUncheckedKinds(
+  checks: Partial<GalleryPlayChecks> | undefined
+): TakeCheckKind[] {
+  const has = (field: keyof GalleryPlayChecks) => Boolean(checks && field in checks);
+  const already = new Set((normalizeTakeUnchecked(checks?.unchecked) ?? []).map(e => e.check));
+  const out: TakeCheckKind[] = [];
+  if (!has('clipDrift') && !already.has('drift')) out.push('drift');
+  if (!has('clipTalks') && !has('clipLineEnd') && !has('clipSpeechMiss') && !already.has('hearing'))
+    out.push('hearing');
+  return out;
+}
+
+/** The kinds a filed clip is queued to check again: those not checked now (drift, hearing). */
+export function backfillRecheckKinds(
+  checks: Partial<GalleryPlayChecks> | undefined
+): TakeCheckKind[] {
+  const marked = new Set([
+    ...backfillUncheckedKinds(checks),
+    ...(normalizeTakeUnchecked(checks?.unchecked) ?? []).map(entry => entry.check),
+  ]);
+  return (['drift', 'hearing'] as const).filter(kind => marked.has(kind));
+}
+
+/** The clip's checks as filed: what the run kept, and the rest marked not checked. */
+export function backfillPlayChecks(
+  checks: Partial<GalleryPlayChecks> | undefined,
+  now = Date.now()
+): GalleryPlayChecks {
+  const kept = (normalizeTakeUnchecked(checks?.unchecked) ?? []).filter(
+    entry => entry.check === 'drift' || entry.check === 'hearing'
+  );
+  const marked = backfillUncheckedKinds(checks).map(kind =>
+    uncheckedEntry(kind, 'other', CLIP_BACKFILL_UNCHECKED_DETAIL, now)
+  );
+  const { unchecked: _old, ...rest } = checks ?? {};
+  const unchecked = [...kept, ...marked];
+  return { ...rest, ...(unchecked.length ? { unchecked } : {}), at: now };
+}
+
+/**
+ * The candidate as a run's clip take (RunPatchTake, kind 'clip'): what applyServerClipTake files.
+ * No words (prompt '': they were not kept), no workflow; finished with its file.
+ */
+export function backfillClipTake(candidate: ServerClipCandidate, now = Date.now()): RunPatchTake {
+  return {
+    promptId: candidate.jobId,
+    sceneId: candidate.sceneId,
+    status: 'completed',
+    kind: 'clip',
+    prompt: '',
+    stillPromptId: candidate.stillPromptId,
+    ...(candidate.comfyUrl ? { comfyUrl: candidate.comfyUrl } : {}),
+    images: candidate.images,
+    playChecks: backfillPlayChecks(candidate.checks, now),
+  };
+}
+
+/** The notice, once every clip is filed: N=0 says nothing. */
+export function clipBackfillNotice(record: ClipBackfillRecord): string | null {
+  const filed = record.ids.length;
+  if (!filed) return null;
+  const replaced = record.replaced?.length ?? 0;
+  const onTake = filed - replaced;
+  const split = replaced ? ` (${onTake} on a take, ${replaced} replaced by a newer clip)` : '';
+  return `Filed ${filed} ${filed === 1 ? 'clip' : 'clips'} from server runs in the Gallery${split}; their checks will run when the model is free.`;
+}
+
+/**
+ * The way back (scripts/clip-backfill-undo.mts): of an owner's Gallery rows, the entries the
+ * back-fill filed — an entry id in the record whose row is that filing (its job id in the record,
+ * or marked filed from a run). Any other row with the same id is never touched.
+ */
+export function clipBackfillUndoPlan(
+  record: ClipBackfillRecord,
+  rows: readonly { id: string; promptId?: string | null; filedFromRun?: unknown }[]
+): { remove: string[]; missing: string[] } {
+  const jobs = new Set(record.ids);
+  const byId = new Map(rows.map(row => [row.id, row] as const));
+  const remove: string[] = [];
+  const missing: string[] = [];
+  for (const id of record.entryIds) {
+    const row = byId.get(id);
+    if (!row) missing.push(id);
+    else if ((row.promptId && jobs.has(row.promptId)) || row.filedFromRun) remove.push(id);
+  }
+  return { remove, missing };
+}

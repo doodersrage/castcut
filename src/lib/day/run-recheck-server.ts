@@ -29,6 +29,7 @@ import { serverPictureIo } from '@/lib/media/picture-io-server';
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { askSameRoom } from '@/lib/still/room-server';
 import { clipDrift } from '@/lib/clip/drift-server';
+import { hearClip } from '@/lib/clip/hear-server';
 import { isLlmBusy } from '@/lib/llm/backpressure';
 import {
   parseLlmRequestOptions,
@@ -101,7 +102,43 @@ export type RecheckChecks = {
     unchecked?: { realism?: LlmFallbackReason };
   }>;
   drift: (input: { clipUrl: string }) => Promise<Verdict<{ drifted: boolean; reasons: string[] }>>;
+  /**
+   * A clip heard (Whisper on ComfyUI, clip/hear-server.ts): does it say its line, or nothing when
+   * it has none. Null when it couldn't be heard (no Whisper node, the clip unreadable).
+   */
+  hear?: (input: { clipUrl: string; line: string }) => Promise<RecheckHearing | null>;
 };
+
+/** What a clip's hearing found ({@link RecheckChecks.hear}; hear-server.ts ClipHearing). */
+export type RecheckHearing = {
+  wrong: boolean;
+  transcript?: string;
+  lineEndSec?: number;
+  talksAtSec?: number;
+};
+
+/**
+ * A clip's hearing as its checks (what a run leaves on a clip, animate-kept.ts — here with no
+ * retries: it is heard once, as it is). A line said and then said again: where Cut ends it. A
+ * line not said as written: what it may say. No line and it talks: Cut plays it quiet (or ends
+ * it before). Nothing wrong: the fields say it was heard and is fine.
+ */
+export function hearingChecks(line: string, hearing: RecheckHearing): Partial<GalleryPlayChecks> {
+  const said = hearing.transcript?.replace(/\s+/g, ' ').trim() ?? '';
+  if (line.trim()) {
+    if (hearing.wrong && typeof hearing.lineEndSec === 'number') {
+      return { clipLineEnd: hearing.lineEndSec, clipSpeechMiss: '' };
+    }
+    return hearing.wrong
+      ? { clipSpeechMiss: `may say “${said.slice(0, 80) || '(nothing)'}”` }
+      : { clipSpeechMiss: '' };
+  }
+  if (!hearing.wrong) return { clipTalks: false };
+  return {
+    clipTalks: true,
+    ...(typeof hearing.talksAtSec === 'number' ? { clipTalksAt: hearing.talksAtSec } : {}),
+  };
+}
 
 export type RunRecheckDeps = {
   /** The run's saved state (as stored: scene-run-patches.ts). */
@@ -140,6 +177,7 @@ const FIELDS_OF: Record<TakeCheckKind, (keyof GalleryPlayChecks)[]> = {
   drift: ['clipDrift'],
   keyframe: ['keyframeMiss'],
   shoes: [],
+  hearing: ['clipSpeechMiss', 'clipTalks', 'clipLineEnd'],
 };
 
 type TakeRecheck = {
@@ -262,6 +300,26 @@ export async function recheckTake(input: {
       else {
         out.fields.clipDrift = drift.drifted ? drift.reasons.join(', ') : '';
         out.answered.add('drift');
+      }
+    }
+  }
+
+  if (kinds.has('hearing')) {
+    const clipUrl = entry.clipUrl?.trim();
+    if (!clipUrl) fail('hearing', 'other', 'the clip is gone');
+    else if (!checks.hear) fail('hearing', 'other', 'it can’t be heard here');
+    else {
+      const line = entry.line?.trim() ?? '';
+      const heard = await checks.hear({ clipUrl, line }).catch(() => null);
+      if (!heard) {
+        fail(
+          'hearing',
+          'other',
+          'it could not be heard (no Whisper on ComfyUI, or the clip unreadable)'
+        );
+      } else {
+        Object.assign(out.fields, hearingChecks(line, heard));
+        out.answered.add('hearing');
       }
     }
   }
@@ -497,6 +555,80 @@ export function beginRunRecheck(
   return true;
 }
 
+/** A clip filed later from the run (clip-backfill.ts), to be checked again on the server. */
+export type BackfillClipRecheck = {
+  jobId: string;
+  sceneId: string;
+  /** Its still (what the queue entry names). */
+  imageUrl: string;
+  clipUrl: string;
+  /** The line it should say ('' none). */
+  line: string;
+  /** Its checks as filed (the run's kept ones, the rest marked not checked). */
+  checks: GalleryPlayChecks;
+  /** The kinds to run again (drift, hearing). */
+  kinds: TakeCheckKind[];
+};
+
+/**
+ * Clips filed later from a run (the back-fill, 2026-12-08), put in the run's re-check queue: their
+ * checks as filed kept on the run (so the pass finds them not checked), an entry each (with its
+ * clip and line), and — the run over — the run told its re-check waits (its earlier counts kept,
+ * the total grown). A run not over keeps them collected: its end queues them with its own. A clip
+ * already queued is left as it is. The number queued.
+ */
+export function queueBackfillClipRecheck(
+  deps: Pick<RunRecheckDeps, 'readState' | 'writeState' | 'appendPatch' | 'now'>,
+  clips: readonly BackfillClipRecheck[]
+): number {
+  const now = deps.now ?? (() => Date.now());
+  const raw = deps.readState() as SavedState | null;
+  const run = raw?.sceneTool?.run as SceneRun | undefined;
+  if (!raw || !run || !raw.sceneTool) return 0;
+  const queue = normalizeRunRecheckQueue(raw.recheck);
+  const checks = (raw.checks ??= {}) as Record<string, GalleryPlayChecks>;
+  let added = 0;
+  for (const clip of clips) {
+    const kinds = clip.kinds.filter(kind => RECHECKABLE_KINDS.includes(kind));
+    if (!kinds.length || queue[clip.jobId] || !clip.clipUrl.trim()) continue;
+    const { at: _at, ...filed } = clip.checks;
+    checks[clip.jobId] = withPlayChecks(checks[clip.jobId], filed, now());
+    queue[clip.jobId] = {
+      sceneId: clip.sceneId,
+      imageUrl: clip.imageUrl,
+      clipUrl: clip.clipUrl,
+      ...(clip.line.trim() ? { line: clip.line.trim() } : {}),
+      kinds,
+    };
+    added += kinds.length;
+  }
+  if (!added) return 0;
+  raw.recheck = queue;
+  if (runOver(run)) {
+    const before = run.recheck;
+    const next: SceneRun = {
+      ...run,
+      recheck: recheckRecord(
+        'waiting',
+        {
+          total: (before?.total ?? 0) + added,
+          cleared: before?.cleared ?? 0,
+          flagged: before?.flagged ?? 0,
+          left: before?.left ?? 0,
+        },
+        now()
+      ),
+      updatedAt: now(),
+    };
+    raw.sceneTool = { ...raw.sceneTool, run: next };
+    deps.writeState(raw);
+    deps.appendPatch({ run: next });
+  } else {
+    deps.writeState(raw);
+  }
+  return added;
+}
+
 /** Whether a saved run state still has a re-check to run (a restart picks it up). */
 export function recheckDue(saved: unknown): boolean {
   const raw = saved as SavedState | null;
@@ -603,6 +735,16 @@ export function serverRecheckDeps(input: {
         }),
       drift: ({ clipUrl }) =>
         clipDrift({ url: clipUrl, llm, requestOrigin: appOrigin, userId }).catch(notRun),
+      hear: async ({ clipUrl, line }) => {
+        const hearing = await hearClip({
+          url: clipUrl,
+          line,
+          comfyUrl,
+          requestOrigin: appOrigin,
+          userId,
+        }).catch(() => null);
+        return hearing?.heard ? hearing : null;
+      },
     },
   };
 }

@@ -10,7 +10,12 @@ import {
   llmFailureReason,
   type LlmFallbackReason,
 } from '../llm/fallback-tally';
-import type { GalleryPlayChecks, TakeCheckKind, TakeUncheckedCheck } from './comfyui-gallery-entry';
+import type {
+  GalleryFiledFromRun,
+  GalleryPlayChecks,
+  TakeCheckKind,
+  TakeUncheckedCheck,
+} from './comfyui-gallery-entry';
 
 export type { TakeCheckKind, TakeUncheckedCheck } from './comfyui-gallery-entry';
 
@@ -23,6 +28,7 @@ export const TAKE_CHECK_KINDS: readonly TakeCheckKind[] = [
   'review',
   'keyframe',
   'shoes',
+  'hearing',
 ];
 
 /** Each kind as said on a take: "the room not checked (…)", "unchecked: room, marks". */
@@ -35,6 +41,7 @@ export const TAKE_CHECK_LABEL: Record<TakeCheckKind, { phrase: string; short: st
   review: { phrase: 'Auto-review', short: 'review' },
   keyframe: { phrase: 'the keyframes', short: 'keyframes' },
   shoes: { phrase: 'the shoes', short: 'shoes' },
+  hearing: { phrase: 'what its clip says', short: 'hearing' },
 };
 
 const REASONS = Object.keys(LLM_FALLBACK_REASON_TEXT) as LlmFallbackReason[];
@@ -139,6 +146,8 @@ export function takeCheckKindsRan(checks: Partial<GalleryPlayChecks>): TakeCheck
     has('outfitMiss') || has('placeMiss') ? 'review' : null,
     has('keyframeMiss') ? 'keyframe' : null,
     has('clipDrift') ? 'drift' : null,
+    // A clip's hearing leaves where Cut ends it, what it said wrong, or whether it talks.
+    has('clipTalks') || has('clipLineEnd') || has('clipSpeechMiss') ? 'hearing' : null,
     // 'shoes': its check records nothing yet (a later change gives it its field).
     // Said outright (a re-check after the run, run-recheck-server.ts).
     ...(Array.isArray(checks.ran) ? checks.ran : []),
@@ -265,4 +274,22 @@ export function uncheckedCheckPhrase(
 /** What a take wasn't checked for, in words (empty: nothing left unchecked). */
 export function takeUncheckedPhrases(checks: Partial<GalleryPlayChecks> | undefined): string[] {
   return (normalizeTakeUnchecked(checks?.unchecked) ?? []).map(uncheckedCheckPhrase);
+}
+
+/**
+ * A clip's {@link GalleryFiledFromRun} as stored, or undefined when it can't be read (no run id).
+ * Older versions keep the field as it is and read nothing from it.
+ */
+export function normalizeGalleryFiledFromRun(value: unknown): GalleryFiledFromRun | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const raw = value as Record<string, unknown>;
+  const runId = typeof raw.runId === 'string' ? raw.runId.trim() : '';
+  if (!runId) return undefined;
+  const at = typeof raw.at === 'number' && Number.isFinite(raw.at) ? raw.at : 0;
+  return { runId, at, ...(raw.replaced === true ? { replaced: true as const } : {}) };
+}
+
+/** A clip filed later whose take holds another clip now (made again): no take's clip. */
+export function galleryClipReplaced(entry: { filedFromRun?: unknown }): boolean {
+  return normalizeGalleryFiledFromRun(entry.filedFromRun)?.replaced === true;
 }

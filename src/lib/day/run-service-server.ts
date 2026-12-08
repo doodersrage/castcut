@@ -174,6 +174,15 @@ export function resumeServerRuns(appOrigin: string): number {
 }
 
 /**
+ * A run over whose re-check queue was added to (the server-clip back-fill: clip-backfill-server.ts):
+ * its re-check scheduled, as at a run's end. Nothing while it renders (its end does it).
+ */
+export function recheckRunNow(scope: string, runId: string, appOrigin: string): void {
+  if (active.has(keyOf(scope, runId))) return;
+  recheckAfterRun(scope, runId, appOrigin);
+}
+
+/**
  * A run over (done or cancelled): what is still unchecked on its takes queued, and run again in the
  * background while no run renders and the LLM is free (run-recheck-server.ts). Also at start, for
  * a re-check a restart cut short.
