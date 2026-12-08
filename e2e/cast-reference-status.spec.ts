@@ -86,7 +86,7 @@ test('a keeper can be picked for Day and Story', async ({ page }) => {
       id,
       promptId: `prompt-${id}`,
       prompt: 'try-on',
-      comfyUrl: 'http://127.0.0.1:8188',
+      comfyUrl: 'http://127.0.0.1:27942' /* the stand-in ComfyUI (FAKE_COMFY_URL) */,
       status: 'completed',
       characterId: 'e2e-ref-status',
       queuedAt: at,

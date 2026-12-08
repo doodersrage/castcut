@@ -28,11 +28,30 @@ description: Run Castcut's Playwright e2e specs safely — on their own server a
   dev-server noise: on 2026-11-13 "This Day as a script" failed 4 of 4 under `next dev` (cold
   route compiles, lost clicks) and passed 3 of 3 on a build. The build takes a few minutes, and
   `rm -rf .next` first if a dev server used the folder.
-- The copy's `.env.local` may name the real ComfyUI and LLM. CI has neither. Give the run dead
-  ports so specs neither reach them nor depend on them:
-  `COMFYUI_API_URL=http://127.0.0.1:9 LLM_API_BASE_URL=http://127.0.0.1:9/v1` (process env wins
-  over `.env.local`). On 2026-11-13 a run without them sent cut-out jobs to the ComfyUI an
-  overnight render was using, and "adult writing" hung on the real LLM.
+- **A local run could reach a real ComfyUI until 2026-12-08.** An earlier version of this note said
+  that dead ports kept specs away from the real ComfyUI. That was wrong. Specs put
+  `comfyUrl=http://127.0.0.1:8188` in picture links and seeded gallery entries with it, and
+  `/api/comfyui/view` (like every route) used the address a request named. So a run on a machine
+  whose ComfyUI listens on 8188 read files from it, whatever `COMFYUI_API_URL` the test server had.
+  The copy's `.env.local` could also name the real ComfyUI: `playwright.config.ts` reads it, and it
+  wins over the config's stand-in default. Since then:
+  - the server uses only ComfyUI and Diffusers addresses it is configured with
+    (`src/lib/server/engine-addresses.ts`: env, `COMFYUI_POOL`, or saved through Settings by an
+    admin) and refuses any other address with a 400;
+  - specs use the stand-in's address (`FAKE_COMFY_URL`, `http://127.0.0.1:27942`). A stand-in on a
+    port of its own is saved on the test server first (`allowOnTestServer`);
+  - **the guard:** `playwright.config.ts` runs `scripts/e2e-comfyui-guard.mjs` before it starts
+    the test server, and `e2e/global-setup.ts` runs it again for a reused server. The run refuses
+    to start when the test server's ComfyUI address (`COMFYUI_API_URL` after `.env.local`, and the
+    `COMFYUI_POOL` members) is not a stand-in's (loopback on 27941–27944) and accepts a TCP
+    connection within 1 s. The check only connects. It sends nothing. CI is not checked.
+
+  Leave `COMFYUI_API_URL` and `COMFYUI_POOL` unset for a run, so the config uses the stand-in.
+  Still give the LLM a dead port (`LLM_API_BASE_URL=http://127.0.0.1:1/v1`): process env wins over
+  `.env.local`, and the guard does not cover the LLM. On 2026-11-13 a run without dead ports sent
+  cut-out jobs to the ComfyUI an overnight render was using, and "adult writing" hung on the real
+  LLM.
+
 - Heap: about 10 GB. With 6 GB, `next dev` restarts itself under the run.
 - Keep runs small (a spec, or `-g` a few tests). Stop the test server when done. RAM is shared
   with ComfyUI, LM Studio and any long render server: running out has killed those.

@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import { largestFaceBox, mapRotatedFaceBox, parseFaceBoxLists } from './locate';
 import { buildFaceLocateGraph, locateFacesInComfy } from './locate-server';
 import { computeFaceBoxCropRect, computePortraitFaceCropRect } from './portrait-face-crop';
+import { saveEngineAddress } from '../server/engine-addresses';
 
 describe('face-locate', () => {
   it('reads FaceBoundingBox lists shown one string per face or as one JSON list', () => {
@@ -75,6 +76,7 @@ describe('locateFacesInComfy', () => {
     const original = globalThis.fetch;
     globalThis.fetch = failingComfy;
     try {
+      saveEngineAddress('comfyui', 'http://face-locate-test.invalid:1');
       const input = { imageName: 'frame.png', comfyUrl: 'http://face-locate-test.invalid:1' };
       assert.deepEqual(await locateFacesInComfy(input), []);
       await assert.rejects(locateFacesInComfy({ ...input, throwOnFailure: true }), /face-locate failed/);

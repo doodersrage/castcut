@@ -17,7 +17,7 @@ test('how good the checks are: findings per check, and renders no check caught',
   await page.addInitScript(() => {
     const now = Date.now();
     const base = {
-      comfyUrl: 'http://127.0.0.1:8188',
+      comfyUrl: 'http://127.0.0.1:27942' /* the stand-in ComfyUI (FAKE_COMFY_URL) */,
       tool: 'image-prompt',
       prompt: 'Edit instruction for a Day still: e2e',
       status: 'completed',
