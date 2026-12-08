@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/Button';
 import { FieldLabel, TextInput } from '@/components/ui/Field';
 import type { LoraTrainPanelViewModel } from '@/components/settings/lora-train/useLoraTrainPanel';
 import { LORA_TRAIN_TEMPLATES } from '@/lib/lora/train-templates';
+import { useEngineAddressSave } from '@/hooks/useEngineAddressSave';
 
 type Props = Pick<
   LoraTrainPanelViewModel,
@@ -41,6 +42,7 @@ export function LoraTrainPanelForm({
   startJob,
 }: Props) {
   const formId = useId();
+  const trainerAddressSave = useEngineAddressSave('trainer');
 
   return (
     <>
@@ -162,16 +164,28 @@ export function LoraTrainPanelForm({
             className="font-mono text-sm"
           />
         </label>
-        <label className="block space-y-1.5 sm:col-span-2">
+        <div className="block space-y-1.5 sm:col-span-2">
           <FieldLabel htmlFor={`${formId}-url`}>Trainer URL (escape hatch)</FieldLabel>
           <TextInput
             id={`${formId}-url`}
             value={prefs.trainerUrl ?? ''}
             onChange={event => persistPrefs({ ...prefs, trainerUrl: event.target.value })}
+            onBlur={event => void trainerAddressSave.save(event.target.value)}
+            onKeyDown={event => {
+              if (event.key === 'Enter') void trainerAddressSave.save(event.currentTarget.value);
+            }}
             placeholder="http://127.0.0.1:7860/train"
             disabled={envFlags.envUrl || !canEditTrainer}
+            aria-describedby={`${formId}-url-note`}
           />
-        </label>
+          <p
+            id={`${formId}-url-note`}
+            className={`type-caption ${trainerAddressSave.status && !trainerAddressSave.status.ok ? 'text-[var(--tint-warning-text)]' : 'text-[var(--text-muted)]'}`}
+          >
+            {trainerAddressSave.status?.text ??
+              'Saved on the server when you leave the field: the server posts only to trainer addresses it is configured with.'}
+          </p>
+        </div>
         <label className="block space-y-1.5 sm:col-span-2">
           <FieldLabel htmlFor={`${formId}-cmd`}>Trainer command (escape hatch)</FieldLabel>
           <TextInput

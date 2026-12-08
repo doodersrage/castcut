@@ -297,7 +297,7 @@ export class AddressNotConfiguredError extends Error {
   readonly responseExtra = { code: 'address_not_configured' };
 
   constructor(
-    readonly service: 'ComfyUI' | 'Diffusers',
+    readonly service: 'ComfyUI' | 'Diffusers' | 'LoRA trainer',
     readonly address: string,
     howToConfigure: string
   ) {

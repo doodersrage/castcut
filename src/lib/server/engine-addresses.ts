@@ -11,9 +11,11 @@
  *   `COMFYUI_POOL` member;
  * - Diffusers: `DIFFUSERS_API_URL` (or `NEXT_PUBLIC_DIFFUSERS_API_URL`, or the built-in
  *   `http://127.0.0.1:8190`);
+ * - LoRA trainer webhook: `TRAINER_URL` (no built-in default);
  * - an address saved through Settings by an authorized user: the admin with sign-in on, the local
  *   user with it off (`/api/engine-addresses`, same-origin only). Kept in the server store
- *   (`global` kv `engine-addresses`) when `PROMPT_DATA_DIR` is set, else until restart.
+ *   (`global` kv `engine-addresses`) when `PROMPT_DATA_DIR` is set, else until restart. A store
+ *   written before a kind existed reads as an empty list for it.
  */
 import {
   AddressNotConfiguredError,
@@ -25,9 +27,19 @@ import { isServerStorageEnabled } from '../storage/server-storage';
 import { readKv, writeKv } from '../sqlite/kv';
 import { DEFAULT_DIFFUSERS_API_URL } from '../engine/diffusers-default';
 
-export type EngineAddressKind = 'comfyui' | 'diffusers';
+export type EngineAddressKind = 'comfyui' | 'diffusers' | 'trainer';
 
-export const ENGINE_ADDRESS_KINDS: readonly EngineAddressKind[] = ['comfyui', 'diffusers'];
+export const ENGINE_ADDRESS_KINDS: readonly EngineAddressKind[] = [
+  'comfyui',
+  'diffusers',
+  'trainer',
+];
+
+const SERVICE_NAMES = {
+  comfyui: 'ComfyUI',
+  diffusers: 'Diffusers',
+  trainer: 'LoRA trainer',
+} as const satisfies Record<EngineAddressKind, string>;
 
 const STORE_KEY = 'engine-addresses';
 const MAX_SAVED_PER_KIND = 32;
@@ -37,6 +49,8 @@ const HINTS: Record<EngineAddressKind, string> = {
     'Set it as COMFYUI_API_URL or in COMFYUI_POOL, or save it in Settings → ComfyUI (an admin, with sign-in on).',
   diffusers:
     'Set it as DIFFUSERS_API_URL, or save it in Settings → Inference engine (an admin, with sign-in on).',
+  trainer:
+    'Set it as TRAINER_URL, or save it in Settings → LoRA training (an admin, with sign-in on).',
 };
 
 /** The ComfyUI the server uses when a request names none (env, else the built-in default). */
@@ -57,7 +71,16 @@ export function envDiffusersBaseUrl(): string {
   );
 }
 
+/** The LoRA trainer webhook set in env, or null (there is no built-in trainer). */
+export function envTrainerUrl(): string | null {
+  return process.env.TRAINER_URL?.trim() || null;
+}
+
 function envAddresses(kind: EngineAddressKind): string[] {
+  if (kind === 'trainer') {
+    const trainer = envTrainerUrl();
+    return trainer ? [trainer] : [];
+  }
   if (kind === 'diffusers') {
     return [envDiffusersBaseUrl()];
   }
@@ -70,7 +93,7 @@ function envAddresses(kind: EngineAddressKind): string[] {
 
 type SavedAddresses = Record<EngineAddressKind, string[]>;
 
-const emptySaved = (): SavedAddresses => ({ comfyui: [], diffusers: [] });
+const emptySaved = (): SavedAddresses => ({ comfyui: [], diffusers: [], trainer: [] });
 let memorySaved: SavedAddresses = emptySaved();
 let storedCache: SavedAddresses | null = null;
 
@@ -162,11 +185,7 @@ export function isConfiguredEngineAddress(
 /** Throws AddressNotConfiguredError (400) unless `raw` is a configured address of that engine. */
 export function assertConfiguredEngineAddress(kind: EngineAddressKind, raw: string): void {
   if (!isConfiguredEngineAddress(kind, raw)) {
-    throw new AddressNotConfiguredError(
-      kind === 'comfyui' ? 'ComfyUI' : 'Diffusers',
-      raw,
-      HINTS[kind]
-    );
+    throw new AddressNotConfiguredError(SERVICE_NAMES[kind], raw, HINTS[kind]);
   }
 }
 

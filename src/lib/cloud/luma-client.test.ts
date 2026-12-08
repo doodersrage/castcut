@@ -4,9 +4,17 @@
  * back into the app.
  */
 import assert from 'node:assert/strict';
-import { afterEach, beforeEach, describe, it, mock } from 'node:test';
+import { after, afterEach, before, beforeEach, describe, it, mock } from 'node:test';
 
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
+
+// Result hosts are looked up before a download; answer with a public address, without DNS.
+let setHostLookupForTests: typeof import('../server/url-safety-server').setHostLookupForTests;
+before(async () => {
+  ({ setHostLookupForTests } = await import('../server/url-safety-server'));
+  setHostLookupForTests(async () => ['93.184.215.14']);
+});
+after(() => setHostLookupForTests(null));
 
 type Call = { url: string; method: string; body: string | null; headers: Record<string, string> };
 let calls: Call[] = [];
@@ -203,5 +211,28 @@ describe('Luma on the Agents API', () => {
     const failed = await fetchLumaJobStatus('ray-3.2::gen_0004dddd', 'luma-api-test');
     assert.equal(failed?.status, 'error');
     assert.match(failed?.statusMessage ?? '', /moderation/);
+  });
+
+  it('a result on a host that is not Luma’s is refused, never downloaded', async () => {
+    const { fetchLumaJobStatus } = await import('./luma-client');
+    answer = call =>
+      call.url.endsWith('/v1/generations/gen_0005eeee')
+        ? json({ id: 'gen_0005eeee', state: 'completed', output: [{ type: 'video', url: 'https://files.example.com/out.mp4' }] })
+        : new Response(Buffer.from('mp4-bytes'), { status: 200, headers: { 'content-type': 'video/mp4' } });
+    const result = await fetchLumaJobStatus('ray-3.2::gen_0005eeee', 'luma-api-test');
+    assert.equal(result?.status, 'error');
+    assert.match(result?.statusMessage ?? '', /not on a Luma host/);
+    assert.ok(!calls.some(call => call.url.includes('files.example.com')));
+  });
+
+  it('a Luma-host result that redirects to a private address is refused there', async () => {
+    const { fetchLumaJobStatus } = await import('./luma-client');
+    answer = call =>
+      call.url.endsWith('/v1/generations/gen_0006ffff')
+        ? json({ id: 'gen_0006ffff', state: 'completed', output: [{ type: 'video', url: 'https://storage.cdn-luma.com/dream_machine/out.mp4' }] })
+        : new Response(null, { status: 302, headers: { location: 'http://127.0.0.1:8188/view' } });
+    const result = await fetchLumaJobStatus('ray-3.2::gen_0006ffff', 'luma-api-test');
+    assert.equal(result?.status, 'error');
+    assert.ok(!calls.some(call => call.url.includes('127.0.0.1:8188')));
   });
 });

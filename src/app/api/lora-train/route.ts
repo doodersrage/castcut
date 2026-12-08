@@ -27,6 +27,7 @@ import {
 } from '@/lib/lora/train-templates';
 import type { LoraLibraryEntry } from '@/lib/lora/stack';
 import { assertSafeHttpUrl } from '@/lib/server/url-safety';
+import { assertConfiguredEngineAddress, envTrainerUrl } from '@/lib/server/engine-addresses';
 
 export const runtime = 'nodejs';
 
@@ -52,7 +53,10 @@ type StartBody = {
   outputPath?: string;
   datasetPath?: string;
   baseModel?: string;
-  /** From Settings UI; env TRAINER_URL wins when set. */
+  /**
+   * From Settings UI; env TRAINER_URL wins when set. Used only when it is a trainer address the
+   * server is configured with (saved through /api/engine-addresses), else the start is refused.
+   */
   trainerUrl?: string;
   /** From Settings UI; env TRAINER_COMMAND wins when set. */
   trainerCommand?: string;
@@ -117,11 +121,17 @@ function resolveTrainerTargets(body: StartBody): {
   templateId: LoraTrainTemplateId | undefined;
   kohyaScript: string;
 } {
-  const envUrl = process.env.TRAINER_URL?.trim() ?? '';
+  const envUrl = envTrainerUrl() ?? '';
+  const pageUrl = body.trainerUrl?.trim() ?? '';
+  // The page names a trainer address, never decides it: one the server isn't configured with is
+  // refused here, before a job is recorded or anything is contacted.
+  if (!envUrl && pageUrl) {
+    assertConfiguredEngineAddress('trainer', pageUrl);
+  }
   const envCommand = process.env.TRAINER_COMMAND?.trim() ?? '';
   const envKohya = process.env.TRAINER_KOHYA_SCRIPT?.trim() ?? '';
   return {
-    url: envUrl || body.trainerUrl?.trim() || '',
+    url: envUrl || pageUrl,
     command: envCommand || body.trainerCommand?.trim() || '',
     templateId: normalizeLoraTrainTemplateId(body.templateId),
     kohyaScript: envKohya || body.kohyaScript?.trim() || '',
