@@ -1,5 +1,6 @@
 import { rankImagesWithVision } from '@/lib/best-of-n/rank-server';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 
@@ -8,7 +9,7 @@ type RankImagesBody = {
   keep?: number;
 };
 
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   try {
     const body = (await request.json()) as RankImagesBody;
     const candidates = Array.isArray(body.candidates)
@@ -39,3 +40,6 @@ export async function POST(request: Request) {
 export async function GET() {
   return apiMethodNotAllowed(['POST'], '/api/best-of-n/rank-images');
 }
+
+/** The LLM call stops when the page goes away (issue #142). */
+export const POST = stopsWithPage(handlePost);

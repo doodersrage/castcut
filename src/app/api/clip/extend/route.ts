@@ -11,6 +11,7 @@ import {
 import { parseLlmRequestOptions } from '@/lib/llm/request-options';
 import { llmForPictures } from '@/lib/adult/held-picture-llm-server';
 import { normalizeSpokenLineTone } from '@/lib/video/ltx25-renderer';
+import { detachedFromPage, stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 
@@ -32,7 +33,7 @@ export async function GET(request: Request) {
  * With `writeBeats: n` (M11 T2) → { beats }: n beats from the scene and direction, no clip needed
  * (the Animate sheet, before the first clip exists).
  */
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   const user = isAuthEnabled() ? resolveRequestUser(request) : null;
   if (isAuthEnabled() && !user?.enabled) return apiError('Authentication required.', 401);
   let body: Record<string, unknown>;
@@ -162,5 +163,9 @@ export async function POST(request: Request) {
       );
     }
   }
-  return apiJson({ job: startClipExtendJob(input) });
+  // The render job outlives this reply: it is not stopped when the page goes (it has its own cancel).
+  return apiJson({ job: detachedFromPage(() => startClipExtendJob(input)) });
 }
+
+/** The LLM call stops when the page goes away (issue #142). */
+export const POST = stopsWithPage(handlePost);
