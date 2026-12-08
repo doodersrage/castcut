@@ -10,7 +10,7 @@ import { seedSettingsCacheOnNextLoad } from './helpers/idb';
 import { gotoStable } from './helpers/navigation';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
-import { FAKE_COMFY_URL, isStillJob, startFakeComfyUi } from './helpers/fake-comfyui';
+import { FAKE_COMFY_URL, isStillJob, allowOnTestServer, startFakeComfyUi } from './helpers/fake-comfyui';
 import { adobeRgbProfile } from '../src/lib/media/icc-test-profiles';
 
 /**
@@ -86,6 +86,7 @@ test('a small upload: P3 and Adobe RGB arrive in sRGB, each orientation tag upri
 }) => {
   test.setTimeout(120_000);
   const comfy = await startFakeComfyUi({ port });
+  await allowOnTestServer(page, comfy.url);
   try {
     for (const [profile, format, name] of [
       ['p3', 'png', 'Display P3'],
@@ -125,6 +126,7 @@ test('a gallery import re-sent by a server run: the stored original untouched, C
 }) => {
   test.setTimeout(300_000);
   const comfy = await startFakeComfyUi({ port, renderMs: 300 });
+  await allowOnTestServer(page, comfy.url);
   try {
     const p3 = await picture('p3');
     const imported = await page.request.post('/api/gallery/media/persist', {
@@ -230,6 +232,7 @@ test('a Cast transfer: its P3 picture arrives in sRGB, and the plate says it was
 }) => {
   test.setTimeout(180_000);
   const comfy = await startFakeComfyUi({ port });
+  await allowOnTestServer(page, comfy.url);
   try {
     const p3 = await picture('p3');
     const castFile = {

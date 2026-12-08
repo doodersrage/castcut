@@ -7,6 +7,7 @@ import { putAppKv, replaceGalleryIdb, seedSettingsCacheOnNextLoad } from './help
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
 import { closeDaySheets, openDaySlotSheet } from './helpers/day';
+import { FAKE_COMFY_URL } from './helpers/fake-comfyui';
 
 test.beforeEach(async ({ page }) => {
   await isolateServerStorage(page);
@@ -46,7 +47,7 @@ test('restore shows what a backup holds beside what is here, before it overwrite
         id: 'e2e-bk-1',
         promptId: 'e2e-bk-1',
         prompt: 'a still',
-        comfyUrl: 'http://127.0.0.1:8188',
+        comfyUrl: FAKE_COMFY_URL,
         status: 'completed',
         queuedAt: 1,
         images: [{ filename: 'a.png', subfolder: '', type: 'output' }],
@@ -241,7 +242,7 @@ test('a film shows what is in it and re-cuts in another shape', async ({ page })
       tool: 'day',
       derivedKind: 'film',
       characterId: castId,
-      comfyUrl: 'http://127.0.0.1:8188',
+      comfyUrl: FAKE_COMFY_URL,
       status: 'completed',
       queuedAt: now,
       completedAt: now,

@@ -4,6 +4,7 @@ import { ensureStudioWorkspace } from './helpers/gallery';
 import { replaceGalleryIdb } from './helpers/idb';
 import { gotoStable } from './helpers/navigation';
 import { dismissBlockingOverlays } from './helpers/overlays';
+import { FAKE_COMFY_URL } from './helpers/fake-comfyui';
 
 const EXACT_REPLAY_FIXTURE = {
   id: 'e2e-exact-replay',
@@ -11,7 +12,7 @@ const EXACT_REPLAY_FIXTURE = {
   prompt: 'exact replay fixture',
   model: 'qwen-image-2512',
   tool: 'generate',
-  comfyUrl: 'http://127.0.0.1:8188',
+  comfyUrl: FAKE_COMFY_URL,
   status: 'completed',
   queuedAt: Date.now(),
   completedAt: Date.now(),
@@ -48,7 +49,7 @@ test('gallery replay exact graph queues via mocked Comfy API', async ({ page }) 
         body: JSON.stringify({
           ok: true,
           promptId: 'e2e-replayed-prompt',
-          comfyUrl: 'http://127.0.0.1:8188',
+          comfyUrl: FAKE_COMFY_URL,
         }),
       });
       return;

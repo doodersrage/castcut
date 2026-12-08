@@ -1,5 +1,6 @@
 'use client';
 
+import { saveEngineAddressOnServer } from '@/lib/engine/engine-address-client';
 import { useState } from 'react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/Button';
@@ -57,6 +58,10 @@ export default function ComfyClusterSettingsPanel({
     updateSharedSettings({ comfyPoolUrls: [...extras, trimmed] });
     setSnippetUrl(trimmed);
     setDraftUrl('');
+    // The server uses only addresses it is configured with: an extra is saved there too.
+    void saveEngineAddressOnServer('comfyui', trimmed).then(result =>
+      setProbeStatus(result.ok ? `Saved on the server: Castcut may use ${trimmed}.` : result.error)
+    );
   };
 
   const probe = async (url: string) => {
