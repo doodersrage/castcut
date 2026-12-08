@@ -8,6 +8,7 @@ import {
   revealFullSettings,
 } from './helpers/navigation';
 import { dismissBlockingOverlays } from './helpers/overlays';
+import { apiGet } from './helpers/read-retry';
 
 test.beforeEach(async ({ page }) => {
   await ensureAuthenticated(page);
@@ -332,7 +333,7 @@ test('play pages hydrate without mismatches', async ({ page }) => {
 });
 
 test('settings server storage says when this browser last synced', async ({ page }) => {
-  const health = (await (await page.request.get('/api/health')).json()) as {
+  const health = (await (await apiGet(page.request, '/api/health')).json()) as {
     storage?: { enabled?: boolean };
   };
   await gotoStable(page, '/settings?tab=advanced');

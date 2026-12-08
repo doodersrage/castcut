@@ -10,6 +10,7 @@
  */
 import fs from 'node:fs';
 import dc from 'node:diagnostics_channel';
+import { closedByOf, openerOf } from './connection-log-labels.mjs';
 
 const file = process.env.E2E_CONNECTION_LOG;
 if (file) {
@@ -17,6 +18,13 @@ if (file) {
     new URL(process.env.PROMPT_API_URL || 'http://127.0.0.1:47832').port || 80
   );
   const sockets = new WeakMap();
+  // This process's own client ports to the app: a server socket from one of them is the server
+  // fetching from itself.
+  const ownClientPorts = new Set();
+  let servesAppPort = false;
+  const isTestProcess = Boolean(
+    process.env.TEST_WORKER_INDEX || /playwright/.test(process.argv[1] || '')
+  );
 
   const write = record => {
     try {
@@ -37,6 +45,7 @@ if (file) {
       lastResponseAt: 0,
       peerEndedAt: 0,
       port: 0,
+      lastRequest: null,
     };
     sockets.set(socket, state);
     socket.once('end', () => {
@@ -53,12 +62,22 @@ if (file) {
         requests: state.requests,
         openMs: now - state.openedAt,
         idleMs: state.lastResponseAt ? now - state.lastResponseAt : null,
-        // Who sent the first FIN: the other side ('peer'), or this side ('self', a keep-alive
-        // timeout or a destroy).
-        closedBy: state.peerEndedAt ? 'peer' : 'self',
+        // Who closed it: the other side with a FIN ('peer') or a reset ('peer-reset': no FIN,
+        // then EPIPE / ECONNRESET), or this side ('self', a keep-alive timeout or a destroy).
+        closedBy: closedByOf(state),
+        // Who opened it, where this process can tell (connection-log-labels.mjs).
+        opener: openerOf({
+          side,
+          ownClientPorts,
+          clientPort: state.port,
+          isTestProcess,
+          servesAppPort,
+        }),
         peerEndedMsBeforeClose: state.peerEndedAt ? now - state.peerEndedAt : null,
         hadError,
         error: state.error || null,
+        // The last request on it (server side), e.g. "GET /api/health".
+        lastRequest: state.lastRequest,
       });
     });
     socket.on('error', error => {
@@ -69,14 +88,24 @@ if (file) {
 
   dc.subscribe('net.server.socket', ({ socket }) => {
     if (socket.localPort !== appPort) return;
+    servesAppPort = true;
     track(socket, 'server').port = socket.remotePort;
   });
 
   dc.subscribe('net.client.socket', ({ socket }) => {
     const state = track(socket, 'client');
     socket.once('connect', () => {
-      if (socket.remotePort === appPort) state.port = socket.localPort;
+      if (socket.remotePort === appPort) {
+        state.port = socket.localPort;
+        ownClientPorts.add(socket.localPort);
+      }
     });
+  });
+
+  dc.subscribe('http.server.request.start', ({ request, socket }) => {
+    const state = socket && sockets.get(socket);
+    if (state && request)
+      state.lastRequest = `${request.method} ${(request.url || '').split('?')[0]}`;
   });
 
   dc.subscribe('http.server.response.finish', ({ response }) => {
@@ -95,6 +124,40 @@ if (file) {
     }
   });
 
+  // The server's own fetches (undici) to the app's port: each failed one, with how long it ran.
+  const undiciStarted = new WeakMap();
+  const undiciToApp = request => {
+    try {
+      return Number(new URL(request.origin).port || 80) === appPort;
+    } catch {
+      return false;
+    }
+  };
+  dc.subscribe('undici:request:create', ({ request }) => {
+    if (request && undiciToApp(request)) undiciStarted.set(request, Date.now());
+  });
+  dc.subscribe('undici:request:error', ({ request, error }) => {
+    if (!request || !undiciToApp(request)) return;
+    const startedAt = undiciStarted.get(request);
+    write({
+      event: 'request-error',
+      side: 'client',
+      via: 'undici',
+      opener: openerOf({
+        side: 'client',
+        ownClientPorts,
+        clientPort: 0,
+        isTestProcess,
+        servesAppPort,
+      }),
+      method: request.method,
+      path: request.path,
+      code: error && error.code ? error.code : String(error),
+      message: error && error.message ? String(error.message).slice(0, 200) : null,
+      ranMs: startedAt ? Date.now() - startedAt : null,
+    });
+  });
+
   dc.subscribe('http.client.request.error', ({ request, error }) => {
     const socket = request && request.socket;
     const state = socket && sockets.get(socket);
@@ -107,6 +170,13 @@ if (file) {
       method: request.method,
       path: request.path,
       code: error && error.code ? error.code : String(error),
+      opener: openerOf({
+        side: 'client',
+        ownClientPorts,
+        clientPort: state.port,
+        isTestProcess,
+        servesAppPort,
+      }),
       reusedSocket: Boolean(request.reusedSocket),
       requestsBefore: state.requests,
       idleMs: state.lastResponseAt ? now - state.lastResponseAt : null,
