@@ -263,7 +263,11 @@ async function ensureModelFiles(
 /** A fetch started from Heal & ready (or by a load), shared by whoever asks meanwhile. */
 let fetchPromise: Promise<NudityModelFetchResult> | null = null;
 let fetchError = '';
-/** What re-fetches replaced (said in Heal & ready's What it did). */
+/**
+ * What re-fetches replaced (said in Heal & ready's What it did). In memory: since this server
+ * started only (the row says so; Heal & ready keeps no log of its own). The server log has each
+ * line too.
+ */
 const replaced: string[] = [];
 
 export type NudityModelFetchResult = {
@@ -276,7 +280,7 @@ export type NudityModelFetchResult = {
 /**
  * Fetch the pinned files that are missing from the data folder. A file that is there and doesn't
  * match its pin is replaced only when `replaceMismatched` (the owner pressed Re-fetch): the old
- * file is kept beside it as `<file>.not-pinned`, and the replacement is said in What it did.
+ * file is kept beside it as `<file>.not-pinned-<time>-<id>`, and the replacement is said in What it did.
  * Never touches a bundled copy.
  */
 export async function fetchNudityModel(options?: {
@@ -297,7 +301,9 @@ export async function fetchNudityModel(options?: {
         }
         const bytes = await downloadPinned(pin);
         if (check.state === 'mismatch') {
-          const aside = `${check.path}.not-pinned`;
+          // A new name each time: never over an earlier one (or any file the app didn't make).
+          const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+          const aside = `${check.path}.not-pinned-${stamp}-${randomUUID().slice(0, 8)}`;
           await fs.rename(
             /* turbopackIgnore: true */ check.path,
             /* turbopackIgnore: true */ aside
@@ -446,7 +452,15 @@ export async function nudityInputTensor(image: RgbImage): Promise<Float32Array> 
   return out;
 }
 
-/** transformers.js on onnxruntime-node: the pipeline the rates were measured with. */
+/**
+ * transformers.js on onnxruntime-node: the pipeline the rates were measured with.
+ *
+ * Known window: transformers.js reads the files from disk again itself, after
+ * ensureModelFiles hashed them, so a file swapped in between would be loaded unchecked
+ * (onnxruntime-web below loads the very bytes that were hashed). For the bundling PR: a read-only
+ * bundled copy narrows this; closing it needs the checked bytes handed to the runtime (e.g. a
+ * custom cache or onnxruntime-node's InferenceSession.create(buffer)).
+ */
 async function nativeScorer(root: string): Promise<NudityScorer> {
   const { pipeline, RawImage } = await import('@huggingface/transformers');
   const classify = await pipeline('image-classification', NUDITY_MODEL_ID, {

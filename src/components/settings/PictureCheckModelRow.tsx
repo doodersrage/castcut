@@ -103,7 +103,9 @@ export function PictureCheckModelRow({ refreshKey }: { refreshKey?: string | num
         </span>
       ) : null}
       {status?.replaced?.length && !whatItDid.length ? (
-        <span className="ml-5">What it did: {status.replaced.join(' ')}</span>
+        <span className="ml-5">
+          What it did (since the server last started): {status.replaced.join(' ')}
+        </span>
       ) : null}
     </li>
   );

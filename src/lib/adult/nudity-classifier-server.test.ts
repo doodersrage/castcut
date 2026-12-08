@@ -396,16 +396,29 @@ describe('the model integrity check', () => {
     const done = await (await server()).fetchNudityModel({ replaceMismatched: true });
     assert.equal(done.ok, true);
     assert.equal(done.whatItDid.length, 1);
-    assert.match(done.whatItDid[0]!, /Replaced onnx\/model_quantized\.onnx.*model_quantized\.onnx\.not-pinned/);
-    assert.equal(
-      fsSync.readFileSync(fileIn(root, 'onnx/model_quantized.onnx.not-pinned'), 'utf8'),
-      'swapped weights'
-    );
+    assert.match(done.whatItDid[0]!, /Replaced onnx\/model_quantized\.onnx.*model_quantized\.onnx\.not-pinned-/);
+    const aside = fsSync
+      .readdirSync(path.dirname(fileIn(root, 'onnx/model_quantized.onnx')))
+      .filter(name => name.startsWith('model_quantized.onnx.not-pinned-'));
+    assert.equal(aside.length, 1);
+    assert.equal(fsSync.readFileSync(fileIn(root, `onnx/${aside[0]}`), 'utf8'), 'swapped weights');
     const status = await (await server()).nudityModelStatus();
     assert.equal(status.state, 'downloaded');
     assert.deepEqual(status.replaced, done.whatItDid);
     assert.equal((await (await server()).classifyPictureBytes(await solid(1, 1, 1))).flag, 'clean');
     assert.equal(loads.length, 1);
+  });
+
+  it('re-fetch never overwrites an earlier kept-aside file', async () => {
+    const root = folder({
+      ...GOOD,
+      'config.json': 'swapped config',
+      'config.json.not-pinned': 'someone else’s file',
+    });
+    process.env.CASTCUT_NUDITY_MODEL_DIR = root;
+    (await server()).setNudityClassifierForTests(deps({ fetch: servedFrom(GOOD) }).deps);
+    assert.equal((await (await server()).fetchNudityModel({ replaceMismatched: true })).ok, true);
+    assert.equal(fsSync.readFileSync(fileIn(root, 'config.json.not-pinned'), 'utf8'), 'someone else’s file');
   });
 
   it('switched off: the state is off', async () => {
