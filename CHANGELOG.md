@@ -9,6 +9,10 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.23.0] - 2026-12-08
+
+- The adult check uses only the server's LLM; held pictures never go to a provider picked in the page
+
 ## [v4.22.0] - 2026-12-08
 
 - Server-run clips and films go through the adult gate
