@@ -55,7 +55,11 @@ import {
 import { judgeStillBackdrop } from '@/lib/checks/still-backdrop';
 import { measureStillBackdropBytes } from '@/lib/checks/still-backdrop-server';
 import { askAdultAppearanceVision } from '@/lib/adult/adult-appearance-gate-server';
-import { parseLlmRequestOptions, sharedLlmRequestBody } from '@/lib/llm/request-options';
+import {
+  parseLlmRequestOptions,
+  sharedLlmRequestBody,
+  usesPageLlmProvider,
+} from '@/lib/llm/request-options';
 import {
   runSceneRunOnServer,
   serverRunState,
@@ -279,6 +283,7 @@ async function renderOnServer(
         if (noScene) return noScene;
         const vision = await askAdultAppearanceVision({
           imageDataUrl: `data:${blob.type || 'image/png'};base64,${bytes.toString('base64')}`,
+          // Only "the LLM off" is read: the gate asks the server's own LLM, never the page's pick.
           llm: parseLlmRequestOptions(sharedLlmRequestBody(bundle.queue!.shared)),
           clothed,
           anatomy: anatomy ?? null,
@@ -424,6 +429,7 @@ async function renderOnServer(
       clipDrift: async kept => {
         const url = kept?.clipUrl?.trim();
         if (!url) return null;
+        // A clip held for the adult check is read on the server's own LLM only (clipDrift).
         return clipDrift({
           url,
           llm: parseLlmRequestOptions(sharedLlmRequestBody(bundle.queue!.shared)),
@@ -432,14 +438,31 @@ async function renderOnServer(
         }).catch((error: unknown) => ({ unchecked: llmFailureReason(error) }));
       },
       // Her marks, repaired on a miss (two passes at most), before the take is filed.
-      repairMarks: ({ imageUrl, report }) =>
-        repairServerMarks({
+      // A take the adult check looks at next (its mood or words, or the picture check's flag) is
+      // held until then: its marks are read on the server's own LLM only, never a provider the
+      // run's page picked (held-picture-llm-server.ts).
+      repairMarks: async ({ imageUrl, report, adultCheckAhead }) => {
+        let serverLlmOnly = adultCheckAhead === true;
+        if (
+          !serverLlmOnly &&
+          nudityClassifierEnabled() &&
+          usesPageLlmProvider(parseLlmRequestOptions(sharedLlmRequestBody(bundle.queue!.shared)))
+        ) {
+          const read = await io
+            .loadBlob([imageUrl])
+            .then(async blob => classifyPictureBytes(new Uint8Array(await blob.arrayBuffer())))
+            .catch(() => null);
+          serverLlmOnly = read?.flag !== 'clean';
+        }
+        return repairServerMarks({
           imageUrl,
           report,
           shared: bundle.queue!.shared,
           io,
           model: resolveCastPlatePrepareModel(bundle.queue!.shared.model, null),
-        }),
+          serverLlmOnly,
+        });
+      },
       // Face finish (the run's settings have it on): the lead's face against the Cast's crop.
       finishLead: async ({ imageUrl, report }) => {
         if (report.toolSettings.faceFinish !== true || report.slot.placeOnly) return null;

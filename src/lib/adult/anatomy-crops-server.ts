@@ -1,7 +1,11 @@
 import 'server-only';
 
 import { visionCompletion } from '../llm/client';
-import { resolveRequestLlmEndpoint, type LlmRequestOptions } from '../llm/request-options';
+import {
+  resolveRequestLlmEndpoint,
+  serverOwnLlmOptions,
+  type LlmRequestOptions,
+} from '../llm/request-options';
 import { detectPoseInComfyStill } from '../pose/detect-server';
 import { resolveVisionModel } from '../vision/model-auto';
 import {
@@ -43,7 +47,9 @@ export async function anatomyFromCrops(input: {
     if (!size.width || !size.height) return null;
     const persons = anatomyPersonsFromPose(detected.pose.people, size);
     if (!persons.length) return null;
-    const model = await resolveVisionModel(input.llm);
+    // An adult check: the server's own LLM only (adult-appearance-gate-server.ts).
+    const llm = serverOwnLlmOptions(input.llm);
+    const model = await resolveVisionModel(llm);
     if (!model) return null;
     const ask = async (box: AnatomyCropBox, prompt: string) => {
       const crop = await sharp(input.image)
@@ -58,7 +64,7 @@ export async function anatomyFromCrops(input: {
         maxTokens: 60,
         temperature: 0,
         model,
-        endpoint: resolveRequestLlmEndpoint(input.llm),
+        endpoint: resolveRequestLlmEndpoint(llm),
         usageContext: { route: 'adult-check' },
       });
     };

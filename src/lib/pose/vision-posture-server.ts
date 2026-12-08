@@ -5,6 +5,7 @@
  * before.
  */
 
+import { llmForPictures } from '@/lib/adult/held-picture-llm-server';
 import { resolveVisionModel } from '@/lib/vision/model-auto';
 import { visionCompletion } from '../llm/client';
 import {
@@ -27,10 +28,12 @@ export async function readVisionPosture(input: {
   fetchImpl?: typeof fetch;
 }): Promise<PhotoPosture | null> {
   try {
-    if (!resolveRequestLlmEnabled(input.llm)) return null;
+    // A photo held for the adult check: the server's own LLM only (held-picture-llm-server.ts).
+    const llm = llmForPictures(input.llm, [input.imageUrl]);
+    if (!resolveRequestLlmEnabled(llm)) return null;
     const ref = parseComfyViewRef(input.imageUrl);
     if (!ref) return null;
-    const model = await resolveVisionModel(input.llm);
+    const model = await resolveVisionModel(llm);
     if (!model) return null;
     const view = new URLSearchParams({
       filename: ref.filename,
@@ -51,7 +54,7 @@ export async function readVisionPosture(input: {
       maxTokens: 140,
       temperature: 0,
       model,
-      endpoint: resolveRequestLlmEndpoint(input.llm),
+      endpoint: resolveRequestLlmEndpoint(llm),
       usageContext: { route: 'pose-photo-posture' },
     });
     return parseVisionPosture(reply);

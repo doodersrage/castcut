@@ -11,6 +11,7 @@ import {
 } from '../llm/request-options';
 import type { PictureIo } from '../media/picture-io';
 import { resolveVisionModel } from '../vision/model-auto';
+import { llmForPictures } from '@/lib/adult/held-picture-llm-server';
 import { parseRoomReply, ROOM_COMPARE_PROMPT, type RoomVerdict } from './room';
 
 /** Each side of the pair, as the measured pairs were shown (still/room.ts). */
@@ -28,10 +29,12 @@ export async function askSameRoom(input: {
   imageUrl: string;
   llm?: LlmRequestOptions;
 }): Promise<RoomVerdict | CheckNotRun> {
-  if (!resolveRequestLlmEnabled(input.llm)) return { unchecked: 'off' };
+  // A take held for the adult check: the server's own LLM only (held-picture-llm-server.ts).
+  const llm = llmForPictures(input.llm, [input.imageUrl, input.referenceUrl]);
+  if (!resolveRequestLlmEnabled(llm)) return { unchecked: 'off' };
   let model: string | undefined;
   try {
-    model = await resolveVisionModel(input.llm);
+    model = await resolveVisionModel(llm);
   } catch (error) {
     return { unchecked: llmFailureReason(error) };
   }
@@ -66,7 +69,7 @@ export async function askSameRoom(input: {
       maxTokens: 200,
       temperature: 0,
       model,
-      endpoint: resolveRequestLlmEndpoint(input.llm),
+      endpoint: resolveRequestLlmEndpoint(llm),
       usageContext: { route: 'room-check' },
     });
     return parseRoomReply(text) ?? { unchecked: 'unreadable' };

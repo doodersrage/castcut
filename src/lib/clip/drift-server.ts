@@ -18,6 +18,7 @@ import { resolveVisionModel } from '../vision/model-auto';
 import { fetchFilmShotBytes } from '../video/shot-fetch';
 import { readyFilmTempOsDir, resolveFfmpegBinary } from '../video/server-encode';
 import { CLIP_DRIFT_PROMPT, CLIP_DRIFT_SYSTEM, parseClipDrift, type ClipDrift } from './drift';
+import { llmForPictures } from '@/lib/adult/held-picture-llm-server';
 
 /** The middle look: a clip pinned to end on its still can drift and snap back (10D). */
 const DRIFT_MIDDLE_SEC = 2.2;
@@ -64,12 +65,18 @@ export async function clipDrift(input: {
   userId?: string | null;
   requestOrigin?: string;
 }): Promise<ClipDrift | CheckNotRun> {
-  if (!resolveRequestLlmEnabled(input.llm)) return { unchecked: 'off' };
+  // A clip held for the adult check: the server's own LLM only (held-picture-llm-server.ts).
+  const llm = llmForPictures(
+    input.llm,
+    [input.url, input.entryId ? { entryId: input.entryId } : null],
+    input.userId
+  );
+  if (!resolveRequestLlmEnabled(llm)) return { unchecked: 'off' };
   const ffmpeg = await resolveFfmpegBinary();
   if (!ffmpeg) return { unchecked: 'other', detail: 'ffmpeg is missing' };
   let model: string | undefined;
   try {
-    model = await resolveVisionModel(input.llm);
+    model = await resolveVisionModel(llm);
   } catch (error) {
     return { unchecked: llmFailureReason(error) };
   }
@@ -103,7 +110,7 @@ export async function clipDrift(input: {
         maxTokens: 400,
         temperature: 0,
         model,
-        endpoint: resolveRequestLlmEndpoint(input.llm),
+        endpoint: resolveRequestLlmEndpoint(llm),
       })
         .then(reply => {
           const read = parseClipDrift(reply);

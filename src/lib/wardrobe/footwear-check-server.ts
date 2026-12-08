@@ -18,6 +18,7 @@ import {
 } from '@/lib/llm/request-options';
 import { splitImageDataUrl } from '@/lib/vision/image-prepare';
 import { resolveVisionModel } from '@/lib/vision/model-auto';
+import { llmForPictures } from '@/lib/adult/held-picture-llm-server';
 
 /** The lower part of the still (legs and feet), as a JPEG data URL of at most 1024 px. */
 export async function cropFeetForCheck(imageDataUrl: string): Promise<string> {
@@ -44,10 +45,12 @@ export async function checkFootwearInStill(options: {
   shoeWords: string;
   llm?: LlmRequestOptions;
 }): Promise<{ reading: FootwearCheckReading; verdict: FootwearCheckVerdict }> {
-  if (!resolveRequestLlmEnabled(options.llm)) {
+  // A picture held for the adult check: the server's own LLM only (held-picture-llm-server.ts).
+  const llm = llmForPictures(options.llm, [options.imageDataUrl]);
+  if (!resolveRequestLlmEnabled(llm)) {
     throw new Error('The shoe check needs a vision-capable LLM.');
   }
-  const visionModel = await resolveVisionModel(options.llm);
+  const visionModel = await resolveVisionModel(llm);
   if (!visionModel) {
     throw new Error('The shoe check needs a vision model on the LLM server.');
   }
@@ -61,7 +64,7 @@ export async function checkFootwearInStill(options: {
       maxTokens: 400,
       temperature: 0,
       model: visionModel,
-      endpoint: resolveRequestLlmEndpoint(options.llm),
+      endpoint: resolveRequestLlmEndpoint(llm),
       usageContext: { route: 'footwear-check' },
     });
   // LM Studio drops the odd request while it swaps models ("fetch failed", 1 in 21 in testing).
@@ -94,6 +97,12 @@ export async function checkStillFootwearOnServer(
   try {
     const blob = await io.loadBlob([options.imageUrl]);
     let bytes: Buffer = Buffer.from(await blob.arrayBuffer());
+    // Held for the adult check (by its address or its bytes, before any re-encode): the server's
+    // own LLM only (held-picture-llm-server.ts).
+    const llm = llmForPictures(
+      parseLlmRequestOptions(options.shared ? sharedLlmRequestBody(options.shared) : {}),
+      [options.imageUrl, bytes]
+    );
     let mimeType = blob.type || 'image/png';
     if (bytes.length > VISION_STILL_MAX_BYTES) {
       bytes = await sharp(bytes).rotate().jpeg({ quality: 88 }).toBuffer();
@@ -102,7 +111,7 @@ export async function checkStillFootwearOnServer(
     const result = await checkFootwearInStill({
       imageDataUrl: `data:${mimeType};base64,${bytes.toString('base64')}`,
       shoeWords: options.shoeWords.slice(0, 300),
-      llm: parseLlmRequestOptions(options.shared ? sharedLlmRequestBody(options.shared) : {}),
+      llm,
     });
     if (typeof result.verdict?.ok === 'boolean') return result.verdict;
     hook?.onUnchecked?.('unreadable');
