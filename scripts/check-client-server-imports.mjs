@@ -93,8 +93,10 @@ export const BASELINE = [
     from: 'src/lib/comfyui/queue-request.ts',
     to: 'src/lib/engine/render-backend-status.ts',
     reason:
-      "not yet fixed: /api/recipes/run's 'queue' step calls postComfyUiPrompt, whose " +
-      'assertRenderBackendReachable() is a client stub on the server (browser-only code path)',
+      'reached from server code only through queue/oom-retry.ts, whose import() of requeue is used by ' +
+      'attemptOomAutoRetry / attemptDeadHostAutoRetry (no server callers; comfyui/client.ts uses its ' +
+      'pure helpers). /api/recipes/run used to reach it and now refuses every call: ' +
+      'https://github.com/doodersrage/castcut/issues/134',
   },
 ];
 

@@ -1,19 +1,18 @@
-import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
-import { runPromptRecipeSteps } from '@/lib/prompt/recipes';
+import { apiError, apiMethodNotAllowed } from '@/lib/api/response';
 
 export const runtime = 'nodejs';
 
-export async function POST(request: Request) {
-  const body = (await request.json()) as {
-    prompt?: string;
-    model?: string;
-    steps?: import('@/lib/prompt/recipes').PromptRecipeStep[];
-  };
-  if (!body.prompt?.trim() || !body.steps?.length) {
-    return apiError('prompt and steps are required.', 400);
-  }
-  const result = await runPromptRecipeSteps(body.prompt, body.steps, body.model ?? 'sdxl');
-  return apiJson(result);
+/**
+ * Prompt recipes (lint → fix → compact → queue) are written for the browser: each step fetches a
+ * relative /api URL and the queue step uses the page's ComfyUI client, so none of them can run
+ * here. Until there is a server-side recipe path, refuse plainly instead of failing part-way
+ * (issue #134).
+ */
+const RECIPES_NOT_ON_SERVER =
+  'Prompt recipes are not available on the server yet. Run the steps from the page (Lint, Fix, Compact, Queue) instead.';
+
+export async function POST() {
+  return apiError(RECIPES_NOT_ON_SERVER, 501);
 }
 
 export async function OPTIONS() {
