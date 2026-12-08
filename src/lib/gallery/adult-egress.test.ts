@@ -448,4 +448,37 @@ describe('the server', () => {
     const { readParentClip } = await import('../cloud/parent-clip-server');
     await assert.rejects(readParentClip(view('clip-of-gone', 'mp4'), 'http://castcut.test', null), /cloud engine/);
   });
+
+  it('Runway extend: a held clip sent as an absolute address of this app is refused, never sent', async () => {
+    const { queueRunwayImage } = await import('../cloud/runway-client');
+    const original = globalThis.fetch;
+    const fetched: string[] = [];
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      fetched.push(String(input instanceof Request ? input.url : input));
+      return new Response('{}', { status: 200 });
+    }) as typeof fetch;
+    try {
+      // An https page sends its own clips as absolute URLs.
+      for (const videoUrl of [
+        `https://castcut.test${view('clip-of-gone', 'mp4')}`,
+        `https://castcut.example.com${view('clip-of-gone', 'mp4')}`,
+        `https://castcut.test/api/gallery/media/clip-of-gone?variant=original`,
+      ]) {
+        const result = await queueRunwayImage({
+          prompt: 'continue the clip',
+          apiKey: 'k',
+          tool: 'video',
+          clipMode: 'extend',
+          videoUrl,
+          requestOrigin: 'https://castcut.test',
+          userId: null,
+        });
+        assert.equal(result.ok, false, videoUrl);
+        assert.match(result.error ?? '', /cloud engine/, videoUrl);
+      }
+      assert.deepEqual(fetched, [], 'nothing sent to Runway, nothing fetched');
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
 });
