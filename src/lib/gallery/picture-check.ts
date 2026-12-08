@@ -18,6 +18,7 @@ import {
   isGalleryEntryAwaitingPictureCheck,
   pictureCheckHold,
   type GalleryAdultCheck,
+  withOwnPictureRead,
 } from './adult-check';
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
 import { resolveComfyOutputMediaKind } from '../comfyui/outputs';
@@ -85,18 +86,19 @@ export function importedEntryAdultMark(
 
 /**
  * The mark a new Gallery entry is stored with (addComfyGalleryEntry): its own (a page gate's
- * pending, a fix that passed) or the strictest it inherits from what it was made from — a clip of
- * an adult still takes the still's mark and is not read — or, with neither, the picture-check
- * hold: it is read before it shows.
+ * pending, a fix that passed) or the strictest it inherits from what it was made from when that
+ * is pending or withheld; otherwise the picture-check hold — it is read before it shows. A take
+ * made from a still that passed (or is a legacy 'unchecked') is new imagery and is read on its own
+ * picture too (2026-12-08 — withOwnPictureRead): a clip, an extend, a restyle, a lip-sync…
  */
 export function newEntryAdultMark(
   input: Parameters<typeof adultCheckForNewEntry>[0] & { status?: string },
   existing: readonly AdultMarked[],
   now = Date.now()
 ): GalleryAdultCheck | undefined {
-  return (
-    adultCheckForNewEntry(input, existing, now) ??
-    (pictureCheckHoldWanted(input) ? pictureCheckHold(now) : undefined)
+  return withOwnPictureRead(
+    adultCheckForNewEntry(input, existing, now),
+    pictureCheckHoldWanted(input) ? pictureCheckHold(now) : undefined
   );
 }
 

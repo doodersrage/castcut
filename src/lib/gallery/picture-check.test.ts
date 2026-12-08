@@ -91,12 +91,21 @@ describe('a new take is held until its picture is read', () => {
     assert.equal(newEntryAdultMark({ adultCheck: own }, []), own);
   });
 
-  it('a clip made from an adult still takes the still’s mark and skips the reading', () => {
+  it('a clip made from a still that passed is still read on its own frames (clip-own-read.test.ts)', () => {
     const still = { id: 'still', adultCheck: { state: 'passed' as const, at: 1 } };
     const mark = newEntryAdultMark({ parentGalleryEntryId: 'still', derivedKind: 'i2v' }, [still]);
-    assert.equal(mark?.state, 'passed');
-    assert.equal(mark?.inherited, true);
-    assert.equal(mark?.classify, undefined);
+    assert.ok(isGalleryEntryAwaitingPictureCheck({ adultCheck: mark }));
+    assert.equal(mark?.inherited, undefined);
+  });
+
+  it('a clip made from a held or withheld still takes the still’s mark and waits for it', () => {
+    for (const state of ['pending', 'withheld'] as const) {
+      const still = { id: 'still', adultCheck: { state, at: 1 } };
+      const mark = newEntryAdultMark({ parentGalleryEntryId: 'still', derivedKind: 'i2v' }, [still]);
+      assert.equal(mark?.state, state);
+      assert.equal(mark?.inherited, true);
+      assert.equal(mark?.classify, undefined);
+    }
   });
 
   it('a clip made from a still with no mark (no adult source) is held and read', () => {
