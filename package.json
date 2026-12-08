@@ -63,7 +63,7 @@
     "test:e2e:ops": "playwright test e2e/auth-queue-inpaint.spec.ts e2e/workflow-heal-auth.spec.ts --workers=1",
     "test:e2e:ops:auth": "PROMPT_E2E_AUTH=1 playwright test e2e/auth-queue-inpaint.spec.ts e2e/workflow-heal-auth.spec.ts --workers=1",
     "test:e2e:a11y": "playwright test e2e/accessibility.spec.ts",
-    "test:e2e:signin": "playwright test e2e/sign-in-paths.spec.ts e2e/picture-arrival.spec.ts e2e/auth-queue-inpaint.spec.ts e2e/workflow-heal-auth.spec.ts --workers=1",
+    "test:e2e:signin": "playwright test e2e/sign-in-paths.spec.ts e2e/file-owner-rule.spec.ts e2e/picture-arrival.spec.ts e2e/auth-queue-inpaint.spec.ts e2e/workflow-heal-auth.spec.ts --workers=1",
     "compose:validate": "node scripts/validate-compose.mjs",
     "size": "size-limit --config size-limit.json && node scripts/check-shared-bundle-size.mjs",
     "desktop:dev": "node desktop/scripts/dev.mjs",
