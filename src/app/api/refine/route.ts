@@ -5,6 +5,7 @@ import { normalizeComfyModel } from '@/lib/comfy-models';
 import { parseLlmRequestOptions, parseLlmRequestOptionsFromForm } from '@/lib/llm/request-options';
 import { apiErrorFrom, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { NextResponse } from 'next/server';
+import { llmForPictures } from '@/lib/adult/held-picture-llm-server';
 
 export const runtime = 'nodejs';
 
@@ -103,6 +104,8 @@ export async function POST(request: Request) {
   let stage = 'parse-request';
   try {
     const parsed = await parseRefineRequest(request);
+    // A picture held for the adult check: the server's own LLM only (held-picture-llm-server.ts).
+    parsed.llm = llmForPictures(parsed.llm, [parsed.imageDataUrl]) ?? {};
     const model = normalizeComfyModel(parsed.model);
     const detail = normalizeDetailLevel(parsed.detail);
     if (parsed.action === 'scan') {

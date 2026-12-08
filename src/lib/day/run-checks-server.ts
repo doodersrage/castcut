@@ -24,7 +24,11 @@ import { measureFaceMatchInComfy } from '@/lib/face/match-server';
 import type { GalleryPlayChecks } from '@/lib/gallery/comfyui-gallery-entry';
 import { checkNotRun, uncheckedEntry, type CheckNotRun } from '@/lib/gallery/play-checks';
 import { llmFailureReason, type LlmFallbackReason } from '@/lib/llm/fallback-tally';
-import { parseLlmRequestOptions, sharedLlmRequestBody } from '@/lib/llm/request-options';
+import {
+  parseLlmRequestOptions,
+  serverOwnLlmOptions,
+  sharedLlmRequestBody,
+} from '@/lib/llm/request-options';
 import type { PictureIo } from '@/lib/media/picture-io';
 import { reviewOutfitLabel } from '@/lib/play/slot-quality';
 import type { SharedToolSettings } from '@/lib/settings/cache';
@@ -291,6 +295,11 @@ export async function repairServerMarks(input: {
   readMarks?: typeof readMarksInStill;
   /** Tests. */
   passes?: number;
+  /**
+   * The take is held for the adult check (it comes next): read on the server's own LLM only,
+   * never a provider the run's page picked (held-picture-llm-server.ts).
+   */
+  serverLlmOnly?: boolean;
 }): Promise<MarksRepairOutcome> {
   const { report, shared } = input;
   if (report.slot.placeOnly) return null;
@@ -298,7 +307,8 @@ export async function repairServerMarks(input: {
   if (!solo) return null;
   const { marks, expected } = expectedMarks(report);
   if (!expected.length) return null;
-  const llm = parseLlmRequestOptions(sharedLlmRequestBody(shared));
+  const pageLlm = parseLlmRequestOptions(sharedLlmRequestBody(shared));
+  const llm = input.serverLlmOnly ? serverOwnLlmOptions(pageLlm) : pageLlm;
   let failed: LlmFallbackReason = 'other';
   const judge = async (url: string) => {
     const reading = await (input.readMarks ?? readMarksInStill)({

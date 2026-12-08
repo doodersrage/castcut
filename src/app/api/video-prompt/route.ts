@@ -3,6 +3,7 @@ import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { normalizeComfyModel } from '@/lib/comfy-models';
 import { fileToDataUrl, normalizeImageDataUrl } from '@/lib/specialized/image-prompt-generator';
 import { parseLlmRequestOptions, parseLlmRequestOptionsFromForm } from '@/lib/llm/request-options';
+import { llmForPictures } from '@/lib/adult/held-picture-llm-server';
 
 export const runtime = 'nodejs';
 
@@ -88,6 +89,8 @@ export async function POST(request: Request) {
     const isMultipart = contentType.includes('multipart/form-data');
     if (isMultipart) {
       const scan = await parseScanImage(request);
+      // A picture held for the adult check: the server's own LLM only (held-picture-llm-server.ts).
+      scan.llm = llmForPictures(scan.llm, [scan.imageDataUrl]) ?? {};
       const result = await scanVideoInitFrame(scan);
       return apiJson(result);
     }
@@ -132,7 +135,8 @@ export async function POST(request: Request) {
         camera: body.camera,
         style: body.style,
         extraHints: body.extraHints,
-        llm: parseLlmRequestOptions(body),
+        // A picture held for the adult check: the server's own LLM only (held-picture-llm-server.ts).
+        llm: llmForPictures(parseLlmRequestOptions(body), [body.image]),
       });
       return apiJson(result);
     }
