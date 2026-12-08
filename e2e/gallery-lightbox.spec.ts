@@ -5,6 +5,7 @@ import { replaceGalleryIdb } from './helpers/idb';
 import { gotoStable } from './helpers/navigation';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
+import { FAKE_COMFY_URL } from './helpers/fake-comfyui';
 
 test.beforeEach(async ({ page }) => {
   // Before the first page load, which pulls the server's deletions: the Gallery's Restore test
@@ -94,7 +95,7 @@ test.describe('the list changes under the open picture', () => {
       prompt: 'a newer render',
       model: 'qwen-image-2512',
       tool: 'topics',
-      comfyUrl: 'http://127.0.0.1:8188',
+      comfyUrl: FAKE_COMFY_URL,
       status: 'completed',
       queuedAt: now + 60_000,
       completedAt: now + 60_000,
@@ -196,7 +197,7 @@ test('a review note survives a reload', async ({ page }) => {
       prompt: 'review note reload fixture',
       model: 'qwen-image-2512',
       tool: 'generate',
-      comfyUrl: 'http://127.0.0.1:8188',
+      comfyUrl: FAKE_COMFY_URL,
       status: 'completed',
       queuedAt: Date.now(),
       completedAt: Date.now(),

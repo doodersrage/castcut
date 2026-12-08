@@ -55,7 +55,10 @@ export function serverFacePlateOps(
     },
     upload: async (file, _model, comfyUrl) => {
       const uploaded = await uploadComfyInputContent({
-        baseUrl: comfyUrl?.trim() || base(),
+        // A run's stored address goes through the resolver like every other: configured only.
+        baseUrl: comfyUrl?.trim()
+          ? getComfyUiBaseUrl(stripEmptyComfyUiRuntime({ apiUrl: comfyUrl }))
+          : base(),
         bytes: new Uint8Array(await file.arrayBuffer()),
         filename: file.name,
         mimeType: file.type,
