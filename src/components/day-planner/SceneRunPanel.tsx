@@ -25,9 +25,11 @@ import {
   RUN_DEFAULT_MAX_TAKES,
   RUN_MAX_TAKES,
   runQueue,
+  sceneKeptForRun,
   type SceneRun,
 } from '@/lib/day/scene-run';
 import type { SavedScene } from '@/lib/day/scenes';
+import { keptStaleLine, keptTakeStaleness } from '@/lib/day/take-made-from';
 import {
   FAST_FINAL_ENGINE,
   FAST_FINAL_LICENCE_NOTE,
@@ -488,13 +490,16 @@ export default function SceneRunPanel({
               ? 'gone'
               : !item.include
                 ? 'left out'
-                : run.skipKept && scene.keptTakeId
+                : run.skipKept && sceneKeptForRun(scene)
                   ? 'has a kept take'
-                  : queuedIds.has(item.sceneId)
-                    ? `${entry?.engine} · ${formatEta(entry?.estimateSec ?? 0)}`
-                    : leftIds.has(item.sceneId)
-                      ? 'past the limits'
-                      : '';
+                  : run.skipKept && scene.keptTakeId && queuedIds.has(item.sceneId)
+                    ? // Its kept take was made before the shot changed (stale takes): a new take.
+                      `${keptStaleLine(keptTakeStaleness(scene)).replace(/^Kept take/, 'kept take')} — a new take`
+                    : queuedIds.has(item.sceneId)
+                      ? `${entry?.engine} · ${formatEta(entry?.estimateSec ?? 0)}`
+                      : leftIds.has(item.sceneId)
+                        ? 'past the limits'
+                        : '';
             return (
               <li
                 key={item.sceneId}

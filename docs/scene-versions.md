@@ -59,6 +59,64 @@ by hand, on the shot or with Short's swap (**set**), yours stays and the run doe
   screen side. For those updates the run's values are taken, and a side the run set counts as a
   shot change (as in the first version of this rule). Every later update carries the full base.
 
+## Takes made before the shot changed
+
+Each new take records what it was made from: a short code for each part of the shot as it was
+rendered (the beat, the place, the pose, who is in it, the outfit, the mood, the weather, the
+light, the screen side and the rest). Its clip records the words it says (the line, the reply,
+how it is said, the language). When the shot changes later, the take says so:
+
+- **Made before the beat changed** (or the place, the pose, the outfit…; two parts are both named,
+  three or more read _Made before the shot changed_), on the take in Shot (desk and phone).
+- **Clip: made before the line changed**: the still never shows the line, so a line change marks
+  only the clip, never the still. The kept take's clip in **Make it move** says so too.
+- A Short card says _Kept take made before the beat changed_, and Film Director's **What next**
+  lists it (_Kitchen: kept take's clip made before the line changed_).
+
+The screen side marks a take only when it was made with one side and the shot now has the other.
+A side filled in where there was none, or the engine, Day's earlier beat, a kit picked
+automatically and the clip-only fields (narration, an event's move) never mark a take.
+
+A run ranks a take made before the shot changed below every take that matches (or isn't known).
+With only such takes left it renders the shot again while its take limit allows; with none left
+it keeps the best of them and says _Kept by the run — made before the beat changed_. When it
+skips kept shots, a shot whose kept take was made before its shot changed is not skipped. A kept
+clip made before the line changed counts as a kept take with no clip: a run that animates makes
+it again. You can still keep such a take by hand; the mark stays on it.
+
+Takes made before this was recorded (every take before this release) are unknown and never
+marked; nothing about them changes.
+
+### A line the app cleared
+
+On a shot that isn't from a script, a new take clears the line, how it is said and the reply
+(they were written for the old picture). That clear is the app's, not yours: clips made before it
+are **not** marked _made before the line changed_. The shot records the clear, and the record
+lasts while the line stays as the app left it. Once you type a line (or type one and clear it
+again), the line is yours, and clips made before it are marked.
+
+Clips made before this was recorded, on a shot whose line is now empty with no record of who
+cleared it, are unknown and never marked. A line you typed is still compared with them.
+
+### A take you kept by hand
+
+Each kept take now records who kept it: you (Keep on Shot or the phone, a Short card's pick, a
+take put back from the trash) or a run (its keep-best, or a shot cut from the master). A take
+kept before this was recorded reads as yours, so a run never overrides a choice it can't tell was
+its own.
+
+Your kept take stays kept even when it was made before the shot changed:
+
+- When its still is stale, a run still renders the shot, but it adds the new take beside yours.
+  It doesn't keep the new take or animate it. **What it did** says _Cafe: your kept take was
+  made before the beat changed; take 6 is new_.
+- When only its clip was made before you changed the line, a run that animates doesn't make the
+  clip again. **What it did** says _Cafe: your kept take's clip was made before the line changed;
+  not animated over your choice_.
+
+The line stays while that take is the kept one. A take a run kept goes as described above: the
+run's new take can replace it, and its clip is made again.
+
 ## Later, if choices still come up: merge field by field
 
 This is not built. Today the base keeps only a fingerprint of the shot, so a write-back can tell

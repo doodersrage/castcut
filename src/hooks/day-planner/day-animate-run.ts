@@ -12,6 +12,7 @@ import { castAccent, pronounceForCast, withAccent } from '@/lib/cast/speech';
 import { pairInShot } from '@/lib/cast/pair-names';
 import { isH3Model } from '@/lib/engine/h3-renderer';
 import { stillWordsSeated } from '@/lib/clip/talking-clip-framing';
+import { clipLineHash } from '@/lib/day/take-made-from';
 import {
   isLtx25Model,
   ROOM_SOUND_UNDER_TALKING,
@@ -153,6 +154,8 @@ export type DayAnimateResult = {
   endPoseNote: string;
   dialogue?: DayPendingDialogue;
   clipChain?: { sceneId: string; clipUrl: string; atSec: number; frame?: number; fps?: number };
+  /** The words this clip says, hashed (take-made-from.ts clipLineHash): kept with the clip. */
+  clipLine?: string;
 };
 
 export async function runDayAnimate(input: DayAnimateInput): Promise<DayAnimateResult> {
@@ -615,7 +618,7 @@ export async function runDayAnimate(input: DayAnimateInput): Promise<DayAnimateR
       : undefined;
 
   return {
-    ...(typeof promptId === 'string' && promptId ? { promptId } : {}),
+    ...(typeof promptId === 'string' && promptId ? { promptId, clipLine: clipLineHash(slot) } : {}),
     ...(endImageFilename ? { endImageFilename } : {}),
     endPoseNote,
     ...(dialogue ? { dialogue } : {}),

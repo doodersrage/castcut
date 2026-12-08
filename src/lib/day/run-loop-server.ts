@@ -3,7 +3,7 @@
  * (useSceneRun) on the run's working copy, with the same pure steps — the next Scene
  * (nextRunStep), its take (runServerTake), its landing (the job watcher's status), its filing on
  * the Scene (serverRunWriteBack), its checks, the best take kept or the Scene tried again
- * (bestSceneTake, episodeRedosFor), the outcome recorded (withRunOutcome). What changes is sent
+ * (bestSceneTake, episodeRedoWhy), the outcome recorded (withRunOutcome). What changes is sent
  * to the page as patches: the Scene as the server has it, the run's record, the takes' gallery
  * entries with their checks (Scenes stay the page's; it merges them).
  *
@@ -22,7 +22,8 @@ import type { GalleryPlayChecks } from '@/lib/gallery/comfyui-gallery-entry';
 import {
   bestSceneTake,
   countKeptTake,
-  episodeRedosFor,
+  episodeKeptNote,
+  episodeRedoWhy,
   keptTakeToCheck,
   takeUncheckedReasons,
 } from './episode-run';
@@ -72,8 +73,10 @@ import {
   withRunLog,
   withRunOutcome,
   withRunRedo,
+  withRunStaleKept,
   type SceneRun,
 } from './scene-run';
+import { keptStaleOfYours } from './take-made-from';
 import {
   SCENE_TAKE_NOTE_MAX,
   keepSceneTake,
@@ -537,6 +540,8 @@ export async function runSceneRunOnServer(
         clipUrl: undefined,
         ...(queued.dialogue ? { pendingDialogue: queued.dialogue } : {}),
         clipChain: queued.clipChain,
+        // The words it says, from the run's copy of the shot (stale takes).
+        clipLine: queued.clipLine,
       });
       save();
       const landed = await waitForJob(clipPromptId, sceneId, deps, sleep, now, () => undefined);
@@ -865,6 +870,20 @@ export async function runSceneRunOnServer(
       emit({ scene: sceneOf(sceneId) });
       continue;
     }
+    // Your kept take, its clip made before you changed the line: left as you chose it.
+    if (step.kind === 'kept-stale') {
+      setRun(
+        withRunOutcome(
+          withRunStaleKept(runOf()!, scene),
+          sceneId,
+          'skipped',
+          `${scene.name}: your kept take’s clip was made before the line changed — not animated over your choice`,
+          now()
+        )
+      );
+      emit({ scene });
+      continue;
+    }
     if (step.kind === 'animate') {
       await animateKept(sceneId, scene.name);
       setRun(withRunOutcome(runOf()!, sceneId, 'landed', `${scene.name}: animated`, now()));
@@ -902,7 +921,7 @@ export async function runSceneRunOnServer(
           at: now(),
         };
         const withTake = { ...scene, takes: [...scene.takes, take], updatedAt: now() };
-        const kept = keepSceneTake(withTake, take.id, now());
+        const kept = keepSceneTake(withTake, take.id, now(), 'run');
         state.sceneTool = {
           ...state.sceneTool,
           scenes: upsertScene(state.sceneTool.scenes ?? [], kept),
@@ -1421,8 +1440,11 @@ export async function runSceneRunOnServer(
       const tried = now0.attempts?.[sceneId]
         ? { ...now0, attempts: { ...now0.attempts, [sceneId]: now0.attempts[sceneId]! + 1 } }
         : now0;
-      setRun(withRunOutcome(tried, sceneId, 'landed', `${scene.name}: a take landed`, now()));
-      emit({ scene: sceneOf(sceneId), takes: [take] });
+      // Your kept take, stale: it stays kept; the new take is beside it (What it did says so).
+      const landedOn = sceneOf(sceneId);
+      const said = landedOn ? withRunStaleKept(tried, landedOn, promptId) : tried;
+      setRun(withRunOutcome(said, sceneId, 'landed', `${scene.name}: a take landed`, now()));
+      emit({ scene: landedOn, takes: [take] });
       continue;
     }
 
@@ -1430,13 +1452,10 @@ export async function runSceneRunOnServer(
     const filedScene = sceneOf(sceneId)!;
     const pick = bestSceneTake(filedScene, id => state.checks[id]);
     const tries = (now0.attempts?.[sceneId] ?? 0) + 1;
-    const failing = !pick || pick.misses.length > 0;
-    if (
-      failing &&
-      tries <= episodeRedosFor(now0.auto.redo, pick) &&
-      runTakesTaken(now0) + 1 < now0.maxTakes
-    ) {
-      const why = pick ? pick.misses.join(', ') : 'no take to keep';
+    // A miss, or only takes made before the shot changed: rendered again within the take limit.
+    const redoWhy = episodeRedoWhy(pick, now0.auto.redo, tries);
+    if (redoWhy !== null && runTakesTaken(now0) + 1 < now0.maxTakes) {
+      const why = redoWhy;
       setRun(withRunRedo(now0, sceneId, `${scene.name}: ${why} — rendering it again`, now()));
       emit({ scene: filedScene, takes: [take] });
       continue;
@@ -1446,7 +1465,32 @@ export async function runSceneRunOnServer(
       emit({ scene: filedScene, takes: [take] });
       continue;
     }
-    let kept = keepSceneTake(filedScene, pick.take.id, now());
+    // Your kept take, stale (the user's rule 2026-12-07): it stays kept — the run's best take is
+    // beside it, not kept, not animated; What it did says so.
+    if (keptStaleOfYours(filedScene)) {
+      const said = withRunStaleKept(
+        { ...now0, attempts: { ...(now0.attempts ?? {}), [sceneId]: tries } },
+        filedScene,
+        pick.take.id
+      );
+      setRun(
+        withRunOutcome(
+          withRunLog(said, {
+            at: now(),
+            sceneId,
+            event: 'kept',
+            detail: `${scene.name}: your kept take stays kept`,
+          }),
+          sceneId,
+          'landed',
+          `${scene.name}: done`,
+          now()
+        )
+      );
+      emit({ scene: filedScene, takes: [take] });
+      continue;
+    }
+    let kept = keepSceneTake(filedScene, pick.take.id, now(), 'run');
     if (kept.keptTakeId !== pick.take.id) kept = filedScene; // keeping it again would let it go
     let next: SceneRun = { ...now0, attempts: { ...(now0.attempts ?? {}), [sceneId]: tries } };
     // No check recorded on the kept take, or a check that couldn't run on it (the LLM busy, off,
@@ -1460,12 +1504,13 @@ export async function runSceneRunOnServer(
       // The LLM off by choice: counted for one "Checks are off" line, not listed to check.
       next = { ...next, ...countKeptTake(next, reasons) };
     }
-    if (pick.misses.length || pick.advisories.length || unchecked.length) {
-      const why = [...pick.misses, ...pick.advisories, ...unchecked].filter(Boolean).join(', ');
+    const keptNote = episodeKeptNote(pick, unchecked);
+    if (keptNote) {
+      const { why } = keptNote;
       kept = setSceneTakeNotes(
         kept,
         pick.take.id,
-        { note: `Kept by the run — check it: ${why}`.slice(0, SCENE_TAKE_NOTE_MAX) },
+        { note: keptNote.note.slice(0, SCENE_TAKE_NOTE_MAX) },
         now()
       );
       next = withRunLog(

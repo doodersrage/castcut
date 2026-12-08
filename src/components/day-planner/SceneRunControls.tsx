@@ -10,6 +10,7 @@ import {
   runProgress,
   runRecheckDoneLine,
   runRecheckLine,
+  runStaleKeptEntries,
   type SceneRun,
 } from '@/lib/day/scene-run';
 import type { SavedScene } from '@/lib/day/scenes';
@@ -104,6 +105,8 @@ export default function SceneRunControls({
     scenes,
     (sceneId, takeId) => clipJob?.sceneId === sceneId && clipJob.takeId === takeId
   );
+  // Shots whose kept take is yours and stale: kept as you chose, the run's new take beside it.
+  const staleKept = runStaleKeptEntries(run, scenes);
   const animateKept = (sceneId: string) =>
     router.push(
       animateKeptHref(sceneId, run.castId, pathname?.startsWith('/m/') ? '/m/scene' : '/scene')
@@ -113,6 +116,7 @@ export default function SceneRunControls({
   const whatItDid =
     run.log.length +
     keptByHand.length +
+    staleKept.length +
     (readAheadLine ? 1 : 0) +
     (run.planNotes?.length ?? 0) +
     (checkLine ? 1 : 0) +
@@ -326,6 +330,16 @@ export default function SceneRunControls({
             </p>
           )
         )}
+        {staleKept.map(entry => (
+          <p
+            key={entry.sceneId}
+            className="mt-1 type-caption"
+            data-event="stale-kept"
+            data-scene={entry.sceneId}
+          >
+            <span className="font-medium">kept</span> · {entry.line}
+          </p>
+        ))}
         {checkLine ? (
           <p className="mt-1 type-caption" data-event="unchecked">
             <span className="font-medium">checks</span> · {checkLine}

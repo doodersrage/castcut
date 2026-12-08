@@ -30,6 +30,12 @@ import {
 } from './planner';
 import { normalizeDayWeather, type DayWeather } from './weather';
 import { parseScript } from '../script/parse';
+import { shortHash, stableJson } from './shot-hash';
+import {
+  normalizeClipLineHash,
+  normalizeTakeMadeFrom,
+  type TakeMadeFrom,
+} from './take-made-from-record';
 import { slotReactor } from './clip-direction';
 import {
   sceneScriptSides,
@@ -71,6 +77,16 @@ export type SceneTake = {
    * never kept as the Scene's take by a run. Unset: a take as any other.
    */
   tier?: 'preview';
+  /**
+   * What it was made from (stale takes, take-made-from.ts): its shot's groups hashed as it was
+   * queued. Unset: unknown — a take made before 2026-12-07, or outside a render — never marked.
+   */
+  madeFrom?: TakeMadeFrom;
+  /**
+   * The words its clip says, hashed as the clip was queued (take-made-from.ts clipLineHash). Only
+   * with a clip. Unset: unknown, never marked.
+   */
+  clipLine?: string;
   at: number;
 };
 
@@ -131,6 +147,14 @@ export type SavedScene = {
   takes: SceneTake[];
   /** The take Cut uses and Make it move starts from. */
   keptTakeId?: string;
+  /**
+   * Who kept {@link keptTakeId} (stale takes, the user's rule 2026-12-07: "a take I kept by hand
+   * stays kept even when it's stale"): `hand` — you, on Shot, the phone, a Short card or a
+   * restore; `run` — a run's keep-best (an episode, Make the short) or its master cut. Read only
+   * while `takeId` is the kept take ({@link sceneKeptBy}); any other keep leaves it behind and
+   * the keeper unknown. Unset: unknown (kept before 2026-12-07) — read as yours.
+   */
+  keptBy?: SceneKeptBy;
   /** "Open as Scene": the Day slot it was copied from. */
   fromDaySlot?: DaySlotId;
   /**
@@ -471,6 +495,8 @@ function normalizeTake(raw: unknown, now: number): SceneTake | null {
   const promptId = text(take.promptId, 160) || (id.startsWith('master-') ? id : '');
   const clipPromptId = text(take.clipPromptId, 160);
   const chainFrom = clipUrl ? normalizeTakeChain(take.chainFrom) : undefined;
+  const madeFrom = normalizeTakeMadeFrom(take.madeFrom);
+  const clipLine = clipUrl ? normalizeClipLineHash(take.clipLine) : undefined;
   return {
     id,
     ...(promptId ? { promptId } : {}),
@@ -486,6 +512,8 @@ function normalizeTake(raw: unknown, now: number): SceneTake | null {
       : {}),
     ...(text(take.note, SCENE_TAKE_NOTE_MAX) ? { note: text(take.note, SCENE_TAKE_NOTE_MAX) } : {}),
     ...(take.tier === 'preview' ? { tier: 'preview' as const } : {}),
+    ...(madeFrom ? { madeFrom } : {}),
+    ...(clipLine ? { clipLine } : {}),
     at: time(take.at, now),
   };
 }
@@ -508,7 +536,7 @@ export function withoutBorrowedClips(takes: SceneTake[]): SceneTake[] {
     }
     if (owner.imageUrl === take.imageUrl) return take;
     changed = true;
-    const { clipUrl: _clip, clipPromptId: _id, chainFrom: _chain, ...rest } = take;
+    const { clipUrl: _clip, clipPromptId: _id, chainFrom: _chain, clipLine: _line, ...rest } = take;
     return rest;
   });
   return changed ? out : takes;
@@ -619,34 +647,6 @@ export function sceneRevised(before: SavedScene | null | undefined, after: Saved
     return own === base ? after : { ...after, rev: base };
   }
   return { ...after, rev: base + 1 };
-}
-
-/** `value` as JSON with its keys sorted at every level (undefined fields left out). */
-function stableJson(value: unknown): string {
-  if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null';
-  if (Array.isArray(value)) {
-    return `[${value.map(entry => (entry === undefined ? 'null' : stableJson(entry))).join(',')}]`;
-  }
-  const record = value as Record<string, unknown>;
-  return `{${Object.keys(record)
-    .filter(key => record[key] !== undefined)
-    .sort()
-    .map(key => `${JSON.stringify(key)}:${stableJson(record[key])}`)
-    .join(',')}}`;
-}
-
-/** A short, stable hash of `text` (cyrb53: 53 bits, base 36). Not for security. */
-function shortHash(text: string): string {
-  let h1 = 0xdeadbeef;
-  let h2 = 0x41c6ce57;
-  for (let i = 0; i < text.length; i += 1) {
-    const ch = text.charCodeAt(i);
-    h1 = Math.imul(h1 ^ ch, 2654435761);
-    h2 = Math.imul(h2 ^ ch, 1597334677);
-  }
-  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
 }
 
 /** A saved scene, or the working fields a scene is open in (`slots`, mood and outfit flat). */
@@ -973,6 +973,7 @@ function sceneOfPendingEdit(scene: SavedScene, edit: ScenePendingEdit, now: numb
     pendingEdit: _pending,
     takes: _takes,
     keptTakeId: _kept,
+    keptBy: _keptBy,
     fromScript: _script,
     fromDaySlot: _day,
     shortSynced: _synced,
@@ -1130,6 +1131,7 @@ export function normalizeSavedScene(raw: unknown, now = Date.now()): SavedScene 
       : {}),
     takes: withoutBorrowedClips(boundedTakes(takes, keptTakeId)),
     ...(keptTakeId ? { keptTakeId } : {}),
+    ...keptByField(scene.keptBy, keptTakeId),
     ...(scene.fromDaySlot && isDaySlotId(scene.fromDaySlot)
       ? { fromDaySlot: scene.fromDaySlot }
       : {}),
@@ -1344,8 +1346,10 @@ export function takeAsStill(slotId: DaySlotId, take: SceneTake): DaySlotStill {
           clipStatus: 'completed' as const,
           ...(take.clipPromptId ? { clipPromptId: take.clipPromptId } : {}),
           ...(take.chainFrom ? { clipChain: take.chainFrom } : {}),
+          ...(take.clipLine ? { clipLine: take.clipLine } : {}),
         }
       : {}),
+    ...(take.madeFrom ? { madeFrom: take.madeFrom } : {}),
   };
 }
 
@@ -1430,13 +1434,22 @@ function takesOfStill(still: DaySlotStill | undefined, now: number): SceneTake[]
       ...(clipUrl ? { clipUrl } : {}),
       ...(clipUrl && still.clipPromptId ? { clipPromptId: still.clipPromptId } : {}),
       ...(clipUrl && still.clipChain ? { chainFrom: still.clipChain } : {}),
+      ...(clipUrl && still.clipLine ? { clipLine: still.clipLine } : {}),
+      ...(still.madeFrom ? { madeFrom: still.madeFrom } : {}),
       at: now,
     });
   }
   const second = still.twoTakes;
   const secondUrl = storableUrl(second?.imageUrl);
   if (second?.promptId && secondUrl && second.status === 'completed' && !second.adultHold) {
-    out.push({ id: second.promptId, promptId: second.promptId, imageUrl: secondUrl, at: now });
+    // Queued with the first, from the same shot.
+    out.push({
+      id: second.promptId,
+      promptId: second.promptId,
+      imageUrl: secondUrl,
+      ...(still.madeFrom ? { madeFrom: still.madeFrom } : {}),
+      at: now,
+    });
   }
   return out;
 }
@@ -1486,9 +1499,14 @@ function withLandedTakes(scene: SavedScene, landed: SceneTake[]): SceneTake[] {
         merged.clipUrl = takes[index]!.clipUrl;
         if (takes[index]!.clipPromptId) merged.clipPromptId = takes[index]!.clipPromptId;
         if (takes[index]!.chainFrom) merged.chainFrom = takes[index]!.chainFrom;
+        if (takes[index]!.clipLine) merged.clipLine = takes[index]!.clipLine;
       } else if (take.clipUrl && !take.chainFrom) {
         // A clip of its own (not chained): an older clip's chain doesn't stay on the take.
         delete merged.chainFrom;
+      }
+      // Another clip that doesn't say what it was made to say: unknown, not the old clip's words.
+      if (take.clipUrl && take.clipUrl !== takes[index]!.clipUrl && !take.clipLine) {
+        delete merged.clipLine;
       }
       if (!sameJson(merged, takes[index])) {
         takes = takes.map((entry, at) => (at === index ? merged : entry));
@@ -1554,7 +1572,6 @@ export function recordSceneFromWorking(
   return sceneRevised(scene, { ...rest, ...mood, outfit, slot, takes, updatedAt: now });
 }
 
-/** Keep `takeId` (Cut uses it, Make it move starts from it); keeping it again lets it go. */
 /**
  * A take made outside a render (a shot cut from its scene's master, scene-master.ts) added and
  * kept: the takes before stay, as any newer take leaves them.
@@ -1562,19 +1579,52 @@ export function recordSceneFromWorking(
 export function withKeptNewTake(
   scene: SavedScene,
   take: { id: string; imageUrl: string },
-  now = Date.now()
+  now = Date.now(),
+  by: SceneKeeper = 'hand'
 ): SavedScene {
   const added = {
     ...scene,
     // Its id is its job id too: the card's still carries it, and its clip is recorded on it.
     takes: [...scene.takes, { id: take.id, promptId: take.id, imageUrl: take.imageUrl, at: now }],
   };
-  return keepSceneTake(added, take.id, now);
+  return keepSceneTake(added, take.id, now, by);
 }
 
-export function keepSceneTake(scene: SavedScene, takeId: string, now = Date.now()): SavedScene {
+/** Who keeps a take: you, or a run ({@link SavedScene.keptBy}). */
+export type SceneKeeper = 'hand' | 'run';
+export type SceneKeptBy = { takeId: string; by: SceneKeeper };
+
+/** A stored keeper read back: only for the take kept now (else unknown). */
+function keptByField(raw: unknown, keptTakeId: string | undefined): Pick<SavedScene, 'keptBy'> {
+  if (!keptTakeId || !raw || typeof raw !== 'object') return {};
+  const record = raw as Partial<SceneKeptBy>;
+  if (record.takeId !== keptTakeId || (record.by !== 'hand' && record.by !== 'run')) return {};
+  return { keptBy: { takeId: keptTakeId, by: record.by } };
+}
+
+/**
+ * Who kept the Scene's kept take: `hand`, `run`, or undefined when nothing is kept or the keeper
+ * is unknown (kept before it was recorded, or by a path that doesn't say).
+ */
+export function sceneKeptBy(
+  scene: Pick<SavedScene, 'keptTakeId' | 'keptBy'> | null | undefined
+): SceneKeeper | undefined {
+  return scene ? keptByField(scene.keptBy, scene.keptTakeId).keptBy?.by : undefined;
+}
+
+/**
+ * Keep `takeId` (Cut uses it, Make it move starts from it); keeping it again lets it go. `by`:
+ * who keeps it ({@link SavedScene.keptBy}) — `hand` for your Keep, `run` for a run's; unset
+ * leaves the keeper unknown.
+ */
+export function keepSceneTake(
+  scene: SavedScene,
+  takeId: string,
+  now = Date.now(),
+  by?: SceneKeeper
+): SavedScene {
   if (!scene.takes.some(take => take.id === takeId)) return scene;
-  const { keptTakeId: _kept, ...rest } = scene;
+  const { keptTakeId: _kept, keptBy: _keptBy, ...rest } = scene;
   if (scene.keptTakeId === takeId) return sceneRevised(scene, { ...rest, updatedAt: now });
   // Keeping a rejected take restores it (M7 T3): Cut never plays a rejected take.
   const takes = scene.takes.some(take => take.id === takeId && take.review === 'rejected')
@@ -1584,7 +1634,13 @@ export function keepSceneTake(scene: SavedScene, takeId: string, now = Date.now(
         return restored;
       })
     : scene.takes;
-  return sceneRevised(scene, { ...rest, takes, keptTakeId: takeId, updatedAt: now });
+  return sceneRevised(scene, {
+    ...rest,
+    takes,
+    keptTakeId: takeId,
+    ...(by ? { keptBy: { takeId, by } } : {}),
+    updatedAt: now,
+  });
 }
 
 /**
@@ -1676,7 +1732,8 @@ export function restoreSceneTake(
     scene: sceneRevised(scene, {
       ...scene,
       takes: boundedTakes(takes, keep ? takeId : scene.keptTakeId),
-      ...(keep ? { keptTakeId: takeId } : {}),
+      // Put back kept by you (the trash's Restore).
+      ...(keep ? { keptTakeId: takeId, keptBy: { takeId, by: 'hand' as const } } : {}),
       updatedAt: now,
     }),
   };
@@ -1823,10 +1880,13 @@ function withYourFields(
   // Kept nothing (yours, or the run's): nothing. A take kept that is gone or rejected: the other.
   const keptTakeId =
     chosen === undefined || usable(chosen) ? chosen : usable(other) ? other : undefined;
+  // Who kept it goes with the take kept: yours when it is yours, else the run's (if it says).
+  const keptBy = [page, server].map(side => side.keptBy).find(by => by?.takeId === keptTakeId);
   const next: Record<string, unknown> = {
     ...server,
     takes: pageOnly.length ? boundedTakes(takes, keptTakeId) : takes,
     keptTakeId,
+    keptBy,
     updatedAt: Math.max(server.updatedAt, page.updatedAt),
   };
   for (const field of SCENE_OWN_FIELDS) {
@@ -2754,6 +2814,7 @@ const CONTINUE_CLEARS = [
   'lineOriginal',
   'replyOriginal',
   'narration',
+  'lineClearedByApp',
 ] as const satisfies ReadonlyArray<keyof DaySlot>;
 
 /** A continuing scene's name: "Kitchen" → "Kitchen, continued" (then "… continued 2", …). */
@@ -2807,6 +2868,7 @@ export function sceneContinuing(input: {
   return {
     ...scene,
     keptTakeId: takeId,
+    keptBy: { takeId, by: 'hand' },
     continuesFrom: {
       sceneId: input.scene.id,
       takeId: input.take.id,

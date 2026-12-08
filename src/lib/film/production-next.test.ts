@@ -96,4 +96,23 @@ describe('Film Director next actions (M5 W2)', () => {
     // None waiting: none listed.
     assert.equal(nextProductionActions(base, { hasReference: true }).some(action => action.kind === 'choose-version'), false);
   });
+  it('lists a kept take made before its shot or line changed (stale takes), linked to the shot', () => {
+    const base = overview();
+    const withStale = overview({
+      scenes: {
+        ...base.scenes,
+        items: base.scenes.items.map(item =>
+          item.id === 's-rev' ? { ...item, keptStale: 'Kept take’s clip made before the line changed' } : item
+        ),
+      },
+    });
+    const stale = nextProductionActions(withStale, { hasReference: true }).find(
+      action => action.kind === 'stale-take'
+    )!;
+    assert.equal(stale.id, 'stale-take:s-rev');
+    assert.equal(stale.title, 'Kitchen: kept take’s clip made before the line changed');
+    assert.equal(stale.href, '/scene?character=nora&scene=s-rev');
+    assert.match(stale.detail, /Animate it again/);
+    assert.equal(nextProductionActions(base, { hasReference: true }).some(action => action.kind === 'stale-take'), false);
+  });
 });

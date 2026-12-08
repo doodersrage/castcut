@@ -12,6 +12,7 @@ export type ProductionActionKind =
   | 'retry-jobs'
   | 'run-paused'
   | 'replace-wrong'
+  | 'stale-take'
   | 'review-takes'
   | 'continuity'
   | 'first-take'
@@ -36,6 +37,7 @@ const RANK: Record<ProductionActionKind, number> = {
   'retry-jobs': 1,
   'run-paused': 1.5,
   'replace-wrong': 2,
+  'stale-take': 2.5,
   'review-takes': 3,
   continuity: 4,
   'first-take': 5,
@@ -112,6 +114,22 @@ export function nextProductionActions(
         kind: 'replace-wrong',
         title: `Replace the kept take of ${scene.name}`,
         detail: 'You marked it Looks wrong — make another take, or keep a different one.',
+        href: sceneHref(scene.id),
+        cta: 'Open the shot',
+      });
+    }
+  }
+  // Its kept take made before the shot changed, or its clip before the line did (stale takes):
+  // a new take or clip matches it — or keep it as it is (the mark stays).
+  for (const scene of overview.scenes.items) {
+    if (scene.keptStale) {
+      actions.push({
+        id: `stale-take:${scene.id}`,
+        kind: 'stale-take',
+        title: `${scene.name}: ${scene.keptStale.charAt(0).toLowerCase()}${scene.keptStale.slice(1)}`,
+        detail: scene.keptStale.includes('clip')
+          ? 'Animate it again to say the line as it is now, or keep the clip as it is.'
+          : 'Make a new take of the shot as it is now, or keep this one as it is.',
         href: sceneHref(scene.id),
         cta: 'Open the shot',
       });

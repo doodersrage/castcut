@@ -23,6 +23,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { pushSystemTrayMessage } from '@/lib/app/system-tray-messages';
 import { chainStartFor } from '@/lib/day/continuous-take-client';
 import { keptClipNeeded } from '@/lib/day/continuous-take';
+import { clipLineStale, keptStaleOfYours } from '@/lib/day/take-made-from';
 import { announceRunEnd } from '@/lib/day/run-notice-client';
 import type { useDayPlannerToolOrchestration } from '@/hooks/useDayPlannerToolOrchestration';
 import type { useScenePage } from '@/hooks/day-planner/useScenePage';
@@ -46,6 +47,7 @@ import {
   withRunLog,
   pausedNotQueued,
   withRunOutcome,
+  withRunStaleKept,
   pausedAfterError,
   withRunRedo,
   type SceneRun,
@@ -56,7 +58,8 @@ import {
   bestSceneTake,
   countKeptTake,
   episodeAnimates,
-  episodeRedosFor,
+  episodeKeptNote,
+  episodeRedoWhy,
   keptTakeToCheck,
   takeUncheckedReasons,
 } from '@/lib/day/episode-run';
@@ -456,13 +459,9 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
       let run = runRef.current;
       const auto = run.auto!;
       const tries = (run.attempts?.[sceneId] ?? 0) + 1;
-      const failing = !pick || pick.misses.length > 0;
-      if (
-        failing &&
-        tries <= episodeRedosFor(auto.redo, pick) &&
-        runTakesTaken(run) + 1 < run.maxTakes
-      ) {
-        const why = pick ? pick.misses.join(', ') : 'no take to keep';
+      // A miss, or only takes made before the shot changed: rendered again within the take limit.
+      const why = episodeRedoWhy(pick, auto.redo, tries);
+      if (why !== null && runTakesTaken(run) + 1 < run.maxTakes) {
         save(withRunRedo(run, sceneId, `${name}: ${why} — rendering it again`));
         return true;
       }
@@ -470,7 +469,30 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
         save(withRunOutcome(run, sceneId, 'failed', `${name}: no take to keep`));
         return true;
       }
-      pageRef.current.keepTake(pick.take.id);
+      // Your kept take, stale (the user's rule 2026-12-07): it stays kept — the run's best take
+      // is beside it, not kept, not animated; What it did says so.
+      if (active && keptStaleOfYours(active)) {
+        const said = withRunStaleKept(
+          { ...run, attempts: { ...(run.attempts ?? {}), [sceneId]: tries } },
+          active,
+          pick.take.id
+        );
+        save(
+          withRunOutcome(
+            withRunLog(said, {
+              at: Date.now(),
+              sceneId,
+              event: 'kept',
+              detail: `${name}: your kept take stays kept`,
+            }),
+            sceneId,
+            'landed',
+            `${name}: done`
+          )
+        );
+        return true;
+      }
+      pageRef.current.keepTake(pick.take.id, 'run');
       await until(() => pageRef.current.active?.keptTakeId === pick.take.id, OPEN_TIMEOUT_MS);
       run = { ...(runRef.current ?? run), attempts: { ...(run.attempts ?? {}), [sceneId]: tries } };
       // No check recorded on the kept take: said, not counted as passed. A 2026-11-11 run kept
@@ -489,10 +511,11 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
         // The LLM off by choice: counted for one "Checks are off" line, not listed to check.
         run = { ...run, ...countKeptTake(run, uncheckedFor) };
       }
-      if (pick.misses.length || pick.advisories.length || unchecked.length) {
-        const why = [...pick.misses, ...pick.advisories, ...unchecked].filter(Boolean).join(', ');
+      const keptNote = episodeKeptNote(pick, unchecked);
+      if (keptNote) {
+        const { why } = keptNote;
         pageRef.current.noteTake(pick.take.id, {
-          note: `Kept by the run — check it: ${why}`.slice(0, SCENE_TAKE_NOTE_MAX),
+          note: keptNote.note.slice(0, SCENE_TAKE_NOTE_MAX),
         });
         run = withRunLog(
           { ...run, flagged: { ...(run.flagged ?? {}), [sceneId]: why } },
@@ -508,7 +531,11 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
       }
       save(run);
 
-      if (episodeAnimates(auto, pageRef.current.active?.slot ?? {}) && !pick.take.clipUrl) {
+      // No clip yet, or a clip that says words the shot no longer has (stale takes).
+      const activeNow = pageRef.current.active;
+      const clipNeeded =
+        !pick.take.clipUrl || (activeNow ? clipLineStale(pick.take, activeNow) === true : false);
+      if (episodeAnimates(auto, activeNow?.slot ?? {}) && clipNeeded) {
         await animateKept(sceneId, name, pick.take.promptId, uncheckedFor);
       }
       save(withRunOutcome(runRef.current ?? run, sceneId, 'landed', `${name}: done`));
@@ -654,6 +681,19 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
           continue;
         }
 
+        // Your kept take, its clip made before you changed the line: left as you chose it.
+        if (step.kind === 'kept-stale') {
+          save(
+            withRunOutcome(
+              withRunStaleKept(runRef.current ?? run, scene),
+              sceneId,
+              'skipped',
+              `${scene.name}: your kept take’s clip was made before the line changed — not animated over your choice`
+            )
+          );
+          continue;
+        }
+
         // Kept already, no clip yet (a Final rendered on the server): animated, no new take.
         if (step.kind === 'animate') {
           const kept = scene.takes.find(take => take.id === scene.keptTakeId);
@@ -782,7 +822,10 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
           // An episode run: keep the best take, or try again; animate it; then the next Scene.
           if (!(await afterEpisodeTake(sceneId, scene.name, promptId))) return;
         } else if (entry?.status === 'completed') {
-          save(withRunOutcome(latest, sceneId, 'landed', `${scene.name}: a take landed`));
+          // Your kept take, stale: it stays kept; the new take is beside it (What it did).
+          const landedOn = pageRef.current.castScenes.find(other => other.id === sceneId);
+          const said = landedOn ? withRunStaleKept(latest, landedOn, promptId) : latest;
+          save(withRunOutcome(said, sceneId, 'landed', `${scene.name}: a take landed`));
         } else {
           const why = entry?.statusMessage?.trim() || (entry ? entry.status : 'it timed out');
           save({

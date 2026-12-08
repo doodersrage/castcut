@@ -9,6 +9,7 @@ import { DEFAULT_SCENE_TOOL_CACHE } from '@/lib/play/settings';
 import { loadToolSettings, saveToolSettings } from '@/lib/settings/cache';
 import { sceneScriptSides, screenSideKey, withScreenSideSwapped } from '@/lib/day/screen-sides';
 import { normalizeSavedScenes } from '@/lib/day/scenes';
+import { keptStaleLine, keptTakeStaleness } from '@/lib/day/take-made-from';
 import { loadSceneScriptStore } from '@/lib/day/scene-script-store-client';
 import { SCENE_SCRIPTS_CHANGED_EVENT } from '@/lib/day/scene-script-store';
 import { shortMomentHasMore, shortMomentsOf, type ShortMoment } from '@/lib/day/short-moments';
@@ -97,6 +98,46 @@ export function ShortTwoVersionsBadge({
         title="This moment was changed here and elsewhere since — both are kept; choose one on Shot"
       >
         Two versions — choose on Shot
+      </a>
+    </div>
+  );
+}
+
+/**
+ * On a Short card whose kept take was made before its shot changed, or whose clip before its line
+ * changed (stale takes, take-made-from.ts): a mark that opens the shot on Shot. Takes made before
+ * the record was kept are unknown and never marked.
+ */
+export function ShortStaleTakeBadge({
+  moment,
+  castId,
+}: {
+  moment: ShortMoment | undefined;
+  castId: string;
+}) {
+  if (!moment) return null;
+  const scenes = [...moment.shots.map(entry => entry.scene), ...moment.loose].filter(
+    (scene): scene is NonNullable<typeof scene> => Boolean(scene)
+  );
+  const stale = scenes
+    .map(scene => ({ scene, line: keptStaleLine(keptTakeStaleness(scene)) }))
+    .filter(entry => entry.line);
+  const first = stale[0];
+  if (!first) return null;
+  const href = `${scenePagePath()}?${new URLSearchParams({ character: castId, scene: first.scene.id }).toString()}`;
+  const more = stale.length > 1 ? ` (+${stale.length - 1} more)` : '';
+  const named = scenes.length > 1 ? `${first.scene.name}: ` : '';
+  return (
+    <div className="border-t border-[var(--border-subtle)] px-3 py-1.5">
+      <a
+        href={href}
+        className="ui-chip inline-flex items-center gap-1 border-[var(--tint-warning-border)] bg-[var(--tint-warning-bg)] text-[var(--tint-warning-text)]"
+        data-testid={`short-stale-take-${moment.daySlot ?? moment.sceneId}`}
+        title="The shot changed after its kept take was made — open it on Shot to make a new take or clip, or keep it as it is"
+      >
+        {named}
+        {first.line}
+        {more}
       </a>
     </div>
   );

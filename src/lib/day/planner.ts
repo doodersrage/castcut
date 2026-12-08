@@ -10,6 +10,13 @@ import {
   normalizeSpokenLineTone,
   type SpokenLineTone,
 } from '../video/ltx25-renderer';
+import {
+  clipLineWordsHash,
+  normalizeClipLineHash,
+  normalizeLineClearedByApp,
+  normalizeTakeMadeFrom,
+  type TakeMadeFrom,
+} from './take-made-from-record';
 import { storySceneNamesSecondPerson } from '../story/scene-people';
 import { beatOwnsFootwear } from '../wardrobe/footwear';
 import { intimateSceneIsOffBed } from '../adult/intimate-prompt-clarify';
@@ -533,20 +540,29 @@ export type DaySlot = {
    * rendered as the empty place (location/picture.ts), not as the lead (2026-11-11).
    */
   placeOnly?: boolean;
+  /**
+   * The app cleared this line itself (clearDaySlotLine: a new take on a Scene not from a script),
+   * as the hash of the words it left (take-made-from-record.ts DaySlotLineCleared). Kept only
+   * while the words are still those: a line typed since is yours. Unset: not cleared by the app
+   * since 2026-12-07 (or never cleared).
+   */
+  lineClearedByApp?: string;
 };
 
 /**
  * A new still replaces the slot's last one: what was said to that picture goes with it — the
  * line, how it is said and the reply (the user: "the line is likely going to be different per
  * image"). Keep the full frame stays (a framing preference, not about this picture). Returns the
- * slot itself when it has none of them.
+ * slot itself when it has none of them. The clear is recorded as the app's (`lineClearedByApp`):
+ * a clip made before it is not marked "made before the line changed" (take-made-from.ts).
  */
 export function clearDaySlotLine(slot: DaySlot): DaySlot {
   if (slot.line === undefined && slot.lineTone === undefined && slot.replyLine === undefined) {
     return slot;
   }
   const { line: _line, lineTone: _lineTone, replyLine: _replyLine, ...rest } = slot;
-  return rest;
+  // Cleared by the app, not by you (stale takes): a clip made before is not marked for it.
+  return { ...rest, lineClearedByApp: clipLineWordsHash(rest) };
 }
 
 export type DaySlotStillStatus = 'queued' | 'running' | 'completed' | 'error';
@@ -696,6 +712,16 @@ export type DaySlotStill = {
    * still did about it (the partner invented, the face cropped from the plate).
    */
   referenceNote?: string;
+  /**
+   * What this take was made from (stale takes, take-made-from.ts): its shot's groups hashed as it
+   * was queued. Goes to the Scene take. Unset: unknown (a take queued before 2026-12-07).
+   */
+  madeFrom?: TakeMadeFrom;
+  /**
+   * The words the clip (`clipPromptId`) says, hashed as it was queued (take-made-from.ts
+   * clipLineHash). Goes to the take with the clip. Unset: unknown.
+   */
+  clipLine?: string;
 };
 
 export const DEFAULT_DAY_SLOTS: DaySlot[] = [
@@ -985,7 +1011,7 @@ export function normalizeDaySlots(input?: DaySlot[] | null, length?: number | nu
     if (!slot?.id || !isDaySlotId(slot.id)) {
       continue;
     }
-    byId.set(slot.id, {
+    const next: DaySlot = {
       id: slot.id,
       label: readText(slot.label, 40) || daySlotDefaultLabel(slot.id),
       wardrobeId: readText(slot.wardrobeId, 120) || undefined,
@@ -1043,7 +1069,10 @@ export function normalizeDaySlots(input?: DaySlot[] | null, length?: number | nu
       timeOfDay: (DAY_PARTS as readonly string[]).includes(String(slot.timeOfDay))
         ? slot.timeOfDay
         : undefined,
-    });
+    };
+    // The app's own clear of the line (clearDaySlotLine), while the words are still what it left.
+    const cleared = normalizeLineClearedByApp(slot.lineClearedByApp, next);
+    byId.set(slot.id, cleared ? { ...next, lineClearedByApp: cleared } : next);
   }
   const resolvedLength =
     length != null ? normalizeDayLength(length) : inferDayLength([...byId.keys()]);
@@ -5022,6 +5051,12 @@ export function normalizeDaySlotStills(
       ...(readText(still.referenceNote, 600)
         ? { referenceNote: readText(still.referenceNote, 600) }
         : {}),
+      ...(normalizeTakeMadeFrom(still.madeFrom)
+        ? { madeFrom: normalizeTakeMadeFrom(still.madeFrom) }
+        : {}),
+      ...(normalizeClipLineHash(still.clipLine)
+        ? { clipLine: normalizeClipLineHash(still.clipLine) }
+        : {}),
     });
   }
   const order = slots?.length
@@ -5051,9 +5086,23 @@ export function upsertDaySlotStill(
     const oldClip = newTake
       ? { clipPromptId: undefined, clipUrl: undefined, clipStatus: undefined, clipChain: undefined }
       : still;
+    // What a take was made from is that take's; the words a clip says are that clip's: a new
+    // take, or a new clip queued, that says nothing of them drops the old ones (unknown, unmarked).
+    const madeFrom = 'madeFrom' in patch ? patch.madeFrom : newTake ? undefined : still.madeFrom;
+    const newClip =
+      patch.clipStatus === 'queued' &&
+      'clipPromptId' in patch &&
+      patch.clipPromptId?.trim() !== still.clipPromptId;
+    const clipLine =
+      'clipLine' in patch ? patch.clipLine : newTake || newClip ? undefined : still.clipLine;
+    const { madeFrom: _madeFrom, clipLine: _clipLine, ...stillRest } = still;
+    const { madeFrom: _patchMadeFrom, clipLine: _patchClipLine, ...patchRest } = patch;
     return {
-      ...still,
-      ...patch,
+      ...stillRest,
+      ...patchRest,
+      // (Left out when unknown, not set to undefined: a still with none reads as before.)
+      ...(madeFrom ? { madeFrom } : {}),
+      ...(clipLine ? { clipLine } : {}),
       slotId: patch.slotId,
       promptId,
       framedUrl,
