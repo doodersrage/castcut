@@ -9,6 +9,10 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.21.0] - 2026-12-08
+
+- A server run renders each shot from the current Scene and animates the take you kept
+
 ## [v4.20.0] - 2026-12-08
 
 - Stale takes: a line the app cleared marks nothing; a take you kept stays kept
