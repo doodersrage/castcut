@@ -11,6 +11,7 @@ import {
   runRecheckDoneLine,
   runRecheckLine,
   runStaleKeptEntries,
+  runClipFailedEntries,
   runVersionWaitingEntries,
   type SceneRun,
 } from '@/lib/day/scene-run';
@@ -110,6 +111,8 @@ export default function SceneRunControls({
   const staleKept = runStaleKeptEntries(run, scenes);
   // Shots it rendered as saved while another version waited for your choice (3b).
   const versionWaiting = runVersionWaitingEntries(run, scenes);
+  // Shots whose clip failed (never silent, 2026-12-08): why, while the still is shown.
+  const clipFailed = runClipFailedEntries(run, scenes);
   const animateKept = (sceneId: string) =>
     router.push(
       animateKeptHref(sceneId, run.castId, pathname?.startsWith('/m/') ? '/m/scene' : '/scene')
@@ -121,6 +124,7 @@ export default function SceneRunControls({
     keptByHand.length +
     staleKept.length +
     versionWaiting.length +
+    clipFailed.length +
     (readAheadLine ? 1 : 0) +
     (run.planNotes?.length ?? 0) +
     (checkLine ? 1 : 0) +
@@ -303,6 +307,17 @@ export default function SceneRunControls({
             <span className="font-medium">memory</span> · {oomLine}
           </p>
         ) : null}
+        {clipFailed.map(entry => (
+          <p
+            key={entry.sceneId}
+            className="mt-1 type-caption text-[var(--tint-warning-text)]"
+            data-event="clip-failed"
+            data-scene={entry.sceneId}
+            data-testid={`scene-run-clip-failed-${entry.sceneId}`}
+          >
+            <span className="font-medium">clip</span> · {entry.line}
+          </p>
+        ))}
         {keptByHand.map(entry =>
           entry.needsClip ? (
             <p

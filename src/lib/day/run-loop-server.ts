@@ -46,7 +46,15 @@ import type { MarksRepairOutcome } from './run-checks-server';
 import { clipOutputOf, type ServerAnimateResult } from './run-animate-server';
 import type { DayAnimateOptions } from '@/hooks/day-planner/day-animate-run';
 import type { ChainStart } from './continuous-take-client';
-import { animateKeptWithChecks, type ClipHearingVerdict, type KeptClip } from './animate-kept';
+import {
+  animateKeptWithChecks,
+  clipFailedReason,
+  clipFailedText,
+  type ClipFailedCause,
+  type ClipFailure,
+  type ClipHearingVerdict,
+  type KeptClip,
+} from './animate-kept';
 import { normalizeSpokenLine } from '../video/ltx25-renderer';
 import { keptTakeNeedsClip } from './scene-run';
 import {
@@ -70,6 +78,7 @@ import {
   pausedNotQueued,
   runMasterCuts,
   runTakesTaken,
+  withRunClipFailed,
   withRunLog,
   withRunOutcome,
   withRunRedo,
@@ -105,6 +114,7 @@ import {
   sceneRevised,
   sceneRunBaseOf,
   sceneWorkingPatch,
+  withTakeClipFailed,
   type SceneRunBase,
   type SceneToolCache,
 } from './scenes';
@@ -489,6 +499,35 @@ export async function runSceneRunOnServer(
     state.sceneTool = { ...state.sceneTool, run };
   };
   const sceneOf = (sceneId: string) => state.sceneTool.scenes?.find(scene => scene.id === sceneId);
+  /**
+   * A clip that failed, never silent (the user's rule, 2026-12-08): its take marked "Clip failed,
+   * showing the still" with why, and the run's record of it for What it did — or both cleared
+   * (`reason` undefined) once a clip lands on the take.
+   */
+  const markClipFailed = (sceneId: string, takeId: string | undefined, reason?: string) => {
+    const scene = sceneOf(sceneId);
+    if (scene) {
+      const next = withTakeClipFailed(scene, takeId, reason);
+      if (next !== scene) {
+        state.sceneTool = {
+          ...state.sceneTool,
+          scenes: (state.sceneTool.scenes ?? []).map(entry =>
+            entry.id === sceneId ? next : entry
+          ),
+        };
+      }
+    }
+    const run = runOf();
+    if (run) {
+      setRun(
+        withRunClipFailed(
+          run,
+          sceneId,
+          reason ? { ...(takeId ? { takeId } : {}), reason, at: now() } : null
+        )
+      );
+    }
+  };
   // What the page has of each Scene's shot: what was last sent, else the run's copy as it goes on
   // (put in from the page; anything it changed since was sent with the Scene).
   if (!state.sentShots) {
@@ -641,7 +680,8 @@ export async function runSceneRunOnServer(
   /** Animate a Scene's kept take on the server, as the page's run does (animate-kept.ts). */
   /**
    * A clip made of the still `card` puts on the card (its kept take, or a preview), queued and
-   * waited for, and filed on that take (serverRunWriteBack). False when it didn't queue or land.
+   * waited for, and filed on that take (serverRunWriteBack). Why not when it didn't queue or land
+   * (one short reason per cause, animate-kept.ts clipFailedReason): never silent (2026-12-08).
    */
   const clipOfCard = async (
     sceneId: string,
@@ -649,8 +689,12 @@ export async function runSceneRunOnServer(
     card: SavedScene,
     options: DayAnimateOptions,
     log: (event: 'redo' | 'animated' | 'flagged', detail: string) => void
-  ): Promise<boolean> => {
-    if (!deps.animate) return false;
+  ): Promise<true | ClipFailure> => {
+    const failed = (cause: ClipFailedCause, detail?: string): ClipFailure => ({
+      ok: false,
+      reason: clipFailedReason(cause, detail),
+    });
+    if (!deps.animate) return failed('no-animate');
     // The take on the card (as the page opens a Scene): the still the clip is filed on.
     const working = sceneWorkingPatch(card);
     state.sceneTool = { ...state.sceneTool, ...working, activeSceneId: sceneId };
@@ -675,7 +719,7 @@ export async function runSceneRunOnServer(
       if (!queued.promptId) {
         settled(false);
         log('redo', `${name}: its clip didn't queue${queued.error ? ` — ${queued.error}` : ''}`);
-        return false;
+        return failed('not-queued', queued.error);
       }
       const clipPromptId = queued.promptId;
       marked({
@@ -724,10 +768,15 @@ export async function runSceneRunOnServer(
           }
           settled(false);
           save();
-          return false;
+          return failed('out-of-memory', 'tried again with the LLM unloaded');
         }
         settled(false);
-        return false;
+        if (landed === 'stopped') return failed('stopped');
+        if (landed === 'unresponsive') return failed('unresponsive');
+        if (isComfyOutOfMemory(landed.statusMessage)) return failed('out-of-memory');
+        return landed.statusMessage === 'it timed out'
+          ? failed('timed-out')
+          : failed('comfy-error', landed.statusMessage);
       }
       const output = clipOutputOf(landed.images);
       const clipUrl = output
@@ -736,7 +785,7 @@ export async function runSceneRunOnServer(
       if (!clipUrl) {
         marked({ clipStatus: 'error' });
         settled(false);
-        return false;
+        return failed('no-output');
       }
       settled(true);
       marked({ clipStatus: 'completed', clipUrl });
@@ -764,7 +813,9 @@ export async function runSceneRunOnServer(
       setRun(withRunLog(runOf()!, { at: now(), sceneId, event, detail }));
       save();
     };
-    return clipOfCard(sceneId, name, card, { draft: true }, log);
+    const result = await clipOfCard(sceneId, name, card, { draft: true }, log);
+    markClipFailed(sceneId, takeId, result === true ? undefined : result.reason);
+    return result;
   };
 
   /**
@@ -781,9 +832,13 @@ export async function runSceneRunOnServer(
       setRun(withRunLog(runOf()!, { at: now(), sceneId, event, detail }));
       save();
     };
-    const animateOnce = async (direction?: string, holdShot?: boolean): Promise<boolean> => {
+    const animateOnce = async (
+      direction?: string,
+      holdShot?: boolean
+    ): Promise<true | ClipFailure> => {
       const scene = sceneOf(sceneId);
-      if (!scene || !deps.animate) return false;
+      if (!scene) return { ok: false, reason: clipFailedReason('unknown', 'the shot is gone') };
+      if (!deps.animate) return { ok: false, reason: clipFailedReason('no-animate') };
       const chain = deps.chainStart
         ? await deps.chainStart(scene, state.sceneTool.scenes ?? [scene]).catch(() => undefined)
         : undefined;
@@ -816,13 +871,15 @@ export async function runSceneRunOnServer(
         log,
       },
     });
-    const latest = runOf()!;
     // Its clip's drift couldn't be checked: the take counts as kept unchecked (What it did).
     const counted = keptUncheckedFor.get(sceneId) ?? [];
-    const tallied = outcome.unchecked
-      ? { ...latest, ...countKeptTake(latest, [outcome.unchecked.unchecked], counted) }
-      : latest;
     if (outcome.unchecked) keptUncheckedFor.set(sceneId, [...counted, outcome.unchecked.unchecked]);
+    // Its clip failed: marked on the take it was made for and kept for What it did; landed: cleared.
+    markClipFailed(sceneId, animating, outcome.ok ? undefined : outcome.clipFailed);
+    const marked = runOf()!;
+    const tallied = outcome.unchecked
+      ? { ...marked, ...countKeptTake(marked, [outcome.unchecked.unchecked], counted) }
+      : marked;
     setRun(
       withRunLog(
         outcome.flag
@@ -1048,7 +1105,9 @@ export async function runSceneRunOnServer(
           event: made ? 'animated' : 'failed',
           detail: made
             ? `${after.name}: animated your kept take ${at(yours)}${runs ? `; the run’s take ${runs} keeps its clip` : ''}`
-            : `${after.name}: your kept take ${at(yours)}’s clip didn’t land`,
+            : `${after.name}: your kept take ${at(yours)}’s ${clipFailedText(
+                runOf()!.clipFailed?.[owed.sceneId]?.reason ?? clipFailedReason('unknown')
+              )}`,
         })
       );
       emit({ scene: after });
@@ -1097,7 +1156,8 @@ export async function runSceneRunOnServer(
       continue;
     }
     if (step.kind === 'animate-preview') {
-      const ok = await animatePreview(sceneId, step.takeId, scene.name);
+      const result = await animatePreview(sceneId, step.takeId, scene.name);
+      const ok = result === true;
       setRun(
         withRunOutcome(
           runOf()!,
@@ -1105,7 +1165,7 @@ export async function runSceneRunOnServer(
           ok ? 'landed' : 'failed',
           ok
             ? `${scene.name}: preview animated (Draft)`
-            : `${scene.name}: its preview’s clip didn’t land — the still is used`,
+            : `${scene.name}: ${clipFailedText(result ? result.reason : clipFailedReason('unknown'))}`,
           now()
         )
       );
@@ -1128,7 +1188,21 @@ export async function runSceneRunOnServer(
     }
     if (step.kind === 'animate') {
       await animateKept(sceneId, scene.name);
-      setRun(withRunOutcome(runOf()!, sceneId, 'landed', `${scene.name}: animated`, now()));
+      // Landed only with its clip on the kept take; else failed, with why (never silent).
+      const animated = sceneOf(sceneId);
+      const keptClip = animated?.takes.find(take => take.id === animated.keptTakeId)?.clipUrl;
+      const failedWhy = runOf()!.clipFailed?.[sceneId]?.reason;
+      setRun(
+        withRunOutcome(
+          runOf()!,
+          sceneId,
+          keptClip ? 'landed' : 'failed',
+          keptClip
+            ? `${scene.name}: animated`
+            : `${scene.name}: ${clipFailedText(failedWhy ?? clipFailedReason('unknown'))}`,
+          now()
+        )
+      );
       emit({ scene: sceneOf(sceneId) });
       continue;
     }
