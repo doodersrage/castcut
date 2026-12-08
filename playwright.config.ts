@@ -95,6 +95,10 @@ export default defineConfig({
       // The picture check's model is never fetched in a test (and the stand-in's pictures say
       // nothing): off, takes are read by their words only (nudity-classifier.ts).
       CASTCUT_NUDITY_CLASSIFIER: process.env.CASTCUT_NUDITY_CLASSIFIER ?? 'off',
+      // The server's adult check worker (adult-check-worker-server.ts) has no LLM to ask here: off,
+      // so a spec's held pictures stay as it set them (server-check-record.spec.ts seeds the
+      // "couldn't check" state); the worker itself is covered by its unit tests.
+      CASTCUT_ADULT_CHECK_WORKER: process.env.CASTCUT_ADULT_CHECK_WORKER ?? 'off',
     },
   },
 });

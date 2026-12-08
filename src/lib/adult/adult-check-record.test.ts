@@ -133,6 +133,34 @@ describe('a page tightens a hold, never loosens it', () => {
     assert.equal(nextAdultHeldRegister(held, [pushed]).entries[`clip:${clipKey}`], undefined);
     const next = tightenedAdultHeldRegister(held, nextAdultHeldRegister(held, [pushed]));
     assert.equal(next.entries[`clip:${clipKey}`]?.s, 'pending');
+    // …and carrying no mark at all.
+    const { adultCheck: _none, ...bare } = pushed;
+    assert.equal(nextAdultHeldRegister(held, [bare]).entries[`clip:${clipKey}`], undefined);
+    const after = tightenedAdultHeldRegister(held, nextAdultHeldRegister(held, [bare]));
+    assert.equal(after.entries[`clip:${clipKey}`]?.s, 'pending');
+  });
+
+  it('a stale page re-pushing a still never lifts a withhold the server recorded', () => {
+    // The server's check withheld it (adult-held.ts holdAdultByServer): its entry record
+    // tightened, and a content-hash record of its own.
+    const sha = 'c'.repeat(64);
+    const serverHeld = {
+      v: 1 as const,
+      entries: {
+        e1: { p: 'p1', k: ['f:0123456789abcdef'], s: 'withheld' as const, t: 1 },
+        [`check:${sha}`]: { h: sha, k: ['f:0123456789abcdef'], s: 'withheld' as const, t: 1 },
+      },
+    };
+    const { adultCheck: _none, ...noMark } = passed;
+    for (const stale of [passed, noMark, pending]) {
+      // Before: a push saying it may leave deleted the entry's record.
+      if (stale !== pending) {
+        assert.equal(nextAdultHeldRegister(serverHeld, [stale]).entries.e1, undefined);
+      }
+      const next = tightenedAdultHeldRegister(serverHeld, nextAdultHeldRegister(serverHeld, [stale]));
+      assert.equal(next.entries.e1?.s, 'withheld');
+      assert.equal(next.entries[`check:${sha}`]?.s, 'withheld');
+    }
   });
 
   it('withheld only because the check could not run is held as pending (the "unchecked" bug)', () => {
