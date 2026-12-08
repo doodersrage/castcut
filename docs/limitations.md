@@ -175,9 +175,8 @@ setup time, and it's easy to miss when it's scattered across a dozen feature bul
   picture check, then the adult check if it flags it; ComfyUI's folders are never listed): the
   administrator sees it meanwhile, but it can't leave the app (films, exports, review links,
   backups) until it reads clean, and a file the check withholds goes to no one. Without the
-  picture check's model (offline) it stays held. Routes that read a picture the page names and
-  make something new from it (an upscale, a clip, a cut) don't apply the rule yet; sound files
-  are not read by the picture check.
+  picture check's model (offline) it stays held. Sound files are not read by the picture check.
+  The rule is being extended to more routes (see #138).
 
 ## Testing and platform
 
