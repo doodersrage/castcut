@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import ShortMomentScene, {
+  ShortClipFailedBadge,
   ShortStaleTakeBadge,
   ShortTwoVersionsBadge,
 } from '@/components/day-planner/ShortMomentScene';
@@ -416,6 +417,7 @@ export function DayBoardSection({ s }: { s: DayPlannerSectionsState }) {
               <>
                 <ShortTwoVersionsBadge moment={shortMoments.bySlot[slotId]} castId={short.castId} />
                 <ShortStaleTakeBadge moment={shortMoments.bySlot[slotId]} castId={short.castId} />
+                <ShortClipFailedBadge moment={shortMoments.bySlot[slotId]} castId={short.castId} />
                 <ShortMomentScene
                   moment={shortMoments.bySlot[slotId]}
                   castId={short.castId}

@@ -9,6 +9,7 @@ import { normalizeComfyModel } from '@/lib/comfy-models';
 import type { ImagePromptFocus } from '@/lib/specialized/types';
 import { parseLlmRequestOptions } from '@/lib/llm/request-options';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
+import { llmForPictures } from '@/lib/adult/held-picture-llm-server';
 
 export const runtime = 'nodejs';
 
@@ -51,7 +52,8 @@ export async function POST(request: Request) {
         mimeType: body.mimeType,
         focus: modeToFocus(mode),
         extraHints: `ControlNet ${mode} structure analysis. ${body.detail?.trim() || ''}`.trim(),
-        llm: parseLlmRequestOptions(body),
+        // A picture held for the adult check: the server's own LLM only (held-picture-llm-server.ts).
+        llm: llmForPictures(parseLlmRequestOptions(body), [body.image]),
       });
       subject = vision.prompt;
     }

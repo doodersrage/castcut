@@ -9,6 +9,16 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.23.0] - 2026-12-08
+
+- The adult check uses only the server's LLM; held pictures never go to a provider picked in the page
+
+## [v4.22.0] - 2026-12-08
+
+- Server-run clips and films go through the adult gate
+- /api/recipes/run refuses plainly: the recipe steps are browser code (#134)
+- Server runs make their talking clips again; a clip that fails is never silent
+
 ## [v4.21.0] - 2026-12-08
 
 - A server run renders each shot from the current Scene and animates the take you kept

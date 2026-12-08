@@ -4,6 +4,7 @@ import { parseLlmRequestOptions } from '@/lib/llm/request-options';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { normalizeImageDataUrl } from '@/lib/specialized/image-prompt-generator';
 import { normalizeStillScanPurpose, scanStillReference } from '@/lib/vision/still-scan';
+import { llmForPictures } from '@/lib/adult/held-picture-llm-server';
 
 export const runtime = 'nodejs';
 
@@ -51,7 +52,8 @@ export async function POST(request: Request) {
       model: body.model ? normalizeComfyModel(body.model) : undefined,
       detail: normalizeDetailLevel(body.detail),
       extraHints: body.extraHints?.trim() || undefined,
-      llm: parseLlmRequestOptions(body),
+      // A picture held for the adult check: the server's own LLM only (held-picture-llm-server.ts).
+      llm: llmForPictures(parseLlmRequestOptions(body), [body.image]),
     });
     return apiJson(scanned);
   } catch (error) {

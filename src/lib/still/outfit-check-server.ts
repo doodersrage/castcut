@@ -17,6 +17,7 @@ import {
   type OutfitCheckVerdict,
   type OutfitWearer,
 } from './outfit-check';
+import { llmForPictures } from '@/lib/adult/held-picture-llm-server';
 
 /** The whole still at up to 1280 px. */
 async function stillForCheck(imageDataUrl: string): Promise<string> {
@@ -39,12 +40,14 @@ export async function checkOutfitInStill(options: {
   wearer: OutfitWearer;
   llm?: LlmRequestOptions;
 }): Promise<OutfitCheckVerdict | null> {
-  if (!resolveRequestLlmEnabled(options.llm)) {
+  // A picture held for the adult check: the server's own LLM only (held-picture-llm-server.ts).
+  const llm = llmForPictures(options.llm, [options.imageDataUrl]);
+  if (!resolveRequestLlmEnabled(llm)) {
     throw new Error('The outfit check needs a vision-capable LLM.');
   }
-  const visionModel = await resolveVisionModel(options.llm);
+  const visionModel = await resolveVisionModel(llm);
   if (!visionModel) throw new Error('The outfit check needs a vision model on the LLM server.');
-  const endpoint = resolveRequestLlmEndpoint(options.llm);
+  const endpoint = resolveRequestLlmEndpoint(llm);
   const still = await stillForCheck(options.imageDataUrl);
   const seen = await visionCompletion({
     // No system prompt and no plan: told what to expect, the model echoes it.

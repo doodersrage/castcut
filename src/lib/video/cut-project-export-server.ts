@@ -21,6 +21,8 @@ export type ProjectExportShot = {
   title: string;
   kind: 'still' | 'clip';
   entryId?: string;
+  /** A clip's still (the adult check holds the clip while it holds the still). */
+  stillEntryId?: string;
   fromSec: number;
   durSec: number;
 };

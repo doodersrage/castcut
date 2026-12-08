@@ -6,7 +6,10 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   animateKeptWithChecks,
+  CLIP_FAILED_REASON_MAX,
   CLIP_HEAR_RETRIES,
+  clipFailedReason,
+  clipFailedText,
   HOLD_THE_SHOT_DIRECTION,
   type AnimateKeptSteps,
 } from './animate-kept';
@@ -14,7 +17,7 @@ import {
 function steps(input: {
   hearings?: Array<{ wrong: boolean; transcript?: string; lineEndSec?: number; talksAtSec?: number } | null>;
   drifts?: Array<{ drifted: boolean; reasons: string[] } | { unchecked: 'busy' | 'off' } | null>;
-  renders?: boolean[];
+  renders?: Array<boolean | { ok: false; reason: string }>;
 }) {
   const calls: Array<{ direction?: string; holdShot?: boolean }> = [];
   const logs: string[] = [];
@@ -24,10 +27,10 @@ function steps(input: {
     animateOnce: async (direction, holdShot) => {
       calls.push({ direction, holdShot });
       const ok = input.renders?.[calls.length - 1] ?? true;
-      if (ok) clip += 1;
+      if (ok === true) clip += 1;
       return ok;
     },
-    kept: () => ({ clipUrl: `/clip-${clip}.mp4`, clipPromptId: `clip-${clip}` }),
+    kept: () => (clip ? { clipUrl: `/clip-${clip}.mp4`, clipPromptId: `clip-${clip}` } : null),
     hear: async () => (input.hearings ?? []).shift() ?? { wrong: false },
     drift: async () => (input.drifts ?? []).shift() ?? { drifted: false, reasons: [] },
     recordChecks: (id, value) => void checks.push([id, value]),
@@ -90,11 +93,44 @@ describe('a kept take animated, heard and checked (shared by the page and server
     assert.deepEqual(checks.at(-1), ['clip-3', { clipLineEnd: 1.2 }]);
   });
 
-  it('a clip that never renders: flagged, the still is used', async () => {
+  it('a clip that never renders: flagged, the still is used — with a reason, never silent', async () => {
     const { s } = steps({ renders: [false] });
     const out = await animateKeptWithChecks({ name: 'Door', line: '', steps: s });
     assert.equal(out.ok, false);
-    assert.equal(out.flag, 'its clip didn’t render');
+    assert.equal(out.event, 'flagged');
+    assert.equal(out.clipFailed, 'it didn’t render');
+    assert.equal(out.flag, 'clip failed: it didn’t render; showing the still');
+    assert.equal(out.detail, 'Door: clip failed: it didn’t render; showing the still');
+  });
+
+  it('a clip that failed says why (the step’s reason), in the flag and What it did', async () => {
+    const why = clipFailedReason('not-queued', 'Attempted to call x() from the server');
+    const { s } = steps({ renders: [{ ok: false, reason: why }] });
+    const out = await animateKeptWithChecks({ name: 'Door', line: 'Hi.', steps: s });
+    assert.equal(out.clipFailed, 'it didn’t queue — Attempted to call x() from the server');
+    assert.equal(
+      out.detail,
+      'Door: clip failed: it didn’t queue — Attempted to call x() from the server; showing the still'
+    );
+  });
+
+  it('a retry that fails after a clip landed: its earlier clip stays, said so', async () => {
+    const { s } = steps({
+      drifts: [{ drifted: true, reasons: ['a door appears'] }],
+      renders: [true, { ok: false, reason: clipFailedReason('out-of-memory') }],
+    });
+    const out = await animateKeptWithChecks({ name: 'Door', line: '', steps: s });
+    assert.equal(out.ok, false);
+    assert.equal(out.flag, 'clip failed: ComfyUI ran out of memory; its earlier clip stays');
+  });
+
+  it('each cause has one short reason; what ComfyUI said is cut to fit', () => {
+    assert.equal(clipFailedReason('stopped'), 'the run stopped before it landed');
+    assert.equal(clipFailedReason('comfy-error', '  bad \n node  '), 'ComfyUI failed it — bad node');
+    const long = clipFailedReason('comfy-error', 'x'.repeat(500));
+    assert.equal(long.length, CLIP_FAILED_REASON_MAX);
+    assert.ok(long.endsWith('…'));
+    assert.equal(clipFailedText('it took too long'), 'clip failed: it took too long; showing the still');
   });
 
   it('its drift couldn’t be checked: unchecked on the clip, flagged with why — not "animated"', async () => {

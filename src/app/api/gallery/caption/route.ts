@@ -1,6 +1,7 @@
 import { captionGalleryImage, VisionModelUnavailableError } from '@/lib/gallery/vision-review';
 import { parseLlmRequestOptions, type LlmRequestBody } from '@/lib/llm/request-options';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
+import { llmForPictures } from '@/lib/adult/held-picture-llm-server';
 
 export const runtime = 'nodejs';
 
@@ -19,7 +20,8 @@ export async function POST(request: Request) {
     const caption = await captionGalleryImage({
       imageDataUrl: body.imageDataUrl.trim(),
       prompt: body.prompt,
-      llm: parseLlmRequestOptions(body),
+      // A picture held for the adult check: the server's own LLM only (held-picture-llm-server.ts).
+      llm: llmForPictures(parseLlmRequestOptions(body), [body.imageDataUrl]),
     });
     return apiJson({ caption });
   } catch (error) {

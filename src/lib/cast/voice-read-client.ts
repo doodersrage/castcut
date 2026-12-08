@@ -10,17 +10,10 @@
 import { castVoiceIsBase, castVoiceOf } from './voice';
 import { renderSpokenLine } from '../film/narration-client';
 import { speakerSeed } from '../film/still-lines';
+import { comfyInputFileOfViewUrl } from './voice-read-url';
 
-/** The read line as a ComfyUI input file (`subfolder/name`), from its view URL; else null. */
-export function comfyInputFileOfViewUrl(url: string | undefined): string | null {
-  if (!url) return null;
-  const query = url.includes('?') ? url.slice(url.indexOf('?') + 1) : '';
-  const params = new URLSearchParams(query);
-  const name = params.get('filename')?.trim();
-  if (!name || params.get('type') !== 'input') return null;
-  const subfolder = params.get('subfolder')?.trim();
-  return subfolder ? `${subfolder}/${name}` : name;
-}
+/** Kept here for the page's callers; the server imports it from voice-read-url.ts. */
+export { comfyInputFileOfViewUrl };
 
 /**
  * The line in `castId`'s kept voice, as a ComfyUI input file; undefined when they have no kept

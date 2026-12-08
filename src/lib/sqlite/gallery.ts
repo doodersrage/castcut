@@ -107,6 +107,20 @@ export function readGalleryEntries(owner: string): ComfyGalleryEntry[] {
  * The entry is held or withheld by the adult check (or a legacy 'unchecked' mark), in this
  * owner's rows or the shared ones: its kept copies must not be served.
  */
+/** One entry by id (null: none, or held — held rows are text-free stubs and never read back). */
+export function readGalleryEntryById(owner: string, id: string): ComfyGalleryEntry | null {
+  const row = getStudioDb()
+    .prepare('SELECT json FROM gallery_entries WHERE owner = ? AND id = ?')
+    .get(owner, id) as { json?: string } | undefined;
+  if (typeof row?.json !== 'string') return null;
+  try {
+    const parsed = decodeJson<ComfyGalleryEntry>(row.json);
+    return parsed?.id && !isGalleryEntryHidden(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 export function isGalleryEntryIdHidden(owner: string, id: string): boolean {
   const rows = getStudioDb()
     .prepare(`SELECT json FROM gallery_entries WHERE id = ? AND owner IN (?, '')`)

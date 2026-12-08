@@ -27,7 +27,13 @@ import { fetchFilmShotBytes } from '../video/shot-fetch';
 import { resolveFfmpegBinary } from '../video/server-encode';
 import { freeComfyUiMemoryServer } from '../comfyui/free-server';
 import { visionCompletion } from '../llm/client';
-import { resolveRequestLlmEndpoint, type LlmRequestOptions } from '../llm/request-options';
+import {
+  resolveRequestLlmEndpoint,
+  serverOwnLlmOptions,
+  usesPageLlmProvider,
+  type LlmRequestOptions,
+} from '../llm/request-options';
+import { heldPictureAmong } from '../adult/held-picture-llm-server';
 import { resolveVisionModel } from '../vision/model-auto';
 
 export type DeliveryCheckShot = {
@@ -233,6 +239,19 @@ export async function probeDeliveryShots(
 ): Promise<{ ffmpeg: boolean; results: ShotProbe[] }> {
   const ffmpeg = await resolveFfmpegBinary();
   const text = shots.some(shot => shot.readText) ? await shotTextReader(context.llm) : null;
+  // A shot held for the adult check is read on the server's own LLM only, never a provider the
+  // page picked (held-picture-llm-server.ts).
+  let serverText: Promise<TextReader | null> | null = null;
+  const readerFor = (shot: DeliveryCheckShot, bytes: Uint8Array): Promise<TextReader | null> => {
+    if (!text || !usesPageLlmProvider(context.llm)) return Promise.resolve(text);
+    const held = heldPictureAmong(
+      [shot.url, shot.entryId ? { entryId: shot.entryId } : null, bytes],
+      context.userId
+    );
+    if (!held) return Promise.resolve(text);
+    serverText ??= shotTextReader(serverOwnLlmOptions(context.llm));
+    return serverText;
+  };
   const workDir = path.join(
     /* turbopackIgnore: true */ resolvePromptDataDir(),
     'film-work',
@@ -274,7 +293,8 @@ export async function probeDeliveryShots(
       const file = path.join(/* turbopackIgnore: true */ workDir, `shot-${index}`);
       try {
         await fs.writeFile(/* turbopackIgnore: true */ file, fetched.buffer);
-        results[index] = { key: shot.key, ...(await probeFile(ffmpeg, file, shot, text)) };
+        const reader = shot.readText ? await readerFor(shot, fetched.buffer) : text;
+        results[index] = { key: shot.key, ...(await probeFile(ffmpeg, file, shot, reader)) };
       } catch {
         results[index] = { key: shot.key };
       } finally {
