@@ -888,8 +888,9 @@ export async function runSceneRunOnServer(
         try {
           stillNow = deps.stillHeld(stillRef);
         } catch {
-          // As before it was queued: the register can't be read (no store).
-          stillNow = null;
+          // Its still's mark couldn't be read: held, never let out unchecked (fail closed) — the
+          // Gallery's re-check looks at it (serverClipAdultMark: pending, sweep).
+          stillNow = 'pending';
         }
       }
       const adultCheck = serverClipAdultMark(verdict, stillNow);
