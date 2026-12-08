@@ -123,7 +123,7 @@ export function productionOverview(input: {
         : scene.takes.length
           ? 'to-review'
           : 'planned';
-    const keptStale = kept ? keptStaleLine(keptTakeStaleness(scene)) : '';
+    const keptStale = kept ? keptStaleLine(keptTakeStaleness(scene, scenes)) : '';
     return {
       id: scene.id,
       name: scene.name,

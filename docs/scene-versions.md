@@ -155,6 +155,27 @@ Your kept take stays kept even when it was made before the shot changed:
 The line stays while that take is the kept one. A take a run kept goes as described above: the
 run's new take can replace it, and its clip is made again.
 
+### A shot cut from a master
+
+A shot cut from its master (**Shoot from the masters** on Shot, or a run cutting a covered
+moment's shots from its wide) records what the shot was, as a rendered take does, and which
+master take it was cut from. It is marked when either changes:
+
+- **Made before the master take changed**: the master was rendered again and a new take kept,
+  another of its takes was kept, its kept take's picture was replaced (a finish), its take was let
+  go, or the master was deleted. A clip made on the master later doesn't mark it: the cut is made
+  from the still.
+- When the shot changed too, both are named: _Made before the beat and the master take changed_.
+
+The mark shows where the other marks do (the take in Shot, Make it move, a Short card, Film's
+**What next**, the run's list). **Shoot from the masters** offers to cut such a shot again. A run
+that skips kept shots doesn't skip it: it cuts it again from the master as it is. If you kept the
+cut by hand, it stays kept: the new cut goes beside it and **What it did** says _7B: your kept
+take was made before the master take changed; take 2 is new_.
+
+Shots cut before this was recorded are unknown and never marked. **Shoot from the masters** treats
+them as before: it cuts them again when the master's kept take is newer than the cut.
+
 ## Later, if choices still come up: merge field by field
 
 This is not built. Today the base keeps only a fingerprint of the shot, so a write-back can tell

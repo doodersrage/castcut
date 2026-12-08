@@ -149,7 +149,7 @@ export function SceneTakeList({ page, strip = false }: { page: Page; strip?: boo
           // A rejected take is hidden — but not while it's on the card.
           if (isRejected && !showRejected && !onCard) return null;
           // Made before the shot changed (its still), or its clip before the line changed.
-          const stale = takeStaleness(take, active, shotNow);
+          const stale = takeStaleness(take, active, shotNow, page.castScenes);
           const staleText = staleMarkText(stale.still);
           return (
             <li
@@ -469,15 +469,18 @@ export function SceneKeptPreview({
   views,
   phone = false,
   scene,
+  scenes,
 }: {
   take: SceneTake;
   views: SceneToolViews;
   phone?: boolean;
   /** Its Scene: the take's stale marks are read against its shot (none without it). */
   scene?: SavedScene | null;
+  /** The Cast's Scenes: a take cut from a master is read against its master take too. */
+  scenes?: readonly SavedScene[];
 }) {
   const clip = take.clipUrl?.trim() || '';
-  const stale = scene ? takeStaleness(take, scene) : { still: [], clip: false };
+  const stale = scene ? takeStaleness(take, scene, undefined, scenes) : { still: [], clip: false };
   const staleText = staleMarkText(stale.still);
   const box = phone ? 'h-28' : 'h-32';
   const open = () => views.openTake(take);

@@ -33,7 +33,9 @@ import { parseScript } from '../script/parse';
 import { shortHash, stableJson } from './shot-hash';
 import {
   normalizeClipLineHash,
+  normalizeTakeCutFrom,
   normalizeTakeMadeFrom,
+  type TakeCutFrom,
   type TakeMadeFrom,
 } from './take-made-from-record';
 import { slotReactor } from './clip-direction';
@@ -87,6 +89,12 @@ export type SceneTake = {
    * with a clip. Unset: unknown, never marked.
    */
   clipLine?: string;
+  /**
+   * A shot cut from a master (scene-master.ts): the master Scene, its take the cut came from and
+   * that take's print then (take-made-from.ts masterTakeStale). Unset: not a cut, or a cut made
+   * before 2026-12-07 — unknown, never marked for its master.
+   */
+  cutFrom?: TakeCutFrom;
   at: number;
 };
 
@@ -497,6 +505,7 @@ function normalizeTake(raw: unknown, now: number): SceneTake | null {
   const chainFrom = clipUrl ? normalizeTakeChain(take.chainFrom) : undefined;
   const madeFrom = normalizeTakeMadeFrom(take.madeFrom);
   const clipLine = clipUrl ? normalizeClipLineHash(take.clipLine) : undefined;
+  const cutFrom = normalizeTakeCutFrom(take.cutFrom);
   return {
     id,
     ...(promptId ? { promptId } : {}),
@@ -514,6 +523,7 @@ function normalizeTake(raw: unknown, now: number): SceneTake | null {
     ...(take.tier === 'preview' ? { tier: 'preview' as const } : {}),
     ...(madeFrom ? { madeFrom } : {}),
     ...(clipLine ? { clipLine } : {}),
+    ...(cutFrom ? { cutFrom } : {}),
     at: time(take.at, now),
   };
 }
@@ -1578,14 +1588,27 @@ export function recordSceneFromWorking(
  */
 export function withKeptNewTake(
   scene: SavedScene,
-  take: { id: string; imageUrl: string },
+  take: Pick<SceneTake, 'id' | 'imageUrl' | 'madeFrom' | 'cutFrom'>,
   now = Date.now(),
   by: SceneKeeper = 'hand'
 ): SavedScene {
+  const madeFrom = normalizeTakeMadeFrom(take.madeFrom);
+  const cutFrom = normalizeTakeCutFrom(take.cutFrom);
   const added = {
     ...scene,
     // Its id is its job id too: the card's still carries it, and its clip is recorded on it.
-    takes: [...scene.takes, { id: take.id, promptId: take.id, imageUrl: take.imageUrl, at: now }],
+    takes: [
+      ...scene.takes,
+      {
+        id: take.id,
+        promptId: take.id,
+        imageUrl: take.imageUrl,
+        // What a cut from its master was made from (stale takes): the shot, and the master take.
+        ...(madeFrom ? { madeFrom } : {}),
+        ...(cutFrom ? { cutFrom } : {}),
+        at: now,
+      },
+    ],
   };
   return keepSceneTake(added, take.id, now, by);
 }

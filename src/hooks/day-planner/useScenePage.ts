@@ -594,7 +594,13 @@ export function useScenePage(
 
   /** Takes made outside a render (cut from their scene's master), each added and kept. */
   const keepNewTakes = useCallback(
-    (made: ReadonlyArray<{ sceneId: string; take: { id: string; imageUrl: string } }>) => {
+    (
+      made: ReadonlyArray<{
+        sceneId: string;
+        /** With what a cut was made from (take-made-from.ts masterCutMadeFrom), when known. */
+        take: Parameters<typeof withKeptNewTake>[1];
+      }>
+    ) => {
       let next = scenes;
       for (const { sceneId, take } of made) {
         const scene = next.find(entry => entry.id === sceneId);

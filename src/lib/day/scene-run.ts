@@ -7,11 +7,11 @@
  */
 import { keptClipNeeded } from './continuous-take';
 import {
-  TAKE_GROUPS,
+  STALE_PARTS,
   keptStaleOfYours,
   keptStillStale,
   madeBeforeText,
-  type TakeGroup,
+  type StalePart,
 } from './take-made-from';
 import { parseScript } from '../script/parse';
 import { normalizeFallbackTally, type LlmFallbackTally } from '../llm/fallback-tally';
@@ -252,7 +252,7 @@ export function withRunKeptByHand(
  */
 export type RunStaleKept = {
   takeId: string;
-  still?: TakeGroup[];
+  still?: StalePart[];
   clip?: true;
   newTakeId?: string;
 };
@@ -265,7 +265,7 @@ function normalizeRunStaleKept(raw: unknown): RunStaleKept | null {
   const takeId = id(entry.takeId);
   if (!takeId) return null;
   const still = Array.isArray(entry.still)
-    ? [...new Set(entry.still.filter((group): group is TakeGroup => TAKE_GROUPS.includes(group)))]
+    ? [...new Set(entry.still.filter((part): part is StalePart => STALE_PARTS.includes(part)))]
     : [];
   const clip = entry.clip === true;
   if (!still.length && !clip) return null;
@@ -283,8 +283,14 @@ function normalizeRunStaleKept(raw: unknown): RunStaleKept | null {
  * stale ({@link keptStaleOfYours}), `newTakeId` the take the run rendered beside it (if any — and
  * not the kept one). The same run when it isn't. Pure.
  */
-export function withRunStaleKept(run: SceneRun, scene: SavedScene, newTakeId?: string): SceneRun {
-  const stale = keptStaleOfYours(scene);
+export function withRunStaleKept(
+  run: SceneRun,
+  scene: SavedScene,
+  newTakeId?: string,
+  /** The Cast's Scenes: a kept cut whose master take changed counts (take-made-from.ts). */
+  scenes?: readonly SavedScene[]
+): SceneRun {
+  const stale = keptStaleOfYours(scene, scenes);
   if (!stale || !scene.keptTakeId) return run;
   const fresh = newTakeId && newTakeId !== scene.keptTakeId ? newTakeId : undefined;
   const entry = normalizeRunStaleKept({
@@ -692,7 +698,10 @@ export function runFromScript(input: {
       const made = shot.madeSceneId ? byId.get(shot.madeSceneId) : undefined;
       if (!made || seen.has(made.id)) continue;
       seen.add(made.id);
-      items.push({ sceneId: made.id, include: !(skipKept && sceneKeptForRun(made)) });
+      items.push({
+        sceneId: made.id,
+        include: !(skipKept && sceneKeptForRun(made, input.scenes)),
+      });
     }
   }
   return {
@@ -748,7 +757,7 @@ export function runQueue(
     }
     if (
       run.skipKept &&
-      sceneKeptForRun(scene) &&
+      sceneKeptForRun(scene, [...byId.values()]) &&
       !keptTakeNeedsClip(run, scene, [...byId.values()])
     )
       continue;
@@ -987,10 +996,12 @@ export function runTakesHanded(
  * A Scene a run skips as kept (`skipKept`): it has a kept take, and that take is not known to be
  * made before its shot changed (stale takes, take-made-from.ts). A kept take that was is not
  * treated as kept: the run makes a new take (the kept one stays until a better one is kept).
- * A take made before the record was kept is unknown, and counts as kept as before.
+ * A take made before the record was kept is unknown, and counts as kept as before. A kept shot cut
+ * from a master whose master take changed since is not kept either (`scenes`, the Cast's Scenes:
+ * the run cuts it again from the master as it is).
  */
-export function sceneKeptForRun(scene: SavedScene): boolean {
-  return Boolean(scene.keptTakeId) && !keptStillStale(scene);
+export function sceneKeptForRun(scene: SavedScene, scenes?: readonly SavedScene[]): boolean {
+  return Boolean(scene.keptTakeId) && !keptStillStale(scene, scenes);
 }
 
 /**
@@ -1058,7 +1069,7 @@ export function nextRunStep(
     for (const sceneId of run.handOff.sceneIds) {
       if (run.handOff.handed[sceneId] || run.outcomes?.[sceneId]) continue;
       const scene = byId.get(sceneId);
-      if (!scene || (run.skipKept && sceneKeptForRun(scene))) continue;
+      if (!scene || (run.skipKept && sceneKeptForRun(scene, scenes))) continue;
       return { kind: 'scene', sceneId };
     }
     return { kind: 'done', reason: 'finished' };
@@ -1086,7 +1097,7 @@ export function nextRunStep(
     if (!item.include || run.outcomes?.[item.sceneId]) continue;
     const scene = byId.get(item.sceneId);
     if (!scene) continue;
-    if (run.skipKept && sceneKeptForRun(scene)) {
+    if (run.skipKept && sceneKeptForRun(scene, scenes)) {
       const animates = animatesKept ? animatesKept(scene) : keptTakeNeedsClip(run, scene, scenes);
       if (keptClipNeeded(scene, scenes) && animates) return { kind: 'animate', sceneId: scene.id };
       if (keptClipLeftAsYours(run, scene)) return { kind: 'kept-stale', sceneId: scene.id };
@@ -1180,7 +1191,7 @@ export function runProgress(
     const scene = byId.get(item.sceneId);
     if (!scene) return false;
     return (
-      !(run.skipKept && sceneKeptForRun(scene)) ||
+      !(run.skipKept && sceneKeptForRun(scene, [...byId.values()])) ||
       keptTakeNeedsClip(run, scene, [...byId.values()]) ||
       keptClipLeftAsYours(run, scene)
     );
