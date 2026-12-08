@@ -38,7 +38,9 @@ export async function assertPublicFetchUrl(
   if (!addresses.length) throw new Error('URL host does not resolve.');
   for (const address of addresses) {
     if (isBlockedMetadataHost(address) || isPrivateOrLocalHostname(address)) {
-      throw new Error('URL resolves to a private or local address, which is not allowed.');
+      throw new Error(
+        `URL resolves to a private or local address (${address}), which is not allowed.`
+      );
     }
   }
   return url;
