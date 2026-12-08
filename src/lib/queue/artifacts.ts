@@ -29,7 +29,18 @@ function exportDir(): string {
 }
 
 export function writeQueueArtifact(payload: QueueArtifactPayload): string | null {
-  if (!isQueueArtifactExportEnabled()) {
+  let configured: string | null;
+  try {
+    configured = resolveQueueExportDir();
+  } catch (error) {
+    // A saved folder the server won't use (outside the data folder): say so on every skipped
+    // export, so it doesn't stop quietly.
+    console.warn(
+      `[queue-export] Export skipped: ${error instanceof Error ? error.message : 'the export folder is not usable.'}`
+    );
+    return null;
+  }
+  if (!configured) {
     return null;
   }
 
