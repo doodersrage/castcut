@@ -25,7 +25,12 @@ test.beforeEach(async ({ page }) => {
 
 const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
-async function picture(rgb: [number, number, number]): Promise<Buffer> {
+/**
+ * A one-colour picture, a new colour each call: the record is one row per content, so a picture
+ * from an earlier run (the same bytes) would be the same item.
+ */
+async function picture(_hint: [number, number, number]): Promise<Buffer> {
+  const rgb = [0, 0, 0].map(() => Math.floor(Math.random() * 256)) as [number, number, number];
   return sharp({
     create: { width: 64, height: 80, channels: 3, background: { r: rgb[0], g: rgb[1], b: rgb[2] } },
   })
