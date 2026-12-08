@@ -131,6 +131,7 @@ import {
 } from '../adult/adult-appearance-gate';
 import type { GalleryAdultCheck } from '../gallery/adult-check';
 import type { NudityRead } from '../adult/nudity-classifier';
+import { serverClipAdultMark, type ServerClipAdultVerdict } from './run-clip-adult';
 import { dayMoodMustStayClothed } from '../wardrobe/clothed-coverage';
 import { anatomyCastFromPrompt, type AnatomyAsk } from '../adult/anatomy-check';
 import { dayPlayedMood } from './still-prompt';
@@ -294,6 +295,11 @@ export type ServerRunDeps = ServerTakeDeps & {
   repairMarks?: (input: {
     imageUrl: string;
     report: ServerTakeReport;
+    /**
+     * The take goes to the adult check next (its mood or words): it is held until then, so its
+     * marks are read on the server's own LLM only (held-picture-llm-server.ts).
+     */
+    adultCheckAhead?: boolean;
   }) => Promise<MarksRepairOutcome>;
   /**
    * The lead's face finished against the Cast's face crop, when the run's settings have Face
@@ -335,6 +341,23 @@ export type ServerRunDeps = ServerTakeDeps & {
    * only the words and mood decide.
    */
   pictureCheck?: (input: { imageUrl: string }) => Promise<NudityRead>;
+  /**
+   * The adult register's mark on a still (sqlite/adult-held.ts): pending, withheld or unchecked
+   * when it may not leave, else null. A held still is not animated (2026-12-08). Unset: not asked.
+   */
+  stillHeld?: (still: { promptId?: string; url?: string }) => string | null;
+  /**
+   * A clip landed (run-clip-adult-server.ts): linked to its still (held while the still is, now
+   * or later) and read by the picture check — held, withheld by its gate, or clear. Unset: neither.
+   */
+  clipLanded?: (input: {
+    still: { promptId?: string; url?: string };
+    clip: {
+      file: { filename: string; subfolder: string; type: string };
+      promptId: string;
+      url: string;
+    };
+  }) => Promise<ServerClipAdultVerdict>;
   /**
    * The Scenes as last saved (3b, run-saved-scenes-server.ts): each Scene is re-read from them
    * before the run renders or animates it, so it renders the current shot and animates the take
@@ -725,6 +748,22 @@ export async function runSceneRunOnServer(
         stills: upsertDaySlotStill(state.sceneTool.stills, { ...still, ...patch }),
       };
     };
+    // The still it is made from: a still held for the adult check is not animated (2026-12-08),
+    // and the clip is linked to it (held while it is) when it lands.
+    const fromStill = activeStill(state);
+    const stillRef = {
+      ...(fromStill?.promptId ? { promptId: fromStill.promptId } : {}),
+      ...(fromStill?.imageUrl ? { url: fromStill.imageUrl } : {}),
+    };
+    if (deps.stillHeld && (stillRef.promptId || stillRef.url)) {
+      let held: string | null;
+      try {
+        held = deps.stillHeld(stillRef);
+      } catch {
+        held = null;
+      }
+      if (held) return failed('adult-held');
+    }
     // A clip ComfyUI ran out of memory on: the LLM unloaded, tried once more (run-oom.ts).
     const oomKey = clipOomKey(sceneId);
     const settled = (landedOk: boolean) => setRun(withOomSettled(runOf()!, oomKey, landedOk));
@@ -826,11 +865,44 @@ export async function runSceneRunOnServer(
         settled(false);
         return failed('no-output');
       }
+      settled(true);
+      // Its adult check (run-clip-adult-server.ts), before the take shows it: withheld — never
+      // put on the take, the still shown; held — on the take for its owner, kept from leaving,
+      // said. Either way its Gallery entry carries the verdict and its still's mark now
+      // (serverClipAdultMark): filed unmarked, the Gallery showed and copied it, and its push
+      // took the server's hold off (2026-12-08).
+      let verdict: ServerClipAdultVerdict | null = null;
+      if (deps.clipLanded && output) {
+        verdict = await deps
+          .clipLanded({
+            still: stillRef,
+            clip: { file: output, promptId: clipPromptId, url: clipUrl },
+          })
+          .catch((): ServerClipAdultVerdict => ({
+            state: 'pending',
+            reason: 'held for the adult check: its check failed',
+          }));
+      }
+      let stillNow: string | null = null;
+      if (deps.stillHeld && (stillRef.promptId || stillRef.url)) {
+        try {
+          stillNow = deps.stillHeld(stillRef);
+        } catch {
+          // As before it was queued: the register can't be read (no store).
+          stillNow = null;
+        }
+      }
+      const adultCheck = serverClipAdultMark(verdict, stillNow);
       clipTake('completed', {
         comfyUrl: landed.comfyUrl,
         ...(output ? { images: [output] } : {}),
+        ...(adultCheck ? { adultCheck } : {}),
       });
-      settled(true);
+      if (verdict?.state === 'withheld') {
+        marked({ clipStatus: 'error' });
+        return failed('adult-withheld', verdict.reason);
+      }
+      if (verdict?.state === 'pending') log('flagged', `${name}: its clip is ${verdict.reason}`);
       marked({ clipStatus: 'completed', clipUrl });
       state.sceneTool = serverRunWriteBack(state.sceneTool, now());
       emit({ scene: sceneOf(sceneId) });
@@ -1544,10 +1616,20 @@ export async function runSceneRunOnServer(
       setRun(withRunLog(runOf()!, { at: now(), sceneId, event: 'finished', detail }));
     let marks: MarksRepairOutcome = null;
     if (deps.repairMarks && report && runOf()?.tier !== 'preview') {
-      marks = await deps.repairMarks({ imageUrl, report }).catch((error: unknown) => ({
-        unchecked: llmFailureReason(error),
-        note: 'her marks couldn’t be checked',
-      }));
+      const adultCheckAhead = serverTakeNeedsAdultCheck({
+        mood: dayPlayedMood(
+          sceneOf(sceneId)?.dayMood ?? report.toolSettings.dayMood,
+          bundle.settings.intimateEnabled === true
+        ),
+        prompt: report.prompt,
+        placeOnly: sceneOf(sceneId)?.slot.placeOnly,
+      });
+      marks = await deps
+        .repairMarks({ imageUrl, report, adultCheckAhead })
+        .catch((error: unknown) => ({
+          unchecked: llmFailureReason(error),
+          note: 'her marks couldn’t be checked',
+        }));
       if (marks?.imageUrl) imageUrl = marks.imageUrl;
       if (marks && ('unchecked' in marks || marks.imageUrl || marks.marksMissing))
         logged(`${scene.name}: ${marks.note}`);

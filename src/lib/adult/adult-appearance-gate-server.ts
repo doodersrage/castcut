@@ -8,6 +8,7 @@ import { visionCompletion } from '../llm/client';
 import {
   resolveRequestLlmEnabled,
   resolveRequestLlmEndpoint,
+  serverOwnLlmOptions,
   type LlmRequestOptions,
 } from '../llm/request-options';
 
@@ -27,6 +28,8 @@ export type AdultGateVisionResult = {
  * Server: ask the vision model the adult-appearance question about one still. `available`
  * false (with `why`) when the LLM is off or no vision model is set up or found — the gate then
  * withholds the still. A failed call with a model set up is `reply: null` (uncertain, withheld).
+ * Always the server's own LLM (2026-12-08): the picture is held until this answers, so a provider,
+ * address, key or model the page named is never used — only "the LLM off" is kept.
  */
 export async function askAdultAppearanceVision(options: {
   imageDataUrl: string;
@@ -42,9 +45,10 @@ export async function askAdultAppearanceVision(options: {
   comfyImageUrl?: string;
   comfyUrl?: string;
 }): Promise<AdultGateVisionResult> {
-  if (!resolveRequestLlmEnabled(options.llm))
+  const llm = serverOwnLlmOptions(options.llm);
+  if (!resolveRequestLlmEnabled(llm))
     return { available: false, why: 'the LLM is off', reply: null };
-  const model = await resolveVisionModel(options.llm);
+  const model = await resolveVisionModel(llm);
   if (!model) return { available: false, why: 'no vision model found', reply: null };
   try {
     const text = await visionCompletion({
@@ -57,7 +61,7 @@ export async function askAdultAppearanceVision(options: {
       maxTokens: 200,
       temperature: 0,
       model,
-      endpoint: resolveRequestLlmEndpoint(options.llm),
+      endpoint: resolveRequestLlmEndpoint(llm),
       usageContext: { route: 'adult-check' },
     });
     const reply = parseAdultGateReply(text);
@@ -77,7 +81,7 @@ export async function askAdultAppearanceVision(options: {
         imageUrl: options.comfyImageUrl,
         image: Buffer.from(options.imageDataUrl.slice(comma + 1), 'base64'),
         ...(options.comfyUrl ? { comfyUrl: options.comfyUrl } : {}),
-        ...(options.llm ? { llm: options.llm } : {}),
+        llm,
         ...(reply.people ? { peopleInPhoto: reply.people } : {}),
       });
       if (crops === 'mismatch') reply.anatomy = 'mismatch';

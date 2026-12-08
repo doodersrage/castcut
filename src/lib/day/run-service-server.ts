@@ -20,7 +20,8 @@ import { getClothingSelectOptions } from '@/lib/wardrobe/clothing-catalog';
 import { getClothingCatalogFieldCategories } from '@/lib/wardrobe/clothing-catalog-fields';
 import { loadWardrobeGarmentThumbManifest } from '@/lib/wardrobe/garment-thumbs';
 import type { DayDressPlateEntry } from './dress-plate-cache';
-import { normalizeRunBundle, type RunBundle } from './run-bundle';
+import { normalizeRunBundle, withServerAdultSetting, type RunBundle } from './run-bundle';
+import { isNsfwGeneratorEnabledServer } from '@/lib/adult/nsfw-generator-env';
 import { checkServerTake, repairServerMarks, roomReferenceFor } from './run-checks-server';
 import { resolveCastPlatePrepareModel } from '@/lib/cast/plate-prepare';
 import { resolveDayVacationFaceBreakPlate } from './vacation-face-crop';
@@ -54,7 +55,11 @@ import {
 import { judgeStillBackdrop } from '@/lib/checks/still-backdrop';
 import { measureStillBackdropBytes } from '@/lib/checks/still-backdrop-server';
 import { askAdultAppearanceVision } from '@/lib/adult/adult-appearance-gate-server';
-import { parseLlmRequestOptions, sharedLlmRequestBody } from '@/lib/llm/request-options';
+import {
+  parseLlmRequestOptions,
+  sharedLlmRequestBody,
+  usesPageLlmProvider,
+} from '@/lib/llm/request-options';
 import {
   runSceneRunOnServer,
   serverRunState,
@@ -63,6 +68,7 @@ import {
 } from './run-loop-server';
 import type { SceneRun } from './scene-run';
 import { startCutReady } from '@/lib/film/cut-ready-server';
+import { serverClipLanded, serverStillHeld } from './run-clip-adult-server';
 import {
   beginRunRecheck,
   recheckDue,
@@ -90,8 +96,10 @@ export function startServerRun(
 ): StartServerRun {
   const key = keyOf(scope, runId);
   if (active.has(key)) return { ok: true, started: false };
-  const bundle = normalizeRunBundle(readRunBundle(scope, runId));
-  if (!bundle) return { ok: false, error: 'No bundle for that run.', status: 404 };
+  const stored = normalizeRunBundle(readRunBundle(scope, runId));
+  if (!stored) return { ok: false, error: 'No bundle for that run.', status: 404 };
+  // The server's own adult setting decides Intimate, never the page's (run-bundle.ts).
+  const bundle = withServerAdultSetting(stored, isNsfwGeneratorEnabledServer());
   if (!bundle.queue || !bundle.page) {
     return {
       ok: false,
@@ -284,6 +292,7 @@ async function renderOnServer(
         if (noScene) return noScene;
         const vision = await askAdultAppearanceVision({
           imageDataUrl: `data:${blob.type || 'image/png'};base64,${bytes.toString('base64')}`,
+          // Only "the LLM off" is read: the gate asks the server's own LLM, never the page's pick.
           llm: parseLlmRequestOptions(sharedLlmRequestBody(bundle.queue!.shared)),
           clothed,
           anatomy: anatomy ?? null,
@@ -310,6 +319,18 @@ async function renderOnServer(
             },
           }
         : {}),
+      // A still held for the adult check is not animated; a clip that lands is linked to its
+      // still and read by the picture check, a flagged one put to the gate (run-clip-adult.ts).
+      stillHeld: still => serverStillHeld(userId, still),
+      clipLanded: input =>
+        serverClipLanded(userId, input, {
+          load: async url => new Uint8Array(await (await io.loadBlob([url])).arrayBuffer()),
+          ask: imageDataUrl =>
+            askAdultAppearanceVision({
+              imageDataUrl,
+              llm: parseLlmRequestOptions(sharedLlmRequestBody(bundle.queue!.shared)),
+            }),
+        }),
       // A two-person take: the partner's face finished against the crop they were sent.
       finishPartner: async ({ imageUrl, report }) => {
         const sent = report.partnerFace;
@@ -417,6 +438,7 @@ async function renderOnServer(
       clipDrift: async kept => {
         const url = kept?.clipUrl?.trim();
         if (!url) return null;
+        // A clip held for the adult check is read on the server's own LLM only (clipDrift).
         return clipDrift({
           url,
           llm: parseLlmRequestOptions(sharedLlmRequestBody(bundle.queue!.shared)),
@@ -425,14 +447,31 @@ async function renderOnServer(
         }).catch((error: unknown) => ({ unchecked: llmFailureReason(error) }));
       },
       // Her marks, repaired on a miss (two passes at most), before the take is filed.
-      repairMarks: ({ imageUrl, report }) =>
-        repairServerMarks({
+      // A take the adult check looks at next (its mood or words, or the picture check's flag) is
+      // held until then: its marks are read on the server's own LLM only, never a provider the
+      // run's page picked (held-picture-llm-server.ts).
+      repairMarks: async ({ imageUrl, report, adultCheckAhead }) => {
+        let serverLlmOnly = adultCheckAhead === true;
+        if (
+          !serverLlmOnly &&
+          nudityClassifierEnabled() &&
+          usesPageLlmProvider(parseLlmRequestOptions(sharedLlmRequestBody(bundle.queue!.shared)))
+        ) {
+          const read = await io
+            .loadBlob([imageUrl])
+            .then(async blob => classifyPictureBytes(new Uint8Array(await blob.arrayBuffer())))
+            .catch(() => null);
+          serverLlmOnly = read?.flag !== 'clean';
+        }
+        return repairServerMarks({
           imageUrl,
           report,
           shared: bundle.queue!.shared,
           io,
           model: resolveCastPlatePrepareModel(bundle.queue!.shared.model, null),
-        }),
+          serverLlmOnly,
+        });
+      },
       // Face finish (the run's settings have it on): the lead's face against the Cast's crop.
       finishLead: async ({ imageUrl, report }) => {
         if (report.toolSettings.faceFinish !== true || report.slot.placeOnly) return null;

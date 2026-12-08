@@ -112,6 +112,7 @@ export default function ServerClipBackfillWatcher() {
               record: (promptId, checks) => void gallery.recordGalleryPlayChecks(promptId, checks),
               poll: (promptId, comfyUrl) =>
                 void poller.scheduleComfyGalleryPoll(promptId, { comfyUrl }),
+              adult: (promptId, check) => void gallery.setGalleryAdultCheck(promptId, check),
             },
             savedScenes: () =>
               (loadSettingsCache().tools as { scene?: { scenes?: unknown } } | undefined)?.scene

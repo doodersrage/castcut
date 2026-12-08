@@ -101,6 +101,10 @@ function harness(input: {
         const entry = gallery.find(item => item.promptId === promptId);
         if (entry) Object.assign(entry, patch);
       },
+      adult: (promptId, check) => {
+        const entry = gallery.find(item => item.promptId === promptId);
+        if (entry) entry.adultCheck = { ...check, at: 6 };
+      },
       record: (promptId, checks) => {
         const entry = gallery.find(item => item.promptId === promptId);
         if (entry) entry.playChecks = mergeGalleryPlayChecks(entry.playChecks, checks, 6);

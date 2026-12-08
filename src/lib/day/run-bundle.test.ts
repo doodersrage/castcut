@@ -17,6 +17,7 @@ import {
   takeInputsFromBundle,
   type RunBundle,
   type TakeShadowReport,
+  withServerAdultSetting,
 } from './run-bundle';
 import { planTakeModel, planTakeOutfit } from './take-plan';
 
@@ -257,5 +258,20 @@ describe('who says the run’s lines (lineCast, 2026-12-07)', () => {
       })?.lineCast,
       { names: ['rob'], members: [rob] }
     );
+  });
+});
+
+describe('the server decides Intimate, not the page (2026-12-08)', () => {
+  const bundle = (intimateEnabled: boolean) =>
+    ({ settings: { intimateEnabled } }) as unknown as RunBundle;
+  it('a page bundle claiming adult on an adult-off server renders without Intimate', () => {
+    assert.equal(withServerAdultSetting(bundle(true), false).settings.intimateEnabled, false);
+  });
+  it('the server on: the page can still turn it off; never on by the server alone', () => {
+    const on = bundle(true);
+    assert.equal(withServerAdultSetting(on, true), on);
+    const off = bundle(false);
+    assert.equal(withServerAdultSetting(off, true), off);
+    assert.equal(withServerAdultSetting(off, false), off);
   });
 });
