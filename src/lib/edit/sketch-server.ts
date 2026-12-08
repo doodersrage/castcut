@@ -21,6 +21,8 @@ export async function renderSketch(input: {
   overStill: boolean;
   comfyUrl?: string;
   seed?: number;
+  /** The request's signal: aborted, this run's prompt is taken off ComfyUI's queue. */
+  signal?: AbortSignal;
 }): Promise<string> {
   const baseUrl = comfyBaseUrl(input.comfyUrl);
   const response = await fetch(`${baseUrl}/models/checkpoints`, {
@@ -44,6 +46,7 @@ export async function renderSketch(input: {
   const result = await runComfyUtilityGraph<ComfyImageRef>({
     baseUrl,
     label: 'sketch',
+    signal: input.signal,
     // It waits its turn behind a running job (a long clip can take minutes).
     timeoutMs: 10 * 60_000,
     prompt: buildRelightGraph({

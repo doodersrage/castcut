@@ -1,5 +1,6 @@
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { reframeStillInComfy } from '@/lib/pose/shot-reframe-server';
+import { abandonedReply } from '@/lib/server/request-abandoned';
 
 export const runtime = 'nodejs';
 
@@ -27,9 +28,12 @@ export async function POST(request: Request) {
         imageUrl,
         comfyUrl: body.comfyUrl,
         plan: body.plan === true,
+        signal: request.signal,
       })
     );
   } catch (error) {
+    const gone = abandonedReply(request);
+    if (gone) return gone;
     const message = error instanceof Error ? error.message : 'Shot reframe failed.';
     const status = /not allowed|Invalid URL|allowlist/i.test(message)
       ? 400

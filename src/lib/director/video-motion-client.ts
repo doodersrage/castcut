@@ -11,7 +11,7 @@ import { liftVideoMotion, type VideoPoseRead } from './video-motion';
 
 type ReadJob = {
   id: string;
-  status: 'running' | 'completed' | 'error';
+  status: 'running' | 'completed' | 'error' | 'cancelled';
   note?: string;
   read?: VideoPoseRead;
   error?: string;
@@ -44,8 +44,10 @@ export async function readVideoPoses(
       })
     );
   }
-  if (job.status === 'error' || !job.read)
-    throw new Error(job.error || 'Could not read the moves.');
+  if (job.status !== 'completed' || !job.read)
+    throw new Error(
+      job.error || (job.status === 'cancelled' ? job.note : '') || 'Could not read the moves.'
+    );
   return job.read;
 }
 

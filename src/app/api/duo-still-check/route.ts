@@ -1,5 +1,6 @@
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { countDuoStillInComfy } from '@/lib/checks/duo-still-check-server';
+import { abandonedReply } from '@/lib/server/request-abandoned';
 
 export const runtime = 'nodejs';
 
@@ -24,9 +25,15 @@ export async function POST(request: Request) {
     return apiError('imageUrl is required.', 400);
   }
   try {
-    const result = await countDuoStillInComfy({ imageUrl, comfyUrl: body.comfyUrl });
+    const result = await countDuoStillInComfy({
+      imageUrl,
+      comfyUrl: body.comfyUrl,
+      signal: request.signal,
+    });
     return apiJson(result);
   } catch (error) {
+    const gone = abandonedReply(request);
+    if (gone) return gone;
     const message = error instanceof Error ? error.message : 'Duo still check failed.';
     const status = /not allowed|Invalid URL|allowlist/i.test(message) ? 400 : 502;
     return apiError(message, status);

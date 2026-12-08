@@ -4,6 +4,7 @@ import { isAuthEnabled } from '@/lib/auth/store';
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { stripEmptyComfyUiRuntime } from '@/lib/comfyui/config';
 import { shotReframePath } from '@/lib/video/cut-reframe-server';
+import { abandonedReply } from '@/lib/server/request-abandoned';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -61,9 +62,13 @@ export async function POST(request: Request) {
       reverse: body.reverse === true,
       output: { width, height },
       comfyUrl,
+      signal: request.signal,
     });
     return apiJson({ path });
   } catch (error) {
-    return apiError(error instanceof Error ? error.message : 'Could not frame that shot.', 502);
+    return (
+      abandonedReply(request) ??
+      apiError(error instanceof Error ? error.message : 'Could not frame that shot.', 502)
+    );
   }
 }

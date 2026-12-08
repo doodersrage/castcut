@@ -3,6 +3,7 @@ import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { RELIGHT_LOOKS } from '@/lib/edit/relight';
 import { relightStill, RelightUnavailableError } from '@/lib/edit/relight-server';
+import { abandonedReply } from '@/lib/server/request-abandoned';
 
 export const runtime = 'nodejs';
 export const maxDuration = 320;
@@ -33,9 +34,12 @@ export async function POST(request: Request) {
       comfyUrl: typeof body.comfyUrl === 'string' ? body.comfyUrl.trim().slice(0, 300) : undefined,
       requestOrigin: new URL(request.url).origin,
       userId: user?.id ?? null,
+      signal: request.signal,
     });
     return apiJson({ url });
   } catch (error) {
+    const gone = abandonedReply(request);
+    if (gone) return gone;
     if (error instanceof RelightUnavailableError) return apiError(error.message, 409);
     return apiError(error instanceof Error ? error.message : 'Relight failed.', 502);
   }

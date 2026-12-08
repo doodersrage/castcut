@@ -13,6 +13,7 @@ import {
   type ReframePoint,
   type ReframeSample,
 } from './cut-reframe';
+import { throwIfAbandoned } from '../server/request-abandoned';
 
 export type ShotReframeInput = {
   bytes: Uint8Array;
@@ -23,6 +24,11 @@ export type ShotReframeInput = {
   reverse?: boolean;
   output: { width: number; height: number };
   comfyUrl?: string;
+  /**
+   * The request's signal: aborted, the face check in flight is taken off ComfyUI's queue and no
+   * further frame is read (nothing is cached).
+   */
+  signal?: AbortSignal;
 };
 
 const cache = new Map<string, ReframePoint[] | null>();
@@ -58,6 +64,7 @@ async function findPath(input: ShotReframeInput): Promise<ReframePoint[] | null>
   const samples: ReframeSample[] = [];
   let cropWidth = 1;
   for (const t of times) {
+    throwIfAbandoned(input.signal, 'Framing the shot');
     const frame = await shotFramePng(
       input.bytes,
       input.kind === 'still' ? 'first' : { atSec: (input.trimStart ?? 0) + t }
@@ -71,6 +78,7 @@ async function findPath(input: ShotReframeInput): Promise<ReframePoint[] | null>
       width: meta.width,
       height: meta.height,
       comfyUrl: input.comfyUrl,
+      signal: input.signal,
     });
     if (!found.available) return null;
     samples.push({

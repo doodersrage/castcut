@@ -1,5 +1,6 @@
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { FaceMatchNoFaceError, measureFaceMatchInComfy } from '@/lib/face/match-server';
+import { abandonedReply } from '@/lib/server/request-abandoned';
 
 export const runtime = 'nodejs';
 
@@ -25,9 +26,16 @@ export async function POST(request: Request) {
   }
   try {
     return apiJson(
-      await measureFaceMatchInComfy({ referenceUrl, imageUrl, comfyUrl: body.comfyUrl })
+      await measureFaceMatchInComfy({
+        referenceUrl,
+        imageUrl,
+        comfyUrl: body.comfyUrl,
+        signal: request.signal,
+      })
     );
   } catch (error) {
+    const gone = abandonedReply(request);
+    if (gone) return gone;
     const message = error instanceof Error ? error.message : 'Face match failed.';
     // No detectable face (node error on the reference, sentinel distance on the still) —
     // the client treats 422 as "skip".

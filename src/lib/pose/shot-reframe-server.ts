@@ -42,6 +42,8 @@ export async function reframeStillInComfy(input: {
   comfyUrl?: string;
   plan?: boolean;
   timeoutMs?: number;
+  /** The request's signal: aborted, this run's prompt is taken off ComfyUI's queue. */
+  signal?: AbortSignal;
 }): Promise<
   ShotReframeResult | { available: true; plan: true; shot: ReframeShot; rect: ReframeRect }
 > {
@@ -61,7 +63,11 @@ export async function reframeStillInComfy(input: {
       return { available: false, reason: 'A group still keeps its frame.' };
     }
     const stagedName = await stageComfyImageAsInput(baseUrl, ref, 'shot-reframe-faces');
-    const faces = await locateFacesInComfy({ imageName: stagedName, comfyUrl: input.comfyUrl });
+    const faces = await locateFacesInComfy({
+      imageName: stagedName,
+      comfyUrl: input.comfyUrl,
+      signal: input.signal,
+    });
     if (faces.length < 2) {
       return { available: false, reason: 'two faces weren’t found to frame the shot around.' };
     }
@@ -75,6 +81,7 @@ export async function reframeStillInComfy(input: {
       size: source.size,
       shot,
       timeoutMs: input.timeoutMs,
+      signal: input.signal,
     });
   }
   const located = await locateFaceInComfy({
@@ -82,6 +89,7 @@ export async function reframeStillInComfy(input: {
     width: source.size.width,
     height: source.size.height,
     comfyUrl: input.comfyUrl,
+    signal: input.signal,
   });
   if (!located.available) return { available: false, reason: located.reason };
   if (!located.face) {
@@ -94,7 +102,15 @@ export async function reframeStillInComfy(input: {
   const rect = shotReframeRect(source.size, located.face, shot);
   if (!rect) return { available: false, reason: 'the still is already that close.' };
   if (input.plan) return { available: true, plan: true, shot, rect };
-  return cutToRect({ baseUrl, ref, rect, size: source.size, shot, timeoutMs: input.timeoutMs });
+  return cutToRect({
+    baseUrl,
+    ref,
+    rect,
+    size: source.size,
+    shot,
+    timeoutMs: input.timeoutMs,
+    signal: input.signal,
+  });
 }
 
 /** Cut the still to the rect and enlarge it back to its size (well under a second of ComfyUI). */
@@ -105,6 +121,7 @@ async function cutToRect(input: {
   size: { width: number; height: number };
   shot: ReframeShot;
   timeoutMs?: number;
+  signal?: AbortSignal;
 }): Promise<ShotReframeResult> {
   const { baseUrl, ref, rect, shot } = input;
   const stillName = await stageComfyImageAsInput(baseUrl, ref, 'shot-reframe');
@@ -112,6 +129,7 @@ async function cutToRect(input: {
     baseUrl,
     label: 'shot-reframe',
     timeoutMs: input.timeoutMs ?? 60_000,
+    signal: input.signal,
     priority: 'check',
     prompt: buildShotReframeGraph({ stillName, rect, size: input.size }),
     read: entry => {

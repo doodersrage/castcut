@@ -1,6 +1,7 @@
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { narrationInputFrom } from '@/lib/film/narration-input';
 import { renderNarration } from '@/lib/film/narration-server';
+import { abandonedReply } from '@/lib/server/request-abandoned';
 
 export const runtime = 'nodejs';
 export const maxDuration = 200;
@@ -15,9 +16,12 @@ export async function POST(request: Request) {
     return apiError('Invalid JSON body.', 400);
   }
   try {
-    return apiJson(await renderNarration(narrationInputFrom(body)));
+    return apiJson(await renderNarration({ ...narrationInputFrom(body), signal: request.signal }));
   } catch (error) {
-    return apiError(error instanceof Error ? error.message : 'Narration failed.', 502);
+    return (
+      abandonedReply(request) ??
+      apiError(error instanceof Error ? error.message : 'Narration failed.', 502)
+    );
   }
 }
 

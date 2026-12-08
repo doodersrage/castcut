@@ -1,6 +1,7 @@
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { parseLeadFaceProbe } from '@/lib/face/finish';
 import { planFaceFinishInComfy, runFaceFinishInComfy } from '@/lib/face/finish-server';
+import { abandonedReply } from '@/lib/server/request-abandoned';
 
 export const runtime = 'nodejs';
 
@@ -42,10 +43,14 @@ export async function POST(request: Request) {
           comfyUrl: body.comfyUrl,
           ...(faceUrl ? { faceUrl } : {}),
           people: typeof body.people === 'number' ? body.people : undefined,
+          signal: request.signal,
         })
       );
     } catch (error) {
-      return apiError(error instanceof Error ? error.message : 'Face finish plan failed.', 502);
+      return (
+        abandonedReply(request) ??
+        apiError(error instanceof Error ? error.message : 'Face finish plan failed.', 502)
+      );
     }
   }
   if (!imageUrl || !faceUrl) {
@@ -60,9 +65,12 @@ export async function POST(request: Request) {
         seed: typeof body.seed === 'number' ? body.seed : undefined,
         people: typeof body.people === 'number' ? body.people : undefined,
         ...(body.probe !== undefined ? { probe: parseLeadFaceProbe(body.probe) } : {}),
+        signal: request.signal,
       })
     );
   } catch (error) {
+    const gone = abandonedReply(request);
+    if (gone) return gone;
     const message = error instanceof Error ? error.message : 'Face finish failed.';
     const status = /not allowed|Invalid URL|allowlist/i.test(message)
       ? 400

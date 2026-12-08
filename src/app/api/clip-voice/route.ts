@@ -2,6 +2,7 @@ import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { dubClipWithVoice } from '@/lib/clip/dub-server';
+import { abandonedReply } from '@/lib/server/request-abandoned';
 
 export const runtime = 'nodejs';
 export const maxDuration = 280;
@@ -39,9 +40,13 @@ export async function POST(request: Request) {
       comfyUrl: text(body.comfyUrl, 300) || undefined,
       requestOrigin: new URL(request.url).origin,
       userId: user?.id ?? null,
+      signal: request.signal,
     });
     return apiJson({ url });
   } catch (error) {
-    return apiError(error instanceof Error ? error.message : 'Add voice failed.', 502);
+    return (
+      abandonedReply(request) ??
+      apiError(error instanceof Error ? error.message : 'Add voice failed.', 502)
+    );
   }
 }

@@ -3,6 +3,7 @@ import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { RelightUnavailableError } from '@/lib/edit/relight-server';
 import { renderSketch } from '@/lib/edit/sketch-server';
+import { abandonedReply } from '@/lib/server/request-abandoned';
 
 export const runtime = 'nodejs';
 export const maxDuration = 320;
@@ -36,9 +37,12 @@ export async function POST(request: Request) {
       overStill: form.get('overStill') === 'true',
       comfyUrl:
         typeof comfyUrl === 'string' ? comfyUrl.trim().slice(0, 300) || undefined : undefined,
+      signal: request.signal,
     });
     return apiJson({ url });
   } catch (error) {
+    const gone = abandonedReply(request);
+    if (gone) return gone;
     if (error instanceof RelightUnavailableError) return apiError(error.message, 409);
     return apiError(error instanceof Error ? error.message : 'Sketch failed.', 502);
   }

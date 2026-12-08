@@ -55,6 +55,8 @@ export async function cutShotFromMaster(input: {
    * said — a plain crop isn't made behind your back (the after-release list, 2026-11-18).
    */
   plain?: boolean;
+  /** The request's signal: aborted, this run's prompt is taken off ComfyUI's queue. */
+  signal?: AbortSignal;
 }): Promise<MasterCutResult> {
   const baseUrl = comfyBaseUrl(input.comfyUrl);
   const fetched = await fetchFilmShotBytes({
@@ -79,7 +81,13 @@ export async function cutShotFromMaster(input: {
   if (!size) return { available: false, reason: 'The master is not a picture Castcut can read.' };
   const source = { size };
   // She is on the left, the other on the right (script-shots.ts poseLead).
-  const faces = (await locateFacesInComfy({ imageName: stagedName, comfyUrl: input.comfyUrl }))
+  const faces = (
+    await locateFacesInComfy({
+      imageName: stagedName,
+      comfyUrl: input.comfyUrl,
+      signal: input.signal,
+    })
+  )
     .filter(face => face.width > 0 && face.height > 0)
     .sort((a, b) => a.x - b.x);
   if (!faces.length) return { available: false, reason: 'No face was found in the master.' };
@@ -96,6 +104,7 @@ export async function cutShotFromMaster(input: {
     const cropped = await runComfyUtilityGraph({
       baseUrl,
       label: 'scene-master-cut',
+      signal: input.signal,
       timeoutMs: 120_000,
       prompt: buildShotReframeGraph({ stillName: stagedName, rect, size: source.size }),
       read: entry =>
@@ -160,6 +169,7 @@ export async function cutShotFromMaster(input: {
   const run = await runComfyUtilityGraph({
     baseUrl,
     label: 'scene-master-detail',
+    signal: input.signal,
     timeoutMs: 10 * 60_000,
     priority: 'queue',
     prompt: detail,

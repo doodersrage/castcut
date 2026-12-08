@@ -55,6 +55,8 @@ export async function renderNarration(input: {
   /** Read as acting (sceneLineInstruct) without the scene's sound — a talking clip's anchor. */
   acted?: boolean;
   comfyUrl?: string;
+  /** The request's signal: aborted, this run's prompt is taken off ComfyUI's queue. */
+  signal?: AbortSignal;
 }): Promise<{ url: string; seconds?: number; cutShort?: boolean }> {
   const line = normalizeNarration(input.line);
   if (!line) throw new Error('Write the narration line first.');
@@ -105,6 +107,7 @@ export async function renderNarration(input: {
     baseUrl,
     label: 'film-narration',
     timeoutMs: 180_000,
+    signal: input.signal,
     prompt: buildNarrationGraph({
       line,
       speaker: input.speaker === 'man' ? 'man' : 'woman',

@@ -3,6 +3,7 @@ import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { cutShotFromMaster } from '@/lib/day/scene-master-server';
 import { recordAdultHeldDerived } from '@/lib/sqlite/adult-held';
+import { abandonedReply } from '@/lib/server/request-abandoned';
 
 function recordAdultHeldDerivedSafe(
   ...args: Parameters<typeof recordAdultHeldDerived>
@@ -40,17 +41,28 @@ export async function POST(request: Request) {
     body.who === 'lead' || body.who === 'partner' || body.who === 'both' ? body.who : null;
   const shot = body.shot === 'head' || body.shot === 'waist' ? body.shot : null;
   if (!masterUrl || !who || !shot) return apiError('masterUrl, who and shot are required.', 400);
-  const result = await cutShotFromMaster({
-    masterUrl,
-    masterEntryId:
-      typeof body.masterEntryId === 'string' ? body.masterEntryId.trim().slice(0, 200) : undefined,
-    cut: { who, shot },
-    comfyUrl: typeof body.comfyUrl === 'string' ? body.comfyUrl.trim().slice(0, 300) : undefined,
-    userId: user?.id ?? null,
-    requestOrigin: new URL(request.url).origin,
-    // Cut plain (no detail pass) when the master can't have one — asked for, never assumed.
-    plain: body.plain === true,
-  });
+  let result: Awaited<ReturnType<typeof cutShotFromMaster>>;
+  try {
+    result = await cutShotFromMaster({
+      masterUrl,
+      masterEntryId:
+        typeof body.masterEntryId === 'string'
+          ? body.masterEntryId.trim().slice(0, 200)
+          : undefined,
+      cut: { who, shot },
+      comfyUrl: typeof body.comfyUrl === 'string' ? body.comfyUrl.trim().slice(0, 300) : undefined,
+      userId: user?.id ?? null,
+      requestOrigin: new URL(request.url).origin,
+      // Cut plain (no detail pass) when the master can't have one — asked for, never assumed.
+      plain: body.plain === true,
+      signal: request.signal,
+    });
+  } catch (error) {
+    // The page went away: its cut is not made, and nothing is recorded for it.
+    const gone = abandonedReply(request);
+    if (gone) return gone;
+    throw error;
+  }
   if (!result.available) console.warn(`[scene-master] ${who}/${shot} not cut: ${result.reason}`);
   // A cut of a master the adult check holds or withheld is held as its master is (adult-check.ts):
   // the server won't send it out either.

@@ -2,6 +2,7 @@ import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { detectPeopleInComfyStill, detectPoseInComfyStill } from '@/lib/pose/detect-server';
 import { readVisionPosture } from '@/lib/pose/vision-posture-server';
 import { parseLlmRequestOptions, type LlmRequestBody } from '@/lib/llm/request-options';
+import { abandonedReply } from '@/lib/server/request-abandoned';
 
 export const runtime = 'nodejs';
 
@@ -34,7 +35,7 @@ export async function POST(request: Request) {
   try {
     const detect = body.perPerson === true ? detectPeopleInComfyStill : detectPoseInComfyStill;
     const [result, posture] = await Promise.all([
-      detect({ imageUrl, comfyUrl: body.comfyUrl }),
+      detect({ imageUrl, comfyUrl: body.comfyUrl, signal: request.signal }),
       body.posture === true
         ? readVisionPosture({
             imageUrl,
@@ -45,6 +46,8 @@ export async function POST(request: Request) {
     ]);
     return apiJson(result.available && posture !== undefined ? { ...result, posture } : result);
   } catch (error) {
+    const gone = abandonedReply(request);
+    if (gone) return gone;
     const message = error instanceof Error ? error.message : 'Pose detection failed.';
     const status = /not allowed|Invalid URL|allowlist/i.test(message) ? 400 : 502;
     return apiError(message, status);

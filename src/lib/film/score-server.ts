@@ -43,6 +43,8 @@ export async function renderFilmScore(input: {
   brief: FilmScoreBrief;
   cutSeconds: number;
   comfyUrl?: string;
+  /** The request's signal: aborted, this run's prompt is taken off ComfyUI's queue. */
+  signal?: AbortSignal;
 }): Promise<{ url: string; label: string; seconds: number }> {
   const baseUrl = comfyBaseUrl(input.comfyUrl);
   const probe = await probeFilmScore(baseUrl);
@@ -60,6 +62,7 @@ export async function renderFilmScore(input: {
     baseUrl,
     label: 'film-score',
     timeoutMs: 240_000,
+    signal: input.signal,
     prompt: buildFilmScoreGraph({
       ...style,
       seconds,

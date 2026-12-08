@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { apiError, apiMethodNotAllowed } from '@/lib/api/response';
 import { parseIsolateFill } from '@/lib/edit/isolate-subject';
 import { isolateSubjectOnFillDetailed } from '@/lib/edit/isolate-subject-server';
+import { abandonedReply } from '@/lib/server/request-abandoned';
 
 export const runtime = 'nodejs';
 export const maxDuration = 180;
@@ -33,6 +34,7 @@ export async function POST(request: Request) {
     const comfyUrl = typeof comfyUrlField === 'string' ? comfyUrlField.trim() : '';
     const result = await isolateSubjectOnFillDetailed(file, fill, {
       ...(comfyUrl ? { comfyUrl } : {}),
+      signal: request.signal,
     });
     const body = new Uint8Array(result.png.byteLength);
     body.set(result.png);
@@ -46,6 +48,9 @@ export async function POST(request: Request) {
       },
     });
   } catch (error) {
-    return apiError(error instanceof Error ? error.message : 'Could not isolate the subject.', 500);
+    return (
+      abandonedReply(request) ??
+      apiError(error instanceof Error ? error.message : 'Could not isolate the subject.', 500)
+    );
   }
 }

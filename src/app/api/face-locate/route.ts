@@ -1,5 +1,6 @@
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { locateFaceInComfy } from '@/lib/face/locate-server';
+import { abandonedReply } from '@/lib/server/request-abandoned';
 
 export const runtime = 'nodejs';
 
@@ -50,9 +51,12 @@ export async function POST(request: Request) {
         width,
         height,
         comfyUrl: typeof comfyUrl === 'string' && comfyUrl.trim() ? comfyUrl.trim() : undefined,
+        signal: request.signal,
       })
     );
   } catch (error) {
+    const gone = abandonedReply(request);
+    if (gone) return gone;
     const message = error instanceof Error ? error.message : 'Finding the face failed.';
     const status = /not allowed|Invalid URL|allowlist/i.test(message) ? 400 : 502;
     return apiError(message, status);
