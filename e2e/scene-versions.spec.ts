@@ -6,6 +6,7 @@ import { gotoStable } from './helpers/navigation';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
 import { sceneRunBaseOf, sceneShotFingerprint } from '../src/lib/day/scenes';
+import { FAKE_COMFY_URL } from './helpers/fake-comfyui';
 
 /**
  * Scene revisions, steps 2 and 3 (2026-12-07): a shot changed in two places is never picked
@@ -652,7 +653,7 @@ test('the run animated its take over yours: What it did says so, and Animate tak
     if (request.method() === 'POST' && path === '/api/comfyui') {
       queued.push(request.postData() ?? '');
       return route.fulfill({
-        json: { ok: true, promptId: `e2e-clip-${queued.length}`, comfyUrl: 'http://127.0.0.1:8188' },
+        json: { ok: true, promptId: `e2e-clip-${queued.length}`, comfyUrl: FAKE_COMFY_URL },
       });
     }
     if (path === '/api/comfyui/upload') {

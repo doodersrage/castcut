@@ -18,6 +18,7 @@ import { decideTryOnReview } from '../fitting/tryon-review';
 import { checkLookPlate } from '../plate/check';
 import { detectPoseInComfyStill } from '../pose/detect-server';
 import { reviewPlaySlotStill } from './slot-review-server';
+import { saveEngineAddress } from '../server/engine-addresses';
 
 type NodeDef = {
   input: { required: Record<string, unknown[]>; optional?: Record<string, unknown[]> };
@@ -239,6 +240,9 @@ describe('Play checks against a fake ComfyUI + vision LLM', () => {
   before(async () => {
     fullUrl = await listen(full.server);
     bareUrl = await listen(bare.server);
+    // Configured addresses: the server contacts no other (engine-addresses.ts).
+    saveEngineAddress('comfyui', fullUrl);
+    saveEngineAddress('comfyui', bareUrl);
     process.env.LLM_API_BASE_URL = `${fullUrl}/v1`;
     process.env.LLM_VISION_MODEL = 'fake-vl';
     process.env.LLM_ENABLED = 'true';

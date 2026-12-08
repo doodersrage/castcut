@@ -3,22 +3,22 @@ import {
   isComfyClientUrlAllowed,
   normalizeSafeHttpUrl,
 } from '../server/url-safety';
+import { assertConfiguredEngineAddress, envDiffusersBaseUrl } from '../server/engine-addresses';
+import { DEFAULT_DIFFUSERS_API_URL } from './diffusers-default';
 
-export const DEFAULT_DIFFUSERS_API_URL = 'http://127.0.0.1:8190';
+export { DEFAULT_DIFFUSERS_API_URL };
 
-function envDiffusersBaseUrl(): string {
-  return (
-    process.env.DIFFUSERS_API_URL?.trim() ||
-    process.env.NEXT_PUBLIC_DIFFUSERS_API_URL?.trim() ||
-    DEFAULT_DIFFUSERS_API_URL
-  );
-}
-
-/** Resolve Diffusers engine base URL (allowlisted, private hosts OK). */
+/**
+ * Resolve Diffusers engine base URL (allowlisted, private hosts OK). A request's address is used
+ * only when it is a configured one (engine-addresses.ts); any other is refused (400).
+ */
 export function getDiffusersBaseUrl(clientUrl?: string): string {
   const allowedHosts = getComfyUiAllowedHosts();
   const trimmed = clientUrl?.trim();
 
+  if (trimmed) {
+    assertConfiguredEngineAddress('diffusers', trimmed);
+  }
   if (trimmed && isComfyClientUrlAllowed()) {
     return normalizeSafeHttpUrl(trimmed, {
       allowPrivate: true,
@@ -218,52 +218,8 @@ export async function fetchDiffusersModels(
   }
 }
 
-export type DiffusersClassifyResult = {
-  supported: boolean;
-  family: string;
-  reason: string;
-  unsupportedNodes: string[];
-  assets: Record<string, unknown>;
-  engineUrl: string;
-};
-
-export async function classifyDiffusersWorkflow(
-  prompt: Record<string, unknown>,
-  engineUrlHint?: string
-): Promise<DiffusersClassifyResult | null> {
-  let engineUrl: string;
-  try {
-    engineUrl = getDiffusersBaseUrl(engineUrlHint);
-  } catch {
-    return null;
-  }
-
-  try {
-    const response = await fetch(`${engineUrl}/v1/workflow/classify`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prompt }),
-      signal: AbortSignal.timeout(30_000),
-    });
-    const raw = (await response.json().catch(() => ({}))) as Record<string, unknown>;
-    if (!response.ok) {
-      return null;
-    }
-    return {
-      supported: Boolean(raw.supported),
-      family: typeof raw.family === 'string' ? raw.family : 'unsupported',
-      reason: typeof raw.reason === 'string' ? raw.reason : '',
-      unsupportedNodes: Array.isArray(raw.unsupported_nodes)
-        ? raw.unsupported_nodes.filter((entry): entry is string => typeof entry === 'string')
-        : [],
-      assets:
-        raw.assets && typeof raw.assets === 'object' ? (raw.assets as Record<string, unknown>) : {},
-      engineUrl,
-    };
-  } catch {
-    return null;
-  }
-}
+export type { DiffusersClassifyResult } from './diffusers-classify';
+export { classifyDiffusersWorkflow } from './diffusers-classify';
 
 export async function queueDiffusersWorkflow(
   body: { prompt: Record<string, unknown>; client_id?: string },

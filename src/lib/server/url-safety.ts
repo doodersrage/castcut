@@ -231,3 +231,92 @@ export function normalizeComfyViewType(type: string): 'output' | 'input' | 'temp
   }
   throw new Error('type must be output, input, or temp.');
 }
+
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1']);
+
+/**
+ * One service address in a form two spellings of the same address share: scheme, host and port
+ * (the scheme's default when none is written), and a path prefix without its trailing slash.
+ * `localhost`, `127.0.0.1` and `[::1]` are one host. Null for anything that is not a plain http(s)
+ * address: credentials, a query or fragment, or an encoded dot or slash in the path (`%2e`, `%2f`),
+ * which a proxy in front of the service could read differently than the URL parser does.
+ */
+export function canonicalServiceAddress(raw: string | null | undefined): string | null {
+  const trimmed = raw?.trim() ?? '';
+  if (!trimmed || /[\s\\]/.test(trimmed)) {
+    return null;
+  }
+  let url: URL;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    return null;
+  }
+  if (url.username || url.password || url.search || url.hash) {
+    return null;
+  }
+  if (/%2e|%2f|%5c/i.test(url.pathname) || url.pathname.includes('//')) {
+    return null;
+  }
+  const bare = url.hostname
+    .toLowerCase()
+    .replace(/^\[|\]$/g, '')
+    .replace(/\.$/, '');
+  if (!bare) {
+    return null;
+  }
+  const host = LOOPBACK_HOSTS.has(bare) ? 'loopback' : bare;
+  const port = url.port || (url.protocol === 'https:' ? '443' : '80');
+  const pathPrefix = url.pathname.replace(/\/+$/, '');
+  return `${url.protocol}//${host}:${port}${pathPrefix}`;
+}
+
+/** Whether `raw` is one of `configured`, compared as canonicalServiceAddress forms. */
+export function isAddressInList(raw: string, configured: readonly string[]): boolean {
+  const wanted = canonicalServiceAddress(raw);
+  if (!wanted) {
+    return false;
+  }
+  return configured.some(entry => canonicalServiceAddress(entry) === wanted);
+}
+
+/** The words every refusal carries: apiError answers 400 for them (lib/api/response.ts). */
+export const ADDRESS_NOT_CONFIGURED_TEXT = 'is not one this server is configured with';
+
+/**
+ * A request named an engine address the server is not configured with (2026-12-08): the server
+ * talks only to the ComfyUI and Diffusers addresses in its own configuration, never to one a page,
+ * a link or a stored browser setting names. Routes answering with apiErrorFrom get its status and
+ * code; apiError recognises its words.
+ */
+export class AddressNotConfiguredError extends Error {
+  readonly httpStatus = 400;
+  readonly responseExtra = { code: 'address_not_configured' };
+
+  constructor(
+    readonly service: 'ComfyUI' | 'Diffusers',
+    readonly address: string,
+    howToConfigure: string
+  ) {
+    super(
+      `${service} address ${address.trim().slice(0, 200) || '(empty)'} ${ADDRESS_NOT_CONFIGURED_TEXT}, ` +
+        `so it was refused. ${howToConfigure}`
+    );
+    this.name = 'AddressNotConfiguredError';
+  }
+}
+
+/**
+ * One of the app's own paths (`/api/…`, `/media/…`), or null: a single leading slash, no
+ * backslash or control character anywhere. `//host/x` and `/\host/x` both resolve to another
+ * host against an origin (new URL), so neither is an own path.
+ */
+export function appRelativePath(value: unknown, maxLength = 2000): string | null {
+  const url = typeof value === 'string' ? value.trim() : '';
+  if (!url.startsWith('/') || url.length > maxLength) return null;
+  if (url[1] === '/' || url.includes('\\') || /[\u0000-\u001f\u007f]/.test(url)) return null;
+  return url;
+}
