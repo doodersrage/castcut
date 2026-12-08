@@ -66,11 +66,12 @@ import {
 } from '@/lib/day/episode-run';
 import { checkNotRun, type CheckNotRun } from '@/lib/gallery/play-checks';
 import type { LlmFallbackReason } from '@/lib/llm/fallback-tally';
-import { SCENE_TAKE_NOTE_MAX } from '@/lib/day/scenes';
+import { SCENE_TAKE_NOTE_MAX, takeClipRejected } from '@/lib/day/scenes';
 import { normalizeSpokenLine } from '@/lib/video/ltx25-renderer';
 import { sharedLlmRequestBody } from '@/lib/llm/request-options';
 import {
   animateKeptWithChecks,
+  CLIP_TALKED_FLAG,
   clipFailedReason,
   clipFailedText,
   type ClipFailure,
@@ -377,10 +378,12 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
         },
       });
       // Its clip failed: marked on the kept take, kept for What it did; landed: both cleared.
+      // Talked on every try with no line: set aside on the take, the still shown (2026-12-08).
       pageRef.current.markTakeClipFailed(
         sceneId,
         keptPromptId,
-        outcome.ok ? undefined : outcome.clipFailed
+        outcome.ok ? undefined : outcome.clipFailed,
+        outcome.rejected
       );
       const before = runRef.current;
       if (!before) return;
@@ -738,6 +741,8 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
           const after = pageRef.current.castScenes;
           const now = after.find(entry => entry.id === sceneId);
           const needs = now ? keptClipNeeded(now, after) : true;
+          // Its clip set aside (talked on every try): landed, the still shown, on To check.
+          const setAside = takeClipRejected(now?.takes.find(take => take.id === now.keptTakeId));
           save(
             withRunOutcome(
               runRef.current ?? run,
@@ -747,7 +752,9 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
                 ? `${scene.name}: ${clipFailedText(
                     runRef.current?.clipFailed?.[sceneId]?.reason ?? clipFailedReason('unknown')
                   )} — Animate the kept takes tries it again`
-                : `${scene.name}: kept take animated`
+                : setAside
+                  ? `${scene.name}: ${CLIP_TALKED_FLAG} — showing the still`
+                  : `${scene.name}: kept take animated`
             )
           );
           continue;

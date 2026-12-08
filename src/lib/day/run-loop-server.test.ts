@@ -1580,6 +1580,79 @@ describe('animating kept takes on a server run (Short’s Animate the ticked mom
     }
   });
 
+  it('a shot with no line that talks on every try: its clip set aside on the kept take, the still shown, on To check — and the page is sent both', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps, patches } = await harness(tool => {
+      Object.assign(tool.scenes[0]!, {
+        takes: [{ id: 's1-t', promptId: 's1-t', imageUrl: '/s1.png', at: 1 }],
+        keptTakeId: 's1-t',
+      });
+      tool.run.items = [{ sceneId: 's1', include: true }];
+      tool.run.skipKept = true;
+      tool.run.auto = { keep: true, redo: 0, animate: true };
+      (tool.run as { onServer?: boolean }).onServer = true;
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      let clips = 0;
+      let heard = 0;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => undefined,
+        jobStatus: async (promptId: string) => ({
+          promptId,
+          status: 'completed' as const,
+          comfyUrl: COMFY,
+          images: [{ filename: `${promptId}.mp4`, subfolder: '', type: 'output' }],
+        }),
+        animate: async () => {
+          clips += 1;
+          return { promptId: `clip-${clips}`, endPoseNote: '' };
+        },
+        hearClip: async () => {
+          heard += 1;
+          return { wrong: true, transcript: 'Some words', talksAtSec: 1.5 };
+        },
+      } as never);
+      assert.equal(run?.state, 'done');
+      assert.equal(clips, 3, 'animated, then twice more');
+      assert.equal(heard, 3);
+      const scene = state.sceneTool.scenes!.find(entry => entry.id === 's1')!;
+      const take = scene.takes.find(entry => entry.id === 's1-t')!;
+      assert.equal(take.clipUrl, undefined, 'the still is shown');
+      assert.equal(take.rejectedClip?.reason, 'talked');
+      assert.equal(take.rejectedClip?.clipPromptId, 'clip-3');
+      assert.equal(take.rejectedClip?.talksAtSec, 1.5);
+      assert.match(take.rejectedClip?.clipUrl ?? '', /clip-3\.mp4/);
+      assert.equal(run?.outcomes?.s1, 'landed');
+      assert.equal(run?.flagged?.s1, 'talked on every try');
+      assert.ok(
+        run!.log.some(
+          entry =>
+            entry.detail ===
+            'Kitchen: talked on every try — showing the still; the clip is kept to check'
+        ),
+        run!.log.map(entry => entry.detail).join('\n')
+      );
+      // Its record: the clip's hearing (as a page run's Gallery entry has it).
+      assert.equal(state.checks['clip-3']?.clipTalks, true);
+      assert.equal(state.checks['clip-3']?.clipTalksAt, 1.5);
+      // The page is sent the Scene with its clip set aside, and the run with it on To check.
+      const last = patches.at(-1) as { run: { flagged?: Record<string, string> } };
+      assert.equal(last.run.flagged?.s1, 'talked on every try');
+      const sent = (patches as Array<{ scene?: { id: string; takes: Array<Record<string, unknown>> } }>)
+        .filter(patch => patch.scene?.id === 's1')
+        .at(-1)!.scene!;
+      const sentTake = sent.takes.find(entry => entry.id === 's1-t')!;
+      assert.equal(sentTake.clipUrl, undefined);
+      assert.equal((sentTake.rejectedClip as { reason?: string })?.reason, 'talked');
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
   it('stale takes: a run-kept take made before the beat changed is rendered again and the new take kept; a run-kept clip made before the line changed is animated again', async () => {
     const original = globalThis.fetch;
     const { clipLineHash, sceneShotGroups, staleGroups } = await import('./take-made-from');

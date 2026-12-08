@@ -64,6 +64,42 @@ async function storedKeptTake(page: Page): Promise<string> {
   return `${kept?.clipUrl ? 'clip' : 'none'}|${kept?.clipFailed ?? '-'}`;
 }
 
+/** The page's Gallery's clips (a video made from a still): "tool/derivedKind/status". */
+async function clipEntriesOfTake(page: Page): Promise<string[]> {
+  return page
+    .evaluate(
+      take =>
+        new Promise<string[]>(resolve => {
+          const request = indexedDB.open('comfy-prompt-studio-v1');
+          request.onerror = () => resolve([]);
+          request.onsuccess = () => {
+            const db = request.result;
+            if (!db.objectStoreNames.contains('galleryEntries')) {
+              db.close();
+              resolve([]);
+              return;
+            }
+            const all = db.transaction('galleryEntries', 'readonly').objectStore('galleryEntries').getAll();
+            all.onsuccess = () => {
+              db.close();
+              const rows = (all.result ?? []) as Array<Record<string, unknown>>;
+              resolve(
+                rows
+                  .filter(row => row.promptId !== take && row.derivedKind === 'i2v')
+                  .map(row => `${row.tool}/${row.derivedKind}/${row.status}`)
+              );
+            };
+            all.onerror = () => {
+              db.close();
+              resolve([]);
+            };
+          };
+        }),
+      TAKE
+    )
+    .catch(() => []);
+}
+
 async function seedTalkingRun(page: Page, comfyUrl: string) {
   await seedSettingsCacheOnNextLoad(
     page,
@@ -167,6 +203,10 @@ test('a server run animates a talking shot: the clip lands on its kept take, not
     await expect(controls.locator('[data-event="clip-failed"]')).toHaveCount(0);
     await expect(controls).not.toContainText('Attempted to call');
     await expect.poll(() => storedKeptTake(page), { timeout: 60_000 }).toBe('clip|-');
+    // Filed in the page's Gallery as a page run's clip is (2026-12-08): a video of its still.
+    await expect
+      .poll(() => clipEntriesOfTake(page), { timeout: 60_000 })
+      .toEqual(['video/i2v/completed']);
 
     // On Shot: its kept take plays the clip, no "Clip failed" mark.
     await gotoStable(page, `/scene?character=${CAST}&scene=${SCENE}`);

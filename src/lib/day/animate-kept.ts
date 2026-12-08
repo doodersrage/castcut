@@ -77,6 +77,27 @@ export function clipFailedText(reason: string, hasClip = false): string {
   return `clip failed: ${reason}; ${hasClip ? 'its earlier clip stays' : 'showing the still'}`;
 }
 
+/**
+ * A shot with no line whose clip was still heard talking after its last retry (the user's
+ * decision, 2026-12-08): the clip is set aside on its take as a rejected clip, the film shows the
+ * still, and the run lists it in To check — with one click to use the clip anyway or make
+ * another. Its words in the flag, What it did and on the shot.
+ */
+export const CLIP_TALKED_FLAG = 'talked on every try';
+
+/** On the shot (Shot's takes, Make it move) while its talking clip is set aside. */
+export const CLIP_TALKED_MARK = 'Clip talked on every try — showing the still';
+
+/** What a run's outcome sets aside ({@link AnimateKeptOutcome.rejected}). */
+export type RejectedClipOutcome = {
+  /** The clip set aside (the take's clip as it was heard). */
+  clipUrl: string;
+  clipPromptId?: string;
+  reason: 'talked';
+  /** Where it starts talking (seconds), when heard. */
+  talksAtSec?: number;
+};
+
 export type ClipHearingVerdict = {
   wrong: boolean;
   transcript?: string;
@@ -114,6 +135,12 @@ export type AnimateKeptOutcome = {
   unchecked?: CheckNotRun;
   /** Its clip didn't land: why ({@link clipFailedReason}) — marked on the shot, said in What it did. */
   clipFailed?: string;
+  /**
+   * Its clip is set aside (a shot with no line, heard talking on every try): the take doesn't keep
+   * it as its clip — the caller moves it to the take's rejected clip (scenes.ts
+   * withTakeClipRejected), so the film shows the still. `ok` stays true: a clip landed.
+   */
+  rejected?: RejectedClipOutcome;
 };
 
 export async function animateKeptWithChecks(input: {
@@ -175,12 +202,30 @@ export async function animateKeptWithChecks(input: {
       steps.log('redo', `${name}: its clip said “${heardWrong.slice(0, 80)}” — animated again`);
     }
     if (attempt === CLIP_HEAR_RETRIES) {
-      const clipId = steps.kept()?.clipPromptId;
+      const kept = steps.kept();
+      const clipId = kept?.clipPromptId;
+      const talksAt = typeof hearing.talksAtSec === 'number' ? hearing.talksAtSec : undefined;
       if (!line && clipId) {
         steps.recordChecks(clipId, {
           clipTalks: true,
-          ...(typeof hearing.talksAtSec === 'number' ? { clipTalksAt: hearing.talksAtSec } : {}),
+          ...(talksAt !== undefined ? { clipTalksAt: talksAt } : {}),
         });
+      }
+      // No line, still talking after every retry: set aside, never kept silently (2026-12-08).
+      const clipUrl = kept?.clipUrl?.trim();
+      if (!line && clipUrl) {
+        return {
+          ok,
+          flag: CLIP_TALKED_FLAG,
+          event: 'flagged',
+          detail: `${name}: ${CLIP_TALKED_FLAG} — showing the still; the clip is kept to check`,
+          rejected: {
+            clipUrl,
+            ...(clipId ? { clipPromptId: clipId } : {}),
+            reason: 'talked',
+            ...(talksAt !== undefined ? { talksAtSec: talksAt } : {}),
+          },
+        };
       }
       break;
     }

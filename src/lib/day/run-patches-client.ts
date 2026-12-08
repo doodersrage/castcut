@@ -10,6 +10,7 @@
 import type { DayDressPlateEntry } from './dress-plate-cache';
 import type { RunBundle } from './run-bundle';
 import type { RunPatch, RunPatchTake } from './run-loop-server';
+import type { ComfyGalleryEntry, GalleryPlayChecks } from '../gallery/comfyui-gallery-entry';
 
 export type ServerRunPatchRow = {
   seq: number;
@@ -104,6 +105,18 @@ export async function applyServerRunTakes(
     const { scheduleComfyGalleryPoll } = await import('@/lib/gallery/comfyui-gallery-poller');
     const known = new Set(loadComfyGallery().map(entry => entry.promptId));
     for (const take of takes) {
+      // A clip the run made: filed as a page run's clip is (2026-12-08).
+      if (take.kind === 'clip') {
+        applyServerClipTake(take, owner, {
+          known,
+          find: promptId => loadComfyGallery().find(entry => entry.promptId === promptId),
+          register: job => void registerComfyGalleryJob(job),
+          update: (promptId, patch) => void updateComfyGalleryByPromptId(promptId, patch),
+          record: (promptId, checks) => void recordGalleryPlayChecks(promptId, checks),
+          poll: (promptId, comfyUrl) => void scheduleComfyGalleryPoll(promptId, { comfyUrl }),
+        });
+        continue;
+      }
       // The server's adult-appearance gate (run-loop-server.ts): withheld is hidden for good —
       // set before the entry is polled, so it never shows.
       const adult = take.adultCheck;
@@ -136,4 +149,70 @@ export async function applyServerRunTakes(
     const { findDressPlate, saveDressPlate } = await import('./dress-plate-store');
     for (const plate of plates) if (!findDressPlate(plate.key)) saveDressPlate(plate);
   }
+}
+
+/** Where {@link applyServerClipTake} files a clip: the page's Gallery (a stand-in in tests). */
+export type ServerClipGalleryIo = {
+  /** Prompt ids already in the Gallery (added to as it files). */
+  known: Set<string>;
+  find: (promptId: string) => { id: string } | undefined;
+  register: (job: ReturnType<typeof serverClipGalleryJob>) => void;
+  update: (promptId: string, patch: Partial<ComfyGalleryEntry>) => void;
+  record: (promptId: string, checks: Omit<GalleryPlayChecks, 'at'>) => void;
+  poll: (promptId: string, comfyUrl: string | undefined) => void;
+};
+
+/**
+ * A server run's clip in the page's Gallery (2026-12-08): registered as a page run's clip is
+ * ({@link serverClipGalleryJob}), filed finished with its output (or failed), never queued again
+ * by the page's out-of-memory retry, and its checks recorded on it — what Cut, the Gallery and the
+ * clip checks read on a clip's entry. A clip already there only gets its checks.
+ */
+export function applyServerClipTake(
+  take: RunPatchTake,
+  owner: { characterId?: string },
+  io: ServerClipGalleryIo
+): void {
+  if (!io.known.has(take.promptId) && take.prompt !== undefined) {
+    const parent = take.stillPromptId ? io.find(take.stillPromptId) : undefined;
+    io.register(serverClipGalleryJob(take, parent?.id, owner.characterId));
+    io.known.add(take.promptId);
+    const landed = take.status === 'completed' && Boolean(take.images?.length);
+    io.update(take.promptId, {
+      oomRetryAttempted: true,
+      ...(landed
+        ? { status: 'completed', images: take.images, queuePosition: null, completedAt: Date.now() }
+        : take.status === 'error'
+          ? { status: 'error', queuePosition: null }
+          : {}),
+    });
+    if (take.status === 'completed' && !landed) io.poll(take.promptId, take.comfyUrl);
+  }
+  if (take.playChecks && io.known.has(take.promptId)) {
+    const { at: _at, ...checks } = take.playChecks;
+    io.record(take.promptId, checks);
+  }
+}
+
+/**
+ * A server run's clip as a page run's clip is registered (day-animate-run.ts sendComfyUi with
+ * queueTool 'video', derivedKind 'i2v', its still's entry as parent — which also carries the
+ * still's adult mark to it). Pure.
+ */
+export function serverClipGalleryJob(
+  take: RunPatchTake,
+  parentGalleryEntryId: string | undefined,
+  characterId: string | undefined
+) {
+  return {
+    promptId: take.promptId,
+    prompt: take.prompt ?? '',
+    tool: 'video',
+    derivedKind: 'i2v' as const,
+    ...(take.model ? { model: take.model } : {}),
+    ...(parentGalleryEntryId ? { parentGalleryEntryId } : {}),
+    ...(characterId ? { characterId } : {}),
+    ...(take.queueParams ? { queueParams: take.queueParams } : {}),
+    comfyUrl: take.comfyUrl ?? 'http://127.0.0.1:8188',
+  };
 }

@@ -210,6 +210,19 @@ export function mergeGalleryPlayChecks(
   if ('gestureMiss' in checks) merged.gestureMiss = checks.gestureMiss?.trim() || undefined;
   if ('keyframeMiss' in checks) merged.keyframeMiss = checks.keyframeMiss?.trim() || undefined;
   if ('poseUnjudged' in checks) merged.poseUnjudged = checks.poseUnjudged?.trim() || undefined;
+  // A still's state read (what it dropped), and its screen side: a server run sends them with its
+  // takes (run-checks-server.ts), the page's after-checks write stateDropped — both were dropped
+  // here before 2026-12-08. '' (nothing dropped) is kept: it says the check ran.
+  if ('stateDropped' in checks) merged.stateDropped = checks.stateDropped?.trim() ?? '';
+  if ('faceSide' in checks) {
+    if (checks.faceSide === 'left' || checks.faceSide === 'right')
+      merged.faceSide = checks.faceSide;
+    else delete merged.faceSide;
+  }
+  if ('crossesLine' in checks) {
+    if (checks.crossesLine === true) merged.crossesLine = true;
+    else delete merged.crossesLine;
+  }
   // '' (held its shot) is kept: it says the drift check ran.
   if ('clipDrift' in checks) merged.clipDrift = checks.clipDrift?.trim() ?? '';
   const unchecked = mergeTakeUnchecked(previous?.unchecked, checks);
