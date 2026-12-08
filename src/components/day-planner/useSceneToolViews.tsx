@@ -1,9 +1,10 @@
 'use client';
 
 import { pushSystemTrayMessage } from '@/lib/app/system-tray-messages';
+import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 import { chainStartFor } from '@/lib/day/continuous-take-client';
 import dynamic from 'next/dynamic';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import ClipEngineNote from '@/components/ClipEngineNote';
 import SharedToolControls from '@/components/SharedToolControls';
 import TaskRequirementsCard from '@/components/TaskRequirementsCardLazy';
@@ -163,6 +164,31 @@ export function useSceneToolViews(vm: Vm, page: Page) {
     else if (which === 'moves') setMovesOpen(true);
     else setDirectorOpen(true);
   };
+
+  // Opened from a run's What it did with your kept take to animate (scene-run.ts animateKeptHref,
+  // `animate=kept`): once that Scene is open with its kept take, the Animate sheet opens on it —
+  // the same Animate as the button here. Once a mount; the `animate` mark comes off the address.
+  const animateLinkRef = useRef(false);
+  const activeId = page.active?.id;
+  useEffect(() => {
+    if (animateLinkRef.current || !vm.mounted) return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('animate') !== 'kept') {
+      animateLinkRef.current = true;
+      return;
+    }
+    const sceneId = params.get('scene')?.trim();
+    if (!sceneId || sceneId !== activeId || !kept) return;
+    animateLinkRef.current = true;
+    params.delete('animate');
+    const query = params.toString();
+    window.history.replaceState(
+      window.history.state,
+      '',
+      `${window.location.pathname}${query ? `?${query}` : ''}`
+    );
+    scheduleAfterCommit(() => openMove('animate'));
+  });
 
   // Make it move's clip engine — Day's own choice (Video `dayClips`), which Scene's Animate
   // renders on (resolveDayClipEngine); Copy moves and the Director render on Wan Animate 2.

@@ -104,6 +104,7 @@ nav:
       - Script: guide-script.md
       - Story: guide-story.md
       - Shot: guide-scene.md
+      - When a shot changes in two places: scene-versions.md
       - Cut a film: guide-film.md
       - Film Director: guide-director.md
       - Make an episode: guide-episode.md

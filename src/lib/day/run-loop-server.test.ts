@@ -212,6 +212,69 @@ describe('a Scene run on the server (Phase 3, step 8)', () => {
     }
   });
 
+  it('Scene revisions, step 4: each Scene sent with the shot the page had of it; a line edited meanwhile is kept', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps, patches } = await harness();
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const { sceneShotFingerprint, sceneRunBaseOf, serverScenePatch } = await import('./scenes');
+      type Scene = import('./scenes').SavedScene;
+      const started = bundle.page.sceneTool.scenes as unknown as Scene[];
+      const state = serverRunState(bundle as never)!;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+      } as never);
+      assert.equal(run?.state, 'done');
+      const sent = patches.filter(patch => (patch as { scene?: unknown }).scene) as Array<{
+        scene: Scene;
+        sceneBase?: { sceneId: string; rev: number; shot: string; own?: Record<string, string> };
+      }>;
+      assert.ok(sent.length >= 2);
+      // Each Scene's first: the shot the run was put in with; after that, the shot sent before.
+      const last = new Map<string, Scene>();
+      for (const patch of sent) {
+        const before = last.get(patch.scene.id) ?? started.find(s => s.id === patch.scene.id)!;
+        assert.deepEqual(patch.sceneBase, sceneRunBaseOf(before), patch.scene.id);
+        last.set(patch.scene.id, patch.scene);
+      }
+      // A take landing is no edit: the run's Scenes hold their takes, their shots as they were.
+      for (const scene of state.sceneTool.scenes ?? []) {
+        const before = started.find(s => s.id === scene.id)!;
+        assert.ok(scene.takes.length > 0);
+        assert.equal(sceneShotFingerprint(scene), sceneShotFingerprint(before), scene.id);
+      }
+      // The page: the Window's line written on Script while the run rendered, and renamed (the
+      // user's rule, 2026-12-07: a name changed during a run is theirs too), the Kitchen open.
+      const window = started.find(s => s.id === 's2')!;
+      const edited: Scene = {
+        ...window,
+        name: 'Window seat',
+        slot: { ...window.slot, line: 'Tea, at last.' },
+        rev: 1,
+        updatedAt: 5,
+      };
+      let scenes: Scene[] = started.map(s => (s.id === 's2' ? edited : s));
+      const cache = { ...(bundle.page.sceneTool as object) } as never;
+      for (const patch of sent) {
+        scenes = serverScenePatch(cache, scenes, patch.scene, patch.sceneBase).scenes;
+      }
+      const after = scenes.find(s => s.id === 's2')!;
+      assert.equal(after.slot.line, 'Tea, at last.', 'the line edited meanwhile is kept');
+      assert.equal(after.name, 'Window seat', 'and the name');
+      assert.ok(after.keptTakeId, 'the run’s take landed on it');
+      assert.equal(after.pendingEdit, undefined, 'no clash: the run never changed its shot');
+      // Before step 4 (no base on the patch): the run's copy wrote over it.
+      let old: Scene[] = started.map(s => (s.id === 's2' ? edited : s));
+      for (const patch of sent) old = serverScenePatch(cache, old, patch.scene, undefined).scenes;
+      assert.equal(old.find(s => s.id === 's2')!.slot.line, undefined);
+      assert.equal(old.find(s => s.id === 's2')!.name, window.name);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
   it('a Preview run: each Scene once on the quick engine, unchecked, marked preview, nothing kept', async () => {
     const original = globalThis.fetch;
     const { bundle, deps, queued, patches } = await harness(tool => {

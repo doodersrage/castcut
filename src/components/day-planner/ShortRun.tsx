@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 import SceneRunControls from '@/components/day-planner/SceneRunControls';
 import { runScriptHref } from '@/lib/day/run-links';
+import { cardClipJob } from '@/lib/day/scene-run';
 import { useSceneRunStart } from '@/components/day-planner/SceneScriptAndRun';
 import { useScenePage } from '@/hooks/day-planner/useScenePage';
 import { useSceneRun } from '@/hooks/day-planner/useSceneRun';
@@ -53,6 +54,7 @@ export default function ShortRun({
         disabled={page.inFlight && !runner.looping}
         onStart={runner.start}
         onStop={runner.stop}
+        clipJob={cardClipJob(page.active?.id, page.still)}
       />
       {/* Paused: what its Scene says (why a take wasn't queued) — on Scene it is under the card. */}
       {run.state === 'paused' && (page.note || vm.error) ? (

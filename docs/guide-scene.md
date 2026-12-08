@@ -174,6 +174,9 @@ partner work as on Short.
 - **Queue** — a shot's takes and clips are listed as _Shot · its name_ (with **Open in Shot**),
   not as Short's, even after the take is dropped from the shot.
 
+A shot changed in two places at once (two pages, a Short card, a run on the server) is never
+overwritten without asking: see [When a shot changes in two places](scene-versions.md).
+
 ## Where shots are kept
 
 With the Cast: each Cast has its own list, and switching Cast opens the shot that Cast had open

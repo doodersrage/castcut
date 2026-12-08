@@ -2,7 +2,7 @@
  * A Scene run rendered by the server (FINISHING_PLAN Phase 3, step 8): the page's run loop
  * (useSceneRun) on the run's working copy, with the same pure steps — the next Scene
  * (nextRunStep), its take (runServerTake), its landing (the job watcher's status), its filing on
- * the Scene (scenesWithWorking), its checks, the best take kept or the Scene tried again
+ * the Scene (serverRunWriteBack), its checks, the best take kept or the Scene tried again
  * (bestSceneTake, episodeRedosFor), the outcome recorded (withRunOutcome). What changes is sent
  * to the page as patches: the Scene as the server has it, the run's record, the takes' gallery
  * entries with their checks (Scenes stay the page's; it merges them).
@@ -78,7 +78,7 @@ import {
   SCENE_TAKE_NOTE_MAX,
   keepSceneTake,
   keptTakeOf,
-  scenesWithWorkingUnreconciled,
+  serverRunWriteBack,
   sceneSlotOf,
   setSceneTakeNotes,
   upsertScene,
@@ -94,9 +94,12 @@ import {
   withScreenSideRead,
 } from './screen-sides';
 import {
+  normalizeSceneRunBase,
   resolveRenderingTakes,
   sceneRevised,
+  sceneRunBaseOf,
   sceneWorkingPatch,
+  type SceneRunBase,
   type SceneToolCache,
 } from './scenes';
 import { adultCheckNeeded } from '../adult/adult-check-needed';
@@ -139,6 +142,15 @@ export type PartnerFinishOutcome = {
 export type RunPatch = {
   run: SceneRun;
   scene?: SavedScene;
+  /**
+   * With `scene` (Scene revision design, step 4): the shot the run last sent of that Scene — or,
+   * for its first, the shot it was put in from the page with. The page reads its own copy against
+   * it (scenes.ts sceneFromServerRun): its edit since then is kept, never written over. With
+   * `own` (2026-12-07), the same for its name, kept take and take notes, ratings and reviews.
+   * Absent in patches written before (the Scene taken whole, as then); `own` absent: those
+   * fields taken from the run's Scene.
+   */
+  sceneBase?: SceneRunBase;
   takes?: RunPatchTake[];
   /** The script's stand-ins and rooms, when a take made one. */
   scriptPartners?: unknown;
@@ -169,6 +181,12 @@ export type ServerRunState = RunTakeState & {
    * once the run is over and the LLM is free (run-recheck-server.ts), and pruned as they are.
    */
   recheck?: RunRecheckQueue;
+  /**
+   * Per Scene, the shot (and own fields' fingerprints) last sent to the page (RunPatch.sceneBase;
+   * Scene revision design, step 4).
+   * Missing (a run saved before): each Scene's shot as the run has it when it goes on.
+   */
+  sentShots?: Record<string, SceneRunBase>;
 };
 
 export type ServerRunDeps = ServerTakeDeps & {
@@ -376,6 +394,16 @@ function takeReviewHints(state: ServerRunState, sceneId: string): TakeReviewHint
 export const SERVER_RUN_CANCELLED = 'Cancelled';
 const stoppedState = (why: string) => (why === SERVER_RUN_CANCELLED ? 'cancelled' : 'paused');
 
+/** A saved run state's sent shots read back: each a base record, the rest dropped. */
+function sentShotsOf(value: object): Record<string, SceneRunBase> {
+  const out: Record<string, SceneRunBase> = {};
+  for (const [sceneId, entry] of Object.entries(value)) {
+    const base = normalizeSceneRunBase(entry);
+    if (base && base.sceneId === sceneId) out[sceneId] = base;
+  }
+  return out;
+}
+
 export function serverRunState(bundle: RunBundle, saved?: unknown): ServerRunState | null {
   const restored = saved as Partial<ServerRunState> | null | undefined;
   if (restored?.sceneTool && Array.isArray(restored.patches)) {
@@ -388,6 +416,9 @@ export function serverRunState(bundle: RunBundle, saved?: unknown): ServerRunSta
       ...(restored.takePrompts ? { takePrompts: restored.takePrompts } : {}),
       ...(restored.deliveries ? { deliveries: restored.deliveries } : {}),
       ...(restored.recheck ? { recheck: normalizeRunRecheckQueue(restored.recheck) } : {}),
+      ...(restored.sentShots && typeof restored.sentShots === 'object'
+        ? { sentShots: sentShotsOf(restored.sentShots) }
+        : {}),
     } as ServerRunState;
   }
   if (!bundle.page) return null;
@@ -423,9 +454,23 @@ export async function runSceneRunOnServer(
     state.sceneTool = { ...state.sceneTool, run };
   };
   const sceneOf = (sceneId: string) => state.sceneTool.scenes?.find(scene => scene.id === sceneId);
-  const emit = (extra: Omit<RunPatch, 'run'> = {}) => {
+  // What the page has of each Scene's shot: what was last sent, else the run's copy as it goes on
+  // (put in from the page; anything it changed since was sent with the Scene).
+  if (!state.sentShots) {
+    state.sentShots = Object.fromEntries(
+      (state.sceneTool.scenes ?? []).map(scene => [scene.id, sceneRunBaseOf(scene)])
+    );
+  }
+  const emit = (extra: Omit<RunPatch, 'run' | 'sceneBase'> = {}) => {
     const run = runOf();
     if (!run) return;
+    // The Scene with the shot the page had of it from the run: the page keeps its own edit since.
+    let sceneBase: SceneRunBase | undefined;
+    if (extra.scene) {
+      const sent = (state.sentShots ??= {});
+      sceneBase = sent[extra.scene.id] ?? sceneRunBaseOf(extra.scene);
+      sent[extra.scene.id] = sceneRunBaseOf(extra.scene);
+    }
     // Stand-ins and rooms the take made ride along with what it changed.
     const made = state.patches.reduce<Record<string, unknown>>((out, patch) => {
       if ('scriptPartners' in patch) out.scriptPartners = patch.scriptPartners;
@@ -434,7 +479,7 @@ export async function runSceneRunOnServer(
       return out;
     }, {});
     state.patches = [];
-    deps.appendPatch({ run, ...made, ...extra });
+    deps.appendPatch({ run, ...made, ...extra, ...(sceneBase ? { sceneBase } : {}) });
     deps.saveState(state);
   };
   const save = () => deps.saveState(state);
@@ -448,7 +493,7 @@ export async function runSceneRunOnServer(
   /** Animate a Scene's kept take on the server, as the page's run does (animate-kept.ts). */
   /**
    * A clip made of the still `card` puts on the card (its kept take, or a preview), queued and
-   * waited for, and filed on that take (scenesWithWorking). False when it didn't queue or land.
+   * waited for, and filed on that take (serverRunWriteBack). False when it didn't queue or land.
    */
   const clipOfCard = async (
     sceneId: string,
@@ -545,8 +590,7 @@ export async function runSceneRunOnServer(
       }
       settled(true);
       marked({ clipStatus: 'completed', clipUrl });
-      const filed = scenesWithWorkingUnreconciled(state.sceneTool, now());
-      if (filed) state.sceneTool = { ...state.sceneTool, scenes: filed };
+      state.sceneTool = serverRunWriteBack(state.sceneTool, now());
       emit({ scene: sceneOf(sceneId) });
       return true;
     }
@@ -1107,8 +1151,7 @@ export async function runSceneRunOnServer(
       // Face-finished (dayStillIsFaceFinished): the page doesn't finish it again.
       ...(faceFinished ? { finishedUrl: imageUrl, finishedFor: promptId } : {}),
     });
-    const filed = scenesWithWorkingUnreconciled(state.sceneTool, now());
-    if (filed) state.sceneTool = { ...state.sceneTool, scenes: filed };
+    state.sceneTool = serverRunWriteBack(state.sceneTool, now());
     // Its Scene isn't the open one (a Preview's next take opened another): it lands there, as a
     // take handed off lands on its Scene (resolveRenderingTakes).
     if (state.sceneTool.activeSceneId !== sceneId) {

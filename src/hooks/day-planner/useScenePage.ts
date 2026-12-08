@@ -35,10 +35,10 @@ import {
   scenesForCast,
   setSceneTakeReview,
   setSceneTakeNotes,
+  serverScenePatch,
   settleWorking,
   workingWriteBack,
   sceneWorkingBaseOf,
-  sceneWorkingPatch,
   swapSceneForCast,
   takeAsStill,
   upsertScene,
@@ -55,7 +55,12 @@ import {
   sendSceneToDaySlot,
   writeCardEditIntoShort,
 } from '@/lib/day/scene-links';
-import { normalizeSceneRun, runFromScript, type SceneRun } from '@/lib/day/scene-run';
+import {
+  normalizeSceneRun,
+  runFromScript,
+  withRunKeptByHand,
+  type SceneRun,
+} from '@/lib/day/scene-run';
 import type { SavedScript } from '@/lib/day/scene-scripts';
 import { applySceneScriptsPatch, loadSceneScriptStore } from '@/lib/day/scene-script-store-client';
 import {
@@ -105,6 +110,11 @@ export function useScenePage(
   useEffect(() => {
     serverScenesRef.current = scenes;
   }, [scenes]);
+  // The run's record as last written, the same way (its keptByHand carried patch to patch).
+  const serverRunRef = useRef(cache.run);
+  useEffect(() => {
+    serverRunRef.current = cache.run;
+  }, [cache.run]);
 
   const write = useCallback(
     (patch: Partial<SceneToolCache>) => {
@@ -389,35 +399,51 @@ export function useScenePage(
   /**
    * What the server did on a run it renders (FINISHING_PLAN Phase 3; day/run-loop-server.ts): its
    * Scene as the server has it (on the card too when it is the open one), the run's record, the
-   * stand-ins and rooms a take made. Applied in order, each once.
+   * stand-ins and rooms a take made. Applied in order, each once. The Scene by the revision rule
+   * (Scene revision design, step 4; scenes.ts serverScenePatch): its takes, jobs and checks always
+   * land; a shot you changed since the run last sent it stays yours — when the run changed it
+   * too, both are kept for the chooser — and a card being edited keeps its shot. Your name, kept
+   * take and take notes since then stay yours too; a take the run kept over yours is recorded on
+   * the run (keptByHand) for its What it did.
    */
   const applyServerPatch = useCallback(
     (patch: {
       run?: SceneRun;
       scene?: SavedScene;
+      sceneBase?: unknown;
       scriptPartners?: unknown;
       scriptRooms?: unknown;
       scriptSides?: unknown;
     }) => {
       const next: Partial<SceneToolCache> = {};
+      let kept: Parameters<typeof withRunKeptByHand>[2];
       if (patch.scene && patch.scene.castId === castId) {
         // On the Scenes as the patch before left them: several applied in one go (the page
         // catching up on a run it was closed for) each started from the render's copy, and the
         // last one wrote over the others' — a clip filed on a kept take was lost (live, 2026-12-03).
-        next.scenes = upsertScene(serverScenesRef.current, patch.scene);
+        const applied = serverScenePatch(
+          cache,
+          serverScenesRef.current,
+          patch.scene,
+          patch.sceneBase,
+          { from: pageFrom }
+        );
+        next.scenes = applied.scenes;
         serverScenesRef.current = next.scenes;
-        if (patch.scene.id === cache.activeSceneId) {
-          const {
-            partnerStandIn: _p,
-            partnerSentFace: _f,
-            ...working
-          } = sceneWorkingPatch(patch.scene);
-          // Its base record is the copy now saved (upsertScene may have raised its revision).
-          const saved = next.scenes.find(scene => scene.id === patch.scene!.id) ?? patch.scene;
-          Object.assign(next, working, { workingBase: sceneWorkingBaseOf(saved) });
-        }
+        if (applied.working) Object.assign(next, applied.working);
+        kept = {
+          sceneId: patch.scene.id,
+          ...(applied.runKept ? { runKept: applied.runKept } : {}),
+          kept: applied.scenes.find(scene => scene.id === patch.scene!.id)?.keptTakeId,
+          sent: patch.scene.keptTakeId,
+        };
       }
-      if (patch.run) next.run = patch.run;
+      const before = serverRunRef.current;
+      const run = withRunKeptByHand(patch.run, before, kept);
+      if (run && (patch.run || run !== before)) {
+        next.run = run;
+        serverRunRef.current = run;
+      }
       if (patch.scriptPartners && typeof patch.scriptPartners === 'object') {
         next.scriptPartners = patch.scriptPartners as SceneToolCache['scriptPartners'];
       }
@@ -433,7 +459,7 @@ export function useScenePage(
       }
       if (Object.keys(next).length) write(next);
     },
-    [cache.activeSceneId, cache.scriptSides, castId, write]
+    [cache, castId, pageFrom, write]
   );
   /** Change the prepared run (its list, limits), or drop it (null). */
   const updateRun = useCallback(
