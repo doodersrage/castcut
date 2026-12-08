@@ -17,6 +17,12 @@
 
 import { nudityReadReason, type NudityRead } from '../adult/nudity-classifier';
 import type { AdultGateVisionResult } from '../adult/adult-appearance-gate-server';
+import {
+  adultCheckAfterPictureRead,
+  normalizeAdultSha256,
+  strictestAdultCheck,
+  type GalleryAdultCheck,
+} from '../gallery/adult-check';
 
 /** What a landed clip may do: leave (clear), stay held for the gate (pending), or never show. */
 export type ServerClipAdultVerdict = {
@@ -91,4 +97,87 @@ export async function serverClipAdultCheck(
     reason: result.reply ? 'a frame did not read as clearly adult' : 'no readable answer',
     read,
   };
+}
+
+/**
+ * The mark a server run's clip is filed in the page's Gallery with (2026-12-08): its own verdict
+ * and its still's mark on the register as the clip lands, the strictest of the two. Without it the
+ * Gallery filed a held or withheld clip unmarked — shown, copied, and its push took the server's
+ * hold off (adult-check.ts nextAdultHeldRegister lets a filed clip's own verdict decide).
+ *
+ * - withheld by its own gate: withheld for good;
+ * - held (the picture check or its gate couldn't run): pending, for the Gallery's re-check;
+ * - a flag its gate passed: passed (its own pass);
+ * - read clean, or the picture check off: no mark of its own;
+ * - its still held on the register now: held as the still is, marked as inherited — on the page
+ *   it then follows its still's entry (propagateAdultCheck); with no such entry there, the
+ *   Gallery's re-check looks at the clip itself (`sweep`), so it is never held for good.
+ *
+ * Undefined: no mark. Pure.
+ */
+export function serverClipAdultMark(
+  verdict: ServerClipAdultVerdict | null | undefined,
+  stillState: string | null | undefined
+): Omit<GalleryAdultCheck, 'at'> | undefined {
+  const own = verdict ? ownClipMark(verdict) : undefined;
+  const still = stillMark(stillState);
+  const mark = strictestAdultCheck(
+    own ? { ...own, at: 0 } : undefined,
+    still ? { ...still, at: 0 } : undefined
+  );
+  if (!mark) return undefined;
+  const { at: _at, ...rest } = mark;
+  return rest;
+}
+
+function ownClipMark(verdict: ServerClipAdultVerdict): Omit<GalleryAdultCheck, 'at'> | undefined {
+  const read = verdict.read;
+  const sha256 = normalizeAdultSha256(read?.sha256);
+  const picture = read
+    ? {
+        picture: {
+          flag: read.flag,
+          ...(typeof read.score === 'number' ? { score: read.score } : {}),
+          ...(read.top?.length ? { frames: read.top.slice(0, 4) } : {}),
+        },
+      }
+    : {};
+  if (verdict.state === 'withheld') {
+    return {
+      state: 'withheld',
+      reason: verdict.reason,
+      ...picture,
+      ...(sha256 ? { sha256 } : {}),
+    };
+  }
+  if (verdict.state === 'pending') {
+    const fromRead = read ? adultCheckAfterPictureRead(read, 0) : undefined;
+    return {
+      state: 'pending',
+      sweep: true,
+      reason: verdict.reason,
+      ...(fromRead?.picture ? { picture: fromRead.picture } : picture),
+      ...(sha256 ? { sha256 } : {}),
+    };
+  }
+  // Clear: its own gate's pass after a flag is a mark of its own; a clean read leaves none.
+  if (read && read.flag !== 'clean') {
+    return { state: 'passed', reason: verdict.reason, ...picture, ...(sha256 ? { sha256 } : {}) };
+  }
+  return undefined;
+}
+
+function stillMark(state: string | null | undefined): Omit<GalleryAdultCheck, 'at'> | undefined {
+  if (state === 'withheld') {
+    return { state: 'withheld', reason: 'derived from a withheld still', inherited: true };
+  }
+  if (state === 'pending' || state === 'unchecked') {
+    return {
+      state: 'pending',
+      sweep: true,
+      reason: 'its still is held for the adult check',
+      inherited: true,
+    };
+  }
+  return undefined;
 }

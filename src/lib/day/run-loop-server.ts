@@ -131,7 +131,7 @@ import {
 } from '../adult/adult-appearance-gate';
 import type { GalleryAdultCheck } from '../gallery/adult-check';
 import type { NudityRead } from '../adult/nudity-classifier';
-import type { ServerClipAdultVerdict } from './run-clip-adult';
+import { serverClipAdultMark, type ServerClipAdultVerdict } from './run-clip-adult';
 import { dayMoodMustStayClothed } from '../wardrobe/clothed-coverage';
 import { anatomyCastFromPrompt, type AnatomyAsk } from '../adult/anatomy-check';
 import { dayPlayedMood } from './still-prompt';
@@ -865,15 +865,15 @@ export async function runSceneRunOnServer(
         settled(false);
         return failed('no-output');
       }
-      clipTake('completed', {
-        comfyUrl: landed.comfyUrl,
-        ...(output ? { images: [output] } : {}),
-      });
       settled(true);
       // Its adult check (run-clip-adult-server.ts), before the take shows it: withheld — never
-      // filed, the still shown; held — filed for its owner, kept from leaving, said.
+      // put on the take, the still shown; held — on the take for its owner, kept from leaving,
+      // said. Either way its Gallery entry carries the verdict and its still's mark now
+      // (serverClipAdultMark): filed unmarked, the Gallery showed and copied it, and its push
+      // took the server's hold off (2026-12-08).
+      let verdict: ServerClipAdultVerdict | null = null;
       if (deps.clipLanded && output) {
-        const verdict = await deps
+        verdict = await deps
           .clipLanded({
             still: stillRef,
             clip: { file: output, promptId: clipPromptId, url: clipUrl },
@@ -882,12 +882,27 @@ export async function runSceneRunOnServer(
             state: 'pending',
             reason: 'held for the adult check: its check failed',
           }));
-        if (verdict.state === 'withheld') {
-          marked({ clipStatus: 'error' });
-          return failed('adult-withheld', verdict.reason);
-        }
-        if (verdict.state === 'pending') log('flagged', `${name}: its clip is ${verdict.reason}`);
       }
+      let stillNow: string | null = null;
+      if (deps.stillHeld && (stillRef.promptId || stillRef.url)) {
+        try {
+          stillNow = deps.stillHeld(stillRef);
+        } catch {
+          // As before it was queued: the register can't be read (no store).
+          stillNow = null;
+        }
+      }
+      const adultCheck = serverClipAdultMark(verdict, stillNow);
+      clipTake('completed', {
+        comfyUrl: landed.comfyUrl,
+        ...(output ? { images: [output] } : {}),
+        ...(adultCheck ? { adultCheck } : {}),
+      });
+      if (verdict?.state === 'withheld') {
+        marked({ clipStatus: 'error' });
+        return failed('adult-withheld', verdict.reason);
+      }
+      if (verdict?.state === 'pending') log('flagged', `${name}: its clip is ${verdict.reason}`);
       marked({ clipStatus: 'completed', clipUrl });
       state.sceneTool = serverRunWriteBack(state.sceneTool, now());
       emit({ scene: sceneOf(sceneId) });

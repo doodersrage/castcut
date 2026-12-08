@@ -307,6 +307,8 @@ async function serverRun() {
             void Object.assign(gallery.get(promptId) ?? {}, patchFields),
           record: (promptId, checks) => void recordChecksInto(gallery, promptId, checks),
           poll: () => undefined,
+          adult: (promptId, check) =>
+            void Object.assign(gallery.get(promptId) ?? {}, { adultCheck: { ...check, at: 1 } }),
         });
       }
     }

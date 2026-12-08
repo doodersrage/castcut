@@ -10,6 +10,7 @@
 import type { DayDressPlateEntry } from './dress-plate-cache';
 import type { RunBundle } from './run-bundle';
 import type { RunPatch, RunPatchTake } from './run-loop-server';
+import type { GalleryAdultCheck } from '../gallery/adult-check';
 import type { ComfyGalleryEntry, GalleryPlayChecks } from '../gallery/comfyui-gallery-entry';
 
 export type ServerRunPatchRow = {
@@ -114,6 +115,7 @@ export async function applyServerRunTakes(
           update: (promptId, patch) => void updateComfyGalleryByPromptId(promptId, patch),
           record: (promptId, checks) => void recordGalleryPlayChecks(promptId, checks),
           poll: (promptId, comfyUrl) => void scheduleComfyGalleryPoll(promptId, { comfyUrl }),
+          adult: (promptId, check) => void setGalleryAdultCheck(promptId, check),
         });
         continue;
       }
@@ -155,24 +157,35 @@ export async function applyServerRunTakes(
 export type ServerClipGalleryIo = {
   /** Prompt ids already in the Gallery (added to as it files). */
   known: Set<string>;
-  find: (promptId: string) => { id: string } | undefined;
+  find: (promptId: string) => { id: string; adultCheck?: GalleryAdultCheck | null } | undefined;
   register: (job: ReturnType<typeof serverClipGalleryJob>) => void;
   update: (promptId: string, patch: Partial<ComfyGalleryEntry>) => void;
   record: (promptId: string, checks: Omit<GalleryPlayChecks, 'at'>) => void;
   poll: (promptId: string, comfyUrl: string | undefined) => void;
+  /** Set the adult mark on an entry already there (setGalleryAdultCheck). */
+  adult: (promptId: string, check: NonNullable<RunPatchTake['adultCheck']>) => void;
 };
 
 /**
  * A server run's clip in the page's Gallery (2026-12-08): registered as a page run's clip is
  * ({@link serverClipGalleryJob}), filed finished with its output (or failed), never queued again
  * by the page's out-of-memory retry, and its checks recorded on it — what Cut, the Gallery and the
- * clip checks read on a clip's entry. A clip already there only gets its checks.
+ * clip checks read on a clip's entry. It is filed with its adult mark (the server's verdict and its
+ * still's mark — run-clip-adult.ts serverClipAdultMark), combined with what it inherits from its
+ * still's entry here: a held or withheld clip is never shown, copied or sent. A clip already there
+ * gets its checks, and the server's mark unless it has a verdict of its own by now (passed or
+ * withheld by the Gallery's re-check), which a patch applied again never undoes.
  */
 export function applyServerClipTake(
   take: RunPatchTake,
   owner: { characterId?: string },
   io: ServerClipGalleryIo
 ): void {
+  if (io.known.has(take.promptId) && take.adultCheck) {
+    const own = io.find(take.promptId)?.adultCheck;
+    const settled = own && !own.inherited && (own.state === 'passed' || own.state === 'withheld');
+    if (!settled) io.adult(take.promptId, take.adultCheck);
+  }
   if (!io.known.has(take.promptId) && take.prompt !== undefined) {
     const parent = take.stillPromptId ? io.find(take.stillPromptId) : undefined;
     io.register(serverClipGalleryJob(take, parent?.id, owner.characterId));
@@ -202,7 +215,8 @@ export function applyServerClipTake(
 export function serverClipGalleryJob(
   take: RunPatchTake,
   parentGalleryEntryId: string | undefined,
-  characterId: string | undefined
+  characterId: string | undefined,
+  now = Date.now()
 ) {
   return {
     promptId: take.promptId,
@@ -213,6 +227,8 @@ export function serverClipGalleryJob(
     ...(parentGalleryEntryId ? { parentGalleryEntryId } : {}),
     ...(characterId ? { characterId } : {}),
     ...(take.queueParams ? { queueParams: take.queueParams } : {}),
+    // Its adult mark from the server; what it inherits from its parent is added on filing.
+    ...(take.adultCheck ? { adultCheck: { ...take.adultCheck, at: now } } : {}),
     comfyUrl: take.comfyUrl ?? 'http://127.0.0.1:8188',
   };
 }
