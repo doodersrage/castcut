@@ -12,6 +12,7 @@ import {
 } from '@/lib/llm/request-options';
 import { splitImageDataUrl } from '@/lib/vision/image-prepare';
 import { resolveVisionModel } from '@/lib/vision/model-auto';
+import { llmForPictures } from '@/lib/adult/held-picture-llm-server';
 
 /** The whole still at up to 1280 px — glasses and a forearm tattoo need the detail. */
 async function stillForCheck(imageDataUrl: string): Promise<string> {
@@ -29,10 +30,12 @@ export async function readMarksInStill(options: {
   imageDataUrl: string;
   llm?: LlmRequestOptions;
 }): Promise<MarksCheckReading> {
-  if (!resolveRequestLlmEnabled(options.llm)) {
+  // A picture held for the adult check: the server's own LLM only (held-picture-llm-server.ts).
+  const llm = llmForPictures(options.llm, [options.imageDataUrl]);
+  if (!resolveRequestLlmEnabled(llm)) {
     throw new Error('The marks check needs a vision-capable LLM.');
   }
-  const visionModel = await resolveVisionModel(options.llm);
+  const visionModel = await resolveVisionModel(llm);
   if (!visionModel) {
     throw new Error('The marks check needs a vision model on the LLM server.');
   }
@@ -46,7 +49,7 @@ export async function readMarksInStill(options: {
       maxTokens: 400,
       temperature: 0,
       model: visionModel,
-      endpoint: resolveRequestLlmEndpoint(options.llm),
+      endpoint: resolveRequestLlmEndpoint(llm),
       usageContext: { route: 'marks-check' },
     });
   const text = await ask().catch(() => ask());

@@ -277,6 +277,11 @@ export type ServerRunDeps = ServerTakeDeps & {
   repairMarks?: (input: {
     imageUrl: string;
     report: ServerTakeReport;
+    /**
+     * The take goes to the adult check next (its mood or words): it is held until then, so its
+     * marks are read on the server's own LLM only (held-picture-llm-server.ts).
+     */
+    adultCheckAhead?: boolean;
   }) => Promise<MarksRepairOutcome>;
   /**
    * The lead's face finished against the Cast's face crop, when the run's settings have Face
@@ -1512,10 +1517,20 @@ export async function runSceneRunOnServer(
       setRun(withRunLog(runOf()!, { at: now(), sceneId, event: 'finished', detail }));
     let marks: MarksRepairOutcome = null;
     if (deps.repairMarks && report && runOf()?.tier !== 'preview') {
-      marks = await deps.repairMarks({ imageUrl, report }).catch((error: unknown) => ({
-        unchecked: llmFailureReason(error),
-        note: 'her marks couldn’t be checked',
-      }));
+      const adultCheckAhead = serverTakeNeedsAdultCheck({
+        mood: dayPlayedMood(
+          sceneOf(sceneId)?.dayMood ?? report.toolSettings.dayMood,
+          bundle.settings.intimateEnabled === true
+        ),
+        prompt: report.prompt,
+        placeOnly: sceneOf(sceneId)?.slot.placeOnly,
+      });
+      marks = await deps
+        .repairMarks({ imageUrl, report, adultCheckAhead })
+        .catch((error: unknown) => ({
+          unchecked: llmFailureReason(error),
+          note: 'her marks couldn’t be checked',
+        }));
       if (marks?.imageUrl) imageUrl = marks.imageUrl;
       if (marks && ('unchecked' in marks || marks.imageUrl || marks.marksMissing))
         logged(`${scene.name}: ${marks.note}`);
