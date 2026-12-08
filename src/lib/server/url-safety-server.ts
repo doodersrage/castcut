@@ -69,10 +69,14 @@ export async function resolveFetchTarget(
   if (!addresses.length) throw new Error('URL host does not resolve.');
   for (const address of addresses) {
     if (isBlockedMetadataHost(address)) {
-      throw new Error('URL resolves to a blocked metadata address, which is not allowed.');
+      throw new Error(
+        `URL resolves to a blocked metadata address (${address}), which is not allowed.`
+      );
     }
     if (!privateAllowed && isPrivateOrLocalHostname(address)) {
-      throw new Error('URL resolves to a private or local address, which is not allowed.');
+      throw new Error(
+        `URL resolves to a private or local address (${address}), which is not allowed.`
+      );
     }
   }
   return { url, address: addresses[0]! };

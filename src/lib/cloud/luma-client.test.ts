@@ -34,7 +34,9 @@ const json = (body: unknown, status = 200) =>
 beforeEach(() => {
   calls = [];
   answer = () => json({ id: 'gen_0001aaaa', state: 'queued', output: [] }, 201);
-  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+  // Follows redirects as the real fetch does unless asked not to (redirect: 'manual'), so a
+  // download that leaves redirects to fetch is seen reaching where they point.
+  const stub = async (input: string | URL | Request, init?: RequestInit, hops = 0): Promise<Response> => {
     const call: Call = {
       url: String(input),
       method: init?.method ?? 'GET',
@@ -47,8 +49,14 @@ beforeEach(() => {
       headers: (init?.headers as Record<string, string>) ?? {},
     };
     calls.push(call);
-    return answer(call);
-  }) as typeof fetch;
+    const response = answer(call);
+    const location = response.headers.get('location');
+    if (init?.redirect !== 'manual' && location && response.status >= 300 && response.status < 400 && hops < 5) {
+      return stub(new URL(location, call.url).toString(), { ...init, method: 'GET', body: undefined }, hops + 1);
+    }
+    return response;
+  };
+  globalThis.fetch = stub as typeof fetch;
 });
 afterEach(() => {
   globalThis.fetch = realFetch;
@@ -240,6 +248,7 @@ describe('Luma on the Agents API', () => {
         : new Response(null, { status: 302, headers: { location: 'http://127.0.0.1:8188/view' } });
     const result = await fetchLumaJobStatus('ray-3.2::gen_0006ffff', 'luma-api-test');
     assert.equal(result?.status, 'error');
+    assert.match(result?.statusMessage ?? '', /private or local address \(127\.0\.0\.1\)/);
     assert.ok(!calls.some(call => call.url.includes('127.0.0.1:8188')));
   });
 });
