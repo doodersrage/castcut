@@ -64,6 +64,17 @@ describe('lora-train-install', () => {
       assert.match(result.skippedReason ?? '', /Cannot write under/);
     });
 
+    it('copies only .safetensors files, whatever path a request names', () => {
+      const source = path.join(workDir, 'notes.txt');
+      fs.writeFileSync(source, 'not weights');
+      const root = path.join(workDir, 'comfy-root-txt');
+      fs.mkdirSync(root, { recursive: true });
+      process.env.COMFYUI_ROOT = root;
+      const result = installTrainLoraIntoComfy(source);
+      assert.equal(result.installed, false);
+      assert.equal(fs.existsSync(path.join(root, 'models', 'loras', 'notes.txt')), false);
+    });
+
     it('copies the source file into COMFYUI_ROOT/models/loras', () => {
       const source = path.join(workDir, 'job3.safetensors');
       fs.writeFileSync(source, 'real-weights');
