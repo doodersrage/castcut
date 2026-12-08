@@ -1,0 +1,398 @@
+/**
+ * Who each ComfyUI job and file belongs to (2026-12-08, the owner rule). ComfyUI keeps no owner:
+ * every signed-in user could open any file in its output, input or temp folder by name. The app
+ * now records an owner where it knows one:
+ *
+ *  - a job, when the app queues it (`p:` — its prompt id), with the ComfyUI it went to;
+ *  - a job's outputs, when the app learns them (its status, history or a server job's wait) — each
+ *    file under the job's owners, by the same fingerprint the adult check uses (adultFileKey);
+ *  - a file the app uploads to ComfyUI's input folder.
+ *
+ * Owners: a user id; '' (COMFY_OWNER_SHARED) — the local user with sign-in off, or work no one
+ * owns (a scheduled batch), which every signed-in user's Gallery shows too; '@admin'
+ * (COMFY_OWNER_ADMIN) — a file no one could be traced to, which belongs to the install's
+ * administrator (comfy-file-access-server.ts).
+ *
+ * Files and jobs the app made before this table existed are taken from what each user's saved
+ * data and Gallery named at that moment (once, the first time the table is used): never from a
+ * later save, so nobody can claim a file by writing its name into their data.
+ *
+ * Keys only — never a prompt or a picture. Older releases never read these tables.
+ */
+
+import { adultFileKey } from '@/lib/gallery/adult-check';
+import { getSchemaMeta, getStudioDb, setSchemaMeta } from './studio-db';
+
+export const COMFY_OWNER_SHARED = '';
+export const COMFY_OWNER_ADMIN = '@admin';
+
+export type ComfyFileRef = { filename?: string; subfolder?: string; type?: string };
+
+/** How an owner was recorded. */
+export type ComfyOwnerOrigin =
+  /** The app queued the job. */
+  | 'queued'
+  /** An output of a job the app queued. */
+  | 'output'
+  /** Uploaded by the app to ComfyUI's input folder. */
+  | 'upload'
+  /** Named by a user's saved data or Gallery before this table existed. */
+  | 'before'
+  /** No one could be traced to it: the install's administrator's. */
+  | 'untraced';
+
+export type ComfyFileCheckState = 'pending' | 'clear' | 'withheld';
+
+export type ComfyFileCheck = {
+  state: ComfyFileCheckState;
+  reason: string | null;
+  at: number;
+};
+
+const BACKFILL_META_KEY = 'comfy-owner-backfill';
+/** sqlite/adult-held.ts's kv key (not imported: that module reads this one's neighbours). */
+const ADULT_HELD_REGISTER_KEY = 'adult-held-register';
+const FILE_KEY = /^f:[0-9a-f]{16}$/;
+
+const ownerOf = (owner: string | null | undefined) => owner?.trim() ?? '';
+
+/* ---------------------------------- what saved data names ---------------------------------- */
+
+const VIEW_PATH = /\/api\/comfyui\/view\?[^\s"'<>]*/g;
+const PROMPT_ID = /^[A-Za-z0-9_-]{8,80}$/;
+
+/**
+ * The ComfyUI files and job ids a stored value names: objects with a `filename` (and its
+ * `subfolder` / `type`), the app's own `/api/comfyui/view?…` addresses, and `promptId` fields.
+ * Pure (the backfill and its tests).
+ */
+export function storedComfyRefs(value: unknown): { files: ComfyFileRef[]; promptIds: string[] } {
+  const files: ComfyFileRef[] = [];
+  const promptIds = new Set<string>();
+  const seen = new Set<unknown>();
+  const visitString = (text: string) => {
+    if (!text.includes('/api/comfyui/view?')) return;
+    for (const match of text.matchAll(VIEW_PATH)) {
+      try {
+        const params = new URL(match[0].replace(/&amp;/g, '&'), 'http://castcut.invalid')
+          .searchParams;
+        const filename = params.get('filename')?.trim();
+        if (filename) {
+          files.push({
+            filename,
+            subfolder: params.get('subfolder')?.trim() ?? '',
+            type: params.get('type')?.trim() || 'output',
+          });
+        }
+      } catch {
+        // not an address
+      }
+    }
+  };
+  const visit = (node: unknown, depth: number) => {
+    if (depth > 64 || node === null || node === undefined) return;
+    if (typeof node === 'string') return visitString(node);
+    if (typeof node !== 'object' || seen.has(node)) return;
+    seen.add(node);
+    if (Array.isArray(node)) {
+      for (const item of node) visit(item, depth + 1);
+      return;
+    }
+    const record = node as Record<string, unknown>;
+    if (typeof record.filename === 'string' && record.filename.trim()) {
+      files.push({
+        filename: record.filename.trim(),
+        subfolder: typeof record.subfolder === 'string' ? record.subfolder.trim() : '',
+        type: typeof record.type === 'string' && record.type.trim() ? record.type.trim() : 'output',
+      });
+    }
+    if (typeof record.promptId === 'string' && PROMPT_ID.test(record.promptId.trim())) {
+      promptIds.add(record.promptId.trim());
+    }
+    for (const child of Object.values(record)) visit(child, depth + 1);
+  };
+  visit(value, 0);
+  return { files, promptIds: [...promptIds] };
+}
+
+/** The owner a kv scope's data belongs to ('user:<id>' → id; 'global' → shared); null: none. */
+function ownerOfKvScope(scope: string): string | null {
+  if (scope === 'global') return COMFY_OWNER_SHARED;
+  if (scope.startsWith('user:') && scope.length > 5) return scope.slice(5);
+  return null;
+}
+
+let backfilledFor: string | null = null;
+
+/**
+ * Once per data folder: what every user's saved data and Gallery named before the table existed.
+ * A database pass (no folder is listed). Never throws; a row that can't be read is skipped.
+ */
+export function ensureComfyOwnerBackfill(now = Date.now()): void {
+  const dir = process.env.PROMPT_DATA_DIR ?? '';
+  if (backfilledFor === dir) return;
+  const db = getStudioDb();
+  if (getSchemaMeta(BACKFILL_META_KEY)) {
+    backfilledFor = dir;
+    return;
+  }
+  const insertFile = db.prepare(
+    `INSERT OR IGNORE INTO comfy_owned_files (file_key, owner, origin, prompt_id, at)
+     VALUES (?, ?, 'before', NULL, ?)`
+  );
+  const insertJob = db.prepare(
+    `INSERT OR IGNORE INTO comfy_owned_jobs (prompt_id, owner, origin, comfy_url, at, landed_at)
+     VALUES (?, ?, 'before', NULL, ?, ?)`
+  );
+  const record = (owner: string, json: string) => {
+    let value: unknown;
+    try {
+      value = JSON.parse(json);
+    } catch {
+      return;
+    }
+    const refs = storedComfyRefs(value);
+    for (const file of refs.files) {
+      const key = adultFileKey(file);
+      if (key) insertFile.run(key, owner, now);
+    }
+    for (const promptId of refs.promptIds) insertJob.run(promptId, owner, now, now);
+  };
+  const recordHeldKeys = (owner: string, json: string) => {
+    let entries: Record<string, { k?: unknown; p?: unknown }> = {};
+    try {
+      entries = (JSON.parse(json) as { entries?: typeof entries })?.entries ?? {};
+    } catch {
+      return;
+    }
+    for (const [id, record] of Object.entries(entries)) {
+      // Only the Gallery's own takes (not a server clip's or an untraced file's hold).
+      if (id.includes(':') || !record || typeof record !== 'object') continue;
+      for (const key of Array.isArray(record.k) ? record.k : []) {
+        if (typeof key === 'string' && FILE_KEY.test(key)) insertFile.run(key, owner, now);
+      }
+      if (typeof record.p === 'string' && PROMPT_ID.test(record.p)) {
+        insertJob.run(record.p, owner, now, now);
+      }
+    }
+  };
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    for (const row of db.prepare('SELECT scope, key, json FROM kv').iterate() as Iterable<{
+      scope?: unknown;
+      key?: unknown;
+      json?: unknown;
+    }>) {
+      if (typeof row.scope !== 'string' || typeof row.json !== 'string') continue;
+      const owner = ownerOfKvScope(row.scope);
+      if (owner === null) continue;
+      if (row.key === ADULT_HELD_REGISTER_KEY) {
+        // A held take's Gallery row is kept as a stub with no file names; its keys are here.
+        recordHeldKeys(owner, row.json);
+        continue;
+      }
+      record(owner, row.json);
+    }
+    for (const row of db
+      .prepare('SELECT owner, prompt_id, json FROM gallery_entries')
+      .iterate() as Iterable<{ owner?: unknown; prompt_id?: unknown; json?: unknown }>) {
+      if (typeof row.owner !== 'string' || typeof row.json !== 'string') continue;
+      record(row.owner, row.json);
+      if (typeof row.prompt_id === 'string' && row.prompt_id.trim()) {
+        insertJob.run(row.prompt_id.trim(), row.owner, now, now);
+      }
+    }
+    db.prepare('INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?, ?)').run(
+      BACKFILL_META_KEY,
+      String(now)
+    );
+    db.exec('COMMIT');
+  } catch (error) {
+    try {
+      db.exec('ROLLBACK');
+    } catch {
+      // nothing to roll back
+    }
+    console.warn('[file-owner] could not read what saved data names:', error);
+    // Not tried again in this process; the table still records from now on.
+    setSchemaMetaSafe();
+  }
+  backfilledFor = dir;
+}
+
+function setSchemaMetaSafe() {
+  try {
+    setSchemaMeta(BACKFILL_META_KEY, 'failed');
+  } catch {
+    // read-only
+  }
+}
+
+/** Test hook: run the backfill again on the next use. */
+export function resetComfyOwnerBackfillMemo(): void {
+  backfilledFor = null;
+}
+
+/* ---------------------------------------- records ---------------------------------------- */
+
+/** A job the app queued (or queued again for someone), with the ComfyUI it went to. */
+export function recordComfyJobOwner(
+  promptId: string | null | undefined,
+  owner: string | null | undefined,
+  options: { comfyUrl?: string | null; origin?: ComfyOwnerOrigin; now?: number } = {}
+): void {
+  const id = promptId?.trim();
+  if (!id) return;
+  ensureComfyOwnerBackfill();
+  getStudioDb()
+    .prepare(
+      `INSERT INTO comfy_owned_jobs (prompt_id, owner, origin, comfy_url, at, landed_at)
+       VALUES (?, ?, ?, ?, ?, NULL)
+       ON CONFLICT (prompt_id, owner) DO UPDATE SET
+         comfy_url = COALESCE(excluded.comfy_url, comfy_owned_jobs.comfy_url)`
+    )
+    .run(
+      id,
+      ownerOf(owner),
+      options.origin ?? 'queued',
+      options.comfyUrl?.trim() || null,
+      options.now ?? Date.now()
+    );
+}
+
+/** The owners of a job (empty: the app never queued it, or queued it before the table). */
+export function comfyJobOwners(promptId: string | null | undefined): string[] {
+  const id = promptId?.trim();
+  if (!id) return [];
+  ensureComfyOwnerBackfill();
+  return (
+    getStudioDb()
+      .prepare('SELECT owner FROM comfy_owned_jobs WHERE prompt_id = ?')
+      .all(id) as Array<{ owner: string }>
+  ).map(row => row.owner);
+}
+
+/**
+ * A job's outputs, now known: each recorded under the job's owners (nothing when the job has
+ * none — its files stay untraced). Returns how many owners they went to.
+ */
+export function recordComfyJobOutputs(
+  promptId: string | null | undefined,
+  files: readonly ComfyFileRef[],
+  now = Date.now()
+): number {
+  const id = promptId?.trim();
+  if (!id || files.length === 0) return 0;
+  const owners = comfyJobOwners(id);
+  if (owners.length === 0) return 0;
+  const keys = [
+    ...new Set(files.map(file => adultFileKey(file)).filter((key): key is string => !!key)),
+  ];
+  if (keys.length === 0) return 0;
+  const db = getStudioDb();
+  const insert = db.prepare(
+    `INSERT OR IGNORE INTO comfy_owned_files (file_key, owner, origin, prompt_id, at)
+     VALUES (?, ?, 'output', ?, ?)`
+  );
+  // Traced now: an earlier "no one's" record of the same file goes.
+  const untraced = db.prepare(
+    `DELETE FROM comfy_owned_files WHERE file_key = ? AND owner = ? AND origin = 'untraced'`
+  );
+  for (const key of keys) {
+    for (const owner of owners) insert.run(key, owner, id, now);
+    untraced.run(key, COMFY_OWNER_ADMIN);
+  }
+  db.prepare(
+    'UPDATE comfy_owned_jobs SET landed_at = ? WHERE prompt_id = ? AND landed_at IS NULL'
+  ).run(now, id);
+  return owners.length;
+}
+
+/** A file recorded for an owner directly (an upload, an untraced file's administrator). */
+export function recordComfyFileOwner(
+  file: ComfyFileRef,
+  owner: string | null | undefined,
+  origin: ComfyOwnerOrigin,
+  options: { promptId?: string | null; now?: number } = {}
+): void {
+  const key = adultFileKey(file);
+  if (!key) return;
+  ensureComfyOwnerBackfill();
+  const db = getStudioDb();
+  db.prepare(
+    `INSERT OR IGNORE INTO comfy_owned_files (file_key, owner, origin, prompt_id, at)
+     VALUES (?, ?, ?, ?, ?)`
+  ).run(key, ownerOf(owner), origin, options.promptId?.trim() || null, options.now ?? Date.now());
+  if (origin !== 'untraced') {
+    db.prepare(
+      `DELETE FROM comfy_owned_files WHERE file_key = ? AND owner = ? AND origin = 'untraced'`
+    ).run(key, COMFY_OWNER_ADMIN);
+  }
+}
+
+export type ComfyFileOwnerRow = { owner: string; origin: ComfyOwnerOrigin };
+
+/** Who a file belongs to, as recorded (empty: untraced). */
+export function comfyFileOwners(file: ComfyFileRef): ComfyFileOwnerRow[] {
+  const key = adultFileKey(file);
+  if (!key) return [];
+  ensureComfyOwnerBackfill();
+  return getStudioDb()
+    .prepare('SELECT owner, origin FROM comfy_owned_files WHERE file_key = ?')
+    .all(key) as ComfyFileOwnerRow[];
+}
+
+/**
+ * An owner's jobs whose outputs the app hasn't learned yet (queued in the last `withinMs`,
+ * newest first): an output opened before its job's status was read is looked up there.
+ */
+export function unlandedComfyJobs(
+  owner: string | null | undefined,
+  options: { withinMs?: number; limit?: number; now?: number } = {}
+): Array<{ promptId: string; comfyUrl: string | null }> {
+  ensureComfyOwnerBackfill();
+  const now = options.now ?? Date.now();
+  const rows = getStudioDb()
+    .prepare(
+      `SELECT prompt_id, comfy_url FROM comfy_owned_jobs
+       WHERE owner = ? AND landed_at IS NULL AND origin = 'queued' AND at >= ?
+       ORDER BY at DESC LIMIT ?`
+    )
+    .all(ownerOf(owner), now - (options.withinMs ?? 24 * 3600_000), options.limit ?? 12) as Array<{
+    prompt_id: string;
+    comfy_url: string | null;
+  }>;
+  return rows.map(row => ({ promptId: row.prompt_id, comfyUrl: row.comfy_url }));
+}
+
+/* ------------------------------ the picture check of a file ------------------------------ */
+
+/** What the picture check (and gate) said about these bytes under this name; null: never read. */
+export function readComfyFileCheck(
+  fileKey: string,
+  sha256: string | null | undefined
+): ComfyFileCheck | null {
+  if (!sha256) return null;
+  const row = getStudioDb()
+    .prepare('SELECT state, reason, at FROM comfy_file_checks WHERE file_key = ? AND sha256 = ?')
+    .get(fileKey, sha256) as { state?: string; reason?: string | null; at?: number } | undefined;
+  if (!row || (row.state !== 'pending' && row.state !== 'clear' && row.state !== 'withheld')) {
+    return null;
+  }
+  return { state: row.state, reason: row.reason ?? null, at: Number(row.at) || 0 };
+}
+
+export function writeComfyFileCheck(
+  fileKey: string,
+  sha256: string,
+  state: ComfyFileCheckState,
+  reason: string | null,
+  now = Date.now()
+): void {
+  getStudioDb()
+    .prepare(
+      `INSERT OR REPLACE INTO comfy_file_checks (file_key, sha256, state, reason, at)
+       VALUES (?, ?, ?, ?, ?)`
+    )
+    .run(fileKey, sha256, state, reason, now);
+}

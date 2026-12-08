@@ -39,14 +39,44 @@ import {
   resolveMissingSealOnRead,
   sha256Hex,
 } from '@/lib/gallery/adult-seal-server';
+import { resolveComfyFileAccess } from '@/lib/comfyui/file-access-server';
+import { ensureUntracedFileCheck, keepableBytes } from '@/lib/adult/untraced-file-check-server';
 
 export const runtime = 'nodejs';
+
+/**
+ * With sign-in on, a file is one user's (the owner rule): no shared cache between the browser and
+ * the app may keep it for another — 'public' becomes 'private'.
+ */
+function cacheScope(value: string): string {
+  return isAuthEnabled() ? value.replace(/^public\b/, 'private') : value;
+}
 
 /** The signed-in user asking (null with sign-in off: the local user). */
 function resolveViewUserId(request: Request): string | null {
   if (!isAuthEnabled()) return null;
   const user = resolveRequestUser(request);
   return user?.enabled ? user.id : null;
+}
+
+/** ComfyUI's file, whole (an untraced file's picture check, when the reader has no bytes). */
+async function fetchWholeView(viewUrl: string): Promise<Uint8Array> {
+  const response = await fetch(viewUrl, {
+    signal: AbortSignal.timeout(60_000),
+    redirect: 'manual',
+  });
+  if (!response.ok) throw new Error(`ComfyUI view returned HTTP ${response.status}`);
+  return new Uint8Array(await response.arrayBuffer());
+}
+
+/** Pictures and clips: what the picture check can read (not audio, not a mesh). */
+function pictureCheckApplies(filename: string, contentType?: string | null): boolean {
+  if (contentType?.startsWith('audio/') || contentType?.startsWith('model/')) return false;
+  const kind = resolveComfyOutputMediaKind({
+    filename,
+    ...(contentType ? { format: contentType } : {}),
+  });
+  return kind === 'image' || kind === 'video';
 }
 
 /**
@@ -138,15 +168,48 @@ export async function GET(request: Request) {
 
   const format = negotiateViewFormat(request.headers.get('accept'));
 
+  // The owner rule (2026-12-08, file-access-server.ts): a file someone else owns, or one no one
+  // could be traced to, is "not found" for any signed-in user but its owner (an untraced file's:
+  // the install's administrator) — with the adult gate on or off.
+  const fileRef = { filename, subfolder, type };
+  const access = await resolveComfyFileAccess(request, fileRef, { comfyUrl });
+  if (!access.allowed) return apiError('Not found.', 404);
+  const wholeViewUrl = () => {
+    const url = new URL(`${comfyUrl}/view`);
+    url.searchParams.set('filename', filename);
+    url.searchParams.set('subfolder', subfolder);
+    url.searchParams.set('type', type);
+    return url.toString();
+  };
+  /**
+   * An untraced file, opened: held from now until its picture check (untraced-file-check-server.ts)
+   * — its owner still sees it, as a pending Gallery take's owner does. 'pending' / 'withheld' /
+   * 'clear', or null when the rule doesn't apply (traced, audio, no hash).
+   */
+  const untracedCheck = (sha256: string | null, contentType: string | null, bytes?: Uint8Array) => {
+    if (!access.untraced || !sha256 || !pictureCheckApplies(filename, contentType)) return null;
+    try {
+      const kept = bytes ? keepableBytes(bytes) : null;
+      return ensureUntracedFileCheck({
+        file: fileRef,
+        sha256,
+        mime: contentType || 'image/png',
+        load: kept ? async () => kept : () => fetchWholeView(wholeViewUrl()),
+      });
+    } catch {
+      return 'pending' as const;
+    }
+  };
+
   // The adult check (2026-12-06): a withheld file — by its name's mark when the bytes are the
   // ones marked, or by content under any name, inherited marks too — goes to nobody; a held one
   // (pending, a legacy 'unchecked') to its owner only. A file whose bytes don't match the mark
   // recorded for its name is a new picture: that mark does not apply (adult-seal.ts).
   const userId = resolveViewUserId(request);
   const adultActive = adultFileChecksActive();
-  const fileRef = { filename, subfolder, type };
+  // Asked again after an untraced file's hold is written (it may be the first record kept).
   const adultVerdict = (sha256: string | null) =>
-    adultActive
+    adultActive || adultFileChecksActive()
       ? adultFileVerdict(userId, { file: fileRef, sha256 })
       : { verdict: 'serve' as const, marked: false };
   const adultRefused = () => apiError('Not found.', 404);
@@ -170,9 +233,12 @@ export async function GET(request: Request) {
       if (!rangeResponse.ok && rangeResponse.status !== 206) {
         return apiError(`ComfyUI view returned HTTP ${rangeResponse.status}`, 502);
       }
-      const rangeAdult = adultActive
-        ? adultVerdict(await rangeContentSha(rangeViewUrl.toString(), rangeResponse))
-        : adultVerdict(null);
+      const rangeSha =
+        adultActive || access.untraced
+          ? await rangeContentSha(rangeViewUrl.toString(), rangeResponse)
+          : null;
+      untracedCheck(rangeSha, rangeResponse.headers.get('content-type') || 'video/mp4');
+      const rangeAdult = adultVerdict(rangeSha);
       if (rangeAdult.verdict === 'refuse') {
         await rangeResponse.body?.cancel().catch(() => {});
         return adultRefused();
@@ -187,7 +253,7 @@ export async function GET(request: Request) {
         'Content-Type': rangeType,
         'Cache-Control': rangeAdult.marked
           ? 'private, no-store'
-          : 'public, max-age=3600, stale-while-revalidate=86400',
+          : cacheScope('public, max-age=3600, stale-while-revalidate=86400'),
         'Accept-Ranges': 'bytes',
       };
       const contentRange = rangeResponse.headers.get('content-range');
@@ -222,8 +288,10 @@ export async function GET(request: Request) {
       !shouldSkipGalleryThumbProxy(filename) &&
       !isHtmlVideoContentType(cached.contentType) &&
       // With adult records kept, only a thumbnail that knows its file's hash (else: fetched again).
-      (!adultActive || cached.sha256)
+      // An untraced file's too: its check is keyed by its content.
+      ((!adultActive && !access.untraced) || cached.sha256)
     ) {
+      untracedCheck(cached.sha256 ?? null, 'image/png');
       const cachedAdult = adultVerdict(cached.sha256 ?? null);
       if (cachedAdult.verdict === 'refuse') return adultRefused();
       if (cachedAdult.marked) {
@@ -241,7 +309,7 @@ export async function GET(request: Request) {
         status: 200,
         headers: {
           'Content-Type': cached.contentType,
-          'Cache-Control': 'public, max-age=86400, stale-while-revalidate=604800',
+          'Cache-Control': cacheScope('public, max-age=86400, stale-while-revalidate=604800'),
           'X-Image-Variant': 'thumb',
           'X-Image-Cache': 'hit',
         },
@@ -297,11 +365,13 @@ export async function GET(request: Request) {
         // best-effort: judged on the next read
       }
     }
+    const contentType = contentTypeForViewBytes(filename, upstreamType, buffer);
+    untracedCheck(sha256, contentType, new Uint8Array(buffer));
     const fullAdult = adultVerdict(sha256);
     if (fullAdult.verdict === 'refuse') return adultRefused();
-    const cacheControl = (shared: string) => (fullAdult.marked ? 'private, no-store' : shared);
+    const cacheControl = (shared: string) =>
+      fullAdult.marked ? 'private, no-store' : cacheScope(shared);
 
-    const contentType = contentTypeForViewBytes(filename, upstreamType, buffer);
     const isVideo = isHtmlVideoContentType(contentType);
     const isAnimatedImage = isAnimatedImageBytes(filename, buffer);
     const mediaKind = resolveComfyOutputMediaKind({ filename, format: contentType });
@@ -383,6 +453,9 @@ export async function HEAD(request: Request) {
   } catch {
     return new NextResponse(null, { status: 400 });
   }
+  // The owner rule, as GET has it: no answer says a file someone else owns exists.
+  const access = await resolveComfyFileAccess(request, { filename, subfolder, type }, { comfyUrl });
+  if (!access.allowed) return new NextResponse(null, { status: 404 });
   const viewUrl = new URL(`${comfyUrl}/view`);
   viewUrl.searchParams.set('filename', filename);
   viewUrl.searchParams.set('subfolder', subfolder);

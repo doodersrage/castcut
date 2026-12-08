@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { contentAddressedInputName } from './comfy-input-name';
 import { keepComfyInputCopy } from './input-store-server';
+import { noteComfyUpload } from './file-owner-server';
 import { arrivePicture, pictureKey, type ArrivalReport } from '../media/arrival-server';
 import { recordArrival } from '../media/arrival-record-server';
 
@@ -201,10 +202,21 @@ export async function uploadComfyInputContent(input: {
     }
   };
 
+  // Whose file this is (the owner rule: comfy-file-owners.ts) — a second user sending the same
+  // picture owns it too.
+  const owned = async (result: ComfyInputUploadResult): Promise<ComfyInputUploadResult> => {
+    await noteComfyUpload({
+      filename: result.name,
+      subfolder: result.subfolder,
+      type: result.type,
+    });
+    return result;
+  };
+
   if (!input.keepName) {
     if (isKnownInput(baseUrl, name)) {
       keepAppCopy(name);
-      return { name, subfolder: '', type: 'input', reused: true };
+      return owned({ name, subfolder: '', type: 'input', reused: true });
     }
     // An image is stored byte for byte, so its size must match too; a mask's result differs.
     if (
@@ -212,7 +224,7 @@ export async function uploadComfyInputContent(input: {
     ) {
       rememberInput(baseUrl, name);
       keepAppCopy(name);
-      return { name, subfolder: '', type: 'input', reused: true };
+      return owned({ name, subfolder: '', type: 'input', reused: true });
     }
   }
 
@@ -246,5 +258,5 @@ export async function uploadComfyInputContent(input: {
     rememberInput(baseUrl, savedName);
   }
   keepAppCopy(savedName, subfolder, data.type?.trim() || 'input');
-  return { name: savedName, subfolder, type: data.type?.trim() || 'input', reused: false };
+  return owned({ name: savedName, subfolder, type: data.type?.trim() || 'input', reused: false });
 }

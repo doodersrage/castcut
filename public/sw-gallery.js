@@ -55,7 +55,10 @@ self.addEventListener('fetch', event => {
         return cached;
       }
       const response = await fetch(event.request);
-      if (response.status === 200) {
+      // A held picture (pending its adult check, or an untraced file waiting for its picture
+      // check) is sent 'no-store': never kept here, so a later verdict reaches this browser.
+      const noStore = /no-store/i.test(response.headers.get('cache-control') || '');
+      if (response.status === 200 && !noStore) {
         // A failed cache write must never fail the picture itself.
         await cache.put(event.request, response.clone()).catch(() => undefined);
         void trimImageCache(cache);

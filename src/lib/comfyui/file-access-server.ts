@@ -1,0 +1,229 @@
+/**
+ * The owner rule for ComfyUI files (2026-12-08, the user): "A file with no record is never served
+ * to a signed-in user it can't be traced to; that's a privacy rule as much as a gate rule." — with
+ * the adult gate on or off.
+ *
+ * | who asks                                   | the file's record (comfy_owned_files)   | answer   |
+ * |--------------------------------------------|-----------------------------------------|----------|
+ * | sign-in off (the local user)               | anything                                | served   |
+ * | the operator's token (PROMPT_API_TOKEN)    | anything                                | served   |
+ * | a signed-in user                           | theirs, or shared ('': sign-in off work) | served   |
+ * | the install's administrator                | '@admin' (untraced)                     | served   |
+ * | any other signed-in user                   | someone else's, or untraced             | 404      |
+ *
+ * "served" is still subject to the adult verdict (adult-seal-server.ts adultFileVerdict). A 404,
+ * never a 403: a refusal must not say the file exists.
+ *
+ * A file with no record is first looked up among the asker's own jobs whose outputs the app hasn't
+ * read yet (a preview opened before its job's status was read) — ComfyUI's history of those jobs,
+ * not its folders. Still nothing: it is untraced. It is recorded as the administrator's, and the
+ * reader starts its picture check (untraced-file-check-server.ts). Folders are never listed.
+ */
+
+import { resolveRequestUser } from '@/lib/auth/access';
+import { isAuthEnabled, listUsers } from '@/lib/auth/store';
+import {
+  COMFY_OWNER_ADMIN,
+  COMFY_OWNER_SHARED,
+  comfyFileOwners,
+  comfyJobOwners,
+  recordComfyFileOwner,
+  unlandedComfyJobs,
+  type ComfyFileOwnerRow,
+  type ComfyFileRef,
+} from '@/lib/sqlite/comfy-file-owners';
+import { extractImagesFromOutputs } from './outputs';
+import { noteComfyJobOutputs } from './file-owner-server';
+
+export type ComfyRequester =
+  /** Sign-in off: the one local user. */
+  | { kind: 'local' }
+  /** The operator's token with no user (scripts, the server's own calls). */
+  | { kind: 'operator' }
+  | { kind: 'user'; id: string };
+
+/** Who is asking. Null: no one the rule can serve (sign-in on, no user, no token). */
+export function comfyRequester(request: Request): ComfyRequester | null {
+  if (!isAuthEnabled()) return { kind: 'local' };
+  const user = resolveRequestUser(request);
+  if (user?.enabled) return { kind: 'user', id: user.id };
+  if (!user) {
+    // Past the proxy with no user: the service token (authorizeAppRequest was skipped for it).
+    const expected = process.env.PROMPT_API_TOKEN?.trim();
+    const authorization = request.headers.get('authorization');
+    const provided =
+      (authorization?.toLowerCase().startsWith('bearer ') ? authorization.slice(7).trim() : '') ||
+      request.headers.get('x-prompt-api-token')?.trim() ||
+      '';
+    if (expected && provided === expected) return { kind: 'operator' };
+  }
+  return null;
+}
+
+/**
+ * The install's administrator, who owns what no one could be traced to: on a one-account install,
+ * that account; else the first enabled admin made. Null with sign-in off (then: the local user).
+ */
+export function installAdministratorId(): string | null {
+  const users = listUsers().filter(user => user.enabled);
+  if (users.length === 1) return users[0]!.id;
+  const admins = users
+    .filter(user => user.role === 'admin')
+    .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+  return admins[0]?.id ?? null;
+}
+
+/** May this requester have a file with these records? (The table above; pure.) */
+export function comfyFileAllowed(
+  requester: ComfyRequester | null,
+  rows: readonly Pick<ComfyFileOwnerRow, 'owner'>[],
+  adminId: string | null
+): boolean {
+  if (!requester) return false;
+  if (requester.kind !== 'user') return true;
+  return rows.some(
+    row =>
+      row.owner === requester.id ||
+      row.owner === COMFY_OWNER_SHARED ||
+      (row.owner === COMFY_OWNER_ADMIN && adminId !== null && requester.id === adminId)
+  );
+}
+
+/** The asker's own recent jobs, looked up when one of their outputs has no record yet. */
+const lastLookup = new Map<string, number>();
+const LOOKUP_EVERY_MS = 10_000;
+
+async function traceRecentJobs(
+  owner: string,
+  comfyUrl: string,
+  fetchImpl: typeof fetch,
+  now: number
+): Promise<void> {
+  const last = lastLookup.get(owner) ?? 0;
+  if (now - last < LOOKUP_EVERY_MS) return;
+  lastLookup.set(owner, now);
+  if (lastLookup.size > 1000) lastLookup.clear();
+  const jobs = unlandedComfyJobs(owner, { now });
+  await Promise.all(
+    jobs.map(async job => {
+      const base = (job.comfyUrl || comfyUrl).replace(/\/+$/, '');
+      try {
+        const response = await fetchImpl(`${base}/history/${encodeURIComponent(job.promptId)}`, {
+          signal: AbortSignal.timeout(4000),
+          redirect: 'manual',
+        });
+        if (!response.ok) return;
+        const payload = (await response.json()) as Record<
+          string,
+          { outputs?: Record<string, unknown> }
+        >;
+        const entry = payload?.[job.promptId];
+        const files = extractImagesFromOutputs(entry?.outputs);
+        if (files.length) noteComfyJobOutputs(job.promptId, files);
+      } catch {
+        // ComfyUI busy or gone: untraced for now
+      }
+    })
+  );
+}
+
+/** Test hook. */
+export function resetComfyFileAccessMemo(): void {
+  lastLookup.clear();
+}
+
+export type ComfyFileAccess = {
+  allowed: boolean;
+  /** No one could be traced to it: the administrator's, and its picture check applies. */
+  untraced: boolean;
+  requester: ComfyRequester | null;
+};
+
+/** The owner rule for one file and one request (see the file's comment). Never throws. */
+export async function resolveComfyFileAccess(
+  request: Request,
+  file: ComfyFileRef,
+  options: { comfyUrl: string; fetchImpl?: typeof fetch; now?: number }
+): Promise<ComfyFileAccess> {
+  let requester: ComfyRequester | null = null;
+  try {
+    requester = comfyRequester(request);
+  } catch {
+    requester = null;
+  }
+  try {
+    let rows = comfyFileOwners(file);
+    if (rows.length === 0 && requester && requester.kind !== 'operator') {
+      const owner = requester.kind === 'user' ? requester.id : COMFY_OWNER_SHARED;
+      await traceRecentJobs(
+        owner,
+        options.comfyUrl,
+        options.fetchImpl ?? fetch,
+        options.now ?? Date.now()
+      );
+      rows = comfyFileOwners(file);
+    }
+    let untraced = rows.length > 0 && rows.every(row => row.origin === 'untraced');
+    if (rows.length === 0) {
+      recordComfyFileOwner(file, COMFY_OWNER_ADMIN, 'untraced');
+      rows = [{ owner: COMFY_OWNER_ADMIN, origin: 'untraced' }];
+      untraced = true;
+    }
+    const adminId = requester?.kind === 'user' ? installAdministratorId() : null;
+    return { allowed: comfyFileAllowed(requester, rows, adminId), untraced, requester };
+  } catch (error) {
+    // No store to ask: sign-in off has one user; with sign-in on, only the administrator.
+    console.warn('[file-owner] owner lookup failed:', error);
+    const allowed =
+      requester?.kind === 'local' ||
+      requester?.kind === 'operator' ||
+      (requester?.kind === 'user' && safeAdminId() === requester.id);
+    return { allowed, untraced: false, requester };
+  }
+}
+
+function safeAdminId(): string | null {
+  try {
+    return installAdministratorId();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The same rule for a job (its history, workflow and import item — what it was asked and what it
+ * made): its owners' (shared: everyone's); a job the app never queued is the administrator's.
+ */
+export function comfyJobAllowed(
+  requester: ComfyRequester | null,
+  owners: readonly string[],
+  adminId: string | null
+): boolean {
+  if (!requester) return false;
+  if (requester.kind !== 'user') return true;
+  if (owners.length === 0) return adminId !== null && requester.id === adminId;
+  return comfyFileAllowed(
+    requester,
+    owners.map(owner => ({ owner })),
+    adminId
+  );
+}
+
+/** A filter for a request: may it see this job? Never throws (no store: as for a file). */
+export function comfyJobFilterFor(request: Request): (promptId: string) => boolean {
+  let requester: ComfyRequester | null = null;
+  try {
+    requester = comfyRequester(request);
+  } catch {
+    requester = null;
+  }
+  if (requester && requester.kind !== 'user') return () => true;
+  const adminId = safeAdminId();
+  return promptId => {
+    try {
+      return comfyJobAllowed(requester, comfyJobOwners(promptId), adminId);
+    } catch {
+      return requester?.kind === 'user' && requester.id === adminId;
+    }
+  };
+}

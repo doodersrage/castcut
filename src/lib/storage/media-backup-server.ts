@@ -14,6 +14,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { resolvePromptDataDir } from '../prompt/data-paths';
 import { type ComfyFileRef } from './media-backup-refs';
+import { noteComfyUpload } from '../comfyui/file-owner-server';
 import type { AdultHeldIndex } from '../gallery/adult-check';
 import {
   hasComfyInputCopy,
@@ -511,6 +512,8 @@ export async function runMediaRestore(input: {
             continue;
           }
           await comfyUpload(fetchImpl, base, ref, bytes);
+          // Put back from this owner's backup: theirs (the owner rule, comfy-file-owners.ts).
+          await noteComfyUpload(ref, input.owner);
           job.comfyUploaded += 1;
         }
       } catch (error) {

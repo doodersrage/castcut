@@ -19,6 +19,8 @@ import { checkQueueNumber } from '@/lib/comfyui/comfy-model-batch';
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { stripEmptyComfyUiRuntime } from '@/lib/comfyui/config';
 import { deleteComfyUiHistoryItems } from '@/lib/comfyui/status';
+import { extractImagesFromOutputs } from '@/lib/comfyui/outputs';
+import { noteComfyJobOutputs, noteQueuedComfyJob } from '@/lib/comfyui/file-owner-server';
 import { parseTextChunks } from '@/lib/history/png-metadata';
 
 type NodeInputSpec = [unknown, Record<string, unknown>?];
@@ -282,6 +284,8 @@ export async function runComfyUtilityGraph<T>(input: {
   if (!promptId) {
     throw new Error(`${label} queue returned no prompt id.`);
   }
+  // Whose job this is, and (below) whose its outputs are: the owner rule (comfy-file-owners.ts).
+  await noteQueuedComfyJob(promptId, baseUrl);
   const deadline = Date.now() + (input.timeoutMs ?? 180_000);
   try {
     while (Date.now() < deadline) {
@@ -305,6 +309,12 @@ export async function runComfyUtilityGraph<T>(input: {
         );
       }
       const result = input.read(entry);
+      if (result !== undefined || entry.status?.completed) {
+        noteComfyJobOutputs(
+          promptId,
+          extractImagesFromOutputs(entry.outputs as Record<string, unknown> | undefined)
+        );
+      }
       if (result !== undefined) {
         return { result };
       }

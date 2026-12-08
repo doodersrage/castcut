@@ -166,6 +166,19 @@ setup time, and it's easy to miss when it's scattered across a dozen feature bul
   none set, the first admin is made on the sign-in page (with a setup code from
   the server log when the server is network-exposed).
 
+- **ComfyUI files belong to who made them.** With sign-in on, a picture, clip or upload in
+  ComfyUI is served only to the account that queued or uploaded it (work from before sign-in, and
+  scheduled batches, are everyone's). A file the app can't trace to anyone — made directly in
+  ComfyUI, or by Castcut before this release and named by no one's saved data or Gallery — belongs to the
+  administrator (on a one-account install, that account); anyone else gets "not found". The same
+  goes for a job's history and workflow. Such a file is checked the first time it is opened (the
+  picture check, then the adult check if it flags it; ComfyUI's folders are never listed): the
+  administrator sees it meanwhile, but it can't leave the app (films, exports, review links,
+  backups) until it reads clean, and a file the check withholds goes to no one. Without the
+  picture check's model (offline) it stays held. Routes that read a picture the page names and
+  make something new from it (an upscale, a clip, a cut) don't apply the rule yet; sound files
+  are not read by the picture check.
+
 ## Testing and platform
 
 - **The accessibility check covers the Play loop plus high-traffic tools, and only
