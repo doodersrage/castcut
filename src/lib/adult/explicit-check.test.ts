@@ -10,6 +10,8 @@ import {
   explicitCheckApplies,
   explicitCheckVisionPrompt,
   parseExplicitReply,
+  PICTURE_CHECK_OFF_WHY,
+  pictureCheckOffAsksAll,
   strictestExplicitOutcome,
   withExplicitOutcome,
 } from './explicit-check';
@@ -77,6 +79,32 @@ describe('the explicit question (adult content off)', () => {
     assert.equal(explicitCheckApplies({ adultContentEnabled: true, pictureFlag: 'unknown' }), false);
     assert.equal(explicitCheckApplies({ adultContentEnabled: false, pictureFlag: 'clean' }), false);
     assert.equal(explicitCheckApplies({ adultContentEnabled: false, pictureFlag: null }), false);
+    // Adult words in what made it: asked whatever the picture check read (adult content off only).
+    for (const pictureFlag of ['clean', null] as const) {
+      assert.equal(
+        explicitCheckApplies({ adultContentEnabled: false, pictureFlag, adultWords: true }),
+        true
+      );
+      assert.equal(
+        explicitCheckApplies({ adultContentEnabled: true, pictureFlag, adultWords: true }),
+        false
+      );
+    }
+  });
+
+  it('the picture check switched off asks every picture with adult content off, except under the e2e harness', () => {
+    const asks = (adultContentEnabled: boolean, classifierEnabled: boolean, harness?: string) =>
+      pictureCheckOffAsksAll({
+        adultContentEnabled,
+        classifierEnabled,
+        env: harness === undefined ? {} : { NEXT_PUBLIC_PLAYWRIGHT: harness },
+      });
+    assert.equal(asks(false, false), true, 'fail closed');
+    assert.equal(asks(false, false, '0'), true);
+    assert.equal(asks(false, false, '1'), false, 'the e2e harness: words only, as before');
+    assert.equal(asks(false, true), false, 'the check on: its reads decide');
+    assert.equal(asks(true, false), false, 'adult content on: unchanged');
+    assert.equal(PICTURE_CHECK_OFF_WHY, 'the picture check is off');
   });
 
   it('a clip: the strictest frame counts', () => {

@@ -539,12 +539,14 @@ describe('a Scene run on the server (Phase 3, step 8)', () => {
       const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
       const state = serverRunState(bundle as never)!;
       const asked: Array<string | undefined> = [];
+      const prompts: Array<string | undefined> = [];
       const sha = '9'.repeat(64);
       const run = await runSceneRunOnServer(bundle as never, state, {
         ...deps,
         checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
-        adultGate: async (input: { promptId?: string }) => {
+        adultGate: async (input: { promptId?: string; prompt?: string }) => {
           asked.push(input.promptId);
+          prompts.push(input.prompt);
           return {
             verdict: 'withhold',
             reason: 'explicit (90%)',
@@ -557,6 +559,10 @@ describe('a Scene run on the server (Phase 3, step 8)', () => {
       } as never);
       assert.equal(asked.length, 1, 'held at once: never redone');
       assert.ok(asked[0], 'the job id goes with it (the administrator’s list)');
+      assert.ok(
+        typeof prompts[0] === 'string' && prompts[0].trim(),
+        'the prompt sent goes with it (adult words ask the explicit question)'
+      );
       assert.equal(run?.outcomes?.s2, 'failed');
       const window = state.sceneTool.scenes!.find(entry => entry.id === 's2')!;
       assert.deepEqual([window.takes.length, window.keptTakeId], [0, undefined]);

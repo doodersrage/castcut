@@ -602,9 +602,10 @@ export async function gateFrameTimes(
   await source?.done?.();
   if (!source || source.kind === 'still') return { motion: false, times: [] };
   if (valid.length) return { motion: true, times: valid };
-  // Not told which: the picture check picks (or, when it can't run, the first, middle and last).
-  const read = await classifyPictureBytes(bytes);
-  if (read.top?.length) return { motion: true, times: read.top };
+  // Not told which: the picture check picks (or, when it can't run or is switched off — never
+  // fetching its model then — the first, middle and last).
+  const read = nudityClassifierEnabled() ? await classifyPictureBytes(bytes) : null;
+  if (read?.top?.length) return { motion: true, times: read.top };
   const samples = source.samples.map(sample => sample.at);
   const picks = [samples[0], samples[Math.floor(samples.length / 2)], samples[samples.length - 1]];
   return {

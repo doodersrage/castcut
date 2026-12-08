@@ -202,6 +202,68 @@ describe('a server clip and the explicit check (adult content off)', () => {
     });
     assert.equal(threw.state, 'pending');
   });
+  it('read clean, but its still\'s prompt has adult words: the explicit question all the same', async () => {
+    const { holds, steps } = base();
+    const cleanRead = async () => ({ flag: 'clean' as const, score: 0.02, sha256: 'a'.repeat(64) });
+    let asked = 0;
+    const held = await serverClipAdultCheck({
+      ...steps,
+      classify: cleanRead,
+      adultWords: true,
+      explicit: async () => (asked++, { verdict: 'explicit' as const, sha256: 'b'.repeat(64) }),
+    });
+    assert.equal(asked, 1);
+    assert.equal(held.state, 'withheld');
+    assert.equal(held.explicit, 'explicit');
+    assert.deepEqual(holds, ['pending', 'withheld']);
+    const notYet = await serverClipAdultCheck({
+      ...steps,
+      classify: cleanRead,
+      adultWords: true,
+      explicit: async () => ({ verdict: 'unchecked' as const, reason: 'the LLM is off' }),
+    });
+    assert.equal(notYet.state, 'pending');
+    assert.equal(notYet.explicit, 'unchecked');
+    const fine = await serverClipAdultCheck({
+      ...steps,
+      classify: cleanRead,
+      adultWords: true,
+      explicit: async () => ({ verdict: 'clear' as const }),
+    });
+    assert.equal(fine.state, 'clear');
+    // No adult words: a clean read is not asked.
+    asked = 0;
+    await serverClipAdultCheck({
+      ...steps,
+      classify: cleanRead,
+      explicit: async () => (asked++, null),
+    });
+    assert.equal(asked, 0);
+  });
+  it('the picture check switched off (fail closed): every clip goes to the gate and the explicit question', async () => {
+    const { holds, steps } = base();
+    const { classify: _off, ...noRead } = steps;
+    let gated = 0;
+    let asked = 0;
+    const verdict = await serverClipAdultCheck({
+      ...noRead,
+      checkOffGates: true,
+      gate: async () => (gated++, { available: true, reply: 'pass' as never }),
+      explicit: async () => (asked++, { verdict: 'explicit' as const }),
+    });
+    assert.equal(gated, 1);
+    assert.equal(asked, 1);
+    assert.equal(verdict.state, 'withheld');
+    assert.equal(holds[0], 'pending', 'held from the moment it lands');
+    // The gate can't run: held, never clear.
+    const unrun = await serverClipAdultCheck({
+      ...noRead,
+      checkOffGates: true,
+      gate: async () => ({ available: false, why: 'the LLM is off', reply: null }),
+    });
+    assert.equal(unrun.state, 'pending');
+    assert.match(unrun.reason, /picture check is off/);
+  });
   it('not confirmed, released, or adult content on (no step): clear as before', async () => {
     for (const explicit of [
       async () => ({ verdict: 'clear' as const }),

@@ -5,6 +5,12 @@
  * owner, the job id, the picture's app address (for the administrator's preview, which checks the
  * bytes still hash to it), the reason in a few words and the decision — never the picture.
  *
+ * Also listed, marked `unchecked`: a picture asked with the picture check switched off whose
+ * explicit check couldn't run either (adult/explicit-check.ts, fail closed). The page or run that
+ * made it holds it meanwhile; it is not withheld in the register, so the Gallery's re-check can
+ * still read it — a later "not explicit" takes it off the list (clearExplicitUnchecked), a
+ * confirmation turns it into an ordinary explicit hold.
+ *
  * An older version doesn't know this key: it ignores it, and the picture stays withheld there (its
  * register record and its Gallery mark are both 'withheld').
  */
@@ -33,6 +39,8 @@ export type ExplicitHeldItem = {
   reason?: string;
   /** The age check passed it ('passed'), failed it, or couldn't run. */
   age?: 'passed' | 'failed' | 'unknown';
+  /** Not confirmed: the explicit check couldn't run on it (the picture check off as well). */
+  unchecked?: true;
   at: number;
   released?: ExplicitRelease;
   deleted?: ExplicitRelease;
@@ -73,6 +81,7 @@ export function normalizeExplicitHeldDoc(raw: unknown): ExplicitHeldDoc {
       ...(item.age === 'passed' || item.age === 'failed' || item.age === 'unknown'
         ? { age: item.age }
         : {}),
+      ...(item.unchecked === true ? { unchecked: true as const } : {}),
       at: typeof item.at === 'number' ? item.at : 0,
       ...(released ? { released } : {}),
       ...(deleted ? { deleted } : {}),
@@ -112,6 +121,9 @@ export function explicitReleaseFor(sha256: string | null | undefined): ExplicitR
  * Hold a picture the explicit check confirmed: listed for the administrator and withheld in its
  * owner's register (every route out refuses it). 'released' when this content was released before
  * (nothing is held), 'deleted' when the administrator deleted it (held, not listed again).
+ *
+ * `unchecked`: the check couldn't run (the picture check off too) — listed, marked so, and not
+ * written to the register (see the top). Never turns a confirmed item back into an unchecked one.
  */
 export function recordExplicitHold(input: {
   owner: string;
@@ -121,6 +133,7 @@ export function recordExplicitHold(input: {
   kind: 'still' | 'clip';
   reason?: string;
   age?: ExplicitHeldItem['age'];
+  unchecked?: boolean;
   now?: number;
 }): 'held' | 'released' | 'deleted' {
   const h = normalizeAdultSha256(input.sha256);
@@ -128,8 +141,15 @@ export function recordExplicitHold(input: {
   const doc = readExplicitHeld();
   const known = doc.items[h];
   if (known?.released && !known.deleted) return 'released';
+  const unchecked = input.unchecked === true;
+  if (unchecked && known && !known.unchecked) {
+    // Already confirmed (or deleted): a look that couldn't run changes nothing.
+    return known.deleted ? 'deleted' : 'held';
+  }
   const ownerId = explicitOwnerUserId(input.owner);
-  recordAdultHeldExplicit(ownerId, { sha256: h, ref: input.ref, promptId: input.promptId });
+  if (!unchecked) {
+    recordAdultHeldExplicit(ownerId, { sha256: h, ref: input.ref, promptId: input.promptId });
+  }
   if (known?.deleted) return 'deleted';
   const fresh = normalizeExplicitHeldDoc({
     items: {
@@ -141,6 +161,7 @@ export function recordExplicitHold(input: {
         kind: input.kind,
         ...(input.reason ? { reason: input.reason } : {}),
         ...(input.age ? { age: input.age } : {}),
+        ...(unchecked ? { unchecked: true } : {}),
         at: known?.at ?? input.now ?? Date.now(),
       },
     },
@@ -150,6 +171,21 @@ export function recordExplicitHold(input: {
   doc.items[h] = { ...fresh, ...(known?.age && !input.age ? { age: known.age } : {}) };
   writeExplicitHeld(doc);
   return 'held';
+}
+
+/**
+ * A picture listed as unchecked was looked at and is not explicit: off the list (an undecided,
+ * unchecked item only — a confirmed or decided one stays). True when it was taken off.
+ */
+export function clearExplicitUnchecked(sha256: string | null | undefined): boolean {
+  const h = normalizeAdultSha256(sha256);
+  if (!h) return false;
+  const doc = readExplicitHeld();
+  const item = doc.items[h];
+  if (!item?.unchecked || item.released || item.deleted) return false;
+  delete doc.items[h];
+  writeExplicitHeld(doc);
+  return true;
 }
 
 /** The administrator's Release: recorded with who and when; the hold comes off its owner's register. */

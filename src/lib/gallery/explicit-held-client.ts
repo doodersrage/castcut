@@ -18,6 +18,8 @@ export type ExplicitHeldListItem = {
   promptId?: string;
   reason?: string;
   age?: 'passed' | 'failed' | 'unknown';
+  /** Not confirmed: the explicit check couldn't run on it (the picture check off as well). */
+  unchecked?: boolean;
   at: number;
   owner: string | null;
   preview: string | null;

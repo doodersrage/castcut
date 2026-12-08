@@ -10,10 +10,20 @@
  * under its content hash, and is not flagged again unless its content changes. Installs with
  * adult content on are unchanged: the question is never asked there.
  *
- * Which pictures are asked: those the picture check flagged ('adult'), and those it couldn't read
- * ('unknown': no model yet, offline, a file it can't decode — the user's choice, 2026-12-08: an
- * offline install would otherwise never ask). A clean read is not asked; with the picture check
- * switched off (CASTCUT_NUDITY_CLASSIFIER=off) there is no read, and nothing is asked.
+ * Which pictures are asked (adult content off only):
+ *   - those the picture check flagged ('adult');
+ *   - those it couldn't read ('unknown': no model yet, offline, a file it can't decode — the
+ *     user's choice, 2026-12-08: an offline install would otherwise never ask);
+ *   - those whose prompt or graph has adult words (adult-check-needed.ts, the same words that
+ *     send a take to the age check), even when the picture check reads them clean — a clean read
+ *     never overrides the words (the reviewer, 2026-12-08: 27 of 272 clean-read stills on the
+ *     user's Gallery asked for nudity);
+ *   - every picture when the picture check is switched off (CASTCUT_NUDITY_CLASSIFIER=off): fail
+ *     closed — "off" means no read, and no read is 'unknown', never clean. Each one the vision
+ *     model can't look at either is held as unchecked and listed for the administrator ("Held for
+ *     you to review"). The one exception is the e2e harness (NEXT_PUBLIC_PLAYWRIGHT=1: stand-in
+ *     pictures and no LLM), where "off" still means "read by the words only".
+ * A clean read with no adult words is not asked.
  *
  * What "explicit" means here (EXPLICIT_DEFINITION): any of
  *   - visible genitals (a penis, testicles or a vulva, uncovered — see-through cover counts as
@@ -166,16 +176,40 @@ export function decideExplicit(input: {
 }
 
 /**
- * Does the explicit check apply? Only with adult content off, and only to a picture the picture
- * check flagged or couldn't read ('unknown'). Adult-on installs: never (unchanged).
+ * Does the explicit check apply? Only with adult content off, and then to a picture the picture
+ * check flagged or couldn't read ('unknown' — which is also what "the picture check is off"
+ * reads as), or whose words are adult (`adultWords`, adult-check-needed.ts adultWordsAsk) whatever the picture check
+ * read. Adult-on installs: never (unchanged).
  */
 export function explicitCheckApplies(input: {
   adultContentEnabled: boolean;
   pictureFlag: 'adult' | 'clean' | 'unknown' | null | undefined;
+  /** The prompt or graph that made the picture has adult words (adult-check-needed.ts adultWordsAsk). */
+  adultWords?: boolean;
 }): boolean {
+  if (input.adultContentEnabled) return false;
   return (
-    !input.adultContentEnabled && (input.pictureFlag === 'adult' || input.pictureFlag === 'unknown')
+    input.adultWords === true || input.pictureFlag === 'adult' || input.pictureFlag === 'unknown'
   );
+}
+
+/** Why a picture was read 'unknown' with the picture check switched off (fail closed). */
+export const PICTURE_CHECK_OFF_WHY = 'the picture check is off';
+
+/**
+ * The picture check switched off (CASTCUT_NUDITY_CLASSIFIER=off) with adult content off: does
+ * every picture count as unread ('unknown', so it is asked)? Yes — fail closed — except under the
+ * e2e harness (NEXT_PUBLIC_PLAYWRIGHT=1, which sets the check off because its stand-in pictures
+ * say nothing and it has no LLM: there "off" still means "read by the words only", as before).
+ */
+export function pictureCheckOffAsksAll(input: {
+  adultContentEnabled: boolean;
+  classifierEnabled: boolean;
+  env?: Record<string, string | undefined>;
+}): boolean {
+  if (input.adultContentEnabled || input.classifierEnabled) return false;
+  const env = input.env ?? (typeof process !== 'undefined' ? process.env : {});
+  return env.NEXT_PUBLIC_PLAYWRIGHT?.trim() !== '1';
 }
 
 /** The strictest of several outcomes (a clip's frames): explicit › unchecked › released › clear. */

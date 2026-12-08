@@ -132,6 +132,32 @@ export function adultCheckNeeded(input: AdultCheckInput): boolean {
   return adultCheckSignals(input).length > 0;
 }
 
+/** The longest prompt or graph text read for adult words (a page sends them; never trusted to clear). */
+export const ADULT_WORDS_MAX_CHARS = 50_000;
+
+/**
+ * Do the words that made a picture have adult words — the explicit question's own ask, on adult-off
+ * installs (explicit-check.ts)? The prompt sent and the graph's text inputs, by the rule above
+ * (isAdultContentPrompt; a placeholder prompt says nothing) — or `graphText`, a graph's text
+ * inputs already joined (adultGraphText) by a page that has the graph and the server doesn't.
+ * Words can only add an ask, never take one away.
+ */
+export function adultWordsAsk(input: {
+  prompt?: string | null;
+  graph?: AdultCheckInput['graph'];
+  graphText?: string | null;
+}): boolean {
+  const cap = (text: unknown) =>
+    typeof text === 'string' ? text.slice(0, ADULT_WORDS_MAX_CHARS) : null;
+  const signals = adultCheckSignals({
+    prompt: cap(input.prompt),
+    graph: input.graph ?? null,
+  });
+  if (signals.includes('prompt') || signals.includes('graph')) return true;
+  const graphText = cap(input.graphText)?.trim();
+  return Boolean(graphText) && isAdultContentPrompt(graphText!);
+}
+
 /** The reason line a pending mark carries ("adult words in the prompt", …). */
 export function adultCheckSignalReason(signals: readonly AdultCheckSignal[]): string {
   const said: Record<AdultCheckSignal, string> = {

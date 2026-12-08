@@ -22,6 +22,8 @@ import {
   type ExplicitVisionResult,
 } from '../adult/explicit-check-server';
 import { isNsfwGeneratorEnabledServer } from '../adult/nsfw-generator-env';
+import { adultWordsAsk } from '../adult/adult-check-needed';
+import { pictureCheckOffAsksAll } from '../adult/explicit-check';
 
 /** The register's mark on a still (null: it may leave, or no store). Never throws. */
 export function serverStillHeld(
@@ -38,7 +40,7 @@ export function serverStillHeld(
 export async function serverClipLanded(
   owner: string | null,
   input: {
-    still: { promptId?: string; url?: string };
+    still: { promptId?: string; url?: string; prompt?: string };
     clip: {
       file: { filename: string; subfolder: string; type: string };
       promptId: string;
@@ -89,12 +91,28 @@ export async function serverClipLanded(
         }
       : {}),
     passes: frameReplyPasses,
+    // Adult content off: adult words in its still's prompt ask the explicit question whatever the
+    // picture check reads; with the check switched off, every clip goes to the gate (fail closed).
+    ...(!isNsfwGeneratorEnabledServer() && adultWordsAsk({ prompt: input.still.prompt })
+      ? { adultWords: true }
+      : {}),
+    ...(!nudityClassifierEnabled() &&
+    pictureCheckOffAsksAll({
+      adultContentEnabled: isNsfwGeneratorEnabledServer(),
+      classifierEnabled: false,
+    })
+      ? { checkOffGates: true }
+      : {}),
     // Adult content off on this server: the explicit check on the clip's frames.
     ...(!isNsfwGeneratorEnabledServer() && io.askExplicit
       ? {
           explicit: async (frames: readonly number[]) =>
             explicitCheckForClip(
-              { bytes: await clipBytes(), frames: [...frames] },
+              {
+                bytes: await clipBytes(),
+                frames: [...frames],
+                ...(input.still.prompt ? { prompt: input.still.prompt } : {}),
+              },
               {
                 ask: io.askExplicit!,
                 ...(await explicitStoreSteps({

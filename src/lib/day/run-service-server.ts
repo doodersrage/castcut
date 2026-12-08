@@ -60,7 +60,12 @@ import {
   explicitCheckForStill,
   explicitStoreSteps,
 } from '@/lib/adult/explicit-check-server';
-import { withExplicitOutcome } from '@/lib/adult/explicit-check';
+import {
+  PICTURE_CHECK_OFF_WHY,
+  pictureCheckOffAsksAll,
+  withExplicitOutcome,
+} from '@/lib/adult/explicit-check';
+import type { NudityRead } from '@/lib/adult/nudity-classifier';
 import { parseLlmRequestOptions, sharedLlmRequestBody } from '@/lib/llm/request-options';
 import {
   runSceneRunOnServer,
@@ -275,6 +280,7 @@ async function renderOnServer(
         anatomy,
         anatomyTake,
         promptId,
+        prompt,
       }) => {
         const blob = await io.loadBlob([imageUrl]);
         const bytes = Buffer.from(await blob.arrayBuffer());
@@ -317,7 +323,11 @@ async function renderOnServer(
               : ('failed' as const)
             : ('unknown' as const);
         const explicit = await explicitCheckForStill(
-          { bytes, llm: parseLlmRequestOptions(sharedLlmRequestBody(bundle.queue!.shared)) },
+          {
+            bytes,
+            llm: parseLlmRequestOptions(sharedLlmRequestBody(bundle.queue!.shared)),
+            ...(prompt ? { prompt } : {}),
+          },
           await explicitStoreSteps({
             owner: userId,
             ...(imageUrl.startsWith('/api/comfyui/view?') ? { ref: imageUrl.slice(0, 2000) } : {}),
@@ -328,6 +338,8 @@ async function renderOnServer(
         return withExplicitOutcome(decision, explicit);
       },
       // The picture check on a take its words didn't send to the gate (nudity-classifier.ts).
+      // Switched off with adult content off: every take reads 'unknown' and goes to the gate
+      // (fail closed — explicit-check.ts pictureCheckOffAsksAll).
       ...(nudityClassifierEnabled()
         ? {
             pictureCheck: async ({ imageUrl }: { imageUrl: string }) => {
@@ -335,7 +347,17 @@ async function renderOnServer(
               return classifyPictureBytes(new Uint8Array(await blob.arrayBuffer()));
             },
           }
-        : {}),
+        : pictureCheckOffAsksAll({
+              adultContentEnabled: isNsfwGeneratorEnabledServer(),
+              classifierEnabled: false,
+            })
+          ? {
+              pictureCheck: async (): Promise<NudityRead> => ({
+                flag: 'unknown',
+                why: PICTURE_CHECK_OFF_WHY,
+              }),
+            }
+          : {}),
       // A still held for the adult check is not animated; a clip that lands is linked to its
       // still and read by the picture check, a flagged one put to the gate (run-clip-adult.ts).
       stillHeld: still => serverStillHeld(userId, still),

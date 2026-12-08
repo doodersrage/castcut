@@ -18,6 +18,7 @@ import {
   explicitStoreSteps,
 } from '@/lib/adult/explicit-check-server';
 import { isNsfwGeneratorEnabledServer } from '@/lib/adult/nsfw-generator-env';
+import { ADULT_WORDS_MAX_CHARS } from '@/lib/adult/adult-check-needed';
 
 /** The age read as the administrator's list notes it (adult-check age of a held picture). */
 function ageRead(
@@ -27,6 +28,21 @@ function ageRead(
 ): 'passed' | 'failed' | 'unknown' {
   if (!available || !reply) return 'unknown';
   return passes ? 'passed' : 'failed';
+}
+
+/**
+ * The words that made the picture, as the page sends them (capped): adult ones ask the explicit
+ * question whatever the picture check reads — they can only add an ask, never take one away.
+ */
+function explicitWordsOf(body: { prompt?: unknown; graphText?: unknown }): {
+  prompt?: string;
+  graphText?: string;
+} {
+  const text = (value: unknown) =>
+    typeof value === 'string' && value.trim() ? value.slice(0, ADULT_WORDS_MAX_CHARS) : undefined;
+  const prompt = text(body.prompt);
+  const graphText = text(body.graphText);
+  return { ...(prompt ? { prompt } : {}), ...(graphText ? { graphText } : {}) };
 }
 
 /** A job id the page names for the administrator's list (a label only — never trusted for a hold). */
@@ -120,6 +136,13 @@ export async function POST(request: Request) {
       ref?: string;
       /** The job id, as a label on the administrator's list. */
       promptId?: string;
+      /**
+       * The prompt that made the picture, and its graph's text inputs (adultGraphText): with adult
+       * content off, adult words ask the explicit question even when the picture check reads it
+       * clean. Ignored with adult content on.
+       */
+      prompt?: string;
+      graphText?: string;
     };
     // Adult content off: the explicit check runs here, on the server's own setting and picture check.
     const explicitOn = !isNsfwGeneratorEnabledServer();
@@ -148,7 +171,7 @@ export async function POST(request: Request) {
       if (clip) {
         const explicit = explicitOn
           ? await explicitCheckForClip(
-              { bytes: file.bytes, frames: body.frames, llm },
+              { bytes: file.bytes, frames: body.frames, llm, ...explicitWordsOf(body) },
               await explicitStoreSteps({
                 owner: userId,
                 ref: body.pictureUrl,
@@ -229,7 +252,7 @@ export async function POST(request: Request) {
           clothed: body.clothed === true,
         }).verdict === 'pass';
       explicit = await explicitCheckForStill(
-        { bytes, llm: parseLlmRequestOptions(body) },
+        { bytes, llm: parseLlmRequestOptions(body), ...explicitWordsOf(body) },
         await explicitStoreSteps({
           owner: requestUserId,
           ...(ref ? { ref } : {}),

@@ -138,7 +138,7 @@ export function useDayAdultGate(ctx: DayPlannerToolOrchestrationCore) {
       try {
         const strongTake = entry.adultCheck?.strong === true;
         const coveredTake = entry.adultCheck?.covered === true;
-        const { checkStillAdultAppearance } =
+        const { checkStillAdultAppearance, explicitWordsOfEntry } =
           await import('@/lib/adult/adult-appearance-gate-client');
         const backdropTake =
           entry.adultCheck?.backdrop === true || backdropRedoRef.current.has(target.slotId);
@@ -156,6 +156,7 @@ export function useDayAdultGate(ctx: DayPlannerToolOrchestrationCore) {
           anatomy,
           anatomyTake,
           promptId,
+          ...explicitWordsOfEntry(entry),
           shared,
         });
         decidedRef.current.add(promptId);

@@ -8,6 +8,7 @@ import {
   adultCheckNeeded,
   adultCheckSignals,
   adultGraphText,
+  adultWordsAsk,
   isAdultMoodSignal,
 } from './adult-check-needed';
 
@@ -78,5 +79,19 @@ describe('adultCheckNeeded — the shared decision', () => {
     assert.equal(adultCheckNeeded({ prompt: PLAIN, pictureFlag: 'clean' }), false);
     // 'clean' never overrides another signal.
     assert.equal(adultCheckNeeded({ prompt: ADULT, pictureFlag: 'clean' }), true);
+  });
+});
+
+describe('adultWordsAsk — the explicit check reads the words too (adult content off)', () => {
+  it('adult words in the prompt, the graph or its joined text ask; plain words and placeholders do not', () => {
+    assert.equal(adultWordsAsk({ prompt: ADULT }), true);
+    assert.equal(adultWordsAsk({ prompt: PLAIN }), false);
+    assert.equal(adultWordsAsk({}), false);
+    assert.equal(adultWordsAsk({ prompt: 'Imported naked' }), false, 'a placeholder says nothing');
+    assert.equal(adultWordsAsk({ graph: { '6': { inputs: { text: ADULT } } } }), true);
+    assert.equal(adultWordsAsk({ graph: JSON.stringify({ '6': { inputs: { text: ADULT } } }) }), true);
+    assert.equal(adultWordsAsk({ graph: { '3': { inputs: { seed: 4, text: PLAIN } } } }), false);
+    assert.equal(adultWordsAsk({ prompt: PLAIN, graphText: ADULT }), true);
+    assert.equal(adultWordsAsk({ graphText: '   ' }), false);
   });
 });

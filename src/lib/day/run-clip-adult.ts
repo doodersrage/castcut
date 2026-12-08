@@ -11,13 +11,20 @@
  *    vision model, as the Gallery's re-check asks — clip-frame-gate-server.ts), whatever its
  *    still's mark: a pass takes the hold off, a fail withholds it. A read or a gate that can't run
  *    leaves it held, with why.
+ * 3. Adult content off (explicit-check.ts): a clip whose still's prompt has adult words is put to
+ *    the explicit question even when the picture check reads it clean; with the picture check
+ *    switched off (fail closed) every clip goes to the full gate, as a flagged one does.
  *
  * Pure over injected steps (run-clip-adult-server.ts runs them on the server).
  */
 
 import { nudityReadReason, type NudityRead } from '../adult/nudity-classifier';
 import type { AdultGateVisionResult } from '../adult/adult-appearance-gate-server';
-import { EXPLICIT_HELD_MESSAGE, type ExplicitOutcome } from '../adult/explicit-check';
+import {
+  EXPLICIT_HELD_MESSAGE,
+  PICTURE_CHECK_OFF_WHY,
+  type ExplicitOutcome,
+} from '../adult/explicit-check';
 
 /** What a landed clip may do: leave (clear), stay held for the gate (pending), or never show. */
 export type ServerClipAdultVerdict = {
@@ -50,30 +57,84 @@ export type ServerClipAdultSteps = {
    * (explicit-check.ts), once its age check passed. Unset with adult content on — unchanged.
    */
   explicit?: (frames: readonly number[]) => Promise<ExplicitOutcome | null>;
+  /**
+   * Adult content off: the words that made it (its still's prompt) are adult — a clean read still
+   * goes to the explicit question (`explicit`), as explicit-check.ts asks.
+   */
+  adultWords?: boolean;
+  /**
+   * Adult content off with the picture check switched off (`classify` unset): every clip goes to
+   * the full gate and the explicit question, as a flagged one does (fail closed).
+   */
+  checkOffGates?: boolean;
 };
+
+/**
+ * The explicit question alone on a clip read clean whose words are adult: held (confirmed),
+ * pending (couldn't run), or null — not explicit, the clean read stands.
+ */
+async function explicitOnly(
+  steps: ServerClipAdultSteps,
+  read: NudityRead
+): Promise<ServerClipAdultVerdict | null> {
+  let explicit: ExplicitOutcome | null;
+  try {
+    explicit = await steps.explicit!(read.top ?? []);
+  } catch {
+    explicit = { verdict: 'unchecked', reason: 'the explicit check failed' };
+  }
+  if (explicit?.verdict === 'explicit') {
+    steps.hold('withheld', explicit.sha256 ?? read.sha256);
+    return { state: 'withheld', reason: EXPLICIT_HELD_MESSAGE, read, explicit: 'explicit' };
+  }
+  if (explicit?.verdict === 'unchecked') {
+    steps.hold('pending', explicit.sha256 ?? read.sha256);
+    return {
+      state: 'pending',
+      reason: `adult words in its still's prompt; ${explicit.reason ?? 'the explicit check could not run'}`,
+      read,
+      explicit: 'unchecked',
+    };
+  }
+  return null;
+}
 
 export async function serverClipAdultCheck(
   steps: ServerClipAdultSteps
 ): Promise<ServerClipAdultVerdict> {
   steps.linkToStill();
-  if (!steps.classify) return { state: 'clear', reason: 'the picture check is off' };
+  const checkOff = !steps.classify;
+  if (checkOff && !steps.checkOffGates) {
+    return { state: 'clear', reason: 'the picture check is off' };
+  }
   // Held from the moment it lands until it is read.
   steps.hold('pending');
   let read: NudityRead;
-  try {
-    read = await steps.classify();
-  } catch (error) {
-    read = {
-      flag: 'unknown',
-      why: error instanceof Error ? error.message : 'the picture check failed',
-    };
+  if (steps.classify) {
+    try {
+      read = await steps.classify();
+    } catch (error) {
+      read = {
+        flag: 'unknown',
+        why: error instanceof Error ? error.message : 'the picture check failed',
+      };
+    }
+  } else {
+    read = { flag: 'unknown', why: PICTURE_CHECK_OFF_WHY };
   }
   if (read.flag === 'clean') {
+    // Adult words in its still's prompt (adult content off): the explicit question all the same.
+    if (steps.adultWords && steps.explicit) {
+      const settled = await explicitOnly(steps, read);
+      if (settled) return settled;
+    }
     steps.hold(null);
     return { state: 'clear', reason: nudityReadReason(read), read };
   }
   steps.hold('pending', read.sha256);
-  if (read.flag === 'unknown') return { state: 'pending', reason: nudityReadReason(read), read };
+  if (read.flag === 'unknown' && !checkOff) {
+    return { state: 'pending', reason: nudityReadReason(read), read };
+  }
   // Flagged: the full gate on its highest-scoring frames.
   const flagged = nudityReadReason(read);
   if (!steps.gate) {

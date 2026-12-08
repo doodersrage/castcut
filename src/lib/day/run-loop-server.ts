@@ -313,11 +313,14 @@ export type ServerRunDeps = ServerTakeDeps & {
     anatomyTake?: boolean;
     /** The take's job id (labels an explicit hold on the administrator's list). */
     promptId?: string;
+    /** The prompt sent (adult content off: adult words ask the explicit question). */
+    prompt?: string;
   }) => Promise<AdultGateDecision>;
   /**
    * The picture check (nudity-classifier.ts) on a take its words and mood didn't send to the
-   * gate: 'adult' or 'unknown' sends it through the gate above. Unset (the check switched off):
-   * only the words and mood decide.
+   * gate: 'adult' or 'unknown' sends it through the gate above. Unset: only the words and mood
+   * decide (adult content on with the check switched off; with adult content off a switched-off
+   * check answers 'unknown' — fail closed, explicit-check.ts).
    */
   pictureCheck?: (input: { imageUrl: string }) => Promise<NudityRead>;
   /**
@@ -330,7 +333,8 @@ export type ServerRunDeps = ServerTakeDeps & {
    * or later) and read by the picture check — held, withheld by its gate, or clear. Unset: neither.
    */
   clipLanded?: (input: {
-    still: { promptId?: string; url?: string };
+    /** The still it was made from, and the prompt that made that still (adult words). */
+    still: { promptId?: string; url?: string; prompt?: string };
     clip: {
       file: { filename: string; subfolder: string; type: string };
       promptId: string;
@@ -733,6 +737,8 @@ export async function runSceneRunOnServer(
       ...(fromStill?.promptId ? { promptId: fromStill.promptId } : {}),
       ...(fromStill?.imageUrl ? { url: fromStill.imageUrl } : {}),
     };
+    // The prompt that made the still, as the run queued it (the clip's explicit check reads it).
+    const stillPrompt = fromStill?.promptId ? state.takePrompts?.[fromStill.promptId] : undefined;
     if (deps.stillHeld && (stillRef.promptId || stillRef.url)) {
       let held: string | null;
       try {
@@ -829,7 +835,10 @@ export async function runSceneRunOnServer(
       if (deps.clipLanded && output) {
         const verdict = await deps
           .clipLanded({
-            still: stillRef,
+            still: {
+              ...stillRef,
+              ...(stillPrompt ? { prompt: stillPrompt } : {}),
+            },
             clip: { file: output, promptId: clipPromptId, url: clipUrl },
           })
           .catch((): ServerClipAdultVerdict => ({
@@ -1627,6 +1636,7 @@ export async function runSceneRunOnServer(
               anatomy,
               anatomyTake: redoneFor === 'anatomy',
               promptId,
+              ...(report?.prompt ? { prompt: report.prompt } : {}),
             })
             .catch(() => ({
               verdict: redoneFor ? ('withhold' as const) : ('requeue' as const),

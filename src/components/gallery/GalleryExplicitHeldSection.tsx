@@ -113,8 +113,9 @@ export default function GalleryExplicitHeldSection() {
         Held for you to review ({items.length})
       </h2>
       <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
-        Explicit pictures on this install, where adult content is off. Only you see them; nothing
-        else shows them or lets them leave the app until you release them.
+        Explicit pictures on this install, where adult content is off — and any the check could not
+        look at (marked Not checked). Only you see them; nothing else shows them or lets them leave
+        the app until you release them.
       </p>
       <details data-testid="gallery-explicit-definition" className="mt-1 text-xs">
         <summary className="cursor-pointer text-[var(--text-secondary)]">What was asked</summary>
@@ -166,7 +167,7 @@ export default function GalleryExplicitHeldSection() {
                   data-testid="gallery-explicit-badge"
                   className="absolute left-1 top-1 rounded bg-[var(--tint-danger-bg)] px-1 text-3xs font-semibold border border-[var(--tint-danger-border)] text-[var(--tint-danger-text)]"
                 >
-                  Explicit
+                  {item.unchecked ? 'Not checked' : 'Explicit'}
                 </span>
               </div>
               <div className="min-w-0 flex-1 text-xs">

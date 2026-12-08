@@ -8,6 +8,8 @@ import {
 } from '@/lib/adult/nudity-classifier-server';
 import { strictestNudityRead, type NudityRead } from '@/lib/adult/nudity-classifier';
 import { isPictureRef, readPictureRef } from '@/lib/adult/picture-ref-server';
+import { PICTURE_CHECK_OFF_WHY, pictureCheckOffAsksAll } from '@/lib/adult/explicit-check';
+import { isNsfwGeneratorEnabledServer } from '@/lib/adult/nsfw-generator-env';
 
 export const runtime = 'nodejs';
 
@@ -45,7 +47,9 @@ export async function GET(request: Request) {
  * them (a ComfyUI view path or a kept Gallery copy, read here under the file readers' owner
  * rules) — or `{ image }`, a still's bytes the page fetched itself. Answers
  * `{ flag: 'adult' | 'clean' | 'unknown', score?, top?, why?, sha256? }`; 503 `{ retry: true }`
- * when a file couldn't be read now (ComfyUI down) — the page tries again later.
+ * when a file couldn't be read now (ComfyUI down) — the page tries again later. The check switched
+ * off: `{ flag: 'clean', off: true }` with adult content on; with it off, `{ flag: 'unknown' }`
+ * (fail closed — every take goes to the adult check and the explicit question).
  */
 export async function POST(request: Request) {
   const owner = requestUser(request);
@@ -54,7 +58,19 @@ export async function POST(request: Request) {
     urls?: unknown;
     image?: unknown;
   };
-  if (!nudityClassifierEnabled()) return apiJson({ flag: 'clean', off: true });
+  if (!nudityClassifierEnabled()) {
+    // Adult content off: no read is 'unknown', never clean — the take goes to the adult check and
+    // the explicit question (fail closed, explicit-check.ts pictureCheckOffAsksAll).
+    if (
+      pictureCheckOffAsksAll({
+        adultContentEnabled: isNsfwGeneratorEnabledServer(),
+        classifierEnabled: false,
+      })
+    ) {
+      return apiJson({ flag: 'unknown', why: PICTURE_CHECK_OFF_WHY });
+    }
+    return apiJson({ flag: 'clean', off: true });
+  }
   const reads: NudityRead[] = [];
   let firstSha: string | undefined;
   if (typeof body.image === 'string' && body.image.trim()) {

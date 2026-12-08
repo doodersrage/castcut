@@ -110,6 +110,8 @@ export default function GalleryAdultRecheck() {
               gate.checkStillAdultAppearance({
                 imageUrl,
                 ...(entry?.promptId ? { promptId: entry.promptId } : {}),
+                // Adult words in what made it ask the explicit question (adult content off).
+                ...(entry ? gate.explicitWordsOfEntry(entry) : {}),
                 // One look, no redo: anything but a clear adult read withholds it.
                 strongTake: true,
                 skipBackdrop: true,

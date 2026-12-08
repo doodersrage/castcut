@@ -42,6 +42,8 @@ export async function GET(request: Request) {
       ...(item.p ? { promptId: item.p } : {}),
       ...(item.reason ? { reason: item.reason } : {}),
       ...(item.age ? { age: item.age } : {}),
+      // Not confirmed: the explicit check couldn't run on it (the picture check off as well).
+      ...(item.unchecked ? { unchecked: true } : {}),
       at: item.at,
       owner: ownerId ? (owner?.username ?? ownerId) : null,
       preview: item.ref ? `/api/adult-check/explicit/picture?id=${item.h}` : null,

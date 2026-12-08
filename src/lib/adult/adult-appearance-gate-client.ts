@@ -16,6 +16,17 @@ import { judgeStillBackdrop } from '../checks/still-backdrop';
 import { measureStillBackdrop } from '../checks/still-backdrop-client';
 import { isDurableGalleryMediaUrl } from '../gallery/media-client';
 import { isExplicitOutcome, withExplicitOutcome, type ExplicitOutcome } from './explicit-check';
+import { ADULT_WORDS_MAX_CHARS, adultGraphText } from './adult-check-needed';
+
+/** The words a Gallery entry was made with, for the explicit check (adult content off). */
+export function explicitWordsOfEntry(entry: {
+  prompt?: string | null;
+  workflowJson?: string | null;
+}): { prompt?: string; graphText?: string } {
+  const prompt = entry.prompt?.trim() ? entry.prompt : undefined;
+  const graphText = entry.workflowJson ? adultGraphText(entry.workflowJson) : '';
+  return { ...(prompt ? { prompt } : {}), ...(graphText.trim() ? { graphText } : {}) };
+}
 
 type VisionShared = Pick<
   SharedToolSettings,
@@ -58,6 +69,12 @@ export async function checkStillAdultAppearance(input: {
   clip?: { frames?: readonly number[] };
   /** The take's job id: a label on the administrator's list if it is held as explicit. */
   promptId?: string;
+  /**
+   * The prompt that made it and its graph's text inputs (adultGraphText): with adult content off
+   * on the server, adult words ask the explicit question whatever the picture check reads.
+   */
+  prompt?: string;
+  graphText?: string;
   shared?: VisionShared;
 }): Promise<AdultGateDecision & { reply: AdultGateReply | null }> {
   const byReference =
@@ -125,6 +142,10 @@ export async function checkStillAdultAppearance(input: {
         // off) reads the file itself. The server ignores it with adult content on.
         ...(byReference && !input.clip ? { ref: input.imageUrl } : {}),
         ...(input.promptId ? { promptId: input.promptId } : {}),
+        ...(input.prompt?.trim() ? { prompt: input.prompt.slice(0, ADULT_WORDS_MAX_CHARS) } : {}),
+        ...(input.graphText?.trim()
+          ? { graphText: input.graphText.slice(0, ADULT_WORDS_MAX_CHARS) }
+          : {}),
         ...(input.shared ? sharedLlmRequestBody(input.shared) : {}),
       }),
     });

@@ -39,6 +39,7 @@ import {
   type ExplicitVisionResult,
 } from './explicit-check-server';
 import type { NudityRead } from './nudity-classifier';
+import { withExplicitOutcome } from './explicit-check';
 
 const bytes = (text: string) => new Uint8Array(Buffer.from(`made-up picture: ${text}`));
 const flagged = async (): Promise<NudityRead> => ({ flag: 'adult', score: 0.8 });
@@ -90,12 +91,135 @@ describe('the explicit check on the server', () => {
     assert.equal(explicitHeldWaiting().length, 0);
   });
 
-  it('a picture read clean, or with the picture check off, is not asked', async () => {
+  it('a picture read clean with no adult words is not asked', async () => {
     let asked = 0;
     const ask = async () => (asked++, says('yes')());
     assert.equal(await explicitCheckForStill({ bytes: bytes('a') }, { classify: clean, ask }), null);
-    assert.equal(await explicitCheckForStill({ bytes: bytes('c') }, { classify: null, ask }), null);
+    assert.equal(
+      await explicitCheckForStill(
+        { bytes: bytes('b'), prompt: 'a woman in a red dress reading by the window' },
+        { classify: clean, ask }
+      ),
+      null
+    );
     assert.equal(asked, 0);
+  });
+
+  it('read clean but made from an adult prompt: asked, and held when confirmed', async () => {
+    const picture = bytes('clean read, adult prompt');
+    let classified = 0;
+    let asked = 0;
+    const outcome = await explicitCheckForStill(
+      { bytes: picture, prompt: 'a nude woman lying on a bed, topless, photorealistic' },
+      {
+        classify: async () => (classified++, clean()),
+        ask: async () => (asked++, says('yes', 90)()),
+        ...(await store()),
+      }
+    );
+    assert.equal(asked, 1, 'the words asked the question whatever the picture check read');
+    assert.equal(outcome?.verdict, 'explicit');
+    const [item] = explicitHeldWaiting();
+    assert.equal(item?.h, sha256Of(picture));
+    assert.equal(item?.unchecked, undefined);
+    assert.equal(adultHeldIndexForUser('user-b').state({ sha256: sha256Of(picture) }), 'withheld');
+    assert.equal(classified, 0, 'no read needed once the words ask');
+    // The graph's words count as the prompt's do (a page sends them joined).
+    let graphAsked = 0;
+    const fromGraph = await explicitCheckForStill(
+      { bytes: bytes('graph words'), graphText: 'naked couple having sex' },
+      { classify: clean, ask: async () => (graphAsked++, says('no', 90)()), ...(await store()) }
+    );
+    assert.equal(graphAsked, 1);
+    assert.equal(fromGraph?.verdict, 'clear');
+    // And a graph as sent (API JSON).
+    let jsonAsked = 0;
+    await explicitCheckForStill(
+      {
+        bytes: bytes('graph json'),
+        graph: { '6': { inputs: { text: 'topless woman, nipples visible' } } },
+      },
+      { classify: clean, ask: async () => (jsonAsked++, says('no')()) }
+    );
+    assert.equal(jsonAsked, 1);
+  });
+
+  it('the picture check switched off: every picture is asked (fail closed), except under the e2e harness', async () => {
+    let asked = 0;
+    const ask = async () => (asked++, says('no', 90)());
+    const outcome = await explicitCheckForStill(
+      { bytes: bytes('no read') },
+      { classify: null, ask, pictureCheckOffAsksAll: () => true }
+    );
+    assert.equal(outcome?.verdict, 'clear');
+    assert.equal(asked, 1);
+    // The default rule (explicit-check.ts pictureCheckOffAsksAll): no NEXT_PUBLIC_PLAYWRIGHT here.
+    const previousHarness = process.env.NEXT_PUBLIC_PLAYWRIGHT;
+    delete process.env.NEXT_PUBLIC_PLAYWRIGHT;
+    try {
+      await explicitCheckForStill({ bytes: bytes('no read 2') }, { classify: null, ask });
+      assert.equal(asked, 2, 'asked by default');
+      process.env.NEXT_PUBLIC_PLAYWRIGHT = '1';
+      assert.equal(
+        await explicitCheckForStill({ bytes: bytes('harness') }, { classify: null, ask }),
+        null,
+        'the e2e harness keeps "off" as words only'
+      );
+      assert.equal(asked, 2);
+    } finally {
+      if (previousHarness === undefined) delete process.env.NEXT_PUBLIC_PLAYWRIGHT;
+      else process.env.NEXT_PUBLIC_PLAYWRIGHT = previousHarness;
+    }
+  });
+
+  it('the picture check off and the vision model unavailable: held as unchecked and listed for the administrator', async () => {
+    const picture = bytes('nobody can look');
+    const sha = sha256Of(picture);
+    const outcome = await explicitCheckForStill(
+      { bytes: picture },
+      {
+        classify: null,
+        pictureCheckOffAsksAll: () => true,
+        ask: async () => ({ available: false, why: 'the LLM is off', reply: null }),
+        ...(await store()),
+      }
+    );
+    assert.equal(outcome?.verdict, 'unchecked');
+    // Held by the page / run (withExplicitOutcome): never passed unchecked.
+    const decision = withExplicitOutcome({ verdict: 'pass', reason: 'adult' }, outcome);
+    assert.equal(decision.verdict, 'withhold');
+    assert.equal(decision.explicit, 'unchecked');
+    const [item] = explicitHeldWaiting();
+    assert.equal(item?.h, sha);
+    assert.equal(item?.unchecked, true, 'listed, marked unchecked');
+    assert.match(item?.reason ?? '', /could not run/);
+    // Not withheld in the register: the Gallery's re-check can still read it.
+    assert.equal(adultHeldIndexForUser('user-b').state({ sha256: sha }), null);
+    // Looked at later and not explicit: off the list.
+    await explicitCheckForStill(
+      { bytes: picture },
+      { classify: null, pictureCheckOffAsksAll: () => true, ask: says('no', 95), ...(await store()) }
+    );
+    assert.equal(explicitHeldWaiting().length, 0);
+    // Unchecked again, then confirmed: an ordinary explicit hold (and an unchecked look never
+    // downgrades it).
+    const steps = { classify: null, pictureCheckOffAsksAll: () => true, ...(await store()) };
+    await explicitCheckForStill(
+      { bytes: picture },
+      { ...steps, ask: async () => ({ available: true, reply: null }) }
+    );
+    assert.equal(explicitHeldWaiting()[0]?.unchecked, true);
+    await explicitCheckForStill({ bytes: picture }, { ...steps, ask: says('yes', 90) });
+    await explicitCheckForStill(
+      { bytes: picture },
+      { ...steps, ask: async () => ({ available: true, reply: null }) }
+    );
+    const [held] = explicitHeldWaiting();
+    assert.equal(held?.unchecked, undefined);
+    assert.equal(adultHeldIndexForUser('user-b').state({ sha256: sha }), 'withheld');
+    // A clear look never takes a confirmed hold off.
+    await explicitCheckForStill({ bytes: picture }, { ...steps, ask: says('no', 99) });
+    assert.equal(explicitHeldWaiting().length, 1);
   });
 
   it('a picture the picture check could not read (unknown) is asked, and held when confirmed', async () => {
@@ -248,6 +372,53 @@ describe('the explicit check on the server', () => {
     assert.equal(none, null);
     // A still (no motion): null, the caller asks about it as a still.
     assert.equal(await explicitCheckForClip({ bytes: clip }, { ...steps, frames: async () => null }), null);
+  });
+
+  it('a clip read clean but made from an adult prompt: its frames are asked, and it is held when confirmed', async () => {
+    const asked: number[] = [];
+    const steps: ExplicitCheckSteps = {
+      classify: clean,
+      frames: async () => [0, 1, 2, 3],
+      frameAt: async (_b, at) => Buffer.from(`frame ${at}`),
+      ask: async () => (asked.push(1), asked.length === 2 ? says('yes', 90)() : says('no', 90)()),
+      ...(await explicitStoreSteps({ owner: 'user-b', ref, promptId: 'clip-words' })),
+    };
+    const outcome = await explicitCheckForClip(
+      { bytes: bytes('clean clip, adult words'), prompt: 'she undresses, fully naked' },
+      steps
+    );
+    assert.equal(outcome?.verdict, 'explicit');
+    assert.equal(asked.length, 2, 'asked frame by frame until one is confirmed');
+    assert.equal(explicitHeldWaiting()[0]?.kind, 'clip');
+    // Without the words, the same clean clip is not asked.
+    asked.length = 0;
+    assert.equal(await explicitCheckForClip({ bytes: bytes('calm') }, steps), null);
+    assert.equal(asked.length, 0);
+  });
+
+  it('a clip with the picture check off: up to three frames asked (fail closed); unasked under the e2e harness', async () => {
+    const asked: number[] = [];
+    const steps: ExplicitCheckSteps = {
+      classify: null,
+      pictureCheckOffAsksAll: () => true,
+      frames: async () => [0, 1, 2, 3],
+      frameAt: async (_b, at) => Buffer.from(`frame ${at}`),
+      ask: async () => (asked.push(1), { available: false, why: 'the LLM is off', reply: null }),
+      ...(await explicitStoreSteps({ owner: 'user-b', ref, promptId: 'clip-off' })),
+    };
+    const outcome = await explicitCheckForClip({ bytes: bytes('unread clip') }, steps);
+    assert.equal(outcome?.verdict, 'unchecked');
+    assert.equal(asked.length, 3);
+    const [item] = explicitHeldWaiting();
+    assert.equal(item?.kind, 'clip');
+    assert.equal(item?.unchecked, true);
+    assert.equal(
+      await explicitCheckForClip(
+        { bytes: bytes('harness clip') },
+        { ...steps, pictureCheckOffAsksAll: () => false }
+      ),
+      null
+    );
   });
 
   it('the stored list is read through its normaliser (junk dropped)', () => {
