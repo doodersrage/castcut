@@ -26,6 +26,63 @@ export const CLIP_HEAR_RETRIES = 2;
 
 export type KeptClip = { clipUrl?: string; clipPromptId?: string } | null | undefined;
 
+/** A clip that didn't land, and why — one short reason per cause ({@link clipFailedReason}). */
+export type ClipFailure = { ok: false; reason: string };
+
+/** Why a run's clip didn't land, as said on the shot and in What it did. */
+export type ClipFailedCause =
+  | 'no-animate'
+  | 'not-queued'
+  | 'stopped'
+  | 'unresponsive'
+  | 'out-of-memory'
+  | 'comfy-error'
+  | 'no-output'
+  | 'timed-out'
+  /** Its still is held for the adult check (pending, withheld, unchecked): not animated. */
+  | 'adult-held'
+  /** The clip's own adult check withheld it (a server run's clip — run-clip-adult-server.ts). */
+  | 'adult-withheld'
+  | 'unknown';
+
+const CLIP_FAILED_REASONS: Record<ClipFailedCause, string> = {
+  'no-animate': 'this server can’t animate',
+  'not-queued': 'it didn’t queue',
+  stopped: 'the run stopped before it landed',
+  unresponsive: 'ComfyUI stopped answering',
+  'out-of-memory': 'ComfyUI ran out of memory',
+  'comfy-error': 'ComfyUI failed it',
+  'no-output': 'ComfyUI gave back no clip',
+  'timed-out': 'it took too long',
+  'adult-held': 'its still is held for the adult check',
+  'adult-withheld': 'the adult check withheld it',
+  unknown: 'it didn’t render',
+};
+
+/** A take whose clip failed: what its shot shows (the user's words, 2026-12-08). */
+export const CLIP_FAILED_MARK = 'Clip failed, showing the still';
+
+/** The longest reason stored or said (a ComfyUI or queue error is cut to fit). */
+export const CLIP_FAILED_REASON_MAX = 160;
+
+/** One short reason for a cause, with what ComfyUI or the queue said (`detail`) when there is. */
+export function clipFailedReason(cause: ClipFailedCause, detail?: string): string {
+  const said = (detail ?? '').replace(/\s+/g, ' ').trim();
+  const reason = said ? `${CLIP_FAILED_REASONS[cause]} — ${said}` : CLIP_FAILED_REASONS[cause];
+  return reason.length > CLIP_FAILED_REASON_MAX
+    ? `${reason.slice(0, CLIP_FAILED_REASON_MAX - 1).trimEnd()}…`
+    : reason;
+}
+
+/**
+ * The line a clip that failed gets in What it did and on its shot ("Clip failed, showing the
+ * still" — the user's rule, 2026-12-08: a clip that fails to render is never silent). `hasClip`:
+ * the take keeps a clip made before (a retry failed): that one plays, not the still.
+ */
+export function clipFailedText(reason: string, hasClip = false): string {
+  return `clip failed: ${reason}; ${hasClip ? 'its earlier clip stays' : 'showing the still'}`;
+}
+
 export type ClipHearingVerdict = {
   wrong: boolean;
   transcript?: string;
@@ -34,8 +91,11 @@ export type ClipHearingVerdict = {
 } | null;
 
 export type AnimateKeptSteps = {
-  /** Render the clip (again): true when it landed. `holdShot` pins it to its own still. */
-  animateOnce: (direction?: string, holdShot?: boolean) => Promise<boolean>;
+  /**
+   * Render the clip (again): true when it landed; false or a {@link ClipFailure} (with why) when
+   * it didn't. `holdShot` pins it to its own still.
+   */
+  animateOnce: (direction?: string, holdShot?: boolean) => Promise<boolean | ClipFailure>;
   /** The kept take's clip as it is now. */
   kept: () => KeptClip;
   hear: (kept: KeptClip, line: string) => Promise<ClipHearingVerdict>;
@@ -58,6 +118,8 @@ export type AnimateKeptOutcome = {
   detail: string;
   /** Its clip's drift couldn't be checked: why (recorded on the clip, and in the flag). */
   unchecked?: CheckNotRun;
+  /** Its clip didn't land: why ({@link clipFailedReason}) — marked on the shot, said in What it did. */
+  clipFailed?: string;
 };
 
 export async function animateKeptWithChecks(input: {
@@ -67,7 +129,14 @@ export async function animateKeptWithChecks(input: {
   steps: AnimateKeptSteps;
 }): Promise<AnimateKeptOutcome> {
   const { name, line, steps } = input;
-  let ok = await steps.animateOnce();
+  let failure = '';
+  const animateOnce = async (direction?: string, holdShot?: boolean) => {
+    const result = await steps.animateOnce(direction, holdShot);
+    if (result === true) return true;
+    failure = (result && result.reason?.trim()) || clipFailedReason('unknown');
+    return false;
+  };
+  let ok = await animateOnce();
   let heardWrong = '';
   let driftUnchecked: CheckNotRun | null = null;
   for (let attempt = 0; ok && attempt <= CLIP_HEAR_RETRIES; attempt += 1) {
@@ -96,7 +165,7 @@ export async function animateKeptWithChecks(input: {
         `${name}: its clip drifts — ${drift.reasons.join(', ')}${attempt < CLIP_HEAR_RETRIES ? ' — animated again' : ' — kept, no retries left'}`
       );
       if (attempt === CLIP_HEAR_RETRIES) break;
-      ok = await steps.animateOnce(line ? undefined : HOLD_THE_SHOT_DIRECTION, !line);
+      ok = await animateOnce(line ? undefined : HOLD_THE_SHOT_DIRECTION, !line);
       continue;
     }
     heardWrong = hearing.transcript?.trim() || '(nothing)';
@@ -121,7 +190,7 @@ export async function animateKeptWithChecks(input: {
       }
       break;
     }
-    ok = await steps.animateOnce(line ? undefined : HOLD_THE_SHOT_DIRECTION);
+    ok = await animateOnce(line ? undefined : HOLD_THE_SHOT_DIRECTION);
   }
   if (ok && heardWrong && line) {
     return {
@@ -149,12 +218,8 @@ export async function animateKeptWithChecks(input: {
       unchecked: driftUnchecked,
     };
   }
-  return ok
-    ? { ok, event: 'animated', detail: `${name}: animated` }
-    : {
-        ok,
-        flag: 'its clip didn’t render',
-        event: 'flagged',
-        detail: `${name}: its clip didn’t render — the still is used`,
-      };
+  if (ok) return { ok, event: 'animated', detail: `${name}: animated` };
+  const reason = failure || clipFailedReason('unknown');
+  const said = clipFailedText(reason, Boolean(steps.kept()?.clipUrl?.trim()));
+  return { ok, flag: said, event: 'flagged', detail: `${name}: ${said}`, clipFailed: reason };
 }

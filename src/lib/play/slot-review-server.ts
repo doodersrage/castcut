@@ -1,3 +1,4 @@
+import { llmForPictures } from '@/lib/adult/held-picture-llm-server';
 import { resolveVisionModel } from '@/lib/vision/model-auto';
 import { chatCompletion, visionCompletion } from '../llm/client';
 import {
@@ -27,6 +28,11 @@ export async function reviewPlaySlotStill(options: {
   context?: SlotReviewContext;
   llm?: LlmRequestOptions;
 }): Promise<SlotQualityReport> {
+  // A picture held for the adult check: the server's own LLM only (held-picture-llm-server.ts).
+  options = {
+    ...options,
+    llm: llmForPictures(options.llm, [options.imageDataUrl, options.outfitImageDataUrl]),
+  };
   const hosted = Boolean(options.llm?.llmProvider && options.llm.llmProvider !== 'server');
   if (!resolveRequestLlmEnabled(options.llm)) {
     throw new Error(

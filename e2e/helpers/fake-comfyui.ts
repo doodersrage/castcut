@@ -39,27 +39,37 @@ export async function startFakeComfyUi(
   const uploadedImages: Array<{ name: string; bytes: Buffer }> = [];
   /**
    * Test controls: `hold` keeps every take running until it is released (a take in flight, for
-   * Pause and Cancel; dress plates still finish); `fail` ends each job with that error (an engine that lost the job).
+   * Pause and Cancel; dress plates still finish); `fail` ends each job with that error (an engine that lost the job);
+   * `failClips` ends only clip jobs (a graph that saves a video) with that error.
    */
-  const control: { hold: boolean; fail: string | null } = { hold: false, fail: null };
+  const control: { hold: boolean; fail: string | null; failClips: string | null } = {
+    hold: false,
+    fail: null,
+    failClips: null,
+  };
   // A dress plate (an outfit try-on, rendered before a take) is never held: the take waits on it.
   // Only a still is held — a job that loads a model and isn't a dress plate (the server's own
   // utility graphs, finding a face or checking a take, go through).
   const held = (job: FakeComfyJob) => control.hold && isStillJob(job);
   const done = (job: FakeComfyJob) => !held(job) && Date.now() - job.at >= renderMs;
-  const failed = (id: string) =>
-    control.fail
+  const failed = (id: string) => {
+    const job = jobs.find(entry => entry.id === id);
+    const why = control.fail ?? (job && isClipJob(job) ? control.failClips : null);
+    return why
       ? {
           [id]: {
             status: {
               status_str: 'error',
               completed: false,
-              messages: [['execution_error', { exception_message: control.fail }]],
+              messages: [['execution_error', { exception_message: why }]],
             },
             outputs: {},
           },
         }
       : null;
+  };
+  /** A clip job's output is an MP4 (its name; the bytes are the 1×1 picture). */
+  const outputOf = (job: FakeComfyJob) => `${job.id}.${isClipJob(job) ? 'mp4' : 'png'}`;
   const json = (res: http.ServerResponse, status: number, body: unknown) => {
     res.writeHead(status, { 'content-type': 'application/json' });
     res.end(JSON.stringify(body));
@@ -90,7 +100,7 @@ export async function startFakeComfyUi(
           [id]: {
             status: { status_str: 'success', completed: true, messages: [] },
             outputs: {
-              '9': { images: [{ filename: `${id}.png`, subfolder: '', type: 'output' }] },
+              '9': { images: [{ filename: outputOf(job), subfolder: '', type: 'output' }] },
             },
           },
         });
@@ -98,10 +108,12 @@ export async function startFakeComfyUi(
       if (url.pathname === '/history') {
         const out: Record<string, unknown> = {};
         for (const job of jobs.filter(done)) {
-          out[job.id] = {
+          // (Only a failed clip is listed as failed here, as before `failClips`.)
+          const clipFailed = control.failClips && isClipJob(job) ? failed(job.id) : null;
+          out[job.id] = clipFailed?.[job.id] ?? {
             status: { status_str: 'success', completed: true, messages: [] },
             outputs: {
-              '9': { images: [{ filename: `${job.id}.png`, subfolder: '', type: 'output' }] },
+              '9': { images: [{ filename: outputOf(job), subfolder: '', type: 'output' }] },
             },
           };
         }
@@ -186,6 +198,11 @@ function repoNodeTypes(): Record<string, unknown> {
   };
   walk(path.join(process.cwd(), 'src', 'lib'));
   return out;
+}
+
+/** A clip: a graph that saves a video (MiniMax-H3, LTX, WAN's SaveVideo / VHS_VideoCombine). */
+export function isClipJob(job: Pick<FakeComfyJob, 'text'>): boolean {
+  return /"class_type":"(?:SaveVideo|VHS_VideoCombine|SaveAnimatedWEBP)"/.test(job.text);
 }
 
 /** A still: a job that loads a model (a UNet or a checkpoint) and isn't a dress plate. */

@@ -36,6 +36,7 @@ import {
   scenesForCast,
   setSceneTakeReview,
   setSceneTakeNotes,
+  withTakeClipFailed,
   serverScenePatch,
   settleWorking,
   workingWriteBack,
@@ -625,6 +626,20 @@ export function useScenePage(
     [active, scenes, write]
   );
 
+  /**
+   * A page run's clip that failed (useSceneRun): its take marked "Clip failed, showing the still"
+   * with why, or the mark cleared (`reason` undefined). Any Scene of the Cast, not only the open one.
+   */
+  const markTakeClipFailed = useCallback(
+    (sceneId: string, takeId: string | undefined, reason?: string) => {
+      const scene = scenes.find(entry => entry.id === sceneId);
+      if (!scene) return;
+      const next = withTakeClipFailed(scene, takeId, reason);
+      if (next !== scene) write({ scenes: upsertScene(scenes, next) });
+    },
+    [scenes, write]
+  );
+
   /** What deleting this scene, or letting its kept take go, does to Cut (R7). */
   const cutNoteFor = useCallback(
     (scene: Pick<SavedScene, 'id' | 'keptTakeId'> | null | undefined) =>
@@ -762,6 +777,7 @@ export function useScenePage(
     keepNewTakes,
     reviewTake,
     noteTake,
+    markTakeClipFailed,
     removeTake,
     restoreTake,
     cutNoteFor,
