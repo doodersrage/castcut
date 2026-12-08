@@ -86,6 +86,12 @@ description: Run Castcut's Playwright e2e specs safely — on their own server a
   anything else, to turn it back on). A run started by hand (Actions → CI → Run workflow) with
   **connection_log** ticked has it on even while the variable is `0`. The report is printed at the end
   of the e2e job and the log uploaded as the `e2e-connection-log` artifact.
+  With `E2E_PAGE_LOG=1` as well (off in CI), the test workers add each page's navigation start
+  and commit, page and context closes, and the browser's failed requests (`net::ERR_ABORTED`)
+  to the same file (`e2e/helpers/page-event-log.mjs`), and the report lines each browser reset
+  up with the nearest one. On 2026-12-08 two runs had 13 of 22 and 21 of 31 resets within 50 ms
+  of one (about 15 % by chance): the browser drops a page's unanswered requests as it navigates
+  away or its context closes.
 
 ## Gotchas
 

@@ -37,6 +37,13 @@ if (file) {
     }
   };
 
+  // Page closes, navigations and failed browser requests beside the connections (E2E_PAGE_LOG=1;
+  // page-event-log.mjs), to line the browser's resets up with them.
+  if (isTestProcess && process.env.E2E_PAGE_LOG === '1') {
+    const { logPageEvents } = await import('./page-event-log.mjs');
+    logPageEvents(write);
+  }
+
   const track = (socket, side) => {
     const state = {
       side,
@@ -46,6 +53,7 @@ if (file) {
       peerEndedAt: 0,
       port: 0,
       lastRequest: null,
+      lastRequestAt: 0,
     };
     sockets.set(socket, state);
     socket.once('end', () => {
@@ -78,6 +86,8 @@ if (file) {
         error: state.error || null,
         // The last request on it (server side), e.g. "GET /api/health".
         lastRequest: state.lastRequest,
+        // When it arrived: with a page event between it and the close, the page left mid-reply.
+        lastRequestMsBeforeClose: state.lastRequestAt ? now - state.lastRequestAt : null,
       });
     });
     socket.on('error', error => {
@@ -104,8 +114,10 @@ if (file) {
 
   dc.subscribe('http.server.request.start', ({ request, socket }) => {
     const state = socket && sockets.get(socket);
-    if (state && request)
+    if (state && request) {
       state.lastRequest = `${request.method} ${(request.url || '').split('?')[0]}`;
+      state.lastRequestAt = Date.now();
+    }
   });
 
   dc.subscribe('http.server.response.finish', ({ response }) => {

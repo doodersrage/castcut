@@ -88,3 +88,53 @@ for (const error of failed) {
     console.log(`  ${record.side} close: ${JSON.stringify(record)}`);
   }
 }
+
+// The browser's resets beside the test's page events (E2E_PAGE_LOG=1, page-event-log.mjs). A
+// reset is logged when the server next writes and finds the connection gone, so after the drop.
+// For each: the nearest page event (a navigation's start or commit, a page or context closing)
+// and its gap (reset minus event), and the browser's own abort of the same request (ERR_ABORTED,
+// same path, up to 600 ms before), which Chromium reports as the old page's requests are dropped.
+const MATCH_MS = 50;
+const ABORT_WINDOW_MS = 600;
+const PAGE_EVENTS = [
+  'page-navigating',
+  'page-navigated',
+  'page-close',
+  'context-closing',
+  'context-close',
+];
+const pageEvents = records.filter(r => PAGE_EVENTS.includes(r.event));
+const aborts = records.filter(r => r.event === 'page-request-failed');
+const resets = serverCloses.filter(
+  r => r.closedBy === 'peer-reset' && r.opener === 'browser/other'
+);
+if (pageEvents.length && resets.length) {
+  const nearestTo = (list, t) =>
+    list.reduce((best, r) => (!best || Math.abs(r.t - t) < Math.abs(best.t - t) ? r : best), null);
+  let near = 0;
+  let aborted = 0;
+  console.log(`\nBrowser resets beside page events (gap = reset minus event):`);
+  for (const reset of resets) {
+    const event = nearestTo(pageEvents, reset.t);
+    const gap = reset.t - event.t;
+    if (Math.abs(gap) <= MATCH_MS) near += 1;
+    const path = (reset.lastRequest || '').split(' ')[1];
+    const abort = aborts
+      .filter(r => r.url === path && reset.t - r.t >= 0 && reset.t - r.t <= ABORT_WINDOW_MS)
+      .pop();
+    const abortEvent = abort && nearestTo(pageEvents, abort.t);
+    if (abort) aborted += 1;
+    console.log(
+      `  ${new Date(reset.t).toISOString()} ${reset.error} ${reset.lastRequest}: nearest ` +
+        `${event.event} ${event.url || ''} ${gap >= 0 ? '+' : ''}${gap} ms` +
+        (abort
+          ? `; the browser aborted it ${reset.t - abort.t} ms before (${abort.failure}), ` +
+            `${abort.t - abortEvent.t} ms from ${abortEvent.event} ${abortEvent.url || ''}`
+          : '')
+    );
+  }
+  console.log(
+    `${near} of ${resets.length} browser resets within ${MATCH_MS} ms of a page event; ` +
+      `${aborted} with the browser's own abort of the same request before them.`
+  );
+}
