@@ -6,6 +6,7 @@ import { describeClipJobError, runningClipJob, startClipJob } from '@/lib/clip/c
 import { cleanClipLook, normalizeClipStyle } from '@/lib/clip/vace';
 import { restyleClip } from '@/lib/clip/vace-server';
 import { parseLlmRequestOptions } from '@/lib/llm/request-options';
+import { llmForPictures } from '@/lib/adult/held-picture-llm-server';
 
 export const runtime = 'nodejs';
 
@@ -41,7 +42,12 @@ export async function POST(request: Request) {
       restyleClip({
         clipUrl,
         ...(style ? { style } : { look }),
-        llm: parseLlmRequestOptions(body as Parameters<typeof parseLlmRequestOptions>[0]),
+        // A clip held for the adult check: the server's own LLM only (held-picture-llm-server.ts).
+        llm: llmForPictures(
+          parseLlmRequestOptions(body as Parameters<typeof parseLlmRequestOptions>[0]),
+          [clipUrl, typeof body.entryId === 'string' ? { entryId: body.entryId.trim() } : null],
+          user?.id ?? null
+        ),
         entryId: typeof body.entryId === 'string' ? body.entryId.trim().slice(0, 200) : undefined,
         comfyUrl:
           typeof body.comfyUrl === 'string' ? body.comfyUrl.trim().slice(0, 300) : undefined,
