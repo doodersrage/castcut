@@ -98,3 +98,7 @@ The script (`scripts/screenshots.mts`, Playwright) seeds a demo install into the
   parent. Check any commit yourself with `npm run ci:status` (HEAD) or
   `node scripts/ci-status.mjs --sha <sha> [--wait <minutes>]` — exit 0 passed, 1 failed or no run,
   2 still running. Fix `main` before cutting if CI is red.
+- If a push to `main` got no CI run at all (GitHub dropped it, for example during an Actions
+  outage), start one by hand: Actions → CI → **Run workflow** on `main`, or
+  `gh workflow run ci.yml --ref main`. It runs on `main`'s latest commit, and the gate counts it.
+  Docs and Release can be started by hand the same way.
