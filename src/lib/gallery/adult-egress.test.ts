@@ -481,4 +481,88 @@ describe('the server', () => {
       globalThis.fetch = original;
     }
   });
+
+  const withFetchLog = async (body: (fetched: string[]) => Promise<void>) => {
+    const original = globalThis.fetch;
+    const fetched: string[] = [];
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      fetched.push(String(input instanceof Request ? input.url : input));
+      return new Response('{}', { status: 200 });
+    }) as typeof fetch;
+    try {
+      await body(fetched);
+    } finally {
+      globalThis.fetch = original;
+    }
+  };
+
+  it('Runway extend: an app route on a Runway host is read with the held check, never sent by address', async () => {
+    const { queueRunwayImage } = await import('../cloud/runway-client');
+    await withFetchLog(async fetched => {
+      const result = await queueRunwayImage({
+        prompt: 'continue the clip',
+        apiKey: 'k',
+        tool: 'video',
+        clipMode: 'extend',
+        videoUrl: `https://cdn.runwayml.com${view('clip-of-gone', 'mp4')}`,
+        requestOrigin: 'https://castcut.test',
+        userId: null,
+      });
+      assert.equal(result.ok, false);
+      assert.match(result.error ?? '', /cloud engine/);
+      assert.deepEqual(fetched, []);
+    });
+  });
+
+  it('Runway extend: an app route on a Runway host is never sent to Runway by address', async () => {
+    const { queueRunwayImage } = await import('../cloud/runway-client');
+    await withFetchLog(async fetched => {
+      await queueRunwayImage({
+        prompt: 'continue the clip',
+        apiKey: 'k',
+        tool: 'video',
+        clipMode: 'extend',
+        videoUrl: 'https://cdn.runwayml.com/api/gallery/media/ok?variant=original',
+        requestOrigin: 'https://castcut.test',
+        userId: null,
+      });
+      assert.ok(
+        !fetched.some(url => url.includes('runwayml.com/v1/')),
+        `nothing queued on Runway with the address: ${fetched.join(', ')}`
+      );
+    });
+  });
+
+  it('Runway extend: a parent clip sent as data is refused, never sent', async () => {
+    const { queueRunwayImage } = await import('../cloud/runway-client');
+    await withFetchLog(async fetched => {
+      const result = await queueRunwayImage({
+        prompt: 'continue the clip',
+        apiKey: 'k',
+        tool: 'video',
+        clipMode: 'extend',
+        videoUrl: 'data:video/mp4;base64,AAAAIGZ0eXBpc29t',
+        userId: null,
+      });
+      assert.equal(result.ok, false);
+      assert.match(result.error ?? '', /sent as data can't go to a cloud engine/);
+      assert.deepEqual(fetched, []);
+    });
+  });
+
+  it('Grok extend: a parent clip sent as data is refused, never sent', async () => {
+    const { queueCloudVideo } = await import('../cloud/cloud-video-client');
+    await withFetchLog(async fetched => {
+      const result = await queueCloudVideo('grok', {
+        prompt: 'continue the clip',
+        apiToken: 'fake-token',
+        clipMode: 'extend',
+        videoUrl: 'data:video/mp4;base64,AAAAIGZ0eXBpc29t',
+        userId: null,
+      });
+      assert.equal(result.ok, false);
+      assert.match(result.error ?? '', /sent as data can't go to a cloud engine/);
+      assert.deepEqual(fetched, []);
+    });
+  });
 });

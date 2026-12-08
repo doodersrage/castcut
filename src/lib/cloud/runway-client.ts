@@ -1,5 +1,5 @@
 import 'server-only';
-import { readParentClip } from './parent-clip-server';
+import { PARENT_CLIP_DATA_REFUSAL, readParentClip } from './parent-clip-server';
 
 import {
   DEFAULT_RUNWAY_EXTEND_MODEL,
@@ -211,11 +211,24 @@ async function resolveRunwayVideoUri(
   if (!trimmed) {
     return { error: 'Runway extend needs a parent clip URL.' };
   }
-  if (/^data:video\//i.test(trimmed) || /^runway:\/\//i.test(trimmed)) {
+  if (/^data:/i.test(trimmed)) {
+    return { error: PARENT_CLIP_DATA_REFUSAL };
+  }
+  if (/^runway:\/\//i.test(trimmed)) {
     return { uri: trimmed };
   }
   const absolute = /^https?:\/\//i.test(trimmed);
-  if (absolute && isAllowedRunwayMediaUrl(trimmed)) {
+  // An app route (/api/…) is always read through readParentClip, whatever host it names.
+  const appRoute =
+    absolute &&
+    (() => {
+      try {
+        return /^\/api\//i.test(new URL(trimmed).pathname);
+      } catch {
+        return true;
+      }
+    })();
+  if (absolute && !appRoute && isAllowedRunwayMediaUrl(trimmed)) {
     // Runway's own clip goes by its address, after the same held check as any parent clip.
     const { adultHeldIndexFor } = await import('@/lib/gallery/adult-held-server');
     if (adultHeldIndexFor(userId).held({ url: trimmed })) {
