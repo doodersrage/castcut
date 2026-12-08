@@ -232,6 +232,11 @@ export type ComfyGalleryEntry = {
   userTags?: string[];
   /** A cut film: how it was cut, so it can be shown and re-cut (cut-recipe.ts). */
   cutRecipe?: import('../video/cut-recipe').CutRecipe;
+  /**
+   * A film: where the job that made it is kept (`gallery-media/<owner>/<id>/cut-job.json`,
+   * film-job.ts), so it can be made again. Absent for films kept before it was kept.
+   */
+  cutJobPath?: string;
   /** Named custom group assigned from gallery multi-select. One group per entry. */
   customGroup?: string;
   /**

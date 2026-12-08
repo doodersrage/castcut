@@ -64,6 +64,8 @@ type PersistResponse = {
   originalUrl?: string;
   path?: string;
   originalPath?: string;
+  /** A film kept from its server encode: where the job that made it is kept (film-job.ts). */
+  cutJobPath?: string;
   error?: string;
 };
 
@@ -230,7 +232,7 @@ export async function persistGalleryOriginal(
 export async function persistGalleryOriginalFromFilmJob(
   entryId: string,
   jobId: string
-): Promise<Awaited<ReturnType<typeof persistGalleryOriginal>>> {
+): Promise<(Awaited<ReturnType<typeof persistGalleryOriginal>> & { cutJobPath?: string }) | null> {
   if (typeof window === 'undefined') return null;
   const id = entryId.trim();
   if (!id || !jobId.trim()) return null;
@@ -250,6 +252,7 @@ export async function persistGalleryOriginalFromFilmJob(
       originalUrl: data.originalUrl || durableGalleryOriginalUrl(id),
       thumbPath: data.path,
       originalPath: data.originalPath,
+      ...(data.cutJobPath ? { cutJobPath: data.cutJobPath } : {}),
     };
   } catch {
     return null;

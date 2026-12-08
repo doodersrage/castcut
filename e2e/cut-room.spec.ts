@@ -2157,6 +2157,65 @@ test('render queue: a version renders on the server with the page closed', async
   await later.close();
 });
 
+// Stage 1, item 5: a finished film keeps the job that made it, beside it on the server, and can be
+// made again from it (lined up in the render queue). Skipped without ffmpeg.
+test('a film kept on the Cast keeps the job that made it, and is rebuilt from it', async ({ page }) => {
+  test.setTimeout(240_000);
+  const info = await page.request.get('/api/film/assemble');
+  test.skip(!((await info.json()) as { available?: boolean }).available, 'no ffmpeg on this server');
+  const entryId = crypto.randomUUID();
+  const start = await page.request.post('/api/film/assemble', {
+    data: {
+      shots: [{ url: thumb, title: 'One', kind: 'still', holdSec: 1.5 }],
+      resolution: '720p',
+      keepAs: { entryId, filename: 'e2e-film.mp4', prompt: 'Assembled film · e2e', tool: 'cut' },
+    },
+  });
+  expect(start.status()).toBe(202);
+  const { job } = (await start.json()) as { job: { id: string } };
+  let kept: { entryId?: string; cutJobPath?: string } | undefined;
+  await expect
+    .poll(
+      async () => {
+        const status = (await (await page.request.get(`/api/film/assemble?jobId=${job.id}`)).json()) as {
+          job?: { status?: string; error?: string; kept?: typeof kept };
+        };
+        kept = status.job?.kept;
+        return status.job?.status === 'error' ? `error: ${status.job.error}` : status.job?.status;
+      },
+      { timeout: 120_000, intervals: [1000] }
+    )
+    .toBe('completed');
+  expect(kept?.entryId).toBe(entryId);
+  expect(kept?.cutJobPath).toMatch(new RegExp(`^gallery-media/[^/]+/${entryId}/cut-job\\.json$`));
+
+  // Rebuilt from the kept job: lined up in the render queue, and it renders.
+  const again = await page.request.post('/api/cut/renders', {
+    data: { rebuild: { entryId }, filename: 'e2e-film-rebuilt' },
+  });
+  expect(again.status()).toBe(202);
+  const { render } = (await again.json()) as { render: { id: string; label: string } };
+  expect(render.label).toBe('Film, rebuilt');
+  await expect
+    .poll(
+      async () => {
+        const list = (await (await page.request.get('/api/cut/renders')).json()) as {
+          renders: Array<{ id: string; status: string; error?: string; hasJob?: boolean }>;
+        };
+        const entry = list.renders.find(item => item.id === render.id);
+        return entry?.status === 'error' ? `error: ${entry.error}` : `${entry?.status}:${entry?.hasJob}`;
+      },
+      { timeout: 180_000, intervals: [1000] }
+    )
+    .toBe('done:true');
+  // A film without a kept job can't be rebuilt.
+  const none = await page.request.post('/api/cut/renders', {
+    data: { rebuild: { entryId: crypto.randomUUID() } },
+  });
+  expect(none.status()).toBe(404);
+  expect((await page.request.delete(`/api/cut/renders?id=${render.id}`)).status()).toBe(200);
+});
+
 // Stage 1, narration lines: a line Cut needs is read by the server's job and kept there under the
 // same key as this browser's cache, and asked there first — so another browser (nothing in its cache) cuts the
 // film with the same read, without reading the line again.

@@ -95,6 +95,27 @@ says: …") in anyone's, as Cut reads lines (`spokeInClipsBefore`).
 the mark with them. The run's bundle gains the optional `lineCast` (`normalizeRunLineCast`). A
 read-ahead stopped by a restart carries on (`/api/film/ready-to-cut/resume`).
 
+## A film keeps the job that made it (2026-12-08)
+
+A finished film keeps the encode request it was made from (`src/lib/video/film-job.ts`): the
+same payload `CASTCUT_DEBUG_CUT=1` writes as `cut-debug-<id>.json` (that flag still works), less
+`userId`, `requestOrigin` and the cut recipe inside `keepAs` (already on the Gallery entry).
+
+- **Kept on the Cast** (server `keepAs`, or the page keeping it from the server's encode):
+  `gallery-media/<owner>/<entry id>/cut-job.json`, beside the film, gone when the entry is
+  deleted; the entry gains the optional `cutJobPath`.
+- **Cut's render queue:** `cut-renders/<id>-job.json`, kept and removed with the render; the
+  entry gains `hasJob`.
+- **Rebuild:** `POST /api/cut/renders { rebuild: { entryId } | { renderId } }` lines the job up
+  again in the render queue (not kept on the Cast a second time). 404 for a film without one.
+- A file, not a row: a job holds every shot's address and can hold `data:` URLs (text cards, a
+  logo). Measured: 4 kB for 12 shots, 95 kB for 342.
+- Films made before have no job; an older version ignores the file and the new fields.
+
+**Line reads:** every read Cut makes is kept on the server (`read_lines`), asked there first, then
+in the browser's `film-read-lines`. A read found only in the browser is uploaded when Cut next uses
+it; nothing is imported in bulk.
+
 ## Why starting the run needs the page
 
 The run's settings bundle (`captureRunQueueSettings`: shared settings, ComfyUI, workflow files,

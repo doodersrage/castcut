@@ -5,6 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import type { FilmAssembleJob, StartFilmAssembleInput } from '../video/assemble-jobs';
 import { createCutRenderQueue, type CutRenderQueueDeps } from './cut-render-queue-server';
+import { filmJobToRebuild } from '../video/film-job';
+import { parseFilmAssembleRequest } from '../video/assemble-request';
 
 const shots = [{ url: '/a.png', title: 'A', kind: 'still' as const }];
 
@@ -110,6 +112,57 @@ describe('cut render queue on the server', () => {
     assert.equal(again!.id, entry.id);
     await second.idle();
     assert.equal((await second.get(entry.id))!.status, 'done');
+  });
+
+  it('keeps the job that made a render beside it, and lines the film up again from it (item 5)', async () => {
+    const queue = createCutRenderQueue(deps());
+    const entry = await queue.add({
+      label: 'Vertical social',
+      filename: 'rae-film',
+      // As the route reads it.
+      request: parseFilmAssembleRequest(
+        { shots, resolution: '1080x1920', credits: ['Rae'] },
+        { requestOrigin: 'http://192.168.1.20:47832', userId: null }
+      )!,
+      userId: null,
+      origin: 'http://192.168.1.20:47832',
+    });
+    await queue.idle();
+    const done = await queue.get(entry.id);
+    assert.equal(done!.hasJob, true);
+    const jobFile = path.join(dataDir, 'cut-renders', `${entry.id}-job.json`);
+    assert.doesNotMatch(fs.readFileSync(jobFile, 'utf8'), /192\.168|requestOrigin|userId/);
+    const record = await queue.job(entry.id);
+    assert.deepEqual(record?.job.shots, shots);
+    assert.equal(record?.job.resolution, '1080x1920');
+    // Rebuilt: the same request the first render ran with, for this address and asker.
+    const again = await queue.add({
+      label: 'Film, rebuilt',
+      filename: 'rae-film',
+      request: filmJobToRebuild(record!, { requestOrigin: 'http://127.0.0.1:47933', userId: null }),
+      userId: null,
+      origin: 'http://127.0.0.1:47933',
+    });
+    await queue.idle();
+    assert.equal((await queue.get(again.id))!.status, 'done');
+    const { requestOrigin: _a, keepAs: _none, ...first } = started[0]!;
+    const { requestOrigin: _b, keepAs, ...second } = started[1]!;
+    assert.equal(keepAs, null);
+    assert.deepEqual(second, JSON.parse(JSON.stringify(first)));
+    // Removing the render takes its job with it.
+    assert.equal(await queue.remove(entry.id), 'removed');
+    assert.equal(fs.existsSync(jobFile), false);
+    assert.equal(await queue.job(entry.id), null);
+  });
+
+  it('a render from before jobs were kept, or one that failed, has none', async () => {
+    fail = 'ffmpeg exited 1';
+    const queue = createCutRenderQueue(deps());
+    const entry = await queue.add({ label: 'X', filename: 'x', request: { shots }, userId: null });
+    await queue.idle();
+    assert.equal((await queue.get(entry.id))!.hasJob, undefined);
+    assert.equal(await queue.job(entry.id), null);
+    fail = '';
   });
 
   it('a failed encode says why; removing takes the files too; a running one stays', async () => {

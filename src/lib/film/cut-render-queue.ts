@@ -36,6 +36,8 @@ export type CutRender = {
   byteLength?: number;
   /** A stems .zip was written beside it. */
   hasStems?: boolean;
+  /** The job that made it was kept beside it (`<id>-job.json`, film-job.ts): it can be rebuilt. */
+  hasJob?: boolean;
   /** Whose it is (sign-in on); null without sign-in. */
   userId?: string | null;
   /** The app's address when it was added: the encode fetches the shots from it. */
@@ -102,6 +104,7 @@ export function normalizeCutRenders(value: unknown): CutRender[] {
         : {}),
       ...(num(entry.byteLength) !== undefined ? { byteLength: num(entry.byteLength) } : {}),
       ...(entry.hasStems === true ? { hasStems: true } : {}),
+      ...(entry.hasJob === true ? { hasJob: true } : {}),
       ...(typeof entry.userId === 'string' ? { userId: entry.userId } : {}),
       ...(typeof entry.origin === 'string' ? { origin: entry.origin } : {}),
     });

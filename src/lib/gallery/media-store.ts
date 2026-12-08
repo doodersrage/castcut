@@ -107,6 +107,51 @@ export function persistGalleryOriginalFile(input: {
   return { relativePath: `gallery-media/${owner}/${entryId}/${originalFileName(index)}` };
 }
 
+/** A side file in an entry's folder (a film's `cut-job.json`): a plain name, no folders. */
+const SIDE_FILE = /^[a-z0-9-]{1,64}\.json$/;
+
+/**
+ * Write a side file into an entry's folder (gallery-media/<owner>/<entry id>/), beside its
+ * original: it goes with the entry when the entry is deleted. Returns its path under the data folder.
+ */
+export function persistGalleryEntrySideFile(input: {
+  userId?: string | null;
+  entryId: string;
+  name: string;
+  text: string;
+}): { relativePath: string } {
+  if (!isServerStorageEnabled()) {
+    throw new Error('Server storage is disabled.');
+  }
+  if (!SIDE_FILE.test(input.name)) throw new Error('Invalid side file name.');
+  const owner = mediaOwner(input.userId);
+  const entryId = assertSafeId(input.entryId, 'gallery id');
+  const dir = thumbDir(owner, entryId);
+  fs.mkdirSync(dir, { recursive: true });
+  const target = path.join(dir, input.name);
+  // Through a temporary file: never half a file.
+  const tmp = `${target}.tmp`;
+  fs.writeFileSync(tmp, input.text);
+  fs.renameSync(tmp, target);
+  return { relativePath: `gallery-media/${owner}/${entryId}/${input.name}` };
+}
+
+/** An entry's side file as text; null when there is none (or no server storage). */
+export function readGalleryEntrySideFile(input: {
+  userId?: string | null;
+  entryId: string;
+  name: string;
+}): string | null {
+  if (!isServerStorageEnabled() || !SIDE_FILE.test(input.name)) return null;
+  const owner = mediaOwner(input.userId);
+  if (!isSafeId(input.entryId.trim())) return null;
+  try {
+    return fs.readFileSync(path.join(thumbDir(owner, input.entryId.trim()), input.name), 'utf8');
+  } catch {
+    return null;
+  }
+}
+
 export function readGalleryOriginalFile(input: {
   userId?: string | null;
   entryId: string;

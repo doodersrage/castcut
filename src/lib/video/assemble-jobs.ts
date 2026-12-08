@@ -71,6 +71,8 @@ export type FilmAssembleJob = {
 
 type InternalJob = FilmAssembleJob & {
   buffer?: Buffer;
+  /** What the encode was given (memory only): kept with the film when it is kept (film-job.ts). */
+  input?: StartFilmAssembleInput;
   /** The stems .zip (in memory only, like a fresh film's buffer). */
   stemsZip?: Buffer;
 };
@@ -174,7 +176,7 @@ function pruneJobs(): void {
 }
 
 function publicJob(job: InternalJob): FilmAssembleJob {
-  const { buffer: _buffer, stemsZip, ...rest } = job;
+  const { buffer: _buffer, stemsZip, input: _input, ...rest } = job;
   return { ...rest, ...(stemsZip ? { hasStems: true } : {}) };
 }
 
@@ -321,6 +323,7 @@ export async function startFilmAssembleJob(
     label: 'Queued',
     createdAt: now,
     updatedAt: now,
+    input,
   };
   jobs.set(id, job);
   record(job);
@@ -509,15 +512,30 @@ async function keepOnCast(
       contentType: result.mimeType || 'video/mp4',
       filename: `${keep.entryId}.${result.extension || 'mp4'}`,
     });
+    // The job that made it, beside it (film-job.ts): any film can be made again as it was.
+    const { keepFilmJobWithEntry } = await import('./film-job-server');
+    const cutJobPath = job.input
+      ? await keepFilmJobWithEntry({
+          userId,
+          entryId: keep.entryId,
+          job: job.input,
+          at: Date.now(),
+        })
+      : null;
     const entry = filmKeptGalleryEntry(keep, {
       originalPath: original.relativePath,
+      ...(cutJobPath ? { cutJobPath } : {}),
       mimeType: result.mimeType || 'video/mp4',
       completedAt: Date.now(),
       userId,
     });
     const { writeNamespaceStorage } = await import('../sqlite/namespace-storage');
     writeNamespaceStorage('comfy-gallery', [entry], userId);
-    return { entryId: keep.entryId, originalPath: original.relativePath };
+    return {
+      entryId: keep.entryId,
+      originalPath: original.relativePath,
+      ...(cutJobPath ? { cutJobPath } : {}),
+    };
   } catch (error) {
     console.warn('Could not keep a finished film on its Cast:', error);
     return { error: error instanceof Error ? error.message : 'Could not keep the film.' };
@@ -533,7 +551,10 @@ export async function keepFinishedFilm(input: {
   jobId: string;
   entryId: string;
   userId: string | null;
-}): Promise<{ ok: true; originalPath: string } | { ok: false; status: 404 | 413; error: string }> {
+}): Promise<
+  | { ok: true; originalPath: string; cutJobPath?: string }
+  | { ok: false; status: 404 | 413; error: string }
+> {
   const job = getFilmAssembleJob(input.jobId);
   const buffer = job?.status === 'completed' ? await readFilmAssembleOutput(input.jobId) : null;
   if (!buffer) return { ok: false, status: 404, error: 'That encode is not here any more.' };
@@ -548,5 +569,16 @@ export async function keepFinishedFilm(input: {
     contentType: job?.mimeType || 'video/mp4',
     filename: `${input.entryId}.${job?.extension || 'mp4'}`,
   });
-  return { ok: true, originalPath: original.relativePath };
+  // The job that made it, while this process still holds it (a restart forgets it: none then).
+  const made = jobs.get(input.jobId.trim())?.input;
+  const { keepFilmJobWithEntry } = await import('./film-job-server');
+  const cutJobPath = made
+    ? await keepFilmJobWithEntry({
+        userId: input.userId,
+        entryId: input.entryId,
+        job: made,
+        at: Date.now(),
+      })
+    : null;
+  return { ok: true, originalPath: original.relativePath, ...(cutJobPath ? { cutJobPath } : {}) };
 }

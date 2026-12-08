@@ -87,6 +87,7 @@ async function persistServerFilm(request: Request, body: PersistJsonBody): Promi
     url: `/api/gallery/media/${encodeURIComponent(entryId)}?variant=original`,
     originalUrl: `/api/gallery/media/${encodeURIComponent(entryId)}?variant=original`,
     originalPath: kept.originalPath,
+    ...(kept.cutJobPath ? { cutJobPath: kept.cutJobPath } : {}),
   });
 }
 

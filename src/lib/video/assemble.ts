@@ -920,9 +920,16 @@ export async function stampAssembledFilm(input: {
   // Kept by the server already (its entry, this id); else from the server's copy; an upload only
   // when the server lost it.
   const keptHere = input.serverKept?.entryId === id ? input.serverKept : null;
-  let persisted = keptHere
+  let persisted: {
+    skipped?: boolean;
+    originalPath?: string;
+    originalUrl?: string;
+    thumbPath?: string;
+    cutJobPath?: string;
+  } | null = keptHere
     ? {
         originalPath: keptHere.originalPath,
+        ...(keptHere.cutJobPath ? { cutJobPath: keptHere.cutJobPath } : {}),
         originalUrl: durableGalleryOriginalUrl(id),
         thumbPath: undefined,
         skipped: false,
@@ -948,6 +955,7 @@ export async function stampAssembledFilm(input: {
     {
       originalPath: persisted.originalPath,
       thumbPath: persisted.thumbPath,
+      ...(persisted.cutJobPath ? { cutJobPath: persisted.cutJobPath } : {}),
       mimeType,
       completedAt: Date.now(),
     }
