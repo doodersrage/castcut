@@ -90,19 +90,27 @@ describe('the explicit check on the server', () => {
     assert.equal(explicitHeldWaiting().length, 0);
   });
 
-  it('a picture the picture check did not flag (clean, unknown, or the check off) is not asked', async () => {
+  it('a picture read clean, or with the picture check off, is not asked', async () => {
     let asked = 0;
     const ask = async () => (asked++, says('yes')());
     assert.equal(await explicitCheckForStill({ bytes: bytes('a') }, { classify: clean, ask }), null);
-    assert.equal(
-      await explicitCheckForStill(
-        { bytes: bytes('b') },
-        { classify: async () => ({ flag: 'unknown', why: 'no model' }), ask }
-      ),
-      null
-    );
     assert.equal(await explicitCheckForStill({ bytes: bytes('c') }, { classify: null, ask }), null);
     assert.equal(asked, 0);
+  });
+
+  it('a picture the picture check could not read (unknown) is asked, and held when confirmed', async () => {
+    let asked = 0;
+    const outcome = await explicitCheckForStill(
+      { bytes: bytes('unread') },
+      {
+        classify: async () => ({ flag: 'unknown', why: 'no model' }),
+        ask: async () => (asked++, says('yes')()),
+        ...(await store()),
+      }
+    );
+    assert.equal(asked, 1);
+    assert.equal(outcome?.verdict, 'explicit');
+    assert.equal(explicitHeldWaiting().length, 1);
   });
 
   it('confirmed explicit: listed for the administrator and withheld from everyone by its content', async () => {

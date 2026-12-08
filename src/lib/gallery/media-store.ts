@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { resolvePromptDataDir } from '../prompt/data-paths';
@@ -245,4 +246,76 @@ export function readIdentityFile(input: { userId?: string | null }): DurableMedi
     buffer: fs.readFileSync(filePath),
     contentType,
   };
+}
+
+export type GalleryCopyRemoval = {
+  /** Relative to the data folder (`gallery-media/<owner>/<entry>/<file>`). */
+  removed: string[];
+  failed: Array<{ file: string; reason: string }>;
+};
+
+/**
+ * Remove an entry's kept copies of the picture with this sha256 — the administrator's Delete of a
+ * picture held as explicit (adult/explicit-delete-server.ts). Each kept original (`original`,
+ * `original-<n>`) that hashes to it goes, with its meta file and the thumbnail made from it (same
+ * index). `wholeEntry`: the entry itself is the held picture (its mark names the hash) — every
+ * file in its folder goes, the folder too. Nothing outside `gallery-media/<owner>/<entry>`.
+ */
+export function removeGalleryEntryCopies(input: {
+  userId?: string | null;
+  entryId: string;
+  sha256: string;
+  wholeEntry?: boolean;
+}): GalleryCopyRemoval {
+  const result: GalleryCopyRemoval = { removed: [], failed: [] };
+  const owner = mediaOwner(input.userId);
+  if (!isSafeId(input.entryId.trim())) return result;
+  const entryId = input.entryId.trim();
+  const dir = thumbDir(owner, entryId);
+  let names: string[];
+  try {
+    names = fs.readdirSync(dir);
+  } catch {
+    return result;
+  }
+  const rel = (name: string) => `gallery-media/${owner}/${entryId}/${name}`;
+  const remove = (name: string) => {
+    try {
+      fs.unlinkSync(path.join(dir, name));
+      result.removed.push(rel(name));
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== 'ENOENT')
+        result.failed.push({ file: rel(name), reason: code ?? 'unknown error' });
+    }
+  };
+  if (input.wholeEntry) {
+    for (const name of names) remove(name);
+    if (result.failed.length === 0) {
+      try {
+        fs.rmdirSync(dir);
+      } catch {
+        /* not empty or gone: its files are what matters */
+      }
+    }
+    return result;
+  }
+  for (const name of names) {
+    const match = /^original(?:-(\d+))?$/.exec(name);
+    if (!match) continue;
+    let sha256: string;
+    try {
+      sha256 = createHash('sha256')
+        .update(fs.readFileSync(path.join(dir, name)))
+        .digest('hex');
+    } catch {
+      continue;
+    }
+    if (sha256 !== input.sha256) continue;
+    const index = match[1] ? Number(match[1]) : 0;
+    remove(name);
+    remove(originalMetaFileName(index));
+    remove(thumbFileName(index));
+  }
+  return result;
 }

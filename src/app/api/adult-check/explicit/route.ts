@@ -1,6 +1,7 @@
 import { apiError, apiJson } from '@/lib/api/response';
 import { findUserById } from '@/lib/auth/store';
 import { explicitRequester } from '@/lib/adult/explicit-admin-server';
+import { removeExplicitHeldFiles } from '@/lib/adult/explicit-delete-server';
 import { isServerStorageEnabled } from '@/lib/storage/server-storage';
 import {
   deleteExplicitHeld,
@@ -19,7 +20,8 @@ export const runtime = 'nodejs';
  *   /api/adult-check/explicit/picture?id=…). Anyone else: 403.
  * GET ?mine=1 → `{ decisions }`: what the administrator decided about this user's own pictures
  *   (their Gallery applies it: a release shows the picture again, a delete removes it).
- * POST { action: 'release' | 'delete', id } → the administrator only.
+ * POST { action: 'release' | 'delete', id } → the administrator only. Delete removes the files
+ *   too (adult/explicit-delete-server.ts) and answers `files`: each kind, removed or why not.
  * 409 `{ storage: false }` when server storage is off (the page's own marks are all there is).
  */
 export async function GET(request: Request) {
@@ -70,7 +72,20 @@ export async function POST(request: Request) {
   if (body.action === 'delete') {
     const item = deleteExplicitHeld(id, who.by);
     if (!item) return apiError('No held picture with that id.', 404);
-    return apiJson({ ok: true, deleted: item.deleted });
+    // The block (the content hash) is recorded first; then the files go, each checked against it.
+    let files;
+    try {
+      files = removeExplicitHeldFiles(item);
+    } catch (error) {
+      files = [
+        {
+          what: 'comfyui' as const,
+          removed: false,
+          reason: error instanceof Error ? error.message : 'the files could not be removed',
+        },
+      ];
+    }
+    return apiJson({ ok: true, deleted: item.deleted, files });
   }
   return apiError('Unknown action.', 400);
 }

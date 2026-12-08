@@ -4,7 +4,12 @@
  */
 
 import { isGalleryEntryExplicitHeld, releasedExplicitMark } from './adult-check';
-import { explicitDecisionChanges, normalizeExplicitDecisions } from './explicit-decisions';
+import {
+  explicitDecisionChanges,
+  normalizeExplicitDecisions,
+  normalizeExplicitFileOutcomes,
+  type ExplicitFileOutcome,
+} from './explicit-decisions';
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
 
 export type ExplicitHeldListItem = {
@@ -41,11 +46,11 @@ export async function fetchExplicitHeld(): Promise<
   }
 }
 
-/** The administrator's Release or Delete. */
+/** The administrator's Release or Delete (`files`: what a Delete did with each file). */
 export async function postExplicitDecision(
   action: 'release' | 'delete',
   id: string
-): Promise<{ ok: true } | { ok: false; error: string }> {
+): Promise<{ ok: true; files: ExplicitFileOutcome[] } | { ok: false; error: string }> {
   try {
     const response = await fetch('/api/adult-check/explicit', {
       method: 'POST',
@@ -53,8 +58,8 @@ export async function postExplicitDecision(
       credentials: 'same-origin',
       body: JSON.stringify({ action, id }),
     });
-    if (response.ok) return { ok: true };
-    const data = (await response.json().catch(() => ({}))) as { error?: string };
+    const data = (await response.json().catch(() => ({}))) as { error?: string; files?: unknown };
+    if (response.ok) return { ok: true, files: normalizeExplicitFileOutcomes(data.files) };
     return { ok: false, error: data.error ?? `HTTP ${response.status}` };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : 'no answer' };

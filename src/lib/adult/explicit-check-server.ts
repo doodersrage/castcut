@@ -151,7 +151,7 @@ export async function explicitStoreSteps(input: {
 
 /**
  * The explicit check on a still's bytes. Null: it doesn't apply (adult content on, the picture
- * check off or not flagging it). `pictureFlag`: the picture check's read when the caller already
+ * check off or reading it clean). `pictureFlag`: the picture check's read when the caller already
  * has it (else it is read here).
  */
 export async function explicitCheckForStill(
@@ -194,9 +194,9 @@ export const EXPLICIT_CLIP_MAX_FRAMES = 3;
 
 /**
  * The explicit check on a clip: its gate frames (the picture check's highest-scoring ones, or
- * `frames`), each read by the picture check and — when flagged — asked about. Any confirmed frame
+ * `frames`), each read by the picture check and — when flagged or unreadable — asked about. Any confirmed frame
  * holds the clip; a flagged frame that couldn't be asked holds it until it can. Null: it doesn't
- * apply (adult content on, the check off, no frame flagged), or `bytes` is a still.
+ * apply (adult content on, the check off, every frame read clean), or `bytes` is a still.
  */
 export async function explicitCheckForClip(
   input: { bytes: Uint8Array; frames?: unknown; llm?: LlmRequestOptions },
@@ -233,8 +233,9 @@ export async function explicitCheckForClip(
       outcomes.push({ verdict: 'unchecked', reason: 'a frame could not be read' });
       continue;
     }
+    // Flagged, or not readable by the picture check ('unknown'): asked (explicit-check.ts).
     const read = await classify(png).catch(() => null);
-    if (read?.flag !== 'adult') continue;
+    if (read?.flag === 'clean') continue;
     if (!releaseChecked) {
       releaseChecked = true;
       const released = steps.releaseFor?.(sha256) ?? null;

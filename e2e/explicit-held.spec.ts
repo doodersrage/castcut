@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import sharp from 'sharp';
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
+import { EXPLICIT_DEFINITION } from '../src/lib/adult/explicit-check';
 import { e2eApiHeaders, ensureAuthenticated } from './helpers/auth';
 import { e2eDataDir } from './helpers/data-dir';
 import { gotoStable } from './helpers/navigation';
@@ -93,10 +94,12 @@ test('the administrator sees held pictures with a preview, releases one and dele
   const first = await picture([200, 40, 40]);
   const second = await picture([40, 40, 200]);
   const firstRef = await keep(page.request, first);
-  const secondRef = await keep(page.request, second);
+  // The second names a ComfyUI output file: the test server has no ComfyUI folder on this
+  // machine, so Delete can't remove it — and must say so.
+  const secondRef = `/api/comfyui/view?filename=held-${tag}.png&subfolder=&type=output`;
   seedHeld([
     { h: sha256(first), o: owner, ref: firstRef, p: `job-a-${tag}`, reason: 'explicit (91%)', age: 'passed' },
-    { h: sha256(second), o: owner, ref: secondRef, p: `job-b-${tag}`, reason: 'explicit (88%)', age: 'passed' },
+    { h: sha256(second), o: owner, ref: secondRef, p: `job-b-${tag}`, reason: `explicit (88%) ${tag}`, age: 'passed' },
   ]);
 
   await openGallery(page);
@@ -107,6 +110,10 @@ test('the administrator sees held pictures with a preview, releases one and dele
   const ours = items.filter({ has: page.locator(`img[src*="${sha256(first)}"]`) });
   await expect(ours).toHaveCount(1);
   await expect(ours.getByTestId('gallery-explicit-badge')).toHaveText('Explicit');
+  // What was asked: the definition, word for word.
+  const asked = section.getByTestId('gallery-explicit-definition');
+  await asked.getByText('What was asked').click();
+  for (const line of EXPLICIT_DEFINITION.split('\n')) await expect(asked).toContainText(line);
   // The preview is the held picture itself, served to the administrator only.
   await expect
     .poll(() => ours.locator('img').evaluate(img => (img as HTMLImageElement).naturalWidth))
@@ -127,13 +134,18 @@ test('the administrator sees held pictures with a preview, releases one and dele
   expect(typeof released?.at).toBe('number');
 
   // Delete asks first: Cancel keeps it, Delete removes it.
-  const other = items.filter({ has: page.locator(`img[src*="${sha256(second)}"]`) });
+  const other = items.filter({ hasText: tag });
   await other.getByTestId('gallery-explicit-delete').click();
   await page.getByTestId('confirm-dialog-cancel').click();
   await expect(other).toHaveCount(1);
   await other.getByTestId('gallery-explicit-delete').click();
   await page.getByTestId('confirm-dialog-confirm').click();
   await expect(other).toHaveCount(0, { timeout: 15_000 });
+  // Never silent: the file it couldn't remove is named, with why.
+  await expect(section.getByRole('status')).toContainText(
+    /Deleted from the Gallery; the ComfyUI file couldn't be removed: \S/,
+    { timeout: 15_000 }
+  );
   // A deleted picture's preview is gone for good.
   const preview = await page.request.get(`/api/adult-check/explicit/picture?id=${sha256(second)}`);
   expect(preview.status()).toBe(404);
@@ -154,7 +166,12 @@ test('another account never sees held pictures: no section, and the list, previe
   });
   expect(created.ok(), await created.text()).toBe(true);
 
-  const context = await browser.newContext({ baseURL, storageState: undefined });
+  // Its own requests carry the API token too when the run sets one (CI's second sign-in run).
+  const context = await browser.newContext({
+    baseURL,
+    storageState: undefined,
+    extraHTTPHeaders: e2eApiHeaders(),
+  });
   try {
     const member = await context.newPage();
     await isolateServerStorage(member);

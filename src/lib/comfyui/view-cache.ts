@@ -507,3 +507,70 @@ export function getCacheSize(): { memory: number; disk: number } {
 
 // Initialize the cache system with automatic cleanup
 startDiskCleanup();
+
+/**
+ * Remove every cached thumbnail made from the original with this sha256 (memory and disk) — the
+ * administrator's Delete of a picture held as explicit (adult/explicit-delete-server.ts). Only
+ * entries whose metadata names the hash are touched; older entries without one can't be told
+ * apart and expire on their own. `failed`: cache files that were there but couldn't be removed.
+ */
+export function removeViewCacheForSha256(sha256: string): {
+  removed: number;
+  failed: Array<{ file: string; reason: string }>;
+} {
+  let removed = 0;
+  const failed: Array<{ file: string; reason: string }> = [];
+  if (!/^[0-9a-f]{64}$/.test(sha256)) return { removed, failed };
+  for (const [key, entry] of memory) {
+    if (entry.sha256 !== sha256) continue;
+    memory.delete(key);
+    totalMemoryBytes -= entry.buffer.byteLength;
+  }
+  const root = cacheRoot();
+  let shards: string[] = [];
+  try {
+    shards = fs.readdirSync(/* turbopackIgnore: true */ root);
+  } catch {
+    return { removed, failed };
+  }
+  for (const shard of shards) {
+    if (!/^[0-9a-f]{2}$/.test(shard)) continue;
+    const dir = path.join(/* turbopackIgnore: true */ root, shard);
+    let names: string[] = [];
+    try {
+      names = fs.readdirSync(/* turbopackIgnore: true */ dir);
+    } catch {
+      continue;
+    }
+    for (const name of names) {
+      const match = /^([0-9a-f]{40})\.json$/.exec(name);
+      if (!match) continue;
+      const metaPath = path.join(/* turbopackIgnore: true */ dir, name);
+      try {
+        const meta = JSON.parse(fs.readFileSync(/* turbopackIgnore: true */ metaPath, 'utf8')) as {
+          sha256?: unknown;
+        };
+        if (meta.sha256 !== sha256) continue;
+      } catch {
+        continue;
+      }
+      for (const format of ['jpeg', 'webp', 'avif'] as const) {
+        const filePath = path.join(/* turbopackIgnore: true */ dir, `${match[1]}.${format}`);
+        try {
+          fs.unlinkSync(/* turbopackIgnore: true */ filePath);
+          removed += 1;
+        } catch (error) {
+          const code = (error as NodeJS.ErrnoException).code;
+          if (code !== 'ENOENT') failed.push({ file: filePath, reason: code ?? 'unknown error' });
+        }
+      }
+      try {
+        fs.unlinkSync(/* turbopackIgnore: true */ metaPath);
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code !== 'ENOENT') failed.push({ file: metaPath, reason: code ?? 'unknown error' });
+      }
+    }
+  }
+  return { removed, failed };
+}

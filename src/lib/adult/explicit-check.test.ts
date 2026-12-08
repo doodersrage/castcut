@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, it } from 'node:test';
 import {
   decideExplicit,
@@ -67,10 +69,12 @@ describe('the explicit question (adult content off)', () => {
     assert.equal(decideExplicit({ available: true, reply: null }).verdict, 'unchecked');
   });
 
-  it('applies only with adult content off, and only to a flagged picture', () => {
+  it('applies only with adult content off, and only to a flagged or unread picture', () => {
     assert.equal(explicitCheckApplies({ adultContentEnabled: false, pictureFlag: 'adult' }), true);
     assert.equal(explicitCheckApplies({ adultContentEnabled: true, pictureFlag: 'adult' }), false);
-    assert.equal(explicitCheckApplies({ adultContentEnabled: false, pictureFlag: 'unknown' }), false);
+    // The picture check couldn't read it (offline, no model, a file it can't decode): asked too.
+    assert.equal(explicitCheckApplies({ adultContentEnabled: false, pictureFlag: 'unknown' }), true);
+    assert.equal(explicitCheckApplies({ adultContentEnabled: true, pictureFlag: 'unknown' }), false);
     assert.equal(explicitCheckApplies({ adultContentEnabled: false, pictureFlag: 'clean' }), false);
     assert.equal(explicitCheckApplies({ adultContentEnabled: false, pictureFlag: null }), false);
   });
@@ -147,5 +151,16 @@ describe('the age decision with the explicit outcome folded in', () => {
     assert.equal(decision.sha256, sha);
     // A release never lifts an age failure.
     assert.deepEqual(withExplicitOutcome(ageFail, { verdict: 'released', released }), ageFail);
+  });
+});
+
+describe('the explicit definition is the same everywhere', () => {
+  it('the docs quote EXPLICIT_DEFINITION word for word (play guide and limitations)', () => {
+    for (const doc of ['docs/play-guide.md', 'docs/limitations.md']) {
+      const text = fs.readFileSync(path.join(process.cwd(), doc), 'utf8');
+      for (const line of EXPLICIT_DEFINITION.split('\n')) {
+        assert.ok(text.includes(line), `${doc} is missing: ${line}`);
+      }
+    }
   });
 });

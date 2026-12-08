@@ -11,7 +11,7 @@
  * The LLM is the app's server setting (LLM_API_BASE_URL, LLM_VISION_MODEL or the model found on
  * the LLM server — from the environment / .env.local). The picture check runs too when it can
  * (its model in CASTCUT_NUDITY_MODEL_DIR or the data folder); `--flagged-only` asks only about
- * pictures it flags, as the app does — by default every picture is asked, to measure the question.
+ * pictures it flags or can't read, as the app does — by default every picture is asked, to measure the question.
  * Verdicts: explicit | clear | unchecked (the question could not run or gave no readable answer).
  */
 
@@ -63,7 +63,7 @@ for (const input of inputs) {
   try {
     const bytes = await bytesOf(input);
     if (classify) flag = (await classify(bytes).catch(() => ({ flag: 'unknown' }))).flag;
-    if (flaggedOnly && flag !== 'adult') {
+    if (flaggedOnly && flag !== 'adult' && flag !== 'unknown') {
       verdict = 'not-asked';
     } else {
       const vision = await askExplicitVision({

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { confirmAction } from '@/components/ui/ConfirmDialog';
 import { useAuth } from '@/hooks/useAuth';
+import { EXPLICIT_DEFINITION } from '@/lib/adult/explicit-check';
 import { COMFYUI_GALLERY_UPDATED_EVENT } from '@/lib/gallery/comfyui-gallery-storage-meta';
 import type { ExplicitHeldListItem } from '@/lib/gallery/explicit-held-client';
 
@@ -13,7 +14,8 @@ const REFRESH_MS = 60_000;
  * The administrator's pictures held as explicit (adult content off — adult/explicit-check.ts):
  * each with a preview, who made it and when, and Release / Delete. Only the administrator (an
  * admin account, or the local user with sign-in off) sees this; the server refuses the list and
- * the previews to anyone else. Nothing here when nothing is held.
+ * the previews to anyone else. Nothing here when nothing is held (after the last decision, only
+ * its line).
  */
 export default function GalleryExplicitHeldSection() {
   const auth = useAuth();
@@ -53,13 +55,14 @@ export default function GalleryExplicitHeldSection() {
     };
   }, [isAdmin, load]);
 
-  if (!isAdmin || items.length === 0) return null;
+  // The last decision's line stays readable when it emptied the list.
+  if (!isAdmin || (items.length === 0 && !status)) return null;
 
   const decide = async (item: ExplicitHeldListItem, action: 'release' | 'delete') => {
     if (action === 'delete') {
       const yes = await confirmAction({
         title: 'Delete this held picture?',
-        body: `It is taken out of ${item.owner ? `${item.owner}'s` : 'the'} Gallery and stays blocked everywhere. This can't be undone.`,
+        body: `It is taken out of ${item.owner ? `${item.owner}'s` : 'the'} Gallery, its ComfyUI file and the app's copies are removed, and it stays blocked everywhere. This can't be undone.`,
         confirmLabel: 'Delete',
         tone: 'danger',
       });
@@ -72,11 +75,23 @@ export default function GalleryExplicitHeldSection() {
       if (item.local) {
         const done = await client.decideLocalExplicitHold(action, item.id);
         if (!done) setStatus('That picture is no longer held.');
+        else if (action === 'delete') {
+          setStatus(
+            "Deleted from the Gallery; the ComfyUI file couldn't be removed: server storage is off, so the app keeps no record to check the file against."
+          );
+        }
       } else {
         const result = await client.postExplicitDecision(action, item.id);
         if (!result.ok) setStatus(`Could not ${action} it: ${result.error}`);
-        // Your own Gallery follows at once (another user's on their next visit).
-        else await client.applyOwnExplicitDecisions();
+        else {
+          // Every file that couldn't be removed is named, with why.
+          if (action === 'delete') {
+            const { explicitDeleteMessage } = await import('@/lib/gallery/explicit-decisions');
+            setStatus(explicitDeleteMessage(result.files));
+          }
+          // Your own Gallery follows at once (another user's on their next visit).
+          await client.applyOwnExplicitDecisions();
+        }
       }
       setStatus(previous => previous ?? (action === 'release' ? 'Released.' : 'Deleted.'));
     } finally {
@@ -101,6 +116,13 @@ export default function GalleryExplicitHeldSection() {
         Explicit pictures on this install, where adult content is off. Only you see them; nothing
         else shows them or lets them leave the app until you release them.
       </p>
+      <details data-testid="gallery-explicit-definition" className="mt-1 text-xs">
+        <summary className="cursor-pointer text-[var(--text-secondary)]">What was asked</summary>
+        <p className="mt-1 text-[var(--text-secondary)]">
+          The vision model was asked whether each picture is explicit, with this definition:
+        </p>
+        <p className="mt-1 whitespace-pre-line text-[var(--text-primary)]">{EXPLICIT_DEFINITION}</p>
+      </details>
       {status ? (
         <p role="status" className="mt-1 text-xs text-[var(--text-secondary)]">
           {status}

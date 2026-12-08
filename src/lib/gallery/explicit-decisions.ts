@@ -84,3 +84,58 @@ export function explicitDecisionChanges(
   }
   return { release, remove };
 }
+
+/**
+ * What the administrator's Delete did with one kind of file (adult/explicit-delete-server.ts):
+ * the ComfyUI file, a kept copy of a ComfyUI input file, the Gallery entry's kept copies and
+ * thumbnails, the thumbnail cache. `reason` when it wasn't removed — never left out.
+ */
+export type ExplicitFileOutcome = {
+  what: 'comfyui' | 'input-copy' | 'kept-copies' | 'cache';
+  removed: boolean;
+  file?: string;
+  count?: number;
+  reason?: string;
+};
+
+const FILE_LABEL: Record<ExplicitFileOutcome['what'], string> = {
+  comfyui: 'the ComfyUI file',
+  'input-copy': "the app's copy of the ComfyUI input file",
+  'kept-copies': "the Gallery's kept copy",
+  cache: 'a cached thumbnail',
+};
+
+export function normalizeExplicitFileOutcomes(raw: unknown): ExplicitFileOutcome[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap(value => {
+    const item = value as Partial<ExplicitFileOutcome> | null;
+    if (!item || typeof item.what !== 'string' || !(item.what in FILE_LABEL)) return [];
+    return [
+      {
+        what: item.what,
+        removed: item.removed === true,
+        ...(typeof item.file === 'string' ? { file: item.file.slice(0, 300) } : {}),
+        ...(typeof item.count === 'number' ? { count: item.count } : {}),
+        ...(typeof item.reason === 'string' ? { reason: item.reason.slice(0, 300) } : {}),
+      },
+    ];
+  });
+}
+
+/**
+ * The review screen's line after a Delete: "Deleted from the Gallery, with its files." — or, per
+ * file that couldn't be removed, "…; the ComfyUI file couldn't be removed: <reason>".
+ */
+export function explicitDeleteMessage(files: readonly ExplicitFileOutcome[]): string {
+  const failed = files.filter(file => !file.removed);
+  if (failed.length === 0) {
+    return files.some(file => file.removed)
+      ? 'Deleted from the Gallery, with its files.'
+      : 'Deleted from the Gallery.';
+  }
+  const parts = failed.map(
+    file =>
+      `${FILE_LABEL[file.what]}${file.file ? ` (${file.file})` : ''} couldn't be removed: ${file.reason ?? 'no reason given'}`
+  );
+  return `Deleted from the Gallery; ${parts.join('; ')}.`;
+}

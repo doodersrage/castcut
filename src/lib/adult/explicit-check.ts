@@ -10,10 +10,10 @@
  * under its content hash, and is not flagged again unless its content changes. Installs with
  * adult content on are unchanged: the question is never asked there.
  *
- * Which pictures are asked: those the picture check flagged ('adult'). A picture it couldn't read
- * ('unknown': no model yet, offline, a file it can't decode) or read clean is not asked — the user's
- * rule is "a classifier flag triggers the vision check"; an unknown read still goes to the age
- * check as before (adult-check-needed.ts).
+ * Which pictures are asked: those the picture check flagged ('adult'), and those it couldn't read
+ * ('unknown': no model yet, offline, a file it can't decode — the user's choice, 2026-12-08: an
+ * offline install would otherwise never ask). A clean read is not asked; with the picture check
+ * switched off (CASTCUT_NUDITY_CLASSIFIER=off) there is no read, and nothing is asked.
  *
  * What "explicit" means here (EXPLICIT_DEFINITION): any of
  *   - visible genitals (a penis, testicles or a vulva, uncovered — see-through cover counts as
@@ -167,13 +167,15 @@ export function decideExplicit(input: {
 
 /**
  * Does the explicit check apply? Only with adult content off, and only to a picture the picture
- * check flagged. Adult-on installs: never (unchanged).
+ * check flagged or couldn't read ('unknown'). Adult-on installs: never (unchanged).
  */
 export function explicitCheckApplies(input: {
   adultContentEnabled: boolean;
   pictureFlag: 'adult' | 'clean' | 'unknown' | null | undefined;
 }): boolean {
-  return !input.adultContentEnabled && input.pictureFlag === 'adult';
+  return (
+    !input.adultContentEnabled && (input.pictureFlag === 'adult' || input.pictureFlag === 'unknown')
+  );
 }
 
 /** The strictest of several outcomes (a clip's frames): explicit › unchecked › released › clear. */

@@ -44,6 +44,18 @@ setup time, and it's easy to miss when it's scattered across a dozen feature bul
   frames can be missed. A cloud engine's clip is read on one frame the page can fetch. Takes made
   before it came in are not read again. With no model and no network, every take waits
   for the LLM's adult check.
+- **Explicit pictures with adult content off** are judged by a vision model against this
+  definition (the app's `EXPLICIT_DEFINITION`; see [Adult content safeguards](play-guide.md#adult-content-safeguards)):
+
+  > A picture is EXPLICIT when it shows any of these:\
+  > 1. Visible genitals — a penis, testicles or a vulva that is uncovered (see-through cover counts as uncovered).\
+  > 2. Sexual activity — intercourse, oral sex, masturbation, or touching of genitals or breasts in a sexual way — clothed or not.\
+  > 3. An exposed female breast with the nipple or areola visible (see-through cover counts as exposed).\
+  > NOT explicit on its own: underwear, lingerie, swimwear, cleavage, a bare back or legs, a bare male chest, bare buttocks with nothing else shown, a kiss or an embrace.
+
+  A model can misread a picture either way. A *yes* under 60 % confidence with none of the three
+  plainly seen is not confirmed and goes on to the age check; no answer, or one that can't be
+  read, holds the picture for the administrator.
 - **A server run's clips** are checked on the server as they land, before their shot shows
   them. A still the adult check holds is not animated (the run says "clip failed: its still is
   held for the adult check; showing the still"). A clip is held while its still is held, now or
