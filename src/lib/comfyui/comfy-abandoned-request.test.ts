@@ -25,9 +25,14 @@ type Module = typeof import('./comfy-utility-graph-server');
 let runComfyUtilityGraph: Module['runComfyUtilityGraph'];
 let sketchPost: (request: Request) => Promise<Response>;
 
-type Logged = { method: string; path: string; body: unknown };
+type Logged = { method: string; path: string; body: unknown; at: number };
+/** A log entry without its time, for comparing. */
+const bare = ({ at: _at, ...entry }: Logged) => entry;
 
-/** A ComfyUI that never finishes the app's prompt, with the owner's jobs queued around it. */
+/**
+ * A ComfyUI that doesn't finish the app's prompt unless told to, with the owner's jobs queued
+ * around it. `version` is what /system_stats reports (null: none, as a very old ComfyUI).
+ */
 class StandInComfy {
   server!: http.Server;
   url = '';
@@ -36,6 +41,11 @@ class StandInComfy {
   pending: string[] = [];
   /** The app's prompt starts at once (an idle ComfyUI) instead of waiting behind the owner's. */
   startAtOnce = false;
+  version: string | null = '0.3.60';
+  /** Prompts ComfyUI finished, with what they wrote. */
+  finished = new Map<string, Record<string, unknown>>();
+  /** Called after each /history/{id} answer went out. */
+  afterHistory: ((id: string) => void) | null = null;
   private next = 0;
 
   async start(): Promise<void> {
@@ -51,7 +61,7 @@ class StandInComfy {
         } catch {
           body = null;
         }
-        this.log.push({ method: req.method ?? 'GET', path: url.pathname, body });
+        this.log.push({ method: req.method ?? 'GET', path: url.pathname, body, at: Date.now() });
         const json = (status: number, value: unknown) => {
           res.writeHead(status, { 'content-type': 'application/json' });
           res.end(JSON.stringify(value));
@@ -63,7 +73,24 @@ class StandInComfy {
           else this.pending.unshift(id);
           return json(200, { prompt_id: id, number: 0, node_errors: {} });
         }
-        if (url.pathname.startsWith('/history/')) return json(200, {});
+        if (url.pathname.startsWith('/history/')) {
+          const id = decodeURIComponent(url.pathname.slice('/history/'.length));
+          const outputs = this.finished.get(id);
+          json(
+            200,
+            outputs
+              ? { [id]: { outputs, status: { status_str: 'success', completed: true } } }
+              : {}
+          );
+          this.afterHistory?.(id);
+          return;
+        }
+        if (url.pathname === '/system_stats') {
+          return json(200, {
+            system: this.version ? { comfyui_version: this.version } : {},
+            devices: [],
+          });
+        }
         if (req.method === 'GET' && url.pathname === '/queue') {
           return json(200, {
             queue_running: this.running.map((id, i) => [i, id, {}, {}, []]),
@@ -77,8 +104,10 @@ class StandInComfy {
         }
         if (req.method === 'POST' && url.pathname === '/interrupt') {
           const id = (body as { prompt_id?: string } | null)?.prompt_id;
-          // A current ComfyUI interrupts only the named prompt (an unnamed one: whatever runs).
-          this.running = id ? this.running.filter(entry => entry !== id) : [];
+          // A current ComfyUI interrupts only the named prompt; an older one (or no id) whatever
+          // runs — the owner's job too.
+          const targeted = this.version !== null && !/^0\.3\.(?:[0-4]?\d|5[0-6])$/.test(this.version);
+          this.running = id && targeted ? this.running.filter(entry => entry !== id) : [];
           return json(200, {});
         }
         if (url.pathname === '/models/checkpoints') {
@@ -99,7 +128,11 @@ class StandInComfy {
   }
 
   /** Every request that removed or stopped a job. */
-  cancels(): Logged[] {
+  cancels(): Omit<Logged, 'at'>[] {
+    return this.cancelLog().map(bare);
+  }
+
+  cancelLog(): Logged[] {
     return this.log.filter(
       entry =>
         entry.method === 'POST' &&
@@ -171,22 +204,42 @@ afterEach(async () => {
 const graph = { '1': { class_type: 'LoadImage', inputs: { image: 'x.png' } } };
 
 describe('an abandoned ComfyUI wait (issue #142)', () => {
-  it('takes only its own waiting prompt off the queue, and stops polling', async () => {
-    const controller = new AbortController();
-    const run = runComfyUtilityGraph({
-      baseUrl: comfy.url,
-      label: 'sketch',
-      prompt: graph,
-      read: () => undefined,
-      timeoutMs: 60_000,
-      signal: controller.signal,
+  /**
+   * Abort the moment a history poll has been answered: the runner is then between polls. It must
+   * cancel at once, not after its next 800 ms wait.
+   */
+  const abortAfterNextPoll = (controller: AbortController) =>
+    new Promise<number>(resolve => {
+      comfy.afterHistory = () => {
+        comfy.afterHistory = null;
+        controller.abort();
+        resolve(Date.now());
+      };
     });
-    await comfy.waitFor(() => comfy.historyPolls() >= 1);
-    assert.deepEqual(comfy.pending, ['app-1', 'owner-waiting']);
-    const abortedAt = Date.now();
-    controller.abort();
-    await assert.rejects(run, (error: unknown) => error instanceof RequestAbandonedError);
-    assert.ok(Date.now() - abortedAt < 2000, 'stopped without waiting out a poll');
+  const settle = (run: Promise<unknown>) => run.then(() => null, (error: unknown) => error);
+
+  it('takes only its own waiting prompt off the queue, at once, and stops polling', async () => {
+    const controller = new AbortController();
+    const aborted = abortAfterNextPoll(controller);
+    const run = settle(
+      runComfyUtilityGraph({
+        baseUrl: comfy.url,
+        label: 'sketch',
+        prompt: graph,
+        read: () => undefined,
+        timeoutMs: 60_000,
+        signal: controller.signal,
+      })
+    );
+    const abortedAt = await aborted;
+    assert.deepEqual(comfy.pending, ['app-1', 'owner-waiting'], 'it had jumped the owner’s job');
+    const error = await run;
+    const firstCancel = comfy.cancelLog()[0];
+    assert.ok(firstCancel, 'a cancel was sent');
+    assert.ok(
+      firstCancel.at - abortedAt < 400,
+      `cancelled ${firstCancel.at - abortedAt} ms after the abort (not after a full poll wait)`
+    );
     assert.deepEqual(comfy.cancels(), [
       { method: 'POST', path: '/queue', body: { delete: ['app-1'] } },
     ]);
@@ -195,48 +248,153 @@ describe('an abandoned ComfyUI wait (issue #142)', () => {
     const polls = comfy.historyPolls();
     await sleep(2000);
     assert.equal(comfy.historyPolls(), polls, 'no polling after the abort');
+    assert.ok(error instanceof RequestAbandonedError);
   });
 
-  it('interrupts its own prompt by id when it is the one running, and nothing else', async () => {
+  it('interrupts its own running prompt by id on a ComfyUI that honours prompt_id (v0.3.57+)', async () => {
     comfy.running = [];
     comfy.startAtOnce = true;
+    comfy.version = '0.3.57';
     const controller = new AbortController();
-    const run = runComfyUtilityGraph({
-      baseUrl: comfy.url,
-      label: 'relight',
-      prompt: graph,
-      read: () => undefined,
-      timeoutMs: 60_000,
-      signal: controller.signal,
-    });
-    await comfy.waitFor(() => comfy.historyPolls() >= 1);
+    const aborted = abortAfterNextPoll(controller);
+    const run = settle(
+      runComfyUtilityGraph({
+        baseUrl: comfy.url,
+        label: 'relight',
+        prompt: graph,
+        read: () => undefined,
+        timeoutMs: 60_000,
+        signal: controller.signal,
+      })
+    );
+    const abortedAt = await aborted;
     assert.deepEqual(comfy.running, ['app-1']);
-    controller.abort();
-    await assert.rejects(run, (error: unknown) => error instanceof RequestAbandonedError);
-    const cancels = comfy.cancels();
-    assert.deepEqual(cancels, [
+    const error = await run;
+    assert.deepEqual(comfy.cancels(), [
       { method: 'POST', path: '/queue', body: { delete: ['app-1'] } },
       { method: 'POST', path: '/interrupt', body: { prompt_id: 'app-1' } },
     ]);
+    assert.ok(comfy.cancelLog()[0]!.at - abortedAt < 400, 'at once');
     assert.deepEqual(comfy.running, []);
     assert.deepEqual(comfy.pending, ['owner-waiting']);
+    assert.ok(error instanceof RequestAbandonedError);
   });
+
+  for (const version of ['0.3.56', null]) {
+    it(`never interrupts on an older or unknown ComfyUI (${version ?? 'no version'}): its prompt is left to finish`, async () => {
+      comfy.running = [];
+      comfy.startAtOnce = true;
+      comfy.version = version;
+      const info = mock.method(console, 'info', () => undefined);
+      try {
+        const controller = new AbortController();
+        const aborted = abortAfterNextPoll(controller);
+        const run = settle(
+          runComfyUtilityGraph({
+            baseUrl: comfy.url,
+            label: 'relight',
+            prompt: graph,
+            read: () => undefined,
+            timeoutMs: 60_000,
+            signal: controller.signal,
+          })
+        );
+        await aborted;
+        // The owner's job queued behind it would be the next to run: an untargeted interrupt
+        // there stops whatever runs.
+        const error = await run;
+        assert.deepEqual(comfy.cancels(), [
+          { method: 'POST', path: '/queue', body: { delete: ['app-1'] } },
+        ]);
+        assert.deepEqual(comfy.running, ['app-1'], 'left to finish');
+        assert.deepEqual(comfy.pending, ['owner-waiting']);
+        assert.ok(
+          info.mock.calls.some(call => /left to finish/.test(String(call.arguments[0]))),
+          'the log says it was left to finish'
+        );
+        assert.ok(error instanceof RequestAbandonedError);
+      } finally {
+        info.mock.restore();
+      }
+    });
+  }
 
   it('queues nothing when the page went away before the prompt was sent', async () => {
     const controller = new AbortController();
     controller.abort();
-    await assert.rejects(
+    const error = await settle(
       runComfyUtilityGraph({
         baseUrl: comfy.url,
         label: 'face-check',
         prompt: graph,
         read: () => undefined,
         signal: controller.signal,
-      }),
-      (error: unknown) => error instanceof RequestAbandonedError
+      })
     );
-    assert.equal(comfy.log.filter(entry => entry.path === '/prompt').length, 0);
+    assert.equal(comfy.log.filter(entry => entry.path === '/prompt').length, 0, 'nothing queued');
     assert.deepEqual(comfy.cancels(), []);
+    assert.ok(error instanceof RequestAbandonedError);
+  });
+
+  it('keepResultOnAbort: a result ComfyUI wrote before the page went away is returned', async () => {
+    const controller = new AbortController();
+    const cut = { filename: 'scene-master-cut_00001_.png', subfolder: '', type: 'output' };
+    // ComfyUI finishes the cut; the page goes as that answer goes out (before it is read).
+    comfy.afterHistory = id => {
+      if (comfy.finished.has(id)) {
+        comfy.afterHistory = null;
+        controller.abort();
+      } else {
+        comfy.pending = comfy.pending.filter(entry => entry !== id);
+        comfy.finished.set(id, { cut: { images: [cut] } });
+      }
+    };
+    const run = await runComfyUtilityGraph({
+      baseUrl: comfy.url,
+      label: 'scene-master-detail',
+      prompt: graph,
+      read: entry => (entry.outputs?.cut as { images?: (typeof cut)[] } | undefined)?.images?.[0],
+      timeoutMs: 60_000,
+      signal: controller.signal,
+      keepResultOnAbort: true,
+    });
+    assert.deepEqual(run.result, cut);
+    assert.equal(controller.signal.aborted, true);
+  });
+
+  it('keepResultOnAbort: a prompt left running (older ComfyUI) is waited for, its result returned', async () => {
+    comfy.running = [];
+    comfy.startAtOnce = true;
+    comfy.version = '0.3.50';
+    const info = mock.method(console, 'info', () => undefined);
+    try {
+      const controller = new AbortController();
+      const cut = { filename: 'scene-master-cut_00002_.png', subfolder: '', type: 'output' };
+      const aborted = abortAfterNextPoll(controller);
+      const run = runComfyUtilityGraph({
+        baseUrl: comfy.url,
+        label: 'scene-master-detail',
+        prompt: graph,
+        read: entry => (entry.outputs?.cut as { images?: (typeof cut)[] } | undefined)?.images?.[0],
+        timeoutMs: 60_000,
+        signal: controller.signal,
+        keepResultOnAbort: true,
+      });
+      await aborted;
+      // It could not be taken off: it runs on and finishes a moment later.
+      await comfy.waitFor(() => comfy.cancels().length > 0);
+      await sleep(300);
+      comfy.running = [];
+      comfy.finished.set('app-1', { cut: { images: [cut] } });
+      assert.deepEqual((await run).result, cut);
+      assert.equal(
+        comfy.cancels().some(entry => entry.path === '/interrupt'),
+        false,
+        'never interrupted'
+      );
+    } finally {
+      info.mock.restore();
+    }
   });
 
   it('POST /api/still/sketch: the page goes away, its prompt is dequeued and it answers quietly', async () => {

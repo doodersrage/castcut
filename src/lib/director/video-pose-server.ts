@@ -44,6 +44,9 @@ const lastSeen = new Map<string, number>();
  * minute).
  */
 export const VIDEO_POSE_UNWATCHED_MS = 3 * 60_000;
+/** What the page shows for a read stopped that way (it offers to read the video again). */
+export const VIDEO_POSE_STOPPED_NOTE =
+  'Stopped: the page didn’t ask after this read for 3 minutes, so ComfyUI was freed.';
 
 export function getVideoPoseJob(id: string): VideoPoseJob | null {
   const job = jobs.get(id.trim());
@@ -179,7 +182,7 @@ export function startVideoPoseJob(
     .catch(error =>
       // Stopped for nobody: said so (quietly), not reported as a failure.
       controller.signal.aborted
-        ? Object.assign(job, { status: 'cancelled', note: 'Stopped: nobody was waiting for it.' })
+        ? Object.assign(job, { status: 'cancelled', note: VIDEO_POSE_STOPPED_NOTE })
         : Object.assign(job, {
             status: 'error',
             error: error instanceof Error ? error.message : 'Could not read the moves.',

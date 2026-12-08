@@ -56,4 +56,26 @@ describe('the Director video read nobody waits for (issue #142)', () => {
     await sleep(20);
     assert.equal(getVideoPoseJob(job.id)?.status, 'completed');
   });
+
+  it('runs on for a page that asks only about once a minute (a throttled background tab)', async () => {
+    mock.timers.enable({ apis: ['setInterval', 'Date'] });
+    try {
+      const held = heldRead();
+      // The real limit (VIDEO_POSE_UNWATCHED_MS, 3 minutes).
+      const job = startVideoPoseJob({ video: new Uint8Array(4) }, { read: held.read });
+      for (let minute = 1; minute <= 10; minute++) {
+        mock.timers.tick(61_000);
+        assert.equal(getVideoPoseJob(job.id)?.status, 'running', `minute ${minute}`);
+      }
+      assert.equal(held.seen.signal?.aborted, false);
+      // Then the page goes: stopped once nobody has asked for over 3 minutes.
+      mock.timers.tick(3 * 60_000 + 20_000);
+      await Promise.resolve();
+      assert.equal(held.seen.signal?.aborted, true);
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(getVideoPoseJob(job.id)?.status, 'cancelled');
+    } finally {
+      mock.timers.reset();
+    }
+  });
 });

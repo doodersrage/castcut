@@ -24,6 +24,17 @@ async function jobReply(response: Response): Promise<ReadJob> {
   return data.job;
 }
 
+/**
+ * The server stopped the read: nobody had asked after it for a few minutes (the page was asleep
+ * or away — video-pose-server.ts). It can simply be read again.
+ */
+export class VideoReadStoppedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'VideoReadStoppedError';
+  }
+}
+
 /** The body in every frame of `video`, read on ComfyUI. */
 export async function readVideoPoses(
   video: Blob,
@@ -44,10 +55,13 @@ export async function readVideoPoses(
       })
     );
   }
-  if (job.status !== 'completed' || !job.read)
-    throw new Error(
-      job.error || (job.status === 'cancelled' ? job.note : '') || 'Could not read the moves.'
+  if (job.status === 'cancelled') {
+    throw new VideoReadStoppedError(
+      job.note || 'Stopped: nobody asked after the read for a few minutes.'
     );
+  }
+  if (job.status !== 'completed' || !job.read)
+    throw new Error(job.error || 'Could not read the moves.');
   return job.read;
 }
 

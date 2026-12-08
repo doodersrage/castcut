@@ -57,6 +57,12 @@ export async function cutShotFromMaster(input: {
   plain?: boolean;
   /** The request's signal: aborted, this run's prompt is taken off ComfyUI's queue. */
   signal?: AbortSignal;
+  /**
+   * Called with each picture ComfyUI writes for this cut (the plain crop, the detailed cut) as
+   * soon as it is known — before anything else can fail or the page go away — so the route links
+   * it to its master's adult hold whatever happens next.
+   */
+  onOutput?: (image: ComfyImageRef) => void;
 }): Promise<MasterCutResult> {
   const baseUrl = comfyBaseUrl(input.comfyUrl);
   const fetched = await fetchFilmShotBytes({
@@ -105,6 +111,8 @@ export async function cutShotFromMaster(input: {
       baseUrl,
       label: 'scene-master-cut',
       signal: input.signal,
+      // Written before the page went away: returned (and linked), not dropped.
+      keepResultOnAbort: true,
       timeoutMs: 120_000,
       prompt: buildShotReframeGraph({ stillName: stagedName, rect, size: source.size }),
       read: entry =>
@@ -113,6 +121,7 @@ export async function cutShotFromMaster(input: {
     });
     const image = cropped.result;
     if (!image?.filename) return { available: false, reason: 'The cut made no picture.' };
+    input.onOutput?.(image);
     plainCut = image;
     // The crop, as an input the detail pass loads.
     const view = new URLSearchParams({
@@ -170,11 +179,13 @@ export async function cutShotFromMaster(input: {
     baseUrl,
     label: 'scene-master-detail',
     signal: input.signal,
+    keepResultOnAbort: true,
     timeoutMs: 10 * 60_000,
     priority: 'queue',
     prompt: detail,
     read: firstImage,
   });
   if (!run.result) return { available: false, reason: 'The detail pass made no picture.' };
+  input.onOutput?.(run.result);
   return { available: true, image: run.result };
 }

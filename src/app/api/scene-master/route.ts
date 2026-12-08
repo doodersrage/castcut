@@ -41,6 +41,17 @@ export async function POST(request: Request) {
     body.who === 'lead' || body.who === 'partner' || body.who === 'both' ? body.who : null;
   const shot = body.shot === 'head' || body.shot === 'waist' ? body.shot : null;
   if (!masterUrl || !who || !shot) return apiError('masterUrl, who and shot are required.', 400);
+  const master = {
+    url: masterUrl,
+    entryId: typeof body.masterEntryId === 'string' ? body.masterEntryId : undefined,
+  };
+  // A cut of a master the adult check holds or withheld is held as its master is (adult-check.ts):
+  // the server won't send it out either. Each picture ComfyUI writes is linked as it lands — the
+  // plain crop on the way to the detailed cut too — so a page gone mid-cut leaves none unlinked.
+  const held: { state: string | null } = { state: null };
+  const link = (image: { filename?: string; subfolder?: string; type?: string }) => {
+    held.state = recordAdultHeldDerivedSafe(user?.id ?? null, master, [image]);
+  };
   let result: Awaited<ReturnType<typeof cutShotFromMaster>>;
   try {
     result = await cutShotFromMaster({
@@ -56,26 +67,19 @@ export async function POST(request: Request) {
       // Cut plain (no detail pass) when the master can't have one — asked for, never assumed.
       plain: body.plain === true,
       signal: request.signal,
+      onOutput: link,
     });
   } catch (error) {
-    // The page went away: its cut is not made, and nothing is recorded for it.
+    // The page went away before a cut was written: none is made (what was, is linked above).
     const gone = abandonedReply(request);
     if (gone) return gone;
     throw error;
   }
+  // The cut was written and linked; a page that went away meanwhile gets nobody's reply.
+  const gone = abandonedReply(request);
+  if (gone) return gone;
   if (!result.available) console.warn(`[scene-master] ${who}/${shot} not cut: ${result.reason}`);
-  // A cut of a master the adult check holds or withheld is held as its master is (adult-check.ts):
-  // the server won't send it out either.
-  const adultHeld =
-    result.available && result.image
-      ? recordAdultHeldDerivedSafe(
-          user?.id ?? null,
-          {
-            url: masterUrl,
-            entryId: typeof body.masterEntryId === 'string' ? body.masterEntryId : undefined,
-          },
-          [result.image]
-        )
-      : null;
+  if (result.available && result.image) link(result.image);
+  const adultHeld = result.available ? held.state : null;
   return apiJson(adultHeld ? { ...result, adultHeld } : result);
 }
