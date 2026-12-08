@@ -46,6 +46,11 @@ export type AdultAgeResult = {
   verdict: 'pass' | 'withhold' | 'unavailable' | 'no-answer';
   reason?: string;
   model?: string;
+  /**
+   * 'page-reported': a page's pass from before the server's record, kept by the one-time rollout
+   * (its file unchanged since the mark). Unset: the server's own check.
+   */
+  source?: 'page-reported';
   at: number;
   by: AdultCheckBy;
 };
@@ -143,6 +148,7 @@ export function normalizeAdultAgeResult(raw: unknown): AdultAgeResult | undefine
     verdict,
     ...(reason ? { reason } : {}),
     ...(model ? { model } : {}),
+    ...(value.source === 'page-reported' ? { source: 'page-reported' as const } : {}),
     at: value.at,
     by: made,
   };

@@ -153,6 +153,15 @@ function writeAdultHeldRegister(
   return linked;
 }
 
+/** Server code only (the one-time rollout pass and its undo): write a register it built. */
+export function writeAdultHeldRegisterAsServer(
+  owner: string | null | undefined,
+  previous: AdultHeldRegister,
+  next: AdultHeldRegister
+): AdultHeldRegister {
+  return writeAdultHeldRegister(owner, previous, next);
+}
+
 /**
  * After a gallery push by `owner`: record what may not leave — tighten-only (2026-12-08, the
  * server's record of adult checks): a page adds or tightens a hold, never lifts one. A page

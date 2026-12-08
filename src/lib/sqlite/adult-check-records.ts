@@ -121,8 +121,9 @@ export function recordAdultClassifier(
  */
 export function recordAdultAge(
   sha256: string,
-  result: Pick<AdultAgeResult, 'verdict' | 'reason' | 'model'>,
-  now = Date.now()
+  result: Pick<AdultAgeResult, 'verdict' | 'reason' | 'model' | 'source'>,
+  now = Date.now(),
+  madeBy: AdultCheckBy = adultCheckBy()
 ): void {
   if (result.verdict === 'unavailable' || result.verdict === 'no-answer') {
     const known = readAdultCheckRow(sha256)?.age?.verdict;
@@ -135,8 +136,9 @@ export function recordAdultAge(
       verdict: result.verdict,
       ...(result.reason ? { reason: result.reason.slice(0, 240) } : {}),
       ...(result.model ? { model: result.model.slice(0, 120) } : {}),
+      ...(result.source ? { source: result.source } : {}),
       at: now,
-      by: adultCheckBy(),
+      by: madeBy,
     } satisfies AdultAgeResult,
     now
   );
