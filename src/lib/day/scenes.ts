@@ -147,6 +147,14 @@ export type SavedScene = {
   takes: SceneTake[];
   /** The take Cut uses and Make it move starts from. */
   keptTakeId?: string;
+  /**
+   * Who kept {@link keptTakeId} (stale takes, the user's rule 2026-12-07: "a take I kept by hand
+   * stays kept even when it's stale"): `hand` — you, on Shot, the phone, a Short card or a
+   * restore; `run` — a run's keep-best (an episode, Make the short) or its master cut. Read only
+   * while `takeId` is the kept take ({@link sceneKeptBy}); any other keep leaves it behind and
+   * the keeper unknown. Unset: unknown (kept before 2026-12-07) — read as yours.
+   */
+  keptBy?: SceneKeptBy;
   /** "Open as Scene": the Day slot it was copied from. */
   fromDaySlot?: DaySlotId;
   /**
@@ -965,6 +973,7 @@ function sceneOfPendingEdit(scene: SavedScene, edit: ScenePendingEdit, now: numb
     pendingEdit: _pending,
     takes: _takes,
     keptTakeId: _kept,
+    keptBy: _keptBy,
     fromScript: _script,
     fromDaySlot: _day,
     shortSynced: _synced,
@@ -1122,6 +1131,7 @@ export function normalizeSavedScene(raw: unknown, now = Date.now()): SavedScene 
       : {}),
     takes: withoutBorrowedClips(boundedTakes(takes, keptTakeId)),
     ...(keptTakeId ? { keptTakeId } : {}),
+    ...keptByField(scene.keptBy, keptTakeId),
     ...(scene.fromDaySlot && isDaySlotId(scene.fromDaySlot)
       ? { fromDaySlot: scene.fromDaySlot }
       : {}),
@@ -1562,7 +1572,6 @@ export function recordSceneFromWorking(
   return sceneRevised(scene, { ...rest, ...mood, outfit, slot, takes, updatedAt: now });
 }
 
-/** Keep `takeId` (Cut uses it, Make it move starts from it); keeping it again lets it go. */
 /**
  * A take made outside a render (a shot cut from its scene's master, scene-master.ts) added and
  * kept: the takes before stay, as any newer take leaves them.
@@ -1570,19 +1579,52 @@ export function recordSceneFromWorking(
 export function withKeptNewTake(
   scene: SavedScene,
   take: { id: string; imageUrl: string },
-  now = Date.now()
+  now = Date.now(),
+  by: SceneKeeper = 'hand'
 ): SavedScene {
   const added = {
     ...scene,
     // Its id is its job id too: the card's still carries it, and its clip is recorded on it.
     takes: [...scene.takes, { id: take.id, promptId: take.id, imageUrl: take.imageUrl, at: now }],
   };
-  return keepSceneTake(added, take.id, now);
+  return keepSceneTake(added, take.id, now, by);
 }
 
-export function keepSceneTake(scene: SavedScene, takeId: string, now = Date.now()): SavedScene {
+/** Who keeps a take: you, or a run ({@link SavedScene.keptBy}). */
+export type SceneKeeper = 'hand' | 'run';
+export type SceneKeptBy = { takeId: string; by: SceneKeeper };
+
+/** A stored keeper read back: only for the take kept now (else unknown). */
+function keptByField(raw: unknown, keptTakeId: string | undefined): Pick<SavedScene, 'keptBy'> {
+  if (!keptTakeId || !raw || typeof raw !== 'object') return {};
+  const record = raw as Partial<SceneKeptBy>;
+  if (record.takeId !== keptTakeId || (record.by !== 'hand' && record.by !== 'run')) return {};
+  return { keptBy: { takeId: keptTakeId, by: record.by } };
+}
+
+/**
+ * Who kept the Scene's kept take: `hand`, `run`, or undefined when nothing is kept or the keeper
+ * is unknown (kept before it was recorded, or by a path that doesn't say).
+ */
+export function sceneKeptBy(
+  scene: Pick<SavedScene, 'keptTakeId' | 'keptBy'> | null | undefined
+): SceneKeeper | undefined {
+  return scene ? keptByField(scene.keptBy, scene.keptTakeId).keptBy?.by : undefined;
+}
+
+/**
+ * Keep `takeId` (Cut uses it, Make it move starts from it); keeping it again lets it go. `by`:
+ * who keeps it ({@link SavedScene.keptBy}) — `hand` for your Keep, `run` for a run's; unset
+ * leaves the keeper unknown.
+ */
+export function keepSceneTake(
+  scene: SavedScene,
+  takeId: string,
+  now = Date.now(),
+  by?: SceneKeeper
+): SavedScene {
   if (!scene.takes.some(take => take.id === takeId)) return scene;
-  const { keptTakeId: _kept, ...rest } = scene;
+  const { keptTakeId: _kept, keptBy: _keptBy, ...rest } = scene;
   if (scene.keptTakeId === takeId) return sceneRevised(scene, { ...rest, updatedAt: now });
   // Keeping a rejected take restores it (M7 T3): Cut never plays a rejected take.
   const takes = scene.takes.some(take => take.id === takeId && take.review === 'rejected')
@@ -1592,7 +1634,13 @@ export function keepSceneTake(scene: SavedScene, takeId: string, now = Date.now(
         return restored;
       })
     : scene.takes;
-  return sceneRevised(scene, { ...rest, takes, keptTakeId: takeId, updatedAt: now });
+  return sceneRevised(scene, {
+    ...rest,
+    takes,
+    keptTakeId: takeId,
+    ...(by ? { keptBy: { takeId, by } } : {}),
+    updatedAt: now,
+  });
 }
 
 /**
@@ -1684,7 +1732,8 @@ export function restoreSceneTake(
     scene: sceneRevised(scene, {
       ...scene,
       takes: boundedTakes(takes, keep ? takeId : scene.keptTakeId),
-      ...(keep ? { keptTakeId: takeId } : {}),
+      // Put back kept by you (the trash's Restore).
+      ...(keep ? { keptTakeId: takeId, keptBy: { takeId, by: 'hand' as const } } : {}),
       updatedAt: now,
     }),
   };
@@ -1831,10 +1880,13 @@ function withYourFields(
   // Kept nothing (yours, or the run's): nothing. A take kept that is gone or rejected: the other.
   const keptTakeId =
     chosen === undefined || usable(chosen) ? chosen : usable(other) ? other : undefined;
+  // Who kept it goes with the take kept: yours when it is yours, else the run's (if it says).
+  const keptBy = [page, server].map(side => side.keptBy).find(by => by?.takeId === keptTakeId);
   const next: Record<string, unknown> = {
     ...server,
     takes: pageOnly.length ? boundedTakes(takes, keptTakeId) : takes,
     keptTakeId,
+    keptBy,
     updatedAt: Math.max(server.updatedAt, page.updatedAt),
   };
   for (const field of SCENE_OWN_FIELDS) {
@@ -2762,6 +2814,7 @@ const CONTINUE_CLEARS = [
   'lineOriginal',
   'replyOriginal',
   'narration',
+  'lineClearedByApp',
 ] as const satisfies ReadonlyArray<keyof DaySlot>;
 
 /** A continuing scene's name: "Kitchen" → "Kitchen, continued" (then "… continued 2", …). */
@@ -2815,6 +2868,7 @@ export function sceneContinuing(input: {
   return {
     ...scene,
     keptTakeId: takeId,
+    keptBy: { takeId, by: 'hand' },
     continuesFrom: {
       sceneId: input.scene.id,
       takeId: input.take.id,

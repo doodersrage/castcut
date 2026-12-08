@@ -4,7 +4,8 @@ import { editStoredTools, seedSettingsCacheOnNextLoad } from './helpers/idb';
 import { gotoStable } from './helpers/navigation';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
-import { clipLineHash, sceneShotGroups } from '../src/lib/day/take-made-from';
+import { clipLineHash, clipLineWordsHash, sceneShotGroups } from '../src/lib/day/take-made-from';
+import { sceneRunBaseOf } from '../src/lib/day/scenes';
 
 /**
  * Stale takes (3a, 2026-12-07) — the user's decision: "record what each new take was made from;
@@ -243,4 +244,177 @@ test('a Short card says its moment’s kept take was made before the beat change
   await expect(badge).toHaveAttribute('href', /\/scene\?.*scene=/);
   await badge.scrollIntoViewIfNeeded();
   await shot(page, 'stale-short-card');
+});
+
+/**
+ * Loose Scenes (the user's rule, 2026-12-07): "when the app clears the line itself (a new take on
+ * a Scene not from a script), don't show 'made before the line changed' on older clips. Mark only
+ * when I changed the line." Seeded as the app leaves it: no line, the clear recorded as the app's.
+ */
+test('a loose Scene whose line the app cleared: its older clip is not marked, until you type a line', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const cleared = { id: 'evening', label: 'Cafe', location: 'cafe', sceneHints: 'sits by the window' };
+  const loose = {
+    id: 'e2e-loose-scene',
+    castId: CAST,
+    name: 'Cafe',
+    slot: { ...cleared, lineClearedByApp: clipLineWordsHash(cleared) },
+    dayMood: 'everyday',
+    takes: [
+      {
+        id: 'take-said',
+        promptId: 'take-said',
+        imageUrl: '/icon.svg',
+        at: 10,
+        madeFrom: sceneShotGroups({ id: 'x', castId: CAST, slot: cleared, dayMood: 'everyday' } as never),
+        clipUrl: '/icon.svg',
+        clipLine: clipLineHash({ line: 'We were never here.' }),
+      },
+    ],
+    keptTakeId: 'take-said',
+    createdAt: 1,
+    updatedAt: 1,
+  };
+  await seedSettingsCacheOnNextLoad(
+    page,
+    {
+      shared: { activeCharacterId: CAST },
+      characters: cast,
+      tools: { scene: { isolateSubject: false, scenes: [loose], activeSceneId: loose.id, slots: [loose.slot] } },
+    },
+    { once: true }
+  );
+  await gotoStable(page, `/scene?character=${CAST}&scene=${loose.id}`);
+  await dismissBlockingOverlays(page);
+  const list = page.getByTestId('scene-take-list');
+  await expect(list.getByTestId('scene-take')).toHaveCount(1, { timeout: 60_000 });
+  await expect(tile(list, 0)).toHaveAttribute('data-kept', 'true');
+  // The app cleared the line: no mark on the clip, nor on the kept clip in Make it move.
+  await page.waitForTimeout(2000);
+  await expect(list.getByTestId('scene-take-clip-stale-0')).toHaveCount(0);
+  await expect(page.getByTestId('scene-kept-clip-stale')).toHaveCount(0);
+  // A line you type is yours: the clip made before it is marked.
+  const input = page.getByTestId('day-slot-line-input').first();
+  await expect(async () => {
+    await input.fill('Stay a while.');
+    await input.press('Enter');
+    await expect(list.getByTestId('scene-take-clip-stale-0')).toHaveText('Clip: made before the line changed', {
+      timeout: 10_000,
+    });
+  }).toPass({ timeout: 90_000 });
+});
+
+/**
+ * Your kept take stays kept (the user's rule, 2026-12-07): "A take I kept by hand stays kept even
+ * when it's stale. The run adds its new take beside it, says so in 'What it did' ('Cafe: your kept
+ * take was made before the beat changed; take 6 is new'), and doesn't animate over my choice."
+ * A server run's patch is answered here as the server sends it: its new take beside yours, yours
+ * kept, the line in its record.
+ */
+test('a stale take kept by hand stays kept after a run’s patch, and What it did says the new take is beside it', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const now = { id: 'evening', label: 'Cafe', location: 'cafe', sceneHints: 'reads the paper', line: 'Stay.' };
+  const older = { ...now, sceneHints: 'sits by the window' };
+  const madeFrom = (from: typeof now) =>
+    sceneShotGroups({ id: 'x', castId: CAST, slot: from, dayMood: 'everyday' } as never);
+  const takes = [1, 2, 3, 4, 5].map(n => ({
+    id: `take-${n}`,
+    promptId: `take-${n}`,
+    imageUrl: '/icon.svg',
+    at: n,
+    madeFrom: madeFrom(older),
+  }));
+  const scene = {
+    id: 'e2e-hand-kept',
+    castId: CAST,
+    name: 'Cafe',
+    slot: now,
+    dayMood: 'everyday',
+    takes,
+    keptTakeId: 'take-2',
+    keptBy: { takeId: 'take-2', by: 'hand' },
+    rev: 1,
+    createdAt: 1,
+    updatedAt: 1,
+  };
+  const run = {
+    id: 'e2e-hand-kept-run',
+    castId: CAST,
+    label: 'One shot',
+    items: [{ sceneId: scene.id, include: true }],
+    maxTakes: 4,
+    maxMinutes: 60,
+    skipKept: true,
+    auto: { keep: true, redo: 0, animate: true },
+    state: 'running',
+    onServer: true,
+    position: 0,
+    log: [],
+    createdAt: 1,
+    updatedAt: 1,
+  };
+  let landed = false;
+  await page.route('**/api/scene-runs/server**', async route => {
+    if (route.request().method() !== 'GET') return route.fulfill({ json: {} });
+    if (!landed) return route.fulfill({ json: { active: true, patches: [] } });
+    const fresh = { id: 'job-e2e-6', promptId: 'job-e2e-6', imageUrl: '/icon.svg', at: Date.now(), madeFrom: madeFrom(now) };
+    return route.fulfill({
+      json: {
+        active: false,
+        patches: [
+          {
+            seq: 1,
+            at: Date.now(),
+            patch: {
+              run: {
+                ...run,
+                state: 'done',
+                position: 1,
+                outcomes: { [scene.id]: 'landed' },
+                staleKept: { [scene.id]: { takeId: 'take-2', still: ['beat'], newTakeId: fresh.id } },
+                updatedAt: Date.now(),
+              },
+              scene: { ...scene, takes: [...takes, fresh], rev: 2, updatedAt: Date.now() },
+              sceneBase: sceneRunBaseOf(scene as never),
+            },
+          },
+        ],
+      },
+    });
+  });
+  await seedSettingsCacheOnNextLoad(
+    page,
+    {
+      shared: { activeCharacterId: CAST },
+      characters: cast,
+      tools: { scene: { isolateSubject: false, scenes: [scene], activeSceneId: scene.id, slots: [scene.slot], run } },
+    },
+    { once: true }
+  );
+  await gotoStable(page, `/scene?character=${CAST}&scene=${scene.id}`);
+  await dismissBlockingOverlays(page);
+  const list = page.getByTestId('scene-take-list');
+  await expect(list.getByTestId('scene-take')).toHaveCount(5, { timeout: 60_000 });
+  landed = true;
+  await expect(list.getByTestId('scene-take')).toHaveCount(6, { timeout: 60_000 });
+  // Yours stays kept, marked as made before the beat changed; the new take beside it.
+  await expect(tile(list, 1)).toHaveAttribute('data-kept', 'true');
+  await expect(tile(list, 5)).not.toHaveAttribute('data-kept', 'true');
+  await expect(list.getByTestId('scene-take-stale-1')).toHaveText('Made before the beat changed');
+  await expect(list.getByTestId('scene-take-stale-5')).toHaveCount(0);
+  // What it did, on Script (the run's panel).
+  await gotoStable(page, `/script?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  const log = page.getByTestId('scene-run-log');
+  await expect(log).toBeVisible({ timeout: 60_000 });
+  await log.locator('summary').click();
+  const line = log.locator('[data-event="stale-kept"]');
+  await expect(line).toHaveText('kept · Cafe: your kept take was made before the beat changed; take 6 is new', {
+    timeout: 30_000,
+  });
+  await shot(page, 'stale-hand-kept', log);
 });

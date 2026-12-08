@@ -714,7 +714,7 @@ export function shortKeptTakeCachePatch(input: {
   );
   const take = scene?.takes.find(entry => entry.id === takeId || entry.promptId === takeId);
   if (!scene || !take || scene.keptTakeId === take.id) return null;
-  const kept = keepSceneTake(scene, take.id, Math.max(now, scene.updatedAt + 1));
+  const kept = keepSceneTake(scene, take.id, Math.max(now, scene.updatedAt + 1), 'hand');
   return { scenes: upsertScene(scenes, kept), ...(settled.working ?? {}) };
 }
 

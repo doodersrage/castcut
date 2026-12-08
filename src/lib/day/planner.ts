@@ -11,7 +11,9 @@ import {
   type SpokenLineTone,
 } from '../video/ltx25-renderer';
 import {
+  clipLineWordsHash,
   normalizeClipLineHash,
+  normalizeLineClearedByApp,
   normalizeTakeMadeFrom,
   type TakeMadeFrom,
 } from './take-made-from-record';
@@ -538,20 +540,29 @@ export type DaySlot = {
    * rendered as the empty place (location/picture.ts), not as the lead (2026-11-11).
    */
   placeOnly?: boolean;
+  /**
+   * The app cleared this line itself (clearDaySlotLine: a new take on a Scene not from a script),
+   * as the hash of the words it left (take-made-from-record.ts DaySlotLineCleared). Kept only
+   * while the words are still those: a line typed since is yours. Unset: not cleared by the app
+   * since 2026-12-07 (or never cleared).
+   */
+  lineClearedByApp?: string;
 };
 
 /**
  * A new still replaces the slot's last one: what was said to that picture goes with it — the
  * line, how it is said and the reply (the user: "the line is likely going to be different per
  * image"). Keep the full frame stays (a framing preference, not about this picture). Returns the
- * slot itself when it has none of them.
+ * slot itself when it has none of them. The clear is recorded as the app's (`lineClearedByApp`):
+ * a clip made before it is not marked "made before the line changed" (take-made-from.ts).
  */
 export function clearDaySlotLine(slot: DaySlot): DaySlot {
   if (slot.line === undefined && slot.lineTone === undefined && slot.replyLine === undefined) {
     return slot;
   }
   const { line: _line, lineTone: _lineTone, replyLine: _replyLine, ...rest } = slot;
-  return rest;
+  // Cleared by the app, not by you (stale takes): a clip made before is not marked for it.
+  return { ...rest, lineClearedByApp: clipLineWordsHash(rest) };
 }
 
 export type DaySlotStillStatus = 'queued' | 'running' | 'completed' | 'error';
@@ -1000,7 +1011,7 @@ export function normalizeDaySlots(input?: DaySlot[] | null, length?: number | nu
     if (!slot?.id || !isDaySlotId(slot.id)) {
       continue;
     }
-    byId.set(slot.id, {
+    const next: DaySlot = {
       id: slot.id,
       label: readText(slot.label, 40) || daySlotDefaultLabel(slot.id),
       wardrobeId: readText(slot.wardrobeId, 120) || undefined,
@@ -1058,7 +1069,10 @@ export function normalizeDaySlots(input?: DaySlot[] | null, length?: number | nu
       timeOfDay: (DAY_PARTS as readonly string[]).includes(String(slot.timeOfDay))
         ? slot.timeOfDay
         : undefined,
-    });
+    };
+    // The app's own clear of the line (clearDaySlotLine), while the words are still what it left.
+    const cleared = normalizeLineClearedByApp(slot.lineClearedByApp, next);
+    byId.set(slot.id, cleared ? { ...next, lineClearedByApp: cleared } : next);
   }
   const resolvedLength =
     length != null ? normalizeDayLength(length) : inferDayLength([...byId.keys()]);

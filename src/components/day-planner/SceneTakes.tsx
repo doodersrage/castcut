@@ -404,7 +404,7 @@ export function SceneTakeList({ page, strip = false }: { page: Page; strip?: boo
           takes={active.takes}
           keptTakeId={active.keptTakeId}
           castId={active.castId}
-          onKeep={keepTake}
+          onKeep={takeId => keepTake(takeId)}
           onReview={reviewTake}
           onClose={() => setComparing(false)}
         />

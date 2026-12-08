@@ -73,8 +73,10 @@ import {
   withRunLog,
   withRunOutcome,
   withRunRedo,
+  withRunStaleKept,
   type SceneRun,
 } from './scene-run';
+import { keptStaleOfYours } from './take-made-from';
 import {
   SCENE_TAKE_NOTE_MAX,
   keepSceneTake,
@@ -868,6 +870,20 @@ export async function runSceneRunOnServer(
       emit({ scene: sceneOf(sceneId) });
       continue;
     }
+    // Your kept take, its clip made before you changed the line: left as you chose it.
+    if (step.kind === 'kept-stale') {
+      setRun(
+        withRunOutcome(
+          withRunStaleKept(runOf()!, scene),
+          sceneId,
+          'skipped',
+          `${scene.name}: your kept take’s clip was made before the line changed — not animated over your choice`,
+          now()
+        )
+      );
+      emit({ scene });
+      continue;
+    }
     if (step.kind === 'animate') {
       await animateKept(sceneId, scene.name);
       setRun(withRunOutcome(runOf()!, sceneId, 'landed', `${scene.name}: animated`, now()));
@@ -905,7 +921,7 @@ export async function runSceneRunOnServer(
           at: now(),
         };
         const withTake = { ...scene, takes: [...scene.takes, take], updatedAt: now() };
-        const kept = keepSceneTake(withTake, take.id, now());
+        const kept = keepSceneTake(withTake, take.id, now(), 'run');
         state.sceneTool = {
           ...state.sceneTool,
           scenes: upsertScene(state.sceneTool.scenes ?? [], kept),
@@ -1424,8 +1440,11 @@ export async function runSceneRunOnServer(
       const tried = now0.attempts?.[sceneId]
         ? { ...now0, attempts: { ...now0.attempts, [sceneId]: now0.attempts[sceneId]! + 1 } }
         : now0;
-      setRun(withRunOutcome(tried, sceneId, 'landed', `${scene.name}: a take landed`, now()));
-      emit({ scene: sceneOf(sceneId), takes: [take] });
+      // Your kept take, stale: it stays kept; the new take is beside it (What it did says so).
+      const landedOn = sceneOf(sceneId);
+      const said = landedOn ? withRunStaleKept(tried, landedOn, promptId) : tried;
+      setRun(withRunOutcome(said, sceneId, 'landed', `${scene.name}: a take landed`, now()));
+      emit({ scene: landedOn, takes: [take] });
       continue;
     }
 
@@ -1446,7 +1465,32 @@ export async function runSceneRunOnServer(
       emit({ scene: filedScene, takes: [take] });
       continue;
     }
-    let kept = keepSceneTake(filedScene, pick.take.id, now());
+    // Your kept take, stale (the user's rule 2026-12-07): it stays kept — the run's best take is
+    // beside it, not kept, not animated; What it did says so.
+    if (keptStaleOfYours(filedScene)) {
+      const said = withRunStaleKept(
+        { ...now0, attempts: { ...(now0.attempts ?? {}), [sceneId]: tries } },
+        filedScene,
+        pick.take.id
+      );
+      setRun(
+        withRunOutcome(
+          withRunLog(said, {
+            at: now(),
+            sceneId,
+            event: 'kept',
+            detail: `${scene.name}: your kept take stays kept`,
+          }),
+          sceneId,
+          'landed',
+          `${scene.name}: done`,
+          now()
+        )
+      );
+      emit({ scene: filedScene, takes: [take] });
+      continue;
+    }
+    let kept = keepSceneTake(filedScene, pick.take.id, now(), 'run');
     if (kept.keptTakeId !== pick.take.id) kept = filedScene; // keeping it again would let it go
     let next: SceneRun = { ...now0, attempts: { ...(now0.attempts ?? {}), [sceneId]: tries } };
     // No check recorded on the kept take, or a check that couldn't run on it (the LLM busy, off,

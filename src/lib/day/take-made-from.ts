@@ -10,7 +10,7 @@
  * makes the clip stale. No record (a take made before this release, or one made outside a render
  * such as a master cut): unknown, never marked. Pure — the page, the server run and Film read it.
  */
-import type { SavedScene, SceneOutfit, SceneTake } from './scenes';
+import { sceneKeptBy, type SavedScene, type SceneOutfit, type SceneTake } from './scenes';
 import {
   inferDayLength,
   normalizeDayIntimateMix,
@@ -19,21 +19,29 @@ import {
 } from './planner';
 import { dayMoodFlavor } from './mood-flavor';
 import { normalizeDayWeather } from './weather';
-import { normalizeDubLanguage } from './dub';
-import { normalizeSpokenLine, normalizeSpokenLineTone } from '../video/ltx25-renderer';
-import { shortHash, stableJson } from './shot-hash';
+import { normalizeSpokenLine } from '../video/ltx25-renderer';
 import {
+  CLIP_LINE_VERSION,
   TAKE_GROUPS,
   TAKE_MADE_FROM_VERSION,
+  clipLineHash,
+  clipLineWordsHash,
+  fieldsHash,
   normalizeClipLineHash,
+  normalizeLineClearedByApp,
   normalizeTakeMadeFrom,
+  readClipLine,
+  type ClipLineFields,
   type TakeGroup,
   type TakeMadeFrom,
 } from './take-made-from-record';
 
 export {
+  CLIP_LINE_VERSION,
   TAKE_GROUPS,
   TAKE_MADE_FROM_VERSION,
+  clipLineHash,
+  clipLineWordsHash,
   normalizeClipLineHash,
   normalizeTakeMadeFrom,
   type TakeGroup,
@@ -61,12 +69,6 @@ const CLOTHES_FIELDS = [
   'footwearImageFilename',
 ] as const;
 
-function clean(value: unknown): unknown {
-  if (typeof value === 'string') return value.trim() || undefined;
-  if (value === null || value === false) return undefined;
-  return value;
-}
-
 /** A clothes field as a Scene stores it (scenes.ts sceneOutfitOf), so both sides read alike. */
 function clothesField(field: (typeof CLOTHES_FIELDS)[number], value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
@@ -78,14 +80,7 @@ function clothesField(field: (typeof CLOTHES_FIELDS)[number], value: unknown): s
   return text.slice(0, field === 'customGarmentDescription' ? 2000 : 400) || undefined;
 }
 
-function hashOf(value: Record<string, unknown>): string {
-  const cleaned: Record<string, unknown> = {};
-  for (const [key, entry] of Object.entries(value)) {
-    const next = clean(entry);
-    if (next !== undefined) cleaned[key] = next;
-  }
-  return shortHash(stableJson(cleaned));
-}
+const hashOf = fieldsHash;
 
 /** The slot as a Scene stores it (sceneSlotOf's normalising), so both sides read alike. */
 function normalSlot(slot: DaySlot): DaySlot {
@@ -194,24 +189,6 @@ export function sceneShotGroups(
   });
 }
 
-/**
- * The words a clip of this shot speaks, hashed: what runDayAnimate says — her line, else the
- * partner's (a two-shot where only he speaks), the reply, how it is said (natural = none) and the
- * language it is dubbed in. The line as first written (before a dub) is not said, so not read.
- */
-export function clipLineHash(
-  slot: Pick<DaySlot, 'line' | 'partnerLine' | 'replyLine' | 'lineTone' | 'lineLanguage'>
-): string {
-  const line = normalizeSpokenLine(slot.line);
-  return hashOf({
-    line,
-    partner: line ? undefined : normalizeSpokenLine(slot.partnerLine),
-    reply: normalizeSpokenLine(slot.replyLine),
-    tone: normalizeSpokenLineTone(slot.lineTone),
-    language: normalizeDubLanguage(slot.lineLanguage),
-  });
-}
-
 type StaleScene = Parameters<typeof sceneShotGroups>[0];
 
 /**
@@ -233,18 +210,39 @@ export function staleGroups(
   });
 }
 
+/** The fields of a shot {@link clipLineStale} reads: the words, and who cleared them. */
+export type ClipLineShot = ClipLineFields & { lineClearedByApp?: string };
+
+/** No line and no reply (what the app's clear leaves, or yours). */
+function lineEmpty(slot: ClipLineShot): boolean {
+  return !normalizeSpokenLine(slot.line) && !normalizeSpokenLine(slot.replyLine);
+}
+
 /**
- * The take's clip says words the shot no longer has: true; false when they match; null when
- * unknown (no clip, or a clip made before its line was recorded).
+ * The take's clip says words the shot no longer has, because you changed them: true; false when
+ * they match; null when unknown or not yours to mark — the one rule for the clip's mark, the
+ * page's and the server run's alike.
+ * - No clip, or a clip made before its line was recorded: unknown.
+ * - The app cleared the line itself (a new take on a Scene not from a script, clearDaySlotLine)
+ *   and nothing was typed since (`lineClearedByApp` still matches the words): not marked (the
+ *   user's rule 2026-12-07: "mark only when I changed the line"). A line you type after that —
+ *   or one you clear again — is yours: clips made before it are marked.
+ * - The line empty with no record of who cleared it, on a clip recorded before the app's clears
+ *   were ({@link CLIP_LINE_VERSION} 1): the app may have cleared it then — unknown, never marked.
+ *   On a clip recorded since, an empty line with no record is a clear of yours: marked.
  */
 export function clipLineStale(
   take: Pick<SceneTake, 'clipUrl' | 'clipLine'> | null | undefined,
-  scene: { slot: Parameters<typeof clipLineHash>[0] }
+  scene: { slot: ClipLineShot }
 ): boolean | null {
   if (!take?.clipUrl) return null;
-  const was = normalizeClipLineHash(take.clipLine);
+  const was = readClipLine(take.clipLine);
   if (!was) return null;
-  return was !== clipLineHash(scene.slot);
+  const now = clipLineWordsHash(scene.slot);
+  if (was.hash === now) return false;
+  if (normalizeLineClearedByApp(scene.slot.lineClearedByApp, scene.slot)) return null;
+  if (was.v < CLIP_LINE_VERSION && lineEmpty(scene.slot)) return null;
+  return true;
 }
 
 const GROUP_NAME: Record<TakeGroup, string> = {
@@ -327,4 +325,30 @@ export function keptStillStale(
   scene: StaleScene & Pick<SavedScene, 'takes' | 'keptTakeId'>
 ): boolean {
   return keptTakeStaleness(scene).still.length > 0;
+}
+
+/**
+ * The Scene's kept take stands as yours: kept by your hand, or by a keeper not recorded (a take kept
+ * before 2026-12-07) — read as yours, so a run never overrides a choice it can't tell was its own.
+ * False when nothing is kept, or a run kept it.
+ */
+export function keptAsYours(scene: Pick<SavedScene, 'keptTakeId' | 'keptBy'>): boolean {
+  return Boolean(scene.keptTakeId) && sceneKeptBy(scene) !== 'run';
+}
+
+/**
+ * Your kept take made before its shot changed (its still), or with a clip made before you changed
+ * the line: what is stale about it — else null. The user's rule, 2026-12-07: "a take I kept by
+ * hand stays kept even when it's stale. The run adds its new take beside it, says so in 'What it
+ * did', and doesn't animate over my choice." A run renders such a Scene again when its still is
+ * stale (sceneKeptForRun), but never keeps the new take over yours or animates for it; a stale
+ * clip on it is not made again (continuous-take.ts keptClipNeeded). A take a run kept goes as
+ * before (3a): the run's new take may replace it, and its clip is made again.
+ */
+export function keptStaleOfYours(
+  scene: StaleScene & Pick<SavedScene, 'takes' | 'keptTakeId' | 'keptBy'>
+): TakeStaleness | null {
+  if (!keptAsYours(scene)) return null;
+  const staleness = keptTakeStaleness(scene);
+  return staleness.still.length || staleness.clip ? staleness : null;
 }

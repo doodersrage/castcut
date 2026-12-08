@@ -1,7 +1,12 @@
 /**
  * A take's made-from record as stored (stale takes, take-made-from.ts): its type and normalisers,
- * with no imports, so the Day planner (a still's fields) and Scenes (a take's) can read it.
+ * and the hash of the words a clip says ({@link clipLineHash}) — importing nothing from the
+ * planner or Scenes, so the Day planner (a still's fields, a line the app clears) and Scenes (a
+ * take's) can read it.
  */
+import { normalizeSpokenLine, normalizeSpokenLineTone } from '../video/ltx25-renderer';
+import { normalizeDubLanguage } from './dub';
+import { shortHash, stableJson } from './shot-hash';
 
 /**
  * The groups of a shot a still is made from, in the order a mark names them. The line is not one:
@@ -51,7 +56,91 @@ export function normalizeTakeMadeFrom(raw: unknown): TakeMadeFrom | undefined {
   return Object.keys(out).length > 1 ? out : undefined;
 }
 
-/** A stored clip-line hash read back; undefined (unknown) when it isn't one. */
+/**
+ * The version a clip's line record carries since the app's own line clears were recorded
+ * ({@link DaySlotLineCleared}): `2:<hash>`. A bare `<hash>` is a clip recorded before (3a). Only
+ * an empty line reads differently by version: see take-made-from.ts clipLineStale.
+ */
+export const CLIP_LINE_VERSION = 2;
+
+const CLIP_LINE_RE = /^(?:2:)?[0-9a-z]{1,24}$/;
+
+/** A stored clip-line record read back (either version); undefined (unknown) when it isn't one. */
 export function normalizeClipLineHash(raw: unknown): string | undefined {
-  return typeof raw === 'string' && HASH_RE.test(raw) ? raw : undefined;
+  return typeof raw === 'string' && CLIP_LINE_RE.test(raw) ? raw : undefined;
+}
+
+/** A clip-line record's hash and version (1: recorded before the app's clears were). */
+export function readClipLine(raw: unknown): { hash: string; v: 1 | 2 } | undefined {
+  const record = normalizeClipLineHash(raw);
+  if (!record) return undefined;
+  return record.startsWith('2:') ? { hash: record.slice(2), v: 2 } : { hash: record, v: 1 };
+}
+
+function cleanValue(value: unknown): unknown {
+  if (typeof value === 'string') return value.trim() || undefined;
+  if (value === null || value === false) return undefined;
+  return value;
+}
+
+/** A record's short hash, its empty fields (blank, null, false, undefined) left out. */
+export function fieldsHash(value: Record<string, unknown>): string {
+  const cleaned: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    const next = cleanValue(entry);
+    if (next !== undefined) cleaned[key] = next;
+  }
+  return shortHash(stableJson(cleaned));
+}
+
+/** The fields of a shot the words of its clip are read from. */
+export type ClipLineFields = {
+  line?: string;
+  partnerLine?: string;
+  replyLine?: string;
+  lineTone?: unknown;
+  lineLanguage?: string;
+};
+
+/**
+ * The words a clip of this shot speaks, hashed (bare): what runDayAnimate says — her line, else
+ * the partner's (a two-shot where only he speaks), the reply, how it is said (natural = none) and
+ * the language it is dubbed in. The line as first written (before a dub) is not said, so not read.
+ */
+export function clipLineWordsHash(slot: ClipLineFields): string {
+  const line = normalizeSpokenLine(slot.line);
+  return fieldsHash({
+    line,
+    partner: line ? undefined : normalizeSpokenLine(slot.partnerLine),
+    reply: normalizeSpokenLine(slot.replyLine),
+    tone: normalizeSpokenLineTone(slot.lineTone),
+    language: normalizeDubLanguage(slot.lineLanguage),
+  });
+}
+
+/** A clip's line record as a new clip stores it: `2:<hash>` ({@link CLIP_LINE_VERSION}). */
+export function clipLineHash(slot: ClipLineFields): string {
+  return `${CLIP_LINE_VERSION}:${clipLineWordsHash(slot)}`;
+}
+
+/**
+ * Who cleared a shot's line (Loose Scenes, the user's rule 2026-12-07: "when the app clears the
+ * line itself, don't show 'made before the line changed' on older clips; mark only when I changed
+ * the line"): set by clearDaySlotLine (planner.ts) — a new take on a Scene not from a script
+ * clears the line, its tone and reply — as the bare hash of the words left
+ * ({@link clipLineWordsHash}). While the shot still says exactly that, its line is the app's
+ * clear, not yours. Any edit to the words since makes it differ: it no longer counts (and the
+ * planner's normaliser drops it).
+ */
+export type DaySlotLineCleared = string;
+
+const LINE_CLEARED_RE = /^[0-9a-z]{1,24}$/;
+
+/** A stored app-clear record read back, while it still matches the slot's words; else undefined. */
+export function normalizeLineClearedByApp(
+  raw: unknown,
+  slot: ClipLineFields
+): DaySlotLineCleared | undefined {
+  if (typeof raw !== 'string' || !LINE_CLEARED_RE.test(raw)) return undefined;
+  return raw === clipLineWordsHash(slot) ? raw : undefined;
 }

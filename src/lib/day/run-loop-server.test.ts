@@ -1511,7 +1511,7 @@ describe('animating kept takes on a server run (Short’s Animate the ticked mom
     }
   });
 
-  it('stale takes: a kept take made before the beat changed is rendered again and the new take kept; a clip made before the line changed is animated again', async () => {
+  it('stale takes: a run-kept take made before the beat changed is rendered again and the new take kept; a run-kept clip made before the line changed is animated again', async () => {
     const original = globalThis.fetch;
     const { clipLineHash, sceneShotGroups, staleGroups } = await import('./take-made-from');
     const { bundle, deps, queued } = await harness(tool => {
@@ -1521,6 +1521,83 @@ describe('animating kept takes on a server run (Short’s Animate the ticked mom
       Object.assign(kitchen!, {
         takes: [{ id: 'k-old', promptId: 'k-old', imageUrl: '/k-old.png', at: 1, madeFrom: sceneShotGroups(olderBeat) }],
         keptTakeId: 'k-old',
+        keptBy: { takeId: 'k-old', by: 'run' },
+      });
+      // The Window's kept take matches; its clip says the line it had before.
+      (window!.slot as { line?: string }).line = 'Rain again.';
+      Object.assign(window!, {
+        takes: [
+          {
+            id: 'w-1',
+            promptId: 'w-1',
+            imageUrl: '/w-1.png',
+            at: 1,
+            madeFrom: sceneShotGroups(window!),
+            clipUrl: '/w-old.mp4',
+            clipLine: clipLineHash({ line: 'Sun at last.' }),
+          },
+        ],
+        keptTakeId: 'w-1',
+        keptBy: { takeId: 'w-1', by: 'run' },
+      });
+      tool.run.skipKept = true;
+      tool.run.auto = { keep: true, redo: 0, animate: true };
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      const animated: string[] = [];
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+        jobStatus: async (promptId: string) => ({
+          promptId,
+          status: 'completed' as const,
+          comfyUrl: COMFY,
+          images: promptId.startsWith('clip-')
+            ? [{ filename: `${promptId}.mp4`, subfolder: '', type: 'output' }]
+            : [{ filename: `${promptId}.png`, subfolder: '', type: 'output' }],
+        }),
+        animate: async ({ sceneId }: { sceneId: string }) => {
+          animated.push(sceneId);
+          return { promptId: `clip-${sceneId}-${animated.length}`, endPoseNote: '', clipLine: 'abc123' };
+        },
+        hearClip: async () => ({ wrong: false }),
+        clipDrift: async () => ({ drifted: false, reasons: [] }),
+      } as never);
+      assert.equal(run?.state, 'done');
+      const stills = queued.filter(prompt => !/outfit try-on/i.test(prompt));
+      assert.equal(stills.length, 1, 'one new still: the Kitchen; the Window keeps its take');
+      const kitchen = state.sceneTool.scenes!.find(entry => entry.id === 's1')!;
+      const made = kitchen.takes.find(take => take.id !== 'k-old')!;
+      assert.equal(kitchen.keptTakeId, made.id, 'the new take, made from the shot as it is, kept');
+      assert.deepEqual(staleGroups(made, kitchen), [], 'recorded on the server as it was queued');
+      assert.deepEqual(staleGroups(kitchen.takes.find(take => take.id === 'k-old'), kitchen), ['beat']);
+      assert.equal(run?.flagged?.s1, undefined);
+      // The Window: its clip animated again, no new still, the new clip's words filed with it.
+      assert.ok(animated.includes('s2'));
+      const window = state.sceneTool.scenes!.find(entry => entry.id === 's2')!;
+      assert.equal(window.keptTakeId, 'w-1');
+      const clipped = window.takes.find(take => take.id === 'w-1')!;
+      assert.match(clipped.clipUrl ?? '', /clip-s2/);
+      assert.equal(clipped.clipLine, 'abc123');
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('stale takes kept by hand: the run renders a new take beside yours, keeps yours, animates neither, and says so', async () => {
+    const original = globalThis.fetch;
+    const { clipLineHash, sceneShotGroups, staleGroups } = await import('./take-made-from');
+    const { bundle, deps, queued } = await harness(tool => {
+      const [kitchen, window] = tool.scenes as unknown as Array<import('./scenes').SavedScene>;
+      // The Kitchen's kept take was made from an older beat.
+      const olderBeat = { ...kitchen!, slot: { ...kitchen!.slot, sceneHints: 'chopping onions' } };
+      Object.assign(kitchen!, {
+        takes: [{ id: 'k-old', promptId: 'k-old', imageUrl: '/k-old.png', at: 1, madeFrom: sceneShotGroups(olderBeat) }],
+        keptTakeId: 'k-old',
+        keptBy: { takeId: 'k-old', by: 'hand' },
       });
       // The Window's kept take matches; its clip says the line it had before.
       (window!.slot as { line?: string }).line = 'Rain again.';
@@ -1566,20 +1643,30 @@ describe('animating kept takes on a server run (Short’s Animate the ticked mom
       } as never);
       assert.equal(run?.state, 'done');
       const stills = queued.filter(prompt => !/outfit try-on/i.test(prompt));
-      assert.equal(stills.length, 1, 'one new still: the Kitchen; the Window keeps its take');
+      assert.equal(stills.length, 1, 'one new still: the Kitchen');
       const kitchen = state.sceneTool.scenes!.find(entry => entry.id === 's1')!;
       const made = kitchen.takes.find(take => take.id !== 'k-old')!;
-      assert.equal(kitchen.keptTakeId, made.id, 'the new take, made from the shot as it is, kept');
-      assert.deepEqual(staleGroups(made, kitchen), [], 'recorded on the server as it was queued');
-      assert.deepEqual(staleGroups(kitchen.takes.find(take => take.id === 'k-old'), kitchen), ['beat']);
-      assert.equal(run?.flagged?.s1, undefined);
-      // The Window: its clip animated again, no new still, the new clip's words filed with it.
-      assert.ok(animated.includes('s2'));
+      assert.ok(made, 'the new take is there, beside yours');
+      assert.equal(kitchen.keptTakeId, 'k-old', 'your kept take stays kept');
+      assert.deepEqual(kitchen.keptBy, { takeId: 'k-old', by: 'hand' });
+      assert.equal(made.note, undefined, 'no "Kept by the run" note on the new take');
+      assert.deepEqual(staleGroups(made, kitchen), []);
+      // Neither the new take nor yours animated; the Window (kept before the keeper was recorded:
+      // read as yours) keeps its old clip.
+      assert.deepEqual(animated, []);
       const window = state.sceneTool.scenes!.find(entry => entry.id === 's2')!;
       assert.equal(window.keptTakeId, 'w-1');
-      const clipped = window.takes.find(take => take.id === 'w-1')!;
-      assert.match(clipped.clipUrl ?? '', /clip-s2/);
-      assert.equal(clipped.clipLine, 'abc123');
+      assert.equal(window.takes.find(take => take.id === 'w-1')!.clipUrl, '/w-old.mp4');
+      // What it did.
+      const { runStaleKeptEntries } = await import('./scene-run');
+      const lines = runStaleKeptEntries(run, state.sceneTool.scenes!).map(entry => entry.line);
+      const at = kitchen.takes.findIndex(take => take.id === made.id) + 1;
+      assert.deepEqual(lines, [
+        `${kitchen.name}: your kept take was made before the beat changed; take ${at} is new`,
+        `${window.name}: your kept take’s clip was made before the line changed; not animated over your choice`,
+      ]);
+      assert.equal(run?.outcomes?.s1, 'landed');
+      assert.equal(run?.outcomes?.s2, 'skipped');
     } finally {
       globalThis.fetch = original;
     }

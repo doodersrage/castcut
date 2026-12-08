@@ -87,6 +87,36 @@ it again. You can still keep such a take by hand; the mark stays on it.
 Takes made before this was recorded (every take before this release) are unknown and never
 marked; nothing about them changes.
 
+### A line the app cleared
+
+On a shot that isn't from a script, a new take clears the line, how it is said and the reply
+(they were written for the old picture). That clear is the app's, not yours: clips made before it
+are **not** marked _made before the line changed_. The shot records the clear, and the record
+lasts while the line stays as the app left it. Once you type a line (or type one and clear it
+again), the line is yours, and clips made before it are marked.
+
+Clips made before this was recorded, on a shot whose line is now empty with no record of who
+cleared it, are unknown and never marked. A line you typed is still compared with them.
+
+### A take you kept by hand
+
+Each kept take now records who kept it: you (Keep on Shot or the phone, a Short card's pick, a
+take put back from the trash) or a run (its keep-best, or a shot cut from the master). A take
+kept before this was recorded reads as yours, so a run never overrides a choice it can't tell was
+its own.
+
+Your kept take stays kept even when it was made before the shot changed:
+
+- When its still is stale, a run still renders the shot, but it adds the new take beside yours.
+  It doesn't keep the new take or animate it. **What it did** says _Cafe: your kept take was
+  made before the beat changed; take 6 is new_.
+- When only its clip was made before you changed the line, a run that animates doesn't make the
+  clip again. **What it did** says _Cafe: your kept take's clip was made before the line changed;
+  not animated over your choice_.
+
+The line stays while that take is the kept one. A take a run kept goes as described above: the
+run's new take can replace it, and its clip is made again.
+
 ## Later, if choices still come up: merge field by field
 
 This is not built. Today the base keeps only a fingerprint of the shot, so a write-back can tell

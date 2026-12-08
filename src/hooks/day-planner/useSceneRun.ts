@@ -23,7 +23,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { pushSystemTrayMessage } from '@/lib/app/system-tray-messages';
 import { chainStartFor } from '@/lib/day/continuous-take-client';
 import { keptClipNeeded } from '@/lib/day/continuous-take';
-import { clipLineStale } from '@/lib/day/take-made-from';
+import { clipLineStale, keptStaleOfYours } from '@/lib/day/take-made-from';
 import { announceRunEnd } from '@/lib/day/run-notice-client';
 import type { useDayPlannerToolOrchestration } from '@/hooks/useDayPlannerToolOrchestration';
 import type { useScenePage } from '@/hooks/day-planner/useScenePage';
@@ -47,6 +47,7 @@ import {
   withRunLog,
   pausedNotQueued,
   withRunOutcome,
+  withRunStaleKept,
   pausedAfterError,
   withRunRedo,
   type SceneRun,
@@ -468,7 +469,30 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
         save(withRunOutcome(run, sceneId, 'failed', `${name}: no take to keep`));
         return true;
       }
-      pageRef.current.keepTake(pick.take.id);
+      // Your kept take, stale (the user's rule 2026-12-07): it stays kept — the run's best take
+      // is beside it, not kept, not animated; What it did says so.
+      if (active && keptStaleOfYours(active)) {
+        const said = withRunStaleKept(
+          { ...run, attempts: { ...(run.attempts ?? {}), [sceneId]: tries } },
+          active,
+          pick.take.id
+        );
+        save(
+          withRunOutcome(
+            withRunLog(said, {
+              at: Date.now(),
+              sceneId,
+              event: 'kept',
+              detail: `${name}: your kept take stays kept`,
+            }),
+            sceneId,
+            'landed',
+            `${name}: done`
+          )
+        );
+        return true;
+      }
+      pageRef.current.keepTake(pick.take.id, 'run');
       await until(() => pageRef.current.active?.keptTakeId === pick.take.id, OPEN_TIMEOUT_MS);
       run = { ...(runRef.current ?? run), attempts: { ...(run.attempts ?? {}), [sceneId]: tries } };
       // No check recorded on the kept take: said, not counted as passed. A 2026-11-11 run kept
@@ -657,6 +681,19 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
           continue;
         }
 
+        // Your kept take, its clip made before you changed the line: left as you chose it.
+        if (step.kind === 'kept-stale') {
+          save(
+            withRunOutcome(
+              withRunStaleKept(runRef.current ?? run, scene),
+              sceneId,
+              'skipped',
+              `${scene.name}: your kept take’s clip was made before the line changed — not animated over your choice`
+            )
+          );
+          continue;
+        }
+
         // Kept already, no clip yet (a Final rendered on the server): animated, no new take.
         if (step.kind === 'animate') {
           const kept = scene.takes.find(take => take.id === scene.keptTakeId);
@@ -785,7 +822,10 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
           // An episode run: keep the best take, or try again; animate it; then the next Scene.
           if (!(await afterEpisodeTake(sceneId, scene.name, promptId))) return;
         } else if (entry?.status === 'completed') {
-          save(withRunOutcome(latest, sceneId, 'landed', `${scene.name}: a take landed`));
+          // Your kept take, stale: it stays kept; the new take is beside it (What it did).
+          const landedOn = pageRef.current.castScenes.find(other => other.id === sceneId);
+          const said = landedOn ? withRunStaleKept(latest, landedOn, promptId) : latest;
+          save(withRunOutcome(said, sceneId, 'landed', `${scene.name}: a take landed`));
         } else {
           const why = entry?.statusMessage?.trim() || (entry ? entry.status : 'it timed out');
           save({

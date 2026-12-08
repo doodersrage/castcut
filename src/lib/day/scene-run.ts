@@ -6,7 +6,13 @@
  * take: choosing stays the player's. Pure.
  */
 import { keptClipNeeded } from './continuous-take';
-import { keptStillStale } from './take-made-from';
+import {
+  TAKE_GROUPS,
+  keptStaleOfYours,
+  keptStillStale,
+  madeBeforeText,
+  type TakeGroup,
+} from './take-made-from';
 import { parseScript } from '../script/parse';
 import { normalizeFallbackTally, type LlmFallbackTally } from '../llm/fallback-tally';
 import { episodeAnimates, normalizeEpisodeRunAuto, type EpisodeRunAuto } from './episode-run';
@@ -187,6 +193,13 @@ export type SceneRun = {
    * isn't the kept one. Absent before 2026-12-07 and when none.
    */
   keptByHand?: Record<string, string>;
+  /**
+   * Shots whose kept take is yours and stale (take-made-from.ts keptStaleOfYours, the user's rule
+   * 2026-12-07): the run rendered a new take beside it, or left its clip, and kept yours — said in
+   * What it did ({@link runStaleKeptEntries}) while that take is still the kept one. Scene id →
+   * the entry. Written by the run (server or page). Absent before 2026-12-07 and when none.
+   */
+  staleKept?: Record<string, RunStaleKept>;
   log: SceneRunLogEntry[];
   createdAt: number;
   updatedAt: number;
@@ -215,6 +228,97 @@ export function withRunKeptByHand(
   if (same) return run;
   const { keptByHand: _old, ...rest } = run;
   return Object.keys(map).length ? { ...rest, keptByHand: map } : rest;
+}
+
+/**
+ * A shot whose kept take is yours and stale, as the run found it ({@link SceneRun.staleKept}): the
+ * kept take, what changed since its still was made (`still`), whether its clip was made before
+ * you changed the line (`clip`), and the take the run rendered beside it (`newTakeId`, none when
+ * it only left the clip).
+ */
+export type RunStaleKept = {
+  takeId: string;
+  still?: TakeGroup[];
+  clip?: true;
+  newTakeId?: string;
+};
+
+function normalizeRunStaleKept(raw: unknown): RunStaleKept | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const entry = raw as Partial<RunStaleKept>;
+  const id = (value: unknown) =>
+    typeof value === 'string' && value.trim() ? value.trim().slice(0, 160) : '';
+  const takeId = id(entry.takeId);
+  if (!takeId) return null;
+  const still = Array.isArray(entry.still)
+    ? [...new Set(entry.still.filter((group): group is TakeGroup => TAKE_GROUPS.includes(group)))]
+    : [];
+  const clip = entry.clip === true;
+  if (!still.length && !clip) return null;
+  const newTakeId = id(entry.newTakeId);
+  return {
+    takeId,
+    ...(still.length ? { still } : {}),
+    ...(clip ? { clip: true as const } : {}),
+    ...(newTakeId ? { newTakeId } : {}),
+  };
+}
+
+/**
+ * The run with this Scene's entry in {@link SceneRun.staleKept} when its kept take is yours and
+ * stale ({@link keptStaleOfYours}), `newTakeId` the take the run rendered beside it (if any — and
+ * not the kept one). The same run when it isn't. Pure.
+ */
+export function withRunStaleKept(run: SceneRun, scene: SavedScene, newTakeId?: string): SceneRun {
+  const stale = keptStaleOfYours(scene);
+  if (!stale || !scene.keptTakeId) return run;
+  const fresh = newTakeId && newTakeId !== scene.keptTakeId ? newTakeId : undefined;
+  const entry = normalizeRunStaleKept({
+    takeId: scene.keptTakeId,
+    still: stale.still,
+    clip: stale.clip || undefined,
+    newTakeId: fresh,
+  });
+  if (!entry) return run;
+  return { ...run, staleKept: { ...(run.staleKept ?? {}), [scene.id]: entry } };
+}
+
+/** One line of What it did for a shot whose kept take is yours and stale. */
+export type RunStaleKeptEntry = { sceneId: string; sceneName: string; line: string };
+
+/**
+ * What it did, of the shots whose kept take is yours and stale (the user's wording, 2026-12-07):
+ * "Cafe: your kept take was made before the beat changed; take 6 is new" — or, its clip only,
+ * "Cafe: your kept take's clip was made before the line changed; not animated over your choice".
+ * Take numbers are positions in the shot's takes, as the kept-by-hand lines count them. Shown
+ * while the take is still the kept one (keep another and the line goes).
+ */
+export function runStaleKeptEntries(
+  run: Pick<SceneRun, 'staleKept'> | null | undefined,
+  scenes: readonly Pick<SavedScene, 'id' | 'name' | 'takes' | 'keptTakeId'>[]
+): RunStaleKeptEntry[] {
+  const entries: RunStaleKeptEntry[] = [];
+  for (const [sceneId, raw] of Object.entries(run?.staleKept ?? {})) {
+    const entry = normalizeRunStaleKept(raw);
+    const scene = scenes.find(other => other.id === sceneId);
+    if (!entry || !scene || scene.keptTakeId !== entry.takeId) continue;
+    const at = entry.newTakeId
+      ? scene.takes.findIndex(
+          take => take.id === entry.newTakeId || take.promptId === entry.newTakeId
+        )
+      : -1;
+    const what = entry.still?.length
+      ? `your kept take was ${madeBeforeText(entry.still)}`
+      : 'your kept take’s clip was made before the line changed';
+    const then =
+      at >= 0
+        ? `take ${at + 1} is new`
+        : entry.still?.length
+          ? 'it stays kept'
+          : 'not animated over your choice';
+    entries.push({ sceneId, sceneName: scene.name, line: `${scene.name}: ${what}; ${then}` });
+  }
+  return entries;
 }
 
 /**
@@ -710,6 +814,7 @@ export function normalizeSceneRun(raw: unknown): SceneRun | undefined {
     ...countsField('keptByHand', run.keptByHand, value =>
       typeof value === 'string' && value.trim() ? value.trim().slice(0, 160) : null
     ),
+    ...countsField('staleKept', run.staleKept, normalizeRunStaleKept),
     log: (Array.isArray(run.log) ? run.log : []).slice(-RUN_LOG_MAX) as SceneRunLogEntry[],
     createdAt: whole(run.createdAt, 0, Number.MAX_SAFE_INTEGER, 0),
     updatedAt: whole(run.updatedAt, 0, Number.MAX_SAFE_INTEGER, 0),
@@ -737,7 +842,7 @@ function masterCutsField(value: unknown): { masterCuts?: Record<string, MasterCu
   return Object.keys(out).length ? { masterCuts: out } : {};
 }
 
-function countsField<K extends 'attempts' | 'flagged' | 'keptByHand'>(
+function countsField<K extends 'attempts' | 'flagged' | 'keptByHand' | 'staleKept'>(
   key: K,
   raw: unknown,
   clean: (value: unknown) => NonNullable<SceneRun[K]>[string] | null
@@ -844,10 +949,27 @@ export function keptTakeNeedsClip(
   return keptClipNeeded(scene, scenes) && episodeAnimates(run.auto, scene.slot);
 }
 
+/**
+ * A kept Scene a run that animates its kept takes would have made a clip for, but leaves: the
+ * kept take is yours and its clip was made before you changed the line (keptStaleOfYours) — the
+ * user's rule 2026-12-07, "doesn't animate over my choice". Its step only says so in What it did.
+ */
+export function keptClipLeftAsYours(run: SceneRun, scene: SavedScene): boolean {
+  if (!run.auto?.keep || !run.auto.animate || scene.slot.placeOnly) return false;
+  if (!episodeAnimates(run.auto, scene.slot)) return false;
+  return keptStaleOfYours(scene)?.clip === true;
+}
+
 export type RunStep =
   | { kind: 'scene'; sceneId: string }
   /** A kept take with no clip yet, on a run that animates them: animated, no new take. */
   | { kind: 'animate'; sceneId: string }
+  /**
+   * Your kept take whose clip was made before you changed the line, on a run that animates its
+   * kept takes: left as it is (not animated over your choice), said in What it did
+   * ({@link withRunStaleKept}). No new take, no clip.
+   */
+  | { kind: 'kept-stale'; sceneId: string }
   /** Animate the previews: this Scene's newest preview, animated at the Draft size. */
   | { kind: 'animate-preview'; sceneId: string; takeId: string }
   | { kind: 'done'; reason: 'finished' | 'take-limit' | 'time-limit' };
@@ -905,6 +1027,7 @@ export function nextRunStep(
     if (run.skipKept && sceneKeptForRun(scene)) {
       const animates = animatesKept ? animatesKept(scene) : keptTakeNeedsClip(run, scene, scenes);
       if (keptClipNeeded(scene, scenes) && animates) return { kind: 'animate', sceneId: scene.id };
+      if (keptClipLeftAsYours(run, scene)) return { kind: 'kept-stale', sceneId: scene.id };
       continue;
     }
     return { kind: 'scene', sceneId: scene.id };
@@ -995,7 +1118,9 @@ export function runProgress(
     const scene = byId.get(item.sceneId);
     if (!scene) return false;
     return (
-      !(run.skipKept && sceneKeptForRun(scene)) || keptTakeNeedsClip(run, scene, [...byId.values()])
+      !(run.skipKept && sceneKeptForRun(scene)) ||
+      keptTakeNeedsClip(run, scene, [...byId.values()]) ||
+      keptClipLeftAsYours(run, scene)
     );
   }).length;
   return { done, total: done + Math.min(open, Math.max(0, run.maxTakes - runTakesTaken(run))) };

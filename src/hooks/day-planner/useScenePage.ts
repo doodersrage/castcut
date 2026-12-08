@@ -16,6 +16,7 @@ import {
   createScene,
   deleteScenePatch,
   keepSceneTake,
+  type SceneKeeper,
   withKeptNewTake,
   keptTakeOf,
   nextSceneName,
@@ -575,10 +576,11 @@ export function useScenePage(
     [inFlight, rendering, slot.id, stillPromptId, write]
   );
 
+  /** Keep a take: by your hand unless a run on the page keeps it (`run`, useSceneRun). */
   const keepTake = useCallback(
-    (takeId: string) => {
+    (takeId: string, by: SceneKeeper = 'hand') => {
       if (!active) return;
-      const next = keepSceneTake(active, takeId);
+      const next = keepSceneTake(active, takeId, Date.now(), by);
       const kept = keptTakeOf(next);
       // The kept take goes on the card (unless one is rendering: then it waits).
       const onCard = kept && !inFlight && stillPromptId !== kept.promptId;

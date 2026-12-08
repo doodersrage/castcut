@@ -436,10 +436,13 @@ describe('a run skips a kept Scene only when its kept take matches (skipKept)', 
     }
   });
 
-  it('a stale clip alone keeps the take kept: it needs a new clip, not a new take', () => {
+  it('a stale clip alone keeps the take kept: it needs a new clip, not a new take (a run kept it)', () => {
     const made = shot();
     const lineNow = { ...shot({ line: 'Tea, then.' }), id: 'a' };
-    const kept = withTakes(lineNow, [takeOf('t1', made, { clipUrl: '/c.mp4', clipLine: clipLineHash(made.slot) })], 't1');
+    const kept: SavedScene = {
+      ...withTakes(lineNow, [takeOf('t1', made, { clipUrl: '/c.mp4', clipLine: clipLineHash(made.slot) })], 't1'),
+      keptBy: { takeId: 't1', by: 'run' },
+    };
     assert.equal(sceneKeptForRun(kept), true);
     assert.equal(keptClipNeeded(kept, [kept]), true);
     const run = {
