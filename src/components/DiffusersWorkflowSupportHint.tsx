@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { classifyDiffusersWorkflow } from '@/lib/engine/diffusers-client';
+import { classifyDiffusersWorkflow } from '@/lib/engine/diffusers-classify';
 import { formatDiffusersClassifyHint } from '@/lib/engine/diffusers-workflow-support';
 
 type DiffusersWorkflowSupportHintProps = {

@@ -5,6 +5,7 @@ import { openDaySlotSheet } from './helpers/day';
 import { gotoStable } from './helpers/navigation';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
+import { FAKE_COMFY_URL } from './helpers/fake-comfyui';
 
 /**
  * The camera a player picks — in the 3D pose editor's Camera panel or a slot's Camera row —
@@ -41,7 +42,7 @@ async function stubComfyQueue(page: Page) {
       if (String((JSON.parse(queued.at(-1) || '{}') as { prompt?: string }).prompt ?? '').includes('outfit try-on'))
         dressPlates.add(promptId);
       await route.fulfill({
-        json: { ok: true, promptId, comfyUrl: 'http://127.0.0.1:8188' },
+        json: { ok: true, promptId, comfyUrl: FAKE_COMFY_URL },
       });
       return;
     }

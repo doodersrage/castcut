@@ -4,6 +4,7 @@ import {
   friendlyErrorText,
   type FriendlyErrorOptions,
 } from '../server/friendly-error';
+import { ADDRESS_NOT_CONFIGURED_TEXT } from '../server/url-safety';
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -34,6 +35,12 @@ export function apiError(
   headers?: HeadersInit
 ) {
   const raw = typeof message === 'string' ? message : String(message ?? '');
+  // An engine address the server is not configured with (AddressNotConfiguredError) is the
+  // request's fault, whatever status the route's catch-all uses: 400, with its code.
+  if (raw.includes(ADDRESS_NOT_CONFIGURED_TEXT)) {
+    status = 400;
+    extra = { code: 'address_not_configured', ...extra };
+  }
   const friendly = friendlyErrorText(raw, { maxLength: status >= 500 ? 300 : 600 });
   if (status >= 500 || friendly !== raw.trim()) {
     console.error(`[api] ${status} ${raw}`);
