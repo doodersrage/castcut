@@ -12,6 +12,7 @@
 import { apiError, apiJson } from '@/lib/api/response';
 import { isAuthEnabled } from '@/lib/auth/store';
 import {
+  linkBackfillClipsToStills,
   listServerClipCandidates,
   queueBackfillRechecks,
   readClipBackfillRecord,
@@ -92,7 +93,16 @@ export async function POST(request: Request) {
   if (body.action === 'record') {
     const patch = readPatch(body.patch);
     if (!patch) return apiError('patch is required.', 400);
-    return apiJson({ record: writeClipBackfillPatch(who.scope, patch) });
+    const record = writeClipBackfillPatch(who.scope, patch);
+    // Each clip filed now follows its still on the server's adult register (held while it is).
+    if (patch.filed?.length) {
+      linkBackfillClipsToStills(
+        who.scope,
+        who.owner,
+        patch.filed.map(item => item.jobId)
+      );
+    }
+    return apiJson({ record });
   }
   if (body.action === 'recheck') {
     if (!Array.isArray(body.jobIds) || body.jobIds.length > MAX_IDS) {

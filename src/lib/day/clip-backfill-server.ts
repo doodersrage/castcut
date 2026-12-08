@@ -7,6 +7,7 @@
  */
 import 'server-only';
 
+import { recordAdultHeldDerived } from '@/lib/sqlite/adult-held';
 import { readKv, writeKv } from '@/lib/sqlite/kv';
 import { readGalleryJobIds } from '@/lib/sqlite/gallery';
 import { readRunBundle } from '@/lib/sqlite/scene-run-bundles';
@@ -169,4 +170,35 @@ export function queueBackfillRechecks(input: {
     ? writeClipBackfillPatch(input.scope, { rechecked: queued, watch }, now)
     : (record ?? normalizeClipBackfillRecord(null, now));
   return { record: next, queued };
+}
+
+/**
+ * Filed clips (job ids in the owner's record) linked to their stills on the server's adult
+ * register (sqlite/adult-held.ts recordAdultHeldDerived), as a server run links a clip it makes
+ * now: each is held exactly while its still is — now, and whenever the still is held, passed or
+ * withheld later — on every route that asks the register, whether or not a page that holds the
+ * still is open. When the page pushes the clip's entry, the link takes its entry id too
+ * (adult-check.ts withAdultDerivedEntryKeys). Returns how many were linked. `owner`: the Gallery's
+ * owner ('' with sign-in off).
+ */
+export function linkBackfillClipsToStills(
+  scope: string,
+  owner: string,
+  jobIds: readonly string[]
+): number {
+  const record = readClipBackfillRecord(scope);
+  const filed = new Set(record?.ids ?? []);
+  const asked = new Set(jobIds.filter(id => filed.has(id)));
+  if (!asked.size) return 0;
+  let linked = 0;
+  for (const candidate of allRunClips(scope)) {
+    if (!asked.has(candidate.jobId)) continue;
+    const still = {
+      promptId: candidate.stillPromptId,
+      ...(candidate.stillImageUrl ? { url: candidate.stillImageUrl } : {}),
+    };
+    recordAdultHeldDerived(owner || null, still, candidate.images);
+    linked += 1;
+  }
+  return linked;
 }

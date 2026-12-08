@@ -19,6 +19,10 @@ Each clip is filed in the Gallery:
 - **As a clip of its still.** The still's entry is the clip's parent, so the clip takes the
   still's adult mark and follows it. If the still is held or withheld later, the clip is too. If
   the still has no Gallery entry, the clip is held until its picture check reads it.
+- **Linked to its still on the server.** The server's adult list links each filed clip to its
+  still, as it does for clips server runs make now. The clip is held on every route out of the
+  app (its file, its job id and its Gallery entry) exactly while its still is held, even when no
+  page that has the still is open. When the still passes, the clip is released.
 - **When it was made**, not when it was filed. There are no words (they were not kept) and no
   workflow.
 - **With the checks the run kept on it**, if any. For example, a clip heard talking keeps
@@ -79,6 +83,13 @@ or the filed-later mark). It deletes them the way a Gallery delete does, so a br
 copy at its next sync. It does not touch ComfyUI's files, your Scenes, the runs, or any other
 Gallery entry. The record stays, marked undone, so the clips are not filed again. Kept copies of
 the removed entries stay on disk until **Settings → Data → Find old copies** removes them.
+
+What the script leaves as it is:
+
+- **The links to the stills** (kv `adult-derived-links`). The clips' files stay in ComfyUI's
+  output folder, so they stay held while their stills are held.
+- **The checks already queued** on the runs that made the clips. They still run and are kept on
+  the runs, but no Gallery entry receives them, and nothing is filed again.
 
 ## Older versions
 

@@ -1,0 +1,299 @@
+/**
+ * The owner's test before the back-fill ships (2026-12-08): "test that a clip held only via its
+ * still (pending/unchecked) is auto-released when the still passes and auto-held when it is later
+ * withheld, with nothing stuck."
+ *
+ * The whole path, on a real store in a temp folder: a server run's clips as stored (one on its
+ * take, one replaced by a newer clip), listed and recorded through /api/scene-runs/clip-backfill,
+ * filed by the page's pass (runClipBackfill → applyServerClipTake, the Gallery's own pure steps
+ * standing in for its storage), and the page's pushes writing the server's adult register. The
+ * clip's own picture is never read here, so its only reason to be held is its still.
+ *
+ * Both places are checked each time: the page (the clip's entry hidden or not, and nothing left
+ * waiting for a check that would never come) and the server (the register by the clip's entry id,
+ * its job id and its file — every key a route asks by). The still's later marks come two ways: the
+ * page that holds it (its mark set, the clips following it, pushed), and another page's push only
+ * (this page's copy unchanged: only the server's link to the still can move the clip).
+ */
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, describe, it, mock } from 'node:test';
+
+mock.module('server-only', { defaultExport: {}, namedExports: {} });
+const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'castcut-clip-backfill-adult-'));
+process.env.PROMPT_DATA_DIR = scratch;
+process.env.CASTCUT_INPUT_STORE_DIR = path.join(scratch, 'comfy-inputs');
+process.env.LLM_API_BASE_URL = 'http://127.0.0.1:1/v1';
+
+import type { ComfyGalleryEntry } from '../gallery/comfyui-gallery-entry';
+import {
+  adultParentLookup,
+  galleryEntriesForSync,
+  isGalleryEntryAwaitingPictureCheck,
+  isGalleryEntryHiddenIn,
+  propagateAdultCheck,
+  type GalleryAdultCheck,
+  type GalleryAdultCheckState,
+} from '../gallery/adult-check';
+import { addedEntryAdultMark } from '../gallery/picture-check';
+import { mergeGalleryPlayChecks } from '../gallery/play-checks';
+import { runClipBackfill } from './clip-backfill-client';
+
+const view = (name: string) => `/api/comfyui/view?filename=${name}&subfolder=&type=output`;
+
+/** Each test its own data folder (sign-in off: the owner is the shared one, ''). */
+async function setUp() {
+  const { closeStudioDb } = await import('../sqlite/studio-db');
+  const { resetAdultHeldRegisterCache } = await import('../sqlite/adult-held');
+  closeStudioDb();
+  resetAdultHeldRegisterCache();
+  process.env.PROMPT_DATA_DIR = fs.mkdtempSync(path.join(scratch, 'data-'));
+  const user = '';
+  const { kvScopeForUser, writeKv } = await import('../sqlite/kv');
+  const scope = kvScopeForUser(null);
+  const { writeRunState, appendRunPatch } = await import('../sqlite/scene-run-patches');
+  const { writeRunBundle } = await import('../sqlite/scene-run-bundles');
+  const runRecord = {
+    id: 'run-1',
+    castId: 'cast-1',
+    label: 'Run',
+    items: [],
+    maxTakes: 4,
+    maxMinutes: 30,
+    skipKept: true,
+    onServer: true,
+    state: 'done',
+    position: 0,
+    log: [],
+    createdAt: 1,
+    updatedAt: 1,
+  };
+  const take = (clip: string) => ({
+    id: 'take-a',
+    promptId: 'still-a',
+    imageUrl: view('still-a.png'),
+    clipPromptId: clip,
+    clipUrl: view(`${clip}.mp4`),
+    at: 1,
+  });
+  const scene = (clip: string) => ({
+    id: 'a',
+    name: 'Shot a',
+    slot: { id: 'slot-a', label: 'a' },
+    takes: [take(clip)],
+    createdAt: 1,
+    updatedAt: 1,
+  });
+  writeRunBundle(scope, 'run-1', { page: { sceneTool: { scenes: [] } } });
+  // The run made clip-old first (its patch), then made the shot again: clip-new on the take.
+  appendRunPatch(scope, 'run-1', { run: runRecord, scene: scene('clip-old') } as never, 100);
+  writeRunState(scope, 'run-1', { sceneTool: { run: runRecord, scenes: [scene('clip-new')] }, checks: {} });
+  // The owner's saved Scenes: clip-new is the take's clip, so clip-old is the replaced one.
+  writeKv(scope, 'settings-cache', { tools: { scene: { scenes: [scene('clip-new')] } } });
+  return { user, scope };
+}
+
+/** The page: its Gallery, filing, marks and pushes, as the Gallery's own pure steps do them. */
+class Page {
+  entries: ComfyGalleryEntry[];
+  constructor(
+    private user: string,
+    stillMark: GalleryAdultCheckState
+  ) {
+    this.entries = [
+      {
+        id: 'entry-still-a',
+        promptId: 'still-a',
+        prompt: 'a still',
+        tool: 'day',
+        comfyUrl: 'http://comfy.test',
+        status: 'completed',
+        images: [{ filename: 'still-a.png', subfolder: '', type: 'output' }],
+        queuedAt: 1,
+        adultCheck: { state: stillMark, at: 1 },
+      } as ComfyGalleryEntry,
+    ];
+  }
+  async push() {
+    const { upsertGalleryEntries } = await import('../sqlite/gallery');
+    upsertGalleryEntries(this.user, galleryEntriesForSync(this.entries));
+  }
+  byJob(promptId: string) {
+    return this.entries.find(entry => entry.promptId === promptId);
+  }
+  /** The still's mark set here (setGalleryAdultCheck): what was made from it follows. */
+  markStill(state: GalleryAdultCheckState) {
+    this.entries = propagateAdultCheck(
+      this.entries.map(entry =>
+        entry.id === 'entry-still-a' ? { ...entry, adultCheck: { state, at: 50 } } : entry
+      ),
+      ['entry-still-a'],
+      51
+    );
+  }
+  hidden(promptId: string) {
+    return isGalleryEntryHiddenIn(this.byJob(promptId), adultParentLookup(this.entries));
+  }
+  /** The back-fill pass, against the real route. */
+  async backfill() {
+    const route = await import('../../app/api/scene-runs/clip-backfill/route');
+    const headers = { 'Content-Type': 'application/json' };
+    const request = (init?: RequestInit) =>
+      new Request('http://castcut.test/api/scene-runs/clip-backfill', { headers, ...init });
+    const notices: string[] = [];
+    const outcome = await runClipBackfill({
+      fetchCandidates: async () => (await route.GET(request())).json(),
+      saveRecord: async patch =>
+        (
+          (await (
+            await route.POST(request({ method: 'POST', body: JSON.stringify({ action: 'record', patch }) }))
+          ).json()) as { record: never }
+        ).record,
+      queueRechecks: async () => null,
+      gallery: () => this.entries,
+      io: {
+        find: promptId => this.byJob(promptId),
+        register: job => {
+          const adultCheck = addedEntryAdultMark(job as never, this.entries, {}, 5);
+          this.entries.push({
+            ...(job as unknown as ComfyGalleryEntry),
+            id: `entry-${job.promptId}`,
+            status: 'pending',
+            images: [],
+            queuedAt: 5,
+            ...(adultCheck ? { adultCheck } : {}),
+          });
+        },
+        update: (promptId, patch) => {
+          const entry = this.byJob(promptId);
+          if (entry) Object.assign(entry, patch);
+        },
+        record: (promptId, checks) => {
+          const entry = this.byJob(promptId);
+          if (entry) entry.playChecks = mergeGalleryPlayChecks(entry.playChecks, checks, 6);
+        },
+        poll: () => undefined,
+        adult: (promptId, check: Omit<GalleryAdultCheck, 'at'>) => {
+          const entry = this.byJob(promptId);
+          if (entry) entry.adultCheck = { ...check, at: 6 };
+        },
+      },
+      savedScenes: () => null,
+      notify: text => void notices.push(text),
+      now: () => 9,
+    });
+    return { outcome, notices };
+  }
+}
+
+/** The register's mark on a clip by each key a route asks by: its entry, its job, its file. */
+async function serverMarks(user: string, job: string) {
+  const { adultHeldIndexForUser } = await import('../sqlite/adult-held');
+  const index = adultHeldIndexForUser(user || null);
+  return [
+    index.state({ entryId: `entry-${job}` }),
+    index.state({ promptId: job }),
+    index.state({ url: view(`${job}.mp4`) }),
+  ];
+}
+
+/** A still's mark pushed by another page only (this page's copy is not changed). */
+async function otherPagePushesStill(user: string, state: GalleryAdultCheckState) {
+  const { upsertGalleryEntries } = await import('../sqlite/gallery');
+  const still = {
+    id: 'entry-still-a',
+    promptId: 'still-a',
+    prompt: 'a still',
+    comfyUrl: 'http://comfy.test',
+    status: 'completed',
+    images: [{ filename: 'still-a.png', subfolder: '', type: 'output' }],
+    queuedAt: 1,
+    adultCheck: { state, at: 70 },
+  } as ComfyGalleryEntry;
+  upsertGalleryEntries(user, galleryEntriesForSync([still]));
+}
+
+const CLIPS = ['clip-new', 'clip-old'];
+const none = [null, null, null];
+
+describe('a back-filled clip held only via its still (the owner’s test)', () => {
+  after(async () => {
+    const { closeStudioDb } = await import('../sqlite/studio-db');
+    closeStudioDb();
+    fs.rmSync(scratch, { recursive: true, force: true });
+  });
+
+  for (const stillMark of ['pending', 'unchecked'] as const) {
+    it(`its still ${stillMark}: held; the still passes → released; withheld later → held; passes again → released; nothing stuck`, async () => {
+      const { user } = await setUp();
+      const page = new Page(user, stillMark);
+      await page.push();
+
+      // Filed: both clips, the replaced one too, each held as its still is.
+      const { outcome, notices } = await page.backfill();
+      assert.equal(outcome.filed, 2);
+      assert.equal(outcome.waiting, 0);
+      assert.deepEqual(outcome.record?.replaced, ['clip-old']);
+      assert.equal(notices.length, 1);
+      await page.push();
+      for (const job of CLIPS) {
+        const entry = page.byJob(job)!;
+        assert.equal(entry.parentGalleryEntryId, 'entry-still-a');
+        assert.equal(entry.adultCheck?.inherited, true, `${job}: its mark is its still's`);
+        assert.ok(page.hidden(job), `${job}: hidden on the page`);
+        const marks = await serverMarks(user, job);
+        assert.ok(marks.every(Boolean), `${job}: held on the server by every key (${marks})`);
+      }
+
+      // The still passes (its page's check): released on the page and the server.
+      page.markStill('passed');
+      await page.push();
+      for (const job of CLIPS) {
+        assert.equal(page.hidden(job), false, `${job}: shown`);
+        assert.equal(page.byJob(job)!.adultCheck?.state, 'passed');
+        assert.equal(isGalleryEntryAwaitingPictureCheck(page.byJob(job)), false);
+        assert.deepEqual(await serverMarks(user, job), none, `${job}: nothing holds it`);
+      }
+
+      // Withheld later: held again, withheld, everywhere.
+      page.markStill('withheld');
+      await page.push();
+      for (const job of CLIPS) {
+        assert.ok(page.hidden(job));
+        assert.equal(page.byJob(job)!.adultCheck?.state, 'withheld');
+        assert.deepEqual(await serverMarks(user, job), ['withheld', 'withheld', 'withheld']);
+      }
+
+      // Passed again (a withheld still re-checked and passed): released, nothing stuck.
+      page.markStill('passed');
+      await page.push();
+      for (const job of CLIPS) {
+        assert.equal(page.hidden(job), false);
+        assert.deepEqual(await serverMarks(user, job), none);
+      }
+    });
+
+    it(`its still ${stillMark}: marked later by another page only, the server follows it by its link`, async () => {
+      const { user } = await setUp();
+      const page = new Page(user, stillMark);
+      await page.push();
+      await page.backfill();
+      await page.push();
+      page.markStill('passed');
+      await page.push();
+      for (const job of CLIPS) assert.deepEqual(await serverMarks(user, job), none);
+      // Another page withholds the still; this page never hears of it (its copy says passed).
+      await otherPagePushesStill(user, 'withheld');
+      for (const job of CLIPS) {
+        assert.deepEqual(await serverMarks(user, job), ['withheld', 'withheld', 'withheld'], job);
+      }
+      // Another page holds it pending, then passes it: held, then released — nothing stuck.
+      await otherPagePushesStill(user, stillMark);
+      for (const job of CLIPS) assert.ok((await serverMarks(user, job)).every(Boolean), job);
+      await otherPagePushesStill(user, 'passed');
+      for (const job of CLIPS) assert.deepEqual(await serverMarks(user, job), none, job);
+    });
+  }
+});
