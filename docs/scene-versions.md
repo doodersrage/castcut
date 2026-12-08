@@ -36,12 +36,18 @@ When both changed, yours wins and there is no choice to make:
 - If you keep a take by hand while the run keeps a different one, your take stays kept. The
   run's **What it did** says _Kept your take for Kitchen; the run would have kept take 3._ The
   line goes away once the run's take is the kept one.
-- If the run then animates its own take (Make the short, an episode), your kept take has no clip.
-  **What it did** says _Animated take 3; your kept take 5 has no clip yet_, with an **Animate
-  take 5** button. The button opens the shot on Shot with your kept take in the Animate sheet.
-  While that clip renders, the button reads _Animating take 5…_. Once your take has a clip, the
-  line goes back to _Kept your take…_. This stays until the run checks the kept take again
-  before it animates.
+- Before it animates a shot, the run reads which take is kept now (see _Shots not yet started_
+  below) and animates that one. If your kept take already has a clip, it makes no other:
+  **What it did** says _Kitchen: your kept take 5 has a clip — no other made_.
+- If the run animated its own take before you chose yours (Make the short, an episode), that
+  clip stays on its take and the run animates yours as well, while it is still going: **What it
+  did** says _Kitchen: animated your kept take 5; the run's take 3 keeps its clip_. Until then
+  it says _Kitchen: animated take 3; the run animates your kept take 5 next._
+- If the run has stopped (done, paused or cancelled) when you choose, or it was started on a
+  server older than this, it doesn't make that clip. **What it did** says _Animated take 3; your
+  kept take 5 has no clip yet_, with an **Animate take 5** button. The button opens the shot on
+  Shot with your kept take in the Animate sheet. While that clip renders, the button reads
+  _Animating take 5…_. Once your take has a clip, the line goes back to _Kept your take…_.
 - A take you removed stays removed. A take the run withheld (the adult check) stays out.
 - If you reject the take the run kept, it is not kept, and **What it did** says so.
 
@@ -50,8 +56,40 @@ when the run sets it from the scene's side. It lands like a take: it is not coun
 never shows the choice, so you can edit the line while the run sets the side. If you set the side
 by hand, on the shot or with Short's swap (**set**), yours stays and the run doesn't replace it.
 
+### Shots not yet started render from the current Scene
+
+The run doesn't render from the copy it took at Start. Before each take, and before it animates
+a shot, it reads the shot as last saved on the server and renders that:
+
+- Your shot (line, beat, place, outfit…), name, kept take, notes, ratings and reviews since the
+  run last sent the shot are taken. The run's takes, clips and checks stay, and so does a screen
+  side the run set. A side you swapped on Short's card stays yours.
+- The page saves to the server 5 to 20 seconds after each change. An edit made in that time
+  before a take starts, or while it renders, is not in that take. The take records what it was
+  made from, so it is marked _Made before the beat changed_ (or the line, the place…) once your
+  edit reaches it. A run that renders the shot again (an episode's redo) renders your edit.
+- A shot with a version waiting for your choice renders the saved version, and the run carries
+  on. The take's note says _Rendered the saved version; another version is waiting for your
+  choice_, and **What it did** says _Kitchen: a version is waiting for your choice; the run
+  rendered the saved one_ until you choose.
+- A shot deleted since Start is not rendered: **What it did** says _Kitchen: deleted, not
+  rendered_. The run never sends it back.
+- A line written since the run started has no delivery read ahead; its clip asks for one when it
+  is made, as before.
+
+Only what the page saved after the run started (or after **Resume**) is read: a copy saved
+before is older than the run's own. When the page closes right after Start and never saves
+again, the run renders from its own copy, as before. The saved copy may also lag behind the run:
+a take the run made that the saved copy doesn't have yet means the page hasn't caught up, and the
+saved copy is read against what the run sent before that take, so the run's own changes are
+never taken for yours.
+
 ### Older data
 
+- Runs that were going when the server was updated re-read their shots too, from the next shot
+  on. A shot whose copy in the run differs from the saved one (an edit after Start) now renders
+  the saved one. Clips such a run made before the update aren't known as the run's: a take you
+  kept after them isn't animated by the run (the **Animate** button is there).
 - Shots saved before revisions were kept are read as revision 0. They never show the choice:
   a page's copy is saved unless it was out of date when the page opened.
 - Updates written before this release, and the first update for each shot from a run that was

@@ -19,6 +19,14 @@ export function readKv<T>(scope: string, key: string): T | null {
   }
 }
 
+/** When the row was last written (its `updated_at`), or null when there is none. */
+export function readKvUpdatedAt(scope: string, key: string): number | null {
+  const row = getStudioDb()
+    .prepare('SELECT updated_at FROM kv WHERE scope = ? AND key = ?')
+    .get(scope, key) as { updated_at?: number } | undefined;
+  return typeof row?.updated_at === 'number' ? row.updated_at : null;
+}
+
 export function writeKv(scope: string, key: string, data: unknown): void {
   getStudioDb()
     .prepare('INSERT OR REPLACE INTO kv (scope, key, json, updated_at) VALUES (?, ?, ?, ?)')

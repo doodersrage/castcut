@@ -11,6 +11,7 @@ import {
   runRecheckDoneLine,
   runRecheckLine,
   runStaleKeptEntries,
+  runVersionWaitingEntries,
   type SceneRun,
 } from '@/lib/day/scene-run';
 import type { SavedScene } from '@/lib/day/scenes';
@@ -107,6 +108,8 @@ export default function SceneRunControls({
   );
   // Shots whose kept take is yours and stale: kept as you chose, the run's new take beside it.
   const staleKept = runStaleKeptEntries(run, scenes);
+  // Shots it rendered as saved while another version waited for your choice (3b).
+  const versionWaiting = runVersionWaitingEntries(run, scenes);
   const animateKept = (sceneId: string) =>
     router.push(
       animateKeptHref(sceneId, run.castId, pathname?.startsWith('/m/') ? '/m/scene' : '/scene')
@@ -117,6 +120,7 @@ export default function SceneRunControls({
     run.log.length +
     keptByHand.length +
     staleKept.length +
+    versionWaiting.length +
     (readAheadLine ? 1 : 0) +
     (run.planNotes?.length ?? 0) +
     (checkLine ? 1 : 0) +
@@ -338,6 +342,16 @@ export default function SceneRunControls({
             data-scene={entry.sceneId}
           >
             <span className="font-medium">kept</span> · {entry.line}
+          </p>
+        ))}
+        {versionWaiting.map(entry => (
+          <p
+            key={entry.sceneId}
+            className="mt-1 type-caption"
+            data-event="version-waiting"
+            data-scene={entry.sceneId}
+          >
+            <span className="font-medium">version</span> · {entry.line}
           </p>
         ))}
         {checkLine ? (

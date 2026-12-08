@@ -753,3 +753,168 @@ test('a server run set her screen side while the line was edited: no chooser, th
   expect(stored?.pendingEdit).toBeUndefined();
   await expect(page.getByTestId(`scene-version-choice-${sceneId}`)).toHaveCount(0);
 });
+
+/**
+ * 3b (2026-12-07): a server run re-reads each shot as saved before it renders or animates it. Its
+ * What it did, on the page: a shot rendered while a version waited for your choice; a take you
+ * kept after the run animated its own — "the run animates your kept take next" while it goes on
+ * (no button: the run makes that clip), then the clip it made for yours; the Animate button back
+ * once the run has stopped. The server's loop itself is covered by run-current-scene.test.ts (a
+ * real server run needs ComfyUI); this is what the page shows of its record.
+ */
+test('a run that re-reads the saved shots: What it did says what it rendered and animated for you', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const RUN_SHOTS = process.env.RUN_CURRENT_SHOTS_DIR;
+  const take = (id: string, at: number, clipUrl?: string) => ({
+    id,
+    promptId: id,
+    imageUrl: '/icon.svg',
+    at,
+    ...(clipUrl ? { clipUrl } : {}),
+  });
+  const slot = { id: 'evening', label: 'Evening', location: 'cafe', sceneHints: 'waiting by the window' };
+  // Cafe: you kept take 2 after the run animated its take 3 — no clip on yours yet.
+  const cafe = {
+    id: 'e2e-cur-cafe',
+    castId: CAST,
+    name: 'Cafe',
+    slot,
+    dayMood: 'everyday',
+    takes: [take('take-a', 1), take('take-b', 2), take('job-cur-k', 3, '/e2e-run-clip.mp4')],
+    keptTakeId: 'take-b',
+    keptBy: { takeId: 'take-b', by: 'hand' },
+    rev: 2,
+    createdAt: 1,
+    updatedAt: 1,
+  };
+  // Kitchen: a version waits for your choice; the run rendered the saved one.
+  const kitchen = {
+    id: 'e2e-cur-kitchen',
+    castId: CAST,
+    name: 'Kitchen',
+    slot: { ...slot, location: 'small kitchen', sceneHints: 'stirring a pot' },
+    dayMood: 'everyday',
+    takes: [take('job-cur-1', 1)],
+    pendingEdit: {
+      slot: { ...slot, location: 'small kitchen', sceneHints: 'tasting the risotto' },
+      dayMood: 'everyday',
+      baseRev: 1,
+      at: Date.now(),
+      from: 'script',
+    },
+    rev: 3,
+    createdAt: 1,
+    updatedAt: 1,
+  };
+  // Hall: you kept take 1 after the run animated take 2; it animated yours too.
+  const hall = {
+    id: 'e2e-cur-hall',
+    castId: CAST,
+    name: 'Hall',
+    slot: { ...slot, location: 'hallway', sceneHints: 'taking off her coat' },
+    dayMood: 'everyday',
+    takes: [take('take-h', 1, '/e2e-run-clip.mp4'), take('job-cur-h', 2, '/e2e-run-clip.mp4')],
+    keptTakeId: 'take-h',
+    keptBy: { takeId: 'take-h', by: 'hand' },
+    rev: 4,
+    createdAt: 1,
+    updatedAt: 1,
+  };
+  const now = Date.now();
+  const run = {
+    id: 'e2e-run-current',
+    castId: CAST,
+    label: 'Three shots',
+    items: [cafe, kitchen, hall].map(scene => ({ sceneId: scene.id, include: true })),
+    maxTakes: 8,
+    maxMinutes: 60,
+    skipKept: false,
+    state: 'running',
+    onServer: true,
+    readsSaved: true,
+    position: 2,
+    outcomes: { [kitchen.id]: 'landed', [hall.id]: 'landed' },
+    keptByHand: { [cafe.id]: 'job-cur-k' },
+    versionWaiting: { [kitchen.id]: now },
+    log: [
+      { at: now - 2000, sceneId: hall.id, event: 'animated', detail: 'Hall: animated' },
+      {
+        at: now - 1000,
+        sceneId: hall.id,
+        event: 'animated',
+        detail: 'Hall: animated your kept take 1; the run’s take 2 keeps its clip',
+      },
+    ],
+    auto: { keep: true, redo: 0, animate: true },
+    createdAt: 1,
+    updatedAt: now,
+  };
+  let stopped = false;
+  await page.route('**/e2e-run-clip.mp4', route =>
+    route.fulfill({ status: 200, contentType: 'video/mp4', body: Buffer.alloc(16) })
+  );
+  // The server holds the run's lease while it renders (the page leaves the run to it).
+  await page.route('**/api/scene-runs/lease**', route =>
+    route.request().method() === 'GET'
+      ? route.fulfill({ json: { lease: { holder: 'castcut-server' }, fresh: !stopped } })
+      : route.fulfill({ json: { ok: true } })
+  );
+  await page.route('**/api/scene-runs/server**', async route => {
+    if (route.request().method() !== 'GET') return route.fulfill({ json: {} });
+    if (!stopped) return route.fulfill({ json: { active: true, patches: [] } });
+    return route.fulfill({
+      json: {
+        active: false,
+        patches: [{ seq: 1, at: Date.now(), patch: { run: { ...run, state: 'done', updatedAt: Date.now() } } }],
+      },
+    });
+  });
+  await seedSettingsCacheOnNextLoad(
+    page,
+    {
+      shared: { activeCharacterId: CAST },
+      characters: cast,
+      tools: {
+        scene: {
+          isolateSubject: false,
+          scenes: [cafe, kitchen, hall],
+          activeSceneId: cafe.id,
+          slots: [cafe.slot],
+          run,
+        },
+      },
+    },
+    { once: true }
+  );
+  await gotoStable(page, `/script?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  const log = page.getByTestId('scene-run-log');
+  await expect(log).toBeVisible({ timeout: 60_000 });
+  await expect(async () => {
+    await log.locator('summary').click();
+    await expect(log.locator('[data-event="version-waiting"]')).toBeVisible({ timeout: 5_000 });
+  }).toPass({ timeout: 60_000 });
+  await expect(log.locator('[data-event="version-waiting"]')).toHaveText(
+    'version · Kitchen: a version is waiting for your choice; the run rendered the saved one'
+  );
+  await expect(log.locator('[data-event="kept-by-hand"]')).toHaveText(
+    'kept · Cafe: animated take 3; the run animates your kept take 2 next.'
+  );
+  // The run makes that clip: no button while it goes on.
+  await expect(page.getByTestId(`scene-run-animate-kept-${cafe.id}`)).toHaveCount(0);
+  await expect(log.locator('li[data-event="animated"]').first()).toContainText(
+    'Hall · Hall: animated your kept take 1; the run’s take 2 keeps its clip'
+  );
+  if (RUN_SHOTS) await log.screenshot({ path: `${RUN_SHOTS}/run-current-what-it-did.png` });
+
+  // The run stops before it gets to it: the Animate button is back.
+  stopped = true;
+  const button = page.getByTestId(`scene-run-animate-kept-${cafe.id}`);
+  await expect(button).toHaveText('Animate take 2', { timeout: 60_000 });
+  await expect(log.locator('[data-event="kept-no-clip"]')).toContainText(
+    'Cafe · Animated take 3; your kept take 2 has no clip yet.'
+  );
+  if (RUN_SHOTS) await log.screenshot({ path: `${RUN_SHOTS}/run-current-stopped.png` });
+});

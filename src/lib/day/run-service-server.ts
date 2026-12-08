@@ -33,6 +33,7 @@ import { prepareRunDeliveries, runDeliveryAsks } from './run-deliveries-server';
 import { carriedStateDropped } from './story-carry';
 import type { SavedScene } from './scenes';
 import { cutShotFromMaster } from './scene-master-server';
+import { savedScenesReader } from './run-saved-scenes-server';
 import { sceneScriptSides, screenSideKey } from './screen-sides';
 import { chainPlanFor } from './continuous-take';
 import { clipEndFrameUrl } from '@/lib/clip/continue-server';
@@ -498,6 +499,9 @@ async function renderOnServer(
           rerollsUsed: slotRerollsUsed(now.review?.ledger ?? {}, sceneId),
           realismRedone: now.review?.ledger[sceneId]?.realismRedone === true,
         }),
+      // Each Scene re-read as saved before it renders or animates (3b): the shot as it is now,
+      // the take you keep — from this scope's settings, once written after the run's bundle.
+      savedScenes: savedScenesReader(scope, runId),
       saveState: next =>
         writeRunState(scope, runId, { ...next, dressPlates: [...plates.values()] }),
       appendPatch: (patch: RunPatch) => {

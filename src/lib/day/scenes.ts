@@ -2069,6 +2069,65 @@ export function serverScenePatch(
   };
 }
 
+/**
+ * The Scenes as last saved, for a server run to re-read (run-saved-scenes-server.ts): the scope's
+ * settings cache (`tools.scene`), written after the run's bundle, and when (`stamp`, the row's
+ * `updated_at`: the same copy reads alike).
+ */
+export type SavedScenesNow = Pick<SceneToolCache, 'scenes' | 'removedSceneAt' | 'scriptSides'> & {
+  stamp: number;
+};
+
+/**
+ * A copy of a Scene a server run sent the page (RunPatch.sceneBase), or started with: its base
+ * record and its newest take then (none: it had no takes).
+ */
+export type RunSentCopy = { take?: string; base: SceneRunBase };
+
+/**
+ * A server run's copy of a Scene re-read from the saved Scene as the run comes to it (3b, the
+ * user's rule 2026-12-07: "shots not yet started render from the current Scene"). The saved
+ * Scene is the page's copy, written back to the server 5–20 s after each change, so it may not
+ * have taken in what the run sent of it last. It is read against the newest copy the run sent
+ * that it has taken in (`sent`, oldest first: the copy whose newest take it holds, or removed) —
+ * by the same rule as the page reads the run's Scene ({@link sceneFromServerRun}, page and run
+ * swapped): what you changed since stays yours (shot, name, kept take, notes, screen side set by
+ * hand); what only the run changed stays the run's; its takes, clips and checks stay. Both
+ * changed the shot: the saved shot renders (the run's copy never waits on a choice). Its
+ * pending edit (a version waiting for your choice) is not taken: the saved version renders, and
+ * `versionWaiting` says one waits. `scene: null`: the Scene was deleted (its tombstone, or gone
+ * from the saved Scenes). The run's copy, the same object, when nothing differs or no copy it
+ * sent can be told apart (the page is still catching up). A `sent` copy with no `own` (a run
+ * state saved before 2026-12-07): read against the run's copy as it is now, the saved Scene
+ * winning wherever they differ. Pure.
+ */
+export function runSceneFromSaved(
+  run: SavedScene,
+  saved: Pick<SceneToolCache, 'scenes' | 'removedSceneAt' | 'scriptSides'>,
+  sent: readonly RunSentCopy[],
+  now = Date.now()
+): { scene: SavedScene | null; versionWaiting: boolean } {
+  if (saved.removedSceneAt?.[run.id] !== undefined) return { scene: null, versionWaiting: false };
+  const mine = (saved.scenes ?? []).find(scene => scene.id === run.id);
+  if (!mine) return { scene: null, versionWaiting: false };
+  const versionWaiting = Boolean(mine.pendingEdit);
+  const removed = new Set(mine.removedTakeIds ?? []);
+  const holds = (id: string) => removed.has(id) || mine.takes.some(take => take.id === id);
+  const known = [...sent].reverse().find(copy => !copy.take || holds(copy.take));
+  if (!known) return { scene: run, versionWaiting };
+  const base = known.base.own && known.base.sceneId === run.id ? known.base : sceneRunBaseOf(run);
+  // A side you swapped for its script scene (Short's card, scriptSides `set`) stands.
+  const sideKey = screenSideKey(mine.fromScript ?? run.fromScript);
+  const swapped = sideKey ? sceneScriptSides(saved.scriptSides)[sideKey] : undefined;
+  const merged = sceneFromServerRun(mine, run, base, {
+    now,
+    ...(swapped?.set ? { handSide: swapped } : {}),
+  });
+  const { pendingEdit: _waiting, ...rest } = merged.scene;
+  const scene = merged.decision === 'conflict' ? withShotOf(rest, mine) : rest;
+  return { scene: sameJson(scene, run) ? run : scene, versionWaiting };
+}
+
 /** Takes still at the adult check, or still rendering, on the card: they go with its scene. */
 function withCardJobs(scene: SavedScene, cache: Partial<SceneToolCache>): SavedScene {
   let recorded = scene;

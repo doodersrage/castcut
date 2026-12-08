@@ -81,11 +81,14 @@ import {
   SCENE_TAKE_NOTE_MAX,
   keepSceneTake,
   keptTakeOf,
+  runSceneFromSaved,
   serverRunWriteBack,
   sceneSlotOf,
   setSceneTakeNotes,
   upsertScene,
+  type RunSentCopy,
   type SavedScene,
+  type SavedScenesNow,
 } from './scenes';
 import { runTierEngine } from './run-tier';
 import {
@@ -190,6 +193,11 @@ export type ServerRunState = RunTakeState & {
    * Missing (a run saved before): each Scene's shot as the run has it when it goes on.
    */
   sentShots?: Record<string, SceneRunBase>;
+  /**
+   * Per Scene, the take the run last made a clip for (3b): a take you kept after that, with no
+   * clip, is animated too while the run goes on. Missing (a run saved before 2026-12-07): none.
+   */
+  animated?: Record<string, string>;
 };
 
 export type ServerRunDeps = ServerTakeDeps & {
@@ -299,6 +307,13 @@ export type ServerRunDeps = ServerTakeDeps & {
    * only the words and mood decide.
    */
   pictureCheck?: (input: { imageUrl: string }) => Promise<NudityRead>;
+  /**
+   * The Scenes as last saved (3b, run-saved-scenes-server.ts): each Scene is re-read from them
+   * before the run renders or animates it, so it renders the current shot and animates the take
+   * you keep. Null: none written since the run's bundle (it keeps its own copy). Unset: never
+   * re-read (as before).
+   */
+  savedScenes?: () => SavedScenesNow | null;
   /** Where the run's state and patches are kept (sqlite/scene-run-patches.ts). */
   saveState: (state: ServerRunState) => void;
   appendPatch: (patch: RunPatch) => void;
@@ -337,6 +352,11 @@ export type ServerRunDeps = ServerTakeDeps & {
 };
 
 const RENDER_TIMEOUT_MS = 20 * 60_000;
+/** Copies of a Scene the run remembers sending (the page may be this many behind). */
+const SENT_COPIES_KEPT = 8;
+/** The note on a take rendered while another version of its shot waited for your choice. */
+export const VERSION_WAITING_TAKE_NOTE =
+  'Rendered the saved version; another version is waiting for your choice';
 /**
  * ComfyUI not answering at all (every status call timing out) this long, a take of the run's in
  * flight: it has hung — the run pauses and says so, instead of waiting out the render timeout
@@ -407,6 +427,15 @@ function sentShotsOf(value: object): Record<string, SceneRunBase> {
   return out;
 }
 
+/** A saved run state's clips made read back: Scene id → take id, the rest dropped. */
+function animatedOf(value: object): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(value).filter(
+      (entry): entry is [string, string] => typeof entry[1] === 'string' && Boolean(entry[1])
+    )
+  );
+}
+
 export function serverRunState(bundle: RunBundle, saved?: unknown): ServerRunState | null {
   const restored = saved as Partial<ServerRunState> | null | undefined;
   if (restored?.sceneTool && Array.isArray(restored.patches)) {
@@ -421,6 +450,9 @@ export function serverRunState(bundle: RunBundle, saved?: unknown): ServerRunSta
       ...(restored.recheck ? { recheck: normalizeRunRecheckQueue(restored.recheck) } : {}),
       ...(restored.sentShots && typeof restored.sentShots === 'object'
         ? { sentShots: sentShotsOf(restored.sentShots) }
+        : {}),
+      ...(restored.animated && typeof restored.animated === 'object'
+        ? { animated: animatedOf(restored.animated) }
         : {}),
     } as ServerRunState;
   }
@@ -464,6 +496,21 @@ export async function runSceneRunOnServer(
       (state.sceneTool.scenes ?? []).map(scene => [scene.id, sceneRunBaseOf(scene)])
     );
   }
+  /**
+   * The copies of each Scene the run sent the page (or started with), newest last: a saved Scene
+   * is read against the newest it has taken in (3b, scenes.ts runSceneFromSaved). Kept for this
+   * pass only — picked up again, the run starts from what it last sent.
+   */
+  const sentCopies = new Map<string, RunSentCopy[]>();
+  const rememberSent = (scene: SavedScene, base: SceneRunBase) => {
+    const take = scene.takes.at(-1)?.id;
+    const copies = [...(sentCopies.get(scene.id) ?? []), { ...(take ? { take } : {}), base }];
+    sentCopies.set(scene.id, copies.slice(-SENT_COPIES_KEPT));
+  };
+  for (const scene of state.sceneTool.scenes ?? []) {
+    const base = state.sentShots[scene.id];
+    if (base) rememberSent(scene, base);
+  }
   const emit = (extra: Omit<RunPatch, 'run' | 'sceneBase'> = {}) => {
     const run = runOf();
     if (!run) return;
@@ -473,6 +520,7 @@ export async function runSceneRunOnServer(
       const sent = (state.sentShots ??= {});
       sceneBase = sent[extra.scene.id] ?? sceneRunBaseOf(extra.scene);
       sent[extra.scene.id] = sceneRunBaseOf(extra.scene);
+      rememberSent(extra.scene, sent[extra.scene.id]!);
     }
     // Stand-ins and rooms the take made ride along with what it changed.
     const made = state.patches.reduce<Record<string, unknown>>((out, patch) => {
@@ -486,6 +534,103 @@ export async function runSceneRunOnServer(
     deps.saveState(state);
   };
   const save = () => deps.saveState(state);
+
+  /**
+   * A Scene re-read from the saved Scenes before the run renders or animates it (3b, the user's
+   * rule 2026-12-07: "shots not yet started render from the current Scene"; "before animating, the
+   * run re-reads which take is kept"): scenes.ts runSceneFromSaved — your shot, name, kept take
+   * and notes since the run last sent it; its takes, clips and checks kept. The copy then counts
+   * as sent (it is no run edit when the page reads the run's next update). `deleted`: the Scene
+   * was deleted (the caller drops it). Read once per saved copy (its stamp); never a Scene with a
+   * take in flight (that take renders the shot it was queued with).
+   */
+  const savedStamp = new Map<string, number>();
+  /** Scenes whose take is being rendered while a version waits for your choice: noted on it. */
+  const waitingFor = new Set<string>();
+  const refreshScene = (sceneId: string): 'same' | 'changed' | 'deleted' => {
+    if (!deps.savedScenes) return 'same';
+    let saved: SavedScenesNow | null;
+    try {
+      saved = deps.savedScenes();
+    } catch {
+      return 'same';
+    }
+    if (!saved || savedStamp.get(sceneId) === saved.stamp) return 'same';
+    // On the card: what it holds is filed first (as opening another Scene would), so the card's
+    // copy is never written back over the Scene re-read.
+    const onCard = state.sceneTool.activeSceneId === sceneId;
+    if (onCard) state.sceneTool = serverRunWriteBack(state.sceneTool, now());
+    const mine = sceneOf(sceneId);
+    if (!mine) return 'same';
+    savedStamp.set(sceneId, saved.stamp);
+    const read = runSceneFromSaved(mine, saved, sentCopies.get(sceneId) ?? [], now());
+    if (!read.scene) return 'deleted';
+    // A version waiting for your choice: the saved one renders; said on the shot and in What it did.
+    if (read.versionWaiting) {
+      waitingFor.add(sceneId);
+      const run = runOf()!;
+      if (run.versionWaiting?.[sceneId] === undefined) {
+        setRun({ ...run, versionWaiting: { ...(run.versionWaiting ?? {}), [sceneId]: now() } });
+      }
+    } else {
+      waitingFor.delete(sceneId);
+    }
+    // Sides you set by hand for a script scene (Short's swap) stand for its shots the run renders.
+    const handSides = Object.entries(sceneScriptSides(saved.scriptSides)).filter(
+      ([, side]) => side.set
+    );
+    if (handSides.length) {
+      const sides = {
+        ...sceneScriptSides(state.sceneTool.scriptSides),
+        ...Object.fromEntries(handSides),
+      };
+      if (JSON.stringify(sides) !== JSON.stringify(state.sceneTool.scriptSides ?? {})) {
+        state.sceneTool = { ...state.sceneTool, scriptSides: sides };
+      }
+    }
+    if (read.scene === mine) {
+      save();
+      return 'same';
+    }
+    state.sceneTool = {
+      ...state.sceneTool,
+      scenes: upsertScene(state.sceneTool.scenes ?? [], read.scene),
+    };
+    const stored = sceneOf(sceneId)!;
+    if (onCard) state.sceneTool = { ...state.sceneTool, ...sceneWorkingPatch(stored) };
+    const base = sceneRunBaseOf(stored);
+    state.sentShots = { ...(state.sentShots ?? {}), [sceneId]: base };
+    rememberSent(stored, base);
+    save();
+    return 'changed';
+  };
+  /** Its take (or the one queued ahead) is rendering: its shot isn't re-read under it. */
+  const takeInFlight = (sceneId: string) => {
+    const run = runOf()!;
+    return (
+      (run.current?.sceneId === sceneId && Boolean(run.current.promptId)) ||
+      (run.ahead?.sceneId === sceneId && Boolean(run.ahead.promptId))
+    );
+  };
+  /** A Scene deleted since the run started: out of the run's copy, not rendered, said so. */
+  const skipDeleted = (sceneId: string, name: string) => {
+    const { [sceneId]: _sent, ...sentRest } = state.sentShots ?? {};
+    state.sentShots = sentRest;
+    state.sceneTool = {
+      ...state.sceneTool,
+      scenes: (state.sceneTool.scenes ?? []).filter(scene => scene.id !== sceneId),
+    };
+    const before = runOf()!;
+    const skipped = withRunOutcome(
+      before,
+      sceneId,
+      'skipped',
+      `${name}: deleted, not rendered`,
+      now()
+    );
+    // (A take in flight for another Scene stays the run's.)
+    setRun(before.current ? { ...skipped, current: before.current } : skipped);
+  };
 
   /** The kept take's clip as the Scene has it now. */
   const keptClipOf = (sceneId: string): KeptClip => {
@@ -629,6 +774,9 @@ export async function runSceneRunOnServer(
    */
   const keptUncheckedFor = new Map<string, LlmFallbackReason[]>();
   const animateKept = async (sceneId: string, name: string) => {
+    // The take this clip is made for (3b): a take you keep after this is animated too.
+    const animating = sceneOf(sceneId)?.keptTakeId;
+    if (animating) state.animated = { ...(state.animated ?? {}), [sceneId]: animating };
     const log = (event: 'redo' | 'animated' | 'flagged', detail: string) => {
       setRun(withRunLog(runOf()!, { at: now(), sceneId, event, detail }));
       save();
@@ -693,6 +841,43 @@ export async function runSceneRunOnServer(
   };
 
   /**
+   * A take you kept, with no clip, on a Scene the run already made a clip for (3b, the user's rule
+   * 2026-12-07: "if the run already animated its own take before I chose mine, keep that clip on
+   * its take and make one for mine; say so in 'What it did'"): re-read while the run goes on, never
+   * with a take in flight (its clip would take the card). Each take tried once.
+   */
+  const clipOwedTried = new Set<string>();
+  const keptClipOwed = (): { sceneId: string; runTake: string } | null => {
+    const run = runOf()!;
+    if (!deps.animate || !deps.savedScenes || !run.auto?.keep || !run.auto.animate) return null;
+    if (run.current?.promptId || run.ahead?.promptId) return null;
+    for (const [sceneId, runTake] of Object.entries(state.animated ?? {})) {
+      const read = refreshScene(sceneId);
+      if (read === 'deleted') {
+        // Done with already: only out of the run's copy (never sent again).
+        const { [sceneId]: _gone, ...rest } = state.animated ?? {};
+        state.animated = rest;
+        state.sceneTool = {
+          ...state.sceneTool,
+          scenes: (state.sceneTool.scenes ?? []).filter(scene => scene.id !== sceneId),
+        };
+        save();
+        continue;
+      }
+      const scene = sceneOf(sceneId);
+      const kept = scene?.keptTakeId;
+      if (!scene || !kept || kept === runTake || clipOwedTried.has(`${sceneId}\u0000${kept}`))
+        continue;
+      if (
+        !keptTakeNeedsClip(run, scene, state.sceneTool.scenes ?? [scene], { serverAnimates: true })
+      )
+        continue;
+      return { sceneId, runTake };
+    }
+    return null;
+  };
+
+  /**
    * A Preview's next take, queued while `currentScene`'s renders: recorded as the run's `ahead`
    * before it is sent and with its job once queued. Not queued (ComfyUI said no): dropped — the
    * loop queues that Scene in turn.
@@ -735,7 +920,26 @@ export async function runSceneRunOnServer(
     )
       return;
     const nextId = step.sceneId;
-    setRun({ ...now0, ahead: { sceneId: nextId, at: now() } });
+    // Re-read as saved before it is queued (3b): deleted, or now kept (skipped), it isn't.
+    const read = refreshScene(nextId);
+    if (read === 'deleted') {
+      skipDeleted(nextId, following?.name ?? nextId);
+      emit();
+      return;
+    }
+    if (read === 'changed') {
+      const again = nextRunStep(
+        {
+          ...runOf()!,
+          current: undefined,
+          outcomes: { ...(runOf()!.outcomes ?? {}), [currentScene]: 'landed' },
+        },
+        state.sceneTool.scenes ?? [],
+        now()
+      );
+      if (again.kind !== 'scene' || again.sceneId !== nextId) return;
+    }
+    setRun({ ...runOf()!, ahead: { sceneId: nextId, at: now() } });
     save();
     const before = activeStill(state)?.promptId;
     const gateRedo = state.gateRedo?.[nextId];
@@ -783,6 +987,8 @@ export async function runSceneRunOnServer(
     setRun(run);
     emit();
   }
+  // It re-reads each Scene as saved (3b): What it did leaves your kept take's clip to it.
+  if (deps.savedScenes && !runOf()!.readsSaved) setRun({ ...runOf()!, readsSaved: true });
   // How every line is said, asked before the first take: ComfyUI is idle now, so the LLM has
   // room; asked per clip mid-run, its load failed beside ComfyUI's models (2026-12-06).
   if (deps.prepareDeliveries && !state.deliveries) {
@@ -824,7 +1030,31 @@ export async function runSceneRunOnServer(
       const { ahead, ...rest } = promoted;
       setRun(ahead.promptId ? { ...rest, current: ahead } : rest);
     }
-    const latest = runOf()!;
+    // A take you kept after the run animated its own, with no clip: animated now (3b).
+    const owed = keptClipOwed();
+    if (owed) {
+      const before = sceneOf(owed.sceneId)!;
+      const yours = before.keptTakeId!;
+      clipOwedTried.add(`${owed.sceneId}\u0000${yours}`);
+      await animateKept(owed.sceneId, before.name);
+      const after = sceneOf(owed.sceneId) ?? before;
+      const at = (id: string) => after.takes.findIndex(take => take.id === id) + 1;
+      const made = Boolean(after.takes.find(take => take.id === yours)?.clipUrl);
+      const runs = at(owed.runTake);
+      setRun(
+        withRunLog(runOf()!, {
+          at: now(),
+          sceneId: owed.sceneId,
+          event: made ? 'animated' : 'failed',
+          detail: made
+            ? `${after.name}: animated your kept take ${at(yours)}${runs ? `; the run’s take ${runs} keeps its clip` : ''}`
+            : `${after.name}: your kept take ${at(yours)}’s clip didn’t land`,
+        })
+      );
+      emit({ scene: after });
+      continue;
+    }
+    let latest = runOf()!;
     const allScenes = state.sceneTool.scenes ?? [];
     // A kept take with no clip, on a run that animates (Short's Animate the ticked moments): its
     // clip is made here, no new still.
@@ -848,6 +1078,18 @@ export async function runSceneRunOnServer(
       return runOf()!;
     }
     const sceneId = step.sceneId;
+    // Re-read as saved before it is rendered or animated (3b): the current shot, the take you keep.
+    // Changed: its step is decided again on the copy as saved.
+    if (step.kind !== 'animate-preview' && !takeInFlight(sceneId)) {
+      const read = refreshScene(sceneId);
+      if (read === 'deleted') {
+        skipDeleted(sceneId, sceneOf(sceneId)?.name ?? sceneId);
+        emit();
+        continue;
+      }
+      if (read === 'changed') continue;
+      latest = runOf()!;
+    }
     const scene = sceneOf(sceneId);
     if (!scene) {
       setRun(withRunOutcome(latest, sceneId, 'skipped', 'the shot is gone', now()));
@@ -1188,6 +1430,20 @@ export async function runSceneRunOnServer(
             : entry
         ),
       };
+    }
+    // Rendered as saved while another version waits for your choice (3b): said on the take.
+    if (waitingFor.has(sceneId)) {
+      const landedOn = sceneOf(sceneId);
+      const made = landedOn?.takes.find(entry => (entry.promptId ?? entry.id) === promptId);
+      if (landedOn && made && !made.note) {
+        state.sceneTool = {
+          ...state.sceneTool,
+          scenes: upsertScene(
+            state.sceneTool.scenes ?? [],
+            setSceneTakeNotes(landedOn, made.id, { note: VERSION_WAITING_TAKE_NOTE }, now())
+          ),
+        };
+      }
     }
     // The adult-appearance gate, before anything else looks at the take (useDayAdultGate's rule):
     // an adult-mood take that doesn't read clearly adult — or, on a clothed mood, shows bare
@@ -1550,12 +1806,40 @@ export async function runSceneRunOnServer(
     }
     setRun(next);
     emit({ scene: kept, takes: [take] });
-    // Its clip, when the run animates (Make the short's): rendered, heard, checked for drift.
+    if (!deps.animate) continue;
+    // Its clip, when the run animates (Make the short's): rendered, heard, checked for drift — for
+    // the take kept as saved now (3b): yours, when you kept one while it rendered.
+    if (refreshScene(sceneId) === 'deleted') {
+      // Deleted while it rendered: no clip (the page has its takes).
+      state.sceneTool = {
+        ...state.sceneTool,
+        scenes: (state.sceneTool.scenes ?? []).filter(entry => entry.id !== sceneId),
+      };
+      save();
+      continue;
+    }
+    const toAnimate = sceneOf(sceneId) ?? kept;
     if (
-      deps.animate &&
-      keptTakeNeedsClip(next, kept, state.sceneTool.scenes ?? [kept], { serverAnimates: true })
+      keptTakeNeedsClip(runOf()!, toAnimate, state.sceneTool.scenes ?? [toAnimate], {
+        serverAnimates: true,
+      })
     ) {
       await animateKept(sceneId, scene.name);
+    } else if (
+      toAnimate.keptTakeId !== kept.keptTakeId &&
+      keptTakeOf(toAnimate)?.clipUrl &&
+      keptTakeNeedsClip(runOf()!, kept, state.sceneTool.scenes ?? [kept], { serverAnimates: true })
+    ) {
+      const at = toAnimate.takes.findIndex(entry => entry.id === toAnimate.keptTakeId) + 1;
+      setRun(
+        withRunLog(runOf()!, {
+          at: now(),
+          sceneId,
+          event: 'kept',
+          detail: `${toAnimate.name}: your kept take ${at} has a clip — no other made`,
+        })
+      );
+      emit({ scene: toAnimate });
     }
   }
 }
