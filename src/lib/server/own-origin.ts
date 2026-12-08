@@ -1,7 +1,9 @@
 /**
  * Where this server fetches its own paths (/api/…, /media/…) from (2026-12-08): PROMPT_API_URL
- * when set, else 127.0.0.1 on the port it listens on (PORT, which `next start` and the standalone
- * server set to the port they bound). Never the request's Host header: a route's
+ * when set, else 127.0.0.1 on the port it listens on. PORT is that port: Next 16
+ * (next/dist/server/lib/start-server.js, on 'listening') sets process.env.PORT to the bound port
+ * for `next start -p N`, `next dev -p N` and the standalone server.js alike. A server bound to one
+ * non-loopback address (HOSTNAME=192.168.1.5) is not reachable at 127.0.0.1: set PROMPT_API_URL. Never the request's Host header: a route's
  * `new URL(request.url).origin` is built from it, so a request sent with `Host: 10.0.0.5` made the
  * server fetch "its own" path from 10.0.0.5.
  */

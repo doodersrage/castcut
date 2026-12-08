@@ -1,7 +1,11 @@
 import { NextResponse } from 'next/server';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { assertSafeHttpUrl, isWebhookPrivateAllowed } from '@/lib/server/url-safety';
-import { fetchResolvedTarget, resolveFetchTarget } from '@/lib/server/url-safety-server';
+import {
+  fetchResolvedTarget,
+  resolveFetchTarget,
+  type FetchTarget,
+} from '@/lib/server/url-safety-server';
 import { formatWebhookPayload } from '@/lib/server/webhook-payload';
 import type { WebhookJobPayload } from '@/lib/settings/webhook-settings';
 
@@ -29,7 +33,7 @@ export async function POST(request: Request) {
     // The name is looked up once: every address it answers is checked (public, unless
     // WEBHOOK_ALLOW_PRIVATE) and the post goes to the address that was checked, so a name cannot
     // answer a public address to the check and a private one to the post. Redirects not followed.
-    let target: { url: URL; address: string };
+    let target: FetchTarget;
     try {
       assertSafeHttpUrl(url, { allowPrivate: isWebhookPrivateAllowed() });
       target = await resolveFetchTarget(url, { allowPrivate: isWebhookPrivateAllowed() });

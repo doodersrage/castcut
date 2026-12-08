@@ -6,13 +6,20 @@
  * decides where the server fetches its own paths.
  */
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
 import http from 'node:http';
+import https from 'node:https';
+import os from 'node:os';
+import path from 'node:path';
+import type { TLSSocket } from 'node:tls';
 import type { AddressInfo } from 'node:net';
 import { afterEach, before, beforeEach, describe, it, mock } from 'node:test';
 import {
   nodePinnedTransport,
   pinnedFetch,
   setHostLookupForTests,
+  setPinnedTlsCaForTests,
   setPinnedTransportForTests,
 } from './url-safety-server';
 import { ownPathUrl, serverOwnOrigin } from './own-origin';
@@ -63,6 +70,7 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
   setHostLookupForTests(null);
   setPinnedTransportForTests(null);
+  setPinnedTlsCaForTests(null);
   for (const key of ENV_KEYS) {
     if (savedEnv[key] === undefined) delete process.env[key];
     else process.env[key] = savedEnv[key];
@@ -107,6 +115,43 @@ describe('pinnedFetch', () => {
   });
 });
 
+describe('more than one checked address', () => {
+  const refused = (address: string) =>
+    Object.assign(new Error(`connect ECONNREFUSED ${address}:443`), { code: 'ECONNREFUSED' });
+
+  it('tries the next checked address when one cannot be connected to; IPv4 first', async () => {
+    setHostLookupForTests(async () => ['2606:2800:220:1::1', PUBLIC, '93.184.215.15']);
+    const tried: string[] = [];
+    setPinnedTransportForTests(async (_url, address) => {
+      tried.push(address);
+      if (address === PUBLIC) throw refused(address);
+      return new Response('ok');
+    });
+    const response = await pinnedFetch('https://two.example/x');
+    assert.equal(await response.text(), 'ok');
+    assert.deepEqual(tried, [PUBLIC, '93.184.215.15']);
+  });
+
+  it('never resends once a server was reached, and gives the last error when none connects', async () => {
+    setHostLookupForTests(async () => [PUBLIC, '93.184.215.15']);
+    const tried: string[] = [];
+    setPinnedTransportForTests(async (_url, address) => {
+      tried.push(address);
+      throw Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' });
+    });
+    await assert.rejects(pinnedFetch('https://two.example/x', { method: 'POST' }), /hang up/);
+    assert.deepEqual(tried, [PUBLIC]);
+
+    tried.length = 0;
+    setPinnedTransportForTests(async (_url, address) => {
+      tried.push(address);
+      throw refused(address);
+    });
+    await assert.rejects(pinnedFetch('https://two.example/x'), /ECONNREFUSED 93\.184\.215\.15/);
+    assert.deepEqual(tried, [PUBLIC, '93.184.215.15']);
+  });
+});
+
 describe('the socket transport', () => {
   it('connects to the pinned address while the URL and Host keep the name', async () => {
     let seenHost = '';
@@ -127,6 +172,75 @@ describe('the socket transport', () => {
       assert.equal(response.status, 200);
       assert.equal(await response.text(), 'pinned');
       assert.equal(seenHost, `castcut-pin.invalid:${port}`);
+    } finally {
+      server.close();
+    }
+  });
+});
+
+describe('the socket transport over https', () => {
+  /** A self-signed certificate for castcut-pin.test, made for this run (openssl). */
+  function makeCertificate(): { key: string; cert: string } | null {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'castcut-pin-cert-'));
+    try {
+      execFileSync(
+        'openssl',
+        [
+          'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
+          '-keyout', path.join(dir, 'key.pem'), '-out', path.join(dir, 'cert.pem'),
+          '-subj', '/CN=castcut-pin.test', '-addext', 'subjectAltName=DNS:castcut-pin.test',
+        ],
+        { stdio: 'ignore' }
+      );
+      return {
+        key: fs.readFileSync(path.join(dir, 'key.pem'), 'utf8'),
+        cert: fs.readFileSync(path.join(dir, 'cert.pem'), 'utf8'),
+      };
+    } catch {
+      return null;
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it('sends the name in SNI and Host, and checks the certificate against the name', async t => {
+    const pair = makeCertificate();
+    if (!pair) {
+      t.skip('openssl is not available to make a test certificate');
+      return;
+    }
+    const seen: Array<{ sni: string | false | null; host: string }> = [];
+    const server = https.createServer(pair, (request, response) => {
+      seen.push({
+        sni: (request.socket as TLSSocket).servername,
+        host: request.headers.host ?? '',
+      });
+      response.end('tls');
+    });
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    const at = (name: string) => new URL(`https://${name}:${port}/x`);
+    try {
+      // An unknown authority: refused for that, not for the name.
+      await assert.rejects(
+        nodePinnedTransport(at('castcut-pin.test'), '127.0.0.1', {}),
+        (error: NodeJS.ErrnoException) =>
+          /SELF_SIGNED|UNABLE_TO_VERIFY|unable to verify|self[- ]signed/i.test(
+            `${error.code} ${error.message}`
+          ) && error.code !== 'ERR_TLS_CERT_ALTNAME_INVALID'
+      );
+
+      // Trusted: the certificate's name matches the URL's name, though the socket went to an IP.
+      setPinnedTlsCaForTests(pair.cert);
+      const response = await nodePinnedTransport(at('castcut-pin.test'), '127.0.0.1', {});
+      assert.equal(await response.text(), 'tls');
+      assert.deepEqual(seen.at(-1), { sni: 'castcut-pin.test', host: `castcut-pin.test:${port}` });
+
+      // Trusted, but another name pinned to the same address: refused for the name.
+      await assert.rejects(
+        nodePinnedTransport(at('other-name.test'), '127.0.0.1', {}),
+        (error: NodeJS.ErrnoException) => error.code === 'ERR_TLS_CERT_ALTNAME_INVALID'
+      );
     } finally {
       server.close();
     }

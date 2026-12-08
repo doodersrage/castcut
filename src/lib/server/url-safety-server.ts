@@ -52,15 +52,19 @@ export type FetchTargetOptions = {
   allowPrivate?: boolean;
 };
 
+/** A URL and the addresses its host answered, every one checked; IPv4 first, then the rest. */
+export type FetchTarget = { url: URL; address: string; addresses: string[] };
+
 /**
  * Look a URL's host up once and check every address it answers: never a cloud metadata address,
- * and public unless the origin is allowed. Returns the address to connect to (the first answer),
- * so the fetch goes where the check looked (pinnedFetch).
+ * and public unless the origin is allowed. Returns the checked addresses to connect to, so the
+ * fetch goes where the check looked (pinnedFetch): the first, then the others in turn when one
+ * can't be connected to.
  */
 export async function resolveFetchTarget(
   raw: string,
   options: FetchTargetOptions = {}
-): Promise<{ url: URL; address: string }> {
+): Promise<FetchTarget> {
   const url = assertSafeHttpUrl(raw, { allowPrivate: true });
   const hostname = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
   const privateAllowed =
@@ -79,7 +83,41 @@ export async function resolveFetchTarget(
       );
     }
   }
-  return { url, address: addresses[0]! };
+  const ordered = [
+    ...addresses.filter(address => isIP(address) === 4),
+    ...addresses.filter(address => isIP(address) !== 4),
+  ];
+  return { url, address: ordered[0]!, addresses: ordered };
+}
+
+/** Errors that mean no connection was made to that address, so another may be tried safely. */
+const CONNECT_ERROR_CODES = new Set([
+  'ECONNREFUSED',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'EADDRNOTAVAIL',
+  'ETIMEDOUT',
+]);
+
+/**
+ * One request to a checked target: to its first address, then each other checked address in turn
+ * while the connection itself fails (a request that reached a server is never sent again).
+ */
+async function sendToTarget(target: FetchTarget, init: PinnedRequest): Promise<Response> {
+  const addresses = target.addresses?.length ? target.addresses : [target.address];
+  let lastError: unknown = null;
+  for (const address of addresses) {
+    try {
+      return await pinnedTransport(target.url, address, init);
+    } catch (error) {
+      lastError = error;
+      const code = (error as { code?: unknown } | null)?.code;
+      if (init.signal?.aborted || typeof code !== 'string' || !CONNECT_ERROR_CODES.has(code)) {
+        throw error;
+      }
+    }
+  }
+  throw lastError;
 }
 
 export type PinnedRequest = {
@@ -99,6 +137,12 @@ const NULL_BODY_STATUSES = new Set([101, 204, 205, 304]);
  * (SNI and the certificate's name) still use the name, but no second DNS answer is asked for.
  * Bodies are not decompressed, so `Accept-Encoding: identity` is sent.
  */
+/** Tests only: extra certificate authorities the socket transport trusts (null: the system's). */
+let testTrustedCa: string | null = null;
+export function setPinnedTlsCaForTests(ca: string | null): void {
+  testTrustedCa = ca;
+}
+
 export const nodePinnedTransport: PinnedTransport = (url, address, init) => {
   const family = isIP(address) === 6 ? 6 : 4;
   const client = url.protocol === 'https:' ? https : http;
@@ -111,6 +155,7 @@ export const nodePinnedTransport: PinnedTransport = (url, address, init) => {
         headers,
         signal: init.signal,
         agent: false,
+        ...(testTrustedCa ? { ca: testTrustedCa } : {}),
         lookup: ((
           _hostname: string,
           options: { all?: boolean },
@@ -167,10 +212,10 @@ export async function pinnedFetch(
 
 /** Send one request to a target resolveFetchTarget checked, over a connection to its address. */
 export function fetchResolvedTarget(
-  target: { url: URL; address: string },
+  target: FetchTarget,
   init: PinnedRequest = {}
 ): Promise<Response> {
-  return pinnedTransport(target.url, target.address, {
+  return sendToTarget(target, {
     method: init.method,
     headers: init.headers,
     body: init.body,
@@ -212,7 +257,7 @@ export async function downloadPublicUrl(
   const label = options.label ?? 'Download';
   const maxRedirects = options.maxRedirects ?? 5;
   const signal = AbortSignal.timeout(options.timeoutMs ?? 60_000);
-  const check = async (address: string): Promise<{ url: URL; address: string }> => {
+  const check = async (address: string): Promise<FetchTarget> => {
     const target = await resolveFetchTarget(address, { allowOrigins: options.allowOrigins });
     if (options.allowUrl && !options.allowUrl(target.url)) {
       throw new Error(options.refusedUrlText ?? `${label} address is not an allowed host.`);
@@ -222,7 +267,7 @@ export async function downloadPublicUrl(
   let target = await check(raw);
   for (let hop = 0; ; hop += 1) {
     const current = target.url;
-    const response = await pinnedTransport(current, target.address, {
+    const response = await sendToTarget(target, {
       method: 'GET',
       headers: options.headers,
       signal,
