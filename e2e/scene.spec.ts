@@ -9,7 +9,7 @@ import { closeDaySheets, openDaySlotSheet } from './helpers/day';
 import { gotoStable } from './helpers/navigation';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
-import { isStillJob, startFakeComfyUi } from './helpers/fake-comfyui';
+import { FAKE_COMFY_URL, isStillJob, startFakeComfyUi } from './helpers/fake-comfyui';
 import { dayShortFingerprint } from '../src/lib/day/day-as-short';
 import type { DayToolCache } from '../src/lib/play/settings';
 
@@ -65,7 +65,7 @@ async function stubComfyQueue(page: Page) {
       const promptId = `e2e-scene-${queued.length}`;
       if (isDressPlateJob(queued.at(-1)!)) dressPlates.add(promptId);
       await route.fulfill({
-        json: { ok: true, promptId, comfyUrl: 'http://127.0.0.1:8188' },
+        json: { ok: true, promptId, comfyUrl: FAKE_COMFY_URL },
       });
       return;
     }
@@ -2967,7 +2967,7 @@ test('a take says how it was made, and when its Gallery entry is gone', async ({
         {
           id: 'e2e-take-1-entry',
           promptId: 'take-1',
-          comfyUrl: 'http://127.0.0.1:8188',
+          comfyUrl: 'http://127.0.0.1:27942' /* the stand-in ComfyUI (FAKE_COMFY_URL) */,
           tool: 'image-prompt',
           prompt: 'Edit instruction for a Day still: stirring a pot of risotto at the stove',
           characterId: 'e2e-scene',
@@ -2985,7 +2985,7 @@ test('a take says how it was made, and when its Gallery entry is gone', async ({
           // Came by server sync: says it has a stored graph, but graphs never sync.
           id: 'e2e-take-3-entry',
           promptId: 'take-3',
-          comfyUrl: 'http://127.0.0.1:8188',
+          comfyUrl: 'http://127.0.0.1:27942' /* the stand-in ComfyUI (FAKE_COMFY_URL) */,
           tool: 'image-prompt',
           prompt: 'Edit instruction for a Day still: by the window',
           model: 'qwen-e2e-model',
@@ -4165,7 +4165,7 @@ test('queue: the Scene page’s jobs are labelled Scene, not Day', async ({ page
     const now = Date.now();
     window.localStorage.setItem('comfy-prompt-characters-v1', JSON.stringify(cast));
     const base = {
-      comfyUrl: 'http://127.0.0.1:8188',
+      comfyUrl: 'http://127.0.0.1:27942' /* the stand-in ComfyUI (FAKE_COMFY_URL) */,
       // Queued like a Day still: the edit pipeline, a Day still's prompt.
       tool: 'image-prompt',
       prompt: 'Edit instruction for a Day still: stirring risotto',
@@ -4399,7 +4399,7 @@ test('a take at the adult check: another scene opens, and the verdict lands on i
         {
           id: 'e2e-checking',
           promptId: 'e2e-checking',
-          comfyUrl: 'http://127.0.0.1:8188',
+          comfyUrl: 'http://127.0.0.1:27942' /* the stand-in ComfyUI (FAKE_COMFY_URL) */,
           tool: 'image-prompt',
           prompt: 'Edit instruction for a Day still: stirring risotto',
           characterId: 'e2e-scene',

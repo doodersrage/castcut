@@ -6,7 +6,7 @@ import { seedSettingsCacheOnNextLoad } from './helpers/idb';
 import { gotoStable } from './helpers/navigation';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
-import { isStillJob, startFakeComfyUi } from './helpers/fake-comfyui';
+import { FAKE_COMFY_URL, isStillJob, startFakeComfyUi } from './helpers/fake-comfyui';
 import { startFakeLuma } from './helpers/fake-luma';
 
 /**
@@ -145,7 +145,7 @@ async function stubPageComfy(page: Page) {
     if (request.method() === 'POST' && path === '/api/comfyui') {
       queued.push(request.postData() ?? '');
       return route.fulfill({
-        json: { ok: true, promptId: `e2e-signin-${queued.length}`, comfyUrl: 'http://127.0.0.1:8188' },
+        json: { ok: true, promptId: `e2e-signin-${queued.length}`, comfyUrl: FAKE_COMFY_URL },
       });
     }
     if (path === '/api/comfyui/upload') {
