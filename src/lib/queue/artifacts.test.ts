@@ -48,6 +48,16 @@ describe('queue-artifacts', async () => {
       assert.equal(result, null);
     });
 
+    it('keeps a prompt id with path parts inside the export folder', () => {
+      tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'queue-artifacts-'));
+      const exportRoot = path.join(tmpDir, 'export');
+      exportDirImpl = () => exportRoot;
+      const result = writeQueueArtifact({ prompt: 'a cat', promptId: 'x/../../escape' });
+      assert.ok(result);
+      assert.equal(path.dirname(result), exportRoot);
+      assert.equal(fs.existsSync(path.join(tmpDir, 'escape')), false);
+    });
+
     it('creates a queue-<promptId> directory with a sidecar.json when export is enabled', () => {
       tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'queue-artifacts-'));
       exportDirImpl = () => tmpDir!;

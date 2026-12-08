@@ -34,7 +34,12 @@ export function writeQueueArtifact(payload: QueueArtifactPayload): string | null
   }
 
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const id = payload.promptId?.trim() || stamp;
+  // The id names a folder: keep it to one plain path segment.
+  const id =
+    payload.promptId
+      ?.trim()
+      .replace(/[^A-Za-z0-9._-]+/g, '-')
+      .replace(/^\.+/, '') || stamp;
   const base = path.join(exportDir(), `queue-${id}`);
   fs.mkdirSync(base, { recursive: true });
 
