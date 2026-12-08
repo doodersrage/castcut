@@ -592,19 +592,24 @@ export function useScenePage(
     [active, inFlight, scenes, slot.id, stillPromptId, write]
   );
 
-  /** Takes made outside a render (cut from their scene's master), each added and kept. */
+  /**
+   * Takes made outside a render (cut from their scene's master), each added and kept — by `by`:
+   * Shoot from the masters keeps its cuts as the run's (`run`, the user's answer 2026-12-08), so a
+   * run may cut them again when the master changes; you keep by hand.
+   */
   const keepNewTakes = useCallback(
     (
       made: ReadonlyArray<{
         sceneId: string;
         /** With what a cut was made from (take-made-from.ts masterCutMadeFrom), when known. */
         take: Parameters<typeof withKeptNewTake>[1];
-      }>
+      }>,
+      by: SceneKeeper = 'hand'
     ) => {
       let next = scenes;
       for (const { sceneId, take } of made) {
         const scene = next.find(entry => entry.id === sceneId);
-        if (scene) next = upsertScene(next, withKeptNewTake(scene, take));
+        if (scene) next = upsertScene(next, withKeptNewTake(scene, take, Date.now(), by));
       }
       if (next !== scenes) write({ scenes: next });
     },

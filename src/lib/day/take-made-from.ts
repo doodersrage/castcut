@@ -119,6 +119,11 @@ function normalSlot(slot: DaySlot): DaySlot {
  * - other: the story state (what she carries, how she feels) and an empty-place shot.
  * Not read: the engine (how it is rendered, not what), the line and everything the clip alone
  * says (narration, an event's move).
+ *
+ * An empty-place shot (`placeOnly`, take-helpers.ts placeShotJob) renders only its place and its
+ * words: it records {@link PLACE_ONLY_GROUPS} — nobody's pose, people, kit, clothes or mood is in
+ * it, and its light and weather are not read either. Only groups both sides know are compared
+ * ({@link staleGroups}), so a shot turned to or from an empty place is marked by `other`.
  */
 export function takeShotGroups(input: TakeShotInput): TakeMadeFrom {
   const slot = normalSlot(input.slot);
@@ -171,6 +176,13 @@ export function takeShotGroups(input: TakeShotInput): TakeMadeFrom {
     other: hashOf({ state: slot.state, placeOnly: slot.placeOnly === true }),
     ...(hasSide ? { side } : {}),
   };
+  if (slot.placeOnly === true) {
+    return Object.fromEntries(
+      Object.entries(out).filter(
+        ([key]) => key === 'v' || (PLACE_ONLY_GROUPS as readonly string[]).includes(key)
+      )
+    ) as TakeMadeFrom;
+  }
   if (input.outfit) {
     const outfit = input.outfit as Record<string, unknown>;
     out.clothes = hashOf(
@@ -179,6 +191,14 @@ export function takeShotGroups(input: TakeShotInput): TakeMadeFrom {
   }
   return out;
 }
+
+/**
+ * The groups an empty-place shot is made from (the user's answer 2026-12-08: place-only shots
+ * record too): its place, its words (the beat — the place picture's look) and `other` (that it is
+ * an empty place). Not pose, people, kit, clothes, mood, side, light or weather: the place
+ * picture reads none of them (location/picture.ts).
+ */
+export const PLACE_ONLY_GROUPS = ['beat', 'place', 'other'] as const satisfies readonly TakeGroup[];
 
 /** A Scene's shot, as {@link takeShotGroups} reads it (its outfit only when it kept one). */
 export function sceneShotGroups(
@@ -413,12 +433,58 @@ export function keptStillStale(
 }
 
 /**
+ * A take cut from a master (scene-master.ts): its id says so (`master-<who>-<shot>-…`, the server
+ * run's cut step and Shoot from the masters) or it recorded its master take ({@link TakeCutFrom}).
+ */
+export function takeIsMasterCut(
+  take: Pick<SceneTake, 'id'> & Partial<Pick<SceneTake, 'cutFrom'>>
+): boolean {
+  return take.id.startsWith('master-') || Boolean(normalizeTakeCutFrom(take.cutFrom));
+}
+
+/**
  * The Scene's kept take stands as yours: kept by your hand, or by a keeper not recorded (a take kept
  * before 2026-12-07) — read as yours, so a run never overrides a choice it can't tell was its own.
  * False when nothing is kept, or a run kept it.
+ *
+ * A cut from a master with no keeper recorded is the run's (the user's answer 2026-12-08: "Cuts
+ * from 'Shoot from the masters' and from Short runs count as the run's keeps … I'd treat [existing
+ * cuts] as the run's unless I've changed their kept take since"): only a cut you kept by hand
+ * (`keptBy` hand) is yours. A kept take that isn't a cut, keeper unknown, stays yours. Without
+ * `takes`, a cut is told by its id alone.
  */
-export function keptAsYours(scene: Pick<SavedScene, 'keptTakeId' | 'keptBy'>): boolean {
-  return Boolean(scene.keptTakeId) && sceneKeptBy(scene) !== 'run';
+export function keptAsYours(
+  scene: Pick<SavedScene, 'keptTakeId' | 'keptBy'> & Partial<Pick<SavedScene, 'takes'>>
+): boolean {
+  if (!scene.keptTakeId) return false;
+  const by = sceneKeptBy(scene);
+  if (by) return by === 'hand';
+  const kept = scene.takes?.find(take => take.id === scene.keptTakeId) ?? { id: scene.keptTakeId };
+  return !takeIsMasterCut(kept);
+}
+
+/**
+ * Shoot from the masters leaves a shot's kept take as it is (SceneShootFromMasters.tsx): a cut you
+ * kept by hand — yours, even when its master changed (the user's answer 2026-12-08; its mark says
+ * so) — or this shot's cut (`cutPrefix`, `master-<who>-<shot>-`) from the master take as it is
+ * now: recorded and unchanged, or (cut before that was recorded) newer than the master take. Any
+ * other kept take, or none, is cut again.
+ */
+export function masterCutStands(
+  scene: Pick<SavedScene, 'takes' | 'keptTakeId' | 'keptBy'>,
+  cutPrefix: string,
+  masterTake: Pick<SceneTake, 'at'>,
+  /** The Cast's Scenes (the master among them). */
+  scenes: readonly MasterLookupScene[]
+): boolean {
+  const kept = scene.keptTakeId
+    ? scene.takes.find(take => take.id === scene.keptTakeId)
+    : undefined;
+  if (!kept) return false;
+  if (takeIsMasterCut(kept) && keptAsYours(scene)) return true;
+  if (!kept.id.startsWith(cutPrefix)) return false;
+  const masterChanged = masterTakeStale(kept, scenes);
+  return masterChanged === false || (masterChanged === null && kept.at >= masterTake.at);
 }
 
 /**

@@ -158,9 +158,11 @@ export type SavedScene = {
   /**
    * Who kept {@link keptTakeId} (stale takes, the user's rule 2026-12-07: "a take I kept by hand
    * stays kept even when it's stale"): `hand` — you, on Shot, the phone, a Short card or a
-   * restore; `run` — a run's keep-best (an episode, Make the short) or its master cut. Read only
-   * while `takeId` is the kept take ({@link sceneKeptBy}); any other keep leaves it behind and
-   * the keeper unknown. Unset: unknown (kept before 2026-12-07) — read as yours.
+   * restore; `run` — a run's keep-best (an episode, Make the short), its master cut, or Shoot from
+   * the masters' cuts. Read only while `takeId` is the kept take ({@link sceneKeptBy}); any other
+   * keep leaves it behind and the keeper unknown. Unset: unknown (kept before 2026-12-07) — read
+   * as yours, except a cut from a master: the run's (take-made-from.ts keptAsYours, the user's
+   * answer 2026-12-08).
    */
   keptBy?: SceneKeptBy;
   /** "Open as Scene": the Day slot it was copied from. */

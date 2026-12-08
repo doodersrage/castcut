@@ -1,14 +1,17 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  keptAsYours,
   keptStaleOfYours,
   keptTakeStaleness,
   madeBeforeText,
   masterCutMadeFrom,
+  masterCutStands,
   masterTakePrint,
   masterTakeStale,
   normalizeTakeCutFrom,
   staleMarkText,
+  takeIsMasterCut,
   takeStaleness,
 } from './take-made-from';
 import {
@@ -286,5 +289,106 @@ describe('a cut you kept by hand stays kept when its master changed', () => {
     assert.equal(again.keptBy?.by, 'hand');
     assert.deepEqual(keptTakeStaleness(again, [redone, again]).still, ['master']);
     assert.deepEqual(keptStaleOfYours(again, [redone, again])?.still, ['master']);
+  });
+});
+
+/**
+ * The user's answer (2026-12-08): "Cuts from 'Shoot from the masters' and from Short runs count as
+ * the run's keeps, so they can be re-cut when the master changes. A cut I then keep by hand becomes
+ * mine and is left alone. … I'd treat [existing cuts] as the run's unless I've changed their kept
+ * take since."
+ */
+describe('who keeps a cut from a master', () => {
+  const redone = wideWith(take('wide-2'));
+
+  it('a cut is told by its id or its cut-from record', () => {
+    assert.equal(takeIsMasterCut(take('master-both-waist-1')), true);
+    assert.equal(
+      takeIsMasterCut(take('p1', { cutFrom: { scene: 'wide', take: 'wide-1', print: 'abc' } })),
+      true
+    );
+    assert.equal(takeIsMasterCut(take('p1')), false);
+  });
+
+  it('Shoot from the masters and a run keep their cuts as the run’s: cut again when the master changes', () => {
+    const runs = cutKept('run');
+    assert.equal(runs.keptBy?.by, 'run');
+    assert.equal(keptAsYours(runs), false);
+    assert.equal(keptStaleOfYours(runs, [redone, runs]), null);
+    assert.equal(sceneKeptForRun(runs, [redone, runs]), false);
+  });
+
+  it('a cut you keep by hand is yours', () => {
+    const mine = cutKept('hand');
+    assert.equal(keptAsYours(mine), true);
+    assert.deepEqual(keptStaleOfYours(mine, [redone, mine])?.still, ['master']);
+  });
+
+  it('an existing cut with no keeper recorded is the run’s', () => {
+    // Kept before the keeper was recorded: no keptBy at all.
+    const { keptBy: _by, ...rest } = cutKept('run');
+    const unknown: SavedScene = rest;
+    assert.equal(unknown.keptBy, undefined);
+    assert.equal(keptAsYours(unknown), false);
+    assert.equal(keptStaleOfYours(unknown, [redone, unknown]), null);
+    assert.equal(sceneKeptForRun(unknown, [redone, unknown]), false, 'a run cuts it again');
+    // Saved and read back: still the run's.
+    const back = normalizeSavedScene(JSON.parse(JSON.stringify(unknown)))!;
+    assert.equal(keptAsYours(back), false);
+    // Before cuts recorded their master (no cutFrom): its id says it is a cut.
+    const old = withKeptNewTake(close(), { id: 'master-lead-head-0', imageUrl: '/c.png' }, 2);
+    const { keptBy: _oldBy, ...oldUnknown } = old;
+    assert.equal(keptAsYours(oldUnknown), false);
+    // Read from its id alone when the takes aren't given.
+    assert.equal(keptAsYours({ keptTakeId: 'master-lead-head-0' }), false);
+  });
+
+  it('a keeper recorded for another take is unknown: a cut kept now is still the run’s', () => {
+    const scene = { ...cutKept('run'), keptBy: { takeId: 'p-old', by: 'hand' as const } };
+    assert.equal(keptAsYours(scene), false);
+  });
+
+  it('you changed its kept take since: a take that isn’t a cut, keeper unknown, stays yours (3a)', () => {
+    const cut = cutKept('run');
+    const yours = keepSceneTake({ ...cut, takes: [...cut.takes, take('p2')] }, 'p2', 9);
+    assert.equal(yours.keptBy, undefined);
+    assert.equal(keptAsYours(yours), true);
+    assert.equal(keptAsYours(keepSceneTake(yours, 'p2', 10)), false, 'nothing kept');
+  });
+});
+
+describe('Shoot from the masters: which kept cuts it leaves (masterCutStands)', () => {
+  const PREFIX = 'master-lead-head-';
+  const redone = wideWith(take('wide-2', { at: 50 }));
+  const WIDE_NOW = redone.takes.at(-1)!;
+
+  it('its own cut, master unchanged: left; master changed: cut again', () => {
+    const runs = cutKept('run');
+    assert.equal(masterCutStands(runs, PREFIX, WIDE_TAKE, [WIDE, runs]), true);
+    assert.equal(masterCutStands(runs, PREFIX, WIDE_NOW, [redone, runs]), false);
+  });
+
+  it('a cut you kept by hand: left alone, even when its master changed', () => {
+    const mine = cutKept('hand');
+    assert.equal(masterCutStands(mine, PREFIX, WIDE_NOW, [redone, mine]), true);
+    // Even when the shot's cut would now be another (a repeat goes closer).
+    assert.equal(masterCutStands(mine, 'master-both-waist-', WIDE_NOW, [redone, mine]), true);
+  });
+
+  it('an existing cut, keeper unknown: the run’s — cut again when the master changed', () => {
+    const { keptBy: _by, ...rest } = cutKept('run');
+    const unknown: SavedScene = rest;
+    assert.equal(masterCutStands(unknown, PREFIX, WIDE_NOW, [redone, unknown]), false);
+    // Cut before the master take was recorded: newer than the master take stands, as before.
+    const old = withKeptNewTake(close(), { id: 'master-lead-head-0', imageUrl: '/c.png' }, 60);
+    const { keptBy: _oldBy, ...oldRest } = old;
+    assert.equal(masterCutStands(oldRest, PREFIX, WIDE_NOW, [redone, oldRest]), true);
+    assert.equal(masterCutStands(oldRest, PREFIX, { at: 70 }, [redone, oldRest]), false);
+  });
+
+  it('a kept take that isn’t a cut, or none: cut', () => {
+    const rendered = keepSceneTake({ ...close(), takes: [take('p1')] }, 'p1', 3, 'hand');
+    assert.equal(masterCutStands(rendered, PREFIX, WIDE_TAKE, [WIDE, rendered]), false);
+    assert.equal(masterCutStands(close(), PREFIX, WIDE_TAKE, [WIDE]), false);
   });
 });

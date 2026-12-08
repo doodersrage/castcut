@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/Button';
 import type { ScenePageState } from '@/hooks/day-planner/useScenePage';
 import { keptTakeOf, type SavedScene } from '@/lib/day/scenes';
 import { masterCutsInOrder, sceneMasterGroup, sceneMasters } from '@/lib/day/scene-master';
-import { masterCutMadeFrom, masterTakeStale } from '@/lib/day/take-made-from';
+import { masterCutMadeFrom, masterCutStands } from '@/lib/day/take-made-from';
 
 /** A take cut from a master says which cut: master-both-waist-… */
 const masterTakePrefix = (cut: { who: string; shot: string }) => `master-${cut.who}-${cut.shot}-`;
@@ -66,16 +66,10 @@ export default function SceneShootFromMasters({
       const cuts = masterCutsInOrder(shots, leadName);
       return shots.flatMap(scene => {
         const cut = cuts.get(scene.id);
-        // Already cut this way from this master: done (a changed master, or a new cut, cuts it
-        // again). A cut that recorded its master take is done while that take is the same; one
-        // cut before that was recorded, while it is newer than the master take.
-        const kept = keptTakeOf(scene);
         if (!cut) return [];
-        if (kept?.id.startsWith(masterTakePrefix(cut))) {
-          const masterChanged = masterTakeStale(kept, page.castScenes);
-          if (masterChanged === false || (masterChanged === null && kept.at >= masterTake.at))
-            return [];
-        }
+        // Already cut this way from this master (a changed master, or a new cut, cuts it again),
+        // or a cut you kept by hand (yours, left alone; the user's answer 2026-12-08): done.
+        if (masterCutStands(scene, masterTakePrefix(cut), masterTake, page.castScenes)) return [];
         return [
           {
             scene,
@@ -131,7 +125,9 @@ export default function SceneShootFromMasters({
         },
       });
     }
-    page.keepNewTakes(made);
+    // Kept as the run's (the user's answer 2026-12-08): a cut is made again when its master
+    // changes, until you keep one by hand.
+    page.keepNewTakes(made, 'run');
     setBusy(null);
     setNoDetail(heldBack);
     const heldNames = list
