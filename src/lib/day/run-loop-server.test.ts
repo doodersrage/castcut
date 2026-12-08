@@ -2156,3 +2156,132 @@ describe('a take ComfyUI ran out of memory on (the LLM unloaded, tried once more
     }
   });
 });
+
+describe('the adult check on a server run’s clips (2026-12-08)', () => {
+  it('the adult check (2026-12-08): a still held for it is not animated, said; a clip its own check withheld is never filed', async () => {
+    const original = globalThis.fetch;
+    const kept = (id: string) => ({
+      takes: [{ id: `${id}-t`, promptId: `${id}-t`, imageUrl: `/${id}.png`, at: 1 }],
+      keptTakeId: `${id}-t`,
+    });
+    const { bundle, deps } = await harness(tool => {
+      Object.assign(tool.scenes[0]!, kept('s1'));
+      Object.assign(tool.scenes[1]!, kept('s2'));
+      tool.run.skipKept = true;
+      tool.run.auto = { keep: true, redo: 0, animate: true };
+      (tool.run as { onServer?: boolean }).onServer = true;
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      const animated: string[] = [];
+      const asked: Array<{ promptId?: string; url?: string }> = [];
+      const landed: unknown[] = [];
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => undefined,
+        jobStatus: async (promptId: string) => ({
+          promptId,
+          status: 'completed' as const,
+          comfyUrl: COMFY,
+          images: [{ filename: `${promptId}.mp4`, subfolder: '', type: 'output' }],
+        }),
+        animate: async ({ sceneId }: { sceneId: string }) => {
+          animated.push(sceneId);
+          return { promptId: `clip-${sceneId}`, endPoseNote: '' };
+        },
+        stillHeld: (still: { promptId?: string; url?: string }) => {
+          asked.push(still);
+          return still.promptId === 's1-t' ? 'pending' : null;
+        },
+        clipLanded: async (input: unknown) => {
+          landed.push(input);
+          return { state: 'withheld' as const, reason: 'a frame did not read as clearly adult' };
+        },
+      } as never);
+      assert.equal(run?.state, 'done');
+      assert.deepEqual(animated, ['s2'], 'the held still is never animated');
+      assert.deepEqual(asked[0], { promptId: 's1-t', url: '/s1.png' });
+      const take = (id: string) => {
+        const scene = state.sceneTool.scenes!.find(entry => entry.id === id)!;
+        return scene.takes.find(entry => entry.id === scene.keptTakeId)!;
+      };
+      assert.equal(take('s1').clipUrl, undefined);
+      assert.equal(take('s1').clipFailed, 'its still is held for the adult check');
+      assert.ok(
+        run!.log.some(
+          entry =>
+            entry.detail ===
+            'Moment 1: clip failed: its still is held for the adult check; showing the still'
+        ) || run!.log.some(entry => /clip failed: its still is held for the adult check; showing the still$/.test(entry.detail ?? '')),
+        run!.log.map(entry => entry.detail).join('\n')
+      );
+      // s2: landed, linked to its still, read — withheld by its gate: never on the take.
+      assert.deepEqual(landed[0], {
+        still: { promptId: 's2-t', url: '/s2.png' },
+        clip: {
+          file: { filename: 'clip-s2.mp4', subfolder: '', type: 'output' },
+          promptId: 'clip-s2',
+          url: (landed[0] as { clip: { url: string } }).clip.url,
+        },
+      });
+      assert.match((landed[0] as { clip: { url: string } }).clip.url, /^\/api\/comfyui\/view\?.*clip-s2\.mp4/);
+      assert.equal(take('s2').clipUrl, undefined);
+      assert.equal(take('s2').clipFailed, 'the adult check withheld it — a frame did not read as clearly adult');
+      assert.equal(run?.outcomes?.s2, 'failed');
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('the adult check: a clip held for it is filed for its owner and said; a clear one is filed as before', async () => {
+    const original = globalThis.fetch;
+    const kept = (id: string) => ({
+      takes: [{ id: `${id}-t`, promptId: `${id}-t`, imageUrl: `/${id}.png`, at: 1 }],
+      keptTakeId: `${id}-t`,
+    });
+    const { bundle, deps } = await harness(tool => {
+      Object.assign(tool.scenes[0]!, kept('s1'));
+      Object.assign(tool.scenes[1]!, kept('s2'));
+      tool.run.skipKept = true;
+      tool.run.auto = { keep: true, redo: 0, animate: true };
+      (tool.run as { onServer?: boolean }).onServer = true;
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => undefined,
+        jobStatus: async (promptId: string) => ({
+          promptId,
+          status: 'completed' as const,
+          comfyUrl: COMFY,
+          images: [{ filename: `${promptId}.mp4`, subfolder: '', type: 'output' }],
+        }),
+        animate: async ({ sceneId }: { sceneId: string }) => ({ promptId: `clip-${sceneId}`, endPoseNote: '' }),
+        stillHeld: () => null,
+        clipLanded: async (input: { clip: { promptId: string } }) =>
+          input.clip.promptId === 'clip-s1'
+            ? { state: 'pending' as const, reason: 'held for the adult check: the picture check could not run (no model)' }
+            : { state: 'clear' as const, reason: 'the picture read as clean' },
+      } as never);
+      assert.equal(run?.state, 'done');
+      const take = (id: string) => {
+        const scene = state.sceneTool.scenes!.find(entry => entry.id === id)!;
+        return scene.takes.find(entry => entry.id === scene.keptTakeId)!;
+      };
+      assert.match(take('s1').clipUrl ?? '', /clip-s1\.mp4/);
+      assert.match(take('s2').clipUrl ?? '', /clip-s2\.mp4/);
+      assert.ok(
+        run!.log.some(entry => /its clip is held for the adult check: the picture check could not run/.test(entry.detail ?? '')),
+        run!.log.map(entry => entry.detail).join('\n')
+      );
+      assert.ok(!run!.log.some(entry => /clip-s2|s2.*held for the adult check/.test(entry.detail ?? '')));
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+});

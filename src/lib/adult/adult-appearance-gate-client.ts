@@ -116,7 +116,11 @@ export async function checkStillAdultAppearance(input: {
         ...(input.anatomy && !input.clothed && input.imageUrl.startsWith('/api/comfyui/view?')
           ? { comfyImageUrl: input.imageUrl }
           : {}),
-        ...(input.shared ? sharedLlmRequestBody(input.shared) : {}),
+        // The check runs on the server's own LLM: no provider, key or model is sent — only
+        // "the LLM off for this browser" (/api/adult-check ignores the rest anyway).
+        ...(input.shared && sharedLlmRequestBody(input.shared).llmEnabled === false
+          ? { llmEnabled: false }
+          : {}),
       }),
     });
     const data = await parseVisionScanApiResponse<{

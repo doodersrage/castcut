@@ -8,7 +8,7 @@
 
 import { apiError } from '@/lib/api/response';
 import { adultHeldIndexForUser } from '@/lib/sqlite/adult-held';
-import { readGalleryEntries } from '@/lib/sqlite/gallery';
+import { readGalleryEntryById } from '@/lib/sqlite/gallery';
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
 import {
   adultEntryMayLeave,
@@ -78,11 +78,11 @@ export function adultHeldFilmRefusal(
   }
   let shots: readonly AdultShotLike[] = [];
   try {
-    const read = deps.readEntries ?? readGalleryEntries;
+    const read = deps.readEntries
+      ? (owner: string) => deps.readEntries!(owner).find(entry => entry.id === entryId)
+      : (owner: string) => readGalleryEntryById(owner, entryId) ?? undefined;
     const owner = userId?.trim() && userId !== '_global' ? userId.trim() : '';
-    const film =
-      read(owner).find(entry => entry.id === entryId) ??
-      (owner ? read('').find(entry => entry.id === entryId) : undefined);
+    const film = read(owner) ?? (owner ? read('') : undefined);
     shots = film?.cutRecipe?.shots ?? [];
   } catch {
     shots = [];

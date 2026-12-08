@@ -281,6 +281,26 @@ describe('her marks repaired on the server, before the take is filed', () => {
     assert.equal(outcome?.note, 'marks repaired');
   });
 
+  it("a take the adult check looks at next: its marks read on the server's own LLM only (2026-12-08)", async () => {
+    const { repairServerMarks } = await import('./run-checks-server');
+    const shared = {
+      sessionLlmProvider: 'openrouter',
+      sessionLlmApiKey: 'sk-page-key',
+      sessionLlmVisionModel: 'page/vision-model',
+    } as never;
+    const seen: unknown[] = [];
+    const readMarks = async (options: { llm?: unknown }) => {
+      seen.push(options.llm);
+      return { glasses: true, tattoos: [] };
+    };
+    const base = { imageUrl: '/t.png', report: report(), shared, io, readMarks };
+    await repairServerMarks({ ...base, serverLlmOnly: true });
+    await repairServerMarks(base);
+    assert.equal(seen.length, 2);
+    assert.deepEqual(seen[0], {}, 'no provider, key or model from the page');
+    assert.equal((seen[1] as { llmProvider?: string }).llmProvider, 'openrouter', 'unchanged');
+  });
+
   it('a repair that never takes: two passes, the still unchanged, the miss recorded', async () => {
     const { repairServerMarks } = await import('./run-checks-server');
     const fake = edit([]);

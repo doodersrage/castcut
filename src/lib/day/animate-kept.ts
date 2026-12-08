@@ -39,6 +39,10 @@ export type ClipFailedCause =
   | 'comfy-error'
   | 'no-output'
   | 'timed-out'
+  /** Its still is held for the adult check (pending, withheld, unchecked): not animated. */
+  | 'adult-held'
+  /** The clip's own adult check withheld it (a server run's clip — run-clip-adult-server.ts). */
+  | 'adult-withheld'
   | 'unknown';
 
 const CLIP_FAILED_REASONS: Record<ClipFailedCause, string> = {
@@ -50,6 +54,8 @@ const CLIP_FAILED_REASONS: Record<ClipFailedCause, string> = {
   'comfy-error': 'ComfyUI failed it',
   'no-output': 'ComfyUI gave back no clip',
   'timed-out': 'it took too long',
+  'adult-held': 'its still is held for the adult check',
+  'adult-withheld': 'the adult check withheld it',
   unknown: 'it didn’t render',
 };
 
