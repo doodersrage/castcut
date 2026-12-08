@@ -17,8 +17,10 @@ no Gallery entry. A clip in a run's starting snapshot was made on the page, so i
 Each clip is filed in the Gallery:
 
 - **As a clip of its still.** The still's entry is the clip's parent, so the clip takes the
-  still's adult mark and follows it. If the still is held or withheld later, the clip is too. If
-  the still has no Gallery entry, the clip is held until its picture check reads it.
+  still's adult mark and follows it. If the still is held or withheld later, the clip is too.
+- **Read before it can leave.** Each clip is held until the picture check reads it, even when
+  its still has passed. A clean read takes the hold off. A flagged or failed read sends it to the
+  Gallery's adult re-check.
 - **Linked to its still on the server.** The server's adult list links each filed clip to its
   still, as it does for clips server runs make now. The clip is held on every route out of the
   app (its file, its job id and its Gallery entry) exactly while its still is held, even when no
@@ -87,7 +89,8 @@ the removed entries stay on disk until **Settings → Data → Find old copies**
 What the script leaves as it is:
 
 - **The links to the stills** (kv `adult-derived-links`). The clips' files stay in ComfyUI's
-  output folder, so they stay held while their stills are held.
+  output folder, so they stay held while their stills are held. A link can only hold a clip,
+  never release one, so keeping it fails closed.
 - **The checks already queued** on the runs that made the clips. They still run and are kept on
   the runs, but no Gallery entry receives them, and nothing is filed again.
 

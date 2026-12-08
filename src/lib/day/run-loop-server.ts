@@ -902,6 +902,13 @@ export async function runSceneRunOnServer(
         marked({ clipStatus: 'error' });
         return failed('adult-withheld', verdict.reason);
       }
+      // Its still was withheld while it rendered: withheld for good with it — never on the take
+      // (it could never play), and the shot says why (2026-12-08: the clip's Gallery entry is
+      // never listed, so the shot is the one place its reason shows).
+      if (stillNow === 'withheld') {
+        marked({ clipStatus: 'error' });
+        return failed('adult-withheld', 'its still was withheld');
+      }
       if (verdict?.state === 'pending') log('flagged', `${name}: its clip is ${verdict.reason}`);
       marked({ clipStatus: 'completed', clipUrl });
       state.sceneTool = serverRunWriteBack(state.sceneTool, now());

@@ -403,7 +403,8 @@ export function backfillPlayChecks(
 
 /**
  * The candidate as a run's clip take (RunPatchTake, kind 'clip'): what applyServerClipTake files.
- * No words (prompt '': they were not kept), no workflow; finished with its file.
+ * No words (prompt '': they were not kept), no workflow; finished with its file; held for its own
+ * picture read.
  */
 export function backfillClipTake(candidate: ServerClipCandidate, now = Date.now()): RunPatchTake {
   return {
@@ -416,6 +417,11 @@ export function backfillClipTake(candidate: ServerClipCandidate, now = Date.now(
     ...(candidate.comfyUrl ? { comfyUrl: candidate.comfyUrl } : {}),
     images: candidate.images,
     playChecks: backfillPlayChecks(candidate.checks, now),
+    // Its own picture read before it can leave (2026-12-08, the reviewer): a clip filed under a
+    // passed still would otherwise only inherit the pass (adultCheckForNewEntry wins over the
+    // picture-check hold in newEntryAdultMark) and never be read. Its still's stricter mark still
+    // wins; a clean read takes this hold off (withPictureHoldReleased), a flag sends it to the gate.
+    adultCheck: { state: 'pending', classify: true, reason: 'held while the picture is read' },
   };
 }
 

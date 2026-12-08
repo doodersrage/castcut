@@ -10,7 +10,12 @@ import { describe, it } from 'node:test';
 import type { ComfyGalleryEntry } from '../gallery/comfyui-gallery-entry';
 import { mergeGalleryPlayChecks } from '../gallery/play-checks';
 import { addedEntryAdultMark } from '../gallery/picture-check';
-import { adultParentLookup, isGalleryEntryHiddenIn } from '../gallery/adult-check';
+import {
+  adultParentLookup,
+  isGalleryEntryAwaitingPictureCheck,
+  isGalleryEntryHiddenIn,
+  withPictureHoldReleased,
+} from '../gallery/adult-check';
 import {
   applyClipBackfillChecks,
   runClipBackfill,
@@ -255,23 +260,31 @@ describe('the back-fill pass', () => {
     assert.equal((await runClipBackfill(h.deps)).filed, 1);
   });
 
-  it('a clip takes its still’s adult mark, and follows it when the still is held later', async () => {
+  it('a clip of a passed still is read before it can leave (its own picture check), then follows its still', async () => {
     const h = harness({
       candidates: [candidate(1), candidate(2, { onTake: false })],
       gallery: [still(1), still(2)],
     });
     await runClipBackfill(h.deps);
-    const clip1 = h.gallery.find(entry => entry.promptId === 'clip-1')!;
-    const clip2 = h.gallery.find(entry => entry.promptId === 'clip-2')!;
-    assert.equal(clip1.adultCheck?.state, 'passed');
-    assert.equal(clip1.adultCheck?.inherited, true);
-    assert.equal(clip2.adultCheck?.state, 'passed', 'a replaced clip too');
+    // Filed held for its own read: an inherited pass alone never lets it out unread.
+    for (const job of ['clip-1', 'clip-2']) {
+      const clip = h.gallery.find(entry => entry.promptId === job)!;
+      assert.equal(isGalleryEntryAwaitingPictureCheck(clip), true, `${job}: held for its read`);
+      assert.equal(isGalleryEntryHiddenIn(clip, adultParentLookup(h.gallery)), true);
+    }
+    // Read clean (the page's picture check): the hold comes off; its still's pass shows it.
+    let entries = h.gallery;
+    for (const job of ['clip-1', 'clip-2']) {
+      const id = entries.find(entry => entry.promptId === job)!.id;
+      entries = withPictureHoldReleased(entries, id, 30) ?? entries;
+    }
+    const clip1 = entries.find(entry => entry.promptId === 'clip-1')!;
+    const clip2 = entries.find(entry => entry.promptId === 'clip-2')!;
+    assert.equal(isGalleryEntryHiddenIn(clip1, adultParentLookup(entries)), false);
+    assert.equal(isGalleryEntryHiddenIn(clip2, adultParentLookup(entries)), false, 'a replaced clip too');
     // The still withheld later: its clips are hidden with it (the Gallery reads up the chain).
-    h.gallery.find(entry => entry.id === 'entry-still-2')!.adultCheck = {
-      state: 'withheld',
-      at: 20,
-    };
-    const parentOf = adultParentLookup(h.gallery);
+    entries.find(entry => entry.id === 'entry-still-2')!.adultCheck = { state: 'withheld', at: 20 };
+    const parentOf = adultParentLookup(entries);
     assert.equal(isGalleryEntryHiddenIn(clip2, parentOf), true);
     assert.equal(isGalleryEntryHiddenIn(clip1, parentOf), false);
   });

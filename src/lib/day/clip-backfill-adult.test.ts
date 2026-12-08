@@ -34,6 +34,7 @@ import {
   isGalleryEntryAwaitingPictureCheck,
   isGalleryEntryHiddenIn,
   propagateAdultCheck,
+  withPictureHoldReleased,
   type GalleryAdultCheck,
   type GalleryAdultCheckState,
 } from '../gallery/adult-check';
@@ -133,6 +134,11 @@ class Page {
       51
     );
   }
+  /** The page's picture check reads a clip clean (withPictureHoldReleased). */
+  readClean(promptId: string) {
+    const entry = this.byJob(promptId)!;
+    this.entries = withPictureHoldReleased(this.entries, entry.id, 40) ?? this.entries;
+  }
   hidden(promptId: string) {
     return isGalleryEntryHiddenIn(this.byJob(promptId), adultParentLookup(this.entries));
   }
@@ -231,18 +237,22 @@ describe('a back-filled clip held only via its still (the owner’s test)', () =
       const page = new Page(user, stillMark);
       await page.push();
 
-      // Filed: both clips, the replaced one too, each held as its still is.
+      // Filed: both clips, the replaced one too, held for their own picture read.
       const { outcome, notices } = await page.backfill();
       assert.equal(outcome.filed, 2);
       assert.equal(outcome.waiting, 0);
       assert.deepEqual(outcome.record?.replaced, ['clip-old']);
       assert.equal(notices.length, 1);
+      for (const job of CLIPS) assert.ok(isGalleryEntryAwaitingPictureCheck(page.byJob(job)), job);
+      await page.push();
+      // Read clean: from here each is held only via its still.
+      for (const job of CLIPS) page.readClean(job);
       await page.push();
       for (const job of CLIPS) {
         const entry = page.byJob(job)!;
         assert.equal(entry.parentGalleryEntryId, 'entry-still-a');
-        assert.equal(entry.adultCheck?.inherited, true, `${job}: its mark is its still's`);
-        assert.ok(page.hidden(job), `${job}: hidden on the page`);
+        assert.equal(entry.adultCheck, undefined, `${job}: no mark of its own`);
+        assert.ok(page.hidden(job), `${job}: hidden on the page (its still)`);
         const marks = await serverMarks(user, job);
         assert.ok(marks.every(Boolean), `${job}: held on the server by every key (${marks})`);
       }
@@ -280,6 +290,7 @@ describe('a back-filled clip held only via its still (the owner’s test)', () =
       const page = new Page(user, stillMark);
       await page.push();
       await page.backfill();
+      for (const job of CLIPS) page.readClean(job);
       await page.push();
       page.markStill('passed');
       await page.push();
