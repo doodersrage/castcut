@@ -9,6 +9,16 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.19.0] - 2026-12-08
+
+- Scene revisions, step 4: What it did says when your kept take has no clip
+- Scene revisions, step 4: your name, kept take, notes and the side you set stay during a run
+- Scene revisions, step 4: a server run no longer puts back a line you edited
+
+## [v4.18.0] - 2026-12-07
+
+- Scene revisions, steps 2 and 3: a stale copy is dropped, a clash is kept for you to choose
+
 ## [v4.17.0] - 2026-12-07
 
 - Scene revisions, step 1: every save raises a Scene's revision
