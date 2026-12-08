@@ -86,9 +86,18 @@ describe("runway-client", async () => {
     runwayVideoDurationSec,
   } = await import("./runway-protocol");
   // Result hosts are looked up before a download; answer with a public address, without DNS.
-  const { setHostLookupForTests } = await import("../server/url-safety-server");
+  // Results are fetched over a connection pinned to the checked address: through the stub here.
+  const { setHostLookupForTests, setPinnedTransportForTests } = await import(
+    "../server/url-safety-server"
+  );
   setHostLookupForTests(async () => ["93.184.215.14"]);
-  after(() => setHostLookupForTests(null));
+  setPinnedTransportForTests((url, _address, init) =>
+    globalThis.fetch(url.toString(), { ...init, redirect: "manual" })
+  );
+  after(() => {
+    setHostLookupForTests(null);
+    setPinnedTransportForTests(null);
+  });
 
   describe("resolveRunwayApiKey", () => {
     it("throws when no request key or env var is set", () => {
@@ -373,10 +382,15 @@ describe("runway-client", async () => {
       stub.restore();
     });
 
-    it("resolves a relative parent clip URL against requestOrigin, downloading it", async () => {
+    it("downloads a relative parent clip from the server's own origin, not requestOrigin", async () => {
       const clipBytes = new Uint8Array([1, 2, 3, 4]);
+      const savedPort = process.env.PORT;
+      const savedApiUrl = process.env.PROMPT_API_URL;
+      delete process.env.PORT;
+      delete process.env.PROMPT_API_URL;
       const stub = installFetchStub(url => {
-        if (url === "https://studio.example.com/clips/parent.mp4") {
+        // requestOrigin comes from the request's Host header: only the path is used.
+        if (url === "http://127.0.0.1:47832/clips/parent.mp4") {
           return new Response(new Blob([clipBytes as unknown as BlobPart]), {
             status: 200,
             headers: { "content-type": "video/mp4" },
@@ -393,9 +407,12 @@ describe("runway-client", async () => {
         videoUrl: "/clips/parent.mp4",
         requestOrigin: "https://studio.example.com",
       });
+      if (savedPort !== undefined) process.env.PORT = savedPort;
+      if (savedApiUrl !== undefined) process.env.PROMPT_API_URL = savedApiUrl;
       const body = JSON.parse(String(stub.calls[1].init?.body)) as Record<string, unknown>;
       assert.ok((body.videoUri as string).startsWith("data:video/mp4;base64,"));
       assert.equal(result.ok, true);
+      assert.ok(!stub.calls.some(call => call.url.includes("studio.example.com")));
       stub.restore();
     });
 

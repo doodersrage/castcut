@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { assertSafeHttpUrl, isWebhookPrivateAllowed } from '@/lib/server/url-safety';
+import { fetchResolvedTarget, resolveFetchTarget } from '@/lib/server/url-safety-server';
 import { formatWebhookPayload } from '@/lib/server/webhook-payload';
 import type { WebhookJobPayload } from '@/lib/settings/webhook-settings';
 
@@ -25,16 +26,13 @@ export async function POST(request: Request) {
       return apiError('Webhook URL is required.', 400);
     }
 
-    let safeUrl: URL;
+    // The name is looked up once: every address it answers is checked (public, unless
+    // WEBHOOK_ALLOW_PRIVATE) and the post goes to the address that was checked, so a name cannot
+    // answer a public address to the check and a private one to the post. Redirects not followed.
+    let target: { url: URL; address: string };
     try {
-      safeUrl = assertSafeHttpUrl(url, {
-        allowPrivate: isWebhookPrivateAllowed(),
-      });
-      // A public-looking name that resolves to a private address is refused too.
-      if (!isWebhookPrivateAllowed()) {
-        const { assertPublicFetchUrl } = await import('@/lib/server/url-safety-server');
-        safeUrl = await assertPublicFetchUrl(safeUrl.toString());
-      }
+      assertSafeHttpUrl(url, { allowPrivate: isWebhookPrivateAllowed() });
+      target = await resolveFetchTarget(url, { allowPrivate: isWebhookPrivateAllowed() });
     } catch (error) {
       return apiError(error instanceof Error ? error.message : 'Invalid webhook URL.', 400);
     }
@@ -49,13 +47,13 @@ export async function POST(request: Request) {
     const template = body.template ?? 'generic';
     const payload = formatWebhookPayload((body.payload ?? {}) as WebhookJobPayload, template);
 
-    const response = await fetch(safeUrl.toString(), {
+    const response = await fetchResolvedTarget(target, {
       method: 'POST',
       headers,
       body: JSON.stringify(payload),
-      redirect: 'manual',
       signal: AbortSignal.timeout(15_000),
     });
+    await response.body?.cancel().catch(() => undefined);
 
     return apiJson({
       ok: response.ok,

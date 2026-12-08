@@ -9,12 +9,19 @@ import { after, afterEach, before, beforeEach, describe, it, mock } from 'node:t
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
 
 // Result hosts are looked up before a download; answer with a public address, without DNS.
-let setHostLookupForTests: typeof import('../server/url-safety-server').setHostLookupForTests;
+// Results are fetched over a connection pinned to the checked address: through the stub here.
+let safety: typeof import('../server/url-safety-server');
 before(async () => {
-  ({ setHostLookupForTests } = await import('../server/url-safety-server'));
-  setHostLookupForTests(async () => ['93.184.215.14']);
+  safety = await import('../server/url-safety-server');
+  safety.setHostLookupForTests(async () => ['93.184.215.14']);
+  safety.setPinnedTransportForTests((url, _address, init) =>
+    globalThis.fetch(url.toString(), { ...init, redirect: 'manual' })
+  );
 });
-after(() => setHostLookupForTests(null));
+after(() => {
+  safety.setHostLookupForTests(null);
+  safety.setPinnedTransportForTests(null);
+});
 
 type Call = { url: string; method: string; body: string | null; headers: Record<string, string> };
 let calls: Call[] = [];

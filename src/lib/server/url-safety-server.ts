@@ -1,5 +1,8 @@
 import { lookup as dnsLookup } from 'node:dns/promises';
+import http from 'node:http';
+import https from 'node:https';
 import { isIP } from 'node:net';
+import { Readable } from 'node:stream';
 import { assertSafeHttpUrl, isBlockedMetadataHost, isPrivateOrLocalHostname } from './url-safety';
 
 type HostLookup = (hostname: string) => Promise<string[]>;
@@ -13,35 +16,162 @@ export function setHostLookupForTests(lookup: HostLookup | null): void {
   hostLookup = lookup ?? systemLookup;
 }
 
-/**
- * A URL the server may fetch on a user's behalf: http(s), and every address its hostname resolves
- * to is public. assertSafeHttpUrl only reads the hostname as written, so a name that resolves to
- * 127.0.0.1 or 192.168.x.x passed and the server fetched the internal service (security audit,
- * 2026-10-11). `allowOrigins` (exact scheme://host:port, e.g. the configured ComfyUI) skip the
- * check — by origin, not hostname: allowing the host 127.0.0.1 opened every port on it.
- */
-export async function assertPublicFetchUrl(
-  raw: string,
-  options: { allowOrigins?: string[] } = {}
-): Promise<URL> {
-  const url = assertSafeHttpUrl(raw, { allowPrivate: true });
-  const hostname = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
-  const allowed = (options.allowOrigins ?? []).flatMap(value => {
+function originsOf(values: readonly string[] | undefined): string[] {
+  return (values ?? []).flatMap(value => {
     try {
       return [new URL(value).origin];
     } catch {
       return [];
     }
   });
-  if (allowed.includes(url.origin)) return url;
+}
+
+/**
+ * A URL the server may fetch on a user's behalf: http(s), and every address its hostname resolves
+ * to is public. assertSafeHttpUrl only reads the hostname as written, so a name that resolves to
+ * 127.0.0.1 or 192.168.x.x passed and the server fetched the internal service (security audit,
+ * 2026-10-11). `allowOrigins` (exact scheme://host:port, e.g. the configured ComfyUI) skip the
+ * check — by origin, not hostname: allowing the host 127.0.0.1 opened every port on it.
+ *
+ * A check only: a fetch made afterwards by name looks the name up again. To fetch what was
+ * checked, use pinnedFetch (below).
+ */
+export async function assertPublicFetchUrl(
+  raw: string,
+  options: { allowOrigins?: string[] } = {}
+): Promise<URL> {
+  const url = assertSafeHttpUrl(raw, { allowPrivate: true });
+  if (originsOf(options.allowOrigins).includes(url.origin)) return url;
+  return (await resolveFetchTarget(raw, options)).url;
+}
+
+export type FetchTargetOptions = {
+  /** Exact origins whose addresses may be private (the configured ComfyUI, the app itself). */
+  allowOrigins?: string[];
+  /** Any private address may be used (WEBHOOK_ALLOW_PRIVATE). Metadata addresses never. */
+  allowPrivate?: boolean;
+};
+
+/**
+ * Look a URL's host up once and check every address it answers: never a cloud metadata address,
+ * and public unless the origin is allowed. Returns the address to connect to (the first answer),
+ * so the fetch goes where the check looked (pinnedFetch).
+ */
+export async function resolveFetchTarget(
+  raw: string,
+  options: FetchTargetOptions = {}
+): Promise<{ url: URL; address: string }> {
+  const url = assertSafeHttpUrl(raw, { allowPrivate: true });
+  const hostname = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  const privateAllowed =
+    options.allowPrivate === true || originsOf(options.allowOrigins).includes(url.origin);
   const addresses = isIP(hostname) ? [hostname] : await hostLookup(hostname);
   if (!addresses.length) throw new Error('URL host does not resolve.');
   for (const address of addresses) {
-    if (isBlockedMetadataHost(address) || isPrivateOrLocalHostname(address)) {
+    if (isBlockedMetadataHost(address)) {
+      throw new Error('URL resolves to a blocked metadata address, which is not allowed.');
+    }
+    if (!privateAllowed && isPrivateOrLocalHostname(address)) {
       throw new Error('URL resolves to a private or local address, which is not allowed.');
     }
   }
-  return url;
+  return { url, address: addresses[0]! };
+}
+
+export type PinnedRequest = {
+  method?: string;
+  headers?: Record<string, string>;
+  body?: string;
+  signal?: AbortSignal;
+};
+
+/** Sends one request for `url` over a connection to `address`. */
+export type PinnedTransport = (url: URL, address: string, init: PinnedRequest) => Promise<Response>;
+
+const NULL_BODY_STATUSES = new Set([101, 204, 205, 304]);
+
+/**
+ * node:http(s) with the socket's lookup answered by `address`: the URL, the Host header and TLS
+ * (SNI and the certificate's name) still use the name, but no second DNS answer is asked for.
+ * Bodies are not decompressed, so `Accept-Encoding: identity` is sent.
+ */
+export const nodePinnedTransport: PinnedTransport = (url, address, init) => {
+  const family = isIP(address) === 6 ? 6 : 4;
+  const client = url.protocol === 'https:' ? https : http;
+  const headers: Record<string, string> = { 'accept-encoding': 'identity', ...init.headers };
+  return new Promise((resolve, reject) => {
+    const request = client.request(
+      url,
+      {
+        method: init.method ?? 'GET',
+        headers,
+        signal: init.signal,
+        agent: false,
+        lookup: ((
+          _hostname: string,
+          options: { all?: boolean },
+          callback: (...args: unknown[]) => void
+        ) => {
+          if (options?.all) callback(null, [{ address, family }]);
+          else callback(null, address, family);
+        }) as unknown as http.RequestOptions['lookup'],
+      },
+      response => {
+        const status = response.statusCode ?? 502;
+        const responseHeaders = new Headers();
+        for (const [name, value] of Object.entries(response.headers)) {
+          if (Array.isArray(value)) {
+            for (const entry of value) responseHeaders.append(name, entry);
+          } else if (value != null) {
+            responseHeaders.set(name, String(value));
+          }
+        }
+        const empty = NULL_BODY_STATUSES.has(status) || init.method === 'HEAD';
+        if (empty) response.resume();
+        resolve(
+          new Response(
+            empty ? null : (Readable.toWeb(response) as unknown as ReadableStream<Uint8Array>),
+            { status, statusText: response.statusMessage, headers: responseHeaders }
+          )
+        );
+      }
+    );
+    request.on('error', reject);
+    request.end(init.body);
+  });
+};
+
+let pinnedTransport: PinnedTransport = nodePinnedTransport;
+
+/** Tests only: send pinned requests through `next` (null restores the socket transport). */
+export function setPinnedTransportForTests(next: PinnedTransport | null): void {
+  pinnedTransport = next ?? nodePinnedTransport;
+}
+
+/**
+ * Fetch `raw` over a connection to an address that passed resolveFetchTarget's check (2026-12-08):
+ * checking a name and then fetching it by name let a name answer a public address to the check
+ * and a private one to the fetch (DNS rebinding). Redirects are never followed: a 3xx comes back
+ * as it is, for the caller to check its Location like any other address.
+ */
+export async function pinnedFetch(
+  raw: string,
+  init: PinnedRequest & FetchTargetOptions = {}
+): Promise<Response> {
+  return fetchResolvedTarget(await resolveFetchTarget(raw, init), init);
+}
+
+/** Send one request to a target resolveFetchTarget checked, over a connection to its address. */
+export function fetchResolvedTarget(
+  target: { url: URL; address: string },
+  init: PinnedRequest = {}
+): Promise<Response> {
+  return pinnedTransport(target.url, target.address, {
+    method: init.method,
+    headers: init.headers,
+    body: init.body,
+    signal: init.signal,
+  });
 }
 
 export type PublicDownload = {
@@ -54,9 +184,10 @@ export type PublicDownload = {
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
 /**
- * Download a public address's bytes: every hop is checked with assertPublicFetchUrl (a redirect is
- * followed only to another public address, never to a private, loopback or link-local one), and
- * the body is read only up to `maxBytes` — a larger one is refused, not cut short.
+ * Download a public address's bytes: every hop is checked with resolveFetchTarget and fetched
+ * from the address that was checked (a redirect is followed only to another public address, never
+ * to a private, loopback or link-local one), and the body is read only up to `maxBytes` — a
+ * larger one is refused, not cut short.
  */
 export async function downloadPublicUrl(
   raw: string,
@@ -77,18 +208,18 @@ export async function downloadPublicUrl(
   const label = options.label ?? 'Download';
   const maxRedirects = options.maxRedirects ?? 5;
   const signal = AbortSignal.timeout(options.timeoutMs ?? 60_000);
-  const check = async (address: string): Promise<URL> => {
-    const url = await assertPublicFetchUrl(address, { allowOrigins: options.allowOrigins });
-    if (options.allowUrl && !options.allowUrl(url)) {
+  const check = async (address: string): Promise<{ url: URL; address: string }> => {
+    const target = await resolveFetchTarget(address, { allowOrigins: options.allowOrigins });
+    if (options.allowUrl && !options.allowUrl(target.url)) {
       throw new Error(options.refusedUrlText ?? `${label} address is not an allowed host.`);
     }
-    return url;
+    return target;
   };
-  let current = await check(raw);
+  let target = await check(raw);
   for (let hop = 0; ; hop += 1) {
-    const response = await fetch(current.toString(), {
+    const current = target.url;
+    const response = await pinnedTransport(current, target.address, {
       method: 'GET',
-      redirect: 'manual',
       headers: options.headers,
       signal,
     });
@@ -101,7 +232,7 @@ export async function downloadPublicUrl(
       if (hop >= maxRedirects) {
         throw new Error(`${label} redirected more than ${maxRedirects} times.`);
       }
-      current = await check(new URL(location, current).toString());
+      target = await check(new URL(location, current).toString());
       continue;
     }
     if (!response.ok) {

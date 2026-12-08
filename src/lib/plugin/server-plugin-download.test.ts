@@ -14,6 +14,7 @@ import {
   MAX_PLUGIN_ZIP_BYTES,
   removeServerPlugin,
 } from './server-plugin-registry';
+import { setPinnedTransportForTests } from '../server/url-safety-server';
 
 const PUBLIC = 'https://93.184.215.14';
 const manifest = JSON.stringify({ id: 'url-demo', label: 'URL demo', version: '1.0.0' });
@@ -25,6 +26,10 @@ let answer: (url: string) => Response;
 let tempDir = '';
 
 beforeEach(() => {
+  // Downloads go over a connection pinned to the checked address: through the stub here.
+  setPinnedTransportForTests((url, _address, init) =>
+    globalThis.fetch(url.toString(), { ...init, redirect: 'manual' })
+  );
   tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cps-plugin-dl-'));
   process.env.PROMPT_DATA_DIR = tempDir;
   fetched = [];
@@ -39,6 +44,7 @@ beforeEach(() => {
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
+  setPinnedTransportForTests(null);
   removeServerPlugin('url-demo');
   if (previousDataDir === undefined) delete process.env.PROMPT_DATA_DIR;
   else process.env.PROMPT_DATA_DIR = previousDataDir;
