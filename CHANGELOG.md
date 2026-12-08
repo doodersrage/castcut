@@ -9,6 +9,12 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.20.0] - 2026-12-08
+
+- Stale takes: a line the app cleared marks nothing; a take you kept stays kept
+- Takes record what they were made from; a take made before the shot changed is marked
+- CI can be started by hand
+
 ## [v4.19.0] - 2026-12-08
 
 - Scene revisions, step 4: What it did says when your kept take has no clip
