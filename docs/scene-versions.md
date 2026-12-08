@@ -59,6 +59,34 @@ by hand, on the shot or with Short's swap (**set**), yours stays and the run doe
   screen side. For those updates the run's values are taken, and a side the run set counts as a
   shot change (as in the first version of this rule). Every later update carries the full base.
 
+## Takes made before the shot changed
+
+Each new take records what it was made from: a short code for each part of the shot as it was
+rendered (the beat, the place, the pose, who is in it, the outfit, the mood, the weather, the
+light, the screen side and the rest). Its clip records the words it says (the line, the reply,
+how it is said, the language). When the shot changes later, the take says so:
+
+- **Made before the beat changed** (or the place, the pose, the outfit…; two parts are both named,
+  three or more read _Made before the shot changed_), on the take in Shot (desk and phone).
+- **Clip: made before the line changed**: the still never shows the line, so a line change marks
+  only the clip, never the still. The kept take's clip in **Make it move** says so too.
+- A Short card says _Kept take made before the beat changed_, and Film Director's **What next**
+  lists it (_Kitchen: kept take's clip made before the line changed_).
+
+The screen side marks a take only when it was made with one side and the shot now has the other.
+A side filled in where there was none, or the engine, Day's earlier beat, a kit picked
+automatically and the clip-only fields (narration, an event's move) never mark a take.
+
+A run ranks a take made before the shot changed below every take that matches (or isn't known).
+With only such takes left it renders the shot again while its take limit allows; with none left
+it keeps the best of them and says _Kept by the run — made before the beat changed_. When it
+skips kept shots, a shot whose kept take was made before its shot changed is not skipped. A kept
+clip made before the line changed counts as a kept take with no clip: a run that animates makes
+it again. You can still keep such a take by hand; the mark stays on it.
+
+Takes made before this was recorded (every take before this release) are unknown and never
+marked; nothing about them changes.
+
 ## Later, if choices still come up: merge field by field
 
 This is not built. Today the base keeps only a fingerprint of the shot, so a write-back can tell

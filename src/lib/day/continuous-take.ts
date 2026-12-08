@@ -23,6 +23,7 @@ import { CHAIN_FRAME_WINDOW, sharpestFrameIndex } from '../clip/end-frame';
 export { CHAIN_FRAME_WINDOW, sharpestFrameIndex };
 import { sceneMasterGroup } from './scene-master';
 import type { SavedScene, SceneTake } from './scenes';
+import { clipLineStale } from './take-made-from';
 
 export type { SceneTakeChain } from './scenes';
 
@@ -176,6 +177,8 @@ export function keptClipNeeded(scene: SavedScene, scenes: readonly SavedScene[])
   const kept = keptTake(scene);
   if (!kept) return false;
   if (!kept.clipUrl) return true;
+  // Its clip says words the shot no longer has (stale takes): it needs a new clip.
+  if (clipLineStale(kept, scene) === true) return true;
   if (scene.continuousTake !== true) return false;
   const plan = chainPlanFor(scene, scenes);
   return plan.chain && kept.chainFrom?.clipUrl !== plan.parentClipUrl;

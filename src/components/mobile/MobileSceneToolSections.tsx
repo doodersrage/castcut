@@ -461,7 +461,7 @@ export default function MobileSceneToolSections({ vm, page, runner }: Props) {
               </p>
             </div>
             {kept ? (
-              <SceneKeptPreview take={kept} views={views} phone />
+              <SceneKeptPreview take={kept} views={views} phone scene={page.active} />
             ) : (
               <p
                 className="type-caption text-[var(--text-muted)]"

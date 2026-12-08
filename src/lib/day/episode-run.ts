@@ -23,6 +23,7 @@ import {
 } from '../llm/fallback-tally';
 import { POSE_MISS_MAY_ACT } from '../pose/score';
 import type { SavedScene, SceneTake } from './scenes';
+import { madeBeforeText, sceneShotGroups, staleGroups, type TakeGroup } from './take-made-from';
 
 /**
  * What a take's advisory checks found: said on the kept take and listed for a look, but never a
@@ -126,10 +127,17 @@ export type EpisodeTakePick = {
   checked: boolean;
   /** Its outfit check found her undressed (takeIsBare). */
   bare?: boolean;
+  /**
+   * The groups of the shot changed since it was made (stale takes, take-made-from.ts): set only
+   * when every take left was made before the shot changed. Unknown (no record) is not stale.
+   */
+  stale?: TakeGroup[];
 };
 
 /**
- * The take to keep: never a rejected one; a take its outfit check passed, then one never looked
+ * The take to keep: never a rejected one; a take made from the shot as it is now (or not known to
+ * be otherwise — a take made before the record was kept) before one made before the shot changed
+ * (stale takes, take-made-from.ts); then a take its outfit check passed, then one never looked
  * at, then an undressed one (takeIsBare); then fewest misses, then fewest checks left unchecked
  * (a take that passed beats one that couldn't be checked), then fewest advisories, then the
  * higher face score, then the newest. Pose and action advisories, and the pose score, count only
@@ -137,13 +145,17 @@ export type EpisodeTakePick = {
  * keep.
  */
 export function bestSceneTake(
-  scene: Pick<SavedScene, 'takes'>,
+  scene: Pick<SavedScene, 'takes'> & Partial<Parameters<typeof sceneShotGroups>[0]>,
   checksOf: (promptId: string) => GalleryPlayChecks | undefined,
   missesMayAct = POSE_MISS_MAY_ACT
 ): EpisodeTakePick | null {
   // A preview (run-tier.ts) is the animatic's draft, never the Scene's kept take.
   const takes = scene.takes.filter(take => take.review !== 'rejected' && take.tier !== 'preview');
   const allChecks = takes.map(take => checksOf(take.promptId ?? take.id));
+  // Its shot now, read once (no shot given: nothing is stale).
+  const shotNow = scene.slot
+    ? sceneShotGroups(scene as Parameters<typeof sceneShotGroups>[0])
+    : undefined;
   const ranked = takes
     .map((take, order) => {
       const checks = allChecks[order];
@@ -163,11 +175,16 @@ export function bestSceneTake(
         // Dressed, then not looked at, then undressed.
         dress: takeIsBare(checks) ? 2 : checks && CHECK_KINDS[0]!.ran(checks) ? 0 : 1,
         score: (checks?.face ?? 0) + (missesMayAct ? (checks?.pose ?? 0) : 0),
+        stale: shotNow
+          ? (staleGroups(take, scene as Parameters<typeof sceneShotGroups>[0], shotNow) ?? [])
+          : [],
         order,
       };
     })
     .sort(
       (a, b) =>
+        // Made from the shot as it is (or unknown), then made before it changed.
+        Number(a.stale.length > 0) - Number(b.stale.length > 0) ||
         a.dress - b.dress ||
         a.misses.length - b.misses.length ||
         a.unchecked.length - b.unchecked.length ||
@@ -185,6 +202,7 @@ export function bestSceneTake(
         unchecked: best.unchecked,
         checked: best.checked,
         ...(best.bare ? { bare: true } : {}),
+        ...(best.stale.length ? { stale: best.stale } : {}),
       }
     : null;
 }
@@ -286,6 +304,46 @@ export function countKeptTakeChecks(
  */
 export function episodeRedosFor(redo: number, pick: Pick<EpisodeTakePick, 'bare'> | null): number {
   return pick?.bare && redo > 0 ? Math.min(EPISODE_REDO_MAX, redo + 1) : redo;
+}
+
+/**
+ * Why an episode run renders the Scene again after a take, or null to keep its best: the best take
+ * fails its checks (no take to keep), within `redo` tries — or every take left was made before the
+ * shot changed (stale takes, the user's rule 2026-12-07: "rank such a take below matching ones"),
+ * rendered again at least once however few redos are asked. The take limit is the caller's.
+ */
+export function episodeRedoWhy(
+  pick: EpisodeTakePick | null,
+  redo: number,
+  tries: number
+): string | null {
+  const failing = !pick || pick.misses.length > 0;
+  const stale = Boolean(pick?.stale?.length);
+  if (!failing && !stale) return null;
+  const cap = stale ? Math.max(1, episodeRedosFor(redo, pick)) : episodeRedosFor(redo, pick);
+  if (tries > cap) return null;
+  if (!pick) return 'no take to keep';
+  return [...pick.misses, madeBeforeText(pick.stale)].filter(Boolean).join(', ');
+}
+
+/**
+ * What an episode run says on the take it kept, or null when it passed: its misses, advisories and
+ * checks left undone ("Kept by the run — check it: …"), and when every take was made before the
+ * shot changed and none could be rendered again, that ("Kept by the run — made before the beat
+ * changed"). `why` goes to the run's flagged list.
+ */
+export function episodeKeptNote(
+  pick: EpisodeTakePick,
+  unchecked: readonly string[]
+): { why: string; note: string } | null {
+  const checks = [...pick.misses, ...pick.advisories, ...unchecked].filter(Boolean);
+  const stale = madeBeforeText(pick.stale);
+  if (!checks.length && !stale) return null;
+  const why = [...checks, stale].filter(Boolean).join(', ');
+  return {
+    why,
+    note: checks.length ? `Kept by the run — check it: ${why}` : `Kept by the run — ${stale}`,
+  };
 }
 
 /** What an episode run does after each take, and how often it tries again. */

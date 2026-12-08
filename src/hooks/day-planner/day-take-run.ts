@@ -1,5 +1,6 @@
 import { loadLocations, shotPlacePhoto } from '@/lib/location/records';
 
+import { takeShotGroups } from '@/lib/day/take-made-from';
 import {
   castPlacePhotoFor,
   withPlacePhotoInAdultPrompt,
@@ -2384,9 +2385,19 @@ export async function runDayTake(
         });
       }
     }
+    // What this take is made from (stale takes): the shot as saved now — after the fills above
+    // (the beat drawn, the kit picked, a run's side) — not the render's own wording of it.
+    const madeFrom = promptId
+      ? takeShotGroups({
+          slot: latestSlotsRef.current.find(entry => entry.id === queueTarget.id) ?? queueTarget,
+          mood: toolSettings as Record<string, unknown>,
+          outfit: toolSettings as Record<string, unknown>,
+        })
+      : undefined;
     const nextStills = upsertDaySlotStill(stillsRef.current, {
       slotId: queueTarget.id,
       promptId: typeof promptId === 'string' ? promptId : undefined,
+      madeFrom,
       status: promptId ? 'queued' : 'error',
       imageUrl: undefined,
       clipPromptId: undefined,

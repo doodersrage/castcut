@@ -603,7 +603,7 @@ export default function SceneToolSections({ vm, page, runner }: Props) {
                 >
                   {kept ? (
                     <div className="mb-3">
-                      <SceneKeptPreview take={kept} views={views} />
+                      <SceneKeptPreview take={kept} views={views} scene={page.active} />
                     </div>
                   ) : (
                     <p

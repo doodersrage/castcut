@@ -445,7 +445,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
       setActiveSlotId(slot.id);
       actions.resetStatuses();
       try {
-        const { promptId, endImageFilename, endPoseNote, dialogue, clipChain } =
+        const { promptId, endImageFilename, endPoseNote, dialogue, clipChain, clipLine } =
           await runDayAnimate({
             slot,
             still: still!,
@@ -498,6 +498,8 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
           pendingDialogue: dialogue,
           // Which clip it continues (its take keeps it): none for a clip from its own still.
           clipChain,
+          // The words it says (stale takes): a line changed since marks the clip.
+          clipLine,
         });
         stillsRef.current = nextStills;
         updateToolSettings(dayStillsCachePatch(nextStills, shared.activeCharacterId));

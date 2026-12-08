@@ -14,6 +14,7 @@ import { galleryJobOutcome } from '../gallery/stalled-recovery';
 import type { ComfyGalleryEntry } from '../gallery/comfyui-gallery-entry';
 import { parseScript } from '../script/parse';
 import { keptTakeOf, sceneCutUse, type SavedScene } from '../day/scenes';
+import { keptStaleLine, keptTakeStaleness } from '../day/take-made-from';
 import type { SavedScript } from '../day/scene-scripts';
 import { coverageFindings, sceneCoverage, unsetPlaceShots } from '../day/script-coverage';
 import { shotsForScene } from '../day/script-shots';
@@ -36,6 +37,12 @@ export type OverviewScene = {
   inCut: boolean;
   /** A shot edit clashed with the saved one and waits to be chosen (SavedScene.pendingEdit). */
   twoVersions?: boolean;
+  /**
+   * Its kept take was made before its shot changed, or its clip before its line changed (stale
+   * takes, take-made-from.ts keptStaleLine): "Kept take made before the line changed". Unset when
+   * it matches or is unknown (a take made before the record was kept).
+   */
+  keptStale?: string;
 };
 
 export type ProductionOverview = {
@@ -116,6 +123,7 @@ export function productionOverview(input: {
         : scene.takes.length
           ? 'to-review'
           : 'planned';
+    const keptStale = kept ? keptStaleLine(keptTakeStaleness(scene)) : '';
     return {
       id: scene.id,
       name: scene.name,
@@ -124,6 +132,7 @@ export function productionOverview(input: {
       keptLooksWrong: keptEntry?.playerVerdict?.verdict === 'looks-wrong',
       inCut: sceneCutUse(input.cut, scene) !== 'none',
       ...(scene.pendingEdit ? { twoVersions: true } : {}),
+      ...(keptStale ? { keptStale } : {}),
     };
   });
   const count = (state: SceneState) => items.filter(item => item.state === state).length;

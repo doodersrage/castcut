@@ -3,7 +3,7 @@
  * (useSceneRun) on the run's working copy, with the same pure steps — the next Scene
  * (nextRunStep), its take (runServerTake), its landing (the job watcher's status), its filing on
  * the Scene (serverRunWriteBack), its checks, the best take kept or the Scene tried again
- * (bestSceneTake, episodeRedosFor), the outcome recorded (withRunOutcome). What changes is sent
+ * (bestSceneTake, episodeRedoWhy), the outcome recorded (withRunOutcome). What changes is sent
  * to the page as patches: the Scene as the server has it, the run's record, the takes' gallery
  * entries with their checks (Scenes stay the page's; it merges them).
  *
@@ -22,7 +22,8 @@ import type { GalleryPlayChecks } from '@/lib/gallery/comfyui-gallery-entry';
 import {
   bestSceneTake,
   countKeptTake,
-  episodeRedosFor,
+  episodeKeptNote,
+  episodeRedoWhy,
   keptTakeToCheck,
   takeUncheckedReasons,
 } from './episode-run';
@@ -537,6 +538,8 @@ export async function runSceneRunOnServer(
         clipUrl: undefined,
         ...(queued.dialogue ? { pendingDialogue: queued.dialogue } : {}),
         clipChain: queued.clipChain,
+        // The words it says, from the run's copy of the shot (stale takes).
+        clipLine: queued.clipLine,
       });
       save();
       const landed = await waitForJob(clipPromptId, sceneId, deps, sleep, now, () => undefined);
@@ -1430,13 +1433,10 @@ export async function runSceneRunOnServer(
     const filedScene = sceneOf(sceneId)!;
     const pick = bestSceneTake(filedScene, id => state.checks[id]);
     const tries = (now0.attempts?.[sceneId] ?? 0) + 1;
-    const failing = !pick || pick.misses.length > 0;
-    if (
-      failing &&
-      tries <= episodeRedosFor(now0.auto.redo, pick) &&
-      runTakesTaken(now0) + 1 < now0.maxTakes
-    ) {
-      const why = pick ? pick.misses.join(', ') : 'no take to keep';
+    // A miss, or only takes made before the shot changed: rendered again within the take limit.
+    const redoWhy = episodeRedoWhy(pick, now0.auto.redo, tries);
+    if (redoWhy !== null && runTakesTaken(now0) + 1 < now0.maxTakes) {
+      const why = redoWhy;
       setRun(withRunRedo(now0, sceneId, `${scene.name}: ${why} — rendering it again`, now()));
       emit({ scene: filedScene, takes: [take] });
       continue;
@@ -1460,12 +1460,13 @@ export async function runSceneRunOnServer(
       // The LLM off by choice: counted for one "Checks are off" line, not listed to check.
       next = { ...next, ...countKeptTake(next, reasons) };
     }
-    if (pick.misses.length || pick.advisories.length || unchecked.length) {
-      const why = [...pick.misses, ...pick.advisories, ...unchecked].filter(Boolean).join(', ');
+    const keptNote = episodeKeptNote(pick, unchecked);
+    if (keptNote) {
+      const { why } = keptNote;
       kept = setSceneTakeNotes(
         kept,
         pick.take.id,
-        { note: `Kept by the run — check it: ${why}`.slice(0, SCENE_TAKE_NOTE_MAX) },
+        { note: keptNote.note.slice(0, SCENE_TAKE_NOTE_MAX) },
         now()
       );
       next = withRunLog(

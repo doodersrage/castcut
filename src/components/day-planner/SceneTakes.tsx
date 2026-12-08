@@ -8,7 +8,13 @@ import { Button } from '@/components/ui/Button';
 import type { useScenePage } from '@/hooks/day-planner/useScenePage';
 import type { useDayPlannerToolOrchestration } from '@/hooks/useDayPlannerToolOrchestration';
 import { clipUrlIsVideo } from '@/lib/clip/media-kind';
-import { shownSceneTakes, type SceneTake } from '@/lib/day/scenes';
+import { shownSceneTakes, type SavedScene, type SceneTake } from '@/lib/day/scenes';
+import {
+  CLIP_LINE_STALE_TEXT,
+  sceneShotGroups,
+  staleMarkText,
+  takeStaleness,
+} from '@/lib/day/take-made-from';
 import { useHeldGalleryPromptIds } from '@/hooks/gallery/useHeldGalleryPromptIds';
 import { trashedTakesOf } from '@/lib/gallery/trash';
 import {
@@ -119,6 +125,8 @@ export function SceneTakeList({ page, strip = false }: { page: Page; strip?: boo
   );
   if (active.takes.length === 0) return <>{removed}</>;
   const madeTake = madeIndex === null ? null : (active.takes[madeIndex] ?? null);
+  // What each take was made from, against the shot now (stale takes): read once for the list.
+  const shotNow = sceneShotGroups(active);
   const rejected = active.takes.filter(take => take.review === 'rejected').length;
   const linkButton = strip
     ? 'ui-text-link type-caption flex min-h-11 flex-1 items-center justify-center no-underline'
@@ -140,6 +148,9 @@ export function SceneTakeList({ page, strip = false }: { page: Page; strip?: boo
           const isRejected = take.review === 'rejected';
           // A rejected take is hidden — but not while it's on the card.
           if (isRejected && !showRejected && !onCard) return null;
+          // Made before the shot changed (its still), or its clip before the line changed.
+          const stale = takeStaleness(take, active, shotNow);
+          const staleText = staleMarkText(stale.still);
           return (
             <li
               key={take.id}
@@ -166,6 +177,8 @@ export function SceneTakeList({ page, strip = false }: { page: Page; strip?: boo
                   title={onCard ? 'On the card' : 'Show this take on the card'}
                   aria-label={`Take ${index + 1}${onCard ? ' (on the card)' : ''}${
                     isRejected ? ', rejected' : take.review === 'approved' ? ', good' : ''
+                  }${staleText ? `, ${staleText.toLowerCase()}` : ''}${
+                    stale.clip ? ', its clip made before the line changed' : ''
                   }`}
                   aria-pressed={onCard}
                   data-testid={`scene-take-show-${index}`}
@@ -345,6 +358,7 @@ export function SceneTakeList({ page, strip = false }: { page: Page; strip?: boo
                     </>
                   )}
                 </div>
+                <TakeStaleMarks index={index} still={staleText} clip={stale.clip} strip={strip} />
               </div>
               {!strip ? (
                 <SceneTakeNotes
@@ -407,6 +421,46 @@ export function SceneTakeList({ page, strip = false }: { page: Page; strip?: boo
 }
 
 /**
+ * A take's stale marks (take-made-from.ts): its still made before the shot changed ("Made before
+ * the beat changed"), its clip before the line changed. Nothing when it matches or is unknown.
+ */
+function TakeStaleMarks({
+  index,
+  still,
+  clip,
+  strip = false,
+}: {
+  index: number;
+  still: string;
+  clip: boolean;
+  strip?: boolean;
+}) {
+  if (!still && !clip) return null;
+  return (
+    <div
+      className={`type-caption space-y-0.5 leading-snug text-[var(--tint-warning-text)] ${strip ? 'px-1 pb-1' : 'px-1 pb-0.5'}`}
+    >
+      {still ? (
+        <p
+          data-testid={`scene-take-stale-${index}`}
+          title="The shot changed after this take was made — a new take matches it"
+        >
+          {still}
+        </p>
+      ) : null}
+      {clip ? (
+        <p
+          data-testid={`scene-take-clip-stale-${index}`}
+          title="The line changed after this clip was made — animate it again to say the new line"
+        >
+          Clip: {CLIP_LINE_STALE_TEXT.charAt(0).toLowerCase() + CLIP_LINE_STALE_TEXT.slice(1)}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/**
  * The kept take in Make it move: its picture and its clip. Tapping either opens the clip in the
  * lightbox when there is one (a still-only take opens the still); an mp4 clip also plays inline.
  */
@@ -414,12 +468,17 @@ export function SceneKeptPreview({
   take,
   views,
   phone = false,
+  scene,
 }: {
   take: SceneTake;
   views: SceneToolViews;
   phone?: boolean;
+  /** Its Scene: the take's stale marks are read against its shot (none without it). */
+  scene?: SavedScene | null;
 }) {
   const clip = take.clipUrl?.trim() || '';
+  const stale = scene ? takeStaleness(take, scene) : { still: [], clip: false };
+  const staleText = staleMarkText(stale.still);
   const box = phone ? 'h-28' : 'h-32';
   const open = () => views.openTake(take);
   return (
@@ -461,6 +520,18 @@ export function SceneKeptPreview({
             />
           </Button>
         )
+      ) : null}
+      {staleText || stale.clip ? (
+        <div className="type-caption basis-full space-y-0.5 text-[var(--tint-warning-text)]">
+          {staleText ? (
+            <p data-testid="scene-kept-stale">Kept take: {staleText.toLowerCase()}.</p>
+          ) : null}
+          {stale.clip ? (
+            <p data-testid="scene-kept-clip-stale">
+              Its clip: {CLIP_LINE_STALE_TEXT.toLowerCase()} — animate it again to say the new line.
+            </p>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );

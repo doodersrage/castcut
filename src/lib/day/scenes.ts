@@ -30,6 +30,12 @@ import {
 } from './planner';
 import { normalizeDayWeather, type DayWeather } from './weather';
 import { parseScript } from '../script/parse';
+import { shortHash, stableJson } from './shot-hash';
+import {
+  normalizeClipLineHash,
+  normalizeTakeMadeFrom,
+  type TakeMadeFrom,
+} from './take-made-from-record';
 import { slotReactor } from './clip-direction';
 import {
   sceneScriptSides,
@@ -71,6 +77,16 @@ export type SceneTake = {
    * never kept as the Scene's take by a run. Unset: a take as any other.
    */
   tier?: 'preview';
+  /**
+   * What it was made from (stale takes, take-made-from.ts): its shot's groups hashed as it was
+   * queued. Unset: unknown — a take made before 2026-12-07, or outside a render — never marked.
+   */
+  madeFrom?: TakeMadeFrom;
+  /**
+   * The words its clip says, hashed as the clip was queued (take-made-from.ts clipLineHash). Only
+   * with a clip. Unset: unknown, never marked.
+   */
+  clipLine?: string;
   at: number;
 };
 
@@ -471,6 +487,8 @@ function normalizeTake(raw: unknown, now: number): SceneTake | null {
   const promptId = text(take.promptId, 160) || (id.startsWith('master-') ? id : '');
   const clipPromptId = text(take.clipPromptId, 160);
   const chainFrom = clipUrl ? normalizeTakeChain(take.chainFrom) : undefined;
+  const madeFrom = normalizeTakeMadeFrom(take.madeFrom);
+  const clipLine = clipUrl ? normalizeClipLineHash(take.clipLine) : undefined;
   return {
     id,
     ...(promptId ? { promptId } : {}),
@@ -486,6 +504,8 @@ function normalizeTake(raw: unknown, now: number): SceneTake | null {
       : {}),
     ...(text(take.note, SCENE_TAKE_NOTE_MAX) ? { note: text(take.note, SCENE_TAKE_NOTE_MAX) } : {}),
     ...(take.tier === 'preview' ? { tier: 'preview' as const } : {}),
+    ...(madeFrom ? { madeFrom } : {}),
+    ...(clipLine ? { clipLine } : {}),
     at: time(take.at, now),
   };
 }
@@ -508,7 +528,7 @@ export function withoutBorrowedClips(takes: SceneTake[]): SceneTake[] {
     }
     if (owner.imageUrl === take.imageUrl) return take;
     changed = true;
-    const { clipUrl: _clip, clipPromptId: _id, chainFrom: _chain, ...rest } = take;
+    const { clipUrl: _clip, clipPromptId: _id, chainFrom: _chain, clipLine: _line, ...rest } = take;
     return rest;
   });
   return changed ? out : takes;
@@ -619,34 +639,6 @@ export function sceneRevised(before: SavedScene | null | undefined, after: Saved
     return own === base ? after : { ...after, rev: base };
   }
   return { ...after, rev: base + 1 };
-}
-
-/** `value` as JSON with its keys sorted at every level (undefined fields left out). */
-function stableJson(value: unknown): string {
-  if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null';
-  if (Array.isArray(value)) {
-    return `[${value.map(entry => (entry === undefined ? 'null' : stableJson(entry))).join(',')}]`;
-  }
-  const record = value as Record<string, unknown>;
-  return `{${Object.keys(record)
-    .filter(key => record[key] !== undefined)
-    .sort()
-    .map(key => `${JSON.stringify(key)}:${stableJson(record[key])}`)
-    .join(',')}}`;
-}
-
-/** A short, stable hash of `text` (cyrb53: 53 bits, base 36). Not for security. */
-function shortHash(text: string): string {
-  let h1 = 0xdeadbeef;
-  let h2 = 0x41c6ce57;
-  for (let i = 0; i < text.length; i += 1) {
-    const ch = text.charCodeAt(i);
-    h1 = Math.imul(h1 ^ ch, 2654435761);
-    h2 = Math.imul(h2 ^ ch, 1597334677);
-  }
-  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
 }
 
 /** A saved scene, or the working fields a scene is open in (`slots`, mood and outfit flat). */
@@ -1344,8 +1336,10 @@ export function takeAsStill(slotId: DaySlotId, take: SceneTake): DaySlotStill {
           clipStatus: 'completed' as const,
           ...(take.clipPromptId ? { clipPromptId: take.clipPromptId } : {}),
           ...(take.chainFrom ? { clipChain: take.chainFrom } : {}),
+          ...(take.clipLine ? { clipLine: take.clipLine } : {}),
         }
       : {}),
+    ...(take.madeFrom ? { madeFrom: take.madeFrom } : {}),
   };
 }
 
@@ -1430,13 +1424,22 @@ function takesOfStill(still: DaySlotStill | undefined, now: number): SceneTake[]
       ...(clipUrl ? { clipUrl } : {}),
       ...(clipUrl && still.clipPromptId ? { clipPromptId: still.clipPromptId } : {}),
       ...(clipUrl && still.clipChain ? { chainFrom: still.clipChain } : {}),
+      ...(clipUrl && still.clipLine ? { clipLine: still.clipLine } : {}),
+      ...(still.madeFrom ? { madeFrom: still.madeFrom } : {}),
       at: now,
     });
   }
   const second = still.twoTakes;
   const secondUrl = storableUrl(second?.imageUrl);
   if (second?.promptId && secondUrl && second.status === 'completed' && !second.adultHold) {
-    out.push({ id: second.promptId, promptId: second.promptId, imageUrl: secondUrl, at: now });
+    // Queued with the first, from the same shot.
+    out.push({
+      id: second.promptId,
+      promptId: second.promptId,
+      imageUrl: secondUrl,
+      ...(still.madeFrom ? { madeFrom: still.madeFrom } : {}),
+      at: now,
+    });
   }
   return out;
 }
@@ -1486,9 +1489,14 @@ function withLandedTakes(scene: SavedScene, landed: SceneTake[]): SceneTake[] {
         merged.clipUrl = takes[index]!.clipUrl;
         if (takes[index]!.clipPromptId) merged.clipPromptId = takes[index]!.clipPromptId;
         if (takes[index]!.chainFrom) merged.chainFrom = takes[index]!.chainFrom;
+        if (takes[index]!.clipLine) merged.clipLine = takes[index]!.clipLine;
       } else if (take.clipUrl && !take.chainFrom) {
         // A clip of its own (not chained): an older clip's chain doesn't stay on the take.
         delete merged.chainFrom;
+      }
+      // Another clip that doesn't say what it was made to say: unknown, not the old clip's words.
+      if (take.clipUrl && take.clipUrl !== takes[index]!.clipUrl && !take.clipLine) {
+        delete merged.clipLine;
       }
       if (!sameJson(merged, takes[index])) {
         takes = takes.map((entry, at) => (at === index ? merged : entry));

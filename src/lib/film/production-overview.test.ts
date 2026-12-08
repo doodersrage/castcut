@@ -5,6 +5,7 @@ import { createScript } from '../day/scene-scripts';
 import { draftShots } from '../day/script-shots';
 import { parseScript } from '../script/parse';
 import { productionOverview, type OverviewEntry } from './production-overview';
+import { clipLineHash, sceneShotGroups } from '../day/take-made-from';
 
 const NOW = 1_000_000_000_000;
 const take = (id: string) => ({ id, promptId: id, imageUrl: `/${id}.png`, at: 1 });
@@ -120,6 +121,39 @@ describe('Film Director overview (M5 W1)', () => {
       [
         ['plain', false],
         ['waiting', true],
+      ]
+    );
+  });
+  it('says when a kept take was made before its shot changed (stale takes); unknown takes say nothing', () => {
+    const made = scene('x', { slot: { id: 'morning', label: 'Kitchen', sceneHints: 'pours coffee', line: 'Hi.' } });
+    const record = { madeFrom: sceneShotGroups(made), clipLine: clipLineHash(made.slot) };
+    const keptOf = (id: string, slot: Partial<SavedScene['slot']>, takeExtra: object) =>
+      scene(id, {
+        slot: { ...made.slot, ...slot },
+        takes: [{ id: `${id}-t`, imageUrl: '/t.png', at: 1, clipUrl: '/c.mp4', ...takeExtra }],
+        keptTakeId: `${id}-t`,
+      });
+    const overview = productionOverview({
+      castId: 'nora',
+      scenes: [
+        keptOf('beat', { sceneHints: 'reads the paper' }, record),
+        keptOf('line', { line: 'Bye.' }, record),
+        keptOf('same', {}, record),
+        keptOf('old', { sceneHints: 'reads the paper', line: 'Bye.' }, {}),
+      ],
+      scripts: [],
+      gallery: [],
+      decisions: new Map(),
+      cut: {},
+      now: NOW,
+    });
+    assert.deepEqual(
+      overview.scenes.items.map(item => [item.id, item.keptStale ?? '']),
+      [
+        ['beat', 'Kept take made before the beat changed'],
+        ['line', 'Kept take’s clip made before the line changed'],
+        ['same', ''],
+        ['old', ''],
       ]
     );
   });

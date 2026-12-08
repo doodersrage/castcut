@@ -6,6 +6,7 @@
  * take: choosing stays the player's. Pure.
  */
 import { keptClipNeeded } from './continuous-take';
+import { keptStillStale } from './take-made-from';
 import { parseScript } from '../script/parse';
 import { normalizeFallbackTally, type LlmFallbackTally } from '../llm/fallback-tally';
 import { episodeAnimates, normalizeEpisodeRunAuto, type EpisodeRunAuto } from './episode-run';
@@ -531,7 +532,7 @@ export function runFromScript(input: {
       const made = shot.madeSceneId ? byId.get(shot.madeSceneId) : undefined;
       if (!made || seen.has(made.id)) continue;
       seen.add(made.id);
-      items.push({ sceneId: made.id, include: !(skipKept && made.keptTakeId) });
+      items.push({ sceneId: made.id, include: !(skipKept && sceneKeptForRun(made)) });
     }
   }
   return {
@@ -585,7 +586,11 @@ export function runQueue(
       gone.push(item.sceneId);
       continue;
     }
-    if (run.skipKept && scene.keptTakeId && !keptTakeNeedsClip(run, scene, [...byId.values()]))
+    if (
+      run.skipKept &&
+      sceneKeptForRun(scene) &&
+      !keptTakeNeedsClip(run, scene, [...byId.values()])
+    )
       continue;
     // A covered moment's shot cut from its wide: the cut and its detail pass, not a render.
     const cut = runMasterCuts(run)[scene.id];
@@ -812,6 +817,16 @@ export function runTakesHanded(
 }
 
 /**
+ * A Scene a run skips as kept (`skipKept`): it has a kept take, and that take is not known to be
+ * made before its shot changed (stale takes, take-made-from.ts). A kept take that was is not
+ * treated as kept: the run makes a new take (the kept one stays until a better one is kept).
+ * A take made before the record was kept is unknown, and counts as kept as before.
+ */
+export function sceneKeptForRun(scene: SavedScene): boolean {
+  return Boolean(scene.keptTakeId) && !keptStillStale(scene);
+}
+
+/**
  * A kept Scene this run still has to animate: the run animates its kept takes, and this one's has
  * no clip yet. Counted as work by the progress and the queue, as nextRunStep does. A server run
  * counts too: the server animates its runs' kept takes itself (run-animate-server.ts) — since
@@ -859,7 +874,7 @@ export function nextRunStep(
     for (const sceneId of run.handOff.sceneIds) {
       if (run.handOff.handed[sceneId] || run.outcomes?.[sceneId]) continue;
       const scene = byId.get(sceneId);
-      if (!scene || (run.skipKept && scene.keptTakeId)) continue;
+      if (!scene || (run.skipKept && sceneKeptForRun(scene))) continue;
       return { kind: 'scene', sceneId };
     }
     return { kind: 'done', reason: 'finished' };
@@ -887,7 +902,7 @@ export function nextRunStep(
     if (!item.include || run.outcomes?.[item.sceneId]) continue;
     const scene = byId.get(item.sceneId);
     if (!scene) continue;
-    if (run.skipKept && scene.keptTakeId) {
+    if (run.skipKept && sceneKeptForRun(scene)) {
       const animates = animatesKept ? animatesKept(scene) : keptTakeNeedsClip(run, scene, scenes);
       if (keptClipNeeded(scene, scenes) && animates) return { kind: 'animate', sceneId: scene.id };
       continue;
@@ -979,7 +994,9 @@ export function runProgress(
     if (!item.include || run.outcomes?.[item.sceneId]) return false;
     const scene = byId.get(item.sceneId);
     if (!scene) return false;
-    return !(run.skipKept && scene.keptTakeId) || keptTakeNeedsClip(run, scene, [...byId.values()]);
+    return (
+      !(run.skipKept && sceneKeptForRun(scene)) || keptTakeNeedsClip(run, scene, [...byId.values()])
+    );
   }).length;
   return { done, total: done + Math.min(open, Math.max(0, run.maxTakes - runTakesTaken(run))) };
 }

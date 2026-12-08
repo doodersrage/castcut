@@ -1,0 +1,330 @@
+/**
+ * Stale takes (3a, the user's rule 2026-12-07): "record what each new take was made from; mark
+ * 'Made before the line changed' (or beat, place and so on); rank such a take below matching
+ * ones; a line change marks the clip, not the still. Old takes stay 'unknown' and are never
+ * marked."
+ *
+ * A take records short hashes of its shot as it was queued, one per group of fields
+ * ({@link TakeMadeFrom}); its clip records a hash of the words it speaks ({@link clipLineHash}).
+ * Compared with the shot now, a group that differs makes the still stale, a line that differs
+ * makes the clip stale. No record (a take made before this release, or one made outside a render
+ * such as a master cut): unknown, never marked. Pure — the page, the server run and Film read it.
+ */
+import type { SavedScene, SceneOutfit, SceneTake } from './scenes';
+import {
+  inferDayLength,
+  normalizeDayIntimateMix,
+  normalizeDaySlots,
+  type DaySlot,
+} from './planner';
+import { dayMoodFlavor } from './mood-flavor';
+import { normalizeDayWeather } from './weather';
+import { normalizeDubLanguage } from './dub';
+import { normalizeSpokenLine, normalizeSpokenLineTone } from '../video/ltx25-renderer';
+import { shortHash, stableJson } from './shot-hash';
+import {
+  TAKE_GROUPS,
+  TAKE_MADE_FROM_VERSION,
+  normalizeClipLineHash,
+  normalizeTakeMadeFrom,
+  type TakeGroup,
+  type TakeMadeFrom,
+} from './take-made-from-record';
+
+export {
+  TAKE_GROUPS,
+  TAKE_MADE_FROM_VERSION,
+  normalizeClipLineHash,
+  normalizeTakeMadeFrom,
+  type TakeGroup,
+  type TakeMadeFrom,
+};
+
+/** The shot a take is made from: its slot, the mood fields, and the page-wide outfit fields. */
+export type TakeShotInput = {
+  slot: DaySlot;
+  /** The mood fields (dayMood, intimatePlayful, intimateMix, dayWeather, partner, companions). */
+  mood?: Record<string, unknown> | null;
+  /**
+   * The page-wide outfit fields (SceneOutfit, or the working settings they are read from).
+   * Undefined: not known (a Scene saved before it kept its outfit) — the clothes are not compared.
+   */
+  outfit?: Record<string, unknown> | SceneOutfit | null;
+};
+
+const CLOTHES_FIELDS = [
+  'customGarmentImageUrl',
+  'customGarmentImageFilename',
+  'customGarmentDescription',
+  'footwear',
+  'footwearImageUrl',
+  'footwearImageFilename',
+] as const;
+
+function clean(value: unknown): unknown {
+  if (typeof value === 'string') return value.trim() || undefined;
+  if (value === null || value === false) return undefined;
+  return value;
+}
+
+/** A clothes field as a Scene stores it (scenes.ts sceneOutfitOf), so both sides read alike. */
+function clothesField(field: (typeof CLOTHES_FIELDS)[number], value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const text = value.trim();
+  if (field.endsWith('Url')) {
+    const url = text.slice(0, 2048);
+    return url && !url.startsWith('data:') && !url.startsWith('blob:') ? url : undefined;
+  }
+  return text.slice(0, field === 'customGarmentDescription' ? 2000 : 400) || undefined;
+}
+
+function hashOf(value: Record<string, unknown>): string {
+  const cleaned: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    const next = clean(entry);
+    if (next !== undefined) cleaned[key] = next;
+  }
+  return shortHash(stableJson(cleaned));
+}
+
+/** The slot as a Scene stores it (sceneSlotOf's normalising), so both sides read alike. */
+function normalSlot(slot: DaySlot): DaySlot {
+  const all = normalizeDaySlots([slot], inferDayLength([slot.id]));
+  return all.find(entry => entry.id === slot.id) ?? slot;
+}
+
+/**
+ * A shot's groups, hashed. Which fields each group reads, and why some are left out:
+ * - place: id, label, time of day, location words, location record.
+ * - beat: the beat, and whether it is still the player's own words (the prompt reads that).
+ *   Day's own earlier beat (`sceneHintsDay`, "Use Day's scene") is not rendered.
+ * - pose: layout, photo pose, where she looks, Try another's count, camera.
+ * - side: her side in a two-shot and the side she looks to alone. Recorded only when set, and a
+ *   take is marked only when a side it was made with is now the other side: a run sets the
+ *   scene's side as its own field (docs/scene-versions.md), and a side filled in where there was
+ *   none ("as drawn") may well be what the take shows.
+ * - kit: the look and the outfit kit picked by hand (a kit auto-picked at queue time is Day's
+ *   choice, re-picked per take — not the shot).
+ * - clothes: the clothing photo and words, the shoes (not the plate: its isolation keys and
+ *   copies change without the shot changing).
+ * - mood: the mood as played (Intimate · Playful as Raunchy), the intimate mix (missing = Mixed).
+ * - weather; people: the partner, companions, the third and fourth Cast members; light.
+ * - other: the story state (what she carries, how she feels) and an empty-place shot.
+ * Not read: the engine (how it is rendered, not what), the line and everything the clip alone
+ * says (narration, an event's move).
+ */
+export function takeShotGroups(input: TakeShotInput): TakeMadeFrom {
+  const slot = normalSlot(input.slot);
+  const mood = input.mood ?? {};
+  const typed = slot.sceneHintsTyped?.trim();
+  const side = hashOf({ lead: slot.poseLead, look: slot.poseLookSide });
+  const hasSide = Boolean(slot.poseLead || slot.poseLookSide);
+  const out: TakeMadeFrom = {
+    v: TAKE_MADE_FROM_VERSION,
+    beat: hashOf({
+      beat: slot.sceneHints,
+      typed: Boolean(typed) && typed === slot.sceneHints?.trim(),
+    }),
+    place: hashOf({
+      id: slot.id,
+      label: slot.label,
+      timeOfDay: slot.timeOfDay,
+      location: slot.location,
+      locationId: slot.locationId,
+    }),
+    pose: hashOf({
+      layout: slot.poseLayout,
+      photo: slot.posePhoto,
+      look: slot.poseLook,
+      variant: slot.poseVariant || undefined,
+      camera: slot.poseCamera,
+    }),
+    people: hashOf({
+      partner: mood.partnerCharacterId,
+      companions: mood.allowCompanions === true,
+      third: slot.thirdCastId,
+      fourth: slot.fourthCastId,
+    }),
+    kit: hashOf({
+      look: slot.lookId,
+      kit: slot.wardrobeAuto === true ? undefined : slot.wardrobeId,
+    }),
+    mood: hashOf({
+      mood:
+        dayMoodFlavor({
+          dayMood: typeof mood.dayMood === 'string' ? mood.dayMood : undefined,
+          intimatePlayful: mood.intimatePlayful === true,
+        })
+          ?.trim()
+          .toLowerCase() || 'everyday',
+      mix: normalizeDayIntimateMix(mood.intimateMix),
+    }),
+    weather: hashOf({ weather: normalizeDayWeather(mood.dayWeather) ?? undefined }),
+    light: hashOf({ light: slot.lighting }),
+    other: hashOf({ state: slot.state, placeOnly: slot.placeOnly === true }),
+    ...(hasSide ? { side } : {}),
+  };
+  if (input.outfit) {
+    const outfit = input.outfit as Record<string, unknown>;
+    out.clothes = hashOf(
+      Object.fromEntries(CLOTHES_FIELDS.map(field => [field, clothesField(field, outfit[field])]))
+    );
+  }
+  return out;
+}
+
+/** A Scene's shot, as {@link takeShotGroups} reads it (its outfit only when it kept one). */
+export function sceneShotGroups(
+  scene: Pick<
+    SavedScene,
+    | 'slot'
+    | 'outfit'
+    | 'dayMood'
+    | 'intimatePlayful'
+    | 'intimateMix'
+    | 'dayWeather'
+    | 'partnerCharacterId'
+    | 'allowCompanions'
+  >
+): TakeMadeFrom {
+  return takeShotGroups({
+    slot: scene.slot,
+    mood: scene as Record<string, unknown>,
+    outfit: scene.outfit ?? null,
+  });
+}
+
+/**
+ * The words a clip of this shot speaks, hashed: what runDayAnimate says — her line, else the
+ * partner's (a two-shot where only he speaks), the reply, how it is said (natural = none) and the
+ * language it is dubbed in. The line as first written (before a dub) is not said, so not read.
+ */
+export function clipLineHash(
+  slot: Pick<DaySlot, 'line' | 'partnerLine' | 'replyLine' | 'lineTone' | 'lineLanguage'>
+): string {
+  const line = normalizeSpokenLine(slot.line);
+  return hashOf({
+    line,
+    partner: line ? undefined : normalizeSpokenLine(slot.partnerLine),
+    reply: normalizeSpokenLine(slot.replyLine),
+    tone: normalizeSpokenLineTone(slot.lineTone),
+    language: normalizeDubLanguage(slot.lineLanguage),
+  });
+}
+
+type StaleScene = Parameters<typeof sceneShotGroups>[0];
+
+/**
+ * The groups of the shot that changed since the take was made: [] when it matches, null when it is
+ * unknown (no record). Only groups both sides know are compared; the side only when both set it.
+ */
+export function staleGroups(
+  take: Pick<SceneTake, 'madeFrom'> | null | undefined,
+  scene: StaleScene,
+  /** The scene's groups when already worked out (a list of takes reads them once). */
+  now: TakeMadeFrom = sceneShotGroups(scene)
+): TakeGroup[] | null {
+  const made = normalizeTakeMadeFrom(take?.madeFrom);
+  if (!made) return null;
+  return TAKE_GROUPS.filter(group => {
+    const was = made[group];
+    const is = now[group];
+    return Boolean(was && is && was !== is);
+  });
+}
+
+/**
+ * The take's clip says words the shot no longer has: true; false when they match; null when
+ * unknown (no clip, or a clip made before its line was recorded).
+ */
+export function clipLineStale(
+  take: Pick<SceneTake, 'clipUrl' | 'clipLine'> | null | undefined,
+  scene: { slot: Parameters<typeof clipLineHash>[0] }
+): boolean | null {
+  if (!take?.clipUrl) return null;
+  const was = normalizeClipLineHash(take.clipLine);
+  if (!was) return null;
+  return was !== clipLineHash(scene.slot);
+}
+
+const GROUP_NAME: Record<TakeGroup, string> = {
+  beat: 'the beat',
+  place: 'the place',
+  pose: 'the pose',
+  people: 'who is in it',
+  kit: 'the outfit',
+  clothes: 'the outfit',
+  mood: 'the mood',
+  weather: 'the weather',
+  light: 'the light',
+  side: 'the screen side',
+  other: 'the shot',
+};
+
+/**
+ * "made before the beat changed" — the changed groups named (lower case, to go in a sentence):
+ * one, or two joined with "and"; three or more read "the shot". Empty when none changed.
+ */
+export function madeBeforeText(groups: readonly TakeGroup[] | null | undefined): string {
+  const names = [...new Set((groups ?? []).map(group => GROUP_NAME[group]))];
+  if (!names.length) return '';
+  const what =
+    names.length === 1 ? names[0] : names.length === 2 ? `${names[0]} and ${names[1]}` : 'the shot';
+  return `made before ${what} changed`;
+}
+
+/** A still's mark: "Made before the beat changed" (empty when it matches or is unknown). */
+export function staleMarkText(groups: readonly TakeGroup[] | null | undefined): string {
+  const text = madeBeforeText(groups);
+  return text ? text.charAt(0).toUpperCase() + text.slice(1) : '';
+}
+
+/** A clip's mark: the words it says changed since. */
+export const CLIP_LINE_STALE_TEXT = 'Made before the line changed';
+
+/**
+ * What is stale about a take, for its marks (the take strip, the kept take, a Short card, Film's
+ * What next): its still's changed groups and its clip's line. Unknown parts are not marked.
+ */
+export type TakeStaleness = {
+  /** The still's changed groups ([] none, or unknown). */
+  still: TakeGroup[];
+  /** Its clip says words the shot no longer has. */
+  clip: boolean;
+};
+
+export function takeStaleness(
+  take: Pick<SceneTake, 'madeFrom' | 'clipUrl' | 'clipLine'> | null | undefined,
+  scene: StaleScene,
+  now?: TakeMadeFrom
+): TakeStaleness {
+  return {
+    still: staleGroups(take, scene, now) ?? [],
+    clip: clipLineStale(take, scene) === true,
+  };
+}
+
+/**
+ * One short line for a stale kept take (a Short card, Film's What next): "Kept take made before
+ * the beat changed", or for its clip "Kept take's clip made before the line changed"; empty when
+ * neither is stale.
+ */
+export function keptStaleLine(staleness: TakeStaleness): string {
+  if (staleness.still.length) return `Kept take ${madeBeforeText(staleness.still)}`;
+  return staleness.clip ? 'Kept take’s clip made before the line changed' : '';
+}
+
+/** The kept take's staleness ({@link takeStaleness}); none when nothing is kept. */
+export function keptTakeStaleness(
+  scene: StaleScene & Pick<SavedScene, 'takes' | 'keptTakeId'>
+): TakeStaleness {
+  const kept = scene.keptTakeId ? scene.takes.find(take => take.id === scene.keptTakeId) : null;
+  return kept ? takeStaleness(kept, scene) : { still: [], clip: false };
+}
+
+/** The Scene's kept take was made before its shot changed (the still; its clip is apart). */
+export function keptStillStale(
+  scene: StaleScene & Pick<SavedScene, 'takes' | 'keptTakeId'>
+): boolean {
+  return keptTakeStaleness(scene).still.length > 0;
+}

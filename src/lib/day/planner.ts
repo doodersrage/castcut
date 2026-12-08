@@ -10,6 +10,11 @@ import {
   normalizeSpokenLineTone,
   type SpokenLineTone,
 } from '../video/ltx25-renderer';
+import {
+  normalizeClipLineHash,
+  normalizeTakeMadeFrom,
+  type TakeMadeFrom,
+} from './take-made-from-record';
 import { storySceneNamesSecondPerson } from '../story/scene-people';
 import { beatOwnsFootwear } from '../wardrobe/footwear';
 import { intimateSceneIsOffBed } from '../adult/intimate-prompt-clarify';
@@ -696,6 +701,16 @@ export type DaySlotStill = {
    * still did about it (the partner invented, the face cropped from the plate).
    */
   referenceNote?: string;
+  /**
+   * What this take was made from (stale takes, take-made-from.ts): its shot's groups hashed as it
+   * was queued. Goes to the Scene take. Unset: unknown (a take queued before 2026-12-07).
+   */
+  madeFrom?: TakeMadeFrom;
+  /**
+   * The words the clip (`clipPromptId`) says, hashed as it was queued (take-made-from.ts
+   * clipLineHash). Goes to the take with the clip. Unset: unknown.
+   */
+  clipLine?: string;
 };
 
 export const DEFAULT_DAY_SLOTS: DaySlot[] = [
@@ -5022,6 +5037,12 @@ export function normalizeDaySlotStills(
       ...(readText(still.referenceNote, 600)
         ? { referenceNote: readText(still.referenceNote, 600) }
         : {}),
+      ...(normalizeTakeMadeFrom(still.madeFrom)
+        ? { madeFrom: normalizeTakeMadeFrom(still.madeFrom) }
+        : {}),
+      ...(normalizeClipLineHash(still.clipLine)
+        ? { clipLine: normalizeClipLineHash(still.clipLine) }
+        : {}),
     });
   }
   const order = slots?.length
@@ -5051,9 +5072,23 @@ export function upsertDaySlotStill(
     const oldClip = newTake
       ? { clipPromptId: undefined, clipUrl: undefined, clipStatus: undefined, clipChain: undefined }
       : still;
+    // What a take was made from is that take's; the words a clip says are that clip's: a new
+    // take, or a new clip queued, that says nothing of them drops the old ones (unknown, unmarked).
+    const madeFrom = 'madeFrom' in patch ? patch.madeFrom : newTake ? undefined : still.madeFrom;
+    const newClip =
+      patch.clipStatus === 'queued' &&
+      'clipPromptId' in patch &&
+      patch.clipPromptId?.trim() !== still.clipPromptId;
+    const clipLine =
+      'clipLine' in patch ? patch.clipLine : newTake || newClip ? undefined : still.clipLine;
+    const { madeFrom: _madeFrom, clipLine: _clipLine, ...stillRest } = still;
+    const { madeFrom: _patchMadeFrom, clipLine: _patchClipLine, ...patchRest } = patch;
     return {
-      ...still,
-      ...patch,
+      ...stillRest,
+      ...patchRest,
+      // (Left out when unknown, not set to undefined: a still with none reads as before.)
+      ...(madeFrom ? { madeFrom } : {}),
+      ...(clipLine ? { clipLine } : {}),
       slotId: patch.slotId,
       promptId,
       framedUrl,
