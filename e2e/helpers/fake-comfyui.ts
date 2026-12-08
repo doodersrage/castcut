@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
+import type { Page } from '@playwright/test';
 
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
@@ -237,3 +238,28 @@ function multipartFile(
 
 /** The test server's ComfyUI (playwright.config.ts): nothing answers there unless a spec starts one. */
 export const FAKE_COMFY_URL = process.env.COMFYUI_API_URL?.trim() || 'http://127.0.0.1:27942';
+
+/**
+ * The test server talks only to ComfyUI addresses it is configured with (server/engine-addresses.ts):
+ * a stand-in on a port of its own is saved there as Settings → ComfyUI would (same-origin, as the
+ * signed-in admin), before the page names it. FAKE_COMFY_URL is the server's own and needs none.
+ */
+export async function allowOnTestServer(page: Page, url: string): Promise<void> {
+  const origin = process.env.PROMPT_API_URL ?? 'http://127.0.0.1:47832';
+  const response = await page.request.post('/api/engine-addresses', {
+    // auth.ts's e2eApiHeaders, inline: importing auth.ts here closes an import cycle through
+    // gallery.ts, which reads FAKE_COMFY_URL as it loads.
+    headers: {
+      ...(process.env.PROMPT_API_TOKEN?.trim()
+        ? { Authorization: `Bearer ${process.env.PROMPT_API_TOKEN.trim()}` }
+        : {}),
+      Origin: new URL(origin).origin,
+    },
+    data: { kind: 'comfyui', url },
+  });
+  if (!response.ok()) {
+    throw new Error(
+      `The test server refused the stand-in ComfyUI ${url} (${response.status()}): ${await response.text()}`
+    );
+  }
+}

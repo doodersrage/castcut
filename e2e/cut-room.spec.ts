@@ -7,6 +7,7 @@ import { replaceGalleryIdb, seedSettingsCacheOnNextLoad } from './helpers/idb';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
 import { routeNarration } from './helpers/fake-narration';
+import { FAKE_COMFY_URL } from './helpers/fake-comfyui';
 
 test.beforeEach(async ({ page }) => {
   await isolateServerStorage(page);
@@ -815,7 +816,7 @@ test('a film’s loudness is measured and said against the web target', async ({
       tool: 'day',
       derivedKind: 'film',
       characterId: CAST,
-      comfyUrl: 'http://127.0.0.1:8188',
+      comfyUrl: FAKE_COMFY_URL,
       status: 'completed',
       queuedAt: now,
       completedAt: now,
@@ -1417,7 +1418,7 @@ test('continuity: a flagged shot is listed, marked fine, and stays marked after 
         {
           id: 'e2e-cr-m-entry',
           promptId: 'cr-m',
-          comfyUrl: 'http://127.0.0.1:8188',
+          comfyUrl: 'http://127.0.0.1:27942' /* the stand-in ComfyUI (FAKE_COMFY_URL) */,
           tool: 'image-prompt',
           prompt: 'Edit instruction for a Day still: pours coffee',
           status: 'completed',
@@ -1749,7 +1750,7 @@ test('notes: review comments on this cut’s film, a jump to the moment, ticked 
       tool: 'day',
       derivedKind: 'film',
       characterId: CAST,
-      comfyUrl: 'http://127.0.0.1:8188',
+      comfyUrl: FAKE_COMFY_URL,
       status: 'completed',
       queuedAt: now,
       completedAt: now,

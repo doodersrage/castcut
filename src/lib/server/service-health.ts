@@ -1,6 +1,7 @@
 import { networkErrorReason } from './friendly-error';
 import { resolveServerTextModel } from '../llm/text-model-auto';
 import { getComfyUiBaseUrl } from '../comfyui/client';
+import { configuredComfyUiPoolExtras } from './engine-addresses';
 import type { ComfyUiRuntimeConfig } from '../comfyui/config';
 import { parseComfyUiPool, setComfyUiPoolStatsCache } from '../comfyui/pool';
 import { parseComfyUiSystemStats } from '../comfyui/system-stats';
@@ -254,7 +255,18 @@ export async function checkComfyUiHealth(runtime?: ComfyUiRuntimeConfig): Promis
       error: error instanceof Error ? error.message : 'Invalid ComfyUI URL',
     };
   }
+  return fetchComfyUiHealth(url);
+}
 
+/**
+ * Settings → Find ComfyUI's own fixed candidates (service-discovery.ts COMFY_CANDIDATES): the
+ * server's constants, never a request's address, so they skip the configured-address check.
+ */
+export async function checkComfyUiHealthAtCandidate(url: string): Promise<ComfyUiHealth> {
+  return fetchComfyUiHealth(url.replace(/\/+$/, ''));
+}
+
+async function fetchComfyUiHealth(url: string): Promise<ComfyUiHealth> {
   try {
     const response = await fetch(`${url}/system_stats`, {
       signal: AbortSignal.timeout(8000),
@@ -330,7 +342,8 @@ export async function checkDiffusersHealth(engineUrlHint?: string): Promise<Diff
 export async function checkComfyUiPoolHealth(
   extraUrls?: readonly string[]
 ): Promise<ComfyUiPoolHealth> {
-  const pool = parseComfyUiPool(extraUrls);
+  // A request's extras count only when configured (engine-addresses.ts); others aren't contacted.
+  const pool = parseComfyUiPool(configuredComfyUiPoolExtras(extraUrls));
   if (pool.length === 0) {
     return { enabled: false, endpoints: [] };
   }

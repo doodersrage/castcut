@@ -12,6 +12,7 @@ import {
 } from './helpers/gallery';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
+import { FAKE_COMFY_URL } from './helpers/fake-comfyui';
 
 function seedFirstFilmDone(page: Page) {
   return page.addInitScript(() => {
@@ -320,7 +321,7 @@ test("outfit: a posed Keep offers her standing picture, then shows it for Day an
     id,
     promptId: `prompt-${id}`,
     prompt,
-    comfyUrl: 'http://127.0.0.1:8188',
+    comfyUrl: FAKE_COMFY_URL,
     status: 'completed',
     characterId: 'e2e-standing',
     tool: 'fitting',
@@ -401,7 +402,7 @@ test.describe('Day standing picture', () => {
       promptId: 'prompt-e2e-day-posed-keep',
       prompt:
         'POSE FIRST: she is sitting on a chair, exactly as the pose map in Image 3 shows.\nPOSE: Image 3 is a pose map (a skeleton, not a person) — the body takes exactly that stance.',
-      comfyUrl: 'http://127.0.0.1:8188',
+      comfyUrl: FAKE_COMFY_URL,
       status: 'completed',
       characterId: 'e2e-day-standing',
       tool: 'fitting',
@@ -458,7 +459,7 @@ test.describe('Day standing picture', () => {
           ok: true,
           promptId: 'prompt-e2e-day-retry',
           clientId: 'e2e',
-          comfyUrl: 'http://127.0.0.1:8188',
+          comfyUrl: FAKE_COMFY_URL,
         }),
       });
     });
@@ -2290,7 +2291,7 @@ test('day cut: shot list with beat captions, and a pre-cut check for a pose miss
           promptId: 'e2e-cut-m',
           prompt: 'morning still',
           tool: 'day',
-          comfyUrl: 'http://127.0.0.1:8188',
+          comfyUrl: 'http://127.0.0.1:27942' /* the stand-in ComfyUI (FAKE_COMFY_URL) */,
           status: 'completed',
           queuedAt: now,
           completedAt: now,
@@ -2400,7 +2401,7 @@ test('day cut: face marks, what the cut leaves out, shape, clip trim, and a miss
     promptId: id,
     prompt: `${id} still`,
     tool: 'day',
-    comfyUrl: 'http://127.0.0.1:8188',
+    comfyUrl: FAKE_COMFY_URL,
     status: 'completed',
     queuedAt: now,
     completedAt: now,
@@ -2512,7 +2513,7 @@ test('queue: jobs say where they came from, batch together, and show time left',
       })
     );
     const base = {
-      comfyUrl: 'http://127.0.0.1:8188',
+      comfyUrl: 'http://127.0.0.1:27942' /* the stand-in ComfyUI (FAKE_COMFY_URL) */,
       tool: 'day',
       characterId: 'e2e-queue-cast',
       model: 'qwen-e2e',
@@ -3632,7 +3633,7 @@ async function seedTwoTakeJobs(page: Page, characterId: string) {
       completedAt: now,
       status: 'completed',
       characterId: owner,
-      comfyUrl: 'http://127.0.0.1:8188',
+      comfyUrl: 'http://127.0.0.1:27942' /* the stand-in ComfyUI (FAKE_COMFY_URL) */,
       images: [{ filename, subfolder: '', type: 'output' }],
     });
     window.localStorage.setItem(
@@ -3793,7 +3794,7 @@ async function stubComfyQueue(page: Page, ids: string[]) {
       const promptId = ids[queued.length - 1] ?? `e2e-job-${queued.length}`;
       if (String(body.prompt ?? '').includes('outfit try-on')) dressPlates.add(promptId);
       await route.fulfill({
-        json: { ok: true, promptId, comfyUrl: 'http://127.0.0.1:8188' },
+        json: { ok: true, promptId, comfyUrl: FAKE_COMFY_URL },
       });
       return;
     }

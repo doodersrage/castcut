@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { putAppKv, replaceGalleryIdb } from './idb';
+import { FAKE_COMFY_URL } from './fake-comfyui';
 
 const FIXTURE = {
   id: 'e2e-gallery-fixture',
@@ -7,7 +8,7 @@ const FIXTURE = {
   prompt: 'e2e gallery fixture',
   model: 'qwen-image-2512',
   tool: 'topics',
-  comfyUrl: 'http://127.0.0.1:8188',
+  comfyUrl: FAKE_COMFY_URL,
   status: 'completed',
   queuedAt: Date.now(),
   completedAt: Date.now(),
@@ -128,7 +129,7 @@ const FAILED_FIXTURE = {
   prompt: 'e2e failed job fixture',
   model: 'qwen-image-2512',
   tool: 'generate',
-  comfyUrl: 'http://127.0.0.1:8188',
+  comfyUrl: FAKE_COMFY_URL,
   status: 'error',
   statusMessage: 'Workflow node type “FaceDetailer” is not installed in ComfyUI',
   queuedAt: Date.now(),

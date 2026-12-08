@@ -4,6 +4,7 @@ import { gotoStable } from './helpers/navigation';
 import { replaceGalleryIdb, seedSettingsCacheOnNextLoad } from './helpers/idb';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
+import { FAKE_COMFY_URL } from './helpers/fake-comfyui';
 
 /** Film Director (M5): the production at a glance, read from the records the tools keep. */
 
@@ -38,13 +39,13 @@ test('the overview counts Scenes, jobs and findings, and links to the tools', as
   const now = Date.now();
   await replaceGalleryIdb(page, [
     {
-      id: 'd-k1', promptId: 'd-k1', prompt: 'Rooftop', tool: 'day', characterId: CAST, comfyUrl: 'http://127.0.0.1:8188',
+      id: 'd-k1', promptId: 'd-k1', prompt: 'Rooftop', tool: 'day', characterId: CAST, comfyUrl: FAKE_COMFY_URL,
       status: 'completed', queuedAt: now - 5000, completedAt: now - 4000,
       images: [{ filename: 'k1.png', subfolder: '', type: 'output' }],
       playChecks: { faceMiss: true, face: 0.41 },
     },
     {
-      id: 'd-f1', promptId: 'd-f1', prompt: 'Kitchen again', tool: 'day', characterId: CAST, comfyUrl: 'http://127.0.0.1:8188',
+      id: 'd-f1', promptId: 'd-f1', prompt: 'Kitchen again', tool: 'day', characterId: CAST, comfyUrl: FAKE_COMFY_URL,
       status: 'error', statusMessage: 'Out of memory', queuedAt: now - 3000, images: [],
     },
   ]);

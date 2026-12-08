@@ -5,6 +5,7 @@ import { WORKFLOW_PARAM_TOKEN_HELP } from '@/lib/comfyui/config';
 import { globalQueueParamOverrides } from '@/lib/comfyui/settings';
 import { SettingsComfyPlaceholderTokens } from '@/components/settings/panels/sections/SettingsComfyPlaceholderTokens';
 import type { SettingsComfyConnectionPanelProps } from '@/components/settings/panels/settings-comfy-connection-types';
+import { useEngineAddressSave } from '@/hooks/useEngineAddressSave';
 
 type Props = Pick<
   SettingsComfyConnectionPanelProps,
@@ -40,6 +41,8 @@ export function SettingsComfyConnectionBasicsSection({
   showAdvanced?: boolean;
 }) {
   const overridesSet = globalQueueParamOverrides(settings.queueParams).length > 0;
+  // The server uses only addresses it is configured with: one typed here is saved there.
+  const addressSave = useEngineAddressSave('comfyui');
   return (
     <>
       <p className="text-sm text-[var(--text-secondary)]">
@@ -75,9 +78,22 @@ export function SettingsComfyConnectionBasicsSection({
             id="comfy-url"
             value={settings.apiUrl ?? ''}
             onChange={event => updateSettings({ apiUrl: event.target.value })}
+            onBlur={event => void addressSave.save(event.target.value)}
+            onKeyDown={event => {
+              if (event.key === 'Enter') void addressSave.save(event.currentTarget.value);
+            }}
             placeholder="http://127.0.0.1:8188"
+            aria-describedby="comfy-url-note"
             className="w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-muted)] px-3 py-2 text-sm text-[var(--text-primary)]"
           />
+          <p
+            id="comfy-url-note"
+            role="status"
+            className={`text-xs ${addressSave.status && !addressSave.status.ok ? 'text-[var(--tint-warning-text)]' : 'text-[var(--text-muted)]'}`}
+          >
+            {addressSave.status?.text ??
+              'Saved on the server when you leave the field: the server uses only ComfyUI addresses it is configured with.'}
+          </p>
         </div>
 
         {showPlaceholderTokens ? (

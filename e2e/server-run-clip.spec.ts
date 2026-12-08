@@ -4,7 +4,7 @@ import { seedSettingsCacheOnNextLoad } from './helpers/idb';
 import { gotoStable } from './helpers/navigation';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
-import { FAKE_COMFY_URL, isClipJob, startFakeComfyUi } from './helpers/fake-comfyui';
+import { FAKE_COMFY_URL, isClipJob, allowOnTestServer, startFakeComfyUi } from './helpers/fake-comfyui';
 
 /**
  * A server run animates a talking shot, and the clip lands (2026-12-08). Since a5fa2f82 the server
@@ -156,6 +156,7 @@ test('a server run animates a talking shot: the clip lands on its kept take, not
   page,
 }) => {
   const fake = await startFakeComfyUi({ renderMs: 300, port: Number(new URL(FAKE_COMFY_URL).port) });
+  await allowOnTestServer(page, fake.url);
   try {
     await seedTalkingRun(page, fake.url);
     // The clip was queued on ComfyUI (the 'use client' stub threw before it ever was).
@@ -183,6 +184,7 @@ test('a server run whose clip fails: why in What it did, and the shot says "Clip
   page,
 }) => {
   const fake = await startFakeComfyUi({ renderMs: 300, port: Number(new URL(FAKE_COMFY_URL).port) });
+  await allowOnTestServer(page, fake.url);
   fake.control.failClips = 'SaveVideo 12: encoder gave up';
   try {
     await seedTalkingRun(page, fake.url);

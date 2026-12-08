@@ -2,6 +2,7 @@
 
 import EngineKeyCheckButton, { useEngineKeyCheck } from '@/components/settings/EngineKeyCheck';
 import { useState } from 'react';
+import { useEngineAddressSave } from '@/hooks/useEngineAddressSave';
 import type { SharedToolSettings } from '@/lib/settings/cache';
 import {
   CLOUD_ENGINE_OPTIONS,
@@ -50,6 +51,8 @@ export default function SettingsInferenceEnginePanel({
   const activeCloud = CLOUD_ENGINE_OPTIONS.find(option => option.id === activeEngine);
   // An add-on: offered once installed or pointed at (or still picked from before).
   const diffusersEngine = useDiffusersEngine();
+  // The server uses only engine addresses it is configured with: one typed here is saved there.
+  const diffusersAddressSave = useEngineAddressSave('diffusers');
   const showDiffusers = activeEngine === 'diffusers' || Boolean(diffusersEngine.state?.available);
   // Castcut's films render on ComfyUI; the cloud engines only drive Generate / Video / Compose,
   // so they wait behind a toggle there (the classic app lists them as before).
@@ -168,9 +171,23 @@ export default function SettingsInferenceEnginePanel({
                 id="diffusers-url"
                 value={sharedSettings.diffusersApiUrl ?? ''}
                 onChange={event => updateSharedSettings({ diffusersApiUrl: event.target.value })}
+                onBlur={event => void diffusersAddressSave.save(event.target.value)}
+                onKeyDown={event => {
+                  if (event.key === 'Enter')
+                    void diffusersAddressSave.save(event.currentTarget.value);
+                }}
                 placeholder="http://127.0.0.1:8190"
+                aria-describedby="diffusers-url-note"
                 className={FIELD_CLASS}
               />
+              <p
+                id="diffusers-url-note"
+                role="status"
+                className={`text-xs ${diffusersAddressSave.status && !diffusersAddressSave.status.ok ? 'text-[var(--tint-warning-text)]' : 'text-[var(--text-muted)]'}`}
+              >
+                {diffusersAddressSave.status?.text ??
+                  'Saved on the server when you leave the field: the server uses only engine addresses it is configured with.'}
+              </p>
             </div>
             <div className="space-y-1">
               <label
