@@ -376,6 +376,80 @@ describe('each queue path records its owner', () => {
   });
 });
 
+describe('a clip job (startClipJob) queues after its request has ended', () => {
+  /** A clip route's request, read as the route reads it while the request is live. */
+  const clipRequest = (headers: Record<string, string> = {}) =>
+    new Request('http://castcut.test/api/clip/finish', { method: 'POST', headers });
+
+  /** Starts `work` as a clip job; resolves when the job has ended. */
+  async function runClipJob(comfyOwner: string | null, work: () => Promise<void>) {
+    const jobs = await import('../clip/clip-jobs-server');
+    jobs.resetClipJobsForTest();
+    let release!: () => void;
+    const answered = new Promise<void>(resolve => (release = resolve));
+    const job = jobs.startClipJob(
+      'finish',
+      async () => {
+        // The route has answered: what follows runs with no request to read.
+        await answered;
+        await work();
+        return '/api/media/clip.mp4';
+      },
+      { owner: comfyOwner, comfyOwner }
+    );
+    assert.ok(job);
+    release();
+    for (let tries = 0; jobs.getClipJob(job.id)?.status === 'running' && tries < 200; tries += 1) {
+      await new Promise(resolve => setTimeout(resolve, 5));
+    }
+    assert.equal(jobs.getClipJob(job.id)?.status, 'completed');
+    jobs.resetClipJobsForTest();
+  }
+
+  it('the job’s ComfyUI work is the user whose request started it', async () => {
+    const cookies = signIn('admin', 'bob');
+    const owner = m.ownerCtx.comfyOwnerOfRequest(clipRequest({ cookie: cookies.bob! }));
+    assert.equal(owner, 'bob');
+    await runClipJob(owner, async () => {
+      await m.ownerCtx.noteQueuedComfyJob('p-clip-late', COMFY);
+      await m.ownerCtx.noteComfyUpload(file('clip-late-in.png', 'input'));
+    });
+    assert.deepEqual(m.owners.comfyJobOwners('p-clip-late'), ['bob']);
+    assert.deepEqual(
+      m.owners.comfyFileOwners(file('clip-late-in.png', 'input')).map(r => r.owner),
+      ['bob']
+    );
+  });
+
+  it('sign-in on and no user: nothing is recorded — untraced, never shared', async () => {
+    signIn('admin');
+    const owner = m.ownerCtx.comfyOwnerOfRequest(clipRequest());
+    assert.equal(owner, null);
+    await runClipJob(owner, async () => {
+      await m.ownerCtx.noteQueuedComfyJob('p-clip-nobody', COMFY);
+      await m.ownerCtx.noteComfyUpload(file('clip-nobody-in.png', 'input'));
+    });
+    assert.deepEqual(m.owners.comfyJobOwners('p-clip-nobody'), []);
+    assert.deepEqual(m.owners.comfyFileOwners(file('clip-nobody-in.png', 'input')), []);
+  });
+
+  it('every route that starts a clip job passes the request’s owner', () => {
+    const apiDir = path.join(process.cwd(), 'src', 'app', 'api');
+    const routes = (fs.readdirSync(apiDir, { recursive: true }) as string[])
+      .filter(name => name.endsWith('route.ts'))
+      .map(name => path.join(apiDir, name))
+      .filter(name => fs.readFileSync(name, 'utf8').includes('startClipJob('));
+    assert.ok(routes.length >= 11, `clip job routes found: ${routes.length}`);
+    for (const route of routes) {
+      assert.match(
+        fs.readFileSync(route, 'utf8'),
+        /comfyOwner: comfyOwnerOfRequest\(request\)/,
+        path.relative(process.cwd(), route)
+      );
+    }
+  });
+});
+
 describe('the reader: /api/comfyui/view', () => {
   it('sign-in on: the owner is served; another signed-in user gets 404 (GET and HEAD)', async () => {
     const cookie = signIn('alice', 'bob');
