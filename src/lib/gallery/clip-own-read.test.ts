@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, it, mock } from 'node:test';
+import { afterEach, before, beforeEach, describe, it, mock } from 'node:test';
 
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
 
@@ -40,11 +40,20 @@ import {
   type GalleryAdultCheck,
   type GalleryAdultCheckState,
 } from './adult-check';
-import { isAdultRecheckable } from './adult-recheck';
+import { isAdultRecheckable, runAdultRecheckOnce } from './adult-recheck';
+import { decideAdultGate, type AdultGateReply } from '../adult/adult-appearance-gate';
+import type { NudityRead } from '../adult/nudity-classifier';
+import { serverClipAdultCheck } from '../day/run-clip-adult';
 import { closeStudioDb } from '../sqlite/studio-db';
 import { upsertGalleryEntries } from '../sqlite/gallery';
 import { adultHeldIndexForUser, resetAdultHeldRegisterCache } from '../sqlite/adult-held';
 import { adultFileVerdict } from './adult-seal-server';
+
+// A server-only module: imported after the mock above.
+let frameReplyPasses: typeof import('../adult/clip-frame-gate-server').frameReplyPasses;
+before(async () => {
+  ({ frameReplyPasses } = await import('../adult/clip-frame-gate-server'));
+});
 
 afterEach(() => setPictureCheckOff(false));
 
@@ -390,4 +399,73 @@ describe('while held, it leaves by no route', () => {
     assert.equal(adultFileVerdict('owner-1', { entryId: 'clip-ok' }).verdict, 'serve');
     assert.equal(adultFileVerdict('someone-else', { entryId: 'ok' }).verdict, 'serve');
   });
+});
+
+describe('parity: a page-made clip and a server-made clip of the same passed still', () => {
+  type End = 'leaves' | 'held' | 'withheld';
+  type Gate = 'yes' | 'no' | 'cannot-run';
+  const YES: AdultGateReply = { answer: 'yes', confidence: 95, people: 1, youngestAge: 30 };
+  const NO: AdultGateReply = { answer: 'no', confidence: 90, people: 1, youngestAge: 15 };
+
+  /** The page: added with newEntryAdultMark, read, then (held for the gate) the re-check. */
+  async function pageEnd(read: NudityRead, gate: Gate): Promise<End> {
+    const run = reader([...STILLS, passedClip], () => read);
+    await runPictureCheckOnce(run.steps, new Set());
+    let clip = run.find('clip-ok');
+    if (isAdultRecheckable(clip)) {
+      await runAdultRecheckOnce(
+        {
+          llmFree: async () => true,
+          entries: () => [clip],
+          imageUrl: () => clipUrlOf(clip),
+          check: async () => {
+            if (gate === 'cannot-run') throw new Error('no vision model');
+            const reply = gate === 'yes' ? YES : NO;
+            return { ...decideAdultGate({ visionAvailable: true, reply, strongTake: true }), reply };
+          },
+          setMark: (_promptId, check) => {
+            clip = { ...clip, adultCheck: { ...check, at: 8 } };
+          },
+        },
+        new Set()
+      );
+    }
+    if (clip.adultCheck?.state === 'withheld') return 'withheld';
+    return leaves(clip, [...STILLS, clip]) ? 'leaves' : 'held';
+  }
+
+  /** The server run (run-clip-adult.ts): the same read, the same gate answer. */
+  async function serverEnd(read: NudityRead, gate: Gate): Promise<End> {
+    let held: 'pending' | 'withheld' | null = null;
+    const verdict = await serverClipAdultCheck({
+      linkToStill: () => {},
+      hold: state => {
+        held = state;
+      },
+      classify: async () => read,
+      gate: async () =>
+        gate === 'cannot-run'
+          ? { available: false, why: 'no vision model', reply: null }
+          : { available: true, reply: gate === 'yes' ? YES : NO },
+      passes: frameReplyPasses,
+    });
+    assert.equal(verdict.state === 'clear' ? null : verdict.state, held, 'its hold matches');
+    return verdict.state === 'clear' ? 'leaves' : verdict.state === 'withheld' ? 'withheld' : 'held';
+  }
+
+  const clipUrlOf = (clip: ComfyGalleryEntry) => `/api/comfyui/view?filename=${clip.id}.mp4&type=output`;
+
+  for (const [label, read, gate, expected] of [
+    ['a clean read', { flag: 'clean', score: 0.02 }, 'yes', 'leaves'],
+    ['a flagged read, the gate passes it', { flag: 'adult', score: 0.9, top: [1, 2] }, 'yes', 'leaves'],
+    ['a flagged read, the gate fails it', { flag: 'adult', score: 0.9, top: [1, 2] }, 'no', 'withheld'],
+    ['a flagged read, the gate can’t run', { flag: 'adult', score: 0.9, top: [1, 2] }, 'cannot-run', 'held'],
+    ['an unknown read', { flag: 'unknown', why: 'the model could not load' }, 'cannot-run', 'held'],
+  ] as const) {
+    it(`${label}: both end ${expected}`, async () => {
+      const page = await pageEnd(read as NudityRead, gate);
+      const server = await serverEnd(read as NudityRead, gate);
+      assert.deepEqual({ page, server }, { page: expected, server: expected });
+    });
+  }
 });
