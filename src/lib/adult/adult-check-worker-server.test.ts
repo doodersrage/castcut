@@ -136,6 +136,13 @@ describe('the server’s record of adult checks', () => {
     push(entry({ adultCheck: { state: 'passed', at: 3 } }));
     held.resetAdultHeldRegisterCache();
     assert.equal(heldState(), 'withheld');
+    // A stale page re-pushing the still with no mark at all: still withheld.
+    upsertGalleryEntries('', [entry({})]);
+    held.resetAdultHeldRegisterCache();
+    assert.equal(heldState(), 'withheld');
+    // By its entry and job too (not only by the content record the server added).
+    assert.equal(held.adultHeldIndexForUser('').state({ entryId: 'e1' }), 'withheld');
+    assert.equal(held.adultHeldIndexForUser('').state({ promptId: 'p1' }), 'withheld');
     // Withheld by content: its bytes under another name too.
     assert.equal(
       adultFileVerdict('', { file: { ...FILE, filename: 'copy.png' }, sha256: SHA_A }).verdict,
@@ -383,6 +390,19 @@ describe('the server’s record of adult checks', () => {
     assert.equal(await ask(), 'pending');
     await worker.tickAdultCheckWorker(deps());
     assert.equal(await ask(), 'passed');
+  });
+
+  it('a server clip’s hold survives a Gallery push of its entry, passed or with no mark', () => {
+    const clip = { filename: 'run_clip_00001_.mp4', subfolder: '', type: 'output' };
+    held.recordAdultHeldClip('', { file: clip, promptId: 'job-clip', sha256: SHA_B }, 'pending');
+    const clipRef = { url: '/api/comfyui/view?filename=run_clip_00001_.mp4&subfolder=&type=output' };
+    const filed = entry({ id: 'clip-entry', promptId: 'job-clip', images: [clip] });
+    upsertGalleryEntries('', [{ ...filed, adultCheck: { state: 'passed', at: 2 } }]);
+    held.resetAdultHeldRegisterCache();
+    assert.equal(held.adultHeldIndexForUser('').state(clipRef), 'pending');
+    upsertGalleryEntries('', [filed]);
+    held.resetAdultHeldRegisterCache();
+    assert.equal(held.adultHeldIndexForUser('').state(clipRef), 'pending');
   });
 
   it('the queue survives a restart (it is in the database)', () => {
