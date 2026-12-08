@@ -21,6 +21,7 @@
  * Pure; client and server.
  */
 import type { GalleryPlayChecks, TakeCheckKind } from '../gallery/comfyui-gallery-entry';
+import { pictureCheckHold } from '../gallery/adult-check';
 import { normalizeTakeUnchecked, uncheckedEntry } from '../gallery/play-checks';
 import { normalizeSpokenLine } from '../video/ltx25-renderer';
 import type { RunPatchTake } from './run-loop-server';
@@ -421,7 +422,7 @@ export function backfillClipTake(candidate: ServerClipCandidate, now = Date.now(
     // passed still would otherwise only inherit the pass (adultCheckForNewEntry wins over the
     // picture-check hold in newEntryAdultMark) and never be read. Its still's stricter mark still
     // wins; a clean read takes this hold off (withPictureHoldReleased), a flag sends it to the gate.
-    adultCheck: { state: 'pending', classify: true, reason: 'held while the picture is read' },
+    adultCheck: pictureCheckHold(now),
   };
 }
 
