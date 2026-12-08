@@ -15,7 +15,7 @@ import {
 } from '@/hooks/day-planner/day-animate-run';
 import type { CharacterRecord } from '@/lib/character/os';
 import { castVoiceIsBase, castVoiceOf } from '@/lib/cast/voice';
-import { comfyInputFileOfViewUrl } from '@/lib/cast/voice-read-client';
+import { comfyInputFileOfViewUrl } from '@/lib/cast/voice-read-url';
 import { resolveCastPlatePrepareModel } from '@/lib/cast/plate-prepare';
 import { fetchComfyObjectInfoNodeTypes } from '@/lib/comfyui/object-info';
 import { writeLineDeliveries } from '@/lib/film/line-delivery-server';
@@ -26,7 +26,7 @@ import {
   FILM_WIDEN_NEGATIVE,
   FILM_WIDEN_PROMPT,
   WIDE_ENOUGH_ASPECT,
-} from '@/lib/film/widen-client';
+} from '@/lib/film/widen';
 import { serverPictureIo } from '@/lib/media/picture-io-server';
 import type { DayToolCache } from '@/lib/play/settings';
 import {

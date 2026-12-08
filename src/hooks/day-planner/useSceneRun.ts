@@ -44,6 +44,7 @@ import {
   runTakesHanded,
   runTakesTaken,
   settleHandedRun,
+  withRunClipFailed,
   withRunLog,
   pausedNotQueued,
   withRunOutcome,
@@ -68,7 +69,12 @@ import type { LlmFallbackReason } from '@/lib/llm/fallback-tally';
 import { SCENE_TAKE_NOTE_MAX } from '@/lib/day/scenes';
 import { normalizeSpokenLine } from '@/lib/video/ltx25-renderer';
 import { sharedLlmRequestBody } from '@/lib/llm/request-options';
-import { animateKeptWithChecks } from '@/lib/day/animate-kept';
+import {
+  animateKeptWithChecks,
+  clipFailedReason,
+  clipFailedText,
+  type ClipFailure,
+} from '@/lib/day/animate-kept';
 import { loadSettingsCache } from '@/lib/settings/cache';
 
 /**
@@ -280,7 +286,8 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
   /**
    * The kept take animated (the page's own Animate) and its clip waited for: after a take the run
    * keeps, and for a Scene kept already (a Final rendered on the server, animated here after).
-   * A clip that fails is flagged; the still is used.
+   * A clip that fails is flagged, with why — on its take ("Clip failed, showing the still") and in
+   * What it did (never silent, 2026-12-08); the still is used.
    */
   const animateKept = useCallback(
     async (
@@ -295,7 +302,10 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
         () => !pageRef.current.inFlight && pageRef.current.still?.promptId === keptPromptId,
         CHECKS_TIMEOUT_MS
       );
-      const animateOnce = async (direction?: string, holdShot?: boolean): Promise<boolean> => {
+      const animateOnce = async (
+        direction?: string,
+        holdShot?: boolean
+      ): Promise<true | ClipFailure> => {
         const clipBefore = pageRef.current.still?.clipPromptId;
         // A continuous take starts on the shot before's last frame (continuous-take.ts); the run
         // animates in script order, so that shot's clip is there first.
@@ -338,8 +348,15 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
               pageRef.current.kept?.clipPromptId === pageRef.current.still?.clipPromptId,
             OPEN_TIMEOUT_MS
           );
+          return true;
         }
-        return ok;
+        const cause =
+          queued !== 'queued' && queued !== 'running' && queued !== 'completed'
+            ? 'not-queued'
+            : landed
+              ? 'comfy-error'
+              : 'timed-out';
+        return { ok: false, reason: clipFailedReason(cause) };
       };
       const line =
         normalizeSpokenLine(pageRef.current.slot.line) ||
@@ -359,8 +376,25 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
           },
         },
       });
-      const latest = runRef.current;
-      if (!latest) return;
+      // Its clip failed: marked on the kept take, kept for What it did; landed: both cleared.
+      pageRef.current.markTakeClipFailed(
+        sceneId,
+        keptPromptId,
+        outcome.ok ? undefined : outcome.clipFailed
+      );
+      const before = runRef.current;
+      if (!before) return;
+      const latest = withRunClipFailed(
+        before,
+        sceneId,
+        outcome.ok || !outcome.clipFailed
+          ? null
+          : {
+              ...(keptPromptId ? { takeId: keptPromptId } : {}),
+              reason: outcome.clipFailed,
+              at: Date.now(),
+            }
+      );
       // Its clip's drift couldn't be checked: the take counts as kept unchecked (What it did).
       const tallied = outcome.unchecked
         ? {
@@ -675,7 +709,7 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
               ok ? 'landed' : 'failed',
               ok
                 ? `${scene.name}: preview animated (Draft)`
-                : `${scene.name}: its preview’s clip didn’t land — the still is used`
+                : `${scene.name}: its preview’s ${clipFailedText(clipFailedReason('unknown'))}`
             )
           );
           continue;
@@ -710,7 +744,9 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
               sceneId,
               needs ? 'failed' : 'landed',
               needs
-                ? `${scene.name}: its clip didn’t land — Animate the kept takes tries it again`
+                ? `${scene.name}: ${clipFailedText(
+                    runRef.current?.clipFailed?.[sceneId]?.reason ?? clipFailedReason('unknown')
+                  )} — Animate the kept takes tries it again`
                 : `${scene.name}: kept take animated`
             )
           );
