@@ -2348,4 +2348,113 @@ describe('the adult check on a server run’s clips (2026-12-08)', () => {
       globalThis.fetch = original;
     }
   });
+
+  it('its still withheld while the clip rendered: never on the take, the shot says why, filed withheld', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps, patches } = await harness(tool => {
+      Object.assign(tool.scenes[0]!, {
+        takes: [{ id: 's1-t', promptId: 's1-t', imageUrl: '/s1.png', at: 1 }],
+        keptTakeId: 's1-t',
+      });
+      tool.scenes.splice(1);
+      tool.run.skipKept = true;
+      tool.run.auto = { keep: true, redo: 0, animate: true };
+      (tool.run as { onServer?: boolean }).onServer = true;
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      let asks = 0;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => undefined,
+        jobStatus: async (promptId: string) => ({
+          promptId,
+          status: 'completed' as const,
+          comfyUrl: COMFY,
+          images: [{ filename: `${promptId}.mp4`, subfolder: '', type: 'output' }],
+        }),
+        animate: async ({ sceneId }: { sceneId: string }) => ({
+          promptId: `clip-${sceneId}`,
+          endPoseNote: '',
+        }),
+        stillHeld: () => ((asks += 1) > 1 ? 'withheld' : null),
+        clipLanded: async () => ({ state: 'clear' as const, reason: 'the picture read as clean' }),
+      } as never);
+      assert.equal(run?.state, 'done');
+      const scene = state.sceneTool.scenes!.find(entry => entry.id === 's1')!;
+      const kept = scene.takes.find(entry => entry.id === scene.keptTakeId)!;
+      assert.equal(kept.clipUrl, undefined);
+      assert.equal(kept.clipFailed, 'the adult check withheld it — its still was withheld');
+      const clips = patches
+        .flatMap(
+          patch =>
+            (
+              patch as {
+                takes?: Array<{ kind?: string; adultCheck?: { state: string; reason?: string } }>;
+              }
+            ).takes ?? []
+        )
+        .filter(entry => entry.kind === 'clip');
+      assert.deepEqual(
+        clips.map(entry => [entry.adultCheck?.state, entry.adultCheck?.reason]),
+        [['withheld', 'derived from a withheld still']]
+      );
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('its still’s mark can’t be read as the clip lands: the clip is filed held (fail closed)', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps, patches } = await harness(tool => {
+      Object.assign(tool.scenes[0]!, {
+        takes: [{ id: 's1-t', promptId: 's1-t', imageUrl: '/s1.png', at: 1 }],
+        keptTakeId: 's1-t',
+      });
+      tool.scenes.splice(1);
+      tool.run.skipKept = true;
+      tool.run.auto = { keep: true, redo: 0, animate: true };
+      (tool.run as { onServer?: boolean }).onServer = true;
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      let asks = 0;
+      await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => undefined,
+        jobStatus: async (promptId: string) => ({
+          promptId,
+          status: 'completed' as const,
+          comfyUrl: COMFY,
+          images: [{ filename: `${promptId}.mp4`, subfolder: '', type: 'output' }],
+        }),
+        animate: async ({ sceneId }: { sceneId: string }) => ({
+          promptId: `clip-${sceneId}`,
+          endPoseNote: '',
+        }),
+        stillHeld: () => {
+          if ((asks += 1) > 1) throw new Error('register unreadable');
+          return null;
+        },
+        clipLanded: async () => ({ state: 'clear' as const, reason: 'the picture read as clean' }),
+      } as never);
+      const clips = patches
+        .flatMap(
+          patch =>
+            (patch as { takes?: Array<{ kind?: string; adultCheck?: { state: string; sweep?: boolean } }> })
+              .takes ?? []
+        )
+        .filter(entry => entry.kind === 'clip');
+      assert.deepEqual(
+        clips.map(entry => [entry.adultCheck?.state, entry.adultCheck?.sweep]),
+        [['pending', true]]
+      );
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
 });

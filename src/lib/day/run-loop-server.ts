@@ -888,8 +888,9 @@ export async function runSceneRunOnServer(
         try {
           stillNow = deps.stillHeld(stillRef);
         } catch {
-          // As before it was queued: the register can't be read (no store).
-          stillNow = null;
+          // Its still's mark couldn't be read: held, never let out unchecked (fail closed) — the
+          // Gallery's re-check looks at it (serverClipAdultMark: pending, sweep).
+          stillNow = 'pending';
         }
       }
       const adultCheck = serverClipAdultMark(verdict, stillNow);
@@ -901,6 +902,13 @@ export async function runSceneRunOnServer(
       if (verdict?.state === 'withheld') {
         marked({ clipStatus: 'error' });
         return failed('adult-withheld', verdict.reason);
+      }
+      // Its still was withheld while it rendered: withheld for good with it — never on the take
+      // (it could never play), and the shot says why (2026-12-08: the clip's Gallery entry is
+      // never listed, so the shot is the one place its reason shows).
+      if (stillNow === 'withheld') {
+        marked({ clipStatus: 'error' });
+        return failed('adult-withheld', 'its still was withheld');
       }
       if (verdict?.state === 'pending') log('flagged', `${name}: its clip is ${verdict.reason}`);
       marked({ clipStatus: 'completed', clipUrl });
