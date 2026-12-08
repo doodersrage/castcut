@@ -200,6 +200,20 @@ export type SceneRun = {
    * the entry. Written by the run (server or page). Absent before 2026-12-07 and when none.
    */
   staleKept?: Record<string, RunStaleKept>;
+  /**
+   * Shots the server run rendered while a version waited for your choice (3b, the user's rule
+   * 2026-12-07: "render the saved version, note on the shot and in 'What it did' that a version
+   * is waiting, and carry on"): Scene id → when it saw it. Said in What it did
+   * ({@link runVersionWaitingEntries}) while the version still waits. Absent before 2026-12-07 and
+   * when none.
+   */
+  versionWaiting?: Record<string, number>;
+  /**
+   * The server run re-reads each Scene as saved before it renders or animates it (3b,
+   * run-loop-server.ts): it animates your kept take itself, so What it did offers no Animate
+   * button for it while the run goes on. Absent: a run by a server before 2026-12-07 (or the page).
+   */
+  readsSaved?: true;
   log: SceneRunLogEntry[];
   createdAt: number;
   updatedAt: number;
@@ -340,16 +354,23 @@ export type RunKeptByHandEntry = {
  * you rejected take 3, which the run would have kept", or "no take kept, as you left it".
  *
  * The run animated its take (it has a clip) while yours has none: "Animated take 3; your kept take
- * 5 has no clip yet." instead (the user's wording, 2026-12-07) — until the run re-reads the kept
- * take before animating, a run that animates (Make the short, an episode) makes the clip for its
- * own. `clipRunning`: whether a clip job is going for that Scene's take (the card's).
+ * 5 has no clip yet." instead (the user's wording, 2026-12-07), with a way to animate yours. A
+ * server run that re-reads the kept take before animating (3b, {@link SceneRun.readsSaved}) makes
+ * that clip itself while it goes on: "Animated take 3; the run animates your kept take 5 next."
+ * then, with no button. Once it stopped (done, paused, cancelled), or for a run by an older
+ * server, the button is back: a choice made after the run moved on is left to you.
+ * `clipRunning`: whether a clip job is going for that Scene's take (the card's).
  */
 export function runKeptByHandEntries(
-  run: Pick<SceneRun, 'keptByHand'> | null | undefined,
+  run:
+    | (Pick<SceneRun, 'keptByHand'> & Partial<Pick<SceneRun, 'readsSaved' | 'state'>>)
+    | null
+    | undefined,
   scenes: readonly SavedScene[],
   clipRunning?: (sceneId: string, takeId: string) => boolean
 ): RunKeptByHandEntry[] {
   const entries: RunKeptByHandEntry[] = [];
+  const runAnimates = run?.readsSaved === true && run.state === 'running';
   for (const [sceneId, takeId] of Object.entries(run?.keptByHand ?? {})) {
     const scene = scenes.find(entry => entry.id === sceneId);
     if (!scene || takeId === scene.keptTakeId) continue;
@@ -360,6 +381,13 @@ export function runKeptByHandEntries(
       : -1;
     const base = { sceneId, sceneName: scene.name };
     if (at >= 0 && keptAt >= 0 && scene.takes[at]!.clipUrl && !scene.takes[keptAt]!.clipUrl) {
+      if (runAnimates) {
+        entries.push({
+          ...base,
+          line: `${scene.name}: animated take ${at + 1}; the run animates your kept take ${keptAt + 1} next.`,
+        });
+        continue;
+      }
       entries.push({
         ...base,
         line: `Animated take ${at + 1}; your kept take ${keptAt + 1} has no clip yet.`,
@@ -385,9 +413,37 @@ export function runKeptByHandEntries(
   return entries;
 }
 
+/** One line of What it did for a shot rendered while a version waited for your choice. */
+export type RunVersionWaitingEntry = { sceneId: string; sceneName: string; line: string };
+
+/**
+ * What it did, of the shots the run rendered while a version waited for your choice (3b, the
+ * user's wording 2026-12-07): "Kitchen: a version is waiting for your choice; the run rendered the
+ * saved one". Shown while it still waits (choose, and the line goes).
+ */
+export function runVersionWaitingEntries(
+  run: Pick<SceneRun, 'versionWaiting'> | null | undefined,
+  scenes: readonly Pick<SavedScene, 'id' | 'name' | 'pendingEdit'>[]
+): RunVersionWaitingEntry[] {
+  const entries: RunVersionWaitingEntry[] = [];
+  for (const sceneId of Object.keys(run?.versionWaiting ?? {})) {
+    const scene = scenes.find(entry => entry.id === sceneId);
+    if (!scene?.pendingEdit) continue;
+    entries.push({
+      sceneId,
+      sceneName: scene.name,
+      line: `${scene.name}: a version is waiting for your choice; the run rendered the saved one`,
+    });
+  }
+  return entries;
+}
+
 /** {@link runKeptByHandEntries}' lines, each naming its shot. */
 export function runKeptByHandLines(
-  run: Pick<SceneRun, 'keptByHand'> | null | undefined,
+  run:
+    | (Pick<SceneRun, 'keptByHand'> & Partial<Pick<SceneRun, 'readsSaved' | 'state'>>)
+    | null
+    | undefined,
   scenes: readonly SavedScene[]
 ): string[] {
   return runKeptByHandEntries(run, scenes).map(entry =>
@@ -815,6 +871,10 @@ export function normalizeSceneRun(raw: unknown): SceneRun | undefined {
       typeof value === 'string' && value.trim() ? value.trim().slice(0, 160) : null
     ),
     ...countsField('staleKept', run.staleKept, normalizeRunStaleKept),
+    ...countsField('versionWaiting', run.versionWaiting, value =>
+      typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.round(value) : null
+    ),
+    ...(run.readsSaved === true ? { readsSaved: true as const } : {}),
     log: (Array.isArray(run.log) ? run.log : []).slice(-RUN_LOG_MAX) as SceneRunLogEntry[],
     createdAt: whole(run.createdAt, 0, Number.MAX_SAFE_INTEGER, 0),
     updatedAt: whole(run.updatedAt, 0, Number.MAX_SAFE_INTEGER, 0),
@@ -842,7 +902,9 @@ function masterCutsField(value: unknown): { masterCuts?: Record<string, MasterCu
   return Object.keys(out).length ? { masterCuts: out } : {};
 }
 
-function countsField<K extends 'attempts' | 'flagged' | 'keptByHand' | 'staleKept'>(
+function countsField<
+  K extends 'attempts' | 'flagged' | 'keptByHand' | 'staleKept' | 'versionWaiting',
+>(
   key: K,
   raw: unknown,
   clean: (value: unknown) => NonNullable<SceneRun[K]>[string] | null

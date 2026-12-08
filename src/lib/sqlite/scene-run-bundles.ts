@@ -38,6 +38,14 @@ export function readRunBundle(scope: string, runId: string): unknown {
   }
 }
 
+/** When the run's bundle was last written (Start, or Resume sending it again), or null. */
+export function readRunBundleCapturedAt(scope: string, runId: string): number | null {
+  const row = getStudioDb()
+    .prepare('SELECT captured_at FROM scene_run_bundles WHERE scope = ? AND run_id = ?')
+    .get(scope, runId) as { captured_at?: number } | undefined;
+  return typeof row?.captured_at === 'number' ? row.captured_at : null;
+}
+
 export type RunShadowRow = {
   runId: string;
   sceneId: string;
