@@ -126,10 +126,16 @@ describe('gallery adult check (withheld / pending entries)', () => {
     }
     assert.equal(bodies.length, 1);
     assert.match(bodies[0]!, /Explicit sex photo ok/);
-    assert.doesNotMatch(
-      bodies[0]!,
-      /Explicit sex photo (?:wait|gone|free)|gone\.png|wait\.png|free\.png/
-    );
+    // Never a held take's prompt; a withheld one's file name never either (2026-12-08: a take
+    // waiting for the check sends only its file's address, for the server's own check — the
+    // server queues it and keeps it in no Gallery row).
+    assert.doesNotMatch(bodies[0]!, /Explicit sex photo (?:wait|gone|free)|gone\.png/);
+    const sent = JSON.parse(bodies[0]!) as { data: Array<Record<string, unknown>> };
+    for (const stub of sent.data.filter(entry => entry.id === 'wait' || entry.id === 'free')) {
+      const { adultCheckRef, ...rest } = stub;
+      assert.match(String(adultCheckRef), /^\/api\/comfyui\/view\?filename=(?:wait|free)\.png&/);
+      assert.doesNotMatch(JSON.stringify(rest), /wait\.png|free\.png/);
+    }
   });
 
   it('keeps a local hidden entry hidden when the server has an older copy', () => {

@@ -8,6 +8,7 @@ import {
 } from '@/lib/adult/nudity-classifier-server';
 import { strictestNudityRead, type NudityRead } from '@/lib/adult/nudity-classifier';
 import { isPictureRef, readPictureRef } from '@/lib/adult/picture-ref-server';
+import { recordRouteClassifierRead } from '@/lib/adult/adult-check-route-server';
 
 export const runtime = 'nodejs';
 
@@ -81,6 +82,8 @@ export async function POST(request: Request) {
       const read = await classifyPictureBytes(file.bytes);
       reads.push(read);
       firstSha ??= file.sha256;
+      // Read by the server itself: recorded for its content (never a read of page-sent bytes).
+      recordRouteClassifierRead({ userId: owner.userId, ref: url, sha256: file.sha256, read });
       // One file flagged is enough: the take needs the gate.
       if (read.flag === 'adult') break;
     }

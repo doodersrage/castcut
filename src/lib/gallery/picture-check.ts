@@ -13,6 +13,10 @@
 import {
   adultCheckAfterPictureRead,
   adultCheckForNewEntry,
+  adultParentLookup,
+  adultSourceEntryForUrl,
+  effectiveAdultCheck,
+  strictestAdultCheck,
   type AdultMarked,
   importedEntryAdultCheck,
   isGalleryEntryAwaitingPictureCheck,
@@ -90,14 +94,67 @@ export function importedEntryAdultMark(
  * hold: it is read before it shows.
  */
 export function newEntryAdultMark(
-  input: Parameters<typeof adultCheckForNewEntry>[0] & { status?: string },
+  input: Parameters<typeof adultCheckForNewEntry>[0] & {
+    status?: string;
+  } & AdultReferenceInput,
   existing: readonly AdultMarked[],
   now = Date.now()
 ): GalleryAdultCheck | undefined {
-  return (
+  // A held reference's mark first: on a tie it stays (the take follows its reference).
+  return strictestAdultCheck(
+    referenceAdultCheck(input, existing, now),
     adultCheckForNewEntry(input, existing, now) ??
-    (pictureCheckHoldWanted(input) ? pictureCheckHold(now) : undefined)
+      (pictureCheckHoldWanted(input) ? pictureCheckHold(now) : undefined)
   );
+}
+
+/** The pictures a take was made from besides its parent: a plate, a reference, an outfit or room. */
+export type AdultReferenceInput = {
+  sourceImageUrl?: string;
+  controlImageUrls?: readonly string[];
+  referenceImageUrls?: readonly string[];
+};
+
+/**
+ * A picture still being checked can be used in the app straight away — as a plate, a reference,
+ * an outfit or room photo, rendered from (2026-12-08, the owner) — and what is made from it waits
+ * with it: pending, inherited, until the reference clears (the server links the two —
+ * sqlite/adult-held.ts recordAdultHeldSources — and lifts the take's hold when the reference's
+ * comes off and its own picture check has passed). A withheld reference can't be read at all.
+ * Undefined when no reference is held.
+ */
+export function referenceAdultCheck(
+  input: AdultReferenceInput,
+  existing: readonly AdultMarked[],
+  now = Date.now()
+): GalleryAdultCheck | undefined {
+  const urls = [
+    input.sourceImageUrl,
+    ...(input.controlImageUrls ?? []),
+    ...(input.referenceImageUrls ?? []),
+  ].filter((url): url is string => typeof url === 'string' && url.trim().length > 0);
+  if (urls.length === 0) return undefined;
+  const entries = existing as ReadonlyArray<
+    AdultMarked & { images?: readonly { filename?: string; subfolder?: string; type?: string }[] }
+  >;
+  const parentOf = adultParentLookup(entries);
+  let mark: GalleryAdultCheck | undefined;
+  for (const url of urls) {
+    const source = adultSourceEntryForUrl(entries, url);
+    const held = source ? effectiveAdultCheck(source, parentOf) : undefined;
+    if (!held || held.state === 'passed') continue;
+    const inherited: GalleryAdultCheck =
+      held.state === 'withheld'
+        ? { state: 'withheld', reason: 'made from a withheld picture', inherited: true, at: now }
+        : {
+            state: 'pending',
+            reason: 'made from a picture still being checked',
+            inherited: true,
+            at: now,
+          };
+    mark = strictestAdultCheck(mark, inherited);
+  }
+  return mark;
 }
 
 /**

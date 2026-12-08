@@ -7,6 +7,7 @@ import SettingsBundlePanel from '@/components/settings/SettingsBundlePanel';
 import PicturesBackupPanel from '@/components/settings/PicturesBackupPanel';
 import GalleryMediaCleanupPanel from '@/components/settings/GalleryMediaCleanupPanel';
 import CheckQualityPanel from '@/components/settings/CheckQualityPanel';
+import AdultCheckServerPanel from '@/components/settings/AdultCheckServerPanel';
 import ChangedSettingsPanel from '@/components/settings/ChangedSettingsPanel';
 import { clearAllLocalPromptData, localDataKeys } from '@/lib/storage/local-data-reset';
 import { DEFAULT_COMFYUI_SETTINGS, resetComfyUiSettings } from '@/lib/comfyui/settings';
@@ -189,6 +190,14 @@ export default function SettingsDataTab({
 
       <ToolSection title="Gallery disk space">
         <GalleryMediaCleanupPanel />
+      </ToolSection>
+
+      <ToolSection title="Adult check on the server">
+        <p className="mb-2 text-sm text-[var(--text-secondary)]">
+          The server checks every picture before it can leave the app (films, exports, packages,
+          shares, cloud uploads). A picture still being checked can be used in the app meanwhile.
+        </p>
+        <AdultCheckServerPanel />
       </ToolSection>
 
       {APP_HAS_PLAY ? (

@@ -288,6 +288,27 @@ export const STUDIO_DB_MIGRATIONS: ReadonlyArray<(db: DatabaseSync) => void> = [
       PRIMARY KEY (owner, key)
     );
     CREATE INDEX IF NOT EXISTS read_lines_age ON read_lines (owner, at);`),
+  // 10 (2026-12-08, the server's record of adult checks — sqlite/adult-check-records.ts): one row
+  // per picture by the sha256 of its bytes, written by server code only, and the pictures waiting
+  // for the server's check. Only added: an older release never reads them and trusts the page
+  // again; the held register keeps its v1 format, so every hold the server set is seen there too.
+  db =>
+    db.exec(`CREATE TABLE IF NOT EXISTS adult_checks (
+      sha256 TEXT PRIMARY KEY,
+      classifier_json TEXT,
+      age_json TEXT,
+      explicit_json TEXT,
+      review_json TEXT,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS adult_check_queue (
+      owner TEXT NOT NULL,
+      ref TEXT NOT NULL,
+      json TEXT NOT NULL,
+      next_at INTEGER NOT NULL,
+      PRIMARY KEY (owner, ref)
+    );
+    CREATE INDEX IF NOT EXISTS adult_check_queue_due ON adult_check_queue (next_at);`),
 ];
 export const STUDIO_DB_VERSION = STUDIO_DB_MIGRATIONS.length;
 

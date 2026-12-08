@@ -6,7 +6,9 @@ import {
   type AdultHeldMark,
 } from '@/lib/gallery/adult-check';
 import { kvScopeForUser } from './kv';
-import { recordAdultHeldPush } from './adult-held';
+import { adultHeldRecordFor, recordAdultHeldPush, recordAdultHeldSources } from './adult-held';
+import { enqueueAdultCheck } from './adult-check-records';
+import { adultCheckRefOf } from '@/lib/adult/adult-check-record';
 
 /** Soft cap on gallery rows returned through the blob `/api/storage` API. */
 export const MAX_SERVER_GALLERY_READ = 20_000;
@@ -49,7 +51,9 @@ export function upsertGalleryEntries(owner: string, data: unknown): void {
       // server keeps none of its text — only a bare stub, so its kept copies are not served
       // (/api/gallery/media/[id]) while it is hidden. Reads never return it.
       if (isGalleryEntryHidden(entry)) {
-        const [stub] = galleryEntriesForSync([entry]);
+        const [synced] = galleryEntriesForSync([entry]);
+        // Its file's address goes to the server's check queue below, never into the stub row.
+        const { adultCheckRef: _ref, ...stub } = synced!;
         stmt.run(
           owner,
           entry.id,
@@ -73,8 +77,66 @@ export function upsertGalleryEntries(owner: string, data: unknown): void {
     }
   });
   // What may not leave the app (pending, withheld, unchecked, or made from such a take): the
-  // routes that send media out refuse it (adult-held.ts).
+  // routes that send media out refuse it (adult-held.ts). Before the push is applied: which of
+  // the pushed entries were held, so one a page now calls passed is checked by the server.
+  const heldBefore = new Set(
+    entries.filter(entry => adultHeldRecordFor(owner, entry.id)).map(entry => entry.id)
+  );
   recordAdultHeldPush(owner, entries);
+  queueHeldForServerCheck(owner, entries, heldBefore);
+}
+
+/**
+ * The server's check is the only way off the held list (2026-12-08): every pushed entry the
+ * register holds — or held before this push, now reported passed by its page — is queued by its
+ * file's address for the server's own check (adult/adult-check-worker-server.ts). The page's
+ * own pass, withhold or "couldn't check" (its LLM off) changes nothing here. A take held only
+ * for the picture check needs only that; any other hold needs the age check too.
+ */
+function queueHeldForServerCheck(
+  owner: string,
+  entries: readonly ComfyGalleryEntry[],
+  heldBefore: ReadonlySet<string>
+): void {
+  for (const entry of entries) {
+    const hidden = isGalleryEntryHidden(entry);
+    if (!hidden && !heldBefore.has(entry.id)) continue;
+    // A withheld take (not "couldn't check") is decided: nothing to queue.
+    const check = entry.adultCheck;
+    if (check?.state === 'withheld' && check.cause !== 'unchecked') continue;
+    const ref =
+      (typeof entry.adultCheckRef === 'string' ? entry.adultCheckRef : null) ??
+      adultCheckRefOf(entry);
+    if (!ref) continue;
+    // Made from a reference still being checked: held while it is (a link), and its own
+    // picture check — its hold is the reference's, not a reason for the age check of its own.
+    const sourceKeys = hidden && Array.isArray(entry.adultSourceKeys) ? entry.adultSourceKeys : [];
+    if (sourceKeys.length) {
+      try {
+        recordAdultHeldSources(owner, entry, sourceKeys);
+      } catch {
+        // No store: its own hold still stands.
+      }
+    }
+    const classifyOnly =
+      check?.state === 'pending' &&
+      ((check.classify === true && !check.sweep) ||
+        (check.inherited === true && sourceKeys.length > 0));
+    try {
+      enqueueAdultCheck({
+        owner: kvScopeForUser(owner.trim() === '_global' ? '' : owner),
+        ref,
+        // Reported passed by its page: checked for what it was held for (the age check when
+        // the server never queued it).
+        ...(hidden ? { need: classifyOnly ? ('classify' as const) : ('age' as const) } : {}),
+        entryId: entry.id,
+        promptId: entry.promptId,
+        reason: check?.reason ?? null,
+      });
+    } catch {
+      // No queue table (an older database being opened read-only): held, checked later.
+    }
+  }
 }
 
 export function readGalleryEntries(owner: string): ComfyGalleryEntry[] {

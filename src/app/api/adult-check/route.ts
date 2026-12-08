@@ -11,6 +11,7 @@ import { parseLlmRequestOptions, serverOwnLlmOptions } from '@/lib/llm/request-o
 import { normalizeImageDataUrl } from '@/lib/specialized/image-prompt-generator';
 import { isPictureRef, readPictureRef } from '@/lib/adult/picture-ref-server';
 import { askAboutClipFrames } from '@/lib/adult/clip-frame-gate-server';
+import { recordRouteAgeCheck } from '@/lib/adult/adult-check-route-server';
 
 export const runtime = 'nodejs';
 
@@ -90,6 +91,13 @@ export async function POST(request: Request) {
       pictureUrl?: string;
       frames?: unknown;
     };
+    // A kept copy is a picture by reference too: the server reads it, and records what it found.
+    if (!body.image?.trim() && !body.pictureUrl && isPictureRef(body.durableUrl)) {
+      body.pictureUrl = body.durableUrl;
+    }
+    /** Read by the server itself: the result is recorded for its content (adult-check-record.ts). */
+    let byRef: { ref: string; sha256: string; userId: string | null } | null = null;
+    const pageLlmOff = body.llmEnabled === false;
     if (!body.image?.trim() && isPictureRef(body.pictureUrl)) {
       let userId: string | null = null;
       if (isAuthEnabled()) {
@@ -102,17 +110,31 @@ export async function POST(request: Request) {
         // Not readable now: no answer (held, looked at again later).
         return apiJson({ available: true, reply: null, why: `the picture is ${file.error}` });
       }
+      byRef = { ref: body.pictureUrl, sha256: file.sha256, userId };
+      // The page's LLM is off: nothing asked here — queued for the server's own check instead
+      // (the page-LLM-off gap: before, such a picture was never checked at all).
+      if (pageLlmOff) {
+        const record = recordRouteAgeCheck({ ...byRef, vision: null, pageLlmOff: true });
+        return apiJson({
+          available: false,
+          why: 'the LLM is off',
+          reply: null,
+          ...(record ? { record } : {}),
+        });
+      }
       const llm = serverOwnLlmOptions(parseLlmRequestOptions(body));
       const clip = await askAboutClipFrames(file.bytes, body.frames, imageDataUrl =>
         askAdultAppearanceVision({ imageDataUrl, llm })
       );
       if (clip) {
+        const record = recordRouteAgeCheck({ ...byRef, vision: clip });
         return apiJson({
           available: clip.available,
           ...(clip.why ? { why: clip.why } : {}),
           reply: clip.reply,
           model: clip.model,
           frames: true,
+          ...(record ? { record } : {}),
         });
       }
       body.image = file.bytes.toString('base64');
@@ -150,11 +172,14 @@ export async function POST(request: Request) {
         ? { comfyImageUrl: body.comfyImageUrl.slice(0, 600) }
         : {}),
     });
+    // The server's own record of this content decides its holds; the page shows the answer.
+    const record = byRef ? recordRouteAgeCheck({ ...byRef, vision: result }) : null;
     return apiJson({
       available: result.available,
       ...(result.why ? { why: result.why } : {}),
       reply: result.reply,
       model: result.model,
+      ...(record ? { record } : {}),
     });
   } catch (error) {
     return apiError(error instanceof Error ? error.message : 'Adult check failed.', 500);

@@ -74,7 +74,7 @@ describe('uploads held for the adult check', () => {
     ]);
     assert.equal(await served('up-held', 'original'), 404);
     assert.equal(await served('up-held', 'thumb'), 404);
-    // The browser's re-check passes it and syncs it: served.
+    // A page that says it passed (2026-12-08): a page never lifts a hold — still refused.
     upsertGalleryEntries('', [
       {
         id: 'up-held',
@@ -87,15 +87,22 @@ describe('uploads held for the adult check', () => {
         adultCheck: { state: 'passed', reason: 'no people shown', at: 2 },
       } as ComfyGalleryEntry,
     ]);
-    assert.equal(await served('up-held', 'original'), 200);
+    assert.equal(await served('up-held', 'original'), 404);
   });
 
-  it('an upload that needs no check is served as before', async () => {
+  it('every upload is held for the server’s check, whatever the page sends (adultHold ignored)', async () => {
     await upload('up-plain', false);
+    // Held: its owner can still see and use it in the app.
+    assert.equal(isGalleryEntryIdHidden('', 'up-plain'), true);
     assert.equal(await served('up-plain', 'original'), 200);
+    const { readAdultCheckQueue } = await import('../sqlite/adult-check-records');
+    assert.deepEqual(
+      readAdultCheckQueue().map(item => [item.ref, item.need]),
+      [['/api/gallery/media/up-plain?variant=original', 'age']]
+    );
   });
 
-  it('the hold never replaces a row already there', () => {
+  it('the hold stub never replaces a row already there', () => {
     upsertGalleryEntries('', [
       {
         id: 'kept',

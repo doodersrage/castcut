@@ -70,6 +70,34 @@ export async function registerNode(
   }, 90_000);
   adultHashTimer.unref?.();
 
+  // The server's adult check (adult-check-worker-server.ts): the only way a hold comes off.
+  // Pictures waiting in its queue are checked one at a time while no run renders and the LLM is
+  // free — the queue is in the database, so a restart picks it up where it was.
+  if (process.env.PROMPT_DATA_DIR?.trim() && process.env.CASTCUT_ADULT_CHECK_WORKER !== 'off') {
+    let checking = false;
+    const adultCheckTimer = setInterval(() => {
+      if (checking) return;
+      checking = true;
+      void (async () => {
+        const { isServerStorageEnabled } = await import('@/lib/storage/server-storage');
+        if (!isServerStorageEnabled()) return;
+        const { realAdultCheckWorkerDeps, tickAdultCheckWorker } =
+          await import('@/lib/adult/adult-check-worker-server');
+        const deps = await realAdultCheckWorkerDeps();
+        // A few in a row while there is work and the LLM stays free.
+        for (let step = 0; step < 5; step += 1) {
+          const outcome = await tickAdultCheckWorker(deps);
+          if (outcome === 'idle' || outcome === 'busy') break;
+        }
+      })()
+        .catch(error => console.warn('[adult-check] tick failed', error))
+        .finally(() => {
+          checking = false;
+        });
+    }, 15_000);
+    adultCheckTimer.unref?.();
+  }
+
   // The server's watch over Queue-all runs (FINISHING_PLAN Phase 3): their finished takes kept,
   // lost ones queued again — the page can be closed. Once a minute, with server storage.
   if (process.env.PROMPT_DATA_DIR?.trim() && process.env.CASTCUT_RUN_WATCH !== 'off') {

@@ -238,6 +238,39 @@ export function withoutHiddenGalleryEntries<T extends AdultMarked>(
   return entries.filter(entry => !isGalleryEntryHiddenIn(entry, parentOf));
 }
 
+/** The address of a held entry's first file, for the server's check (or its stub's, again). */
+function heldStubCheckRef(entry: ComfyGalleryEntry): string | null {
+  // Withheld by a check: decided — nothing to read, and no address is sent.
+  const check = entry.adultCheck;
+  if (check?.state === 'withheld' && check.cause !== 'unchecked') return null;
+  if (typeof entry.adultCheckRef === 'string' && entry.adultCheckRef.startsWith('/api/')) {
+    return entry.adultCheckRef.slice(0, 2000);
+  }
+  const first = entry.images?.[0];
+  const filename = first?.filename?.trim();
+  if (!filename) return null;
+  const params = new URLSearchParams({
+    filename,
+    subfolder: first?.subfolder?.trim() ?? '',
+    type: first?.type?.trim() || 'output',
+  });
+  return `/api/comfyui/view?${params.toString()}`;
+}
+
+/** Keys of the references a held take inherited its hold from (not its parent). */
+function heldStubSourceKeys(entry: ComfyGalleryEntry): string[] {
+  if (Array.isArray(entry.adultSourceKeys)) {
+    return entry.adultSourceKeys.filter(key => typeof key === 'string').slice(0, 16);
+  }
+  if (!entry.adultCheck?.inherited || entry.parentGalleryEntryId?.trim()) return [];
+  const urls = [
+    entry.sourceImageUrl,
+    ...(entry.controlImageUrls ?? []),
+    ...(entry.referenceImageUrls ?? []),
+  ].filter((url): url is string => typeof url === 'string' && url.trim().length > 0);
+  return [...new Set(urls.flatMap(url => adultRefKeys({ url })))].slice(0, 16);
+}
+
 /**
  * What a sync push sends: hidden entries go as a bare stub (id, prompt id, the mark) so the
  * server deletes any copy it holds — never their prompt, images or URLs.
@@ -257,6 +290,12 @@ export function galleryEntriesForSync(entries: readonly ComfyGalleryEntry[]): Co
           adultCheck: entry.adultCheck,
           // Fingerprints of its files, never their names: the server refuses to send them out.
           ...(adultMediaKeys(entry).length ? { adultMediaKeys: adultMediaKeys(entry) } : {}),
+          // Where the server's own check reads it (queued there, never kept in the stub row).
+          ...(heldStubCheckRef(entry) ? { adultCheckRef: heldStubCheckRef(entry)! } : {}),
+          // A reference still being checked that holds it too: its keys, never its address.
+          ...(heldStubSourceKeys(entry).length
+            ? { adultSourceKeys: heldStubSourceKeys(entry) }
+            : {}),
         }
       : entry
   );

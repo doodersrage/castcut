@@ -1,5 +1,6 @@
 import type { AnatomyAsk } from './anatomy-check';
 import {
+  adultGateCouldNotRun,
   decideAdultGate,
   decideBackdropGate,
   type AdultGateDecision,
@@ -86,25 +87,28 @@ export async function checkStillAdultAppearance(input: {
   let available = true;
   let why: string | undefined;
   let reply: AdultGateReply | null = null;
+  let serverRecord: { state?: string; reason?: string } | null = null;
   try {
     // A kept copy of a held picture is not served (/api/gallery/media/[id]): the server reads
     // it itself for the question.
     const durable = isDurableGalleryMediaUrl(input.imageUrl);
-    const payload =
-      input.clip && byReference
-        ? {
-            pictureUrl: input.imageUrl,
-            ...(input.clip.frames?.length ? { frames: [...input.clip.frames] } : {}),
-          }
-        : durable
-          ? { durableUrl: input.imageUrl }
-          : await prepareVisionScanImagePayload(
-              await resolveStillFileForVisionScan({
-                file: null,
-                urls: [input.imageUrl],
-                fallbackName: 'adult-check-still.png',
-              })
-            );
+    // By reference (a ComfyUI file, a kept copy): the server reads the file itself and records
+    // what it found for that content (adult-check-record.ts) — its record, not this page, decides
+    // the picture's holds. Bytes only for a picture the server can't name (a cloud engine's).
+    const payload = byReference
+      ? {
+          pictureUrl: input.imageUrl,
+          ...(input.clip?.frames?.length ? { frames: [...input.clip.frames] } : {}),
+        }
+      : durable
+        ? { durableUrl: input.imageUrl }
+        : await prepareVisionScanImagePayload(
+            await resolveStillFileForVisionScan({
+              file: null,
+              urls: [input.imageUrl],
+              fallbackName: 'adult-check-still.png',
+            })
+          );
     const response = await fetch('/api/adult-check', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -128,14 +132,39 @@ export async function checkStillAdultAppearance(input: {
       why?: string;
       reply?: AdultGateReply | null;
       error?: string;
+      record?: { state?: string; reason?: string };
     }>(response);
     if (response.ok) {
       available = data.available !== false;
       why = typeof data.why === 'string' ? data.why : undefined;
       reply = data.reply ?? null;
+      serverRecord = data.record ?? null;
     }
   } catch {
     reply = null;
   }
-  return { ...decide(available, reply, why), reply };
+  return { ...serverRecordDecides(decide(available, reply, why), serverRecord), reply };
+}
+
+/**
+ * The server's record has the last word (2026-12-08): what this page decided can only be made
+ * stricter by it — withheld there is withheld here; still waiting there (it couldn't decide yet)
+ * is "held while the server checks" here, never a pass the page made on its own.
+ */
+export function serverRecordDecides(
+  decision: AdultGateDecision,
+  record: { state?: string; reason?: string } | null
+): AdultGateDecision {
+  if (!record || decision.verdict !== 'pass') return decision;
+  if (record.state === 'withheld') {
+    return {
+      verdict: 'withhold',
+      reason: record.reason ?? 'withheld by the server’s check',
+      cause: 'age',
+    };
+  }
+  if (record.state === 'pending' || record.state === 'review') {
+    return adultGateCouldNotRun('held while the server checks');
+  }
+  return decision;
 }

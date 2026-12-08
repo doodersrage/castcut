@@ -17,6 +17,7 @@ mock.module('server-only', { defaultExport: {}, namedExports: {} });
 import type { ComfyGalleryEntry } from '../gallery/comfyui-gallery-entry';
 import {
   adultHeldIndex,
+  adultRefKeys,
   emptyAdultHeldRegister,
   galleryEntriesForSync,
   nextAdultHeldRegister,
@@ -26,7 +27,7 @@ import {
 import { clipSampleTimes, CLIP_MIN_FRAMES } from '../adult/nudity-classifier';
 import { closeStudioDb } from '../sqlite/studio-db';
 import { upsertGalleryEntries } from '../sqlite/gallery';
-import { adultHeldIndexForUser, readAdultHeldRegister, resetAdultHeldRegisterCache } from '../sqlite/adult-held';
+import { adultHeldIndexForUser, liftAdultHeldByServer, readAdultHeldRegister, resetAdultHeldRegisterCache } from '../sqlite/adult-held';
 import { serverClipAdultCheck } from './run-clip-adult';
 
 // Server-only modules: imported after the mock above (before()).
@@ -246,15 +247,18 @@ describe('the server: a server run clip on the register', () => {
     assert.equal(held('unread.mp4'), 'pending');
   });
 
-  it('a still held AFTER its clip was made: the clip is then held; passed again, it may leave (hole 2)', async () => {
+  it('a still held AFTER its clip was made: the clip is then held; passed by the server, it may leave (hole 2)', async () => {
     await land(stillOf(plainStill), 'later.mp4');
     assert.equal(held('later.mp4'), null);
-    upsertGalleryEntries('', galleryEntriesForSync([{ ...plainStill, adultCheck: { state: 'withheld', at: 5 } }]));
-    assert.equal(held('later.mp4'), 'withheld');
+    upsertGalleryEntries('', galleryEntriesForSync([{ ...plainStill, adultCheck: { state: 'pending', at: 5 } }]));
+    assert.equal(held('later.mp4'), 'pending');
+    // A page reporting the pass lifts nothing (2026-12-08); the server's own check does.
     upsertGalleryEntries('', [{ ...plainStill, adultCheck: { state: 'passed', at: 6 } }]);
+    assert.equal(held('later.mp4'), 'pending');
+    liftAdultHeldByServer('', { entryId: 'still-plain', keys: [], sha256: 'c'.repeat(64) });
     assert.equal(held('later.mp4'), null);
-    upsertGalleryEntries('', galleryEntriesForSync([{ ...plainStill, adultCheck: { state: 'pending', at: 7 } }]));
-    assert.equal(held('later.mp4'), 'pending', 'held again: followed again');
+    upsertGalleryEntries('', galleryEntriesForSync([{ ...plainStill, adultCheck: { state: 'withheld', at: 7 } }]));
+    assert.equal(held('later.mp4'), 'withheld', 'held again: followed again');
   });
 
   it('a held still that the run animated anyway (an older server): its clip is held as the still is', async () => {
@@ -262,7 +266,7 @@ describe('the server: a server run clip on the register', () => {
     assert.equal(held('of-held.mp4'), 'pending');
   });
 
-  it('once the Gallery files the clip and its own gate passes it, the server hold comes off; an inherited pass does not', async () => {
+  it('once the server’s own check passes the clip, its hold comes off; no page pass does', async () => {
     scoreBy = () => 0.9;
     await land(stillOf(passedStill), 'filed.mp4');
     assert.equal(held('filed.mp4'), 'pending');
@@ -274,7 +278,18 @@ describe('the server: a server run clip on the register', () => {
     });
     upsertGalleryEntries('', [filed]);
     assert.equal(held('filed.mp4'), 'pending', 'a pass inherited from its still is not its own');
+    // Its own pass reported by the page lifts nothing either (2026-12-08: releaseServerClips is
+    // gone — only the server's own check of the clip's file does).
     upsertGalleryEntries('', [{ ...filed, adultCheck: { state: 'passed', at: 9 } }]);
+    assert.equal(held('filed.mp4'), 'pending');
+    const keys = adultRefKeys({ url: `/api/comfyui/view?filename=filed.mp4&subfolder=&type=output` });
+    const clipRecord = Object.values(readAdultHeldRegister('').entries).find(record =>
+      record.k.some(key => keys.includes(key))
+    );
+    // Other bytes under the clip's name are not this clip: nothing comes off.
+    liftAdultHeldByServer('', { keys, sha256: 'c'.repeat(64) });
+    assert.equal(held('filed.mp4'), 'pending');
+    liftAdultHeldByServer('', { keys, sha256: clipRecord?.h ?? 'c'.repeat(64) });
     assert.equal(held('filed.mp4'), null);
   });
 
@@ -535,10 +550,10 @@ describe('egress routes: a server run clip whose still is held, and a film whose
       assert.equal((await project.POST(post('/api/cut/export-project', { shots }))).status, 409);
     });
 
-    it('the shot passes again: the film may leave again', () => {
+    it('a page reporting the shot passed again changes nothing: the film stays held', () => {
       holdStill();
       upsertGalleryEntries('', [{ ...plainStill, adultCheck: { state: 'passed', at: 9 } }]);
-      assert.equal(adultHeldIndexForUser(null).held({ entryId: 'film-1' }), false);
+      assert.equal(adultHeldIndexForUser(null).held({ entryId: 'film-1' }), true);
     });
   });
 });

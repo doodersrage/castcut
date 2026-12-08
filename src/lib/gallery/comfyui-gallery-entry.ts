@@ -257,6 +257,23 @@ export type ComfyGalleryEntry = {
    */
   adultMediaKeys?: string[];
   /**
+   * Only on a sync stub of a held entry (galleryEntriesForSync): the app's address of its first
+   * file (`/api/comfyui/view?…`), so the server's own check can read it — an address, never a
+   * verdict. The server queues it and keeps it nowhere else (not in the stub row).
+   */
+  adultCheckRef?: string;
+  /**
+   * Only on a sync stub of a held entry made from a reference still being checked (picture-check.ts
+   * referenceAdultCheck): the keys of that reference (adultRefKeys — ids and fingerprints, never a
+   * name), so the server holds this entry while the reference is held.
+   */
+  adultSourceKeys?: string[];
+  /**
+   * Pictures this take was made from that aren't its parent (a plate, a reference, an outfit or
+   * room photo), by app address: a reference still being checked holds the take too.
+   */
+  referenceImageUrls?: string[];
+  /**
    * Made for the Adult generator (a scheduled batch targeting it, queued on the server): the
    * browser marks it for the adult check when it arrives (adult-check-needed.ts).
    */

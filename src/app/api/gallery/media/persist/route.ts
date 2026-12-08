@@ -15,7 +15,7 @@ import {
   persistGalleryOriginalFile,
 } from '@/lib/gallery/media-store';
 import { isServerStorageEnabled } from '@/lib/storage/server-storage';
-import { holdGalleryEntryOnServer } from '@/lib/sqlite/gallery';
+import { holdUploadForServerCheck } from '@/lib/adult/adult-upload-hold-server';
 import { keepFinishedFilm } from '@/lib/video/assemble-jobs';
 import { fetchEngineOutputBuffer } from '@/lib/engine/output-fetch';
 import {
@@ -129,11 +129,12 @@ async function persistUploadedOriginal(request: Request, form: FormData): Promis
     );
   }
   const buffer = Buffer.from(await file.arrayBuffer());
-  // Held for the adult check (an upload with adult words or none — adult-check-needed.ts): marked
-  // here before its copy is written, so the copy is never served before the check passes it.
-  if (form.get('adultHold') === 'pending') {
-    holdGalleryEntryOnServer(userId?.trim() || '', entryId);
-  }
+  // Every upload is held as of unknown source until the server's own check passes it
+  // (2026-12-08): marked here before its copy is written, so the copy is never sent out before
+  // then — its owner can still see and use it in the app. The page's `adultHold` field is
+  // ignored: a page never decides whether an upload is held.
+  const checkable = isImage || mediaKind === 'video';
+  if (checkable) holdUploadForServerCheck(userId?.trim() || '', entryId);
   const original = persistGalleryOriginalFile({
     userId,
     entryId,

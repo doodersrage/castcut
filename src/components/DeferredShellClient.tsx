@@ -49,6 +49,11 @@ const GalleryAdultRecheck = dynamic(() => import('@/components/GalleryAdultReche
   ssr: false,
 });
 
+// What the server's adult check decided about this page's held pictures (display only).
+const AdultServerRecordSync = dynamic(() => import('@/components/AdultServerRecordSync'), {
+  ssr: false,
+});
+
 const FirstQueueSetupModal = dynamic(() => import('@/components/FirstQueueSetupModal'), {
   ssr: false,
 });
@@ -137,6 +142,7 @@ export default function DeferredShellClient() {
           <WorkflowLibraryWatcher />
           {playwright ? null : <EngineHealthWatcher />}
           {playwright ? null : <GalleryAdultRecheck />}
+          <AdultServerRecordSync />
         </>
       ) : null}
     </>

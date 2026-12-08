@@ -39,7 +39,9 @@ import {
   adultHeldIndexForUser,
   recordAdultHeldDerived,
   resetAdultHeldRegisterCache,
+  liftAdultHeldByServer,
 } from '../sqlite/adult-held';
+import { adultRefKeys as refKeys } from './adult-check';
 import { adultBackupGallery } from './adult-held-server';
 import { selectLoraDatasetEntries } from './lora-dataset-export';
 import { castBundleEntries } from '../cast/bundle-client';
@@ -184,6 +186,13 @@ describe('sync: a held entry is a stub with file fingerprints, never names', () 
     assert.deepEqual(stub!.adultMediaKeys, adultMediaKeys(withheld));
     assert.match(stub!.adultMediaKeys![0]!, /^f:[0-9a-f]{16}$/);
     assert.doesNotMatch(JSON.stringify(stub), /gone\.png|Explicit/);
+    // A take waiting for the check sends its file's address only (for the server's own check).
+    const [waiting] = galleryEntriesForSync([
+      { ...withheld, adultCheck: { state: 'pending', at: 1 } },
+    ]);
+    const { adultCheckRef, ...rest } = waiting!;
+    assert.match(String(adultCheckRef), /^\/api\/comfyui\/view\?filename=gone\.png&/);
+    assert.doesNotMatch(JSON.stringify(rest), /gone\.png|Explicit/);
   });
 });
 
@@ -264,7 +273,14 @@ describe('the server', () => {
   const film = (url: string, title = 'Kiss') => ({ url, title, kind: 'still' as const });
 
   describe('its list of what may not leave', () => {
-    it('holds pending, withheld, unchecked and made-from-held; a pass takes it off', () => {
+    /** The server's own check passed this take's file (adult-check-worker-server.ts). */
+    const serverPasses = (id: string) =>
+      liftAdultHeldByServer(null, {
+        entryId: id,
+        keys: refKeys({ url: view(id) }),
+        sha256: 'c'.repeat(64),
+      });
+    it('holds pending, withheld, unchecked and made-from-held; the server’s pass takes it off', () => {
       const index = adultHeldIndexForUser(null);
       for (const id of ['wait', 'gone', 'free', 'clip-of-gone']) {
         assert.equal(index.held({ entryId: id }), true, id);
@@ -273,7 +289,10 @@ describe('the server', () => {
       assert.equal(index.held({ url: view('clip-of-gone', 'mp4') }), true);
       assert.equal(index.held({ entryId: 'ok' }), false);
       assert.equal(index.held({ url: view('ok') }), false);
+      // A page reporting the pass takes nothing off (2026-12-08): only the server's check does.
       upsertGalleryEntries('', [{ ...pending, adultCheck: { state: 'passed', at: 3 } }]);
+      assert.equal(adultHeldIndexForUser(null).held({ entryId: 'wait' }), true);
+      serverPasses('wait');
       assert.equal(adultHeldIndexForUser(null).held({ entryId: 'wait' }), false);
       assert.equal(adultHeldIndexForUser('user-1').held({ entryId: 'gone' }), true, 'shared list');
     });
@@ -283,6 +302,7 @@ describe('the server', () => {
       assert.equal(adultHeldIndexForUser(null).held({ url: `/api/comfyui/view?filename=${cut.filename}&type=output` }), true);
       assert.equal(recordAdultHeldDerived(null, { url: view('ok') }, [{ ...cut, filename: 'b.png' }]), null);
       upsertGalleryEntries('', [{ ...pending, adultCheck: { state: 'passed', at: 3 } }]);
+      serverPasses('wait');
       assert.equal(adultHeldIndexForUser(null).held({ url: `/api/comfyui/view?filename=${cut.filename}&type=output` }), false);
     });
     it('the register logic is the same on the page (pure)', () => {
