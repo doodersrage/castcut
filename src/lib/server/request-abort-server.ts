@@ -7,6 +7,8 @@ import { REQUEST_ABORT_STORE_KEY } from './request-abort';
  * (chatCompletion, chatCompletionStream, visionCompletion) joins that signal to its own, so an
  * abandoned request's LLM call is cancelled and its slot freed at once. Only the one reply's work
  * stops; nothing the route has already saved is undone (each wrapped route is checked for that).
+ * Any background work started inside a wrapped route (a job that outlives the reply) must be
+ * started with `detachedFromPage`, or the page's abort stops it too.
  *
  * An abort is not an error: nothing is logged (apiError/apiErrorFrom and the generators'
  * fallback warnings stay quiet once the page is gone), and the answer, which nobody reads, is an
