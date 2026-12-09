@@ -15,8 +15,11 @@ const CREATED_FLAG = 'PROMPT_E2E_DATA_DIR_CREATED';
  * A fresh, empty folder for each run unless PROMPT_E2E_DATA_DIR names one: a folder kept from an
  * earlier run (the fixed /tmp/castcut-e2e-data until 2026-12-08) still held that run's server
  * Scene runs under the specs' fixed run ids (run-pin, run-preview, all "done"), so the server
- * answered "done" at once and nothing rendered — the stand-in got 0 jobs, where CI (a new folder
- * every job) passed. The folder is shared with the workers through the environment.
+ * answered "done" at once and nothing rendered — the stand-in got 0 jobs. CI has the same folder
+ * problem within a job: its e2e steps (gallery, play, ops, the full suite, both sign-in steps and
+ * their targeted reruns) each start a server on one runner, and before this all of them used the
+ * one fixed folder — a later step found an earlier step's runs. Each Playwright run now gets its
+ * own. The folder is shared with the workers through the environment.
  */
 export function e2eDataDir(): string {
   const named = process.env.PROMPT_E2E_DATA_DIR?.trim();
