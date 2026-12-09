@@ -11,9 +11,17 @@
  * Each argument is `<role>:<input file>[:<partner plate>[:<lead plate>]]` (role: face,
  * partner-face, clothing, plate). Prints a table with the verdict, faces, face share and the
  * server time of a cold and a second (cached) call.
+ *
+ * PROMPT_API_URL is required, and never this machine's 127.0.0.1:47832 (the owner's own app): the
+ * checks are POSTs that queue graphs (scripts/lib/app-address.mjs).
  */
 
-const base = (process.env.PROMPT_API_URL ?? 'http://127.0.0.1:47832').replace(/\/+$/, '');
+import { appAddressOrExit } from './lib/app-address.mjs';
+
+const base = appAddressOrExit(
+  { value: process.env.PROMPT_API_URL, writes: true, source: 'PROMPT_API_URL' },
+  'reference-check-live'
+);
 const token = process.env.PROMPT_API_TOKEN?.trim();
 const comfyUrl = process.env.COMFYUI_API_URL?.trim();
 
