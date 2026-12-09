@@ -13,6 +13,7 @@ import {
   adultHeldLeftOutMessage,
   adultParentLookup,
   adultEntryMayLeave,
+  adultRegisterUnreadableMessage,
 } from '@/lib/gallery/adult-check';
 
 export const runtime = 'nodejs';
@@ -73,6 +74,10 @@ export async function POST(request: Request) {
   // A take the adult check hasn't passed (its own mark, a source's, or the server's list) is
   // left out of the ZIP — and so never purged for having been archived (adult-check.ts).
   const heldIndex = adultHeldIndexFor(ownerId);
+  // The list can't be read: no ZIP (and so nothing purged) until it can — said, not emptied.
+  if (heldIndex.unreadable) {
+    return apiError(adultRegisterUnreadableMessage('ZIP'), 503, { adultRegisterUnreadable: true });
+  }
   const parentOf = adultParentLookup(normalized);
   const leaving = normalized.filter(
     entry =>

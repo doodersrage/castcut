@@ -6,7 +6,7 @@ import {
 } from '@/lib/storage/media-backup-refs';
 import { mediaBackupComfyUrl, mediaBackupRequestOwner } from '@/lib/storage/media-backup-route';
 import { adultHeldIndexFor } from '@/lib/gallery/adult-held-server';
-import { adultHeldLeftOutMessage } from '@/lib/gallery/adult-check';
+import { adultHeldLeftOutMessage, adultRegisterUnreadableMessage } from '@/lib/gallery/adult-check';
 import {
   comfyRefViewUrl,
   createMediaBackupTicket,
@@ -35,6 +35,10 @@ function cleanRefs(raw: unknown): ComfyFileRef[] {
   return out;
 }
 
+function unreadableBackup(): Response {
+  return apiError(adultRegisterUnreadableMessage('backup'), 503, { adultRegisterUnreadable: true });
+}
+
 /** POST { comfyFiles, comfyUrl? } → { url }: a one-time download link for the Pictures backup. */
 export async function POST(request: Request) {
   const owner = mediaBackupRequestOwner(request);
@@ -54,6 +58,8 @@ export async function POST(request: Request) {
   // Pictures of takes the adult check hasn't passed are left out, and said (adult-check.ts); the
   // archive checks again as it is written.
   const heldIndex = adultHeldIndexFor(owner);
+  // The list can't be read: no backup until it can — said, not sent without its pictures.
+  if (heldIndex.unreadable) return unreadableBackup();
   const askedFiles = cleanRefs(body.comfyFiles);
   const comfyFiles = askedFiles.filter(ref => !heldIndex.held({ url: comfyRefViewUrl(ref) }));
   // A Cast bundle: only its Gallery entries' copies, plus its data file.
@@ -98,6 +104,9 @@ export async function POST(request: Request) {
 export async function GET(request: Request) {
   const owner = mediaBackupRequestOwner(request);
   if (!owner) return apiError('Sign in required.', 401);
+  // Asked again as it is downloaded (the ticket is kept for a try once it can be read).
+  const heldIndex = adultHeldIndexFor(owner);
+  if (heldIndex.unreadable) return unreadableBackup();
   const ticket = takeMediaBackupTicket(
     new URL(request.url).searchParams.get('ticket') ?? '',
     owner
@@ -116,6 +125,7 @@ export async function GET(request: Request) {
     comfyFiles: ticket.comfyFiles,
     galleryEntryIds: ticket.galleryEntryIds,
     castData: ticket.castData,
+    heldIndex,
   });
   return new Response(stream, {
     headers: {

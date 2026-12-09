@@ -18,29 +18,37 @@ import {
   isGalleryEntryAwaitingPictureCheck,
   pictureCheckHold,
   type GalleryAdultCheck,
+  withOwnPictureRead,
 } from './adult-check';
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
 import { resolveComfyOutputMediaKind } from '../comfyui/outputs';
-import type { NudityRead } from '../adult/nudity-classifier';
+import {
+  PICTURE_CHECK_OFF_WHY,
+  isPlaywrightBuild,
+  type NudityRead,
+} from '../adult/nudity-classifier';
 
 /** When the picture check came in (2026-12-07): takes made before it are not read again. */
 export const PICTURE_CHECK_SINCE = Date.UTC(2026, 11, 7);
 
 /**
- * The server said the check is switched off (CASTCUT_NUDITY_CLASSIFIER=off): new takes are then
- * added without the hold, and holds added before the page knew come off (runPictureCheckOnce).
- * Unknown until the page asks (held meanwhile). A Playwright build starts off: it never mounts
- * the reader (GalleryAdultRecheck — DeferredShellClient), so a hold there would never come off;
- * its test server runs with the classifier off too (playwright.config.ts).
+ * Words only: takes are added without the picture-check hold, and holds added before the page
+ * knew come off unread (runPictureCheckOnce). Only ever true in a Playwright build — the e2e
+ * harness's switch (nudity-classifier.ts pictureCheckWordsOnly): its page never mounts the reader
+ * (GalleryAdultRecheck — DeferredShellClient), so a hold there would never come off. Anywhere else
+ * it is refused: a server that says its check is off (CASTCUT_NUDITY_CLASSIFIER=off, or an older
+ * server's `off` answer) never lets a take through unread — the take goes to the adult check
+ * (fail closed, 2026-12-08).
  */
-let pictureCheckOff = process.env.NEXT_PUBLIC_PLAYWRIGHT === '1';
+let pictureCheckOff = isPlaywrightBuild();
 
+/** Words only, as the server said (refused outside a Playwright build: stays held). */
 export function setPictureCheckOff(off: boolean): void {
-  pictureCheckOff = off;
+  pictureCheckOff = off && isPlaywrightBuild();
 }
 
 export function isPictureCheckOff(): boolean {
-  return pictureCheckOff;
+  return pictureCheckOff && isPlaywrightBuild();
 }
 
 /**
@@ -54,7 +62,7 @@ export function pictureCheckHoldWanted(input: {
   status?: string;
   cutRecipe?: { shots?: readonly unknown[] } | null;
 }): boolean {
-  if (pictureCheckOff) return false;
+  if (isPictureCheckOff()) return false;
   if (input.status === 'error') return false;
   // A film or master cut takes the strictest mark of its shots (adultCheckForCompilation): each
   // shot is read on its own.
@@ -85,18 +93,19 @@ export function importedEntryAdultMark(
 
 /**
  * The mark a new Gallery entry is stored with (addComfyGalleryEntry): its own (a page gate's
- * pending, a fix that passed) or the strictest it inherits from what it was made from — a clip of
- * an adult still takes the still's mark and is not read — or, with neither, the picture-check
- * hold: it is read before it shows.
+ * pending, a fix that passed) or the strictest it inherits from what it was made from when that
+ * is pending or withheld; otherwise the picture-check hold — it is read before it shows. A take
+ * made from a still that passed (or is a legacy 'unchecked') is new imagery and is read on its own
+ * picture too (2026-12-08 — withOwnPictureRead): a clip, an extend, a restyle, a lip-sync…
  */
 export function newEntryAdultMark(
   input: Parameters<typeof adultCheckForNewEntry>[0] & { status?: string },
   existing: readonly AdultMarked[],
   now = Date.now()
 ): GalleryAdultCheck | undefined {
-  return (
-    adultCheckForNewEntry(input, existing, now) ??
-    (pictureCheckHoldWanted(input) ? pictureCheckHold(now) : undefined)
+  return withOwnPictureRead(
+    adultCheckForNewEntry(input, existing, now),
+    pictureCheckHoldWanted(input) ? pictureCheckHold(now) : undefined
   );
 }
 
@@ -149,13 +158,13 @@ export function nextPictureCheckEntry(
     if (
       !isGalleryEntryAwaitingPictureCheck(entry) ||
       // Switched off: every hold comes off, rendering or not (nothing will read it).
-      (!pictureCheckOff && entry.status !== 'completed' && entry.status !== 'error') ||
+      (!isPictureCheckOff() && entry.status !== 'completed' && entry.status !== 'error') ||
       tried.has(entry.id)
     ) {
       continue;
     }
     if (!entry.adultCheck?.imported) return entry;
-    if (!options.importsPaused || pictureCheckOff) firstImport ??= entry;
+    if (!options.importsPaused || isPictureCheckOff()) firstImport ??= entry;
   }
   return firstImport;
 }
@@ -194,8 +203,8 @@ export async function runPictureCheckOnce(
   const entry = nextPictureCheckEntry(steps.entries(), tried, { importsPaused });
   if (!entry) return { status: 'none' };
   tried.add(entry.id);
-  if (pictureCheckOff) {
-    // Added before the page knew the check is off (CASTCUT_NUDITY_CLASSIFIER=off): nothing will
+  if (isPictureCheckOff()) {
+    // Words only (the e2e harness, a Playwright build), learned after it was added: nothing will
     // read it, so the hold comes off — and only the hold (an import held for the full check
     // keeps that).
     letGoUnread(steps, entry);
@@ -228,8 +237,12 @@ export async function runPictureCheckOnce(
   }
   if (answer.off) {
     setPictureCheckOff(true);
-    letGoUnread(steps, entry);
-    return { status: 'released', id: entry.id };
+    if (isPictureCheckOff()) {
+      letGoUnread(steps, entry);
+      return { status: 'released', id: entry.id };
+    }
+    // Not a Playwright build: "off" is no read — the adult check, never let through unread.
+    answer = { flag: 'unknown', why: PICTURE_CHECK_OFF_WHY };
   }
   const previous = entry.adultCheck;
   if (previous?.sweep) {

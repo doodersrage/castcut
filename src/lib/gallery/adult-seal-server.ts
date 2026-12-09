@@ -13,13 +13,16 @@ import { kvScopeForUser, readKv, writeKv } from '@/lib/sqlite/kv';
 import { decodeJson, getStudioDb } from '@/lib/sqlite/studio-db';
 import { readGalleryEntries } from '@/lib/sqlite/gallery';
 import {
+  AdultRegisterUnreadable,
   adultHeldIndexAllOwners,
   adultOwnerScope,
   recordAdultHeldPush,
+  reportAdultRegisterUnreadable,
 } from '@/lib/sqlite/adult-held';
 import { addServerNotice } from '@/lib/sqlite/server-notices';
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
 import {
+  ADULT_REGISTER_UNREADABLE_ID,
   adultFileKey,
   adultServeVerdict,
   normalizeAdultSha256,
@@ -138,12 +141,39 @@ function normalizeSealStore(raw: unknown): AdultSealStore {
   return store;
 }
 
-export function readAdultSeals(owner: string | null | undefined): AdultSealStore {
+/**
+ * A stored seal row, decoded strictly (part of the adult check record): no row is none; a row
+ * that won't decode, or isn't a seal store, is AdultRegisterUnreadable.
+ */
+function decodeSealRow(scope: string, json: unknown): AdultSealStore {
+  if (typeof json !== 'string') throw new AdultRegisterUnreadable(scope, 'undecodable');
+  let raw: unknown;
   try {
-    return normalizeSealStore(readKv<unknown>(adultOwnerScope(owner), SEALS_KEY));
-  } catch {
-    return { v: 1, entries: {}, missing: {} };
+    raw = decodeJson<unknown>(json);
+  } catch (error) {
+    throw new AdultRegisterUnreadable(scope, 'undecodable', error);
   }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new AdultRegisterUnreadable(scope, 'undecodable');
+  }
+  return normalizeSealStore(raw);
+}
+
+/**
+ * An owner's seal results. Row missing = none. A query that throws, or a row that won't decode:
+ * AdultRegisterUnreadable — never read as empty (a writer would replace the owner's seals).
+ */
+export function readAdultSeals(owner: string | null | undefined): AdultSealStore {
+  const scope = adultOwnerScope(owner);
+  let row: { json?: unknown } | undefined;
+  try {
+    row = getStudioDb()
+      .prepare('SELECT json FROM kv WHERE scope = ? AND key = ?')
+      .get(scope, SEALS_KEY) as { json?: unknown } | undefined;
+  } catch (error) {
+    throw new AdultRegisterUnreadable(scope, 'query-failed', error);
+  }
+  return row === undefined ? { v: 1, entries: {}, missing: {} } : decodeSealRow(scope, row.json);
 }
 
 let missingCache: {
@@ -163,7 +193,10 @@ function writeAdultSeals(scope: string, store: AdultSealStore): void {
   missingCache = null;
 }
 
-/** Record seal results for an owner (the rollout, a page's seal round, a file read). */
+/**
+ * Record seal results for an owner (the rollout, a page's seal round, a file read). Throws
+ * AdultRegisterUnreadable, writing nothing, when the owner's seals can't be read.
+ */
 export function recordAdultSeals(
   owner: string | null | undefined,
   results: Record<string, AdultSealResult>,
@@ -183,24 +216,28 @@ export function recordAdultSeals(
   writeAdultSeals(scope, store);
 }
 
-/** Every owner's missing files by key (the view route asks on every read: kept in memory). */
+/**
+ * Every owner's missing files by key (the view route asks on every read: kept in memory). A
+ * query that throws, or a row that won't decode: AdultRegisterUnreadable — never an empty map,
+ * never kept (the readers then hold every file for its owner: adultFileVerdict).
+ */
 function missingFilesIndex(): Map<string, { scope: string; m: number; id: string }> {
   const dir = process.env.PROMPT_DATA_DIR ?? '';
   if (missingCache?.dir === dir) return missingCache.byKey;
   const byKey = new Map<string, { scope: string; m: number; id: string }>();
+  let rows: Array<{ scope: string; json?: unknown }>;
   try {
-    const rows = getStudioDb()
+    rows = getStudioDb()
       .prepare('SELECT scope, json FROM kv WHERE key = ?')
-      .all(SEALS_KEY) as Array<{ scope: string; json?: string }>;
-    for (const row of rows) {
-      if (typeof row.json !== 'string') continue;
-      const store = normalizeSealStore(decodeJson<unknown>(row.json));
-      for (const [key, missing] of Object.entries(store.missing)) {
-        byKey.set(key, { scope: row.scope, m: missing.m, id: missing.id });
-      }
+      .all(SEALS_KEY) as Array<{ scope: string; json?: unknown }>;
+  } catch (error) {
+    throw new AdultRegisterUnreadable('*', 'query-failed', error);
+  }
+  for (const row of rows) {
+    const store = decodeSealRow(row.scope, row.json);
+    for (const [key, missing] of Object.entries(store.missing)) {
+      byKey.set(key, { scope: row.scope, m: missing.m, id: missing.id });
     }
-  } catch {
-    // no store: nothing missing is known
   }
   missingCache = { dir, byKey };
   return byKey;
@@ -237,16 +274,18 @@ export function resolveMissingSealOnRead(
   const sealCase = adultSealCase(entry, mtimeMs);
   if (sealCase !== 'sealed' && sealCase !== 'changed') return;
   const owner = ownerOfScope(missing.scope);
-  const store = readAdultSeals(owner);
-  delete store.missing[key];
-  store.entries[missing.id] = { c: sealCase, h: sha256, t: now };
-  writeAdultSeals(missing.scope, store);
   if (sealCase === 'changed') {
     // Held for the owner's gate from now on: the server refuses it to anyone else meanwhile.
+    // Held first: a register that can't be read throws here, and the file stays 'missing' (judged
+    // again on its next read) instead of sealed with no hold.
     recordAdultHeldPush(owner, [
       { id: missing.id, adultCheck: adultChangedCheck(null, sha256, now), images: [file] },
     ] as ComfyGalleryEntry[]);
   }
+  const store = readAdultSeals(owner);
+  delete store.missing[key];
+  store.entries[missing.id] = { c: sealCase, h: sha256, t: now };
+  writeAdultSeals(missing.scope, store);
 }
 
 /* ---- the file readers' check ---- */
@@ -264,21 +303,46 @@ export function adultFileMarks(
   });
 }
 
+/** A mark no requester's scope matches: whose the bytes are isn't known. */
+const UNKNOWN_OWNER = '\u0000unknown';
+
 /**
  * May these bytes go to this user? Withheld (by name or content, inherited too): nobody. Pending or
  * a legacy 'unchecked': its owner only. `extra` marks (a Gallery row's own) are judged with them.
+ *
+ * The registers or the seals can't be read (the query failed, a seal row won't decode): every file is held, 'pending' — served to its
+ * owner (the app goes on working for them), to nobody else. `ref.ownedBy`: whose the bytes are
+ * when the reader knows (a kept copy read from the requester's own folder: their user id, null
+ * for the shared owner); unset, they are nobody's (refused) — a ComfyUI file read with sign-in
+ * off passes `ownedBy: null`, the one local user owning every file.
  */
 export function adultFileVerdict(
   userId: string | null | undefined,
-  ref: { file?: AdultSealFileRef | null; entryId?: string | null; sha256?: string | null },
+  ref: {
+    file?: AdultSealFileRef | null;
+    entryId?: string | null;
+    sha256?: string | null;
+    ownedBy?: string | null;
+  },
   extra: readonly AdultHeldMark[] = [],
   index?: AdultHeldIndex
 ): { verdict: 'serve' | 'refuse'; marked: boolean } {
   let marks: AdultHeldMark[] = [];
   try {
+    // The seals too: a file sealed while missing is judged when it is read again — unknown, it
+    // is held like the rest.
+    missingFilesIndex();
     marks = [...adultFileMarks(ref, index), ...extra];
-  } catch {
-    marks = [...extra];
+  } catch (error) {
+    reportAdultRegisterUnreadable(error, 'a file reader');
+    marks = [
+      ...extra,
+      {
+        id: ADULT_REGISTER_UNREADABLE_ID,
+        state: 'pending',
+        owner: ref.ownedBy === undefined ? UNKNOWN_OWNER : adultOwnerScope(ref.ownedBy),
+      },
+    ];
   }
   return {
     verdict: adultServeVerdict(marks, kvScopeForUser(userId?.trim() === '_global' ? '' : userId)),
@@ -286,12 +350,16 @@ export function adultFileVerdict(
   };
 }
 
-/** Is any adult record kept (the readers then hash what they send)? Never throws. */
+/**
+ * Is any adult record kept (the readers then hash what they send)? Never throws: a register that
+ * can't be read counts as kept (true) — the readers then judge every file (adultFileVerdict).
+ */
 export function adultFileChecksActive(): boolean {
   try {
     return adultHeldIndexAllOwners().size > 0 || missingFilesIndex().size > 0;
-  } catch {
-    return false;
+  } catch (error) {
+    reportAdultRegisterUnreadable(error, 'a file reader');
+    return true;
   }
 }
 
@@ -360,7 +428,8 @@ export async function runAdultHashRollout(
     let results: Record<string, AdultSealResult> = {};
     let missing: Record<string, AdultSealMissing> = {};
     const flush = () => {
-      recordAdultSeals(owner, results, missing);
+      // The holds first: a register that can't be read throws here, before the seals are kept,
+      // so the next start does these again (a kept seal is skipped).
       const changed = Object.entries(results)
         .filter(([, result]) => result.c === 'changed')
         .map(([id, result]) => {
@@ -371,6 +440,7 @@ export async function runAdultHashRollout(
           };
         });
       if (changed.length) recordAdultHeldPush(owner, changed);
+      recordAdultSeals(owner, results, missing);
       results = {};
       missing = {};
     };

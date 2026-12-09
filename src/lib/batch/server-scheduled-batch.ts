@@ -314,7 +314,15 @@ export async function runServerScheduledBatch(
         }),
       ];
     });
-    await appendServerGalleryEntries(entries);
+    try {
+      await appendServerGalleryEntries(entries);
+    } catch (error) {
+      // Its Gallery rows are written; the adult check record can't be read, so it isn't
+      // (logged and noticed in sqlite/adult-held.ts — every take is held meanwhile). The run
+      // goes on and counts as run: thrown, it was queued again on the next tick.
+      const { isAdultRegisterUnreadable } = await import('../sqlite/adult-held');
+      if (!isAdultRegisterUnreadable(error)) throw error;
+    }
 
     if (useVisionRank && queuedPromptIds.length > config.count) {
       const { runServerPostQueueVisionCull } = await import('../best-of-n/vision-server');

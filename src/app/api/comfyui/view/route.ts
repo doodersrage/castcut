@@ -207,10 +207,13 @@ export async function GET(request: Request) {
   // recorded for its name is a new picture: that mark does not apply (adult-seal.ts).
   const userId = resolveViewUserId(request);
   const adultActive = adultFileChecksActive();
+  // Whose the file is, when the adult record can't be read: with sign-in off, the one local
+  // user's; with sign-in on, not known (refused to everyone until it can be read).
+  const ownedBy = isAuthEnabled() ? {} : { ownedBy: null };
   // Asked again after an untraced file's hold is written (it may be the first record kept).
   const adultVerdict = (sha256: string | null) =>
     adultActive || adultFileChecksActive()
-      ? adultFileVerdict(userId, { file: fileRef, sha256 })
+      ? adultFileVerdict(userId, { file: fileRef, sha256, ...ownedBy })
       : { verdict: 'serve' as const, marked: false };
   const adultRefused = () => apiError('Not found.', 404);
 

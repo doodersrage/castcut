@@ -5,10 +5,12 @@ import {
   pullNamespaceFromServer,
   pullNamespaceFromServerResult,
   resetServerStorageFingerprints,
+  resetStoragePushBackoff,
   serverStorageStatus,
   storageFingerprint,
 } from './sync';
 import { SYNC_STORAGE_NAMESPACES } from './namespaces';
+import { describeSyncStatus, getSyncStatus, resetSyncStatus } from './sync-status';
 
 type FetchCall = { url: string; init?: RequestInit };
 
@@ -267,6 +269,50 @@ describe('storage-sync', () => {
       const status = serverStorageStatus();
       assert.equal(status.enabled, false);
       assert.deepEqual(status.namespaces, [...SYNC_STORAGE_NAMESPACES]);
+    });
+  });
+
+  describe('the adult check record could not be read (503 adultRegisterUnreadable)', () => {
+    it('pushes that namespace again about once a minute, and the status line says why', async () => {
+      resetStoragePushBackoff();
+      resetSyncStatus();
+      let now = 1_000_000;
+      const clock = () => now;
+      // The Gallery push is refused; settings save as usual.
+      const stub = installFetchStub((_url, init) =>
+        String(init?.body ?? '').includes('"comfy-gallery"')
+          ? ({
+              ok: false,
+              status: 503,
+              json: async () => ({ error: 'x', adultRegisterUnreadable: true }),
+            } as Response)
+          : ({ ok: true, status: 200, json: async () => ({}) } as Response)
+      );
+      try {
+        const posts = () => stub.calls.filter(call => call.init?.method === 'POST').length;
+        assert.equal(await syncNamespaceToServer('comfy-gallery', [{ id: 'g1' }], clock), false);
+        assert.equal(posts(), 1);
+        // Edits meanwhile: not sent again inside the minute.
+        now += 20_000;
+        assert.equal(await syncNamespaceToServer('comfy-gallery', [{ id: 'g2' }], clock), false);
+        now += 30_000;
+        assert.equal(await syncNamespaceToServer('comfy-gallery', [{ id: 'g3' }], clock), false);
+        assert.equal(posts(), 1);
+        // Other namespaces are not held back.
+        await syncNamespaceToServer('settings-cache', { a: 1 }, clock);
+        assert.equal(posts(), 2);
+        now += 11_000;
+        await syncNamespaceToServer('comfy-gallery', [{ id: 'g4' }], clock);
+        assert.equal(posts(), 3);
+        const line = describeSyncStatus(getSyncStatus(), now);
+        assert.equal(line.tone, 'error');
+        assert.match(line.text, /couldn't save the gallery.*the adult check record could not be read/);
+        assert.match(line.text, /about once a minute/);
+      } finally {
+        stub.restore();
+        resetStoragePushBackoff();
+        resetSyncStatus();
+      }
     });
   });
 });

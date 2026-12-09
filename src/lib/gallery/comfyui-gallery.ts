@@ -68,12 +68,13 @@ import {
   adultParentLookup,
   isGalleryEntryHiddenIn,
   isGalleryEntryOwnerVisiblePending,
+  pictureCheckHold,
   propagateAdultCheck,
   withPictureHoldReleased,
   withoutHiddenGalleryEntries,
   type GalleryAdultCheck,
 } from './adult-check';
-import { addedEntryAdultMark } from './picture-check';
+import { addedEntryAdultMark, pictureCheckHoldWanted } from './picture-check';
 
 export type { ComfyGalleryEntry, GalleryPlayChecks } from './comfyui-gallery-entry';
 import { mergeGalleryPlayChecks } from './play-checks';
@@ -1186,7 +1187,11 @@ export function setGalleryAdultCheck(
   });
   if (!changed) return false;
   // What was made from it follows its mark (a clip of a still withheld later is withheld too).
-  const next = propagateAdultCheck(updatedList, marked).map(entry =>
+  // One it was only held by, never read itself, is read now (picture-check.ts).
+  const now = Date.now();
+  const next = propagateAdultCheck(updatedList, marked, now, {
+    holdForRead: entry => (pictureCheckHoldWanted(entry) ? pictureCheckHold(now) : undefined),
+  }).map(entry =>
     entry.adultCheck?.state === 'withheld' && entry.adultCheck.inherited
       ? withoutDurableCopies(entry)
       : entry
