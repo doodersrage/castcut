@@ -40,7 +40,7 @@ import {
   type GalleryAdultCheck,
   type GalleryAdultCheckState,
 } from './adult-check';
-import { isAdultRecheckable, runAdultRecheckOnce } from './adult-recheck';
+import { isAdultRecheckable, nextAdultRecheckEntry, runAdultRecheckOnce } from './adult-recheck';
 import { decideAdultGate, type AdultGateReply } from '../adult/adult-appearance-gate';
 import type { NudityRead } from '../adult/nudity-classifier';
 import { serverClipAdultCheck } from '../day/run-clip-adult';
@@ -468,4 +468,17 @@ describe('parity: a page-made clip and a server-made clip of the same passed sti
       assert.deepEqual({ page, server }, { page: expected, server: expected });
     });
   }
+});
+
+describe('a held clip whose read was unknown, saved and loaded again', () => {
+  it('the page’s re-check finds it from its saved mark when the app loads', async () => {
+    const run = reader([passedStill, passedClip], () => ({ flag: 'unknown', why: 'no model' }));
+    await runPictureCheckOnce(run.steps, new Set());
+    // Saved, then read back on the next load (localStorage / the Gallery store is JSON).
+    const loaded = JSON.parse(JSON.stringify(run.list())) as ComfyGalleryEntry[];
+    const next = nextAdultRecheckEntry(loaded, new Set());
+    assert.equal(next?.id, 'clip-ok');
+    assert.equal(next?.adultCheck?.picture?.flag, 'unknown');
+    assert.equal(leaves(next!, loaded), false);
+  });
 });
