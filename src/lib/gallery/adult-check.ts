@@ -198,6 +198,26 @@ export function pictureCheckHold(now = Date.now()): GalleryAdultCheck {
 }
 
 /**
+ * A new picture's own read (2026-12-08, the user: decide from the picture itself): a take made
+ * from another — a clip, an extend, a restyle, a lip-sync, an edit — is new imagery, so the mark
+ * it inherits never stands in for its own read. An inherited 'passed' or 'unchecked' mark gives
+ * way to `hold` (the picture-check hold): it is read on its own frames, a clean read takes the
+ * hold off (a still that is 'unchecked' still holds it up the chain — adultEntryMayLeave), a flag
+ * sends it to the adult re-check. A stricter inherited mark (pending, withheld) still wins, and a
+ * mark of its own (a page gate that looked at this picture, a legacy 'unchecked') stands. No
+ * `hold` (the check is off, a failed job, a film of its shots): the mark is unchanged.
+ */
+export function withOwnPictureRead(
+  mark: GalleryAdultCheck | undefined,
+  hold: GalleryAdultCheck | undefined
+): GalleryAdultCheck | undefined {
+  if (!hold) return mark;
+  if (!mark) return hold;
+  if (!mark.inherited) return mark;
+  return mark.state === 'passed' || mark.state === 'unchecked' ? hold : mark;
+}
+
+/**
  * The mark after the picture check read a held take: undefined for a clean read (the hold comes
  * off — 'clean' never adds or removes anything else); a pending `sweep` mark with the read for a
  * flag or no read, so the Gallery's re-check runs the full gate (a clip: on its top frames).
@@ -485,7 +505,15 @@ export function adultCheckForCompilation(
 export function propagateAdultCheck<T extends AdultMarked>(
   entries: readonly T[],
   rootIds: readonly string[],
-  now = Date.now()
+  now = Date.now(),
+  options: {
+    /**
+     * The picture-check hold for a take that was held only by what it was made from and is now
+     * let go by it (picture-check.ts pictureCheckHoldWanted → pictureCheckHold): it was never
+     * read itself, so it is read now (withOwnPictureRead). Unset: the inherited mark, as before.
+     */
+    holdForRead?: (entry: T) => GalleryAdultCheck | undefined;
+  } = {}
 ): T[] {
   const children = new Map<string, number[]>();
   entries.forEach((entry, index) => {
@@ -511,7 +539,12 @@ export function propagateAdultCheck<T extends AdultMarked>(
       const inherited = inheritedAdultCheck(parent, undefined, now);
       if (!inherited) continue;
       const own = entry.adultCheck;
-      const mark = !own || own.inherited ? inherited : strictestAdultCheck(own, inherited)!;
+      let mark = !own || own.inherited ? inherited : strictestAdultCheck(own, inherited)!;
+      // Held so far only by its source (never shown, never read itself): it is read before it
+      // shows, now that the source lets it go.
+      if (own?.inherited && own.state !== 'passed' && options.holdForRead) {
+        mark = withOwnPictureRead(mark, options.holdForRead(entry)) ?? mark;
+      }
       if (own && own.state === mark.state && Boolean(own.inherited) === Boolean(mark.inherited))
         continue;
       next[index] = { ...entry, adultCheck: mark };
@@ -524,8 +557,10 @@ export function propagateAdultCheck<T extends AdultMarked>(
 /**
  * The entries after the picture check let `id` go (a clean read): its hold comes off, and what was
  * made from it while it was held follows — a take that only carried the inherited hold gets the
- * strictest mark its other sources still give, or (a clip or edit of it, no adult source left) a
- * picture-check hold of its own, so it is read too. A film's mark is recomputed from its shots.
+ * strictest mark its other sources still give when that is pending or withheld, or else (a clip
+ * or edit of it) a picture-check hold of its own, so it is read too — a source further up that
+ * passed never stands in for its read (withOwnPictureRead). A film's mark is recomputed from its
+ * shots.
  * Null when `id` isn't held for the picture check (a mark set meanwhile is never undone).
  */
 export function withPictureHoldReleased<T extends AdultMarked>(
@@ -555,7 +590,12 @@ export function withPictureHoldReleased<T extends AdultMarked>(
         now
       );
       const { adultCheck: _old, ...rest } = entry;
-      const mark = inherited ?? (fromShots && !fromParent ? undefined : pictureCheckHold(now));
+      const hold = pictureCheckHold(now);
+      const mark =
+        fromParent && !entry.cutRecipe?.shots?.length
+          ? // A clip or edit of it: read on its own picture, whatever its sources passed.
+            withOwnPictureRead(inherited, hold)
+          : (inherited ?? (fromShots && !fromParent ? undefined : hold));
       next[position] = (mark ? { ...rest, adultCheck: mark } : rest) as T;
     });
   }
@@ -830,7 +870,87 @@ export type AdultHeldIndex = {
   /** Any content hash recorded (a route then hashes what it sends). */
   hashes?: number;
   size: number;
+  /**
+   * The register could not be read (adultHoldAllIndex): everything is held, and a refusal says
+   * so (ADULT_REGISTER_UNREADABLE) instead of naming shots.
+   */
+  unreadable?: true;
 };
+
+/** What a refusal says when the server's register can't be read (2026-12-08: fails closed). */
+export const ADULT_REGISTER_UNREADABLE = 'the adult check record could not be read';
+
+/** The mark's id on every reference when the register can't be read. */
+export const ADULT_REGISTER_UNREADABLE_ID = 'adult-register-unreadable';
+
+/**
+ * The index when a register can't be read (a query that failed, a row that won't decode): every
+ * reference is held, 'pending' (its owner may still use it in the app; nothing leaves). `owners`:
+ * whose register it is (kv scopes; undefined: the requester's own) — on top of `base`, the
+ * registers that did read.
+ */
+export function adultHoldAllIndex(
+  owners: readonly (string | undefined)[] = [undefined],
+  base?: AdultHeldIndex
+): AdultHeldIndex {
+  const extra: AdultHeldMark[] = (owners.length > 0 ? owners : [undefined]).map(owner => ({
+    id: ADULT_REGISTER_UNREADABLE_ID,
+    state: 'pending',
+    ...(owner !== undefined ? { owner } : {}),
+  }));
+  const marks = (ref: AdultMediaRef): AdultHeldMark[] => [
+    ...(base && base.size > 0 && base.marks ? base.marks(ref) : []),
+    ...extra,
+  ];
+  const heldBy = (ref: AdultMediaRef) => {
+    let found = extra[0]!;
+    for (const mark of marks(ref)) {
+      if (ADULT_STATE_RANK[mark.state] > ADULT_STATE_RANK[found.state]) found = mark;
+    }
+    return { id: found.id, state: found.state };
+  };
+  return {
+    size: (base?.size ?? 0) + extra.length,
+    hashes: base?.hashes ?? 0,
+    held: () => true,
+    heldBy,
+    state: ref => heldBy(ref).state,
+    marks,
+    unreadable: true,
+  };
+}
+
+/** The refusal of a film, cut, package, share or upload while the register can't be read. */
+export function adultRegisterUnreadableMessage(what = 'film'): string {
+  return (
+    `This ${what} can't leave the app: ${ADULT_REGISTER_UNREADABLE}, so nothing is let out until ` +
+    'it can be. Try again later; if it keeps happening, the server log says why.'
+  );
+}
+
+/** Media the server would make from a picture (a master cut) while the register can't be read. */
+export function adultRegisterUnreadableNotMadeMessage(what = 'shot'): string {
+  return (
+    `This ${what} can't be made: ${ADULT_REGISTER_UNREADABLE}, so nothing is made from a picture ` +
+    'until it can be. Try again later; if it keeps happening, the server log says why.'
+  );
+}
+
+/** A save the server refused while the register can't be read (a gallery push, an upload). */
+export function adultRegisterUnreadableSaveMessage(what = 'Gallery', retried = true): string {
+  return (
+    `The ${what} couldn't be saved on the server: ${ADULT_REGISTER_UNREADABLE}. ` +
+    (retried
+      ? 'It stays in this browser and is tried again about once a minute; if it keeps ' +
+        'happening, the server log says why.'
+      : 'Try again later; if it keeps happening, the server log says why.')
+  );
+}
+
+/** "3 pictures left out — the adult check record could not be read." */
+export function adultRegisterUnreadableLeftOutMessage(count: number, noun = 'picture'): string {
+  return `${count} ${noun}${count === 1 ? '' : 's'} left out — ${ADULT_REGISTER_UNREADABLE}.`;
+}
 
 /** A register and whose it is (adultHeldIndex). */
 export type AdultOwnedRegister = { owner: string; register: AdultHeldRegister };

@@ -134,9 +134,18 @@ describe('a server clip as it lands (run-clip-adult.ts, pure)', () => {
     assert.deepEqual(s.holds, ['pending', null]);
     assert.equal(s.linked(), 1);
   });
-  it('the picture check off: linked to its still only, never held for a read', async () => {
+  it('no read (the picture check switched off): held and queued as unknown, never clear', async () => {
     const s = steps();
     const verdict = await serverClipAdultCheck(s.base);
+    assert.equal(verdict.state, 'pending');
+    assert.equal(verdict.read?.flag, 'unknown');
+    assert.match(verdict.reason, /switched off/);
+    assert.deepEqual(s.holds, ['pending', 'pending']);
+    assert.equal(s.linked(), 1);
+  });
+  it('the e2e words-only switch: linked to its still only, never held for a read', async () => {
+    const s = steps();
+    const verdict = await serverClipAdultCheck({ ...s.base, wordsOnly: true });
     assert.equal(verdict.state, 'clear');
     assert.deepEqual(s.holds, []);
     assert.equal(s.linked(), 1);
@@ -202,6 +211,42 @@ describe('the server: a server run clip on the register', () => {
     standIn({ durationSec: 20 });
     await land(stillOf(plainStill), 'long.mp4');
     assert.equal(readTimes.length, 20);
+  });
+
+  it('CASTCUT_NUDITY_CLASSIFIER=off: the clip is held and queued, never clear — the e2e switch is refused outside a Playwright build', async () => {
+    const saved = {
+      off: process.env.CASTCUT_NUDITY_CLASSIFIER,
+      e2e: process.env.CASTCUT_E2E_PICTURE_CHECK_WORDS_ONLY,
+      build: process.env.NEXT_PUBLIC_PLAYWRIGHT,
+    };
+    const restore = (key: string, value: string | undefined) => {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    };
+    try {
+      process.env.CASTCUT_NUDITY_CLASSIFIER = 'off';
+      delete process.env.NEXT_PUBLIC_PLAYWRIGHT;
+      delete process.env.CASTCUT_E2E_PICTURE_CHECK_WORDS_ONLY;
+      const off = await land(stillOf(passedStill), 'off-a.mp4');
+      assert.equal(off.state, 'pending');
+      assert.equal(off.read?.flag, 'unknown');
+      assert.equal(held('off-a.mp4'), 'pending');
+      assert.equal(readTimes.length, 0, 'the model is never run');
+      // The e2e switch outside a Playwright build: refused, still held.
+      process.env.CASTCUT_E2E_PICTURE_CHECK_WORDS_ONLY = '1';
+      const refused = await land(stillOf(passedStill), 'off-b.mp4');
+      assert.equal(refused.state, 'pending');
+      assert.equal(held('off-b.mp4'), 'pending');
+      // A Playwright build with the switch: words only, as the e2e harness runs.
+      process.env.NEXT_PUBLIC_PLAYWRIGHT = '1';
+      const e2e = await land(stillOf(passedStill), 'off-c.mp4');
+      assert.equal(e2e.state, 'clear');
+      assert.equal(held('off-c.mp4'), null);
+    } finally {
+      restore('CASTCUT_NUDITY_CLASSIFIER', saved.off);
+      restore('CASTCUT_E2E_PICTURE_CHECK_WORDS_ONLY', saved.e2e);
+      restore('NEXT_PUBLIC_PLAYWRIGHT', saved.build);
+    }
   });
 
   it('a clean clip of a clean still is not held (no over-blocking)', async () => {
@@ -540,5 +585,42 @@ describe('egress routes: a server run clip whose still is held, and a film whose
       upsertGalleryEntries('', [{ ...plainStill, adultCheck: { state: 'passed', at: 9 } }]);
       assert.equal(adultHeldIndexForUser(null).held({ entryId: 'film-1' }), false);
     });
+  });
+});
+
+describe('a server clip whose check could not finish is said, with a count — never "Checking…" for good', () => {
+  it('unknown read, and a flagged read whose gate can’t run: the What it did line; cleared or withheld: none', async () => {
+    const { serverClipNotCheckedDetail, runClipsNotChecked, clipsNotCheckedLine, CLIP_NOT_CHECKED } =
+      await import('./run-clip-adult');
+    const unknown = await serverClipAdultCheck({
+      linkToStill: () => {},
+      hold: () => {},
+      classify: async () => ({ flag: 'unknown', why: 'no model' }),
+      passes: () => true,
+    });
+    const noGate = await serverClipAdultCheck({
+      linkToStill: () => {},
+      hold: () => {},
+      classify: async () => ({ flag: 'adult', score: 0.8, top: [1] }),
+      gate: async () => ({ available: false, why: 'the LLM is off', reply: null }),
+      passes: () => true,
+    });
+    const lines = [unknown, noGate].map(verdict => serverClipNotCheckedDetail('Shot 1', verdict));
+    assert.match(lines[0]!, /^Shot 1: could not check its clip — held for the adult check: the picture check could not run \(no model\)\. It can't leave the app until it is checked\.$/);
+    assert.match(lines[1]!, /could not check its clip — .*the adult check could not run \(the LLM is off\)/);
+    assert.equal(serverClipNotCheckedDetail('Shot 1', { state: 'clear', reason: 'clean' }), null);
+    assert.equal(serverClipNotCheckedDetail('Shot 1', { state: 'withheld', reason: 'no' }), null);
+    const log = [
+      { event: 'flagged', detail: lines[0]! },
+      { event: 'flagged', detail: lines[1]! },
+      { event: 'flagged', detail: `Shot 3: its clip says “hi” — ${CLIP_NOT_CHECKED}?` },
+      { event: 'animated', detail: 'Shot 4: animated' },
+    ];
+    assert.equal(runClipsNotChecked(log), 2);
+    assert.equal(
+      clipsNotCheckedLine(2),
+      "2 clips could not be checked — held, they can't leave the app until checked (why: on each line below)"
+    );
+    assert.equal(clipsNotCheckedLine(0), '');
   });
 });

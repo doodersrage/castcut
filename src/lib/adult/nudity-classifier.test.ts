@@ -3,6 +3,9 @@
  * frames and files combine.
  */
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
 import { describe, it } from 'node:test';
 import {
   CLIP_MAX_FRAMES,
@@ -11,8 +14,11 @@ import {
   clipReadFromFrames,
   clipSampleTimes,
   nsfwScoreFromLogits,
+  PICTURE_CHECK_E2E_WORDS_ONLY_ENV,
   nudityClassifierEnabled,
   nudityFlagFromScore,
+  nudityModelSwitchedOff,
+  pictureCheckWordsOnly,
   nudityReadReason,
   strictestNudityRead,
   topFrameTimes,
@@ -111,9 +117,65 @@ describe('frames and files', () => {
     assert.match(nudityReadReason({ flag: 'unknown', why: 'fetch failed' }), /could not run \(fetch failed\)/);
   });
 
-  it('CASTCUT_NUDITY_CLASSIFIER=off switches it off; anything else keeps it on', () => {
-    assert.equal(nudityClassifierEnabled({}), true);
-    assert.equal(nudityClassifierEnabled({ CASTCUT_NUDITY_CLASSIFIER: 'off' }), false);
-    assert.equal(nudityClassifierEnabled({ CASTCUT_NUDITY_CLASSIFIER: 'on' }), true);
+  it('CASTCUT_NUDITY_CLASSIFIER=off switches the model off, never the check (fail closed)', () => {
+    for (const build of [false, true]) {
+      assert.equal(nudityClassifierEnabled({}, build), true);
+      assert.equal(nudityClassifierEnabled({ CASTCUT_NUDITY_CLASSIFIER: 'off' }, build), true);
+      assert.equal(nudityClassifierEnabled({ CASTCUT_NUDITY_CLASSIFIER: 'on' }, build), true);
+    }
+    assert.equal(nudityModelSwitchedOff({ CASTCUT_NUDITY_CLASSIFIER: 'off' }), true);
+    assert.equal(nudityModelSwitchedOff({ CASTCUT_NUDITY_CLASSIFIER: ' OFF ' }), true);
+    assert.equal(nudityModelSwitchedOff({}), false);
+  });
+
+  it('the e2e words-only switch works only in a Playwright build — refused anywhere else', () => {
+    const e2e = { [PICTURE_CHECK_E2E_WORDS_ONLY_ENV]: '1', CASTCUT_NUDITY_CLASSIFIER: 'off' };
+    assert.equal(PICTURE_CHECK_E2E_WORDS_ONLY_ENV, 'CASTCUT_E2E_PICTURE_CHECK_WORDS_ONLY');
+    assert.equal(pictureCheckWordsOnly(e2e, true), true);
+    assert.equal(nudityClassifierEnabled(e2e, true), false);
+    // A release build (not built with NEXT_PUBLIC_PLAYWRIGHT=1): refused, the check stays on.
+    assert.equal(pictureCheckWordsOnly(e2e, false), false);
+    assert.equal(nudityClassifierEnabled(e2e, false), true);
+    // Setting NEXT_PUBLIC_PLAYWRIGHT at runtime is not a Playwright build: only the build's own
+    // value counts (the env object is never read for it).
+    assert.equal(pictureCheckWordsOnly({ ...e2e, NEXT_PUBLIC_PLAYWRIGHT: '1' }, false), false);
+    // Anything but '1' is not the switch.
+    for (const value of ['', '0', 'true', 'yes']) {
+      assert.equal(pictureCheckWordsOnly({ [PICTURE_CHECK_E2E_WORDS_ONLY_ENV]: value }, true), false);
+    }
+  });
+
+  it('next.config always defines NEXT_PUBLIC_PLAYWRIGHT, so every build inlines its build-time value (server bundle too)', () => {
+    const require = createRequire(path.join(process.cwd(), 'package.json'));
+    const configPath = path.join(process.cwd(), 'next.config.base.cjs');
+    const saved = process.env.NEXT_PUBLIC_PLAYWRIGHT;
+    try {
+      for (const build of [undefined, '1']) {
+        if (build === undefined) delete process.env.NEXT_PUBLIC_PLAYWRIGHT;
+        else process.env.NEXT_PUBLIC_PLAYWRIGHT = build;
+        delete require.cache[require.resolve(configPath)];
+        const env = (require(configPath) as { env?: Record<string, string> }).env;
+        assert.ok(env && 'NEXT_PUBLIC_PLAYWRIGHT' in env, 'defined in next.config env');
+        assert.equal(env.NEXT_PUBLIC_PLAYWRIGHT, build ?? '', 'the build-time value, never left out');
+      }
+    } finally {
+      if (saved === undefined) delete process.env.NEXT_PUBLIC_PLAYWRIGHT;
+      else process.env.NEXT_PUBLIC_PLAYWRIGHT = saved;
+      delete require.cache[require.resolve(configPath)];
+    }
+  });
+
+  it('no release build sets NEXT_PUBLIC_PLAYWRIGHT (the Docker image, the release workflow, package.json scripts)', () => {
+    const root = process.cwd();
+    const files = ['Dockerfile', '.github/workflows/release.yml', 'package.json'];
+    for (const file of files) {
+      const full = path.join(root, file);
+      assert.ok(fs.existsSync(full), `${file} is where the release build is defined`);
+      const lines = fs
+        .readFileSync(full, 'utf8')
+        .split('\n')
+        .filter(line => line.includes('NEXT_PUBLIC_PLAYWRIGHT'));
+      assert.deepEqual(lines, [], `${file} sets NEXT_PUBLIC_PLAYWRIGHT`);
+    }
   });
 });

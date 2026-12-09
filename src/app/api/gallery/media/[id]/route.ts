@@ -45,7 +45,9 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     // 'unchecked') only to its owner (adult-seal-server.ts adultFileVerdict).
     const rowMarks = galleryEntryIdAdultMarks(userId?.trim() || '', id);
     const refused = (sha256: string | null) =>
-      adultFileVerdict(userId, { entryId: id, sha256 }, rowMarks).verdict === 'refuse';
+      // The kept copy is read from the requester's own folder: theirs (ownedBy).
+      adultFileVerdict(userId, { entryId: id, sha256, ownedBy: userId }, rowMarks).verdict ===
+      'refuse';
     if (refused(null)) {
       return apiError('Not found.', 404);
     }

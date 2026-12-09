@@ -96,8 +96,12 @@ describe("video-assemble-jobs", async () => {
 
   describe("the film can't be written (H1: disk full, no permission)", () => {
     it("errors with a reason a person can act on, and leaves no half file", async () => {
+      // The data folder itself stays writable (the adult check record is read from its studio
+      // database: unreadable, the film is refused before it is written — adult-held-server.ts);
+      // the folder the film is written to is read-only.
       const readOnly = await fs.mkdtemp(path.join(os.tmpdir(), "film-assemble-ro-"));
-      await fs.chmod(readOnly, 0o500);
+      await fs.mkdir(path.join(readOnly, "film-output"));
+      await fs.chmod(path.join(readOnly, "film-output"), 0o500);
       process.env.PROMPT_DATA_DIR = readOnly;
       try {
         const job = await startFilmAssembleJob({ shots: [{ url: "/a.png", title: "A", kind: "still" }] } as never);
@@ -109,7 +113,7 @@ describe("video-assemble-jobs", async () => {
         await assert.rejects(fs.access(path.join(readOnly, "film-output", `${job.id}.mp4`)));
       } finally {
         process.env.PROMPT_DATA_DIR = tmpDataDir;
-        await fs.chmod(readOnly, 0o700);
+        await fs.chmod(path.join(readOnly, "film-output"), 0o700);
         await fs.rm(readOnly, { recursive: true, force: true });
       }
     });

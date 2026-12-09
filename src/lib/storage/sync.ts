@@ -81,9 +81,23 @@ function withoutSyncSecrets<T>(namespace: StorageNamespace, data: T): T {
   return data;
 }
 
+/**
+ * A namespace the server refused because its adult check record can't be read (503,
+ * `adultRegisterUnreadable`): not pushed again before this time — about once a minute, whatever
+ * is edited meanwhile (the retry in auto-storage-sync.ts comes back then).
+ */
+const unreadableUntil = new Map<StorageNamespace, number>();
+export const ADULT_UNREADABLE_PUSH_BACKOFF_MS = 60_000;
+
+/** Test hook. */
+export function resetStoragePushBackoff(): void {
+  unreadableUntil.clear();
+}
+
 export async function syncNamespaceToServer<T>(
   namespace: StorageNamespace,
-  rawData: T
+  rawData: T,
+  now: () => number = Date.now
 ): Promise<boolean> {
   const data = syncPayload(namespace, rawData);
   const fingerprint = storageFingerprint(namespace, data);
@@ -91,6 +105,7 @@ export async function syncNamespaceToServer<T>(
     noteSyncPush(namespace, true);
     return true;
   }
+  if ((unreadableUntil.get(namespace) ?? 0) > now()) return false;
   try {
     const body = JSON.stringify({ namespace, data });
     const response = await fetch('/api/storage', {
@@ -103,9 +118,22 @@ export async function syncNamespaceToServer<T>(
     });
     if (response.ok) {
       serverFingerprints.set(namespace, fingerprint);
+      unreadableUntil.delete(namespace);
     }
     pullMemo?.delete(namespace);
-    noteSyncPush(namespace, response.ok);
+    const unreadable =
+      response.status === 503 &&
+      Boolean(
+        ((await response.json().catch(() => null)) as { adultRegisterUnreadable?: boolean } | null)
+          ?.adultRegisterUnreadable
+      );
+    if (unreadable) unreadableUntil.set(namespace, now() + ADULT_UNREADABLE_PUSH_BACKOFF_MS);
+    noteSyncPush(
+      namespace,
+      response.ok,
+      now(),
+      unreadable ? 'adult-register-unreadable' : undefined
+    );
     return response.ok;
   } catch {
     noteSyncPush(namespace, false);

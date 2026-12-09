@@ -4,6 +4,8 @@ import { isAuthEnabled } from '@/lib/auth/store';
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { stripEmptyComfyUiRuntime } from '@/lib/comfyui/config';
 import { readAdultSeals, recordAdultSeals, sealOneForPage } from '@/lib/gallery/adult-seal-server';
+import { adultRegisterUnreadableMessage } from '@/lib/gallery/adult-check';
+import { isAdultRegisterUnreadable, reportAdultRegisterUnreadable } from '@/lib/sqlite/adult-held';
 import type { AdultSealEntry, AdultSealResult } from '@/lib/gallery/adult-seal';
 import { adultFileKey, type GalleryAdultCheck } from '@/lib/gallery/adult-check';
 import { isServerStorageEnabled } from '@/lib/storage/server-storage';
@@ -27,7 +29,15 @@ export async function GET(request: Request) {
   const owner = requestOwner(request);
   if (!owner.ok) return apiError('Sign in required.', 401);
   if (!isServerStorageEnabled()) return apiJson({ seals: {} });
-  return apiJson({ seals: readAdultSeals(owner.userId).entries });
+  try {
+    return apiJson({ seals: readAdultSeals(owner.userId).entries });
+  } catch (error) {
+    if (!isAdultRegisterUnreadable(error)) throw error;
+    reportAdultRegisterUnreadable(error, 'the seal results for the page');
+    return apiError(adultRegisterUnreadableMessage('seal list'), 503, {
+      adultRegisterUnreadable: true,
+    });
+  }
 }
 
 /**
@@ -93,8 +103,11 @@ export async function POST(request: Request) {
   if (isServerStorageEnabled()) {
     try {
       recordAdultSeals(owner.userId, results, missing);
-    } catch {
-      // kept by the page either way
+    } catch (error) {
+      // Kept by the page either way; a record that can't be read is said (nothing written).
+      if (isAdultRegisterUnreadable(error)) {
+        reportAdultRegisterUnreadable(error, "a page's seal round");
+      }
     }
   }
   return apiJson({ results });

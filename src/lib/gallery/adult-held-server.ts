@@ -7,7 +7,7 @@
  */
 
 import { apiError } from '@/lib/api/response';
-import { adultHeldIndexForUser } from '@/lib/sqlite/adult-held';
+import { adultHeldIndexForUser, reportAdultRegisterUnreadable } from '@/lib/sqlite/adult-held';
 import { readGalleryEntryById } from '@/lib/sqlite/gallery';
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
 import {
@@ -17,20 +17,32 @@ import {
   adultHeldShots,
   type AdultShotLike,
   adultHeldUploadMessage,
+  adultHoldAllIndex,
   adultParentLookup,
+  adultRegisterUnreadableMessage,
   type AdultHeldIndex,
   type AdultMediaRef,
 } from './adult-check';
 
 export { adultHeldShots, adultShotHeld, type AdultShotLike } from './adult-check';
 
-/** The index for a request's user; never throws (no store: nothing is known to be held). */
+/**
+ * The index for a request's user; never throws. Row missing = nothing held. A register that can't
+ * be read (the query failed, the row won't decode) holds everything ('pending', `unreadable`):
+ * nothing leaves, and the refusal says why; the failure is logged and noticed.
+ */
 export function adultHeldIndexFor(userId: string | null | undefined): AdultHeldIndex {
   try {
     return adultHeldIndexForUser(userId);
-  } catch {
-    return { size: 0, held: () => false, heldBy: () => null, state: () => null };
+  } catch (error) {
+    reportAdultRegisterUnreadable(error, 'a route sending media out');
+    return adultHoldAllIndex();
   }
+}
+
+/** The refusal while the register can't be read (503: try again; nothing was let out). */
+function unreadableRefusal(what: string): Response {
+  return apiError(adultRegisterUnreadableMessage(what), 503, { adultRegisterUnreadable: true });
 }
 
 /**
@@ -43,6 +55,7 @@ export function refuseAdultHeldShots(
   what = 'film',
   extra: readonly AdultMediaRef[] = []
 ): Response | null {
+  if (index.unreadable) return unreadableRefusal(what);
   const held = adultHeldShots(shots, index);
   const extraHeld = extra.filter(ref => index.size > 0 && index.held(ref)).length;
   if (held.length === 0 && extraHeld === 0) return null;
@@ -69,6 +82,7 @@ export function adultHeldFilmRefusal(
   } = {}
 ): Response | null {
   const index = deps.index ?? adultHeldIndexFor(userId);
+  if (index.unreadable) return unreadableRefusal(what);
   if (index.size === 0) return null;
   if (index.held({ entryId })) {
     return apiError(
@@ -140,8 +154,10 @@ export async function refuseAdultHeldCloudUpload(
       }).toString()}`,
     });
   }
-  if (refs.length === 0) return null;
   const index = deps.index ?? adultHeldIndexFor(await requestUserId(request));
+  // Can't be read: no upload goes, whatever it names (its bytes may be a held take's).
+  if (index.unreadable) return unreadableRefusal('picture');
+  if (refs.length === 0) return null;
   if (!refs.some(ref => index.held(ref))) return null;
   return apiError(adultHeldUploadMessage(), 409);
 }

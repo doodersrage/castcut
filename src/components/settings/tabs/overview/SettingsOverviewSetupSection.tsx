@@ -15,6 +15,7 @@ import {
   settingsTabHref,
 } from '@/components/settings/tabs/overview/settings-overview-constants';
 import { summarizePoolQueueDepth } from '@/lib/comfyui/host-ready';
+import { PictureCheckModelRow } from '@/components/settings/PictureCheckModelRow';
 
 type Props = {
   health: HealthResponse | null;
@@ -150,6 +151,7 @@ export function SettingsOverviewSetupSection({
                 </span>
               </li>
             ))}
+            <PictureCheckModelRow refreshKey={healBusy ? 1 : 0} />
           </ul>
         ) : null}
         {health?.comfyuiExposure?.exposed ? (
