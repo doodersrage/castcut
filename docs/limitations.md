@@ -172,10 +172,10 @@ setup time, and it's easy to miss when it's scattered across a dozen feature bul
   ComfyUI, or by Castcut before this release and named by no one's saved data or Gallery — belongs to the
   administrator (on a one-account install, that account); anyone else gets "not found". The same
   goes for a job's history and workflow. Such a file is checked the first time it is opened (the
-  picture check, then the adult check if it flags it; ComfyUI's folders are never listed): the
+  picture check, then the adult check if it flags it or can't read it; ComfyUI's folders are never listed): the
   administrator sees it meanwhile, but it can't leave the app (films, exports, review links,
-  backups) until it reads clean, and a file the check withholds goes to no one. Without the
-  picture check's model (offline) it stays held. Sound files are not read by the picture check.
+  backups) until it is cleared, and a file the check withholds goes to no one. With neither the
+  picture check's model nor the vision model available, it stays held. Sound files are not read by the picture check.
   The rule is being extended to more routes (see #138).
 
 ## Testing and platform

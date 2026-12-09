@@ -10,11 +10,13 @@
  * 2. The picture check reads it (nudity-classifier.ts). Clean: the hold comes off.
  * 3. Flagged: the full adult gate on it (a clip: its highest-scoring frames). A pass takes the
  *    hold off; a fail withholds it from everyone.
- * 4. A read or a gate that can't run (no model, no vision model) leaves it held, with why.
+ * 4. A read that couldn't run ('unknown': no model, the model switched off with
+ *    CASTCUT_NUDITY_CLASSIFIER=off, offline) goes to the adult gate too, as a take does (fail
+ *    closed, 2026-12-08). A gate that can't run (no vision model) leaves it held, with why.
  *
- * With the adult gate off (PROMPT_NSFW_GENERATOR_ENABLED unset) it is checked all the same. With
- * the picture check switched off (CASTCUT_NUDITY_CLASSIFIER=off) nothing reads it and it isn't
- * held — as a server run's clip (run-clip-adult.ts); the owner rule still applies.
+ * With the adult gate off (PROMPT_NSFW_GENERATOR_ENABLED unset) it is checked all the same. Only
+ * the e2e harness's words-only switch, in a Playwright build, skips the read and the hold
+ * (nudityClassifierEnabled); the owner rule still applies.
  *
  * Pure over injected steps (untraced-file-check-server.ts runs them on the server).
  */
@@ -58,7 +60,7 @@ export async function checkUntracedFile(steps: UntracedFileSteps): Promise<Untra
     return { state: 'clear', reason: nudityReadReason(read), read };
   }
   steps.hold('pending', read.sha256);
-  if (read.flag === 'unknown') return { state: 'pending', reason: nudityReadReason(read), read };
+  // Flagged, or not read at all: the full adult gate decides.
   const flagged = nudityReadReason(read);
   if (!steps.gate) {
     return { state: 'pending', reason: `${flagged}; the adult check can't run here`, read };

@@ -653,14 +653,26 @@ describe('the reader: /api/comfyui/view', () => {
     assert.equal(heldState('local.png'), null);
   });
 
-  it('the picture check switched off (CASTCUT_NUDITY_CLASSIFIER=off): no hold; the owner rule stays', async () => {
+  it('the picture model switched off (CASTCUT_NUDITY_CLASSIFIER=off): every read unknown, so the gate decides; the owner rule stays', async () => {
     process.env.CASTCUT_NUDITY_CLASSIFIER = 'off';
+    // What the classifier answers with its model off (nudity-classifier.ts): no read.
+    readAs = () => 'unknown';
     const cookie = signIn('alice', 'bob');
     files['off.png'] = 'unchecked';
+    // No vision model: held for the administrator, never cleared on a read that didn't happen.
     assert.equal((await view('off.png', { cookie: cookie.alice! })).status, 200);
-    assert.equal(heldState('off.png'), null);
-    assert.equal(reads.length, 0);
+    await m.untraced.untracedChecksIdle();
+    assert.equal(heldState('off.png'), 'pending');
+    assert.equal(gateAsks, 1);
     assert.equal((await view('off.png', { cookie: cookie.bob! })).status, 404);
+    // The gate can run and passes it (everyone in it clearly an adult): the hold comes off;
+    // still the administrator's only.
+    gateReply = { available: true, reply: { answer: 'yes', confidence: 90, people: 1 } };
+    files['off2.png'] = 'unchecked too';
+    assert.equal((await view('off2.png', { cookie: cookie.alice! })).status, 200);
+    await m.untraced.untracedChecksIdle();
+    assert.equal(heldState('off2.png'), null);
+    assert.equal((await view('off2.png', { cookie: cookie.bob! })).status, 404);
   });
 
   it('a preview opened before its job’s status was read: traced through the asker’s own job', async () => {
