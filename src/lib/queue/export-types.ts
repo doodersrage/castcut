@@ -9,4 +9,6 @@ export type PublicQueueExportConfig = {
   dir: string;
   envDir: string;
   envWins: boolean;
+  /** The saved Settings folder is not used (outside the data folder): why, and what to set. */
+  refused?: string;
 };
