@@ -76,12 +76,24 @@ function sceneWithTakes() {
   };
 }
 
+/**
+ * What kind of picture an upload was named as — the words the engines read ("day-pose-guide-lap",
+ * "day-vacation-face"); a picture with no name of its own (the page's prompt-studio-…, the
+ * server's castcut-run-…) is "unnamed". As e2e/scene.spec.ts's upload stub names it.
+ */
+function uploadKind(name: string | undefined): string {
+  const leaf = (name?.split(/[\\/]/).pop() ?? '').replace(/^e2e-upload-/, '');
+  const words = /^[a-z0-9]+(?:-[a-z]+)*/i.exec(leaf)?.[0] ?? '';
+  return !words || /^(?:castcut-run|prompt-studio)$/.test(words) ? 'unnamed' : words;
+}
+
 /** As the golden test normalizes them: seeds, client ids and upload names made stable. */
 function normalized(raw: readonly string[]): unknown[] {
   const uploads = new Map<string, string>();
   return raw.map(text => {
-    const named = text.replace(/(?:e2e|castcut-run)-upload-[\w-]+\.png|castcut-run-\d+-\d+(?:-[0-9a-f]+)?\.png/g, name => {
-      if (!uploads.has(name)) uploads.set(name, `upload-${uploads.size + 1}.png`);
+    // An upload keeps its kind, so the page and the server must send each picture as the same kind.
+    const named = text.replace(/e2e-upload-([a-z0-9-]+)-\d+\.png/g, (name, kind: string) => {
+      if (!uploads.has(name)) uploads.set(name, `upload-${kind}-${uploads.size + 1}.png`);
       return uploads.get(name)!;
     });
     const walk = (value: unknown): unknown => {
@@ -170,9 +182,14 @@ describe('a run’s take on the server (Phase 3)', () => {
         return new Response(new Uint8Array(png), { headers: { 'content-type': 'image/png' } });
       }
       if (url.pathname === '/upload/image' && init?.method === 'POST') {
-        // Named as the page's e2e stub names an upload (normalized below to upload-N).
+        // Named as the page's e2e stub names an upload: its kind kept (normalized below).
         uploaded += 1;
-        return Response.json({ name: `e2e-upload-${uploaded}.png`, subfolder: '', type: 'input' });
+        const sent = ((init.body as FormData).get('image') as File | null)?.name;
+        return Response.json({
+          name: `e2e-upload-${uploadKind(sent)}-${uploaded}.png`,
+          subfolder: '',
+          type: 'input',
+        });
       }
       return new Response(null, { status: 404 });
     }) as typeof fetch;
