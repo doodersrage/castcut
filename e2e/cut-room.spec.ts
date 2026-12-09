@@ -121,7 +121,7 @@ test('Day and Story hand off to Cut', async ({ page }) => {
   await expect(page.getByTestId('cut-source-scenes')).toHaveAttribute('aria-checked', 'true', {
     timeout: 30_000,
   });
-  const script = page.locator('[data-testid^="cut-script-"]').filter({ hasText: scriptName! });
+  const script = page.locator('[data-testid^="cut-script-"][role="checkbox"]').filter({ hasText: scriptName! });
   await expect(script).toHaveCount(1);
   await expect(script).toHaveAttribute('aria-checked', 'true');
   await expect(page.getByTestId('cut-loose-shots')).toHaveAttribute('aria-checked', 'false');
@@ -146,7 +146,7 @@ test('a Day with no Short hands off to Cut as the Short chip, on', async ({ page
   await expect(page.getByTestId('cut-film').first()).toContainText('2 shots');
   await expect(page.getByTestId('cut-source-story')).toContainText('no shots yet');
   // Still no Short: the Day wasn't saved as one on the way (no script to pick in Cut).
-  await expect(page.locator('[data-testid^="cut-script-"]')).toHaveCount(0);
+  await expect(page.locator('[data-testid^="cut-script-"][role="checkbox"]')).toHaveCount(0);
 });
 
 test('the editor: timeline blocks, click to jump, Delete leaves a shot out, undo, drag a hold', async ({
