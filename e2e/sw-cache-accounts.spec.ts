@@ -16,11 +16,24 @@ import { gotoStable } from './helpers/navigation';
  * (`npm run test:e2e:signin`: B never gets A's copy).
  */
 
-/** A ComfyUI stand-in whose /view answers what the test says, on a port of its own. */
+/**
+ * A ComfyUI stand-in whose /view answers what the test says, on a port of its own. Its
+ * /upload/image keeps nothing and answers `uploadAs` (input), so the app records the uploader as
+ * that file's owner (the owner rule, #143).
+ */
 async function startViewStandIn() {
   const files = new Map<string, Buffer>();
+  const state = { uploadAs: '' };
   const server: Server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://stand-in');
+    if (req.method === 'POST' && url.pathname === '/upload/image') {
+      req.resume();
+      req.on('end', () => {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ name: state.uploadAs, subfolder: '', type: 'input' }));
+      });
+      return;
+    }
     if (url.pathname === '/view') {
       const bytes = files.get(url.searchParams.get('filename') ?? '');
       if (!bytes) {
@@ -38,6 +51,7 @@ async function startViewStandIn() {
   return {
     url: `http://127.0.0.1:${port}`,
     files,
+    state,
     close: () => new Promise<void>(resolve => server.close(() => resolve())),
   };
 }
@@ -112,8 +126,8 @@ test.describe('the gallery worker’s picture copy', () => {
     const pictureA = pictureOf(name);
     standIn.files.set(name, pictureA);
     standIn.files.set(control, pictureOf(control));
-    const viewOf = (filename: string) =>
-      `/api/comfyui/view?filename=${filename}&subfolder=&type=output&comfyUrl=${encodeURIComponent(standIn.url)}`;
+    const viewOf = (filename: string, type = 'output') =>
+      `/api/comfyui/view?filename=${filename}&subfolder=&type=${type}&comfyUrl=${encodeURIComponent(standIn.url)}`;
 
     // A sees their picture, through the worker.
     await underGalleryWorker(page);
@@ -135,8 +149,21 @@ test.describe('the gallery worker’s picture copy', () => {
     expect(login.ok(), await login.text()).toBe(true);
     await underGalleryWorker(page);
 
-    // B can see pictures (the control), so the worker and the route work for B...
-    const controlAsB = await pageGet(page, viewOf(control));
+    // B can see pictures (the control: one B sent, so B's under the owner rule, #143), so the
+    // worker and the route work for B...
+    standIn.state.uploadAs = control;
+    const sent = await page.request.post('/api/comfyui/upload', {
+      headers: { ...e2eApiHeaders(), Origin: origin },
+      data: {
+        image: pictureOf(control).toString('base64'),
+        filename: control,
+        mimeType: 'image/png',
+        comfyUrl: standIn.url,
+        keepName: true,
+      },
+    });
+    expect(sent.ok(), await sent.text()).toBe(true);
+    const controlAsB = await pageGet(page, viewOf(control, 'input'));
     expect(controlAsB.status).toBe(200);
     // ...but A's picture is never served from a copy kept for A.
     const asB = await pageGet(page, viewOf(name));
