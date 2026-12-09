@@ -173,6 +173,10 @@ describe('the Diffusers address a request names', () => {
   it('is the configured one, else refused', () => {
     assert.equal(getDiffusersBaseUrl('http://127.0.0.1:8190'), 'http://127.0.0.1:8190');
     assert.throws(() => getDiffusersBaseUrl('http://127.0.0.1:8188'), /Diffusers address/);
+    assert.throws(
+      () => getDiffusersBaseUrl('http://127.0.0.1:8188'),
+      /refused it without contacting it\. .*Settings → Inference engine .*: click into the Diffusers API URL field, then out of it\./
+    );
     saveEngineAddress('diffusers', 'http://10.0.0.7:8190');
     assert.equal(getDiffusersBaseUrl('http://10.0.0.7:8190'), 'http://10.0.0.7:8190');
   });
@@ -180,7 +184,7 @@ describe('the Diffusers address a request names', () => {
 
 describe('routes', () => {
   it("apiError answers a refusal with 400 and its code, whatever the route's catch-all said", async () => {
-    const response = apiError(`ComfyUI address x ${ADDRESS_NOT_CONFIGURED_TEXT}, so it was refused.`, 500);
+    const response = apiError(`ComfyUI address x ${ADDRESS_NOT_CONFIGURED_TEXT}, so the server refused it without contacting it.`, 500);
     assert.equal(response.status, 400);
     assert.equal(((await response.json()) as { code?: string }).code, 'address_not_configured');
   });
@@ -195,6 +199,8 @@ describe('routes', () => {
       assert.equal(response.status, 400, comfyUrl);
       const body = (await response.json()) as { error: string; code?: string };
       assert.match(body.error, /is not one this server is configured with/);
+      assert.match(body.error, /so the server refused it without contacting it\./);
+      assert.match(body.error, /Settings → ComfyUI .*: click into the ComfyUI API URL field, then out of it\./);
     }
     assert.deepEqual(fetched, []);
   });

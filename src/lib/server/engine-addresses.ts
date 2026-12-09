@@ -34,9 +34,9 @@ const MAX_SAVED_PER_KIND = 32;
 
 const HINTS: Record<EngineAddressKind, string> = {
   comfyui:
-    'Set it as COMFYUI_API_URL or in COMFYUI_POOL, or save it in Settings → ComfyUI (an admin, with sign-in on).',
+    'Set it as COMFYUI_API_URL or in COMFYUI_POOL, or save it in Settings → ComfyUI (an admin, with sign-in on): click into the ComfyUI API URL field, then out of it.',
   diffusers:
-    'Set it as DIFFUSERS_API_URL, or save it in Settings → Inference engine (an admin, with sign-in on).',
+    'Set it as DIFFUSERS_API_URL, or save it in Settings → Inference engine (an admin, with sign-in on): click into the Diffusers API URL field, then out of it.',
 };
 
 /** The ComfyUI the server uses when a request names none (env, else the built-in default). */
