@@ -5,7 +5,8 @@
  */
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { configuredEngineAddresses } from '@/lib/server/engine-addresses';
-import { assertPublicFetchUrl } from '@/lib/server/url-safety-server';
+import { pinnedFetch } from '@/lib/server/url-safety-server';
+import { ownPathUrl } from '@/lib/server/own-origin';
 import { stripEmptyComfyUiRuntime } from '@/lib/comfyui/config';
 import { uploadComfyInputContent } from '@/lib/comfyui/comfy-input-upload-server';
 import { orientedImageSize } from '@/lib/media/image-size-server';
@@ -25,7 +26,10 @@ type Fetch = typeof fetch;
 
 type PictureOptions = {
   comfyUrl?: string;
-  /** Where the app's own paths (/wardrobe-thumbs/…, /api/…) are fetched from. */
+  /**
+   * Set when the app's own paths (/wardrobe-thumbs/…, /api/…) may be fetched over HTTP. They are
+   * fetched from the server's own origin (serverOwnOrigin), whatever this says.
+   */
   appOrigin?: string;
   /**
    * Whose kept pictures these are (the run's user; null with sign-in off). A kept picture
@@ -89,11 +93,11 @@ export async function loadPictureAsStored(
         }
       })
     );
-    if (!engine) {
-      const allowed = await assertPublicFetchUrl(trimmed).catch(() => null);
-      if (!allowed) return null;
-    }
-    const response = await fetchImpl(trimmed, { redirect: 'manual' }).catch(() => null);
+    // A public one is fetched from the address that was checked (pinnedFetch): looked up once,
+    // so a name cannot answer a public address to the check and a private one to the fetch.
+    const response = await (
+      engine ? fetchImpl(trimmed, { redirect: 'manual' }) : pinnedFetch(trimmed)
+    ).catch(() => null);
     return response?.ok ? response.blob() : null;
   }
   // The page's ComfyUI proxy (/api/comfyui/view?filename=…): ComfyUI's own /view.
@@ -108,9 +112,11 @@ export async function loadPictureAsStored(
       const file = await readPublicFile(parsed.pathname);
       if (file) return file;
     }
+    // Fetched from this server's own origin (own-origin.ts), never from the page's: the caller's
+    // appOrigin comes from the request's Host header. Only when the caller asks for it.
     if (!options.appOrigin) return null;
-    const own = new URL(trimmed, options.appOrigin);
-    if (own.origin !== new URL(options.appOrigin).origin) return null;
+    const own = ownPathUrl(trimmed);
+    if (!own) return null;
     const response = await fetchImpl(own.toString(), { redirect: 'manual' }).catch(() => null);
     return response?.ok ? response.blob() : null;
   }

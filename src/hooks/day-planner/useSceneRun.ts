@@ -34,7 +34,7 @@ import {
   recordGalleryPlayChecks,
 } from '@/lib/gallery/comfyui-gallery';
 import { scheduleComfyGalleryPoll } from '@/lib/gallery/comfyui-gallery-poller';
-import { cancelComfyGalleryJob } from '@/lib/comfyui/queue-cancel';
+import { CANCEL_LEFT_RUNNING_TEXT, cancelComfyGalleryJob } from '@/lib/comfyui/queue-cancel';
 import { typicalRenderMs } from '@/lib/queue/eta';
 import {
   nextRunStep,
@@ -1037,7 +1037,23 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
     (how: 'pause' | 'cancel') => {
       const run = runRef.current;
       if (!run) return;
-      if (how === 'cancel') void cancelHanded(run);
+      if (how === 'cancel') {
+        // A take ComfyUI couldn't stop safely (an older ComfyUI): What it did says so.
+        void cancelHanded(run).then(left => {
+          const latest = runRef.current;
+          if (!left.length || !latest || latest.id !== run.id) return;
+          let next = latest;
+          for (const sceneId of left) {
+            next = withRunLog(next, {
+              at: Date.now(),
+              sceneId,
+              event: 'cancelled',
+              detail: `its take was already rendering. ${CANCEL_LEFT_RUNNING_TEXT}`,
+            });
+          }
+          save(next);
+        });
+      }
       // Rendered by the server: it stops after the step it is on, and says so in its patches.
       if (run.onServer && run.state === 'running' && !loopingRef.current) {
         setStopping(how);
@@ -1074,12 +1090,22 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
   return { looping, start, queueAll, stop, stopping };
 }
 
-/** The run's handed takes still waiting in ComfyUI's queue, cancelled (Gallery entries too). */
-async function cancelHanded(run: SceneRun): Promise<void> {
-  const handed = new Set(runTakesHanded(run).map(([, promptId]) => promptId));
-  if (!handed.size) return;
+/**
+ * The run's handed takes still waiting in ComfyUI's queue, cancelled (Gallery entries too).
+ * Returns the Scenes whose take was left running (a ComfyUI that can't stop one prompt by id).
+ */
+async function cancelHanded(run: SceneRun): Promise<string[]> {
+  const handed = runTakesHanded(run);
+  const sceneOf = new Map(handed.map(([sceneId, promptId]) => [promptId, sceneId]));
+  if (!sceneOf.size) return [];
   const waiting = loadComfyGallery().filter(
-    entry => handed.has(entry.promptId?.trim() ?? '') && entry.status === 'pending'
+    entry => sceneOf.has(entry.promptId?.trim() ?? '') && entry.status === 'pending'
   );
-  for (const entry of waiting) await cancelComfyGalleryJob(entry).catch(() => undefined);
+  const left: string[] = [];
+  for (const entry of waiting) {
+    const result = await cancelComfyGalleryJob(entry).catch(() => null);
+    const sceneId = sceneOf.get(entry.promptId?.trim() ?? '');
+    if (result?.ok && result.leftRunning && sceneId) left.push(sceneId);
+  }
+  return left;
 }

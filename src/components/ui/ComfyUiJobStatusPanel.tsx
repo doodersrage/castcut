@@ -15,7 +15,7 @@ import {
   getComfyLivePreviewUrl,
 } from '@/lib/comfyui/live-preview-store';
 import { loadComfyGallery, COMFYUI_GALLERY_UPDATED_EVENT } from '@/lib/gallery/comfyui-gallery';
-import { cancelComfyGalleryJob } from '@/lib/comfyui/queue-cancel';
+import { cancelComfyGalleryJob, toastCancelOutcome } from '@/lib/comfyui/queue-cancel';
 import { cancelComfyGalleryPoll } from '@/lib/gallery/comfyui-gallery-poller';
 import { cancelComfyUiJob } from '@/lib/comfyui/queue-control';
 import { toastQueueOutcome } from '@/lib/app/toast';
@@ -156,13 +156,14 @@ export default function ComfyUiJobStatusPanel({
       .then(result => {
         if (!result.ok) {
           setLocalCancel(null);
-          toastQueueOutcome({ ok: false, text: result.error ?? 'Cancel failed.' });
+          toastCancelOutcome(result);
           return;
         }
         const next = cancelledJobState(job);
         setLocalCancel({ promptId: job.promptId, phase: 'cancelled' });
         onCancelled?.(next);
-        toastQueueOutcome({ ok: true, text: 'Job cancelled' });
+        // Left running (an older ComfyUI): said so, not "cancelled".
+        toastCancelOutcome(result);
       })
       .catch(() => {
         setLocalCancel(null);

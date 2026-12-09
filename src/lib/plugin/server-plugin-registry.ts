@@ -14,7 +14,7 @@ import {
 } from './manifest';
 import { extractPluginZip, pickPluginManifestFromZip } from './zip';
 import { isServerStorageEnabled } from '../storage/server-storage';
-import { assertSafeHttpUrl } from '../server/url-safety';
+import { downloadPublicUrl } from '../server/url-safety-server';
 
 export const MAX_SERVER_PLUGINS = 32;
 export const MAX_PLUGIN_ZIP_BYTES = 8 * 1024 * 1024;
@@ -304,21 +304,20 @@ export function installServerPluginFromZip(
   });
 }
 
+/**
+ * Install from an address: a public one only (not a private, loopback or link-local host, and no
+ * redirect to one: every hop is checked), and no more than MAX_PLUGIN_ZIP_BYTES read.
+ */
 export async function installServerPluginFromUrl(url: string): Promise<ServerPluginRecord> {
-  const parsed = assertSafeHttpUrl(url, { allowPrivate: true });
-  const response = await fetch(parsed.toString(), {
-    method: 'GET',
-    redirect: 'follow',
+  const {
+    bytes,
+    contentType,
+    finalUrl: parsed,
+  } = await downloadPublicUrl(url, {
+    maxBytes: MAX_PLUGIN_ZIP_BYTES,
     headers: { Accept: 'application/json, application/zip, application/octet-stream, */*' },
+    label: 'Plugin download',
   });
-  if (!response.ok) {
-    throw new Error(`Failed to download plugin: HTTP ${response.status}`);
-  }
-  const bytes = Buffer.from(await response.arrayBuffer());
-  if (bytes.length > MAX_PLUGIN_ZIP_BYTES) {
-    throw new Error(`Plugin download exceeds ${MAX_PLUGIN_ZIP_BYTES} byte limit.`);
-  }
-  const contentType = response.headers.get('content-type')?.toLowerCase() ?? '';
   const looksZip =
     contentType.includes('zip') ||
     contentType.includes('octet-stream') ||

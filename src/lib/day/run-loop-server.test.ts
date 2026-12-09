@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it, mock } from 'node:test';
 import sharp from 'sharp';
+import { serverOwnOrigin } from '../server/own-origin';
 
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'castcut-run-loop-'));
@@ -121,7 +122,8 @@ async function harness(edit: (tool: ReturnType<typeof sceneTool>) => void = () =
   let uploaded = 0;
   const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input instanceof Request ? input.url : input), 'http://app');
-    if (url.pathname === '/view' || url.host === 'app') {
+    // The app's own paths are fetched from the server's own origin (own-origin.ts).
+    if (url.pathname === '/view' || url.host === 'app' || url.origin === serverOwnOrigin()) {
       return new Response(new Uint8Array(png), { headers: { 'content-type': 'image/png' } });
     }
     if (url.pathname === '/upload/image' && init?.method === 'POST') {
