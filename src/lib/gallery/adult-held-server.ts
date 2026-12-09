@@ -13,6 +13,8 @@ import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
 import {
   adultEntryMayLeave,
   adultHeldBlockedMessage,
+  adultLegacyFilmCount,
+  adultLegacyFilmNote,
   adultHeldShotTitles,
   adultHeldShots,
   type AdultShotLike,
@@ -63,8 +65,13 @@ export function refuseAdultHeldShots(
     ...adultHeldShotTitles(held),
     ...Array.from({ length: extraHeld }, () => 'its sound or overlay'),
   ];
-  return apiError(adultHeldBlockedMessage(titles, what), 409, {
+  // A shot that is a film the server can't check from its clips: why, with how many.
+  const heldRefs = held.map(({ shot }) => ({ url: shot.url, entryId: shot.entryId }));
+  const legacy = adultLegacyFilmCount(index, heldRefs);
+  const note = adultLegacyFilmNote(index, heldRefs);
+  return apiError(`${adultHeldBlockedMessage(titles, what)}${note ? ` ${note}` : ''}`, 409, {
     adultHeld: held.map(({ position }) => position),
+    ...(legacy ? { adultLegacyFilms: legacy } : {}),
   });
 }
 
@@ -85,6 +92,13 @@ export function adultHeldFilmRefusal(
   if (index.unreadable) return unreadableRefusal(what);
   if (index.size === 0) return null;
   if (index.held({ entryId })) {
+    if (adultLegacyFilmCount(index, [{ entryId }]) > 0) {
+      return apiError(
+        `This ${what} can't be made: ${adultLegacyFilmNote(index, [{ entryId }])}`,
+        409,
+        { adultLegacyFilms: 1 }
+      );
+    }
     return apiError(
       `This ${what} can't be made: the film is withheld or holds a shot the adult check hasn't passed.`,
       409
@@ -159,5 +173,10 @@ export async function refuseAdultHeldCloudUpload(
   if (index.unreadable) return unreadableRefusal('picture');
   if (refs.length === 0) return null;
   if (!refs.some(ref => index.held(ref))) return null;
-  return apiError(adultHeldUploadMessage(), 409);
+  const legacy = adultLegacyFilmCount(index, refs);
+  return legacy > 0
+    ? apiError(`This can't go to a cloud engine: ${adultLegacyFilmNote(index, refs)}`, 409, {
+        adultLegacyFilms: legacy,
+      })
+    : apiError(adultHeldUploadMessage(), 409);
 }

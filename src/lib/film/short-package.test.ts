@@ -159,7 +159,7 @@ describe('a short as a package (format 2)', () => {
         status: 200,
         headers: { 'content-type': url.endsWith('.mp4') ? 'video/mp4' : 'image/png' },
       })) as typeof fetch;
-    const built = await buildCutPackage({ cut: { sources: ['scenes'] }, short, name: 'Her day', full: true, fetcher, now: 5 });
+    const built = await buildCutPackage({ cut: { sources: ['scenes'] }, short, name: 'Her day', full: true, fetcher, now: 5, serverHeld: async () => [] });
     // Two takes, a still and a clip each.
     assert.equal(built.packed, 4);
     const stored = new Map<string, string>();

@@ -6,7 +6,12 @@ import {
 } from '@/lib/storage/media-backup-refs';
 import { mediaBackupComfyUrl, mediaBackupRequestOwner } from '@/lib/storage/media-backup-route';
 import { adultHeldIndexFor } from '@/lib/gallery/adult-held-server';
-import { adultHeldLeftOutMessage, adultRegisterUnreadableMessage } from '@/lib/gallery/adult-check';
+import {
+  adultHeldLeftOutMessage,
+  adultLegacyFilmCount,
+  adultLegacyFilmNote,
+  adultRegisterUnreadableMessage,
+} from '@/lib/gallery/adult-check';
 import {
   comfyRefViewUrl,
   createMediaBackupTicket,
@@ -74,6 +79,11 @@ export async function POST(request: Request) {
     comfyFiles.length +
     (askedIds?.length ?? 0) -
     (galleryEntryIds?.length ?? 0);
+  // Films the server can't check from their clips: said apart, with how many.
+  const leftOutRefs = (askedIds ?? [])
+    .filter(id => !galleryEntryIds?.includes(id))
+    .map(entryId => ({ entryId }));
+  const legacyFilms = adultLegacyFilmCount(heldIndex, leftOutRefs);
   const castData = typeof body.castData === 'string' ? body.castData : undefined;
   if (castData && castData.length > 64 * 1024 * 1024) {
     return apiError('That Cast is too large to bundle.', 413);
@@ -95,7 +105,16 @@ export async function POST(request: Request) {
     comfyFiles: comfyFiles.length,
     serverStorage: isServerStorageEnabled(),
     ...(adultHeldLeftOut > 0
-      ? { adultHeldLeftOut, message: adultHeldLeftOutMessage(adultHeldLeftOut) }
+      ? {
+          adultHeldLeftOut,
+          message: [
+            adultHeldLeftOutMessage(adultHeldLeftOut),
+            adultLegacyFilmNote(heldIndex, leftOutRefs),
+          ]
+            .filter(Boolean)
+            .join(' '),
+          ...(legacyFilms ? { adultLegacyFilms: legacyFilms } : {}),
+        }
       : {}),
   });
 }

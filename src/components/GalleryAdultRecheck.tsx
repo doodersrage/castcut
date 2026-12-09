@@ -170,8 +170,8 @@ export default function GalleryAdultRecheck() {
                 const payload = await scan.prepareVisionScanImagePayload(file);
                 return postPictureCheck({ image: payload.image });
               },
-              release: entry => {
-                if (!gallery.releaseGalleryPictureHold(entry.id)) return;
+              release: (entry, how) => {
+                if (!gallery.releaseGalleryPictureHold(entry.id, how)) return;
                 // What its landing held back (tags, kept copies, the webhook), now it may show.
                 const released = gallery
                   .loadComfyGallery()

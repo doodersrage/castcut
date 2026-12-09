@@ -11,6 +11,8 @@ import {
 import { adultHeldIndexFor } from '@/lib/gallery/adult-held-server';
 import {
   adultHeldLeftOutMessage,
+  adultLegacyFilmCount,
+  adultLegacyFilmNote,
   adultParentLookup,
   adultEntryMayLeave,
   adultRegisterUnreadableMessage,
@@ -94,11 +96,25 @@ export async function POST(request: Request) {
       )
   );
   const leftOut = normalized.length - leaving.length;
+  // Films the server can't check from their clips: said apart, with how many.
+  const leftOutRefs = normalized
+    .filter(entry => !leaving.includes(entry))
+    .map(entry => ({ entryId: entry.id, promptId: entry.promptId }));
+  const legacyFilms = adultLegacyFilmCount(heldIndex, leftOutRefs);
+  const leftOutMessage = [
+    adultHeldLeftOutMessage(leftOut),
+    adultLegacyFilmNote(heldIndex, leftOutRefs),
+  ]
+    .filter(Boolean)
+    .join(' ');
   normalized.splice(0, normalized.length, ...leaving);
 
   if (normalized.length === 0) {
     return leftOut > 0
-      ? apiError(adultHeldLeftOutMessage(leftOut), 409, { adultHeldLeftOut: leftOut })
+      ? apiError(leftOutMessage, 409, {
+          adultHeldLeftOut: leftOut,
+          ...(legacyFilms ? { adultLegacyFilms: legacyFilms } : {}),
+        })
       : apiError('No valid entries to archive.', 400);
   }
 
@@ -118,7 +134,11 @@ export async function POST(request: Request) {
     status: job.status,
     total: job.total,
     ...(leftOut > 0
-      ? { adultHeldLeftOut: leftOut, message: adultHeldLeftOutMessage(leftOut) }
+      ? {
+          adultHeldLeftOut: leftOut,
+          message: leftOutMessage,
+          ...(legacyFilms ? { adultLegacyFilms: legacyFilms } : {}),
+        }
       : {}),
   });
 }

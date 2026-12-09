@@ -310,8 +310,16 @@ export async function startFilmAssembleJob(
   }
   const held = adultHeldShots(input.shots, heldIndex);
   if (held.length > 0) {
-    const { adultHeldBlockedMessage, adultHeldShotTitles } = await import('../gallery/adult-check');
-    throw new Error(adultHeldBlockedMessage(adultHeldShotTitles(held)));
+    const { adultHeldBlockedMessage, adultHeldShotTitles, adultLegacyFilmNote } =
+      await import('../gallery/adult-check');
+    // Why, when the server worked it out (a film it can't check, an unreadable record).
+    const note = adultLegacyFilmNote(
+      heldIndex,
+      held.map(({ shot }) => ({ url: shot.url, entryId: shot.entryId }))
+    );
+    throw new Error(
+      `${adultHeldBlockedMessage(adultHeldShotTitles(held))}${note ? ` ${note}` : ''}`
+    );
   }
   if (!(await isServerFilmEncodeAvailable())) {
     throw new Error('ffmpeg is not available. Install ffmpeg or use browser Cut.');
