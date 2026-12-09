@@ -1,5 +1,9 @@
 import 'server-only';
 
+/** Why a parent clip sent inline (a data: URL) is refused for a cloud engine. */
+export const PARENT_CLIP_DATA_REFUSAL =
+  "A parent clip sent as data can't go to a cloud engine: pick the clip from the Gallery or use its address.";
+
 /**
  * A parent clip for a cloud engine's extend (Grok, Runway), read as the page that asked can read
  * it: an app path (a kept clip, /api/gallery/media/…; ComfyUI's view) from the store or ComfyUI
@@ -11,6 +15,11 @@ export async function readParentClip(
   requestOrigin?: string,
   userId?: string | null
 ): Promise<{ bytes: Buffer; contentType?: string }> {
+  // A parent clip is one of this app's clips or an engine's, read by its address: bytes a request
+  // sends inline can't be checked against what the app holds back.
+  if (/^data:/i.test(url.trim())) {
+    throw new Error(PARENT_CLIP_DATA_REFUSAL);
+  }
   // A clip the adult check hasn't passed (or one made from such a take) never goes to a cloud
   // engine (adult-held-server.ts).
   const { adultHeldIndexFor } = await import('@/lib/gallery/adult-held-server');
