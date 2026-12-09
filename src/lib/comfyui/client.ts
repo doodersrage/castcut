@@ -18,6 +18,7 @@ import {
   type WorkflowParamValues,
 } from './config';
 import { writeQueueArtifact } from '../queue/artifacts';
+import { noteQueuedComfyJob } from './file-owner-server';
 import { loadServerWorkflowJson } from './server-workflows';
 import { applyUserComfyUiOverride } from './user-comfy-url';
 import {
@@ -943,6 +944,8 @@ export async function queuePromptToComfyUi(
             comfyUrl: queued.engineUrl ?? options?.diffusersUrl ?? '',
             workflow: graph,
           });
+          // Whose job this is (the owner rule: comfy-file-owners.ts).
+          await noteQueuedComfyJob(queued.promptId, queued.engineUrl ?? options?.diffusersUrl);
           const success: ComfyQueueResult = {
             ok: true,
             promptId: queued.promptId,
@@ -1096,6 +1099,7 @@ export async function queuePromptToComfyUi(
         model: activeRequest.model,
         graph,
       });
+      await noteQueuedComfyJob(data.prompt_id, routedUrl);
       const success: ComfyQueueResult = {
         ok: true,
         promptId: data.prompt_id,
@@ -1199,6 +1203,8 @@ export async function queuePromptToComfyUi(
       model: activeRequest.model,
       graph: activePromptBody.prompt,
     });
+    // Whose job this is (the owner rule: comfy-file-owners.ts).
+    await noteQueuedComfyJob(data.prompt_id, routedUrl);
     const success: ComfyQueueResult = {
       ok: true,
       promptId: data.prompt_id,

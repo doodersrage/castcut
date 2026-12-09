@@ -12,6 +12,7 @@ import {
 import { parseRangeHeader } from '@/lib/server/http-range';
 import { isServerStorageEnabled } from '@/lib/storage/server-storage';
 import { galleryEntryIdAdultMarks } from '@/lib/sqlite/gallery';
+import { pictureCacheControl } from '@/lib/media/picture-cache-control';
 
 export const runtime = 'nodejs';
 
@@ -44,18 +45,28 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     // inherits, by entry or by content — go to nobody; a held one (pending, a legacy
     // 'unchecked') only to its owner (adult-seal-server.ts adultFileVerdict).
     const rowMarks = galleryEntryIdAdultMarks(userId?.trim() || '', id);
-    const refused = (sha256: string | null) =>
+    const verdictFor = (sha256: string | null) =>
       // The kept copy is read from the requester's own folder: theirs (ownedBy).
-      adultFileVerdict(userId, { entryId: id, sha256, ownedBy: userId }, rowMarks).verdict ===
-      'refuse';
-    if (refused(null)) {
+      adultFileVerdict(userId, { entryId: id, sha256, ownedBy: userId }, rowMarks);
+    const entryVerdict = verdictFor(null);
+    if (entryVerdict.verdict === 'refuse') {
       return apiError('Not found.', 404);
     }
-    const contentRefused = (buffer: Uint8Array) =>
-      adultFileChecksActive() && refused(sha256Hex(buffer));
+    const contentVerdict = (buffer: Uint8Array) =>
+      adultFileChecksActive() ? verdictFor(sha256Hex(buffer)) : entryVerdict;
+    // Sign-in on, or a copy the adult check marked (its owner's only): no browser keeps it
+    // (picture-cache-control.ts). Sign-in off and unmarked: kept a day, as before.
+    const perAccount = isAuthEnabled();
+    const cacheControlFor = (verdict: { marked: boolean }) =>
+      pictureCacheControl({
+        perAccount,
+        marked: entryVerdict.marked || verdict.marked,
+        shared: 'private, max-age=86400, stale-while-revalidate=604800',
+      });
     if (variant === 'original') {
       const original = readGalleryMediaVariant({ userId, entryId: id, index, variant });
-      if (!original || contentRefused(original.buffer)) {
+      const originalVerdict = original ? contentVerdict(original.buffer) : null;
+      if (!original || !originalVerdict || originalVerdict.verdict === 'refuse') {
         return apiError('Original not found.', 404);
       }
       const filename = original.filename?.replace(/[\r\n"]+/g, '') || 'original';
@@ -64,7 +75,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
       const baseHeaders: Record<string, string> = {
         'Content-Type': contentType,
         'Content-Disposition': `inline; filename="${filename}"`,
-        'Cache-Control': 'private, max-age=86400, stale-while-revalidate=604800',
+        'Cache-Control': cacheControlFor(originalVerdict),
       };
 
       // `<video>` needs Accept-Ranges advertised (and Range honored) to
@@ -93,14 +104,15 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
       });
     }
     const file = readGalleryMediaVariant({ userId, entryId: id, index, variant: 'thumb' });
-    if (!file || contentRefused(file.buffer)) {
+    const thumbVerdict = file ? contentVerdict(file.buffer) : null;
+    if (!file || !thumbVerdict || thumbVerdict.verdict === 'refuse') {
       return apiError('Durable thumb not found.', 404);
     }
     return new NextResponse(new Uint8Array(file.buffer), {
       status: 200,
       headers: {
         'Content-Type': file.contentType,
-        'Cache-Control': 'private, max-age=86400, stale-while-revalidate=604800',
+        'Cache-Control': cacheControlFor(thumbVerdict),
       },
     });
   } catch (error) {

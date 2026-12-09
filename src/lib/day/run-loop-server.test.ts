@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it, mock } from 'node:test';
 import sharp from 'sharp';
+import { serverOwnOrigin } from '../server/own-origin';
 
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'castcut-run-loop-'));
@@ -121,7 +122,8 @@ async function harness(edit: (tool: ReturnType<typeof sceneTool>) => void = () =
   let uploaded = 0;
   const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input instanceof Request ? input.url : input), 'http://app');
-    if (url.pathname === '/view' || url.host === 'app') {
+    // The app's own paths are fetched from the server's own origin (own-origin.ts).
+    if (url.pathname === '/view' || url.host === 'app' || url.origin === serverOwnOrigin()) {
       return new Response(new Uint8Array(png), { headers: { 'content-type': 'image/png' } });
     }
     if (url.pathname === '/upload/image' && init?.method === 'POST') {
@@ -1826,6 +1828,68 @@ describe('a covered moment cut from its wide on a server run (Cover this moment)
       assert.match(kept?.imageUrl ?? '', /cut\.png/);
       assert.deepEqual(Object.keys(run?.masterCuts ?? {}), []);
       assert.ok(run?.log.some(entry => /cut from its wide/.test(entry.detail ?? '')));
+      // What it was cut from (stale takes): the shot as it was, and the wide's kept take.
+      const { masterCutMadeFrom, keptTakeStaleness } = await import('./take-made-from');
+      const s1 = state.sceneTool.scenes!.find(entry => entry.id === 's1')!;
+      assert.deepEqual(
+        { madeFrom: kept?.madeFrom, cutFrom: kept?.cutFrom },
+        masterCutMadeFrom(s2, s1)
+      );
+      assert.equal(kept?.cutFrom?.take, 'wide-t');
+      assert.deepEqual(keptTakeStaleness(s2, state.sceneTool.scenes).still, []);
+      // The wide rendered again: the cut is marked.
+      const redone = { ...s1, takes: [...s1.takes, { id: 'wide-2', imageUrl: '/wide2.png', at: 9 }], keptTakeId: 'wide-2' };
+      assert.deepEqual(keptTakeStaleness(s2, [redone, s2]).still, ['master']);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('a cut you kept by hand whose wide changed: cut again beside it, yours stays kept', async () => {
+    const original = globalThis.fetch;
+    const { masterTakePrint } = await import('./take-made-from');
+    const { bundle, deps, queued } = await harness(tool => {
+      plan(tool);
+      const mine = {
+        id: 'master-lead-head-old',
+        promptId: 'master-lead-head-old',
+        imageUrl: '/old-cut.png',
+        at: 1,
+        cutFrom: {
+          scene: 's1',
+          take: 'wide-old',
+          print: masterTakePrint({ id: 'wide-old', imageUrl: '/wide-old.png' }),
+        },
+      };
+      Object.assign(tool.scenes[1]!, {
+        takes: [mine],
+        keptTakeId: mine.id,
+        keptBy: { takeId: mine.id, by: 'hand' },
+      });
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => undefined,
+        cutFromMaster: async () => ({
+          imageUrl: '/api/comfyui/view?filename=cut.png&subfolder=&type=output',
+        }),
+      } as never);
+      assert.equal(run?.state, 'done');
+      assert.equal(queued.length, 0, 'no still rendered');
+      const s2 = state.sceneTool.scenes!.find(entry => entry.id === 's2')!;
+      assert.equal(s2.keptTakeId, 'master-lead-head-old', 'your take stays kept');
+      assert.equal(s2.takes.length, 2, 'the new cut beside it');
+      const fresh = s2.takes.find(take => take.id !== 'master-lead-head-old')!;
+      assert.equal(fresh.cutFrom?.take, 'wide-t');
+      assert.deepEqual(run?.staleKept?.s2, {
+        takeId: 'master-lead-head-old',
+        still: ['master'],
+        newTakeId: fresh.id,
+      });
     } finally {
       globalThis.fetch = original;
     }

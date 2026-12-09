@@ -24,6 +24,7 @@ import { sceneRoomFits } from './room-reference';
 import type { DaySlot, DaySlotStill } from './planner';
 import { resolveDayQueueIdentityPlate, type DayPlate } from './plate';
 import { resolveDaySlotLook, type DaySlotOutfit } from './slot-look';
+import { takeShotGroups } from './take-made-from';
 import { buildDaySlotPromptForStill, type DayStillSlotOptions } from './still-prompt';
 import { planTakeModel, takeModelNeedsInventory, type TakeModelPlan } from './take-plan';
 
@@ -268,11 +269,20 @@ export function placeShotJob(
   };
 }
 
-/** The still a place-only shot puts on its card: its job, or an error when it didn't queue. */
-export function placeShotStill(slot: Pick<DaySlot, 'id' | 'sceneHints'>, promptId: string) {
+/**
+ * The still a place-only shot puts on its card: its job, or an error when it didn't queue. With
+ * what it was made from (stale takes, take-made-from.ts): the shot as it was queued — the empty
+ * place's groups only (PLACE_ONLY_GROUPS) — when it queued.
+ */
+export function placeShotStill(
+  slot: Pick<DaySlot, 'id' | 'sceneHints'> & Partial<DaySlot>,
+  promptId: string
+) {
+  const madeFrom = promptId ? takeShotGroups({ slot: slot as DaySlot }) : undefined;
   return {
     slotId: slot.id,
     promptId: promptId || undefined,
+    madeFrom,
     status: promptId ? ('queued' as const) : ('error' as const),
     imageUrl: undefined,
     clipPromptId: undefined,
