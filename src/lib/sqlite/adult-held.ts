@@ -21,6 +21,7 @@ import {
   normalizeAdultDerivedLinks,
   normalizeAdultHeldRegister,
   normalizeAdultSha256,
+  withAdultDerivedEntryKeys,
   withAdultDerivedLink,
   withAdultDerivedLinks,
   type AdultDerivedLinks,
@@ -403,8 +404,10 @@ function recordAdultHeldPushUnreported(
   if (pushed.length === 0) return;
   const previous = readAdultHeldRegister(owner);
   const next = nextAdultHeldRegister(previous, pushed);
-  let links = readAdultDerivedLinks(owner);
-  let linksChanged = false;
+  const read = readAdultDerivedLinks(owner);
+  // Media the server linked to its source, now filed in the Gallery: held by its entry too.
+  let links = withAdultDerivedEntryKeys(read, pushed);
+  let linksChanged = links !== read;
   for (const entry of pushed) {
     const link = adultFilmLink(entry as Parameters<typeof adultFilmLink>[0]);
     if (!link || !entry.id) continue;
@@ -518,7 +521,26 @@ function recordAdultHeldClipUnreported(
 ): void {
   const key = adultFileKey(clip.file);
   if (!key) return;
-  const id = adultServerClipRecordId(key);
+  recordAdultHeldFile(owner, adultServerClipRecordId(key), clip, state);
+}
+
+/**
+ * One file held under its own record id (a server run's clip, an untraced ComfyUI file —
+ * untraced-file-check-server.ts): 'pending' / 'withheld' under its file key and content hash, or
+ * taken off (null).
+ */
+export function recordAdultHeldFile(
+  owner: string | null | undefined,
+  id: string,
+  clip: {
+    file: { filename?: string; subfolder?: string; type?: string };
+    promptId?: string;
+    sha256?: string | null;
+  },
+  state: 'pending' | 'withheld' | null
+): void {
+  const key = adultFileKey(clip.file);
+  if (!key || !id) return;
   const previous = readAdultHeldRegister(owner);
   const entries = { ...previous.entries };
   if (state) {

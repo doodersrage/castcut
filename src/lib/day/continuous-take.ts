@@ -176,7 +176,9 @@ function joinInto(
 export function keptClipNeeded(scene: SavedScene, scenes: readonly SavedScene[]): boolean {
   const kept = keptTake(scene);
   if (!kept) return false;
-  if (!kept.clipUrl) return true;
+  // Its clip set aside (talked on every try): yours to choose on To check — use it anyway or make
+  // another — never animated again by a run on its own (the user's decision, 2026-12-08).
+  if (!kept.clipUrl) return !kept.rejectedClip;
   // Its clip says words you changed since (stale takes): it needs a new clip — when a run kept
   // the take. Yours (by hand, or kept before the keeper was recorded) is not animated over.
   if (clipLineStale(kept, scene) === true && !keptAsYours(scene)) return true;

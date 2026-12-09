@@ -15,6 +15,7 @@ import {
   shotRunStatus,
 } from '@/lib/day/run-links';
 import { cardClipJob } from '@/lib/day/scene-run';
+import { clipAnywayRun, makeAnotherClipRun } from '@/lib/day/clip-talked';
 import { getCharacter } from '@/lib/character/os';
 import LocationsSection from '@/components/location/LocationsSection';
 import { emptyPlacePhoto } from '@/lib/location/empty-photo-client';
@@ -320,6 +321,34 @@ function SceneRunPanelOf({
   /** Opening a Shot from the panel (on Script: going to Shot); unset: opened here. */
   onOpenScene?: (sceneId: string) => void;
 }) {
+  // "Make another" (To check, a clip that talked on every try): the run made again for that shot,
+  // started once the runner has it — as a run saved with ?start= is (useSceneRunStart).
+  const startId = useRef<string | null>(null);
+  const { run } = page;
+  const { start } = runner;
+  useEffect(() => {
+    if (!startId.current || run?.id !== startId.current) return;
+    if (run.state !== 'prepared') {
+      startId.current = null;
+      return;
+    }
+    start();
+    const timer = window.setInterval(start, 500);
+    return () => window.clearInterval(timer);
+  }, [run, start]);
+  const onTalkedClip = (sceneId: string, choice: 'use' | 'another') => {
+    const current = page.run;
+    const scene = page.castScenes.find(entry => entry.id === sceneId);
+    if (!current || !scene) return;
+    if (choice === 'use') {
+      if (page.keepClipAnyway(sceneId)) page.updateRun(clipAnywayRun(current, scene));
+      return;
+    }
+    if (current.state === 'running' || current.state === 'handed') return;
+    if (!page.dropRejectedClip(sceneId)) return;
+    startId.current = current.id;
+    page.updateRun(makeAnotherClipRun(current, scene));
+  };
   return (
     <>
       {page.run ? (
@@ -330,6 +359,7 @@ function SceneRunPanelOf({
           disabled={page.inFlight || runner.looping}
           onChange={page.updateRun}
           onOpenScene={sceneId => (onOpenScene ? onOpenScene(sceneId) : page.openScene(sceneId))}
+          onTalkedClip={onTalkedClip}
         >
           <SceneRunControls
             run={page.run}

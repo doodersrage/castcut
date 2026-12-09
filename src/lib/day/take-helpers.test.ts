@@ -4,6 +4,7 @@ import { locationPictureGraph, locationPicturePrompt } from '@/lib/location/pict
 import { sceneRoomFits } from './room-reference';
 import { placeShotJob, placeShotStill, takeSceneRoom } from './take-helpers';
 import type { DaySlot } from './planner';
+import { PLACE_ONLY_GROUPS, staleGroups, takeShotGroups } from './take-made-from';
 
 describe('a place-only shot (take-helpers.ts)', () => {
   it('the empty place from the shot’s words, indoors unless it says outdoors', () => {
@@ -36,6 +37,61 @@ describe('a place-only shot (take-helpers.ts)', () => {
       ['queued', 'p1']
     );
     assert.equal(placeShotStill({ id: 'evening' }, '').status, 'error');
+  });
+
+  // The user's answer (2026-12-08): place-only shots record what they were made from too.
+  describe('what its take is made from (stale takes)', () => {
+    const PLACE = {
+      id: 'evening',
+      label: 'Window',
+      location: 'the flat',
+      sceneHints: 'rain streaks down the window',
+      placeOnly: true,
+    } as DaySlot;
+    const scene = (slot: Partial<DaySlot> = {}, mood: Record<string, unknown> = {}) => ({
+      slot: { ...PLACE, ...slot } as DaySlot,
+      ...mood,
+    });
+
+    it('records its place, its words and that it is an empty place — nothing it doesn’t render', () => {
+      const still = placeShotStill(PLACE, 'p1');
+      assert.deepEqual(Object.keys(still.madeFrom ?? {}).sort(), ['v', ...PLACE_ONLY_GROUPS].sort());
+      assert.deepEqual(still.madeFrom, takeShotGroups({ slot: PLACE }));
+      // Not queued: nothing recorded.
+      assert.equal(placeShotStill(PLACE, '').madeFrom, undefined);
+    });
+
+    it('marked when its words or place change', () => {
+      const made = { madeFrom: placeShotStill(PLACE, 'p1').madeFrom };
+      assert.deepEqual(staleGroups(made, scene()), []);
+      assert.deepEqual(staleGroups(made, scene({ sceneHints: 'the rain stops' })), ['beat']);
+      assert.deepEqual(staleGroups(made, scene({ location: 'the cafe' })), ['place']);
+    });
+
+    it('not marked for what an empty place doesn’t show', () => {
+      const made = { madeFrom: placeShotStill(PLACE, 'p1').madeFrom };
+      assert.deepEqual(
+        staleGroups(
+          made,
+          scene(
+            {
+              poseLayout: 'two-shot',
+              lighting: 'neon',
+              poseLead: 'left',
+              lookId: 'look-2',
+              thirdCastId: 'c3',
+            } as Partial<DaySlot>,
+            { partnerCharacterId: 'p9', dayMood: 'romantic', dayWeather: 'snow' }
+          )
+        ),
+        []
+      );
+    });
+
+    it('turned into a shot with people in it: marked', () => {
+      const made = { madeFrom: placeShotStill(PLACE, 'p1').madeFrom };
+      assert.deepEqual(staleGroups(made, scene({ placeOnly: false })), ['other']);
+    });
   });
 });
 
