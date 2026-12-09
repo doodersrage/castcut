@@ -22,6 +22,7 @@ import { deleteComfyUiHistoryItems } from '@/lib/comfyui/status';
 import { extractImagesFromOutputs } from '@/lib/comfyui/outputs';
 import { noteComfyJobOutputs, noteQueuedComfyJob } from '@/lib/comfyui/file-owner-server';
 import { parseTextChunks } from '@/lib/history/png-metadata';
+import { honoursTargetedInterrupt, readComfyVersion } from '@/lib/comfyui/targeted-interrupt';
 
 type NodeInputSpec = [unknown, Record<string, unknown>?];
 
@@ -339,10 +340,18 @@ export async function runComfyUtilityGraph<T>(input: {
 }
 
 /**
- * Take a prompt off ComfyUI's queue, and stop it if it is the one running (ComfyUI's /interrupt
- * with a prompt id leaves any other job alone). Best-effort.
+ * Take a prompt off ComfyUI's queue by its id, and stop it if it is the one running — but only
+ * on a ComfyUI that honours `/interrupt {prompt_id}` (targeted-interrupt.ts: v0.3.57 or newer).
+ * An older or unknown ComfyUI interrupts whatever is running whatever the body says, which could
+ * be the owner's own job: there the app's running prompt is left to finish (and said so in the
+ * log). Nothing else in the queue is touched. Best-effort; `stillQueued` is whether the prompt was
+ * still in ComfyUI's queue afterwards (true when that could not be read).
  */
-export async function cancelComfyPrompt(baseUrl: string, promptId: string): Promise<void> {
+export async function cancelComfyPrompt(
+  baseUrl: string,
+  promptId: string,
+  label = 'prompt'
+): Promise<{ stillQueued: boolean; leftRunning: boolean }> {
   const post = (route: string, body: unknown) =>
     fetch(`${baseUrl}${route}`, {
       method: 'POST',
@@ -350,15 +359,44 @@ export async function cancelComfyPrompt(baseUrl: string, promptId: string): Prom
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(5000),
     }).catch(() => null);
+  const readQueue = () =>
+    fetch(`${baseUrl}/queue`, { signal: AbortSignal.timeout(5000) })
+      .then(response =>
+        response.ok
+          ? (response.json() as Promise<{
+              queue_running?: unknown[][];
+              queue_pending?: unknown[][];
+            }>)
+          : null
+      )
+      .catch(() => null);
+  const has = (list: unknown[][] | undefined) =>
+    Boolean(list?.some(item => Array.isArray(item) && item[1] === promptId));
   await post('/queue', { delete: [promptId] });
-  const queue = await fetch(`${baseUrl}/queue`, { signal: AbortSignal.timeout(5000) })
-    .then(response =>
-      response.ok ? (response.json() as Promise<{ queue_running?: unknown[][] }>) : null
-    )
-    .catch(() => null);
-  if (queue?.queue_running?.some(item => item?.[1] === promptId)) {
-    await post('/interrupt', { prompt_id: promptId });
+  const queue = await readQueue();
+  let leftRunning = false;
+  if (!queue) {
+    // Not known to be running, nor known not to be: never interrupted blind, and said so.
+    leftRunning = true;
+    console.info(
+      `[comfyui] ${label} (${promptId}): ComfyUI's queue couldn't be read, so it was not ` +
+        'interrupted; if it was running it will finish.'
+    );
+  } else if (has(queue.queue_running)) {
+    const version = await readComfyVersion(baseUrl);
+    if (honoursTargetedInterrupt(version)) {
+      await post('/interrupt', { prompt_id: promptId });
+    } else {
+      leftRunning = true;
+      console.info(
+        `[comfyui] ${label} (${promptId}) left to finish: this ComfyUI (${version ?? 'version unknown'}) ` +
+          `would stop whatever is running on /interrupt, not only this prompt.`
+      );
+    }
   }
+  const after = await readQueue();
+  const stillQueued = after ? has(after.queue_running) || has(after.queue_pending) : true;
+  return { stillQueued, leftRunning };
 }
 
 /** The API graph ComfyUI embedded in an output PNG (`prompt` text chunk), or null. */

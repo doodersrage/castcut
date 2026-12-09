@@ -1208,8 +1208,11 @@ export function setGalleryAdultCheck(
  * what was made from it while it was held follows (withPictureHoldReleased). False when it isn't
  * held for the picture check any more.
  */
-export function releaseGalleryPictureHold(entryId: string): boolean {
-  const next = withPictureHoldReleased(loadComfyGallery(), entryId);
+export function releaseGalleryPictureHold(
+  entryId: string,
+  how: { readClean?: boolean } = {}
+): boolean {
+  const next = withPictureHoldReleased(loadComfyGallery(), entryId, Date.now(), how);
   if (!next) return false;
   saveComfyGallery(next);
   void import('./server-sync').then(({ pushGallerySnapshotToServer }) => {

@@ -179,8 +179,12 @@ export type PictureCheckSteps = {
    * fetches the picture and sends its bytes. Missing or null: 'unknown' (the gate).
    */
   classifyFetched?: (entry: ComfyGalleryEntry) => Promise<PictureCheckAnswer | null>;
-  /** Take the hold off (a clean read, or nothing to read). */
-  release: (entry: ComfyGalleryEntry) => void;
+  /**
+   * Take the hold off: `readClean` when its picture was read and came back clean; unset when it
+   * is let go unread (nothing to read, a failed job, the check switched off) — then it gets no
+   * pass of any kind (withPictureHoldReleased).
+   */
+  release: (entry: ComfyGalleryEntry, how?: { readClean?: boolean }) => void;
   /** Hold it for the full gate. */
   mark: (entry: ComfyGalleryEntry, check: Omit<GalleryAdultCheck, 'at'>) => void;
   /** A run renders now (this page's, or one the server holds a lease for): imports wait. */
@@ -254,7 +258,7 @@ export async function runPictureCheckOnce(
   }
   const check = adultCheckAfterPictureRead(answer);
   if (!check) {
-    steps.release(entry);
+    steps.release(entry, { readClean: true });
     return { status: 'clean', id: entry.id };
   }
   const { at: _at, ...mark } = check;

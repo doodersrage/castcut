@@ -27,6 +27,13 @@ export type ComfyQueueActionResult = {
   ok: boolean;
   error?: string;
   missingManager?: boolean;
+  /**
+   * A cancel that couldn't stop a running job safely (a ComfyUI before v0.3.57 would stop
+   * whatever runs): it will finish, and its picture is discarded (job-cancel.ts).
+   */
+  leftRunning?: boolean;
+  /** ComfyUI's queue couldn't be read to tell whether it was running. */
+  couldNotCheck?: boolean;
 };
 
 async function postComfyQueueAction(
@@ -42,6 +49,8 @@ async function postComfyQueueAction(
     const data = (await response.json().catch(() => ({}))) as {
       error?: string;
       missingManager?: boolean;
+      leftRunning?: unknown;
+      couldNotCheck?: unknown;
     };
     if (!response.ok) {
       return {
@@ -50,7 +59,11 @@ async function postComfyQueueAction(
         missingManager: data.missingManager,
       };
     }
-    return { ok: true };
+    return {
+      ok: true,
+      ...(data.leftRunning === true ? { leftRunning: true } : {}),
+      ...(data.couldNotCheck === true ? { couldNotCheck: true } : {}),
+    };
   } catch (error) {
     return {
       ok: false,

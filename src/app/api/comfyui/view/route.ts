@@ -41,16 +41,9 @@ import {
 } from '@/lib/gallery/adult-seal-server';
 import { resolveComfyFileAccess } from '@/lib/comfyui/file-access-server';
 import { ensureUntracedFileCheck, keepableBytes } from '@/lib/adult/untraced-file-check-server';
+import { pictureCacheControl } from '@/lib/media/picture-cache-control';
 
 export const runtime = 'nodejs';
-
-/**
- * With sign-in on, a file is one user's (the owner rule): no shared cache between the browser and
- * the app may keep it for another — 'public' becomes 'private'.
- */
-function cacheScope(value: string): string {
-  return isAuthEnabled() ? value.replace(/^public\b/, 'private') : value;
-}
 
 /** The signed-in user asking (null with sign-in off: the local user). */
 function resolveViewUserId(request: Request): string | null {
@@ -216,6 +209,10 @@ export async function GET(request: Request) {
       ? adultFileVerdict(userId, { file: fileRef, sha256, ...ownedBy })
       : { verdict: 'serve' as const, marked: false };
   const adultRefused = () => apiError('Not found.', 404);
+  // Sign-in on: every answer is per account, so no browser keeps a copy (picture-cache-control.ts).
+  const perAccount = isAuthEnabled();
+  const cacheControl = (marked: boolean, shared: string) =>
+    pictureCacheControl({ perAccount, marked, shared });
 
   // Range requests (video seeking/scrubbing) bypass the thumbnail cache and
   // are proxied straight through so the browser can stream/seek video.
@@ -254,9 +251,10 @@ export async function GET(request: Request) {
       );
       const passthroughHeaders: Record<string, string> = {
         'Content-Type': rangeType,
-        'Cache-Control': rangeAdult.marked
-          ? 'private, no-store'
-          : cacheScope('public, max-age=3600, stale-while-revalidate=86400'),
+        'Cache-Control': cacheControl(
+          rangeAdult.marked,
+          'public, max-age=3600, stale-while-revalidate=86400'
+        ),
         'Accept-Ranges': 'bytes',
       };
       const contentRange = rangeResponse.headers.get('content-range');
@@ -297,22 +295,14 @@ export async function GET(request: Request) {
       untracedCheck(cached.sha256 ?? null, 'image/png');
       const cachedAdult = adultVerdict(cached.sha256 ?? null);
       if (cachedAdult.verdict === 'refuse') return adultRefused();
-      if (cachedAdult.marked) {
-        return new NextResponse(new Uint8Array(cached.buffer), {
-          status: 200,
-          headers: {
-            'Content-Type': cached.contentType,
-            'Cache-Control': 'private, no-store',
-            'X-Image-Variant': 'thumb',
-            'X-Image-Cache': 'hit',
-          },
-        });
-      }
       return new NextResponse(new Uint8Array(cached.buffer), {
         status: 200,
         headers: {
           'Content-Type': cached.contentType,
-          'Cache-Control': cacheScope('public, max-age=86400, stale-while-revalidate=604800'),
+          'Cache-Control': cacheControl(
+            cachedAdult.marked,
+            'public, max-age=86400, stale-while-revalidate=604800'
+          ),
           'X-Image-Variant': 'thumb',
           'X-Image-Cache': 'hit',
         },
@@ -372,8 +362,7 @@ export async function GET(request: Request) {
     untracedCheck(sha256, contentType, new Uint8Array(buffer));
     const fullAdult = adultVerdict(sha256);
     if (fullAdult.verdict === 'refuse') return adultRefused();
-    const cacheControl = (shared: string) =>
-      fullAdult.marked ? 'private, no-store' : cacheScope(shared);
+    const fullCacheControl = (shared: string) => cacheControl(fullAdult.marked, shared);
 
     const isVideo = isHtmlVideoContentType(contentType);
     const isAnimatedImage = isAnimatedImageBytes(filename, buffer);
@@ -412,7 +401,9 @@ export async function GET(request: Request) {
           status: 200,
           headers: {
             'Content-Type': encodedType,
-            'Cache-Control': cacheControl('public, max-age=86400, stale-while-revalidate=604800'),
+            'Cache-Control': fullCacheControl(
+              'public, max-age=86400, stale-while-revalidate=604800'
+            ),
             'X-Image-Variant': 'thumb',
             'X-Image-Cache': 'miss',
           },
@@ -426,7 +417,7 @@ export async function GET(request: Request) {
       status: 200,
       headers: {
         'Content-Type': contentType,
-        'Cache-Control': cacheControl('public, max-age=3600, stale-while-revalidate=86400'),
+        'Cache-Control': fullCacheControl('public, max-age=3600, stale-while-revalidate=86400'),
         'X-Image-Variant': 'original',
         ...(isVideo ? { 'Accept-Ranges': 'bytes' } : {}),
       },
