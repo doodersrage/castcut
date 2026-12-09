@@ -163,13 +163,14 @@ describe('cancelComfyUiJobOnHost', async () => {
     }
   });
 
-  it('a queue it cannot read: no interrupt (it can’t tell what is running)', async () => {
+  it('a queue it cannot read: no interrupt, and a distinct "could not check" result, logged', async () => {
     comfy.running = ['owner-running'];
     comfy.failing.set('GET /queue', 'fail');
     const result = await cancelComfyUiJobOnHost({ baseUrl: comfy.url, promptId: 'app-1' });
-    assert.deepEqual(result, { ok: true });
+    assert.deepEqual(result, { ok: true, leftRunning: true, couldNotCheck: true });
     assert.equal(comfy.posts('/interrupt').length, 0);
     assert.deepEqual(comfy.running, ['owner-running']);
+    assert.ok(info.mock.calls.some(call => /couldn't be read/.test(String(call.arguments[0]))));
   });
 
   it('tolerates an older ComfyUI with no jobs API', async () => {
@@ -192,6 +193,30 @@ describe('cancelComfyUiJobOnHost', async () => {
     const result = await cancelComfyUiJobOnHost({ baseUrl: comfy.url, promptId: 'app-1' });
     assert.deepEqual(result, { ok: true });
     assert.deepEqual(comfy.running, []);
+  });
+
+  it('a prompt left running: its history is pruned again once it has finished', async () => {
+    const { pruneHistoryWhenFinished } = await import('./job-cancel');
+    comfy.running = ['app-1'];
+    const before = deleteComfyUiHistoryItems.mock.calls.length;
+    const pruned = pruneHistoryWhenFinished(comfy.url, 'app-1', { pollMs: 20, maxMs: 5000 });
+    await new Promise(resolve => setTimeout(resolve, 120));
+    assert.equal(deleteComfyUiHistoryItems.mock.calls.length, before, 'not while it runs');
+    comfy.running = [];
+    assert.equal(await pruned, 'pruned');
+    assert.equal(deleteComfyUiHistoryItems.mock.calls.length, before + 1);
+    assert.deepEqual(deleteComfyUiHistoryItems.mock.calls[before]?.arguments, [comfy.url, ['app-1']]);
+  });
+
+  it('a prompt still running past the limit: gives up without pruning', async () => {
+    const { pruneHistoryWhenFinished } = await import('./job-cancel');
+    comfy.running = ['app-1'];
+    const before = deleteComfyUiHistoryItems.mock.calls.length;
+    assert.equal(
+      await pruneHistoryWhenFinished(comfy.url, 'app-1', { pollMs: 20, maxMs: 100 }),
+      'gave-up'
+    );
+    assert.equal(deleteComfyUiHistoryItems.mock.calls.length, before);
   });
 
   it('prunes history when deleteHistory is set, and skips it otherwise', async () => {

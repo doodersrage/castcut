@@ -51,7 +51,11 @@ export async function POST(request: Request) {
     return apiError(result.error ?? 'ComfyUI cancel failed.', 502);
   }
   // Left running: an older ComfyUI can't stop one prompt by id without stopping whatever runs.
-  return apiJson({ ok: true, ...(result.leftRunning ? { leftRunning: true } : {}) });
+  return apiJson({
+    ok: true,
+    ...(result.leftRunning ? { leftRunning: true } : {}),
+    ...(result.couldNotCheck ? { couldNotCheck: true } : {}),
+  });
 }
 
 export async function GET() {

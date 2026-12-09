@@ -5,8 +5,14 @@ import { honoursTargetedInterrupt, readComfyVersion } from './targeted-interrupt
 export type ComfyJobCancelResult = {
   ok: boolean;
   error?: string;
-  /** Running on a ComfyUI that can't stop one prompt by id: it will finish (not interrupted). */
+  /**
+   * Not interrupted: it was running on a ComfyUI that can't stop one prompt by id, or ComfyUI's
+   * queue couldn't be read (`couldNotCheck`) to tell whether it was running. It may finish; its
+   * picture is discarded (its history entry is pruned once it does, pruneHistoryWhenFinished).
+   */
   leftRunning?: boolean;
+  /** ComfyUI's queue couldn't be read: whether it was running is unknown. */
+  couldNotCheck?: boolean;
 };
 
 async function postJson(
@@ -27,25 +33,70 @@ async function postJson(
   return { ok: response.ok, status: response.status };
 }
 
-async function promptIsRunning(base: string, promptId: string): Promise<boolean | null> {
+/** Where the prompt is in ComfyUI's queue, or null when the queue can't be read. */
+async function promptInQueue(
+  base: string,
+  promptId: string
+): Promise<'running' | 'pending' | 'gone' | null> {
   try {
     const response = await fetch(`${base}/queue`, { signal: AbortSignal.timeout(5000) });
     if (!response.ok) return null;
-    const queue = (await response.json()) as { queue_running?: unknown[] } | null;
+    const queue = (await response.json()) as {
+      queue_running?: unknown[];
+      queue_pending?: unknown[];
+    } | null;
     if (!Array.isArray(queue?.queue_running)) return null;
-    return queue.queue_running.some(item => Array.isArray(item) && item[1] === promptId);
+    const has = (list: unknown[] | undefined) =>
+      Boolean(list?.some(item => Array.isArray(item) && item[1] === promptId));
+    return has(queue.queue_running)
+      ? 'running'
+      : has(Array.isArray(queue.queue_pending) ? queue.queue_pending : [])
+        ? 'pending'
+        : 'gone';
   } catch {
     return null;
   }
 }
 
 /**
+ * A cancelled prompt left running: ComfyUI writes its history entry when it finishes, after the
+ * cancel's prune — and Gallery → Import host jobs would then bring the discarded take back. This
+ * waits (in the background) until the prompt has left ComfyUI's queue, then prunes its history
+ * entry once. Its picture stays in ComfyUI's output folder, linked to nothing. Gives up after
+ * `maxMs`. Never throws.
+ */
+export function pruneHistoryWhenFinished(
+  base: string,
+  promptId: string,
+  options: { pollMs?: number; maxMs?: number } = {}
+): Promise<'pruned' | 'gave-up'> {
+  const pollMs = options.pollMs ?? 5000;
+  const until = Date.now() + (options.maxMs ?? 30 * 60_000);
+  return new Promise(resolve => {
+    const check = async () => {
+      const where = await promptInQueue(base, promptId);
+      if (where === 'gone') {
+        await deleteComfyUiHistoryItems(base, [promptId]);
+        return resolve('pruned');
+      }
+      if (Date.now() >= until) {
+        console.info(`[comfyui] ${promptId}: gave up waiting to prune its history (still queued).`);
+        return resolve('gave-up');
+      }
+      setTimeout(() => void check(), pollMs).unref?.();
+    };
+    setTimeout(() => void check(), pollMs).unref?.();
+  });
+}
+
+/**
  * Cancels one ComfyUI job by its prompt id: the jobs API's `/api/jobs/{id}/cancel` when present,
  * then a `/queue` delete of that id. `/interrupt` is sent only when ComfyUI's queue shows this
  * prompt running **and** ComfyUI honours `/interrupt {prompt_id}` (v0.3.57+, targeted-interrupt.ts).
- * An older ComfyUI, or one whose version or queue can't be read, would stop whatever is running —
- * possibly someone else's job — so the prompt is left to finish (`leftRunning`). Optionally prunes
- * `/history`.
+ * An older ComfyUI, or one whose version can't be read, would stop whatever is running — possibly
+ * someone else's job — so the prompt is left to finish (`leftRunning`); a queue that can't be read
+ * is `leftRunning` + `couldNotCheck`. Both are logged. Optionally prunes `/history` — for a prompt
+ * left running, again once it has finished.
  */
 export async function cancelComfyUiJobOnHost(input: {
   baseUrl: string;
@@ -74,7 +125,16 @@ export async function cancelComfyUiJobOnHost(input: {
 
   let interruptOk = false;
   let leftRunning = false;
-  if ((await promptIsRunning(base, promptId)) === true) {
+  const where = await promptInQueue(base, promptId);
+  const couldNotCheck = where === null;
+  if (couldNotCheck) {
+    // Not known to be running — nor known not to be: never interrupted blind, and said so.
+    leftRunning = true;
+    console.info(
+      `[comfyui] ${promptId}: ComfyUI's queue couldn't be read, so it was not interrupted; ` +
+        'if it was running it will finish.'
+    );
+  } else if (where === 'running') {
     const version = await readComfyVersion(base);
     if (honoursTargetedInterrupt(version)) {
       try {
@@ -94,11 +154,17 @@ export async function cancelComfyUiJobOnHost(input: {
 
   if (input.deleteHistory) {
     await deleteComfyUiHistoryItems(base, [promptId]);
+    // Left running: its history is written when it finishes, after this prune.
+    if (leftRunning) void pruneHistoryWhenFinished(base, promptId);
   }
 
   if (!interruptOk && !queueOk) {
     return { ok: false, error: 'ComfyUI cancel failed.' };
   }
 
-  return { ok: true, ...(leftRunning ? { leftRunning: true } : {}) };
+  return {
+    ok: true,
+    ...(leftRunning ? { leftRunning: true } : {}),
+    ...(couldNotCheck ? { couldNotCheck: true } : {}),
+  };
 }
