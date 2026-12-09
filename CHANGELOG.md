@@ -9,6 +9,12 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.26.0] - 2026-12-09
+
+- Stitched films keep their clip list
+- e2e: say what CI shares — one data folder across a job's steps, not one per job
+- e2e: a fresh data folder for each local run
+
 ## [v4.25.0] - 2026-12-09
 
 - Adult check record and picture check setting: strict reads, fail-closed handling
