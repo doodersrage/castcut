@@ -118,6 +118,23 @@ describe("video-assemble-jobs", async () => {
       }
     });
 
+    it("its store can't be read at all: refused before anything starts, saying why", async () => {
+      const unreadable = await fs.mkdtemp(path.join(os.tmpdir(), "film-assemble-nodb-"));
+      await fs.chmod(unreadable, 0o500);
+      process.env.PROMPT_DATA_DIR = unreadable;
+      try {
+        if (process.getuid?.() === 0) return; // root writes anywhere: nothing to check
+        await assert.rejects(
+          startFilmAssembleJob({ shots: [{ url: "/a.png", title: "A", kind: "still" }] } as never),
+          /the adult check record could not be read/
+        );
+      } finally {
+        process.env.PROMPT_DATA_DIR = tmpDataDir;
+        await fs.chmod(unreadable, 0o700);
+        await fs.rm(unreadable, { recursive: true, force: true });
+      }
+    });
+
     it("says so when the disk is full", async () => {
       const { filmWriteFailure } = await import("./assemble-jobs");
       const full = Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" });

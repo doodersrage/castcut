@@ -566,13 +566,26 @@ export function propagateAdultCheck<T extends AdultMarked>(
 export function withPictureHoldReleased<T extends AdultMarked>(
   entries: readonly T[],
   id: string,
-  now = Date.now()
+  now = Date.now(),
+  /** Its picture was read and came back clean (not let go unread: off, nothing to read, failed). */
+  how: { readClean?: boolean } = {}
 ): T[] | null {
   const index = entries.findIndex(entry => entry.id === id);
   if (index < 0 || !isGalleryEntryAwaitingPictureCheck(entries[index])) return null;
   const next = [...entries];
   const { adultCheck: _released, ...released } = next[index]!;
-  next[index] = released as T;
+  // A film read clean keeps that as a pass of its own: the server passes a stitch on its own
+  // check, never on clips no check marked (adultLegacyFilmHeld). Let go unread (the check off,
+  // nothing to read, a failed job): no pass — the server still can't check it. Anything else: no
+  // mark left.
+  next[index] = (
+    how.readClean === true && (released as { derivedKind?: string }).derivedKind === 'film'
+      ? {
+          ...released,
+          adultCheck: { state: 'passed', reason: 'its own picture read clean', at: now },
+        }
+      : released
+  ) as T;
   const queue = [id];
   const seen = new Set<string>(queue);
   while (queue.length > 0) {
@@ -720,6 +733,11 @@ export type AdultHeldRecord = {
    * that entry, and goes when that entry may leave.
    */
   from?: string;
+  /**
+   * Why, said at the exit (ADULT_COMPUTED_HOLD_REASONS) — only on records the server works out from
+   * its own Gallery rows when asked (adultLegacyFilmRegister); never stored.
+   */
+  r?: string;
 };
 
 /** What may not leave, as the server keeps it (kv `adult-held`): keys only, nothing to show. */
@@ -856,6 +874,8 @@ export type AdultHeldMark = {
   /** The register's owner scope (kv scope: 'global' or 'user:<id>'), when the index knows it. */
   owner?: string;
   h?: string;
+  /** Why it is held, when the record says (AdultHeldRecord.r). */
+  why?: string;
 };
 
 /** A built index of a register (or several): does a reference name a take that may not leave? */
@@ -977,6 +997,7 @@ export function adultHeldIndex(
         state: record.s,
         ...(owner !== undefined ? { owner } : {}),
         ...(record.h ? { h: record.h } : {}),
+        ...(record.r ? { why: record.r } : {}),
       };
       add(`e:${id}`, mark);
       if (record.p) add(`p:${record.p}`, mark);
@@ -1261,6 +1282,171 @@ export function adultHeldShots<T extends AdultShotLike>(
 /** The register for a page's own gallery (the same test the server runs, run in the page). */
 export function adultHeldIndexFromEntries(entries: readonly AdultMarked[]): AdultHeldIndex {
   return adultHeldIndex(nextAdultHeldRegister(emptyAdultHeldRegister(), entries));
+}
+
+/* ---- films whose clips the server can't follow ---- */
+
+/**
+ * What the exits say of a film the server can't check from its clips (2026-12-09), by kind and
+ * cause. Only a true stitch is told to re-stitch.
+ */
+export const ADULT_COMPUTED_HOLD_REASONS = {
+  /** An "Assembled film" with no clip list, or one naming a clip no longer in the Gallery. */
+  filmClipsGone: 'its clips are no longer in the Gallery; cut it again to send it out',
+  /** A stitch with no clip list, or one naming a clip no longer in the Gallery. */
+  stitchClipsGone: 'its clips are no longer in the Gallery; re-stitch to send it out',
+  /** A stitch with a clip no check ever marked. */
+  stitchClipUnchecked: 'a clip in it has no check of its own; re-stitch to send it out',
+} as const;
+
+const COMPUTED_HOLD_REASONS = new Set<string>(Object.values(ADULT_COMPUTED_HOLD_REASONS));
+
+/** What the legacy-film rule reads of a Gallery row (the server's copy). */
+export type AdultLegacyFilmRow = AdultMarked & {
+  prompt?: string;
+  userTags?: readonly string[];
+  derivedKind?: string;
+  images?: readonly { filename?: string; subfolder?: string; type?: string }[];
+  adultMediaKeys?: readonly string[];
+};
+
+/**
+ * A film the rule is about: a stitch (its `stitch` tag, or a "Stitched film" prompt) or an
+ * "Assembled film" — the films that may have been kept with no clip list. Null: any other entry.
+ */
+export function adultLegacyFilmKind(entry: AdultLegacyFilmRow): 'stitch' | 'assembled' | null {
+  const prompt = entry.prompt?.trim() ?? '';
+  if ((entry.userTags ?? []).includes('stitch') || /^Stitched film\b/.test(prompt)) return 'stitch';
+  if (/^Assembled film\b/.test(prompt)) return 'assembled';
+  return null;
+}
+
+/**
+ * May the server pass this film on the strength of its clips? Not when it has no passed check of
+ * its own (a gate's pass on the film itself — never one it inherited) and:
+ * - its recipe isn't usable: none, or a clip it names is no longer in the Gallery (by entry id,
+ *   job id or file) — the server can't follow what it can't find; or
+ * - (a stitch) a clip in it has no mark at all — a film is never passed on clips nobody checked.
+ * Such a film is "could not check" ('unchecked'), held from every exit; its owner still sees it.
+ */
+export function adultLegacyFilmHeld(
+  film: AdultLegacyFilmRow,
+  rowByKey: ReadonlyMap<string, AdultLegacyFilmRow>,
+  /**
+   * A job this server ran itself (its submitted graphs): a clip a run made and never filed in the
+   * Gallery is still this app's — its marks are in the held list by file (recordAdultHeldClip),
+   * and the film follows them through its links (adultFilmLink).
+   */
+  knownJob: (promptId: string) => boolean = () => false
+): string | null {
+  const kind = adultLegacyFilmKind(film);
+  if (!kind) return null;
+  const own = film.adultCheck;
+  if (own?.state === 'passed' && !own.inherited) return null;
+  // Held already by its own mark (the register has it): nothing to add.
+  if (isGalleryEntryHidden(film)) return null;
+  const gone =
+    kind === 'stitch'
+      ? ADULT_COMPUTED_HOLD_REASONS.stitchClipsGone
+      : ADULT_COMPUTED_HOLD_REASONS.filmClipsGone;
+  const shots = (film.cutRecipe?.shots ?? []) as readonly AdultShotLike[];
+  if (shots.length === 0) return gone;
+  for (const shot of shots) {
+    const entryId = shot?.entryId?.trim();
+    const keys = [
+      ...(entryId ? [`e:${entryId}`, `p:${entryId}`] : []),
+      ...adultRefKeys({ url: shot?.url }),
+    ];
+    const clip = keys.map(key => rowByKey.get(key)).find(Boolean);
+    if (!clip) {
+      if (entryId && knownJob(entryId)) {
+        // A run's own clip, not a Gallery entry: no mark to judge a stitch by.
+        if (kind === 'stitch') return ADULT_COMPUTED_HOLD_REASONS.stitchClipUnchecked;
+        continue;
+      }
+      return gone;
+    }
+    if (kind === 'stitch' && !clip.adultCheck)
+      return ADULT_COMPUTED_HOLD_REASONS.stitchClipUnchecked;
+  }
+  return null;
+}
+
+/**
+ * The films among `films` the server holds as "could not check" (adultLegacyFilmHeld), as a
+ * register: worked out from the server's own Gallery rows when an exit asks — never stored, no
+ * data changed. `present` is every row the clips may be found among (this owner's and the shared).
+ */
+export function adultLegacyFilmRegister(
+  films: readonly AdultLegacyFilmRow[],
+  present: readonly AdultLegacyFilmRow[] = films,
+  now = Date.now(),
+  knownJob?: (promptId: string) => boolean
+): AdultHeldRegister {
+  const rowByKey = new Map<string, AdultLegacyFilmRow>();
+  for (const row of present) {
+    if (row.id) rowByKey.set(`e:${row.id}`, row);
+    if (row.promptId?.trim()) rowByKey.set(`p:${row.promptId.trim()}`, row);
+    for (const key of adultMediaKeys(row)) if (!rowByKey.has(key)) rowByKey.set(key, row);
+  }
+  const register = emptyAdultHeldRegister();
+  for (const film of films) {
+    const reason = film.id ? adultLegacyFilmHeld(film, rowByKey, knownJob) : null;
+    if (!reason) continue;
+    register.entries[film.id!] = {
+      ...(film.promptId ? { p: film.promptId } : {}),
+      k: adultMediaKeys(film),
+      s: 'unchecked',
+      t: now,
+      r: reason,
+    };
+  }
+  return register;
+}
+
+/** The most addresses one ask of /api/adult-check/held may carry (the page sends batches). */
+export const ADULT_HELD_ASK_MAX = 2000;
+
+/**
+ * For each of `refs` held only by a hold the server works out (a film it can't check from its
+ * clips): its reason, counted. (An unreadable register is said by the routes themselves —
+ * AdultHeldIndex.unreadable, ADULT_REGISTER_UNREADABLE.) A ref held for another reason too (withheld,
+ * pending) is left to that reason.
+ */
+export function adultComputedHoldCounts(
+  index: AdultHeldIndex,
+  refs: readonly AdultMediaRef[]
+): Map<string, number> {
+  const counts = new Map<string, number>();
+  if (!index.marks) return counts;
+  for (const ref of refs) {
+    const marks = index.marks(ref);
+    if (marks.length === 0 || marks.some(mark => !mark.why || !COMPUTED_HOLD_REASONS.has(mark.why)))
+      continue;
+    const why = marks[0]!.why!;
+    counts.set(why, (counts.get(why) ?? 0) + 1);
+  }
+  return counts;
+}
+
+/** How many of `refs` are held only by a hold the server works out (adultComputedHoldCounts). */
+export function adultLegacyFilmCount(
+  index: AdultHeldIndex,
+  refs: readonly AdultMediaRef[]
+): number {
+  let total = 0;
+  for (const count of adultComputedHoldCounts(index, refs).values()) total += count;
+  return total;
+}
+
+/** The sentence(s) a refusal or a left-out note adds for those (empty: none), by reason. */
+export function adultLegacyFilmNote(index: AdultHeldIndex, refs: readonly AdultMediaRef[]): string {
+  return [...adultComputedHoldCounts(index, refs)]
+    .map(
+      ([why, count]) =>
+        `${plural(count, 'film')}: ${why.replace('send it out', `send ${count === 1 ? 'it' : 'them'} out`)}.`
+    )
+    .join(' ');
 }
 
 /* ---- what a route says when it leaves a take out or refuses ---- */
