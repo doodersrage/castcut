@@ -680,4 +680,78 @@ describe('job history (the Gallery’s import of ComfyUI jobs)', () => {
     assert.deepEqual(await list('bob'), ['p-bob']);
     assert.deepEqual(await list('alice'), ['p-alice', 'p-comfy']);
   });
+
+  it('pruning history: a user deletes only the jobs they may see', async () => {
+    const cookie = signIn('alice', 'bob');
+    m.owners.recordComfyJobOwner('p-bob', 'bob');
+    m.owners.recordComfyJobOwner('p-alice', 'alice');
+    const base = globalThis.fetch;
+    const deleted: unknown[] = [];
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      if (new URL(String(input)).pathname === '/history' && init?.method === 'POST') {
+        deleted.push(JSON.parse(String(init.body)));
+        return Response.json({});
+      }
+      return base(input, init);
+    }) as typeof fetch;
+    const prune = (who: string, ids: string[]) =>
+      m.history.POST(
+        new Request('http://castcut.test/api/comfyui/history', {
+          method: 'POST',
+          headers: { cookie: cookie[who]!, 'content-type': 'application/json' },
+          body: JSON.stringify({ promptIds: ids }),
+        })
+      );
+    // Bob names Alice's job and one no one could be traced to: nothing of theirs goes.
+    assert.equal((await prune('bob', ['p-alice', 'p-comfy'])).status, 400);
+    assert.deepEqual(deleted, []);
+    // His own, among them: only his.
+    await prune('bob', ['p-alice', 'p-bob']);
+    assert.deepEqual(deleted, [{ delete: ['p-bob'] }]);
+  });
+
+  it('a job’s workflow: someone else’s is "not found"; the owner’s is answered', async () => {
+    const cookie = signIn('alice', 'bob');
+    m.owners.recordComfyJobOwner('p-alice-graph', 'alice');
+    const { recordSubmittedGraph } = await import('../sqlite/submitted-graphs');
+    recordSubmittedGraph({
+      promptId: 'p-alice-graph',
+      comfyUrl: COMFY,
+      model: 'm',
+      graph: { '1': { class_type: 'CLIPTextEncode', inputs: { text: 'alice words' } } },
+      now: 1,
+    });
+    const { GET } = await import('../../app/api/comfyui/history/workflow/route');
+    const ask = (who: string) =>
+      GET(
+        new Request('http://castcut.test/api/comfyui/history/workflow?promptId=p-alice-graph', {
+          headers: { cookie: cookie[who]! },
+        })
+      );
+    assert.equal((await ask('bob')).status, 404);
+    const own = await ask('alice');
+    assert.equal(own.status, 200);
+    assert.match(await own.text(), /alice words/);
+  });
+
+  it('one job by id (/api/comfyui/jobs?promptId): someone else’s is "not found"', async () => {
+    const cookie = signIn('alice', 'bob');
+    m.owners.recordComfyJobOwner('p-alice-job', 'alice');
+    history['p-alice-job'] = {
+      status: { status_str: 'success', completed: true },
+      outputs: { '3': { images: [file('alice-job.png')] } },
+      prompt: [1, 'x', {}],
+    };
+    const { GET } = await import('../../app/api/comfyui/jobs/route');
+    const ask = (who: string) =>
+      GET(
+        new Request('http://castcut.test/api/comfyui/jobs?promptId=p-alice-job', {
+          headers: { cookie: cookie[who]! },
+        })
+      );
+    assert.equal((await ask('bob')).status, 404);
+    const own = await ask('alice');
+    assert.equal(own.status, 200);
+    assert.equal(((await own.json()) as { found?: boolean }).found, true);
+  });
 });
