@@ -48,6 +48,7 @@ import type { DayAnimateOptions } from '@/hooks/day-planner/day-animate-run';
 import type { ChainStart } from './continuous-take-client';
 import {
   animateKeptWithChecks,
+  CLIP_TALKED_FLAG,
   clipFailedReason,
   clipFailedText,
   type ClipFailedCause,
@@ -114,7 +115,9 @@ import {
   sceneRevised,
   sceneRunBaseOf,
   sceneWorkingPatch,
+  takeClipRejected,
   withTakeClipFailed,
+  withTakeClipRejected,
   type SceneRunBase,
   type SceneToolCache,
 } from './scenes';
@@ -128,7 +131,11 @@ import {
 } from '../adult/adult-appearance-gate';
 import type { GalleryAdultCheck } from '../gallery/adult-check';
 import type { NudityRead } from '../adult/nudity-classifier';
-import { serverClipNotCheckedDetail, type ServerClipAdultVerdict } from './run-clip-adult';
+import {
+  serverClipAdultMark,
+  serverClipNotCheckedDetail,
+  type ServerClipAdultVerdict,
+} from './run-clip-adult';
 import { dayMoodMustStayClothed } from '../wardrobe/clothed-coverage';
 import { anatomyCastFromPrompt, type AnatomyAsk } from '../adult/anatomy-check';
 import { dayPlayedMood } from './still-prompt';
@@ -145,6 +152,16 @@ export type RunPatchTake = {
   playChecks?: GalleryPlayChecks;
   /** The adult-appearance gate's verdict on an adult-mood take (withheld: hidden for good). */
   adultCheck?: Omit<GalleryAdultCheck, 'at'>;
+  /**
+   * A clip the run made (2026-12-08): filed in the page's Gallery as a page run's clip is — a
+   * video made from its still (`stillPromptId`), with what it was queued with and its checks (its
+   * hearing and drift: Cut reads clipTalks, clipLineEnd by the clip's id). Absent: a still.
+   */
+  kind?: 'clip';
+  stillPromptId?: string;
+  queueParams?: Record<string, string | number | boolean>;
+  /** The clip's output, so the entry is filed finished without asking ComfyUI again. */
+  images?: Array<{ filename: string; subfolder: string; type: string }>;
 };
 
 /** What the page applies from a server run (in order): the Scene, the run, the takes. */
@@ -191,6 +208,11 @@ export type ServerRunState = RunTakeState & {
   review?: { ledger: SlotQualityLedger; hints: Record<string, TakeReviewHints> };
   /** Each take's still prompt as queued (a clip reads it: its engine, its words). */
   takePrompts?: Record<string, string>;
+  /**
+   * The clips made since the page was last sent them (RunPatch.takes, kind 'clip'): sent with
+   * their checks once those are in (after the clip's hearing and drift).
+   */
+  clipTakes?: RunPatchTake[];
   /** How each line is said, written before the first take (run-deliveries-server.ts). */
   deliveries?: RunDeliveries;
   /**
@@ -484,6 +506,7 @@ export function serverRunState(bundle: RunBundle, saved?: unknown): ServerRunSta
       ...(restored.gateRedo ? { gateRedo: restored.gateRedo } : {}),
       ...(restored.review ? { review: restored.review } : {}),
       ...(restored.takePrompts ? { takePrompts: restored.takePrompts } : {}),
+      ...(Array.isArray(restored.clipTakes) ? { clipTakes: restored.clipTakes } : {}),
       ...(restored.deliveries ? { deliveries: restored.deliveries } : {}),
       ...(restored.recheck ? { recheck: normalizeRunRecheckQueue(restored.recheck) } : {}),
       ...(restored.sentShots && typeof restored.sentShots === 'object'
@@ -768,6 +791,24 @@ export async function runSceneRunOnServer(
         return failed('not-queued', queued.error);
       }
       const clipPromptId = queued.promptId;
+      // Filed in the page's Gallery as a page run's clip is (sent with its checks: clipTakesOut).
+      const stillPromptId = activeStill(state)?.promptId;
+      const clipTake = (status: 'completed' | 'error', extra: Partial<RunPatchTake> = {}) => {
+        state.clipTakes = [
+          ...(state.clipTakes ?? []).filter(entry => entry.promptId !== clipPromptId),
+          {
+            promptId: clipPromptId,
+            sceneId,
+            status,
+            kind: 'clip',
+            prompt: queued.queued?.prompt ?? '',
+            ...(queued.queued?.model ? { model: queued.queued.model } : {}),
+            ...(queued.queued?.queueParams ? { queueParams: queued.queued.queueParams } : {}),
+            ...(stillPromptId ? { stillPromptId } : {}),
+            ...extra,
+          },
+        ];
+      };
       marked({
         clipPromptId,
         clipRenderPromptId: undefined,
@@ -782,6 +823,7 @@ export async function runSceneRunOnServer(
       const landed = await waitForJob(clipPromptId, sceneId, deps, sleep, now, () => undefined);
       if (landed === 'stopped' || landed === 'unresponsive' || landed.status !== 'completed') {
         marked({ clipStatus: 'error' });
+        if (typeof landed === 'object') clipTake('error', { comfyUrl: landed.comfyUrl });
         if (
           typeof landed === 'object' &&
           deps.freeLlmForOom &&
@@ -830,14 +872,19 @@ export async function runSceneRunOnServer(
         : null;
       if (!clipUrl) {
         marked({ clipStatus: 'error' });
+        clipTake('error', { comfyUrl: landed.comfyUrl });
         settled(false);
         return failed('no-output');
       }
       settled(true);
       // Its adult check (run-clip-adult-server.ts), before the take shows it: withheld — never
-      // filed, the still shown; held — filed for its owner, kept from leaving, said.
+      // put on the take, the still shown; held — on the take for its owner, kept from leaving,
+      // said. Either way its Gallery entry carries the verdict and its still's mark now
+      // (serverClipAdultMark): filed unmarked, the Gallery showed and copied it, and its push
+      // took the server's hold off (2026-12-08).
+      let verdict: ServerClipAdultVerdict | null = null;
       if (deps.clipLanded && output) {
-        const verdict = await deps
+        verdict = await deps
           .clipLanded({
             still: stillRef,
             clip: { file: output, promptId: clipPromptId, url: clipUrl },
@@ -846,19 +893,61 @@ export async function runSceneRunOnServer(
             state: 'pending',
             reason: 'held for the adult check: its check failed',
           }));
-        if (verdict.state === 'withheld') {
-          marked({ clipStatus: 'error' });
-          return failed('adult-withheld', verdict.reason);
-        }
-        // Its check could not finish: held, and said — with why — never left "Checking…".
-        const notChecked = serverClipNotCheckedDetail(name, verdict);
-        if (notChecked) log('flagged', notChecked);
       }
+      let stillNow: string | null = null;
+      if (deps.stillHeld && (stillRef.promptId || stillRef.url)) {
+        try {
+          const got = deps.stillHeld(stillRef);
+          // A record that can't be read comes back as { state: 'pending', unreadable }: held.
+          stillNow = got && typeof got === 'object' ? got.state || 'pending' : got;
+        } catch {
+          // Its still's mark couldn't be read: held, never let out unchecked (fail closed) — the
+          // Gallery's re-check looks at it (serverClipAdultMark: pending, sweep).
+          stillNow = 'pending';
+        }
+      }
+      const adultCheck = serverClipAdultMark(verdict, stillNow);
+      clipTake('completed', {
+        comfyUrl: landed.comfyUrl,
+        ...(output ? { images: [output] } : {}),
+        ...(adultCheck ? { adultCheck } : {}),
+      });
+      if (verdict?.state === 'withheld') {
+        marked({ clipStatus: 'error' });
+        return failed('adult-withheld', verdict.reason);
+      }
+      // Its still was withheld while it rendered: withheld for good with it — never on the take
+      // (it could never play), and the shot says why (2026-12-08: the clip's Gallery entry is
+      // never listed, so the shot is the one place its reason shows).
+      if (stillNow === 'withheld') {
+        marked({ clipStatus: 'error' });
+        return failed('adult-withheld', 'its still was withheld');
+      }
+      // Its check could not finish: held, and said — with why — never left "Checking…".
+      const notChecked = verdict ? serverClipNotCheckedDetail(name, verdict) : null;
+      if (notChecked) log('flagged', notChecked);
       marked({ clipStatus: 'completed', clipUrl });
       state.sceneTool = serverRunWriteBack(state.sceneTool, now());
       emit({ scene: sceneOf(sceneId) });
       return true;
     }
+  };
+
+  /**
+   * The clips made since last sent, with their checks as they are now (state.checks: its hearing,
+   * drift, where Cut ends it) — for the page's Gallery, as a page run files its own (2026-12-08).
+   */
+  const clipTakesOut = (): RunPatchTake[] => {
+    const out = (state.clipTakes ?? []).map(entry => {
+      const checks = state.checks[entry.promptId];
+      return checks ? { ...entry, playChecks: checks } : entry;
+    });
+    state.clipTakes = [];
+    return out;
+  };
+  const withClipTakes = (extra: Omit<RunPatch, 'run' | 'sceneBase'>) => {
+    const takes = clipTakesOut();
+    return takes.length ? { ...extra, takes: [...(extra.takes ?? []), ...takes] } : extra;
   };
 
   /**
@@ -881,6 +970,7 @@ export async function runSceneRunOnServer(
     };
     const result = await clipOfCard(sceneId, name, card, { draft: true }, log);
     markClipFailed(sceneId, takeId, result === true ? undefined : result.reason);
+    if (state.clipTakes?.length) emit(withClipTakes({ scene: sceneOf(sceneId) }));
     return result;
   };
 
@@ -942,6 +1032,20 @@ export async function runSceneRunOnServer(
     if (outcome.unchecked) keptUncheckedFor.set(sceneId, [...counted, outcome.unchecked.unchecked]);
     // Its clip failed: marked on the take it was made for and kept for What it did; landed: cleared.
     markClipFailed(sceneId, animating, outcome.ok ? undefined : outcome.clipFailed);
+    // Talked on every try with no line: set aside on its take, the still shown (2026-12-08) — the
+    // page gets it with the Scene (emit below) and the flag with the run.
+    const talked = sceneOf(sceneId);
+    if (outcome.rejected && talked) {
+      const next = withTakeClipRejected(talked, animating, outcome.rejected, now());
+      if (next !== talked) {
+        state.sceneTool = {
+          ...state.sceneTool,
+          scenes: (state.sceneTool.scenes ?? []).map(entry =>
+            entry.id === sceneId ? next : entry
+          ),
+        };
+      }
+    }
     const marked = runOf()!;
     const tallied = outcome.unchecked
       ? { ...marked, ...countKeptTake(marked, [outcome.unchecked.unchecked], counted) }
@@ -960,7 +1064,8 @@ export async function runSceneRunOnServer(
         { at: now(), sceneId, event: outcome.event, detail: outcome.detail }
       )
     );
-    emit({ scene: sceneOf(sceneId) });
+    // Its clips with their checks (heard, drift): the page files them in its Gallery.
+    emit(withClipTakes({ scene: sceneOf(sceneId) }));
   };
 
   /**
@@ -1164,18 +1269,21 @@ export async function runSceneRunOnServer(
       const at = (id: string) => after.takes.findIndex(take => take.id === id) + 1;
       const made = Boolean(after.takes.find(take => take.id === yours)?.clipUrl);
       const runs = at(owed.runTake);
-      setRun(
-        withRunLog(runOf()!, {
-          at: now(),
-          sceneId: owed.sceneId,
-          event: made ? 'animated' : 'failed',
-          detail: made
-            ? `${after.name}: animated your kept take ${at(yours)}${runs ? `; the run’s take ${runs} keeps its clip` : ''}`
-            : `${after.name}: your kept take ${at(yours)}’s ${clipFailedText(
-                runOf()!.clipFailed?.[owed.sceneId]?.reason ?? clipFailedReason('unknown')
-              )}`,
-        })
-      );
+      // Set aside (talked on every try): its own line in What it did says so already.
+      const setAside = takeClipRejected(after.takes.find(take => take.id === yours));
+      if (!setAside)
+        setRun(
+          withRunLog(runOf()!, {
+            at: now(),
+            sceneId: owed.sceneId,
+            event: made ? 'animated' : 'failed',
+            detail: made
+              ? `${after.name}: animated your kept take ${at(yours)}${runs ? `; the run’s take ${runs} keeps its clip` : ''}`
+              : `${after.name}: your kept take ${at(yours)}’s ${clipFailedText(
+                  runOf()!.clipFailed?.[owed.sceneId]?.reason ?? clipFailedReason('unknown')
+                )}`,
+          })
+        );
       emit({ scene: after });
       continue;
     }
@@ -1254,18 +1362,23 @@ export async function runSceneRunOnServer(
     }
     if (step.kind === 'animate') {
       await animateKept(sceneId, scene.name);
-      // Landed only with its clip on the kept take; else failed, with why (never silent).
+      // Landed only with its clip on the kept take; else failed, with why (never silent). A clip
+      // set aside (talked on every try) landed: the still is shown, and it is on To check.
       const animated = sceneOf(sceneId);
-      const keptClip = animated?.takes.find(take => take.id === animated.keptTakeId)?.clipUrl;
+      const keptTake = animated?.takes.find(take => take.id === animated.keptTakeId);
+      const keptClip = keptTake?.clipUrl;
+      const setAside = takeClipRejected(keptTake);
       const failedWhy = runOf()!.clipFailed?.[sceneId]?.reason;
       setRun(
         withRunOutcome(
           runOf()!,
           sceneId,
-          keptClip ? 'landed' : 'failed',
+          keptClip || setAside ? 'landed' : 'failed',
           keptClip
             ? `${scene.name}: animated`
-            : `${scene.name}: ${clipFailedText(failedWhy ?? clipFailedReason('unknown'))}`,
+            : setAside
+              ? `${scene.name}: ${CLIP_TALKED_FLAG} — showing the still`
+              : `${scene.name}: ${clipFailedText(failedWhy ?? clipFailedReason('unknown'))}`,
           now()
         )
       );

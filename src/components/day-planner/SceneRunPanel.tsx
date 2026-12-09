@@ -39,6 +39,7 @@ import {
   type RunTier,
 } from '@/lib/day/run-tier';
 import { loadComfyGallery } from '@/lib/gallery/comfyui-gallery';
+import { sceneClipTalked } from '@/lib/day/clip-talked';
 import { formatEta, typicalRenderMs } from '@/lib/queue/eta';
 
 const FIELD =
@@ -56,6 +57,7 @@ export default function SceneRunPanel({
   disabled,
   onChange,
   onOpenScene,
+  onTalkedClip,
   model,
   children,
 }: {
@@ -66,6 +68,11 @@ export default function SceneRunPanel({
   model?: string;
   /** Open a Scene (a flagged one, to check its kept take). */
   onOpenScene?: (sceneId: string) => void;
+  /**
+   * A shot whose clip talked on every try (To check): "Use the clip anyway" puts the clip back as
+   * its take's clip; "Make another" animates the shot again. Unset: neither is offered.
+   */
+  onTalkedClip?: (sceneId: string, choice: 'use' | 'another') => void;
   run: SceneRun;
   scenes: readonly SavedScene[];
   disabled?: boolean;
@@ -425,7 +432,7 @@ export default function SceneRunPanel({
                   {shots.map(shot => (
                     <li
                       key={shot.sceneId}
-                      className="flex items-center gap-3 text-sm"
+                      className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm"
                       data-failed={shot.failed ? 'true' : undefined}
                     >
                       {shot.thumb ? (
@@ -458,6 +465,33 @@ export default function SceneRunPanel({
                         >
                           Open
                         </Button>
+                      ) : null}
+                      {onTalkedClip && !shot.failed && sceneClipTalked(byId.get(shot.sceneId)) ? (
+                        <>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            data-testid={`scene-run-talked-use-${shot.sceneId}`}
+                            title="Its clip talked on every try though the shot has no line. Use it: Cut ends it before it talks, or plays it quiet."
+                            onClick={() => onTalkedClip(shot.sceneId, 'use')}
+                          >
+                            Use the clip anyway
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={disabled || run.state === 'running' || run.state === 'handed'}
+                            data-testid={`scene-run-talked-another-${shot.sceneId}`}
+                            title={
+                              run.state === 'running' || run.state === 'handed'
+                                ? 'Once the run is over: the run animates this shot again'
+                                : 'The run animates this shot again, heard and checked (the talking clip is let go)'
+                            }
+                            onClick={() => onTalkedClip(shot.sceneId, 'another')}
+                          >
+                            Make another
+                          </Button>
+                        </>
                       ) : null}
                       {shot.failed ? null : (
                         <Button

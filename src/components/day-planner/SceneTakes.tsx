@@ -8,8 +8,14 @@ import { Button } from '@/components/ui/Button';
 import type { useScenePage } from '@/hooks/day-planner/useScenePage';
 import type { useDayPlannerToolOrchestration } from '@/hooks/useDayPlannerToolOrchestration';
 import { clipUrlIsVideo } from '@/lib/clip/media-kind';
-import { CLIP_FAILED_MARK } from '@/lib/day/animate-kept';
-import { shownSceneTakes, takeClipFailed, type SavedScene, type SceneTake } from '@/lib/day/scenes';
+import { CLIP_FAILED_MARK, CLIP_TALKED_MARK } from '@/lib/day/animate-kept';
+import {
+  shownSceneTakes,
+  takeClipFailed,
+  takeClipRejected,
+  type SavedScene,
+  type SceneTake,
+} from '@/lib/day/scenes';
 import {
   CLIP_LINE_STALE_TEXT,
   sceneShotGroups,
@@ -154,6 +160,8 @@ export function SceneTakeList({ page, strip = false }: { page: Page; strip?: boo
           const staleText = staleMarkText(stale.still);
           // Its clip failed to render (a run's, or Animate's): said, never silent.
           const clipFailed = takeClipFailed(take);
+          // Its clip talked on every try (no line): set aside, the still shown — said.
+          const clipTalked = takeClipRejected(take);
           return (
             <li
               key={take.id}
@@ -182,7 +190,9 @@ export function SceneTakeList({ page, strip = false }: { page: Page; strip?: boo
                     isRejected ? ', rejected' : take.review === 'approved' ? ', good' : ''
                   }${staleText ? `, ${staleText.toLowerCase()}` : ''}${
                     stale.clip ? ', its clip made before the line changed' : ''
-                  }${clipFailed ? `, ${CLIP_FAILED_MARK.toLowerCase()}: ${clipFailed}` : ''}`}
+                  }${clipFailed ? `, ${CLIP_FAILED_MARK.toLowerCase()}: ${clipFailed}` : ''}${
+                    clipTalked ? `, ${CLIP_TALKED_MARK.toLowerCase()}` : ''
+                  }`}
                   aria-pressed={onCard}
                   data-testid={`scene-take-show-${index}`}
                   onClick={() => showTake(take)}
@@ -367,6 +377,11 @@ export function SceneTakeList({ page, strip = false }: { page: Page; strip?: boo
                   testId={`scene-take-clip-failed-${index}`}
                   className={strip ? 'px-1 pb-1' : 'px-1 pb-0.5'}
                 />
+                <TakeClipTalkedMark
+                  talked={Boolean(clipTalked)}
+                  testId={`scene-take-clip-talked-${index}`}
+                  className={strip ? 'px-1 pb-1' : 'px-1 pb-0.5'}
+                />
               </div>
               {!strip ? (
                 <SceneTakeNotes
@@ -496,6 +511,32 @@ export function TakeClipFailedMark({
 }
 
 /**
+ * A take whose clip talked on every try though its shot has no line (scenes.ts takeClipRejected):
+ * "Clip talked on every try — showing the still". The run's To check has Use the clip anyway and
+ * Make another. Nothing otherwise.
+ */
+export function TakeClipTalkedMark({
+  talked,
+  testId,
+  className = '',
+}: {
+  talked: boolean;
+  testId: string;
+  className?: string;
+}) {
+  if (!talked) return null;
+  return (
+    <p
+      className={`type-caption leading-snug text-[var(--tint-warning-text)] ${className}`}
+      data-testid={testId}
+      title={`${CLIP_TALKED_MARK}. The clip is kept: on the run's To check, use it anyway or make another.`}
+    >
+      {CLIP_TALKED_MARK}
+    </p>
+  );
+}
+
+/**
  * The kept take in Make it move: its picture and its clip. Tapping either opens the clip in the
  * lightbox when there is one (a still-only take opens the still); an mp4 clip also plays inline.
  */
@@ -562,6 +603,11 @@ export function SceneKeptPreview({
       <TakeClipFailedMark
         reason={takeClipFailed(take)}
         testId="scene-kept-clip-failed"
+        className="basis-full"
+      />
+      <TakeClipTalkedMark
+        talked={Boolean(takeClipRejected(take))}
+        testId="scene-kept-clip-talked"
         className="basis-full"
       />
       {staleText || stale.clip ? (

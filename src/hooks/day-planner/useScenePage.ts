@@ -36,7 +36,10 @@ import {
   scenesForCast,
   setSceneTakeReview,
   setSceneTakeNotes,
+  withRejectedClipDropped,
+  withRejectedClipUsed,
   withTakeClipFailed,
+  withTakeClipRejected,
   serverScenePatch,
   settleWorking,
   workingWriteBack,
@@ -642,11 +645,51 @@ export function useScenePage(
    * with why, or the mark cleared (`reason` undefined). Any Scene of the Cast, not only the open one.
    */
   const markTakeClipFailed = useCallback(
-    (sceneId: string, takeId: string | undefined, reason?: string) => {
+    (
+      sceneId: string,
+      takeId: string | undefined,
+      reason?: string,
+      /** Its clip set aside (talked on every try, animate-kept.ts): off the take, the still shown. */
+      rejected?: Parameters<typeof withTakeClipRejected>[2]
+    ) => {
       const scene = scenes.find(entry => entry.id === sceneId);
       if (!scene) return;
-      const next = withTakeClipFailed(scene, takeId, reason);
+      const marked = withTakeClipFailed(scene, takeId, reason);
+      const next = rejected ? withTakeClipRejected(marked, takeId, rejected) : marked;
       if (next !== scene) write({ scenes: upsertScene(scenes, next) });
+    },
+    [scenes, write]
+  );
+
+  /**
+   * To check's "Use the clip anyway": the kept take's clip that talked on every try put back as
+   * its clip, marked as talking (Cut ends it before it talks, or plays it quiet). False when the
+   * Scene's kept take has no clip set aside.
+   */
+  const keepClipAnyway = useCallback(
+    (sceneId: string): boolean => {
+      const scene = scenes.find(entry => entry.id === sceneId);
+      if (!scene) return false;
+      const next = withRejectedClipUsed(scene, scene.keptTakeId);
+      if (next === scene) return false;
+      write({ scenes: upsertScene(scenes, next) });
+      return true;
+    },
+    [scenes, write]
+  );
+
+  /**
+   * To check's "Make another": the kept take's clip set aside let go, so the run made for it
+   * animates the shot again. False when there is none.
+   */
+  const dropRejectedClip = useCallback(
+    (sceneId: string): boolean => {
+      const scene = scenes.find(entry => entry.id === sceneId);
+      if (!scene) return false;
+      const next = withRejectedClipDropped(scene, scene.keptTakeId);
+      if (next === scene) return false;
+      write({ scenes: upsertScene(scenes, next) });
+      return true;
     },
     [scenes, write]
   );
@@ -789,6 +832,8 @@ export function useScenePage(
     reviewTake,
     noteTake,
     markTakeClipFailed,
+    keepClipAnyway,
+    dropRejectedClip,
     removeTake,
     restoreTake,
     cutNoteFor,
