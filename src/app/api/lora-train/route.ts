@@ -8,6 +8,8 @@ import {
   createTrainJob,
   normalizeTrainJob,
   registerTrainJobLora,
+  requestedTrainerProgramFields,
+  TRAINER_SERVER_ONLY_MESSAGE,
   type TrainJob,
 } from '@/lib/lora/train-job';
 import { persistLoraDatasetFiles, loraTrainOutputDir } from '@/lib/lora/train-dataset';
@@ -30,10 +32,10 @@ import { assertSafeHttpUrl } from '@/lib/server/url-safety';
 
 export const runtime = 'nodejs';
 
-// This route can spawn an arbitrary local command (trainerCommand) from request input when
-// TRAINER_COMMAND isn't pinned by env — it must be admin-only. It was previously missing from
-// API_FEATURE_MAP entirely, which made the shared auth middleware treat it as always-allowed
-// for any signed-in account; this local check is a second, redundant gate.
+// This route starts a local trainer process. The program and script come only from the server's
+// env (TRAINER_COMMAND / TRAINER_KOHYA_SCRIPT), never from the request. It is still admin-only:
+// it was previously missing from API_FEATURE_MAP entirely, which made the shared auth middleware
+// treat it as always-allowed for any signed-in account; this local check is a second gate.
 function requireAdmin(request: Request) {
   if (!isAuthEnabled()) {
     return null;
@@ -54,12 +56,13 @@ type StartBody = {
   baseModel?: string;
   /** From Settings UI; env TRAINER_URL wins when set. */
   trainerUrl?: string;
-  /** From Settings UI; env TRAINER_COMMAND wins when set. */
-  trainerCommand?: string;
+  /** Refused: the command comes only from TRAINER_COMMAND on the server. */
+  trainerCommand?: unknown;
   characterId?: string;
   lookId?: string;
   templateId?: string;
-  kohyaScript?: string;
+  /** Refused: the script comes only from TRAINER_KOHYA_SCRIPT on the server. */
+  kohyaScript?: unknown;
   networkRank?: number;
   maxTrainSteps?: number;
   resolution?: number;
@@ -122,9 +125,10 @@ function resolveTrainerTargets(body: StartBody): {
   const envKohya = process.env.TRAINER_KOHYA_SCRIPT?.trim() ?? '';
   return {
     url: envUrl || body.trainerUrl?.trim() || '',
-    command: envCommand || body.trainerCommand?.trim() || '',
+    // Server env only: a program or script named by the request is never run.
+    command: envCommand,
     templateId: normalizeLoraTrainTemplateId(body.templateId),
-    kohyaScript: envKohya || body.kohyaScript?.trim() || '',
+    kohyaScript: envKohya,
   };
 }
 
@@ -225,7 +229,7 @@ function spawnArgv(bin: string, args: string[], job: TrainJob): void {
 
 function spawnTrainerCommand(
   command: string,
-  job: TrainJob,
+  startedJob: TrainJob,
   extras: { datasetPath?: string; baseModel?: string }
 ): void {
   const argv = splitCommandArgv(command);
@@ -233,10 +237,18 @@ function spawnTrainerCommand(
   if (!bin) {
     throw new Error('Trainer command is empty.');
   }
+  // The trainer writes under the data folder (like the kohya template); the request's output path
+  // only names the file.
+  const expectedOutput = path.join(
+    loraTrainOutputDir(startedJob.id),
+    `${loraOutputStem(startedJob.outputPath || 'lora')}.safetensors`
+  );
+  const job = saveJob({ ...startedJob, outputPath: expectedOutput });
   const args = [
     ...argv.slice(1),
     ...(extras.datasetPath ? ['--dataset', extras.datasetPath] : []),
-    ...(job.outputPath ? ['--output', job.outputPath] : []),
+    '--output',
+    expectedOutput,
     ...(job.trigger ? ['--trigger', job.trigger] : []),
     ...(extras.baseModel ? ['--base-model', extras.baseModel] : []),
     '--job-id',
@@ -337,6 +349,7 @@ async function handleStart(body: StartBody) {
     job = saveJob({ ...job, status: 'running', progress: 0.05 });
     try {
       spawnTrainerCommand(command, job, { datasetPath, baseModel });
+      job = getDurableTrainJob(job.id) ?? job;
     } catch (error) {
       job = saveJob({
         ...job,
@@ -493,8 +506,16 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const jobId = url.searchParams.get('id')?.trim();
   const envUrl = Boolean(process.env.TRAINER_URL?.trim());
-  const envCommand = Boolean(process.env.TRAINER_COMMAND?.trim());
-  const envKohya = Boolean(process.env.TRAINER_KOHYA_SCRIPT?.trim());
+  const command = process.env.TRAINER_COMMAND?.trim() ?? '';
+  const kohyaScript = process.env.TRAINER_KOHYA_SCRIPT?.trim() ?? '';
+  // What the server will run, shown read-only in Settings (admin only, like /api/health's env list).
+  const trainer = {
+    envUrl,
+    envCommand: Boolean(command),
+    envKohya: Boolean(kohyaScript),
+    command,
+    kohyaScript,
+  };
 
   if (jobId) {
     const job = getDurableTrainJob(jobId);
@@ -503,7 +524,7 @@ export async function GET(request: Request) {
     }
     return apiJson({
       job,
-      trainer: { envUrl, envCommand, envKohya },
+      trainer,
       templates: [
         getLoraTrainTemplate('kohya-sdxl'),
         getLoraTrainTemplate('kohya-sd15'),
@@ -514,7 +535,7 @@ export async function GET(request: Request) {
 
   return apiJson({
     jobs: listServerJobs(),
-    trainer: { envUrl, envCommand, envKohya },
+    trainer,
     templates: [
       getLoraTrainTemplate('kohya-sdxl'),
       getLoraTrainTemplate('kohya-sd15'),
@@ -538,6 +559,9 @@ export async function POST(request: Request) {
     }
 
     if (action === 'start') {
+      if (requestedTrainerProgramFields(body).length) {
+        return apiError(TRAINER_SERVER_ONLY_MESSAGE, 400);
+      }
       const job = await handleStart(body as StartBody);
       return apiJson({ ok: true, job, jobs: listServerJobs() });
     }

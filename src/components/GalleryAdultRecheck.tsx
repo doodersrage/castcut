@@ -170,8 +170,8 @@ export default function GalleryAdultRecheck() {
                 const payload = await scan.prepareVisionScanImagePayload(file);
                 return postPictureCheck({ image: payload.image });
               },
-              release: entry => {
-                if (!gallery.releaseGalleryPictureHold(entry.id)) return;
+              release: (entry, how) => {
+                if (!gallery.releaseGalleryPictureHold(entry.id, how)) return;
                 // What its landing held back (tags, kept copies, the webhook), now it may show.
                 const released = gallery
                   .loadComfyGallery()
@@ -203,14 +203,16 @@ export default function GalleryAdultRecheck() {
         }
       }
     };
-    // Is the check switched off on this server (the e2e harness)? Then takes aren't held for it.
+    // Does this server read takes by their words only (the e2e harness's switch, honoured only in
+    // a Playwright build — picture-check.ts setPictureCheckOff refuses it anywhere else)? The model
+    // switched off is not that: every take is still held and goes to the adult check.
     void (async () => {
       try {
         const response = await fetch('/api/adult-classify', { credentials: 'same-origin' });
         if (response.ok) {
-          const status = (await response.json()) as { enabled?: boolean };
+          const status = (await response.json()) as { wordsOnly?: boolean };
           const { setPictureCheckOff } = await import('@/lib/gallery/picture-check');
-          setPictureCheckOff(status.enabled === false);
+          setPictureCheckOff(status.wordsOnly === true);
         }
       } catch {
         // Held and read as usual.

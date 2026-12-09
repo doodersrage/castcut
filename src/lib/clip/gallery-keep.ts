@@ -11,7 +11,25 @@ import { addComfyGalleryEntry, loadComfyGallery } from '../gallery/comfyui-galle
 import type { ComfyGalleryEntry, GalleryPlayChecks } from '../gallery/comfyui-gallery-entry';
 import { loadComfyUiSettings } from '../comfyui/settings';
 import { persistGalleryOriginal } from '../gallery/media-client';
-import { adultSourceEntryForUrl } from '../gallery/adult-check';
+import { adultSourceEntryForUrl, isGalleryEntryHidden } from '../gallery/adult-check';
+import { newEntryAdultMark } from '../gallery/picture-check';
+
+/**
+ * Will the kept result be held when it is added (its still's pending or withheld mark, or the
+ * picture-check hold every new clip gets until its own frames are read)? Then its copy is marked
+ * held on the server before it is written (as an upload's is), never served before the entry's
+ * own push says so.
+ */
+function keptCopyHeld(
+  source: ComfyGalleryEntry | undefined,
+  derivedKind: ComfyGalleryEntry['derivedKind']
+): boolean {
+  const adultCheck = newEntryAdultMark(
+    { parentGalleryEntryId: source?.id, derivedKind, status: 'completed' },
+    loadComfyGallery()
+  );
+  return isGalleryEntryHidden({ status: 'completed', adultCheck });
+}
 
 /**
  * The take a kept result was made from: by entry id, by job id, or — when neither is known (a
@@ -85,14 +103,15 @@ export async function keepClipInGallery(input: {
     const blob = await response.blob();
     const id = crypto.randomUUID();
     const filename = `castcut-${CLIP_KEEP_NAME[input.kind]}-${id.slice(0, 8)}.mp4`;
+    const source = findSource(input);
     const persisted = await persistGalleryOriginal(
       id,
-      new File([blob], filename, { type: 'video/mp4' })
+      new File([blob], filename, { type: 'video/mp4' }),
+      { adultHold: keptCopyHeld(source, input.kind) }
     );
     if (!persisted || persisted.skipped || !persisted.originalPath || !persisted.originalUrl) {
       return { url: input.url };
     }
-    const source = findSource(input);
     addComfyGalleryEntry({
       id,
       promptId: `${input.kind}-${id}`,
@@ -140,14 +159,15 @@ export async function keepStillInGallery(input: {
     const blob = await response.blob();
     const id = crypto.randomUUID();
     const filename = `castcut-${STILL_KEEP_NAME[input.kind]}-${id.slice(0, 8)}.png`;
+    const source = findSource(input);
     const persisted = await persistGalleryOriginal(
       id,
-      new File([blob], filename, { type: blob.type || 'image/png' })
+      new File([blob], filename, { type: blob.type || 'image/png' }),
+      { adultHold: keptCopyHeld(source, input.kind) }
     );
     if (!persisted || persisted.skipped || !persisted.originalPath || !persisted.originalUrl) {
       return { url: input.url };
     }
-    const source = findSource(input);
     addComfyGalleryEntry({
       id,
       promptId: `${input.kind}-${id}`,

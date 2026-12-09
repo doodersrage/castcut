@@ -10,23 +10,40 @@ import 'server-only';
 import { askAboutClipFrames, frameReplyPasses } from '../adult/clip-frame-gate-server';
 import type { AdultGateVisionResult } from '../adult/adult-appearance-gate-server';
 import { classifyPictureBytes, nudityClassifierEnabled } from '../adult/nudity-classifier-server';
+import { ADULT_REGISTER_UNREADABLE } from '../gallery/adult-check';
 import {
   adultHeldIndexForUser,
+  isAdultRegisterUnreadable,
   recordAdultHeldClip,
   recordAdultHeldDerived,
+  reportAdultRegisterUnreadable,
 } from '../sqlite/adult-held';
 import { serverClipAdultCheck, type ServerClipAdultVerdict } from './run-clip-adult';
 
-/** The register's mark on a still (null: it may leave, or no store). Never throws. */
+/**
+ * The register's mark on a still: null when it may leave (row missing = nothing held). A
+ * register that can't be read holds it ('pending', `unreadable` — What it did says why); logged.
+ * Never throws.
+ */
+export function serverStillHold(
+  owner: string | null,
+  still: { promptId?: string; url?: string }
+): { state: string; unreadable?: true } | null {
+  try {
+    const state = adultHeldIndexForUser(owner).state(still);
+    return state ? { state } : null;
+  } catch (error) {
+    reportAdultRegisterUnreadable(error, 'a run animating a still');
+    return { state: 'pending', unreadable: true };
+  }
+}
+
+/** serverStillHold's state alone: 'pending' when the register can't be read. Never throws. */
 export function serverStillHeld(
   owner: string | null,
   still: { promptId?: string; url?: string }
 ): string | null {
-  try {
-    return adultHeldIndexForUser(owner).state(still);
-  } catch {
-    return null;
-  }
+  return serverStillHold(owner, still)?.state ?? null;
 }
 
 export async function serverClipLanded(
@@ -48,29 +65,43 @@ export async function serverClipLanded(
 ): Promise<ServerClipAdultVerdict> {
   let bytes: Promise<Uint8Array> | null = null;
   const clipBytes = () => (bytes ??= io.load(input.clip.url));
-  return serverClipAdultCheck({
+  // A link or hold that could not be recorded: the clip is never 'clear' (it is held, said why).
+  let notRecorded: string | null = null;
+  const recorded = (record: () => void, where: string) => {
+    try {
+      record();
+    } catch (error) {
+      // The register's own failure is logged where it is read (sqlite/adult-held.ts).
+      if (!isAdultRegisterUnreadable(error)) {
+        console.error(`[run-clip-adult] ${where} not recorded:`, error);
+      }
+      notRecorded ??= isAdultRegisterUnreadable(error)
+        ? ADULT_REGISTER_UNREADABLE
+        : 'the adult check record could not be written';
+    }
+  };
+  const verdict = await serverClipAdultCheck({
     linkToStill: () => {
       if (!input.still.promptId && !input.still.url) return;
-      try {
-        recordAdultHeldDerived(owner, input.still, [input.clip.file]);
-      } catch {
-        // No store (sign-in and storage off): the page's own gate is all there is.
-      }
+      recorded(
+        () => recordAdultHeldDerived(owner, input.still, [input.clip.file]),
+        "a run's clip linked to its still"
+      );
     },
-    hold: (state, sha256) => {
-      try {
-        recordAdultHeldClip(
-          owner,
-          { file: input.clip.file, promptId: input.clip.promptId, sha256: sha256 ?? null },
-          state
-        );
-      } catch {
-        // As above.
-      }
-    },
+    hold: (state, sha256) =>
+      recorded(
+        () =>
+          recordAdultHeldClip(
+            owner,
+            { file: input.clip.file, promptId: input.clip.promptId, sha256: sha256 ?? null },
+            state
+          ),
+        "a run's clip held"
+      ),
+    // The model switched off reads 'unknown' (held); only the e2e words-only switch skips it.
     ...(nudityClassifierEnabled()
       ? { classify: async () => classifyPictureBytes(await clipBytes()) }
-      : {}),
+      : { wordsOnly: true }),
     ...(io.ask
       ? {
           gate: async (frames: readonly number[]) =>
@@ -79,4 +110,10 @@ export async function serverClipLanded(
       : {}),
     passes: frameReplyPasses,
   });
+  if (!notRecorded) return verdict;
+  return {
+    ...verdict,
+    state: verdict.state === 'withheld' ? 'withheld' : 'pending',
+    reason: `${verdict.reason}; ${notRecorded}`,
+  };
 }

@@ -77,6 +77,11 @@ test.describe('Heal failure path', () => {
         { timeout: 45_000 }
       )
       .not.toEqual('');
+    // The picture check's model has its own row (2026-12-08); e2e runs with the check off.
+    const pictureCheck = connection.getByTestId('heal-picture-check');
+    await expect(pictureCheck).toBeVisible({ timeout: 30_000 });
+    await expect(pictureCheck).toHaveAttribute('data-state', 'off');
+    await expect(pictureCheck).toContainText(/Picture check model/);
   });
 });
 

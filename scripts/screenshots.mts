@@ -5,7 +5,11 @@
  * e2e specs seed it (e2e/helpers/idb.ts, storage.ts), so it needs no demo install and no
  * ComfyUI: the "renders" are the bundled sample stills in public/samples.
  *
- *   npm run screenshots -- [--url http://127.0.0.1:47832] [--only day,phone-day] [--out dir] [--ready]
+ *   npm run screenshots -- --url http://127.0.0.1:<your server's port> [--only day,phone-day] [--out dir] [--ready]
+ *
+ * The address is required (--url, SCREENSHOTS_URL or PROMPT_API_URL; no default), and this
+ * machine's 127.0.0.1:47832 — the owner's own app — is refused unless --allow-live-app is passed
+ * (scripts/lib/app-address.mjs; see the readme-screenshots skill).
  *
  * --ready is for an isolated server with no ComfyUI or LLM behind it (the e2e-tests skill's
  * setup): its health reads as ready, so the offline banners stay out of the pictures.
@@ -28,6 +32,7 @@ import sharp from 'sharp';
 import { seedSettingsCacheOnNextLoad } from '../e2e/helpers/idb';
 import { isolateServerStorage } from '../e2e/helpers/storage';
 import { dismissBlockingOverlays } from '../e2e/helpers/overlays';
+import { ALLOW_LIVE_APP_FLAG, appAddressOrExit } from './lib/app-address.mjs';
 import { e2eApiHeaders, e2eCredentials } from '../e2e/helpers/auth';
 
 const root = join(dirname(new URL(import.meta.url).pathname), '..');
@@ -54,12 +59,22 @@ const arg = (flag: string) => {
   const index = process.argv.indexOf(flag);
   return index > 0 ? process.argv[index + 1] : undefined;
 };
-const baseURL = (
-  arg('--url') ??
-  process.env.SCREENSHOTS_URL ??
-  process.env.PROMPT_API_URL ??
-  'http://127.0.0.1:47832'
-).replace(/\/$/, '');
+const urlSource = arg('--url')
+  ? '--url'
+  : process.env.SCREENSHOTS_URL
+    ? 'SCREENSHOTS_URL'
+    : process.env.PROMPT_API_URL
+      ? 'PROMPT_API_URL (.env.local is read)'
+      : '--url, SCREENSHOTS_URL or PROMPT_API_URL';
+const baseURL = appAddressOrExit(
+  {
+    value: arg('--url') ?? process.env.SCREENSHOTS_URL ?? process.env.PROMPT_API_URL,
+    writes: false,
+    allowLive: process.argv.includes(ALLOW_LIVE_APP_FLAG),
+    source: urlSource,
+  },
+  'screenshots'
+);
 const outDir = resolve(root, arg('--out') ?? 'docs/screenshots');
 const only = arg('--only')
   ?.split(',')

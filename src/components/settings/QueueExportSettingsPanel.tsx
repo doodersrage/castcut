@@ -40,11 +40,17 @@ export default function QueueExportSettingsPanel() {
       <div>
         <p className="text-sm font-medium text-[var(--text-primary)]">Queue artifact export</p>
         <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
-          Writes JSON sidecars after each queue. Env{' '}
-          <code className="ui-inline-code">COMFYUI_QUEUE_EXPORT_DIR</code> wins when set. Overlay
-          persists in SQLite when <code className="ui-inline-code">PROMPT_DATA_DIR</code> is set.
+          Writes JSON sidecars after each queue. Settings can choose a folder inside the data folder
+          (<code className="ui-inline-code">PROMPT_DATA_DIR</code>) only; for a folder anywhere
+          else, set <code className="ui-inline-code">COMFYUI_QUEUE_EXPORT_DIR</code> on the server
+          (it wins when set).
         </p>
       </div>
+      {config?.refused ? (
+        <p className="text-xs text-[var(--tint-warning-text)]" role="status">
+          Not exporting to the saved folder: {config.refused}
+        </p>
+      ) : null}
       {config?.envWins ? (
         <p className="text-xs text-[var(--tint-warning-text)]">
           Env path is active ({config.envDir}). Restart the Next.js process after changing env.
@@ -61,7 +67,7 @@ export default function QueueExportSettingsPanel() {
         Enable queue sidecar export
       </label>
       <label className="block space-y-1 text-xs text-[var(--text-muted)]">
-        Absolute export directory
+        Absolute export directory (inside the data folder)
         <input
           value={dir}
           disabled={config?.envWins}

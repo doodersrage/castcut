@@ -145,9 +145,12 @@ export async function GET(request: Request) {
   const userId = resolveViewUserId(request);
   const adultActive = adultFileChecksActive();
   const fileRef = { filename, subfolder, type };
+  // Whose the file is, when the adult record can't be read: with sign-in off, the one local
+  // user's; with sign-in on, not known (refused to everyone until it can be read).
+  const ownedBy = isAuthEnabled() ? {} : { ownedBy: null };
   const adultVerdict = (sha256: string | null) =>
     adultActive
-      ? adultFileVerdict(userId, { file: fileRef, sha256 })
+      ? adultFileVerdict(userId, { file: fileRef, sha256, ...ownedBy })
       : { verdict: 'serve' as const, marked: false };
   const adultRefused = () => apiError('Not found.', 404);
 

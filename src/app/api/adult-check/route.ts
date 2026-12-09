@@ -7,7 +7,7 @@ import { readGalleryMediaVariant } from '@/lib/gallery/media-store';
 import { isServerStorageEnabled } from '@/lib/storage/server-storage';
 import { askAdultAppearanceVision } from '@/lib/adult/adult-appearance-gate-server';
 import { normalizeAnatomyAsk } from '@/lib/adult/anatomy-check';
-import { parseLlmRequestOptions } from '@/lib/llm/request-options';
+import { parseLlmRequestOptions, serverOwnLlmOptions } from '@/lib/llm/request-options';
 import { normalizeImageDataUrl } from '@/lib/specialized/image-prompt-generator';
 import { isPictureRef, readPictureRef } from '@/lib/adult/picture-ref-server';
 import { askAboutClipFrames } from '@/lib/adult/clip-frame-gate-server';
@@ -61,7 +61,9 @@ export async function GET() {
  * The adult-appearance gate's vision question about one still (adult-appearance-gate.ts):
  * `{ available, why?, reply }`. `available` false: the LLM is off or no vision model is set up
  * or found (withheld, `why` says which). `reply` null with `available` true: the model gave no
- * readable answer (withheld).
+ * readable answer (withheld). Always asked on the server's own LLM (LLM_API_BASE_URL, or the
+ * built-in LLM): a provider, address, key or vision model in the body is ignored, so a held
+ * picture's kept copy read here never goes to a provider the page names (2026-12-08).
  */
 export async function POST(request: Request) {
   try {
@@ -70,11 +72,8 @@ export async function POST(request: Request) {
       mimeType?: string;
       llmTemperature?: number;
       allowTemplateFallback?: boolean;
-      llmModel?: string;
-      llmVisionModel?: string;
+      /** Only `false` is read (nothing is asked); never a provider, key or model (see above). */
       llmEnabled?: boolean;
-      llmProvider?: string;
-      llmApiKey?: string;
       /** A kept Gallery copy (/api/gallery/media/<id>?variant=…&index=…), read on the server. */
       durableUrl?: string;
       /** A clothed-mood still (Day Suggestive): also ask the bare-skin question. */
@@ -103,7 +102,7 @@ export async function POST(request: Request) {
         // Not readable now: no answer (held, looked at again later).
         return apiJson({ available: true, reply: null, why: `the picture is ${file.error}` });
       }
-      const llm = parseLlmRequestOptions(body);
+      const llm = serverOwnLlmOptions(parseLlmRequestOptions(body));
       const clip = await askAboutClipFrames(file.bytes, body.frames, imageDataUrl =>
         askAdultAppearanceVision({ imageDataUrl, llm })
       );
@@ -142,7 +141,7 @@ export async function POST(request: Request) {
     }
     const result = await askAdultAppearanceVision({
       imageDataUrl: normalizeImageDataUrl(body.image.trim(), body.mimeType),
-      llm: parseLlmRequestOptions(body),
+      llm: serverOwnLlmOptions(parseLlmRequestOptions(body)),
       clothed: body.clothed === true,
       anatomy: body.clothed === true ? null : normalizeAnatomyAsk(body.anatomy),
       // Only a ComfyUI view path (the pose reader resolves it against the configured ComfyUI).

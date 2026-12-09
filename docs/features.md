@@ -185,7 +185,7 @@ Jump to: [Prompt generation](#prompt-generation) · [Scene tools](#scene-tools) 
 - **Workflow pre-flight** — Topics/Variations batch queue validates workflow placeholders before submit
 - **ComfyUI param recovery** — gallery re-queue restores saved seed/params from `queueParams`
 - **LoRA trigger injection** — missing trigger phrases from the LoRA library append on ComfyUI queue
-- **LoRA train pipeline** — Settings → ComfyUI → LoRA train + Cast flywheel: export keepers to `{PROMPT_DATA_DIR}/lora-datasets`, durable SQLite jobs, first-party kohya/sd-scripts templates (rank/steps/resolution), optional `TRAINER_URL`/`TRAINER_COMMAND` escape hatch, copy weights into `COMFYUI_ROOT/models/loras` on complete, pin + Prove validation
+- **LoRA train pipeline** — Settings → ComfyUI → LoRA train + Cast flywheel: export keepers to `{PROMPT_DATA_DIR}/lora-datasets`, durable SQLite jobs, first-party kohya/sd-scripts templates (rank/steps/resolution), optional `TRAINER_URL`/`TRAINER_COMMAND` escape hatch (the command and kohya script are set on the server only, shown read-only in Settings), copy weights into `COMFYUI_ROOT/models/loras` on complete, pin + Prove validation
 - **Queue param overrides** — optional seed/width/height/cfg/steps overrides in Settings and result panels
 - **Queue orchestration panel** — home/gallery view of ComfyUI server queue, VRAM, and local tracked jobs
 - **Central job queue** — `/queue` page for pending ComfyUI jobs
@@ -197,7 +197,7 @@ Jump to: [Prompt generation](#prompt-generation) · [Scene tools](#scene-tools) 
 - **Sampler memory** — 4–5★ gallery ratings remember per-model CFG/steps/sampler/scheduler
 - **Multi-ComfyUI pool** — `COMFYUI_POOL` plus Settings extras; load-balance skips busy hosts; OOM / dead-host retry fails over; optional sticky preferred host for gallery stills
 - **Second-GPU snippet** — after Test (or allowlist miss), copy `COMFYUI_POOL` / `COMFYUI_ALLOWED_HOSTS` into `.env.local`; probe never fetches an unallowlisted host
-- **Queue artifacts** — optional `COMFYUI_QUEUE_EXPORT_DIR` or Settings overlay writes JSON sidecars after queue
+- **Queue artifacts** — optional `COMFYUI_QUEUE_EXPORT_DIR` or Settings overlay (a folder inside the data folder) writes JSON sidecars after queue
 - **Negative A/B** — same-seed ComfyUI queue with/without negative for SD-family models
 - **Same-seed shootout** — queue one prompt across models with identical seed (Settings → Advanced)
 - **Auto-improve loop** — optional auto-mutate or seed-experiment on high ratings / favorites

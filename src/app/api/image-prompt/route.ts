@@ -10,6 +10,7 @@ import type { ImagePromptFocus } from '@/lib/specialized/types';
 import { normalizeImagePromptDescriptionPreset } from '@/lib/prompt/image-prompt-presets';
 import { parseLlmRequestOptions, parseLlmRequestOptionsFromForm } from '@/lib/llm/request-options';
 import { NextResponse } from 'next/server';
+import { llmForPictures } from '@/lib/adult/held-picture-llm-server';
 
 export const runtime = 'nodejs';
 
@@ -124,7 +125,8 @@ export async function POST(request: Request) {
       focus: parsed.focus,
       descriptionPreset: parsed.descriptionPreset,
       extraHints: parsed.extraHints,
-      llm: parsed.llm,
+      // A picture held for the adult check: the server's own LLM only (held-picture-llm-server.ts).
+      llm: llmForPictures(parsed.llm, [parsed.imageDataUrl]),
     });
 
     return apiJson(result);

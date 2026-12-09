@@ -62,6 +62,7 @@ export default defineConfig({
   // Parallel workers + next dev race on navigation (ERR_ABORTED).
   workers: process.env.CI ? 1 : undefined,
   globalSetup: './e2e/global-setup.ts',
+  globalTeardown: './e2e/global-teardown.ts',
   // Playwright's usual reporter, plus the count of test reads sent again after a dropped
   // connection (e2e/helpers/read-retry.ts, #75): "e2e read retries: N" at the end of each run.
   reporter: [[process.env.CI ? 'dot' : 'list'], ['./e2e/helpers/read-retry-reporter.ts']],
@@ -107,8 +108,11 @@ export default defineConfig({
       // nothing listening, the job's reads fail fast and the page reads them, as before.
       CASTCUT_NARRATION_URL: process.env.CASTCUT_NARRATION_URL ?? 'http://127.0.0.1:27944',
       // The picture check's model is never fetched in a test (and the stand-in's pictures say
-      // nothing): off, takes are read by their words only (nudity-classifier.ts).
+      // nothing). The model off alone sends every take to the adult check (fail closed); the
+      // words-only switch reads takes by their words, as before — honoured only because this
+      // build has NEXT_PUBLIC_PLAYWRIGHT=1 (nudity-classifier.ts pictureCheckWordsOnly).
       CASTCUT_NUDITY_CLASSIFIER: process.env.CASTCUT_NUDITY_CLASSIFIER ?? 'off',
+      CASTCUT_E2E_PICTURE_CHECK_WORDS_ONLY: process.env.CASTCUT_E2E_PICTURE_CHECK_WORDS_ONLY ?? '1',
     },
   },
 });

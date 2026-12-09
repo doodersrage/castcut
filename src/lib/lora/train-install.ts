@@ -35,8 +35,10 @@ function resolveSourceSafetensors(outputPath: string): string | null {
   // If outputPath is a directory or missing extension, look for *.safetensors beside it.
   for (const candidate of candidates) {
     try {
+      // Only LoRA weights are copied into ComfyUI, whatever path a request names.
       if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
-        return candidate;
+        if (candidate.toLowerCase().endsWith('.safetensors')) return candidate;
+        continue;
       }
       if (fs.existsSync(candidate) && fs.statSync(candidate).isDirectory()) {
         const files = fs

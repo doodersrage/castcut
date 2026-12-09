@@ -77,6 +77,28 @@ export function parseLlmRequestOptions(body?: LlmRequestBody | null): LlmRequest
   };
 }
 
+/**
+ * The server's own LLM (2026-12-08): what LLM_API_BASE_URL / LLM_API_KEY / LLM_MODEL /
+ * LLM_VISION_MODEL — or the built-in LLM — name, never a provider, address, key or model a page
+ * sent. The adult check always asks with these, and a picture held for it goes nowhere else
+ * (adult/held-picture-llm-server.ts). Only "the LLM off for this browser" is kept: it sends
+ * nothing anywhere.
+ */
+export function serverOwnLlmOptions(options?: LlmRequestOptions | null): LlmRequestOptions {
+  return {
+    ...(typeof options?.temperature === 'number' ? { temperature: options.temperature } : {}),
+    ...(typeof options?.allowTemplateFallback === 'boolean'
+      ? { allowTemplateFallback: options.allowTemplateFallback }
+      : {}),
+    ...(options?.llmEnabled === false ? { llmEnabled: false } : {}),
+  };
+}
+
+/** Does this request name an LLM other than the server's own (a hosted provider picked in the page)? */
+export function usesPageLlmProvider(options?: LlmRequestOptions | null): boolean {
+  return normalizeSessionLlmProvider(options?.llmProvider) !== 'server';
+}
+
 export function resolveRequestTemperature(options?: LlmRequestOptions): number {
   return getLlmTemperature(options?.temperature);
 }
