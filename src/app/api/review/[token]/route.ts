@@ -11,7 +11,10 @@ export async function GET(_request: Request, context: { params: Promise<{ token:
   if (!review) return apiError('This review link has expired or was stopped.', 404);
   // Withheld since the link was made (a shot of it, or the film): the link stops playing it —
   // its cut's shots read now, so a shot held after the film was cut stops it too.
-  if (adultHeldFilmRefusal(review.ownerId, review.entryId, 'review link')) {
+  const refused = adultHeldFilmRefusal(review.ownerId, review.entryId, 'review link');
+  if (refused) {
+    // The adult check record can't be read (503): said as it is — the link may play again.
+    if (refused.status === 503) return refused;
     return apiError('This film is withheld and can no longer be shared.', 410);
   }
   return apiJson({

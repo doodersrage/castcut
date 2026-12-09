@@ -159,6 +159,9 @@ desktop or `npm` install, the same backups and checks apply around installing th
      --username <you> --password <yours> --token <PROMPT_API_TOKEN, if set> --out before.json
    ```
 
+   On the machine the app runs on (`127.0.0.1:47832` or `localhost:47832`), add `--allow-live-app`:
+   the script refuses that address without it, so a test run never reads your own app by accident.
+
    It only reads: Casts and looks, Shots, takes, kept takes, scripts, planned shots, Cut versions
    and edits, Short moments, Gallery entries (completed, films, kept copies) and history. Data is per
    user with sign-in on — run it for each user who matters.

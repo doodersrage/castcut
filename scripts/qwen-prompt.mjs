@@ -16,9 +16,14 @@
  *   node scripts/qwen-prompt.mjs compact --prompt "..." --model qwen-image-2512
  *   node scripts/qwen-prompt.mjs comfyui --prompt "..." [--negative "..."]
  *   node scripts/qwen-prompt.mjs topics-batch --topics "a|b|c" --target pet
+ *
+ * PROMPT_API_URL is required: a server of your own. Its tools POST (some queue renders), so it
+ * never runs against this machine's 127.0.0.1:47832 — the owner's own app (scripts/lib/app-address.mjs).
  */
 
-const BASE_URL = process.env.PROMPT_API_URL ?? 'http://127.0.0.1:47832';
+import { appAddressOrExit } from './lib/app-address.mjs';
+
+let BASE_URL = '';
 
 function parseArgs(argv) {
   const args = { _: [] };
@@ -48,12 +53,16 @@ async function main() {
     console.log(`Usage: node scripts/qwen-prompt.mjs <tool> [options]
 
 Tools: duo, character, batch, lint, negative, catalog, compose, generate, format, fix, compact, comfyui, topics-batch, pet, fantasy, background, random-scene, refine, image-prompt, portfolio, webhook-test, recommend, recipes-run
-Env: PROMPT_API_URL (default ${BASE_URL})
+Env: PROMPT_API_URL (required; never this machine's port 47832)
 Portfolio: --input "draft" [--models a,b] [--queue] [--negative "..."]
 Recommend: --input "neon alley portrait" [--limit 3]
 Recipes-run: --prompt "..." --steps compact,format [--model sdxl-base]`);
     process.exit(0);
   }
+  BASE_URL = appAddressOrExit(
+    { value: process.env.PROMPT_API_URL, writes: true, source: 'PROMPT_API_URL' },
+    'qwen-prompt'
+  );
 
   if (tool === 'recommend') {
     const input = String(args.input ?? args.text ?? args._[1] ?? '').trim();

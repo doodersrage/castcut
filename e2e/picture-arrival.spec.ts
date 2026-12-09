@@ -51,6 +51,28 @@ async function srgbPixel(bytes: Buffer) {
 const closeTo = (got: number[], want: number[]) =>
   got.every((value, i) => Math.abs(value - want[i]!) <= 2);
 
+type FakeComfy = Awaited<ReturnType<typeof startFakeComfyUi>>;
+
+/**
+ * The picture ComfyUI got for this upload, found by the name the upload route returned. Not by
+ * its place in the list: background server work uploads to the same stand-in (a 1×1 picture
+ * arrived first in CI, 2026-12-07).
+ */
+function receivedAs(comfy: FakeComfy, result: { name: string }): Buffer {
+  const image = comfy.uploadedImages.find(entry => entry.savedAs === result.name);
+  expect(image, `ComfyUI received ${result.name}`).toBeTruthy();
+  return image!.bytes;
+}
+
+/** The first picture ComfyUI got that is this size (the test's own plate, not a stray 1×1). */
+async function receivedOfSize(comfy: FakeComfy, width: number, height: number) {
+  for (const image of comfy.uploadedImages) {
+    const meta = await sharp(image.bytes).metadata();
+    if (meta.width === width && meta.height === height) return image.bytes;
+  }
+  return null;
+}
+
 async function upload(page: Page, bytes: Buffer, name: string, mimeType: string) {
   const response = await page.request.post('/api/comfyui/upload', {
     multipart: { image: { name, mimeType, buffer: bytes } },
@@ -72,10 +94,9 @@ test('a small upload: P3 and Adobe RGB arrive in sRGB, each orientation tag upri
       ['adobe', 'jpeg', 'Adobe RGB (1998)'],
     ] as const) {
       const bytes = await picture(profile, format);
-      const before = comfy.uploadedImages.length;
       const result = await upload(page, bytes, `plate.${format === 'png' ? 'png' : 'jpg'}`, `image/${format}`);
       expect(result.arrival?.colourFrom).toBe(name);
-      const sent = comfy.uploadedImages[before]!.bytes;
+      const sent = receivedAs(comfy, result);
       const got = await srgbPixel(sent);
       expect(closeTo(got, [200, 60, 40]), `${name} ${format}: ${got}`).toBe(true);
     }
@@ -84,19 +105,17 @@ test('a small upload: P3 and Adobe RGB arrive in sRGB, each orientation tag upri
         .withMetadata({ orientation })
         .jpeg()
         .toBuffer();
-      const before = comfy.uploadedImages.length;
       const result = await upload(page, photo, `phone-${orientation}.jpg`, 'image/jpeg');
       expect(result.arrival?.turnedUpright).toBe(orientation);
-      const meta = await sharp(comfy.uploadedImages[before]!.bytes).metadata();
+      const meta = await sharp(receivedAs(comfy, result)).metadata();
       // Tags 5–8 turn it a quarter: 60×20 stands as 20×60.
       expect([meta.width, meta.height]).toEqual(orientation >= 5 ? [20, 60] : [60, 20]);
       expect([undefined, 1]).toContain(meta.orientation);
     }
     const plain = await picture(null);
-    const before = comfy.uploadedImages.length;
     const result = await upload(page, plain, 'plain.png', 'image/png');
     expect(result.arrival).toBeUndefined();
-    expect(comfy.uploadedImages[before]!.bytes.equals(plain)).toBe(true);
+    expect(receivedAs(comfy, result).equals(plain)).toBe(true);
   } finally {
     await comfy.close();
   }
@@ -197,13 +216,7 @@ test('a gallery import re-sent by a server run: the stored original untouched, C
       .not.toBe(before);
     await expect.poll(() => comfy.jobs.filter(isStillJob).length, { timeout: 150_000 }).toBeGreaterThan(0);
     // The plate as ComfyUI got it: converted, not the P3 numbers.
-    const plates = await Promise.all(
-      comfy.uploadedImages.map(async image => {
-        const meta = await sharp(image.bytes).metadata();
-        return meta.width === 64 && meta.height === 48 ? image.bytes : null;
-      })
-    );
-    const plate = plates.find(Boolean);
+    const plate = await receivedOfSize(comfy, 64, 48);
     expect(plate, 'the plate reached ComfyUI').toBeTruthy();
     expect(closeTo(await srgbPixel(plate!), [200, 60, 40])).toBe(true);
     // Still the original in the gallery. Read on a new connection: after minutes of polling the
@@ -241,8 +254,9 @@ test('a Cast transfer: its P3 picture arrives in sRGB, and the plate says it was
       });
       await page.waitForURL(/\/characters\/transfer-arrival/, { timeout: 5_000, waitUntil: 'commit' });
     }).toPass({ timeout: 60_000 });
-    await expect.poll(() => comfy.uploadedImages.length, { timeout: 60_000 }).toBeGreaterThan(0);
-    const plate = comfy.uploadedImages.find(image => image.bytes.length > 0)!.bytes;
+    // The Cast's own 64×48 plate, not whatever else reached the stand-in first.
+    await expect.poll(() => receivedOfSize(comfy, 64, 48), { timeout: 60_000 }).toBeTruthy();
+    const plate = (await receivedOfSize(comfy, 64, 48))!;
     expect(closeTo(await srgbPixel(plate), [200, 60, 40])).toBe(true);
     // The plate, on the Cast page, says what was done and when.
     await expect(page.getByTestId('cast-look-plate-arrival')).toContainText(

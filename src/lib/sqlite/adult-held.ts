@@ -7,9 +7,13 @@
  */
 
 import {
+  ADULT_REGISTER_UNREADABLE,
   adultFileKey,
   adultFilmLink,
   adultHeldIndex,
+  adultHoldAllIndex,
+  adultLegacyFilmKind,
+  adultLegacyFilmRegister,
   adultRefKeys,
   adultServerClipRecordId,
   emptyAdultHeldRegister,
@@ -22,10 +26,12 @@ import {
   type AdultDerivedLinks,
   type AdultHeldIndex,
   type AdultHeldRegister,
+  type AdultLegacyFilmRow,
   type AdultMarked,
   type AdultMediaRef,
 } from '@/lib/gallery/adult-check';
-import { kvScopeForUser, readKv, writeKv } from './kv';
+import { kvScopeForUser, writeKv } from './kv';
+import { addServerNotice } from './server-notices';
 import { decodeJson, getStudioDb } from './studio-db';
 
 const ADULT_HELD_KEY = 'adult-held-register';
@@ -39,55 +45,307 @@ function ownerScope(owner: string | null | undefined): string {
 }
 
 /**
+ * The register (or its links) could not be read: the query threw, or the row is there and won't
+ * decode. A missing row is not this — it means nothing is held. Readers then hold everything
+ * (adultHoldAllIndex); writers write nothing (a write after a failed read would replace the
+ * owner's whole list with what this push alone holds).
+ */
+export class AdultRegisterUnreadable extends Error {
+  readonly scope: string;
+  readonly reason: 'query-failed' | 'undecodable';
+  constructor(scope: string, reason: 'query-failed' | 'undecodable', cause?: unknown) {
+    const why =
+      reason === 'query-failed'
+        ? `the database query failed${cause instanceof Error ? ` (${cause.message})` : ''}`
+        : 'its stored row could not be decoded';
+    super(`${ADULT_REGISTER_UNREADABLE}: ${why}`, cause === undefined ? undefined : { cause });
+    this.name = 'AdultRegisterUnreadable';
+    this.scope = scope;
+    this.reason = reason;
+  }
+}
+
+export function isAdultRegisterUnreadable(error: unknown): error is AdultRegisterUnreadable {
+  return error instanceof AdultRegisterUnreadable;
+}
+
+/** Unreadable reads since the server started (the log line and the notice say how many). */
+let unreadableReads = 0;
+let lastLoggedReason = '';
+const noticedKeys = new Set<string>();
+
+/**
+ * Never silent: a read that failed is logged with the count and the reason (the first, every
+ * 100th, and whenever the reason changes — a Gallery grid asks hundreds of times a minute), and
+ * one server notice a day says it to every page (sqlite/server-notices.ts; with sign-in, every
+ * user's notices show it, the admin's included). Never throws.
+ */
+export function reportAdultRegisterUnreadable(error: unknown, where: string): void {
+  unreadableReads += 1;
+  const reason =
+    error instanceof Error ? error.message : `${ADULT_REGISTER_UNREADABLE}: ${String(error)}`;
+  if (unreadableReads === 1 || unreadableReads % 100 === 0 || reason !== lastLoggedReason) {
+    lastLoggedReason = reason;
+    console.error(`[adult-held] ${reason} — ${unreadableReads} failed reads so far (${where})`);
+  }
+  const key = `adult-register-unreadable:${new Date().toISOString().slice(0, 10)}`;
+  if (noticedKeys.has(key)) return;
+  noticedKeys.add(key);
+  try {
+    addServerNotice({
+      key,
+      title: 'The adult check record could not be read',
+      body:
+        'Until it can be, no picture or clip leaves the app (films, packages, review links, ' +
+        'ZIPs, backups and cloud uploads are refused), and the adult check marks are not ' +
+        'updated. The server log says why.',
+      tone: 'danger',
+    });
+  } catch {
+    // addServerNotice logs its own failure.
+  }
+}
+
+/** Failed reads since the server started. */
+export function adultRegisterUnreadableCount(): number {
+  return unreadableReads;
+}
+
+/** A stored register row, decoded strictly: one that won't decode throws. */
+function decodeAdultHeldRow(scope: string, json: unknown): AdultHeldRegister {
+  if (typeof json !== 'string') throw new AdultRegisterUnreadable(scope, 'undecodable');
+  let raw: unknown;
+  try {
+    raw = decodeJson<unknown>(json);
+  } catch (error) {
+    throw new AdultRegisterUnreadable(scope, 'undecodable', error);
+  }
+  const entries = (raw as { entries?: unknown } | null)?.entries;
+  if (
+    !raw ||
+    typeof raw !== 'object' ||
+    Array.isArray(raw) ||
+    !entries ||
+    typeof entries !== 'object' ||
+    Array.isArray(entries)
+  ) {
+    throw new AdultRegisterUnreadable(scope, 'undecodable');
+  }
+  return normalizeAdultHeldRegister(raw);
+}
+
+/** One kv row's json (undefined: no row). A query that throws is AdultRegisterUnreadable. */
+function readRowStrict(scope: string, key: string): { json?: unknown } | undefined {
+  try {
+    return getStudioDb()
+      .prepare('SELECT json FROM kv WHERE scope = ? AND key = ?')
+      .get(scope, key) as { json?: unknown } | undefined;
+  } catch (error) {
+    throw new AdultRegisterUnreadable(scope, 'query-failed', error);
+  }
+}
+
+/**
  * Read on every media request (a Gallery grid asks for hundreds of thumbnails): kept in memory per
- * data folder and owner, dropped when a push writes it.
+ * data folder and owner, dropped when a push writes it. A failure is never kept.
  */
 const cache = new Map<string, AdultHeldRegister>();
 const cacheKey = (owner: string | null | undefined) =>
   `${process.env.PROMPT_DATA_DIR ?? ''}\u0000${ownerScope(owner)}`;
 
+/**
+ * The owner's register. No row: nothing is held (empty). A query that throws, or a row that won't
+ * decode: AdultRegisterUnreadable (never cached; never read as empty).
+ */
 export function readAdultHeldRegister(owner: string | null | undefined): AdultHeldRegister {
   const key = cacheKey(owner);
   const cached = cache.get(key);
   if (cached) return cached;
-  let register: AdultHeldRegister;
-  try {
-    register = normalizeAdultHeldRegister(readKv<unknown>(ownerScope(owner), ADULT_HELD_KEY));
-  } catch {
-    return emptyAdultHeldRegister();
-  }
+  const scope = ownerScope(owner);
+  const row = readRowStrict(scope, ADULT_HELD_KEY);
+  const register =
+    row === undefined ? emptyAdultHeldRegister() : decodeAdultHeldRow(scope, row.json);
   cache.set(key, register);
   return register;
 }
 
-/** Test hook: forget the registers read. */
+/** Test hook: forget the registers read (and the failed-read count). */
 export function resetAdultHeldRegisterCache(): void {
   cache.clear();
+  legacyCache.clear();
+  allOwners = null;
+  unreadableReads = 0;
+  lastLoggedReason = '';
+  noticedKeys.clear();
+}
+
+/* ---- films the server can't check from their clips (adult-check.ts adultLegacyFilmHeld) ---- */
+
+/** Bumped whenever the Gallery rows change (sqlite/gallery.ts): the films are worked out again. */
+let galleryGeneration = 0;
+const legacyCache = new Map<string, { generation: number; register: AdultHeldRegister }>();
+
+/** The Gallery rows changed (a push, a removal): what is held as "could not check" is redone. */
+export function noteGalleryRowsChanged(): void {
+  galleryGeneration += 1;
   allOwners = null;
 }
 
+function galleryRows(owner: string): AdultLegacyFilmRow[] {
+  const rows = getStudioDb()
+    .prepare('SELECT json FROM gallery_entries WHERE owner = ?')
+    .all(owner) as Array<{ json?: string }>;
+  const entries: AdultLegacyFilmRow[] = [];
+  for (const row of rows) {
+    if (typeof row.json !== 'string') continue;
+    try {
+      const entry = decodeJson<AdultLegacyFilmRow>(row.json);
+      if (entry?.id) entries.push(entry);
+    } catch {
+      // An unreadable row is not a film this rule can judge; its own exits refuse it by its stub.
+    }
+  }
+  return entries;
+}
+
+/** The ComfyUI jobs this server sent (submitted_graphs): a run's clips are this app's own. */
+function submittedJobIds(): Set<string> {
+  const rows = getStudioDb().prepare('SELECT prompt_id FROM submitted_graphs').all() as Array<{
+    prompt_id?: string;
+  }>;
+  return new Set(rows.map(row => row.prompt_id ?? '').filter(Boolean));
+}
+
+/** Test hook: make the next read fail (the fail-closed path). */
+let failNextLegacyRead = false;
+export function failNextAdultLegacyReadForTests(): void {
+  failNextLegacyRead = true;
+}
+
+/**
+ * This owner's films held as "could not check" (no usable clip list, or a stitch with a clip no
+ * check ever marked, and no passed check of their own), from the server's own rows — the clips
+ * looked for among this owner's rows, the shared ones, and the jobs this server ran. Never
+ * stored; no data changed. Rows that can't be read throw AdultRegisterUnreadable — never cached,
+ * never read as "nothing held": every exit refuses, saying the adult check record could not be
+ * read (adultHeldIndexFor → adultHoldAllIndex), as for an unreadable register.
+ */
+export function adultLegacyFilmRegisterFor(owner: string | null | undefined): AdultHeldRegister {
+  const trimmed = owner?.trim() ?? '';
+  const rowOwner = trimmed === '_global' ? '' : trimmed;
+  const key = `${process.env.PROMPT_DATA_DIR ?? ''}\u0000${rowOwner}`;
+  const known = legacyCache.get(key);
+  if (known && known.generation === galleryGeneration) return known.register;
+  let register: AdultHeldRegister;
+  try {
+    if (failNextLegacyRead) {
+      failNextLegacyRead = false;
+      throw new Error('test: the read failed');
+    }
+    const own = galleryRows(rowOwner);
+    const films = own.filter(entry => adultLegacyFilmKind(entry) !== null);
+    if (films.length === 0) {
+      register = emptyAdultHeldRegister();
+    } else {
+      const present = rowOwner ? [...own, ...galleryRows('')] : own;
+      const jobs = submittedJobIds();
+      register = adultLegacyFilmRegister(films, present, Date.now(), id => jobs.has(id));
+    }
+  } catch (error) {
+    throw new AdultRegisterUnreadable(ownerScope(rowOwner), 'query-failed', error);
+  }
+  legacyCache.set(key, { generation: galleryGeneration, register });
+  noticeComputedHolds(rowOwner, register);
+  return register;
+}
+
+/**
+ * Where an admin sees these holds: one server notice per set (ids and counts only — no names,
+ * prompts or files), in the feed every open page reads (ServerNoticeWatcher).
+ */
+function noticeComputedHolds(owner: string, register: AdultHeldRegister): void {
+  const held = Object.entries(register.entries);
+  if (held.length === 0) return;
+  const byReason = new Map<string, string[]>();
+  for (const [id, record] of held) {
+    const list = byReason.get(record.r ?? '') ?? [];
+    list.push(id);
+    byReason.set(record.r ?? '', list);
+  }
+  const ids = held.map(([id]) => id).sort();
+  addServerNotice({
+    key: `adult-computed-holds:${owner}:${adultHoldSetKey(ids)}`,
+    owner,
+    title: `${held.length} film${held.length === 1 ? '' : 's'} can't be sent out: could not check`,
+    body: [...byReason]
+      .map(([why, list]) => `${list.length} — ${why} (ids: ${list.sort().join(', ')})`)
+      .join('\n'),
+    href: '/gallery',
+    tone: 'danger',
+  });
+}
+
+/** A short stable key for a set of ids (one notice per set). */
+function adultHoldSetKey(ids: readonly string[]): string {
+  let a = 0x811c9dc5;
+  const text = ids.join(',');
+  for (let index = 0; index < text.length; index += 1) {
+    a = Math.imul(a ^ text.charCodeAt(index), 0x01000193);
+  }
+  return `${ids.length}-${(a >>> 0).toString(16)}`;
+}
+
 /** Every owner's register, with whose it is: the file readers refuse a withheld file to anyone. */
-let allOwners: { dir: string; index: AdultHeldIndex } | null = null;
+let allOwners: { dir: string; generation: number; index: AdultHeldIndex } | null = null;
 
 export function adultHeldIndexAllOwners(): AdultHeldIndex {
   const dir = process.env.PROMPT_DATA_DIR ?? '';
-  if (allOwners?.dir === dir) return allOwners.index;
-  const rows = getStudioDb()
-    .prepare('SELECT scope, json FROM kv WHERE key = ?')
-    .all(ADULT_HELD_KEY) as Array<{ scope: string; json?: string }>;
-  const owned = rows.flatMap(row => {
-    if (typeof row.json !== 'string') return [];
+  if (allOwners?.dir === dir && allOwners.generation === galleryGeneration) return allOwners.index;
+  let rows: Array<{ scope: string; json?: unknown }>;
+  try {
+    rows = getStudioDb()
+      .prepare('SELECT scope, json FROM kv WHERE key = ?')
+      .all(ADULT_HELD_KEY) as Array<{ scope: string; json?: unknown }>;
+  } catch (error) {
+    throw new AdultRegisterUnreadable('*', 'query-failed', error);
+  }
+  const owned: Array<{ owner: string; register: AdultHeldRegister }> = [];
+  const unreadable: string[] = [];
+  for (const row of rows) {
     try {
-      return [
-        { owner: row.scope, register: normalizeAdultHeldRegister(decodeJson<unknown>(row.json)) },
-      ];
-    } catch {
-      return [];
+      owned.push({ owner: row.scope, register: decodeAdultHeldRow(row.scope, row.json) });
+    } catch (error) {
+      // That owner's list can't be read: everything is held for them ('pending': theirs to use
+      // in the app, nobody else's).
+      unreadable.push(row.scope);
+      reportAdultRegisterUnreadable(error, "every owner's register");
     }
-  });
-  const index = adultHeldIndex(...owned);
-  allOwners = { dir, index };
-  return index;
+  }
+  // Each owner's films the server can't check from their clips, with whose they are. An owner
+  // whose rows can't be read: everything is held for them, as for an unreadable register.
+  let galleryOwners: Array<{ owner: string }>;
+  try {
+    galleryOwners = getStudioDb()
+      .prepare('SELECT DISTINCT owner FROM gallery_entries')
+      .all() as Array<{ owner: string }>;
+  } catch (error) {
+    throw new AdultRegisterUnreadable('*', 'query-failed', error);
+  }
+  for (const { owner } of galleryOwners) {
+    try {
+      const register = adultLegacyFilmRegisterFor(owner);
+      if (Object.keys(register.entries).length) {
+        owned.push({ owner: ownerScope(owner), register });
+      }
+    } catch (error) {
+      unreadable.push(ownerScope(owner));
+      reportAdultRegisterUnreadable(error, "every owner's films");
+    }
+  }
+  const base = adultHeldIndex(...owned);
+  if (unreadable.length > 0) return adultHoldAllIndex(unreadable, base);
+  allOwners = { dir, generation: galleryGeneration, index: base };
+  return base;
 }
 
 /** The kv scope a request's user is the owner in ('global' with sign-in off). */
@@ -95,12 +353,26 @@ export function adultOwnerScope(userId: string | null | undefined): string {
   return ownerScope(userId);
 }
 
+/**
+ * What follows what, for a writer: no row is none; a query that throws or a row that won't decode
+ * is AdultRegisterUnreadable — written over, it would drop every link (and with them the holds
+ * they carry).
+ */
 function readAdultDerivedLinks(owner: string | null | undefined): AdultDerivedLinks {
+  const scope = ownerScope(owner);
+  const row = readRowStrict(scope, ADULT_LINKS_KEY);
+  if (row === undefined) return normalizeAdultDerivedLinks(null);
+  if (typeof row.json !== 'string') throw new AdultRegisterUnreadable(scope, 'undecodable');
+  let raw: unknown;
   try {
-    return normalizeAdultDerivedLinks(readKv<unknown>(ownerScope(owner), ADULT_LINKS_KEY));
-  } catch {
-    return normalizeAdultDerivedLinks(null);
+    raw = decodeJson<unknown>(row.json);
+  } catch (error) {
+    throw new AdultRegisterUnreadable(scope, 'undecodable', error);
   }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new AdultRegisterUnreadable(scope, 'undecodable');
+  }
+  return normalizeAdultDerivedLinks(raw);
 }
 
 /** Write `next` (its links applied) when it differs from what was read. */
@@ -121,9 +393,10 @@ function writeAdultHeldRegister(
 /**
  * After a gallery push by `owner`: record what may not leave, take off what now may. A kept film
  * pushed is linked to its shots (adultFilmLink): held whenever one of them is — a shot held after
- * the film was cut too — on every route that asks the register.
+ * the film was cut too — on every route that asks the register. Throws AdultRegisterUnreadable,
+ * writing nothing, when the register or its links can't be read (the caller says so).
  */
-export function recordAdultHeldPush(
+function recordAdultHeldPushUnreported(
   owner: string | null | undefined,
   pushed: readonly AdultMarked[]
 ): void {
@@ -149,14 +422,18 @@ export function recordAdultHeldPush(
 
 /**
  * What a user may not send out: their own list and the shared one (a gallery pushed with sign-in
- * off, which a signed-in user's gallery also shows).
+ * off, which a signed-in user's gallery also shows). Throws AdultRegisterUnreadable when either
+ * can't be read (adult-held-server.ts adultHeldIndexFor holds everything then).
  */
 const indexes = new WeakMap<AdultHeldRegister, WeakMap<AdultHeldRegister, AdultHeldIndex>>();
+
+const withLegacy = new WeakMap<AdultHeldIndex, WeakMap<AdultHeldRegister, AdultHeldIndex>>();
 
 export function adultHeldIndexForUser(userId: string | null | undefined): AdultHeldIndex {
   const own = readAdultHeldRegister(userId);
   const trimmed = userId?.trim() ?? '';
-  const shared = !trimmed || trimmed === '_global' ? own : readAdultHeldRegister('');
+  const sharedOnly = !trimmed || trimmed === '_global';
+  const shared = sharedOnly ? own : readAdultHeldRegister('');
   let byShared = indexes.get(own);
   if (!byShared) {
     byShared = new WeakMap();
@@ -167,7 +444,31 @@ export function adultHeldIndexForUser(userId: string | null | undefined): AdultH
     index = shared === own ? adultHeldIndex(own) : adultHeldIndex(own, shared);
     byShared.set(shared, index);
   }
-  return index;
+  // Films the server can't check from their clips ("could not check"): this owner's, and the
+  // shared ones a signed-in user's gallery also shows. Rows that can't be read throw
+  // AdultRegisterUnreadable, as an unreadable register does (adultHeldIndexFor holds everything).
+  const legacyOwn = adultLegacyFilmRegisterFor(userId);
+  const legacyShared = sharedOnly ? emptyAdultHeldRegister() : adultLegacyFilmRegisterFor('');
+  const legacyCount =
+    Object.keys(legacyOwn.entries).length + Object.keys(legacyShared.entries).length;
+  if (legacyCount === 0) return index;
+  const legacy: AdultHeldRegister = {
+    v: 1,
+    entries: { ...legacyShared.entries, ...legacyOwn.entries },
+  };
+  let byLegacy = withLegacy.get(index);
+  if (!byLegacy) {
+    byLegacy = new WeakMap();
+    withLegacy.set(index, byLegacy);
+  }
+  // Worked out again together after any Gallery change: this owner's register stands for both.
+  const cachedKey = legacyOwn;
+  let combined = byLegacy.get(cachedKey);
+  if (!combined) {
+    combined = shared === own ? adultHeldIndex(own, legacy) : adultHeldIndex(own, shared, legacy);
+    byLegacy.set(cachedKey, combined);
+  }
+  return combined;
 }
 
 /**
@@ -175,9 +476,10 @@ export function adultHeldIndexForUser(userId: string | null | undefined): AdultH
  * to that picture, so it is held exactly while the picture is — now, and whenever the picture is
  * held, passed or held again later (2026-12-08: before, it was recorded only when the picture was
  * held at that moment, and a later hold never reached it). Returns the source's state now, or
- * null when it may leave.
+ * null when it may leave. Throws AdultRegisterUnreadable, writing nothing, when the register or
+ * its links can't be read.
  */
-export function recordAdultHeldDerived(
+function recordAdultHeldDerivedUnreported(
   owner: string | null | undefined,
   source: AdultMediaRef,
   outputs: readonly { filename?: string; subfolder?: string; type?: string }[]
@@ -203,8 +505,9 @@ export function recordAdultHeldDerived(
  * its gate, 'withheld' by the gate) under its file and content hash, or taken off (null) once it
  * read clean or its gate passed. Kept apart from the Gallery's ids (adultServerClipRecordId); the
  * Gallery's own verdict on the same job takes over once it is filed (nextAdultHeldRegister).
+ * Throws AdultRegisterUnreadable, writing nothing, when the register can't be read.
  */
-export function recordAdultHeldClip(
+function recordAdultHeldClipUnreported(
   owner: string | null | undefined,
   clip: {
     file: { filename?: string; subfolder?: string; type?: string };
@@ -232,3 +535,52 @@ export function recordAdultHeldClip(
   }
   writeAdultHeldRegister(owner, previous, { v: 1, entries });
 }
+
+/**
+ * How many of a user's takes are held waiting for the adult check (pending; not withheld): said
+ * in Heal & ready beside the picture check's model status. Their own list and the shared one.
+ */
+export function adultPendingCountForUser(userId: string | null | undefined): number {
+  const own = readAdultHeldRegister(userId);
+  const trimmed = userId?.trim() ?? '';
+  const registers = !trimmed || trimmed === '_global' ? [own] : [own, readAdultHeldRegister('')];
+  const pending = new Set<string>();
+  for (const register of registers) {
+    for (const [id, record] of Object.entries(register.entries)) {
+      if (record.s === 'pending') pending.add(id);
+    }
+  }
+  return pending.size;
+}
+
+/** A writer's failed read is logged and noticed, then thrown to its caller (nothing written). */
+function reported<A extends unknown[], R>(where: string, write: (...args: A) => R) {
+  return (...args: A): R => {
+    try {
+      return write(...args);
+    } catch (error) {
+      if (isAdultRegisterUnreadable(error)) reportAdultRegisterUnreadable(error, where);
+      throw error;
+    }
+  };
+}
+
+export const recordAdultHeldPush = reported('a gallery push', recordAdultHeldPushUnreported);
+export const recordAdultHeldDerived = reported(
+  'media made from a picture',
+  recordAdultHeldDerivedUnreported
+);
+export const recordAdultHeldClip = reported("a server run's clip", recordAdultHeldClipUnreported);
+
+/**
+ * Before the server makes media from a picture (a master cut): can its record be read and
+ * written? Throws AdultRegisterUnreadable (logged and noticed) when the owner's register, the
+ * shared one, or the owner's links can't be read — then nothing is made.
+ */
+export const assertAdultRecordReadable = reported(
+  'media about to be made from a picture',
+  (owner: string | null | undefined): void => {
+    adultHeldIndexForUser(owner);
+    readAdultDerivedLinks(owner);
+  }
+);

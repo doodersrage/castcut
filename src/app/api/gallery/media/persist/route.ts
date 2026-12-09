@@ -16,6 +16,8 @@ import {
 } from '@/lib/gallery/media-store';
 import { isServerStorageEnabled } from '@/lib/storage/server-storage';
 import { holdGalleryEntryOnServer } from '@/lib/sqlite/gallery';
+import { isAdultRegisterUnreadable } from '@/lib/sqlite/adult-held';
+import { adultRegisterUnreadableSaveMessage } from '@/lib/gallery/adult-check';
 import { keepFinishedFilm } from '@/lib/video/assemble-jobs';
 import { fetchEngineOutputBuffer } from '@/lib/engine/output-fetch';
 import {
@@ -133,7 +135,16 @@ async function persistUploadedOriginal(request: Request, form: FormData): Promis
   // Held for the adult check (an upload with adult words or none — adult-check-needed.ts): marked
   // here before its copy is written, so the copy is never served before the check passes it.
   if (form.get('adultHold') === 'pending') {
-    holdGalleryEntryOnServer(userId?.trim() || '', entryId);
+    try {
+      holdGalleryEntryOnServer(userId?.trim() || '', entryId);
+    } catch (error) {
+      // The adult check record can't be read: the copy is not written (its pending stub, if
+      // written, keeps it from anyone else); said, logged and noticed (sqlite/adult-held.ts).
+      if (!isAdultRegisterUnreadable(error)) throw error;
+      return apiError(adultRegisterUnreadableSaveMessage('upload', false), 503, {
+        adultRegisterUnreadable: true,
+      });
+    }
   }
   const original = persistGalleryOriginalFile({
     userId,

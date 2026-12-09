@@ -128,3 +128,79 @@ describe('film score readiness', () => {
     assert.equal(buildPlayChecksReadiness(base).filmScore, undefined);
   });
 });
+
+/** The picture check's row says ready only once the model is there and passes its integrity check. */
+describe('Play checks: the picture check row', () => {
+  const base = {
+    comfyReachable: true,
+    poseNode: 'DWPreprocessor',
+    faceNodes: allFace,
+    ffmpeg: goodFfmpeg,
+  };
+  const row = (
+    model: NonNullable<NonNullable<Parameters<typeof buildPlayChecksReadiness>[0]['pictureCheck']>['model']>,
+    extra: { loaded?: boolean; lastError?: string } = {}
+  ) =>
+    buildPlayChecksReadiness({
+      ...base,
+      pictureCheck: {
+        enabled: true,
+        loaded: extra.loaded ?? false,
+        backend: extra.loaded ? 'onnxruntime-node' : null,
+        ...(extra.lastError ? { lastError: extra.lastError } : {}),
+        model,
+      },
+    }).pictureCheck!;
+
+  it('a model not downloaded yet is not ready (it said ready before)', () => {
+    const r = row({ state: 'missing', files: ['onnx/model_quantized.onnx'] });
+    assert.equal(r.ready, false);
+    assert.match(r.detail, /model not downloaded/);
+    assert.match(r.detail, /every take goes to the adult check/);
+  });
+
+  it('a failed fetch is not ready and says why', () => {
+    const r = row({ state: 'missing', lastError: 'model download failed (HTTP 503)' });
+    assert.equal(r.ready, false);
+    assert.match(r.detail, /HTTP 503/);
+  });
+
+  it('downloading is not ready', () => {
+    assert.equal(row({ state: 'fetching' }).ready, false);
+    assert.match(row({ state: 'fetching' }).detail, /downloading/);
+  });
+
+  it('a model that fails the integrity check is not ready and names the file', () => {
+    const r = row({ state: 'mismatch', files: ['preprocessor_config.json'] });
+    assert.equal(r.ready, false);
+    assert.match(r.detail, /model integrity check failed \(preprocessor_config\.json\)/);
+  });
+
+  it('a model whose state could not be read is not ready', () => {
+    assert.equal(
+      buildPlayChecksReadiness({
+        ...base,
+        pictureCheck: { enabled: true, loaded: false, backend: null },
+      }).pictureCheck!.ready,
+      false
+    );
+  });
+
+  it('downloaded or bundled and checked: ready; loaded: ready with its runtime', () => {
+    assert.equal(row({ state: 'downloaded' }).ready, true);
+    assert.match(row({ state: 'bundled' }).detail, /ships with the app/);
+    const loaded = row({ state: 'downloaded' }, { loaded: true });
+    assert.equal(loaded.ready, true);
+    assert.match(loaded.detail, /onnxruntime-node/);
+    assert.equal(row({ state: 'downloaded' }, { lastError: 'bad onnx' }).ready, false);
+  });
+
+  it('switched off is not ready and says only the words decide', () => {
+    const r = buildPlayChecksReadiness({
+      ...base,
+      pictureCheck: { enabled: false, loaded: false, backend: null, model: { state: 'off' } },
+    }).pictureCheck!;
+    assert.equal(r.ready, false);
+    assert.match(r.detail, /CASTCUT_NUDITY_CLASSIFIER=off/);
+  });
+});
