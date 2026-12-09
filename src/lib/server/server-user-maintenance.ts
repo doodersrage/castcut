@@ -16,9 +16,12 @@ function shouldRunCampaign(campaign: UserScheduledCampaign, now = Date.now()): b
 export async function runServerUserMaintenance(): Promise<{
   campaignsRun: number;
   exportsWritten: number;
+  /** Exports not written: the adult check record could not be read (adult-held-server.ts). */
+  exportsSkipped: number;
 }> {
   let campaignsRun = 0;
   let exportsWritten = 0;
+  let exportsSkipped = 0;
 
   for (const user of listUsersWithCampaigns()) {
     const campaign = user.scheduledCampaign;
@@ -63,9 +66,16 @@ export async function runServerUserMaintenance(): Promise<{
     const history = readUserServerStorage<unknown>(user.id, 'prompt-history');
     // The scheduled export carries no take the adult check hasn't passed (adult-held-server.ts).
     const { adultBackupGallery, adultHeldIndexFor } = await import('../gallery/adult-held-server');
+    const heldIndex = adultHeldIndexFor(user.id);
+    // The list can't be read (logged and noticed there): this user's export waits for the next
+    // run rather than being written without its Gallery.
+    if (heldIndex.unreadable) {
+      exportsSkipped += 1;
+      continue;
+    }
     const gallery = adultBackupGallery(
       readUserServerStorage<unknown>(user.id, 'comfy-gallery'),
-      adultHeldIndexFor(user.id)
+      heldIndex
     );
     if (!history && !gallery) {
       continue;
@@ -78,5 +88,10 @@ export async function runServerUserMaintenance(): Promise<{
     exportsWritten += 1;
   }
 
-  return { campaignsRun, exportsWritten };
+  if (exportsSkipped > 0) {
+    console.error(
+      `[maintenance] ${exportsSkipped} scheduled export(s) not written: the adult check record could not be read`
+    );
+  }
+  return { campaignsRun, exportsWritten, exportsSkipped };
 }

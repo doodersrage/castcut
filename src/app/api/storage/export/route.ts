@@ -4,6 +4,7 @@ import { writeUserExportSnapshot } from '@/lib/storage/user-server-storage';
 import { encryptExportPayload } from '@/lib/storage/export-encryption';
 import { readUserServerStorage } from '@/lib/storage/user-server-storage';
 import { adultBackupGallery, adultHeldIndexFor } from '@/lib/gallery/adult-held-server';
+import { adultRegisterUnreadableMessage } from '@/lib/gallery/adult-check';
 
 export const runtime = 'nodejs';
 
@@ -13,11 +14,18 @@ export async function POST(request: Request) {
     return apiError('Sign in required.', 401);
   }
   const body = (await request.json()) as { passphrase?: string };
+  // The backup carries no take the adult check hasn't passed, nor one made from it. The list
+  // can't be read: no backup until it can — said, not written without its Gallery.
+  const heldIndex = adultHeldIndexFor(user.id);
+  if (heldIndex.unreadable) {
+    return apiError(adultRegisterUnreadableMessage('backup'), 503, {
+      adultRegisterUnreadable: true,
+    });
+  }
   const history = readUserServerStorage<unknown>(user.id, 'prompt-history');
-  // The backup carries no take the adult check hasn't passed, nor one made from it.
   const gallery = adultBackupGallery(
     readUserServerStorage<unknown>(user.id, 'comfy-gallery'),
-    adultHeldIndexFor(user.id)
+    heldIndex
   );
   const payload = {
     exportedAt: Date.now(),

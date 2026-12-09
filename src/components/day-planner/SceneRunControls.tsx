@@ -4,6 +4,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
 import { checksOffLine } from '@/lib/day/episode-run';
 import { outOfMemoryLine } from '@/lib/day/run-oom';
+import { clipsNotCheckedLine, runClipsNotChecked } from '@/lib/day/run-clip-adult';
 import {
   animateKeptHref,
   runKeptByHandEntries,
@@ -92,6 +93,8 @@ export default function SceneRunControls({
   const checkLine = run.checkTally ? fallbackLine(run.checkTally, { notTheLlm: false }) : null;
   // The LLM switched off by choice: said once, its takes not listed to check.
   const offLine = checksOffLine(run.checksOff);
+  // Clips held because their check could not finish: counted here, why on each one's line.
+  const notCheckedLine = clipsNotCheckedLine(runClipsNotChecked(run.log));
   // Its missed checks waiting for the LLM, or running again, after the run (run-recheck-server.ts).
   const recheckLine = runRecheckLine(run);
   // What the re-check did, once over: from the run's record, so it always shows.
@@ -129,6 +132,7 @@ export default function SceneRunControls({
     (run.planNotes?.length ?? 0) +
     (checkLine ? 1 : 0) +
     (offLine ? 1 : 0) +
+    (notCheckedLine ? 1 : 0) +
     (recheckDone ? 1 : 0) +
     (oomLine ? 1 : 0);
   const finished = run.state === 'done' || run.state === 'cancelled';
@@ -295,6 +299,15 @@ export default function SceneRunControls({
         {offLine ? (
           <p className="mt-1 type-caption" data-event="checks-off">
             <span className="font-medium">checks</span> · {offLine}
+          </p>
+        ) : null}
+        {notCheckedLine ? (
+          <p
+            className="mt-1 type-caption text-[var(--tint-warning-text)]"
+            data-event="clips-not-checked"
+            data-testid="scene-run-clips-not-checked"
+          >
+            <span className="font-medium">checks</span> · {notCheckedLine}
           </p>
         ) : null}
         {recheckDone ? (
