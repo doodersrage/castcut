@@ -37,6 +37,7 @@ import { closeStudioDb } from '../sqlite/studio-db';
 import { upsertGalleryEntries } from '../sqlite/gallery';
 import {
   adultHeldIndexForUser,
+  adultPendingCountForUser,
   recordAdultHeldDerived,
   resetAdultHeldRegisterCache,
 } from '../sqlite/adult-held';
@@ -276,6 +277,15 @@ describe('the server', () => {
       upsertGalleryEntries('', [{ ...pending, adultCheck: { state: 'passed', at: 3 } }]);
       assert.equal(adultHeldIndexForUser(null).held({ entryId: 'wait' }), false);
       assert.equal(adultHeldIndexForUser('user-1').held({ entryId: 'gone' }), true, 'shared list');
+    });
+    it('Heal & ready counts the takes waiting for the adult check: pending, not withheld', () => {
+      const register = nextAdultHeldRegister(emptyAdultHeldRegister(), GALLERY, 9);
+      const waiting = Object.values(register.entries).filter(record => record.s === 'pending').length;
+      assert.ok(waiting > 0);
+      assert.equal(adultPendingCountForUser(null), waiting);
+      assert.equal(adultPendingCountForUser('user-1'), waiting, 'the shared list counts too');
+      upsertGalleryEntries('', [{ ...pending, adultCheck: { state: 'passed', at: 3 } }]);
+      assert.equal(adultPendingCountForUser(null), waiting - 1);
     });
     it('a master cut of a held master is held as it is, until the master passes', () => {
       const cut = { filename: 'master-cut_00001_.png', subfolder: '', type: 'output' };

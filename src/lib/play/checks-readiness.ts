@@ -99,6 +99,15 @@ export function buildPlayChecksReadiness(input: {
     loaded: boolean;
     backend: string | null;
     lastError?: string;
+    /**
+     * The model files (nudity-classifier-server nudityModelStatus). Missing on an older server:
+     * then the row can't say the model is there, and says so.
+     */
+    model?: {
+      state: 'off' | 'bundled' | 'downloaded' | 'fetching' | 'missing' | 'mismatch';
+      files?: string[];
+      lastError?: string;
+    } | null;
   } | null;
 }): PlayChecksReadiness {
   const { faceNodes, ffmpeg } = input;
@@ -147,26 +156,7 @@ export function buildPlayChecksReadiness(input: {
   const picture = input.pictureCheck;
   const pictureCheck: PlayCheckReadiness | undefined = !picture
     ? undefined
-    : !picture.enabled
-      ? {
-          ready: false,
-          detail:
-            'switched off on this server (CASTCUT_NUDITY_CLASSIFIER=off) — only the words decide',
-        }
-      : picture.loaded
-        ? {
-            ready: true,
-            detail: `every still and clip is read (${picture.backend}); a flag sends it to the adult check. ${PICTURE_CHECK_RATES}`,
-          }
-        : picture.lastError
-          ? {
-              ready: false,
-              detail: `the model could not be loaded (${picture.lastError}) — every take goes to the adult check until it can`,
-            }
-          : {
-              ready: true,
-              detail: `the model (~${NUDITY_MODEL_DOWNLOAD_MB} MB) downloads on the first take. ${PICTURE_CHECK_RATES}`,
-            };
+    : pictureCheckReadiness(picture);
   const restore = input.faceRestore;
   const restoreModel = restore?.models.find(name => /codeformer|gfpgan/i.test(name));
   const talkFace: PlayCheckReadiness | undefined = !restore
@@ -253,6 +243,64 @@ export function buildPlayChecksReadiness(input: {
         : !ffmpeg.font
           ? { ready: false, detail: 'no font for titles — set FILM_FONT_FILE' }
           : { ready: true, detail: 'server ffmpeg + font' },
+  };
+}
+
+/** Until the picture check can run, every take is held for the adult check. */
+const PICTURE_CHECK_HELD = 'every take goes to the adult check until it is';
+
+/**
+ * The picture check's row: ready only once the model's files are there and pass the model
+ * integrity check (2026-12-08: it said ready before the model was downloaded).
+ */
+function pictureCheckReadiness(
+  picture: NonNullable<Parameters<typeof buildPlayChecksReadiness>[0]['pictureCheck']>
+): PlayCheckReadiness {
+  if (!picture.enabled) {
+    return {
+      ready: false,
+      detail: 'switched off on this server (CASTCUT_NUDITY_CLASSIFIER=off) — only the words decide',
+    };
+  }
+  const model = picture.model;
+  const fix = 'Settings → Overview → Heal & ready';
+  if (!model) {
+    return {
+      ready: false,
+      detail: `the model's state could not be read — ${PICTURE_CHECK_HELD} known to be ready`,
+    };
+  }
+  if (model.state === 'mismatch') {
+    return {
+      ready: false,
+      detail: `model integrity check failed (${(model.files ?? []).join(', ') || 'a model file'}) — ${PICTURE_CHECK_HELD} re-fetched from ${fix}`,
+    };
+  }
+  if (model.state === 'fetching') {
+    return {
+      ready: false,
+      detail: `downloading the model (~${NUDITY_MODEL_DOWNLOAD_MB} MB) — ${PICTURE_CHECK_HELD} ready`,
+    };
+  }
+  if (model.state === 'missing' || model.state === 'off') {
+    const why = model.lastError ?? picture.lastError;
+    return {
+      ready: false,
+      detail: `model not downloaded (~${NUDITY_MODEL_DOWNLOAD_MB} MB)${why ? ` — the last try failed: ${why}` : ''} — it is fetched on the first take, or now from ${fix}; ${PICTURE_CHECK_HELD} there`,
+    };
+  }
+  if (picture.lastError && !picture.loaded) {
+    return {
+      ready: false,
+      detail: `the model could not be loaded (${picture.lastError}) — ${PICTURE_CHECK_HELD} loaded`,
+    };
+  }
+  const where = model.state === 'bundled' ? 'ships with the app' : 'downloaded';
+  return {
+    ready: true,
+    detail: picture.loaded
+      ? `every still and clip is read (${picture.backend}; model ${where}, integrity checked); a flag sends it to the adult check. ${PICTURE_CHECK_RATES}`
+      : `model ${where} and integrity checked; it loads on the first take. ${PICTURE_CHECK_RATES}`,
   };
 }
 

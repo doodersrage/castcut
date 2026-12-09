@@ -4,15 +4,21 @@ import 'server-only';
  * Server: the picture check's model (nudity-classifier.ts) — load it once, read a still or a
  * clip's sampled frames, and say 'adult', 'clean' or 'unknown'.
  *
- * The model files are fetched on first use into the data folder
- * (`<PROMPT_DATA_DIR>/models/onnx-community/nsfw_image_detection-ONNX/`, ~84 MB; Docker: the
- * /data volume, so once per install) from the pinned commit (NUDITY_MODEL_REVISION, never
- * `main`) and checked against the sha256 of the file that was measured. They are run by
- * transformers.js on onnxruntime-node where that loads (the desktop app, a Linux or macOS
- * install) — the setup the rates were measured on — and by onnxruntime-web (WebAssembly) where
- * it doesn't (the Docker image is Alpine: onnxruntime-node ships glibc builds only), with the
- * same preprocessing, pixel for pixel. A model that can't be fetched (offline) or loaded, a file that can't be decoded and a read that takes too long are all 'unknown': the
- * take then needs the adult check. Results are kept by the content's sha256.
+ * The model's files are read from a copy that ships with the app when there is one
+ * (CASTCUT_NUDITY_BUNDLED_MODEL_DIR), else from the data folder
+ * (`<PROMPT_DATA_DIR>/models/onnx-community/nsfw_image_detection-ONNX/`, ~87 MB; Docker: the
+ * /data volume, so once per install), where a missing file is fetched on first use from the
+ * pinned commit (NUDITY_MODEL_REVISION, never `main`). The model integrity check hashes every
+ * file (the weights, config.json, preprocessor_config.json) against nudity-model-pins.ts on every
+ * load, wherever it came from: a file that doesn't match is never used, never deleted and never
+ * replaced on its own — every take is held for the adult check until the owner re-fetches from
+ * Heal & ready (fetchNudityModel). They are run by transformers.js on onnxruntime-node where that
+ * loads (the desktop app, a Linux or macOS install) — the setup the rates were measured on — and
+ * by onnxruntime-web (WebAssembly) where it doesn't (the Docker image is Alpine: onnxruntime-node
+ * ships glibc builds only), with the same preprocessing, pixel for pixel. A model that is missing,
+ * can't be fetched (offline), fails the integrity check or can't be loaded, a file that can't be
+ * decoded and a read that takes too long are all 'unknown': the take then needs the adult check.
+ * Results are kept by the content's sha256.
  */
 
 import { createHash, randomUUID } from 'node:crypto';
@@ -26,6 +32,7 @@ import {
   NUDITY_INPUT_SIZE,
   NUDITY_MODEL_FILE,
   NUDITY_MODEL_ID,
+  NUDITY_MODEL_PINS,
   NUDITY_MODEL_REVISION,
   animatedSamplePages,
   clipReadFromFrames,
@@ -36,11 +43,8 @@ import {
   type NudityFrameScore,
   type NudityRead,
 } from './nudity-classifier';
+import type { NudityModelFilePin } from './nudity-model-pins';
 
-/** sha256 of model_quantized.onnx as measured (2026-12-06): another file is never used. */
-export const NUDITY_MODEL_SHA256 =
-  'd9afb1e057104e6cc8616d174f0f6a8b8b0389c839eea7d5efa4bdf1a77efd27';
-const MODEL_FILES = ['config.json', 'preprocessor_config.json', NUDITY_MODEL_FILE] as const;
 const DOWNLOAD_TIMEOUT_MS = 15 * 60_000;
 /** After a failed fetch or load, reads are 'unknown' at once for this long, then it tries again. */
 const RETRY_AFTER_MS = 5 * 60_000;
@@ -70,6 +74,15 @@ export type PictureSource =
 export type NudityClassifierDeps = {
   scorer?: () => Promise<NudityScorer>;
   openSource?: (bytes: Buffer) => Promise<PictureSource | null>;
+  /**
+   * Tests: the runtime, after the model integrity check has passed (in place of
+   * transformers.js / onnxruntime). Given where the files were read and the weights' bytes.
+   */
+  runtime?: (files: { root: string; weights: Buffer }) => Promise<NudityScorer>;
+  /** Tests: the pinned files in place of the real ones (whose weights are ~87 MB). */
+  pins?: readonly NudityModelFilePin[];
+  /** Tests: what a model file is fetched with. */
+  fetch?: typeof fetch;
 };
 
 let testDeps: NudityClassifierDeps | null = null;
@@ -80,6 +93,13 @@ export function setNudityClassifierForTests(deps: NudityClassifierDeps | null): 
   readCache.clear();
   scorerPromise = null;
   lastFailureAt = 0;
+  lastFailure = '';
+  backend = null;
+  loadedFrom = null;
+  fetchPromise = null;
+  fetchError = '';
+  replaced.length = 0;
+  hashMemo.clear();
 }
 
 export { nudityClassifierEnabled };
@@ -90,6 +110,10 @@ export function sha256Hex(bytes: Uint8Array): string {
 
 /* ---------------------------------- the model files ---------------------------------- */
 
+function modelPins(): readonly NudityModelFilePin[] {
+  return testDeps?.pins ?? NUDITY_MODEL_PINS;
+}
+
 /** Where the model's files are kept (transformers.js's cache layout: <root>/<model id>/<file>). */
 export function nudityModelRoot(): string {
   const override = process.env.CASTCUT_NUDITY_MODEL_DIR?.trim();
@@ -98,8 +122,17 @@ export function nudityModelRoot(): string {
     : path.join(resolvePromptDataDir(), 'models');
 }
 
-function modelFilePath(file: string): string {
-  return path.join(nudityModelRoot(), ...NUDITY_MODEL_ID.split('/'), ...file.split('/'));
+/**
+ * A copy that ships with the app (same layout), read first and never written: null when this
+ * install has none.
+ */
+export function nudityBundledModelRoot(): string | null {
+  const dir = process.env.CASTCUT_NUDITY_BUNDLED_MODEL_DIR?.trim();
+  return dir ? path.resolve(/* turbopackIgnore: true */ dir) : null;
+}
+
+function modelFilePath(root: string, file: string): string {
+  return path.join(root, ...NUDITY_MODEL_ID.split('/'), ...file.split('/'));
 }
 
 async function fileExists(file: string): Promise<boolean> {
@@ -116,29 +149,263 @@ export function nudityModelFileUrl(endpoint: string, file: string): string {
   return `${endpoint}/${NUDITY_MODEL_ID}/resolve/${NUDITY_MODEL_REVISION}/${file}`;
 }
 
-/** Fetch whatever model file is missing; check the weights' hash. Throws on any failure. */
-async function ensureModelFiles(): Promise<string> {
+/** Which copy is read: the bundled one when it has every file, else the data folder's. */
+async function modelSource(): Promise<{ root: string; bundled: boolean }> {
+  const bundled = nudityBundledModelRoot();
+  if (bundled) {
+    const present = await Promise.all(
+      modelPins().map(pin => fileExists(modelFilePath(bundled, pin.file)))
+    );
+    if (present.every(Boolean)) return { root: bundled, bundled: true };
+  }
+  return { root: nudityModelRoot(), bundled: false };
+}
+
+type FileCheck = { pin: NudityModelFilePin; path: string; state: 'ok' | 'missing' | 'mismatch' };
+
+/**
+ * Status only (Settings asks often): a file's hash is remembered while its size and mtime stay
+ * the same. A load never uses this — it always hashes the bytes again.
+ */
+const hashMemo = new Map<string, { key: string; sha256: string }>();
+
+async function checkModelFile(
+  root: string,
+  pin: NudityModelFilePin,
+  memo: boolean
+): Promise<FileCheck & { bytes?: Buffer }> {
+  const file = modelFilePath(root, pin.file);
+  if (!(await fileExists(file))) return { pin, path: file, state: 'missing' };
+  if (memo) {
+    const stat = await fs.stat(/* turbopackIgnore: true */ file);
+    const key = `${stat.size}:${stat.mtimeMs}:${stat.ino}`;
+    const known = hashMemo.get(file);
+    if (known?.key === key) {
+      return { pin, path: file, state: known.sha256 === pin.sha256 ? 'ok' : 'mismatch' };
+    }
+    const sha256 = sha256Hex(await fs.readFile(/* turbopackIgnore: true */ file));
+    hashMemo.set(file, { key, sha256 });
+    return { pin, path: file, state: sha256 === pin.sha256 ? 'ok' : 'mismatch' };
+  }
+  const bytes = await fs.readFile(/* turbopackIgnore: true */ file);
+  return {
+    pin,
+    path: file,
+    state: sha256Hex(bytes) === pin.sha256 ? 'ok' : 'mismatch',
+    bytes,
+  };
+}
+
+/** The model integrity check's message for files that don't match their pins. */
+function integrityMessage(files: readonly string[], bundled: boolean): string {
+  return `model integrity check failed: ${files.join(', ')} ${files.length === 1 ? "doesn't" : "don't"} match the pinned ${bundled ? 'copy that ships with the app — reinstall the app' : 'model — re-fetch it from Settings → Overview → Heal & ready'}`;
+}
+
+/** One file from the pinned commit, checked against its pin before anything is written. */
+async function downloadPinned(pin: NudityModelFilePin): Promise<Buffer> {
   const endpoint = (process.env.HF_ENDPOINT?.trim() || 'https://huggingface.co').replace(
     /\/+$/,
     ''
   );
-  for (const file of MODEL_FILES) {
-    const target = modelFilePath(file);
-    if (await fileExists(target)) continue;
-    await fs.mkdir(/* turbopackIgnore: true */ path.dirname(target), { recursive: true });
-    const response = await fetch(nudityModelFileUrl(endpoint, file), {
-      signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
-    });
-    if (!response.ok) throw new Error(`model download failed (HTTP ${response.status})`);
-    const bytes = Buffer.from(await response.arrayBuffer());
-    if (file === NUDITY_MODEL_FILE && sha256Hex(bytes) !== NUDITY_MODEL_SHA256) {
-      throw new Error('the downloaded model is not the one measured');
-    }
-    const part = `${target}.${randomUUID()}.part`;
-    await fs.writeFile(/* turbopackIgnore: true */ part, bytes);
-    await fs.rename(/* turbopackIgnore: true */ part, /* turbopackIgnore: true */ target);
+  const get = testDeps?.fetch ?? fetch;
+  const response = await get(nudityModelFileUrl(endpoint, pin.file), {
+    signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
+  });
+  if (!response.ok) throw new Error(`model download failed (HTTP ${response.status})`);
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (sha256Hex(bytes) !== pin.sha256) {
+    throw new Error(
+      `model integrity check failed: the downloaded ${pin.file} is not the pinned file`
+    );
   }
-  return modelFilePath(NUDITY_MODEL_FILE);
+  return bytes;
+}
+
+async function writeAtomically(target: string, bytes: Buffer): Promise<void> {
+  await fs.mkdir(/* turbopackIgnore: true */ path.dirname(target), { recursive: true });
+  const part = `${target}.${randomUUID()}.part`;
+  await fs.writeFile(/* turbopackIgnore: true */ part, bytes);
+  await fs.rename(/* turbopackIgnore: true */ part, /* turbopackIgnore: true */ target);
+}
+
+/**
+ * Every file, checked on this load: a file that doesn't match its pin stops the load (nothing is
+ * deleted or replaced); a missing one is fetched into the data folder (never into the bundled
+ * copy). Returns where the files are and the weights' checked bytes. Throws on any failure.
+ */
+async function ensureModelFiles(
+  afterFetch = false
+): Promise<{ root: string; bundled: boolean; weights: Buffer }> {
+  const source = await modelSource();
+  const checks = [];
+  for (const pin of modelPins()) checks.push(await checkModelFile(source.root, pin, false));
+  const mismatched = checks.filter(check => check.state === 'mismatch');
+  if (mismatched.length) {
+    throw new Error(
+      integrityMessage(
+        mismatched.map(check => check.pin.file),
+        source.bundled
+      )
+    );
+  }
+  if (checks.some(check => check.state === 'missing')) {
+    if (afterFetch) throw new Error('the model files are still missing after the fetch');
+    // Fetched into the data folder (the source is never the bundled copy when a file is missing).
+    const fetched = await fetchNudityModel({ fromLoad: true });
+    if (!fetched.ok) throw new Error(fetched.error ?? 'the model could not be fetched');
+    return ensureModelFiles(true);
+  }
+  const weights = checks.find(check => check.pin.file === NUDITY_MODEL_FILE)?.bytes;
+  if (!weights) throw new Error('the model has no weights file');
+  return { ...source, weights };
+}
+
+/** A fetch started from Heal & ready (or by a load), shared by whoever asks meanwhile. */
+let fetchPromise: Promise<NudityModelFetchResult> | null = null;
+let fetchError = '';
+/**
+ * What re-fetches replaced (said in Heal & ready's What it did). In memory: since this server
+ * started only (the row says so; Heal & ready keeps no log of its own). The server log has each
+ * line too.
+ */
+const replaced: string[] = [];
+
+export type NudityModelFetchResult = {
+  ok: boolean;
+  /** One line per thing it did, for What it did. */
+  whatItDid: string[];
+  error?: string;
+};
+
+/**
+ * Fetch the pinned files that are missing from the data folder. A file that is there and doesn't
+ * match its pin is replaced only when `replaceMismatched` (the owner pressed Re-fetch): the old
+ * file is kept beside it as `<file>.not-pinned-<time>-<id>`, and the replacement is said in What it did.
+ * Never touches a bundled copy.
+ */
+export async function fetchNudityModel(options?: {
+  replaceMismatched?: boolean;
+  /** Asked by a load, which goes on to load the files itself. */
+  fromLoad?: boolean;
+}): Promise<NudityModelFetchResult> {
+  if (fetchPromise) return fetchPromise;
+  fetchPromise = (async (): Promise<NudityModelFetchResult> => {
+    const root = nudityModelRoot();
+    const whatItDid: string[] = [];
+    try {
+      for (const pin of modelPins()) {
+        const check = await checkModelFile(root, pin, false);
+        if (check.state === 'ok') continue;
+        if (check.state === 'mismatch' && !options?.replaceMismatched) {
+          throw new Error(integrityMessage([pin.file], false));
+        }
+        const bytes = await downloadPinned(pin);
+        if (check.state === 'mismatch') {
+          // A new name each time: never over an earlier one (or any file the app didn't make).
+          const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+          const aside = `${check.path}.not-pinned-${stamp}-${randomUUID().slice(0, 8)}`;
+          await fs.rename(
+            /* turbopackIgnore: true */ check.path,
+            /* turbopackIgnore: true */ aside
+          );
+          await writeAtomically(check.path, bytes);
+          const line = `Replaced ${pin.file}: it failed the model integrity check; the pinned file was fetched and the old one kept as ${path.basename(aside)}.`;
+          whatItDid.push(line);
+          replaced.push(line);
+          console.warn(`[picture check] ${line}`);
+        } else {
+          await writeAtomically(check.path, bytes);
+          whatItDid.push(
+            `Fetched ${pin.file} (${pin.bytes.toLocaleString('en-US')} bytes, sha256 checked).`
+          );
+        }
+      }
+      fetchError = '';
+      if (!options?.fromLoad) {
+        // The next read loads the checked files at once, not after the retry wait.
+        scorerPromise = null;
+        lastFailureAt = 0;
+        lastFailure = '';
+      }
+      if (!whatItDid.length) whatItDid.push('The model was already there and matched its pins.');
+      return { ok: true, whatItDid };
+    } catch (error) {
+      fetchError = error instanceof Error ? error.message : 'the model could not be fetched';
+      return { ok: false, whatItDid, error: fetchError };
+    }
+  })().finally(() => {
+    fetchPromise = null;
+  });
+  return fetchPromise;
+}
+
+export type NudityModelState =
+  /** CASTCUT_NUDITY_CLASSIFIER=off. */
+  | 'off'
+  /** The copy that ships with the app, every file matching its pin. */
+  | 'bundled'
+  /** The data folder's copy, every file matching its pin. */
+  | 'downloaded'
+  /** Being fetched now. */
+  | 'fetching'
+  /** One or more files aren't there (fetched on the first take, or from Heal & ready). */
+  | 'missing'
+  /** One or more files fail the model integrity check: every take is held for the adult check. */
+  | 'mismatch';
+
+export type NudityModelStatus = {
+  state: NudityModelState;
+  /** The files that fail the model integrity check, or that are missing. */
+  files?: string[];
+  /** Why the last fetch or load failed. */
+  lastError?: string;
+  /** Files a re-fetch replaced since the server started (What it did). */
+  replaced?: string[];
+  /** The model is loaded, and on which runtime. */
+  loaded: boolean;
+  backend: string | null;
+  /** Where the loaded model was read from. */
+  loadedFrom: 'bundled' | 'downloaded' | null;
+  /** About this much is fetched. */
+  downloadMb: number;
+};
+
+/** The model files' state, for Heal & ready and Settings → Play checks. Never throws. */
+export async function nudityModelStatus(): Promise<NudityModelStatus> {
+  const base = {
+    loaded: backend !== null,
+    backend,
+    loadedFrom,
+    downloadMb: Math.round(modelPins().reduce((sum, pin) => sum + pin.bytes, 0) / 1_000_000),
+    ...(replaced.length ? { replaced: [...replaced] } : {}),
+  };
+  const lastError = fetchError || lastFailure;
+  const withError = lastError ? { lastError } : {};
+  if (!nudityClassifierEnabled()) return { ...base, state: 'off' };
+  if (fetchPromise) return { ...base, state: 'fetching' };
+  try {
+    const source = await modelSource();
+    const checks: FileCheck[] = [];
+    for (const pin of modelPins()) checks.push(await checkModelFile(source.root, pin, true));
+    const mismatched = checks.filter(check => check.state === 'mismatch').map(c => c.pin.file);
+    if (mismatched.length) {
+      return {
+        ...base,
+        state: 'mismatch',
+        files: mismatched,
+        lastError: integrityMessage(mismatched, source.bundled),
+      };
+    }
+    const missing = checks.filter(check => check.state === 'missing').map(c => c.pin.file);
+    if (missing.length) return { ...base, ...withError, state: 'missing', files: missing };
+    return { ...base, ...withError, state: source.bundled ? 'bundled' : 'downloaded' };
+  } catch (error) {
+    return {
+      ...base,
+      state: 'missing',
+      lastError: error instanceof Error ? error.message : 'the model files could not be read',
+    };
+  }
 }
 
 /* ------------------------------------ the model ------------------------------------ */
@@ -146,7 +413,8 @@ async function ensureModelFiles(): Promise<string> {
 let scorerPromise: Promise<NudityScorer> | null = null;
 let lastFailureAt = 0;
 let lastFailure = '';
-let backend: 'onnxruntime-node' | 'onnxruntime-web' | null = null;
+let backend: 'onnxruntime-node' | 'onnxruntime-web' | 'test' | null = null;
+let loadedFrom: 'bundled' | 'downloaded' | null = null;
 
 /** The model's input from RGB pixels: 224×224 bilinear (as transformers.js does it), CHW, ±1. */
 export async function nudityInputTensor(image: RgbImage): Promise<Float32Array> {
@@ -184,13 +452,24 @@ export async function nudityInputTensor(image: RgbImage): Promise<Float32Array> 
   return out;
 }
 
-/** transformers.js on onnxruntime-node: the pipeline the rates were measured with. */
-async function nativeScorer(): Promise<NudityScorer> {
+/**
+ * transformers.js on onnxruntime-node: the pipeline the rates were measured with.
+ *
+ * Known window: transformers.js reads the files from disk again itself, after
+ * ensureModelFiles hashed them, so a file swapped in between would be loaded unchecked
+ * (onnxruntime-web below loads the very bytes that were hashed). For the bundling PR: a read-only
+ * bundled copy narrows this; closing it needs the checked bytes handed to the runtime (e.g. a
+ * custom cache or onnxruntime-node's InferenceSession.create(buffer)).
+ */
+async function nativeScorer(root: string): Promise<NudityScorer> {
   const { pipeline, RawImage } = await import('@huggingface/transformers');
   const classify = await pipeline('image-classification', NUDITY_MODEL_ID, {
     dtype: 'q8',
     device: 'cpu',
-    cache_dir: nudityModelRoot(),
+    cache_dir: root,
+    // Only the files the model integrity check just passed: transformers.js never fetches here
+    // (with local_files_only it throws instead of asking `resolve/main`). No `revision`: it would
+    // move the files it looks for to <root>/<model>/<revision>/.
     local_files_only: true,
   });
   return async image => {
@@ -219,11 +498,11 @@ type OrtWeb = {
 };
 
 /** onnxruntime-web (WebAssembly) where onnxruntime-node can't load (the Alpine Docker image). */
-async function wasmScorer(modelPath: string): Promise<NudityScorer> {
+async function wasmScorer(model: Buffer): Promise<NudityScorer> {
   // @ts-expect-error -- its typings can't be reached through its package.json "exports".
   const ort = (await import('onnxruntime-web')) as OrtWeb;
   ort.env.wasm.numThreads = Math.max(1, Math.min(4, os.cpus().length));
-  const model = await fs.readFile(/* turbopackIgnore: true */ modelPath);
+  // The bytes the model integrity check hashed, not a second read of the file.
   const session = await ort.InferenceSession.create(new Uint8Array(model), {
     executionProviders: ['wasm'],
   });
@@ -250,18 +529,28 @@ async function loadScorer(): Promise<NudityScorer> {
   }
   if (!scorerPromise) {
     scorerPromise = (async () => {
-      const modelPath = await ensureModelFiles();
+      // The model integrity check, on every load: every file hashed against its pin.
+      const files = await ensureModelFiles();
+      const from = files.bundled ? ('bundled' as const) : ('downloaded' as const);
+      if (testDeps?.runtime) {
+        const scorer = await testDeps.runtime(files);
+        backend = 'test';
+        loadedFrom = from;
+        return scorer;
+      }
       try {
         // CASTCUT_NUDITY_BACKEND=wasm: the Docker image's runtime on any install (to compare).
         if (process.env.CASTCUT_NUDITY_BACKEND?.trim().toLowerCase() === 'wasm') {
           throw new Error('WebAssembly asked for');
         }
-        const scorer = await nativeScorer();
+        const scorer = await nativeScorer(files.root);
         backend = 'onnxruntime-node';
+        loadedFrom = from;
         return scorer;
       } catch {
-        const scorer = await wasmScorer(modelPath);
+        const scorer = await wasmScorer(files.weights);
         backend = 'onnxruntime-web';
+        loadedFrom = from;
         return scorer;
       }
     })().catch(error => {

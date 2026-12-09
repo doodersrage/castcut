@@ -232,3 +232,20 @@ export function recordAdultHeldClip(
   }
   writeAdultHeldRegister(owner, previous, { v: 1, entries });
 }
+
+/**
+ * How many of a user's takes are held waiting for the adult check (pending; not withheld): said
+ * in Heal & ready beside the picture check's model status. Their own list and the shared one.
+ */
+export function adultPendingCountForUser(userId: string | null | undefined): number {
+  const own = readAdultHeldRegister(userId);
+  const trimmed = userId?.trim() ?? '';
+  const registers = !trimmed || trimmed === '_global' ? [own] : [own, readAdultHeldRegister('')];
+  const pending = new Set<string>();
+  for (const register of registers) {
+    for (const [id, record] of Object.entries(register.entries)) {
+      if (record.s === 'pending') pending.add(id);
+    }
+  }
+  return pending.size;
+}
