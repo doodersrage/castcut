@@ -5,7 +5,7 @@ import { cutoutLooksIsolated } from './isolate-subject';
 import { compositeThroughMask, imageAlreadyOnFill, repairSubjectMask } from './isolate-mask';
 import { comfyCastcutCutout, comfySubjectMask } from './isolate-matte-comfy-server';
 import { ISOLATE_MODEL_ID, ISOLATE_MODEL_REVISION } from './isolate-model';
-import { rethrowIfAbandoned } from '../server/request-abandoned';
+import { rethrowIfAbandoned } from '../server/request-abort';
 
 /** No cut-out to be had: ComfyUI offered none, and this server can't run the local model. */
 export const LOCAL_MATTE_UNAVAILABLE =

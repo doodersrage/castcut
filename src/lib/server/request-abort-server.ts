@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { REQUEST_ABORT_STORE_KEY } from './request-abort';
+import { PAGE_GONE_STATUS, REQUEST_ABORT_STORE_KEY } from './request-abort';
 
 /**
  * Route handlers that stop when the page goes (issue #142). `stopsWithPage(handler)` runs the
@@ -17,9 +17,6 @@ import { REQUEST_ABORT_STORE_KEY } from './request-abort';
 
 const store = ((globalThis as Record<string, unknown>)[REQUEST_ABORT_STORE_KEY] ??=
   new AsyncLocalStorage<AbortSignal>()) as AsyncLocalStorage<AbortSignal>;
-
-/** nginx's "client closed request": nobody is there to read it. */
-const PAGE_GONE_STATUS = 499;
 
 const pageGone = () => new Response(null, { status: PAGE_GONE_STATUS });
 

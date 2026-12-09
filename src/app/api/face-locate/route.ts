@@ -1,6 +1,6 @@
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { locateFaceInComfy } from '@/lib/face/locate-server';
-import { abandonedReply } from '@/lib/server/request-abandoned';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 
@@ -20,7 +20,7 @@ function readSize(value: FormDataEntryValue | null): number {
  * `width` / `height` (its pixel size), optional `comfyUrl`. `face: null` = no face found;
  * `available: false` + reason when the node pack or ComfyUI is missing.
  */
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   let form: FormData;
   try {
     form = await request.formData();
@@ -55,10 +55,10 @@ export async function POST(request: Request) {
       })
     );
   } catch (error) {
-    const gone = abandonedReply(request);
-    if (gone) return gone;
     const message = error instanceof Error ? error.message : 'Finding the face failed.';
     const status = /not allowed|Invalid URL|allowlist/i.test(message) ? 400 : 502;
     return apiError(message, status);
   }
 }
+
+export const POST = stopsWithPage(handlePost);

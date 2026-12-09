@@ -19,7 +19,7 @@ import sharp from 'sharp';
 
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
 
-import { RequestAbandonedError, ABANDONED_STATUS } from '../server/request-abandoned';
+import { RequestAbandonedError, PAGE_GONE_STATUS } from '../server/request-abort';
 
 type Module = typeof import('./comfy-utility-graph-server');
 let runComfyUtilityGraph: Module['runComfyUtilityGraph'];
@@ -432,7 +432,7 @@ describe('an abandoned ComfyUI wait (issue #142)', () => {
           );
         }),
       ]).finally(() => clearTimeout(timer));
-      assert.equal(response.status, ABANDONED_STATUS);
+      assert.equal(response.status, PAGE_GONE_STATUS);
       assert.deepEqual(comfy.cancels(), [
         { method: 'POST', path: '/queue', body: { delete: ['app-1'] } },
       ]);
@@ -446,4 +446,40 @@ describe('an abandoned ComfyUI wait (issue #142)', () => {
       errors.mock.restore();
     }
   });
+});
+
+/**
+ * The routes that hand their request's signal to a ComfyUI wait: each POST is wrapped with
+ * stopsWithPage, so a page gone mid-wait gets the quiet 499 and its abort logs no error.
+ */
+const COMFY_WAIT_ROUTES = [
+  'cast-voice/audition',
+  'clip-voice',
+  'cut/reframe',
+  'duo-still-check',
+  'face-finish',
+  'face-locate',
+  'face-match',
+  'film/narration',
+  'film/score',
+  'isolate-subject',
+  'pose-detect',
+  'scene-master',
+  'shot-reframe',
+  'still/relight',
+  'still/sketch',
+];
+
+describe('the ComfyUI wait routes stop with the page (issue #142)', () => {
+  for (const route of COMFY_WAIT_ROUTES) {
+    it(`/api/${route}`, () => {
+      const source = fs.readFileSync(
+        path.join(process.cwd(), 'src', 'app', 'api', ...route.split('/'), 'route.ts'),
+        'utf8'
+      );
+      assert.match(source, /^export const POST = stopsWithPage\(handlePost\);$/m);
+      assert.doesNotMatch(source, /export async function POST\b/);
+      assert.match(source, /signal: request\.signal/);
+    });
+  }
 });

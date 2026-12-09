@@ -20,7 +20,7 @@ import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { stripEmptyComfyUiRuntime } from '@/lib/comfyui/config';
 import { deleteComfyUiHistoryItems } from '@/lib/comfyui/status';
 import { parseTextChunks } from '@/lib/history/png-metadata';
-import { RequestAbandonedError, throwIfAbandoned } from '@/lib/server/request-abandoned';
+import { RequestAbandonedError, throwIfAbandoned } from '@/lib/server/request-abort';
 import { honoursTargetedInterrupt, readComfyVersion } from '@/lib/comfyui/targeted-interrupt';
 
 type NodeInputSpec = [unknown, Record<string, unknown>?];

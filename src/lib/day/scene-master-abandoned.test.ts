@@ -29,7 +29,7 @@ import { galleryEntriesForSync } from '../gallery/adult-check';
 import { closeStudioDb } from '../sqlite/studio-db';
 import { upsertGalleryEntries } from '../sqlite/gallery';
 import { adultHeldIndexForUser, resetAdultHeldRegisterCache } from '../sqlite/adult-held';
-import { ABANDONED_STATUS } from '../server/request-abandoned';
+import { PAGE_GONE_STATUS } from '../server/request-abort';
 
 let POST: (request: Request) => Promise<Response>;
 before(async () => {
@@ -91,7 +91,7 @@ describe('POST /api/scene-master when the page goes away (issue #142)', () => {
     const errors = mock.method(console, 'error', () => undefined);
     try {
       const response = await POST(cutRequest(controller));
-      assert.equal(response.status, ABANDONED_STATUS);
+      assert.equal(response.status, PAGE_GONE_STATUS);
       assert.equal(errors.mock.callCount(), 0);
     } finally {
       errors.mock.restore();
@@ -110,7 +110,7 @@ describe('POST /api/scene-master when the page goes away (issue #142)', () => {
       throw new Error('scene-master-detail was cancelled.');
     };
     const response = await POST(cutRequest(controller));
-    assert.equal(response.status, ABANDONED_STATUS);
+    assert.equal(response.status, PAGE_GONE_STATUS);
     assert.equal(adultHeldIndexForUser(null).held({ url: viewOf(crop) }), true);
   });
 

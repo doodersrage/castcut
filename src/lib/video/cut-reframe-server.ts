@@ -13,7 +13,7 @@ import {
   type ReframePoint,
   type ReframeSample,
 } from './cut-reframe';
-import { throwIfAbandoned } from '../server/request-abandoned';
+import { throwIfAbandoned } from '../server/request-abort';
 
 export type ShotReframeInput = {
   bytes: Uint8Array;

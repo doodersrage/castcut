@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { apiError, apiMethodNotAllowed } from '@/lib/api/response';
 import { parseIsolateFill } from '@/lib/edit/isolate-subject';
 import { isolateSubjectOnFillDetailed } from '@/lib/edit/isolate-subject-server';
-import { abandonedReply } from '@/lib/server/request-abandoned';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 export const maxDuration = 180;
@@ -13,7 +13,7 @@ export async function GET() {
   return apiMethodNotAllowed(['POST'], '/api/isolate-subject');
 }
 
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   try {
     const form = await request.formData();
     const file = form.get('image');
@@ -48,9 +48,8 @@ export async function POST(request: Request) {
       },
     });
   } catch (error) {
-    return (
-      abandonedReply(request) ??
-      apiError(error instanceof Error ? error.message : 'Could not isolate the subject.', 500)
-    );
+    return apiError(error instanceof Error ? error.message : 'Could not isolate the subject.', 500);
   }
 }
+
+export const POST = stopsWithPage(handlePost);

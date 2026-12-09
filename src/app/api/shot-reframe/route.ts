@@ -1,6 +1,6 @@
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { reframeStillInComfy } from '@/lib/pose/shot-reframe-server';
-import { abandonedReply } from '@/lib/server/request-abandoned';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 
@@ -13,7 +13,7 @@ export async function GET() {
  * (shot-reframe.ts). `available: false` + reason when the still asks for no such shot, shows no
  * face, or is already that close — the still is then kept as it is. `plan: true` only answers.
  */
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   let body: { imageUrl?: string; comfyUrl?: string; plan?: boolean } = {};
   try {
     body = (await request.json()) as typeof body;
@@ -32,8 +32,6 @@ export async function POST(request: Request) {
       })
     );
   } catch (error) {
-    const gone = abandonedReply(request);
-    if (gone) return gone;
     const message = error instanceof Error ? error.message : 'Shot reframe failed.';
     const status = /not allowed|Invalid URL|allowlist/i.test(message)
       ? 400
@@ -43,3 +41,5 @@ export async function POST(request: Request) {
     return apiError(message, status);
   }
 }
+
+export const POST = stopsWithPage(handlePost);

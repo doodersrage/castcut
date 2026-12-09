@@ -8,7 +8,8 @@ import {
   recordAdultHeldDerived,
 } from '@/lib/sqlite/adult-held';
 import { adultRegisterUnreadableNotMadeMessage } from '@/lib/gallery/adult-check';
-import { abandonedReply } from '@/lib/server/request-abandoned';
+import { throwIfAbandoned } from '@/lib/server/request-abort';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 /**
  * The cut's hold, as its master's. Not recorded (the adult check record can't be read, or the
@@ -39,7 +40,7 @@ export function GET() {
  * → { available, image?, reason?, noDetail? }: a shot cut from its scene's master, its detail
  * back. A master with no detail-pass settings isn't cut (noDetail) unless `plain` asks for it.
  */
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   const user = isAuthEnabled() ? resolveRequestUser(request) : null;
   if (isAuthEnabled() && !user?.enabled) return apiError('Authentication required.', 401);
   let body: Record<string, unknown>;
@@ -76,32 +77,23 @@ export async function POST(request: Request) {
   const link = (image: { filename?: string; subfolder?: string; type?: string }) => {
     held.recorded = recordAdultHeldDerivedSafe(user?.id ?? null, master, [image]);
   };
-  let result: Awaited<ReturnType<typeof cutShotFromMaster>>;
-  try {
-    result = await cutShotFromMaster({
-      masterUrl,
-      masterEntryId:
-        typeof body.masterEntryId === 'string'
-          ? body.masterEntryId.trim().slice(0, 200)
-          : undefined,
-      cut: { who, shot },
-      comfyUrl: typeof body.comfyUrl === 'string' ? body.comfyUrl.trim().slice(0, 300) : undefined,
-      userId: user?.id ?? null,
-      requestOrigin: new URL(request.url).origin,
-      // Cut plain (no detail pass) when the master can't have one — asked for, never assumed.
-      plain: body.plain === true,
-      signal: request.signal,
-      onOutput: link,
-    });
-  } catch (error) {
-    // The page went away before a cut was written: none is made (what was, is linked above).
-    const gone = abandonedReply(request);
-    if (gone) return gone;
-    throw error;
-  }
+  // A page gone before a cut was written: none is made (what was, is linked as it landed), and
+  // stopsWithPage answers nobody's 499.
+  const result = await cutShotFromMaster({
+    masterUrl,
+    masterEntryId:
+      typeof body.masterEntryId === 'string' ? body.masterEntryId.trim().slice(0, 200) : undefined,
+    cut: { who, shot },
+    comfyUrl: typeof body.comfyUrl === 'string' ? body.comfyUrl.trim().slice(0, 300) : undefined,
+    userId: user?.id ?? null,
+    requestOrigin: new URL(request.url).origin,
+    // Cut plain (no detail pass) when the master can't have one — asked for, never assumed.
+    plain: body.plain === true,
+    signal: request.signal,
+    onOutput: link,
+  });
   // The cut was written and linked; a page that went away meanwhile gets nobody's reply.
-  const gone = abandonedReply(request);
-  if (gone) return gone;
+  throwIfAbandoned(request.signal, 'Cutting the shot');
   if (!result.available) console.warn(`[scene-master] ${who}/${shot} not cut: ${result.reason}`);
   if (result.available && result.image) link(result.image);
   const final = result.available ? held.recorded : null;
@@ -116,3 +108,5 @@ export async function POST(request: Request) {
       : result
   );
 }
+
+export const POST = stopsWithPage(handlePost);

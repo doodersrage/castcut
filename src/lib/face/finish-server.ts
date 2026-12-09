@@ -40,7 +40,7 @@ import {
 } from '@/lib/face/finish';
 import { normalizeModelKey } from '@/lib/comfyui/comfy-model-batch';
 import { faceSimilarityFromDistance } from '@/lib/face/match';
-import { rethrowIfAbandoned } from '@/lib/server/request-abandoned';
+import { rethrowIfAbandoned } from '@/lib/server/request-abort';
 
 export type FaceFinishResult =
   | { available: true; image: ComfyImageRef; finisher: FaceFinisher['kind'] }

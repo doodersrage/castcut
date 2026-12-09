@@ -33,7 +33,7 @@ import {
   type FaceLocateResult,
   type FaceLocateRotation,
 } from '@/lib/face/locate';
-import { rethrowIfAbandoned } from '@/lib/server/request-abandoned';
+import { rethrowIfAbandoned } from '@/lib/server/request-abort';
 
 const BOX_NODES = ['fx', 'fy', 'fw', 'fh'] as const;
 

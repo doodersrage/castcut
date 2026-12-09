@@ -3,7 +3,7 @@ import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { RelightUnavailableError } from '@/lib/edit/relight-server';
 import { renderSketch } from '@/lib/edit/sketch-server';
-import { abandonedReply } from '@/lib/server/request-abandoned';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 export const maxDuration = 320;
@@ -15,7 +15,7 @@ export async function GET() {
 }
 
 /** POST multipart { image (PNG), words, overStill ('true'), comfyUrl? } → { url }. */
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   const user = isAuthEnabled() ? resolveRequestUser(request) : null;
   if (isAuthEnabled() && !user?.enabled) return apiError('Authentication required.', 401);
   let form: FormData;
@@ -41,9 +41,9 @@ export async function POST(request: Request) {
     });
     return apiJson({ url });
   } catch (error) {
-    const gone = abandonedReply(request);
-    if (gone) return gone;
     if (error instanceof RelightUnavailableError) return apiError(error.message, 409);
     return apiError(error instanceof Error ? error.message : 'Sketch failed.', 502);
   }
 }
+
+export const POST = stopsWithPage(handlePost);
