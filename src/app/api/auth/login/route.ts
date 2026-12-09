@@ -1,5 +1,5 @@
 import { apiError, apiJson } from '@/lib/api/response';
-import { createSessionToken, sessionCookieValue } from '@/lib/auth/session';
+import { accountChangeHeaders, createSessionToken, sessionCookieValue } from '@/lib/auth/session';
 import { createPendingLoginToken } from '@/lib/auth/pending-login';
 import { registerSession, touchSession } from '@/lib/auth/session-registry';
 import {
@@ -81,7 +81,7 @@ export async function POST(request: Request) {
     });
     return apiJson(
       { user: toPublicUser(user), allowedFeatures: listAllowedFeatures(user) },
-      { headers: { 'Set-Cookie': sessionCookieValue(token, request) } }
+      { headers: accountChangeHeaders(sessionCookieValue(token, request)) }
     );
   }
 
@@ -131,9 +131,7 @@ export async function POST(request: Request) {
       allowedFeatures: listAllowedFeatures(user),
     },
     {
-      headers: {
-        'Set-Cookie': sessionCookieValue(token, request),
-      },
+      headers: accountChangeHeaders(sessionCookieValue(token, request)),
     }
   );
 }
