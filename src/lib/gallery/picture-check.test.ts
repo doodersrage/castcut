@@ -13,6 +13,7 @@ import {
   importedEntryAdultMark,
   newEntryAdultMark,
   pictureCheckRefs,
+  isPictureCheckOff,
   runPictureCheckOnce,
   setPictureCheckOff,
   type PictureCheckAnswer,
@@ -35,7 +36,20 @@ import { withArrivalAdultCheck } from './server-sync';
 const ADULT = 'a woman lying naked on the bed, sultry light';
 const PLAIN = 'a woman stirring a pot of risotto at the stove';
 
-afterEach(() => setPictureCheckOff(false));
+/**
+ * The e2e harness's build (NEXT_PUBLIC_PLAYWRIGHT=1, inlined by `next build`; read at call time
+ * here): the only build where "words only" is honoured.
+ */
+const savedBuild = process.env.NEXT_PUBLIC_PLAYWRIGHT;
+function asPlaywrightBuild(): void {
+  process.env.NEXT_PUBLIC_PLAYWRIGHT = '1';
+}
+
+afterEach(() => {
+  setPictureCheckOff(false);
+  if (savedBuild === undefined) delete process.env.NEXT_PUBLIC_PLAYWRIGHT;
+  else process.env.NEXT_PUBLIC_PLAYWRIGHT = savedBuild;
+});
 
 const entry = (
   id: string,
@@ -91,12 +105,21 @@ describe('a new take is held until its picture is read', () => {
     assert.equal(newEntryAdultMark({ adultCheck: own }, []), own);
   });
 
-  it('a clip made from an adult still takes the still’s mark and skips the reading', () => {
+  it('a clip made from a still that passed is still read on its own frames (clip-own-read.test.ts)', () => {
     const still = { id: 'still', adultCheck: { state: 'passed' as const, at: 1 } };
     const mark = newEntryAdultMark({ parentGalleryEntryId: 'still', derivedKind: 'i2v' }, [still]);
-    assert.equal(mark?.state, 'passed');
-    assert.equal(mark?.inherited, true);
-    assert.equal(mark?.classify, undefined);
+    assert.ok(isGalleryEntryAwaitingPictureCheck({ adultCheck: mark }));
+    assert.equal(mark?.inherited, undefined);
+  });
+
+  it('a clip made from a held or withheld still takes the still’s mark and waits for it', () => {
+    for (const state of ['pending', 'withheld'] as const) {
+      const still = { id: 'still', adultCheck: { state, at: 1 } };
+      const mark = newEntryAdultMark({ parentGalleryEntryId: 'still', derivedKind: 'i2v' }, [still]);
+      assert.equal(mark?.state, state);
+      assert.equal(mark?.inherited, true);
+      assert.equal(mark?.classify, undefined);
+    }
   });
 
   it('a clip made from a still with no mark (no adult source) is held and read', () => {
@@ -105,9 +128,18 @@ describe('a new take is held until its picture is read', () => {
     assert.ok(isGalleryEntryAwaitingPictureCheck({ adultCheck: mark }));
   });
 
-  it('a failed job, a film of its shots, and a switched-off check are not held', () => {
+  it('a failed job and a film of its shots are not held', () => {
     assert.equal(newEntryAdultMark({ status: 'error' }, []), undefined);
     assert.equal(newEntryAdultMark({ cutRecipe: { shots: [{ entryId: 'a' }] } }, []), undefined);
+  });
+
+  it('the check switched off: a new take is still held — words only is a test build’s alone', () => {
+    // A release build: the server saying "off" is refused (fail closed).
+    setPictureCheckOff(true);
+    assert.equal(isPictureCheckOff(), false);
+    assert.ok(isGalleryEntryAwaitingPictureCheck({ adultCheck: newEntryAdultMark({}, []) }));
+    // The e2e harness's build: words only, as before.
+    asPlaywrightBuild();
     setPictureCheckOff(true);
     assert.equal(newEntryAdultMark({}, []), undefined);
   });
@@ -224,10 +256,22 @@ describe('the read', () => {
     assert.ok(isGalleryEntryAwaitingPictureCheck(list()[0]), 'the rendering one is still held');
   });
 
-  it('the server switched off: a clean answer and no more holds', async () => {
+  it('the server switched off (a Playwright build): a clean answer and no more holds', async () => {
+    asPlaywrightBuild();
     const { steps } = harness([entry('a')], () => ({ flag: 'clean', off: true }));
     await runPictureCheckOnce(steps, new Set());
     assert.equal(newEntryAdultMark({}, []), undefined);
+  });
+
+  it('the server switched off (a release build): the take goes to the adult check, holds stay', async () => {
+    const { steps, list, marked } = harness([entry('a')], () => ({ flag: 'clean', off: true }));
+    const result = await runPictureCheckOnce(steps, new Set());
+    assert.equal(result.status, 'unknown');
+    assert.equal(marked[0]!.check.state, 'pending');
+    assert.equal(marked[0]!.check.sweep, true, 'the full adult check');
+    assert.equal(marked[0]!.check.picture?.flag, 'unknown');
+    assert.ok(isGalleryEntryHidden(list()[0]!), 'not shown');
+    assert.ok(isGalleryEntryAwaitingPictureCheck({ adultCheck: newEntryAdultMark({}, []) }));
   });
 
   it('only app paths are sent (a cloud engine’s URL is not read by the server)', () => {
@@ -306,7 +350,29 @@ describe('a clip the picture check flagged gets the gate on its top frames', () 
 });
 
 describe('a hold never stays stuck', () => {
-  it('learned off after takes were held: the holds come off, unread — rendering ones too', async () => {
+  it('learned off after takes were held (a release build): every hold stays, none let go unread', async () => {
+    const landed = entry('a');
+    const rendering = entry('r', { status: 'running', images: [] });
+    const { steps, asked, marked, list } = harness([landed, rendering], () => ({
+      flag: 'clean',
+      off: true,
+    }));
+    setPictureCheckOff(true);
+    const tried = new Set<string>();
+    for (let go = 0; go < 4; go += 1) await runPictureCheckOnce(steps, tried);
+    assert.equal(asked.length, 1, 'the landed take is asked; the rendering one waits');
+    const byId = new Map(list().map(item => [item.id, item]));
+    assert.equal(byId.get('a')!.adultCheck?.state, 'pending');
+    assert.equal(byId.get('a')!.adultCheck?.sweep, true);
+    assert.ok(isGalleryEntryAwaitingPictureCheck(byId.get('r')!), 'the rendering one still held');
+    assert.deepEqual(
+      marked.map(item => item.id),
+      ['a']
+    );
+  });
+
+  it('learned off after takes were held (a Playwright build): the holds come off, unread — rendering ones too', async () => {
+    asPlaywrightBuild();
     const landed = entry('a');
     const rendering = entry('r', { status: 'running', images: [] });
     const importForCheck = entry('i', {
@@ -327,7 +393,8 @@ describe('a hold never stays stuck', () => {
     assert.equal(marked[0]!.check.classify, undefined);
   });
 
-  it('the route answering "off" lets that take go too', async () => {
+  it('the route answering "off" lets that take go too (a Playwright build only)', async () => {
+    asPlaywrightBuild();
     const { steps, list } = harness([entry('a')], () => ({ flag: 'clean', off: true }));
     assert.equal((await runPictureCheckOnce(steps, new Set())).status, 'released');
     assert.equal(list()[0]!.adultCheck, undefined);

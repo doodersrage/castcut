@@ -23,8 +23,11 @@ import { namesAllowedToDelete } from '../comfyui/comfy-input-cleanup';
 import { describeCastcutHealth, describeCastcutUsage } from './nodes-setup';
 import { queueContextFromJobList } from '../comfyui/status';
 import { measureFaceMatchInComfy } from '../face/match-server';
+import { saveEngineAddress } from '../server/engine-addresses';
 
 const BASE = 'http://comfy.test:8188';
+// A configured address: the server contacts no other (engine-addresses.ts).
+saveEngineAddress('comfyui', BASE);
 const INFO = {
   name: 'castcut-nodes',
   version: '1.2.0',

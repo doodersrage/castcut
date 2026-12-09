@@ -40,10 +40,12 @@ const libTestFiles = collectTestFiles(LIB_DIR).sort();
 const desktopTestFiles = ['targets.test.mjs', 'stage-standalone.test.mjs'].map(name =>
   join(ROOT, 'desktop', 'scripts', name)
 );
-const allTestFiles = [...desktopTestFiles, ...libTestFiles];
+// The e2e run's ComfyUI guard (scripts/e2e-comfyui-guard.mjs): plain Node, outside src/lib.
+const scriptTestFiles = [join(ROOT, 'scripts', 'e2e-comfyui-guard.test.mjs')];
+const allTestFiles = [...desktopTestFiles, ...scriptTestFiles, ...libTestFiles];
 
 console.log(
-  `Running ${allTestFiles.length} test files (${libTestFiles.length} under src/lib + ${desktopTestFiles.length} desktop).`
+  `Running ${allTestFiles.length} test files (${libTestFiles.length} under src/lib + ${desktopTestFiles.length} desktop + ${scriptTestFiles.length} scripts).`
 );
 
 const extraArgs = process.argv.slice(2);

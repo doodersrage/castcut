@@ -5,6 +5,7 @@ import { replaceGalleryIdb } from './helpers/idb';
 import { gotoStable } from './helpers/navigation';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
+import { FAKE_COMFY_URL } from './helpers/fake-comfyui';
 
 /**
  * R8: a job Castcut gave up on ("Timed out waiting for ComfyUI") that ComfyUI finished anyway is
@@ -30,7 +31,7 @@ test('a timed-out job ComfyUI finished is found again; a real failure stays', as
           status: {
             status: 'completed',
             statusMessage: 'Completed',
-            comfyUrl: 'http://127.0.0.1:8188',
+            comfyUrl: FAKE_COMFY_URL,
             images: [{ filename: 'e2e-late.png', subfolder: '', type: 'output' }],
           },
         },
@@ -56,7 +57,7 @@ test('a timed-out job ComfyUI finished is found again; a real failure stays', as
   const base = {
     prompt: 'e2e queue recovery',
     tool: 'generate',
-    comfyUrl: 'http://127.0.0.1:8188',
+    comfyUrl: FAKE_COMFY_URL,
     status: 'error',
     images: [],
   };
@@ -117,7 +118,7 @@ test('cancelling a batch while a job renders cancels every job in it', async ({ 
     promptId: `e2e-batch-${n}`,
     prompt: `e2e batch ${n}`,
     tool: 'generate',
-    comfyUrl: 'http://127.0.0.1:8188',
+    comfyUrl: FAKE_COMFY_URL,
     status,
     images: [],
     queuedAt: now - 60_000 + n * 1000,

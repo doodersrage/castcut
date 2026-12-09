@@ -9,7 +9,7 @@ import { closeDaySheets, openDaySlotSheet } from './helpers/day';
 import { gotoStable } from './helpers/navigation';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
-import { isStillJob, startFakeComfyUi } from './helpers/fake-comfyui';
+import { FAKE_COMFY_URL, isStillJob, allowOnTestServer, startFakeComfyUi } from './helpers/fake-comfyui';
 import { dayShortFingerprint } from '../src/lib/day/day-as-short';
 import type { DayToolCache } from '../src/lib/play/settings';
 
@@ -65,7 +65,7 @@ async function stubComfyQueue(page: Page) {
       const promptId = `e2e-scene-${queued.length}`;
       if (isDressPlateJob(queued.at(-1)!)) dressPlates.add(promptId);
       await route.fulfill({
-        json: { ok: true, promptId, comfyUrl: 'http://127.0.0.1:8188' },
+        json: { ok: true, promptId, comfyUrl: FAKE_COMFY_URL },
       });
       return;
     }
@@ -1747,6 +1747,7 @@ test('Import a script from Short opens Scene’s import box', async ({ page }) =
 test('Make the episode: the autopilot keeps, plans, prepares and starts the run', async ({ page }) => {
   // The run renders on the server (Scene brief item 5): a ComfyUI of its own to queue on.
   const fake = await startFakeComfyUi({ renderMs: 400 });
+  await allowOnTestServer(page, fake.url);
   await stubComfyQueue(page);
   await seedSettingsCacheOnNextLoad(page, {
     shared: { activeCharacterId: CAST },
@@ -1864,6 +1865,7 @@ test('Make the episode: the autopilot keeps, plans, prepares and starts the run'
 test('the autopilot ticked before writing: the server hands on when written, the page starts the run', async ({ page }) => {
   // The run renders on the server (Scene brief item 5): a ComfyUI of its own to queue on.
   const fake = await startFakeComfyUi({ renderMs: 400 });
+  await allowOnTestServer(page, fake.url);
   await stubComfyQueue(page);
   await seedSettingsCacheOnNextLoad(page, {
     shared: { activeCharacterId: CAST },
@@ -1975,6 +1977,7 @@ test('the autopilot ticked before writing: the server hands on when written, the
 // opens it; one click starts the run with the page's own code.
 test('the autopilot waits at the review point; one click from its link starts the run', async ({ page }) => {
   const fake = await startFakeComfyUi({ renderMs: 400 });
+  await allowOnTestServer(page, fake.url);
   await stubComfyQueue(page);
   await seedSettingsCacheOnNextLoad(page, {
     shared: { activeCharacterId: CAST },
@@ -2385,6 +2388,7 @@ test('after a Preview run, Animate the previews makes each preview a Draft clip,
   test.setTimeout(240_000);
   // Every run renders on the server (Script brief item 6), Animate the previews too.
   const fake = await startFakeComfyUi({ renderMs: 300 });
+  await allowOnTestServer(page, fake.url);
   openFakes.push(fake);
   const withPreview = (id: string, name: string, at: number) => ({
     id,
@@ -2475,6 +2479,7 @@ test('a run rendered on the server goes on with the page closed; the page catche
 }) => {
   test.setTimeout(360_000);
   const fake = await startFakeComfyUi({ renderMs: 800 });
+  await allowOnTestServer(page, fake.url);
   try {
     const empty = (id: string, name: string, at: number) => ({
       id,
@@ -2769,6 +2774,7 @@ test.afterEach(async () => {
  */
 async function seedRunPage(page: Page, run: Record<string, unknown>) {
   const fake = await startFakeComfyUi({ renderMs: 300 });
+  await allowOnTestServer(page, fake.url);
   const runId = `run-w5-${Date.now()}`;
   // After the test: its run cancelled on the server (or it waits on a closed ComfyUI under the
   // next test), then its ComfyUI closed.
@@ -2967,7 +2973,7 @@ test('a take says how it was made, and when its Gallery entry is gone', async ({
         {
           id: 'e2e-take-1-entry',
           promptId: 'take-1',
-          comfyUrl: 'http://127.0.0.1:8188',
+          comfyUrl: 'http://127.0.0.1:27942' /* the stand-in ComfyUI (FAKE_COMFY_URL) */,
           tool: 'image-prompt',
           prompt: 'Edit instruction for a Day still: stirring a pot of risotto at the stove',
           characterId: 'e2e-scene',
@@ -2985,7 +2991,7 @@ test('a take says how it was made, and when its Gallery entry is gone', async ({
           // Came by server sync: says it has a stored graph, but graphs never sync.
           id: 'e2e-take-3-entry',
           promptId: 'take-3',
-          comfyUrl: 'http://127.0.0.1:8188',
+          comfyUrl: 'http://127.0.0.1:27942' /* the stand-in ComfyUI (FAKE_COMFY_URL) */,
           tool: 'image-prompt',
           prompt: 'Edit instruction for a Day still: by the window',
           model: 'qwen-e2e-model',
@@ -3798,6 +3804,7 @@ test('Short’s review before animating: the animatic first, the estimate, momen
 }) => {
   test.setTimeout(360_000);
   const fake = await startFakeComfyUi({ renderMs: 600 });
+  await allowOnTestServer(page, fake.url);
   try {
     const day = {
       stillsCharacterId: CAST,
@@ -3868,6 +3875,7 @@ test('Render the short goes on with Short closed; opened again, it shows the run
 }) => {
   test.setTimeout(360_000);
   const fake = await startFakeComfyUi({ renderMs: 800 });
+  await allowOnTestServer(page, fake.url);
   try {
     const day = {
       stillsCharacterId: CAST,
@@ -4165,7 +4173,7 @@ test('queue: the Scene page’s jobs are labelled Scene, not Day', async ({ page
     const now = Date.now();
     window.localStorage.setItem('comfy-prompt-characters-v1', JSON.stringify(cast));
     const base = {
-      comfyUrl: 'http://127.0.0.1:8188',
+      comfyUrl: 'http://127.0.0.1:27942' /* the stand-in ComfyUI (FAKE_COMFY_URL) */,
       // Queued like a Day still: the edit pipeline, a Day still's prompt.
       tool: 'image-prompt',
       prompt: 'Edit instruction for a Day still: stirring risotto',
@@ -4399,7 +4407,7 @@ test('a take at the adult check: another scene opens, and the verdict lands on i
         {
           id: 'e2e-checking',
           promptId: 'e2e-checking',
-          comfyUrl: 'http://127.0.0.1:8188',
+          comfyUrl: 'http://127.0.0.1:27942' /* the stand-in ComfyUI (FAKE_COMFY_URL) */,
           tool: 'image-prompt',
           prompt: 'Edit instruction for a Day still: stirring risotto',
           characterId: 'e2e-scene',
@@ -4510,6 +4518,7 @@ test('phone: a script imported, a shot made a Scene, and a run prepared and star
   await ensureAuthenticated(page);
   // The run renders on the server (Scene brief item 5): a ComfyUI of its own to queue on.
   const fake = await startFakeComfyUi({ renderMs: 400 });
+  await allowOnTestServer(page, fake.url);
   await stubComfyQueue(page);
   await page.route('**/api/comfyui/jobs**', route =>
     route.fulfill({
@@ -6762,6 +6771,7 @@ test('the run on Script: to check on Shot with Next and Back, the run elsewhere,
 }) => {
   test.setTimeout(240_000);
   const fake = await startFakeComfyUi({ renderMs: 300 });
+  await allowOnTestServer(page, fake.url);
   openFakes.push(fake);
   const base = sceneWithTakes();
   const shot = (id: string, name: string, at: number) => ({

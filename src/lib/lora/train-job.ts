@@ -26,6 +26,10 @@ export type TrainJob = {
 
 export type LoraTrainTrainerPrefs = {
   trainerUrl?: string;
+  /**
+   * Old saves only: no longer sent or run. The command comes from TRAINER_COMMAND on the server;
+   * Settings shows a saved value so it can be copied there.
+   */
   trainerCommand?: string;
   outputDir?: string;
   baseModel?: string;
@@ -35,7 +39,10 @@ export type LoraTrainTrainerPrefs = {
   autoQueueValidation?: boolean;
   /** First-party kohya template when TRAINER_URL / TRAINER_COMMAND are unset. */
   templateId?: string;
-  /** Path to sd-scripts train_network.py (fallback: TRAINER_KOHYA_SCRIPT). */
+  /**
+   * Old saves only: no longer sent or run. The script comes from TRAINER_KOHYA_SCRIPT on the
+   * server; Settings shows a saved value so it can be copied there.
+   */
   kohyaScript?: string;
   networkRank?: number;
   maxTrainSteps?: number;
@@ -316,4 +323,19 @@ export function normalizeLoraTrainTrainerPrefs(raw: unknown): LoraTrainTrainerPr
         : undefined,
     datasetPath: typeof record.datasetPath === 'string' ? record.datasetPath.trim() : '',
   };
+}
+
+/** Shown when a request still sends a trainer command or kohya script (old Settings, old page). */
+export const TRAINER_SERVER_ONLY_MESSAGE =
+  'The LoRA trainer command and kohya script come only from the server: set TRAINER_COMMAND / TRAINER_KOHYA_SCRIPT on the server and restart Castcut. Settings no longer sends them.';
+
+/** The request fields that name a program or script to run — refused when present. */
+export function requestedTrainerProgramFields(body: unknown): string[] {
+  if (!body || typeof body !== 'object') return [];
+  const record = body as Record<string, unknown>;
+  return (['trainerCommand', 'kohyaScript'] as const).filter(key => {
+    const value = record[key];
+    if (value === undefined || value === null) return false;
+    return !(typeof value === 'string' && !value.trim());
+  });
 }

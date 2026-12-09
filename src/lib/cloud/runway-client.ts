@@ -1,5 +1,5 @@
 import 'server-only';
-import { readParentClip } from './parent-clip-server';
+import { PARENT_CLIP_DATA_REFUSAL, readParentClip } from './parent-clip-server';
 
 import {
   DEFAULT_RUNWAY_EXTEND_MODEL,
@@ -201,7 +201,7 @@ async function runwayFetchJson(
   return { ok: response.ok, status: response.status, raw };
 }
 
-/** Resolve parent clip to https or data URI Runway accepts for video_to_video. */
+/** Resolve parent clip to a Runway https address or a data URI Runway accepts for video_to_video. */
 async function resolveRunwayVideoUri(
   videoUrl: string,
   requestOrigin?: string,
@@ -211,19 +211,43 @@ async function resolveRunwayVideoUri(
   if (!trimmed) {
     return { error: 'Runway extend needs a parent clip URL.' };
   }
-  if (/^data:video\//i.test(trimmed) || /^runway:\/\//i.test(trimmed)) {
+  if (/^data:/i.test(trimmed)) {
+    return { error: PARENT_CLIP_DATA_REFUSAL };
+  }
+  if (/^runway:\/\//i.test(trimmed)) {
     return { uri: trimmed };
   }
-  if (/^https:\/\//i.test(trimmed)) {
+  const absolute = /^https?:\/\//i.test(trimmed);
+  // An app route (/api/…) is always read through readParentClip, whatever host it names.
+  const appRoute =
+    absolute &&
+    (() => {
+      try {
+        return /^\/api\//i.test(new URL(trimmed).pathname);
+      } catch {
+        return true;
+      }
+    })();
+  if (absolute && !appRoute && isAllowedRunwayMediaUrl(trimmed)) {
+    // Runway's own clip goes by its address, after the same held check as any parent clip.
+    const { adultHeldIndexFor } = await import('@/lib/gallery/adult-held-server');
+    if (adultHeldIndexFor(userId).held({ url: trimmed })) {
+      return {
+        error:
+          "This clip can't go to a cloud engine: the adult check hasn't passed it, or the picture it was made from.",
+      };
+    }
     return { uri: trimmed };
   }
 
+  // Any other address, this app's own included (an https page sends its clips as absolute
+  // URLs), is read through readParentClip: its held check, then the bytes as a data URI.
   // A bare name is an app path only when there is an app to resolve it against.
   const appPath = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
-  if (!/^http:\/\//i.test(trimmed) && !requestOrigin?.trim()) {
+  if (!absolute && !requestOrigin?.trim()) {
     return { error: 'Runway extend needs an https or studio-proxied parent clip URL.' };
   }
-  const source = /^http:\/\//i.test(trimmed) ? trimmed : appPath;
+  const source = absolute ? trimmed : appPath;
 
   try {
     const { bytes, contentType } = await readParentClip(source, requestOrigin, userId).catch(

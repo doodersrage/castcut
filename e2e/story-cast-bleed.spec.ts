@@ -104,7 +104,7 @@ async function seedNoraReelMateoActive(page: Page, options: { noraSessionId?: st
             prompt: 'Nora wardrobe change',
             model: 'qwen-image-2512',
             tool: 'roleplay',
-            comfyUrl: 'http://127.0.0.1:8188',
+            comfyUrl: 'http://127.0.0.1:27942' /* the stand-in ComfyUI (FAKE_COMFY_URL) */,
             status: 'completed',
             queuedAt: at - 60_000,
             completedAt: at - 1_000,

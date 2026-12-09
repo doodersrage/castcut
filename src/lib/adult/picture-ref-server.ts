@@ -92,7 +92,12 @@ async function readComfyView(
   const sha256 = sha256Hex(bytes);
   if (
     adultFileChecksActive() &&
-    adultFileVerdict(userId, { file: { filename, subfolder, type }, sha256 }).verdict === 'refuse'
+    adultFileVerdict(userId, {
+      file: { filename, subfolder, type },
+      sha256,
+      // Sign-in off (null): the one local user owns every file; with sign-in, not known.
+      ...(userId === null ? { ownedBy: null } : {}),
+    }).verdict === 'refuse'
   ) {
     return { ok: false, error: 'refused' };
   }
@@ -110,7 +115,7 @@ function readKeptCopy(
   try {
     const rowMarks = galleryEntryIdAdultMarks(userId?.trim() || '', entryId);
     const refused = (sha256: string | null) =>
-      adultFileVerdict(userId, { entryId, sha256 }, rowMarks).verdict === 'refuse';
+      adultFileVerdict(userId, { entryId, sha256, ownedBy: userId }, rowMarks).verdict === 'refuse';
     if (refused(null)) return { ok: false, error: 'refused' };
     const file =
       readGalleryMediaVariant({ userId, entryId, index, variant: 'original' }) ??

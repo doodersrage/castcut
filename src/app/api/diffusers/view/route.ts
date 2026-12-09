@@ -1,5 +1,6 @@
 import { getDiffusersBaseUrl } from '@/lib/engine/diffusers-client';
 import { apiError, apiMethodNotAllowed } from '@/lib/api/response';
+import { engineViewAdultCheck } from '@/lib/gallery/adult-view-server';
 import {
   contentTypeForViewBytes,
   isAnimatedImageBytes,
@@ -64,6 +65,9 @@ export async function GET(request: Request) {
     }
 
     const buffer = Buffer.from(await response.arrayBuffer());
+    // The adult check, as /api/comfyui/view gives it (adult-view-server.ts).
+    const adult = engineViewAdultCheck(request, { filename, subfolder, type }, buffer);
+    if (adult.refused) return adult.refused;
     const contentType = contentTypeForViewBytes(
       filename,
       response.headers.get('Content-Type'),
@@ -88,7 +92,7 @@ export async function GET(request: Request) {
         status: 200,
         headers: {
           'Content-Type': 'image/png',
-          'Cache-Control': 'private, max-age=3600',
+          'Cache-Control': adult.cacheControl('private, max-age=3600'),
         },
       });
     }
@@ -97,7 +101,7 @@ export async function GET(request: Request) {
       status: 200,
       headers: {
         'Content-Type': contentType,
-        'Cache-Control': 'private, max-age=3600',
+        'Cache-Control': adult.cacheControl('private, max-age=3600'),
         ...(isVideo ? { 'Accept-Ranges': 'bytes' } : {}),
       },
     });

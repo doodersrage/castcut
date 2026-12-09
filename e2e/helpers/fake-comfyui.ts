@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
+import type { Page } from '@playwright/test';
 
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
@@ -35,8 +36,13 @@ export async function startFakeComfyUi(
   let uploads = 0;
   /** What each /upload/image carried (multipart, as sent): a test can find a picture's bytes in it. */
   const uploaded: Buffer[] = [];
-  /** Each uploaded picture, as ComfyUI received it (the multipart's file part). */
-  const uploadedImages: Array<{ name: string; bytes: Buffer }> = [];
+  /**
+   * Each uploaded picture, as ComfyUI received it (the multipart's file part), and `savedAs`, the
+   * name this stand-in answered with (what the app's upload route returns as `name`). Background
+   * server work uploads here too: find a test's own picture by `savedAs` or by its content, not
+   * by its position in the list.
+   */
+  const uploadedImages: Array<{ name: string; bytes: Buffer; savedAs: string }> = [];
   /**
    * Test controls: `hold` keeps every take running until it is released (a take in flight, for
    * Pause and Cancel; dress plates still finish); `fail` ends each job with that error (an engine that lost the job);
@@ -137,9 +143,10 @@ export async function startFakeComfyUi(
       if (req.method === 'POST' && url.pathname === '/upload/image') {
         uploads += 1;
         uploaded.push(body);
+        const savedAs = `fake-upload-${uploads}.png`;
         const image = multipartFile(body, String(req.headers['content-type'] ?? ''), 'image');
-        if (image) uploadedImages.push(image);
-        return json(res, 200, { name: `fake-upload-${uploads}.png`, subfolder: '', type: 'input' });
+        if (image) uploadedImages.push({ ...image, savedAs });
+        return json(res, 200, { name: savedAs, subfolder: '', type: 'input' });
       }
       if (url.pathname === '/system_stats') {
         return json(res, 200, {
@@ -237,3 +244,28 @@ function multipartFile(
 
 /** The test server's ComfyUI (playwright.config.ts): nothing answers there unless a spec starts one. */
 export const FAKE_COMFY_URL = process.env.COMFYUI_API_URL?.trim() || 'http://127.0.0.1:27942';
+
+/**
+ * The test server talks only to ComfyUI addresses it is configured with (server/engine-addresses.ts):
+ * a stand-in on a port of its own is saved there as Settings → ComfyUI would (same-origin, as the
+ * signed-in admin), before the page names it. FAKE_COMFY_URL is the server's own and needs none.
+ */
+export async function allowOnTestServer(page: Page, url: string): Promise<void> {
+  const origin = process.env.PROMPT_API_URL ?? 'http://127.0.0.1:47832';
+  const response = await page.request.post('/api/engine-addresses', {
+    // auth.ts's e2eApiHeaders, inline: importing auth.ts here closes an import cycle through
+    // gallery.ts, which reads FAKE_COMFY_URL as it loads.
+    headers: {
+      ...(process.env.PROMPT_API_TOKEN?.trim()
+        ? { Authorization: `Bearer ${process.env.PROMPT_API_TOKEN.trim()}` }
+        : {}),
+      Origin: new URL(origin).origin,
+    },
+    data: { kind: 'comfyui', url },
+  });
+  if (!response.ok()) {
+    throw new Error(
+      `The test server refused the stand-in ComfyUI ${url} (${response.status()}): ${await response.text()}`
+    );
+  }
+}
