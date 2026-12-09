@@ -1,0 +1,58 @@
+# TEMPORARY (fix/e2e-day-story-cut): the Day → Cut hand-off tests five times with sign-in on, each
+# on a fresh runner, server and data folder; then once more with the API token set. Removed before
+# merge.
+name: Day to Cut, repeated
+
+on:
+  pull_request:
+    paths:
+      - e2e/cut-room.spec.ts
+      - .github/workflows/e2e-day-cut-repeat.yml
+
+jobs:
+  repeat:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+        env:
+          ONNXRUNTIME_NODE_INSTALL: skip
+      - run: npx playwright install --with-deps chromium
+      - name: Throwaway sign-in for the e2e server
+        run: |
+          password=$(openssl rand -hex 16)
+          token=$(openssl rand -hex 24)
+          echo "::add-mask::$password"
+          echo "::add-mask::$token"
+          echo "PROMPT_ADMIN_PASSWORD=$password" >> "$GITHUB_ENV"
+          echo "E2E_API_TOKEN=$token" >> "$GITHUB_ENV"
+      - name: Sign-in on (fresh server and data)
+        run: >-
+          npx playwright test e2e/cut-room.spec.ts --retries=0 --workers=1
+          -g "Day and Story hand off to Cut|a Day with no Short hands off to Cut"
+        env:
+          CI: true
+          PROMPT_AUTH_ENABLED: 'true'
+          PROMPT_E2E_AUTH: '1'
+          NEXT_PUBLIC_PLAYWRIGHT: '1'
+          PROMPT_E2E_DATA_DIR: ${{ runner.temp }}/data-signin
+      - name: Sign-in on with the API token (fresh server and data)
+        if: always()
+        run: >-
+          npx playwright test e2e/cut-room.spec.ts --retries=0 --workers=1
+          -g "Day and Story hand off to Cut|a Day with no Short hands off to Cut"
+        env:
+          CI: true
+          PROMPT_AUTH_ENABLED: 'true'
+          PROMPT_API_TOKEN: ${{ env.E2E_API_TOKEN }}
+          PROMPT_E2E_AUTH: '1'
+          NEXT_PUBLIC_PLAYWRIGHT: '1'
+          PROMPT_E2E_DATA_DIR: ${{ runner.temp }}/data-token
