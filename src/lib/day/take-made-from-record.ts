@@ -144,3 +144,45 @@ export function normalizeLineClearedByApp(
   if (typeof raw !== 'string' || !LINE_CLEARED_RE.test(raw)) return undefined;
   return raw === clipLineWordsHash(slot) ? raw : undefined;
 }
+
+/**
+ * What marks a take beside its shot's groups ({@link TAKE_GROUPS}): `master`, a shot cut from a
+ * master take whose master take has changed since (take-made-from.ts masterTakeStale). Named
+ * last in a mark: "Made before the beat and the master take changed".
+ */
+export const STALE_PARTS = [...TAKE_GROUPS, 'master'] as const;
+
+export type StalePart = (typeof STALE_PARTS)[number];
+
+/**
+ * A shot cut from a master (the user's rule 2026-12-07: "a shot cut from a master records what the
+ * shot was and which master take it came from, so it's marked when either changes"): the master
+ * Scene, its take the cut came from, and that take's print ({@link masterTakePrint}) as it was
+ * when cut. Unset on a take: not a cut, or a cut made before this was recorded — unknown, never
+ * marked.
+ */
+export type TakeCutFrom = { scene: string; take: string; print: string };
+
+/**
+ * A master take's print: its id and the picture a cut is taken from (`imageUrl`). It changes when
+ * the master is rendered again (a new take kept), another take is kept, or the kept take's picture
+ * is replaced (a finish). Not the master's clip: a cut is made from the still, so a clip made on
+ * the master later doesn't change what the shot was cut from.
+ */
+export function masterTakePrint(take: { id: string; imageUrl: string }): string {
+  return fieldsHash({ id: take.id, image: take.imageUrl });
+}
+
+const ID_MAX = 160;
+
+/** A stored cut-from record read back; undefined (unknown) when any part is missing or malformed. */
+export function normalizeTakeCutFrom(raw: unknown): TakeCutFrom | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const record = raw as Record<string, unknown>;
+  const id = (value: unknown) =>
+    typeof value === 'string' && value.trim() && value.trim().length <= ID_MAX ? value.trim() : '';
+  const scene = id(record.scene);
+  const take = id(record.take);
+  const print = typeof record.print === 'string' && HASH_RE.test(record.print) ? record.print : '';
+  return scene && take && print ? { scene, take, print } : undefined;
+}

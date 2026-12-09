@@ -85,7 +85,7 @@ import {
   withRunStaleKept,
   type SceneRun,
 } from './scene-run';
-import { keptStaleOfYours } from './take-made-from';
+import { keptStaleOfYours, masterCutMadeFrom } from './take-made-from';
 import {
   SCENE_TAKE_NOTE_MAX,
   keepSceneTake,
@@ -1297,27 +1297,36 @@ export async function runSceneRunOnServer(
         : { reason: 'its wide has no kept take' };
       const { [sceneId]: _done, ...cutsLeft } = runOf()!.masterCuts ?? {};
       if (tried.imageUrl) {
+        // What it was cut from (stale takes): the shot as it was when the cut was asked for, and
+        // the master take it came from — marked when either changes.
         const take = {
           id: `master-${cutPlan.who}-${cutPlan.shot}-${now().toString(36)}`,
           imageUrl: tried.imageUrl,
+          ...(master ? masterCutMadeFrom(scene, master, masterTake) : {}),
           at: now(),
         };
-        const withTake = { ...scene, takes: [...scene.takes, take], updatedAt: now() };
-        const kept = keepSceneTake(withTake, take.id, now(), 'run');
+        // Your kept take, stale (its shot or its master take changed): it stays kept, the cut
+        // beside it (the user's rule 2026-12-07) — as a rendered take would be.
+        const filed = sceneOf(sceneId) ?? scene;
+        const allScenes = state.sceneTool.scenes ?? [filed];
+        const yoursStale = Boolean(keptStaleOfYours(filed, allScenes));
+        const withTake = { ...filed, takes: [...filed.takes, take], updatedAt: now() };
+        const kept = yoursStale ? withTake : keepSceneTake(withTake, take.id, now(), 'run');
         state.sceneTool = {
           ...state.sceneTool,
           scenes: upsertScene(state.sceneTool.scenes ?? [], kept),
         };
+        const logged = withRunLog(
+          { ...runOf()!, masterCuts: cutsLeft },
+          {
+            at: now(),
+            sceneId,
+            event: 'kept',
+            detail: `${scene.name}: cut from its wide (${cutPlan.who === 'both' ? 'the two of them' : cutPlan.who === 'lead' ? 'her' : 'the other one'}, ${cutPlan.shot})${yoursStale ? ' — your kept take stays kept' : ''}`,
+          }
+        );
         const next = withRunOutcome(
-          withRunLog(
-            { ...runOf()!, masterCuts: cutsLeft },
-            {
-              at: now(),
-              sceneId,
-              event: 'kept',
-              detail: `${scene.name}: cut from its wide (${cutPlan.who === 'both' ? 'the two of them' : cutPlan.who === 'lead' ? 'her' : 'the other one'}, ${cutPlan.shot})`,
-            }
-          ),
+          yoursStale ? withRunStaleKept(logged, filed, take.id, allScenes) : logged,
           sceneId,
           'landed',
           `${scene.name}: done`,
@@ -1325,6 +1334,7 @@ export async function runSceneRunOnServer(
         );
         setRun(next);
         emit({ scene: kept });
+        if (yoursStale) continue;
         if (
           deps.animate &&
           keptTakeNeedsClip(next, kept, state.sceneTool.scenes ?? [kept], { serverAnimates: true })
@@ -1848,7 +1858,9 @@ export async function runSceneRunOnServer(
         : now0;
       // Your kept take, stale: it stays kept; the new take is beside it (What it did says so).
       const landedOn = sceneOf(sceneId);
-      const said = landedOn ? withRunStaleKept(tried, landedOn, promptId) : tried;
+      const said = landedOn
+        ? withRunStaleKept(tried, landedOn, promptId, state.sceneTool.scenes)
+        : tried;
       setRun(withRunOutcome(said, sceneId, 'landed', `${scene.name}: a take landed`, now()));
       emit({ scene: landedOn, takes: [take] });
       continue;
@@ -1856,7 +1868,12 @@ export async function runSceneRunOnServer(
 
     // An episode run: keep the best take, or try again.
     const filedScene = sceneOf(sceneId)!;
-    const pick = bestSceneTake(filedScene, id => state.checks[id]);
+    const pick = bestSceneTake(
+      filedScene,
+      id => state.checks[id],
+      undefined,
+      state.sceneTool.scenes
+    );
     const tries = (now0.attempts?.[sceneId] ?? 0) + 1;
     // A miss, or only takes made before the shot changed: rendered again within the take limit.
     const redoWhy = episodeRedoWhy(pick, now0.auto.redo, tries);
@@ -1873,11 +1890,12 @@ export async function runSceneRunOnServer(
     }
     // Your kept take, stale (the user's rule 2026-12-07): it stays kept — the run's best take is
     // beside it, not kept, not animated; What it did says so.
-    if (keptStaleOfYours(filedScene)) {
+    if (keptStaleOfYours(filedScene, state.sceneTool.scenes)) {
       const said = withRunStaleKept(
         { ...now0, attempts: { ...(now0.attempts ?? {}), [sceneId]: tries } },
         filedScene,
-        pick.take.id
+        pick.take.id,
+        state.sceneTool.scenes
       );
       setRun(
         withRunOutcome(

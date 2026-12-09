@@ -483,8 +483,12 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
       const active = pageRef.current.active;
       const gallery = loadComfyGallery();
       const checks = new Map(gallery.map(entry => [entry.promptId, entry.playChecks]));
+      // The Cast's Scenes: a shot cut from a master is read against its master take too.
+      const castScenes = pageRef.current.castScenes;
       const pick =
-        active?.id === sceneId ? bestSceneTake(active, id => checks.get(id) ?? undefined) : null;
+        active?.id === sceneId
+          ? bestSceneTake(active, id => checks.get(id) ?? undefined, undefined, castScenes)
+          : null;
       // The run can be missing for a moment — the page's settings reloaded under it (a sync, a
       // remount): wait for it to come back. (Reading it at once threw, which ended the loop and
       // left the 2026-11-06 episode "running" with nothing running it; a loop error now pauses.)
@@ -505,11 +509,12 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
       }
       // Your kept take, stale (the user's rule 2026-12-07): it stays kept — the run's best take
       // is beside it, not kept, not animated; What it did says so.
-      if (active && keptStaleOfYours(active)) {
+      if (active && keptStaleOfYours(active, castScenes)) {
         const said = withRunStaleKept(
           { ...run, attempts: { ...(run.attempts ?? {}), [sceneId]: tries } },
           active,
-          pick.take.id
+          pick.take.id,
+          castScenes
         );
         save(
           withRunOutcome(
@@ -860,7 +865,9 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
         } else if (entry?.status === 'completed') {
           // Your kept take, stale: it stays kept; the new take is beside it (What it did).
           const landedOn = pageRef.current.castScenes.find(other => other.id === sceneId);
-          const said = landedOn ? withRunStaleKept(latest, landedOn, promptId) : latest;
+          const said = landedOn
+            ? withRunStaleKept(latest, landedOn, promptId, pageRef.current.castScenes)
+            : latest;
           save(withRunOutcome(said, sceneId, 'landed', `${scene.name}: a take landed`));
         } else {
           const why = entry?.statusMessage?.trim() || (entry ? entry.status : 'it timed out');

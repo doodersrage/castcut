@@ -34,7 +34,9 @@ import { parseScript } from '../script/parse';
 import { shortHash, stableJson } from './shot-hash';
 import {
   normalizeClipLineHash,
+  normalizeTakeCutFrom,
   normalizeTakeMadeFrom,
+  type TakeCutFrom,
   type TakeMadeFrom,
 } from './take-made-from-record';
 import { slotReactor } from './clip-direction';
@@ -88,6 +90,12 @@ export type SceneTake = {
    * with a clip. Unset: unknown, never marked.
    */
   clipLine?: string;
+  /**
+   * A shot cut from a master (scene-master.ts): the master Scene, its take the cut came from and
+   * that take's print then (take-made-from.ts masterTakeStale). Unset: not a cut, or a cut made
+   * before 2026-12-07 — unknown, never marked for its master.
+   */
+  cutFrom?: TakeCutFrom;
   /**
    * Its clip failed to render, and why (animate-kept.ts clipFailedReason): marked on the shot
    * ("Clip failed, showing the still") until a clip lands on it. Only without a clip. Unset: no
@@ -157,9 +165,11 @@ export type SavedScene = {
   /**
    * Who kept {@link keptTakeId} (stale takes, the user's rule 2026-12-07: "a take I kept by hand
    * stays kept even when it's stale"): `hand` — you, on Shot, the phone, a Short card or a
-   * restore; `run` — a run's keep-best (an episode, Make the short) or its master cut. Read only
-   * while `takeId` is the kept take ({@link sceneKeptBy}); any other keep leaves it behind and
-   * the keeper unknown. Unset: unknown (kept before 2026-12-07) — read as yours.
+   * restore; `run` — a run's keep-best (an episode, Make the short), its master cut, or Shoot from
+   * the masters' cuts. Read only while `takeId` is the kept take ({@link sceneKeptBy}); any other
+   * keep leaves it behind and the keeper unknown. Unset: unknown (kept before 2026-12-07) — read
+   * as yours, except a cut from a master: the run's (take-made-from.ts keptAsYours, the user's
+   * answer 2026-12-08).
    */
   keptBy?: SceneKeptBy;
   /** "Open as Scene": the Day slot it was copied from. */
@@ -504,6 +514,7 @@ function normalizeTake(raw: unknown, now: number): SceneTake | null {
   const chainFrom = clipUrl ? normalizeTakeChain(take.chainFrom) : undefined;
   const madeFrom = normalizeTakeMadeFrom(take.madeFrom);
   const clipLine = clipUrl ? normalizeClipLineHash(take.clipLine) : undefined;
+  const cutFrom = normalizeTakeCutFrom(take.cutFrom);
   // A clip that landed clears it: only a take with no clip is marked.
   const clipFailed = clipUrl ? '' : text(take.clipFailed, CLIP_FAILED_REASON_MAX);
   return {
@@ -523,6 +534,7 @@ function normalizeTake(raw: unknown, now: number): SceneTake | null {
     ...(take.tier === 'preview' ? { tier: 'preview' as const } : {}),
     ...(madeFrom ? { madeFrom } : {}),
     ...(clipLine ? { clipLine } : {}),
+    ...(cutFrom ? { cutFrom } : {}),
     ...(clipFailed ? { clipFailed } : {}),
     at: time(take.at, now),
   };
@@ -1622,14 +1634,27 @@ export function recordSceneFromWorking(
  */
 export function withKeptNewTake(
   scene: SavedScene,
-  take: { id: string; imageUrl: string },
+  take: Pick<SceneTake, 'id' | 'imageUrl' | 'madeFrom' | 'cutFrom'>,
   now = Date.now(),
   by: SceneKeeper = 'hand'
 ): SavedScene {
+  const madeFrom = normalizeTakeMadeFrom(take.madeFrom);
+  const cutFrom = normalizeTakeCutFrom(take.cutFrom);
   const added = {
     ...scene,
     // Its id is its job id too: the card's still carries it, and its clip is recorded on it.
-    takes: [...scene.takes, { id: take.id, promptId: take.id, imageUrl: take.imageUrl, at: now }],
+    takes: [
+      ...scene.takes,
+      {
+        id: take.id,
+        promptId: take.id,
+        imageUrl: take.imageUrl,
+        // What a cut from its master was made from (stale takes): the shot, and the master take.
+        ...(madeFrom ? { madeFrom } : {}),
+        ...(cutFrom ? { cutFrom } : {}),
+        at: now,
+      },
+    ],
   };
   return keepSceneTake(added, take.id, now, by);
 }
