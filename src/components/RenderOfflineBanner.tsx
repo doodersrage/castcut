@@ -7,6 +7,7 @@ import {
   RENDER_BACKEND_OFFLINE_MESSAGE,
   useRenderBackend,
 } from '@/lib/engine/render-backend-status';
+import { ADDRESS_NOT_CONFIGURED_TEXT } from '@/lib/server/url-safety';
 
 /**
  * Top-of-page notice while nothing can render (ComfyUI unreachable): says so in plain words and
@@ -15,6 +16,8 @@ import {
 export default function RenderOfflineBanner() {
   const { state, comfyUrl, error } = useRenderBackend();
   if (state !== 'offline') return null;
+  // A refused address was never contacted: its own words name it and say so, without "tried".
+  const refused = Boolean(error?.includes(ADDRESS_NOT_CONFIGURED_TEXT));
   return (
     <div
       role="status"
@@ -26,7 +29,11 @@ export default function RenderOfflineBanner() {
         <p className="type-caption text-[var(--text-secondary)]">
           {RENDER_BACKEND_OFFLINE_MESSAGE}
         </p>
-        {comfyUrl ? (
+        {refused ? (
+          <p className="type-caption text-[var(--text-muted)]" data-testid="render-offline-detail">
+            {error}
+          </p>
+        ) : comfyUrl ? (
           <p className="type-caption text-[var(--text-muted)]" data-testid="render-offline-detail">
             The server tried <code>{comfyUrl}</code>
             {error ? <> — {error}</> : null}

@@ -9,7 +9,8 @@
  * model through the app's own server code (askGestureVision: LLM_API_BASE_URL, LLM_VISION_MODEL)
  * and keeps every answer in <gold-dir>/vision-answers.jsonl, so a stopped run goes on. Without it,
  * only what is already answered is scored. Set PROMPT_DATA_DIR to a scratch folder: the app logs
- * its LLM usage there. Writes <gold-dir>/vision.json.
+ * its LLM usage there — with `--ask` it refuses (exit 3) a PROMPT_DATA_DIR that is unset, the app's
+ * default data folder or one an .env.local names. Writes <gold-dir>/vision.json.
  *
  * `--side` scores one side of <gold-dir>/split.json only (whole poses, fixed before any tuning):
  * tune on `tune`; `final` is for the last test. Each signal is also scored against the misses it
@@ -22,6 +23,8 @@
  */
 import { appendFileSync, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { checkScratchDataDir } from '../lib/data-dir-guard.mjs';
 import {
   applyGestureVerdict,
   decideGesture,
@@ -71,8 +74,18 @@ const stillsDir = arg('--stills');
 const asking = process.argv.includes('--ask');
 if (!dir || !stillsDir)
   throw new Error('usage: judge-vision.mts <gold-dir> --stills <ComfyUI output> [--ask]');
-if (asking && !process.env.PROMPT_DATA_DIR)
-  throw new Error('set PROMPT_DATA_DIR to a scratch folder');
+// --ask logs LLM usage into PROMPT_DATA_DIR: only ever a scratch folder (scripts/lib/data-dir-guard.mjs).
+if (asking) {
+  const guard = checkScratchDataDir({
+    env: process.env,
+    cwd: process.cwd(),
+    repoRoot: fileURLToPath(new URL('../..', import.meta.url)),
+  });
+  if (!guard.ok) {
+    console.error(`judge-vision: refused — ${guard.reason}`);
+    process.exit(3);
+  }
+}
 
 const lines = <T,>(file: string) =>
   readFileSync(file, 'utf8')

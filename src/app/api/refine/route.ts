@@ -6,6 +6,7 @@ import { parseLlmRequestOptions, parseLlmRequestOptionsFromForm } from '@/lib/ll
 import { apiErrorFrom, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { NextResponse } from 'next/server';
 import { llmForPictures } from '@/lib/adult/held-picture-llm-server';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 
@@ -100,7 +101,7 @@ export async function GET() {
   return apiMethodNotAllowed(['POST'], '/api/refine');
 }
 
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   let stage = 'parse-request';
   try {
     const parsed = await parseRefineRequest(request);
@@ -155,3 +156,6 @@ export function OPTIONS() {
     },
   });
 }
+
+/** The LLM call stops when the page goes away (issue #142). */
+export const POST = stopsWithPage(handlePost);

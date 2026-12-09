@@ -4,6 +4,8 @@
  * as /api/comfyui/upload does (named by content, a copy kept), looked for with HEAD /view.
  */
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
+import { configuredEngineAddresses } from '@/lib/server/engine-addresses';
+import { assertPublicFetchUrl } from '@/lib/server/url-safety-server';
 import { stripEmptyComfyUiRuntime } from '@/lib/comfyui/config';
 import { uploadComfyInputContent } from '@/lib/comfyui/comfy-input-upload-server';
 import { orientedImageSize } from '@/lib/media/image-size-server';
@@ -12,6 +14,7 @@ import { readGalleryMediaVariant } from '@/lib/gallery/media-store';
 import { isServerStorageEnabled } from '@/lib/storage/server-storage';
 import { readComfyInputCopy } from '@/lib/comfyui/input-store-server';
 import {
+  appRelativePath,
   normalizeComfyViewType,
   sanitizeComfyViewFilename,
   sanitizeComfyViewSubfolder,
@@ -70,8 +73,27 @@ export async function loadPictureAsStored(
   const fetchImpl = options.fetchImpl ?? fetch;
   const trimmed = url.trim();
   if (!trimmed) return null;
-  if (/^(?:https?:|data:)/i.test(trimmed)) {
+  if (/^data:/i.test(trimmed)) {
     const response = await fetchImpl(trimmed).catch(() => null);
+    return response?.ok ? response.blob() : null;
+  }
+  if (/^https?:/i.test(trimmed)) {
+    // An absolute address (2026-12-08): a configured engine's (ComfyUI, Diffusers), else only a
+    // public one (a cloud engine's result) — never another host on the server's network.
+    const engine = ['comfyui', 'diffusers'].some(kind =>
+      configuredEngineAddresses(kind as 'comfyui' | 'diffusers').some(address => {
+        try {
+          return new URL(address).origin === new URL(trimmed).origin;
+        } catch {
+          return false;
+        }
+      })
+    );
+    if (!engine) {
+      const allowed = await assertPublicFetchUrl(trimmed).catch(() => null);
+      if (!allowed) return null;
+    }
+    const response = await fetchImpl(trimmed, { redirect: 'manual' }).catch(() => null);
     return response?.ok ? response.blob() : null;
   }
   // The page's ComfyUI proxy (/api/comfyui/view?filename=…): ComfyUI's own /view.
@@ -79,7 +101,7 @@ export async function loadPictureAsStored(
   if (parsed.pathname.replace(/\/$/, '') !== '/api/comfyui/view') {
     // Another of the app's own paths: a static file of the app is read from its public folder
     // (behind a proxy the page's origin may not be reachable from here), else fetched.
-    if (!trimmed.startsWith('/')) return null;
+    if (!appRelativePath(trimmed)) return null;
     const kept = readKeptPicture(parsed.pathname, parsed.searchParams, options.userId ?? null);
     if (kept) return kept;
     if (!parsed.pathname.startsWith('/api/')) {
@@ -87,9 +109,9 @@ export async function loadPictureAsStored(
       if (file) return file;
     }
     if (!options.appOrigin) return null;
-    const response = await fetchImpl(new URL(trimmed, options.appOrigin).toString()).catch(
-      () => null
-    );
+    const own = new URL(trimmed, options.appOrigin);
+    if (own.origin !== new URL(options.appOrigin).origin) return null;
+    const response = await fetchImpl(own.toString(), { redirect: 'manual' }).catch(() => null);
     return response?.ok ? response.blob() : null;
   }
   const ref = {

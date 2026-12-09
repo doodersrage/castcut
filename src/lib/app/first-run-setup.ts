@@ -21,6 +21,7 @@ import {
   markOnboardingLlmHealthOk,
   markOnboardingSystemWorkflowsEnabled,
 } from './onboarding-hooks';
+import { nudityModelSummary, type NudityModelStatusView } from '../adult/nudity-model-status';
 
 export type HealProgress = {
   phase: 'health' | 'maps' | 'host' | 'done';
@@ -41,6 +42,8 @@ export type FirstRunSetupResult = {
   nodesUnresolved?: string[];
   restartRequested?: boolean;
   hostsHealed?: number;
+  /** The picture check's model state, as Heal & ready read it (null: could not be read). */
+  pictureCheck?: NudityModelStatusView | null;
 };
 
 /** Turn on system workflows and adapt maps (suggested + live inventory when available). */
@@ -212,16 +215,30 @@ export async function runHealAndReady(options?: {
   }
 
   const heal = await enableSystemWorkflowsAndHeal(options);
+  const pictureCheck = await readNudityModelStatus();
   return {
     ...heal,
     comfyOk: heal.comfyOk || comfyOk,
     llmOk,
+    pictureCheck,
     message: [
       llmOk ? 'LLM ok' : 'LLM not ready',
       heal.comfyOk || comfyOk ? 'ComfyUI ok' : 'ComfyUI unreachable',
+      nudityModelSummary(pictureCheck),
       heal.message,
     ].join(' · '),
   };
+}
+
+/** The picture check's model state (GET /api/adult-classify/model); null when it can't be read. */
+export async function readNudityModelStatus(): Promise<NudityModelStatusView | null> {
+  try {
+    const response = await fetch('/api/adult-classify/model', { cache: 'no-store' });
+    if (!response.ok) return null;
+    return (await response.json()) as NudityModelStatusView;
+  } catch {
+    return null;
+  }
 }
 
 /** Refresh Settings textareas after heal. */

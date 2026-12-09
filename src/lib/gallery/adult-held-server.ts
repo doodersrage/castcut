@@ -7,30 +7,44 @@
  */
 
 import { apiError } from '@/lib/api/response';
-import { adultHeldIndexForUser } from '@/lib/sqlite/adult-held';
+import { adultHeldIndexForUser, reportAdultRegisterUnreadable } from '@/lib/sqlite/adult-held';
 import { readGalleryEntryById } from '@/lib/sqlite/gallery';
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
 import {
   adultEntryMayLeave,
   adultHeldBlockedMessage,
+  adultLegacyFilmCount,
+  adultLegacyFilmNote,
   adultHeldShotTitles,
   adultHeldShots,
   type AdultShotLike,
   adultHeldUploadMessage,
+  adultHoldAllIndex,
   adultParentLookup,
+  adultRegisterUnreadableMessage,
   type AdultHeldIndex,
   type AdultMediaRef,
 } from './adult-check';
 
 export { adultHeldShots, adultShotHeld, type AdultShotLike } from './adult-check';
 
-/** The index for a request's user; never throws (no store: nothing is known to be held). */
+/**
+ * The index for a request's user; never throws. Row missing = nothing held. A register that can't
+ * be read (the query failed, the row won't decode) holds everything ('pending', `unreadable`):
+ * nothing leaves, and the refusal says why; the failure is logged and noticed.
+ */
 export function adultHeldIndexFor(userId: string | null | undefined): AdultHeldIndex {
   try {
     return adultHeldIndexForUser(userId);
-  } catch {
-    return { size: 0, held: () => false, heldBy: () => null, state: () => null };
+  } catch (error) {
+    reportAdultRegisterUnreadable(error, 'a route sending media out');
+    return adultHoldAllIndex();
   }
+}
+
+/** The refusal while the register can't be read (503: try again; nothing was let out). */
+function unreadableRefusal(what: string): Response {
+  return apiError(adultRegisterUnreadableMessage(what), 503, { adultRegisterUnreadable: true });
 }
 
 /**
@@ -43,6 +57,7 @@ export function refuseAdultHeldShots(
   what = 'film',
   extra: readonly AdultMediaRef[] = []
 ): Response | null {
+  if (index.unreadable) return unreadableRefusal(what);
   const held = adultHeldShots(shots, index);
   const extraHeld = extra.filter(ref => index.size > 0 && index.held(ref)).length;
   if (held.length === 0 && extraHeld === 0) return null;
@@ -50,8 +65,13 @@ export function refuseAdultHeldShots(
     ...adultHeldShotTitles(held),
     ...Array.from({ length: extraHeld }, () => 'its sound or overlay'),
   ];
-  return apiError(adultHeldBlockedMessage(titles, what), 409, {
+  // A shot that is a film the server can't check from its clips: why, with how many.
+  const heldRefs = held.map(({ shot }) => ({ url: shot.url, entryId: shot.entryId }));
+  const legacy = adultLegacyFilmCount(index, heldRefs);
+  const note = adultLegacyFilmNote(index, heldRefs);
+  return apiError(`${adultHeldBlockedMessage(titles, what)}${note ? ` ${note}` : ''}`, 409, {
     adultHeld: held.map(({ position }) => position),
+    ...(legacy ? { adultLegacyFilms: legacy } : {}),
   });
 }
 
@@ -69,8 +89,16 @@ export function adultHeldFilmRefusal(
   } = {}
 ): Response | null {
   const index = deps.index ?? adultHeldIndexFor(userId);
+  if (index.unreadable) return unreadableRefusal(what);
   if (index.size === 0) return null;
   if (index.held({ entryId })) {
+    if (adultLegacyFilmCount(index, [{ entryId }]) > 0) {
+      return apiError(
+        `This ${what} can't be made: ${adultLegacyFilmNote(index, [{ entryId }])}`,
+        409,
+        { adultLegacyFilms: 1 }
+      );
+    }
     return apiError(
       `This ${what} can't be made: the film is withheld or holds a shot the adult check hasn't passed.`,
       409
@@ -140,8 +168,15 @@ export async function refuseAdultHeldCloudUpload(
       }).toString()}`,
     });
   }
-  if (refs.length === 0) return null;
   const index = deps.index ?? adultHeldIndexFor(await requestUserId(request));
+  // Can't be read: no upload goes, whatever it names (its bytes may be a held take's).
+  if (index.unreadable) return unreadableRefusal('picture');
+  if (refs.length === 0) return null;
   if (!refs.some(ref => index.held(ref))) return null;
-  return apiError(adultHeldUploadMessage(), 409);
+  const legacy = adultLegacyFilmCount(index, refs);
+  return legacy > 0
+    ? apiError(`This can't go to a cloud engine: ${adultLegacyFilmNote(index, refs)}`, 409, {
+        adultLegacyFilms: legacy,
+      })
+    : apiError(adultHeldUploadMessage(), 409);
 }

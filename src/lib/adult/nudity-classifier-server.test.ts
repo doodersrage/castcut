@@ -5,6 +5,10 @@
  */
 import assert from 'node:assert/strict';
 import { afterEach, describe, it, mock } from 'node:test';
+import { createHash } from 'node:crypto';
+import fsSync from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import sharp from 'sharp';
 import type { RgbImage } from './nudity-classifier-server';
 
@@ -185,5 +189,246 @@ describe('the model files', () => {
       nudityModelFileUrl('https://huggingface.co', 'onnx/model_quantized.onnx'),
       `https://huggingface.co/onnx-community/nsfw_image_detection-ONNX/resolve/${NUDITY_MODEL_REVISION}/onnx/model_quantized.onnx`
     );
+  });
+});
+
+/**
+ * The model integrity check (2026-12-08): every file the model reads — the weights,
+ * config.json, preprocessor_config.json — is hashed against nudity-model-pins.ts on every load,
+ * wherever it came from. Small stand-in files and pins (the real weights are ~87 MB); the runtime
+ * is injected after the check, so a check that let a file through would read 'clean'.
+ */
+describe('the model integrity check', () => {
+  const MODEL = 'onnx-community/nsfw_image_detection-ONNX';
+  const GOOD: Record<string, string> = {
+    'config.json': '{"id2label":{"0":"normal","1":"nsfw"}}',
+    'preprocessor_config.json': '{"image_mean":[0.5,0.5,0.5],"image_std":[0.5,0.5,0.5]}',
+    'onnx/model_quantized.onnx': 'weights-as-measured',
+  };
+  const pins = Object.entries(GOOD).map(([file, text]) => ({
+    file,
+    sha256: createHash('sha256').update(text).digest('hex'),
+    bytes: Buffer.byteLength(text),
+  }));
+  let dirs: string[] = [];
+  const saved = {
+    data: process.env.CASTCUT_NUDITY_MODEL_DIR,
+    bundled: process.env.CASTCUT_NUDITY_BUNDLED_MODEL_DIR,
+  };
+
+  function folder(files: Record<string, string>): string {
+    const root = fsSync.mkdtempSync(path.join(os.tmpdir(), 'castcut-nudity-model-'));
+    dirs.push(root);
+    for (const [file, text] of Object.entries(files)) {
+      const target = path.join(root, ...MODEL.split('/'), ...file.split('/'));
+      fsSync.mkdirSync(path.dirname(target), { recursive: true });
+      fsSync.writeFileSync(target, text);
+    }
+    return root;
+  }
+  const fileIn = (root: string, file: string) => path.join(root, ...MODEL.split('/'), ...file.split('/'));
+
+  /** The runtime after the check: records where it read from; every picture scores 0.01. */
+  function deps(extra: Partial<import('./nudity-classifier-server').NudityClassifierDeps> = {}) {
+    const loads: string[] = [];
+    return {
+      loads,
+      deps: {
+        pins,
+        runtime: async ({ root }: { root: string }) => {
+          loads.push(root);
+          return async () => 0.01;
+        },
+        fetch: (async () => {
+          throw new Error('no network in tests');
+        }) as unknown as typeof fetch,
+        ...extra,
+      },
+    };
+  }
+  const servedFrom =
+    (files: Record<string, string>, status = 200) =>
+    (async (url: string | URL) => {
+      const file = String(url).split(/\/resolve\/[0-9a-f]{40}\//)[1] ?? '';
+      return new Response(status === 200 ? (files[file] ?? '') : 'unavailable', { status });
+    }) as unknown as typeof fetch;
+
+  afterEach(() => {
+    for (const dir of dirs) fsSync.rmSync(dir, { recursive: true, force: true });
+    dirs = [];
+    if (saved.data === undefined) delete process.env.CASTCUT_NUDITY_MODEL_DIR;
+    else process.env.CASTCUT_NUDITY_MODEL_DIR = saved.data;
+    if (saved.bundled === undefined) delete process.env.CASTCUT_NUDITY_BUNDLED_MODEL_DIR;
+    else process.env.CASTCUT_NUDITY_BUNDLED_MODEL_DIR = saved.bundled;
+  });
+
+  it('pins every file the model reads, the preprocessor settings included', async () => {
+    const { NUDITY_MODEL_PINS, NUDITY_MODEL_REVISION } = await import('./nudity-model-pins');
+    assert.deepEqual(
+      NUDITY_MODEL_PINS.map(pin => pin.file),
+      ['config.json', 'preprocessor_config.json', 'onnx/model_quantized.onnx']
+    );
+    assert.ok(NUDITY_MODEL_PINS.every(pin => /^[0-9a-f]{64}$/.test(pin.sha256) && pin.bytes > 0));
+    assert.match(NUDITY_MODEL_REVISION, /^[0-9a-f]{40}$/);
+  });
+
+  it('files that match their pins are read (downloaded)', async () => {
+    process.env.CASTCUT_NUDITY_MODEL_DIR = folder(GOOD);
+    const { loads, deps: d } = deps();
+    (await server()).setNudityClassifierForTests(d);
+    assert.equal((await (await server()).classifyPictureBytes(await solid(5, 5, 5))).flag, 'clean');
+    assert.equal(loads.length, 1);
+    assert.equal((await (await server()).nudityModelStatus()).state, 'downloaded');
+  });
+
+  for (const bad of ['onnx/model_quantized.onnx', 'config.json', 'preprocessor_config.json']) {
+    it(`a ${bad} already on disk with the wrong hash: held (unknown), never read, never deleted or replaced`, async () => {
+      const root = folder({ ...GOOD, [bad]: `${GOOD[bad]} but swapped` });
+      process.env.CASTCUT_NUDITY_MODEL_DIR = root;
+      let fetched = 0;
+      const { loads, deps: d } = deps({
+        fetch: (async (url: string | URL) => {
+          fetched += 1;
+          return servedFrom(GOOD)(url);
+        }) as unknown as typeof fetch,
+      });
+      (await server()).setNudityClassifierForTests(d);
+      const read = await (await server()).classifyPictureBytes(await solid(6, 6, 6));
+      assert.equal(read.flag, 'unknown', 'held for the adult check, not passed');
+      assert.match(read.why ?? '', /model integrity check failed/);
+      assert.equal(loads.length, 0, 'the runtime never saw the files');
+      assert.equal(fetched, 0, 'not re-downloaded on its own');
+      assert.equal(fsSync.readFileSync(fileIn(root, bad), 'utf8'), `${GOOD[bad]} but swapped`);
+      const status = await (await server()).nudityModelStatus();
+      assert.equal(status.state, 'mismatch');
+      assert.deepEqual(status.files, [bad]);
+    });
+  }
+
+  it('a missing model: status missing; a failed fetch is held with the reason shown', async () => {
+    process.env.CASTCUT_NUDITY_MODEL_DIR = folder({});
+    const { loads, deps: d } = deps({ fetch: servedFrom(GOOD, 503) });
+    (await server()).setNudityClassifierForTests(d);
+    assert.equal((await (await server()).nudityModelStatus()).state, 'missing');
+    const read = await (await server()).classifyPictureBytes(await solid(7, 7, 7));
+    assert.equal(read.flag, 'unknown');
+    assert.match(read.why ?? '', /HTTP 503/);
+    assert.equal(loads.length, 0);
+    const status = await (await server()).nudityModelStatus();
+    assert.equal(status.state, 'missing');
+    assert.match(status.lastError ?? '', /HTTP 503/);
+    const { nudityModelRow } = await import('./nudity-model-status');
+    const row = nudityModelRow({ ...status, pending: 3 });
+    assert.equal(row.tone, 'error');
+    assert.match(row.detail, /not downloaded.*HTTP 503.*3 takes waiting for the adult check/);
+    assert.deepEqual(row.action, { label: 'Fetch the model', replaceMismatched: false });
+  });
+
+  it('a download that is not the pinned file is refused and never written', async () => {
+    const root = folder({});
+    process.env.CASTCUT_NUDITY_MODEL_DIR = root;
+    const { loads, deps: d } = deps({
+      fetch: servedFrom({ ...GOOD, 'preprocessor_config.json': '{"image_mean":[0,0,0]}' }),
+    });
+    (await server()).setNudityClassifierForTests(d);
+    const read = await (await server()).classifyPictureBytes(await solid(8, 8, 8));
+    assert.equal(read.flag, 'unknown');
+    assert.match(read.why ?? '', /model integrity check failed/);
+    assert.equal(loads.length, 0);
+    assert.equal(fsSync.existsSync(fileIn(root, 'preprocessor_config.json')), false);
+  });
+
+  it('a missing model is fetched from the pinned commit and checked, then read', async () => {
+    const root = folder({});
+    process.env.CASTCUT_NUDITY_MODEL_DIR = root;
+    const { NUDITY_MODEL_REVISION } = await import('./nudity-model-pins');
+    const asked: string[] = [];
+    const { loads, deps: d } = deps({
+      fetch: (async (url: string | URL) => {
+        asked.push(String(url));
+        return servedFrom(GOOD)(url);
+      }) as unknown as typeof fetch,
+    });
+    (await server()).setNudityClassifierForTests(d);
+    assert.equal((await (await server()).classifyPictureBytes(await solid(9, 9, 9))).flag, 'clean');
+    assert.deepEqual(loads, [root]);
+    assert.equal((await (await server()).nudityModelStatus()).state, 'downloaded');
+    assert.equal(asked.length, 3);
+    assert.ok(
+      asked.every(url => url.includes(`/resolve/${NUDITY_MODEL_REVISION}/`) && !url.includes('/resolve/main/')),
+      'every file from the pinned commit, never main'
+    );
+  });
+
+  it('the bundled copy is read first, never written; the data folder is not used', async () => {
+    const bundled = folder(GOOD);
+    process.env.CASTCUT_NUDITY_BUNDLED_MODEL_DIR = bundled;
+    process.env.CASTCUT_NUDITY_MODEL_DIR = folder({ ...GOOD, 'config.json': 'other' });
+    const { loads, deps: d } = deps();
+    (await server()).setNudityClassifierForTests(d);
+    assert.equal((await (await server()).classifyPictureBytes(await solid(4, 4, 4))).flag, 'clean');
+    assert.deepEqual(loads, [bundled]);
+    const status = await (await server()).nudityModelStatus();
+    assert.equal(status.state, 'bundled');
+    assert.equal(status.loadedFrom, 'bundled');
+  });
+
+  it('a bundled copy that fails the check is held too (no fall back to the data folder)', async () => {
+    process.env.CASTCUT_NUDITY_BUNDLED_MODEL_DIR = folder({ ...GOOD, 'config.json': 'other' });
+    process.env.CASTCUT_NUDITY_MODEL_DIR = folder(GOOD);
+    const { loads, deps: d } = deps();
+    (await server()).setNudityClassifierForTests(d);
+    const read = await (await server()).classifyPictureBytes(await solid(3, 3, 3));
+    assert.equal(read.flag, 'unknown');
+    assert.match(read.why ?? '', /reinstall the app/);
+    assert.equal(loads.length, 0);
+  });
+
+  it('re-fetch replaces a file only when asked, keeps the old one, says so, and reads at once', async () => {
+    const root = folder({ ...GOOD, 'onnx/model_quantized.onnx': 'swapped weights' });
+    process.env.CASTCUT_NUDITY_MODEL_DIR = root;
+    const { loads, deps: d } = deps({ fetch: servedFrom(GOOD) });
+    (await server()).setNudityClassifierForTests(d);
+    assert.equal((await (await server()).classifyPictureBytes(await solid(2, 2, 2))).flag, 'unknown');
+    const refused = await (await server()).fetchNudityModel();
+    assert.equal(refused.ok, false, 'a plain fetch never replaces a file that does not match');
+    assert.equal(fsSync.readFileSync(fileIn(root, 'onnx/model_quantized.onnx'), 'utf8'), 'swapped weights');
+    const done = await (await server()).fetchNudityModel({ replaceMismatched: true });
+    assert.equal(done.ok, true);
+    assert.equal(done.whatItDid.length, 1);
+    assert.match(done.whatItDid[0]!, /Replaced onnx\/model_quantized\.onnx.*model_quantized\.onnx\.not-pinned-/);
+    const aside = fsSync
+      .readdirSync(path.dirname(fileIn(root, 'onnx/model_quantized.onnx')))
+      .filter(name => name.startsWith('model_quantized.onnx.not-pinned-'));
+    assert.equal(aside.length, 1);
+    assert.equal(fsSync.readFileSync(fileIn(root, `onnx/${aside[0]}`), 'utf8'), 'swapped weights');
+    const status = await (await server()).nudityModelStatus();
+    assert.equal(status.state, 'downloaded');
+    assert.deepEqual(status.replaced, done.whatItDid);
+    assert.equal((await (await server()).classifyPictureBytes(await solid(1, 1, 1))).flag, 'clean');
+    assert.equal(loads.length, 1);
+  });
+
+  it('re-fetch never overwrites an earlier kept-aside file', async () => {
+    const root = folder({
+      ...GOOD,
+      'config.json': 'swapped config',
+      'config.json.not-pinned': 'someone else’s file',
+    });
+    process.env.CASTCUT_NUDITY_MODEL_DIR = root;
+    (await server()).setNudityClassifierForTests(deps({ fetch: servedFrom(GOOD) }).deps);
+    assert.equal((await (await server()).fetchNudityModel({ replaceMismatched: true })).ok, true);
+    assert.equal(fsSync.readFileSync(fileIn(root, 'config.json.not-pinned'), 'utf8'), 'someone else’s file');
+  });
+
+  it('switched off: the state is off', async () => {
+    const before = process.env.CASTCUT_NUDITY_CLASSIFIER;
+    process.env.CASTCUT_NUDITY_CLASSIFIER = 'off';
+    try {
+      assert.equal((await (await server()).nudityModelStatus()).state, 'off');
+    } finally {
+      if (before === undefined) delete process.env.CASTCUT_NUDITY_CLASSIFIER;
+      else process.env.CASTCUT_NUDITY_CLASSIFIER = before;
+    }
   });
 });

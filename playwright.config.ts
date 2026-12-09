@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { defineConfig } from '@playwright/test';
 import { e2eApiHeaders } from './e2e/helpers/auth';
 import { e2eDataDir } from './e2e/helpers/data-dir';
+import { refuseRealComfyUi } from './e2e/helpers/comfyui-guard';
 
 function loadEnvLocal(): void {
   const path = resolve(__dirname, '.env.local');
@@ -34,6 +35,16 @@ function loadEnvLocal(): void {
 
 loadEnvLocal();
 
+// The test server's ComfyUI: a stand-in's port, where nothing answers unless a spec starts one
+// (e2e/helpers/fake-comfyui.ts FAKE_COMFY_URL). The shell or .env.local may name another.
+const testComfyUiUrl = process.env.COMFYUI_API_URL ?? 'http://127.0.0.1:27942';
+// A local run never reaches a real ComfyUI (2026-12-08): refuse to start when the test server's
+// ComfyUI address is not a stand-in's and something answers there (scripts/e2e-comfyui-guard.mjs).
+// Once, in the main process (workers load this file too); CI has no ComfyUI and is not checked.
+if (!process.env.TEST_WORKER_INDEX) {
+  refuseRealComfyUi({ COMFYUI_API_URL: testComfyUiUrl, COMFYUI_POOL: process.env.COMFYUI_POOL });
+}
+
 const baseURL = process.env.PROMPT_API_URL ?? 'http://127.0.0.1:47832';
 // E2E_PROD=1: a local run against a production build, as CI runs. `next dev` compiles each route
 // on its first visit and Fast Refresh reloads pages under a test: "Loading scene" and lost
@@ -51,6 +62,7 @@ export default defineConfig({
   // Parallel workers + next dev race on navigation (ERR_ABORTED).
   workers: process.env.CI ? 1 : undefined,
   globalSetup: './e2e/global-setup.ts',
+  globalTeardown: './e2e/global-teardown.ts',
   use: {
     baseURL,
     extraHTTPHeaders: e2eApiHeaders(),
@@ -83,9 +95,9 @@ export default defineConfig({
       // started its stand-in (EADDRINUSE on 47942, picture-arrival.spec.ts, 2026-12-07).
       // Luma is never the real one in a test: a stand-in on this port (e2e/helpers/fake-luma.ts).
       LUMA_API_URL: process.env.LUMA_API_URL ?? 'http://127.0.0.1:27941',
-      // The test server's ComfyUI: a stand-in's port, where nothing answers unless a spec starts
-      // one (e2e/helpers/fake-comfyui.ts FAKE_COMFY_URL) — never the user's ComfyUI.
-      COMFYUI_API_URL: process.env.COMFYUI_API_URL ?? 'http://127.0.0.1:27942',
+      // The test server's ComfyUI (testComfyUiUrl above, checked by the guard) — never the
+      // user's ComfyUI.
+      COMFYUI_API_URL: testComfyUiUrl,
       // The writer job's steps (writer-job-server.ts): a stand-in the spec answers
       // (e2e/helpers/fake-writer.ts), never an LLM.
       CASTCUT_WRITER_STEPS_URL: process.env.CASTCUT_WRITER_STEPS_URL ?? 'http://127.0.0.1:27943',
@@ -93,8 +105,11 @@ export default defineConfig({
       // nothing listening, the job's reads fail fast and the page reads them, as before.
       CASTCUT_NARRATION_URL: process.env.CASTCUT_NARRATION_URL ?? 'http://127.0.0.1:27944',
       // The picture check's model is never fetched in a test (and the stand-in's pictures say
-      // nothing): off, takes are read by their words only (nudity-classifier.ts).
+      // nothing). The model off alone sends every take to the adult check (fail closed); the
+      // words-only switch reads takes by their words, as before — honoured only because this
+      // build has NEXT_PUBLIC_PLAYWRIGHT=1 (nudity-classifier.ts pictureCheckWordsOnly).
       CASTCUT_NUDITY_CLASSIFIER: process.env.CASTCUT_NUDITY_CLASSIFIER ?? 'off',
+      CASTCUT_E2E_PICTURE_CHECK_WORDS_ONLY: process.env.CASTCUT_E2E_PICTURE_CHECK_WORDS_ONLY ?? '1',
     },
   },
 });

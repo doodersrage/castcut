@@ -2,6 +2,7 @@ import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { writeDayPremiseBeats } from '@/lib/day/premise-server';
 import { parseLlmRequestOptions } from '@/lib/llm/request-options';
 import { DAY_LENGTH_MAX, normalizeDayMood } from '@/lib/day/planner';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 
@@ -9,7 +10,7 @@ export async function GET() {
   return apiMethodNotAllowed(['POST'], '/api/day-premise');
 }
 
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   try {
     const body = (await request.json()) as {
       premise?: string;
@@ -70,3 +71,6 @@ export async function POST(request: Request) {
     );
   }
 }
+
+/** The LLM call stops when the page goes away (issue #142). */
+export const POST = stopsWithPage(handlePost);

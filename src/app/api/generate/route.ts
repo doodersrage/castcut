@@ -12,6 +12,7 @@ import { apiError, apiErrorFrom, apiJson, apiMethodNotAllowed } from '@/lib/api/
 import { parseLlmRequestOptions, resolveRequestLlmEnabled } from '@/lib/llm/request-options';
 import { getLlmConfig, isLlmBusy, LlmBusyError } from '@/lib/llm/client';
 import { NextResponse } from 'next/server';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 
@@ -44,7 +45,7 @@ export async function GET() {
   return apiMethodNotAllowed(['POST'], '/api/generate');
 }
 
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   try {
     const body = (await request.json()) as GenerateRequestBody;
     const avoidance = resolveAvoidanceOptions(body);
@@ -137,3 +138,6 @@ export function OPTIONS() {
     },
   });
 }
+
+/** The LLM call stops when the page goes away (issue #142). */
+export const POST = stopsWithPage(handlePost);

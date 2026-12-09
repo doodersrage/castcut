@@ -2,16 +2,28 @@ import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { cutShotFromMaster } from '@/lib/day/scene-master-server';
-import { recordAdultHeldDerived } from '@/lib/sqlite/adult-held';
+import {
+  assertAdultRecordReadable,
+  isAdultRegisterUnreadable,
+  recordAdultHeldDerived,
+} from '@/lib/sqlite/adult-held';
+import { adultRegisterUnreadableNotMadeMessage } from '@/lib/gallery/adult-check';
 import { abandonedReply } from '@/lib/server/request-abandoned';
 
-function recordAdultHeldDerivedSafe(
-  ...args: Parameters<typeof recordAdultHeldDerived>
-): string | null {
+/**
+ * The cut's hold, as its master's. Not recorded (the adult check record can't be read, or the
+ * write failed): held ('pending') — never taken as free to leave — and logged.
+ */
+function recordAdultHeldDerivedSafe(...args: Parameters<typeof recordAdultHeldDerived>): {
+  state: string | null;
+  unreadable?: true;
+} {
   try {
-    return recordAdultHeldDerived(...args);
-  } catch {
-    return null;
+    return { state: recordAdultHeldDerived(...args) };
+  } catch (error) {
+    // The register's own failure is logged where it is read (sqlite/adult-held.ts).
+    if (!isAdultRegisterUnreadable(error)) console.error('[scene-master] cut not linked:', error);
+    return { state: 'pending', unreadable: true };
   }
 }
 
@@ -41,6 +53,16 @@ export async function POST(request: Request) {
     body.who === 'lead' || body.who === 'partner' || body.who === 'both' ? body.who : null;
   const shot = body.shot === 'head' || body.shot === 'waist' ? body.shot : null;
   if (!masterUrl || !who || !shot) return apiError('masterUrl, who and shot are required.', 400);
+  // The cut is linked to its master in the adult check record (held while the master is): a
+  // record that can't be read makes no cut — refused, nothing cut (logged and noticed there).
+  try {
+    assertAdultRecordReadable(user?.id ?? null);
+  } catch (error) {
+    if (!isAdultRegisterUnreadable(error)) throw error;
+    return apiError(adultRegisterUnreadableNotMadeMessage('shot'), 503, {
+      adultRegisterUnreadable: true,
+    });
+  }
   const master = {
     url: masterUrl,
     entryId: typeof body.masterEntryId === 'string' ? body.masterEntryId : undefined,
@@ -48,9 +70,11 @@ export async function POST(request: Request) {
   // A cut of a master the adult check holds or withheld is held as its master is (adult-check.ts):
   // the server won't send it out either. Each picture ComfyUI writes is linked as it lands — the
   // plain crop on the way to the detailed cut too — so a page gone mid-cut leaves none unlinked.
-  const held: { state: string | null } = { state: null };
+  const held: { recorded: ReturnType<typeof recordAdultHeldDerivedSafe> | null } = {
+    recorded: null,
+  };
   const link = (image: { filename?: string; subfolder?: string; type?: string }) => {
-    held.state = recordAdultHeldDerivedSafe(user?.id ?? null, master, [image]);
+    held.recorded = recordAdultHeldDerivedSafe(user?.id ?? null, master, [image]);
   };
   let result: Awaited<ReturnType<typeof cutShotFromMaster>>;
   try {
@@ -80,6 +104,15 @@ export async function POST(request: Request) {
   if (gone) return gone;
   if (!result.available) console.warn(`[scene-master] ${who}/${shot} not cut: ${result.reason}`);
   if (result.available && result.image) link(result.image);
-  const adultHeld = result.available ? held.state : null;
-  return apiJson(adultHeld ? { ...result, adultHeld } : result);
+  const final = result.available ? held.recorded : null;
+  const adultHeld = final?.state ?? null;
+  return apiJson(
+    adultHeld
+      ? {
+          ...result,
+          adultHeld,
+          ...(final?.unreadable ? { adultRegisterUnreadable: true } : {}),
+        }
+      : result
+  );
 }

@@ -8,6 +8,7 @@ import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
 import { ensureStudioWorkspace } from './helpers/gallery';
 import { replaceGalleryIdb } from './helpers/idb';
+import { FAKE_COMFY_URL } from './helpers/fake-comfyui';
 
 test.beforeEach(async ({ page }) => {
   await isolateServerStorage(page);
@@ -499,7 +500,7 @@ test('Director: a Gallery still opens it from ⋯ → Make it move', async ({ pa
     promptId: 'e2e-director-prompt',
     prompt: 'a woman in a pink dress',
     tool: 'day',
-    comfyUrl: 'http://127.0.0.1:8188',
+    comfyUrl: FAKE_COMFY_URL,
     status: 'completed',
     queuedAt: Date.now(),
     completedAt: Date.now(),

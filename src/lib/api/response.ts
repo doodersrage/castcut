@@ -4,6 +4,8 @@ import {
   friendlyErrorText,
   type FriendlyErrorOptions,
 } from '../server/friendly-error';
+import { requestGone } from '../server/request-abort';
+import { ADDRESS_NOT_CONFIGURED_TEXT } from '../server/url-safety';
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -34,8 +36,15 @@ export function apiError(
   headers?: HeadersInit
 ) {
   const raw = typeof message === 'string' ? message : String(message ?? '');
+  // An engine address the server is not configured with (AddressNotConfiguredError) is the
+  // request's fault, whatever status the route's catch-all uses: 400, with its code.
+  if (raw.includes(ADDRESS_NOT_CONFIGURED_TEXT)) {
+    status = 400;
+    extra = { code: 'address_not_configured', ...extra };
+  }
   const friendly = friendlyErrorText(raw, { maxLength: status >= 500 ? 300 : 600 });
-  if (status >= 500 || friendly !== raw.trim()) {
+  // The page that asked has gone (stopsWithPage): nobody reads it, and it is not an error.
+  if ((status >= 500 || friendly !== raw.trim()) && !requestGone()) {
     console.error(`[api] ${status} ${raw}`);
   }
   return apiJson({ error: friendly, ...extra }, { status, headers });
@@ -67,7 +76,7 @@ export function apiErrorFrom(error: unknown, status: number, options: ApiErrorFr
     ...friendlyOptions,
   });
   const finalStatus = ownStatus ?? (friendly.unreachable ? unreachableStatus : status);
-  console.error(`[api] ${finalStatus} ${friendly.detail}`);
+  if (!requestGone()) console.error(`[api] ${finalStatus} ${friendly.detail}`);
   return apiJson(
     {
       error: friendly.message,
