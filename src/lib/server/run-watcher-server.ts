@@ -26,6 +26,8 @@ import {
 } from '@/lib/sqlite/run-watch-jobs';
 import { readSceneRuns } from '@/lib/sqlite/scene-runs';
 import { getStudioDb } from '@/lib/sqlite/studio-db';
+import { comfyJobOwners } from '@/lib/sqlite/comfy-file-owners';
+import { noteQueuedComfyJob } from '@/lib/comfyui/file-owner-server';
 import { readSubmittedGraph, recordSubmittedGraph } from '@/lib/sqlite/submitted-graphs';
 import { isServerStorageEnabled } from '@/lib/storage/server-storage';
 import { runTakesOut, watchRunTakes, type WatchedJob } from './run-watcher';
@@ -88,6 +90,8 @@ export async function requeueLostJob(
     return null;
   }
   markJobRequeuedAs(promptId, next);
+  // The job again is the same owners' (the owner rule: comfy-file-owners.ts).
+  for (const who of comfyJobOwners(promptId)) await noteQueuedComfyJob(next, comfyUrl, who);
   recordSubmittedGraph({ promptId: next, comfyUrl, model: graph.model, graph: graph.graph, now });
   markJobSeen(next, { runId: owner.runId, sceneId: owner.sceneId, comfyUrl }, now);
   console.info(`[run-watch] ${owner.runId}: ${promptId} was lost — queued again as ${next}`);

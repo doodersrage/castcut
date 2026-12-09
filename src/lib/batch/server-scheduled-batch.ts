@@ -277,12 +277,17 @@ export async function runServerScheduledBatch(
         qualityProfile: profile.qualityProfile,
       })
     );
-    const batch = await queueBatchToComfyUi(
-      finalPrompts.map((prompt, index) => ({
-        prompt,
-        model,
-        params: paramsPerPrompt[index],
-      }))
+    // Its takes go to the shared Gallery (server-gallery-storage.ts): shared files too (the owner
+    // rule, comfy-file-owners.ts), as every signed-in user's Gallery shows them.
+    const { runAsComfyOwner } = await import('../comfyui/file-owner-server');
+    const batch = await runAsComfyOwner('', () =>
+      queueBatchToComfyUi(
+        finalPrompts.map((prompt, index) => ({
+          prompt,
+          model,
+          params: paramsPerPrompt[index],
+        }))
+      )
     );
     queued = batch.queued;
     batchComfyUrl = batch.comfyUrl;

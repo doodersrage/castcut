@@ -1,4 +1,5 @@
 import 'server-only';
+import { downloadPublicUrl } from '../server/url-safety-server';
 import { PARENT_CLIP_DATA_REFUSAL, readParentClip } from './parent-clip-server';
 
 import {
@@ -500,27 +501,26 @@ export async function queueRunwayImage(input: {
   }
 }
 
+/** A provider's result is a clip or a still; nothing it sends back is larger than this. */
+const MAX_CLOUD_RESULT_BYTES = 1024 * 1024 * 1024;
+
+/**
+ * A result's bytes, from Runway's own hosts only (isAllowedRunwayMediaUrl: https on Runway's
+ * domains and the AWS storage it serves results from), each redirect hop checked the same way and
+ * every hop's address public. Capped at MAX_CLOUD_RESULT_BYTES.
+ */
 async function downloadRunwayMedia(url: string): Promise<{ bytes: Buffer; mimeType: string }> {
-  if (!isAllowedRunwayMediaUrl(url)) {
-    // Allow any https CDN Runway returns; host allowlist is best-effort.
-    try {
-      const parsed = new URL(url);
-      if (parsed.protocol !== 'https:') {
-        throw new Error('Runway returned a non-https media URL.');
-      }
-    } catch {
-      throw new Error('Runway returned an invalid media URL.');
-    }
-  }
-  const response = await fetch(url, { signal: AbortSignal.timeout(90_000) });
-  if (!response.ok) {
-    throw new Error(`Could not download Runway media (HTTP ${response.status}).`);
-  }
-  const bytes = Buffer.from(await response.arrayBuffer());
+  const { bytes, contentType } = await downloadPublicUrl(url, {
+    maxBytes: MAX_CLOUD_RESULT_BYTES,
+    timeoutMs: 90_000,
+    label: 'Runway media download',
+    allowUrl: url => isAllowedRunwayMediaUrl(url.toString()),
+    refusedUrlText: 'Runway returned a media URL that is not on a Runway host.',
+  });
   if (bytes.length === 0) {
     throw new Error('Runway media download was empty.');
   }
-  const mimeType = response.headers.get('content-type')?.split(';')[0]?.trim() || 'image/png';
+  const mimeType = contentType.split(';')[0]?.trim() || 'image/png';
   return { bytes, mimeType };
 }
 

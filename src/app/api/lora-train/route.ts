@@ -13,7 +13,11 @@ import {
   type TrainJob,
 } from '@/lib/lora/train-job';
 import { persistLoraDatasetFiles, loraTrainOutputDir } from '@/lib/lora/train-dataset';
-import { installTrainLoraIntoComfy } from '@/lib/lora/train-install';
+import {
+  assertTrainOutputPathAllowed,
+  installTrainLoraIntoComfy,
+  isTrainOutputPathAllowed,
+} from '@/lib/lora/train-install';
 import {
   getDurableTrainJob,
   listDurableTrainJobs,
@@ -29,6 +33,7 @@ import {
 } from '@/lib/lora/train-templates';
 import type { LoraLibraryEntry } from '@/lib/lora/stack';
 import { assertSafeHttpUrl } from '@/lib/server/url-safety';
+import { assertConfiguredEngineAddress, envTrainerUrl } from '@/lib/server/engine-addresses';
 
 export const runtime = 'nodejs';
 
@@ -54,7 +59,10 @@ type StartBody = {
   outputPath?: string;
   datasetPath?: string;
   baseModel?: string;
-  /** From Settings UI; env TRAINER_URL wins when set. */
+  /**
+   * From Settings UI; env TRAINER_URL wins when set. Used only when it is a trainer address the
+   * server is configured with (saved through /api/engine-addresses), else the start is refused.
+   */
   trainerUrl?: string;
   /** Refused: the command comes only from TRAINER_COMMAND on the server. */
   trainerCommand?: unknown;
@@ -120,11 +128,17 @@ function resolveTrainerTargets(body: StartBody): {
   templateId: LoraTrainTemplateId | undefined;
   kohyaScript: string;
 } {
-  const envUrl = process.env.TRAINER_URL?.trim() ?? '';
+  const envUrl = envTrainerUrl() ?? '';
+  const pageUrl = body.trainerUrl?.trim() ?? '';
+  // The page names a trainer address, never decides it: one the server isn't configured with is
+  // refused here, before a job is recorded or anything is contacted.
+  if (!envUrl && pageUrl) {
+    assertConfiguredEngineAddress('trainer', pageUrl);
+  }
   const envCommand = process.env.TRAINER_COMMAND?.trim() ?? '';
   const envKohya = process.env.TRAINER_KOHYA_SCRIPT?.trim() ?? '';
   return {
-    url: envUrl || body.trainerUrl?.trim() || '',
+    url: envUrl || pageUrl,
     // Server env only: a program or script named by the request is never run.
     command: envCommand,
     templateId: normalizeLoraTrainTemplateId(body.templateId),
@@ -211,6 +225,11 @@ function spawnArgv(bin: string, args: string[], job: TrainJob): void {
     }
     if (code === 0) {
       const installed = installTrainLoraIntoComfy(current.outputPath);
+      if (installed.refused) {
+        // Trained, but not installed: the job says why.
+        saveJob({ ...current, status: 'error', error: installed.skippedReason });
+        return;
+      }
       saveJob({
         ...current,
         status: 'completed',
@@ -295,6 +314,11 @@ function spawnKohyaTemplate(
 }
 
 async function handleStart(body: StartBody) {
+  // The output path is installed from when the job finishes, and the webhook trainer is told it:
+  // one outside the trainer output folders is refused before anything is recorded or contacted.
+  if (body.outputPath?.trim()) {
+    assertTrainOutputPathAllowed(body.outputPath);
+  }
   const { url, command, templateId, kohyaScript } = resolveTrainerTargets(body);
   const trigger = body.trigger?.trim() ?? '';
   const outputPath = body.outputPath?.trim() ?? '';
@@ -414,6 +438,10 @@ function handleProgress(body: ProgressBody) {
   if (!existing) {
     throw new Error(`Unknown train job: ${jobId}`);
   }
+  // The job installs from this path when its trainer exits: refused here, not only then.
+  if (body.outputPath?.trim()) {
+    assertTrainOutputPathAllowed(body.outputPath);
+  }
   return saveJob({
     ...existing,
     progress: typeof body.progress === 'number' ? body.progress : existing.progress,
@@ -434,7 +462,11 @@ function handleComplete(body: CompleteBody) {
       ...existing,
       status: 'error',
       error: body.error.trim(),
-      outputPath: body.outputPath?.trim() || existing.outputPath,
+      // A failed job keeps its old output path unless the new one is one it may install from.
+      outputPath:
+        body.outputPath?.trim() && isTrainOutputPathAllowed(body.outputPath)
+          ? body.outputPath.trim()
+          : existing.outputPath,
       trigger: body.trigger?.trim() || existing.trigger,
     });
     return { job: failed, registered: false as const };
@@ -442,6 +474,16 @@ function handleComplete(body: CompleteBody) {
 
   let outputPath = body.outputPath?.trim() || existing.outputPath;
   const installed = installTrainLoraIntoComfy(outputPath);
+  if (installed.refused) {
+    // Nothing was copied or registered; the job keeps the reason.
+    const refused = saveJob({
+      ...existing,
+      status: 'error',
+      error: installed.skippedReason,
+      trigger: body.trigger?.trim() || existing.trigger,
+    });
+    return { job: refused, registered: false as const, install: installed, refused: true as const };
+  }
   if (installed.installed || installed.filename) {
     outputPath = installed.filename;
   }
@@ -573,6 +615,13 @@ export async function POST(request: Request) {
 
     if (action === 'complete') {
       const result = handleComplete(body as CompleteBody);
+      if ('refused' in result && result.refused) {
+        return apiError(result.install.skippedReason ?? 'The LoRA was not installed.', 409, {
+          job: result.job,
+          install: result.install,
+          jobs: listServerJobs(),
+        });
+      }
       return apiJson({ ok: true, ...result, jobs: listServerJobs() });
     }
 

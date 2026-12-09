@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/Button';
 import type { ScenePageState } from '@/hooks/day-planner/useScenePage';
 import { keptTakeOf, type SavedScene } from '@/lib/day/scenes';
 import { masterCutsInOrder, sceneMasterGroup, sceneMasters } from '@/lib/day/scene-master';
+import { masterCutMadeFrom, masterCutStands } from '@/lib/day/take-made-from';
 
 /** A take cut from a master says which cut: master-both-waist-… */
 const masterTakePrefix = (cut: { who: string; shot: string }) => `master-${cut.who}-${cut.shot}-`;
@@ -65,11 +66,19 @@ export default function SceneShootFromMasters({
       const cuts = masterCutsInOrder(shots, leadName);
       return shots.flatMap(scene => {
         const cut = cuts.get(scene.id);
-        // Already cut this way from this master: done (a newer master, or a new cut, cuts it again).
-        const kept = keptTakeOf(scene);
         if (!cut) return [];
-        if (kept?.id.startsWith(masterTakePrefix(cut)) && kept.at >= masterTake.at) return [];
-        return [{ scene, cut, masterUrl: masterTake.imageUrl }];
+        // Already cut this way from this master (a changed master, or a new cut, cuts it again),
+        // or a cut you kept by hand (yours, left alone; the user's answer 2026-12-08): done.
+        if (masterCutStands(scene, masterTakePrefix(cut), masterTake, page.castScenes)) return [];
+        return [
+          {
+            scene,
+            cut,
+            masterUrl: masterTake.imageUrl,
+            // What the cut is made from (stale takes): the shot now, and the master take.
+            madeFrom: masterCutMadeFrom(scene, master, masterTake),
+          },
+        ];
       });
     });
   }, [leadName, page.castScenes]);
@@ -80,7 +89,10 @@ export default function SceneShootFromMasters({
     setNote(null);
     // Plain: only the shots held back for want of a detail pass.
     const list = plain ? targets.filter(target => noDetail.includes(target.scene.id)) : targets;
-    const made: Array<{ sceneId: string; take: { id: string; imageUrl: string } }> = [];
+    const made: Array<{
+      sceneId: string;
+      take: { id: string; imageUrl: string } & ReturnType<typeof masterCutMadeFrom>;
+    }> = [];
     const failed: string[] = [];
     const heldBack: string[] = [];
     for (const [index, target] of list.entries()) {
@@ -109,10 +121,13 @@ export default function SceneShootFromMasters({
         take: {
           id: `${masterTakePrefix(target.cut)}${Date.now().toString(36)}-${index}`,
           imageUrl: `/api/comfyui/view?${view.toString()}`,
+          ...target.madeFrom,
         },
       });
     }
-    page.keepNewTakes(made);
+    // Kept as the run's (the user's answer 2026-12-08): a cut is made again when its master
+    // changes, until you keep one by hand.
+    page.keepNewTakes(made, 'run');
     setBusy(null);
     setNoDetail(heldBack);
     const heldNames = list
