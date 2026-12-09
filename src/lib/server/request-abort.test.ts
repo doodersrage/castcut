@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { after, afterEach, before, describe, it, mock } from 'node:test';
 import { POST as generatePost } from '@/app/api/generate/route';
 import { POST as hookGeneratePost } from '@/app/api/hooks/generate/route';
+import { decideAdultGate } from '@/lib/adult/adult-appearance-gate';
 import { chatCompletion, visionCompletion } from '@/lib/llm/client';
 import {
   acquireLlmSlot,
@@ -206,6 +207,33 @@ describe('abandoned requests release the LLM (issue #142)', () => {
       if (savedSecret === undefined) delete process.env.INBOUND_WEBHOOK_SECRET;
       else process.env.INBOUND_WEBHOOK_SECRET = savedSecret;
     }
+  });
+
+  it('an abandoned adult check frees its slot and gives no answer: the picture stays held', async () => {
+    // The adult check's modules are server-only (that guard throws outside a server build).
+    mock.module('server-only', { defaultExport: {}, namedExports: {} });
+    const { POST: adultCheckPost } = await import('@/app/api/adult-check/route');
+    const page = new AbortController();
+    const reply = adultCheckPost(
+      new Request('http://castcut.test/api/adult-check', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ image: PNG_1PX.split(',')[1], mimeType: 'image/png' }),
+        signal: page.signal,
+      })
+    );
+    await until(() => standIn.calls.length === 1);
+    page.abort();
+    const response = await reply;
+    await until(() => standIn.calls[0]!.closedByCaller !== undefined);
+    assert.equal(getLlmInflightCount(), 0);
+    // No verdict leaves the route: an empty 499, never `{ available, reply }`.
+    assert.equal(response.status, 499);
+    assert.equal(await response.text(), '');
+    // What the page (if still there) makes of no answer: held (adult-appearance-gate-client.ts
+    // keeps reply null on a failed or non-ok fetch), never passed.
+    const decision = decideAdultGate({ visionAvailable: true, reply: null, strongTake: false });
+    assert.notEqual(decision.verdict, 'pass');
   });
 
   it('a vision call inside a wrapped route stops with the page too', async () => {

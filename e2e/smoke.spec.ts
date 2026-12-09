@@ -239,6 +239,27 @@ test('settings page loads', async ({ page }) => {
   });
 });
 
+test('settings: the LoRA trainer command and script are shown read-only from the server', async ({
+  page,
+}) => {
+  await gotoStable(page, '/settings?tab=comfyui&section=workflow-patching');
+  await revealFullSettings(page, { requireAdvanced: true });
+  const train = page.locator('#settings-comfyui-lora-train').first();
+  await expect(train).toBeVisible({ timeout: 45_000 });
+  const details = train.locator('details').first();
+  if (!(await details.getAttribute('open'))) {
+    await details.locator('summary').first().click();
+  }
+  for (const label of [/Trainer command \(server/i, /Kohya train_network\.py \(server\)/i]) {
+    const field = train.getByLabel(label);
+    await expect(field).toBeVisible({ timeout: 30_000 });
+    await expect(field).toHaveAttribute('readonly', '');
+    // The e2e server sets neither TRAINER_COMMAND nor TRAINER_KOHYA_SCRIPT.
+    await expect(field).toHaveValue('Not set', { timeout: 30_000 });
+  }
+  await expect(train.getByText(/Set TRAINER_COMMAND on the server/i)).toBeVisible();
+});
+
 test('settings comfyui loader maps section loads', async ({ page }) => {
   // Loader maps live under workflow-patching (not the top of the ComfyUI tab).
   // Deep link expands essentials; requireAdvanced waits for the patching panel itself.

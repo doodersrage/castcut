@@ -5,6 +5,7 @@ import { replaceGalleryIdb } from './helpers/idb';
 import { gotoStable, openComfyUiSettingsTab } from './helpers/navigation';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
+import { FAKE_COMFY_URL } from './helpers/fake-comfyui';
 
 const GRAPH = {
   '1': { class_type: 'UNETLoader', inputs: { unet_name: 'model.safetensors', weight_dtype: 'default' } },
@@ -21,7 +22,7 @@ const ENTRY = {
   prompt: 'open in comfy fixture',
   model: 'qwen-image-edit-2511-lightning-8',
   tool: 'day',
-  comfyUrl: 'http://127.0.0.1:8188',
+  comfyUrl: FAKE_COMFY_URL,
   status: 'completed',
   queuedAt: Date.now(),
   completedAt: Date.now(),

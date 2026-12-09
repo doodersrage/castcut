@@ -1,8 +1,9 @@
 /**
  * Dry run of the adult-mark hash rollout (src/lib/gallery/adult-seal.ts): what the server's pass
  * would do to the marks on a data folder's Gallery rows, from the ComfyUI output files' modified
- * times — printed, nothing written. Run it on a COPY of the data folder (the database is opened
- * read-only — SQLite may still add its -wal/-shm side files next to it; a copy is the safe habit).
+ * times — printed, nothing written. The database (with its -wal / -shm) is copied to a temporary
+ * folder and read there, so the data folder given is never opened by SQLite (which adds side files
+ * beside a database even read-only); the copy is deleted afterwards.
  *
  *   node --import tsx scripts/adult-hash-rollout-dry-run.mts <data-dir> <comfyui-output-dir> \
  *     [--input-dir <comfyui-input-dir>] [--trust-mtimes] [--tolerance-sec 120]
@@ -13,7 +14,8 @@
  * server (no file names): the page seals those, so they count as 'skipped' here (listed apart).
  */
 
-import { statSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import {
@@ -45,12 +47,29 @@ const toleranceMs = Number.isFinite(toleranceSec)
   ? toleranceSec * 1000
   : ADULT_SEAL_CLOCK_TOLERANCE_MS;
 
-const db = new DatabaseSync(join(resolve(dataDir), 'studio.sqlite'), { readOnly: true });
-const rows = db.prepare('SELECT owner, json FROM gallery_entries').all() as Array<{
-  owner: string;
-  json: string;
-}>;
-db.close();
+// Read from a private copy (the database and its -wal / -shm, if any), deleted afterwards: SQLite
+// adds side files beside a database it opens even read-only, and the folder given may be live.
+const copyDir = mkdtempSync(join(tmpdir(), 'castcut-rollout-dry-run-'));
+let rows: Array<{ owner: string; json: string }>;
+try {
+  const source = join(resolve(dataDir), 'studio.sqlite');
+  if (!existsSync(source)) {
+    console.error(`no studio.sqlite in ${resolve(dataDir)}`);
+    process.exit(2);
+  }
+  for (const suffix of ['', '-wal', '-shm']) {
+    if (existsSync(source + suffix))
+      copyFileSync(source + suffix, join(copyDir, `studio.sqlite${suffix}`));
+  }
+  const db = new DatabaseSync(join(copyDir, 'studio.sqlite'), { readOnly: true });
+  rows = db.prepare('SELECT owner, json FROM gallery_entries').all() as Array<{
+    owner: string;
+    json: string;
+  }>;
+  db.close();
+} finally {
+  rmSync(copyDir, { recursive: true, force: true });
+}
 
 const byOwner = new Map<string, AdultSealEntry[]>();
 let heldStubs = 0;

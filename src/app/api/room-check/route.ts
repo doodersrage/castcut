@@ -1,3 +1,4 @@
+import { appRelativePath } from '@/lib/server/url-safety';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
@@ -13,13 +14,6 @@ export async function GET() {
   return apiMethodNotAllowed(['POST'], '/api/room-check');
 }
 
-/** The app's own picture paths only (its ComfyUI proxy, its media): never another host. */
-function ownPath(value: unknown): string | null {
-  const url = typeof value === 'string' ? value.trim() : '';
-  if (!url.startsWith('/') || url.startsWith('//') || url.length > 2000) return null;
-  return url;
-}
-
 /**
  * Same room? A take beside its scene's reference (still/room.ts; advisory). → { verdict }, or
  * { verdict: null, unchecked, detail? } when it couldn't look.
@@ -27,8 +21,8 @@ function ownPath(value: unknown): string | null {
 async function handlePost(request: Request) {
   const body = (await request.json().catch(() => null)) as
     ({ imageUrl?: unknown; referenceUrl?: unknown } & LlmRequestBody) | null;
-  const imageUrl = ownPath(body?.imageUrl);
-  const referenceUrl = ownPath(body?.referenceUrl);
+  const imageUrl = appRelativePath(body?.imageUrl);
+  const referenceUrl = appRelativePath(body?.referenceUrl);
   if (!imageUrl || !referenceUrl)
     return apiError('Two of the app’s own picture paths are needed.', 400);
   const outcome = await askSameRoom({

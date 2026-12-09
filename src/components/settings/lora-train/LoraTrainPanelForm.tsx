@@ -53,11 +53,12 @@ export function LoraTrainPanelForm({
 
       <p className="type-caption text-[var(--text-muted)]">{trainerHint}</p>
       <p className="type-caption text-[var(--text-muted)]">
-        Env <code className="ui-inline-code">TRAINER_URL</code> /{' '}
-        <code className="ui-inline-code">TRAINER_COMMAND</code> /{' '}
-        <code className="ui-inline-code">TRAINER_KOHYA_SCRIPT</code> win until the Next.js process
-        restarts. Settings values apply only when those env vars are unset. Studio never spawns a
-        trainer from the browser.
+        The trainer command and kohya script come only from the server: set{' '}
+        <code className="ui-inline-code">TRAINER_COMMAND</code> or{' '}
+        <code className="ui-inline-code">TRAINER_KOHYA_SCRIPT</code> in the server&apos;s
+        environment (<code className="ui-inline-code">.env</code> or Docker compose) and restart
+        Castcut. Env <code className="ui-inline-code">TRAINER_URL</code> wins over the Settings
+        trainer URL.
       </p>
       {!canEditTrainer ? (
         <p className="type-caption text-[var(--tint-warning-text)]">
@@ -82,17 +83,14 @@ export function LoraTrainPanelForm({
             ))}
           </select>
         </label>
-        <label className="block space-y-1.5 sm:col-span-2">
-          <FieldLabel htmlFor={`${formId}-kohya`}>Kohya train_network.py</FieldLabel>
-          <TextInput
-            id={`${formId}-kohya`}
-            value={prefs.kohyaScript ?? ''}
-            onChange={event => persistPrefs({ ...prefs, kohyaScript: event.target.value })}
-            placeholder="/path/to/sd-scripts/train_network.py"
-            disabled={envFlags.envKohya || !canEditTrainer}
-            className="font-mono text-sm"
-          />
-        </label>
+        <ServerTrainerValue
+          id={`${formId}-kohya`}
+          label="Kohya train_network.py (server)"
+          envKey="TRAINER_KOHYA_SCRIPT"
+          value={envFlags.kohyaScript}
+          checked={envFlags.checked}
+          savedValue={prefs.kohyaScript}
+        />
         <label className="block space-y-1.5">
           <FieldLabel htmlFor={`${formId}-rank`}>Network rank</FieldLabel>
           <TextInput
@@ -172,17 +170,14 @@ export function LoraTrainPanelForm({
             disabled={envFlags.envUrl || !canEditTrainer}
           />
         </label>
-        <label className="block space-y-1.5 sm:col-span-2">
-          <FieldLabel htmlFor={`${formId}-cmd`}>Trainer command (escape hatch)</FieldLabel>
-          <TextInput
-            id={`${formId}-cmd`}
-            value={prefs.trainerCommand ?? ''}
-            onChange={event => persistPrefs({ ...prefs, trainerCommand: event.target.value })}
-            placeholder="/path/to/custom-wrapper --config …"
-            disabled={envFlags.envCommand || !canEditTrainer}
-            className="font-mono text-sm"
-          />
-        </label>
+        <ServerTrainerValue
+          id={`${formId}-cmd`}
+          label="Trainer command (server, escape hatch)"
+          envKey="TRAINER_COMMAND"
+          value={envFlags.command}
+          checked={envFlags.checked}
+          savedValue={prefs.trainerCommand}
+        />
         <label className="block space-y-1.5">
           <FieldLabel htmlFor={`${formId}-out`}>Output path / LoRA file</FieldLabel>
           <TextInput
@@ -256,5 +251,53 @@ export function LoraTrainPanelForm({
         </Button>
       </div>
     </>
+  );
+}
+
+/** A trainer program the server runs, shown read-only: it is set only in the server's env. */
+function ServerTrainerValue({
+  id,
+  label,
+  envKey,
+  value,
+  checked,
+  savedValue,
+}: {
+  id: string;
+  label: string;
+  envKey: string;
+  value: string;
+  checked: 'pending' | 'ok' | 'failed';
+  /** A value typed into Settings before it became server-only — shown so it can be copied. */
+  savedValue?: string;
+}) {
+  const saved = savedValue?.trim() ?? '';
+  return (
+    <div className="block space-y-1.5 sm:col-span-2">
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <TextInput
+        id={id}
+        value={
+          checked === 'ok'
+            ? value || 'Not set'
+            : checked === 'failed'
+              ? 'Could not read the server setting (admin sign-in needed, or server offline)'
+              : 'Checking the server…'
+        }
+        readOnly
+        aria-describedby={`${id}-note`}
+        className="font-mono text-sm"
+      />
+      <p id={`${id}-note`} className="type-caption text-[var(--text-muted)]">
+        Set <code className="ui-inline-code">{envKey}</code> on the server to change this.
+      </p>
+      {saved && !(checked === 'ok' && saved === value) ? (
+        <p className="type-caption text-[var(--tint-warning-text)]">
+          Settings has an older value that is no longer used:{' '}
+          <code className="ui-inline-code break-all">{saved}</code>. To keep training with it, set{' '}
+          <code className="ui-inline-code">{envKey}</code> to it on the server.
+        </p>
+      ) : null}
+    </div>
   );
 }

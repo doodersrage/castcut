@@ -1,5 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
+import { saveEngineAddress } from "./engine-addresses";
+
+// The addresses these tests name are configured ones: the server contacts no other (engine-addresses.ts).
+for (const url of ["http://comfy.test:8188", "http://pool-a.test:8188", "http://pool-b.test:8188"]) {
+  saveEngineAddress("comfyui", url);
+}
+saveEngineAddress("diffusers", "http://diffusers.test:8190");
 
 mock.module("server-only", { defaultExport: {}, namedExports: {} });
 

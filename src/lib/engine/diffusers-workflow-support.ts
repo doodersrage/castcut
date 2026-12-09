@@ -1,4 +1,4 @@
-import type { DiffusersClassifyResult } from './diffusers-client';
+import type { DiffusersClassifyResult } from './diffusers-classify';
 
 export type DiffusersSupportHint = {
   mode: 'native' | 'fallback' | 'unknown';

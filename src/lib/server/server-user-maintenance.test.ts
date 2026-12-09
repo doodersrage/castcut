@@ -84,7 +84,7 @@ describe('server-user-maintenance', async () => {
 
   it('returns zero counts when there are no users', async () => {
     const result = await runServerUserMaintenance();
-    assert.deepEqual(result, { campaignsRun: 0, exportsWritten: 0 });
+    assert.deepEqual(result, { campaignsRun: 0, exportsWritten: 0, exportsSkipped: 0 });
   });
 
   it('skips a user with no scheduledCampaign', async () => {
