@@ -27,6 +27,7 @@ import {
   COMFY_OWNER_SHARED,
   comfyFileOwners,
   comfyJobOwners,
+  comfyOwnerBackfillReport,
   recordComfyFileOwner,
   unlandedComfyJobs,
   type ComfyFileOwnerRow,
@@ -34,6 +35,7 @@ import {
 } from '@/lib/sqlite/comfy-file-owners';
 import { extractImagesFromOutputs } from './outputs';
 import { noteComfyJobOutputs } from './file-owner-server';
+import { addServerNotice } from '@/lib/sqlite/server-notices';
 
 export type ComfyRequester =
   /** Sign-in off: the one local user. */
@@ -130,6 +132,43 @@ async function traceRecentJobs(
 /** Test hook. */
 export function resetComfyFileAccessMemo(): void {
   lastLookup.clear();
+  backfillTold = false;
+}
+
+let backfillTold = false;
+
+/**
+ * The one-time back-fill (sqlite/comfy-file-owners.ts) failed, or couldn't read some saved data:
+ * the administrator is told once — a notice on their pages — what that means for older pictures.
+ * Never throws.
+ */
+export function tellAdministratorOfBackfill(): void {
+  if (backfillTold) return;
+  try {
+    const report = comfyOwnerBackfillReport();
+    if (!report) return;
+    backfillTold = true;
+    if (report.state === 'done') return;
+    const owner = isAuthEnabled() ? safeAdminId() : '';
+    if (owner === null) return;
+    addServerNotice({
+      key: `comfy-owner-backfill:${report.state}:${report.at}`,
+      owner,
+      tone: 'danger',
+      href: '/gallery',
+      ...(report.state === 'failed'
+        ? {
+            title: "Older ComfyUI pictures couldn't be matched to their owners",
+            body: `The one-time pass over saved data failed${report.reason ? ` (${report.reason})` : ''}. Until it works, pictures made before this version open for the administrator only, each checked on first open. It is tried again when the app restarts.`,
+          }
+        : {
+            title: "Some saved data couldn't be read when matching ComfyUI pictures to owners",
+            body: `${report.unreadable} saved item${report.unreadable === 1 ? '' : 's'} couldn't be read. The ComfyUI pictures ${report.unreadable === 1 ? 'it names' : 'they name'} open for the administrator only, each checked on first open.`,
+          }),
+    });
+  } catch {
+    // a notice is a courtesy: the rule itself stands
+  }
 }
 
 export type ComfyFileAccess = {
@@ -153,6 +192,7 @@ export async function resolveComfyFileAccess(
   }
   try {
     let rows = comfyFileOwners(file);
+    tellAdministratorOfBackfill();
     if (rows.length === 0 && requester && requester.kind !== 'operator') {
       const owner = requester.kind === 'user' ? requester.id : COMFY_OWNER_SHARED;
       await traceRecentJobs(

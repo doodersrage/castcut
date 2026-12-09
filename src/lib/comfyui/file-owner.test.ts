@@ -259,6 +259,67 @@ describe('the index: who a job and its files belong to', () => {
       'alice',
     ]);
   });
+
+  it('a back-fill that fails is not marked done: the next start tries again', () => {
+    m.gallery.upsertGalleryEntries('alice', [
+      { id: 'g1', promptId: 'p-retry-1', queuedAt: 1, images: [file('retry_00001_.png')] },
+    ]);
+    const db = m.db.getStudioDb();
+    // The pass fails part-way (a full disk, a locked database).
+    db.exec(`CREATE TEMP TRIGGER owner_write_fails BEFORE INSERT ON comfy_owned_files
+      BEGIN SELECT RAISE(ABORT, 'disk I/O error (test)'); END;`);
+    m.owners.ensureComfyOwnerBackfill(10);
+    assert.deepEqual(m.owners.comfyFileOwners(file('retry_00001_.png')), []);
+    const failed = m.owners.comfyOwnerBackfillReport();
+    assert.equal(failed?.state, 'failed');
+    assert.match(failed?.reason ?? '', /disk I\/O error/);
+    // Nothing half-written, nothing marked done.
+    assert.equal(
+      (db.prepare('SELECT count(*) AS n FROM comfy_owned_jobs').get() as { n: number }).n,
+      0
+    );
+    // The next start: tried again, and done.
+    db.exec('DROP TRIGGER owner_write_fails');
+    m.owners.resetComfyOwnerBackfillMemo();
+    m.owners.ensureComfyOwnerBackfill(20);
+    assert.deepEqual(m.owners.comfyFileOwners(file('retry_00001_.png')).map(r => r.owner), [
+      'alice',
+    ]);
+    assert.equal(m.owners.comfyOwnerBackfillReport()?.state, 'done');
+  });
+
+  it('rows that can’t be read are counted, and the administrator is told', async () => {
+    const cookie = signIn('admin', 'bob');
+    m.gallery.upsertGalleryEntries('bob', [
+      { id: 'g1', promptId: 'p-read-1', queuedAt: 1, images: [file('read_00001_.png')] },
+    ]);
+    const db = m.db.getStudioDb();
+    db.prepare('INSERT INTO kv (scope, key, json, updated_at) VALUES (?, ?, ?, ?)').run(
+      'user:bob',
+      'broken',
+      '{not json',
+      1
+    );
+    db.prepare('INSERT INTO kv (scope, key, json, updated_at) VALUES (?, ?, ?, ?)').run(
+      'user:bob',
+      'broken-too',
+      '[1, 2',
+      1
+    );
+    // The first file opened runs the back-fill and reads its report.
+    files['read_00001_.png'] = 'bob picture';
+    assert.equal((await view('read_00001_.png', { cookie: cookie.bob! })).status, 200);
+    const report = m.owners.comfyOwnerBackfillReport();
+    assert.equal(report?.state, 'partial');
+    assert.equal(report?.unreadable, 2);
+    const { readServerNotices } = await import('../sqlite/server-notices');
+    const told = readServerNotices({ owner: 'admin' }).notices;
+    assert.equal(told.length, 1);
+    assert.match(told[0]!.title, /couldn’t be read|couldn't be read/);
+    assert.match(told[0]!.body ?? '', /^2 saved items/);
+    // Only the administrator: another user isn't told.
+    assert.equal(readServerNotices({ owner: 'bob' }).notices.length, 0);
+  });
 });
 
 describe('each queue path records its owner', () => {

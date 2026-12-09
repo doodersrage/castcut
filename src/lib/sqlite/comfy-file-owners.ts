@@ -124,108 +124,172 @@ function ownerOfKvScope(scope: string): string | null {
 
 let backfilledFor: string | null = null;
 
+const BACKFILL_REPORT_KEY = 'comfy-owner-backfill-report';
+
+/** How the one-time back-fill went, for the administrator (file-access-server.ts tells them). */
+export type ComfyOwnerBackfillReport = {
+  /**
+   * done: every row read. partial: done, but `unreadable` rows could not be read (their files
+   * stay untraced: the administrator's, checked on first open). failed: nothing was recorded;
+   * it is tried again on the next start.
+   */
+  state: 'done' | 'partial' | 'failed';
+  /** Saved-data and Gallery rows that could not be read (bad JSON, unexpected shape). */
+  unreadable: number;
+  /** Why it failed (the error's message), when it did. */
+  reason?: string;
+  at: number;
+};
+
+function writeBackfillReport(report: ComfyOwnerBackfillReport): void {
+  try {
+    setSchemaMeta(BACKFILL_REPORT_KEY, JSON.stringify(report));
+  } catch {
+    // read-only: the report is a courtesy, the next start tries again anyway
+  }
+}
+
+/** The last back-fill's report, or null when none has run. */
+export function comfyOwnerBackfillReport(): ComfyOwnerBackfillReport | null {
+  try {
+    const raw = getSchemaMeta(BACKFILL_REPORT_KEY);
+    if (!raw) return null;
+    const value = JSON.parse(raw) as Partial<ComfyOwnerBackfillReport>;
+    if (value.state !== 'done' && value.state !== 'partial' && value.state !== 'failed')
+      return null;
+    return {
+      state: value.state,
+      unreadable: Number.isFinite(value.unreadable) ? Number(value.unreadable) : 0,
+      ...(typeof value.reason === 'string' ? { reason: value.reason } : {}),
+      at: Number(value.at) || 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Once per data folder: what every user's saved data and Gallery named before the table existed.
- * A database pass (no folder is listed). Never throws; a row that can't be read is skipped.
+ * A database pass (no folder is listed). Never throws. A row that can't be read is skipped and
+ * counted (the report says how many). If the pass itself fails, nothing is marked done: the next
+ * start tries again (not this process — it would fail the same way on every file opened).
  */
 export function ensureComfyOwnerBackfill(now = Date.now()): void {
   const dir = process.env.PROMPT_DATA_DIR ?? '';
   if (backfilledFor === dir) return;
-  const db = getStudioDb();
-  if (getSchemaMeta(BACKFILL_META_KEY)) {
-    backfilledFor = dir;
+  backfilledFor = dir;
+  let db: ReturnType<typeof getStudioDb>;
+  try {
+    db = getStudioDb();
+    // Done (a time). 'failed' was written by a build before this one: tried again.
+    const done = getSchemaMeta(BACKFILL_META_KEY);
+    if (done && done !== 'failed') return;
+  } catch (error) {
+    writeBackfillReport({ state: 'failed', unreadable: 0, reason: messageOf(error), at: now });
     return;
   }
-  const insertFile = db.prepare(
-    `INSERT OR IGNORE INTO comfy_owned_files (file_key, owner, origin, prompt_id, at)
-     VALUES (?, ?, 'before', NULL, ?)`
-  );
-  const insertJob = db.prepare(
-    `INSERT OR IGNORE INTO comfy_owned_jobs (prompt_id, owner, origin, comfy_url, at, landed_at)
-     VALUES (?, ?, 'before', NULL, ?, ?)`
-  );
-  const record = (owner: string, json: string) => {
-    let value: unknown;
-    try {
-      value = JSON.parse(json);
-    } catch {
-      return;
-    }
-    const refs = storedComfyRefs(value);
-    for (const file of refs.files) {
-      const key = adultFileKey(file);
-      if (key) insertFile.run(key, owner, now);
-    }
-    for (const promptId of refs.promptIds) insertJob.run(promptId, owner, now, now);
-  };
-  const recordHeldKeys = (owner: string, json: string) => {
-    let entries: Record<string, { k?: unknown; p?: unknown }> = {};
-    try {
-      entries = (JSON.parse(json) as { entries?: typeof entries })?.entries ?? {};
-    } catch {
-      return;
-    }
-    for (const [id, record] of Object.entries(entries)) {
-      // Only the Gallery's own takes (not a server clip's or an untraced file's hold).
-      if (id.includes(':') || !record || typeof record !== 'object') continue;
-      for (const key of Array.isArray(record.k) ? record.k : []) {
-        if (typeof key === 'string' && FILE_KEY.test(key)) insertFile.run(key, owner, now);
-      }
-      if (typeof record.p === 'string' && PROMPT_ID.test(record.p)) {
-        insertJob.run(record.p, owner, now, now);
-      }
-    }
-  };
-  db.exec('BEGIN IMMEDIATE');
+  let unreadable = 0;
   try {
-    for (const row of db.prepare('SELECT scope, key, json FROM kv').iterate() as Iterable<{
-      scope?: unknown;
-      key?: unknown;
-      json?: unknown;
-    }>) {
-      if (typeof row.scope !== 'string' || typeof row.json !== 'string') continue;
-      const owner = ownerOfKvScope(row.scope);
-      if (owner === null) continue;
-      if (row.key === ADULT_HELD_REGISTER_KEY) {
-        // A held take's Gallery row is kept as a stub with no file names; its keys are here.
-        recordHeldKeys(owner, row.json);
-        continue;
-      }
-      record(owner, row.json);
-    }
-    for (const row of db
-      .prepare('SELECT owner, prompt_id, json FROM gallery_entries')
-      .iterate() as Iterable<{ owner?: unknown; prompt_id?: unknown; json?: unknown }>) {
-      if (typeof row.owner !== 'string' || typeof row.json !== 'string') continue;
-      record(row.owner, row.json);
-      if (typeof row.prompt_id === 'string' && row.prompt_id.trim()) {
-        insertJob.run(row.prompt_id.trim(), row.owner, now, now);
-      }
-    }
-    db.prepare('INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?, ?)').run(
-      BACKFILL_META_KEY,
-      String(now)
+    const insertFile = db.prepare(
+      `INSERT OR IGNORE INTO comfy_owned_files (file_key, owner, origin, prompt_id, at)
+       VALUES (?, ?, 'before', NULL, ?)`
     );
-    db.exec('COMMIT');
-  } catch (error) {
+    const insertJob = db.prepare(
+      `INSERT OR IGNORE INTO comfy_owned_jobs (prompt_id, owner, origin, comfy_url, at, landed_at)
+       VALUES (?, ?, 'before', NULL, ?, ?)`
+    );
+    const record = (owner: string, json: string) => {
+      let value: unknown;
+      try {
+        value = JSON.parse(json);
+      } catch {
+        unreadable += 1;
+        return;
+      }
+      const refs = storedComfyRefs(value);
+      for (const file of refs.files) {
+        const key = adultFileKey(file);
+        if (key) insertFile.run(key, owner, now);
+      }
+      for (const promptId of refs.promptIds) insertJob.run(promptId, owner, now, now);
+    };
+    const recordHeldKeys = (owner: string, json: string) => {
+      let entries: Record<string, { k?: unknown; p?: unknown }> = {};
+      try {
+        entries = (JSON.parse(json) as { entries?: typeof entries })?.entries ?? {};
+      } catch {
+        unreadable += 1;
+        return;
+      }
+      for (const [id, record] of Object.entries(entries)) {
+        // Only the Gallery's own takes (not a server clip's or an untraced file's hold).
+        if (id.includes(':') || !record || typeof record !== 'object') continue;
+        for (const key of Array.isArray(record.k) ? record.k : []) {
+          if (typeof key === 'string' && FILE_KEY.test(key)) insertFile.run(key, owner, now);
+        }
+        if (typeof record.p === 'string' && PROMPT_ID.test(record.p)) {
+          insertJob.run(record.p, owner, now, now);
+        }
+      }
+    };
+    db.exec('BEGIN IMMEDIATE');
     try {
-      db.exec('ROLLBACK');
-    } catch {
-      // nothing to roll back
+      for (const row of db.prepare('SELECT scope, key, json FROM kv').iterate() as Iterable<{
+        scope?: unknown;
+        key?: unknown;
+        json?: unknown;
+      }>) {
+        if (typeof row.scope !== 'string') continue;
+        const owner = ownerOfKvScope(row.scope);
+        if (owner === null) continue;
+        if (typeof row.json !== 'string') {
+          unreadable += 1;
+          continue;
+        }
+        if (row.key === ADULT_HELD_REGISTER_KEY) {
+          // A held take's Gallery row is kept as a stub with no file names; its keys are here.
+          recordHeldKeys(owner, row.json);
+          continue;
+        }
+        record(owner, row.json);
+      }
+      for (const row of db
+        .prepare('SELECT owner, prompt_id, json FROM gallery_entries')
+        .iterate() as Iterable<{ owner?: unknown; prompt_id?: unknown; json?: unknown }>) {
+        if (typeof row.owner !== 'string' || typeof row.json !== 'string') {
+          unreadable += 1;
+          continue;
+        }
+        record(row.owner, row.json);
+        if (typeof row.prompt_id === 'string' && row.prompt_id.trim()) {
+          insertJob.run(row.prompt_id.trim(), row.owner, now, now);
+        }
+      }
+      db.prepare('INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?, ?)').run(
+        BACKFILL_META_KEY,
+        String(now)
+      );
+      db.exec('COMMIT');
+    } catch (error) {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        // nothing to roll back
+      }
+      throw error;
     }
+  } catch (error) {
+    // Nothing recorded and nothing marked done: the next start tries again. Until then the
+    // files from before are untraced (the administrator's, checked on first open) — said.
     console.warn('[file-owner] could not read what saved data names:', error);
-    // Not tried again in this process; the table still records from now on.
-    setSchemaMetaSafe();
+    writeBackfillReport({ state: 'failed', unreadable, reason: messageOf(error), at: now });
+    return;
   }
-  backfilledFor = dir;
+  writeBackfillReport({ state: unreadable ? 'partial' : 'done', unreadable, at: now });
 }
 
-function setSchemaMetaSafe() {
-  try {
-    setSchemaMeta(BACKFILL_META_KEY, 'failed');
-  } catch {
-    // read-only
-  }
+function messageOf(error: unknown): string {
+  return (error instanceof Error ? error.message : String(error)).slice(0, 300);
 }
 
 /** Test hook: run the backfill again on the next use. */

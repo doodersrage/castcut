@@ -10,7 +10,8 @@
  * app's data folder (scripts/lib/data-dir-guard.mjs: the default `.prompt-studio-data` and any
  * PROMPT_DATA_DIR an .env names), the Docker image's /data, or Docker's own volume store.
  *
- * Exit 0: migrated to the new version, the backfill done, and no existing table lost a row.
+ * Exit 0: migrated to the new version, the backfill done (every row read), and no existing table
+ * lost a row. A 'partial' back-fill (some rows unreadable) or a failed one exits 1.
  * Exit 1: any of those not so (the report says which). Exit 2: usage. Exit 3: refused.
  */
 
@@ -126,11 +127,7 @@ try {
         n: number;
       }>
     ).map(row => ({ owner: label(row.owner), origin: row.origin, count: Number(row.n) }));
-  const backfill =
-    (
-      db.prepare("SELECT value FROM schema_meta WHERE key = 'comfy-owner-backfill'").get() as
-        { value: string } | undefined
-    )?.value ?? null;
+  const backfill = owners.comfyOwnerBackfillReport();
   let namingNothing = 0;
   for (const row of db
     .prepare('SELECT prompt_id, json FROM gallery_entries')
@@ -155,7 +152,10 @@ try {
       after: after.version,
       expected: studio.STUDIO_DB_VERSION,
     },
-    backfill: backfill === null ? 'not run' : backfill === 'failed' ? 'failed' : 'done',
+    // done | partial (some rows unreadable, counted) | failed (with its reason) | not run
+    backfill: backfill?.state ?? 'not run',
+    backfillUnreadableRows: backfill?.unreadable ?? 0,
+    ...(backfill?.reason ? { backfillFailedBecause: backfill.reason } : {}),
     traced: {
       jobs: byOwner('comfy_owned_jobs'),
       files: byOwner('comfy_owned_files'),
