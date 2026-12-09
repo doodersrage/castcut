@@ -5,6 +5,7 @@
 
 import sharp from 'sharp';
 import { uploadComfyInputContent } from '@/lib/comfyui/comfy-input-upload-server';
+import { noteComfyJobOutputs, noteQueuedComfyJob } from '@/lib/comfyui/file-owner-server';
 import {
   comfyBaseUrl,
   comfyRunErrorMessage,
@@ -317,6 +318,7 @@ export async function queueFixAreaInComfy(input: {
     }
     const { prompt_id: promptId } = (await queued.json()) as { prompt_id?: string };
     if (!promptId) throw new Error('Fix queue returned no prompt id.');
+    await noteQueuedComfyJob(promptId, baseUrl);
     jobs.push({ promptId, seed });
   }
   const identityNote =
@@ -370,6 +372,7 @@ export async function readFixAreaJob(input: {
         if (image?.filename) {
           // Keep the history entry: a lost status reply after deleting it left a rendered take
           // "missing" forever (user report 2026-10-05: both takes rendered, neither shown).
+          noteComfyJobOutputs(promptId, [image]);
           return {
             status: 'done',
             image: {

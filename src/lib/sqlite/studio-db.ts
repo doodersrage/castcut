@@ -288,6 +288,37 @@ export const STUDIO_DB_MIGRATIONS: ReadonlyArray<(db: DatabaseSync) => void> = [
       PRIMARY KEY (owner, key)
     );
     CREATE INDEX IF NOT EXISTS read_lines_age ON read_lines (owner, at);`),
+  // 10 (2026-12-08, the owner rule): who each ComfyUI job and file belongs to — recorded when the
+  // app queues a job, learns its outputs, or uploads a file — and what the picture check said
+  // about a file no one could be traced to (sqlite/comfy-file-owners.ts). Only added: older
+  // releases never read these tables, and nothing else moves.
+  db =>
+    db.exec(`CREATE TABLE IF NOT EXISTS comfy_owned_jobs (
+      prompt_id TEXT NOT NULL,
+      owner TEXT NOT NULL,
+      origin TEXT NOT NULL,
+      comfy_url TEXT,
+      at INTEGER NOT NULL,
+      landed_at INTEGER,
+      PRIMARY KEY (prompt_id, owner)
+    );
+    CREATE INDEX IF NOT EXISTS comfy_owned_jobs_recent ON comfy_owned_jobs (owner, at);
+    CREATE TABLE IF NOT EXISTS comfy_owned_files (
+      file_key TEXT NOT NULL,
+      owner TEXT NOT NULL,
+      origin TEXT NOT NULL,
+      prompt_id TEXT,
+      at INTEGER NOT NULL,
+      PRIMARY KEY (file_key, owner)
+    );
+    CREATE TABLE IF NOT EXISTS comfy_file_checks (
+      file_key TEXT NOT NULL,
+      sha256 TEXT NOT NULL,
+      state TEXT NOT NULL,
+      reason TEXT,
+      at INTEGER NOT NULL,
+      PRIMARY KEY (file_key, sha256)
+    );`),
 ];
 export const STUDIO_DB_VERSION = STUDIO_DB_MIGRATIONS.length;
 

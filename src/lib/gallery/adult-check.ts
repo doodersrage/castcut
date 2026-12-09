@@ -1174,6 +1174,35 @@ export function adultFilmLink(
   return src.size ? { k, src: [...src], t: now } : null;
 }
 
+/**
+ * A gallery push that files media the server linked to its source (a server run's clip, a master
+ * cut — recordAdultHeldDerived, link id `file:<key>`): the link takes the entry's id and job id
+ * too, so the routes that name the entry rather than the file (its kept copy at
+ * /api/gallery/media/[id], a backup by entry id, a cloud upload of that address) hold it while its
+ * source is held (2026-12-08). Keys are only ever added. Returns `links` when nothing changed.
+ */
+export function withAdultDerivedEntryKeys(
+  links: AdultDerivedLinks,
+  pushed: readonly (AdultMarked & Parameters<typeof adultMediaKeys>[0])[]
+): AdultDerivedLinks {
+  let next = links;
+  for (const entry of pushed) {
+    const id = entry.id?.trim();
+    if (!id) continue;
+    for (const key of adultMediaKeys(entry)) {
+      const linkId = `file:${key}`;
+      const link = next.links[linkId];
+      if (!link) continue;
+      const add = [`e:${id}`, ...(entry.promptId?.trim() ? [`p:${entry.promptId.trim()}`] : [])]
+        .filter(entryKey => LINK_KEY.test(entryKey))
+        .filter(entryKey => !link.k.includes(entryKey) && !link.src.includes(entryKey));
+      if (add.length === 0) continue;
+      next = { v: 1, links: { ...next.links, [linkId]: { ...link, k: [...link.k, ...add] } } };
+    }
+  }
+  return next;
+}
+
 const LINK_RECORD = 'link:';
 
 /**

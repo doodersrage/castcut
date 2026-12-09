@@ -96,6 +96,20 @@ export function clearSessionCookieValue(request?: Request): string {
   return `${SESSION_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`;
 }
 
+/**
+ * Clear-Site-Data for a response that changes who is signed in on this browser (sign-in, sign-out,
+ * first admin, two-step code, impersonation): the browser empties its HTTP cache for the app, so a
+ * picture kept for the last account is not reused for the next one. "cache" only, never "storage"
+ * or "*": those would wipe the browser-side data Castcut keeps (local storage, IndexedDB). Browsers
+ * honour it only over HTTPS or on localhost.
+ */
+export const CLEAR_SITE_DATA_ON_ACCOUNT_CHANGE = '"cache"';
+
+/** Headers for a response that sets or clears the session cookie. */
+export function accountChangeHeaders(setCookie: string): Record<string, string> {
+  return { 'Set-Cookie': setCookie, 'Clear-Site-Data': CLEAR_SITE_DATA_ON_ACCOUNT_CHANGE };
+}
+
 export function readSessionFromRequest(request: Request): AuthSession | null {
   const cookieHeader = request.headers.get('cookie');
   if (!cookieHeader) {

@@ -67,3 +67,29 @@ describe("cancelComfyGalleryJob", async () => {
     });
   });
 });
+
+describe("cancelOutcomeText (what the page says after a cancel)", async () => {
+  const { cancelComfyGalleryJob, cancelOutcomeText } = await import("./queue-cancel");
+
+  it("never says a plain 'cancelled' for a job it couldn't stop", () => {
+    assert.equal(cancelOutcomeText({ ok: true }), "Job cancelled.");
+    assert.match(
+      cancelOutcomeText({ ok: true, leftRunning: true }),
+      /Couldn’t stop it safely on this ComfyUI version; it will finish and be discarded/
+    );
+    assert.match(
+      cancelOutcomeText({ ok: true, leftRunning: true, couldNotCheck: true }),
+      /queue couldn’t be read; if it was already rendering, it will finish and be discarded/
+    );
+    assert.equal(cancelOutcomeText({ ok: false, error: "boom" }), "boom");
+    assert.equal(cancelOutcomeText({ ok: false }), "Cancel failed.");
+  });
+
+  it("a gallery cancel hands leftRunning back to the page", async () => {
+    cancelComfyUiJob.mock.mockImplementationOnce(async () => ({ ok: true, leftRunning: true }) as never);
+    assert.deepEqual(await cancelComfyGalleryJob({ id: "e2", promptId: "p2", comfyUrl: "http://mock-comfy:8188", status: "running" }), {
+      ok: true,
+      leftRunning: true,
+    });
+  });
+});
