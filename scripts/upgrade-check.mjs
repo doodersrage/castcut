@@ -5,8 +5,8 @@
  * only. Run it before an upgrade (`--out before.json`) and after (`--out after.json`), then
  * `--compare before.json after.json`: any count that went down is listed and the exit code is 1.
  *
- *   node scripts/upgrade-check.mjs --url http://127.0.0.1:47832 --username admin --password … --out before.json
- *   node scripts/upgrade-check.mjs --url http://127.0.0.1:47832 --username admin --password … --out after.json
+ *   node scripts/upgrade-check.mjs --url http://127.0.0.1:47832 --allow-live-app --username admin --password … --out before.json
+ *   node scripts/upgrade-check.mjs --url http://127.0.0.1:47832 --allow-live-app --username admin --password … --out after.json
  *   node scripts/upgrade-check.mjs --compare before.json after.json
  *
  * With sign-in on, it signs in (`--username` / `--password`, or CASTCUT_USERNAME /
@@ -16,7 +16,12 @@
  * It reads the server's copy (`PUT /api/storage?namespace=…`, which only reads), so open the app
  * in the browser first and let it finish syncing: the browser's own copy is the primary one.
  * Nothing is written to the server.
+ *
+ * `--url` is required (no default). This machine's 127.0.0.1:47832 is the owner's own app: it is
+ * refused unless `--allow-live-app` says you mean it (scripts/lib/app-address.mjs).
  */
+
+import { ALLOW_LIVE_APP_FLAG, appAddressOrExit } from './lib/app-address.mjs';
 
 import { readFileSync, writeFileSync } from 'node:fs';
 
@@ -172,7 +177,15 @@ async function main() {
     console.log('\nNothing went down.');
     return;
   }
-  const url = (flag('--url') ?? 'http://127.0.0.1:47832').replace(/\/+$/, '');
+  const url = appAddressOrExit(
+    {
+      value: flag('--url'),
+      writes: false,
+      allowLive: process.argv.includes(ALLOW_LIVE_APP_FLAG),
+      source: '--url',
+    },
+    'upgrade-check'
+  );
   const token = flag('--token') ?? process.env.PROMPT_API_TOKEN;
   const username = flag('--username') ?? process.env.CASTCUT_USERNAME;
   const password = flag('--password') ?? process.env.CASTCUT_PASSWORD;
