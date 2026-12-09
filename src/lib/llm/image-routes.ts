@@ -252,6 +252,10 @@ export function llmImageViewHandlers(engineId: LlmImageEngineId) {
         if (!file) {
           return apiError(`${option.shortLabel} image is not available yet.`, 404);
         }
+        // The adult check, as /api/comfyui/view gives it (adult-view-server.ts).
+        const { engineViewAdultCheck } = await import('@/lib/gallery/adult-view-server');
+        const adult = engineViewAdultCheck(request, { filename, subfolder }, file.bytes);
+        if (adult.refused) return adult.refused;
         const contentType = contentTypeForViewBytes(filename, file.mimeType, file.bytes);
         const isVideo = isHtmlVideoContentType(contentType);
         const thumbWidth = parseThumbWidth(searchParams.get('w'));
@@ -273,7 +277,7 @@ export function llmImageViewHandlers(engineId: LlmImageEngineId) {
             status: 200,
             headers: {
               'Content-Type': 'image/png',
-              'Cache-Control': 'private, max-age=3600',
+              'Cache-Control': adult.cacheControl('private, max-age=3600'),
             },
           });
         }
@@ -283,7 +287,7 @@ export function llmImageViewHandlers(engineId: LlmImageEngineId) {
           status: 200,
           headers: {
             'Content-Type': contentType,
-            'Cache-Control': 'private, max-age=3600',
+            'Cache-Control': adult.cacheControl('private, max-age=3600'),
             ...(isVideo ? { 'Accept-Ranges': 'bytes' } : {}),
           },
         });

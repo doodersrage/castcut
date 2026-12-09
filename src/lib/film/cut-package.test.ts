@@ -44,7 +44,7 @@ describe('a portable Cut package (M4 F7)', () => {
   });
 
   it('a full package restores on a machine without the media, and a second import reuses it', async () => {
-    const built = await buildCutPackage({ cut, name: 'Rooftop', castName: 'Nora', full: true, fetcher, now: 5 });
+    const built = await buildCutPackage({ cut, name: 'Rooftop', castName: 'Nora', full: true, fetcher, now: 5, serverHeld: async () => [] });
     assert.equal(built.media, 5);
     assert.equal(built.packed, 5);
     assert.deepEqual(built.unreadable, []);
@@ -77,7 +77,7 @@ describe('a portable Cut package (M4 F7)', () => {
   });
 
   it('without server storage, small files are kept in the cut itself', async () => {
-    const built = await buildCutPackage({ cut, name: 'Inline', full: true, fetcher, now: 1 });
+    const built = await buildCutPackage({ cut, name: 'Inline', full: true, fetcher, now: 1, serverHeld: async () => [] });
     const imported = await importCutPackage(built.blob, {
       check: async () => 'missing',
       store: async () => null,
@@ -92,7 +92,7 @@ describe('a portable Cut package (M4 F7)', () => {
   });
 
   it('a light package keeps URLs that answer and says what is missing', async () => {
-    const built = await buildCutPackage({ cut, name: 'Light', full: false, now: 1 });
+    const built = await buildCutPackage({ cut, name: 'Light', full: false, now: 1, serverHeld: async () => [] });
     assert.equal(built.packed, 0);
     const imported = await importCutPackage(built.blob, {
       check: async url => (url === '/music.mp3' ? 'ok' : 'missing'),

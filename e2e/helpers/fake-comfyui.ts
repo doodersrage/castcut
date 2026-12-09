@@ -36,8 +36,13 @@ export async function startFakeComfyUi(
   let uploads = 0;
   /** What each /upload/image carried (multipart, as sent): a test can find a picture's bytes in it. */
   const uploaded: Buffer[] = [];
-  /** Each uploaded picture, as ComfyUI received it (the multipart's file part). */
-  const uploadedImages: Array<{ name: string; bytes: Buffer }> = [];
+  /**
+   * Each uploaded picture, as ComfyUI received it (the multipart's file part), and `savedAs`, the
+   * name this stand-in answered with (what the app's upload route returns as `name`). Background
+   * server work uploads here too: find a test's own picture by `savedAs` or by its content, not
+   * by its position in the list.
+   */
+  const uploadedImages: Array<{ name: string; bytes: Buffer; savedAs: string }> = [];
   /**
    * Test controls: `hold` keeps every take running until it is released (a take in flight, for
    * Pause and Cancel; dress plates still finish); `fail` ends each job with that error (an engine that lost the job);
@@ -138,9 +143,10 @@ export async function startFakeComfyUi(
       if (req.method === 'POST' && url.pathname === '/upload/image') {
         uploads += 1;
         uploaded.push(body);
+        const savedAs = `fake-upload-${uploads}.png`;
         const image = multipartFile(body, String(req.headers['content-type'] ?? ''), 'image');
-        if (image) uploadedImages.push(image);
-        return json(res, 200, { name: `fake-upload-${uploads}.png`, subfolder: '', type: 'input' });
+        if (image) uploadedImages.push({ ...image, savedAs });
+        return json(res, 200, { name: savedAs, subfolder: '', type: 'input' });
       }
       if (url.pathname === '/system_stats') {
         return json(res, 200, {

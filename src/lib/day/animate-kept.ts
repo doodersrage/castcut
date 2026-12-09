@@ -41,6 +41,8 @@ export type ClipFailedCause =
   | 'timed-out'
   /** Its still is held for the adult check (pending, withheld, unchecked): not animated. */
   | 'adult-held'
+  /** The adult check record could not be read: every still is held, so it is not animated. */
+  | 'adult-unreadable'
   /** The clip's own adult check withheld it (a server run's clip — run-clip-adult-server.ts). */
   | 'adult-withheld'
   | 'unknown';
@@ -55,6 +57,7 @@ const CLIP_FAILED_REASONS: Record<ClipFailedCause, string> = {
   'no-output': 'ComfyUI gave back no clip',
   'timed-out': 'it took too long',
   'adult-held': 'its still is held for the adult check',
+  'adult-unreadable': 'the adult check record could not be read',
   'adult-withheld': 'the adult check withheld it',
   unknown: 'it didn’t render',
 };

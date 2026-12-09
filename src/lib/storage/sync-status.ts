@@ -9,7 +9,12 @@ export type SyncStatus = {
   lastPushAt?: number;
   lastPullAt?: number;
   /** Namespaces whose last push failed, and when the first of those failures happened. */
-  failed?: { at: number; namespaces: StorageNamespace[] };
+  failed?: {
+    at: number;
+    namespaces: StorageNamespace[];
+    /** Namespaces the server refused because its adult check record can't be read. */
+    unreadable?: StorageNamespace[];
+  };
   /** A push is scheduled (changes not on the server yet). */
   pending?: boolean;
 };
@@ -47,21 +52,36 @@ function update(patch: (current: SyncStatus) => SyncStatus): void {
   for (const listener of listeners) listener();
 }
 
-export function noteSyncPush(namespace: StorageNamespace, ok: boolean, now = Date.now()): void {
+export function noteSyncPush(
+  namespace: StorageNamespace,
+  ok: boolean,
+  now = Date.now(),
+  why?: 'adult-register-unreadable'
+): void {
   update(current => {
     const failedNamespaces = (current.failed?.namespaces ?? []).filter(name => name !== namespace);
+    const unreadable = (current.failed?.unreadable ?? []).filter(name => name !== namespace);
     if (ok) {
       return {
         ...current,
         lastPushAt: now,
         failed: failedNamespaces.length
-          ? { at: current.failed!.at, namespaces: failedNamespaces }
+          ? {
+              at: current.failed!.at,
+              namespaces: failedNamespaces,
+              ...(unreadable.length ? { unreadable } : {}),
+            }
           : undefined,
       };
     }
+    const nextUnreadable = why ? [...unreadable, namespace] : unreadable;
     return {
       ...current,
-      failed: { at: current.failed?.at ?? now, namespaces: [...failedNamespaces, namespace] },
+      failed: {
+        at: current.failed?.at ?? now,
+        namespaces: [...failedNamespaces, namespace],
+        ...(nextUnreadable.length ? { unreadable: nextUnreadable } : {}),
+      },
     };
   });
 }
@@ -118,6 +138,15 @@ export function describeSyncStatus(
   current: SyncStatus,
   now = Date.now()
 ): { text: string; tone: 'ok' | 'waiting' | 'error' | 'none' } {
+  if (current.failed?.unreadable?.length) {
+    const what = [
+      ...new Set(current.failed.unreadable.map(name => NAMESPACE_LABELS[name] ?? name)),
+    ];
+    return {
+      tone: 'error',
+      text: `The server couldn't save the ${what.join(', ')} ${ago(current.failed.at, now)}: the adult check record could not be read — retrying about once a minute. Changes stay in this browser until then.`,
+    };
+  }
   if (current.failed?.namespaces.length) {
     const what = [
       ...new Set(current.failed.namespaces.map(name => NAMESPACE_LABELS[name] ?? name)),

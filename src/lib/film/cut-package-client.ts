@@ -23,8 +23,10 @@ import {
 import type { MediaUrlStatus } from './cut-missing';
 import type { ShortPackage } from './short-package';
 import {
+  ADULT_HELD_ASK_MAX,
   adultHeldBlockedMessage,
   adultHeldIndexFromEntries,
+  adultRegisterUnreadableMessage,
   type AdultHeldIndex,
 } from '../gallery/adult-check';
 
@@ -61,6 +63,50 @@ async function galleryHeldIndex(): Promise<AdultHeldIndex> {
   return adultHeldIndexFromEntries(loadComfyGallery());
 }
 
+/** One address the server's list holds, and why when the server says (a computed hold). */
+export type ServerHeldMedia = { url: string; why?: string };
+
+function askServerHeld(fetcher: typeof fetch) {
+  // In batches the server takes whole: every address is asked about, none dropped. A batch it
+  // refuses (a 413 included) or doesn't answer throws — the package is refused (fail closed).
+  return async (urls: readonly string[]): Promise<ServerHeldMedia[]> => {
+    const held: ServerHeldMedia[] = [];
+    for (let start = 0; start < urls.length; start += ADULT_HELD_ASK_MAX) {
+      const batch = urls.slice(start, start + ADULT_HELD_ASK_MAX);
+      const response = await fetcher('/api/adult-check/held', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ urls: batch }),
+      });
+      if (!response.ok) throw new Error(String(response.status));
+      const body = (await response.json()) as { held?: ServerHeldMedia[] };
+      if (!Array.isArray(body.held)) throw new Error('no answer');
+      held.push(...body.held);
+    }
+    return held;
+  };
+}
+
+/** The refusal for media the server holds: how many, and each reason with its count. */
+export function serverHeldPackageMessage(held: readonly ServerHeldMedia[]): string {
+  const byWhy = new Map<string, number>();
+  for (const item of held) {
+    if (item.why) byWhy.set(item.why, (byWhy.get(item.why) ?? 0) + 1);
+  }
+  const notes = [...byWhy].map(
+    ([why, count]) =>
+      `${count} film${count === 1 ? '' : 's'}: ${why.replace('send it out', `send ${count === 1 ? 'it' : 'them'} out`)}.`
+  );
+  return [
+    adultHeldBlockedMessage(
+      held.map((_item, index) => `media ${index + 1}`),
+      'package'
+    ),
+    ...notes,
+  ].join(' ');
+}
+
 export async function buildCutPackage(input: {
   cut: CutPackageManifest['cut'];
   /** The short the cut is of (format 2): its script, Scenes, board and Cast travel with it. */
@@ -72,6 +118,11 @@ export async function buildCutPackage(input: {
   now?: number;
   /** What may not leave (default: this page's gallery). */
   heldIndex?: AdultHeldIndex;
+  /**
+   * What the server's list holds among these addresses (default: /api/adult-check/held) — the
+   * holds only the server can work out too (a film it can't check from its clips).
+   */
+  serverHeld?: (urls: readonly string[]) => Promise<ServerHeldMedia[]>;
 }): Promise<{ blob: Blob; media: number; packed: number; unreadable: string[] }> {
   const fetcher = input.fetcher ?? fetch;
   // The cut's media and the short's: its takes, stills and the Cast's pictures by address.
@@ -87,6 +138,19 @@ export async function buildCutPackage(input: {
         'package'
       )
     );
+  }
+  // The server's list too, before anything is fetched: refused with how many and why — never a
+  // file dropped from the .zip without a word. An answer the page can't get refuses (fail closed).
+  if (urls.length > 0) {
+    let serverHeld: ServerHeldMedia[];
+    try {
+      serverHeld = await (input.serverHeld ?? askServerHeld(fetcher))(urls);
+    } catch {
+      throw new Error(adultRegisterUnreadableMessage('package'));
+    }
+    if (serverHeld.length > 0) {
+      throw new Error(serverHeldPackageMessage(serverHeld));
+    }
   }
   const files: ZipFileEntry[] = [];
   const media: CutPackageMedia[] = [];

@@ -89,8 +89,13 @@ export async function probePlayChecksReadiness(
 /** The picture check's state (nudity-classifier-server.ts); null when it can't be asked. */
 async function pictureCheckStatus() {
   try {
-    const { nudityClassifierStatus } = await import('@/lib/adult/nudity-classifier-server');
-    return nudityClassifierStatus();
+    const { nudityClassifierStatus, nudityModelStatus } =
+      await import('@/lib/adult/nudity-classifier-server');
+    const model = await nudityModelStatus();
+    return {
+      ...nudityClassifierStatus(),
+      model: { state: model.state, files: model.files, lastError: model.lastError },
+    };
   } catch {
     return null;
   }

@@ -21,7 +21,9 @@ async function seed(
   page: import('@playwright/test').Page,
   withStory = true,
   /** A reload keeps what the test saved (the seed would put it back otherwise). */
-  once = false
+  once = false,
+  /** The Day's own fields on top (e.g. `shortLinkedFor`). */
+  day: Record<string, unknown> = {}
 ) {
   await seedSettingsCacheOnNextLoad(
     page,
@@ -43,6 +45,7 @@ async function seed(
           { slotId: 'morning', status: 'completed', imageUrl: thumb, promptId: 'cr-m' },
           { slotId: 'afternoon', status: 'completed', imageUrl: thumb, promptId: 'cr-a' },
         ],
+        ...day,
       },
       ...(withStory
         ? {
@@ -97,10 +100,42 @@ test('arriving from Story picks the Story; an empty source links to its page', a
   await expect(page.getByTestId('cut-film').first()).toContainText('1 shot');
 });
 
+// A Day opened for the first time becomes a Short a moment later (useDayShortSync, firstOpen),
+// and Cut then plays it as its script: the Short chip gives way to "Scripts and shots". The test
+// used to click through before or after that save by chance (it failed with sign-in on, where the
+// page is slower). Each of these two tests is in one state for certain.
 test('Day and Story hand off to Cut', async ({ page }) => {
   await seed(page, false);
   await gotoStable(page, '/day');
   await dismissBlockingOverlays(page);
+  // The Day is now a Short: wait for its script before leaving.
+  const sync = page.getByTestId('day-short-sync').first();
+  await expect(sync).toContainText('stay in step', { timeout: 30_000 });
+  const scriptName = (await sync.textContent())?.match(/Its script: “([^”]+)”/)?.[1];
+  expect(scriptName, 'the Short names its script').toBeTruthy();
+  const open = page.getByTestId('day-cut-coach-cut');
+  await expect(open).toHaveAttribute('href', '/cut?from=day', { timeout: 30_000 });
+  await open.click();
+  await expect(page).toHaveURL(/\/cut\?from=day/, { timeout: 30_000 });
+  // Its script alone, switched on under Scripts and shots; no separate Short chip.
+  await expect(page.getByTestId('cut-source-scenes')).toHaveAttribute('aria-checked', 'true', {
+    timeout: 30_000,
+  });
+  const script = page.locator('[data-testid^="cut-script-"][role="checkbox"]').filter({ hasText: scriptName! });
+  await expect(script).toHaveCount(1);
+  await expect(script).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByTestId('cut-loose-shots')).toHaveAttribute('aria-checked', 'false');
+  await expect(page.getByTestId('cut-source-day')).toHaveCount(0);
+  await expect(page.getByTestId('cut-film').first()).toContainText('2 shots');
+  await expect(page.getByTestId('cut-source-story')).toContainText('no shots yet');
+});
+
+test('a Day with no Short hands off to Cut as the Short chip, on', async ({ page }) => {
+  // Its Cast already had a Short once (deleted on Script since): opening the Day makes none.
+  await seed(page, false, false, { shortLinkedFor: [CAST] });
+  await gotoStable(page, '/day');
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('day-as-short')).toBeVisible({ timeout: 30_000 });
   const open = page.getByTestId('day-cut-coach-cut');
   await expect(open).toHaveAttribute('href', '/cut?from=day', { timeout: 30_000 });
   await open.click();
@@ -108,7 +143,10 @@ test('Day and Story hand off to Cut', async ({ page }) => {
   await expect(page.getByTestId('cut-source-day')).toHaveAttribute('aria-checked', 'true', {
     timeout: 30_000,
   });
+  await expect(page.getByTestId('cut-film').first()).toContainText('2 shots');
   await expect(page.getByTestId('cut-source-story')).toContainText('no shots yet');
+  // Still no Short: the Day wasn't saved as one on the way (no script to pick in Cut).
+  await expect(page.locator('[data-testid^="cut-script-"][role="checkbox"]')).toHaveCount(0);
 });
 
 test('the editor: timeline blocks, click to jump, Delete leaves a shot out, undo, drag a hold', async ({

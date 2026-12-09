@@ -10,8 +10,12 @@
  */
 
 import { createHash } from 'node:crypto';
-import type { AdultHeldIndex, AdultMediaRef } from '@/lib/gallery/adult-check';
-import { adultHeldIndexAllOwners } from '@/lib/sqlite/adult-held';
+import {
+  adultHoldAllIndex,
+  type AdultHeldIndex,
+  type AdultMediaRef,
+} from '@/lib/gallery/adult-check';
+import { adultHeldIndexAllOwners, reportAdultRegisterUnreadable } from '@/lib/sqlite/adult-held';
 import { galleryEntryIdAdultMarks } from '@/lib/sqlite/gallery';
 import {
   serverOwnLlmOptions,
@@ -62,12 +66,14 @@ function referenceOf(picture: LlmPicture): AdultMediaRef | null {
   return picture;
 }
 
-function defaultIndex(): AdultHeldIndex | null {
+function defaultIndex(): AdultHeldIndex {
   try {
     return adultHeldIndexAllOwners();
-  } catch {
-    // No studio database (storage off): nothing is known to be held.
-    return null;
+  } catch (error) {
+    // Row missing = nothing held; a register that can't be read holds every picture (the
+    // server's own LLM is asked), and is logged.
+    reportAdultRegisterUnreadable(error, 'a picture for an LLM');
+    return adultHoldAllIndex();
   }
 }
 

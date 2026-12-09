@@ -332,7 +332,7 @@ describe("runway-client", async () => {
       assert.match(result.error ?? "", /Reference image expired/);
     });
 
-    it("builds an extend (video_to_video) request from an https parent clip URL", async () => {
+    it("builds an extend (video_to_video) request from a Runway-hosted parent clip URL", async () => {
       const stub = installFetchStub(url => {
         assert.equal(url, "https://api.dev.runwayml.com/v1/video_to_video");
         return jsonResponse({ id: taskId("extend0001") });
@@ -342,30 +342,30 @@ describe("runway-client", async () => {
         apiKey: "k",
         tool: "video",
         clipMode: "extend",
-        videoUrl: "https://example.com/clip.mp4",
+        videoUrl: "https://dnznrvs05pmza.cloudfront.net/clip.mp4",
         width: 1920,
         height: 1080,
       });
       const body = JSON.parse(String(stub.calls[0].init?.body)) as Record<string, unknown>;
       assert.equal(body.model, "aleph2");
-      assert.equal(body.videoUri, "https://example.com/clip.mp4");
+      assert.equal(body.videoUri, "https://dnznrvs05pmza.cloudfront.net/clip.mp4");
       assert.equal(body.ratio, runwayVideoRatioFromSize(1920, 1080));
       assert.equal(result.ok, true);
       stub.restore();
     });
 
-    it("passes through a data:video/ URI parent clip without fetching it", async () => {
+    it("refuses a parent clip sent as data, sending nothing to Runway", async () => {
       const stub = installFetchStub(() => jsonResponse({ id: taskId("extenddata1") }));
-      await queueRunwayImage({
+      const result = await queueRunwayImage({
         prompt: "continue the clip",
         apiKey: "k",
         tool: "video",
         clipMode: "extend",
         videoUrl: "data:video/mp4;base64,AAAA",
       });
-      const body = JSON.parse(String(stub.calls[0].init?.body)) as Record<string, unknown>;
-      assert.equal(body.videoUri, "data:video/mp4;base64,AAAA");
-      assert.equal(stub.calls.length, 1); // only the queue POST, no extra download fetch
+      assert.equal(result.ok, false);
+      assert.match(result.error ?? "", /sent as data can't go to a cloud engine/);
+      assert.equal(stub.calls.length, 0);
       stub.restore();
     });
 

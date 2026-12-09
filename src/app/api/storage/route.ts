@@ -16,6 +16,8 @@ import {
   type UserStorageNamespace,
 } from '@/lib/storage/user-server-storage';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
+import { adultRegisterUnreadableSaveMessage } from '@/lib/gallery/adult-check';
+import { isAdultRegisterUnreadable } from '@/lib/sqlite/adult-held';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { resolveStorageUser } from '@/lib/storage/storage-user';
 import { kvScopeForUser } from '@/lib/sqlite/kv';
@@ -137,6 +139,13 @@ export async function POST(request: Request) {
       const status = (error as { status?: number })?.status;
       if (status === 401) {
         return apiError('Sign in required for user storage sync.', 401);
+      }
+      // A Gallery push whose adult check record can't be read (sqlite/adult-held.ts): its rows
+      // are kept, the record is not written; the page keeps it and tries again (sync.ts).
+      if (isAdultRegisterUnreadable(error)) {
+        return apiError(adultRegisterUnreadableSaveMessage('Gallery'), 503, {
+          adultRegisterUnreadable: true,
+        });
       }
       throw error;
     }

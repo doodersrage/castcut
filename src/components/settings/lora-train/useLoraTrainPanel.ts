@@ -36,10 +36,18 @@ export function useLoraTrainPanel(onStatus?: (message: string) => void) {
     envUrl: boolean;
     envCommand: boolean;
     envKohya: boolean;
+    /** What the server runs (TRAINER_COMMAND / TRAINER_KOHYA_SCRIPT); '' when unset. */
+    command: string;
+    kohyaScript: string;
+    /** Whether the server has answered — the read-only fields never guess "not set". */
+    checked: 'pending' | 'ok' | 'failed';
   }>({
     envUrl: false,
     envCommand: false,
     envKohya: false,
+    command: '',
+    kohyaScript: '',
+    checked: 'pending',
   });
   const [validationPrompt, setValidationPrompt] = useState<string | null>(null);
 
@@ -114,16 +122,26 @@ export function useLoraTrainPanel(onStatus?: (message: string) => void) {
     try {
       const response = await fetch('/api/lora-train');
       if (!response.ok) {
+        setEnvFlags(current => ({ ...current, checked: 'failed' }));
         return;
       }
       const data = (await response.json()) as {
         jobs?: TrainJob[];
-        trainer?: { envUrl?: boolean; envCommand?: boolean; envKohya?: boolean };
+        trainer?: {
+          envUrl?: boolean;
+          envCommand?: boolean;
+          envKohya?: boolean;
+          command?: string;
+          kohyaScript?: string;
+        };
       };
       setEnvFlags({
         envUrl: Boolean(data.trainer?.envUrl),
         envCommand: Boolean(data.trainer?.envCommand),
         envKohya: Boolean(data.trainer?.envKohya),
+        command: typeof data.trainer?.command === 'string' ? data.trainer.command : '',
+        kohyaScript: typeof data.trainer?.kohyaScript === 'string' ? data.trainer.kohyaScript : '',
+        checked: 'ok',
       });
       const local = normalizeTrainJobs(loadSettingsCache().shared.loraTrainJobs);
       const merged = mergeJobs(local, data.jobs ?? []);
@@ -136,6 +154,7 @@ export function useLoraTrainPanel(onStatus?: (message: string) => void) {
       persistJobs(merged);
     } catch {
       // offline / server cold — keep local jobs
+      setEnvFlags(current => ({ ...current, checked: 'failed' }));
     }
   }, [persistJobs]);
 
@@ -156,17 +175,14 @@ export function useLoraTrainPanel(onStatus?: (message: string) => void) {
     if (envFlags.envCommand) {
       return 'Server TRAINER_COMMAND is set — start will spawn that process (no shell).';
     }
-    if (envFlags.envKohya || prefs.kohyaScript?.trim()) {
-      return 'Using kohya / sd-scripts template (TRAINER_KOHYA_SCRIPT or Settings path).';
-    }
     if (prefs.trainerUrl?.trim()) {
       return 'Using Settings trainer URL (no TRAINER_URL env).';
     }
-    if (prefs.trainerCommand?.trim()) {
-      return 'Using Settings trainer command (no TRAINER_COMMAND env).';
+    if (envFlags.envKohya) {
+      return 'Server TRAINER_KOHYA_SCRIPT is set — start runs the kohya / sd-scripts template.';
     }
-    return 'No trainer URL/command/kohya script — start records a manual job; mark complete when weights exist.';
-  }, [envFlags, prefs.kohyaScript, prefs.trainerCommand, prefs.trainerUrl]);
+    return 'No trainer URL, TRAINER_COMMAND or TRAINER_KOHYA_SCRIPT — start records a manual job; mark complete when weights exist.';
+  }, [envFlags, prefs.trainerUrl]);
 
   const startJob = useCallback(async () => {
     setBusy(true);
@@ -182,9 +198,7 @@ export function useLoraTrainPanel(onStatus?: (message: string) => void) {
           datasetPath: datasetPath.trim() || prefs.datasetPath?.trim() || undefined,
           baseModel: prefs.baseModel?.trim() || undefined,
           trainerUrl: prefs.trainerUrl?.trim() || undefined,
-          trainerCommand: prefs.trainerCommand?.trim() || undefined,
           templateId: prefs.templateId?.trim() || undefined,
-          kohyaScript: prefs.kohyaScript?.trim() || undefined,
           networkRank: prefs.networkRank,
           maxTrainSteps: prefs.maxTrainSteps,
           resolution: prefs.resolution,
