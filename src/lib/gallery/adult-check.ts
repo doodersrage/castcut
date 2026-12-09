@@ -870,7 +870,87 @@ export type AdultHeldIndex = {
   /** Any content hash recorded (a route then hashes what it sends). */
   hashes?: number;
   size: number;
+  /**
+   * The register could not be read (adultHoldAllIndex): everything is held, and a refusal says
+   * so (ADULT_REGISTER_UNREADABLE) instead of naming shots.
+   */
+  unreadable?: true;
 };
+
+/** What a refusal says when the server's register can't be read (2026-12-08: fails closed). */
+export const ADULT_REGISTER_UNREADABLE = 'the adult check record could not be read';
+
+/** The mark's id on every reference when the register can't be read. */
+export const ADULT_REGISTER_UNREADABLE_ID = 'adult-register-unreadable';
+
+/**
+ * The index when a register can't be read (a query that failed, a row that won't decode): every
+ * reference is held, 'pending' (its owner may still use it in the app; nothing leaves). `owners`:
+ * whose register it is (kv scopes; undefined: the requester's own) — on top of `base`, the
+ * registers that did read.
+ */
+export function adultHoldAllIndex(
+  owners: readonly (string | undefined)[] = [undefined],
+  base?: AdultHeldIndex
+): AdultHeldIndex {
+  const extra: AdultHeldMark[] = (owners.length > 0 ? owners : [undefined]).map(owner => ({
+    id: ADULT_REGISTER_UNREADABLE_ID,
+    state: 'pending',
+    ...(owner !== undefined ? { owner } : {}),
+  }));
+  const marks = (ref: AdultMediaRef): AdultHeldMark[] => [
+    ...(base && base.size > 0 && base.marks ? base.marks(ref) : []),
+    ...extra,
+  ];
+  const heldBy = (ref: AdultMediaRef) => {
+    let found = extra[0]!;
+    for (const mark of marks(ref)) {
+      if (ADULT_STATE_RANK[mark.state] > ADULT_STATE_RANK[found.state]) found = mark;
+    }
+    return { id: found.id, state: found.state };
+  };
+  return {
+    size: (base?.size ?? 0) + extra.length,
+    hashes: base?.hashes ?? 0,
+    held: () => true,
+    heldBy,
+    state: ref => heldBy(ref).state,
+    marks,
+    unreadable: true,
+  };
+}
+
+/** The refusal of a film, cut, package, share or upload while the register can't be read. */
+export function adultRegisterUnreadableMessage(what = 'film'): string {
+  return (
+    `This ${what} can't leave the app: ${ADULT_REGISTER_UNREADABLE}, so nothing is let out until ` +
+    'it can be. Try again later; if it keeps happening, the server log says why.'
+  );
+}
+
+/** Media the server would make from a picture (a master cut) while the register can't be read. */
+export function adultRegisterUnreadableNotMadeMessage(what = 'shot'): string {
+  return (
+    `This ${what} can't be made: ${ADULT_REGISTER_UNREADABLE}, so nothing is made from a picture ` +
+    'until it can be. Try again later; if it keeps happening, the server log says why.'
+  );
+}
+
+/** A save the server refused while the register can't be read (a gallery push, an upload). */
+export function adultRegisterUnreadableSaveMessage(what = 'Gallery', retried = true): string {
+  return (
+    `The ${what} couldn't be saved on the server: ${ADULT_REGISTER_UNREADABLE}. ` +
+    (retried
+      ? 'It stays in this browser and is tried again about once a minute; if it keeps ' +
+        'happening, the server log says why.'
+      : 'Try again later; if it keeps happening, the server log says why.')
+  );
+}
+
+/** "3 pictures left out — the adult check record could not be read." */
+export function adultRegisterUnreadableLeftOutMessage(count: number, noun = 'picture'): string {
+  return `${count} ${noun}${count === 1 ? '' : 's'} left out — ${ADULT_REGISTER_UNREADABLE}.`;
+}
 
 /** A register and whose it is (adultHeldIndex). */
 export type AdultOwnedRegister = { owner: string; register: AdultHeldRegister };

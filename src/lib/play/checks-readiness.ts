@@ -96,6 +96,8 @@ export function buildPlayChecksReadiness(input: {
   /** The picture check's state on this server (nudity-classifier-server nudityClassifierStatus). */
   pictureCheck?: {
     enabled: boolean;
+    /** The e2e harness's words-only switch (a Playwright build only). */
+    wordsOnly?: boolean;
     loaded: boolean;
     backend: string | null;
     lastError?: string;
@@ -256,10 +258,14 @@ const PICTURE_CHECK_HELD = 'every take goes to the adult check until it is';
 function pictureCheckReadiness(
   picture: NonNullable<Parameters<typeof buildPlayChecksReadiness>[0]['pictureCheck']>
 ): PlayCheckReadiness {
+  if (picture.wordsOnly) {
+    return { ready: false, detail: 'words only (a test build) — only the words decide' };
+  }
   if (!picture.enabled) {
     return {
       ready: false,
-      detail: 'switched off on this server (CASTCUT_NUDITY_CLASSIFIER=off) — only the words decide',
+      detail:
+        'switched off on this server (CASTCUT_NUDITY_CLASSIFIER=off) — every take goes to the adult check',
     };
   }
   const model = picture.model;

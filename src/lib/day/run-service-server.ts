@@ -68,7 +68,7 @@ import {
 } from './run-loop-server';
 import type { SceneRun } from './scene-run';
 import { startCutReady } from '@/lib/film/cut-ready-server';
-import { serverClipLanded, serverStillHeld } from './run-clip-adult-server';
+import { serverClipLanded, serverStillHold } from './run-clip-adult-server';
 import {
   beginRunRecheck,
   recheckDue,
@@ -312,7 +312,7 @@ async function renderOnServer(
         : {}),
       // A still held for the adult check is not animated; a clip that lands is linked to its
       // still and read by the picture check, a flagged one put to the gate (run-clip-adult.ts).
-      stillHeld: still => serverStillHeld(userId, still),
+      stillHeld: still => serverStillHold(userId, still),
       clipLanded: input =>
         serverClipLanded(userId, input, {
           load: async url => new Uint8Array(await (await io.loadBlob([url])).arrayBuffer()),

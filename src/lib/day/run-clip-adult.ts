@@ -10,12 +10,18 @@
  *    read takes the hold off. A flag sends it to the full gate (its highest-scoring frames to the
  *    vision model, as the Gallery's re-check asks — clip-frame-gate-server.ts), whatever its
  *    still's mark: a pass takes the hold off, a fail withholds it. A read or a gate that can't run
- *    leaves it held, with why.
+ *    leaves it held, with why. With the classifier's model switched off
+ *    (CASTCUT_NUDITY_CLASSIFIER=off) every read is 'unknown': held and queued for the adult check,
+ *    never clear (fail closed, 2026-12-08).
  *
  * Pure over injected steps (run-clip-adult-server.ts runs them on the server).
  */
 
-import { nudityReadReason, type NudityRead } from '../adult/nudity-classifier';
+import {
+  PICTURE_CHECK_OFF_WHY,
+  nudityReadReason,
+  type NudityRead,
+} from '../adult/nudity-classifier';
 import type { AdultGateVisionResult } from '../adult/adult-appearance-gate-server';
 
 /** What a landed clip may do: leave (clear), stay held for the gate (pending), or never show. */
@@ -33,11 +39,16 @@ export type ServerClipAdultSteps = {
   /** Hold the clip (pending / withheld, with its content hash), or take the hold off (null). */
   hold: (state: 'pending' | 'withheld' | null, sha256?: string) => void;
   /**
-   * The picture check on the clip's bytes; unset when it is switched off
-   * (CASTCUT_NUDITY_CLASSIFIER=off) — the clip is then judged by its still only, as a page take
-   * is added without the picture-check hold.
+   * The picture check on the clip's bytes (with its model switched off it answers 'unknown').
+   * Unset: no read — held as 'unknown', never clear — unless `wordsOnly`.
    */
   classify?: () => Promise<NudityRead>;
+  /**
+   * The e2e harness's words-only switch (nudity-classifier.ts pictureCheckWordsOnly — a
+   * Playwright build only): the clip is judged by its still only, as a page take is added
+   * without the picture-check hold.
+   */
+  wordsOnly?: boolean;
   /** The full gate on the clip's frames (seconds); unset: it can't run here (held). */
   gate?: (frames: readonly number[]) => Promise<AdultGateVisionResult | null>;
   /** A frame's answer that keeps the clip (clip-frame-gate-server.ts frameReplyPasses). */
@@ -81,12 +92,16 @@ export async function serverClipAdultCheck(
   steps: ServerClipAdultSteps
 ): Promise<ServerClipAdultVerdict> {
   steps.linkToStill();
-  if (!steps.classify) return { state: 'clear', reason: 'the picture check is off' };
+  if (!steps.classify && steps.wordsOnly) {
+    return { state: 'clear', reason: 'read by its words only (test build)' };
+  }
   // Held from the moment it lands until it is read.
   steps.hold('pending');
   let read: NudityRead;
   try {
-    read = await steps.classify();
+    read = steps.classify
+      ? await steps.classify()
+      : { flag: 'unknown', why: PICTURE_CHECK_OFF_WHY };
   } catch (error) {
     read = {
       flag: 'unknown',

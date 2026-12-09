@@ -60,6 +60,11 @@ const baseConfig = {
       process.env.PROMPT_NSFW_GENERATOR_ENABLED ??
       '',
     NEXT_PUBLIC_PROMPT_DESKTOP: process.env.NEXT_PUBLIC_PROMPT_DESKTOP ?? '',
+    // Always defined, so every build inlines its own build-time value — in the server bundle as
+    // in the page. Left undefined, Next keeps `process.env.NEXT_PUBLIC_PLAYWRIGHT` as a run-time
+    // read on the server, and a release build started with NEXT_PUBLIC_PLAYWRIGHT=1 would honour
+    // the e2e words-only switch (nudity-classifier.ts isPlaywrightBuild; measured 2026-12-08).
+    NEXT_PUBLIC_PLAYWRIGHT: process.env.NEXT_PUBLIC_PLAYWRIGHT ?? '',
   },
 
   // Keep dynamic filesystem ops out of NFT / Turbopack traces. services/ held the Diffusers

@@ -49,14 +49,63 @@ export const CLIP_GATE_FRAMES = 2;
 export type NudityFrameScore = { at: number; score: number };
 
 /**
- * CASTCUT_NUDITY_CLASSIFIER=off switches the picture check off — the e2e harness's setting (its
- * runs have no model and mock pictures). With it off a take is read by its words only, as before
- * 2026-12-07. Read on the server (in a page the variable is never set).
+ * Was this build made for the e2e harness (NEXT_PUBLIC_PLAYWRIGHT=1 at `next build`)? Written as
+ * the literal `process.env.NEXT_PUBLIC_PLAYWRIGHT` so Next.js inlines it at build time, on the
+ * server as in the page: a release build answers false whatever its runtime environment says.
+ */
+export function isPlaywrightBuild(): boolean {
+  return process.env.NEXT_PUBLIC_PLAYWRIGHT === '1';
+}
+
+/**
+ * The e2e harness's switch (playwright.config.ts): takes are read by their words only, as before
+ * 2026-12-07 — its stand-in pictures say nothing and it has no LLM to send them to. Honoured only
+ * in a Playwright build (isPlaywrightBuild); anywhere else it is refused and the check stays on.
+ */
+export const PICTURE_CHECK_E2E_WORDS_ONLY_ENV = 'CASTCUT_E2E_PICTURE_CHECK_WORDS_ONLY';
+
+type Env = Record<string, string | undefined>;
+const processEnv = (): Env => (typeof process !== 'undefined' ? process.env : {});
+
+/** Is the e2e words-only switch set (whether or not this build honours it)? */
+export function pictureCheckE2eSwitchSet(env: Env = processEnv()): boolean {
+  return (env[PICTURE_CHECK_E2E_WORDS_ONLY_ENV] ?? '').trim() === '1';
+}
+
+/**
+ * Takes read by their words only — the e2e harness's switch, in a Playwright build. Never true in
+ * any other build: no production setting turns the picture check off.
+ */
+export function pictureCheckWordsOnly(
+  env: Env = processEnv(),
+  playwrightBuild: boolean = isPlaywrightBuild()
+): boolean {
+  return playwrightBuild && pictureCheckE2eSwitchSet(env);
+}
+
+/**
+ * CASTCUT_NUDITY_CLASSIFIER=off: the classifier's model is never fetched or run. That does not
+ * let anything through — no read is 'unknown', so every take goes to the full adult check (the
+ * vision model's look), as a take whose picture couldn't be read does (fail closed, 2026-12-08).
+ */
+export function nudityModelSwitchedOff(env: Env = processEnv()): boolean {
+  return (env.CASTCUT_NUDITY_CLASSIFIER ?? '').trim().toLowerCase() === 'off';
+}
+
+/** Why a take was read 'unknown' with the classifier switched off. */
+export const PICTURE_CHECK_OFF_WHY = 'the picture check is switched off on this server';
+
+/**
+ * Does the picture check apply — is every take held until it is read (a clean read lets it go,
+ * anything else sends it to the adult check)? Yes, except under the e2e harness's words-only
+ * switch (pictureCheckWordsOnly). With the model switched off (nudityModelSwitchedOff) it still
+ * applies: every read is then 'unknown'. Read on the server.
  */
 export function nudityClassifierEnabled(
-  env: Record<string, string | undefined> = typeof process !== 'undefined' ? process.env : {}
+  env: Env = processEnv(),
+  playwrightBuild: boolean = isPlaywrightBuild()
 ): boolean {
-  return (env.CASTCUT_NUDITY_CLASSIFIER ?? '').trim().toLowerCase() !== 'off';
+  return !pictureCheckWordsOnly(env, playwrightBuild);
 }
 
 /** What the picture check read. */

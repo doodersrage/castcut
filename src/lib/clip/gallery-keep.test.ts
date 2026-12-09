@@ -93,7 +93,7 @@ describe('a kept clip’s copy is held before it is written', () => {
     assert.equal(persistCalls[0]?.options?.adultHold, true);
   });
 
-  it('the picture check switched off and the still passed: not held (judged by its still)', async () => {
+  it('the picture check switched off (a release build): the clip is still held for its own read', async () => {
     pictureCheck.setPictureCheckOff(true);
     gallery = [still('passed')];
     await keep.keepClipInGallery({
@@ -104,6 +104,28 @@ describe('a kept clip’s copy is held before it is written', () => {
       sourceEntryId: 'still',
       fetchImpl,
     });
-    assert.equal(persistCalls[0]?.options?.adultHold, false);
+    assert.equal(persistCalls[0]?.options?.adultHold, true);
+  });
+
+  it('words only (the e2e harness, a Playwright build) and the still passed: not held (judged by its still)', async () => {
+    const build = process.env.NEXT_PUBLIC_PLAYWRIGHT;
+    process.env.NEXT_PUBLIC_PLAYWRIGHT = '1';
+    try {
+      pictureCheck.setPictureCheckOff(true);
+      gallery = [still('passed')];
+      await keep.keepClipInGallery({
+        url: '/x.mp4',
+        kind: 'extend',
+        prompt: 'longer',
+        tool: 'day',
+        sourceEntryId: 'still',
+        fetchImpl,
+      });
+      assert.equal(persistCalls[0]?.options?.adultHold, false);
+    } finally {
+      pictureCheck.setPictureCheckOff(false);
+      if (build === undefined) delete process.env.NEXT_PUBLIC_PLAYWRIGHT;
+      else process.env.NEXT_PUBLIC_PLAYWRIGHT = build;
+    }
   });
 });

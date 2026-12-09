@@ -84,6 +84,8 @@ export type MediaBackupCounts = {
   comfyMissing: number;
   /** Files left out: takes the adult check hasn't passed (adult-check.ts). */
   adultHeldLeftOut?: number;
+  /** The adult check record could not be read: every picture was left out. */
+  adultRegisterUnreadable?: true;
 };
 
 /** A ComfyUI file as the held list's address test reads it. */
@@ -198,7 +200,11 @@ export async function* mediaBackupTar(input: {
         kind: bundle ? 'cast-bundle' : 'media-backup',
         version: 1,
         exportedAt: new Date().toISOString(),
-        counts: heldLeftOut ? { ...counts, adultHeldLeftOut: heldLeftOut } : counts,
+        counts: {
+          ...counts,
+          ...(heldLeftOut ? { adultHeldLeftOut: heldLeftOut } : {}),
+          ...(heldIndex.unreadable ? { adultRegisterUnreadable: true } : {}),
+        },
         // ComfyUI files the data names that the exporting install no longer had.
         missing: missing.slice(0, 200),
       },

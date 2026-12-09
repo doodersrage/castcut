@@ -37,7 +37,10 @@ export function nudityModelRow(status: NudityModelStatusView | null): NudityMode
   const size = status.downloadMb ? ` (~${status.downloadMb} MB)` : '';
   switch (status.state) {
     case 'off':
-      return { tone: 'off', detail: 'off on this server (CASTCUT_NUDITY_CLASSIFIER=off)' };
+      return {
+        tone: 'off',
+        detail: `off on this server (CASTCUT_NUDITY_CLASSIFIER=off) — every take goes to the adult check${pendingText(status.pending)}`,
+      };
     case 'bundled':
       return {
         tone: 'ok',

@@ -38,8 +38,13 @@ import {
   clipReadFromFrames,
   clipSampleTimes,
   nsfwScoreFromLogits,
+  PICTURE_CHECK_OFF_WHY,
+  isPlaywrightBuild,
   nudityClassifierEnabled,
   nudityFlagFromScore,
+  nudityModelSwitchedOff,
+  pictureCheckE2eSwitchSet,
+  pictureCheckWordsOnly,
   type NudityFrameScore,
   type NudityRead,
 } from './nudity-classifier';
@@ -381,7 +386,9 @@ export async function nudityModelStatus(): Promise<NudityModelStatus> {
   };
   const lastError = fetchError || lastFailure;
   const withError = lastError ? { lastError } : {};
-  if (!nudityClassifierEnabled()) return { ...base, state: 'off' };
+  // Off: the e2e words-only switch, or the model switched off (every take then goes to the adult
+  // check — classifyPictureBytes).
+  if (!nudityClassifierEnabled() || nudityModelSwitchedOff()) return { ...base, state: 'off' };
   if (fetchPromise) return { ...base, state: 'fetching' };
   try {
     const source = await modelSource();
@@ -564,14 +571,35 @@ async function loadScorer(): Promise<NudityScorer> {
 }
 
 /** For Settings: is the check on, which runtime it uses, and the last failure. */
+let refusedSwitchLogged = false;
+
+/** The e2e words-only switch set outside a Playwright build: refused, and said so once. */
+function noteRefusedE2eSwitch(): void {
+  if (refusedSwitchLogged || !pictureCheckE2eSwitchSet() || isPlaywrightBuild()) return;
+  refusedSwitchLogged = true;
+  console.warn(
+    '[picture check] CASTCUT_E2E_PICTURE_CHECK_WORDS_ONLY is a test-build setting and is ignored here: every take is still checked.'
+  );
+}
+
+/**
+ * For Settings and the page: is the model on (`enabled`), which runtime it uses, the last
+ * failure, and `wordsOnly` — the e2e harness's switch (takes read by their words only; never true
+ * outside a Playwright build). `enabled: false` without `wordsOnly` is the model switched off:
+ * every take then goes to the adult check.
+ */
 export function nudityClassifierStatus(): {
   enabled: boolean;
+  wordsOnly: boolean;
   loaded: boolean;
   backend: string | null;
   lastError?: string;
 } {
+  noteRefusedE2eSwitch();
+  const wordsOnly = pictureCheckWordsOnly();
   return {
-    enabled: nudityClassifierEnabled(),
+    enabled: nudityClassifierEnabled() && !nudityModelSwitchedOff(),
+    wordsOnly,
     loaded: backend !== null,
     backend,
     ...(lastFailure ? { lastError: lastFailure } : {}),
@@ -822,6 +850,12 @@ async function readSource(source: PictureSource, scorer: NudityScorer): Promise<
 export async function classifyPictureBytes(input: Uint8Array): Promise<NudityRead> {
   const bytes = Buffer.from(input);
   const sha256 = sha256Hex(bytes);
+  // The model switched off (CASTCUT_NUDITY_CLASSIFIER=off): never fetched or run, and no read is
+  // 'unknown' — the take goes to the adult check, never let through (fail closed).
+  if (nudityModelSwitchedOff()) {
+    noteRefusedE2eSwitch();
+    return { flag: 'unknown', why: PICTURE_CHECK_OFF_WHY, sha256 };
+  }
   const known = readCache.get(sha256);
   if (known) return { ...known, sha256, cached: true };
   let source: Awaited<ReturnType<typeof openPictureSource>> = null;

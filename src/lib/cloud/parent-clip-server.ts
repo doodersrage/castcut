@@ -23,7 +23,12 @@ export async function readParentClip(
   // A clip the adult check hasn't passed (or one made from such a take) never goes to a cloud
   // engine (adult-held-server.ts).
   const { adultHeldIndexFor } = await import('@/lib/gallery/adult-held-server');
-  if (adultHeldIndexFor(userId).held({ url })) {
+  const heldIndex = adultHeldIndexFor(userId);
+  if (heldIndex.unreadable) {
+    const { adultRegisterUnreadableMessage } = await import('@/lib/gallery/adult-check');
+    throw new Error(adultRegisterUnreadableMessage('clip'));
+  }
+  if (heldIndex.held({ url })) {
     throw new Error(
       "This clip can't go to a cloud engine: the adult check hasn't passed it, or the picture it was made from."
     );

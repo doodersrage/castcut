@@ -2162,6 +2162,62 @@ describe('the adult check on a server run’s clips (2026-12-08)', () => {
     }
   });
 
+  it('the adult check record unreadable (2026-12-08): a still is held, not animated, and What it did says why; a check that throws holds it too', async () => {
+    const original = globalThis.fetch;
+    const kept = (id: string) => ({
+      takes: [{ id: `${id}-t`, promptId: `${id}-t`, imageUrl: `/${id}.png`, at: 1 }],
+      keptTakeId: `${id}-t`,
+    });
+    const { bundle, deps } = await harness(tool => {
+      Object.assign(tool.scenes[0]!, kept('s1'));
+      Object.assign(tool.scenes[1]!, kept('s2'));
+      tool.run.skipKept = true;
+      tool.run.auto = { keep: true, redo: 0, animate: true };
+      (tool.run as { onServer?: boolean }).onServer = true;
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      const animated: string[] = [];
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => undefined,
+        jobStatus: async (promptId: string) => ({
+          promptId,
+          status: 'completed' as const,
+          comfyUrl: COMFY,
+          images: [{ filename: `${promptId}.mp4`, subfolder: '', type: 'output' }],
+        }),
+        animate: async ({ sceneId }: { sceneId: string }) => {
+          animated.push(sceneId);
+          return { promptId: `clip-${sceneId}`, endPoseNote: '' };
+        },
+        stillHeld: (still: { promptId?: string }) => {
+          if (still.promptId === 's1-t') return { state: 'pending', unreadable: true };
+          throw new Error('the adult check record could not be read: the database query failed');
+        },
+        clipLanded: async () => ({ state: 'clear' as const, reason: 'the picture read as clean' }),
+      } as never);
+      assert.equal(run?.state, 'done');
+      assert.deepEqual(animated, [], 'no still is animated while the record cannot be read');
+      for (const id of ['s1', 's2']) {
+        const scene = state.sceneTool.scenes!.find(entry => entry.id === id)!;
+        const take = scene.takes.find(entry => entry.id === scene.keptTakeId)!;
+        assert.equal(take.clipUrl, undefined, id);
+        assert.equal(take.clipFailed, 'the adult check record could not be read', id);
+      }
+      assert.ok(
+        run!.log.some(entry =>
+          /clip failed: the adult check record could not be read; showing the still$/.test(entry.detail ?? '')
+        ),
+        run!.log.map(entry => entry.detail).join('\n')
+      );
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
   it('the adult check: a clip held for it is filed for its owner and said; a clear one is filed as before', async () => {
     const original = globalThis.fetch;
     const kept = (id: string) => ({
