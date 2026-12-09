@@ -63,6 +63,9 @@ export default defineConfig({
   workers: process.env.CI ? 1 : undefined,
   globalSetup: './e2e/global-setup.ts',
   globalTeardown: './e2e/global-teardown.ts',
+  // Playwright's usual reporter, plus the count of test reads sent again after a dropped
+  // connection (e2e/helpers/read-retry.ts, #75): "e2e read retries: N" at the end of each run.
+  reporter: [[process.env.CI ? 'dot' : 'list'], ['./e2e/helpers/read-retry-reporter.ts']],
   use: {
     baseURL,
     extraHTTPHeaders: e2eApiHeaders(),

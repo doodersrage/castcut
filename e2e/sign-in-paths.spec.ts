@@ -9,6 +9,7 @@ import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
 import { FAKE_COMFY_URL, isStillJob, allowOnTestServer, startFakeComfyUi } from './helpers/fake-comfyui';
 import { startFakeLuma } from './helpers/fake-luma';
+import { apiGet } from './helpers/read-retry';
 
 /**
  * The main paths, from pictures kept on the server (/api/gallery/media/…): render a still, a run
@@ -345,7 +346,7 @@ test('animate: kept takes become clips on the server', async ({ page }) => {
 
 test('cut a film on the server from kept stills (original and thumbnail)', async ({ page }) => {
   test.setTimeout(240_000);
-  const status = (await (await page.request.get('/api/film/assemble')).json()) as { available?: boolean };
+  const status = (await (await apiGet(page.request, '/api/film/assemble')).json()) as { available?: boolean };
   expect(status.available, 'the server needs ffmpeg to cut a film').toBe(true);
   const a = await keep(page, await picture([220, 90, 60]), 'a');
   const b = await keep(page, await picture([60, 90, 220]), 'b');
@@ -373,7 +374,7 @@ test('cut a film on the server from kept stills (original and thumbnail)', async
     )
     .toMatch(/completed|failed|error/);
   expect(last.status, last.error).toBe('completed');
-  const film = await page.request.get(`/api/film/assemble?jobId=${job.id}&download=1`);
+  const film = await apiGet(page.request, `/api/film/assemble?jobId=${job.id}&download=1`);
   expect(film.ok()).toBe(true);
   expect((await film.body()).byteLength).toBeGreaterThan(1000);
 });
@@ -398,7 +399,7 @@ test('export for an editor from kept stills', async ({ page }) => {
   const built = (await response.json()) as { url: string; shots: number; skipped?: number };
   expect(built.shots).toBe(2);
   expect(built.skipped ?? 0).toBe(0);
-  const zip = await page.request.get(built.url);
+  const zip = await apiGet(page.request, built.url);
   expect(zip.ok()).toBe(true);
   expect((await zip.body()).subarray(0, 2).toString('latin1')).toBe('PK');
 });
@@ -445,13 +446,14 @@ test('Luma: a clip from a start picture — the picture itself sent, the clip ba
     expect(JSON.stringify(sent)).not.toMatch(/\/api\/|127\.0\.0\.1|localhost/);
     // Done on Luma: the clip is fetched and served by the app.
     const promptId = String(queued.body.promptId);
-    const status = (await (await page.request.get(`/api/luma/status?promptId=${encodeURIComponent(promptId)}`)).json()) as {
+    const status = (await (await apiGet(page.request, `/api/luma/status?promptId=${encodeURIComponent(promptId)}`)).json()) as {
       status: string;
       images?: Array<{ filename: string; subfolder: string }>;
     };
     expect(status.status).toBe('completed');
     const clip = status.images![0]!;
-    const view = await page.request.get(
+    const view = await apiGet(
+      page.request,
       `/api/luma/view?filename=${encodeURIComponent(clip.filename)}&subfolder=${encodeURIComponent(clip.subfolder)}&promptId=${encodeURIComponent(promptId)}`
     );
     expect(view.ok()).toBe(true);
