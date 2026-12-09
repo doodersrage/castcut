@@ -336,7 +336,7 @@ function SceneRunPanelOf({
             scenes={page.castScenes}
             looping={runner.looping}
             stopping={runner.stopping}
-            disabled={page.inFlight && !runner.looping}
+            disabled={(page.inFlight && !runner.looping) || runner.starting}
             onStart={runner.start}
             onStop={runner.stop}
             clipJob={cardClipJob(page.active?.id, page.still)}

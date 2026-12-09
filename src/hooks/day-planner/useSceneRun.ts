@@ -926,7 +926,13 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
     };
   }, [serverRunId, serverRunLive, serverTick]);
 
+  // A Start whose bundle and start request are still on their way: a second click is ignored.
+  // Otherwise its own save(running), built from the run before the first start, could land after
+  // the server's patches (a run already done) and leave the page saying "running" for good.
+  const startingRef = useRef(false);
+  const [starting, setStarting] = useState(false);
   const start = useCallback(() => {
+    if (startingRef.current) return;
     const run = runRef.current;
     if (!run || run.state === 'running' || run.state === 'done' || run.state === 'cancelled')
       return;
@@ -938,6 +944,8 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
       return;
     }
     stopRef.current = null;
+    startingRef.current = true;
+    setStarting(true);
     void (async () => {
       // Rendered by the server (Phase 3): its inputs frozen and sent, the server asked to start;
       // the page then applies what it does (the effect below). Refused: it stays as it was and
@@ -977,7 +985,10 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
         });
         return;
       }
-    })();
+    })().finally(() => {
+      startingRef.current = false;
+      setStarting(false);
+    });
   }, [me, save]);
 
   // Said when it ends or stops by itself (not a pause you clicked): a note in Castcut, and a
@@ -1080,7 +1091,7 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
     [save]
   );
 
-  return { looping, start, queueAll, stop, stopping };
+  return { looping, start, starting, queueAll, stop, stopping };
 }
 
 /**
