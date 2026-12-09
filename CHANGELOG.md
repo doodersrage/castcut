@@ -9,6 +9,19 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.25.0] - 2026-12-09
+
+- Adult check record and picture check setting: strict reads, fail-closed handling
+- Picture check: a clip whose check couldn't finish says so
+- Dev scripts refuse the live app and the live data folder
+- Picture check: page and server clips end alike
+- Engine view routes give the same file verdict as the ComfyUI view
+- Every new clip gets its own picture check
+- Cloud parent clips are given by address and read with the held check
+- Re-fetch never overwrites a kept-aside file; say what is session-only
+- Cloud inputs from this app go through the held check
+- Model integrity check for the picture classifier; Heal & ready shows its status
+
 ## [v4.24.0] - 2026-12-09
 
 - Queue export: log a server warning for each export a refused folder skips
