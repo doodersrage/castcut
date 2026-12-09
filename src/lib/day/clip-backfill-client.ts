@@ -79,7 +79,8 @@ function onLocalTake(scenes: unknown, candidate: ServerClipCandidate): boolean {
 export async function runClipBackfill(deps: ClipBackfillDeps): Promise<ClipBackfillOutcome> {
   const now = deps.now ?? (() => Date.now());
   const got = await deps.fetchCandidates().catch(() => null);
-  if (!got) return { filed: 0, waiting: 0, record: null };
+  // Not listed (the server refused — its adult record can't be read — or didn't answer): nothing.
+  if (!got || !Array.isArray(got.candidates)) return { filed: 0, waiting: 0, record: null };
   let record = normalizeClipBackfillRecord(got.record, now());
   let filed = 0;
   let waiting = 0;

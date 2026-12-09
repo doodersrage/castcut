@@ -150,7 +150,11 @@ class Page {
       new Request('http://castcut.test/api/scene-runs/clip-backfill', { headers, ...init });
     const notices: string[] = [];
     const outcome = await runClipBackfill({
-      fetchCandidates: async () => (await route.GET(request())).json(),
+      // As ServerClipBackfillWatcher reads it: a refusal is no list.
+      fetchCandidates: async () => {
+        const response = await route.GET(request());
+        return response.ok ? response.json() : null;
+      },
       saveRecord: async patch =>
         (
           (await (
@@ -224,12 +228,13 @@ async function otherPagePushesStill(user: string, state: GalleryAdultCheckState)
 const CLIPS = ['clip-new', 'clip-old'];
 const none = [null, null, null];
 
+after(async () => {
+  const { closeStudioDb } = await import('../sqlite/studio-db');
+  closeStudioDb();
+  fs.rmSync(scratch, { recursive: true, force: true });
+});
+
 describe('a back-filled clip held only via its still (the owner’s test)', () => {
-  after(async () => {
-    const { closeStudioDb } = await import('../sqlite/studio-db');
-    closeStudioDb();
-    fs.rmSync(scratch, { recursive: true, force: true });
-  });
 
   for (const stillMark of ['pending', 'unchecked'] as const) {
     it(`its still ${stillMark}: held; the still passes → released; withheld later → held; passes again → released; nothing stuck`, async () => {
@@ -307,4 +312,57 @@ describe('a back-filled clip held only via its still (the owner’s test)', () =
       for (const job of CLIPS) assert.deepEqual(await serverMarks(user, job), none, job);
     });
   }
+});
+
+describe('a back-fill pass with an unreadable adult record', () => {
+  it('files nothing, writes nothing: the register row stays byte-identical, and the failure is said', async () => {
+    const { user } = await setUp();
+    const page = new Page(user, 'pending');
+    await page.push();
+    const { getStudioDb } = await import('../sqlite/studio-db');
+    const { adultOwnerScope, adultRegisterUnreadableCount, resetAdultHeldRegisterCache } =
+      await import('../sqlite/adult-held');
+    const scope = adultOwnerScope(user || null);
+    const corrupt = '{"v":1,"entries":{"x":';
+    getStudioDb()
+      .prepare('INSERT OR REPLACE INTO kv (scope, key, json, updated_at) VALUES (?, ?, ?, ?)')
+      .run(scope, 'adult-held-register', corrupt, 1);
+    resetAdultHeldRegisterCache();
+    const rows = () =>
+      getStudioDb()
+        .prepare(
+          "SELECT key, json, updated_at FROM kv WHERE key IN ('adult-held-register', 'adult-derived-links', 'server-clip-backfill') ORDER BY key, scope"
+        )
+        .all();
+    const before = JSON.stringify(rows());
+    const galleryBefore = page.entries.length;
+
+    // The pass, as the page runs it: the route refuses to list, so nothing is filed.
+    const route = await import('../../app/api/scene-runs/clip-backfill/route');
+    const listed = await route.GET(new Request('http://castcut.test/api/scene-runs/clip-backfill'));
+    assert.equal(listed.status, 503);
+    const body = (await listed.json()) as { error: string; adultRegisterUnreadable?: boolean };
+    assert.equal(body.adultRegisterUnreadable, true);
+    assert.match(body.error, /adult check record could not be read.*no clips were filed/);
+    const { outcome } = await page.backfill();
+    assert.deepEqual([outcome.filed, outcome.record], [0, null]);
+    assert.equal(page.entries.length, galleryBefore, 'nothing filed on the page');
+
+    // A record write naming filed clips is refused too, before anything is written.
+    const recorded = await route.POST(
+      new Request('http://castcut.test/api/scene-runs/clip-backfill', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'record', patch: { filed: [{ jobId: 'clip-new' }] } }),
+      })
+    );
+    assert.equal(recorded.status, 503);
+
+    assert.equal(JSON.stringify(rows()), before, 'register, links and record byte-identical');
+    const raw = getStudioDb()
+      .prepare("SELECT json FROM kv WHERE scope = ? AND key = 'adult-held-register'")
+      .get(scope) as { json: string };
+    assert.equal(raw.json, corrupt);
+    assert.ok(adultRegisterUnreadableCount() > 0, 'logged and noticed');
+  });
 });

@@ -20,6 +20,7 @@ import {
 } from '@/lib/day/clip-backfill-server';
 import type { ClipBackfillRecordPatch } from '@/lib/day/clip-backfill';
 import { recheckRunNow, serverRunActive } from '@/lib/day/run-service-server';
+import { assertAdultRecordReadable, isAdultRegisterUnreadable } from '@/lib/sqlite/adult-held';
 import { kvScopeForUser } from '@/lib/sqlite/kv';
 import { isServerStorageEnabled } from '@/lib/storage/server-storage';
 import { resolveStorageUser } from '@/lib/storage/storage-user';
@@ -38,9 +39,28 @@ function ownerOf(request: Request): { scope: string; owner: string } | Response 
   return { scope: kvScopeForUser(userId), owner: userId?.trim() || '' };
 }
 
+/**
+ * The owner's adult record (register and links) can be read: null. Can't: a 503 saying so (logged
+ * and noticed by assertAdultRecordReadable) — the pass files and records nothing, and is tried
+ * again on the next open. Never a write after a failed read.
+ */
+function adultRecordRefusal(owner: string): Response | null {
+  try {
+    assertAdultRecordReadable(owner || null);
+    return null;
+  } catch (error) {
+    if (!isAdultRegisterUnreadable(error)) throw error;
+    return apiError(`${error.message} — no clips were filed; tried again on the next open.`, 503, {
+      adultRegisterUnreadable: true,
+    });
+  }
+}
+
 export async function GET(request: Request) {
   const who = ownerOf(request);
   if (who instanceof Response) return who;
+  const refused = adultRecordRefusal(who.owner);
+  if (refused) return refused;
   const record = readClipBackfillRecord(who.scope);
   // Done once: the runs aren't read again (only the record, for its watched runs).
   return apiJson({
@@ -93,6 +113,10 @@ export async function POST(request: Request) {
   if (body.action === 'record') {
     const patch = readPatch(body.patch);
     if (!patch) return apiError('patch is required.', 400);
+    if (patch.filed?.length) {
+      const refused = adultRecordRefusal(who.owner);
+      if (refused) return refused;
+    }
     const record = writeClipBackfillPatch(who.scope, patch);
     // Each clip filed now follows its still on the server's adult register (held while it is).
     if (patch.filed?.length) {
