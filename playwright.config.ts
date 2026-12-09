@@ -62,6 +62,7 @@ export default defineConfig({
   // Parallel workers + next dev race on navigation (ERR_ABORTED).
   workers: process.env.CI ? 1 : undefined,
   globalSetup: './e2e/global-setup.ts',
+  globalTeardown: './e2e/global-teardown.ts',
   use: {
     baseURL,
     extraHTTPHeaders: e2eApiHeaders(),
