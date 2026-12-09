@@ -182,10 +182,28 @@ jobs:
           PROMPT_E2E_AUTH: '1'
           NEXT_PUBLIC_PLAYWRIGHT: '1'
           NODE_OPTIONS: --import ${{ github.workspace }}/e2e/helpers/connection-log.mjs
+      # Three tests from the full suite again with sign-in on (the owner rule's merge condition,
+      # #143): Motion brush, Day and Story hand off to Cut, Animate the previews on the server.
+      - run: npm run test:e2e:signin:three
+        env:
+          CI: true
+          PROMPT_AUTH_ENABLED: 'true'
+          PROMPT_E2E_AUTH: '1'
+          NEXT_PUBLIC_PLAYWRIGHT: '1'
+          NODE_OPTIONS: --import ${{ github.workspace }}/e2e/helpers/connection-log.mjs
       # Again with PROMPT_API_TOKEN set as well (installs that set it, as the maintainer's does):
       # the server then refuses any request to its own /api without the token, so a server-side
       # fetch of the app's own media is refused as with sign-in.
       - run: npm run test:e2e:signin
+        env:
+          CI: true
+          PROMPT_AUTH_ENABLED: 'true'
+          PROMPT_API_TOKEN: ${{ env.E2E_API_TOKEN }}
+          PROMPT_E2E_AUTH: '1'
+          NEXT_PUBLIC_PLAYWRIGHT: '1'
+          NODE_OPTIONS: --import ${{ github.workspace }}/e2e/helpers/connection-log.mjs
+      # The same three with the token set as well.
+      - run: npm run test:e2e:signin:three
         env:
           CI: true
           PROMPT_AUTH_ENABLED: 'true'

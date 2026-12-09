@@ -34,7 +34,9 @@ import { parseScript } from '../script/parse';
 import { shortHash, stableJson } from './shot-hash';
 import {
   normalizeClipLineHash,
+  normalizeTakeCutFrom,
   normalizeTakeMadeFrom,
+  type TakeCutFrom,
   type TakeMadeFrom,
 } from './take-made-from-record';
 import { slotReactor } from './clip-direction';
@@ -89,13 +91,53 @@ export type SceneTake = {
    */
   clipLine?: string;
   /**
+   * A shot cut from a master (scene-master.ts): the master Scene, its take the cut came from and
+   * that take's print then (take-made-from.ts masterTakeStale). Unset: not a cut, or a cut made
+   * before 2026-12-07 — unknown, never marked for its master.
+   */
+  cutFrom?: TakeCutFrom;
+  /**
    * Its clip failed to render, and why (animate-kept.ts clipFailedReason): marked on the shot
    * ("Clip failed, showing the still") until a clip lands on it. Only without a clip. Unset: no
    * clip failed — or a take from before 2026-12-08.
    */
   clipFailed?: string;
+  /**
+   * A clip set aside, not its clip (the user's decision, 2026-12-08): a shot with no line whose
+   * clip was still heard talking after the run's last retry. The take shows its still (the film
+   * too); the run lists it in To check, where "Use the clip anyway" puts it back
+   * ({@link withRejectedClipUsed}) and "Make another" animates the shot again. Only without a
+   * clip; a clip landing on the take clears it. Unset: none — and every take from before
+   * 2026-12-08 (a clip kept then stays its clip).
+   */
+  rejectedClip?: SceneTakeRejectedClip;
+  /**
+   * Its clip talks though its shot has no line — you used a talking clip anyway: Cut ends it
+   * before it talks, or plays it quiet (cut-plan.ts quietTalkingClips; for a clip a server run
+   * made, which has no Gallery entry on the page). `atSec`: where it starts talking, when heard.
+   * Only with a clip; another clip landing clears it.
+   */
+  clipTalks?: SceneTakeClipTalks;
   at: number;
 };
+
+/** Why a clip was set aside ({@link SceneTake.rejectedClip}): it talked on every try. */
+export type SceneTakeRejectedReason = 'talked';
+
+/** A clip set aside on its take ({@link SceneTake.rejectedClip}): the clip, why, and when. */
+export type SceneTakeRejectedClip = {
+  clipUrl: string;
+  clipPromptId?: string;
+  chainFrom?: SceneTakeChain;
+  clipLine?: string;
+  reason: SceneTakeRejectedReason;
+  /** Where it starts talking (seconds), when heard. */
+  talksAtSec?: number;
+  at: number;
+};
+
+/** A take's clip that talks with no line, used anyway ({@link SceneTake.clipTalks}). */
+export type SceneTakeClipTalks = { atSec?: number };
 
 /** A take note's longest length. */
 export const SCENE_TAKE_NOTE_MAX = 200;
@@ -157,9 +199,11 @@ export type SavedScene = {
   /**
    * Who kept {@link keptTakeId} (stale takes, the user's rule 2026-12-07: "a take I kept by hand
    * stays kept even when it's stale"): `hand` — you, on Shot, the phone, a Short card or a
-   * restore; `run` — a run's keep-best (an episode, Make the short) or its master cut. Read only
-   * while `takeId` is the kept take ({@link sceneKeptBy}); any other keep leaves it behind and
-   * the keeper unknown. Unset: unknown (kept before 2026-12-07) — read as yours.
+   * restore; `run` — a run's keep-best (an episode, Make the short), its master cut, or Shoot from
+   * the masters' cuts. Read only while `takeId` is the kept take ({@link sceneKeptBy}); any other
+   * keep leaves it behind and the keeper unknown. Unset: unknown (kept before 2026-12-07) — read
+   * as yours, except a cut from a master: the run's (take-made-from.ts keptAsYours, the user's
+   * answer 2026-12-08).
    */
   keptBy?: SceneKeptBy;
   /** "Open as Scene": the Day slot it was copied from. */
@@ -504,8 +548,12 @@ function normalizeTake(raw: unknown, now: number): SceneTake | null {
   const chainFrom = clipUrl ? normalizeTakeChain(take.chainFrom) : undefined;
   const madeFrom = normalizeTakeMadeFrom(take.madeFrom);
   const clipLine = clipUrl ? normalizeClipLineHash(take.clipLine) : undefined;
+  const cutFrom = normalizeTakeCutFrom(take.cutFrom);
   // A clip that landed clears it: only a take with no clip is marked.
   const clipFailed = clipUrl ? '' : text(take.clipFailed, CLIP_FAILED_REASON_MAX);
+  // Set aside only while the take has no clip; a talking clip used anyway only with its clip.
+  const rejectedClip = clipUrl ? undefined : normalizeRejectedClip(take.rejectedClip, now);
+  const clipTalks = clipUrl ? normalizeClipTalks(take.clipTalks) : undefined;
   return {
     id,
     ...(promptId ? { promptId } : {}),
@@ -523,9 +571,163 @@ function normalizeTake(raw: unknown, now: number): SceneTake | null {
     ...(take.tier === 'preview' ? { tier: 'preview' as const } : {}),
     ...(madeFrom ? { madeFrom } : {}),
     ...(clipLine ? { clipLine } : {}),
+    ...(cutFrom ? { cutFrom } : {}),
     ...(clipFailed ? { clipFailed } : {}),
+    ...(rejectedClip ? { rejectedClip } : {}),
+    ...(clipTalks ? { clipTalks } : {}),
     at: time(take.at, now),
   };
+}
+
+/** Seconds into a clip as stored: a finite number ≥ 0, to the millisecond; else none. */
+function clipSeconds(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0
+    ? Math.round(value * 1000) / 1000
+    : undefined;
+}
+
+/** A take's rejected clip as stored: dropped unless it has its clip and a reason known here. */
+export function normalizeRejectedClip(
+  raw: unknown,
+  now = Date.now()
+): SceneTakeRejectedClip | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const entry = raw as Partial<SceneTakeRejectedClip>;
+  const clipUrl = storableUrl(entry.clipUrl);
+  if (!clipUrl || entry.reason !== 'talked') return undefined;
+  const clipPromptId = text(entry.clipPromptId, 160);
+  const chainFrom = normalizeTakeChain(entry.chainFrom);
+  const clipLine = normalizeClipLineHash(entry.clipLine);
+  const talksAtSec = clipSeconds(entry.talksAtSec);
+  return {
+    clipUrl,
+    ...(clipPromptId ? { clipPromptId } : {}),
+    ...(chainFrom ? { chainFrom } : {}),
+    ...(clipLine ? { clipLine } : {}),
+    reason: entry.reason,
+    ...(talksAtSec !== undefined ? { talksAtSec } : {}),
+    at: time(entry.at, now),
+  };
+}
+
+function normalizeClipTalks(raw: unknown): SceneTakeClipTalks | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const atSec = clipSeconds((raw as SceneTakeClipTalks).atSec);
+  return atSec !== undefined ? { atSec } : {};
+}
+
+/**
+ * Why its clip was set aside, while the take has no clip (the shot's "Clip talked on every try —
+ * showing the still"): 'talked'; null otherwise.
+ */
+export function takeClipRejected(
+  take: Pick<SceneTake, 'clipUrl' | 'rejectedClip'> | null | undefined
+): SceneTakeRejectedReason | null {
+  if (!take || take.clipUrl?.trim()) return null;
+  return take.rejectedClip?.clipUrl ? take.rejectedClip.reason : null;
+}
+
+function takeIndexOf(scene: SavedScene, takeId: string | undefined): number {
+  if (!takeId) return -1;
+  return scene.takes.findIndex(take => take.id === takeId || take.promptId === takeId);
+}
+
+/**
+ * `scene` with take `takeId`'s clip set aside (a shot with no line, heard talking on every try —
+ * animate-kept.ts's `rejected` outcome): the clip moved off the take into its
+ * {@link SceneTake.rejectedClip}, so the take (and the film) shows the still. Only when the take's
+ * clip is still `rejected.clipUrl` (the one heard). The same Scene when nothing changes. Pure.
+ */
+export function withTakeClipRejected(
+  scene: SavedScene,
+  takeId: string | undefined,
+  rejected: {
+    clipUrl: string;
+    clipPromptId?: string;
+    reason: SceneTakeRejectedReason;
+    talksAtSec?: number;
+  },
+  now = Date.now()
+): SavedScene {
+  const at = takeIndexOf(scene, takeId);
+  const take = scene.takes[at];
+  if (!take?.clipUrl || take.clipUrl !== rejected.clipUrl) return scene;
+  const {
+    clipUrl,
+    clipPromptId,
+    chainFrom,
+    clipLine,
+    clipTalks: _talks,
+    clipFailed: _failed,
+    ...rest
+  } = take;
+  const entry = normalizeRejectedClip(
+    {
+      clipUrl,
+      clipPromptId: clipPromptId ?? rejected.clipPromptId,
+      chainFrom,
+      clipLine,
+      reason: rejected.reason,
+      talksAtSec: rejected.talksAtSec,
+      at: now,
+    },
+    now
+  );
+  if (!entry) return scene;
+  const next: SceneTake = { ...rest, rejectedClip: entry };
+  return { ...scene, takes: scene.takes.map((other, index) => (index === at ? next : other)) };
+}
+
+/**
+ * "Use the clip anyway" (To check): take `takeId`'s rejected clip back as its clip, marked as
+ * talking ({@link SceneTake.clipTalks}) so Cut ends it before it talks or plays it quiet. The same
+ * Scene when the take has no rejected clip (or has a clip). Pure.
+ */
+export function withRejectedClipUsed(scene: SavedScene, takeId: string | undefined): SavedScene {
+  const at = takeIndexOf(scene, takeId);
+  const take = scene.takes[at];
+  const rejected = take?.rejectedClip;
+  if (!take || !rejected || take.clipUrl) return scene;
+  const { rejectedClip: _rejected, clipFailed: _failed, ...rest } = take;
+  const next: SceneTake = {
+    ...rest,
+    clipUrl: rejected.clipUrl,
+    ...(rejected.clipPromptId ? { clipPromptId: rejected.clipPromptId } : {}),
+    ...(rejected.chainFrom ? { chainFrom: rejected.chainFrom } : {}),
+    ...(rejected.clipLine ? { clipLine: rejected.clipLine } : {}),
+    clipTalks: rejected.talksAtSec !== undefined ? { atSec: rejected.talksAtSec } : {},
+  };
+  return { ...scene, takes: scene.takes.map((other, index) => (index === at ? next : other)) };
+}
+
+/**
+ * "Make another" (To check): take `takeId`'s rejected clip let go, so a run animates the shot
+ * again (continuous-take.ts keptClipNeeded leaves a take with one alone). The same Scene when it
+ * has none. Pure.
+ */
+export function withRejectedClipDropped(scene: SavedScene, takeId: string | undefined): SavedScene {
+  const at = takeIndexOf(scene, takeId);
+  const take = scene.takes[at];
+  if (!take?.rejectedClip) return scene;
+  const { rejectedClip: _rejected, ...rest } = take;
+  return { ...scene, takes: scene.takes.map((other, index) => (index === at ? rest : other)) };
+}
+
+/**
+ * The Scenes' kept clips that talk though their shot has no line, used anyway
+ * ({@link SceneTake.clipTalks}): by the id Cut keys the clip on (sceneCutShots' `entryId`),
+ * where it starts talking (undefined: not heard where).
+ */
+export function scenesTalkingClips(
+  scenes: readonly Pick<SavedScene, 'id' | 'takes' | 'keptTakeId'>[]
+): Map<string, number | undefined> {
+  const talks = new Map<string, number | undefined>();
+  for (const scene of scenes) {
+    const take = scene.takes.find(entry => entry.id === scene.keptTakeId);
+    if (!take?.clipUrl || !take.clipTalks) continue;
+    talks.set(take.clipPromptId || `${scene.id}-clip`, take.clipTalks.atSec);
+  }
+  return talks;
 }
 
 /**
@@ -578,7 +780,14 @@ export function withoutBorrowedClips(takes: SceneTake[]): SceneTake[] {
     }
     if (owner.imageUrl === take.imageUrl) return take;
     changed = true;
-    const { clipUrl: _clip, clipPromptId: _id, chainFrom: _chain, clipLine: _line, ...rest } = take;
+    const {
+      clipUrl: _clip,
+      clipPromptId: _id,
+      chainFrom: _chain,
+      clipLine: _line,
+      clipTalks: _talks,
+      ...rest
+    } = take;
     return rest;
   });
   return changed ? out : takes;
@@ -1536,8 +1745,19 @@ function withLandedTakes(scene: SavedScene, landed: SceneTake[]): SceneTake[] {
       takes = [...takes, take];
     } else {
       const merged = { ...takes[index]!, ...take, at: takes[index]!.at };
-      // A clip stays with its take when the still moves on to a new one.
-      if (!take.clipUrl && takes[index]!.clipUrl) {
+      const before = takes[index]!;
+      // A clip set aside (talked on every try) still on the card: it doesn't come back as the
+      // take's clip — only "Use the clip anyway" puts it back.
+      if (take.clipUrl && take.clipUrl === before.rejectedClip?.clipUrl) {
+        delete merged.clipUrl;
+        delete merged.clipPromptId;
+        delete merged.chainFrom;
+        delete merged.clipLine;
+        if (before.clipUrl) merged.clipUrl = before.clipUrl;
+        if (before.clipPromptId) merged.clipPromptId = before.clipPromptId;
+        if (before.chainFrom) merged.chainFrom = before.chainFrom;
+        if (before.clipLine) merged.clipLine = before.clipLine;
+      } else if (!take.clipUrl && takes[index]!.clipUrl) {
         merged.clipUrl = takes[index]!.clipUrl;
         if (takes[index]!.clipPromptId) merged.clipPromptId = takes[index]!.clipPromptId;
         if (takes[index]!.chainFrom) merged.chainFrom = takes[index]!.chainFrom;
@@ -1550,8 +1770,15 @@ function withLandedTakes(scene: SavedScene, landed: SceneTake[]): SceneTake[] {
       if (take.clipUrl && take.clipUrl !== takes[index]!.clipUrl && !take.clipLine) {
         delete merged.clipLine;
       }
-      // A clip landed: its "clip failed" mark goes.
-      if (merged.clipUrl) delete merged.clipFailed;
+      // Another clip: what was said of the one before (it talks) isn't said of this one.
+      if (take.clipUrl && merged.clipUrl === take.clipUrl && take.clipUrl !== before.clipUrl) {
+        delete merged.clipTalks;
+      }
+      // A clip landed: its "clip failed" mark goes, and a clip set aside with it.
+      if (merged.clipUrl) {
+        delete merged.clipFailed;
+        delete merged.rejectedClip;
+      }
       if (!sameJson(merged, takes[index])) {
         takes = takes.map((entry, at) => (at === index ? merged : entry));
       }
@@ -1622,14 +1849,27 @@ export function recordSceneFromWorking(
  */
 export function withKeptNewTake(
   scene: SavedScene,
-  take: { id: string; imageUrl: string },
+  take: Pick<SceneTake, 'id' | 'imageUrl' | 'madeFrom' | 'cutFrom'>,
   now = Date.now(),
   by: SceneKeeper = 'hand'
 ): SavedScene {
+  const madeFrom = normalizeTakeMadeFrom(take.madeFrom);
+  const cutFrom = normalizeTakeCutFrom(take.cutFrom);
   const added = {
     ...scene,
     // Its id is its job id too: the card's still carries it, and its clip is recorded on it.
-    takes: [...scene.takes, { id: take.id, promptId: take.id, imageUrl: take.imageUrl, at: now }],
+    takes: [
+      ...scene.takes,
+      {
+        id: take.id,
+        promptId: take.id,
+        imageUrl: take.imageUrl,
+        // What a cut from its master was made from (stale takes): the shot, and the master take.
+        ...(madeFrom ? { madeFrom } : {}),
+        ...(cutFrom ? { cutFrom } : {}),
+        at: now,
+      },
+    ],
   };
   return keepSceneTake(added, take.id, now, by);
 }
@@ -1912,6 +2152,15 @@ function withYourFields(
       for (const field of SCENE_TAKE_OWN_FIELDS) {
         next[field] = pick(takeOwnKey(take.id, field), mine[field], take[field]);
         if (next[field] === undefined) delete next[field];
+      }
+      // The run's clip set aside, which you used anyway since: yours stays (its clip, talking).
+      if (mine.clipUrl && !take.clipUrl && take.rejectedClip?.clipUrl === mine.clipUrl) {
+        delete next.rejectedClip;
+        for (const field of ['clipUrl', 'clipPromptId', 'chainFrom', 'clipLine', 'clipTalks']) {
+          const value = (mine as Record<string, unknown>)[field];
+          if (value === undefined) delete next[field];
+          else next[field] = value;
+        }
       }
       return next as SceneTake;
     });

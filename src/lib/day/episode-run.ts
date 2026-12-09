@@ -23,7 +23,13 @@ import {
 } from '../llm/fallback-tally';
 import { POSE_MISS_MAY_ACT } from '../pose/score';
 import type { SavedScene, SceneTake } from './scenes';
-import { madeBeforeText, sceneShotGroups, staleGroups, type TakeGroup } from './take-made-from';
+import {
+  madeBeforeText,
+  sceneShotGroups,
+  staleParts,
+  type MasterLookupScene,
+  type StalePart,
+} from './take-made-from';
 
 /**
  * What a take's advisory checks found: said on the kept take and listed for a look, but never a
@@ -131,7 +137,7 @@ export type EpisodeTakePick = {
    * The groups of the shot changed since it was made (stale takes, take-made-from.ts): set only
    * when every take left was made before the shot changed. Unknown (no record) is not stale.
    */
-  stale?: TakeGroup[];
+  stale?: StalePart[];
 };
 
 /**
@@ -147,7 +153,9 @@ export type EpisodeTakePick = {
 export function bestSceneTake(
   scene: Pick<SavedScene, 'takes'> & Partial<Parameters<typeof sceneShotGroups>[0]>,
   checksOf: (promptId: string) => GalleryPlayChecks | undefined,
-  missesMayAct = POSE_MISS_MAY_ACT
+  missesMayAct = POSE_MISS_MAY_ACT,
+  /** The Cast's Scenes: a shot cut from a master whose master take changed is stale too. */
+  scenes?: readonly MasterLookupScene[]
 ): EpisodeTakePick | null {
   // A preview (run-tier.ts) is the animatic's draft, never the Scene's kept take.
   const takes = scene.takes.filter(take => take.review !== 'rejected' && take.tier !== 'preview');
@@ -176,7 +184,7 @@ export function bestSceneTake(
         dress: takeIsBare(checks) ? 2 : checks && CHECK_KINDS[0]!.ran(checks) ? 0 : 1,
         score: (checks?.face ?? 0) + (missesMayAct ? (checks?.pose ?? 0) : 0),
         stale: shotNow
-          ? (staleGroups(take, scene as Parameters<typeof sceneShotGroups>[0], shotNow) ?? [])
+          ? staleParts(take, scene as Parameters<typeof sceneShotGroups>[0], shotNow, scenes)
           : [],
         order,
       };

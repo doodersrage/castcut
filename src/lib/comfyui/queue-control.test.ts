@@ -179,6 +179,19 @@ describe("cancelComfyUiJob", () => {
       deleteHistory: true,
     });
   });
+
+  it("passes on a cancel that left the job running, or couldn't check", async () => {
+    stubFetch(() => ({ ok: true, body: { ok: true, leftRunning: true } }));
+    assert.deepEqual(await cancelComfyUiJob({ promptId: "abc" }), { ok: true, leftRunning: true });
+    stubFetch(() => ({ ok: true, body: { ok: true, leftRunning: true, couldNotCheck: true } }));
+    assert.deepEqual(await cancelComfyUiJob({ promptId: "abc" }), {
+      ok: true,
+      leftRunning: true,
+      couldNotCheck: true,
+    });
+    stubFetch(() => ({ ok: true, body: { ok: true } }));
+    assert.deepEqual(await cancelComfyUiJob({ promptId: "abc" }), { ok: true });
+  });
 });
 
 describe("deleteComfyHistoryPrompts", () => {

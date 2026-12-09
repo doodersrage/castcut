@@ -2,6 +2,7 @@ import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { stripEmptyComfyUiRuntime } from '@/lib/comfyui/config';
 import { parseComfyJobList } from '@/lib/comfyui/jobs';
+import { comfyJobFilterFor } from '@/lib/comfyui/file-access-server';
 
 export const runtime = 'nodejs';
 
@@ -20,6 +21,8 @@ export async function GET(request: Request) {
 
   const promptId = searchParams.get('promptId')?.trim() || searchParams.get('id')?.trim();
   if (promptId) {
+    // The owner rule (file-access-server.ts): someone else's job is not found.
+    if (!comfyJobFilterFor(request)(promptId)) return apiError('Not found.', 404);
     const { fetchComfyJobImportItem, getComfyUiPromptStatus } =
       await import('@/lib/comfyui/status');
     const [item, status] = await Promise.all([

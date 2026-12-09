@@ -1,6 +1,6 @@
 import { rememberPublicAppOrigin } from '@/lib/server/public-app-origin';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
-import { createSessionToken, sessionCookieValue } from '@/lib/auth/session';
+import { accountChangeHeaders, createSessionToken, sessionCookieValue } from '@/lib/auth/session';
 import { parsePendingLoginToken } from '@/lib/auth/pending-login';
 import { registerSession, touchSession } from '@/lib/auth/session-registry';
 import { findUserById, listAllowedFeatures, toPublicUser } from '@/lib/auth/store';
@@ -60,7 +60,7 @@ export async function POST(request: Request) {
       user: toPublicUser(user),
       allowedFeatures: listAllowedFeatures(user),
     },
-    { headers: { 'Set-Cookie': sessionCookieValue(token, request) } }
+    { headers: accountChangeHeaders(sessionCookieValue(token, request)) }
   );
 }
 

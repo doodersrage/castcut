@@ -261,6 +261,33 @@ test('settings: the LoRA trainer command and script are shown read-only from the
   await expect(train.getByText(/Set TRAINER_COMMAND on the server/i)).toBeVisible();
 });
 
+test('settings: a LoRA train job whose install was refused shows the reason', async ({ page }) => {
+  // A file outside the trainer output folders: refused before the file is looked at.
+  const refused = await page.request.post('/api/lora-train', {
+    data: {
+      action: 'complete',
+      jobId: 'e2e-install-refused',
+      outputPath: '/castcut-e2e-not-a-trainer-folder/mine.safetensors',
+      library: [],
+    },
+  });
+  expect(refused.status()).toBe(409);
+  await gotoStable(page, '/settings?tab=comfyui&section=workflow-patching');
+  await revealFullSettings(page, { requireAdvanced: true });
+  const train = page.locator('#settings-comfyui-lora-train').first();
+  await expect(train).toBeVisible({ timeout: 45_000 });
+  const details = train.locator('details').first();
+  if (!(await details.getAttribute('open'))) {
+    await details.locator('summary').first().click();
+  }
+  const row = train.locator('li').filter({ hasText: 'e2e-install-refused' });
+  await expect(row).toBeVisible({ timeout: 30_000 });
+  await expect(row).toContainText('error');
+  await expect(
+    row.getByText(/The LoRA file was not installed: it must be in the data folder's lora-output/)
+  ).toBeVisible();
+});
+
 test('settings comfyui loader maps section loads', async ({ page }) => {
   // Loader maps live under workflow-patching (not the top of the ComfyUI tab).
   // Deep link expands essentials; requireAdvanced waits for the patching panel itself.

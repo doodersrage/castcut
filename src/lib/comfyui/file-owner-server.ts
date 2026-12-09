@@ -1,0 +1,116 @@
+/**
+ * Recording who a ComfyUI job or file belongs to, where the app queues, uploads or learns it
+ * (sqlite/comfy-file-owners.ts). The owner is the work's: a server job says it outright
+ * (runAsComfyOwner — a server run is its user's); otherwise it is the request's user, read from
+ * the request being answered. When neither can be told (a unit test, a timer with no request),
+ * nothing is recorded: the file then counts as untraced and belongs to the install's
+ * administrator (comfy-file-access-server.ts) — never to a guess.
+ *
+ * Every function here is best-effort and never throws: recording must not stop a job.
+ */
+
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { resolveRequestUser } from '@/lib/auth/access';
+import { isAuthEnabled } from '@/lib/auth/store';
+import {
+  COMFY_OWNER_ADMIN,
+  COMFY_OWNER_SHARED,
+  recordComfyFileOwner,
+  recordComfyJobOutputs,
+  recordComfyJobOwner,
+  type ComfyFileRef,
+} from '@/lib/sqlite/comfy-file-owners';
+
+const ownerStorage = new AsyncLocalStorage<{ owner: string }>();
+
+/** '' / '_global' / null: the shared owner (sign-in off); else the user id. */
+function normalizeOwner(owner: string | null | undefined): string {
+  const trimmed = owner?.trim() ?? '';
+  return trimmed === '_global' ? COMFY_OWNER_SHARED : trimmed;
+}
+
+/** Run `fn` as `owner`'s work: what it queues or uploads is recorded as theirs. */
+export function runAsComfyOwner<T>(owner: string | null | undefined, fn: () => T): T {
+  return ownerStorage.run({ owner: normalizeOwner(owner) }, fn);
+}
+
+function bearerToken(headers: Headers): string | undefined {
+  const authorization = headers.get('authorization');
+  if (authorization?.toLowerCase().startsWith('bearer ')) {
+    return authorization.slice(7).trim() || undefined;
+  }
+  return headers.get('x-prompt-api-token')?.trim() || undefined;
+}
+
+/**
+ * The owner of a request's work: '' with sign-in off; the signed-in user; the operator's token
+ * (PROMPT_API_TOKEN, no user) is the administrator's. null: no one can be told.
+ */
+export function comfyOwnerOfRequest(request: Request): string | null {
+  try {
+    if (!isAuthEnabled()) return COMFY_OWNER_SHARED;
+    const user = resolveRequestUser(request);
+    if (user?.enabled) return user.id;
+    const expected = process.env.PROMPT_API_TOKEN?.trim();
+    if (expected && bearerToken(request.headers) === expected) return COMFY_OWNER_ADMIN;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/** Who the work in progress is for (see the file's comment); null: it can't be told. */
+export async function currentComfyOwner(): Promise<string | null> {
+  const explicit = ownerStorage.getStore();
+  if (explicit) return explicit.owner;
+  let incoming: Headers;
+  try {
+    const { headers } = await import('next/headers');
+    incoming = new Headers(await headers());
+  } catch {
+    // Not answering a request.
+    return null;
+  }
+  return comfyOwnerOfRequest(new Request('http://castcut.invalid/', { headers: incoming }));
+}
+
+/** A job the app just queued: its owner, and the ComfyUI it went to. */
+export async function noteQueuedComfyJob(
+  promptId: string | null | undefined,
+  comfyUrl?: string | null,
+  owner?: string | null
+): Promise<void> {
+  if (!promptId?.trim()) return;
+  try {
+    const who = owner !== undefined ? owner : await currentComfyOwner();
+    if (who === null) return;
+    recordComfyJobOwner(promptId, normalizeOwner(who), { comfyUrl: comfyUrl ?? null });
+  } catch (error) {
+    console.warn('[file-owner] job owner not recorded:', error);
+  }
+}
+
+/** A job's outputs, now known: recorded under the job's owners (none: they stay untraced). */
+export function noteComfyJobOutputs(
+  promptId: string | null | undefined,
+  files: readonly ComfyFileRef[] | null | undefined
+): void {
+  if (!promptId?.trim() || !files?.length) return;
+  try {
+    recordComfyJobOutputs(promptId, files);
+  } catch (error) {
+    console.warn('[file-owner] outputs not recorded:', error);
+  }
+}
+
+/** A file the app put in ComfyUI's input folder (or a server job wrote): its owner's. */
+export async function noteComfyUpload(file: ComfyFileRef, owner?: string | null): Promise<void> {
+  if (!file.filename?.trim()) return;
+  try {
+    const who = owner !== undefined ? owner : await currentComfyOwner();
+    if (who === null) return;
+    recordComfyFileOwner({ ...file, type: file.type || 'input' }, normalizeOwner(who), 'upload');
+  } catch (error) {
+    console.warn('[file-owner] upload owner not recorded:', error);
+  }
+}
