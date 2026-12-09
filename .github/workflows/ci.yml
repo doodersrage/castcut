@@ -99,8 +99,9 @@ jobs:
       # The e2e connection log (issue #75): on unless the repository variable E2E_CONNECTION_LOG
       # is 0 (Settings → Secrets and variables → Actions → Variables), so turning it off or on
       # again is a variable change, not a code change. A run started by hand with
-      # "connection_log" ticked has it on either way.
-      CONNECTION_LOG_ON: ${{ vars.E2E_CONNECTION_LOG != '0' || inputs.connection_log == true }}
+      # "connection_log" ticked has it on either way. (Not `vars.E2E_CONNECTION_LOG != '0'`: an
+      # unset variable is null, which the expression compares as 0, so that read "off".)
+      CONNECTION_LOG_ON: ${{ !(vars.E2E_CONNECTION_LOG && vars.E2E_CONNECTION_LOG == '0') || inputs.connection_log == true }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
