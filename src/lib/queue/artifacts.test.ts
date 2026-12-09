@@ -42,10 +42,46 @@ describe('queue-artifacts', async () => {
   });
 
   describe('writeQueueArtifact', () => {
+    it('logs one server warning for each export skipped because the saved folder is refused', () => {
+      exportDirImpl = () => {
+        throw new Error('Settings can only choose an export folder inside the data folder');
+      };
+      const warn = mock.method(console, 'warn', () => undefined);
+      try {
+        assert.equal(writeQueueArtifact({ prompt: 'a cat' }), null);
+        assert.equal(writeQueueArtifact({ prompt: 'a dog' }), null);
+        assert.equal(warn.mock.callCount(), 2);
+        assert.match(String(warn.mock.calls[0]!.arguments[0]), /Export skipped: .*data folder/);
+      } finally {
+        warn.mock.restore();
+      }
+    });
+
+    it('logs nothing when export is simply off', () => {
+      exportDirImpl = () => null;
+      const warn = mock.method(console, 'warn', () => undefined);
+      try {
+        assert.equal(writeQueueArtifact({ prompt: 'a cat' }), null);
+        assert.equal(warn.mock.callCount(), 0);
+      } finally {
+        warn.mock.restore();
+      }
+    });
+
     it('returns null without writing anything when export is disabled', () => {
       exportDirImpl = () => null;
       const result = writeQueueArtifact({ prompt: 'a cat' });
       assert.equal(result, null);
+    });
+
+    it('keeps a prompt id with path parts inside the export folder', () => {
+      tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'queue-artifacts-'));
+      const exportRoot = path.join(tmpDir, 'export');
+      exportDirImpl = () => exportRoot;
+      const result = writeQueueArtifact({ prompt: 'a cat', promptId: 'x/../../escape' });
+      assert.ok(result);
+      assert.equal(path.dirname(result), exportRoot);
+      assert.equal(fs.existsSync(path.join(tmpDir, 'escape')), false);
     });
 
     it('creates a queue-<promptId> directory with a sidecar.json when export is enabled', () => {

@@ -4,7 +4,7 @@ import { seedSettingsCacheOnNextLoad } from './helpers/idb';
 import { gotoStable } from './helpers/navigation';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
-import { startFakeComfyUi } from './helpers/fake-comfyui';
+import { allowOnTestServer, startFakeComfyUi } from './helpers/fake-comfyui';
 
 /**
  * A run over Scenes each pinned to an engine ("Engine for this shot") renders each on its own
@@ -55,6 +55,7 @@ test('a run renders each Scene on the engine it is pinned to', async ({ page }) 
       QwenImage21Cache: node,
     },
   });
+  await allowOnTestServer(page, fake.url);
   const scene = (id: string, name: string, engine: string, at: number) => ({
     id,
     castId: CAST,

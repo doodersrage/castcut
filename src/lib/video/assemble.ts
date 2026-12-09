@@ -24,6 +24,12 @@ import {
 } from '../media/kind';
 import type { ComfyGalleryEntry } from '../gallery/comfyui-gallery-entry';
 import {
+  isGalleryEntryHidden,
+  pictureCheckHold,
+  type GalleryAdultCheck,
+} from '../gallery/adult-check';
+import { pictureCheckHoldWanted } from '../gallery/picture-check';
+import {
   durableGalleryOriginalUrl,
   persistGalleryOriginal,
   persistGalleryOriginalFromFilmJob,
@@ -908,6 +914,8 @@ export async function stampAssembledFilm(input: {
   serverKept?: FilmKept;
   /** How it was cut (kept on the entry for "what's in this film" and Re-cut). */
   cutRecipe?: CutRecipe;
+  /** A mark of its own (a stitch held for its own picture read — stitchedFilmKeep). */
+  adultCheck?: GalleryAdultCheck;
   onProgress?: (progress: AssembleFilmProgress) => void;
 }): Promise<{ persisted: boolean; entryId?: string; reason?: 'too-large' | 'storage' }> {
   if (!canStampAssembledFilm(input.blob.size, { serverEncoded: input.serverEncoded })) {
@@ -933,7 +941,12 @@ export async function stampAssembledFilm(input: {
   if (persisted?.skipped) return { persisted: false, reason: 'storage' };
   if (!persisted) {
     if (file.size > MAX_GALLERY_FILM_BYTES) return { persisted: false, reason: 'too-large' };
-    persisted = await persistGalleryOriginal(id, file);
+    // Held: its copy is marked held on the server before it is written.
+    persisted = await persistGalleryOriginal(id, file, {
+      adultHold: Boolean(
+        input.adultCheck && isGalleryEntryHidden({ adultCheck: input.adultCheck })
+      ),
+    });
   }
   if (!persisted || persisted.skipped || !persisted.originalPath || !persisted.originalUrl) {
     return { persisted: false, reason: 'storage' };
@@ -952,9 +965,67 @@ export async function stampAssembledFilm(input: {
       completedAt: Date.now(),
     }
   );
-  addComfyGalleryEntry({ ...entry, sourceImageUrl: persisted.originalUrl });
+  addComfyGalleryEntry({
+    ...entry,
+    sourceImageUrl: persisted.originalUrl,
+    ...(input.adultCheck ? { adultCheck: input.adultCheck } : {}),
+  });
 
   return { persisted: true, entryId: id };
+}
+
+/**
+ * What a stitched film's Gallery entry says about where it came from. Its cut recipe lists every
+ * clip (entry id and address): the film then carries the strictest adult mark across all of them,
+ * and follows any of them held later, on the page (adult-check.ts, its sources) and on the server
+ * (adultFilmLink) — not only its first clip's, the parent it names.
+ */
+export function stitchedFilmKeep(
+  entries: readonly ComfyGalleryEntry[],
+  shots: FilmPlaylistShot[],
+  title?: string
+): {
+  characterId?: string;
+  characterName: string;
+  lookId?: string;
+  prompt: string;
+  tool: string;
+  parentGalleryEntryId?: string;
+  projectId?: string;
+  userTags: string[];
+  cutRecipe: CutRecipe;
+  adultCheck?: GalleryAdultCheck;
+} {
+  const firstId = shots[0]?.entryId;
+  const first = entries.find(entry => entry.id === firstId);
+  const characterIds = new Set(
+    entries
+      .filter(entry => shots.some(shot => shot.entryId === entry.id))
+      .map(entry => entry.characterId?.trim())
+      .filter((id): id is string => Boolean(id))
+  );
+  return {
+    characterId: characterIds.size === 1 ? [...characterIds][0] : undefined,
+    characterName: 'gallery',
+    lookId: first?.lookId,
+    prompt: title
+      ? `Stitched film · ${title} · ${shots.length} clips`
+      : `Stitched film · ${shots.length} clips`,
+    tool: 'gallery',
+    parentGalleryEntryId: first?.id,
+    projectId: first?.projectId,
+    userTags: ['film', 'stitch'],
+    cutRecipe: { version: 1, shots },
+    // A clip in it with no mark of its own (made before every take was read, or read clean): the
+    // film is read on its own frames too before it shows — a stitch only; a Cut film keeps its
+    // shots' marks alone (pictureCheckHoldWanted).
+    ...(shots.some(shot => {
+      const clip = entries.find(entry => entry.id === shot.entryId);
+      return !clip?.adultCheck;
+    }) && pictureCheckHoldWanted({})
+      ? { adultCheck: pictureCheckHold() }
+      : {}),
+  };
 }
 
 export async function stitchSelectedGalleryVideos(input: {
@@ -978,29 +1049,12 @@ export async function stitchSelectedGalleryVideos(input: {
   const assembled = await assembleFilmBlob(shots, { onProgress: input.onProgress });
   const title = input.title?.trim();
   const filename = filmDownloadFilename(title || 'gallery-stitch', assembled.extension);
-  const firstId = shots[0]?.entryId;
-  const first = input.entries.find(entry => entry.id === firstId);
-  const characterIds = new Set(
-    input.entries
-      .filter(entry => shots.some(shot => shot.entryId === entry.id))
-      .map(entry => entry.characterId?.trim())
-      .filter((id): id is string => Boolean(id))
-  );
 
   const stamped = await stampAssembledFilm({
     blob: assembled.blob,
     filename,
-    characterId: characterIds.size === 1 ? [...characterIds][0] : undefined,
-    characterName: 'gallery',
-    lookId: first?.lookId,
     mimeType: assembled.mimeType,
-    prompt: title
-      ? `Stitched film · ${title} · ${shots.length} clips`
-      : `Stitched film · ${shots.length} clips`,
-    tool: 'gallery',
-    parentGalleryEntryId: first?.id,
-    projectId: first?.projectId,
-    userTags: ['film', 'stitch'],
+    ...stitchedFilmKeep(input.entries, shots, title),
     serverEncoded: assembled.encodePath === 'server',
     ...(assembled.serverJobId ? { serverJobId: assembled.serverJobId } : {}),
     onProgress: input.onProgress,

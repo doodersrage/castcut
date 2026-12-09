@@ -84,3 +84,40 @@ export function isIpLiteral(hostname: string): boolean {
   }
   return bare.includes(':') && /^[0-9a-f:.]+$/i.test(bare);
 }
+
+/**
+ * Whether a route's request came from this app's own pages (the proxy's same-origin rule): its
+ * Origin, else Sec-Fetch-Site, else Referer. A cross-site page, a link or a script without those
+ * headers is not. For routes that change what the server may contact (engine-addresses).
+ */
+export function isSameOriginRequest(request: Request): boolean {
+  const url = new URL(request.url);
+  const accepted = acceptedRequestOrigins({
+    serverOrigin: url.origin,
+    host: request.headers.get('host'),
+    protocol: url.protocol,
+    forwardedProto: request.headers.get('x-forwarded-proto'),
+    trustedHosts: process.env.PROMPT_TRUSTED_HOSTS,
+    forwardedHost: request.headers.get('x-forwarded-host'),
+  });
+  const matches = (value: string) => {
+    try {
+      return (
+        accepted.includes(new URL(value).origin) ||
+        isTrustedOriginHost(value, process.env.PROMPT_TRUSTED_HOSTS)
+      );
+    } catch {
+      return false;
+    }
+  };
+  const origin = request.headers.get('origin');
+  if (origin) {
+    return matches(origin);
+  }
+  const site = request.headers.get('sec-fetch-site');
+  if (site) {
+    return site === 'same-origin';
+  }
+  const referer = request.headers.get('referer');
+  return referer ? matches(referer) : false;
+}

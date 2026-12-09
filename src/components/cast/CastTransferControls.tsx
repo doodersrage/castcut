@@ -101,12 +101,11 @@ function CastBundleExport({
           setBusy(true);
           onNote(null);
           void import('@/lib/cast/bundle-client')
-            .then(({ downloadCastBundle }) => downloadCastBundle(characterId, { includeStills }))
-            .then(({ entries, pictures, adultHeldLeftOut }) => {
-              onNote(
-                `Download started: the Cast, ${pictures} pictures and ${entries} Gallery ${entries === 1 ? 'entry' : 'entries'}. Import it on the other install with Import a Cast file.` +
-                  (adultHeldLeftOut ? ` ${adultHeldLeftOutMessage(adultHeldLeftOut)}` : '')
-              );
+            .then(async ({ downloadCastBundle, castBundleDoneNote }) =>
+              castBundleDoneNote(await downloadCastBundle(characterId, { includeStills }))
+            )
+            .then(note => {
+              onNote(note);
               setOpen(false);
             })
             .catch(err => onNote(err instanceof Error ? err.message : 'Could not export.'))

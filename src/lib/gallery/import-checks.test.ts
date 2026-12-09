@@ -72,9 +72,18 @@ describe('an import’s mark', () => {
     // A withheld mark it carries stays withheld (not shown, not counted).
     const withheld = { state: 'withheld' as const, at: 1 };
     assert.equal(importedEntryAdultMark({ prompt: '', adultCheck: withheld }), withheld);
-    // The classifier switched off: held for the check as before, not read.
-    setPictureCheckOff(true);
-    assert.equal(importedEntryAdultMark({ prompt: '' }, 1)?.classify, undefined);
+    // Words only (the e2e harness's switch, a Playwright build): held for the check, not read.
+    const build = process.env.NEXT_PUBLIC_PLAYWRIGHT;
+    try {
+      setPictureCheckOff(true);
+      assert.equal(importedEntryAdultMark({ prompt: '' }, 1)?.classify, true, 'refused elsewhere');
+      process.env.NEXT_PUBLIC_PLAYWRIGHT = '1';
+      setPictureCheckOff(true);
+      assert.equal(importedEntryAdultMark({ prompt: '' }, 1)?.classify, undefined);
+    } finally {
+      if (build === undefined) delete process.env.NEXT_PUBLIC_PLAYWRIGHT;
+      else process.env.NEXT_PUBLIC_PLAYWRIGHT = build;
+    }
   });
 
   it('a clean read of an import held for the full check orders it — never lets it go', async () => {

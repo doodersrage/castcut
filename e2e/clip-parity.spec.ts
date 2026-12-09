@@ -7,6 +7,7 @@ import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
 import { ensureStudioWorkspace } from './helpers/gallery';
 import { replaceGalleryIdb } from './helpers/idb';
+import { FAKE_COMFY_URL } from './helpers/fake-comfyui';
 
 /**
  * Parity tools (2026-11-04): Gallery ⋯ → Clip → Remove or replace…, and a still's Make it move →
@@ -79,7 +80,7 @@ test('Motion brush: a drawn path and a pin go up with the still', async ({ page 
     promptId: 'e2e-motion-prompt',
     prompt: 'a woman by a window',
     tool: 'day',
-    comfyUrl: 'http://127.0.0.1:8188',
+    comfyUrl: FAKE_COMFY_URL,
     status: 'completed',
     queuedAt: Date.now(),
     completedAt: Date.now(),
@@ -126,7 +127,7 @@ test('Remove or replace: painted on the first frame, with words and tracking off
     promptId: 'e2e-remove-prompt',
     prompt: 'a woman talking',
     tool: 'day',
-    comfyUrl: 'http://127.0.0.1:8188',
+    comfyUrl: FAKE_COMFY_URL,
     status: 'completed',
     queuedAt: Date.now(),
     completedAt: Date.now(),
@@ -170,7 +171,7 @@ test('Change the background: a place picked or typed goes up with the clip', asy
     promptId: 'e2e-background-prompt',
     prompt: 'a woman on the stairs',
     tool: 'day',
-    comfyUrl: 'http://127.0.0.1:8188',
+    comfyUrl: FAKE_COMFY_URL,
     status: 'completed',
     queuedAt: Date.now(),
     completedAt: Date.now(),

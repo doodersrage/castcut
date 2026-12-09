@@ -39,7 +39,8 @@
     ".next/dev/types/**/*.ts",
     "**/*.mts",
     "next.config.base.cjs",
-    "scripts/classic-wrappers.mjs"
+    "scripts/classic-wrappers.mjs",
+    "scripts/lib/*.mjs"
   ],
   "exclude": [
     "playwright.config.ts",
