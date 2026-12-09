@@ -9,6 +9,14 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.27.0] - 2026-12-09
+
+- Server fetches, Cancel, LoRA install and picture caching tightened
+- Remove the temporary Day to Cut repeat workflow
+- e2e: the Short's script is picked by its checkbox, not its coverage line
+- TEMPORARY: run the Day to Cut tests five times with sign-in on
+- e2e: Day hands off to Cut in one state for certain
+
 ## [v4.26.0] - 2026-12-09
 
 - Stitched films keep their clip list
