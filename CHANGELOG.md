@@ -9,6 +9,34 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.26.0] - 2026-12-09
+
+- Stitched films keep their clip list
+- e2e: say what CI shares — one data folder across a job's steps, not one per job
+- e2e: a fresh data folder for each local run
+
+## [v4.25.0] - 2026-12-09
+
+- Adult check record and picture check setting: strict reads, fail-closed handling
+- Picture check: a clip whose check couldn't finish says so
+- Dev scripts refuse the live app and the live data folder
+- Picture check: page and server clips end alike
+- Engine view routes give the same file verdict as the ComfyUI view
+- Every new clip gets its own picture check
+- Cloud parent clips are given by address and read with the held check
+- Re-fetch never overwrites a kept-aside file; say what is session-only
+- Cloud inputs from this app go through the held check
+- Model integrity check for the picture classifier; Heal & ready shows its status
+
+## [v4.24.0] - 2026-12-09
+
+- Queue export: log a server warning for each export a refused folder skips
+- The LoRA trainer command and script come only from the server's settings
+- A refused engine address says it was never contacted, and how to save it
+- picture-arrival finds each upload by its name, not its place
+- e2e: an unconfigured ComfyUI address is explained in the page
+- The server talks only to engine addresses it is configured with
+
 ## [v4.23.0] - 2026-12-08
 
 - The adult check uses only the server's LLM; held pictures never go to a provider picked in the page

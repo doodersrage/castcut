@@ -518,8 +518,7 @@ export function getServerEnvSummary(): ServerEnvSummary {
             ? process.env.TRAINER_COMMAND!.trim()
             : 'not set',
           configured: flag(process.env.TRAINER_COMMAND),
-          uiOverride: 'Settings → ComfyUI → LoRA train (browser trainer command fallback)',
-          hint: 'Spawned without a shell when TRAINER_URL is unset. Otherwise kohya template or manual job.',
+          hint: 'Spawned without a shell when TRAINER_URL is unset. Server only: Settings shows it read-only and never sends a command. Otherwise kohya template or manual job.',
         },
         {
           key: 'TRAINER_KOHYA_SCRIPT',
@@ -528,8 +527,7 @@ export function getServerEnvSummary(): ServerEnvSummary {
             ? process.env.TRAINER_KOHYA_SCRIPT!.trim()
             : 'not set',
           configured: flag(process.env.TRAINER_KOHYA_SCRIPT),
-          uiOverride: 'Settings → ComfyUI → LoRA train (kohya script fallback)',
-          hint: 'When URL/command are unset, start spawns python + first-party sd-scripts argv with datasetPath.',
+          hint: 'When URL/command are unset, start spawns python + first-party sd-scripts argv with datasetPath. Server only: Settings shows it read-only and never sends a script.',
         },
         {
           key: 'TRAINER_PYTHON',

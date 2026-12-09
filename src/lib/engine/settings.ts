@@ -21,7 +21,7 @@ import {
   normalizeEngineId,
   type CloudEngineId,
 } from './capabilities';
-import { DEFAULT_DIFFUSERS_API_URL } from './diffusers-client';
+import { DEFAULT_DIFFUSERS_API_URL } from './diffusers-default';
 import {
   inferVideoClipMode,
   resolveFalVideoModel,

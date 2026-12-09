@@ -1,7 +1,48 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import type { PublicQueueExportConfig, StoredQueueExportConfig } from './export-types';
 import { isServerStorageEnabled } from '../storage/server-storage';
 import { readKv, writeKv } from '../sqlite/kv';
+import { resolvePromptDataDir } from '../prompt/data-paths';
+
+/** Shown when Settings names an export folder outside the data folder. */
+export const QUEUE_EXPORT_OUTSIDE_DATA_MESSAGE =
+  'Settings can only choose an export folder inside the data folder (PROMPT_DATA_DIR). For a folder anywhere else, set COMFYUI_QUEUE_EXPORT_DIR on the server and restart Castcut.';
+
+/** The real path of `target`, or of its nearest existing parent with the rest appended. */
+function realPathOfNearest(target: string): string {
+  let existing = target;
+  const rest: string[] = [];
+  while (!fs.existsSync(existing)) {
+    const parent = path.dirname(existing);
+    if (parent === existing) break;
+    rest.unshift(path.basename(existing));
+    existing = parent;
+  }
+  let real = existing;
+  try {
+    real = fs.realpathSync(existing);
+  } catch {
+    // keep the resolved path
+  }
+  return path.join(real, ...rest);
+}
+
+/**
+ * A Settings export folder: absolute, and inside the data folder (not the data folder itself),
+ * symlinks followed — so the page never chooses where on disk the server writes. Anything else
+ * comes from COMFYUI_QUEUE_EXPORT_DIR on the server.
+ */
+export function assertQueueExportDirInDataFolder(raw: string): string {
+  const resolved = assertSafeQueueExportDir(raw);
+  const dataDir = resolvePromptDataDir();
+  const realData = realPathOfNearest(dataDir);
+  const realTarget = realPathOfNearest(resolved);
+  if (!realTarget.startsWith(`${realData}${path.sep}`)) {
+    throw new Error(QUEUE_EXPORT_OUTSIDE_DATA_MESSAGE);
+  }
+  return resolved;
+}
 
 export type { PublicQueueExportConfig, StoredQueueExportConfig } from './export-types';
 
@@ -51,7 +92,7 @@ export function writeStoredQueueExportConfig(input: StoredQueueExportConfig): {
 } {
   const next: StoredQueueExportConfig = { ...readStoredQueueExportConfig(), ...input };
   if (typeof next.dir === 'string' && next.dir.trim()) {
-    next.dir = assertSafeQueueExportDir(next.dir);
+    next.dir = assertQueueExportDirInDataFolder(next.dir);
   } else {
     next.dir = undefined;
   }
@@ -76,7 +117,8 @@ export function resolveQueueExportDir(
   if (!overlayDir) {
     return null;
   }
-  return assertSafeQueueExportDir(overlayDir);
+  // A folder saved by an earlier version outside the data folder is not used (Settings says why).
+  return assertQueueExportDirInDataFolder(overlayDir);
 }
 
 export function toPublicQueueExportConfig(
@@ -84,18 +126,19 @@ export function toPublicQueueExportConfig(
   persisted: boolean
 ): PublicQueueExportConfig {
   const envDir = process.env.COMFYUI_QUEUE_EXPORT_DIR?.trim() ?? '';
-  const resolved = (() => {
-    try {
-      return resolveQueueExportDir(stored) ?? '';
-    } catch {
-      return stored?.dir?.trim() ?? '';
-    }
-  })();
+  let resolved = '';
+  let refused: string | undefined;
+  try {
+    resolved = resolveQueueExportDir(stored) ?? '';
+  } catch (error) {
+    refused = error instanceof Error ? error.message : 'This export folder is not used.';
+  }
   return {
     persisted,
     enabled: Boolean(resolved),
-    dir: resolved,
+    dir: resolved || (refused ? (stored?.dir?.trim() ?? '') : ''),
     envDir,
     envWins: Boolean(envDir),
+    ...(refused ? { refused } : {}),
   };
 }

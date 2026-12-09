@@ -131,7 +131,11 @@ import {
 } from '../adult/adult-appearance-gate';
 import type { GalleryAdultCheck } from '../gallery/adult-check';
 import type { NudityRead } from '../adult/nudity-classifier';
-import { serverClipAdultMark, type ServerClipAdultVerdict } from './run-clip-adult';
+import {
+  serverClipAdultMark,
+  serverClipNotCheckedDetail,
+  type ServerClipAdultVerdict,
+} from './run-clip-adult';
 import { dayMoodMustStayClothed } from '../wardrobe/clothed-coverage';
 import { anatomyCastFromPrompt, type AnatomyAsk } from '../adult/anatomy-check';
 import { dayPlayedMood } from './still-prompt';
@@ -343,9 +347,14 @@ export type ServerRunDeps = ServerTakeDeps & {
   pictureCheck?: (input: { imageUrl: string }) => Promise<NudityRead>;
   /**
    * The adult register's mark on a still (sqlite/adult-held.ts): pending, withheld or unchecked
-   * when it may not leave, else null. A held still is not animated (2026-12-08). Unset: not asked.
+   * when it may not leave, else null. A held still is not animated (2026-12-08). `unreadable`:
+   * the record could not be read — held, and What it did says so; a throw counts as that too.
+   * Unset: not asked.
    */
-  stillHeld?: (still: { promptId?: string; url?: string }) => string | null;
+  stillHeld?: (still: {
+    promptId?: string;
+    url?: string;
+  }) => string | { state: string; unreadable?: true } | null;
   /**
    * A clip landed (run-clip-adult-server.ts): linked to its still (held while the still is, now
    * or later) and read by the picture check — held, withheld by its gate, or clear. Unset: neither.
@@ -756,12 +765,14 @@ export async function runSceneRunOnServer(
       ...(fromStill?.imageUrl ? { url: fromStill.imageUrl } : {}),
     };
     if (deps.stillHeld && (stillRef.promptId || stillRef.url)) {
-      let held: string | null;
+      // A check that throws, or a record that can't be read, holds it (What it did says why).
+      let held: ReturnType<NonNullable<typeof deps.stillHeld>>;
       try {
         held = deps.stillHeld(stillRef);
       } catch {
-        held = null;
+        held = { state: 'pending', unreadable: true };
       }
+      if (held && typeof held === 'object' && held.unreadable) return failed('adult-unreadable');
       if (held) return failed('adult-held');
     }
     // A clip ComfyUI ran out of memory on: the LLM unloaded, tried once more (run-oom.ts).
@@ -886,7 +897,9 @@ export async function runSceneRunOnServer(
       let stillNow: string | null = null;
       if (deps.stillHeld && (stillRef.promptId || stillRef.url)) {
         try {
-          stillNow = deps.stillHeld(stillRef);
+          const got = deps.stillHeld(stillRef);
+          // A record that can't be read comes back as { state: 'pending', unreadable }: held.
+          stillNow = got && typeof got === 'object' ? got.state || 'pending' : got;
         } catch {
           // Its still's mark couldn't be read: held, never let out unchecked (fail closed) — the
           // Gallery's re-check looks at it (serverClipAdultMark: pending, sweep).
@@ -910,7 +923,9 @@ export async function runSceneRunOnServer(
         marked({ clipStatus: 'error' });
         return failed('adult-withheld', 'its still was withheld');
       }
-      if (verdict?.state === 'pending') log('flagged', `${name}: its clip is ${verdict.reason}`);
+      // Its check could not finish: held, and said — with why — never left "Checking…".
+      const notChecked = verdict ? serverClipNotCheckedDetail(name, verdict) : null;
+      if (notChecked) log('flagged', notChecked);
       marked({ clipStatus: 'completed', clipUrl });
       state.sceneTool = serverRunWriteBack(state.sceneTool, now());
       emit({ scene: sceneOf(sceneId) });

@@ -6,7 +6,7 @@ import {
   type AdultHeldMark,
 } from '@/lib/gallery/adult-check';
 import { kvScopeForUser } from './kv';
-import { recordAdultHeldPush } from './adult-held';
+import { noteGalleryRowsChanged, recordAdultHeldPush } from './adult-held';
 
 /** Soft cap on gallery rows returned through the blob `/api/storage` API. */
 export const MAX_SERVER_GALLERY_READ = 20_000;
@@ -75,6 +75,7 @@ export function upsertGalleryEntries(owner: string, data: unknown): void {
   // What may not leave the app (pending, withheld, unchecked, or made from such a take): the
   // routes that send media out refuse it (adult-held.ts).
   recordAdultHeldPush(owner, entries);
+  noteGalleryRowsChanged();
 }
 
 export function readGalleryEntries(owner: string): ComfyGalleryEntry[] {
@@ -193,7 +194,7 @@ export function removeGalleryEntriesByPromptIds(owner: string, promptIds: string
   if (ids.length === 0) {
     return 0;
   }
-  return withStudioTransaction(db => {
+  const result = withStudioTransaction(db => {
     const stmt = db.prepare('DELETE FROM gallery_entries WHERE owner = ? AND prompt_id = ?');
     let removed = 0;
     for (const promptId of ids) {
@@ -202,6 +203,8 @@ export function removeGalleryEntriesByPromptIds(owner: string, promptIds: string
     }
     return removed;
   });
+  noteGalleryRowsChanged();
+  return result;
 }
 
 export function readGalleryDeletedIds(owner: string): string[] {
@@ -225,6 +228,7 @@ export function writeGalleryDeletedIds(owner: string, data: unknown): void {
       remove.run(owner, id);
     }
   });
+  noteGalleryRowsChanged();
 }
 
 /**

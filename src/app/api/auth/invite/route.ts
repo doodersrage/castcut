@@ -1,3 +1,4 @@
+import { perUserComfyUiUrlRefusal } from '@/lib/server/engine-addresses';
 import { publicAppOrigin } from '@/lib/server/public-app-origin';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { appendAuditLog } from '@/lib/auth/audit-log';
@@ -63,6 +64,11 @@ export async function POST(request: Request) {
   const username = (body.username ?? existing?.username ?? '').trim();
   if (!username) {
     return apiError('Username is required.', 400);
+  }
+
+  const comfyRefusal = perUserComfyUiUrlRefusal(body.comfyUiUrl);
+  if (comfyRefusal) {
+    return apiError(comfyRefusal, 400, { code: 'address_not_configured' });
   }
 
   try {

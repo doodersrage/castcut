@@ -30,7 +30,7 @@ import {
   type MediaRestoreStatus,
 } from '../storage/media-backup-client';
 import { isAssembledFilmEntry } from '../media/kind';
-import { adultEntriesThatMayLeave } from '../gallery/adult-check';
+import { adultEntriesThatMayLeave, adultHeldLeftOutMessage } from '../gallery/adult-check';
 import { DEFAULT_DAY_TOOL_CACHE } from '../play/settings';
 import {
   getRoleplayLibrarySession,
@@ -143,7 +143,7 @@ function castDayPlan(character: CharacterRecord): CastFileDay | undefined {
 export async function downloadCastBundle(
   characterId: string,
   options: { includeStills: boolean }
-): Promise<{ entries: number; pictures: number; adultHeldLeftOut: number }> {
+): Promise<CastBundleDone> {
   const character = getCharacter(characterId);
   if (!character) throw new Error('That Cast character is not on this device.');
   const sessionId = roleplayLibraryIdForCharacter(character.id);
@@ -195,6 +195,8 @@ export async function downloadCastBundle(
     error?: string;
     /** Files the server left out: the adult check hasn't passed them. */
     adultHeldLeftOut?: number;
+    /** What the server said about them: how many, and why (a film it can't check, by cause). */
+    message?: string;
   };
   if (!response.ok || !body.url) throw new Error(body.error ?? `HTTP ${response.status}`);
   const link = document.createElement('a');
@@ -206,7 +208,35 @@ export async function downloadCastBundle(
     entries: galleryEntries.length,
     pictures: comfyFiles.length,
     adultHeldLeftOut: heldEntries + (body.adultHeldLeftOut ?? 0),
+    ...(body.adultHeldLeftOut && body.message
+      ? { serverLeftOut: body.adultHeldLeftOut, serverMessage: body.message }
+      : {}),
   };
+}
+
+/** What a bundle download did. */
+export type CastBundleDone = {
+  entries: number;
+  pictures: number;
+  adultHeldLeftOut: number;
+  /** Of those, how many the server left out, and its own note on them (count and reasons). */
+  serverLeftOut?: number;
+  serverMessage?: string;
+};
+
+/**
+ * The note shown when a bundle download starts: what went, and what was left out — with the
+ * server's reasons when it gave them (a film it can't check from its clips), never a silent drop.
+ */
+export function castBundleDoneNote(done: CastBundleDone): string {
+  const went = `Download started: the Cast, ${done.pictures} pictures and ${done.entries} Gallery ${done.entries === 1 ? 'entry' : 'entries'}. Import it on the other install with Import a Cast file.`;
+  if (!done.adultHeldLeftOut) return went;
+  const byPage = done.adultHeldLeftOut - (done.serverMessage ? (done.serverLeftOut ?? 0) : 0);
+  return [
+    went,
+    ...(byPage > 0 ? [adultHeldLeftOutMessage(byPage)] : []),
+    ...(done.serverMessage ? [done.serverMessage] : []),
+  ].join(' ');
 }
 
 /**

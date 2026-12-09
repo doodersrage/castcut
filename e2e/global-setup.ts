@@ -1,6 +1,7 @@
 import { chromium, type FullConfig, type Page } from '@playwright/test';
 import { e2eApiHeaders, e2eCredentials } from './helpers/auth';
 import { e2eDataDir } from './helpers/data-dir';
+import { refuseRealComfyUi } from './helpers/comfyui-guard';
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
@@ -59,7 +60,11 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
   await context.storageState({ path: storagePath });
   await checkServerRateLimit(page, config.workers);
   await checkServerDataDir(page);
-  await browser.close();
+  try {
+    await checkServerComfyUi(page);
+  } finally {
+    await browser.close();
+  }
 }
 
 /**
@@ -91,6 +96,27 @@ async function checkServerDataDir(page: Page): Promise<void> {
       `Stop it so Playwright starts its own server, start it with PROMPT_DATA_DIR=${e2eDataDir()}, ` +
       `or set PROMPT_E2E_ALLOW_DATA_DIR=1 to run against that data anyway.`
   );
+}
+
+/**
+ * A reused server (one already on the port) has whatever ComfyUI it was started with; the config's
+ * check only covered the server it starts. Refuse the run when the server under test reports a
+ * real, reachable ComfyUI (scripts/e2e-comfyui-guard.mjs).
+ */
+async function checkServerComfyUi(page: Page): Promise<void> {
+  if (process.env.CI) {
+    return;
+  }
+  const health = await page.request
+    .get('/api/health', { headers: e2eApiHeaders(), timeout: 10_000 })
+    .then(response => (response.ok() ? (response.json() as Promise<unknown>) : null))
+    .catch(() => null);
+  const comfyUrl = readEnvField(health, 'COMFYUI_API_URL');
+  if (!comfyUrl) {
+    return;
+  }
+  // The health summary gives the pool as a count, not its addresses: the main address only.
+  refuseRealComfyUi({ COMFYUI_API_URL: comfyUrl });
 }
 
 /**

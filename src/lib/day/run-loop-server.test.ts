@@ -2243,6 +2243,62 @@ describe('the adult check on a server run’s clips (2026-12-08)', () => {
     }
   });
 
+  it('the adult check record unreadable (2026-12-08): a still is held, not animated, and What it did says why; a check that throws holds it too', async () => {
+    const original = globalThis.fetch;
+    const kept = (id: string) => ({
+      takes: [{ id: `${id}-t`, promptId: `${id}-t`, imageUrl: `/${id}.png`, at: 1 }],
+      keptTakeId: `${id}-t`,
+    });
+    const { bundle, deps } = await harness(tool => {
+      Object.assign(tool.scenes[0]!, kept('s1'));
+      Object.assign(tool.scenes[1]!, kept('s2'));
+      tool.run.skipKept = true;
+      tool.run.auto = { keep: true, redo: 0, animate: true };
+      (tool.run as { onServer?: boolean }).onServer = true;
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      const animated: string[] = [];
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => undefined,
+        jobStatus: async (promptId: string) => ({
+          promptId,
+          status: 'completed' as const,
+          comfyUrl: COMFY,
+          images: [{ filename: `${promptId}.mp4`, subfolder: '', type: 'output' }],
+        }),
+        animate: async ({ sceneId }: { sceneId: string }) => {
+          animated.push(sceneId);
+          return { promptId: `clip-${sceneId}`, endPoseNote: '' };
+        },
+        stillHeld: (still: { promptId?: string }) => {
+          if (still.promptId === 's1-t') return { state: 'pending', unreadable: true };
+          throw new Error('the adult check record could not be read: the database query failed');
+        },
+        clipLanded: async () => ({ state: 'clear' as const, reason: 'the picture read as clean' }),
+      } as never);
+      assert.equal(run?.state, 'done');
+      assert.deepEqual(animated, [], 'no still is animated while the record cannot be read');
+      for (const id of ['s1', 's2']) {
+        const scene = state.sceneTool.scenes!.find(entry => entry.id === id)!;
+        const take = scene.takes.find(entry => entry.id === scene.keptTakeId)!;
+        assert.equal(take.clipUrl, undefined, id);
+        assert.equal(take.clipFailed, 'the adult check record could not be read', id);
+      }
+      assert.ok(
+        run!.log.some(entry =>
+          /clip failed: the adult check record could not be read; showing the still$/.test(entry.detail ?? '')
+        ),
+        run!.log.map(entry => entry.detail).join('\n')
+      );
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
   it('the adult check: a clip held for it is filed for its owner and said; a clear one is filed as before', async () => {
     const original = globalThis.fetch;
     const kept = (id: string) => ({
@@ -2284,7 +2340,11 @@ describe('the adult check on a server run’s clips (2026-12-08)', () => {
       assert.match(take('s1').clipUrl ?? '', /clip-s1\.mp4/);
       assert.match(take('s2').clipUrl ?? '', /clip-s2\.mp4/);
       assert.ok(
-        run!.log.some(entry => /its clip is held for the adult check: the picture check could not run/.test(entry.detail ?? '')),
+        run!.log.some(entry =>
+          /could not check its clip — held for the adult check: the picture check could not run \(no model\)\. It can't leave the app until it is checked\./.test(
+            entry.detail ?? ''
+          )
+        ),
         run!.log.map(entry => entry.detail).join('\n')
       );
       assert.ok(!run!.log.some(entry => /clip-s2|s2.*held for the adult check/.test(entry.detail ?? '')));
@@ -2299,6 +2359,10 @@ describe('the adult check on a server run’s clips (2026-12-08)', () => {
           ['clip-s2', undefined, undefined],
         ]
       );
+      // Counted for What it did: one clip could not be checked, said with why — not "Checking…".
+      const { runClipsNotChecked, clipsNotCheckedLine } = await import('./run-clip-adult');
+      assert.equal(runClipsNotChecked(run!.log), 1);
+      assert.match(clipsNotCheckedLine(1), /^1 clip could not be checked — held/);
     } finally {
       globalThis.fetch = original;
     }
@@ -2440,6 +2504,55 @@ describe('the adult check on a server run’s clips (2026-12-08)', () => {
           if ((asks += 1) > 1) throw new Error('register unreadable');
           return null;
         },
+        clipLanded: async () => ({ state: 'clear' as const, reason: 'the picture read as clean' }),
+      } as never);
+      const clips = patches
+        .flatMap(
+          patch =>
+            (patch as { takes?: Array<{ kind?: string; adultCheck?: { state: string; sweep?: boolean } }> })
+              .takes ?? []
+        )
+        .filter(entry => entry.kind === 'clip');
+      assert.deepEqual(
+        clips.map(entry => [entry.adultCheck?.state, entry.adultCheck?.sweep]),
+        [['pending', true]]
+      );
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+  it('its still’s record unreadable as the clip lands (the server’s { pending, unreadable }): filed held', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps, patches } = await harness(tool => {
+      Object.assign(tool.scenes[0]!, {
+        takes: [{ id: 's1-t', promptId: 's1-t', imageUrl: '/s1.png', at: 1 }],
+        keptTakeId: 's1-t',
+      });
+      tool.scenes.splice(1);
+      tool.run.skipKept = true;
+      tool.run.auto = { keep: true, redo: 0, animate: true };
+      (tool.run as { onServer?: boolean }).onServer = true;
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      let asks = 0;
+      await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => undefined,
+        jobStatus: async (promptId: string) => ({
+          promptId,
+          status: 'completed' as const,
+          comfyUrl: COMFY,
+          images: [{ filename: `${promptId}.mp4`, subfolder: '', type: 'output' }],
+        }),
+        animate: async ({ sceneId }: { sceneId: string }) => ({
+          promptId: `clip-${sceneId}`,
+          endPoseNote: '',
+        }),
+        stillHeld: () =>
+          (asks += 1) > 1 ? { state: 'pending', unreadable: true as const } : null,
         clipLanded: async () => ({ state: 'clear' as const, reason: 'the picture read as clean' }),
       } as never);
       const clips = patches

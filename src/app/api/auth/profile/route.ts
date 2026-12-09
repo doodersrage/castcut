@@ -1,3 +1,4 @@
+import { perUserComfyUiUrlRefusal } from '@/lib/server/engine-addresses';
 import { apiError, apiJson } from '@/lib/api/response';
 import { readSessionFromRequest } from '@/lib/auth/session';
 import { appendAuditLog } from '@/lib/auth/audit-log';
@@ -63,6 +64,11 @@ export async function PATCH(request: Request) {
     body = (await request.json()) as typeof body;
   } catch {
     return apiError('Invalid JSON body.', 400);
+  }
+
+  const comfyRefusal = perUserComfyUiUrlRefusal(body.comfyUiUrl);
+  if (comfyRefusal) {
+    return apiError(comfyRefusal, 400, { code: 'address_not_configured' });
   }
 
   try {

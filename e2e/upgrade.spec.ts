@@ -4,6 +4,7 @@ import { gotoStable } from './helpers/navigation';
 import { replaceGalleryIdb, seedSettingsCacheOnNextLoad } from './helpers/idb';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
+import { FAKE_COMFY_URL } from './helpers/fake-comfyui';
 
 /**
  * Upgrade compatibility (release hardening H2, ROADMAP §9.3 / §10): a data set in the shapes the
@@ -106,7 +107,7 @@ const GALLERY_V2_12_36 = [
     prompt: 'Kitchen',
     tool: 'day',
     characterId: CAST,
-    comfyUrl: 'http://127.0.0.1:8188',
+    comfyUrl: FAKE_COMFY_URL,
     status: 'completed',
     queuedAt: Date.now() - 60_000,
     completedAt: Date.now() - 50_000,

@@ -5,6 +5,7 @@ import { openDaySlotSheet } from './helpers/day';
 import { gotoStable } from './helpers/navigation';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
+import { FAKE_COMFY_URL } from './helpers/fake-comfyui';
 
 /**
  * A moment pinned to an engine ("Engine for this shot") renders on that engine — on an install
@@ -35,7 +36,7 @@ async function stubComfy(page: Page) {
     if (request.method() === 'POST' && path === '/api/comfyui') {
       queued.push(request.postData() ?? '');
       await route.fulfill({
-        json: { ok: true, promptId: `e2e-pin-${queued.length}`, comfyUrl: 'http://127.0.0.1:8188' },
+        json: { ok: true, promptId: `e2e-pin-${queued.length}`, comfyUrl: FAKE_COMFY_URL },
       });
       return;
     }

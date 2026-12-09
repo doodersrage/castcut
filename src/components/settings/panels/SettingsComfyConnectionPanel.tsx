@@ -14,6 +14,7 @@ import { SettingsComfyConnectionQueueAutomationSection } from '@/components/sett
 import { SettingsComfyConnectionActionsFooter } from '@/components/settings/panels/sections/SettingsComfyConnectionActionsFooter';
 import type { SettingsComfyConnectionPanelProps } from '@/components/settings/panels/settings-comfy-connection-types';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
+import { saveEngineAddressOnServer } from '@/lib/engine/engine-address-client';
 
 export type { SettingsComfyConnectionPanelProps } from '@/components/settings/panels/settings-comfy-connection-types';
 
@@ -77,8 +78,11 @@ export default function SettingsComfyConnectionPanel(props: SettingsComfyConnect
         comfyUrl={settings.apiUrl}
         onUseComfyUrl={url => {
           updateSettings({ apiUrl: url });
-          setStatus?.(`Using ComfyUI at ${url}.`);
-          window.setTimeout(() => void refreshHealth(), 300);
+          // The server uses only addresses it is configured with: the one found is saved there.
+          void saveEngineAddressOnServer('comfyui', url).then(result => {
+            setStatus?.(result.ok ? `Using ComfyUI at ${url}.` : result.error);
+            void refreshHealth();
+          });
         }}
       />
 
