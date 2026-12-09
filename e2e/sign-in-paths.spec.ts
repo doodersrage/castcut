@@ -4,6 +4,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { ensureAuthenticated } from './helpers/auth';
 import { seedSettingsCacheOnNextLoad } from './helpers/idb';
 import { gotoStable } from './helpers/navigation';
+import { startRun } from './helpers/scene-run';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
 import { FAKE_COMFY_URL, isStillJob, allowOnTestServer, startFakeComfyUi } from './helpers/fake-comfyui';
@@ -103,25 +104,6 @@ const runOf = (id: string, sceneIds: string[], extra: Record<string, unknown> = 
   updatedAt: 1,
   ...extra,
 });
-
-/** Start (or Resume): clicked until the run's state moves on (a click before hydration is lost). */
-async function startRun(page: Page): Promise<void> {
-  const state = page.getByTestId('scene-run-state');
-  await expect(state).toBeVisible({ timeout: 60_000 });
-  const before = await state.getAttribute('data-state');
-  await expect
-    .poll(
-      async () => {
-        const now = await state.getAttribute('data-state');
-        if (now === before) await page.getByTestId('scene-run-start').click();
-        return now;
-      },
-      // Handing a run to the server takes longer on a cold CI server with sign-in on (#70's
-      // first CI run: done in the end, but past 60 s). A click at most every 5 s.
-      { timeout: 150_000, intervals: [5000] }
-    )
-    .not.toBe(before);
-}
 
 /** The run's log, when it stops short: why a take wasn't queued. */
 async function runLog(page: Page): Promise<string> {
@@ -248,7 +230,7 @@ test('a run on Script renders its Scenes on the server, from a kept plate', asyn
     );
     await gotoStable(page, `/script?character=${CAST}`);
     await dismissBlockingOverlays(page);
-    await startRun(page);
+    await startRun(page, 150_000);
     await expect(page.getByTestId('scene-run-state')).toHaveAttribute('data-state', 'done', {
       timeout: 180_000,
     }).catch(async error => {
@@ -346,7 +328,7 @@ test('animate: kept takes become clips on the server', async ({ page }) => {
     const animate = page.getByTestId('scene-run-animate-previews');
     await expect(animate).toContainText('(2)', { timeout: 60_000 });
     await animate.click();
-    await startRun(page);
+    await startRun(page, 150_000);
     await expect(page.getByTestId('scene-run-state')).toHaveAttribute('data-state', 'done', {
       timeout: 180_000,
     }).catch(async error => {

@@ -7,6 +7,7 @@ import { ensureAuthenticated } from './helpers/auth';
 import { editStoredTools, putAppKv, seedSettingsCacheOnNextLoad } from './helpers/idb';
 import { closeDaySheets, openDaySlotSheet } from './helpers/day';
 import { gotoStable } from './helpers/navigation';
+import { startRun } from './helpers/scene-run';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
 import { FAKE_COMFY_URL, isStillJob, allowOnTestServer, startFakeComfyUi } from './helpers/fake-comfyui';
@@ -117,25 +118,6 @@ async function stubComfyQueue(page: Page) {
     await route.continue();
   });
   return queued;
-}
-
-/**
- * Start (or Resume) a run: a click before the page hydrates is lost, so it is clicked until the
- * run's state moves on from the one it had.
- */
-async function startRun(page: Page): Promise<void> {
-  const state = page.getByTestId('scene-run-state');
-  const before = await state.getAttribute('data-state');
-  await expect
-    .poll(
-      async () => {
-        const now = await state.getAttribute('data-state');
-        if (now === before) await page.getByTestId('scene-run-start').click();
-        return now;
-      },
-      { timeout: 60_000, intervals: [1000] }
-    )
-    .not.toBe(before);
 }
 
 /** A saved scene with two finished takes, open on the page. */
