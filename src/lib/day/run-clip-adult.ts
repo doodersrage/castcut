@@ -44,6 +44,39 @@ export type ServerClipAdultSteps = {
   passes: (reply: AdultGateVisionResult['reply']) => boolean;
 };
 
+/** How What it did says a held clip whose check could not finish (never "Checking…" for good). */
+export const CLIP_NOT_CHECKED = 'could not check its clip';
+
+/**
+ * The What it did line for a clip left held (`pending`): its check could not finish — the picture
+ * check could not read it, or the gate could not run on a flagged clip. It stays held: it can't
+ * leave the app until a check passes it. Null for a clip that was cleared or withheld.
+ */
+export function serverClipNotCheckedDetail(
+  name: string,
+  verdict: Pick<ServerClipAdultVerdict, 'state' | 'reason'>
+): string | null {
+  if (verdict.state !== 'pending') return null;
+  return `${name}: ${CLIP_NOT_CHECKED} — ${verdict.reason}. It can't leave the app until it is checked.`;
+}
+
+/** How many of a run's clips were left held because their check could not finish. */
+export function runClipsNotChecked(
+  log: readonly { event?: string; detail?: string }[] | undefined
+): number {
+  return (log ?? []).filter(
+    entry => entry.event === 'flagged' && (entry.detail ?? '').includes(`: ${CLIP_NOT_CHECKED} — `)
+  ).length;
+}
+
+/** The count line in What it did (empty: none). */
+export function clipsNotCheckedLine(count: number): string {
+  if (count <= 0) return '';
+  return `${count} clip${count === 1 ? '' : 's'} could not be checked — held, ${
+    count === 1 ? 'it' : 'they'
+  } can't leave the app until checked (why: on ${count === 1 ? 'its' : 'each'} line below)`;
+}
+
 export async function serverClipAdultCheck(
   steps: ServerClipAdultSteps
 ): Promise<ServerClipAdultVerdict> {

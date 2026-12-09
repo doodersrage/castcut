@@ -128,7 +128,7 @@ import {
 } from '../adult/adult-appearance-gate';
 import type { GalleryAdultCheck } from '../gallery/adult-check';
 import type { NudityRead } from '../adult/nudity-classifier';
-import type { ServerClipAdultVerdict } from './run-clip-adult';
+import { serverClipNotCheckedDetail, type ServerClipAdultVerdict } from './run-clip-adult';
 import { dayMoodMustStayClothed } from '../wardrobe/clothed-coverage';
 import { anatomyCastFromPrompt, type AnatomyAsk } from '../adult/anatomy-check';
 import { dayPlayedMood } from './still-prompt';
@@ -843,7 +843,9 @@ export async function runSceneRunOnServer(
           marked({ clipStatus: 'error' });
           return failed('adult-withheld', verdict.reason);
         }
-        if (verdict.state === 'pending') log('flagged', `${name}: its clip is ${verdict.reason}`);
+        // Its check could not finish: held, and said — with why — never left "Checking…".
+        const notChecked = serverClipNotCheckedDetail(name, verdict);
+        if (notChecked) log('flagged', notChecked);
       }
       marked({ clipStatus: 'completed', clipUrl });
       state.sceneTool = serverRunWriteBack(state.sceneTool, now());

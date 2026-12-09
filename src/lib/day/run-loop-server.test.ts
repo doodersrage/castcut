@@ -2203,10 +2203,18 @@ describe('the adult check on a server run’s clips (2026-12-08)', () => {
       assert.match(take('s1').clipUrl ?? '', /clip-s1\.mp4/);
       assert.match(take('s2').clipUrl ?? '', /clip-s2\.mp4/);
       assert.ok(
-        run!.log.some(entry => /its clip is held for the adult check: the picture check could not run/.test(entry.detail ?? '')),
+        run!.log.some(entry =>
+          /could not check its clip — held for the adult check: the picture check could not run \(no model\)\. It can't leave the app until it is checked\./.test(
+            entry.detail ?? ''
+          )
+        ),
         run!.log.map(entry => entry.detail).join('\n')
       );
       assert.ok(!run!.log.some(entry => /clip-s2|s2.*held for the adult check/.test(entry.detail ?? '')));
+      // Counted for What it did: one clip could not be checked, said with why — not "Checking…".
+      const { runClipsNotChecked, clipsNotCheckedLine } = await import('./run-clip-adult');
+      assert.equal(runClipsNotChecked(run!.log), 1);
+      assert.match(clipsNotCheckedLine(1), /^1 clip could not be checked — held/);
     } finally {
       globalThis.fetch = original;
     }

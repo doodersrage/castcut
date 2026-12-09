@@ -542,3 +542,40 @@ describe('egress routes: a server run clip whose still is held, and a film whose
     });
   });
 });
+
+describe('a server clip whose check could not finish is said, with a count — never "Checking…" for good', () => {
+  it('unknown read, and a flagged read whose gate can’t run: the What it did line; cleared or withheld: none', async () => {
+    const { serverClipNotCheckedDetail, runClipsNotChecked, clipsNotCheckedLine, CLIP_NOT_CHECKED } =
+      await import('./run-clip-adult');
+    const unknown = await serverClipAdultCheck({
+      linkToStill: () => {},
+      hold: () => {},
+      classify: async () => ({ flag: 'unknown', why: 'no model' }),
+      passes: () => true,
+    });
+    const noGate = await serverClipAdultCheck({
+      linkToStill: () => {},
+      hold: () => {},
+      classify: async () => ({ flag: 'adult', score: 0.8, top: [1] }),
+      gate: async () => ({ available: false, why: 'the LLM is off', reply: null }),
+      passes: () => true,
+    });
+    const lines = [unknown, noGate].map(verdict => serverClipNotCheckedDetail('Shot 1', verdict));
+    assert.match(lines[0]!, /^Shot 1: could not check its clip — held for the adult check: the picture check could not run \(no model\)\. It can't leave the app until it is checked\.$/);
+    assert.match(lines[1]!, /could not check its clip — .*the adult check could not run \(the LLM is off\)/);
+    assert.equal(serverClipNotCheckedDetail('Shot 1', { state: 'clear', reason: 'clean' }), null);
+    assert.equal(serverClipNotCheckedDetail('Shot 1', { state: 'withheld', reason: 'no' }), null);
+    const log = [
+      { event: 'flagged', detail: lines[0]! },
+      { event: 'flagged', detail: lines[1]! },
+      { event: 'flagged', detail: `Shot 3: its clip says “hi” — ${CLIP_NOT_CHECKED}?` },
+      { event: 'animated', detail: 'Shot 4: animated' },
+    ];
+    assert.equal(runClipsNotChecked(log), 2);
+    assert.equal(
+      clipsNotCheckedLine(2),
+      "2 clips could not be checked — held, they can't leave the app until checked (why: on each line below)"
+    );
+    assert.equal(clipsNotCheckedLine(0), '');
+  });
+});
