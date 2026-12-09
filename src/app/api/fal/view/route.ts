@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { engineViewAdultCheck } from '@/lib/gallery/adult-view-server';
 import { apiError, apiMethodNotAllowed } from '@/lib/api/response';
 import {
   contentTypeForViewBytes,
@@ -43,6 +44,9 @@ export async function GET(request: Request) {
     if (!file) {
       return apiError('Fal image is not available yet.', 404);
     }
+    // The adult check, as /api/comfyui/view gives it (adult-view-server.ts).
+    const adult = engineViewAdultCheck(request, { filename, subfolder }, file.bytes);
+    if (adult.refused) return adult.refused;
 
     const contentType = contentTypeForViewBytes(filename, file.mimeType, file.bytes);
     const isVideo = isHtmlVideoContentType(contentType);
@@ -65,7 +69,7 @@ export async function GET(request: Request) {
         status: 200,
         headers: {
           'Content-Type': 'image/png',
-          'Cache-Control': 'private, max-age=3600',
+          'Cache-Control': adult.cacheControl('private, max-age=3600'),
         },
       });
     }
@@ -76,7 +80,7 @@ export async function GET(request: Request) {
       status: 200,
       headers: {
         'Content-Type': contentType,
-        'Cache-Control': 'private, max-age=3600',
+        'Cache-Control': adult.cacheControl('private, max-age=3600'),
         ...(isVideo ? { 'Accept-Ranges': 'bytes' } : {}),
       },
     });
