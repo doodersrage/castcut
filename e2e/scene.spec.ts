@@ -13,6 +13,7 @@ import { isolateServerStorage } from './helpers/storage';
 import { FAKE_COMFY_URL, isStillJob, allowOnTestServer, startFakeComfyUi } from './helpers/fake-comfyui';
 import { dayShortFingerprint } from '../src/lib/day/day-as-short';
 import type { DayToolCache } from '../src/lib/play/settings';
+import { uploadKind } from '../src/lib/comfyui/upload-kind-test-helper';
 
 /**
  * Scene — one shot, exactly as you want it: Day's slot editor and engine on one shot, the Cast's
@@ -44,17 +45,6 @@ const cast = {
   ],
   removedIds: [],
 };
-
-/**
- * What kind of picture an upload was named as — the words the engines read ("day-pose-guide-lap",
- * "day-vacation-face"); a picture with no name of its own (the page's prompt-studio-…, the
- * server's castcut-run-…) is "unnamed". As src/lib/day/run-take-server.test.ts reads them.
- */
-function uploadKind(name: string | undefined): string {
-  const leaf = (name?.split(/[\\/]/).pop() ?? '').replace(/^e2e-upload-/, '');
-  const words = /^[a-z0-9]+(?:-[a-z]+)*/i.exec(leaf)?.[0] ?? '';
-  return !words || /^(?:castcut-run|prompt-studio)$/.test(words) ? 'unnamed' : words;
-}
 
 let stubUploads = 0;
 

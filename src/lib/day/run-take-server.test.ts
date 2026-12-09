@@ -2,6 +2,10 @@
  * A run's take made on the server sends what the page sent: the golden take requests
  * (e2e/golden/take-requests, recorded from the page) against runServerTake given the same Cast,
  * Scene and settings as the golden e2e test (e2e/scene.spec.ts) — the page's own fresh settings.
+ * Each upload's kind of name in those files (upload-day-pose-guide-cook-4.png) was filled in from
+ * the server's output (2026-12-09: recording from the page stopped after the dress plate, on
+ * main too): they hold the server to its names; that the page sends the same kinds rests on
+ * dress-plate-server.test.ts and input-image.ts uploading under the given name.
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -10,6 +14,7 @@ import path from 'node:path';
 import { after, describe, it, mock } from 'node:test';
 import sharp from 'sharp';
 import { serverOwnOrigin } from '../server/own-origin';
+import { uploadKind } from '../comfyui/upload-kind-test-helper';
 
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'castcut-run-take-'));
@@ -74,17 +79,6 @@ function sceneWithTakes() {
     stillsCharacterId: CAST,
     dayMood: 'everyday',
   };
-}
-
-/**
- * What kind of picture an upload was named as — the words the engines read ("day-pose-guide-lap",
- * "day-vacation-face"); a picture with no name of its own (the page's prompt-studio-…, the
- * server's castcut-run-…) is "unnamed". As e2e/scene.spec.ts's upload stub names it.
- */
-function uploadKind(name: string | undefined): string {
-  const leaf = (name?.split(/[\\/]/).pop() ?? '').replace(/^e2e-upload-/, '');
-  const words = /^[a-z0-9]+(?:-[a-z]+)*/i.exec(leaf)?.[0] ?? '';
-  return !words || /^(?:castcut-run|prompt-studio)$/.test(words) ? 'unnamed' : words;
 }
 
 /** As the golden test normalizes them: seeds, client ids and upload names made stable. */
