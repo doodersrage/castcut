@@ -87,6 +87,8 @@ export async function dubClipWithVoice(input: {
   requestOrigin?: string;
   userId?: string | null;
   seed?: number;
+  /** The request's signal: aborted, this run's prompt is taken off ComfyUI's queue. */
+  signal?: AbortSignal;
 }): Promise<string> {
   const ffmpeg = await resolveFfmpegBinary();
   if (!ffmpeg) throw new Error('ffmpeg is not available on this server.');
@@ -133,6 +135,7 @@ export async function dubClipWithVoice(input: {
       baseUrl,
       label: 'add-voice',
       timeoutMs: 240_000,
+      signal: input.signal,
       prompt: buildLtx25DubGraph({
         video: uploaded.name,
         prompt: input.soundPrompt?.trim() || dubPrompt(input),

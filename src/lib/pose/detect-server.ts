@@ -59,6 +59,8 @@ export async function detectPoseInComfyStill(input: {
   imageUrl: string;
   comfyUrl?: string;
   timeoutMs?: number;
+  /** The request's signal: aborted, this run's prompt is taken off ComfyUI's queue. */
+  signal?: AbortSignal;
 }): Promise<PoseDetectResult> {
   const ref = parseComfyViewRef(input.imageUrl);
   if (!ref) {
@@ -89,6 +91,7 @@ export async function detectPoseInComfyStill(input: {
     baseUrl,
     label: 'pose-check',
     priority: 'check',
+    signal: input.signal,
     timeoutMs: input.timeoutMs,
     prompt: {
       '1': { class_type: 'LoadImage', inputs: { image: imageName } },
@@ -120,6 +123,8 @@ export async function detectPeopleInComfyStill(input: {
   imageUrl: string;
   comfyUrl?: string;
   timeoutMs?: number;
+  /** The request's signal: aborted, this run's prompt is taken off ComfyUI's queue. */
+  signal?: AbortSignal;
 }): Promise<PoseDetectResult> {
   const ref = parseComfyViewRef(input.imageUrl);
   if (!ref) {
@@ -160,6 +165,7 @@ export async function detectPeopleInComfyStill(input: {
     baseUrl,
     label: 'pose-people',
     priority: 'check',
+    signal: input.signal,
     timeoutMs: input.timeoutMs,
     prompt: buildPersonReadGraph({
       imageName,
