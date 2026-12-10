@@ -697,6 +697,19 @@ export function renumberH3Pictures(look: string | undefined, kept: number[]): st
 }
 
 /**
+ * The look's <Picture N> tags for a part whose start frame is pinned, not sent as a picture (a
+ * talking part, withH3VoiceAnchor): the Cast's pictures are numbered from 1 there, so each tag
+ * moves down one and a tag for the start frame (<Picture 1>) says "the first frame". Numbered as
+ * withH3References numbers them, a talking part's "clothes as in <Picture 3>" pointed at no
+ * picture, and "as in <Picture 1>" at her face picture (plate test, 2026-12-09).
+ */
+export function h3LookWithoutStartFrame(look: string | undefined): string | undefined {
+  return look?.replace(/<Picture (\d+)>/g, (_tag, n: string) =>
+    Number(n) <= 1 ? 'the first frame' : `<Picture ${Number(n) - 1}>`
+  );
+}
+
+/**
  * The Cast's pictures and words for H3's reference model (M11), as tested: the face lock as her
  * face, the look plate for her face, hair and build — not her clothes, which stay as in the frame
  * a part starts from (<Picture 1>) — and her appearance said. A plate in another outfit did not

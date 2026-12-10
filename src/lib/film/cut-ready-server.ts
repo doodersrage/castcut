@@ -30,6 +30,7 @@ import {
   readJournaledServerJob,
 } from '../sqlite/server-jobs';
 import { addServerNotice } from '../sqlite/server-notices';
+import { jobVisibleTo, type JobViewer } from '../auth/job-owner-server';
 import { deliveryKeyOf, lineDeliveryAskOf, spokenLineNeeded, lineSecsKeyOf } from './cut-lines';
 import {
   cutReadyCandidates,
@@ -302,34 +303,38 @@ export function resumeCutReadyJobs(): number {
   return resumed;
 }
 
-/** This owner's marks (a job without one is anyone's), newest first, as stored. */
-function ownJobs(owner: string | null): StoredCutReady[] {
-  return listServerJobs<StoredCutReady>('cut-ready').filter(
-    job => !job.owner || job.owner === owner
+/**
+ * The asker's marks, newest first, as stored: their own; a mark with no owner (made with sign-in
+ * off) is an admin's (with sign-in off: the one user's). Another user's marks are never listed,
+ * not even to an admin (the app frame offers each to cut).
+ */
+function ownJobs(viewer: JobViewer): StoredCutReady[] {
+  return listServerJobs<StoredCutReady>('cut-ready').filter(job =>
+    job.owner ? job.owner === viewer.userId : viewer.all
   );
 }
 
-/** The episodes ready to cut for this owner (the app frame's "Cut it now"). */
-export function listCutReadyMarks(owner: string | null): CutReadyMark[] {
-  return ownJobs(owner)
+/** The episodes ready to cut for this viewer (the app frame's "Cut it now"). */
+export function listCutReadyMarks(viewer: JobViewer): CutReadyMark[] {
+  return ownJobs(viewer)
     .map(normalizeCutReadyMark)
     .filter((mark): mark is CutReadyMark => mark?.status === 'ready');
 }
 
-/** One run's mark (its What it did), or null. */
-export function getCutReadyMark(owner: string | null, runId: string): CutReadyMark | null {
+/** One run's mark (its What it did), or null: the owner's, an admin's (any), else null. */
+export function getCutReadyMark(viewer: JobViewer, runId: string): CutReadyMark | null {
   const stored = readJournaledServerJob<StoredCutReady>('cut-ready', runId);
-  if (!stored || (stored.owner && stored.owner !== owner)) return null;
+  if (!stored || !jobVisibleTo(stored.owner, viewer)) return null;
   return normalizeCutReadyMark(stored);
 }
 
 /** Cut kept the film: its marks (this Cast's, this script's) are cleared. How many. */
 export function clearCutReady(
-  owner: string | null,
+  viewer: JobViewer,
   which: { castId: string; scriptId?: string }
 ): number {
   let cleared = 0;
-  for (const job of ownJobs(owner)) {
+  for (const job of ownJobs(viewer)) {
     if (job.status !== 'ready' || job.castId !== which.castId) continue;
     if ((job.scriptId ?? '') !== (which.scriptId ?? '')) continue;
     job.status = 'cut';
