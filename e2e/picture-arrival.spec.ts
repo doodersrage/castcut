@@ -5,9 +5,9 @@ import path from 'node:path';
 import sharp from 'sharp';
 import { test, expect, type Page } from '@playwright/test';
 import { ensureAuthenticated } from './helpers/auth';
-import { getOnFreshConnection } from './helpers/fresh-request';
 import { seedSettingsCacheOnNextLoad } from './helpers/idb';
 import { gotoStable } from './helpers/navigation';
+import { apiGet } from './helpers/read-retry';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
 import { FAKE_COMFY_URL, isStillJob, allowOnTestServer, startFakeComfyUi } from './helpers/fake-comfyui';
@@ -140,7 +140,7 @@ test('a gallery import re-sent by a server run: the stored original untouched, C
     expect(imported.ok(), await imported.text()).toBe(true);
     const plateUrl = ((await imported.json()) as { originalUrl: string }).originalUrl;
     // The gallery keeps the original, byte for byte.
-    expect((await (await page.request.get(plateUrl)).body()).equals(p3)).toBe(true);
+    expect((await (await apiGet(page.request, plateUrl)).body()).equals(p3)).toBe(true);
     const scene = (id: string, at: number) => ({
       id,
       castId: CAST,
@@ -219,9 +219,11 @@ test('a gallery import re-sent by a server run: the stored original untouched, C
     const plate = await receivedOfSize(comfy, 64, 48);
     expect(plate, 'the plate reached ComfyUI').toBeTruthy();
     expect(closeTo(await srgbPixel(plate!), [200, 60, 40])).toBe(true);
-    // Still the original in the gallery. Read on a new connection: after minutes of polling the
-    // run, page.request's pooled one can be closed by the server as it is reused (#75).
-    expect((await getOnFreshConnection(page, plateUrl)).equals(p3)).toBe(true);
+    // Still the original in the gallery. A read after minutes of waiting on the run: the server
+    // can close the pooled connection just as it is reused, so it is sent again once on a reset (#75).
+    const original = await apiGet(page.request, plateUrl);
+    expect(original.ok(), `GET ${plateUrl}: ${original.status()}`).toBe(true);
+    expect((await original.body()).equals(p3)).toBe(true);
   } finally {
     await comfy.close();
   }

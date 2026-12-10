@@ -125,6 +125,11 @@ it again. You can still keep such a take by hand; the mark stays on it.
 Takes made before this was recorded (every take before this release) are unknown and never
 marked; nothing about them changes.
 
+A shot with nobody in it (an empty place, such as _Rain streaks down the window_) records only
+what its picture is made from: the place, its words, and that it is an empty place. Changing the
+pose, the people, the outfit, the mood, the light or the weather doesn't mark it. Turning it into
+a shot with people in it (or a shot with people into an empty place) marks its takes.
+
 ### A line the app cleared
 
 On a shot that isn't from a script, a new take clears the line, how it is said and the reply
@@ -139,9 +144,9 @@ cleared it, are unknown and never marked. A line you typed is still compared wit
 ### A take you kept by hand
 
 Each kept take now records who kept it: you (Keep on Shot or the phone, a Short card's pick, a
-take put back from the trash) or a run (its keep-best, or a shot cut from the master). A take
-kept before this was recorded reads as yours, so a run never overrides a choice it can't tell was
-its own.
+take put back from the trash) or a run (its keep-best, a shot cut from the master, or **Shoot
+from the masters**). A take kept before this was recorded reads as yours, so a run never overrides
+a choice it can't tell was its own. A shot cut from a master is the exception (below).
 
 Your kept take stays kept even when it was made before the shot changed:
 
@@ -154,6 +159,38 @@ Your kept take stays kept even when it was made before the shot changed:
 
 The line stays while that take is the kept one. A take a run kept goes as described above: the
 run's new take can replace it, and its clip is made again.
+
+### A shot cut from a master
+
+A shot cut from its master (**Shoot from the masters** on Shot, or a run cutting a covered
+moment's shots from its wide) records what the shot was, as a rendered take does, and which
+master take it was cut from. It is marked when either changes:
+
+- **Made before the master take changed**: the master was rendered again and a new take kept,
+  another of its takes was kept, its kept take's picture was replaced (a finish), its take was let
+  go, or the master was deleted. A clip made on the master later doesn't mark it: the cut is made
+  from the still.
+- When the shot changed too, both are named: _Made before the beat and the master take changed_.
+
+The mark shows where the other marks do (the take in Shot, Make it move, a Short card, Film's
+**What next**, the run's list).
+
+Cuts kept by **Shoot from the masters** or by a run (a Short run cutting a covered moment's shots)
+are the run's keeps. When the master changes, **Shoot from the masters** offers to cut them again,
+and a run that skips kept shots doesn't skip them: it cuts them again from the master as it is.
+
+A cut you keep by hand (Keep on Shot or the phone, a Short card's pick) is yours and is left
+alone. **Shoot from the masters** doesn't offer it again, and the mark stays on it. A run still
+makes a new cut, but puts it beside yours: **What it did** says _7B: your kept take was made
+before the master take changed; take 2 is new_. To keep a cut that is already kept by the run as
+yours, let it go and keep it again.
+
+Cuts kept before keepers were recorded count as the run's. If you have since kept a different take
+on that shot (one that isn't a cut), that take is yours.
+
+Shots cut before the master take was recorded are unknown and never marked. **Shoot from the
+masters** treats them as before: it cuts them again when the master's kept take is newer than the
+cut.
 
 ## Later, if choices still come up: merge field by field
 

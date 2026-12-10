@@ -12,9 +12,9 @@
    "width": "1536",
    "height": "864",
    "samplingShift": 3.1,
-   "ipAdapterImageFilename": "upload-1.png",
+   "ipAdapterImageFilename": "upload-e2e-scene-1.png",
    "ipAdapterImageFilenames": [
-    "upload-1.png"
+    "upload-e2e-scene-1.png"
    ],
    "ipAdapterStrength": 0.12,
    "denoise": 0.78,
@@ -23,11 +23,11 @@
    "vaeFilename": "qwen_image_vae.safetensors",
    "upscaleModelFilename": "4x-UltraSharp.pth",
    "identityKind": "ipadapter",
-   "inputImageFilename": "upload-1.png",
+   "inputImageFilename": "upload-e2e-scene-1.png",
    "inputImageFilenames": [
-    "upload-1.png",
+    "upload-e2e-scene-1.png",
     "",
-    "upload-2.png"
+    "upload-day-pose-guide-stand-down-down-2.png"
    ]
   },
   "front": true,

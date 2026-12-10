@@ -2,6 +2,10 @@
  * A run's take made on the server sends what the page sent: the golden take requests
  * (e2e/golden/take-requests, recorded from the page) against runServerTake given the same Cast,
  * Scene and settings as the golden e2e test (e2e/scene.spec.ts) — the page's own fresh settings.
+ * Each upload's kind of name in those files (upload-day-pose-guide-cook-4.png) was filled in from
+ * the server's output (2026-12-09: recording from the page stopped after the dress plate, on
+ * main too): they hold the server to its names; that the page sends the same kinds rests on
+ * dress-plate-server.test.ts and input-image.ts uploading under the given name.
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -9,6 +13,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it, mock } from 'node:test';
 import sharp from 'sharp';
+import { serverOwnOrigin } from '../server/own-origin';
+import { uploadKind } from '../comfyui/upload-kind-test-helper';
 
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'castcut-run-take-'));
@@ -79,8 +85,9 @@ function sceneWithTakes() {
 function normalized(raw: readonly string[]): unknown[] {
   const uploads = new Map<string, string>();
   return raw.map(text => {
-    const named = text.replace(/(?:e2e|castcut-run)-upload-[\w-]+\.png|castcut-run-\d+-\d+(?:-[0-9a-f]+)?\.png/g, name => {
-      if (!uploads.has(name)) uploads.set(name, `upload-${uploads.size + 1}.png`);
+    // An upload keeps its kind, so the page and the server must send each picture as the same kind.
+    const named = text.replace(/e2e-upload-([a-z0-9-]+)-\d+\.png/g, (name, kind: string) => {
+      if (!uploads.has(name)) uploads.set(name, `upload-${kind}-${uploads.size + 1}.png`);
       return uploads.get(name)!;
     });
     const walk = (value: unknown): unknown => {
@@ -164,13 +171,19 @@ describe('a run’s take on the server (Phase 3)', () => {
     let uploaded = 0;
     const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input instanceof Request ? input.url : input), 'http://app');
-      if (url.pathname === '/view' || url.host === 'app') {
+      // The app's own paths are fetched from the server's own origin (own-origin.ts).
+      if (url.pathname === '/view' || url.host === 'app' || url.origin === serverOwnOrigin()) {
         return new Response(new Uint8Array(png), { headers: { 'content-type': 'image/png' } });
       }
       if (url.pathname === '/upload/image' && init?.method === 'POST') {
-        // Named as the page's e2e stub names an upload (normalized below to upload-N).
+        // Named as the page's e2e stub names an upload: its kind kept (normalized below).
         uploaded += 1;
-        return Response.json({ name: `e2e-upload-${uploaded}.png`, subfolder: '', type: 'input' });
+        const sent = ((init.body as FormData).get('image') as File | null)?.name;
+        return Response.json({
+          name: `e2e-upload-${uploadKind(sent)}-${uploaded}.png`,
+          subfolder: '',
+          type: 'input',
+        });
       }
       return new Response(null, { status: 404 });
     }) as typeof fetch;

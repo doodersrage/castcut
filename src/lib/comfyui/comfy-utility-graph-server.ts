@@ -19,6 +19,8 @@ import { checkQueueNumber } from '@/lib/comfyui/comfy-model-batch';
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { stripEmptyComfyUiRuntime } from '@/lib/comfyui/config';
 import { deleteComfyUiHistoryItems } from '@/lib/comfyui/status';
+import { extractImagesFromOutputs } from '@/lib/comfyui/outputs';
+import { noteComfyJobOutputs, noteQueuedComfyJob } from '@/lib/comfyui/file-owner-server';
 import { parseTextChunks } from '@/lib/history/png-metadata';
 import { RequestAbandonedError, throwIfAbandoned } from '@/lib/server/request-abort';
 import { honoursTargetedInterrupt, readComfyVersion } from '@/lib/comfyui/targeted-interrupt';
@@ -298,6 +300,8 @@ export async function runComfyUtilityGraph<T>(input: {
   if (!promptId) {
     throw new Error(`${label} queue returned no prompt id.`);
   }
+  // Whose job this is, and (below) whose its outputs are: the owner rule (comfy-file-owners.ts).
+  await noteQueuedComfyJob(promptId, baseUrl);
   const deadline = Date.now() + (input.timeoutMs ?? 180_000);
   const readHistory = async (): Promise<ComfyHistoryEntry | undefined> => {
     const response = await fetch(`${baseUrl}/history/${encodeURIComponent(promptId)}`, {
@@ -355,6 +359,12 @@ export async function runComfyUtilityGraph<T>(input: {
         );
       }
       const result = input.read(entry);
+      if (result !== undefined || entry.status?.completed) {
+        noteComfyJobOutputs(
+          promptId,
+          extractImagesFromOutputs(entry.outputs as Record<string, unknown> | undefined)
+        );
+      }
       if (result !== undefined) {
         return { result };
       }
@@ -428,7 +438,14 @@ export async function cancelComfyPrompt(
   await post('/queue', { delete: [promptId] });
   const queue = await readQueue();
   let leftRunning = false;
-  if (has(queue?.queue_running)) {
+  if (!queue) {
+    // Not known to be running, nor known not to be: never interrupted blind, and said so.
+    leftRunning = true;
+    console.info(
+      `[comfyui] ${label} (${promptId}): ComfyUI's queue couldn't be read, so it was not ` +
+        'interrupted; if it was running it will finish.'
+    );
+  } else if (has(queue.queue_running)) {
     const version = await readComfyVersion(baseUrl);
     if (honoursTargetedInterrupt(version)) {
       await post('/interrupt', { prompt_id: promptId });
