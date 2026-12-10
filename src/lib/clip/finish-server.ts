@@ -5,6 +5,7 @@
  * joined with the clip's own sound and kept in ComfyUI's input. Returns its view URL.
  */
 
+import { renderSeed } from '../comfyui/test-seed';
 import { promises as fs } from 'node:fs';
 import { writeClipSource } from './clip-source-server';
 import { randomUUID } from 'node:crypto';
@@ -166,7 +167,7 @@ export async function finishClip(input: {
         : plan.scale > 1
           ? 'Sharpening'
           : 'Smoothing the motion of';
-    const seed = input.seed ?? Math.floor(Math.random() * 1_000_000);
+    const seed = input.seed ?? renderSeed('finish');
     const finished: string[] = [];
     for (const [index, chunk] of chunks.entries()) {
       throwIfCancelled(signal);

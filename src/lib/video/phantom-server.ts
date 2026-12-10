@@ -3,6 +3,7 @@
  * ComfyUI, the graph queued, and its result read back from ComfyUI's own history — so a page
  * reload, or a restart of this server, does not lose the shot while it renders.
  */
+import { renderSeed } from '../comfyui/test-seed';
 import { randomInt } from 'node:crypto';
 import { uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
 import { noteComfyJobOutputs, noteQueuedComfyJob } from '../comfyui/file-owner-server';
@@ -95,7 +96,7 @@ export async function queuePhantomShot(input: {
     prompt: phantomPrompt(input.words, input.cast),
     references: uploaded,
     ...phantomSize(input.shape),
-    seed: randomInt(1, 2 ** 31),
+    seed: renderSeed('phantom', { roll: () => randomInt(1, 2 ** 31) }),
     prefix: 'Castcut-phantom',
     fast: ready.fast,
   });
