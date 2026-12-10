@@ -25,6 +25,7 @@ import {
 import type { RoleplayPlayAs } from '@/lib/story/roleplay';
 import { storyHasBeat } from '@/lib/story/roleplay-story-write';
 import type { RoleplayToolCache } from '@/lib/play/settings';
+import type { RoleplayHandFallback } from '@/lib/story/roleplay-hand-note';
 
 const TOOL_ID = 'roleplay';
 
@@ -48,6 +49,11 @@ type UseRoleplayBioFlowOptions = {
   hasReferenceImage: boolean;
   setError: (value: string | null) => void;
   setScenes: Dispatch<SetStateAction<RoleplayScene[]>>;
+  /**
+   * Deals the first hand with what it is (built-in cards said: useRoleplaySceneFlow's
+   * showHand, or the phone page's own). Without it the cards are set unsaid.
+   */
+  showHand?: (hand: RoleplayScene[], fallback?: RoleplayHandFallback | null) => void;
   setOwnBibleOpen: (open: boolean) => void;
   /** What writing a bible says when a From photo story has no photo (desk wording by default). */
   referenceMissingMessage?: string;
@@ -71,6 +77,7 @@ export function useRoleplayBioFlow({
   hasReferenceImage,
   setError,
   setScenes,
+  showHand,
   setOwnBibleOpen,
   referenceMissingMessage = 'Upload a photo or pick a gallery still first.',
   photoOnly = false,
@@ -144,7 +151,10 @@ export function useRoleplayBioFlow({
         }
         if (scenesResponse) {
           const scenesData = (await scenesResponse.json()) as RoleplayApiPayload;
-          setScenes(scenesResponse.ok && Array.isArray(scenesData.scenes) ? scenesData.scenes : []);
+          const hand =
+            scenesResponse.ok && Array.isArray(scenesData.scenes) ? scenesData.scenes : [];
+          if (showHand) showHand(hand, scenesData.fallback);
+          else setScenes(hand);
         } else {
           setScenes([]);
         }
@@ -166,6 +176,7 @@ export function useRoleplayBioFlow({
       requestBody,
       skipStillForClip,
       setScenes,
+      showHand,
       storyRef,
       updateToolSettings,
     ]

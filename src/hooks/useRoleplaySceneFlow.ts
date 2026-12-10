@@ -23,6 +23,12 @@ import {
 import type { RoleplayPlayAs } from '@/lib/story/roleplay';
 import { storyHasBeat, storyWithoutUnwrittenBeat } from '@/lib/story/roleplay-story-write';
 import type { RoleplayToolCache } from '@/lib/play/settings';
+import {
+  roleplayHandNote,
+  roleplayHandNoteFor,
+  type RoleplayHandFallback,
+  type RoleplayHandNote,
+} from '@/lib/story/roleplay-hand-note';
 
 type UseRoleplaySceneFlowOptions = {
   storyRef: MutableRefObject<RoleplayStoryBeat[]>;
@@ -51,6 +57,11 @@ type UseRoleplaySceneFlowOptions = {
    * flow read them). Without it the flow keeps its own.
    */
   scenesState?: [RoleplayScene[], Dispatch<SetStateAction<RoleplayScene[]>>];
+  /**
+   * The note that goes with those cards (built-in ones in the hand), when the page keeps the
+   * cards itself: its bible flow deals the first hand and says it there.
+   */
+  handNoteState?: [RoleplayHandNote | null, Dispatch<SetStateAction<RoleplayHandNote | null>>];
   /** What picking a card says when a From photo story has no photo (desk wording by default). */
   referenceMissingMessage?: string;
   /**
@@ -73,6 +84,7 @@ export function useRoleplaySceneFlow({
   hasReferenceImage,
   setError,
   scenesState,
+  handNoteState,
   referenceMissingMessage = 'Upload a photo or pick a gallery still first.',
   sessionRef,
 }: UseRoleplaySceneFlowOptions) {
@@ -81,9 +93,17 @@ export function useRoleplaySceneFlow({
   const [scenesLoading, setScenesLoading] = useState(false);
   const [playingId, setPlayingId] = useState<string | null>(null);
   /** Built-in cards in this hand where the LLM's should be (no silent fallbacks): said with it. */
-  const [rollNote, setRollNote] = useState<{ ids: string; text: string } | null>(null);
-  const handIds = scenes.map(scene => scene.id).join('|');
-  const scenesNote = rollNote && rollNote.ids === handIds ? rollNote.text : null;
+  const ownNote = useState<RoleplayHandNote | null>(null);
+  const [rollNote, setRollNote] = handNoteState ?? ownNote;
+  const scenesNote = roleplayHandNoteFor(scenes, rollNote);
+  /** Every hand dealt from a `scenes` reply goes through here: the cards and what they are. */
+  const showHand = useCallback(
+    (hand: RoleplayScene[], fallback?: RoleplayHandFallback | null) => {
+      setScenes(hand);
+      setRollNote(roleplayHandNote(hand, fallback));
+    },
+    [setRollNote, setScenes]
+  );
 
   const rememberRejectedScenes = useCallback(
     (offered: RoleplayScene[], chosen?: RoleplayScene | null) => {
@@ -124,25 +144,23 @@ export function useRoleplaySceneFlow({
       if (sessionRef && sessionRef.current !== rolledFor) {
         return;
       }
-      const hand = Array.isArray(data.scenes) ? data.scenes : [];
-      setScenes(hand);
-      const fell = data.fallback;
-      setRollNote(
-        fell && fell.cards > 0
-          ? {
-              ids: hand.map(scene => scene.id).join('|'),
-              text: `Built-in cards: ${
-                fell.cards === fell.of ? `all ${fell.of}` : `${fell.cards} of ${fell.of}`
-              }, not the LLM’s — ${fell.reason}.`,
-            }
-          : null
-      );
+      showHand(Array.isArray(data.scenes) ? data.scenes : [], data.fallback);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not roll scenes.');
     } finally {
       setScenesLoading(false);
     }
-  }, [bio, rememberRejectedScenes, requestBody, scenes, sessionRef, setError, setScenes, storyRef]);
+  }, [
+    bio,
+    rememberRejectedScenes,
+    requestBody,
+    scenes,
+    sessionRef,
+    setError,
+    setScenes,
+    showHand,
+    storyRef,
+  ]);
 
   const playScene = useCallback(
     async (scene: RoleplayScene) => {
@@ -206,7 +224,10 @@ export function useRoleplaySceneFlow({
           return;
         }
         if (nextScenes.ok && Array.isArray(nextPayload.scenes)) {
-          setScenes(nextPayload.scenes);
+          showHand(nextPayload.scenes, nextPayload.fallback);
+        } else {
+          // The scene was played; only the next cards failed. Said, not left as the old hand.
+          setError(nextPayload.error ?? 'Could not deal the next cards — roll again.');
         }
       } catch (err) {
         updateToolSettings({ story: storyWithoutUnwrittenBeat(storyRef.current, beat) });
@@ -226,6 +247,7 @@ export function useRoleplaySceneFlow({
       requestBody,
       scenes,
       setScenes,
+      showHand,
       skipStillForClip,
       setError,
       storyRef,
@@ -238,6 +260,7 @@ export function useRoleplaySceneFlow({
     setScenes,
     scenesLoading,
     scenesNote,
+    showHand,
     playingId,
     rollScenes,
     playScene,
