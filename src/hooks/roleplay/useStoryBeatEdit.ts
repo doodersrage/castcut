@@ -6,12 +6,12 @@ import {
   castReferencesForExtend,
   clipExtendProgressNote,
   startClipExtend,
-  extendKeyframeChecks,
   extendKeyframeUncheckedNote,
   waitForClipExtend,
   type ClipExtendRequest,
 } from '@/lib/clip/extend';
 import { keepClipInGallery } from '@/lib/clip/gallery-keep';
+import { extendClipGalleryChecks, extendReferenceDropNote } from '@/lib/clip/extend-references';
 import { pushAppToast } from '@/lib/app/toast';
 import { castVideoReferences } from '@/lib/character/plate';
 import { getCharacter } from '@/lib/character/os';
@@ -371,7 +371,10 @@ export function useStoryBeatEdit({
           return 'The clip changed while it was being made longer — try again.';
         }
         setExtending({ key, note: 'Saving to the Gallery…' });
-        const keyframeChecks = extendKeyframeChecks(job);
+        // The keyframe checks, and the Cast's pictures its parts were made without (2026-12-09).
+        const keyframeChecks = extendClipGalleryChecks(job);
+        const referenceDrops = extendReferenceDropNote(job);
+        if (referenceDrops) pushAppToast({ text: referenceDrops, tone: 'warning' });
         // A keyframe a check couldn't look at is not clean: said, whatever page started it.
         const keyframeUnchecked = extendKeyframeUncheckedNote(job.keyframeUnchecked);
         if (keyframeUnchecked) pushAppToast({ text: keyframeUnchecked, tone: 'warning' });

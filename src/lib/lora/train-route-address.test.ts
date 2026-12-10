@@ -77,6 +77,10 @@ describe('the trainer address a LoRA train start names', () => {
       assert.equal(response.status, 400, url);
       const data = (await response.json()) as { error?: string };
       assert.ok(data.error?.includes(ADDRESS_NOT_CONFIGURED_TEXT), data.error);
+      assert.match(
+        data.error ?? '',
+        /Settings → ComfyUI → LoRA train loop .*: click into the Trainer URL field, then out of it\./
+      );
     }
     assert.deepEqual(fetched, []);
     assert.deepEqual(listDurableTrainJobs(), []);
