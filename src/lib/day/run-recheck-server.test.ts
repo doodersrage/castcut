@@ -415,6 +415,30 @@ describe('the missed checks run again after a server run (run-recheck-server.ts)
     assert.equal(h.patches.length, before, 'no patch with the old run after the other start');
   });
 
+  it('another start saved at Start (startServerRun) stops a pass that waits on it (#215)', async () => {
+    const { beginRunRecheck, runRecheckPass } = await import('./run-recheck-server');
+    const { savedRunIsAnotherStart, serverRunState } = await import('./run-loop-server');
+    const h = harness();
+    const write = (h.deps as unknown as { writeState: (s: unknown) => void }).writeState;
+    const first = h.saved();
+    (first.sceneTool.run as { startedAt?: number }).startedAt = 1;
+    write(first);
+    beginRunRecheck(h.deps);
+    // Animate the kept takes is started: the server holds the run before it renders anything.
+    const sent = { ...h.saved().sceneTool.run, state: 'running', startedAt: 5000 };
+    const bundle = { runId: 'run-1', page: { sceneTool: { run: sent, scenes: [] } } };
+    const saved = h.saved();
+    assert.equal(savedRunIsAnotherStart(bundle as never, saved), true);
+    write(serverRunState(bundle as never, saved));
+    h.flags.rendering = true; // the new run renders: a pass that wakes now would wait
+    const patches = h.patches.length;
+    assert.equal(await runRecheckPass(h.deps), 'gone');
+    const now = h.saved().sceneTool.run as { state?: string; startedAt?: number };
+    assert.deepEqual({ state: now.state, startedAt: now.startedAt }, { state: 'running', startedAt: 5000 });
+    assert.equal(h.patches.length, patches, 'no patch with the old run after the start');
+    assert.deepEqual(Object.keys(h.saved().recheck), ['job-1', 'job-2'], 'carried for its end');
+  });
+
   it('a run paused or rendering again is left alone', async () => {
     const { beginRunRecheck, recheckDue, runRecheckPass } = await import('./run-recheck-server');
     const h = harness();
