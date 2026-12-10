@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import type { ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery';
+import type { ListedGalleryJob } from '@/lib/gallery/adult-check';
 import {
   COMFY_LIVE_PREVIEW_UPDATED_EVENT,
   getComfyLivePreviewUrl,
@@ -22,17 +23,24 @@ export function GalleryTrayRow({
   onCancel,
   cancelling,
 }: {
-  entry: ComfyGalleryEntry;
+  /** A take the Gallery hides comes without its prompt (adult-check.ts galleryJobsAsListed). */
+  entry: ListedGalleryJob;
   onCancel: (entry: ComfyGalleryEntry) => void;
   cancelling?: boolean;
 }) {
+  // A take the Gallery hides shows no picture here either, not even ComfyUI's live preview.
+  const hidden = entry.adultHidden === true;
   const [previewUrl, setPreviewUrl] = useState<string | null>(() =>
-    getComfyLivePreviewUrl(entry.promptId, [entry.clientId])
+    hidden ? null : getComfyLivePreviewUrl(entry.promptId, [entry.clientId])
   );
   const percent = galleryJobPercent(entry);
   const progressLabel = galleryJobProgressLabel(entry);
 
   useEffect(() => {
+    if (hidden) {
+      scheduleAfterCommit(() => setPreviewUrl(null));
+      return;
+    }
     scheduleAfterCommit(() => {
       setPreviewUrl(getComfyLivePreviewUrl(entry.promptId, [entry.clientId]));
     });
@@ -47,7 +55,7 @@ export function GalleryTrayRow({
     };
     window.addEventListener(COMFY_LIVE_PREVIEW_UPDATED_EVENT, onPreview);
     return () => window.removeEventListener(COMFY_LIVE_PREVIEW_UPDATED_EVENT, onPreview);
-  }, [entry.promptId, entry.clientId]);
+  }, [entry.promptId, entry.clientId, hidden]);
 
   return (
     <li className="flex items-start gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/80 px-3 py-2.5">

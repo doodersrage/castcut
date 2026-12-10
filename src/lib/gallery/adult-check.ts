@@ -282,6 +282,48 @@ export function galleryEntriesForSync(entries: readonly ComfyGalleryEntry[]): Co
   );
 }
 
+/** A take in a job list outside the Gallery (the tray, the Queue), as that list may show it. */
+export type ListedGalleryJob = ComfyGalleryEntry & {
+  /** The Gallery hides this take: show its place and progress only — no words, no pictures. */
+  adultHidden?: true;
+};
+
+/**
+ * Takes as a job list outside the Gallery shows them (the tray, the Queue): one the Gallery hides
+ * (held, withheld, unchecked, or made from such a take; `all` is where its sources are looked up)
+ * keeps its place — status, progress and Cancel — but none of its prompt, pictures or live
+ * preview. Others are returned as they are.
+ */
+export function galleryJobsAsListed(
+  entries: readonly ComfyGalleryEntry[],
+  all: readonly AdultMarked[] = entries
+): ListedGalleryJob[] {
+  const parentOf = adultParentLookup(all);
+  return entries.map(entry =>
+    isGalleryEntryHiddenIn(entry, parentOf)
+      ? {
+          id: entry.id,
+          promptId: entry.promptId,
+          ...(entry.clientId ? { clientId: entry.clientId } : {}),
+          prompt: '',
+          comfyUrl: entry.comfyUrl,
+          status: entry.status,
+          ...(entry.statusMessage ? { statusMessage: entry.statusMessage } : {}),
+          ...(entry.queuePosition != null ? { queuePosition: entry.queuePosition } : {}),
+          ...(entry.progressValue != null ? { progressValue: entry.progressValue } : {}),
+          ...(entry.progressMax != null ? { progressMax: entry.progressMax } : {}),
+          ...(entry.progressNode ? { progressNode: entry.progressNode } : {}),
+          queuedAt: entry.queuedAt,
+          ...(entry.completedAt ? { completedAt: entry.completedAt } : {}),
+          ...(entry.model ? { model: entry.model } : {}),
+          images: [],
+          adultCheck: entry.adultCheck,
+          adultHidden: true,
+        }
+      : entry
+  );
+}
+
 /* ------------------------------------------------------------------------------------------ *
  * What happens to a take after it has a mark (2026-12-06, the user): a withheld take can't leave
  * the app — not in a Cast file, a Story export, a Cut or film, a package, a review share, an
@@ -1284,6 +1326,54 @@ export type AdultShotLike = {
   stillEntryId?: string | null;
 };
 
+/**
+ * What a finished film was made of, kept with it (a film job, a Cut render) so its download can be
+ * checked again: a shot withheld after the encode holds the film.
+ */
+export type AdultFilmRefs = {
+  shots: AdultShotLike[];
+  /** The logo over the film, when it had one. */
+  logo?: string;
+};
+
+const refText = (value: unknown, max = 4000): string | undefined =>
+  typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : undefined;
+
+/** A film's shots and logo, as kept for the check at download. */
+export function adultFilmRefsOf(
+  shots: readonly AdultShotLike[],
+  logo?: string | null
+): AdultFilmRefs {
+  return {
+    shots: shots.map(shot => {
+      const url = refText(shot.url);
+      const entryId = refText(shot.entryId, 200);
+      const promptId = refText(shot.promptId, 200);
+      const stillEntryId = refText(shot.stillEntryId, 200);
+      const pipUrl = refText(shot.pipUrl);
+      const title = refText(shot.title, 200);
+      return {
+        ...(url ? { url } : {}),
+        ...(entryId ? { entryId } : {}),
+        ...(promptId ? { promptId } : {}),
+        ...(stillEntryId ? { stillEntryId } : {}),
+        ...(pipUrl ? { pipUrl } : {}),
+        ...(title ? { title } : {}),
+      };
+    }),
+    ...(refText(logo) ? { logo: refText(logo) } : {}),
+  };
+}
+
+/** Kept refs, read back; null when there are none to check (then the film may not leave). */
+export function normalizeAdultFilmRefs(value: unknown): AdultFilmRefs | null {
+  if (!value || typeof value !== 'object') return null;
+  const raw = value as { shots?: unknown; logo?: unknown };
+  if (!Array.isArray(raw.shots) || raw.shots.length === 0) return null;
+  if (!raw.shots.every(shot => shot && typeof shot === 'object')) return null;
+  return adultFilmRefsOf(raw.shots as AdultShotLike[], refText(raw.logo));
+}
+
 /** Does any of a shot's media name a take that may not leave? */
 export function adultShotHeld(shot: AdultShotLike, index: AdultHeldIndex): boolean {
   if (index.size === 0) return false;
@@ -1491,13 +1581,17 @@ export function adultHeldLeftOutMessage(count: number, noun = 'picture'): string
  * The refusal of a film, cut, package or share that holds a take the adult check hasn't passed:
  * which shots, and what to do.
  */
-export function adultHeldBlockedMessage(titles: readonly string[], what = 'film'): string {
+export function adultHeldBlockedMessage(
+  titles: readonly string[],
+  what = 'film',
+  ending = 'Take them out of the cut and try again.'
+): string {
   const named = titles.slice(0, 6).map(title => title.trim() || 'a shot');
   const more = titles.length > named.length ? ` and ${titles.length - named.length} more` : '';
   return (
     `This ${what} can't leave the app: ${plural(titles.length, 'shot')} ` +
     `(${named.join(', ')}${more}) ${titles.length === 1 ? 'is' : 'are'} withheld or not passed by the adult check. ` +
-    'Take them out of the cut and try again.'
+    ending
   );
 }
 
