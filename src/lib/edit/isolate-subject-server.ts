@@ -5,6 +5,7 @@ import { cutoutLooksIsolated } from './isolate-subject';
 import { compositeThroughMask, imageAlreadyOnFill, repairSubjectMask } from './isolate-mask';
 import { comfyCastcutCutout, comfySubjectMask } from './isolate-matte-comfy-server';
 import { ISOLATE_MODEL_ID, ISOLATE_MODEL_REVISION } from './isolate-model';
+import { rethrowIfAbandoned } from '../server/request-abort';
 
 /** No cut-out to be had: ComfyUI offered none, and this server can't run the local model. */
 export const LOCAL_MATTE_UNAVAILABLE =
@@ -99,6 +100,11 @@ export type IsolateMatteOptions = {
   comfyUrl?: string;
   /** 'local' skips ComfyUI and uses MODNet only (tests, offline). */
   matte?: 'auto' | 'local';
+  /**
+   * The request's signal: aborted, ComfyUI's matte prompt is taken off its queue and nothing
+   * falls back to the local matte — the cut-out stops (RequestAbandonedError).
+   */
+  signal?: AbortSignal;
 };
 
 export type IsolateBufferResult = {
@@ -187,8 +193,14 @@ export async function isolateSubjectOnFillDetailed(
     // Castcut node pack installed: matte, repair and composite in one ComfyUI job.
     let castcut: Awaited<ReturnType<typeof comfyCastcutCutout>> = null;
     try {
-      castcut = await comfyCastcutCutout({ png, fill, comfyUrl: options.comfyUrl });
-    } catch {
+      castcut = await comfyCastcutCutout({
+        png,
+        fill,
+        comfyUrl: options.comfyUrl,
+        signal: options.signal,
+      });
+    } catch (error) {
+      rethrowIfAbandoned(error);
       // The pack's job failed — the mask path below still works.
       castcut = null;
     }
@@ -205,13 +217,20 @@ export async function isolateSubjectOnFillDetailed(
       };
     }
     try {
-      const comfy = await comfySubjectMask({ png, width, height, comfyUrl: options.comfyUrl });
+      const comfy = await comfySubjectMask({
+        png,
+        width,
+        height,
+        comfyUrl: options.comfyUrl,
+        signal: options.signal,
+      });
       if (comfy) {
         mask = comfy.mask;
         matte = 'comfy';
         model = comfy.model;
       }
-    } catch {
+    } catch (error) {
+      rethrowIfAbandoned(error);
       // ComfyUI down or the run failed — the local matte still works.
       mask = null;
     }
