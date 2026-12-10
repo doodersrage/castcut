@@ -8,7 +8,8 @@
  */
 
 import { slotReactor } from './clip-direction';
-import type { SavedScene } from './scenes';
+import { keptTakeOf, type SavedScene } from './scenes';
+import { keptMasterCutHolds } from './take-made-from';
 import type { SavedScript } from './scene-scripts';
 import { shotsForScene } from './script-shots';
 
@@ -228,6 +229,24 @@ export function pngSize(bytes: Uint8Array): { width: number; height: number } | 
   return width > 0 && height > 0 ? { width, height } : null;
 }
 
+/**
+ * The `held` of {@link masterCutsInOrder} for one master, the one rule for Shoot from the masters
+ * and a Short run's covered moments: a shot whose kept cut holds (take-made-from.ts
+ * keptMasterCutHolds — by hand, or from this master take with its shot unchanged) keeps that cut,
+ * read from its id. A held take whose id doesn't say its cut (no code makes one today: both cut
+ * steps name it `master-<who>-<shot>-…`) is planned by the rule, and still left as it is.
+ */
+export function heldMasterCut(
+  master: SavedScene,
+  scenes: readonly SavedScene[]
+): (scene: SavedScene) => MasterCut | null {
+  const masterTake = keptTakeOf(master);
+  return scene =>
+    masterTake && keptMasterCutHolds(scene, masterTake, scenes)
+      ? masterCutOfTakeId(scene.keptTakeId)
+      : null;
+}
+
 /** A shot of a covered moment to cut from its master: which Scene is the master, and the cut. */
 export type CoveredMasterCut = MasterCut & { master: string };
 
@@ -257,8 +276,10 @@ export function coveredMasterCuts(
       .filter(shot => shot !== wide && shot.madeSceneId)
       .map(shot => byId.get(shot.madeSceneId!))
       .filter((scene): scene is SavedScene => Boolean(scene) && !scene!.fromDaySlot);
-    // In the script's shot order (masterCutsInOrder sorts by label; these are in order already).
-    const cuts = masterCutsInOrder(targets, leadName);
+    // In the script's shot order (masterCutsInOrder sorts by label; these are in order already),
+    // planned around the cuts kept (#112: a cut made before a rule changed stays, and a new cut
+    // beside it isn't the same cut).
+    const cuts = masterCutsInOrder(targets, leadName, heldMasterCut(master, scenes));
     for (const target of targets) {
       const cut = cuts.get(target.id);
       if (cut) out[target.id] = { ...cut, master: master.id };
