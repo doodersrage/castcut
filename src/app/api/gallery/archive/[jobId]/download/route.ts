@@ -8,8 +8,10 @@ import {
   getGalleryArchiveZipPath,
   isValidGalleryArchiveJobId,
   markGalleryArchiveDownloaded,
+  markGalleryArchiveRefused,
   readGalleryArchiveJob,
 } from '@/lib/gallery/archive-job';
+import { refuseHeldZipDownload } from '@/lib/gallery/adult-held-server';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -50,6 +52,21 @@ export async function GET(request: Request, context: RouteContext) {
       return apiError(job.error || 'Archive failed.', 409);
     }
     return apiError('Archive not ready yet.', 409);
+  }
+
+  // Checked again as it leaves, against its owner's list: a take withheld since the ZIP was made
+  // holds it; a ZIP made by an earlier version (nothing kept to check) doesn't leave.
+  const held = refuseHeldZipDownload(job.ownerId, job.adultRefs);
+  if (held) {
+    // Held: this ZIP is done with (make it again). Unreadable (503): it may read on a later try.
+    if (held.status === 409) {
+      const body = (await held
+        .clone()
+        .json()
+        .catch(() => null)) as { error?: string } | null;
+      markGalleryArchiveRefused(jobId, body?.error || 'This ZIP can’t leave the app.');
+    }
+    return held;
   }
 
   const stat = fs.statSync(zipPath);

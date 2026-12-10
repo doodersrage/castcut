@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import type { ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery';
+import type { ListedGalleryJob } from '@/lib/gallery/adult-check';
 import type { SystemTrayAssetJob, SystemTrayPrimary } from '@/hooks/useSystemTrayState';
 import { settingsComfyUiSectionHref } from '@/lib/settings/comfyui-nav';
 import { Button } from '@/components/ui/Button';
@@ -25,7 +26,7 @@ type SystemTrayActivityCardProps = {
   totalActiveCount: number;
   assetJobs: SystemTrayAssetJob[];
   clipJobs?: TrackedClipJob[];
-  activeGalleryJobs: ComfyGalleryEntry[];
+  activeGalleryJobs: ListedGalleryJob[];
   heldJobs: Array<{ id: string; label: string }>;
   queueHealth: { queuePending: number; queueRunning: number } | null;
   cancellingGalleryIds: Set<string>;

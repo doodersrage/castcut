@@ -12,6 +12,7 @@ import {
   type ComfyGalleryEntry,
 } from '@/lib/gallery/comfyui-gallery';
 import GalleryEntryPreview from '@/components/ui/GalleryEntryPreview';
+import { galleryJobsAsListed, withoutHiddenGalleryEntries } from '@/lib/gallery/adult-check';
 import { scheduleComfyGalleryPoll } from '@/lib/gallery/comfyui-gallery-poller';
 import {
   COMFY_LIVE_PREVIEW_UPDATED_EVENT,
@@ -77,15 +78,23 @@ export default function MobileQueueTool() {
     }, 8000);
   }, []);
 
+  // A take the Gallery hides (adult-check.ts) shows its progress only, and isn't a recent output.
   const active = useMemo(
     () =>
-      entries
-        .filter(entry => entry.status === 'pending' || entry.status === 'running')
-        .slice(0, 12),
+      galleryJobsAsListed(
+        entries
+          .filter(entry => entry.status === 'pending' || entry.status === 'running')
+          .slice(0, 12),
+        entries
+      ),
     [entries]
   );
   const recent = useMemo(
-    () => entries.filter(entry => entry.status === 'completed').slice(0, 8),
+    () =>
+      withoutHiddenGalleryEntries(
+        entries.filter(entry => entry.status === 'completed'),
+        entries
+      ).slice(0, 8),
     [entries]
   );
 
@@ -135,7 +144,7 @@ export default function MobileQueueTool() {
       ) : (
         <ul className="space-y-2">
           {active.map(entry => {
-            const live = getComfyLivePreviewUrl(entry.promptId);
+            const live = entry.adultHidden ? null : getComfyLivePreviewUrl(entry.promptId);
             const thumb = live || galleryEntryPrimaryThumbUrl(entry);
             return (
               <li

@@ -1,7 +1,10 @@
 import { apiError, apiJson } from '@/lib/api/response';
-import { resolveRequestUser } from '@/lib/auth/access';
-import { isAuthEnabled } from '@/lib/auth/store';
-import { getVideoPoseJob, startVideoPoseJob } from '@/lib/director/video-pose-server';
+import { jobViewerOf, jobVisibleTo } from '@/lib/auth/job-owner-server';
+import {
+  getVideoPoseJob,
+  startVideoPoseJob,
+  videoPoseJobOwner,
+} from '@/lib/director/video-pose-server';
 
 export const runtime = 'nodejs';
 
@@ -11,16 +14,15 @@ const MAX_VIDEO_BYTES = 78 * 1024 * 1024;
 const text = (value: FormDataEntryValue | null, max: number) =>
   typeof value === 'string' ? value.trim().slice(0, max) : '';
 
-function allowed(request: Request): boolean {
-  if (!isAuthEnabled()) return true;
-  return Boolean(resolveRequestUser(request)?.enabled);
-}
-
 /** GET ?jobId= → { job }: how far a video's read is, and the read once done. */
 export async function GET(request: Request) {
-  if (!allowed(request)) return apiError('Authentication required.', 401);
+  const viewer = jobViewerOf(request);
+  if (viewer instanceof Response) return viewer;
+  // The asker's own read (an admin: any; with sign-in off: any); else not found.
   const jobId = new URL(request.url).searchParams.get('jobId')?.trim();
-  const job = jobId ? getVideoPoseJob(jobId) : null;
+  const owner = jobId ? videoPoseJobOwner(jobId) : undefined;
+  const job =
+    jobId && owner !== undefined && jobVisibleTo(owner, viewer) ? getVideoPoseJob(jobId) : null;
   return job ? apiJson({ job }) : apiError('Video read not found.', 404);
 }
 
@@ -29,7 +31,8 @@ export async function GET(request: Request) {
  * (DWPose), for the Director's "From a video…". Poll GET for the read.
  */
 export async function POST(request: Request) {
-  if (!allowed(request)) return apiError('Authentication required.', 401);
+  const viewer = jobViewerOf(request);
+  if (viewer instanceof Response) return viewer;
   let form: FormData;
   try {
     form = await request.formData();
@@ -43,6 +46,7 @@ export async function POST(request: Request) {
   const job = startVideoPoseJob({
     video: new Uint8Array(await video.arrayBuffer()),
     comfyUrl: text(form.get('comfyUrl'), 300) || undefined,
+    owner: viewer.userId,
   });
   return apiJson({ job });
 }

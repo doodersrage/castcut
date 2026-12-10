@@ -4,8 +4,7 @@
  * - `GET ?id=` → `{ job }`: how far it is, and each line's read as kept (`read`)
  */
 import { apiError, apiJson } from '@/lib/api/response';
-import { resolveRequestUser } from '@/lib/auth/access';
-import { isAuthEnabled } from '@/lib/auth/store';
+import { jobViewerOf, jobVisibleTo } from '@/lib/auth/job-owner-server';
 import {
   getLineReadJob,
   lineReadJobOwner,
@@ -17,16 +16,9 @@ export const runtime = 'nodejs';
 
 const BODY_MAX = 8 * 1024 * 1024;
 
-function ownerOf(request: Request): { owner: string | null } | Response {
-  if (!isAuthEnabled()) return { owner: null };
-  const user = resolveRequestUser(request);
-  if (!user?.enabled) return apiError('Authentication required.', 401);
-  return { owner: user.id };
-}
-
 export async function POST(request: Request) {
-  const who = ownerOf(request);
-  if (who instanceof Response) return who;
+  const viewer = jobViewerOf(request);
+  if (viewer instanceof Response) return viewer;
   const text = await request.text().catch(() => '');
   if (text.length > BODY_MAX) return apiError('Too many lines in one request.', 413);
   let body: Record<string, unknown>;
@@ -41,19 +33,18 @@ export async function POST(request: Request) {
   const job = startLineReadJob({
     lines,
     label: typeof body.label === 'string' ? body.label : '',
-    owner: who.owner,
+    owner: viewer.userId,
   });
   return apiJson({ job });
 }
 
 export async function GET(request: Request) {
-  const who = ownerOf(request);
-  if (who instanceof Response) return who;
+  const viewer = jobViewerOf(request);
+  if (viewer instanceof Response) return viewer;
   const id = new URL(request.url).searchParams.get('id')?.trim();
   if (!id) return apiError('id is required.', 400);
+  // The asker's own job (an admin: any; with sign-in off: any); else not found.
   const owner = lineReadJobOwner(id);
-  if (owner === undefined || (owner !== null && owner !== who.owner)) {
-    return apiError('No such job.', 404);
-  }
+  if (owner === undefined || !jobVisibleTo(owner, viewer)) return apiError('No such job.', 404);
   return apiJson({ job: getLineReadJob(id) });
 }
