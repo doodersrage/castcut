@@ -22,6 +22,7 @@ import {
   adultHoldAllIndex,
   adultParentLookup,
   adultRegisterUnreadableMessage,
+  type AdultFilmRefs,
   type AdultHeldIndex,
   type AdultMediaRef,
 } from './adult-check';
@@ -55,7 +56,8 @@ export function refuseAdultHeldShots(
   index: AdultHeldIndex,
   shots: readonly AdultShotLike[],
   what = 'film',
-  extra: readonly AdultMediaRef[] = []
+  extra: readonly AdultMediaRef[] = [],
+  ending?: string
 ): Response | null {
   if (index.unreadable) return unreadableRefusal(what);
   const held = adultHeldShots(shots, index);
@@ -69,10 +71,101 @@ export function refuseAdultHeldShots(
   const heldRefs = held.map(({ shot }) => ({ url: shot.url, entryId: shot.entryId }));
   const legacy = adultLegacyFilmCount(index, heldRefs);
   const note = adultLegacyFilmNote(index, heldRefs);
-  return apiError(`${adultHeldBlockedMessage(titles, what)}${note ? ` ${note}` : ''}`, 409, {
-    adultHeld: held.map(({ position }) => position),
-    ...(legacy ? { adultLegacyFilms: legacy } : {}),
-  });
+  return apiError(
+    `${adultHeldBlockedMessage(titles, what, ending)}${note ? ` ${note}` : ''}`,
+    409,
+    {
+      adultHeld: held.map(({ position }) => position),
+      ...(legacy ? { adultLegacyFilms: legacy } : {}),
+    }
+  );
+}
+
+/**
+ * A finished film (a film job's, a Cut render's) about to be downloaded: checked again against
+ * its owner's list, whoever asks, so a shot withheld since the encode holds it. A film kept
+ * without its shot list (made by an earlier version) can't be checked, so it doesn't leave (409);
+ * an unreadable list gives 503. Null when it may go.
+ */
+export function refuseHeldFilmDownload(
+  owner: string | null | undefined,
+  refs: AdultFilmRefs | null | undefined,
+  kind: 'film' | 'editor package' = 'film'
+): Response | null {
+  if (!refs || refs.shots.length === 0) {
+    return apiError(
+      kind === 'film'
+        ? 'This film can’t be checked before it is downloaded (it was made by an earlier version). Cut it again to download it.'
+        : 'This editor package can’t be checked before it is downloaded. Make the package again.',
+      409
+    );
+  }
+  return refuseAdultHeldShots(
+    adultHeldIndexFor(owner),
+    refs.shots,
+    kind,
+    [{ url: refs.logo }],
+    kind === 'film' ? undefined : 'Take them out of the cut and make the package again.'
+  );
+}
+
+/** A Gallery ZIP's takes, kept with it so its download is checked again. */
+export type AdultZipRefs = { entries: { entryId: string; promptId?: string; urls: string[] }[] };
+
+/** Kept ZIP refs, read back; null when there are none to check (then the ZIP may not leave). */
+export function normalizeAdultZipRefs(value: unknown): AdultZipRefs | null {
+  if (!value || typeof value !== 'object') return null;
+  const raw = (value as { entries?: unknown }).entries;
+  if (!Array.isArray(raw) || raw.length === 0) return null;
+  const entries: AdultZipRefs['entries'] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') return null;
+    const entry = item as { entryId?: unknown; promptId?: unknown; urls?: unknown };
+    if (typeof entry.entryId !== 'string' || !entry.entryId.trim()) return null;
+    entries.push({
+      entryId: entry.entryId.trim(),
+      ...(typeof entry.promptId === 'string' && entry.promptId.trim()
+        ? { promptId: entry.promptId.trim() }
+        : {}),
+      urls: Array.isArray(entry.urls)
+        ? entry.urls.filter((url): url is string => typeof url === 'string' && url.length > 0)
+        : [],
+    });
+  }
+  return { entries };
+}
+
+/**
+ * A Gallery ZIP about to be downloaded: its takes checked again against its owner's list, so one
+ * withheld since the ZIP was made holds it (409, make it again). A ZIP kept without its list (an
+ * earlier version) doesn't leave (409); an unreadable list gives 503. Null when it may go.
+ */
+export function refuseHeldZipDownload(
+  owner: string | null | undefined,
+  refs: AdultZipRefs | null | undefined
+): Response | null {
+  const kept = normalizeAdultZipRefs(refs);
+  if (!kept) {
+    return apiError(
+      'This ZIP can’t be checked before it is downloaded (it was made by an earlier version). Make the ZIP again.',
+      409
+    );
+  }
+  const index = adultHeldIndexFor(owner);
+  if (index.unreadable) return unreadableRefusal('ZIP');
+  const held = kept.entries.filter(
+    entry =>
+      index.held({
+        entryId: entry.entryId,
+        ...(entry.promptId ? { promptId: entry.promptId } : {}),
+      }) || entry.urls.some(url => index.held({ url }))
+  ).length;
+  if (held === 0) return null;
+  return apiError(
+    `This ZIP can't leave the app: ${held === 1 ? '1 take in it is' : `${held} takes in it are`} withheld or not passed by the adult check since it was made. Make the ZIP again.`,
+    409,
+    { adultHeldLeftOut: held }
+  );
 }
 
 /**

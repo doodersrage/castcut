@@ -7,6 +7,8 @@ import {
   type ComfyGalleryEntry,
 } from '@/lib/gallery/comfyui-gallery';
 import { comfyUiJobProgressPercent } from '@/lib/comfyui/job-status';
+import { activeTrayGalleryJobs } from '@/lib/app/system-tray-jobs';
+import type { ListedGalleryJob } from '@/lib/gallery/adult-check';
 import {
   HELD_MAX_UPDATED_EVENT,
   listHeldMaxJobs,
@@ -47,14 +49,14 @@ export type SystemTrayQueueHealth = {
 };
 
 export type SystemTrayPrimary =
-  | { kind: 'gallery'; entry: ComfyGalleryEntry; percent: number | null }
+  | { kind: 'gallery'; entry: ListedGalleryJob; percent: number | null }
   | { kind: 'asset'; job: SystemTrayAssetJob }
   | { kind: 'held'; count: number; label: string }
   | { kind: 'clip'; job: TrackedClipJob }
   | { kind: 'queue'; pending: number; running: number };
 
 export type SystemTrayState = {
-  activeGalleryJobs: ComfyGalleryEntry[];
+  activeGalleryJobs: ListedGalleryJob[];
   heldJobs: HeldMaxJob[];
   assetJobs: SystemTrayAssetJob[];
   /** Clip finishing jobs this browser started: running, or failed (with Retry). */
@@ -69,25 +71,8 @@ export type SystemTrayState = {
 
 const ACTIVE_ASSET_STATUSES = new Set(['queued', 'downloading', 'verifying']);
 
-function sortActiveGalleryJobs(entries: ComfyGalleryEntry[]): ComfyGalleryEntry[] {
-  return [...entries].sort((left, right) => {
-    if (left.status === 'running' && right.status !== 'running') {
-      return -1;
-    }
-    if (right.status === 'running' && left.status !== 'running') {
-      return 1;
-    }
-    const leftPos = left.queuePosition ?? Number.MAX_SAFE_INTEGER;
-    const rightPos = right.queuePosition ?? Number.MAX_SAFE_INTEGER;
-    if (leftPos !== rightPos) {
-      return leftPos - rightPos;
-    }
-    return right.queuedAt - left.queuedAt;
-  });
-}
-
 function resolvePrimary(
-  activeGalleryJobs: ComfyGalleryEntry[],
+  activeGalleryJobs: ListedGalleryJob[],
   assetJobs: SystemTrayAssetJob[],
   heldJobs: HeldMaxJob[],
   queueHealth: SystemTrayQueueHealth | null,
@@ -308,13 +293,7 @@ export function useSystemTrayState(options?: { pollAssets?: boolean }): SystemTr
     }, 20000);
   }, [deriveQueueHealth]);
 
-  const activeGalleryJobs = useMemo(
-    () =>
-      sortActiveGalleryJobs(
-        galleryEntries.filter(entry => entry.status === 'pending' || entry.status === 'running')
-      ),
-    [galleryEntries]
-  );
+  const activeGalleryJobs = useMemo(() => activeTrayGalleryJobs(galleryEntries), [galleryEntries]);
 
   const primary = useMemo(
     () => resolvePrimary(activeGalleryJobs, assetJobs, heldJobs, queueHealth, clipJobs),

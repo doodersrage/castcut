@@ -31,12 +31,20 @@ export type VideoPoseJob = {
 };
 
 const jobs = new Map<string, VideoPoseJob>();
+/** Who started each job (the signed-in user's id; null with sign-in off). Not in its answer. */
+const owners = new Map<string, string | null>();
 const TORCH_DETECTOR = 'yolox_l.torchscript.pt';
 const MAX_JOBS = 8;
 
 export function getVideoPoseJob(id: string): VideoPoseJob | null {
   const job = jobs.get(id.trim());
   return job ? { ...job } : null;
+}
+
+/** Whose a job is: its owner's id, null when none was recorded; undefined: no such job. */
+export function videoPoseJobOwner(id: string): string | null | undefined {
+  const key = id.trim();
+  return jobs.has(key) ? (owners.get(key) ?? null) : undefined;
 }
 
 function run(bin: string, args: string[]): Promise<string> {
@@ -130,15 +138,33 @@ export async function readVideoPoses(input: {
   }
 }
 
-export function startVideoPoseJob(input: { video: Uint8Array; comfyUrl?: string }): VideoPoseJob {
+let readPoses = readVideoPoses;
+
+/** Test hook: the read done by a stand-in (null: as shipped). */
+export function setVideoPoseReaderForTest(next: typeof readVideoPoses | null): void {
+  readPoses = next ?? readVideoPoses;
+}
+
+export function startVideoPoseJob(input: {
+  video: Uint8Array;
+  comfyUrl?: string;
+  /** Who starts it (the signed-in user's id): only they (and an admin) read it. */
+  owner?: string | null;
+}): VideoPoseJob {
+  const { owner, ...read } = input;
   const job: VideoPoseJob = {
     id: randomUUID(),
     status: 'running',
     note: 'Getting the video ready',
   };
   jobs.set(job.id, job);
-  while (jobs.size > MAX_JOBS) jobs.delete(jobs.keys().next().value as string);
-  void readVideoPoses({ ...input, onNote: note => Object.assign(job, { note }) })
+  owners.set(job.id, owner?.trim() || null);
+  while (jobs.size > MAX_JOBS) {
+    const oldest = jobs.keys().next().value as string;
+    jobs.delete(oldest);
+    owners.delete(oldest);
+  }
+  void readPoses({ ...read, onNote: note => Object.assign(job, { note }) })
     .then(read => Object.assign(job, { status: 'completed', read, note: undefined }))
     .catch(error =>
       Object.assign(job, {
