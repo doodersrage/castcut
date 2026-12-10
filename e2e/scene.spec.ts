@@ -1792,7 +1792,9 @@ test('Make the episode: the autopilot keeps, plans, prepares and starts the run'
   await sheet.getByTestId('episode-write-outline').click();
   await expect(sheet.locator('[data-testid^="episode-scene-"]')).toHaveCount(2);
   await sheet.getByTestId('episode-write-scenes').click();
-  await expect(sheet.getByTestId('episode-use')).toContainText('Put it in the script box');
+  // The scenes are written by the server's job and the sheet asks how it went every 1.5 s: more
+  // than the usual 5 s where the server is slow to answer (`next dev` under load, #135).
+  await expect(sheet.getByTestId('episode-use')).toContainText('Put it in the script box', { timeout: 30_000 });
   // No silent fallbacks: the stand-in's story notes were empty, and the sheet says so.
   await expect(sheet.getByTestId('episode-fallbacks')).toContainText(
     'Story notes: 2 of 2 scenes not added to the story bible, not the LLM — it gave an empty reply (2).'
@@ -6661,8 +6663,13 @@ function normalizedTakeRequests(raw: readonly string[]): unknown[] {
 for (const variant of goldenVariants) {
   test(`golden take requests: ${variant.name}`, async ({ page }) => {
     test.skip(!GOLDEN_MODE, 'GOLDEN_TAKES=1 or UPDATE_GOLDEN=1 (a local refactoring tool)');
-    // The app's random picks (a blank beat filled, a pose chosen) the same every run.
+    test.setTimeout(240_000);
+    // The app's random picks from a seeded sequence. How many numbers the page draws before the
+    // take varies with timing, so the take's own draws (a blank beat filled, a beat drawn again)
+    // come from a seed of their own, fresh per take (window.__castcutTakeDrawSeed, #180); the
+    // server test (run-take-server.test.ts) passes the same seed.
     await page.addInitScript(() => {
+      (window as unknown as { __castcutTakeDrawSeed: number }).__castcutTakeDrawSeed = 0x2f6b1e35;
       let state = 0x2f6b1e35;
       Math.random = () => {
         state = (state + 0x6d2b79f5) | 0;
@@ -6686,8 +6693,11 @@ for (const variant of goldenVariants) {
     await gotoStable(page, `/scene?character=${CAST}`);
     await dismissBlockingOverlays(page);
     await page.getByTestId('scene-queue-take').click({ timeout: 60_000 });
-    await expect.poll(() => queued.length, { timeout: 60_000 }).toBeGreaterThan(0);
-    // Everything one take sends (a dress plate first, say): settled once nothing new comes.
+    // The take's still, not only its dress plate: the still is queued after the plate has been
+    // polled done, fetched, shoe-checked and uploaded again, which can take longer than the quiet
+    // spell below (on `next dev`, each new route compiles first). Issue #170.
+    await expect.poll(() => queuedTakes(queued).length, { timeout: 90_000 }).toBeGreaterThan(0);
+    // Everything one take sends: settled once nothing new comes.
     let count = -1;
     while (count !== queued.length) {
       count = queued.length;

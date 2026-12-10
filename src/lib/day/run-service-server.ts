@@ -423,12 +423,13 @@ async function renderOnServer(
           ...(normalizeJoinFrame(frame.frame, frame.fps) ?? {}),
         };
       },
-      hearClip: async (kept, line) => {
+      hearClip: async (kept, line, partner) => {
         const url = kept?.clipUrl?.trim();
         if (!url) return null;
         const hearing = await hearClip({
           url,
           line,
+          partner,
           comfyUrl,
           requestOrigin: appOrigin,
           userId,

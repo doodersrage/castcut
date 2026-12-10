@@ -95,7 +95,8 @@ export const BASELINE = [
     reason:
       'reached from server code only through queue/oom-retry.ts, whose import() of requeue is used by ' +
       'attemptOomAutoRetry / attemptDeadHostAutoRetry (no server callers; comfyui/client.ts uses its ' +
-      'pure helpers). /api/recipes/run used to reach it and now refuses every call: ' +
+      'pure helpers). /api/recipes/run used to reach it; it now refuses every call and recipes ' +
+      'run in the page: ' +
       'https://github.com/doodersrage/castcut/issues/134',
   },
 ];

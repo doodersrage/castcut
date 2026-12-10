@@ -717,10 +717,16 @@ ${storyPhotographableLine(storySetup(options, bio))}
     );
   }
   // Built-in cards filling places the LLM's didn't (no silent fallbacks): how many, and why.
-  const builtInCards = Math.max(0, next.length - parsed.length);
+  // Counted from the hand itself: the writer's cards the merge kept. Counted from what it wrote,
+  // 4 written with 2 dropped as too close to earlier scenes (and 2 built-in in their place) read
+  // as 0 built-in, and a writer's 6 hid a gap of up to 2.
+  const written = new Set(parsed);
+  const writerCards = scenes.filter(scene => written.has(scene)).length;
+  const builtInCards = Math.max(0, next.length - writerCards);
+  const repeated = writerCards < Math.min(parsed.length, next.length);
   return {
     scenes: clarifyRoleplaySceneBlurbs(next, isRoleplayAdultContent(content)),
-    provider: parsed.length > 0 ? 'llm' : 'template',
+    provider: writerCards > 0 ? 'llm' : 'template',
     ...(builtInCards
       ? {
           fallback: {
@@ -730,7 +736,9 @@ ${storyPhotographableLine(storySetup(options, bio))}
               ? LLM_FALLBACK_REASON_TEXT.unreadable
               : brokeRules
                 ? 'cards it wrote broke the story’s rules and were dropped'
-                : 'it wrote fewer than four cards',
+                : repeated
+                  ? 'cards it wrote were too close to earlier or turned-down scenes and were dropped'
+                  : 'it wrote fewer than four cards',
           },
         }
       : {}),

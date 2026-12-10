@@ -333,6 +333,40 @@ describe("video-assemble-jobs", async () => {
     });
   });
 
+  // #177: the folder was read when the film was written, after the encode, so a folder change
+  // mid-encode sent the film (and its "can't write" reason) to the new folder.
+  describe("the data folder is the one the job started with (#177)", () => {
+    it("writes the film there, though PROMPT_DATA_DIR changes while it encodes", async () => {
+      let resolveEncode!: (value: unknown) => void;
+      const deferred = new Promise(resolve => {
+        resolveEncode = resolve;
+      });
+      encodeImpl = async () => deferred;
+      const otherDir = await fs.mkdtemp(path.join(os.tmpdir(), "film-assemble-other-"));
+      try {
+        const job = await startFilmAssembleJob({ shots: [{ id: "shot-1" }] as never });
+        await waitUntil(() => getFilmAssembleJob(job.id)?.status === "running");
+        process.env.PROMPT_DATA_DIR = otherDir;
+        resolveEncode({
+          buffer: Buffer.from("started-here"),
+          mimeType: "video/mp4",
+          extension: "mp4",
+          width: 640,
+          height: 480,
+        });
+        await waitUntil(() => getFilmAssembleJob(job.id)?.status === "completed");
+        const finished = getFilmAssembleJob(job.id)!;
+        assert.equal("dataDir" in finished, false); // the folder is never in the job's answer
+        const onDisk = await fs.readFile(path.join(tmpDataDir, finished.outputRelativePath!));
+        assert.equal(onDisk.toString("utf8"), "started-here");
+        await assert.rejects(fs.access(path.join(otherDir, finished.outputRelativePath!)));
+      } finally {
+        process.env.PROMPT_DATA_DIR = tmpDataDir;
+        await fs.rm(otherDir, { recursive: true, force: true });
+      }
+    });
+  });
+
   describe("failed assemble job", () => {
     it("marks the job as error with the failure message, and readFilmAssembleOutput returns null", async () => {
       encodeImpl = async () => {

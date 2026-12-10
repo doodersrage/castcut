@@ -24,6 +24,17 @@ export type BrowserStorageHealth = {
   dirtyCount: number;
 };
 
+/**
+ * Storage health as the server renders it: not ready, nothing saved. A page's hydration render
+ * must show this too (useBrowserStorageHealth), or it differs from the server HTML.
+ */
+export const BROWSER_STORAGE_HEALTH_SERVER_SNAPSHOT: BrowserStorageHealth = Object.freeze({
+  ready: false,
+  lastSavedAt: null,
+  lastError: null,
+  dirtyCount: 0,
+});
+
 function notifyBrowserStorageHealth(): void {
   if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') {
     return;

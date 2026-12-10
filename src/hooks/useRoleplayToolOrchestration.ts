@@ -240,6 +240,7 @@ export function useRoleplayToolOrchestration() {
     hasReferenceImage: reference.hasReferenceImage,
     setError,
     setScenes: sceneFlow.setScenes,
+    showHand: sceneFlow.showHand,
     setOwnBibleOpen,
     sessionRef,
   });
