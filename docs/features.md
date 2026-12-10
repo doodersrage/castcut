@@ -229,7 +229,9 @@ Jump to: [Prompt generation](#prompt-generation) · [Scene tools](#scene-tools) 
 
 - **App database (Dexie)** — settings, history, presets, workflows, webhooks, and gallery in IndexedDB (`comfy-prompt-studio-v1`); legacy `localStorage` migrates on first load
 - **Settings cache** — target model, detail level, and per-tool options persist across reloads and pages
-- **Settings hub** — `/settings` tabs: Overview (Heal & ready, health, backup), LLM, ComfyUI (cluster + assets), Automation, Data, Users (SMTP + invite)
+- **Settings hub** — `/settings` tabs: Overview (Heal & ready, health, backup), LLM, ComfyUI (cluster + assets), Automation, Data, Storage, Users (SMTP + invite)
+- **Storage page** — Settings → Storage, read only: space by film, by Cast member and by kind of file (ComfyUI output / input / temp, Gallery copies, database, caches, temp, LoRA, engines, other), free space on the data folder's and ComfyUI's disks, and files not yet matched to a film or Cast member, with their size. **Scan** runs as a server job (never on page load) and the last scan's time is shown. A folder the server can't read (ComfyUI elsewhere, a Docker volume, no permission) says "couldn't read", never 0 B. With sign-in on, each account sees only its own files; whole-install figures and untraced files are the admin's ([Settings map](operator.md#storage))
+- **Low-space warning** — before a run and in Cut's export checks: warns (never blocks) under 10 GB free or under twice the estimate, with the numbers
 - **Settings env panel** — copy `.env` snippet and re-run LLM/ComfyUI health tests from Overview
 - **Heal & ready** — one-click first install: system workflows, loader maps, inventory adapt, ComfyUI-Manager pack install on each pool host, restart, health refresh
 - **Studio backup v5** — export/import history, settings, gallery, workflows, projects, recipes, **and extras** (gallery ELO, views, appearance, shortcuts). v1–v4 still import

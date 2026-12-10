@@ -21,6 +21,8 @@ import { fallbackLine } from '@/lib/llm/fallback-tally';
 import { useEffect, useState } from 'react';
 import { cutReadyCoverageLine, type CutReadyMark } from '@/lib/film/cut-ready';
 import { fetchCutReadyMark } from '@/lib/film/ready-to-cut-client';
+import LowSpaceNote from '@/components/LowSpaceNote';
+import { runSpaceEstimateBytes } from '@/lib/storage/usage';
 
 /**
  * A server run done with "cut when done": how far the server got reading its lines ahead of the
@@ -140,6 +142,13 @@ export default function SceneRunControls({
   // to watch, but Pause and Cancel work the same — the server stops after the take it is on.
   const live = looping || (run.onServer === true && run.state === 'running');
   const handed = run.handOff ? Object.keys(run.handOff.handed).length : 0;
+  // Before Start or Resume: warn (never block) when the disk is low for what is left to render.
+  const toRender = Math.max(0, Math.min(run.maxTakes, progress.total - progress.done));
+  const spaceEstimate = runSpaceEstimateBytes({
+    takes: toRender,
+    animate: Boolean(run.auto?.animate || run.animatePreviews),
+  });
+  const beforeStart = !finished && !live && run.state !== 'handed' && toRender > 0;
   return (
     <div className="w-full space-y-2" data-testid="scene-run-controls">
       <div className="flex flex-wrap items-center gap-2">
@@ -217,6 +226,9 @@ export default function SceneRunControls({
           </Button>
         ) : null}
       </div>
+      {beforeStart ? (
+        <LowSpaceNote estimateBytes={spaceEstimate} purpose="run" what="This run" />
+      ) : null}
       {run.stopReason && run.state === 'paused' ? (
         <p className="type-caption ui-status-danger" data-testid="scene-run-stop-reason">
           {run.stopReason}

@@ -6,10 +6,16 @@ import {
 import type { WorkspaceMode } from '../app/workspace-mode';
 
 export type SettingsTab =
-  'overview' | 'llm' | 'comfyui' | 'automation' | 'advanced' | 'data' | 'users';
+  'overview' | 'llm' | 'comfyui' | 'automation' | 'advanced' | 'data' | 'storage' | 'users';
 
 /** Settings tabs shown by default in Simple workspace. */
-export const SIMPLE_SETTINGS_TAB_IDS: SettingsTab[] = ['overview', 'comfyui', 'llm', 'data'];
+export const SIMPLE_SETTINGS_TAB_IDS: SettingsTab[] = [
+  'overview',
+  'comfyui',
+  'llm',
+  'data',
+  'storage',
+];
 
 export type SettingsTabDefinition = {
   id: SettingsTab;
@@ -47,6 +53,11 @@ export const SETTINGS_TABS: SettingsTabDefinition[] = [
     id: 'data',
     label: 'Data',
     description: 'Backups, export and the gallery’s storage.',
+  },
+  {
+    id: 'storage',
+    label: 'Storage',
+    description: 'Where the disk went: by film, by Cast member and by kind of file.',
   },
   {
     id: 'users',

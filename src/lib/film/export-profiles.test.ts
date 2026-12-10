@@ -94,6 +94,29 @@ describe('export profiles, preflight and the finished film (M4 F6)', () => {
     );
   });
 
+  // App-wide item 3: below 10 GB free, or twice the encode's size, the preflight warns — with the
+  // numbers — and never blocks; with no room for the encode itself it still blocks, as before.
+  it('warns, without blocking, when the server is low on space', () => {
+    const base = {
+      options: applyExportProfile(options, 'master'),
+      shotCount: 3,
+      durationSec: 60,
+      missing: [],
+      subtitleCount: 0,
+      subtitleIssueCount: 0,
+      hasSound: true,
+    };
+    const low = cutPreflight({ ...base, server: { available: true, freeBytes: 5e9 } });
+    const space = low.checks.find(check => check.id === 'space')!;
+    assert.equal(space.status, 'warn');
+    assert.match(space.detail, /5\.0 GB free on the server/);
+    assert.match(space.detail, /needs about 162 MB/);
+    assert.match(space.detail, /under 10\.0 GB/);
+    assert.equal(low.blocks, false);
+    const roomy = cutPreflight({ ...base, server: { available: true, freeBytes: 50e9 } });
+    assert.equal(roomy.checks.find(check => check.id === 'space')!.status, 'ok');
+  });
+
   // M6 D5: the browser encode burns in no subtitles — the preflight and the read-back say so.
   it('says a browser encode leaves the subtitles out, before and after the cut', () => {
     const options = { ...DEFAULT_FILM_CUT_OPTIONS, subtitles: true };
