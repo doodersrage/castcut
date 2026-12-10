@@ -116,13 +116,16 @@ async function killServer(server: Server): Promise<void> {
   await exited;
 }
 
-async function waitUp(base: string, server: Server): Promise<void> {
+async function waitUp(base: string, server: Server, token: string | undefined): Promise<void> {
   const deadline = Date.now() + 120_000;
   while (Date.now() < deadline) {
     if (server.child.exitCode !== null) {
       throw new Error(`The test server exited (${server.child.exitCode}):\n${server.log()}`);
     }
-    const ok = await fetch(`${base}/api/health`)
+    // With PROMPT_API_TOKEN set, a client that isn't the page sends it (the proxy's token gate).
+    const ok = await fetch(`${base}/api/health`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    })
       .then(response => response.ok)
       .catch(() => false);
     if (ok) return;
@@ -180,7 +183,7 @@ test('sign-in on: a writer cut short by a restart carries on by itself, with or 
   });
   let server = startServer(port, env);
   try {
-    await waitUp(base, server);
+    await waitUp(base, server, token);
     let api = await signedIn(base, password, token);
     const started = await api.post('/api/script-episode/writer', {
       data: {
@@ -215,9 +218,18 @@ test('sign-in on: a writer cut short by a restart carries on by itself, with or 
     await killServer(server);
     standIn.answerAll();
 
-    // Started again: nobody opens a page; the server picks the writer up by itself.
+    // Started again: nobody opens a page, and nothing asks the server about the writer (reading a
+    // writer job resumes it too, writer-job-server.ts getWriterJob): only the start-up call can
+    // pick it up. Watched from the stand-in: the scenes after the first are asked again.
+    const askedBefore = standIn.sceneIndexes.length;
     server = startServer(port, env);
-    await waitUp(base, server);
+    await waitUp(base, server, token);
+    await expect
+      .poll(() => standIn.sceneIndexes.slice(askedBefore), {
+        timeout: 90_000,
+        message: `server log:\n${server.log()}`,
+      })
+      .toEqual([1, 2]);
     api = await signedIn(base, password, token);
     await expect
       .poll(
@@ -225,7 +237,7 @@ test('sign-in on: a writer cut short by a restart carries on by itself, with or 
           const response = await api.get(`/api/script-episode/writer?id=${job.id}`);
           return ((await response.json()) as { job?: { status?: string } }).job?.status;
         },
-        { timeout: 90_000, message: `server log:\n${server.log()}` }
+        { timeout: 30_000 }
       )
       .toBe('completed');
     const done = (await (
