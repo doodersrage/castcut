@@ -40,7 +40,11 @@ import {
   sha256Hex,
 } from '@/lib/gallery/adult-seal-server';
 import { resolveComfyFileAccess } from '@/lib/comfyui/file-access-server';
-import { ensureUntracedFileCheck, keepableBytes } from '@/lib/adult/untraced-file-check-server';
+import {
+  ensureUntracedFileCheck,
+  keepableBytes,
+  UntracedHoldFailed,
+} from '@/lib/adult/untraced-file-check-server';
 import { pictureCacheControl } from '@/lib/media/picture-cache-control';
 
 export const runtime = 'nodejs';
@@ -132,6 +136,18 @@ async function encodeThumb(
   return pipeline.jpeg({ quality: dynamicQuality, mozjpeg: true }).toBuffer();
 }
 
+let untracedCheckErrors = 0;
+
+/** Never silent: the first failure, then every 100th, with how many so far. */
+function logUntracedCheckError(error: unknown): void {
+  untracedCheckErrors += 1;
+  if (untracedCheckErrors === 1 || untracedCheckErrors % 100 === 0) {
+    console.error(
+      `[file-owner] an untraced file's check could not start: ${error instanceof Error ? error.message : String(error)} — ${untracedCheckErrors} so far`
+    );
+  }
+}
+
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
 
@@ -189,10 +205,18 @@ export async function GET(request: Request) {
         mime: contentType || 'image/png',
         load: kept ? async () => kept : () => fetchWholeView(wholeViewUrl()),
       });
-    } catch {
-      return 'pending' as const;
+    } catch (error) {
+      // Its hold couldn't be written, or its check couldn't start: not shown until it can be
+      // (503). The hold's own failure is logged where it happened; anything else is logged here.
+      if (!(error instanceof UntracedHoldFailed)) logUntracedCheckError(error);
+      return 'unheld' as const;
     }
   };
+  const unheld = () =>
+    apiError(
+      "This file can't be shown right now: its adult check could not be started or recorded. Try again later; the server log says why.",
+      503
+    );
 
   // The adult check (2026-12-06): a withheld file — by its name's mark when the bytes are the
   // ones marked, or by content under any name, inherited marks too — goes to nobody; a held one
@@ -237,7 +261,13 @@ export async function GET(request: Request) {
         adultActive || access.untraced
           ? await rangeContentSha(rangeViewUrl.toString(), rangeResponse)
           : null;
-      untracedCheck(rangeSha, rangeResponse.headers.get('content-type') || 'video/mp4');
+      if (
+        untracedCheck(rangeSha, rangeResponse.headers.get('content-type') || 'video/mp4') ===
+        'unheld'
+      ) {
+        await rangeResponse.body?.cancel().catch(() => {});
+        return unheld();
+      }
       const rangeAdult = adultVerdict(rangeSha);
       if (rangeAdult.verdict === 'refuse') {
         await rangeResponse.body?.cancel().catch(() => {});
@@ -292,7 +322,7 @@ export async function GET(request: Request) {
       // An untraced file's too: its check is keyed by its content.
       ((!adultActive && !access.untraced) || cached.sha256)
     ) {
-      untracedCheck(cached.sha256 ?? null, 'image/png');
+      if (untracedCheck(cached.sha256 ?? null, 'image/png') === 'unheld') return unheld();
       const cachedAdult = adultVerdict(cached.sha256 ?? null);
       if (cachedAdult.verdict === 'refuse') return adultRefused();
       return new NextResponse(new Uint8Array(cached.buffer), {
@@ -359,7 +389,7 @@ export async function GET(request: Request) {
       }
     }
     const contentType = contentTypeForViewBytes(filename, upstreamType, buffer);
-    untracedCheck(sha256, contentType, new Uint8Array(buffer));
+    if (untracedCheck(sha256, contentType, new Uint8Array(buffer)) === 'unheld') return unheld();
     const fullAdult = adultVerdict(sha256);
     if (fullAdult.verdict === 'refuse') return adultRefused();
     const fullCacheControl = (shared: string) => cacheControl(fullAdult.marked, shared);

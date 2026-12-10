@@ -1360,6 +1360,7 @@ describe('Animate on a server run', () => {
       const asked: Array<Record<string, unknown> | undefined> = [];
       let clips = 0;
       let heard = 0;
+      const heardAs: Array<[string, boolean]> = [];
       const run = await runSceneRunOnServer(bundle as never, state, {
         ...deps,
         checkTake: async () => ({ face: 0.9 }),
@@ -1379,14 +1380,20 @@ describe('Animate on a server run', () => {
           clips += 1;
           return { promptId: `clip-${clips}`, endPoseNote: '' };
         },
-        hearClip: async () => {
+        hearClip: async (_kept: unknown, said: string, partner: boolean) => {
           heard += 1;
+          heardAs.push([said, partner]);
           return heard === 1 ? { wrong: true, transcript: 'Dinner is reddy' } : { wrong: false };
         },
         clipDrift: async () => ({ drifted: false, reasons: [] }),
       } as never);
       assert.equal(run?.state, 'done');
       assert.equal(clips, 2, 'animated, then again after it was heard wrong');
+      // Her own line: heard strictly (no partner lead-in allowed).
+      assert.deepEqual(heardAs, [
+        ['Dinner is ready.', false],
+        ['Dinner is ready.', false],
+      ]);
       const kitchen = state.sceneTool.scenes!.find(entry => entry.id === 's1')!;
       const kept = kitchen.takes.find(take => take.id === kitchen.keptTakeId)!;
       assert.match(kept.clipUrl ?? '', /clip-2\.mp4/, 'the clip, not its preview picture');
@@ -1400,6 +1407,43 @@ describe('Animate on a server run', () => {
         )
       );
       assert.ok(sent, 'the page hears of it');
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('a two-shot where only the partner speaks: its clip is heard against his line, as the partner’s', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps } = await harness(tool => {
+      tool.run.items = [{ sceneId: 's1', include: true }];
+      tool.run.auto = { keep: true, redo: 0, animate: true };
+      (tool.scenes[0]!.slot as { partnerLine?: string }).partnerLine = 'The bus leaves at noon.';
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      const heardAs: Array<[string, boolean]> = [];
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => ({ face: 0.9 }),
+        jobStatus: async (promptId: string) => ({
+          promptId,
+          status: 'completed' as const,
+          comfyUrl: COMFY,
+          images: promptId.startsWith('clip-')
+            ? [{ filename: `${promptId}.mp4`, subfolder: '', type: 'output' }]
+            : [{ filename: `${promptId}.png`, subfolder: '', type: 'output' }],
+        }),
+        animate: async () => ({ promptId: 'clip-1', endPoseNote: '' }),
+        hearClip: async (_kept: unknown, said: string, partner: boolean) => {
+          heardAs.push([said, partner]);
+          return { wrong: false };
+        },
+        clipDrift: async () => ({ drifted: false, reasons: [] }),
+      } as never);
+      assert.equal(run?.state, 'done');
+      assert.deepEqual(heardAs, [['The bus leaves at noon.', true]]);
     } finally {
       globalThis.fetch = original;
     }

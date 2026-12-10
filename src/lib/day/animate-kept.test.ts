@@ -48,6 +48,27 @@ describe('a kept take animated, heard and checked (shared by the page and server
     assert.equal(calls.length, 1);
   });
 
+  it('hears the line as the partner’s only when it is one', async () => {
+    const asked: Array<[string, boolean]> = [];
+    for (const [line, partner] of [
+      ['The bus leaves at noon.', true],
+      ['The bus leaves at noon.', undefined],
+      ['', true],
+    ] as const) {
+      const { s } = steps({});
+      s.hear = async (_kept, said, heardAsPartner) => {
+        asked.push([said, heardAsPartner]);
+        return { wrong: false };
+      };
+      await animateKeptWithChecks({ name: 'Porch', line, partner, steps: s });
+    }
+    assert.deepEqual(asked, [
+      ['The bus leaves at noon.', true],
+      ['The bus leaves at noon.', false],
+      ['', false],
+    ]);
+  });
+
   it('heard saying something else: animated again; still wrong after the retries, flagged for review', async () => {
     const wrong = { wrong: true, transcript: 'Hellow orld' };
     const { s, calls, logs } = steps({ hearings: [wrong, wrong, wrong] });
