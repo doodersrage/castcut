@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { test, expect, type APIRequestContext } from '@playwright/test';
 import { ensureAuthenticated, e2eApiHeaders } from './helpers/auth';
 import { isolateServerStorage } from './helpers/storage';
@@ -76,7 +76,7 @@ test('signed in: your own jobs; an administrator sees everyone’s, with whose',
 }) => {
   test.skip(process.env.PROMPT_AUTH_ENABLED !== 'true', 'whose job matters with sign-in on');
   const baseURL = test.info().project.use.baseURL!;
-  const password = `jobs-second-${Date.now()}`;
+  const password = randomBytes(16).toString('hex');
   const created = await page.request.post('/api/auth/users', {
     data: { username: `jobs${Date.now().toString(36)}`, password, role: 'user', enabled: true },
   });
