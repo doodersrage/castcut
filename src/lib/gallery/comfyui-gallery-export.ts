@@ -66,40 +66,35 @@ export function downloadGallerySidecar(entry: ComfyGalleryEntry): void {
   URL.revokeObjectURL(url);
 }
 
+/**
+ * The picture's bytes, through the server (and the gallery service worker, which serves its own
+ * copy only when the server says the copy is shared: public/sw-gallery.js). Never read from Cache
+ * Storage here: a copy kept there for one account must not reach the next one on the browser.
+ */
 async function resolveGalleryImageBlob(viewUrl: string): Promise<Blob> {
-  // Prefer Cache API / service-worker hits when Comfy is offline.
-  if (typeof caches !== 'undefined') {
-    try {
-      const cached = await caches.match(viewUrl, { ignoreSearch: false });
-      if (cached?.ok) {
-        return cached.blob();
-      }
-      // Thumbs often cache with w=; try common widths then the bare view URL.
-      const url = new URL(
-        viewUrl,
-        typeof window !== 'undefined' ? window.location.origin : 'http://local'
-      );
-      for (const width of [null, '512', '1024', '256']) {
-        if (width) {
-          url.searchParams.set('w', width);
-        } else {
-          url.searchParams.delete('w');
+  const response = await fetch(viewUrl);
+  if (response.ok) {
+    return response.blob();
+  }
+  // ComfyUI offline: a thumbnail the server (or the shared copy) still has, at a common width.
+  const url = new URL(
+    viewUrl,
+    typeof window !== 'undefined' ? window.location.origin : 'http://local'
+  );
+  if (url.pathname === '/api/comfyui/view' && !url.searchParams.has('w')) {
+    for (const width of ['1024', '512', '256']) {
+      url.searchParams.set('w', width);
+      try {
+        const thumb = await fetch(url.toString());
+        if (thumb.ok) {
+          return thumb.blob();
         }
-        const hit = await caches.match(url.toString(), { ignoreSearch: false });
-        if (hit?.ok) {
-          return hit.blob();
-        }
+      } catch {
+        // the next width
       }
-    } catch {
-      // fall through to network
     }
   }
-
-  const response = await fetch(viewUrl);
-  if (!response.ok) {
-    throw new Error(`Download failed (HTTP ${response.status})`);
-  }
-  return response.blob();
+  throw new Error(`Download failed (HTTP ${response.status})`);
 }
 
 export async function downloadGalleryImage(

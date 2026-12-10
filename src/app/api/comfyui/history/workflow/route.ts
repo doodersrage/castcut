@@ -3,6 +3,7 @@ import { readSubmittedGraph } from '@/lib/sqlite/submitted-graphs';
 import { stripEmptyComfyUiRuntime } from '@/lib/comfyui/config';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { NextResponse } from 'next/server';
+import { comfyJobFilterFor } from '@/lib/comfyui/file-access-server';
 
 export const runtime = 'nodejs';
 
@@ -13,6 +14,8 @@ export async function GET(request: Request) {
   if (!promptId) {
     return apiError('promptId is required.', 400);
   }
+  // The owner rule (file-access-server.ts): someone else's job — its words too — is not found.
+  if (!comfyJobFilterFor(request)(promptId)) return apiError('Not found.', 404);
 
   const runtime = stripEmptyComfyUiRuntime({
     apiUrl: searchParams.get('comfyUrl') ?? undefined,

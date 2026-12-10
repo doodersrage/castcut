@@ -4,10 +4,12 @@ import { test, expect, type Page } from '@playwright/test';
 import { ensureAuthenticated } from './helpers/auth';
 import { seedSettingsCacheOnNextLoad } from './helpers/idb';
 import { gotoStable } from './helpers/navigation';
+import { startRun } from './helpers/scene-run';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
 import { FAKE_COMFY_URL, isStillJob, allowOnTestServer, startFakeComfyUi } from './helpers/fake-comfyui';
 import { startFakeLuma } from './helpers/fake-luma';
+import { apiGet } from './helpers/read-retry';
 
 /**
  * The main paths, from pictures kept on the server (/api/gallery/media/…): render a still, a run
@@ -103,25 +105,6 @@ const runOf = (id: string, sceneIds: string[], extra: Record<string, unknown> = 
   updatedAt: 1,
   ...extra,
 });
-
-/** Start (or Resume): clicked until the run's state moves on (a click before hydration is lost). */
-async function startRun(page: Page): Promise<void> {
-  const state = page.getByTestId('scene-run-state');
-  await expect(state).toBeVisible({ timeout: 60_000 });
-  const before = await state.getAttribute('data-state');
-  await expect
-    .poll(
-      async () => {
-        const now = await state.getAttribute('data-state');
-        if (now === before) await page.getByTestId('scene-run-start').click();
-        return now;
-      },
-      // Handing a run to the server takes longer on a cold CI server with sign-in on (#70's
-      // first CI run: done in the end, but past 60 s). A click at most every 5 s.
-      { timeout: 150_000, intervals: [5000] }
-    )
-    .not.toBe(before);
-}
 
 /** The run's log, when it stops short: why a take wasn't queued. */
 async function runLog(page: Page): Promise<string> {
@@ -248,7 +231,7 @@ test('a run on Script renders its Scenes on the server, from a kept plate', asyn
     );
     await gotoStable(page, `/script?character=${CAST}`);
     await dismissBlockingOverlays(page);
-    await startRun(page);
+    await startRun(page, 150_000);
     await expect(page.getByTestId('scene-run-state')).toHaveAttribute('data-state', 'done', {
       timeout: 180_000,
     }).catch(async error => {
@@ -346,7 +329,7 @@ test('animate: kept takes become clips on the server', async ({ page }) => {
     const animate = page.getByTestId('scene-run-animate-previews');
     await expect(animate).toContainText('(2)', { timeout: 60_000 });
     await animate.click();
-    await startRun(page);
+    await startRun(page, 150_000);
     await expect(page.getByTestId('scene-run-state')).toHaveAttribute('data-state', 'done', {
       timeout: 180_000,
     }).catch(async error => {
@@ -363,7 +346,7 @@ test('animate: kept takes become clips on the server', async ({ page }) => {
 
 test('cut a film on the server from kept stills (original and thumbnail)', async ({ page }) => {
   test.setTimeout(240_000);
-  const status = (await (await page.request.get('/api/film/assemble')).json()) as { available?: boolean };
+  const status = (await (await apiGet(page.request, '/api/film/assemble')).json()) as { available?: boolean };
   expect(status.available, 'the server needs ffmpeg to cut a film').toBe(true);
   const a = await keep(page, await picture([220, 90, 60]), 'a');
   const b = await keep(page, await picture([60, 90, 220]), 'b');
@@ -391,7 +374,7 @@ test('cut a film on the server from kept stills (original and thumbnail)', async
     )
     .toMatch(/completed|failed|error/);
   expect(last.status, last.error).toBe('completed');
-  const film = await page.request.get(`/api/film/assemble?jobId=${job.id}&download=1`);
+  const film = await apiGet(page.request, `/api/film/assemble?jobId=${job.id}&download=1`);
   expect(film.ok()).toBe(true);
   expect((await film.body()).byteLength).toBeGreaterThan(1000);
 });
@@ -416,7 +399,7 @@ test('export for an editor from kept stills', async ({ page }) => {
   const built = (await response.json()) as { url: string; shots: number; skipped?: number };
   expect(built.shots).toBe(2);
   expect(built.skipped ?? 0).toBe(0);
-  const zip = await page.request.get(built.url);
+  const zip = await apiGet(page.request, built.url);
   expect(zip.ok()).toBe(true);
   expect((await zip.body()).subarray(0, 2).toString('latin1')).toBe('PK');
 });
@@ -463,13 +446,14 @@ test('Luma: a clip from a start picture — the picture itself sent, the clip ba
     expect(JSON.stringify(sent)).not.toMatch(/\/api\/|127\.0\.0\.1|localhost/);
     // Done on Luma: the clip is fetched and served by the app.
     const promptId = String(queued.body.promptId);
-    const status = (await (await page.request.get(`/api/luma/status?promptId=${encodeURIComponent(promptId)}`)).json()) as {
+    const status = (await (await apiGet(page.request, `/api/luma/status?promptId=${encodeURIComponent(promptId)}`)).json()) as {
       status: string;
       images?: Array<{ filename: string; subfolder: string }>;
     };
     expect(status.status).toBe('completed');
     const clip = status.images![0]!;
-    const view = await page.request.get(
+    const view = await apiGet(
+      page.request,
       `/api/luma/view?filename=${encodeURIComponent(clip.filename)}&subfolder=${encodeURIComponent(clip.subfolder)}&promptId=${encodeURIComponent(promptId)}`
     );
     expect(view.ok()).toBe(true);

@@ -13,6 +13,7 @@ import {
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
 import { FAKE_COMFY_URL } from './helpers/fake-comfyui';
+import { apiGet } from './helpers/read-retry';
 
 function seedFirstFilmDone(page: Page) {
   return page.addInitScript(() => {
@@ -4093,7 +4094,7 @@ test('cast home: tabs, plate empty state, no server/client title swap', async ({
   // The server's HTML for the page (same session cookies). Not by fulfilling the navigation:
   // under `next dev` Chrome treats a fulfilled document as non-local and blocks the dev HMR
   // socket, which carries React's debug channel — the page then never hydrates.
-  const serverHtml = await (await page.request.get('/characters/e2e-cast-tabs')).text();
+  const serverHtml = await (await apiGet(page.request, '/characters/e2e-cast-tabs')).text();
   expect(serverHtml).toContain('Loading character');
   await page.addInitScript(() => {
     window.localStorage.setItem(

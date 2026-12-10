@@ -5,7 +5,11 @@ import type { GalleryCardActions } from '@/components/gallery/GalleryCardItem';
 import { startAnatomyRepairFromGalleryEntry } from '@/lib/edit/improve-output';
 import { toastHeldMax, toastQueueOutcome } from '@/lib/app/toast';
 import { buildGalleryHandoff, galleryHandoffPath, saveGalleryHandoff } from '@/lib/gallery/handoff';
-import { cancelComfyGalleryJob } from '@/lib/comfyui/queue-cancel';
+import {
+  cancelComfyGalleryJob,
+  cancelOutcomeText,
+  toastCancelOutcome,
+} from '@/lib/comfyui/queue-cancel';
 import {
   galleryEntryPrimaryMediaKind,
   type ComfyGalleryEntry,
@@ -152,14 +156,8 @@ export function useGalleryCardActions({
         }
         setRequeueStatus('Cancelling job…');
         void cancelComfyGalleryJob(entry).then(result => {
-          if (!result.ok) {
-            const message = result.error ?? 'Cancel failed.';
-            setRequeueStatus(message);
-            toastQueueOutcome({ ok: false, text: message });
-            return;
-          }
-          setRequeueStatus('Job cancelled.');
-          toastQueueOutcome({ ok: true, text: 'Job cancelled' });
+          setRequeueStatus(cancelOutcomeText(result));
+          toastCancelOutcome(result);
         });
       },
       upscale: (id: string, qualityProfile: 'final' | 'max', options?: { force?: boolean }) => {
