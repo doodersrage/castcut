@@ -21,9 +21,9 @@ import {
 import { fetchFilmShotBytes } from '../video/shot-fetch';
 import { readyFilmTempOsDir, resolveFfmpegBinary } from '../video/server-encode';
 import {
-  lineHeardWrong,
   loudestWindow,
   saysPartAgain,
+  talkingClipHeardWrong,
   WORDLESS_SPEECH_DB,
   wordlessSpeaks,
 } from './extend';
@@ -86,6 +86,8 @@ export async function hearClip(input: {
   entryId?: string;
   /** The line it should say; empty: it should say nothing. */
   line: string;
+  /** The line is the partner's (a two-shot where only the partner speaks): heard a bit leniently. */
+  partner?: boolean;
   comfyUrl?: string;
   userId?: string | null;
   requestOrigin?: string;
@@ -153,7 +155,10 @@ export async function hearClip(input: {
     heard: true,
     transcript,
     wrong: line
-      ? saidTwice || lineHeardWrong(transcript, line)
+      ? talkingClipHeardWrong(transcript, line, {
+          soundSaysTwice: saidTwice,
+          partner: input.partner === true,
+        })
       : wordlessSpeaks(transcript, loudest ?? 0),
     ...(lineEndSec !== undefined ? { lineEndSec } : {}),
     // Part of it said again (7C): the line ends with the burst before the last.

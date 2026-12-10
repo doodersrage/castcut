@@ -41,6 +41,8 @@ import { followCurrentPlayLoopHref } from './loop-nav-click';
 import { registerGalleryKeeperHook } from '../gallery/judgment-hooks';
 import { registerGalleryReferenceSource } from '../gallery/reference-sources';
 import { playGalleryReferences } from './gallery-references';
+import { registerGalleryTakeSource } from '../gallery/take-marks';
+import { playGalleryTakeSource } from '../day/gallery-take-marks';
 import { registerQueueJobDescriber } from '../queue/job-context';
 import { registerCharacterNormalizer, registerStickyCharacterFields } from '../character/os';
 import { normalizeCharacterLookPacks } from './cast';
@@ -144,6 +146,10 @@ registerGalleryKeeperHook(entries => {
 // The renders the film uses (Scene takes, Day stills, Story takes, Cut's added shots) keep their
 // stored graph and stay through the Gallery's cap and Archive & purge.
 registerGalleryReferenceSource(playGalleryReferences);
+
+// A Scene take's stars, Keep and Approve (Gallery item 5): a kept, approved or 4★+ take stays
+// through the cap and Archive & purge, and a rating given in the Gallery is written to the take.
+registerGalleryTakeSource(playGalleryTakeSource);
 
 // Nav: Film / Day / Outfit / Story links carry the active Cast, and a click follows the Cast
 // active now.

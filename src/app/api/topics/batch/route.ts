@@ -11,6 +11,7 @@ import {
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { LlmBusyError } from '@/lib/llm/client';
 import { NextResponse } from 'next/server';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 
@@ -51,7 +52,7 @@ export async function GET() {
   return apiMethodNotAllowed(['POST'], '/api/topics/batch');
 }
 
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   try {
     const body = (await request.json()) as TopicsBatchRequestBody;
     const topics = body.topics?.map(entry => entry.trim()).filter(Boolean) ?? [];
@@ -112,3 +113,6 @@ export function OPTIONS() {
     },
   });
 }
+
+/** The LLM call stops when the page goes away (issue #142). */
+export const POST = stopsWithPage(handlePost);

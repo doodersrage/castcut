@@ -28,6 +28,25 @@ description: Run Castcut's Playwright e2e specs safely — on their own server a
   dev-server noise: on 2026-11-13 "This Day as a script" failed 4 of 4 under `next dev` (cold
   route compiles, lost clicks) and passed 3 of 3 on a build. The build takes a few minutes, and
   `rm -rf .next` first if a dev server used the folder.
+- **A failure seen only under `next dev` is not a finding until it fails on `E2E_PROD=1`.** CI
+  only runs a build. On 2026-12-10 (#135), with the machine busy (load 40–130), `next dev`'s
+  first request to a page took 17–106 s (`curl`: `/queue` 29–66 s, `/day` 103–106 s, `/cut`
+  17–40 s), and global setup's 30 s `/queue` load failed twice before a test ran. Simple API
+  requests took 0.4–2 s. "Day and Story hand off to Cut" took about 50 s on its first run in a
+  server, against 3–4 s on a build. "Make the episode: the autopilot keeps…" failed on its first
+  run: the server's writer job finished in about 50 ms, but the page's requests to it (the start
+  request in two runs, the status poll in one) got no answer inside the check's 5 s. All four
+  tests passed on a build with the LLM at the dead `127.0.0.1:1` address. The autopilot specs
+  never ask an LLM: the server's jobs ask the spec's stand-in (`CASTCUT_WRITER_STEPS_URL`,
+  `e2e/helpers/fake-writer.ts`), as in CI. To use `next dev` anyway, start it yourself with the
+  config's env, request each page the spec visits once (`curl` it), then run Playwright, which
+  reuses the server on that port. Expect it to stay less reliable than a build.
+- A worktree inside the main checkout (`.claude/worktrees/…`) can fail the build's type check
+  on a package that the worktree's own `node_modules` installs without reachable types
+  (`onnxruntime-web` in `nudity-classifier-server.ts`). TypeScript then looks in the main
+  checkout's `node_modules`, which may hold another version. CI does not see this. Use a worktree
+  outside the main checkout, or skip the type check for that local run only, and never commit
+  that change.
 - **A local run could reach a real ComfyUI until 2026-12-08.** An earlier version of this note said
   that dead ports kept specs away from the real ComfyUI. That was wrong. Specs put
   `comfyUrl=http://127.0.0.1:8188` in picture links and seeded gallery entries with it, and

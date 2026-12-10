@@ -11,7 +11,7 @@ export async function GET() {
 }
 
 /**
- * POST { clipUrl, entryId?, line?, comfyUrl? } → { heard, transcript?, wrong, lineEndSec? }: whether a clip
+ * POST { clipUrl, entryId?, line?, partner?, comfyUrl? } → { heard, transcript?, wrong, lineEndSec? }: whether a clip
  * said its line as written (or, with no line, kept quiet) — Whisper on ComfyUI.
  */
 export async function POST(request: Request) {
@@ -29,6 +29,7 @@ export async function POST(request: Request) {
     url: clipUrl,
     entryId: typeof body.entryId === 'string' ? body.entryId.trim().slice(0, 200) : undefined,
     line: typeof body.line === 'string' ? body.line.slice(0, 600) : '',
+    partner: body.partner === true,
     comfyUrl: typeof body.comfyUrl === 'string' ? body.comfyUrl.trim().slice(0, 300) : undefined,
     userId: user?.id ?? null,
     requestOrigin: new URL(request.url).origin,
