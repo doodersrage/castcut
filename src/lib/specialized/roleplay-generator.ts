@@ -735,7 +735,7 @@ ${storyPhotographableLine(storySetup(options, bio))}
               : brokeRules
                 ? 'cards it wrote broke the story’s rules and were dropped'
                 : repeated
-                  ? 'cards it wrote repeated earlier scenes and were dropped'
+                  ? 'cards it wrote were too close to earlier or turned-down scenes and were dropped'
                   : 'it wrote fewer than four cards',
           },
         }
