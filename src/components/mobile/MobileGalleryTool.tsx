@@ -199,9 +199,10 @@ export default function MobileGalleryTool() {
                 data-testid="mobile-gallery-unused-note"
               >
                 {usageState.status === 'ready'
-                  ? !usageState.complete || usageState.maybeBehind
-                    ? 'This may be missing places: your latest changes may not have reached the server yet.'
-                    : 'Files no Shot, Cut version, film, plate or reference uses.'
+                  ? 'Files no Shot, Cut version, film, plate or reference uses.' +
+                    (!usageState.complete || usageState.maybeBehind
+                      ? ' This may be missing places: your latest changes may not have reached the server yet.'
+                      : '')
                   : usageState.status === 'unavailable'
                     ? `Couldn’t check where files are used: ${usageState.reason} Nothing is shown as unused.`
                     : 'Checking where files are used…'}{' '}
