@@ -9,6 +9,11 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.29.0] - 2026-12-10
+
+- Upload kinds: one shared test helper, hash letters not read as words
+- Server-run stills send each picture under the name the take gave it
+
 ## [v4.28.0] - 2026-12-10
 
 - e2e: account B's control picture is one B sent (owner rule)
