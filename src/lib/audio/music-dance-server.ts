@@ -4,6 +4,7 @@
  * the still's person dancing to it. Returns the clip's view URL.
  */
 
+import { renderSeed } from '../comfyui/test-seed';
 import { promises as fs } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
@@ -127,7 +128,7 @@ export async function danceToMusic(input: {
         amplitude: input.amplitude,
         ...musicDanceSize(size.width, size.height),
         seconds,
-        seed: input.seed ?? Math.floor(Math.random() * 1_000_000),
+        seed: input.seed ?? renderSeed('music-dance'),
         prefix: 'Castcut-dance',
       }),
       read: entry => {

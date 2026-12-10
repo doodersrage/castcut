@@ -4,6 +4,7 @@
  * Rapid AIO checkpoint. Returns the picture's view URL.
  */
 
+import { renderSeed } from '../comfyui/test-seed';
 import sharp from 'sharp';
 import { uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
 import {
@@ -21,6 +22,8 @@ export async function renderSketch(input: {
   overStill: boolean;
   comfyUrl?: string;
   seed?: number;
+  /** The request's signal: aborted, this run's prompt is taken off ComfyUI's queue. */
+  signal?: AbortSignal;
 }): Promise<string> {
   const baseUrl = comfyBaseUrl(input.comfyUrl);
   const response = await fetch(`${baseUrl}/models/checkpoints`, {
@@ -44,6 +47,7 @@ export async function renderSketch(input: {
   const result = await runComfyUtilityGraph<ComfyImageRef>({
     baseUrl,
     label: 'sketch',
+    signal: input.signal,
     // It waits its turn behind a running job (a long clip can take minutes).
     timeoutMs: 10 * 60_000,
     prompt: buildRelightGraph({
@@ -51,7 +55,7 @@ export async function renderSketch(input: {
       image: uploaded.name,
       prompt: sketchPrompt(input.words, input.overStill),
       ...relightSize(meta.width, meta.height),
-      seed: input.seed ?? Math.floor(Math.random() * 1_000_000),
+      seed: input.seed ?? renderSeed('sketch'),
       prefix: 'Castcut-sketch',
       noLora: true,
     }),

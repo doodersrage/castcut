@@ -4,9 +4,10 @@
 one page: what's made, what's waiting on you, what went wrong, and what automation did. It only
 reads — every number comes from what the tools already keep, and opens the tool that owns it.
 
-!!! note "Not the pose Director"
-    **Direct a move…** on a shot (beats on the 3D body) is still called the Director. Film
-    Director is this page.
+!!! note "Not the Move director"
+    The **Move director** is the pose tool that **Direct a move…** opens on a shot (beats on the
+    3D body); some of its labels in the app still say just "Director". **Film Director** is this
+    page. See the [glossary](glossary.md).
 
 ## What next
 
