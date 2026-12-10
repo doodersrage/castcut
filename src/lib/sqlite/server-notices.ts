@@ -50,11 +50,29 @@ export function addServerNotice(
 }
 
 /**
+ * Notices no one owns that every signed-in user is told: about the server itself, not a job.
+ * An entry ending in ':' matches keys that start with it (one notice a day: "...:2026-12-10");
+ * any other matches its key exactly. Any other notice without an owner is a job's, from while
+ * sign-in was off: with sign-in on it goes to administrators only, so a job's title and link
+ * don't reach the other accounts. A new unowned system notice must be listed here.
+ */
+export const SYSTEM_NOTICE_KEYS: readonly string[] = [
+  // The adult check record could not be read (sqlite/adult-held.ts).
+  'adult-register-unreadable:',
+  // Adult marks tied to each picture (gallery/adult-seal-server.ts).
+  'adult-hash-rollout',
+];
+
+/**
  * The notices after `afterSeq` (none asked yet: those since `sinceAt`), oldest first, for this
- * owner — with sign-in, also those no one owns. `seq` is where to ask from next time.
+ * owner (null: sign-in off, every notice no one owns). With sign-in, also those no one owns: the
+ * system ones ({@link SYSTEM_NOTICE_KEYS}) for everyone, the rest for an `admin` only.
+ * `seq` is where to ask from next time.
  */
 export function readServerNotices(input: {
   owner: string | null;
+  /** The signed-in user is an administrator (sees every notice no one owns). */
+  admin?: boolean;
   afterSeq?: number;
   sinceAt?: number;
   limit?: number;
@@ -62,8 +80,22 @@ export function readServerNotices(input: {
   if (!isServerStorageEnabled()) return { notices: [], seq: 0 };
   const db = getStudioDb();
   const owner = input.owner?.trim() || '';
-  const owners = owner ? [owner, ''] : [''];
-  const where = `owner IN (${owners.map(() => '?').join(', ')})`;
+  const system = SYSTEM_NOTICE_KEYS.map(key =>
+    key.endsWith(':') ? 'substr(key, 1, ?) = ?' : 'key = ?'
+  ).join(' OR ');
+  const where = !owner
+    ? "owner = ''"
+    : input.admin
+      ? "owner IN (?, '')"
+      : `(owner = ? OR (owner = '' AND (${system})))`;
+  const whereArgs = !owner
+    ? []
+    : input.admin
+      ? [owner]
+      : [
+          owner,
+          ...SYSTEM_NOTICE_KEYS.flatMap(key => (key.endsWith(':') ? [key.length, key] : [key])),
+        ];
   const latest = db.prepare('SELECT MAX(seq) AS seq FROM server_notices').get() as
     { seq: number | null } | undefined;
   const rows = db
@@ -73,7 +105,7 @@ export function readServerNotices(input: {
         : `SELECT seq, key, at, json FROM server_notices WHERE ${where} AND at >= ? ORDER BY seq LIMIT ?`
     )
     .all(
-      ...owners,
+      ...whereArgs,
       input.afterSeq ?? input.sinceAt ?? 0,
       Math.min(100, Math.max(1, input.limit ?? 50))
     ) as Array<{ seq: number; key: string; at: number; json: string }>;

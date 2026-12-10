@@ -2,8 +2,12 @@ import { comfyOwnerOfRequest } from '@/lib/comfyui/file-owner-server';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
-import { ClipJobBusyError } from '@/lib/clip/clip-jobs';
-import { describeClipJobError, runningClipJob, startClipJob } from '@/lib/clip/clip-jobs-server';
+import {
+  clipJobBusyRefusal,
+  describeClipJobError,
+  runningClipJob,
+  startClipJob,
+} from '@/lib/clip/clip-jobs-server';
 import { cleanMotionStrokes } from '@/lib/clip/motion-brush';
 import { makeMotionBrushClip } from '@/lib/clip/motion-brush-server';
 
@@ -31,8 +35,7 @@ export async function POST(request: Request) {
   if (!stillUrl) return apiError('stillUrl is required.', 400);
   const strokes = cleanMotionStrokes(body.strokes);
   if (!strokes.length) return apiError('strokes are required.', 400);
-  const running = runningClipJob();
-  if (running) return apiError(new ClipJobBusyError(running).message, 409, { running });
+  if (runningClipJob()) return clipJobBusyRefusal(request);
   const job = startClipJob(
     'motion',
     context =>
@@ -53,7 +56,5 @@ export async function POST(request: Request) {
       comfyOwner: comfyOwnerOfRequest(request),
     }
   );
-  return job
-    ? apiJson({ job })
-    : apiError(new ClipJobBusyError().message, 409, { running: runningClipJob() });
+  return job ? apiJson({ job }) : clipJobBusyRefusal(request);
 }

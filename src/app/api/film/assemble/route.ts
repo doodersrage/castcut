@@ -4,7 +4,10 @@ import { resolvePromptDataDir } from '@/lib/prompt/data-paths';
 import { apiError, apiJson, apiMethodNotAllowed, apiOptions } from '@/lib/api/response';
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
+import { jobViewerOf, jobVisibleTo } from '@/lib/auth/job-owner-server';
 import {
+  filmAssembleJobAdultRefs,
+  filmAssembleJobOwner,
   getFilmAssembleJob,
   readFilmAssembleOutput,
   readFilmAssembleStems,
@@ -12,7 +15,11 @@ import {
 } from '@/lib/video/assemble-jobs';
 import { isServerFilmEncodeAvailable } from '@/lib/video/server-encode';
 import { parseFilmAssembleRequest } from '@/lib/video/assemble-request';
-import { adultHeldIndexFor, refuseAdultHeldShots } from '@/lib/gallery/adult-held-server';
+import {
+  adultHeldIndexFor,
+  refuseAdultHeldShots,
+  refuseHeldFilmDownload,
+} from '@/lib/gallery/adult-held-server';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -39,11 +46,24 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const jobId = url.searchParams.get('jobId')?.trim();
   if (jobId) {
-    const job = getFilmAssembleJob(jobId);
+    // The asker's own film (an admin: any); anyone else's reads as not found.
+    const viewer = jobViewerOf(request);
+    if (viewer instanceof Response) return viewer;
+    const owner = filmAssembleJobOwner(jobId);
+    const job =
+      owner !== undefined && jobVisibleTo(owner, viewer) ? getFilmAssembleJob(jobId) : null;
     if (!job) {
       return apiError('Film job not found.', 404);
     }
-    if (url.searchParams.get('download') === 'stems') {
+    const download = url.searchParams.get('download');
+    if (download === 'stems' || download === '1') {
+      // Checked again as it leaves: a shot withheld since the encode started holds the film. The
+      // owner's record decides, whoever asks (an admin too); a film with nothing recorded to
+      // check (made by an earlier version) doesn't leave.
+      const held = refuseHeldFilmDownload(owner, filmAssembleJobAdultRefs(jobId));
+      if (held) return held;
+    }
+    if (download === 'stems') {
       const zip = readFilmAssembleStems(jobId);
       if (!zip) return apiError('No stems for that film.', 404);
       return new NextResponse(new Uint8Array(zip), {
@@ -56,7 +76,7 @@ export async function GET(request: Request) {
         },
       });
     }
-    if (url.searchParams.get('download') === '1') {
+    if (download === '1') {
       if (job.status !== 'completed') {
         return apiError('Film is not ready.', 409, { job });
       }
