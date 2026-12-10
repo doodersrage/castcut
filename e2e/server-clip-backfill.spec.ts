@@ -58,10 +58,23 @@ const stillEntry = {
   adultCheck: { state: 'passed', at: 1 },
 };
 
-/** The run, its snapshot and its still's entry, in the test server's database, for each owner. */
+type RunStateRow = { scope: string; run_id: string; json: string; updated_at: number };
+/** Other runs' saved states, set aside while this test runs (see seedServer). */
+let setAside: RunStateRow[] = [];
+
+/**
+ * The run, its snapshot and its still's entry, in the test server's database, for each owner.
+ * In a full run the data folder also holds earlier specs' server runs, some with clips that have
+ * no Gallery entry (scene.spec.ts's): the back-fill would file those too, and the counts below
+ * would be theirs as well. Their saved states are set aside here and put back after the test.
+ */
 function seedServer() {
   const db = new DatabaseSync(join(e2eDataDir(), 'studio.sqlite'), { timeout: 10_000 });
   try {
+    setAside = db
+      .prepare('SELECT scope, run_id, json, updated_at FROM scene_run_state WHERE run_id != ?')
+      .all(RUN) as RunStateRow[];
+    db.prepare('DELETE FROM scene_run_state WHERE run_id != ?').run(RUN);
     const users = (db.prepare('SELECT id FROM users').all() as Array<{ id: string }>).map(
       row => row.id
     );
@@ -117,6 +130,21 @@ function seedServer() {
          VALUES (?, ?, ?, 1, 1, ?, ?)`
       ).run(owner, stillEntry.id, STILL, JSON.stringify(stillEntry), now);
     }
+  } finally {
+    db.close();
+  }
+}
+
+/** Put back the runs seedServer set aside (never over a row written since). */
+function restoreSetAside() {
+  if (!setAside.length) return;
+  const db = new DatabaseSync(join(e2eDataDir(), 'studio.sqlite'), { timeout: 10_000 });
+  try {
+    const insert = db.prepare(
+      'INSERT OR IGNORE INTO scene_run_state (scope, run_id, json, updated_at) VALUES (?, ?, ?, ?)'
+    );
+    for (const row of setAside) insert.run(row.scope, row.run_id, row.json, row.updated_at);
+    setAside = [];
   } finally {
     db.close();
   }
@@ -199,6 +227,10 @@ test.beforeEach(async ({ page }) => {
   await page.route(BACKFILL_ROUTE, route => route.fulfill({ status: 503, json: {} }));
   await ensureAuthenticated(page);
   seedServer();
+});
+
+test.afterEach(() => {
+  restoreSetAside();
 });
 
 test('older server clips are filed once in the Gallery, with one notice', async ({ page }) => {
