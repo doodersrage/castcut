@@ -218,7 +218,7 @@ export default function CharacterAppearanceSection({
           className="mb-3 text-sm text-[var(--tint-warning-text)]"
           data-testid="cast-appearance-from-bible"
         >
-          This description is the Story bible&apos;s look (an older version copied it here), so
+          This description is the Character bible&apos;s look (an older version copied it here), so
           story details can end up in Short and Look pictures. Pick the traits and save to describe
           only the body.
         </p>
