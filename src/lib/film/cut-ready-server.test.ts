@@ -27,6 +27,12 @@ import {
   setLineReaderForTest,
   type LineReadInput,
 } from './line-read-job-server';
+import type { JobViewer } from '../auth/job-owner-server';
+
+/** Sign-in off: the one local user sees every mark. */
+const SIGNED_OUT: JobViewer = { userId: null, all: true };
+/** A signed-in user who is not an admin. */
+const user = (id: string): JobViewer => ({ userId: id, all: false });
 
 const waitFor = async (check: () => boolean, ms = 4000) => {
   const deadline = Date.now() + ms;
@@ -139,7 +145,7 @@ describe('ready to cut: a run done with "cut when done", its lines read ahead (c
 
   it('done: marks it ready, reads the lines it can, says what is left and why, with an estimate', async () => {
     await startCutReady({ scope: 'global', run: run() });
-    const mark = getCutReadyMark(null, 'run-1')!;
+    const mark = getCutReadyMark(SIGNED_OUT, 'run-1')!;
     assert.equal(mark.status, 'ready');
     // s1 (Mara) and s2 (Rob) read; s4 failed; June has no voice.
     assert.deepEqual(mark.coverage, { total: 4, ahead: 2, left: { noVoice: 1, unbuilt: 0, failed: 1 } });
@@ -161,7 +167,7 @@ describe('ready to cut: a run done with "cut when done", its lines read ahead (c
     assert.match(notices[0]!.body ?? '', /read ahead: 2 of 4 lines; 2 left to the page \(1 no voice yet, 1 not read/);
     assert.equal(notices[0]!.href, '/cut?from=scenes&character=mara&script=ep&autocut=1');
     assert.deepEqual(
-      listCutReadyMarks(null).map(entry => entry.label),
+      listCutReadyMarks(SIGNED_OUT).map(entry => entry.label),
       ['The Spare Key']
     );
   });
@@ -175,7 +181,7 @@ describe('ready to cut: a run done with "cut when done", its lines read ahead (c
     ]) {
       assert.equal(startCutReady({ scope: 'global', run: other as never }), null);
     }
-    assert.equal(getCutReadyMark(null, 'run-1'), null);
+    assert.equal(getCutReadyMark(SIGNED_OUT, 'run-1'), null);
     await startCutReady({ scope: 'global', run: run() });
     assert.equal(startCutReady({ scope: 'global', run: run() }), null);
     assert.equal(asked.length, 3);
@@ -184,20 +190,20 @@ describe('ready to cut: a run done with "cut when done", its lines read ahead (c
   it('the LLM gave no delivery: those lines are left (their key depends on the page’s)', async () => {
     setCutReadyDeliveriesForTest(async () => ({}));
     await startCutReady({ scope: 'global', run: run() });
-    const mark = getCutReadyMark(null, 'run-1')!;
+    const mark = getCutReadyMark(SIGNED_OUT, 'run-1')!;
     assert.deepEqual(mark.coverage, { total: 4, ahead: 0, left: { noVoice: 1, unbuilt: 3, failed: 0 } });
     assert.equal(asked.length, 0);
   });
 
   it('a line read before is not read again', async () => {
     await startCutReady({ scope: 'global', run: run() });
-    clearCutReady(null, { castId: 'mara', scriptId: 'ep' });
+    clearCutReady(SIGNED_OUT, { castId: 'mara', scriptId: 'ep' });
     asked = [];
     seed('global', 'run-2');
     await startCutReady({ scope: 'global', run: run({ id: 'run-2' }) });
     // Only the one that failed is asked again.
     assert.deepEqual(asked.map(input => input.line), ['Broken.']);
-    assert.equal(getCutReadyMark(null, 'run-2')?.coverage?.ahead, 2);
+    assert.equal(getCutReadyMark(SIGNED_OUT, 'run-2')?.coverage?.ahead, 2);
   });
 
   it('restart-safe: a restart while reading carries on from the journal', async () => {
@@ -206,7 +212,7 @@ describe('ready to cut: a run done with "cut when done", its lines read ahead (c
       release = resolve;
     });
     void startCutReady({ scope: 'global', run: run() });
-    await waitFor(() => getCutReadyMark(null, 'run-1')?.step === 'reading');
+    await waitFor(() => getCutReadyMark(SIGNED_OUT, 'run-1')?.step === 'reading');
     // The server stops: this process forgets both jobs; the next one finds them in the journal.
     resetCutReadyForTest();
     resetLineReadJobsForTest();
@@ -215,25 +221,25 @@ describe('ready to cut: a run done with "cut when done", its lines read ahead (c
     assert.equal(resumeCutReadyJobs(), 1);
     // The stopped process's read lands too (the same line, the same value): nothing breaks.
     release();
-    await waitFor(() => getCutReadyMark(null, 'run-1')?.status === 'ready');
-    assert.equal(getCutReadyMark(null, 'run-1')?.coverage?.ahead, 2);
+    await waitFor(() => getCutReadyMark(SIGNED_OUT, 'run-1')?.status === 'ready');
+    assert.equal(getCutReadyMark(SIGNED_OUT, 'run-1')?.coverage?.ahead, 2);
   });
 
   it('Cut kept the film: the mark clears (this Cast’s script only, this owner’s)', async () => {
     await startCutReady({ scope: 'global', run: run() });
-    assert.equal(clearCutReady(null, { castId: 'mara', scriptId: 'other' }), 0);
-    assert.equal(clearCutReady(null, { castId: 'mara' }), 0);
-    assert.equal(clearCutReady(null, { castId: 'mara', scriptId: 'ep' }), 1);
-    assert.deepEqual(listCutReadyMarks(null), []);
-    assert.equal(getCutReadyMark(null, 'run-1')?.status, 'cut');
+    assert.equal(clearCutReady(SIGNED_OUT, { castId: 'mara', scriptId: 'other' }), 0);
+    assert.equal(clearCutReady(SIGNED_OUT, { castId: 'mara' }), 0);
+    assert.equal(clearCutReady(SIGNED_OUT, { castId: 'mara', scriptId: 'ep' }), 1);
+    assert.deepEqual(listCutReadyMarks(SIGNED_OUT), []);
+    assert.equal(getCutReadyMark(SIGNED_OUT, 'run-1')?.status, 'cut');
   });
 
   it('signed in: marks are the owner’s (the run’s scope)', async () => {
     seed('user:u1');
     await startCutReady({ scope: 'user:u1', run: run() });
-    assert.equal(listCutReadyMarks('u1').length, 1);
-    assert.equal(listCutReadyMarks('u2').length, 0);
-    assert.equal(getCutReadyMark('u2', 'run-1'), null);
-    assert.equal(clearCutReady('u2', { castId: 'mara', scriptId: 'ep' }), 0);
+    assert.equal(listCutReadyMarks(user('u1')).length, 1);
+    assert.equal(listCutReadyMarks(user('u2')).length, 0);
+    assert.equal(getCutReadyMark(user('u2'), 'run-1'), null);
+    assert.equal(clearCutReady(user('u2'), { castId: 'mara', scriptId: 'ep' }), 0);
   });
 });
