@@ -32,6 +32,8 @@ export type VideoPoseJob = {
 };
 
 const jobs = new Map<string, VideoPoseJob>();
+/** Who started each job (the signed-in user's id; null with sign-in off). Not in its answer. */
+const owners = new Map<string, string | null>();
 const TORCH_DETECTOR = 'yolox_l.torchscript.pt';
 const MAX_JOBS = 8;
 /** When each running job was last asked after (GET ?jobId=). */
@@ -52,6 +54,12 @@ export function getVideoPoseJob(id: string): VideoPoseJob | null {
   const job = jobs.get(id.trim());
   if (job?.status === 'running') lastSeen.set(job.id, Date.now());
   return job ? { ...job } : null;
+}
+
+/** Whose a job is: its owner's id, null when none was recorded; undefined: no such job. */
+export function videoPoseJobOwner(id: string): string | null | undefined {
+  const key = id.trim();
+  return jobs.has(key) ? (owners.get(key) ?? null) : undefined;
 }
 
 function run(bin: string, args: string[]): Promise<string> {
@@ -148,10 +156,23 @@ export async function readVideoPoses(input: {
   }
 }
 
+let readPoses = readVideoPoses;
+
+/** Test hook: the read done by a stand-in (null: as shipped). */
+export function setVideoPoseReaderForTest(next: typeof readVideoPoses | null): void {
+  readPoses = next ?? readVideoPoses;
+}
+
 export function startVideoPoseJob(
-  input: { video: Uint8Array; comfyUrl?: string },
+  input: {
+    video: Uint8Array;
+    comfyUrl?: string;
+    /** Who starts it (the signed-in user's id): only they (and an admin) read it. */
+    owner?: string | null;
+  },
   deps: { read?: typeof readVideoPoses; unwatchedMs?: number } = {}
 ): VideoPoseJob {
+  const { owner, ...read } = input;
   const job: VideoPoseJob = {
     id: randomUUID(),
     status: 'running',
@@ -159,10 +180,12 @@ export function startVideoPoseJob(
   };
   jobs.set(job.id, job);
   lastSeen.set(job.id, Date.now());
+  owners.set(job.id, owner?.trim() || null);
   while (jobs.size > MAX_JOBS) {
     const oldest = jobs.keys().next().value as string;
     jobs.delete(oldest);
     lastSeen.delete(oldest);
+    owners.delete(oldest);
   }
   const controller = new AbortController();
   const unwatchedMs = deps.unwatchedMs ?? VIDEO_POSE_UNWATCHED_MS;
@@ -173,8 +196,8 @@ export function startVideoPoseJob(
     Math.max(50, Math.min(15_000, unwatchedMs / 4))
   );
   watch.unref?.();
-  void (deps.read ?? readVideoPoses)({
-    ...input,
+  void (deps.read ?? readPoses)({
+    ...read,
     onNote: note => Object.assign(job, { note }),
     signal: controller.signal,
   })

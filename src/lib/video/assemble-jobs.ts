@@ -16,6 +16,11 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { resolvePromptDataDir } from '../prompt/data-paths';
 import { MAX_SERVER_GALLERY_FILM_BYTES, type FilmPlaylistShot } from '../media/kind';
+import {
+  adultFilmRefsOf,
+  normalizeAdultFilmRefs,
+  type AdultFilmRefs,
+} from '../gallery/adult-check';
 import type { FilmOutputProbe } from './output-probe';
 import { probeFilmOutput } from './output-probe-server';
 import { filmKeptGalleryEntry, type FilmKeepRequest, type FilmKept } from './film-keep';
@@ -69,7 +74,14 @@ export type FilmAssembleJob = {
   keepError?: string;
 };
 
+/** What a film was made of, for the adult check when it is downloaded (never in the job's answer). */
+export type FilmAssembleAdultRefs = AdultFilmRefs;
+
 type InternalJob = FilmAssembleJob & {
+  /** Who started it (the signed-in user's id); absent with sign-in off. Never in the job's answer. */
+  owner?: string;
+  /** Its shots' media (adult-held-server.ts checks them again at each download). */
+  adultRefs?: FilmAssembleAdultRefs;
   buffer?: Buffer;
   /** The stems .zip (in memory only, like a fresh film's buffer). */
   stemsZip?: Buffer;
@@ -174,21 +186,43 @@ function pruneJobs(): void {
 }
 
 function publicJob(job: InternalJob): FilmAssembleJob {
-  const { buffer: _buffer, stemsZip, ...rest } = job;
+  const { buffer: _buffer, stemsZip, owner: _owner, adultRefs: _adultRefs, ...rest } = job;
   return { ...rest, ...(stemsZip ? { hasStems: true } : {}) };
 }
 
-/** Record a job as it is now; its stems stay in memory, so a recorded one has none. */
+/** Record a job as it is now, with whose it is; its stems stay in memory, so a recorded one has none. */
 function record(job: InternalJob): void {
   const { hasStems: _hasStems, ...rest } = publicJob(job);
-  journalServerJob('film', rest);
+  journalServerJob('film', {
+    ...rest,
+    ...(job.owner ? { owner: job.owner } : {}),
+    ...(job.adultRefs ? { adultRefs: job.adultRefs } : {}),
+  });
 }
 
 /** A job, from memory while this process holds it, else as recorded (sqlite/server-jobs.ts). */
 export function getFilmAssembleJob(id: string): FilmAssembleJob | null {
   const job = jobs.get(id.trim());
-  if (!job) return readJournaledServerJob<FilmAssembleJob>('film', id);
+  if (!job) {
+    const recorded = readJournaledServerJob<InternalJob>('film', id);
+    return recorded ? publicJob(recorded) : null;
+  }
   return publicJob(job);
+}
+
+/**
+ * What a job's film was made of, as recorded when it started; null when there is no such job or
+ * it was recorded without them (by an earlier version) — then nothing says whether it may leave.
+ */
+export function filmAssembleJobAdultRefs(id: string): FilmAssembleAdultRefs | null {
+  const job = jobs.get(id.trim()) ?? readJournaledServerJob<InternalJob>('film', id);
+  return normalizeAdultFilmRefs(job?.adultRefs);
+}
+
+/** Whose a job is: its owner's id, null when none was recorded; undefined: no such job. */
+export function filmAssembleJobOwner(id: string): string | null | undefined {
+  const job = jobs.get(id.trim()) ?? readJournaledServerJob<InternalJob>('film', id);
+  return job ? job.owner || null : undefined;
 }
 
 /** Whether an encode is queued or running (Cut's render queue waits for it to finish). */
@@ -334,6 +368,8 @@ export async function startFilmAssembleJob(
     label: 'Queued',
     createdAt: now,
     updatedAt: now,
+    ...(input.userId?.trim() ? { owner: input.userId.trim() } : {}),
+    adultRefs: adultFilmRefsOf(input.shots, input.logo?.url),
   };
   jobs.set(id, job);
   record(job);

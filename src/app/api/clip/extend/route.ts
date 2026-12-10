@@ -1,7 +1,9 @@
 import { apiError, apiJson } from '@/lib/api/response';
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
+import { jobViewerOf, jobVisibleTo } from '@/lib/auth/job-owner-server';
 import {
+  clipExtendJobOwner,
   getClipExtendJob,
   planClipExtend,
   startClipExtendJob,
@@ -18,12 +20,14 @@ export const runtime = 'nodejs';
 const text = (value: unknown, max: number) =>
   typeof value === 'string' ? value.trim().slice(0, max) : '';
 
-/** GET ?jobId= → { job }: how far a "Make it 30 s" job is. */
+/** GET ?jobId= → { job }: how far a "Make it 30 s" job is (the asker's own; an admin: any). */
 export async function GET(request: Request) {
-  const user = isAuthEnabled() ? resolveRequestUser(request) : null;
-  if (isAuthEnabled() && !user?.enabled) return apiError('Authentication required.', 401);
+  const viewer = jobViewerOf(request);
+  if (viewer instanceof Response) return viewer;
   const jobId = new URL(request.url).searchParams.get('jobId')?.trim();
-  const job = jobId ? getClipExtendJob(jobId) : null;
+  const owner = jobId ? clipExtendJobOwner(jobId) : undefined;
+  const job =
+    jobId && owner !== undefined && jobVisibleTo(owner, viewer) ? getClipExtendJob(jobId) : null;
   return job ? apiJson({ job }) : apiError('Extension job not found.', 404);
 }
 
