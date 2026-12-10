@@ -6661,7 +6661,11 @@ function normalizedTakeRequests(raw: readonly string[]): unknown[] {
 for (const variant of goldenVariants) {
   test(`golden take requests: ${variant.name}`, async ({ page }) => {
     test.skip(!GOLDEN_MODE, 'GOLDEN_TAKES=1 or UPDATE_GOLDEN=1 (a local refactoring tool)');
-    // The app's random picks (a blank beat filled, a pose chosen) the same every run.
+    test.setTimeout(240_000);
+    // The app's random picks (a blank beat filled, a pose chosen) from a seeded sequence. Not the
+    // same every run: how many numbers the page draws before the take varies with timing, so the
+    // drawn beat of suggestive and place-no-beat can differ run to run (issue #170; reseeding just
+    // before Queue take did not steady it). lead-alone and with-partner keep their written beat.
     await page.addInitScript(() => {
       let state = 0x2f6b1e35;
       Math.random = () => {
@@ -6686,8 +6690,11 @@ for (const variant of goldenVariants) {
     await gotoStable(page, `/scene?character=${CAST}`);
     await dismissBlockingOverlays(page);
     await page.getByTestId('scene-queue-take').click({ timeout: 60_000 });
-    await expect.poll(() => queued.length, { timeout: 60_000 }).toBeGreaterThan(0);
-    // Everything one take sends (a dress plate first, say): settled once nothing new comes.
+    // The take's still, not only its dress plate: the still is queued after the plate has been
+    // polled done, fetched, shoe-checked and uploaded again, which can take longer than the quiet
+    // spell below (on `next dev`, each new route compiles first). Issue #170.
+    await expect.poll(() => queuedTakes(queued).length, { timeout: 90_000 }).toBeGreaterThan(0);
+    // Everything one take sends: settled once nothing new comes.
     let count = -1;
     while (count !== queued.length) {
       count = queued.length;
