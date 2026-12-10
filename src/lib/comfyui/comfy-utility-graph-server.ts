@@ -22,6 +22,7 @@ import { deleteComfyUiHistoryItems } from '@/lib/comfyui/status';
 import { extractImagesFromOutputs } from '@/lib/comfyui/outputs';
 import { noteComfyJobOutputs, noteQueuedComfyJob } from '@/lib/comfyui/file-owner-server';
 import { parseTextChunks } from '@/lib/history/png-metadata';
+import { RequestAbandonedError, throwIfAbandoned } from '@/lib/server/request-abort';
 import { honoursTargetedInterrupt, readComfyVersion } from '@/lib/comfyui/targeted-interrupt';
 
 type NodeInputSpec = [unknown, Record<string, unknown>?];
@@ -256,12 +257,24 @@ export async function runComfyUtilityGraph<T>(input: {
    * already waiting (long jobs such as Make it 30 s, so they do not hold up queued renders).
    */
   priority?: 'check' | 'front' | 'queue';
-  /** Aborting takes the prompt off ComfyUI's queue (or interrupts it if running) and throws. */
+  /**
+   * Aborting (the request's page went away, a job cancelled) takes this prompt — only this one,
+   * by its id — off ComfyUI's queue, or interrupts it if it is the one running, stops polling,
+   * and throws RequestAbandonedError. Aborted before queueing, nothing is queued.
+   */
   signal?: AbortSignal;
+  /**
+   * For a result the server records something about (scene-master's adult-hold link): once
+   * aborted and cancelled, the run's history is read again, and a result ComfyUI already wrote
+   * is returned instead of throwing. When the prompt could not be taken off (an older ComfyUI
+   * left it running), it is waited for until the deadline, for the same reason.
+   */
+  keepResultOnAbort?: boolean;
   /** Internal: this is the run again past ComfyUI's cache (once). */
   uncached?: boolean;
 }): Promise<{ result: T } | { result: undefined; completed: true }> {
   const { baseUrl, label } = input;
+  throwIfAbandoned(input.signal, label);
   const queued = await fetch(`${baseUrl}/prompt`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -275,6 +288,8 @@ export async function runComfyUtilityGraph<T>(input: {
           ? {}
           : { front: true }),
     }),
+    // Not the request's signal: aborted mid-send, ComfyUI may queue the prompt without our
+    // learning its id, and it could not be taken off again. It is cancelled once queued.
     signal: AbortSignal.timeout(15000),
   });
   if (!queued.ok) {
@@ -288,17 +303,51 @@ export async function runComfyUtilityGraph<T>(input: {
   // Whose job this is, and (below) whose its outputs are: the owner rule (comfy-file-owners.ts).
   await noteQueuedComfyJob(promptId, baseUrl);
   const deadline = Date.now() + (input.timeoutMs ?? 180_000);
+  const readHistory = async (): Promise<ComfyHistoryEntry | undefined> => {
+    const response = await fetch(`${baseUrl}/history/${encodeURIComponent(promptId)}`, {
+      signal: AbortSignal.timeout(8000),
+    }).catch(() => null);
+    if (!response?.ok) return undefined;
+    const payload = (await response.json().catch(() => ({}))) as Record<string, ComfyHistoryEntry>;
+    return payload[promptId];
+  };
+  /** After the cancel: what ComfyUI wrote anyway, read once (or waited for, if still queued). */
+  const resultAfterCancel = async (stillQueued: boolean): Promise<{ result: T } | null> => {
+    do {
+      const entry = await readHistory();
+      if (entry) {
+        const result = entry.status?.status_str === 'error' ? undefined : input.read(entry);
+        return result !== undefined ? { result } : null;
+      }
+      if (!stillQueued) return null;
+      await new Promise(resolve => setTimeout(resolve, 800));
+    } while (Date.now() < deadline);
+    return null;
+  };
+  const stopIfAbandoned = async (): Promise<{ result: T } | undefined> => {
+    if (!input.signal?.aborted) return undefined;
+    const cancelled = await cancelComfyPrompt(baseUrl, promptId, label);
+    if (input.keepResultOnAbort) {
+      const kept = await resultAfterCancel(cancelled.stillQueued);
+      if (kept) return kept;
+    }
+    throw new RequestAbandonedError(label);
+  };
   try {
     while (Date.now() < deadline) {
-      await new Promise(resolve => setTimeout(resolve, 800));
-      if (input.signal?.aborted) {
-        await cancelComfyPrompt(baseUrl, promptId);
-        throw new Error(`${label} was cancelled.`);
-      }
+      const keptBefore = await stopIfAbandoned();
+      if (keptBefore) return keptBefore;
+      await waitOrAbort(800, input.signal);
+      const keptAfterWait = await stopIfAbandoned();
+      if (keptAfterWait) return keptAfterWait;
       // A ComfyUI busy loading a big model can stall a request past 8 s: try again, not fail.
       const response = await fetch(`${baseUrl}/history/${encodeURIComponent(promptId)}`, {
-        signal: AbortSignal.timeout(8000),
+        signal: input.signal
+          ? AbortSignal.any([input.signal, AbortSignal.timeout(8000)])
+          : AbortSignal.timeout(8000),
       }).catch(() => null);
+      const keptAfterRead = await stopIfAbandoned();
+      if (keptAfterRead) return keptAfterRead;
       if (!response?.ok) continue;
       const payload = (await response.json()) as Record<string, ComfyHistoryEntry>;
       const entry = payload[promptId];
@@ -337,6 +386,20 @@ export async function runComfyUtilityGraph<T>(input: {
   } finally {
     void deleteComfyUiHistoryItems(baseUrl, [promptId]);
   }
+}
+
+/** Waits `ms`, or less when `signal` aborts first. Never throws. */
+function waitOrAbort(ms: number, signal: AbortSignal | undefined): Promise<void> {
+  return new Promise(resolve => {
+    if (signal?.aborted) return resolve();
+    const done = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener('abort', done, { once: true });
+  });
 }
 
 /**
