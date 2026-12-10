@@ -262,6 +262,27 @@ export function lineReadJobOwner(id: string): string | null | undefined {
   return stored ? (stored.owner ?? null) : undefined;
 }
 
+/**
+ * The jobs this process holds, counts only (the jobs status, api/jobs): no line, no read; `quiet`
+ * ones read ahead for a cut-ready job, which is counted instead.
+ */
+export function listHeldLineReadJobs(): Array<
+  Pick<LineReadJob, 'id' | 'status' | 'done' | 'total' | 'startedAt'> & {
+    owner: string | null;
+    quiet: boolean;
+  }
+> {
+  return [...jobs.values()].map(job => ({
+    id: job.id,
+    status: job.status,
+    done: job.done,
+    total: job.total,
+    startedAt: job.startedAt,
+    owner: job.owner ?? null,
+    quiet: job.quiet === true,
+  }));
+}
+
 /** After a restart: each job the server was reading carries on from its next line. */
 export function resumeLineReadJobs(): number {
   let resumed = 0;
