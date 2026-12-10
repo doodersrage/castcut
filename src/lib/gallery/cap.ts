@@ -1,7 +1,10 @@
+import { galleryEntryIsTakeKeeper, galleryTakeKeeperKeys } from './take-marks';
+
 export type GalleryCapEntry = Pick<
   import('./comfyui-gallery-entry').ComfyGalleryEntry,
   'id' | 'favorite' | 'reviewRating' | 'queuedAt' | 'completedAt'
->;
+> &
+  Partial<Pick<import('./comfyui-gallery-entry').ComfyGalleryEntry, 'promptId'>>;
 
 /** Ratings at or above this are treated as keepers, same as favorite. */
 export const GALLERY_CAP_KEEPER_MIN_RATING = 4;
@@ -10,11 +13,19 @@ function entryTimestamp(entry: GalleryCapEntry): number {
   return entry.completedAt ?? entry.queuedAt ?? 0;
 }
 
+/**
+ * A favorite, a 4★+ entry, one of `protectedIds`, or a film take that is a keeper on its Shot
+ * (`takeKeeperKeys`, take-marks.ts: 4★+ take stars, the kept take, or approved).
+ */
 export function isGalleryCapKeeper(
   entry: GalleryCapEntry,
-  protectedIds?: ReadonlySet<string>
+  protectedIds?: ReadonlySet<string>,
+  takeKeeperKeys?: ReadonlySet<string> | null
 ): boolean {
   if (protectedIds?.has(entry.id)) {
+    return true;
+  }
+  if (galleryEntryIsTakeKeeper(entry, takeKeeperKeys)) {
     return true;
   }
   return Boolean(entry.favorite) || (entry.reviewRating ?? 0) >= GALLERY_CAP_KEEPER_MIN_RATING;
@@ -81,11 +92,17 @@ export function capGalleryEntriesForLocalStorage<T extends GalleryCapEntry>(
   if (entries.length <= max || max < 0) {
     return { kept: entries, evicted: [] };
   }
+  // Takes kept, approved or rated 4★+ on their Shot. When the Scene data would not read, which
+  // takes are keepers is unknown: nothing is trimmed this time (the cap is a soft limit).
+  const takeKeeperKeys = galleryTakeKeeperKeys();
+  if (takeKeeperKeys === null) {
+    return { kept: entries, evicted: [] };
+  }
 
   const keepers: T[] = [];
   const rest: T[] = [];
   for (const entry of entries) {
-    if (isGalleryCapKeeper(entry, protectedIds)) {
+    if (isGalleryCapKeeper(entry, protectedIds, takeKeeperKeys)) {
       keepers.push(entry);
     } else {
       rest.push(entry);
