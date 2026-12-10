@@ -21,8 +21,13 @@ export type MasterCut = { who: 'both' | 'lead' | 'partner'; shot: 'waist' | 'hea
  * any other take.
  */
 export function masterCutWhoOf(takeId: string | null | undefined): MasterCut['who'] | null {
-  const match = /^master-(both|lead|partner)-(?:waist|head)-/.exec(takeId?.trim() ?? '');
-  return match ? (match[1] as MasterCut['who']) : null;
+  return masterCutOfTakeId(takeId)?.who ?? null;
+}
+
+/** The cut a take cut from its master is, read from its id (`master-<who>-<shot>-…`); else null. */
+export function masterCutOfTakeId(takeId: string | null | undefined): MasterCut | null {
+  const match = /^master-(both|lead|partner)-(waist|head)-/.exec(takeId?.trim() ?? '');
+  return match ? { who: match[1] as MasterCut['who'], shot: match[2] as MasterCut['shot'] } : null;
 }
 
 /** The script scene a Scene belongs to (its shots share a master). */
@@ -179,7 +184,13 @@ const shotLabel = (scene: SavedScene) => scene.name.split(' ')[0] ?? scene.name;
  */
 export function masterCutsInOrder(
   shots: readonly SavedScene[],
-  leadName?: string
+  leadName?: string,
+  /**
+   * A shot whose kept cut holds (take-made-from.ts keptMasterCutHolds): that cut, kept as it is,
+   * and the shots beside it planned from it — never the same cut twice in a row (#112: shots cut
+   * before the partner's close-up rule keep their cut, 2026-12-10).
+   */
+  held?: (scene: SavedScene) => MasterCut | null
 ): Map<string, MasterCut> {
   const out = new Map<string, MasterCut>();
   const ordered = [...shots].sort((a, b) =>
@@ -187,6 +198,12 @@ export function masterCutsInOrder(
   );
   let previous: MasterCut | null = null;
   for (const scene of ordered) {
+    const kept = held?.(scene);
+    if (kept) {
+      out.set(scene.id, kept);
+      previous = kept;
+      continue;
+    }
     let cut = masterCutFor(scene, leadName);
     if (cut && sameCut(cut, previous)) {
       const speaks = !!scene.slot.line?.trim();

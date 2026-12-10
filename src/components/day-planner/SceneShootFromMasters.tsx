@@ -4,8 +4,13 @@ import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import type { ScenePageState } from '@/hooks/day-planner/useScenePage';
 import { keptTakeOf, type SavedScene } from '@/lib/day/scenes';
-import { masterCutsInOrder, sceneMasterGroup, sceneMasters } from '@/lib/day/scene-master';
-import { masterCutMadeFrom, masterCutStands } from '@/lib/day/take-made-from';
+import {
+  masterCutOfTakeId,
+  masterCutsInOrder,
+  sceneMasterGroup,
+  sceneMasters,
+} from '@/lib/day/scene-master';
+import { keptMasterCutHolds, masterCutMadeFrom, masterCutStands } from '@/lib/day/take-made-from';
 
 /** A take cut from a master says which cut: master-both-waist-… */
 const masterTakePrefix = (cut: { who: string; shot: string }) => `master-${cut.who}-${cut.shot}-`;
@@ -63,7 +68,13 @@ export default function SceneShootFromMasters({
       const master = masters.get(group)!;
       const masterTake = keptTakeOf(master);
       if (!masterTake) return [];
-      const cuts = masterCutsInOrder(shots, leadName);
+      // A shot whose kept cut holds keeps it, and the shots beside it are planned from it (#112:
+      // a cut made before a rule changed stays, and a new cut next to it isn't the same cut).
+      const cuts = masterCutsInOrder(shots, leadName, scene =>
+        keptMasterCutHolds(scene, masterTake, page.castScenes)
+          ? masterCutOfTakeId(scene.keptTakeId)
+          : null
+      );
       return shots.flatMap(scene => {
         const cut = cuts.get(scene.id);
         if (!cut) return [];

@@ -199,7 +199,9 @@ A line the other person speaks, framed close (a close-up in the shot list), is c
 close-up, not the two-shot: the reverse on their line. Their clip says the line to her, just off
 frame. Framed waist up or wider, their line stays a two-shot of the two of them. Two cuts in a
 row are never the same, so a second close line of theirs straight after goes out to waist up.
-A shot you already cut keeps its cut until its wide or the shot itself changes.
+A shot you already cut keeps its cut until its wide gets a new kept take, or the shot's framing
+or who is in it changes; new wording in its beat doesn't count. The shots cut next to it are
+planned from the cut it kept, so two cuts in a row are still never the same.
 
 A master that has no detail-pass settings to work from isn't cut quietly soft: those shots are
 named, and **Cut them plain** cuts them without it when you choose to.

@@ -5,6 +5,7 @@ import {
   buildMasterCutDetailGraph,
   masterCutFor,
   masterCutsInOrder,
+  masterCutOfTakeId,
   masterCutWhoOf,
   pngSize,
   sceneMasters,
@@ -98,6 +99,21 @@ describe('a scene shot from its master', () => {
     assert.deepEqual(cuts.get('7D · Dialogue'), { who: 'partner', shot: 'waist' });
   });
 
+  it('a kept cut that holds stays, and the shot after it is planned from it (#112)', () => {
+    // 7B: the partner's close line, cut as the two-shot before the rule and kept ("only new cuts").
+    // 7C: her line waist up, not cut yet. Planned from the rule alone, 7C is the two-shot — the same
+    // cut as the kept 7B beside it, a jump cut. Planned from the kept cut, it goes in on her.
+    const b = scene('7B · Dialogue', { allowCompanions: true }, { poseCamera: { shot: 'head' }, partnerLine: 'Not yet.' });
+    const c = scene('7C · Dialogue', { allowCompanions: true }, { poseCamera: { shot: 'waist' }, line: 'Then when?' });
+    const fromRule = masterCutsInOrder([b, c], 'Oriel');
+    assert.deepEqual(fromRule.get('7C · Dialogue'), { who: 'both', shot: 'waist' });
+    const held = masterCutsInOrder([b, c], 'Oriel', shot =>
+      shot === b ? masterCutOfTakeId('master-both-waist-m1x2') : null
+    );
+    assert.deepEqual(held.get('7B · Dialogue'), { who: 'both', shot: 'waist' }, 'kept as it is');
+    assert.deepEqual(held.get('7C · Dialogue'), { who: 'lead', shot: 'head' }, 'never the same cut twice');
+  });
+
   it('who a cut shows, from its take id', () => {
     assert.equal(masterCutWhoOf('master-partner-head-m1x2'), 'partner');
     assert.equal(masterCutWhoOf('master-both-waist-m1x2-0'), 'both');
@@ -105,6 +121,8 @@ describe('a scene shot from its master', () => {
     assert.equal(masterCutWhoOf('still-job'), null);
     assert.equal(masterCutWhoOf('master-partner-wide-1'), null);
     assert.equal(masterCutWhoOf(undefined), null);
+    assert.deepEqual(masterCutOfTakeId('master-both-waist-m1x2-0'), { who: 'both', shot: 'waist' });
+    assert.equal(masterCutOfTakeId('wide-1'), null);
   });
 
   it('a master’s size from the picture when its graph doesn’t say (a face finish)', () => {

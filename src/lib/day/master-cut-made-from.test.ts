@@ -6,8 +6,10 @@ import {
   keptTakeStaleness,
   madeBeforeText,
   masterCutMadeFrom,
+  keptMasterCutHolds,
   masterCutStands,
   masterTakePrint,
+  staleGroups,
   masterTakeStale,
   normalizeTakeCutFrom,
   staleMarkText,
@@ -70,6 +72,9 @@ const close = (slot: Partial<DaySlot> = {}): SavedScene =>
   });
 
 const WIDE_TAKE = take('wide-1');
+/** What changed in a shot since its kept take was made. */
+const staleGroupsOf = (scene: SavedScene) =>
+  staleGroups(scene.takes.find(entry => entry.id === scene.keptTakeId), scene);
 const WIDE = wideWith(WIDE_TAKE);
 
 /** The close cut from the wide as it is now, and kept (as Shoot from the masters keeps it). */
@@ -386,22 +391,49 @@ describe('Shoot from the masters: which kept cuts it leaves (masterCutStands)', 
     assert.equal(masterCutStands(oldRest, PREFIX, { at: 70 }, [redone, oldRest]), false);
   });
 
-  // The owner's answer 2026-12-10 ("Leave them"): the partner's close line is cut as their
-  // close-up now (#112), and a shot already cut another way keeps its cut.
-  it('a cut planned another way before (#112): left while its master and its shot are the same', () => {
+  // The owner's answer 2026-12-10 ("only new cuts"): the partner's close line is cut as their
+  // close-up now (#112); a shot already cut keeps its cut until its wide or the shot changes —
+  // its framing or who is in frame (masterCutShotChanged), not the beat's words.
+  describe('a cut planned another way before (#112)', () => {
+    const NOW = 'master-partner-head-';
     const line = close({ partnerLine: 'Not yet.', poseCamera: { shot: 'head' } } as Partial<DaySlot>);
     const kept = cutKept('run', line);
-    const NOW = 'master-partner-head-';
-    assert.equal(masterCutStands(kept, NOW, WIDE_TAKE, [WIDE, kept]), true);
-    // Its shot changed since (framed waist up now): cut again.
-    const reframed = { ...kept, slot: { ...kept.slot, poseCamera: { shot: 'waist' } } } as SavedScene;
-    assert.equal(masterCutStands(reframed, 'master-both-waist-', WIDE_TAKE, [WIDE, reframed]), false);
-    // Its master take changed: cut again, as any cut of the run's.
-    assert.equal(masterCutStands(kept, NOW, WIDE_NOW, [redone, kept]), false);
-    // Cut before shots were recorded, newer than the master take: left (not redone on a guess).
-    const old = withKeptNewTake(line, { id: 'master-both-waist-0', imageUrl: '/c.png' }, 60);
-    const { keptBy: _oldBy, ...oldRest } = old;
-    assert.equal(masterCutStands(oldRest, NOW, WIDE_NOW, [redone, oldRest]), true);
+    const changed = (slot: Partial<DaySlot>, extra: Partial<SavedScene> = {}) =>
+      ({ ...kept, ...extra, slot: { ...kept.slot, ...slot } }) as SavedScene;
+
+    it('left while its master take and its shot are the same', () => {
+      assert.equal(masterCutStands(kept, NOW, WIDE_TAKE, [WIDE, kept]), true);
+      assert.equal(keptMasterCutHolds(kept, WIDE_TAKE, [WIDE, kept]), true);
+    });
+
+    it('the beat’s words changed: still left (they don’t move the crop)', () => {
+      const reworded = changed({ sceneHints: 'he leans on the rail' });
+      assert.deepEqual(staleGroupsOf(reworded), ['beat']);
+      assert.equal(masterCutStands(reworded, NOW, WIDE_TAKE, [WIDE, reworded]), true);
+    });
+
+    it('its framing or who is in frame changed: cut again', () => {
+      const reframed = changed({ poseCamera: { shot: 'waist' } });
+      assert.equal(masterCutStands(reframed, 'master-both-waist-', WIDE_TAKE, [WIDE, reframed]), false);
+      const twoInFrame = changed({}, { allowCompanions: true });
+      assert.equal(masterCutStands(twoInFrame, NOW, WIDE_TAKE, [WIDE, twoInFrame]), false);
+    });
+
+    it('its master take changed: cut again', () => {
+      assert.equal(masterCutStands(kept, NOW, WIDE_NOW, [redone, kept]), false);
+    });
+
+    it('cut before shots were recorded, newer than the master take: left (not redone on a guess)', () => {
+      const old = withKeptNewTake(line, { id: 'master-both-waist-0', imageUrl: '/c.png' }, 60);
+      const { keptBy: _oldBy, ...oldRest } = old;
+      assert.equal(masterCutStands(oldRest, NOW, WIDE_NOW, [redone, oldRest]), true);
+    });
+
+    it('kept by hand: left even when its shot changed', () => {
+      const mine = cutKept('hand', line);
+      const reframed = { ...mine, slot: { ...mine.slot, poseCamera: { shot: 'waist' } } } as SavedScene;
+      assert.equal(masterCutStands(reframed, 'master-both-waist-', WIDE_NOW, [redone, reframed]), true);
+    });
   });
 
   it('a kept take that isn’t a cut, or none: cut', () => {

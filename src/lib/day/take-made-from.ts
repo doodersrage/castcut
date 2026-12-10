@@ -464,16 +464,57 @@ export function keptAsYours(
 }
 
 /**
- * Shoot from the masters leaves a shot's kept take as it is (SceneShootFromMasters.tsx):
- * - a cut you kept by hand — yours, even when its master changed (the user's answer 2026-12-08;
- *   its mark says so);
- * - this shot's cut (`cutPrefix`, `master-<who>-<shot>-`) from the master take as it is now:
- *   recorded and unchanged, or (cut before that was recorded) newer than the master take;
- * - another cut of this master, from the master take as it is now, whose shot hasn't changed (or
- *   was cut before shots were recorded): the rule that plans a shot's cut changed since it was cut
- *   — a partner's close line is their close-up now (#112) — and a shot already cut keeps its cut
- *   (the owner's answer 2026-12-10: "Leave them"). A changed shot is cut again.
- * Any other kept take, or none, is cut again.
+ * The shot a kept cut was made from has changed in what decides its crop of the master (#112,
+ * the owner's answer 2026-12-10: "only new cuts" — a shot already cut keeps its cut until its wide
+ * or the shot itself changes): its `pose` group (framing, layout, where she looks, a photo pose)
+ * or its `people` group (who is in frame). The beat's words, the place, the clothes, the light and
+ * the line don't move the crop — a cut is the master's picture — and are not counted. Unknown (a
+ * cut from before shots were recorded): not changed, so it isn't redone on a guess.
+ */
+export const MASTER_CUT_SHOT_GROUPS = ['pose', 'people'] as const satisfies readonly TakeGroup[];
+
+export function masterCutShotChanged(
+  kept: Pick<SceneTake, 'madeFrom'>,
+  scene: StaleScene
+): boolean {
+  const changed = staleGroups(kept, scene) ?? [];
+  return changed.some(group => (MASTER_CUT_SHOT_GROUPS as readonly TakeGroup[]).includes(group));
+}
+
+/** The kept take is a cut whose master take is the one it was cut from (or newer, unrecorded). */
+function keptCutOfThisMaster(
+  kept: SceneTake,
+  masterTake: Pick<SceneTake, 'at'>,
+  scenes: readonly MasterLookupScene[]
+): boolean {
+  const masterChanged = masterTakeStale(kept, scenes);
+  return masterChanged === false || (masterChanged === null && kept.at >= masterTake.at);
+}
+
+/**
+ * The shot's kept cut holds whatever cut the plan would pick now: you kept it by hand (the user's
+ * answer 2026-12-08), or the run's, from this master take, its shot unchanged
+ * ({@link masterCutShotChanged}). Shoot from the masters plans the shots around it from it, so a
+ * new cut beside it is never the same cut (masterCutsInOrder's `held`).
+ */
+export function keptMasterCutHolds(
+  scene: StaleScene & Pick<SavedScene, 'takes' | 'keptTakeId' | 'keptBy'>,
+  masterTake: Pick<SceneTake, 'at'>,
+  scenes: readonly MasterLookupScene[]
+): boolean {
+  const kept = scene.keptTakeId
+    ? scene.takes.find(take => take.id === scene.keptTakeId)
+    : undefined;
+  if (!kept || !takeIsMasterCut(kept)) return false;
+  if (keptAsYours(scene)) return true;
+  return keptCutOfThisMaster(kept, masterTake, scenes) && !masterCutShotChanged(kept, scene);
+}
+
+/**
+ * Shoot from the masters leaves a shot's kept take as it is (SceneShootFromMasters.tsx) when it
+ * holds ({@link keptMasterCutHolds}: kept by hand, or from this master take with its shot
+ * unchanged), or it is this shot's planned cut (`cutPrefix`, `master-<who>-<shot>-`) from this
+ * master take. Any other kept take, or none, is cut again.
  */
 export function masterCutStands(
   scene: StaleScene & Pick<SavedScene, 'takes' | 'keptTakeId' | 'keptBy'>,
@@ -482,18 +523,11 @@ export function masterCutStands(
   /** The Cast's Scenes (the master among them). */
   scenes: readonly MasterLookupScene[]
 ): boolean {
+  if (keptMasterCutHolds(scene, masterTake, scenes)) return true;
   const kept = scene.keptTakeId
     ? scene.takes.find(take => take.id === scene.keptTakeId)
     : undefined;
-  if (!kept || !takeIsMasterCut(kept)) return false;
-  if (keptAsYours(scene)) return true;
-  const masterChanged = masterTakeStale(kept, scenes);
-  const sameMaster =
-    masterChanged === false || (masterChanged === null && kept.at >= masterTake.at);
-  if (!sameMaster) return false;
-  if (kept.id.startsWith(cutPrefix)) return true;
-  // Unknown (no record) stands: a shot already cut isn't redone on a guess.
-  return !staleGroups(kept, scene)?.length;
+  return Boolean(kept?.id.startsWith(cutPrefix) && keptCutOfThisMaster(kept, masterTake, scenes));
 }
 
 /**
