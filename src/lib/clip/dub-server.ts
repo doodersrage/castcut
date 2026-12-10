@@ -24,10 +24,12 @@ import {
   ltx25DubFrames,
 } from '../video/ltx25-renderer';
 import { filmTempOsDir, resolveFfmpegBinary } from '../video/server-encode';
+import { endsWithPage } from '../server/page-child-server';
 
 function run(bin: string, args: string[]): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = spawn(bin, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+    endsWithPage(child);
     let stderr = '';
     child.stderr.on('data', chunk => {
       stderr += String(chunk);
