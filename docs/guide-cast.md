@@ -50,10 +50,15 @@ opens them on one page: a consistency reference, and a check that the face holds
 | **Props** | Her phone, bag, car, dog — described once, the same every time | Bible → Props |
 | **Voice** | How she sounds in talking clips | Bible → Voice |
 | **Places** | Her home and workplace, the same rooms in every still | Bible → Places |
+| **People in their life** | Who the rest of the Cast are to her (sister, partner, rival…), with an optional one-line note; set on either page, both show it | Bible → People in their life |
 
 !!! tip "Marks need the plate"
     A tattoo or pair of glasses in words alone rarely shows. Put it on the plate
     (**Edit plate**) and it carries into every still.
+
+Removing a Cast member removes their relationships from the rest of the Cast too. The
+confirmation says how many first (*Also removes 2 relationships from the rest of the Cast*). A
+removal can't be undone.
 
 ## Photos you upload
 
