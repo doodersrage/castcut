@@ -43,3 +43,19 @@ export function ownPathUrl(raw: string, pageOrigin?: string | null): URL | null 
     return null;
   }
 }
+
+/**
+ * This server at a loopback address, for its own calls that carry its internal key
+ * (auth/internal-call-server.ts, #171), which never leave the machine: serverOwnOrigin() when that
+ * is loopback, else 127.0.0.1 on the port it listens on. PROMPT_API_URL is often the public
+ * address (emails link to it), reached through a reverse proxy: not where the key may go.
+ */
+export function serverLoopbackOrigin(): string {
+  const own = serverOwnOrigin();
+  const host = new URL(own).hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  if (host === 'localhost' || host === '::1' || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)) {
+    return own;
+  }
+  const port = Number(process.env.PORT?.trim());
+  return `http://127.0.0.1:${Number.isInteger(port) && port > 0 && port < 65536 ? port : 47832}`;
+}

@@ -123,22 +123,18 @@ export async function resolveServerScheduledBatchConfig(
   });
 }
 
+/**
+ * One of the batch's prompt steps, asked of this server's own route as the server itself
+ * (startup-calls-server.ts: the operator's token, or without one the server's internal key —
+ * with sign-in on and no token, every step was refused before, #171).
+ */
 async function fetchJson<T>(path: string, body: unknown): Promise<T> {
-  const origin = process.env.PROMPT_API_URL?.trim() || 'http://127.0.0.1:47832';
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  const token = process.env.PROMPT_API_TOKEN?.trim();
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
+  const { postOwnRoute } = await import('../server/startup-calls-server');
+  const result = await postOwnRoute(path, body);
+  if (!result.ok) {
+    throw new Error(`Server batch call failed: ${path}. ${result.reason}`);
   }
-  const response = await fetch(`${origin}${path}`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(body),
-  });
-  if (!response.ok) {
-    throw new Error(`Server batch call failed: ${path} HTTP ${response.status}`);
-  }
-  return (await response.json()) as T;
+  return (await result.response.json()) as T;
 }
 
 /**
@@ -372,4 +368,22 @@ export async function shouldRunServerScheduledBatch(
   const intervalMs = configClamped.intervalMinutes * 60_000;
   const last = stored.lastRunAt ?? 0;
   return now - last >= intervalMs;
+}
+
+/**
+ * The scheduler's tick (instrumentation-node.ts, once a minute, in-process; and the route's
+ * `gated` call): runs the batch only when it is on and its interval has passed, then says it ended.
+ */
+export async function tickServerScheduledBatch(
+  configInput?: Partial<ScheduledBatchConfig>
+): Promise<{ skipped: true } | { skipped: false; prompts: string[]; queued: number }> {
+  const config = await resolveServerScheduledBatchConfig();
+  if (!(await shouldRunServerScheduledBatch(config))) {
+    return { skipped: true };
+  }
+  const result = await runServerScheduledBatch(configInput);
+  void notifyServerScheduledBatchComplete(result).catch(error => {
+    console.error('notifyServerScheduledBatchComplete failed:', error);
+  });
+  return { skipped: false, ...result };
 }
