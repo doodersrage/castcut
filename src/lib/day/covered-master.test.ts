@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { coveredMasterCuts, buildMasterCutDetailGraph, MASTER_CUT_KEEP_PROMPT_SOLO, MASTER_CUT_KEEP_PROMPT } from './scene-master';
 import { MASTER_CUT_SECONDS_GUESS, normalizeSceneRun, runMasterCuts, runQueue, type SceneRun } from './scene-run';
-import type { SavedScene } from './scenes';
+import { withKeptNewTake, type SavedScene } from './scenes';
+import { masterCutMadeFrom } from './take-made-from';
 import type { PlannedShot } from './script-shots';
 
 /** Covered moments shot from one master (item 5 of the Short brief, 2026-12-03). */
@@ -123,5 +124,38 @@ describe('the detail pass from a master rendered through Castcut’s Qwen-Image 
     assert.deepEqual(detail['2']!.inputs.image_2, ['9', 0]);
     assert.equal(detail['2']!.inputs['images.image_1'], undefined);
     assert.equal(detail['2']!.inputs.prompt, MASTER_CUT_KEEP_PROMPT_SOLO);
+  });
+
+  // #112 (the owner's answer 2026-12-10, "only new cuts"): a Short run plans a covered moment's
+  // new cuts around the ones already kept, as Shoot from the masters does — a run-kept two-shot
+  // on the partner's close line stays, and her uncut line after it goes in on her, not a second
+  // two-shot beside it (a jump cut).
+  it('plans around a cut already kept: no second two-shot beside it', () => {
+    const two = { allowCompanions: true };
+    const wide = scene('wide', '1A · Establishing', { poseCamera: { shot: 'full' } }, {
+      ...two,
+      takes: [{ id: 'wide-1', promptId: 'wide-1', imageUrl: '/wide.png', at: 1 }],
+      keptTakeId: 'wide-1',
+    });
+    const partnerClose = scene('pc', '1B · Dialogue', { poseCamera: { shot: 'head' }, partnerLine: 'Not yet.' }, two);
+    const keptBefore = withKeptNewTake(
+      partnerClose,
+      { id: 'master-both-waist-1', imageUrl: '/cut.png', ...masterCutMadeFrom(partnerClose, wide) },
+      2,
+      'run'
+    );
+    const herLine = scene('hl', '1C · Dialogue', { poseCamera: { shot: 'waist' }, line: 'Then when?' }, two);
+    const script = {
+      shots: [shot('w', 'full', 'wide'), shot('b', 'head', 'pc', { cover: true }), shot('c', 'waist', 'hl', { cover: true })],
+    };
+    assert.deepEqual(coveredMasterCuts(script, [wide, keptBefore, herLine], 'Mara'), {
+      pc: { master: 'wide', who: 'both', shot: 'waist' },
+      hl: { master: 'wide', who: 'lead', shot: 'head' },
+    });
+    // Not cut yet: the new rule for both.
+    assert.deepEqual(coveredMasterCuts(script, [wide, partnerClose, herLine], 'Mara'), {
+      pc: { master: 'wide', who: 'partner', shot: 'head' },
+      hl: { master: 'wide', who: 'both', shot: 'waist' },
+    });
   });
 });

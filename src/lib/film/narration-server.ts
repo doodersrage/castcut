@@ -5,6 +5,7 @@
  * narration over a shot stays a voice-over.
  */
 
+import { renderSeed } from '../comfyui/test-seed';
 import { uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
 import {
   comfyBaseUrl,
@@ -108,7 +109,7 @@ export async function renderNarration(input: {
     prompt: buildNarrationGraph({
       line,
       speaker: input.speaker === 'man' ? 'man' : 'woman',
-      seed: input.seed ?? Math.floor(Math.random() * 1_000_000_000),
+      seed: input.seed ?? renderSeed('narration'),
       ...(input.delivery ? { delivery: input.delivery } : {}),
       prefix: 'audio/Castcut-narration',
       ...(voiceSample ? { voiceSample } : {}),

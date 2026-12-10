@@ -8,12 +8,28 @@
  */
 
 import { slotReactor } from './clip-direction';
-import type { SavedScene } from './scenes';
+import { keptTakeOf, type SavedScene } from './scenes';
+import { keptMasterCutHolds } from './take-made-from';
 import type { SavedScript } from './scene-scripts';
 import { shotsForScene } from './script-shots';
 
 /** What a shot cuts from its master: both, or one of them; how close. */
 export type MasterCut = { who: 'both' | 'lead' | 'partner'; shot: 'waist' | 'head' };
+
+/**
+ * Who a take cut from its master shows, read from its id (`master-<who>-<shot>-…`, the server
+ * run's cut step and Shoot from the masters; a cut's still carries it as its prompt id). Null for
+ * any other take.
+ */
+export function masterCutWhoOf(takeId: string | null | undefined): MasterCut['who'] | null {
+  return masterCutOfTakeId(takeId)?.who ?? null;
+}
+
+/** The cut a take cut from its master is, read from its id (`master-<who>-<shot>-…`); else null. */
+export function masterCutOfTakeId(takeId: string | null | undefined): MasterCut | null {
+  const match = /^master-(both|lead|partner)-(waist|head)-/.exec(takeId?.trim() ?? '');
+  return match ? { who: match[1] as MasterCut['who'], shot: match[2] as MasterCut['shot'] } : null;
+}
 
 /** The script scene a Scene belongs to (its shots share a master). */
 export function sceneMasterGroup(scene: SavedScene): string | null {
@@ -49,6 +65,12 @@ export function masterCutFor(scene: SavedScene, leadName?: string): MasterCut | 
   const shot: MasterCut['shot'] = framing === 'head' ? 'head' : 'waist';
   if (scene.allowCompanions !== true) return { who: 'lead', shot };
   if (shot === 'head') {
+    // The partner's own line framed close: their close-up, in place of the two-shot (issue #112,
+    // the owner's choice 2026-12-10: "A, close lines, replace"). A line framed wider stays the
+    // two of them.
+    if (scene.slot.partnerLine?.trim() && !scene.slot.line?.trim()) {
+      return { who: 'partner', shot: 'head' };
+    }
     const reactor = slotReactor(scene.slot);
     if (reactor) {
       const lead = leadName?.trim().toLowerCase();
@@ -163,7 +185,13 @@ const shotLabel = (scene: SavedScene) => scene.name.split(' ')[0] ?? scene.name;
  */
 export function masterCutsInOrder(
   shots: readonly SavedScene[],
-  leadName?: string
+  leadName?: string,
+  /**
+   * A shot whose kept cut holds (take-made-from.ts keptMasterCutHolds): that cut, kept as it is,
+   * and the shots beside it planned from it — never the same cut twice in a row (#112: shots cut
+   * before the partner's close-up rule keep their cut, 2026-12-10).
+   */
+  held?: (scene: SavedScene) => MasterCut | null
 ): Map<string, MasterCut> {
   const out = new Map<string, MasterCut>();
   const ordered = [...shots].sort((a, b) =>
@@ -171,6 +199,12 @@ export function masterCutsInOrder(
   );
   let previous: MasterCut | null = null;
   for (const scene of ordered) {
+    const kept = held?.(scene);
+    if (kept) {
+      out.set(scene.id, kept);
+      previous = kept;
+      continue;
+    }
     let cut = masterCutFor(scene, leadName);
     if (cut && sameCut(cut, previous)) {
       const speaks = !!scene.slot.line?.trim();
@@ -193,6 +227,24 @@ export function pngSize(bytes: Uint8Array): { width: number; height: number } | 
   const width = view.getUint32(16);
   const height = view.getUint32(20);
   return width > 0 && height > 0 ? { width, height } : null;
+}
+
+/**
+ * The `held` of {@link masterCutsInOrder} for one master, the one rule for Shoot from the masters
+ * and a Short run's covered moments: a shot whose kept cut holds (take-made-from.ts
+ * keptMasterCutHolds — by hand, or from this master take with its shot unchanged) keeps that cut,
+ * read from its id. A held take whose id doesn't say its cut (no code makes one today: both cut
+ * steps name it `master-<who>-<shot>-…`) is planned by the rule, and still left as it is.
+ */
+export function heldMasterCut(
+  master: SavedScene,
+  scenes: readonly SavedScene[]
+): (scene: SavedScene) => MasterCut | null {
+  const masterTake = keptTakeOf(master);
+  return scene =>
+    masterTake && keptMasterCutHolds(scene, masterTake, scenes)
+      ? masterCutOfTakeId(scene.keptTakeId)
+      : null;
 }
 
 /** A shot of a covered moment to cut from its master: which Scene is the master, and the cut. */
@@ -224,8 +276,10 @@ export function coveredMasterCuts(
       .filter(shot => shot !== wide && shot.madeSceneId)
       .map(shot => byId.get(shot.madeSceneId!))
       .filter((scene): scene is SavedScene => Boolean(scene) && !scene!.fromDaySlot);
-    // In the script's shot order (masterCutsInOrder sorts by label; these are in order already).
-    const cuts = masterCutsInOrder(targets, leadName);
+    // In the script's shot order (masterCutsInOrder sorts by label; these are in order already),
+    // planned around the cuts kept (#112: a cut made before a rule changed stays, and a new cut
+    // beside it isn't the same cut).
+    const cuts = masterCutsInOrder(targets, leadName, heldMasterCut(master, scenes));
     for (const target of targets) {
       const cut = cuts.get(target.id);
       if (cut) out[target.id] = { ...cut, master: master.id };

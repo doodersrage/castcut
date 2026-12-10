@@ -1,6 +1,7 @@
 import { fetchComfyObjectInfoPayload } from '@/lib/comfyui/object-info';
 import { stripEmptyComfyUiRuntime } from '@/lib/comfyui/config';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
+import { ADDRESS_NOT_CONFIGURED_TEXT } from '@/lib/server/url-safety';
 import { NextResponse } from 'next/server';
 
 export const runtime = 'nodejs';
@@ -26,7 +27,12 @@ export async function GET(request: Request) {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'ComfyUI object_info check failed.';
-    if (/not allowed|Invalid URL|URL is required|allowlist/i.test(message)) {
+    // A page's address the server is not configured with is the request's fault, not ComfyUI
+    // offline: 400 with its code (apiError), so the page can ask the server's default instead.
+    if (
+      message.includes(ADDRESS_NOT_CONFIGURED_TEXT) ||
+      /not allowed|Invalid URL|URL is required|allowlist/i.test(message)
+    ) {
       return apiError(message, 400);
     }
     return apiJson(comfyOfflineBody(message));

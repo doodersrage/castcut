@@ -4,6 +4,7 @@
  * Rapid AIO checkpoint. Returns the picture's view URL.
  */
 
+import { renderSeed } from '../comfyui/test-seed';
 import sharp from 'sharp';
 import { uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
 import {
@@ -51,7 +52,7 @@ export async function renderSketch(input: {
       image: uploaded.name,
       prompt: sketchPrompt(input.words, input.overStill),
       ...relightSize(meta.width, meta.height),
-      seed: input.seed ?? Math.floor(Math.random() * 1_000_000),
+      seed: input.seed ?? renderSeed('sketch'),
       prefix: 'Castcut-sketch',
       noLora: true,
     }),

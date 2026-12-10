@@ -1,3 +1,4 @@
+import { renderSeed } from './test-seed';
 import {
   convertVideoWorkflowToLtx25,
   LTX25_END_GUIDE_NODES,
@@ -562,7 +563,7 @@ export function resolveQueueParams(
     seed:
       merged.seed?.toString().trim() ||
       modelSampler?.seed?.toString().trim() ||
-      String(Math.floor(Math.random() * 2 ** 32)),
+      String(renderSeed('queue-config')),
     width: merged.width?.toString().trim() || modelResolution?.width?.toString() || '1024',
     height: merged.height?.toString().trim() || modelResolution?.height?.toString() || '1024',
     cfg:

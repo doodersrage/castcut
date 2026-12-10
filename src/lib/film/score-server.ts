@@ -1,5 +1,6 @@
 /** Server: render a film score with ACE-Step 1.5 (film-score.ts) and return its ComfyUI view URL. */
 
+import { renderSeed } from '../comfyui/test-seed';
 import {
   comfyBaseUrl,
   resolveComfyNode,
@@ -63,7 +64,7 @@ export async function renderFilmScore(input: {
     prompt: buildFilmScoreGraph({
       ...style,
       seconds,
-      seed: Math.floor(Math.random() * 1_000_000_000),
+      seed: renderSeed('score'),
       prefix: 'audio/Castcut-score',
     }),
     read: entry => {
