@@ -191,6 +191,11 @@ export function getFilmAssembleJob(id: string): FilmAssembleJob | null {
   return publicJob(job);
 }
 
+/** The jobs this process holds, as getFilmAssembleJob gives each (the jobs status, api/jobs). */
+export function listFilmAssembleJobs(): FilmAssembleJob[] {
+  return [...jobs.values()].map(publicJob);
+}
+
 /** Whether an encode is queued or running (Cut's render queue waits for it to finish). */
 export function filmAssembleBusy(): boolean {
   return [...jobs.values()].some(job => job.status === 'queued' || job.status === 'running');

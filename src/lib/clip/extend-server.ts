@@ -125,6 +125,11 @@ export function getClipExtendJob(id: string): ClipExtendJob | null {
   return job ? { ...job } : readJournaledServerJob<ClipExtendJob>('extend', id);
 }
 
+/** The jobs this process holds, as getClipExtendJob gives each (the jobs status, api/jobs). */
+export function listClipExtendJobs(): ClipExtendJob[] {
+  return [...jobs.values()].map(job => ({ ...job }));
+}
+
 function run(bin: string, args: string[]): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = spawn(bin, args, { stdio: ['ignore', 'ignore', 'pipe'] });
