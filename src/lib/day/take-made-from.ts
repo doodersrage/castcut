@@ -464,14 +464,19 @@ export function keptAsYours(
 }
 
 /**
- * Shoot from the masters leaves a shot's kept take as it is (SceneShootFromMasters.tsx): a cut you
- * kept by hand — yours, even when its master changed (the user's answer 2026-12-08; its mark says
- * so) — or this shot's cut (`cutPrefix`, `master-<who>-<shot>-`) from the master take as it is
- * now: recorded and unchanged, or (cut before that was recorded) newer than the master take. Any
- * other kept take, or none, is cut again.
+ * Shoot from the masters leaves a shot's kept take as it is (SceneShootFromMasters.tsx):
+ * - a cut you kept by hand — yours, even when its master changed (the user's answer 2026-12-08;
+ *   its mark says so);
+ * - this shot's cut (`cutPrefix`, `master-<who>-<shot>-`) from the master take as it is now:
+ *   recorded and unchanged, or (cut before that was recorded) newer than the master take;
+ * - another cut of this master, from the master take as it is now, whose shot hasn't changed (or
+ *   was cut before shots were recorded): the rule that plans a shot's cut changed since it was cut
+ *   — a partner's close line is their close-up now (#112) — and a shot already cut keeps its cut
+ *   (the owner's answer 2026-12-10: "Leave them"). A changed shot is cut again.
+ * Any other kept take, or none, is cut again.
  */
 export function masterCutStands(
-  scene: Pick<SavedScene, 'takes' | 'keptTakeId' | 'keptBy'>,
+  scene: StaleScene & Pick<SavedScene, 'takes' | 'keptTakeId' | 'keptBy'>,
   cutPrefix: string,
   masterTake: Pick<SceneTake, 'at'>,
   /** The Cast's Scenes (the master among them). */
@@ -480,11 +485,15 @@ export function masterCutStands(
   const kept = scene.keptTakeId
     ? scene.takes.find(take => take.id === scene.keptTakeId)
     : undefined;
-  if (!kept) return false;
-  if (takeIsMasterCut(kept) && keptAsYours(scene)) return true;
-  if (!kept.id.startsWith(cutPrefix)) return false;
+  if (!kept || !takeIsMasterCut(kept)) return false;
+  if (keptAsYours(scene)) return true;
   const masterChanged = masterTakeStale(kept, scenes);
-  return masterChanged === false || (masterChanged === null && kept.at >= masterTake.at);
+  const sameMaster =
+    masterChanged === false || (masterChanged === null && kept.at >= masterTake.at);
+  if (!sameMaster) return false;
+  if (kept.id.startsWith(cutPrefix)) return true;
+  // Unknown (no record) stands: a shot already cut isn't redone on a guess.
+  return !staleGroups(kept, scene)?.length;
 }
 
 /**

@@ -386,6 +386,24 @@ describe('Shoot from the masters: which kept cuts it leaves (masterCutStands)', 
     assert.equal(masterCutStands(oldRest, PREFIX, { at: 70 }, [redone, oldRest]), false);
   });
 
+  // The owner's answer 2026-12-10 ("Leave them"): the partner's close line is cut as their
+  // close-up now (#112), and a shot already cut another way keeps its cut.
+  it('a cut planned another way before (#112): left while its master and its shot are the same', () => {
+    const line = close({ partnerLine: 'Not yet.', poseCamera: { shot: 'head' } } as Partial<DaySlot>);
+    const kept = cutKept('run', line);
+    const NOW = 'master-partner-head-';
+    assert.equal(masterCutStands(kept, NOW, WIDE_TAKE, [WIDE, kept]), true);
+    // Its shot changed since (framed waist up now): cut again.
+    const reframed = { ...kept, slot: { ...kept.slot, poseCamera: { shot: 'waist' } } } as SavedScene;
+    assert.equal(masterCutStands(reframed, 'master-both-waist-', WIDE_TAKE, [WIDE, reframed]), false);
+    // Its master take changed: cut again, as any cut of the run's.
+    assert.equal(masterCutStands(kept, NOW, WIDE_NOW, [redone, kept]), false);
+    // Cut before shots were recorded, newer than the master take: left (not redone on a guess).
+    const old = withKeptNewTake(line, { id: 'master-both-waist-0', imageUrl: '/c.png' }, 60);
+    const { keptBy: _oldBy, ...oldRest } = old;
+    assert.equal(masterCutStands(oldRest, NOW, WIDE_NOW, [redone, oldRest]), true);
+  });
+
   it('a kept take that isn’t a cut, or none: cut', () => {
     const rendered = keepSceneTake({ ...close(), takes: [take('p1')] }, 'p1', 3, 'hand');
     assert.equal(masterCutStands(rendered, PREFIX, WIDE_TAKE, [WIDE, rendered]), false);
