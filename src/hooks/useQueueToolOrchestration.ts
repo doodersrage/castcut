@@ -24,6 +24,7 @@ import { refreshSharedHealth } from '@/lib/storage/shared-health-poll';
 import { useWorkspaceMode } from '@/hooks/useWorkspaceMode';
 import { removeComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery';
 import { cancelComfyGalleryPoll } from '@/lib/gallery/comfyui-gallery-poller';
+import { withoutHiddenGalleryEntries } from '@/lib/gallery/adult-check';
 import { loadCharacters } from '@/lib/character/os';
 import { whenBrowserStorageReady } from '@/lib/storage/browser-storage';
 import { estimateQueueEta } from '@/lib/queue/eta';
@@ -141,8 +142,13 @@ export function useQueueToolOrchestration() {
     () => entries.filter(entry => entry.status === 'error').slice(0, 30),
     [entries]
   );
+  // Takes the Gallery hides (adult-check.ts) aren't listed here either.
   const recent = useMemo(
-    () => entries.filter(entry => entry.status === 'completed').slice(0, 20),
+    () =>
+      withoutHiddenGalleryEntries(
+        entries.filter(entry => entry.status === 'completed'),
+        entries
+      ).slice(0, 20),
     [entries]
   );
   const galleryPromptIds = useMemo(

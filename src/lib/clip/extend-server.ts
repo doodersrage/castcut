@@ -117,12 +117,29 @@ import { journalServerJob, readJournaledServerJob } from '../sqlite/server-jobs'
 import { addServerNotice } from '../sqlite/server-notices';
 
 const jobs = new Map<string, ClipExtendJob>();
+/** Who started each held job (the signed-in user's id; null with sign-in off). */
+const owners = new Map<string, string | null>();
 const MAX_JOBS = 20;
+
+/** A job as recorded, with whose it is (`owner`, absent on a row from before owners were kept). */
+type RecordedClipExtendJob = ClipExtendJob & { owner?: string };
 
 /** A job, from memory while this process holds it, else as recorded (sqlite/server-jobs.ts). */
 export function getClipExtendJob(id: string): ClipExtendJob | null {
   const job = jobs.get(id.trim());
-  return job ? { ...job } : readJournaledServerJob<ClipExtendJob>('extend', id);
+  if (job) return { ...job };
+  const recorded = readJournaledServerJob<RecordedClipExtendJob>('extend', id);
+  if (!recorded) return null;
+  const { owner: _owner, ...rest } = recorded;
+  return rest;
+}
+
+/** Whose a job is: its owner's id, null when none was recorded; undefined: no such job. */
+export function clipExtendJobOwner(id: string): string | null | undefined {
+  const key = id.trim();
+  if (jobs.has(key)) return owners.get(key) ?? null;
+  const recorded = readJournaledServerJob<RecordedClipExtendJob>('extend', id);
+  return recorded ? recorded.owner || null : undefined;
 }
 
 function run(bin: string, args: string[]): Promise<string> {
@@ -1471,12 +1488,18 @@ export async function planClipExtend(input: ClipExtendInput): Promise<{
 /** Start a job; returns at once. Poll with {@link getClipExtendJob}. */
 export function startClipExtendJob(input: ClipExtendInput): ClipExtendJob {
   const job: ClipExtendJob = { id: randomUUID(), status: 'running', done: 0, total: 0 };
+  const owner = input.userId?.trim() || null;
+  const record = () => journalServerJob('extend', { ...job, ...(owner ? { owner } : {}) });
   jobs.set(job.id, job);
-  journalServerJob('extend', job);
+  owners.set(job.id, owner);
+  record();
   // The oldest finished ones go first; a running job is never forgotten.
   for (const [id, held] of jobs) {
     if (jobs.size <= MAX_JOBS) break;
-    if (held.status !== 'running') jobs.delete(id);
+    if (held.status !== 'running') {
+      jobs.delete(id);
+      owners.delete(id);
+    }
   }
   void extendClip(input, progress => Object.assign(job, progress))
     .then(result => Object.assign(job, { status: 'completed', ...result }))
@@ -1487,7 +1510,7 @@ export function startClipExtendJob(input: ClipExtendInput): ClipExtendJob {
       })
     )
     .finally(() => {
-      journalServerJob('extend', job);
+      record();
       addServerNotice({
         key: `extend:${job.id}`,
         owner: input.userId,
