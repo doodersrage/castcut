@@ -209,6 +209,8 @@ export function mergeGalleryPlayChecks(
   if ('anatomyMiss' in checks) merged.anatomyMiss = checks.anatomyMiss === true || undefined;
   if ('gestureMiss' in checks) merged.gestureMiss = checks.gestureMiss?.trim() || undefined;
   if ('keyframeMiss' in checks) merged.keyframeMiss = checks.keyframeMiss?.trim() || undefined;
+  // Not a check: only a new note replaces it, an empty one never reads as "passed".
+  if (checks.referenceMiss?.trim()) merged.referenceMiss = checks.referenceMiss.trim();
   if ('poseUnjudged' in checks) merged.poseUnjudged = checks.poseUnjudged?.trim() || undefined;
   // A still's state read (what it dropped), and its screen side: a server run sends them with its
   // takes (run-checks-server.ts), the page's after-checks write stateDropped — both were dropped

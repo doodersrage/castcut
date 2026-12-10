@@ -1080,6 +1080,15 @@ export type ClipExtendJob = {
   keyframeUnchecked?: string[];
   /** Why the first of those couldn't be checked. */
   keyframeUncheckedReason?: LlmFallbackReason;
+  /**
+   * The Cast's pictures the parts were made without, in words (extend-references.ts): "the
+   * picture of her face couldn't be fetched (HTTP 404)". Jobs recorded before 2026-12-09 have none.
+   */
+  referenceDrops?: string[];
+  /** None of the Cast's pictures was sent: the parts were made from the clip's own frames alone. */
+  referenceDropsAll?: boolean;
+  /** This ComfyUI has no H3 reference model, so no picture was tried (an expected setup case). */
+  referenceModelMissing?: boolean;
   error?: string;
 };
 

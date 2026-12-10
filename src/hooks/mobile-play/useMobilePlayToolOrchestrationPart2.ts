@@ -20,6 +20,7 @@ export function useMobilePlayToolOrchestrationPart2(ctx: MobilePlayToolOrchestra
     toolSettings,
     scenes,
     setScenes,
+    handNoteState,
     setError,
     bio,
     storyRef,
@@ -65,6 +66,7 @@ export function useMobilePlayToolOrchestrationPart2(ctx: MobilePlayToolOrchestra
     hasReferenceImage,
     setError,
     scenesState: [scenes, setScenes],
+    handNoteState,
     referenceMissingMessage: 'Capture a plate first.',
     sessionRef,
   });
