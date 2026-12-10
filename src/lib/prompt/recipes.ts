@@ -41,6 +41,29 @@ export function upsertPromptRecipe(
   return next;
 }
 
+/** POST one recipe step's route; a refusal stops the recipe with its reason (no silent skips). */
+async function postRecipeStep<T>(
+  route: string,
+  label: string,
+  body: Record<string, unknown>
+): Promise<T> {
+  const response = await fetch(route, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const data = (await response.json().catch(() => ({}))) as T & { error?: string };
+  if (!response.ok) {
+    throw new Error(`${label} failed: ${data.error ?? `HTTP ${response.status}`}`);
+  }
+  return data;
+}
+
+/**
+ * Run a recipe's steps in the browser (issue #134, option A): each step calls its own route with
+ * a page-relative URL, and the queue step uses the page's ComfyUI client, so this is page code.
+ * `/api/recipes/run` refuses (501); a step that fails stops the recipe with its reason.
+ */
 export async function runPromptRecipeSteps(
   prompt: string,
   steps: PromptRecipeStep[],
@@ -51,38 +74,41 @@ export async function runPromptRecipeSteps(
 
   for (const step of steps) {
     if (step === 'lint') {
-      const response = await fetch('/api/lint', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt: current, model }),
+      const data = await postRecipeStep<{ issues?: unknown[] }>('/api/lint', 'Lint', {
+        prompt: current,
+        model,
       });
-      const data = (await response.json()) as { ok?: boolean };
-      log.push(data.ok ? 'Lint passed' : 'Lint reported issues');
+      // A reply it can't read is a failure, never a pass.
+      if (!Array.isArray(data.issues)) throw new Error('Lint failed: unexpected reply');
+      const issues = data.issues.length;
+      log.push(
+        issues === 0 ? 'Lint passed' : `Lint found ${issues} issue${issues === 1 ? '' : 's'}`
+      );
       continue;
     }
     if (step === 'fix') {
-      const response = await fetch('/api/fix', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt: current, model }),
+      const data = await postRecipeStep<{ prompt?: string }>('/api/fix', 'Fix', {
+        prompt: current,
+        model,
       });
-      const data = (await response.json()) as { prompt?: string };
-      if (data.prompt) {
+      if (data.prompt && data.prompt !== current) {
         current = data.prompt;
         log.push('Applied rule fixes');
+      } else {
+        log.push('Fix: nothing to change');
       }
       continue;
     }
     if (step === 'compact') {
-      const response = await fetch('/api/compact', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt: current, model }),
+      const data = await postRecipeStep<{ prompt?: string }>('/api/compact', 'Compact', {
+        prompt: current,
+        model,
       });
-      const data = (await response.json()) as { prompt?: string };
-      if (data.prompt) {
+      if (data.prompt && data.prompt !== current) {
         current = data.prompt;
         log.push('Compacted prompt');
+      } else {
+        log.push('Compact: already short enough');
       }
       continue;
     }
@@ -119,8 +145,8 @@ export async function runPromptRecipeSteps(
       });
       if (!queued.ok || !queued.promptId) {
         queued.releaseLiveSocket();
-        log.push(queued.error ?? 'ComfyUI queue failed');
-        continue;
+        // Stops the recipe like any other step: the page must not read it as queued.
+        throw new Error(`Queue failed: ${queued.error ?? 'ComfyUI did not take the job'}`);
       }
       registerComfyGalleryJob({
         promptId: queued.promptId,

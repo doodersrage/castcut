@@ -124,7 +124,8 @@ async function driftOfKeptClip(
 /** What the kept take's clip says against its line (/api/clip/hear); null when not heard. */
 async function hearKeptClip(
   kept: { clipUrl?: string; clipPromptId?: string } | null | undefined,
-  line: string
+  line: string,
+  partner: boolean
 ): Promise<{
   wrong: boolean;
   transcript?: string;
@@ -143,6 +144,7 @@ async function hearKeptClip(
     body: JSON.stringify({
       clipUrl,
       line,
+      ...(partner ? { partner: true } : {}),
       ...(entry ? { entryId: entry.id, comfyUrl: entry.comfyUrl } : {}),
     }),
   }).catch(() => null);
@@ -359,12 +361,12 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
               : 'timed-out';
         return { ok: false, reason: clipFailedReason(cause) };
       };
-      const line =
-        normalizeSpokenLine(pageRef.current.slot.line) ||
-        normalizeSpokenLine(pageRef.current.slot.partnerLine);
+      const ownLine = normalizeSpokenLine(pageRef.current.slot.line);
+      const line = ownLine || normalizeSpokenLine(pageRef.current.slot.partnerLine);
       const outcome = await animateKeptWithChecks({
         name,
         line,
+        partner: !ownLine && Boolean(line),
         steps: {
           animateOnce,
           kept: () => pageRef.current.kept,

@@ -14,6 +14,7 @@ import {
 } from '../comfy-models';
 import { enforcePromptShapeForProfile } from './shape';
 import { hasDistinctPeopleStructure } from '../checks/distinct-people';
+import { requestGone } from '@/lib/server/request-abort';
 
 export type FormatMode = 'positive' | 'negative';
 
@@ -195,10 +196,11 @@ export async function formatPrompt(
       if (!fallbackAllowed) {
         throw error instanceof Error ? error : new Error('Formatting failed.');
       }
-      console.warn(
-        '[prompt-formatter] LLM failed, using rules fallback:',
-        error instanceof Error ? error.message : error
-      );
+      if (!requestGone())
+        console.warn(
+          '[prompt-formatter] LLM failed, using rules fallback:',
+          error instanceof Error ? error.message : error
+        );
     }
   }
 

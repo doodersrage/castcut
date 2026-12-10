@@ -66,6 +66,7 @@ import { runSpecializedPrompt } from './runner';
 import { getDetailLimits } from '../prompt/detail-level';
 import { SCENE_POSE_ACT_IDS, SCENE_POSE_BODY_IDS, SCENE_POSE_LAYOUT_IDS } from '../day/pose-guide';
 import type { SharedGenerationOptions, ToolGenerateResult } from './types';
+import { requestGone } from '@/lib/server/request-abort';
 
 export type RoleplaySharedOptions = SharedGenerationOptions & {
   personaId?: string;
@@ -406,10 +407,11 @@ async function llmJson(options: {
     if (!resolveRequestTemplateFallback(options.llm)) {
       throw error;
     }
-    console.warn(
-      '[roleplay] LLM failed, using the built-in text:',
-      error instanceof Error ? error.message : error
-    );
+    if (!requestGone())
+      console.warn(
+        '[roleplay] LLM failed, using the built-in text:',
+        error instanceof Error ? error.message : error
+      );
     options.onFail?.(error);
     return null;
   }
