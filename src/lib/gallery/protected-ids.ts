@@ -1,6 +1,7 @@
 /**
  * Gallery entries that must survive Archive & purge / Clear all:
- * favorites, ≥4★, Cast look keeperEntryIds, stills matching Cast look plates, and renders the
+ * favorites, ≥4★, Cast look keeperEntryIds, stills matching Cast look plates, film takes that are
+ * keepers on their Shot (take-marks.ts: 4★+ take stars, kept or approved), and renders the
  * production uses (reference-sources.ts).
  */
 
@@ -9,6 +10,7 @@ import { GALLERY_CAP_KEEPER_MIN_RATING, type GalleryCapEntry } from './cap';
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
 import { isIdentityMediaUrl } from './media-client';
 import { collectGalleryReferenceValues } from './reference-sources';
+import { galleryEntryIsTakeKeeper, galleryTakeKeeperKeys } from './take-marks';
 
 export type GalleryProtectableEntry = GalleryCapEntry &
   Pick<ComfyGalleryEntry, 'images' | 'durableOriginalPath' | 'durableOriginalPaths'> &
@@ -204,21 +206,41 @@ export function galleryEntryMatchesCastPlate(
 }
 
 export type GalleryProtectionReason =
-  'favorite' | 'rating' | 'look-keeper' | 'cast-plate' | 'in-production';
+  | 'favorite'
+  | 'rating'
+  | 'look-keeper'
+  | 'cast-plate'
+  | 'take-keeper'
+  | 'in-production'
+  /** The Scene data would not read, so whether it is a kept take is unknown: kept. */
+  | 'take-unknown';
+
+type GalleryProtectionOptions = {
+  keeperEntryIds: Set<string>;
+  plateTokens: Set<string>;
+  referenceTokens?: Set<string>;
+  /**
+   * Keeper takes' ids (galleryTakeKeeperKeys). Null: they could not be read — every entry is
+   * kept. Absent: takes aren't consulted.
+   */
+  takeKeeperKeys?: ReadonlySet<string> | null;
+};
 
 export function galleryEntryProtectionReason(
   entry: GalleryProtectableEntry,
-  options: {
-    keeperEntryIds: Set<string>;
-    plateTokens: Set<string>;
-    referenceTokens?: Set<string>;
-  }
+  options: GalleryProtectionOptions
 ): GalleryProtectionReason | null {
   if (options.keeperEntryIds.has(entry.id)) {
     return 'look-keeper';
   }
   if (galleryEntryMatchesCastPlate(entry, options.plateTokens)) {
     return 'cast-plate';
+  }
+  if (options.takeKeeperKeys === null) {
+    return 'take-unknown';
+  }
+  if (galleryEntryIsTakeKeeper(entry, options.takeKeeperKeys)) {
+    return 'take-keeper';
   }
   if (options.referenceTokens && galleryEntryIsReferenced(entry, options.referenceTokens)) {
     return 'in-production';
@@ -234,11 +256,7 @@ export function galleryEntryProtectionReason(
 
 export function isGalleryArchiveProtected(
   entry: GalleryProtectableEntry,
-  options: {
-    keeperEntryIds: Set<string>;
-    plateTokens: Set<string>;
-    referenceTokens?: Set<string>;
-  }
+  options: GalleryProtectionOptions
 ): boolean {
   return galleryEntryProtectionReason(entry, options) !== null;
 }
@@ -251,6 +269,7 @@ export function partitionGalleryForArchivePurge<T extends GalleryProtectableEntr
   const keeperEntryIds = collectCastKeeperEntryIds(characters);
   const plateTokens = collectCastPlateMediaTokens(characters);
   const referenceTokens = galleryReferenceTokens(collectGalleryReferenceValues());
+  const takeKeeperKeys = galleryTakeKeeperKeys();
   const protectedEntries: T[] = [];
   const purgeable: T[] = [];
   for (const entry of entries) {
@@ -259,6 +278,7 @@ export function partitionGalleryForArchivePurge<T extends GalleryProtectableEntr
         keeperEntryIds,
         plateTokens,
         referenceTokens,
+        takeKeeperKeys,
       })
     ) {
       protectedEntries.push(entry);

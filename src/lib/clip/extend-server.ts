@@ -149,6 +149,11 @@ export function clipExtendJobOwner(id: string): string | null | undefined {
   return recorded ? recorded.owner || null : undefined;
 }
 
+/** The jobs this process holds, as getClipExtendJob gives each (the jobs status, api/jobs). */
+export function listClipExtendJobs(): Array<ClipExtendJob & { owner: string | null }> {
+  return [...jobs.values()].map(job => ({ ...job, owner: owners.get(job.id) ?? null }));
+}
+
 function run(bin: string, args: string[]): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = spawn(bin, args, { stdio: ['ignore', 'ignore', 'pipe'] });
