@@ -13,7 +13,8 @@ import {
 import { getComfyUiBaseUrl } from '../comfyui/client';
 import { stripEmptyComfyUiRuntime } from '../comfyui/config';
 import { readGalleryMediaVariant, readGalleryOriginalFile } from '../gallery/media-store';
-import { assertPublicFetchUrl } from '../server/url-safety-server';
+import { pinnedFetch } from '../server/url-safety-server';
+import { ownPathUrl, serverOwnOrigin } from '../server/own-origin';
 import { isServerStorageEnabled } from '../storage/server-storage';
 
 export type FilmShotFetchResult = {
@@ -181,12 +182,13 @@ async function fetchShotBytesAsStored(input: {
     }
   }
 
-  let absolute = trimmed;
-  if (trimmed.startsWith('/') && input.requestOrigin) {
-    absolute = new URL(trimmed, input.requestOrigin).toString();
-  } else if (trimmed.startsWith('/') && !input.requestOrigin) {
-    absolute = `http://127.0.0.1${trimmed}`;
+  // One of the app's own paths is fetched from the server's own origin (own-origin.ts), never
+  // from the host the request's Host header named (requestOrigin is built from it).
+  const ownPath = ownPathUrl(trimmed, input.requestOrigin);
+  if (trimmed.startsWith('/') && !ownPath) {
+    throw new Error('Invalid shot URL.');
   }
+  const absolute = ownPath ? ownPath.toString() : trimmed;
 
   let parsed: URL;
   try {
@@ -238,12 +240,11 @@ async function fetchShotBytesAsStored(input: {
 
   // Anything else must be a public address — a shot URL comes from the browser, and this used to
   // fetch private ones too (a logged-in user could make the server request the router, LM Studio
-  // or any local port). The configured ComfyUI and this app's own host may stay private.
-  const safe = await assertPublicFetchUrl(parsed.toString(), {
-    allowOrigins: [getComfyUiBaseUrl(), input.requestOrigin ?? ''].filter(Boolean),
-  });
-  const response = await fetch(safe.toString(), {
-    redirect: 'manual',
+  // or any local port). The configured ComfyUI and this server's own origin may stay private.
+  // Fetched from the address that was checked (pinnedFetch), never looked up a second time; a
+  // redirect is not followed (it is not ok).
+  const response = await pinnedFetch(parsed.toString(), {
+    allowOrigins: [getComfyUiBaseUrl(), serverOwnOrigin()],
     headers: { Accept: 'image/*,video/*,*/*' },
     signal: AbortSignal.timeout(60_000),
   });

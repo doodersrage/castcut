@@ -8,6 +8,7 @@ import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
 import { routeNarration } from './helpers/fake-narration';
 import { FAKE_COMFY_URL } from './helpers/fake-comfyui';
+import { apiGet } from './helpers/read-retry';
 
 test.beforeEach(async ({ page }) => {
   await isolateServerStorage(page);
@@ -1160,7 +1161,7 @@ test('export: a profile sets the shape, and the preflight flags too little disk 
 
 // M4 F6: a real server encode reads its own output back (skipped without ffmpeg).
 test('the server encode reports what the finished film is', async ({ page }) => {
-  const info = await page.request.get('/api/film/assemble');
+  const info = await apiGet(page.request, '/api/film/assemble');
   const server = (await info.json()) as { available?: boolean; freeBytes?: number | null };
   test.skip(!server.available, 'ffmpeg is not available on this server');
   expect(typeof server.freeBytes).toBe('number');
@@ -2133,7 +2134,7 @@ test('render queue: a version renders on the server with the page closed', async
   browser,
 }) => {
   test.setTimeout(240_000);
-  const info = await page.request.get('/api/film/assemble');
+  const info = await apiGet(page.request, '/api/film/assemble');
   test.skip(!((await info.json()) as { available?: boolean }).available, 'no ffmpeg on this server');
   await seed(page, false);
   await gotoStable(page, '/cut');
@@ -2146,7 +2147,7 @@ test('render queue: a version renders on the server with the page closed', async
   await expect(page.getByTestId('cut-status')).toContainText('page can be closed', {
     timeout: 60_000,
   });
-  const queued = (await (await page.request.get('/api/cut/renders')).json()) as {
+  const queued = (await (await apiGet(page.request, '/api/cut/renders')).json()) as {
     renders: Array<{ id: string; label: string; status: string; filename: string }>;
   };
   const mine = queued.renders.find(entry => entry.label === 'Review copy');
@@ -2179,7 +2180,8 @@ test('render queue: a version renders on the server with the page closed', async
   const item = later.getByTestId('cut-queue-item').filter({ hasText: 'Review copy' });
   await expect(item).toHaveAttribute('data-status', 'done', { timeout: 30_000 });
   await expect(item.getByTestId('cut-queue-progress')).toContainText('kept until');
-  const file = await later.request.get(
+  const file = await apiGet(
+    later.request,
     (await item.getByTestId('cut-queue-download').getAttribute('href'))!
   );
   expect(file.status()).toBe(200);
@@ -2191,7 +2193,7 @@ test('render queue: a version renders on the server with the page closed', async
   await item.getByTestId('cut-queue-remove').click();
   await expect(item).toHaveCount(0);
   expect(
-    (await later.request.get(`/api/cut/renders?id=${mine!.id}&download=film`)).status()
+    (await apiGet(later.request, `/api/cut/renders?id=${mine!.id}&download=film`)).status()
   ).toBe(404);
   await later.close();
 });

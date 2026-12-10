@@ -19,7 +19,7 @@ import { claimOrphanComfyJob, claimOrphanComfyJobs } from '@/lib/gallery/comfyui
 import { mergeHostJobLists, type ComfyJobListItem, type HostOrphanJob } from '@/lib/comfyui/jobs';
 import { listHealComfyUrls } from '@/lib/comfyui/manager-install-client';
 import { summarizePoolQueueDepth } from '@/lib/comfyui/host-ready';
-import { cancelComfyGalleryJob } from '@/lib/comfyui/queue-cancel';
+import { cancelComfyGalleryJob, cancelOutcomeText } from '@/lib/comfyui/queue-cancel';
 import { refreshSharedHealth } from '@/lib/storage/shared-health-poll';
 import { useWorkspaceMode } from '@/hooks/useWorkspaceMode';
 import { removeComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery';
@@ -207,7 +207,7 @@ export function useQueueToolOrchestration() {
     async (entry: ComfyGalleryEntry) => {
       setStatus(`Cancelling ${entry.promptId || 'job'}…`);
       const result = await cancelComfyGalleryJob(entry);
-      setStatus(result.ok ? 'Job cancelled.' : (result.error ?? 'Cancel failed.'));
+      setStatus(cancelOutcomeText(result));
       refreshEntries();
       void refreshHealth();
     },
@@ -287,11 +287,20 @@ export function useQueueToolOrchestration() {
     async (batch: ComfyGalleryEntry[]) => {
       setStatus(`Cancelling ${batch.length} jobs…`);
       let cancelled = 0;
+      let leftRunning = 0;
       for (const entry of batch) {
         const result = await cancelComfyGalleryJob(entry);
         if (result.ok) cancelled += 1;
+        if (result.ok && result.leftRunning) leftRunning += 1;
       }
-      setStatus(`Cancelled ${cancelled} of ${batch.length} jobs.`);
+      setStatus(
+        `Cancelled ${cancelled} of ${batch.length} jobs.` +
+          (leftRunning
+            ? ` ${leftRunning} couldn’t be stopped safely on this ComfyUI version; ${
+                leftRunning === 1 ? 'it' : 'they'
+              } will finish and be discarded.`
+            : '')
+      );
       refreshEntries();
       void refreshHealth();
     },
@@ -306,7 +315,7 @@ export function useQueueToolOrchestration() {
         comfyUrl: job.comfyUrl || queueHealth?.url,
         deleteHistory: true,
       });
-      setStatus(result.ok ? 'Job cancelled.' : (result.error ?? 'Cancel failed.'));
+      setStatus(cancelOutcomeText(result));
       refreshEntries();
       void refreshHealth();
     },

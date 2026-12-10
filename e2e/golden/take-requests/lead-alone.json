@@ -16,16 +16,16 @@
    "unetFilename": "qwen_image_edit_2511_bf16.safetensors",
    "vaeFilename": "qwen_image_vae.safetensors",
    "upscaleModelFilename": "4x-UltraSharp.pth",
-   "ipAdapterImageFilename": "upload-1.png",
+   "ipAdapterImageFilename": "upload-e2e-scene-1.png",
    "ipAdapterImageFilenames": [
-    "upload-1.png"
+    "upload-e2e-scene-1.png"
    ],
    "ipAdapterStrength": 0.5,
    "identityKind": "ipadapter",
-   "inputImageFilename": "upload-1.png",
+   "inputImageFilename": "upload-e2e-scene-1.png",
    "inputImageFilenames": [
-    "upload-1.png",
-    "upload-2.png"
+    "upload-e2e-scene-1.png",
+    "upload-unnamed-2.png"
    ],
    "denoise": 1
   },
@@ -169,9 +169,9 @@
    "width": "1536",
    "height": "864",
    "samplingShift": 3.1,
-   "ipAdapterImageFilename": "upload-3.png",
+   "ipAdapterImageFilename": "upload-day-dress-plate-3.png",
    "ipAdapterImageFilenames": [
-    "upload-3.png"
+    "upload-day-dress-plate-3.png"
    ],
    "ipAdapterStrength": 0.22,
    "denoise": 0.92,
@@ -180,11 +180,11 @@
    "vaeFilename": "qwen_image_vae.safetensors",
    "upscaleModelFilename": "4x-UltraSharp.pth",
    "identityKind": "ipadapter",
-   "inputImageFilename": "upload-3.png",
+   "inputImageFilename": "upload-day-dress-plate-3.png",
    "inputImageFilenames": [
-    "upload-3.png",
+    "upload-day-dress-plate-3.png",
     "",
-    "upload-4.png"
+    "upload-day-pose-guide-cook-4.png"
    ]
   },
   "front": true,

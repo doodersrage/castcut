@@ -423,19 +423,29 @@ export async function runRecheckPass(deps: RunRecheckDeps): Promise<'done' | 'wa
     } else {
       delete queue[promptId];
     }
-    // Its checks to the page's Gallery (a clip's stay the server's, as the run keeps them).
+    // Its checks to the page's Gallery — a clip's too, on the clip's entry the run filed there
+    // (2026-12-08: a server run's clip leaves the record a page run's does).
     const merged = checksOf()[promptId];
     const takes: RunPatch['takes'] =
-      merged && !entry.clipUrl && ranKinds.length
+      merged && ranKinds.length
         ? [
-            {
-              promptId,
-              sceneId: entry.sceneId,
-              status: 'completed',
-              imageUrl: entry.imageUrl,
-              ...(deps.comfyUrl ? { comfyUrl: deps.comfyUrl } : {}),
-              playChecks: { ...merged, ran: ranKinds },
-            },
+            entry.clipUrl
+              ? {
+                  promptId,
+                  sceneId: entry.sceneId,
+                  status: 'completed',
+                  kind: 'clip',
+                  ...(deps.comfyUrl ? { comfyUrl: deps.comfyUrl } : {}),
+                  playChecks: { ...merged, ran: ranKinds },
+                }
+              : {
+                  promptId,
+                  sceneId: entry.sceneId,
+                  status: 'completed',
+                  imageUrl: entry.imageUrl,
+                  ...(deps.comfyUrl ? { comfyUrl: deps.comfyUrl } : {}),
+                  playChecks: { ...merged, ran: ranKinds },
+                },
           ]
         : undefined;
     save('checking', takes);

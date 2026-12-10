@@ -121,7 +121,8 @@ export function ShortStaleTakeBadge({
     (scene): scene is NonNullable<typeof scene> => Boolean(scene)
   );
   const stale = scenes
-    .map(scene => ({ scene, line: keptStaleLine(keptTakeStaleness(scene)) }))
+    // The moment's Scenes hold its masters: a cut is read against its master take too.
+    .map(scene => ({ scene, line: keptStaleLine(keptTakeStaleness(scene, scenes)) }))
     .filter(entry => entry.line);
   const first = stale[0];
   if (!first) return null;

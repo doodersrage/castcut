@@ -1,9 +1,9 @@
 /**
- * Settings → ComfyUI / Inference engine: tell the server an address is one it may use
+ * Settings → ComfyUI / Inference engine / LoRA training: tell the server an address is one it may use
  * (/api/engine-addresses, server/engine-addresses.ts). The server refuses any engine address it
  * is not configured with, so an address typed in Settings works only once saved there.
  */
-export type EngineAddressKind = 'comfyui' | 'diffusers';
+export type EngineAddressKind = 'comfyui' | 'diffusers' | 'trainer';
 
 export type EngineAddressSaveResult = { ok: true } | { ok: false; error: string };
 

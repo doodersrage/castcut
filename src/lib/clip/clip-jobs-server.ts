@@ -12,6 +12,7 @@ import { CLIP_JOB_LABEL, type ClipJob, type ClipJobTool } from './clip-jobs';
 import { friendlyError } from '../server/friendly-error';
 import { journalServerJob, readJournaledServerJob } from '../sqlite/server-jobs';
 import { addServerNotice } from '../sqlite/server-notices';
+import { runAsComfyOwner } from '../comfyui/file-owner-server';
 
 export type ClipJobContext = {
   signal: AbortSignal;
@@ -76,6 +77,12 @@ export function startClipJob(
     describeError?: (error: unknown) => Pick<ClipJob, 'error' | 'missing'>;
     /** Whose job it is (the signed-in user): its notice is theirs. */
     owner?: string | null;
+    /**
+     * Whose ComfyUI work it is (the owner rule): `comfyOwnerOfRequest(request)`, read in the route
+     * while its request is live — the job queues and uploads after the answer has gone. null or
+     * absent: nothing is carried, so its files stay untraced (the administrator's); never shared.
+     */
+    comfyOwner?: string | null;
   } = {}
 ): ClipJob | null {
   if (runningClipJob()) return null;
@@ -115,7 +122,9 @@ export function startClipJob(
     if (update.note) job.note = update.note;
     job.etaSec = clipJobEta(entry.stepSecs, job.done, job.total);
   };
-  void work({ signal: controller.signal, progress })
+  const begin = () => work({ signal: controller.signal, progress });
+  const { comfyOwner } = options;
+  void (typeof comfyOwner === 'string' ? runAsComfyOwner(comfyOwner, begin) : begin())
     .then(result => {
       if (job.status !== 'running') return;
       const { url, note } = typeof result === 'string' ? { url: result, note: undefined } : result;

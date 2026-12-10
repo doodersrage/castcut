@@ -215,6 +215,7 @@ import {
   keptTakeOf,
   normalizeSavedScenes,
   sceneCutShots,
+  scenesTalkingClips,
   scriptScenesInOrder,
 } from '@/lib/day/scenes';
 import { previewTakeOf } from '@/lib/day/run-tier';
@@ -562,6 +563,11 @@ export function useCutRoom() {
         entry.playChecks?.clipTalks ? [[entry.promptId, entry.playChecks.clipTalksAt] as const] : []
       )
     );
+    // A talking clip used anyway (To check): said on its take — a server run's clip has no
+    // Gallery entry here. Where the Gallery heard it too, its own word stands.
+    for (const [id, atSec] of scenesTalkingClips(savedScenes)) {
+      if (!talks.has(id) || talks.get(id) === undefined) talks.set(id, atSec);
+    }
     const added = scenesScript
       ? cutAddedSceneList({
           added: scenesAdded,

@@ -6,6 +6,8 @@ describe('isHighVolumeMediaRoute', () => {
   it('matches the ComfyUI view and view-metadata routes', () => {
     assert.equal(isHighVolumeMediaRoute('/api/comfyui/view'), true);
     assert.equal(isHighVolumeMediaRoute('/api/comfyui/view-metadata'), true);
+    // The gallery worker asks this before each picture (public/sw-gallery.js): the picture budget.
+    assert.equal(isHighVolumeMediaRoute('/api/comfyui/view/cache-scope'), true);
     assert.equal(isHighVolumeMediaRoute('/api/comfyui/preview'), true);
     assert.equal(isHighVolumeMediaRoute('/api/comfyui/model-preview'), true);
   });
