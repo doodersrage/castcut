@@ -22,3 +22,18 @@ export function useServerJobsCounts(options: { open?: boolean } = {}): ServerJob
   );
   return useSyncExternalStore(subscribe, () => serverJobsPoller().snapshot(), unknownOnServer);
 }
+
+const noSubscription = () => () => undefined;
+
+/**
+ * Whether a feature lists the server's jobs here (Castcut's Play does; the classic Studio app
+ * doesn't, and shows no "On the server" section). False on the server's render, so a page
+ * rendered there and in the browser agrees until it hydrates.
+ */
+export function useServerJobsListed(): boolean {
+  return useSyncExternalStore(
+    noSubscription,
+    () => serverJobsPoller().hasSource(),
+    () => false
+  );
+}

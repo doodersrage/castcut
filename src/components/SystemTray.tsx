@@ -11,6 +11,7 @@ import {
   type SystemTrayMessage,
 } from '@/lib/app/system-tray-messages';
 import { useSystemTrayState } from '@/hooks/useSystemTrayState';
+import { useServerJobsListed } from '@/hooks/useServerJobsCounts';
 import { COMFY_ASSET_JOBS_UPDATED_EVENT } from '@/lib/comfyui/comfy-asset-events';
 import { cancelComfyGalleryJob, toastCancelOutcome } from '@/lib/comfyui/queue-cancel';
 import { TrayNotice } from '@/components/system-tray/TrayNotice';
@@ -42,7 +43,10 @@ export default function SystemTray() {
     hasActivity,
     trayMessages,
     refresh,
+    serverJobs,
   } = useSystemTrayState({ serverJobsOpen: expanded });
+  // "On the server" in the open panel, where a feature lists the server's jobs (Castcut's Play).
+  const serverJobsListed = useServerJobsListed();
 
   const cancelAssetJob = (jobId: string) => {
     void fetch('/api/comfyui/assets', {
@@ -232,6 +236,7 @@ export default function SystemTray() {
           cancellingGalleryIds={cancellingGalleryIds}
           cancelGalleryJob={cancelGalleryJob}
           cancelAssetJob={cancelAssetJob}
+          serverJobs={serverJobsListed ? serverJobs : null}
         />
       ) : null}
     </div>

@@ -56,11 +56,12 @@ import { openDirector } from '../director/open-event';
 import { registerCommandActions } from '../app/command-actions';
 import { PLAY_APP_COMMAND_ACTIONS } from './command-actions';
 import { registerServerJobsSource } from '../app/server-jobs-poll';
-import { countJobSummaries } from './job-status';
+import { countJobSummaries, listJobSummaries } from './job-status';
 
 registerCastChangeScrubber(scrubPlayToolCachesOnCastChange);
-// The server's long jobs in the jobs chip and tray (App-wide item 2): GET /api/jobs, counted.
-registerServerJobsSource({ url: '/api/jobs', count: countJobSummaries });
+// The server's long jobs in the jobs chip, the tray and the Queue page (App-wide item 2):
+// GET /api/jobs, counted and listed.
+registerServerJobsSource({ url: '/api/jobs', count: countJobSummaries, list: listJobSummaries });
 // Command palette: New Cast member, Open Story / Outfit / Day, Cut the film (pages add more).
 registerCommandActions(PLAY_APP_COMMAND_ACTIONS);
 registerStudioExtrasSection('play', PLAY_STUDIO_EXTRAS_SECTION);
