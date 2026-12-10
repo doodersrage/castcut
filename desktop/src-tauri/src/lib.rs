@@ -167,6 +167,12 @@ fn spawn_standalone(app: &AppHandle, port: u16, data_dir: &Path) -> Result<Child
         .env("PROMPT_DESKTOP", "1")
         .env("PROMPT_AUTH_ENABLED", "false")
         .env("PROMPT_NSFW_GENERATOR_ENABLED", "true")
+        // The picture check's model ships with the app (staged by stage-standalone.mjs): the only
+        // copy the server reads — never downloaded; a damaged one means reinstalling.
+        .env(
+            "CASTCUT_NUDITY_BUNDLED_MODEL_DIR",
+            resource_dir.join("picture-check-model"),
+        )
         .stdin(Stdio::null())
         .stdout(Stdio::from(log_file))
         .stderr(Stdio::from(log_err));

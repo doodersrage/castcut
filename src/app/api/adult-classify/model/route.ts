@@ -37,7 +37,8 @@ export async function GET(request: Request) {
  * Fetch the pinned model files that are missing (`{ replaceMismatched: true }`: also replace the
  * ones that fail the model integrity check, keeping the old file beside it). Writes to the
  * server's data folder: an admin when sign-in is on. Answers
- * `{ ok, whatItDid, error?, status }`.
+ * `{ ok, whatItDid, error?, status }`; 409 (`refused: 'bundled'`, nothing written) on an install
+ * whose model ships with the app.
  */
 export async function POST(request: Request) {
   let userId: string | null = null;
@@ -52,6 +53,7 @@ export async function POST(request: Request) {
   const result = await fetchNudityModel({ replaceMismatched: body.replaceMismatched === true });
   return apiJson(
     { ...result, status: { ...(await nudityModelStatus()), pending: pendingCount(userId) } },
-    { status: result.ok ? 200 : 502 }
+    // 409: the install's model ships with the app — never downloaded; nothing was written.
+    { status: result.ok ? 200 : result.refused === 'bundled' ? 409 : 502 }
   );
 }

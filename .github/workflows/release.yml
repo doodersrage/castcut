@@ -81,6 +81,10 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run size
+      # The picture check model's release asset (its own tag, picture-check-model-1): downloaded
+      # and checked against its pins here, dry runs included, so a missing or changed asset stops
+      # the release before anything is tagged. The image and the installers fetch it again.
+      - run: npm run model:fetch
 
       - name: Cut version on main
         id: cut
@@ -305,6 +309,9 @@ jobs:
       - name: Official icns/ico
         working-directory: desktop
         run: npx tauri icon ../public/icon.svg -o src-tauri/icons
+      # The picture check model ships with the app: fetched and checked against its pins, then
+      # staged with the server (desktop:stage refuses without it).
+      - run: npm run model:fetch
       - run: npm run desktop:stage
       - run: npm run desktop:node
 

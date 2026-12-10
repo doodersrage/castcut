@@ -1,6 +1,5 @@
 /**
- * The picture check's model (nudity-classifier.ts), pinned: one commit of its Hugging Face repo
- * and the sha256 of every file the app reads from it. The model integrity check
+ * The picture check's model (nudity-classifier.ts), pinned: where it is fetched from and the sha256 of every file the app reads from it. The model integrity check
  * (nudity-classifier-server.ts) hashes each file against these on every load, wherever the file
  * came from, and a file that doesn't match is never used. The weights alone are not enough:
  * config.json names the labels and preprocessor_config.json sets the resize and normalisation,
@@ -11,16 +10,34 @@
  * Pure — no imports.
  */
 
-/** The model, as Hugging Face names it. */
+/**
+ * The model: Falconsai/nsfw_image_detection (Apache-2.0) at revision 04367978…, converted to ONNX
+ * and 8-bit quantised by the Castcut project with the transformers.js 3.5.0 converter. The result
+ * is byte-identical to onnx/model_quantized.onnx in onnx-community/nsfw_image_detection-ONNX
+ * (revision 1ceb3c7f…), the file the rates were measured on, so the pins below did not change.
+ * LICENSE and NOTICE: models/picture-check/castcut/nsfw_image_detection/.
+ */
+
+/**
+ * The folder the data folder's downloaded copy lives in (<PROMPT_DATA_DIR>/models/<this>/…). Kept
+ * from earlier versions, whose downloads are found there and still pass the pins: never renamed
+ * (no data move).
+ */
 export const NUDITY_MODEL_ID = 'onnx-community/nsfw_image_detection-ONNX';
 
 /**
- * The commit its files are fetched from (huggingface.co/api/models/<id> → sha, 2026-12-07), not
- * `main`. Its config.json says it was converted from Falconsai/nsfw_image_detection without naming
- * a revision; that repo's weights (model.safetensors, sha256 97b2ce64…) have not changed since
- * 2023-11-18, so every revision up to the conversion (2025-05-09) has the same weights.
+ * The folder of the copy that ships with the app (<CASTCUT_NUDITY_BUNDLED_MODEL_DIR>/<this>/…):
+ * the Docker image and the desktop installers.
  */
-export const NUDITY_MODEL_REVISION = '1ceb3c7fe1e9f3f2507e6df577437f23a9149fd5';
+export const NUDITY_BUNDLED_MODEL_ID = 'castcut/nsfw_image_detection';
+
+/**
+ * Where an install without a shipped copy (a source install, `npm run dev`) downloads the files
+ * from: the release asset of our own conversion, one flat asset per file (its basename). The tag
+ * is never moved; the pins below are checked on every download.
+ */
+export const NUDITY_MODEL_RELEASE_TAG = 'picture-check-model-1';
+export const NUDITY_MODEL_RELEASE_URL = `https://github.com/doodersrage/castcut/releases/download/${NUDITY_MODEL_RELEASE_TAG}`;
 
 /** The weights used (q8): the file measured. */
 export const NUDITY_MODEL_FILE = 'onnx/model_quantized.onnx';
@@ -33,8 +50,8 @@ export type NudityModelFilePin = {
 };
 
 /**
- * Every file the app reads, with its sha256 and size at NUDITY_MODEL_REVISION (measured
- * 2026-12-08; the weights' hash is also the Hub's LFS oid for that file).
+ * Every file the app reads, with its sha256 and size (measured 2026-12-08: our conversion and the
+ * onnx-community upload at 1ceb3c7f give the same bytes for all three).
  */
 export const NUDITY_MODEL_PINS: readonly NudityModelFilePin[] = [
   {
@@ -53,6 +70,11 @@ export const NUDITY_MODEL_PINS: readonly NudityModelFilePin[] = [
     bytes: 87_333_629,
   },
 ];
+
+/** The release asset a pinned file is downloaded as (its basename). */
+export function nudityModelAssetName(file: string): string {
+  return file.slice(file.lastIndexOf('/') + 1);
+}
 
 /** About this much is downloaded when the model is fetched (all pinned files, in MB). */
 export const NUDITY_MODEL_DOWNLOAD_MB = Math.round(

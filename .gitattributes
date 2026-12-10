@@ -1,0 +1,3 @@
+# The picture check model's pinned files are hashed byte for byte (nudity-model-pins.ts): never
+# convert line endings (a Windows checkout with core.autocrlf would otherwise change them).
+models/picture-check/** -text

@@ -98,3 +98,6 @@ services/
 
 # Real Cast names for scripts/check-private-names.mts (never committed)
 .private-names
+
+# The picture check model's weights (~87 MB): fetched at build time (npm run model:fetch), never committed.
+models/picture-check/**/onnx/

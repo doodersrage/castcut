@@ -5,6 +5,8 @@
 
 export type NudityModelStatusView = {
   state: 'off' | 'bundled' | 'downloaded' | 'fetching' | 'missing' | 'mismatch';
+  /** Which copy is read: the one that ships with the app (repaired only by reinstalling). */
+  source?: 'bundled' | 'data';
   files?: string[];
   lastError?: string;
   replaced?: string[];
@@ -35,6 +37,18 @@ export function nudityModelRow(status: NudityModelStatusView | null): NudityMode
     };
   }
   const size = status.downloadMb ? ` (~${status.downloadMb} MB)` : '';
+  // The copy that ships with the app, missing a file or failing the check: never downloaded or
+  // re-fetched (that would write the data folder, which is not read), so no button — reinstall.
+  if (status.source === 'bundled' && (status.state === 'missing' || status.state === 'mismatch')) {
+    const what =
+      status.state === 'mismatch'
+        ? `${(status.files ?? []).join(', ') || 'a model file'} failed the model integrity check`
+        : `${(status.files ?? []).join(', ') || 'a model file'} missing`;
+    return {
+      tone: 'error',
+      detail: `ships with the app: ${what} — every take is held for the adult check — reinstall the app${pendingText(status.pending)}`,
+    };
+  }
   switch (status.state) {
     case 'off':
       return {
@@ -81,8 +95,12 @@ export function nudityModelSummary(status: NudityModelStatusView | null): string
     case 'fetching':
       return 'picture check model downloading';
     case 'mismatch':
-      return "picture check model doesn't match (re-fetch below)";
+      return status.source === 'bundled'
+        ? "picture check model doesn't match (reinstall the app)"
+        : "picture check model doesn't match (re-fetch below)";
     default:
-      return 'picture check model not downloaded (fetch below)';
+      return status.source === 'bundled'
+        ? 'picture check model incomplete (reinstall the app)'
+        : 'picture check model not downloaded (fetch below)';
   }
 }

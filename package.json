@@ -71,7 +71,8 @@
     "desktop:stage": "node desktop/scripts/stage-standalone.mjs",
     "desktop:node": "node desktop/scripts/fetch-node.mjs",
     "desktop:icons": "node desktop/scripts/generate-icons.mjs",
-    "desktop:build": "node desktop/scripts/build.mjs"
+    "desktop:build": "node desktop/scripts/build.mjs",
+    "model:fetch": "node scripts/fetch-picture-check-model.mjs"
   },
   "lint-staged": {
     "*.{ts,tsx}": [

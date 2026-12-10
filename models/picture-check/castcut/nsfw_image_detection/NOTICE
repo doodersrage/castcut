@@ -1,0 +1,28 @@
+Castcut picture check model (nsfw_image_detection, ONNX, 8-bit quantised)
+
+This product includes a model derived from "nsfw_image_detection" by Falconsai,
+licensed under the Apache License, Version 2.0 (see LICENSE):
+  https://huggingface.co/Falconsai/nsfw_image_detection
+  revision 04367978d3474804ab1a00a9bd6548b741764069
+  (model.safetensors sha256 97b2ce64ec146884b37f98ee7944ca4891aa72f6827dc0cb10684a1cbecd5830)
+
+Changes made by the Castcut project:
+  - Converted from the PyTorch/safetensors weights to ONNX (opset 14) with
+    transformers.js 3.5.0 scripts/convert.py (Hugging Face Optimum export at
+    commit b04feaea78cda58d79b8da67dca3fd0c4ab33435, transformers 4.49.0,
+    torch 2.7.0, onnx 1.17.0, onnxslim 0.1.48), task image-classification.
+  - Quantised with that script's "q8" mode: onnxruntime 1.20.1 dynamic
+    quantisation (IntegerOps), uint8 weights (the graph has a Conv), uint8
+    activations, per_channel=true, reduce_range=true.
+  - The weights and labels (normal / nsfw) are otherwise unchanged. config.json and
+    preprocessor_config.json are the files the converter wrote.
+
+The converted file is byte-identical to onnx/model_quantized.onnx in
+onnx-community/nsfw_image_detection-ONNX (revision
+1ceb3c7fe1e9f3f2507e6df577437f23a9149fd5), which was made with the same tool.
+That upload is not the file distributed here.
+
+sha256 (files shipped):
+  onnx/model_quantized.onnx  d9afb1e057104e6cc8616d174f0f6a8b8b0389c839eea7d5efa4bdf1a77efd27
+  config.json                0e01783cf842a0acaa6b3b6594b941bee4d39a1918756b27d23f503878889696
+  preprocessor_config.json   ae9bb157b9629887cc74913a4e7c12c9308f374f0930e8072320e8f2e1583c5e

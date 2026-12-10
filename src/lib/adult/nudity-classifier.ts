@@ -19,13 +19,14 @@
 
 import type { AdultPictureFlag } from './adult-check-needed';
 
-// The model's id, commit and the sha256 of every file it reads (nudity-model-pins.ts).
+// The model's folders, where it is fetched from and the sha256 of every file it reads
+// (nudity-model-pins.ts).
 export {
   NUDITY_MODEL_DOWNLOAD_MB,
   NUDITY_MODEL_FILE,
   NUDITY_MODEL_ID,
   NUDITY_MODEL_PINS,
-  NUDITY_MODEL_REVISION,
+  NUDITY_MODEL_RELEASE_URL,
 } from './nudity-model-pins';
 
 /** The input size the model was trained at. */
