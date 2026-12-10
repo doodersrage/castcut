@@ -1,0 +1,58 @@
+# Gallery
+
+Everything you render lands in the **Gallery** (`/gallery` on the desk, **More → Gallery** on a
+phone): stills, clips, finished films, sound and 3D files. This guide covers what the Gallery
+knows about the film. For the full list of what the Gallery does, see
+[Features → Gallery](features.md#gallery).
+
+## Where a file is used {#where-used}
+
+A file in the Gallery is often part of the film: a take on a Shot, the kept take Cut plays, a
+picture in a Short or a Story. The Gallery tells you where, so you can tidy up without breaking
+anything.
+
+### See where a file is used
+
+- **Desk:** open the file, then **Info**. Under **Where it's used** each place is listed with a
+  link that opens it.
+- **Phone:** tap a file. **Where it's used** is under its buttons.
+
+The places it checks:
+
+| Place             | What it means                                                                                                        |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------- |
+| **Kept take**     | The take a Shot keeps (Cut plays it)                                                                                 |
+| **Take**          | Another take on a Shot                                                                                               |
+| **Master**        | The kept take of a script scene's wide shot, which its other shots are cut from                                      |
+| **Cut version**   | Added or pinned in Cut, in the edit now or a saved version, or the kept take of a Shot in a script the version plays |
+| **Finished film** | A shot in a film you cut                                                                                             |
+| **Cast plate**    | A Cast member's plate or a look's plate, kept stills and standing pictures                                           |
+| **Outfit plate**  | The try-on you kept on a look in Outfit                                                                              |
+| **Room**          | A script scene's room or a Location's picture                                                                        |
+| **Reference**     | Anything else the film holds: a Short still, a Story beat, a Shot's outfit pictures or the clip it continues from    |
+
+### Not used anywhere
+
+**Not used anywhere** (under the row of totals above the grid, and at the top on a phone) shows only
+the files no place uses. These are the safe ones to clear out. While the check runs it says
+**Checking where files are used…**. If the check can't be made, it says why and shows nothing as
+unused. **Check again** asks again.
+
+### Removing a used file
+
+Removing a file that is used asks first and names every place it's used. Choose
+**Remove anyway** or **Cancel**. This works the same from a card's menu, the lightbox, a
+selection, the duplicate clean-up and the phone. If the check can't be made, the question says so
+and still lets you choose. Removed files wait in **Recently deleted** for 14 days.
+
+### What it can't see yet
+
+- **Rooms, Location pictures and most outfit plates.** These are copied into ComfyUI under a new
+  name when they're made, and the copy doesn't record which Gallery file it came from. Removing
+  the Gallery file doesn't break them, because they keep their own copy. The outfit plate you kept
+  in Outfit is the exception: it is traced.
+- **Changes from the last few seconds.** The check sends your latest changes first. If that fails
+  (or the page hasn't finished loading your saved work), the answer says it may be missing
+  places.
+- **Without server storage** (`PROMPT_DATA_DIR` not set), saved work isn't on the server and the
+  check says it can't read it.
