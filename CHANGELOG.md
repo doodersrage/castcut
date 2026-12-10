@@ -9,6 +9,10 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.31.0] - 2026-12-10
+
+- Read jobs through one access rule; Queue lists match the Gallery
+
 ## [v4.30.0] - 2026-12-10
 
 - Tests: let film encodes finish before removing the data folder
