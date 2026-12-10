@@ -23,22 +23,103 @@ export type GalleryTakeMarks = {
   /** The Scene's kept take. */
   kept?: boolean;
   review?: 'approved' | 'rejected';
+  /** The take's own note (Shot's, or a run's). */
+  note?: string;
 };
 
 /** What a take source wrote: how many takes, or that it could not write. */
 export type GalleryTakeRateResult = { written: number } | { failed: string };
+
+/**
+ * A change the Gallery makes to a take (Gallery item 5, PR 1 remainder), through the Scene's own
+ * paths: `note` is written only while the take's note is still `expected` (the one the Gallery
+ * showed), so a note a run wrote since is never written over; `keep` keeps the take on its Shot;
+ * `review` rejects it (`rejected`) or puts it back (null). The kept take can't be rejected.
+ */
+export type GalleryTakeChange =
+  | { kind: 'note'; note: string; expected: string }
+  | { kind: 'keep' }
+  | { kind: 'review'; review: 'rejected' | null };
+
+/**
+ * What a change did. `refused`: nothing written — `kept` the take is its Shot's kept take (keep
+ * another first); `note-changed` its note is no longer the one shown (`note`: the note now);
+ * `run-busy` a run is working on its Shot, which may write the note (set it once the run is done).
+ */
+export type GalleryTakeChangeResult =
+  | { written: number }
+  | { failed: string }
+  | { refused: 'kept' | 'note-changed' | 'run-busy'; note?: string };
 
 export type GalleryTakeSource = {
   /** Every take's marks now, by each id it answers to. */
   marks: () => ReadonlyMap<string, GalleryTakeMarks>;
   /** Set the stars (null clears) of every take answering to one of `keys`. */
   rate: (keys: ReadonlySet<string>, stars: number | null) => GalleryTakeRateResult;
+  /** Make one change to every take answering to one of `keys` (all or none). */
+  change?: (keys: ReadonlySet<string>, change: GalleryTakeChange) => GalleryTakeChangeResult;
 };
 
 let source: GalleryTakeSource | null = null;
 
 export function registerGalleryTakeSource(next: GalleryTakeSource | null): void {
   source = next;
+}
+
+/**
+ * Every take's marks now, by each id it answers to. Empty with no source (no entry is a take);
+ * null when the source's data would not read.
+ */
+export function readGalleryTakeMarks(): ReadonlyMap<string, GalleryTakeMarks> | null {
+  if (!source) return new Map();
+  try {
+    return source.marks();
+  } catch {
+    return null;
+  }
+}
+
+/** The marks of the take `entry` is, or undefined when it is no take. */
+export function galleryTakeMarksOf(
+  entry: { id: string; promptId?: string | null },
+  marks: ReadonlyMap<string, GalleryTakeMarks> | null | undefined
+): GalleryTakeMarks | undefined {
+  if (!marks?.size) return undefined;
+  for (const key of galleryTakeKeysOf(entry)) {
+    const found = marks.get(key);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+/**
+ * One change to the take `entry` is (see {@link GalleryTakeChange}). An entry that is no take, or
+ * no source that writes: `written: 0`.
+ */
+export function changeGalleryTake(
+  entry: { id: string; promptId?: string | null },
+  change: GalleryTakeChange
+): GalleryTakeChangeResult {
+  if (!source?.change) return { written: 0 };
+  const keys = new Set(galleryTakeKeysOf(entry));
+  if (keys.size === 0) return { written: 0 };
+  try {
+    return source.change(keys, change);
+  } catch (error) {
+    return { failed: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+/** What to tell the user about a change that wrote nothing; null when it wrote. */
+export function galleryTakeChangeMessage(result: GalleryTakeChangeResult): string | null {
+  if ('failed' in result) return `The take's Shot could not be updated: ${result.failed}`;
+  if ('refused' in result) {
+    if (result.refused === 'kept') return 'This is the kept take — keep another take first.';
+    if (result.refused === 'run-busy')
+      return 'A run is working on this shot and may write its note — set it once the run is done.';
+    return "The take's note changed since it was shown (a run wrote it) — nothing was written over it.";
+  }
+  return result.written > 0 ? null : 'This picture is no longer a take on a Shot.';
 }
 
 /** The ids an entry may be a take under: its id and its prompt id. */

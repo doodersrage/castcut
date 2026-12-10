@@ -10,10 +10,24 @@
  * the base it last sent (scenes.ts sceneFromServerRun): the Gallery's stars are yours and stay;
  * a note the run wrote is the run's and lands.
  */
-import type { GalleryTakeMarks, GalleryTakeRateResult } from '../gallery/take-marks';
+import type {
+  GalleryTakeChange,
+  GalleryTakeChangeResult,
+  GalleryTakeMarks,
+  GalleryTakeRateResult,
+} from '../gallery/take-marks';
 import { loadToolSettings, saveToolSettings } from '../settings/cache';
 import { DEFAULT_SCENE_TOOL_CACHE } from '../play/settings';
-import { normalizeSavedScenes, setSceneTakeNotes, upsertScene, type SavedScene } from './scenes';
+import {
+  keepSceneTake,
+  normalizeSavedScenes,
+  SCENE_TAKE_NOTE_MAX,
+  setSceneTakeNotes,
+  setSceneTakeReview,
+  upsertScene,
+  type SavedScene,
+} from './scenes';
+import type { SceneRun } from './scene-run';
 
 function takeKeys(take: SavedScene['takes'][number]): string[] {
   return [take.id, take.promptId, take.clipPromptId].filter(
@@ -30,6 +44,7 @@ export function sceneTakeMarks(scenes: readonly SavedScene[]): Map<string, Galle
         ...(take.stars ? { stars: take.stars } : {}),
         ...(scene.keptTakeId === take.id ? { kept: true } : {}),
         ...(take.review ? { review: take.review } : {}),
+        ...(take.note ? { note: take.note } : {}),
       };
       for (const key of takeKeys(take)) {
         // One id on two takes (a take copied to another Scene): a keeper on either keeps it.
@@ -45,10 +60,12 @@ function mergeMarks(a: GalleryTakeMarks, b: GalleryTakeMarks): GalleryTakeMarks 
   const stars = Math.max(a.stars ?? 0, b.stars ?? 0);
   const review =
     a.review === 'approved' || b.review === 'approved' ? 'approved' : (a.review ?? b.review);
+  const note = a.note ?? b.note;
   return {
     ...(stars ? { stars } : {}),
     ...(a.kept || b.kept ? { kept: true } : {}),
     ...(review ? { review } : {}),
+    ...(note ? { note } : {}),
   };
 }
 
@@ -79,6 +96,72 @@ export function scenesWithTakeStars(
   return { scenes: list, written };
 }
 
+/** A note as setSceneTakeNotes stores it (spaces folded, trimmed, cut to its length). */
+function storedNote(note: string | undefined): string {
+  return (note ?? '').replace(/\s+/g, ' ').trim().slice(0, SCENE_TAKE_NOTE_MAX);
+}
+
+/** A run working on a Scene now (prepared, running or paused, with the Scene in it). */
+function runBusyOn(run: SceneRun | undefined, sceneId: string): boolean {
+  if (!run || !['prepared', 'running', 'paused'].includes(run.state)) return false;
+  return run.items.some(item => item.include && item.sceneId === sceneId);
+}
+
+/**
+ * `scenes` with one Gallery change made to every take answering to one of `keys`, each changed
+ * Scene saved by upsertScene (its revision raised). All or none: a refusal on any take writes
+ * nothing. `run`: the Scene run now — a note is refused on a Shot a run is working on, since the
+ * run may write it and its write would meet yours. Pure.
+ */
+export function scenesWithTakeChange(
+  scenes: readonly SavedScene[],
+  keys: ReadonlySet<string>,
+  change: GalleryTakeChange,
+  options: { run?: SceneRun; now?: number } = {}
+): { scenes: SavedScene[]; result: GalleryTakeChangeResult } {
+  const now = options.now ?? Date.now();
+  let list = [...scenes];
+  let written = 0;
+  for (const scene of scenes) {
+    let next = scene;
+    for (const take of scene.takes) {
+      if (!takeKeys(take).some(key => keys.has(key))) continue;
+      if (change.kind === 'note') {
+        if (storedNote(take.note) !== storedNote(change.expected)) {
+          return {
+            scenes: [...scenes],
+            result: { refused: 'note-changed', note: take.note ?? '' },
+          };
+        }
+        if (runBusyOn(options.run, scene.id)) {
+          return { scenes: [...scenes], result: { refused: 'run-busy' } };
+        }
+      }
+      if (
+        change.kind === 'review' &&
+        change.review === 'rejected' &&
+        scene.keptTakeId === take.id
+      ) {
+        return { scenes: [...scenes], result: { refused: 'kept' } };
+      }
+      const changed =
+        change.kind === 'note'
+          ? setSceneTakeNotes(next, take.id, { note: change.note }, now)
+          : change.kind === 'keep'
+            ? next.keptTakeId === take.id
+              ? next
+              : keepSceneTake(next, take.id, now)
+            : setSceneTakeReview(next, take.id, change.review, now);
+      if (changed !== next) {
+        written += 1;
+        next = changed;
+      }
+    }
+    if (next !== scene) list = upsertScene(list, next);
+  }
+  return { scenes: list, result: { written } };
+}
+
 /** The Scenes as saved in this browser now. */
 function savedScenes(): { cache: ReturnType<typeof loadSceneCache>; scenes: SavedScene[] } {
   const cache = loadSceneCache();
@@ -97,5 +180,13 @@ export const playGalleryTakeSource = {
     const next = scenesWithTakeStars(scenes, keys, stars);
     if (next.written > 0) saveToolSettings('scene', { ...cache, scenes: next.scenes });
     return { written: next.written };
+  },
+  change: (keys: ReadonlySet<string>, change: GalleryTakeChange): GalleryTakeChangeResult => {
+    const { cache, scenes } = savedScenes();
+    const next = scenesWithTakeChange(scenes, keys, change, { run: cache.run });
+    if ('written' in next.result && next.result.written > 0) {
+      saveToolSettings('scene', { ...cache, scenes: next.scenes });
+    }
+    return next.result;
   },
 };

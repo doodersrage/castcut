@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { sceneTakeMarks, scenesWithTakeStars } from './gallery-take-marks';
+import { sceneTakeMarks, scenesWithTakeChange, scenesWithTakeStars } from './gallery-take-marks';
 import {
   createScene,
   sceneFromServerRun,
@@ -49,12 +49,12 @@ const takeOf = (scenes: readonly SavedScene[], sceneId: string, takeId: string) 
   scenes.find(scene => scene.id === sceneId)?.takes.find(entry => entry.id === takeId);
 
 describe('Scene takes as the Gallery reads them (sceneTakeMarks)', () => {
-  it('stars, kept and approved, by the take id, its prompt id and its clip’s prompt id', () => {
+  it('stars, kept, approved and the note, by the take id, its prompt id and its clip’s prompt id', () => {
     const marks = sceneTakeMarks([start, other]);
     assert.deepEqual(marks.get('t1'), { stars: 4 });
     assert.deepEqual(marks.get('t2'), { review: 'approved' });
     assert.deepEqual(marks.get('clip-t2'), { review: 'approved' });
-    assert.deepEqual(marks.get('t3'), { stars: 3, kept: true });
+    assert.deepEqual(marks.get('t3'), { stars: 3, kept: true, note: 'hands wrong' });
     assert.deepEqual(marks.get('u1'), { stars: 2 });
     assert.equal(marks.has('nope'), false);
   });
@@ -128,5 +128,101 @@ describe('a note written by a server run is not overwritten by a Gallery rating'
     const rated = merged.scene.takes.find(entry => entry.id === 't1')!;
     assert.equal(rated.stars, 1);
     assert.equal(rated.review, 'approved');
+  });
+});
+
+describe('Keep, Reject and the note set from the Gallery (scenesWithTakeChange)', () => {
+  const run = (state: 'running' | 'done', sceneId = 's1') =>
+    ({ state, items: [{ sceneId, include: true }] }) as never;
+
+  it('Keep keeps the take on its Shot (as Shot does) and raises the revision', () => {
+    const { scenes, result } = scenesWithTakeChange([start, other], new Set(['t1']), { kind: 'keep' }, { now: 5000 });
+    assert.deepEqual(result, { written: 1 });
+    const scene = scenes.find(entry => entry.id === 's1')!;
+    assert.equal(scene.keptTakeId, 't1');
+    assert.equal(sceneRevOf(scene), 3);
+    assert.equal(scenes[1], other);
+  });
+
+  it('Keep on the kept take changes nothing (never un-keeps it)', () => {
+    const { scenes, result } = scenesWithTakeChange([start], new Set(['t3']), { kind: 'keep' });
+    assert.deepEqual(result, { written: 0 });
+    assert.equal(scenes[0], start);
+    assert.equal(scenes[0].keptTakeId, 't3');
+  });
+
+  it('Keep on a rejected take restores it, as Shot does', () => {
+    const rejected = setSceneTakeReview(start, 't1', 'rejected', 2000);
+    const { scenes } = scenesWithTakeChange([rejected], new Set(['t1']), { kind: 'keep' });
+    assert.equal(scenes[0].keptTakeId, 't1');
+    assert.equal(takeOf(scenes, 's1', 't1')?.review, undefined);
+  });
+
+  it('Reject: the kept take is refused and nothing is written; another take is rejected', () => {
+    const kept = scenesWithTakeChange([start], new Set(['t3']), { kind: 'review', review: 'rejected' });
+    assert.deepEqual(kept.result, { refused: 'kept' });
+    assert.equal(kept.scenes[0], start);
+    const other1 = scenesWithTakeChange([start], new Set(['t1']), { kind: 'review', review: 'rejected' }, { now: 5000 });
+    assert.deepEqual(other1.result, { written: 1 });
+    assert.equal(takeOf(other1.scenes, 's1', 't1')?.review, 'rejected');
+    assert.equal(takeOf(other1.scenes, 's1', 't1')?.stars, 4, 'its stars stay');
+    const back = scenesWithTakeChange(other1.scenes, new Set(['t1']), { kind: 'review', review: null });
+    assert.equal(takeOf(back.scenes, 's1', 't1')?.review, undefined);
+  });
+
+  it('a copy of the kept take on another Shot: refused for both (all or none)', () => {
+    const copy: SavedScene = { ...other, takes: [...other.takes, take('t3', 1500)] };
+    const { scenes, result } = scenesWithTakeChange([copy, start], new Set(['t3']), {
+      kind: 'review',
+      review: 'rejected',
+    });
+    assert.deepEqual(result, { refused: 'kept' });
+    assert.equal(scenes[0], copy);
+    assert.equal(takeOf(scenes, 's2', 't3')?.review, undefined);
+  });
+
+  it('the note is written while it is still the one shown; the stars and review stay', () => {
+    const { scenes, result } = scenesWithTakeChange(
+      [start],
+      new Set(['t3']),
+      { kind: 'note', note: '  hands  fixed ', expected: 'hands wrong' },
+      { now: 5000 }
+    );
+    assert.deepEqual(result, { written: 1 });
+    assert.equal(takeOf(scenes, 's1', 't3')?.note, 'hands fixed');
+    assert.equal(takeOf(scenes, 's1', 't3')?.stars, 3);
+    assert.equal(scenes[0].keptTakeId, 't3');
+    assert.equal(sceneRevOf(scenes[0]), 3);
+  });
+
+  it('a note a run wrote since it was shown is never written over', () => {
+    const runWrote = setSceneTakeNotes(start, 't1', { note: 'version waiting' }, 3000);
+    const { scenes, result } = scenesWithTakeChange([runWrote], new Set(['t1']), {
+      kind: 'note',
+      note: 'mine',
+      expected: '',
+    });
+    assert.deepEqual(result, { refused: 'note-changed', note: 'version waiting' });
+    assert.equal(scenes[0], runWrote);
+    assert.equal(takeOf(scenes, 's1', 't1')?.note, 'version waiting');
+  });
+
+  it('no note is set on a Shot a run is working on; a finished run or another Shot is fine', () => {
+    const busy = scenesWithTakeChange([start], new Set(['t1']), { kind: 'note', note: 'mine', expected: '' }, { run: run('running') });
+    assert.deepEqual(busy.result, { refused: 'run-busy' });
+    assert.equal(busy.scenes[0], start);
+    const done = scenesWithTakeChange([start], new Set(['t1']), { kind: 'note', note: 'mine', expected: '' }, { run: run('done') });
+    assert.deepEqual(done.result, { written: 1 });
+    const elsewhere = scenesWithTakeChange([start], new Set(['t1']), { kind: 'note', note: 'mine', expected: '' }, { run: run('running', 's2') });
+    assert.deepEqual(elsewhere.result, { written: 1 });
+    // Keep and Reject go by the Scene's own merge rule (yours win), as they do in Shot.
+    const keep = scenesWithTakeChange([start], new Set(['t1']), { kind: 'keep' }, { run: run('running') });
+    assert.deepEqual(keep.result, { written: 1 });
+  });
+
+  it('an entry that is no take writes nothing', () => {
+    const { scenes, result } = scenesWithTakeChange([start], new Set(['nope']), { kind: 'keep' });
+    assert.deepEqual(result, { written: 0 });
+    assert.equal(scenes[0], start);
   });
 });

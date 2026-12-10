@@ -125,6 +125,7 @@ Jump to: [Prompt generation](#prompt-generation) · [Scene tools](#scene-tools) 
 - **Gallery review focus** — review mode auto-selects the first card; keyboard 1–5 / F / N / P
 - **Gallery review mode** — rate completed outputs 1–5; low ratings feed wildness/avoidance bias
 - **Film take ratings** — a rating given to a Shot's take in the Gallery (desk, phone, Compare's winner, bulk Rate) is written to the take too, so Shot shows it; the take's note, review and Keep stay as they are. A take kept, approved or rated 4★ or more on its Shot stays through the 5,000-entry trim and Archive & purge, like a 4★ Gallery entry
+- **Film take marks in the Gallery** — a Shot's take shows its Shot marks on its Gallery card and in the lightbox: **Kept**, **Rejected**, its stars (when the entry has none of its own), its note, and **Looks wrong** from the Short board. **Keep**, **Reject** and **Restore** on the card (on hover) and in the lightbox, and the lightbox's note, write to the take on its Shot. The kept take can't be rejected (keep another first); a note is written only while it is still the one shown, so a note a run wrote since is never written over, and not while a run is working on that Shot
 - **Gallery review shortcuts** — 1–5 rate, F favorite, N/P navigate in review mode
 - **Gallery review auto-advance** — optional jump to next unreviewed item after rating
 - **Mobile gallery review** — touch-friendly rating bar in gallery review mode
