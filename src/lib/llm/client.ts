@@ -10,6 +10,7 @@ import { prepareVisionImageDataUrl, splitImageDataUrl } from '../vision/image-pr
 import { PRODUCT_NAME } from '../app/brand';
 import { ensureLocalLlmFor, localLlmEndpoint } from './local';
 import { fetchLlm } from './request-timeout';
+import { withRequestSignal } from '../server/request-abort';
 import { LLM_RUN_TTL_SECONDS, llmHeldForRun, noteRunLlmUrl } from './run-hold';
 
 export { allowTemplateFallback, getLlmTemperature, isLlmEnabled } from './env';
@@ -32,7 +33,25 @@ type LlmUsageLogInput = {
   totalTokens?: number;
   durationMs: number;
   ok: boolean;
+  /** Stopped because the page that asked went away (issue #142): not a failure. */
+  cancelled?: boolean;
 };
+
+/** Waits `ms`, or rejects with the abort reason as soon as `signal` fires. */
+function pauseUnlessAborted(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
 
 function logLlmUsageSafe(entry: LlmUsageLogInput): void {
   if (typeof window !== 'undefined') {
@@ -445,10 +464,12 @@ async function ollamaNativeChatCompletion(options: {
   maxTokens: number;
   temperature?: number;
   extraBody?: Record<string, unknown>;
+  signal?: AbortSignal;
 }): Promise<string> {
   const response = await fetchLlm(`${ollamaNativeBaseUrl(options.baseUrl)}/api/chat`, {
     method: 'POST',
     headers: buildAuthHeaders(options.apiKey, options.baseUrl),
+    signal: options.signal,
     body: JSON.stringify({
       model: options.model,
       messages: options.messages.map(message => ({
@@ -515,6 +536,7 @@ async function ollamaNativeVisionCompletion(options: {
   maxTokens: number;
   temperature?: number;
   think?: boolean;
+  signal?: AbortSignal;
 }): Promise<string> {
   const body: Record<string, unknown> = {
     model: options.model,
@@ -553,6 +575,7 @@ async function ollamaNativeVisionCompletion(options: {
   const response = await fetchLlm(`${ollamaNativeBaseUrl(options.baseUrl)}/api/chat`, {
     method: 'POST',
     headers: buildAuthHeaders(options.apiKey, options.baseUrl),
+    signal: options.signal,
     body: requestBody,
   });
 
@@ -584,6 +607,7 @@ async function ollamaNativeVisionCompletionWithFallback(options: {
   imageBase64: string;
   maxTokens: number;
   temperature?: number;
+  signal?: AbortSignal;
 }): Promise<string> {
   const attempts: Array<boolean | undefined> = [false, true, undefined];
 
@@ -592,8 +616,8 @@ async function ollamaNativeVisionCompletionWithFallback(options: {
     try {
       return await ollamaNativeVisionCompletion({ ...options, think });
     } catch (error) {
-      // Stack overflows / deep-parse failures will not succeed on retry.
-      if (error instanceof RangeError) {
+      // Stack overflows / deep-parse failures will not succeed on retry; nor will a stopped call.
+      if (error instanceof RangeError || options.signal?.aborted) {
         throw error;
       }
       lastError = error instanceof Error ? error : new Error(String(error));
@@ -694,6 +718,7 @@ async function openAiCompatibleChatCompletion(options: {
   maxTokens: number;
   temperature?: number;
   extraBody?: Record<string, unknown>;
+  signal?: AbortSignal;
 }): Promise<string> {
   let requestBody: string;
   try {
@@ -719,6 +744,7 @@ async function openAiCompatibleChatCompletion(options: {
     fetchLlm(`${options.baseUrl}/chat/completions`, {
       method: 'POST',
       headers: buildAuthHeaders(options.apiKey, options.baseUrl),
+      signal: options.signal,
       body: requestBody,
     });
   let response = await post();
@@ -743,7 +769,7 @@ async function openAiCompatibleChatCompletion(options: {
     if (pause === undefined || !isTransientLlmFailure(response.status, detail)) {
       throw new Error(`LLM request failed (${response.status}): ${llmErrorDetail(detail)}`);
     }
-    await new Promise(resolve => setTimeout(resolve, pause));
+    await pauseUnlessAborted(pause, options.signal);
     response = await post();
   }
 
@@ -980,6 +1006,9 @@ export async function* chatCompletionStream(options: {
     options.model ??
     (process.env.LLM_MODEL?.trim() || localLlmEndpoint() ? model : await resolveAutoTextModel());
   const extraBody = { think: false, ...options.extraBody };
+  // The page request's signal too (stopsWithPage): a page that goes frees the slot at once.
+  const signal = withRequestSignal(options.signal);
+  signal?.throwIfAborted();
   const release = acquireLlmSlot();
   let ok = false;
 
@@ -996,7 +1025,7 @@ export async function* chatCompletionStream(options: {
           maxTokens: options.maxTokens,
           temperature: options.temperature,
           extraBody,
-          signal: options.signal,
+          signal,
         })) {
           yieldedAny = true;
           yield delta;
@@ -1004,7 +1033,7 @@ export async function* chatCompletionStream(options: {
         ok = true;
         return;
       } catch (nativeError) {
-        if (yieldedAny) {
+        if (yieldedAny || signal?.aborted) {
           throw nativeError;
         }
         console.warn(
@@ -1022,7 +1051,7 @@ export async function* chatCompletionStream(options: {
       maxTokens: options.maxTokens,
       temperature: options.temperature,
       extraBody,
-      signal: options.signal,
+      signal,
     })) {
       yieldedAny = true;
       yield delta;
@@ -1038,6 +1067,7 @@ export async function* chatCompletionStream(options: {
       model: resolvedModel,
       durationMs: Date.now() - started,
       ok,
+      ...(!ok && signal?.aborted ? { cancelled: true } : {}),
     });
   }
 }
@@ -1052,9 +1082,14 @@ export async function chatCompletion(options: {
   endpoint?: LlmEndpointOverride;
   /** Wait up to this long for a free slot instead of failing busy at once (background work). */
   waitForSlotMs?: number;
+  /** Stops the call (and any wait for a slot); joined with the page request's (stopsWithPage). */
+  signal?: AbortSignal;
 }): Promise<string> {
-  return withLlmSlot(() => chatCompletionUnthrottled(options), {
+  const signal = withRequestSignal(options.signal);
+  signal?.throwIfAborted();
+  return withLlmSlot(() => chatCompletionUnthrottled({ ...options, signal }), {
     waitMs: options.waitForSlotMs,
+    signal,
   });
 }
 
@@ -1066,8 +1101,10 @@ async function chatCompletionUnthrottled(options: {
   extraBody?: Record<string, unknown>;
   usageContext?: LlmUsageContext;
   endpoint?: LlmEndpointOverride;
+  signal?: AbortSignal;
 }): Promise<string> {
   const started = Date.now();
+  const { signal } = options;
   const { baseUrl, apiKey, model } = getLlmConfig(options.endpoint);
   // The built-in LLM starts on the first call that needs it.
   await ensureLocalLlmFor(baseUrl);
@@ -1088,6 +1125,7 @@ async function chatCompletionUnthrottled(options: {
           maxTokens: options.maxTokens,
           temperature: options.temperature,
           extraBody,
+          signal,
         });
         logLlmUsageSafe({
           at: started,
@@ -1100,6 +1138,8 @@ async function chatCompletionUnthrottled(options: {
         });
         return text;
       } catch (nativeError) {
+        // Stopped (the page went): no other transport, nothing logged.
+        if (signal?.aborted) throw nativeError;
         console.warn(
           '[llm-client] Ollama native chat failed, trying OpenAI-compatible endpoint:',
           nativeError instanceof Error ? nativeError.message : nativeError
@@ -1115,6 +1155,7 @@ async function chatCompletionUnthrottled(options: {
       maxTokens: options.maxTokens,
       temperature: options.temperature,
       extraBody,
+      signal,
     });
     logLlmUsageSafe({
       at: started,
@@ -1135,6 +1176,7 @@ async function chatCompletionUnthrottled(options: {
       model: resolvedModel,
       durationMs: Date.now() - started,
       ok: false,
+      ...(signal?.aborted ? { cancelled: true } : {}),
     });
     throw error;
   }
@@ -1152,12 +1194,16 @@ export async function visionCompletion(options: {
   model?: string;
   usageContext?: LlmUsageContext;
   endpoint?: LlmEndpointOverride;
+  /** Stops the call; joined with the page request's (stopsWithPage). */
+  signal?: AbortSignal;
 }): Promise<string> {
+  const signal = withRequestSignal(options.signal);
+  signal?.throwIfAborted();
   const started = Date.now();
   const resolvedModel = getVisionModel(options.model);
   let ok = false;
   try {
-    const result = await visionCompletionUnsafe(options);
+    const result = await visionCompletionUnsafe({ ...options, signal });
     ok = true;
     return result;
   } catch (error) {
@@ -1186,6 +1232,7 @@ export async function visionCompletion(options: {
       model: resolvedModel,
       durationMs: Date.now() - started,
       ok,
+      ...(!ok && signal?.aborted ? { cancelled: true } : {}),
     });
   }
 }
@@ -1199,6 +1246,7 @@ async function visionCompletionUnsafe(options: {
   temperature?: number;
   model?: string;
   endpoint?: LlmEndpointOverride;
+  signal?: AbortSignal;
 }): Promise<string> {
   const { baseUrl, apiKey } = getLlmConfig(options.endpoint);
   await ensureLocalLlmFor(baseUrl);
@@ -1249,9 +1297,10 @@ async function visionCompletionUnsafe(options: {
         imageBase64: prepared.base64,
         maxTokens: options.maxTokens,
         temperature: options.temperature,
+        signal: options.signal,
       });
     } catch (nativeError) {
-      if (nativeError instanceof RangeError) {
+      if (nativeError instanceof RangeError || options.signal?.aborted) {
         throw nativeError;
       }
       console.warn(
@@ -1288,5 +1337,6 @@ async function visionCompletionUnsafe(options: {
     maxTokens: options.maxTokens,
     temperature: options.temperature,
     extraBody: { think: false },
+    signal: options.signal,
   });
 }

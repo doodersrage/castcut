@@ -19,6 +19,7 @@ import {
 import { splitImageDataUrl } from '@/lib/vision/image-prepare';
 import { resolveVisionModel } from '@/lib/vision/model-auto';
 import { llmForPictures } from '@/lib/adult/held-picture-llm-server';
+import { requestGone } from '@/lib/server/request-abort';
 
 /** The lower part of the still (legs and feet), as a JPEG data URL of at most 1024 px. */
 export async function cropFeetForCheck(imageDataUrl: string): Promise<string> {
@@ -117,7 +118,8 @@ export async function checkStillFootwearOnServer(
     hook?.onUnchecked?.('unreadable');
     return null;
   } catch (error) {
-    console.warn('Shoe check skipped:', error instanceof Error ? error.message : error);
+    if (!requestGone())
+      console.warn('Shoe check skipped:', error instanceof Error ? error.message : error);
     hook?.onUnchecked?.(llmFailureReason(error));
     return null;
   }
