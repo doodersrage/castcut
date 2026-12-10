@@ -11,6 +11,10 @@ address as the desk, with `/m` on the end).
 | **Story** | Scenes, stills, clips, cut |
 | **More** | Cast, Gallery, Queue, Settings |
 
+In the phone **Gallery** (More → Gallery), a Shot's takes and a picture's versions sit in one tile
+marked **×5**, the kept take on top. Tap it, then **Open stack** to see them all; **Flat** shows
+every file on its own.
+
 !!! tip "Add to Home Screen"
     Your browser's **Add to Home Screen** gives it its own icon and a full-screen window.
 

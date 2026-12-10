@@ -95,6 +95,8 @@ test('desk Gallery: a Shot stacks under its kept take; open/closed decide what a
   await expect(page.locator(`[data-testid="gallery-stack"] [data-gallery-entry="entry-${KEPT}"]`)).toBeVisible();
   await expect(page.locator('[data-gallery-entry]')).toHaveCount(2);
   await expect(page.getByTestId('gallery-stacks-hidden')).toHaveText('4 more in 1 closed stack');
+  // Select-all and the selection count are Manage's.
+  await page.getByRole('tab', { name: 'Manage' }).click();
   const selectVisible = page.getByRole('button', { name: /^Select visible/ });
   await expect(selectVisible).toHaveText('Select visible (2)');
 
@@ -133,7 +135,7 @@ test('phone Gallery: a Shot stacks as one tile with a count; open, close and Fla
   await gotoStable(page, '/m/gallery');
   await dismissBlockingOverlays(page);
 
-  const tiles = page.locator('[data-testid="mobile-gallery"] .grid > button');
+  const tiles = page.getByTestId('mobile-gallery').locator('button[aria-pressed]');
   await expect(page.getByTestId('mobile-gallery-stack-count')).toHaveText('×5', {
     timeout: 30_000,
   });
