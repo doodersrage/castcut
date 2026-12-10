@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { after, afterEach, before, describe, it, mock } from 'node:test';
 import { POST as generatePost } from '@/app/api/generate/route';
+import { POST as hookGeneratePost } from '@/app/api/hooks/generate/route';
 import { decideAdultGate } from '@/lib/adult/adult-appearance-gate';
 import { chatCompletion, visionCompletion } from '@/lib/llm/client';
 import {
@@ -187,6 +188,35 @@ describe('abandoned requests release the LLM (issue #142)', () => {
     assert.equal(errors.mock.callCount(), 0);
   });
 
+  it('an outside tool that hangs up on /api/hooks/generate frees its LLM slot too', async () => {
+    const savedSecret = process.env.INBOUND_WEBHOOK_SECRET;
+    process.env.INBOUND_WEBHOOK_SECRET = 'hook-secret';
+    const warnings = mock.method(console, 'warn', () => undefined);
+    const errors = mock.method(console, 'error', () => undefined);
+    try {
+      const caller = new AbortController();
+      const reply = hookGeneratePost(
+        new Request('http://castcut.test/api/hooks/generate', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-prompt-hook-secret': 'hook-secret' },
+          body: JSON.stringify({ input: 'a woman in a kitchen' }),
+          signal: caller.signal,
+        })
+      );
+      await until(() => standIn.calls.length === 1);
+      assert.equal(getLlmInflightCount(), 1);
+      caller.abort();
+      assert.equal((await reply).status, 499);
+      await until(() => standIn.calls[0]!.closedByCaller !== undefined);
+      assert.equal(getLlmInflightCount(), 0);
+      assert.equal(warnings.mock.callCount(), 0);
+      assert.equal(errors.mock.callCount(), 0);
+    } finally {
+      if (savedSecret === undefined) delete process.env.INBOUND_WEBHOOK_SECRET;
+      else process.env.INBOUND_WEBHOOK_SECRET = savedSecret;
+    }
+  });
+
   it('an abandoned adult check frees its slot and gives no answer: the picture stays held', async () => {
     // The adult check's modules are server-only (that guard throws outside a server build).
     mock.module('server-only', { defaultExport: {}, namedExports: {} });
@@ -271,7 +301,7 @@ describe('abandoned requests release the LLM (issue #142)', () => {
   });
 });
 
-/** #142's "LLM, inline" list: each route's POST stops with the page. */
+/** #142's "LLM, inline" list and three more inline LLM routes: each POST stops with the page. */
 const INLINE_LLM_ROUTES = [
   'generate',
   'refine',
@@ -308,6 +338,10 @@ const INLINE_LLM_ROUTES = [
   'film/line-delivery',
   'spoken-line',
   'clip/extend',
+  // Not on #142's list, but also inline LLM calls.
+  'nsfw-generate',
+  'hooks/generate',
+  'compose/transfer-scan',
 ];
 
 describe('the inline LLM routes are wrapped (issue #142)', () => {

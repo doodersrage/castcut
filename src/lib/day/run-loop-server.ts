@@ -1414,8 +1414,12 @@ export async function runSceneRunOnServer(
       if (tried.imageUrl) {
         // What it was cut from (stale takes): the shot as it was when the cut was asked for, and
         // the master take it came from — marked when either changes.
+        const takeId = `master-${cutPlan.who}-${cutPlan.shot}-${now().toString(36)}`;
         const take = {
-          id: `master-${cutPlan.who}-${cutPlan.shot}-${now().toString(36)}`,
+          id: takeId,
+          // Its id is its job id too, as Shoot from the masters' cuts (withKeptNewTake): the card's
+          // still carries it, so its clip knows who the cut shows (masterCutWhoOf).
+          promptId: takeId,
           imageUrl: tried.imageUrl,
           ...(master ? masterCutMadeFrom(scene, master, masterTake) : {}),
           at: now(),

@@ -29,6 +29,7 @@
   "src/app/api/film/ready-to-cut/route.ts",
   "src/app/api/film/review/route.ts",
   "src/app/api/film/score/route.ts",
+  "src/app/api/jobs/route.ts",
   "src/app/api/marks-check/route.ts",
   "src/app/api/play-checks/prepare/route.ts",
   "src/app/api/play-checks/route.ts",
