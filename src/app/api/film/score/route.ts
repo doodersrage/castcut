@@ -1,5 +1,6 @@
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { renderFilmScore } from '@/lib/film/score-server';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 export const maxDuration = 280;
@@ -9,7 +10,7 @@ export async function GET() {
 }
 
 /** POST { brief: { mood?, tone? }, cutSeconds, comfyUrl? } → { url, label }: an original score. */
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   let body: Record<string, unknown>;
   try {
     body = (await request.json()) as Record<string, unknown>;
@@ -24,6 +25,7 @@ export async function POST(request: Request) {
       brief: { mood: word(raw.mood), tone: word(raw.tone) },
       cutSeconds: Number(body.cutSeconds) || 45,
       comfyUrl: typeof body.comfyUrl === 'string' ? body.comfyUrl : undefined,
+      signal: request.signal,
     });
     return apiJson(result);
   } catch (error) {
@@ -31,3 +33,5 @@ export async function POST(request: Request) {
     return apiError(message, /needs/.test(message) ? 400 : 502);
   }
 }
+
+export const POST = stopsWithPage(handlePost);

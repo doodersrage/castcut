@@ -9,6 +9,7 @@
  *
  * Not yet on the server (the take says so and the run pauses there): an event's later moments.
  */
+import { testSeedRandom } from '../comfyui/test-seed';
 import type { StillPoseExpectation } from './still-review';
 import type { DayPlate } from './plate';
 import type { DayDressPlateDeps } from './dress-plate-client';
@@ -526,7 +527,15 @@ export async function runServerTake(
     },
   };
   const slot = slots[0]!;
-  await runDayTake(ctx, slot, { manageBusy: false, byPlayer: true, ...options });
+  // CASTCUT_TEST_SEED (test only): the take's own draws seeded, as #190's golden test does on the
+  // page. A caller's drawRandom wins; unset, the take draws with Math.random as before.
+  const testDraws = options?.drawRandom ? undefined : testSeedRandom('take-draw');
+  await runDayTake(ctx, slot, {
+    manageBusy: false,
+    byPlayer: true,
+    ...options,
+    ...(testDraws ? { drawRandom: testDraws } : {}),
+  });
   const after = sceneSlotOf(state.sceneTool.slots);
   return {
     error,

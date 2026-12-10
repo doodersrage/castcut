@@ -1,0 +1,61 @@
+/**
+ * Old names the docs no longer use (docs/glossary.md): the owner chose Film for Play, Shot for the
+ * Scene tool, "run" for a Scene run, and Move director for the pose Director. Only exact phrases
+ * that can mean nothing else are listed — bare "Play" is also the name of a code layer
+ * (docs/architecture-boundaries.md), "Play checks" is still a Settings label, and "scene" is
+ * still a part of a script.
+ *
+ * Checked over the docs only (scripts/check-docs-words.mts), not the app's own text, stored keys,
+ * routes or anything sent to an LLM. History keeps its words: see RETIRED_WORDS_ALLOWED_FILES.
+ */
+
+export type RetiredWord = { pattern: RegExp; use: string };
+
+export const RETIRED_WORDS: readonly RetiredWord[] = [
+  { pattern: /\bPlay workspace\b/, use: 'Film workspace' },
+  { pattern: /\bPlay hub\b/, use: 'the Film page' },
+  { pattern: /\bPlay film\b/, use: 'Film (the Film loop, the Film guide)' },
+  { pattern: /\bPlay nav\b/, use: "the sidebar's Film group" },
+  { pattern: /\bPlay bottom bar\b/, use: 'Film bottom bar' },
+  { pattern: /\bPlay chrome\b/, use: 'Film chrome' },
+  { pattern: /\bPlay handoff\b/, use: 'Film handoff' },
+  { pattern: /\bPlay happy path\b/, use: 'Film happy path' },
+  { pattern: /\bWhen to use Play\b/, use: 'When to use Film' },
+  { pattern: /\bScene runs?\b/, use: 'run' },
+  { pattern: /\bScene nav\b/, use: "the sidebar's Film group" },
+  { pattern: /\bpose Director\b/i, use: 'Move director' },
+];
+
+/**
+ * Files that keep the old words on purpose: the changelog and release notes, dated run reports,
+ * the archive, and the glossary itself (it lists each old name beside the new one).
+ */
+export const RETIRED_WORDS_ALLOWED_FILES: readonly RegExp[] = [
+  /^CHANGELOG\.md$/,
+  /^docs\/glossary\.md$/,
+  /^docs\/archive\//,
+  /^docs\/performance\//,
+  /^docs\/consistency-report\.md$/,
+  /(^|\/)release-notes[^/]*\.md$/,
+];
+
+/** The docs the check reads: Markdown under docs/, and the README. */
+export function retiredWordsChecksFile(file: string): boolean {
+  if (!/\.md$/i.test(file)) return false;
+  if (file !== 'README.md' && !file.startsWith('docs/')) return false;
+  return !RETIRED_WORDS_ALLOWED_FILES.some(pattern => pattern.test(file));
+}
+
+export type RetiredWordHit = { line: number; found: string; use: string };
+
+/** Each old name in a text, by line (1-based). */
+export function findRetiredWords(text: string): RetiredWordHit[] {
+  const hits: RetiredWordHit[] = [];
+  text.split('\n').forEach((line, index) => {
+    for (const word of RETIRED_WORDS) {
+      const match = word.pattern.exec(line);
+      if (match) hits.push({ line: index + 1, found: match[0], use: word.use });
+    }
+  });
+  return hits;
+}

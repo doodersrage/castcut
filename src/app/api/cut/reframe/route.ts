@@ -4,6 +4,7 @@ import { isAuthEnabled } from '@/lib/auth/store';
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { stripEmptyComfyUiRuntime } from '@/lib/comfyui/config';
 import { shotReframePath } from '@/lib/video/cut-reframe-server';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -20,7 +21,7 @@ const num = (value: unknown, min: number, max: number) =>
  * → { path: [{ t, x }] | null }: where a vertical / square cut's crop sits over this shot (the
  * render's own path — cut-reframe-server.ts), so the monitor frames it the same.
  */
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   const user = isAuthEnabled() ? resolveRequestUser(request) : null;
   if (isAuthEnabled() && !user?.enabled) return apiError('Authentication required.', 401);
   let body: Record<string, unknown>;
@@ -61,9 +62,12 @@ export async function POST(request: Request) {
       reverse: body.reverse === true,
       output: { width, height },
       comfyUrl,
+      signal: request.signal,
     });
     return apiJson({ path });
   } catch (error) {
     return apiError(error instanceof Error ? error.message : 'Could not frame that shot.', 502);
   }
 }
+
+export const POST = stopsWithPage(handlePost);
