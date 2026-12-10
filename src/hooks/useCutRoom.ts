@@ -187,6 +187,7 @@ import { stillIsWide, widenStillForFilm } from '@/lib/film/widen-client';
 import { loadWideStills, rememberWideStill } from '@/lib/film/wide-stills';
 import { loadReadLines, rememberReadLine } from '@/lib/film/read-lines';
 import {
+  browserOnlyReads,
   fetchServerReadLines,
   keepReadLineEverywhere,
   keepServerReadLines,
@@ -677,6 +678,18 @@ export function useCutRoom() {
       if (Object.keys(keptSpans).length) {
         setSpeechSpanMap(current => ({ ...current, ...keptSpans }));
       }
+      // A span kept only in this browser goes to the server as it is used (never in bulk).
+      void keepServerReadLines(
+        browserOnlyReads(
+          Object.fromEntries(
+            talking.flatMap(shot => {
+              const key = spanKey(shot.url);
+              return remembered[key] ? [[key, remembered[key]!] as const] : [];
+            })
+          ),
+          server
+        )
+      );
       const unknown = talking.filter(shot => !(shot.url in keptSpans));
       if (!unknown.length) return;
       const spans = await requestSpeechSpans(

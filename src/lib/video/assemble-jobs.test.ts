@@ -225,6 +225,51 @@ describe("video-assemble-jobs", async () => {
       assert.equal(notice?.href, `/gallery?focus=${entryId}`);
     });
 
+    it("keeps the job that made it beside the film, without whose it is or the app's address (item 5)", async () => {
+      const { readNamespaceStorage } = await import("../sqlite/namespace-storage");
+      const { readFilmJobOfEntry } = await import("./film-job-server");
+      const entryId = "22222222-2222-4333-8444-555555555555";
+      const job = await startFilmAssembleJob({
+        shots,
+        resolution: "1080p",
+        credits: ["Rae"],
+        keepAs: { ...keepAs(entryId), cutRecipe: { version: 1, shots } },
+        requestOrigin: "http://192.168.1.20:47832",
+        userId: null,
+      } as never);
+      await waitUntil(() => getFilmAssembleJob(job.id)?.status === "completed");
+      const done = getFilmAssembleJob(job.id)!;
+      assert.match(done.kept?.cutJobPath ?? "", new RegExp(`^gallery-media/[^/]+/${entryId}/cut-job\\.json$`));
+      const text = await fs.readFile(path.join(tmpDataDir, done.kept!.cutJobPath!), "utf8");
+      assert.doesNotMatch(text, /192\.168|requestOrigin|userId|cutRecipe/);
+      assert.equal(text.includes(tmpDataDir), false);
+      const record = await readFilmJobOfEntry({ userId: null, entryId });
+      assert.deepEqual(record?.job.shots, shots);
+      assert.equal(record?.job.resolution, "1080p");
+      assert.deepEqual(record?.job.credits, ["Rae"]);
+      const gallery = readNamespaceStorage<Array<{ id: string; cutJobPath?: string }>>("comfy-gallery") ?? [];
+      assert.equal(gallery.find(item => item.id === entryId)?.cutJobPath, done.kept?.cutJobPath);
+      // Not in the job's record (it stays in memory only).
+      assert.equal("input" in done, false);
+    });
+
+    it("a film kept before (no job file) reads as having none", async () => {
+      const { readFilmJobOfEntry } = await import("./film-job-server");
+      assert.equal(await readFilmJobOfEntry({ userId: null, entryId: "33333333-2222-4333-8444-555555555555" }), null);
+    });
+
+    it("a film kept from its encode by the page keeps its job too", async () => {
+      const { keepFinishedFilm } = await import("./assemble-jobs");
+      const { readFilmJobOfEntry } = await import("./film-job-server");
+      const job = await startFilmAssembleJob({ shots, resolution: "720p" } as never);
+      await waitUntil(() => getFilmAssembleJob(job.id)?.status === "completed");
+      const entryId = "44444444-2222-4333-8444-555555555555";
+      const kept = await keepFinishedFilm({ jobId: job.id, entryId, userId: null });
+      assert.equal(kept.ok, true);
+      assert.match((kept as { cutJobPath?: string }).cutJobPath ?? "", /cut-job\.json$/);
+      assert.deepEqual((await readFilmJobOfEntry({ userId: null, entryId }))?.job.shots, shots);
+    });
+
     it("keeps nothing for a part, a master, or a film not asked to be kept", async () => {
       for (const extra of [
         { range: { startSec: 0, endSec: 1 } },

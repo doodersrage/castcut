@@ -27,7 +27,12 @@ export type FilmKeepRequest = {
 };
 
 /** What the server kept: the entry's id and the film's path under the data folder. */
-export type FilmKept = { entryId: string; originalPath: string };
+export type FilmKept = {
+  entryId: string;
+  originalPath: string;
+  /** The job that made it, kept beside it (film-job.ts); absent for films kept before. */
+  cutJobPath?: string;
+};
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** A cut recipe holds the shot list: generous, but bounded. */
@@ -78,6 +83,8 @@ export function filmKeptGalleryEntry(
   kept: {
     originalPath: string;
     thumbPath?: string;
+    /** The job that made it (film-job.ts), when kept. */
+    cutJobPath?: string;
     mimeType: string;
     completedAt: number;
     /** Whose it is, with sign-in on. */
@@ -106,5 +113,6 @@ export function filmKeptGalleryEntry(
     sourceImageUrl: originalUrl,
     userTags: keep.userTags ?? ['film'],
     ...(keep.cutRecipe ? { cutRecipe: keep.cutRecipe } : {}),
+    ...(kept.cutJobPath ? { cutJobPath: kept.cutJobPath } : {}),
   } as ComfyGalleryEntry;
 }

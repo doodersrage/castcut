@@ -12,6 +12,8 @@ import {
 } from '@/lib/gallery/adult-held-server';
 import { isServerFilmEncodeAvailable } from '@/lib/video/server-encode';
 import { cutRenderQueue } from '@/lib/film/cut-render-queue-server';
+import { filmJobToRebuild, type FilmJobRecord } from '@/lib/video/film-job';
+import { readFilmJobOfEntry } from '@/lib/video/film-job-server';
 import {
   CUT_RENDER_KEEP_MS,
   cutRenderFilename,
@@ -23,6 +25,10 @@ import {
 /**
  * Cut's render queue (cut-render-queue-server.ts): GET the list (or `?id=…&download=film|stems`),
  * POST a render to line up, DELETE `?id=…` to take one out.
+ *
+ * POST `{ rebuild: { entryId } | { renderId }, label?, filename? }` lines a film up again from the
+ * job that made it (film-job.ts): a film kept on the Cast (its Gallery entry's id), or a finished
+ * render. 404 for a film without a kept job (one made before jobs were kept).
  */
 
 export const runtime = 'nodejs';
@@ -96,8 +102,21 @@ export async function POST(request: Request) {
     return apiError('Invalid JSON body.', 400);
   }
   const origin = new URL(request.url).origin;
-  const film =
-    body.request && typeof body.request === 'object'
+  const queue = cutRenderQueue();
+  let rebuilt: FilmJobRecord | null = null;
+  if (body.rebuild && typeof body.rebuild === 'object') {
+    const ask = body.rebuild as { entryId?: unknown; renderId?: unknown };
+    if (typeof ask.entryId === 'string' && ask.entryId.trim()) {
+      rebuilt = await readFilmJobOfEntry({ userId: who.userId, entryId: ask.entryId.trim() });
+    } else if (typeof ask.renderId === 'string' && ask.renderId.trim()) {
+      const id = ask.renderId.trim();
+      rebuilt = owns(await queue.get(id), who.userId) ? await queue.job(id) : null;
+    }
+    if (!rebuilt) return apiError('That film has no kept job to rebuild it from.', 404);
+  }
+  const film = rebuilt
+    ? filmJobToRebuild(rebuilt, { requestOrigin: origin, userId: who.userId })
+    : body.request && typeof body.request === 'object'
       ? parseFilmAssembleRequest(body.request as Record<string, unknown>, {
           requestOrigin: origin,
           userId: who.userId,
@@ -115,8 +134,8 @@ export async function POST(request: Request) {
       503
     );
   }
-  const entry = await cutRenderQueue().add({
-    label: typeof body.label === 'string' ? body.label : 'Film',
+  const entry = await queue.add({
+    label: typeof body.label === 'string' ? body.label : rebuilt ? 'Film, rebuilt' : 'Film',
     filename: cutRenderFilename(body.filename),
     request: film,
     userId: who.userId,

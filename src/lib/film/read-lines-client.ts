@@ -53,9 +53,20 @@ export async function keepServerReadLines(lines: Record<string, string>): Promis
 }
 
 /**
+ * The reads found only in this browser, for the server to keep (stage 1, item 5): a read is
+ * uploaded when it is next used, never in bulk (nothing else in the browser's cache is sent).
+ */
+export function browserOnlyReads(
+  found: Record<string, string>,
+  server: Record<string, string>
+): Record<string, string> {
+  return Object.fromEntries(Object.entries(found).filter(([key]) => !server[key]));
+}
+
+/**
  * Lines read before (this cut's `cache`, then the server, then this browser): the ones found,
  * also put in `cache`. The same key is the same read everywhere, so a film cut again plays the
- * same lines.
+ * same lines. One found only in this browser is kept on the server too, as it is used.
  */
 export async function readLinesKept(
   cache: Map<string, string>,
@@ -69,7 +80,9 @@ export async function readLinesKept(
     else ask.push(key);
   }
   if (!ask.length) return known;
-  const found = pickReadLines(ask, await fetchServerReadLines(ask), loadReadLines());
+  const server = await fetchServerReadLines(ask);
+  const found = pickReadLines(ask, server, loadReadLines());
+  void keepServerReadLines(browserOnlyReads(found, server));
   for (const [key, value] of Object.entries(found)) {
     cache.set(key, value);
     known[key] = value;
