@@ -65,6 +65,7 @@ export default function QueueToolSections({
   claimAllHostJobs,
   retryFailed,
   retryEntry,
+  sourceEntry,
 }: QueueToolSectionsProps) {
   // Fresh failures open the list; old ones stay one click away. (Time read once per visit.)
   const [openedAt] = useState(() => Date.now());
@@ -313,12 +314,12 @@ export default function QueueToolSections({
                         size="sm"
                         variant="secondary"
                         className="shrink-0 self-start"
-                        onClick={() => void requeueComfyJobFromEntry(entry)}
+                        onClick={() => void requeueComfyJobFromEntry(sourceEntry(entry))}
                       >
                         Retry
                       </Button>
                       <FailedJobFixButtons
-                        entry={entry}
+                        entry={sourceEntry(entry)}
                         onStatus={setStatus}
                         onDone={() => {
                           refreshEntries();
@@ -386,12 +387,12 @@ export default function QueueToolSections({
                       <Button
                         size="sm"
                         variant="secondary"
-                        onClick={() => void requeueComfyJobFromEntry(entry)}
+                        onClick={() => void requeueComfyJobFromEntry(sourceEntry(entry))}
                       >
                         Retry
                       </Button>
                       <FailedJobFixButtons
-                        entry={entry}
+                        entry={sourceEntry(entry)}
                         onStatus={setStatus}
                         onDone={() => {
                           refreshEntries();
