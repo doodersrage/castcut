@@ -24,6 +24,7 @@ import { refreshSharedHealth } from '@/lib/storage/shared-health-poll';
 import { useWorkspaceMode } from '@/hooks/useWorkspaceMode';
 import { removeComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery';
 import { cancelComfyGalleryPoll } from '@/lib/gallery/comfyui-gallery-poller';
+import { queueJobLists } from '@/lib/queue/queue-lists';
 import { loadCharacters } from '@/lib/character/os';
 import { whenBrowserStorageReady } from '@/lib/storage/browser-storage';
 import { estimateQueueEta } from '@/lib/queue/eta';
@@ -133,17 +134,13 @@ export function useQueueToolOrchestration() {
     };
   }, [refreshEntries]);
 
-  const pending = useMemo(
-    () => entries.filter(entry => entry.status === 'pending' || entry.status === 'running'),
-    [entries]
-  );
-  const failed = useMemo(
-    () => entries.filter(entry => entry.status === 'error').slice(0, 30),
-    [entries]
-  );
-  const recent = useMemo(
-    () => entries.filter(entry => entry.status === 'completed').slice(0, 20),
-    [entries]
+  // A take the Gallery hides (adult-check.ts) shows its place and progress only — no prompt,
+  // no picture — and isn't listed under Recent; buttons act on the take as stored (`sourceEntry`).
+  const lists = useMemo(() => queueJobLists(entries), [entries]);
+  const { pending, failed, recent } = lists;
+  const sourceEntry = useCallback(
+    (entry: ComfyGalleryEntry): ComfyGalleryEntry => lists.source(entry) ?? entry,
+    [lists]
   );
   const galleryPromptIds = useMemo(
     () => new Set(entries.map(entry => entry.promptId).filter(Boolean)),
@@ -204,14 +201,15 @@ export function useQueueToolOrchestration() {
   }, [queueHealth?.url, refreshHealth]);
 
   const cancelJob = useCallback(
-    async (entry: ComfyGalleryEntry) => {
+    async (listed: ComfyGalleryEntry) => {
+      const entry = sourceEntry(listed);
       setStatus(`Cancelling ${entry.promptId || 'job'}…`);
       const result = await cancelComfyGalleryJob(entry);
       setStatus(cancelOutcomeText(result));
       refreshEntries();
       void refreshHealth();
     },
-    [refreshEntries, refreshHealth]
+    [refreshEntries, refreshHealth, sourceEntry]
   );
 
   // Day / Story settings live in browser storage that hydrates after mount — relabel then.
@@ -239,9 +237,14 @@ export function useQueueToolOrchestration() {
     // Re-read the Play context whenever the gallery entries refresh or storage hydrates.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- storageReady gates the reads
   }, [entries, storageReady]);
+  // Batches are told apart by Cast too: a row without its details is grouped as its take is.
   const pendingGroups = useMemo(
-    () => groupQueueJobs(pending, entry => jobLabels.get(entry.id)?.source ?? 'generate'),
-    [jobLabels, pending]
+    () =>
+      groupQueueJobs(
+        pending.map(entry => ({ ...entry, characterId: sourceEntry(entry).characterId })),
+        entry => jobLabels.get(entry.id)?.source ?? 'generate'
+      ),
+    [jobLabels, pending, sourceEntry]
   );
   const eta = useMemo(
     () =>
@@ -258,7 +261,8 @@ export function useQueueToolOrchestration() {
    * A Day slot / Story beat waiting on it is re-pointed at the new job.
    */
   const runJobNext = useCallback(
-    async (entry: ComfyGalleryEntry) => {
+    async (listed: ComfyGalleryEntry) => {
+      const entry = sourceEntry(listed);
       const oldId = entry.promptId?.trim();
       if (entry.status !== 'pending' || !oldId) {
         setStatus('Only a waiting job can be moved to the front.');
@@ -279,7 +283,7 @@ export function useQueueToolOrchestration() {
       refreshEntries();
       void refreshHealth();
     },
-    [refreshEntries, refreshHealth]
+    [refreshEntries, refreshHealth, sourceEntry]
   );
 
   /** Cancel every job in a batch, one at a time. */
@@ -288,8 +292,8 @@ export function useQueueToolOrchestration() {
       setStatus(`Cancelling ${batch.length} jobs…`);
       let cancelled = 0;
       let leftRunning = 0;
-      for (const entry of batch) {
-        const result = await cancelComfyGalleryJob(entry);
+      for (const listed of batch) {
+        const result = await cancelComfyGalleryJob(sourceEntry(listed));
         if (result.ok) cancelled += 1;
         if (result.ok && result.leftRunning) leftRunning += 1;
       }
@@ -304,7 +308,7 @@ export function useQueueToolOrchestration() {
       refreshEntries();
       void refreshHealth();
     },
-    [refreshEntries, refreshHealth]
+    [refreshEntries, refreshHealth, sourceEntry]
   );
 
   const cancelHostJob = useCallback(
@@ -356,7 +360,7 @@ export function useQueueToolOrchestration() {
 
   const retryFailed = useCallback(async () => {
     // Not the ones the player cancelled — "Retry all failed" used to queue those again.
-    const retryable = failed.filter(entry => !isCancelledJob(entry));
+    const retryable = failed.filter(entry => !isCancelledJob(entry)).map(sourceEntry);
     if (retryable.length === 0) {
       return;
     }
@@ -383,11 +387,11 @@ export function useQueueToolOrchestration() {
       failed: results.failed,
     });
     refreshEntries();
-  }, [failed, refreshEntries]);
+  }, [failed, refreshEntries, sourceEntry]);
 
   const retryEntry = useCallback(
-    (entry: ComfyGalleryEntry) => {
-      void requeueComfyJobFromEntry(entry).then(result => {
+    (listed: ComfyGalleryEntry) => {
+      void requeueComfyJobFromEntry(sourceEntry(listed)).then(result => {
         if (result.ok) {
           markOnboardingFirstQueue();
           toastQueueOutcome({
@@ -403,7 +407,7 @@ export function useQueueToolOrchestration() {
         refreshEntries();
       });
     },
-    [refreshEntries]
+    [refreshEntries, sourceEntry]
   );
 
   const generateCta = useStudioEmptyCta();
@@ -447,5 +451,6 @@ export function useQueueToolOrchestration() {
     claimAllHostJobs,
     retryFailed,
     retryEntry,
+    sourceEntry,
   };
 }

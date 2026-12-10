@@ -119,10 +119,14 @@ async function readJob(response: Response, fallback: string): Promise<ClipJob> {
   const body = (await response.json().catch(() => ({}))) as {
     job?: ClipJob;
     running?: ClipJob;
+    /** Another account's clip job holds the GPU (the server doesn't say which). */
+    busy?: boolean;
     error?: string;
     missing?: string[];
   };
-  if (response.status === 409 && body.running) throw new ClipJobBusyError(body.running);
+  if (response.status === 409 && (body.running || body.busy)) {
+    throw new ClipJobBusyError(body.running);
+  }
   if (response.status === 424) {
     throw new ClipJobMissingModelsError(body.error ?? fallback, body.missing ?? []);
   }

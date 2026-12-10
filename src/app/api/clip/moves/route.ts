@@ -3,8 +3,12 @@ import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { transferMotion } from '@/lib/video/motion-transfer-server';
-import { ClipJobBusyError } from '@/lib/clip/clip-jobs';
-import { describeClipJobError, runningClipJob, startClipJob } from '@/lib/clip/clip-jobs-server';
+import {
+  clipJobBusyRefusal,
+  describeClipJobError,
+  runningClipJob,
+  startClipJob,
+} from '@/lib/clip/clip-jobs-server';
 import { cleanSeat } from '@/lib/video/motion-seat';
 
 export const runtime = 'nodejs';
@@ -42,8 +46,7 @@ export async function POST(request: Request) {
   const continueClip = text(form.get('continueClip'), 2000);
   if (!stillUrl && !continueClip) return apiError('stillUrl is required.', 400);
   const videoBytes = new Uint8Array(await video.arrayBuffer());
-  const running = runningClipJob();
-  if (running) return apiError(new ClipJobBusyError(running).message, 409, { running });
+  if (runningClipJob()) return clipJobBusyRefusal(request);
   const job = startClipJob(
     'moves',
     context =>
@@ -67,7 +70,5 @@ export async function POST(request: Request) {
       comfyOwner: comfyOwnerOfRequest(request),
     }
   );
-  return job
-    ? apiJson({ job })
-    : apiError(new ClipJobBusyError().message, 409, { running: runningClipJob() });
+  return job ? apiJson({ job }) : clipJobBusyRefusal(request);
 }

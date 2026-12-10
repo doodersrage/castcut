@@ -9,6 +9,16 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.31.0] - 2026-12-10
+
+- Read jobs through one access rule; Queue lists match the Gallery
+
+## [v4.30.0] - 2026-12-10
+
+- Tests: let film encodes finish before removing the data folder
+- Talking clip parts name the clothes picture they are sent
+- Tighten server job handling
+
 ## [v4.29.0] - 2026-12-10
 
 - Upload kinds: one shared test helper, hash letters not read as words
