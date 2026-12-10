@@ -108,6 +108,7 @@ function ClipCompareView({
   const clipKey = clips.map(clip => clip.entry.id).join('|');
 
   const videoRefs = useRef<Array<HTMLVideoElement | null>>([]);
+  const sectionRef = useRef<HTMLElement | null>(null);
   const [durations, setDurations] = useState<Array<number | null>>(() => clips.map(() => null));
   const [rule, setRule] = useState<ClipLengthRule>('shortest');
   const [playing, setPlaying] = useState(false);
@@ -209,6 +210,14 @@ function ClipCompareView({
     });
     return () => cleanups.forEach(cleanup => cleanup());
   }, [clipKey]);
+
+  // On the desk the keys work straight away: focus the view once it opens (after the dialog
+  // has placed its own first focus, hence the frame's wait).
+  useEffect(() => {
+    if (layout !== 'desk') return;
+    const frame = requestAnimationFrame(() => sectionRef.current?.focus({ preventScroll: true }));
+    return () => cancelAnimationFrame(frame);
+  }, [layout]);
 
   // Solo sound: only that clip is unmuted.
   useEffect(() => {
@@ -323,6 +332,7 @@ function ClipCompareView({
 
   return (
     <section
+      ref={sectionRef}
       className="space-y-3 rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]"
       aria-label="Compare clips in sync"
       data-testid="clip-compare"
@@ -422,7 +432,10 @@ function ClipCompareView({
                 </span>
               </figcaption>
               <div
-                className="flex flex-wrap items-center gap-1"
+                // Item 5's Keep / Reject, touch-sized on the phone.
+                className={`flex flex-wrap items-center gap-1 ${
+                  phone ? '[&_button]:!min-h-11 [&_button]:px-3 [&_button]:!text-sm' : ''
+                }`}
                 data-testid={`clip-compare-take-${index}`}
               >
                 <GalleryTakeBadges entry={clip.entry} />

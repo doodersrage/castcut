@@ -259,14 +259,27 @@ test('desk Gallery Compare: two clips play in sync, with keys, and Keep / Reject
   await expect(view).toHaveAttribute('data-layout', 'desk');
   await expect(view.getByTestId('clip-compare-keys')).toBeVisible();
 
+  // Keys work as soon as Compare opens, with no click first: K plays and pauses.
+  await expect(view).toHaveAttribute('data-ready', 'true', { timeout: 20_000 });
+  await page.keyboard.press('k');
+  await expect(view).toHaveAttribute('data-playing', 'true');
+  await page.keyboard.press('k');
+  await expect(view).toHaveAttribute('data-playing', 'false');
+
   await checkSyncedPlayback(page, view);
 
-  // Keys: Space plays and pauses, → steps a frame, I / O set the loop, 2 solos, 0 mutes all.
+  // Keys: → and ← step a frame, I / O set the loop, X clears it, 1 / 2 solo, 0 mutes all,
+  // Space plays and pauses.
   await view.getByTestId('clip-compare-rule-shortest').click();
   await view.getByTestId('clip-compare-scrub').fill('0');
-  await view.getByTestId('clip-compare-scrub').focus();
   await page.keyboard.press('ArrowRight');
-  expect(await num(view, 'data-time')).toBeGreaterThan(0);
+  await page.keyboard.press('ArrowRight');
+  const twoFrames = await num(view, 'data-time');
+  expect(twoFrames).toBeGreaterThan(0);
+  await page.keyboard.press('ArrowLeft');
+  const oneFrame = await num(view, 'data-time');
+  expect(oneFrame).toBeGreaterThan(0);
+  expect(oneFrame).toBeLessThan(twoFrames);
   await page.keyboard.press('i');
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
@@ -274,10 +287,14 @@ test('desk Gallery Compare: two clips play in sync, with keys, and Keep / Reject
   await expect(view.getByTestId('clip-compare-loop')).toBeVisible();
   await page.keyboard.press('x');
   await expect(view.getByTestId('clip-compare-loop')).toHaveCount(0);
+  await page.keyboard.press('1');
+  expect(await muted(view, 0)).toBe(false);
   await page.keyboard.press('2');
   expect(await muted(view, 1)).toBe(false);
+  expect(await muted(view, 0)).toBe(true);
   await page.keyboard.press('0');
   expect(await muted(view, 1)).toBe(true);
+  await view.getByTestId('clip-compare-scrub').focus();
   await page.keyboard.press(' ');
   await expect(view).toHaveAttribute('data-playing', 'true');
   await page.keyboard.press(' ');
@@ -304,8 +321,15 @@ test('phone Gallery: pick two clips, compare them in sync, and Keep / Reject wri
   await expect(view).toBeVisible({ timeout: 20_000 });
   await expect(view).toHaveAttribute('data-layout', 'phone');
   // Touch-sized controls.
-  const play = await view.getByTestId('clip-compare-play').boundingBox();
-  expect(play?.height ?? 0).toBeGreaterThanOrEqual(43);
+  for (const id of ['clip-compare-play', 'clip-compare-frame-back', 'clip-compare-sound-0']) {
+    const box = await view.getByTestId(id).boundingBox();
+    expect(box?.height ?? 0, id).toBeGreaterThanOrEqual(43);
+  }
+  const reject = await view
+    .locator(`[data-entry-id="${LONG}-entry"]`)
+    .getByTestId('gallery-card-take-reject')
+    .boundingBox();
+  expect(reject?.height ?? 0).toBeGreaterThanOrEqual(43);
   // No sideways scroll on the phone.
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)
