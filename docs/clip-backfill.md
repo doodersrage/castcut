@@ -50,6 +50,12 @@ One notice says how many clips were filed, for example: "Filed 38 clips from ser
 Gallery (29 on a take, 9 replaced by a newer clip); their checks will run when the model is free."
 If there is nothing to file, there is no notice.
 
+A clip waits when its still's Gallery entry is on the server but hasn't reached this browser yet.
+It is filed on a later open, once the still has arrived, so it always gets its still's adult
+mark. While clips wait, a notice says how many, for example: "Filed 35 clips from server runs in
+the Gallery; 3 more wait for their still to reach this browser and are filed on a later open." It
+is said again only when the count changes. When the last one is filed, the usual notice follows.
+
 ## Who can open the clips
 
 The back-fill doesn't change who can open a ComfyUI file (the file owner rule, v4.28.0). It adds

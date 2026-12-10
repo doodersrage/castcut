@@ -314,6 +314,27 @@ describe('a back-filled clip held only via its still (the owner’s test)', () =
   }
 });
 
+describe('clips waiting for their still, through the route', () => {
+  it('the count is said and kept in the record, and nothing is filed without its still', async () => {
+    const { user } = await setUp();
+    const page = new Page(user, 'passed');
+    await page.push();
+    // The server has the still's entry; this browser not yet.
+    page.entries = [];
+    const { outcome, notices } = await page.backfill();
+    assert.equal(outcome.filed, 0);
+    assert.equal(outcome.waitingForStill, 2);
+    assert.deepEqual(notices, [
+      '2 clips from server runs wait for their still to reach this browser; they are filed in the Gallery on a later open.',
+    ]);
+    assert.equal(outcome.record?.waitingSaid, 2);
+    assert.equal(outcome.record?.done, undefined);
+    assert.deepEqual(outcome.record?.ids, []);
+    // Opened again: not said twice.
+    assert.deepEqual((await page.backfill()).notices, []);
+  });
+});
+
 describe('a back-fill pass with an unreadable adult record', () => {
   it('files nothing, writes nothing: the register row stays byte-identical, and the failure is said', async () => {
     const { user } = await setUp();

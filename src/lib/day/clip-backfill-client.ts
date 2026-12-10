@@ -13,6 +13,7 @@ import { normalizeSceneRun } from './scene-run';
 import {
   backfillClipTake,
   clipBackfillNotice,
+  clipBackfillWaitingNotice,
   normalizeClipBackfillRecord,
   type ClipBackfillRecord,
   type ClipBackfillRecordPatch,
@@ -45,6 +46,8 @@ export type ClipBackfillOutcome = {
   filed: number;
   /** Left for a later pass (the still's entry not in this browser yet, or not saved). */
   waiting: number;
+  /** Of `waiting`, those whose still's entry isn't in this browser yet (said in a notice). */
+  waitingForStill?: number;
   record: ClipBackfillRecord | null;
 };
 
@@ -84,6 +87,7 @@ export async function runClipBackfill(deps: ClipBackfillDeps): Promise<ClipBackf
   let record = normalizeClipBackfillRecord(got.record, now());
   let filed = 0;
   let waiting = 0;
+  let waitingForStill = 0;
   const listed = new Set(record.ids);
   if (!record.done) {
     for (const candidate of got.candidates) {
@@ -118,6 +122,7 @@ export async function runClipBackfill(deps: ClipBackfillDeps): Promise<ClipBackf
       // adult mark is the still's — never filed with no parent while one exists.
       if (!still && candidate.stillEntryId) {
         waiting += 1;
+        waitingForStill += 1;
         continue;
       }
       const onTake = candidate.onTake ?? onLocalTake(deps.savedScenes(), candidate);
@@ -148,6 +153,12 @@ export async function runClipBackfill(deps: ClipBackfillDeps): Promise<ClipBackf
       filed += 1;
     }
     if (!waiting) record = (await deps.saveRecord({ done: true })) ?? record;
+    // Clips waiting for their still: said, so they aren't silent — once per count.
+    else if (waitingForStill && record.waitingSaid !== waitingForStill) {
+      const text = clipBackfillWaitingNotice(record, waitingForStill);
+      if (text) deps.notify(text);
+      record = (await deps.saveRecord({ waitingSaid: waitingForStill })) ?? record;
+    }
   }
   // Their checks, queued on the server (each once: the server keeps which).
   const rechecked = new Set(record.rechecked ?? []);
@@ -161,7 +172,7 @@ export async function runClipBackfill(deps: ClipBackfillDeps): Promise<ClipBackf
     if (text) deps.notify(text);
     record = (await deps.saveRecord({ notified: true })) ?? record;
   }
-  return { filed, waiting, record };
+  return { filed, waiting, ...(waitingForStill ? { waitingForStill } : {}), record };
 }
 
 /** What applying a watched run's re-check results reads and writes (stand-ins in tests). */

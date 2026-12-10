@@ -98,6 +98,13 @@ function readPatch(raw: unknown): ClipBackfillRecordPatch | null {
   }
   if (value.done === true) patch.done = true;
   if (value.notified === true) patch.notified = true;
+  if (
+    typeof value.waitingSaid === 'number' &&
+    Number.isInteger(value.waitingSaid) &&
+    value.waitingSaid >= 0
+  ) {
+    patch.waitingSaid = value.waitingSaid;
+  }
   return patch;
 }
 

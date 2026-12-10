@@ -52,6 +52,11 @@ export type ClipBackfillRecord = {
   done?: number;
   /** The notice was said. */
   notified?: number;
+  /**
+   * How many clips were waiting for their still when that was last said (clipBackfillWaitingNotice):
+   * said again only when the count changes.
+   */
+  waitingSaid?: number;
   /** The way back removed its entries (scripts/clip-backfill-undo.mts): the ids stay, never refiled. */
   undone?: number;
 };
@@ -67,6 +72,11 @@ const ids = (value: unknown): string[] =>
         ),
       ]
     : [];
+
+const count = (value: unknown): number | undefined =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 1_000_000
+    ? value
+    : undefined;
 
 const time = (value: unknown): number | undefined =>
   typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined;
@@ -87,6 +97,7 @@ export function normalizeClipBackfillRecord(raw: unknown, now = Date.now()): Cli
   const done = time(value.done);
   const notified = time(value.notified);
   const undone = time(value.undone);
+  const waitingSaid = count(value.waitingSaid);
   return {
     v: 1,
     at: time(value.at) ?? now,
@@ -98,6 +109,7 @@ export function normalizeClipBackfillRecord(raw: unknown, now = Date.now()): Cli
     ...(done ? { done } : {}),
     ...(notified ? { notified } : {}),
     ...(undone ? { undone } : {}),
+    ...(waitingSaid !== undefined ? { waitingSaid } : {}),
   };
 }
 
@@ -109,6 +121,8 @@ export type ClipBackfillRecordPatch = {
   watch?: Record<string, number | null>;
   done?: boolean;
   notified?: boolean;
+  /** The waiting count just said (clipBackfillWaitingNotice). */
+  waitingSaid?: number;
 };
 
 /** The record with a patch merged in: ids only added, watch seqs only moved on. */
@@ -146,6 +160,8 @@ export function mergeClipBackfillRecord(
   else delete next.watch;
   if (patch.done && !next.done) next.done = now;
   if (patch.notified && !next.notified) next.notified = now;
+  const waitingSaid = count(patch.waitingSaid);
+  if (waitingSaid !== undefined) next.waitingSaid = waitingSaid;
   return next;
 }
 
@@ -434,6 +450,27 @@ export function clipBackfillNotice(record: ClipBackfillRecord): string | null {
   const onTake = filed - replaced;
   const split = replaced ? ` (${onTake} on a take, ${replaced} replaced by a newer clip)` : '';
   return `Filed ${filed} ${filed === 1 ? 'clip' : 'clips'} from server runs in the Gallery${split}; their checks will run when the model is free.`;
+}
+
+/**
+ * While clips wait for their still's Gallery entry to reach this browser (not filed yet, the pass
+ * not done, so clipBackfillNotice is not said): how many, and how many were filed so far.
+ * N=0 says nothing.
+ */
+export function clipBackfillWaitingNotice(
+  record: ClipBackfillRecord,
+  waiting: number
+): string | null {
+  if (!(waiting > 0)) return null;
+  const filed = record.ids.length;
+  const one = waiting === 1;
+  const waits = one
+    ? 'waits for its still to reach this browser'
+    : 'wait for their still to reach this browser';
+  if (!filed) {
+    return `${waiting} ${one ? 'clip' : 'clips'} from server runs ${waits}; ${one ? 'it is' : 'they are'} filed in the Gallery on a later open.`;
+  }
+  return `Filed ${filed} ${filed === 1 ? 'clip' : 'clips'} from server runs in the Gallery; ${waiting} more ${waits} and ${one ? 'is' : 'are'} filed on a later open.`;
 }
 
 /**

@@ -260,6 +260,56 @@ describe('the back-fill pass', () => {
     assert.equal((await runClipBackfill(h.deps)).filed, 1);
   });
 
+  it('says how many clips wait for their still, once per count, then the usual notice when all are filed', async () => {
+    // Clip 1's still is here; clips 2 and 3 wait for theirs (on the server, not in this browser).
+    const h = harness({
+      candidates: [
+        candidate(1),
+        candidate(2, { stillEntryId: 'entry-still-2' }),
+        candidate(3, { stillEntryId: 'entry-still-3' }),
+      ],
+      gallery: [still(1)],
+    });
+    const first = await runClipBackfill(h.deps);
+    assert.equal(first.filed, 1);
+    assert.equal(first.waiting, 2);
+    assert.equal(first.waitingForStill, 2);
+    assert.deepEqual(h.notices, [
+      'Filed 1 clip from server runs in the Gallery; 2 more wait for their still to reach this browser and are filed on a later open.',
+    ]);
+    assert.equal(h.record()!.waitingSaid, 2);
+
+    // Opened again, nothing changed: not said twice.
+    await runClipBackfill(h.deps);
+    assert.equal(h.notices.length, 1);
+
+    // One still arrives: the new count is said.
+    h.gallery.push(still(2));
+    await runClipBackfill(h.deps);
+    assert.equal(
+      h.notices[1],
+      'Filed 2 clips from server runs in the Gallery; 1 more waits for its still to reach this browser and is filed on a later open.'
+    );
+
+    // The last one arrives: every clip filed, the usual notice.
+    h.gallery.push(still(3));
+    await runClipBackfill(h.deps);
+    assert.equal(h.notices.length, 3);
+    assert.match(h.notices[2]!, /^Filed 3 clips from server runs in the Gallery/);
+    assert.ok(h.record()!.done);
+  });
+
+  it('nothing filed yet, every clip waiting: said too', async () => {
+    const h = harness({
+      candidates: [candidate(1, { stillEntryId: 'entry-still-1' })],
+      gallery: [],
+    });
+    await runClipBackfill(h.deps);
+    assert.deepEqual(h.notices, [
+      '1 clip from server runs waits for its still to reach this browser; it is filed in the Gallery on a later open.',
+    ]);
+  });
+
   it('a clip of a passed still is read before it can leave (its own picture check), then follows its still', async () => {
     const h = harness({
       candidates: [candidate(1), candidate(2, { onTake: false })],
