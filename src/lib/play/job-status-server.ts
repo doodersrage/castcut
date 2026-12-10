@@ -9,17 +9,18 @@
  * never a whole row (the writer's and autopilot's rows hold the script and its inputs).
  *
  * Who sees what (on the server, never the page's word): sign-in off, every job; sign-in on, your
- * own; an administrator every job, with whose it is; a job with no recorded owner, administrators
- * only.
+ * own; an administrator every job, with whose it is; a job with no recorded owner (a row from before
+ * owners were kept, LoRA training), administrators only — the rule every job route keeps
+ * (auth/job-owner-server.ts jobVisibleTo).
  *
  * The adult gate: a summary is built from fixed lists and numbers only (kind, state, progress,
  * started, a fixed label) — no prompt, script text, file name, URL, picture or raw error.
  */
 import { createHash } from 'node:crypto';
-import { resolveRequestUser } from '@/lib/auth/access';
-import { findUserById, isAuthEnabled } from '@/lib/auth/store';
+import { jobViewerOf, jobVisibleTo, type JobViewer } from '@/lib/auth/job-owner-server';
+import { findUserById } from '@/lib/auth/store';
 import { CLIP_JOB_LABEL, type ClipJobTool } from '@/lib/clip/clip-jobs';
-import { listClipJobs } from '@/lib/clip/clip-jobs-server';
+import { clipJobOwner, listClipJobs } from '@/lib/clip/clip-jobs-server';
 import { listClipExtendJobs } from '@/lib/clip/extend-server';
 import { listActiveServerRuns } from '@/lib/day/run-service-server';
 import { cutRenderQueue } from '@/lib/film/cut-render-queue-server';
@@ -66,16 +67,15 @@ export type JobSource = {
   restarted?: boolean;
 };
 
-/** Who is asking: sign-in off, or a signed-in user (and whether an administrator). */
-export type JobViewer =
-  | { signIn: false }
-  | {
-      signIn: true;
-      userId: string;
-      admin: boolean;
-      /** A user's name for an administrator's view; null when there is no such user. */
-      usernameOf: (userId: string) => string | null;
-    };
+/**
+ * Who is asking (auth/job-owner-server.ts: the signed-in user, or null with sign-in off; `all`
+ * for an administrator or sign-in off), and, for an administrator's view with sign-in on, how a
+ * user id reads as a name.
+ */
+export type JobStatusViewer = JobViewer & {
+  /** A user's name; null when there is no such user. */
+  usernameOf?: (userId: string) => string | null;
+};
 
 const STATE_OF: Record<string, JobStatusState> = {
   queued: 'queued',
@@ -160,20 +160,13 @@ export function summarizeJob(source: JobSource, now = Date.now()): JobSummary | 
   };
 }
 
-/** Whether the viewer may see a job of this owner (null: none recorded — administrators only). */
-export function jobVisibleTo(owner: string | null, viewer: JobViewer): boolean {
-  if (!viewer.signIn) return true;
-  if (viewer.admin) return true;
-  return owner != null && owner !== '' && owner === viewer.userId;
-}
-
 /**
  * The summaries the viewer may see: live first, then the newest; at most {@link JOB_STATUS_MAX}.
  * An administrator's view names whose each job is (when the user is known).
  */
 export function jobSummariesFor(
   sources: readonly JobSource[],
-  viewer: JobViewer,
+  viewer: JobStatusViewer,
   now = Date.now()
 ): JobSummary[] {
   const out: Array<{ summary: JobSummary; at: number }> = [];
@@ -181,7 +174,8 @@ export function jobSummariesFor(
     if (!jobVisibleTo(source.owner, viewer)) continue;
     const summary = summarizeJob(source, now);
     if (!summary) continue;
-    if (viewer.signIn && viewer.admin && source.owner) {
+    // Whose it is, for an administrator with sign-in on (sign-in off: one user, no names).
+    if (viewer.all && viewer.userId && viewer.usernameOf && source.owner) {
       const name = viewer.usernameOf(source.owner);
       if (name) summary.user = name;
     }
@@ -355,7 +349,7 @@ export async function gatherJobSources(
       kind: 'clip',
       id: job.id,
       status: job.status,
-      owner: null,
+      owner: clipJobOwner(job.id) ?? null,
       startedAt: job.startedAt,
       done: job.done,
       total: job.total,
@@ -367,7 +361,7 @@ export async function gatherJobSources(
       kind: 'extend',
       id: job.id,
       status: job.status,
-      owner: null,
+      owner: job.owner,
       done: job.done,
       total: job.total,
     });
@@ -383,7 +377,7 @@ export async function gatherJobSources(
       kind: 'film',
       id: job.id,
       status: job.status,
-      owner: null,
+      owner: job.owner,
       startedAt: job.createdAt,
       updatedAt: job.updatedAt,
       ratio: job.ratio,
@@ -436,17 +430,15 @@ export async function gatherJobSources(
   return [...byKey.values()];
 }
 
-/** Who is asking, from the request (its session or personal key); a Response when refused. */
-export function jobViewerOf(request: Request): JobViewer | Response {
-  if (!isAuthEnabled()) return { signIn: false };
-  const user = resolveRequestUser(request);
-  if (!user?.enabled) {
-    return Response.json({ error: 'Authentication required.' }, { status: 401 });
-  }
+/**
+ * Who is asking, from the request (its session or personal key; auth/job-owner-server.ts); a
+ * Response when refused. An administrator's view with sign-in on reads user ids as names.
+ */
+export function jobStatusViewerOf(request: Request): JobStatusViewer | Response {
+  const viewer = jobViewerOf(request);
+  if (viewer instanceof Response || !viewer.all || !viewer.userId) return viewer;
   return {
-    signIn: true,
-    userId: user.id,
-    admin: user.role === 'admin',
+    ...viewer,
     usernameOf: id => {
       const owner = findUserById(id);
       return owner ? owner.username : null;
@@ -457,7 +449,7 @@ export function jobViewerOf(request: Request): JobViewer | Response {
 /** The response body for a viewer, and its ETag (a hash of the body: it changes when it does). */
 export function jobStatusBody(
   sources: readonly JobSource[],
-  viewer: JobViewer,
+  viewer: JobStatusViewer,
   now = Date.now()
 ): { body: string; etag: string } {
   const response: JobStatusResponse = { jobs: jobSummariesFor(sources, viewer, now) };

@@ -277,6 +277,70 @@ describe('Story rolls say when the cards are the built-in ones (no silent fallba
     assert.equal(result.fallback?.reason, 'the LLM could not load (the GPU was full)');
   });
 
+  // 2026-12-10: counted from what the writer wrote, not from the hand, these read as 0 built-in.
+  it('the writer’s cards dropped as repeats of earlier scenes: the built-in ones in their place are said', async () => {
+    const { generateRoleplayScenes } = await import('./roleplay-generator');
+    replies.length = 0;
+    replies.push(scenes(['stand', 'sit', 'lean', 'walk']));
+    const story = PLACES.slice(0, 2).map(([title, blurb], i) => ({ id: `b${i}`, title, blurb, at: i + 1 }));
+    const result = await generateRoleplayScenes({
+      content: 'pg13',
+      llm: { llmEnabled: true, allowTemplateFallback: true },
+      story,
+    } as never);
+    const titles = result.scenes.map(scene => scene.title);
+    assert.ok(titles.includes(PLACES[2]![0]) && titles.includes(PLACES[3]![0]));
+    assert.ok(!titles.includes(PLACES[0]![0]) && !titles.includes(PLACES[1]![0]));
+    assert.equal(result.provider, 'llm');
+    assert.deepEqual(result.fallback, {
+      cards: result.scenes.length - 2,
+      of: result.scenes.length,
+      reason: 'cards it wrote were too close to earlier or turned-down scenes and were dropped',
+    });
+    assert.ok(result.scenes.length > 2, 'built-in cards filled the dropped places');
+  });
+
+  it('six cards from the writer, three dropped as repeats: the one built-in card is said', async () => {
+    const { generateRoleplayScenes } = await import('./roleplay-generator');
+    replies.length = 0;
+    const six = JSON.parse(scenes(['stand', 'sit', 'lean', 'walk']));
+    six.scenes.push(
+      { title: 'Harbour wall', blurb: 'Boats knock against the stones at low tide', pose: { body: 'stand', people: 2, act: 'kneel' } },
+      { title: 'Attic studio', blurb: 'Paint tins and a skylight full of stars', pose: { body: 'stand', people: 2, act: 'lie' } }
+    );
+    replies.push(JSON.stringify(six));
+    const story = PLACES.slice(0, 3).map(([title, blurb], i) => ({ id: `b${i}`, title, blurb, at: i + 1 }));
+    const result = await generateRoleplayScenes({
+      content: 'pg13',
+      llm: { llmEnabled: true, allowTemplateFallback: true },
+      story,
+    } as never);
+    assert.equal(result.scenes.length, 4);
+    assert.deepEqual(result.fallback, {
+      cards: 1,
+      of: 4,
+      reason: 'cards it wrote were too close to earlier or turned-down scenes and were dropped',
+    });
+  });
+
+  it('six cards from the writer, four kept: nothing to say', async () => {
+    const { generateRoleplayScenes } = await import('./roleplay-generator');
+    replies.length = 0;
+    const six = JSON.parse(scenes(['stand', 'sit', 'lean', 'walk']));
+    six.scenes.push(
+      { title: 'Harbour wall', blurb: 'Boats knock against the stones at low tide', pose: { body: 'stand', people: 2, act: 'kneel' } },
+      { title: 'Attic studio', blurb: 'Paint tins and a skylight full of stars', pose: { body: 'stand', people: 2, act: 'lie' } }
+    );
+    replies.push(JSON.stringify(six));
+    const result = await generateRoleplayScenes({
+      content: 'pg13',
+      llm: { llmEnabled: true, allowTemplateFallback: true },
+      story: [],
+    } as never);
+    assert.equal(result.scenes.length, 4);
+    assert.equal(result.fallback, undefined);
+  });
+
   it('four good cards from the LLM: nothing to say', async () => {
     const { generateRoleplayScenes } = await import('./roleplay-generator');
     replies.length = 0;

@@ -12,7 +12,7 @@ import {
   etagMatches,
   gatherJobSources,
   jobStatusBody,
-  jobViewerOf,
+  jobStatusViewerOf,
 } from '@/lib/play/job-status-server';
 
 export const runtime = 'nodejs';
@@ -23,7 +23,7 @@ const HEADERS = {
 } as const;
 
 export async function GET(request: Request) {
-  const viewer = jobViewerOf(request);
+  const viewer = jobStatusViewerOf(request);
   if (viewer instanceof Response) return viewer;
   let built: { body: string; etag: string };
   try {

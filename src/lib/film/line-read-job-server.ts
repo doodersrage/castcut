@@ -254,7 +254,7 @@ export async function lineReadJobSettled(id: string): Promise<LineReadJob | null
   return stored ? publicJob(stored as StoredLineReadJob) : null;
 }
 
-/** Owned by this owner (a job without one counts as anyone's); undefined: no such job. */
+/** Whose it is: its owner's id, null when none was recorded; undefined: no such job. */
 export function lineReadJobOwner(id: string): string | null | undefined {
   const held = jobs.get(id.trim());
   if (held) return held.owner ?? null;

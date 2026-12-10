@@ -56,6 +56,8 @@ describe('GET /api/jobs, signed in', () => {
     const at = Date.now();
     journalServerJob('writer', { id: 'w-u1', status: 'running', owner: 'u1', startedAt: at });
     journalServerJob('lines', { id: 'l-u2', status: 'running', owner: 'u2', startedAt: at, done: 1, total: 2 });
+    // A film encode's owner, recorded since #174.
+    journalServerJob('film', { id: 'f-u2', status: 'running', owner: 'u2', createdAt: at, ratio: 0.5 });
     journalServerJob('extend', { id: 'x-none', status: 'running', done: 0, total: 3 });
   });
   afterEach(() => {
@@ -76,11 +78,11 @@ describe('GET /api/jobs, signed in', () => {
 
   it('your own jobs only: not another user’s, not one with no owner', async () => {
     assert.deepEqual(await jobsAs(USERS.u1!), ['writer:-']);
-    assert.deepEqual(await jobsAs(USERS.u2!), ['lines:-']);
+    assert.deepEqual(await jobsAs(USERS.u2!), ['film:-', 'lines:-']);
   });
 
   it('an administrator: every job, with whose it is; the unowned one with no name', async () => {
-    assert.deepEqual(await jobsAs(USERS.boss!), ['extend:-', 'lines:bo', 'writer:ada']);
+    assert.deepEqual(await jobsAs(USERS.boss!), ['extend:-', 'film:bo', 'lines:bo', 'writer:ada']);
   });
 
   it('nobody signed in, or a disabled account: 401', async () => {

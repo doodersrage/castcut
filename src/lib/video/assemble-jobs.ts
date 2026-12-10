@@ -16,6 +16,11 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { resolvePromptDataDir } from '../prompt/data-paths';
 import { MAX_SERVER_GALLERY_FILM_BYTES, type FilmPlaylistShot } from '../media/kind';
+import {
+  adultFilmRefsOf,
+  normalizeAdultFilmRefs,
+  type AdultFilmRefs,
+} from '../gallery/adult-check';
 import type { FilmOutputProbe } from './output-probe';
 import { probeFilmOutput } from './output-probe-server';
 import { filmKeptGalleryEntry, type FilmKeepRequest, type FilmKept } from './film-keep';
@@ -69,11 +74,29 @@ export type FilmAssembleJob = {
   keepError?: string;
 };
 
+/** What a film was made of, for the adult check when it is downloaded (never in the job's answer). */
+export type FilmAssembleAdultRefs = AdultFilmRefs;
+
 type InternalJob = FilmAssembleJob & {
+  /** Who started it (the signed-in user's id); absent with sign-in off. Never in the job's answer. */
+  owner?: string;
+  /** Its shots' media (adult-held-server.ts checks them again at each download). */
+  adultRefs?: FilmAssembleAdultRefs;
   buffer?: Buffer;
   /** The stems .zip (in memory only, like a fresh film's buffer). */
   stemsZip?: Buffer;
+  /**
+   * The data folder as it was when the job started (#177): every write and read of this job's
+   * film uses it, so a folder change mid-encode can't send the film elsewhere. Never in the job's
+   * answer or its record; a recorded job read back after a restart uses the folder of the day.
+   */
+  dataDir?: string;
 };
+
+/** Where a job's film lives: the folder it started with, else the current one. */
+function jobDataDir(job: Pick<InternalJob, 'dataDir'> | null | undefined): string {
+  return job?.dataDir ?? resolvePromptDataDir();
+}
 
 // On globalThis like the clip jobs (clip-jobs-server.ts): a dev reload of this module, or a
 // second copy of it, still finds the jobs started before.
@@ -96,8 +119,8 @@ const MAX_JOBS = 40;
 const FILM_OUTPUT_PATH = /^film-output[\\/][A-Za-z0-9-]+\.(mp4|mov)$/;
 const MAX_AGE_MS = 60 * 60 * 1000;
 
-function outputDir(): string {
-  return path.join(/* turbopackIgnore: true */ resolvePromptDataDir(), 'film-output');
+function outputDir(dataDir = resolvePromptDataDir()): string {
+  return path.join(/* turbopackIgnore: true */ dataDir, 'film-output');
 }
 
 /** Films older than this are gone from `film-output/` (a job's own download lasts an hour). */
@@ -159,9 +182,7 @@ function pruneJobs(): void {
       forgetJournaledServerJob('film', id);
       if (job.outputRelativePath) {
         void fs
-          .unlink(
-            path.join(/* turbopackIgnore: true */ resolvePromptDataDir(), job.outputRelativePath)
-          )
+          .unlink(path.join(/* turbopackIgnore: true */ jobDataDir(job), job.outputRelativePath))
           .catch(() => undefined);
       }
     }
@@ -174,26 +195,58 @@ function pruneJobs(): void {
 }
 
 function publicJob(job: InternalJob): FilmAssembleJob {
-  const { buffer: _buffer, stemsZip, ...rest } = job;
+  const {
+    buffer: _buffer,
+    stemsZip,
+    owner: _owner,
+    adultRefs: _adultRefs,
+    dataDir: _dataDir,
+    ...rest
+  } = job;
   return { ...rest, ...(stemsZip ? { hasStems: true } : {}) };
 }
 
-/** Record a job as it is now; its stems stay in memory, so a recorded one has none. */
+/** Record a job as it is now, with whose it is; its stems stay in memory, so a recorded one has none. */
 function record(job: InternalJob): void {
   const { hasStems: _hasStems, ...rest } = publicJob(job);
-  journalServerJob('film', rest);
+  journalServerJob('film', {
+    ...rest,
+    ...(job.owner ? { owner: job.owner } : {}),
+    ...(job.adultRefs ? { adultRefs: job.adultRefs } : {}),
+  });
 }
 
 /** A job, from memory while this process holds it, else as recorded (sqlite/server-jobs.ts). */
 export function getFilmAssembleJob(id: string): FilmAssembleJob | null {
   const job = jobs.get(id.trim());
-  if (!job) return readJournaledServerJob<FilmAssembleJob>('film', id);
+  if (!job) {
+    const recorded = readJournaledServerJob<InternalJob>('film', id);
+    return recorded ? publicJob(recorded) : null;
+  }
   return publicJob(job);
 }
 
-/** The jobs this process holds, as getFilmAssembleJob gives each (the jobs status, api/jobs). */
-export function listFilmAssembleJobs(): FilmAssembleJob[] {
-  return [...jobs.values()].map(publicJob);
+/**
+ * The jobs this process holds, as getFilmAssembleJob gives each, with whose each is (the jobs
+ * status, api/jobs).
+ */
+export function listFilmAssembleJobs(): Array<FilmAssembleJob & { owner: string | null }> {
+  return [...jobs.values()].map(job => ({ ...publicJob(job), owner: job.owner || null }));
+}
+
+/**
+ * What a job's film was made of, as recorded when it started; null when there is no such job or
+ * it was recorded without them (by an earlier version) — then nothing says whether it may leave.
+ */
+export function filmAssembleJobAdultRefs(id: string): FilmAssembleAdultRefs | null {
+  const job = jobs.get(id.trim()) ?? readJournaledServerJob<InternalJob>('film', id);
+  return normalizeAdultFilmRefs(job?.adultRefs);
+}
+
+/** Whose a job is: its owner's id, null when none was recorded; undefined: no such job. */
+export function filmAssembleJobOwner(id: string): string | null | undefined {
+  const job = jobs.get(id.trim()) ?? readJournaledServerJob<InternalJob>('film', id);
+  return job ? job.owner || null : undefined;
 }
 
 /** Whether an encode is queued or running (Cut's render queue waits for it to finish). */
@@ -217,7 +270,7 @@ export function readFilmAssembleStems(id: string): Buffer | null {
 }
 
 export async function readFilmAssembleOutput(id: string): Promise<Buffer | null> {
-  const job: Pick<InternalJob, 'status' | 'buffer' | 'outputRelativePath'> | null =
+  const job: Pick<InternalJob, 'status' | 'buffer' | 'outputRelativePath' | 'dataDir'> | null =
     jobs.get(id.trim()) ?? getFilmAssembleJob(id);
   if (!job || job.status !== 'completed') {
     return null;
@@ -231,7 +284,7 @@ export async function readFilmAssembleOutput(id: string): Promise<Buffer | null>
   }
   try {
     return await fs.readFile(
-      path.join(/* turbopackIgnore: true */ resolvePromptDataDir(), job.outputRelativePath)
+      path.join(/* turbopackIgnore: true */ jobDataDir(job), job.outputRelativePath)
     );
   } catch {
     return null;
@@ -339,6 +392,9 @@ export async function startFilmAssembleJob(
     label: 'Queued',
     createdAt: now,
     updatedAt: now,
+    ...(input.userId?.trim() ? { owner: input.userId.trim() } : {}),
+    adultRefs: adultFilmRefsOf(input.shots, input.logo?.url),
+    dataDir: resolvePromptDataDir(),
   };
   jobs.set(id, job);
   record(job);
@@ -350,6 +406,7 @@ export async function startFilmAssembleJob(
 async function runJob(id: string, input: StartFilmAssembleInput): Promise<void> {
   const job = jobs.get(id);
   if (!job) return;
+  const dataDir = jobDataDir(job);
   job.status = 'running';
   job.label = 'Starting encode…';
   job.updatedAt = Date.now();
@@ -361,9 +418,8 @@ async function runJob(id: string, input: StartFilmAssembleInput): Promise<void> 
     if (process.env.CASTCUT_DEBUG_CUT === '1') {
       const { writeFile } = await import('node:fs/promises');
       const { join } = await import('node:path');
-      const { resolvePromptDataDir } = await import('../prompt/data-paths');
       await writeFile(
-        join(/* turbopackIgnore: true */ resolvePromptDataDir(), `cut-debug-${id}.json`),
+        join(/* turbopackIgnore: true */ dataDir, `cut-debug-${id}.json`),
         JSON.stringify(input, null, 1)
       ).catch(() => undefined);
     }
@@ -418,14 +474,14 @@ async function runJob(id: string, input: StartFilmAssembleInput): Promise<void> 
     );
 
     const relative = path.join('film-output', `${id}.${result.extension}`);
-    const written = path.join(/* turbopackIgnore: true */ resolvePromptDataDir(), relative);
+    const written = path.join(/* turbopackIgnore: true */ dataDir, relative);
     try {
-      await fs.mkdir(/* turbopackIgnore: true */ outputDir(), { recursive: true });
+      await fs.mkdir(/* turbopackIgnore: true */ outputDir(dataDir), { recursive: true });
       await fs.writeFile(written, result.buffer);
     } catch (error) {
       // No half film left behind, and a reason a person can act on (H1, ROADMAP §10).
       await fs.rm(written, { force: true }).catch(() => undefined);
-      throw new Error(filmWriteFailure(error, resolvePromptDataDir()));
+      throw new Error(filmWriteFailure(error, dataDir));
     }
     // What the file turned out to be, checked against the cut's profile in Cut (M4 F6).
     const progress = jobs.get(id);

@@ -12,6 +12,7 @@ import {
   type AdultCheckSignal,
 } from '../adult/adult-check-needed';
 import { nudityReadReason, type NudityRead } from '../adult/nudity-classifier';
+import { galleryJobOutcome } from './stalled-recovery';
 
 export type GalleryAdultCheckState =
   /** Queued as an adult still; not checked yet. Hidden. */
@@ -277,6 +278,68 @@ export function galleryEntriesForSync(entries: readonly ComfyGalleryEntry[]): Co
           adultCheck: entry.adultCheck,
           // Fingerprints of its files, never their names: the server refuses to send them out.
           ...(adultMediaKeys(entry).length ? { adultMediaKeys: adultMediaKeys(entry) } : {}),
+        }
+      : entry
+  );
+}
+
+/** A take in a job list outside the Gallery (the tray, the Queue), as that list may show it. */
+export type ListedGalleryJob = ComfyGalleryEntry & {
+  /** The Gallery hides this take: show its place and progress only — no words, no pictures. */
+  adultHidden?: true;
+};
+
+/**
+ * A hidden take's status line, in fixed words only: the engine's own message can quote what the
+ * take was made from (ComfyUI's error text names a node's inputs), so only what became of it is
+ * kept — in words the Queue reads the same way (a cancel stays a cancel, galleryJobOutcome).
+ */
+function hiddenStatusMessage(entry: ComfyGalleryEntry): string | undefined {
+  switch (galleryJobOutcome(entry)) {
+    case 'cancelled':
+      return 'Cancelled';
+    case 'timed-out':
+      return 'Timed out waiting for the engine';
+    case 'lost':
+      return 'Job not found';
+    case 'failed':
+      return 'Failed';
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * Takes as a job list outside the Gallery shows them (the tray, the Queue): one the Gallery hides
+ * (held, withheld, unchecked, or made from such a take; `all` is where its sources are looked up)
+ * keeps its place — status, progress and Cancel — but none of its prompt, pictures, live preview
+ * or the engine's own words about it. Others are returned as they are.
+ */
+export function galleryJobsAsListed(
+  entries: readonly ComfyGalleryEntry[],
+  all: readonly AdultMarked[] = entries
+): ListedGalleryJob[] {
+  const parentOf = adultParentLookup(all);
+  return entries.map(entry =>
+    isGalleryEntryHiddenIn(entry, parentOf)
+      ? {
+          id: entry.id,
+          promptId: entry.promptId,
+          ...(entry.clientId ? { clientId: entry.clientId } : {}),
+          prompt: '',
+          comfyUrl: entry.comfyUrl,
+          status: entry.status,
+          ...(hiddenStatusMessage(entry) ? { statusMessage: hiddenStatusMessage(entry) } : {}),
+          ...(entry.queuePosition != null ? { queuePosition: entry.queuePosition } : {}),
+          ...(entry.progressValue != null ? { progressValue: entry.progressValue } : {}),
+          ...(entry.progressMax != null ? { progressMax: entry.progressMax } : {}),
+          ...(entry.progressNode ? { progressNode: entry.progressNode } : {}),
+          queuedAt: entry.queuedAt,
+          ...(entry.completedAt ? { completedAt: entry.completedAt } : {}),
+          ...(entry.model ? { model: entry.model } : {}),
+          images: [],
+          adultCheck: entry.adultCheck,
+          adultHidden: true,
         }
       : entry
   );
@@ -799,8 +862,11 @@ export function nextAdultHeldRegister(
     const held = entries[id];
     return held ? { id, adultCheck: { state: held.s, at: held.t } } : undefined;
   };
-  // A film's shots named only by address (no entry id): matched against what is held already.
-  const heldBefore = adultHeldIndex({ v: 1, entries });
+  // A film's shots named only by address (no entry id): matched against what is held — after
+  // this push's other entries are applied (2026-12-09): matched against the register as it was,
+  // a film pushed with the clip that just passed was held again by that clip's old record, and
+  // released only by some later push.
+  let heldBefore = adultHeldIndex({ v: 1, entries });
   const heldShot = (entry: AdultMarked) => {
     for (const shot of (entry.cutRecipe?.shots ?? []) as readonly AdultShotLike[]) {
       const found = shot
@@ -826,8 +892,16 @@ export function nextAdultHeldRegister(
       if (entries[id]?.p === entry.promptId) delete entries[id];
     }
   };
-  for (const entry of pushed) {
+  const hasShots = (entry: AdultMarked) => Boolean(entry.cutRecipe?.shots?.length);
+  // Films last, against the register with the rest of this push applied.
+  const ordered = [...pushed.filter(entry => !hasShots(entry)), ...pushed.filter(hasShots)];
+  let filmsStarted = false;
+  for (const entry of ordered) {
     if (!entry.id) continue;
+    if (!filmsStarted && hasShots(entry)) {
+      filmsStarted = true;
+      heldBefore = adultHeldIndex({ v: 1, entries });
+    }
     const shotHeld = heldShot(entry);
     if (shotHeld && adultEntryMayLeave(entry, parentOf)) {
       entries[entry.id] = {
@@ -1284,6 +1358,54 @@ export type AdultShotLike = {
   stillEntryId?: string | null;
 };
 
+/**
+ * What a finished film was made of, kept with it (a film job, a Cut render) so its download can be
+ * checked again: a shot withheld after the encode holds the film.
+ */
+export type AdultFilmRefs = {
+  shots: AdultShotLike[];
+  /** The logo over the film, when it had one. */
+  logo?: string;
+};
+
+const refText = (value: unknown, max = 4000): string | undefined =>
+  typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : undefined;
+
+/** A film's shots and logo, as kept for the check at download. */
+export function adultFilmRefsOf(
+  shots: readonly AdultShotLike[],
+  logo?: string | null
+): AdultFilmRefs {
+  return {
+    shots: shots.map(shot => {
+      const url = refText(shot.url);
+      const entryId = refText(shot.entryId, 200);
+      const promptId = refText(shot.promptId, 200);
+      const stillEntryId = refText(shot.stillEntryId, 200);
+      const pipUrl = refText(shot.pipUrl);
+      const title = refText(shot.title, 200);
+      return {
+        ...(url ? { url } : {}),
+        ...(entryId ? { entryId } : {}),
+        ...(promptId ? { promptId } : {}),
+        ...(stillEntryId ? { stillEntryId } : {}),
+        ...(pipUrl ? { pipUrl } : {}),
+        ...(title ? { title } : {}),
+      };
+    }),
+    ...(refText(logo) ? { logo: refText(logo) } : {}),
+  };
+}
+
+/** Kept refs, read back; null when there are none to check (then the film may not leave). */
+export function normalizeAdultFilmRefs(value: unknown): AdultFilmRefs | null {
+  if (!value || typeof value !== 'object') return null;
+  const raw = value as { shots?: unknown; logo?: unknown };
+  if (!Array.isArray(raw.shots) || raw.shots.length === 0) return null;
+  if (!raw.shots.every(shot => shot && typeof shot === 'object')) return null;
+  return adultFilmRefsOf(raw.shots as AdultShotLike[], refText(raw.logo));
+}
+
 /** Does any of a shot's media name a take that may not leave? */
 export function adultShotHeld(shot: AdultShotLike, index: AdultHeldIndex): boolean {
   if (index.size === 0) return false;
@@ -1491,13 +1613,17 @@ export function adultHeldLeftOutMessage(count: number, noun = 'picture'): string
  * The refusal of a film, cut, package or share that holds a take the adult check hasn't passed:
  * which shots, and what to do.
  */
-export function adultHeldBlockedMessage(titles: readonly string[], what = 'film'): string {
+export function adultHeldBlockedMessage(
+  titles: readonly string[],
+  what = 'film',
+  ending = 'Take them out of the cut and try again.'
+): string {
   const named = titles.slice(0, 6).map(title => title.trim() || 'a shot');
   const more = titles.length > named.length ? ` and ${titles.length - named.length} more` : '';
   return (
     `This ${what} can't leave the app: ${plural(titles.length, 'shot')} ` +
     `(${named.join(', ')}${more}) ${titles.length === 1 ? 'is' : 'are'} withheld or not passed by the adult check. ` +
-    'Take them out of the cut and try again.'
+    ending
   );
 }
 

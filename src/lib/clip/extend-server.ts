@@ -17,6 +17,12 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
+import {
+  extendDoneNoticeBody,
+  extendReferenceReport,
+  gatherH3References,
+  type H3ReferenceGathered,
+} from './extend-references';
 import { loudestDb } from './hear-server';
 import {
   comfyBaseUrl,
@@ -45,8 +51,8 @@ import {
   FACE_ANCHOR_STEP,
   FACE_ANCHOR_WINDOW,
   fallbackExtendBeats,
+  h3LookWithoutStartFrame,
   pickAnchorFrame,
-  renumberH3Pictures,
   withPartAction,
   isWanClipGraph,
   parseExtendBeats,
@@ -117,17 +123,34 @@ import { journalServerJob, readJournaledServerJob } from '../sqlite/server-jobs'
 import { addServerNotice } from '../sqlite/server-notices';
 
 const jobs = new Map<string, ClipExtendJob>();
+/** Who started each held job (the signed-in user's id; null with sign-in off). */
+const owners = new Map<string, string | null>();
 const MAX_JOBS = 20;
+
+/** A job as recorded, with whose it is (`owner`, absent on a row from before owners were kept). */
+type RecordedClipExtendJob = ClipExtendJob & { owner?: string };
 
 /** A job, from memory while this process holds it, else as recorded (sqlite/server-jobs.ts). */
 export function getClipExtendJob(id: string): ClipExtendJob | null {
   const job = jobs.get(id.trim());
-  return job ? { ...job } : readJournaledServerJob<ClipExtendJob>('extend', id);
+  if (job) return { ...job };
+  const recorded = readJournaledServerJob<RecordedClipExtendJob>('extend', id);
+  if (!recorded) return null;
+  const { owner: _owner, ...rest } = recorded;
+  return rest;
+}
+
+/** Whose a job is: its owner's id, null when none was recorded; undefined: no such job. */
+export function clipExtendJobOwner(id: string): string | null | undefined {
+  const key = id.trim();
+  if (jobs.has(key)) return owners.get(key) ?? null;
+  const recorded = readJournaledServerJob<RecordedClipExtendJob>('extend', id);
+  return recorded ? recorded.owner || null : undefined;
 }
 
 /** The jobs this process holds, as getClipExtendJob gives each (the jobs status, api/jobs). */
-export function listClipExtendJobs(): ClipExtendJob[] {
-  return [...jobs.values()].map(job => ({ ...job }));
+export function listClipExtendJobs(): Array<ClipExtendJob & { owner: string | null }> {
+  return [...jobs.values()].map(job => ({ ...job, owner: owners.get(job.id) ?? null }));
 }
 
 function run(bin: string, args: string[]): Promise<string> {
@@ -872,59 +895,59 @@ async function duoReferenceVideos(
 const DUO_LOOK_VIDEO =
   'shows how the two people and the place really look: their skin, hair and light — every frame keeps exactly that look and fine detail, natural skin, never waxy, painted or grainy.';
 
-/** Whether this ComfyUI has H3's reference model (its node, transformer and turbo LoRA). */
-async function h3ReferenceModelReady(baseUrl: string): Promise<boolean> {
-  const [node, unets, loras] = await Promise.all([
-    resolveComfyNode(baseUrl, [H3_REF_NODE]),
-    fetch(`${baseUrl}/object_info/UNETLoader`).then(response => response.json()),
-    fetch(`${baseUrl}/object_info/LoraLoaderModelOnly`).then(response => response.json()),
-  ]).catch(() => [null, null, null] as const);
+/**
+ * Whether this ComfyUI has H3's reference model (its node, transformer and turbo LoRA): 'ready',
+ * 'missing' — or it throws when ComfyUI couldn't be asked (unreachable, an unreadable answer), so
+ * that isn't read as "not installed" (2026-12-09).
+ */
+async function h3ReferenceModelState(baseUrl: string): Promise<'ready' | 'missing'> {
+  const ask = async (loader: string) => {
+    const response = await fetch(`${baseUrl}/object_info/${loader}`, {
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response.json();
+  };
+  const [unets, loras] = await Promise.all([ask('UNETLoader'), ask('LoraLoaderModelOnly')]);
+  // ComfyUI answered: a node it can't find is not installed. Asked fresh — a lookup cached while
+  // ComfyUI was down stays null, and read every later clip as "not installed".
+  const node = await resolveComfyNode(baseUrl, [H3_REF_NODE], { fresh: true }).catch(() => null);
   const names = (info: unknown, loader: string, field: string): string[] => {
     const options = (
       info as Record<string, { input?: { required?: Record<string, unknown[]> } }>
     )?.[loader]?.input?.required?.[field]?.[0];
     return Array.isArray(options) ? options.map(String) : [];
   };
-  return Boolean(
-    node &&
+  return node &&
     names(unets, 'UNETLoader', 'unet_name').includes(H3_REF_FILES.transformer) &&
     names(loras, 'LoraLoaderModelOnly', 'lora_name').includes(H3_REF_FILES.turboLora)
-  );
+    ? 'ready'
+    : 'missing';
+}
+
+/** Whether this ComfyUI has H3's reference model; false when it couldn't be asked too. */
+async function h3ReferenceModelReady(baseUrl: string): Promise<boolean> {
+  return (await h3ReferenceModelState(baseUrl).catch(() => 'missing' as const)) === 'ready';
 }
 
 async function h3ReferencePictures(
   baseUrl: string,
   input: ClipExtendInput
-): Promise<{ pictures: Array<{ image: string; shows: string }>; look?: string }> {
-  try {
-    if (!(await h3ReferenceModelReady(baseUrl))) return { pictures: [] };
-    const { fetchFilmShotBytes } = await import('../video/shot-fetch');
-    const pictures: Array<{ image: string; shows: string }> = [];
-    const kept: number[] = [];
-    for (const [index, reference] of (input.references ?? []).slice(0, 4).entries()) {
-      // One that can't be had (a dressed plate since cleared) leaves the others in use.
-      try {
-        const fetched = await fetchFilmShotBytes({
-          url: reference.url,
-          requestOrigin: input.requestOrigin,
-          userId: input.userId,
-        });
-        const uploaded = await uploadComfyInputContent({
-          baseUrl,
-          bytes: new Uint8Array(fetched.buffer),
-          filename: 'castcut-extend-reference.png',
-          mimeType: fetched.contentType || 'image/png',
-        });
-        pictures.push({ image: uploaded.name, shows: reference.shows });
-        kept.push(index);
-      } catch {
-        continue;
-      }
-    }
-    return { pictures, look: renumberH3Pictures(input.look, kept) };
-  } catch {
-    return { pictures: [] };
-  }
+): Promise<H3ReferenceGathered> {
+  return gatherH3References(input, {
+    modelState: () => h3ReferenceModelState(baseUrl),
+    fetchBytes: async url => {
+      const { fetchFilmShotBytes } = await import('../video/shot-fetch');
+      return fetchFilmShotBytes({ url, requestOrigin: input.requestOrigin, userId: input.userId });
+    },
+    upload: (bytes, mimeType) =>
+      uploadComfyInputContent({
+        baseUrl,
+        bytes,
+        filename: 'castcut-extend-reference.png',
+        mimeType,
+      }),
+  });
 }
 
 type Graph = Record<string, { class_type?: string; inputs?: Record<string, unknown> }>;
@@ -1476,12 +1499,18 @@ export async function planClipExtend(input: ClipExtendInput): Promise<{
 /** Start a job; returns at once. Poll with {@link getClipExtendJob}. */
 export function startClipExtendJob(input: ClipExtendInput): ClipExtendJob {
   const job: ClipExtendJob = { id: randomUUID(), status: 'running', done: 0, total: 0 };
+  const owner = input.userId?.trim() || null;
+  const record = () => journalServerJob('extend', { ...job, ...(owner ? { owner } : {}) });
   jobs.set(job.id, job);
-  journalServerJob('extend', job);
+  owners.set(job.id, owner);
+  record();
   // The oldest finished ones go first; a running job is never forgotten.
   for (const [id, held] of jobs) {
     if (jobs.size <= MAX_JOBS) break;
-    if (held.status !== 'running') jobs.delete(id);
+    if (held.status !== 'running') {
+      jobs.delete(id);
+      owners.delete(id);
+    }
   }
   void extendClip(input, progress => Object.assign(job, progress))
     .then(result => Object.assign(job, { status: 'completed', ...result }))
@@ -1492,12 +1521,18 @@ export function startClipExtendJob(input: ClipExtendInput): ClipExtendJob {
       })
     )
     .finally(() => {
-      journalServerJob('extend', job);
+      record();
       addServerNotice({
         key: `extend:${job.id}`,
         owner: input.userId,
         ...(job.status === 'completed'
-          ? { title: 'Your longer clip is ready', tone: 'success' as const }
+          ? {
+              title: 'Your longer clip is ready',
+              // The Cast's pictures it was made without (2026-12-09), said here too: the page
+              // that started it may be closed.
+              ...(extendDoneNoticeBody(job) ? { body: extendDoneNoticeBody(job) } : {}),
+              tone: 'success' as const,
+            }
           : {
               title: 'Making the clip longer didn’t finish',
               ...(job.error ? { body: job.error } : {}),
@@ -1518,6 +1553,9 @@ export async function extendClip(
   keyframeMisses?: string[];
   keyframeUnchecked?: string[];
   keyframeUncheckedReason?: LlmFallbackReason;
+  referenceDrops?: string[];
+  referenceDropsAll?: boolean;
+  referenceModelMissing?: boolean;
 }> {
   const ffmpeg = await resolveFfmpegBinary();
   if (!ffmpeg) throw new Error('ffmpeg is not available on this server.');
@@ -1549,10 +1587,12 @@ export async function extendClip(
     const wan = engine === 'wan' ? history : null;
     const h3 = engine === 'h3' ? history : null;
     // H3 parts on the reference model, with the Cast's pictures (M11), when this ComfyUI has it.
-    const { pictures: h3Pictures, look: h3Look } =
-      h3 && input.references?.length
-        ? await h3ReferencePictures(baseUrl, input)
-        : { pictures: [], look: undefined };
+    // A picture that couldn't be sent is said (the job, its notice, the Gallery entry), never
+    // dropped quietly (2026-12-09); a ComfyUI without the reference model is only noted.
+    const gathered =
+      h3 && input.references?.length ? await h3ReferencePictures(baseUrl, input) : null;
+    const h3Pictures = gathered?.pictures ?? [];
+    const h3Look = gathered?.look;
     const { total } = partCount(input, first.frames / 24, engine, first.frames / 24);
     if (!total) throw new Error('This clip is already that long.');
     onProgress({ total, done: 0 });
@@ -1909,7 +1949,8 @@ export async function extendClip(
                   ? { voiceClip: voiceAnchor.clip, clipWords: voiceAnchor.words }
                   : { voiceAudio }),
                 pictures: duoFaces?.pictures ?? h3Pictures,
-                look: duoFaces?.look ?? h3Look,
+                // The start frame is pinned here, not sent as <Picture 1>: her pictures start at 1.
+                look: duoFaces?.look ?? h3LookWithoutStartFrame(h3Look),
                 who: input.lead === 'man' ? 'He' : 'She',
               })
             : null;
@@ -2243,6 +2284,8 @@ export async function extendClip(
       url: `/api/comfyui/view?${new URLSearchParams({ filename: kept.name, type: 'input' }).toString()}`,
       seconds: Math.round((done.frames / 24) * 10) / 10,
       ...(faces.length ? { faces } : {}),
+      ...(gathered ? extendReferenceReport(gathered) : {}),
+      ...(gathered?.modelMissing ? { referenceModelMissing: true } : {}),
       ...(keyframeMisses.length ? { keyframeMisses } : {}),
       ...(keyframeUnchecked.length
         ? {

@@ -6,12 +6,27 @@ import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { isCutRecipe } from '@/lib/video/cut-recipe';
 import { buildFilmNleExport } from '@/lib/film/nle-export-server';
-import { adultHeldIndexFor, refuseAdultHeldShots } from '@/lib/gallery/adult-held-server';
+import {
+  adultHeldIndexFor,
+  refuseAdultHeldShots,
+  refuseHeldFilmDownload,
+} from '@/lib/gallery/adult-held-server';
+import { adultFilmRefsOf, type AdultFilmRefs } from '@/lib/gallery/adult-check';
 
 export const runtime = 'nodejs';
 export const maxDuration = 600;
 
-type Ready = { zipPath: string; dir: string; filename: string; owner: string; expires: number };
+type Ready = {
+  zipPath: string;
+  dir: string;
+  filename: string;
+  owner: string;
+  expires: number;
+  /** Whose adult list it is checked against (null without sign-in). */
+  adultOwner: string | null;
+  /** Its shots and logo, checked again as it is downloaded. */
+  adultRefs?: AdultFilmRefs;
+};
 const ready = new Map<string, Ready>();
 
 function owner(request: Request): string | null {
@@ -72,6 +87,8 @@ export async function POST(request: Request) {
       filename: built.zipPath.split('/').pop() || 'castcut-film.zip',
       owner: who,
       expires: now + 30 * 60_000,
+      adultOwner: isAuthEnabled() ? who : null,
+      adultRefs: adultFilmRefsOf(body.recipe.shots, body.recipe.logo?.url),
     });
     return apiJson({
       url: `/api/film/export?id=${id}`,
@@ -90,6 +107,13 @@ export async function GET(request: Request) {
   const id = new URL(request.url).searchParams.get('id') ?? '';
   const entry = ready.get(id);
   if (!entry || entry.owner !== who) return apiError('This export link has expired.', 410);
+  // Checked again as it leaves: a shot withheld since the package was made holds it.
+  const held = refuseHeldFilmDownload(entry.adultOwner, entry.adultRefs, 'editor package');
+  if (held) {
+    // An unreadable list may read again: the link is kept for another try. Held: it is spent.
+    if (held.status !== 503) drop(id);
+    return held;
+  }
   ready.delete(id);
   const stat = await fs.promises.stat(entry.zipPath);
   const stream = fs.createReadStream(entry.zipPath);

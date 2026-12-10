@@ -11,7 +11,7 @@ import { afterEach, before, beforeEach, describe, it, mock } from 'node:test';
 
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
 
-import type { JobSource, JobViewer } from './job-status-server';
+import type { JobSource, JobStatusViewer } from './job-status-server';
 
 type Server = typeof import('./job-status-server');
 let closeStudioDb: typeof import('../sqlite/studio-db').closeStudioDb;
@@ -44,19 +44,20 @@ before(async () => {
 
 const NOW = 1_800_000_000_000;
 const NAMES: Record<string, string> = { u1: 'ada', u2: 'bo', boss: 'root' };
-const signedIn = (userId: string, admin = false): JobViewer => ({
-  signIn: true,
+const signedIn = (userId: string, admin = false): JobStatusViewer => ({
   userId,
-  admin,
-  usernameOf: id => NAMES[id] ?? null,
+  all: admin,
+  ...(admin ? { usernameOf: (id: string) => NAMES[id] ?? null } : {}),
 });
+/** Sign-in off (auth/job-owner-server.ts jobViewerOf): the one local user sees every job. */
+const SIGN_IN_OFF: JobStatusViewer = { userId: null, all: true };
 
 const sources: JobSource[] = [
   { kind: 'clip', id: 'c1', status: 'running', owner: 'u1', startedAt: NOW - 1000, done: 1, total: 4, tool: 'finish' },
   { kind: 'writer', id: 'w2', status: 'running', owner: 'u2', startedAt: NOW - 2000, done: 3, total: 6 },
   { kind: 'film', id: 'f0', status: 'running', owner: null, startedAt: NOW - 3000, ratio: 0.5 },
 ];
-const kindsFor = (viewer: JobViewer) =>
+const kindsFor = (viewer: JobStatusViewer) =>
   jobSummariesFor(sources, viewer, NOW).map(job => `${job.kind}:${job.user ?? '-'}`);
 
 describe('who sees which job', () => {
@@ -71,7 +72,7 @@ describe('who sees which job', () => {
   });
 
   it('sign-in off: every job, and no names', () => {
-    assert.deepEqual(kindsFor({ signIn: false }), ['clip:-', 'writer:-', 'film:-']);
+    assert.deepEqual(kindsFor(SIGN_IN_OFF), ['clip:-', 'writer:-', 'film:-']);
   });
 
   it('an empty owner is no owner (administrators only)', () => {
@@ -215,7 +216,16 @@ describe('the server’s jobs, gathered (a data folder of its own)', () => {
     // A Scene run and the jobs held in memory that can't be started here, marked through.
     runs: () => [{ scope: `user:${MARK}`, runId: `${MARK}-run`, startedAt: Date.now() }],
     extends: () => [
-      { id: 'ext-2', status: 'running', done: 1, total: 2, url: MARK, error: MARK, keyframeMisses: [MARK] },
+      {
+        id: 'ext-2',
+        status: 'running',
+        done: 1,
+        total: 2,
+        url: MARK,
+        error: MARK,
+        keyframeMisses: [MARK],
+        owner: null,
+      },
     ],
     films: () => [
       {
@@ -228,6 +238,8 @@ describe('the server’s jobs, gathered (a data folder of its own)', () => {
         error: MARK,
         outputRelativePath: MARK,
         subtitlesSrt: MARK,
+        // Its owner as held (recorded since #174).
+        owner: 'u1',
       },
     ],
   });
@@ -235,12 +247,12 @@ describe('the server’s jobs, gathered (a data folder of its own)', () => {
   it('no prompt, script, file name, URL or raw error reaches a summary (a marker in every field)', async () => {
     await markAll();
     const gathered = await gatherJobSources(readers());
-    for (const viewer of [{ signIn: false } as const, signedIn('boss', true), signedIn('u1')]) {
+    for (const viewer of [SIGN_IN_OFF, signedIn('boss', true), signedIn('u1')]) {
       const { body } = jobStatusBody(gathered, viewer);
       assert.ok(!body.toUpperCase().includes(MARK), `the marker reached the response: ${body}`);
     }
     // Not empty: every kind is there (the quiet lines are their ready-to-cut job's).
-    const all = JSON.parse(jobStatusBody(gathered, { signIn: false }).body) as {
+    const all = JSON.parse(jobStatusBody(gathered, SIGN_IN_OFF).body) as {
       jobs: Array<{ kind: string; state: string; progress: number | null; label: string }>;
     };
     assert.deepEqual(
@@ -274,10 +286,19 @@ describe('the server’s jobs, gathered (a data folder of its own)', () => {
     const mine = (JSON.parse(jobStatusBody(gathered, signedIn('u1')).body) as {
       jobs: Array<{ kind: string }>;
     }).jobs.map(job => job.kind);
-    // u1's: the extend row, writer, autopilot (input.owner), lines, cut-ready, a failed render.
-    // Not: clips and films (no owner recorded yet), u2's render, the LoRA job, the Scene run
-    // (another scope), the held extend (no owner).
-    assert.deepEqual(mine.sort(), ['autopilot', 'cut-ready', 'cut-render', 'extend', 'lines', 'writer']);
+    // u1's: the extend row, writer, autopilot (input.owner), lines, cut-ready, a failed render,
+    // the held film encode (its owner as held). Not: the clip rows (another owner, or none), the
+    // recorded film (no owner), u2's render, the LoRA job, the Scene run (another scope), the
+    // held extend (no owner).
+    assert.deepEqual(mine.sort(), [
+      'autopilot',
+      'cut-ready',
+      'cut-render',
+      'extend',
+      'film',
+      'lines',
+      'writer',
+    ]);
     const theirs = (JSON.parse(jobStatusBody(gathered, signedIn('u2')).body) as {
       jobs: Array<{ kind: string; state: string }>;
     }).jobs;
@@ -288,7 +309,7 @@ describe('the server’s jobs, gathered (a data folder of its own)', () => {
     journalServerJob('writer', { id: 'wr-r', status: 'running', owner: 'u1', startedAt: Date.now() });
     restartServerJobsForTest();
     const gathered = await gatherJobSources({ ...readers(), runs: () => [], films: () => [], extends: () => [] });
-    const writer = jobSummariesFor(gathered, { signIn: false }).find(job => job.kind === 'writer');
+    const writer = jobSummariesFor(gathered, SIGN_IN_OFF).find(job => job.kind === 'writer');
     assert.equal(writer?.state, 'stopped');
     assert.equal(writer?.reason, 'restarted');
   });
@@ -299,14 +320,16 @@ describe('the server’s jobs, gathered (a data folder of its own)', () => {
       ...readers(),
       runs: () => [],
       extends: () => [],
-      films: () => [{ id: 'enc-1', status: 'running', ratio: 0.2, label: 'x', createdAt: 1, updatedAt: 1 }],
+      films: () => [
+        { id: 'enc-1', status: 'running', ratio: 0.2, label: 'x', createdAt: 1, updatedAt: 1, owner: null },
+      ],
       renders: async () => ({
         entries: [{ id: 'rrun0001', label: 'x', filename: 'x', status: 'running', ratio: 0.2, progress: 'x', createdAt: Date.now(), userId: null }],
         encodeIds: ['enc-1'],
       }),
     });
     assert.deepEqual(
-      jobSummariesFor(gathered, { signIn: false }).map(job => job.kind),
+      jobSummariesFor(gathered, SIGN_IN_OFF).map(job => job.kind),
       ['cut-render']
     );
   });

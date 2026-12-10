@@ -9,7 +9,7 @@
  *   (the page waits on voices before the run: the notice says so); `POST { action: 'carry-on', id, ...llm }` → `{ job }`
  */
 import { apiError, apiJson } from '@/lib/api/response';
-import { resolveRequestUser } from '@/lib/auth/access';
+import { jobViewerOf, jobVisibleTo, type JobViewer } from '@/lib/auth/job-owner-server';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { isNsfwGeneratorEnabledServer } from '@/lib/adult/nsfw-generator-env';
 import {
@@ -50,13 +50,6 @@ const OWN = [
   'voices',
 ];
 
-function ownerOf(request: Request): { owner: string | null } | Response {
-  if (!isAuthEnabled()) return { owner: null };
-  const user = resolveRequestUser(request);
-  if (!user?.enabled) return apiError('Authentication required.', 401);
-  return { owner: user.id };
-}
-
 function llmOf(body: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(Object.entries(body).filter(([key]) => !OWN.includes(key)));
 }
@@ -64,18 +57,19 @@ function llmOf(body: Record<string, unknown>): Record<string, unknown> {
 const text = (value: unknown, max: number) =>
   typeof value === 'string' ? value.trim().slice(0, max) : '';
 
-function allowed(id: string, owner: string | null): boolean {
-  const of = autopilotJobOwner(id);
-  return of !== undefined && (of === null || of === owner);
+/** The asker's own job (an admin: any; with sign-in off: any); else not found. */
+function allowed(id: string, viewer: JobViewer): boolean {
+  const owner = autopilotJobOwner(id);
+  return owner !== undefined && jobVisibleTo(owner, viewer);
 }
 
 export async function GET(request: Request) {
-  const who = ownerOf(request);
-  if (who instanceof Response) return who;
+  const viewer = jobViewerOf(request);
+  if (viewer instanceof Response) return viewer;
   const params = new URL(request.url).searchParams;
   const id = params.get('id')?.trim();
   if (id) {
-    if (!allowed(id, who.owner)) return apiError('No such autopilot.', 404);
+    if (!allowed(id, viewer)) return apiError('No such autopilot.', 404);
     const job = getAutopilotJob(id);
     // With ?script=1: its script as the server holds it (the page takes it into its store).
     if (params.get('script') === '1' && job?.scriptId && isServerStorageEnabled()) {
@@ -86,12 +80,12 @@ export async function GET(request: Request) {
   }
   const castId = params.get('castId')?.trim();
   if (!castId) return apiError('id or castId is required.', 400);
-  return apiJson({ job: pendingAutopilotJob(who.owner, castId.slice(0, 200)) });
+  return apiJson({ job: pendingAutopilotJob(viewer.userId, castId.slice(0, 200)) });
 }
 
 export async function POST(request: Request) {
-  const who = ownerOf(request);
-  if (who instanceof Response) return who;
+  const viewer = jobViewerOf(request);
+  if (viewer instanceof Response) return viewer;
   const raw = await request.text().catch(() => '');
   if (raw.length > BODY_MAX) return apiError('Too large.', 413);
   let body: Record<string, unknown>;
@@ -104,7 +98,10 @@ export async function POST(request: Request) {
   const action = body.action;
   if (action !== 'start') {
     const id = text(body.id, 200);
-    if (!id || !allowed(id, who.owner)) return apiError('No such autopilot.', 404);
+    if (!id || !allowed(id, viewer)) return apiError('No such autopilot.', 404);
+    // Carry on with the asker's LLM settings (a key included) only on their own job: an admin
+    // carrying on someone else's (or one with no owner) keeps the settings the job was given.
+    const own = (autopilotJobOwner(id) ?? null) === viewer.userId;
     const job =
       action === 'started'
         ? markAutopilotStarted(id)
@@ -113,7 +110,7 @@ export async function POST(request: Request) {
           : action === 'voices'
             ? markAutopilotVoices(id, body.voices)
             : action === 'carry-on'
-              ? carryOnAutopilotJob(id, llmOf(body))
+              ? carryOnAutopilotJob(id, own ? llmOf(body) : undefined)
               : undefined;
     if (job === undefined) return apiError('Unknown action.', 400);
     return apiJson({ job });
@@ -153,7 +150,7 @@ export async function POST(request: Request) {
     llm: llmOf(body),
     ...(fallbacks.length ? { fallbacks } : {}),
     scope: kvScopeForUser(userId),
-    owner: who.owner,
+    owner: viewer.userId,
     watched: true,
   });
   return apiJson({ job });

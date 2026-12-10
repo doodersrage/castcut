@@ -508,7 +508,7 @@ export function getServerEnvSummary(): ServerEnvSummary {
           label: 'LoRA trainer webhook URL',
           value: flag(process.env.TRAINER_URL) ? process.env.TRAINER_URL!.trim() : 'not set',
           configured: flag(process.env.TRAINER_URL),
-          uiOverride: 'Settings → ComfyUI → LoRA train (browser trainer URL fallback)',
+          uiOverride: 'Settings → ComfyUI → LoRA train loop (browser trainer URL fallback)',
           hint: 'When set, POST /api/lora-train start posts a job payload here instead of spawning a process.',
         },
         {
