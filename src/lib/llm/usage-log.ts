@@ -13,6 +13,11 @@ export type LlmUsageEntry = {
   totalTokens?: number;
   durationMs: number;
   ok: boolean;
+  /**
+   * The call was stopped because the page that asked went away (issue #142): `ok` is false, but
+   * it did not fail. Absent on older rows and on every other call.
+   */
+  cancelled?: boolean;
 };
 
 const MAX_ENTRIES = 2000;

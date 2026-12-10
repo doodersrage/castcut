@@ -4,6 +4,7 @@ import { normalizeComfyModel } from '@/lib/comfy-models';
 import { fileToDataUrl, normalizeImageDataUrl } from '@/lib/specialized/image-prompt-generator';
 import { parseLlmRequestOptions, parseLlmRequestOptionsFromForm } from '@/lib/llm/request-options';
 import { llmForPictures } from '@/lib/adult/held-picture-llm-server';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 
@@ -83,7 +84,7 @@ async function parseScanImage(request: Request): Promise<{
   };
 }
 
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   try {
     const contentType = request.headers.get('content-type') ?? '';
     const isMultipart = contentType.includes('multipart/form-data');
@@ -169,3 +170,6 @@ export async function POST(request: Request) {
 export async function GET() {
   return apiMethodNotAllowed(['POST'], '/api/video-prompt');
 }
+
+/** The LLM call stops when the page goes away (issue #142). */
+export const POST = stopsWithPage(handlePost);
