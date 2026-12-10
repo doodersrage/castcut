@@ -841,8 +841,11 @@ export function nextAdultHeldRegister(
     const held = entries[id];
     return held ? { id, adultCheck: { state: held.s, at: held.t } } : undefined;
   };
-  // A film's shots named only by address (no entry id): matched against what is held already.
-  const heldBefore = adultHeldIndex({ v: 1, entries });
+  // A film's shots named only by address (no entry id): matched against what is held — after
+  // this push's other entries are applied (2026-12-09): matched against the register as it was,
+  // a film pushed with the clip that just passed was held again by that clip's old record, and
+  // released only by some later push.
+  let heldBefore = adultHeldIndex({ v: 1, entries });
   const heldShot = (entry: AdultMarked) => {
     for (const shot of (entry.cutRecipe?.shots ?? []) as readonly AdultShotLike[]) {
       const found = shot
@@ -868,8 +871,16 @@ export function nextAdultHeldRegister(
       if (entries[id]?.p === entry.promptId) delete entries[id];
     }
   };
-  for (const entry of pushed) {
+  const hasShots = (entry: AdultMarked) => Boolean(entry.cutRecipe?.shots?.length);
+  // Films last, against the register with the rest of this push applied.
+  const ordered = [...pushed.filter(entry => !hasShots(entry)), ...pushed.filter(hasShots)];
+  let filmsStarted = false;
+  for (const entry of ordered) {
     if (!entry.id) continue;
+    if (!filmsStarted && hasShots(entry)) {
+      filmsStarted = true;
+      heldBefore = adultHeldIndex({ v: 1, entries });
+    }
     const shotHeld = heldShot(entry);
     if (shotHeld && adultEntryMayLeave(entry, parentOf)) {
       entries[entry.id] = {

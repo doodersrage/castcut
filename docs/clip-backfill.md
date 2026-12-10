@@ -21,6 +21,9 @@ Each clip is filed in the Gallery:
 - **Read before it can leave.** Each clip is held until the picture check reads it, even when
   its still has passed. A clean read takes the hold off. A flagged or failed read sends it to the
   Gallery's adult re-check.
+- **Films made from it wait for it.** A film cut from such a clip before it was filed is held
+  too, by its link to its shots, until the clip's read passes. It still opens and plays in the
+  app.
 - **Linked to its still on the server.** The server's adult list links each filed clip to its
   still, as it does for clips server runs make now. The clip is held on every route out of the
   app (its file, its job id and its Gallery entry) exactly while its still is held, even when no

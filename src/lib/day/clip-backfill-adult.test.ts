@@ -33,6 +33,7 @@ import {
   galleryEntriesForSync,
   isGalleryEntryAwaitingPictureCheck,
   isGalleryEntryHiddenIn,
+  adultCheckAfterPictureRead,
   propagateAdultCheck,
   withPictureHoldReleased,
   type GalleryAdultCheck,
@@ -312,6 +313,79 @@ describe('a back-filled clip held only via its still (the owner’s test)', () =
       for (const job of CLIPS) assert.deepEqual(await serverMarks(user, job), none, job);
     });
   }
+});
+
+/**
+ * A film cut in Cut from a clip before the back-fill filed that clip (2026-12-09: 7 such films on
+ * the dev copy). The film's link to its shots names the clip by its file and job id; once the
+ * clip is filed and held for its own picture read, the film is held through that link.
+ */
+const FILM = {
+  id: 'entry-film',
+  promptId: 'film-1',
+  prompt: '',
+  tool: 'cut',
+  derivedKind: 'film',
+  comfyUrl: 'http://comfy.test',
+  status: 'completed',
+  images: [{ filename: 'film-1.mp4', subfolder: '', type: 'output' }],
+  queuedAt: 2,
+  cutRecipe: {
+    shots: [{ url: view('clip-new.mp4'), entryId: 'clip-new', stillEntryId: 'still-a' }],
+  },
+} as unknown as ComfyGalleryEntry;
+
+async function filmMarks(user: string) {
+  const { adultHeldIndexForUser } = await import('../sqlite/adult-held');
+  const index = adultHeldIndexForUser(user || null);
+  return [
+    index.state({ entryId: FILM.id }),
+    index.state({ promptId: FILM.promptId }),
+    index.state({ url: view('film-1.mp4') }),
+  ];
+}
+
+describe('a film cut from a back-filled clip', () => {
+  async function filmed() {
+    const { user } = await setUp();
+    const page = new Page(user, 'passed');
+    page.entries.push({ ...FILM });
+    await page.push();
+    // Before the back-fill: its clip has no entry and its still passed — the film may go out.
+    assert.deepEqual(await filmMarks(user), none, 'not held before the back-fill');
+    const { outcome } = await page.backfill();
+    assert.equal(outcome.filed, 2);
+    await page.push();
+    return { user, page };
+  }
+
+  it('is held while its clip is unread or flagged, and released when the re-check passes it', async () => {
+    const { user, page } = await filmed();
+    // Unread: the clip is held for its picture read, so the film is, by every key.
+    assert.ok(isGalleryEntryAwaitingPictureCheck(page.byJob('clip-new')));
+    let marks = await filmMarks(user);
+    assert.ok(marks.every(Boolean), `held after the back-fill (${marks})`);
+
+    // The read flags it: the clip goes to the adult re-check (pending), the film stays held.
+    const clip = page.byJob('clip-new')!;
+    clip.adultCheck = adultCheckAfterPictureRead({ flag: 'adult', score: 0.9 }, 30);
+    await page.push();
+    marks = await filmMarks(user);
+    assert.ok(marks.every(Boolean), `held while its clip is flagged (${marks})`);
+
+    // The re-check passes the clip: the film is released.
+    clip.adultCheck = { state: 'passed', at: 60 };
+    await page.push();
+    assert.deepEqual(await filmMarks(user), none, 'released when its clip passes');
+  });
+
+  it('is released when its clip’s picture read is clean', async () => {
+    const { user, page } = await filmed();
+    assert.ok((await filmMarks(user)).every(Boolean));
+    page.readClean('clip-new');
+    await page.push();
+    assert.deepEqual(await filmMarks(user), none);
+  });
 });
 
 describe('clips waiting for their still, through the route', () => {
