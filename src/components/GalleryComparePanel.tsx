@@ -25,6 +25,7 @@ import {
 import { buildGalleryParamDiff } from '@/lib/gallery/param-diff';
 import { loadComfyUiSettings } from '@/lib/comfyui/settings';
 import { resolvePlaySkinRefineModel } from '@/lib/face/skin-refine';
+import GalleryClipCompare, { galleryCompareIsClips } from '@/components/gallery/GalleryClipCompare';
 
 export type GalleryComparePanelProps = {
   entries: ComfyGalleryEntry[];
@@ -112,6 +113,8 @@ export default function GalleryComparePanel({
     return caps.isRapid ? caps.canMoireMax : caps.canUpscaleMax;
   }, [compareWinnerId, entries]);
 
+  // Two or more clips play together in one view; their cards then show no preview of their own.
+  const clipMode = useMemo(() => galleryCompareIsClips(entries), [entries]);
   const paramDiff = useMemo(() => buildGalleryParamDiff(entries), [entries]);
   const differingParams = useMemo(() => paramDiff.filter(row => row.differs), [paramDiff]);
   const eloGroupId = useMemo(
@@ -280,6 +283,7 @@ export default function GalleryComparePanel({
           </table>
         </div>
       ) : null}
+      {clipMode ? <GalleryClipCompare entries={entries} /> : null}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {entries.map(entry => {
           const url = galleryEntryHeroPreviewUrl(entry);
@@ -293,7 +297,11 @@ export default function GalleryComparePanel({
                   : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]'
               }`}
             >
-              {url ? (
+              {clipMode ? (
+                <p className="text-2xs font-medium text-[var(--text-secondary)]">
+                  Clip #{entries.indexOf(entry) + 1}
+                </p>
+              ) : url ? (
                 onOpenPreview ? (
                   <div className="relative overflow-hidden rounded">
                     <GalleryEntryPreview
