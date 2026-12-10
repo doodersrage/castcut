@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { CollapsibleSection } from '@/components/ui/ToolPageShell';
-import { loadPromptRecipes, type PromptRecipe } from '@/lib/prompt/recipes';
+import { loadPromptRecipes, runPromptRecipeSteps, type PromptRecipe } from '@/lib/prompt/recipes';
 import { toastQueueOutcome } from '@/lib/app/toast';
 import {
   queueSameSeedShootout,
@@ -36,16 +36,9 @@ export default function ResultQuickActions({
   async function runRecipe(recipe: PromptRecipe) {
     setStatus(`Running ${recipe.name}…`);
     try {
-      const response = await fetch('/api/recipes/run', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt, model, steps: recipe.steps }),
-      });
-      const result = (await response.json()) as { prompt?: string; log?: string[]; error?: string };
-      if (!response.ok) {
-        throw new Error(result.error ?? 'Recipe run failed.');
-      }
-      const summary = (result.log ?? []).join(' · ') || 'Recipe finished';
+      // In the page, where its steps work (#134): the server route refuses.
+      const result = await runPromptRecipeSteps(prompt, recipe.steps, model);
+      const summary = result.log.join(' · ') || 'Recipe finished';
       setStatus(summary);
       toastQueueOutcome({ ok: true, text: `${recipe.name} · ${summary}`, href: '/gallery' });
     } catch (error) {
@@ -132,7 +125,11 @@ export default function ResultQuickActions({
           </Button>
         ))}
       </div>
-      {status ? <p className="type-caption text-[var(--tint-success-text)]">{status}</p> : null}
+      {status ? (
+        <p role="status" className="type-caption text-[var(--tint-success-text)]">
+          {status}
+        </p>
+      ) : null}
     </CollapsibleSection>
   );
 }
