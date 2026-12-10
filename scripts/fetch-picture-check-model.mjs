@@ -255,7 +255,7 @@ export async function fetchPictureCheckModel(options = {}) {
     const info = await stat(path.join(modelDir, name)).catch(() => null);
     if (!info?.isFile() || info.size === 0) throw new Error(`${name} is missing from ${modelDir}`);
   }
-  if (!options.verify) await fixTimes(path.join(dest, MODEL_FOLDER[0]));
+  if (!options.verify) await fixTimes(dest);
   else did.push(`every file in ${modelDir} matches its pin`);
   return { dest, modelDir, did };
 }

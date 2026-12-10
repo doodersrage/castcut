@@ -101,7 +101,8 @@ describe('fetch-picture-check-model', () => {
       'castcut/nsfw_image_detection/onnx/model_quantized.onnx',
       'castcut/nsfw_image_detection/preprocessor_config.json',
     ].map(name => name.split('/').join(path.sep)));
-    for (const name of ['castcut', ...listed(dest)]) {
+    // The copy's own folder too: a Docker COPY of it carries that folder's time into the layer.
+    for (const name of ['.', 'castcut', ...listed(dest)]) {
       assert.equal(fs.statSync(path.join(dest, name)).mtimeMs, FIXED_TIME.getTime(), name);
     }
   });
