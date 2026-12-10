@@ -511,7 +511,7 @@ export function getAutopilotJob(id: string): AutopilotJob | null {
   return stored ? publicJob(stored as StoredAutopilotJob) : null;
 }
 
-/** Whose it is (null: anyone's); undefined: no such job. */
+/** Whose it is: its owner's id, null when none was recorded; undefined: no such job. */
 export function autopilotJobOwner(id: string): string | null | undefined {
   const held = jobs.get(id.trim());
   if (held) return held.input.owner ?? null;
