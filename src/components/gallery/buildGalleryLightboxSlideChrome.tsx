@@ -41,7 +41,11 @@ import type { LightboxOwnAction } from '@/lib/gallery/lightbox-state';
 import { confirmAction } from '@/components/ui/ConfirmDialog';
 import { hasLocalStoredWorkflow } from '@/lib/gallery/comfyui-gallery';
 import { replayOutcomeLabel } from '@/lib/gallery/provenance';
-import { galleryTakeMarksOf, type GalleryTakeMarks } from '@/lib/gallery/take-marks';
+import {
+  galleryLightboxNoteTarget,
+  galleryTakeMarksOf,
+  type GalleryTakeMarks,
+} from '@/lib/gallery/take-marks';
 import {
   applyGalleryTakeChange,
   galleryTakeButtons,
@@ -67,8 +71,8 @@ export type BuildGalleryLightboxSlideChromeArgs = {
   setFilter: (updater: (previous: ComfyGalleryFilter) => ComfyGalleryFilter) => void;
   applyPlaylistState: (index: number) => void;
   noteOwnAction: (action: LightboxOwnAction) => void;
-  /** Every film take's Shot marks (useGalleryTakeMarksMap); empty when none. */
-  takeMarks?: ReadonlyMap<string, GalleryTakeMarks>;
+  /** Every film take's Shot marks (useGalleryTakeMarksMap); null while they would not read. */
+  takeMarks?: ReadonlyMap<string, GalleryTakeMarks> | null;
 };
 
 export function buildGalleryLightboxSlideChrome({
@@ -141,6 +145,10 @@ export function buildGalleryLightboxSlideChrome({
 
   // A film take: its note, Keep and Reject are its Shot's (Gallery item 5, PR 1 remainder).
   const take = galleryTakeMarksOf(entry, takeMarks);
+  const noteTarget = galleryLightboxNoteTarget(
+    entry,
+    takeMarks === undefined ? new Map() : takeMarks
+  );
   const takeButtons = galleryTakeButtons(take);
   const takeChange = (change: Parameters<typeof applyGalleryTakeChange>[1]) => {
     noteChanged();
@@ -323,21 +331,23 @@ export function buildGalleryLightboxSlideChrome({
               : {}),
           }
         : null,
-    ...(take
-      ? {
-          note: take.note ?? '',
-          noteLabel: 'Take note (its Shot’s)',
-          onNoteChange: (note: string) =>
-            takeChange({ kind: 'note', note, expected: take.note ?? '' }),
-        }
-      : {
-          note: entry.reviewNote ?? '',
-          onNoteChange: (note: string) => {
-            noteChanged();
-            setGalleryReviewNote(entry.id, note);
-            setRequeueStatus(note.trim() ? 'Review note saved' : 'Review note cleared');
-          },
-        }),
+    ...(noteTarget === 'none'
+      ? {}
+      : take
+        ? {
+            note: take.note ?? '',
+            noteLabel: 'Take note (its Shot’s)',
+            onNoteChange: (note: string) =>
+              takeChange({ kind: 'note', note, expected: take.note ?? '' }),
+          }
+        : {
+            note: entry.reviewNote ?? '',
+            onNoteChange: (note: string) => {
+              noteChanged();
+              setGalleryReviewNote(entry.id, note);
+              setRequeueStatus(note.trim() ? 'Review note saved' : 'Review note cleared');
+            },
+          }),
     meta: {
       model: entry.model,
       tool: entry.tool,

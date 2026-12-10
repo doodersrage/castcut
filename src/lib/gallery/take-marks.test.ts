@@ -5,6 +5,7 @@ import { capGalleryEntriesForLocalStorage, isGalleryCapKeeper, type GalleryCapEn
 import { partitionGalleryForArchivePurge, type GalleryProtectableEntry } from './protected-ids';
 import {
   changeGalleryTake,
+  galleryLightboxNoteTarget,
   galleryTakeChangeMessage,
   galleryTakeMarksOf,
   readGalleryTakeMarks,
@@ -207,5 +208,15 @@ describe('a take’s marks and changes from the Gallery (Gallery item 5, PR 1 re
     // No source that writes: nothing.
     registerGalleryTakeSource(source({}));
     assert.deepEqual(changeGalleryTake(entry('a', 1), { kind: 'keep' }), { written: 0 });
+  });
+});
+
+describe('which note the lightbox edits', () => {
+  it('a take’s own, an entry’s own, or none while the Shots would not read', () => {
+    const marks = new Map([['p-kept', { kept: true }]]);
+    assert.equal(galleryLightboxNoteTarget(entry('kept', 1), marks), 'take');
+    assert.equal(galleryLightboxNoteTarget(entry('plain', 1), marks), 'entry');
+    assert.equal(galleryLightboxNoteTarget(entry('plain', 1), new Map()), 'entry');
+    assert.equal(galleryLightboxNoteTarget(entry('kept', 1), null), 'none');
   });
 });

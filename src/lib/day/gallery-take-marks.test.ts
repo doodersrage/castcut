@@ -132,7 +132,7 @@ describe('a note written by a server run is not overwritten by a Gallery rating'
 });
 
 describe('Keep, Reject and the note set from the Gallery (scenesWithTakeChange)', () => {
-  const run = (state: 'running' | 'done', sceneId = 's1') =>
+  const run = (state: 'running' | 'done' | 'handed', sceneId = 's1') =>
     ({ state, items: [{ sceneId, include: true }] }) as never;
 
   it('Keep keeps the take on its Shot (as Shot does) and raises the revision', () => {
@@ -141,7 +141,8 @@ describe('Keep, Reject and the note set from the Gallery (scenesWithTakeChange)'
     const scene = scenes.find(entry => entry.id === 's1')!;
     assert.equal(scene.keptTakeId, 't1');
     assert.equal(sceneRevOf(scene), 3);
-    assert.equal(scenes[1], other);
+    assert.equal(scenes[1], other);    // Kept by hand, as Shot's Keep: a later run treats it as yours (keptAsYours).
+    assert.deepEqual(scene.keptBy, { takeId: 't1', by: 'hand' });
   });
 
   it('Keep on the kept take changes nothing (never un-keeps it)', () => {
@@ -213,6 +214,13 @@ describe('Keep, Reject and the note set from the Gallery (scenesWithTakeChange)'
     assert.equal(busy.scenes[0], start);
     const done = scenesWithTakeChange([start], new Set(['t1']), { kind: 'note', note: 'mine', expected: '' }, { run: run('done') });
     assert.deepEqual(done.result, { written: 1 });
+    const handed = scenesWithTakeChange(
+      [start],
+      new Set(['t1']),
+      { kind: 'note', note: 'mine', expected: '' },
+      { run: run('handed') }
+    );
+    assert.deepEqual(handed.result, { refused: 'run-busy' });
     const elsewhere = scenesWithTakeChange([start], new Set(['t1']), { kind: 'note', note: 'mine', expected: '' }, { run: run('running', 's2') });
     assert.deepEqual(elsewhere.result, { written: 1 });
     // Keep and Reject go by the Scene's own merge rule (yours win), as they do in Shot.

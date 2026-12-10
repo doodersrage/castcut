@@ -3,10 +3,12 @@
 import { useSyncExternalStore } from 'react';
 import { SETTINGS_CACHE_UPDATED_EVENT } from '@/lib/settings/cache';
 import {
+  GALLERY_TAKE_MARKS_UNREADABLE,
   galleryTakeMarksOf,
   readGalleryTakeMarks,
   type GalleryTakeMarks,
 } from '@/lib/gallery/take-marks';
+import { pushAppToast } from '@/lib/app/toast';
 
 /**
  * Every film take's marks (stars, Kept, Rejected, note) as the Gallery shows them (Gallery item 5,
@@ -15,6 +17,7 @@ import {
  */
 let cached: ReadonlyMap<string, GalleryTakeMarks> | null = null;
 let stale = true;
+let unreadableSaid = false;
 const EMPTY: ReadonlyMap<string, GalleryTakeMarks> = new Map();
 
 const listeners = new Set<() => void>();
@@ -38,12 +41,20 @@ function subscribe(onChange: () => void): () => void {
   return () => listeners.delete(onChange);
 }
 
-function snapshot(): ReadonlyMap<string, GalleryTakeMarks> {
+/** The marks, or null while the Shots would not read (said once, as a notice). */
+function snapshot(): ReadonlyMap<string, GalleryTakeMarks> | null {
   if (stale) {
-    cached = readGalleryTakeMarks() ?? EMPTY;
+    cached = readGalleryTakeMarks();
     stale = false;
+    if (cached === null && !unreadableSaid) {
+      unreadableSaid = true;
+      queueMicrotask(() =>
+        pushAppToast({ text: GALLERY_TAKE_MARKS_UNREADABLE, tone: 'warning', ttlMs: 0 })
+      );
+    }
+    if (cached !== null) unreadableSaid = false;
   }
-  return cached ?? EMPTY;
+  return cached;
 }
 
 /** Read the marks again on the next render (after a change this page made). */
@@ -52,7 +63,8 @@ export function refreshGalleryTakeMarks(): void {
   if (typeof window !== 'undefined') window.dispatchEvent(new Event(SETTINGS_CACHE_UPDATED_EVENT));
 }
 
-export function useGalleryTakeMarksMap(): ReadonlyMap<string, GalleryTakeMarks> {
+/** Every take's marks; null while the Shots would not read. */
+export function useGalleryTakeMarksMap(): ReadonlyMap<string, GalleryTakeMarks> | null {
   return useSyncExternalStore(subscribe, snapshot, () => EMPTY);
 }
 

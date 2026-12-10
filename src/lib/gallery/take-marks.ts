@@ -110,6 +110,23 @@ export function changeGalleryTake(
   }
 }
 
+/** Said once when the Shots would not read: takes then show as plain pictures. */
+export const GALLERY_TAKE_MARKS_UNREADABLE =
+  "Shot marks couldn't be read — takes show as plain pictures, and no note can be set in the lightbox.";
+
+/**
+ * Which note the lightbox edits for `entry`: the take's (`take`), the entry's own review note
+ * (`entry`), or none (`none`) while the Shots would not read (`marks` null) — then a take can't be
+ * told from a plain picture, and its note must not land on the entry by mistake.
+ */
+export function galleryLightboxNoteTarget(
+  entry: { id: string; promptId?: string | null },
+  marks: ReadonlyMap<string, GalleryTakeMarks> | null
+): 'take' | 'entry' | 'none' {
+  if (marks === null) return 'none';
+  return galleryTakeMarksOf(entry, marks) ? 'take' : 'entry';
+}
+
 /** What to tell the user about a change that wrote nothing; null when it wrote. */
 export function galleryTakeChangeMessage(result: GalleryTakeChangeResult): string | null {
   if ('failed' in result) return `The take's Shot could not be updated: ${result.failed}`;
@@ -117,7 +134,7 @@ export function galleryTakeChangeMessage(result: GalleryTakeChangeResult): strin
     if (result.refused === 'kept') return 'This is the kept take — keep another take first.';
     if (result.refused === 'run-busy')
       return 'A run is working on this shot and may write its note — set it once the run is done.';
-    return "The take's note changed since it was shown (a run wrote it) — nothing was written over it.";
+    return "The take's note changed since it was shown — nothing was written over it.";
   }
   return result.written > 0 ? null : 'This picture is no longer a take on a Shot.';
 }

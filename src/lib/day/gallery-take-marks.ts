@@ -101,9 +101,12 @@ function storedNote(note: string | undefined): string {
   return (note ?? '').replace(/\s+/g, ' ').trim().slice(0, SCENE_TAKE_NOTE_MAX);
 }
 
-/** A run working on a Scene now (prepared, running or paused, with the Scene in it). */
+/**
+ * A run on a Scene now (prepared, running, paused or handed, with the Scene in it): the same
+ * "a run is on" as scene-links.ts and Short's animate.
+ */
 function runBusyOn(run: SceneRun | undefined, sceneId: string): boolean {
-  if (!run || !['prepared', 'running', 'paused'].includes(run.state)) return false;
+  if (!run || !['prepared', 'running', 'paused', 'handed'].includes(run.state)) return false;
   return run.items.some(item => item.include && item.sceneId === sceneId);
 }
 
@@ -150,7 +153,7 @@ export function scenesWithTakeChange(
           : change.kind === 'keep'
             ? next.keptTakeId === take.id
               ? next
-              : keepSceneTake(next, take.id, now)
+              : keepSceneTake(next, take.id, now, 'hand')
             : setSceneTakeReview(next, take.id, change.review, now);
       if (changed !== next) {
         written += 1;
