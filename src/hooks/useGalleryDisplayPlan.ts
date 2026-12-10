@@ -66,6 +66,11 @@ export type UseGalleryDisplayPlanOptions = {
   capWizardOpen: boolean;
   visionInboxOpen: boolean;
   visionInboxSkipIds: Set<string>;
+  /**
+   * Group same-prompt experiments and queue runs (default). Off at Film level with experiment
+   * tools hidden (Gallery item 7): their pictures show as loose cards; film runs stay grouped.
+   */
+  experimentGroups?: boolean;
 };
 
 export type UseGalleryDisplayPlanResult = {
@@ -111,6 +116,7 @@ export function useGalleryDisplayPlan({
   capWizardOpen,
   visionInboxOpen,
   visionInboxSkipIds,
+  experimentGroups: groupExperiments = true,
 }: UseGalleryDisplayPlanOptions): UseGalleryDisplayPlanResult {
   const filteredSource = resolveGalleryDisplaySource({
     showFilters,
@@ -127,6 +133,7 @@ export function useGalleryDisplayPlan({
     // Film runs first (a Cast lead's Day / Story session reads as one block), then same-prompt
     // experiments and queue batches among what's left.
     const filmRuns = groupGalleryFilmRuns(sortedSource, { nameFor: castNameFor });
+    if (!groupExperiments) return normalizeExperimentGroupAnchors(filmRuns, sortedSource);
     const inRun = new Set(filmRuns.flatMap(group => group.entries.map(entry => entry.id)));
     const rest = sortedSource.filter(entry => !inRun.has(entry.id));
     const experiments = groupGalleryExperiments(rest);
@@ -135,7 +142,7 @@ export function useGalleryDisplayPlan({
       group => !group.entries.some(entry => claimed.has(entry.id))
     );
     return normalizeExperimentGroupAnchors([...filmRuns, ...experiments, ...runs], sortedSource);
-  }, [sortedSource]);
+  }, [groupExperiments, sortedSource]);
 
   const pagination = useMemo(() => {
     if (!paginationEnabled) {
