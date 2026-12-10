@@ -503,9 +503,11 @@ export async function runDayAnimate(input: DayAnimateInput): Promise<DayAnimateR
         .catch(() => undefined);
     }
   }
-  // A voice kept before voice clips were cut gets its clip now, once (MiniMax-H3 speaks in it).
+  // A voice kept before voice clips were cut gets its clip now, once (MiniMax-H3 speaks in it) —
+  // the speaker's: a partner's line made sure of the lead's, and the partner spoke over the 5 s
+  // sample, whose own words leak into clips (issue #114).
   if (speaking && !conversation) {
-    await steps.ensureVoiceClip(shared.activeCharacterId).catch(() => null);
+    await steps.ensureVoiceClip(voiceOf).catch(() => null);
   }
   // Both people's, in a conversation on MiniMax-H3 (their clips' words, heard once).
   if (conversation && isH3Model(videoModel)) {
