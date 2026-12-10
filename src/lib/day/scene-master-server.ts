@@ -1,6 +1,7 @@
 /** A shot cut from its scene's master and given its detail back (scene-master.ts), in ComfyUI. */
 
 import 'server-only';
+import { renderSeed } from '../comfyui/test-seed';
 
 import { randomInt } from 'node:crypto';
 import { uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
@@ -141,7 +142,7 @@ export async function cutShotFromMaster(input: {
     });
     cutName = up.subfolder ? `${up.subfolder}/${up.name}` : up.name;
   }
-  const seed = randomInt(1, 2 ** 31 - 1);
+  const seed = renderSeed('scene-master', { roll: () => randomInt(1, 2 ** 31 - 1) });
   let detail = graph ? buildMasterCutDetailGraph(graph, cutName, seed) : null;
   // A face-finished master: the still it finished carries the Qwen-Image 2.1 graph (its models
   // and the two faces) — two finishes back at most (his face, then hers). The cut is still taken

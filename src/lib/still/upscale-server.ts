@@ -3,6 +3,7 @@
  * to 2× or 4K. Returns the new still's view URL.
  */
 
+import { renderSeed } from '../comfyui/test-seed';
 import sharp from 'sharp';
 import { uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
 import { comfyBaseUrl, type ComfyImageRef } from '../comfyui/comfy-utility-graph-server';
@@ -60,7 +61,7 @@ export async function upscaleStill(input: {
     prompt: buildStillUpscaleGraph({
       image: uploaded.name,
       ...size,
-      seed: input.seed ?? Math.floor(Math.random() * 1_000_000),
+      seed: input.seed ?? renderSeed('upscale'),
       prefix: 'Castcut-upscaled',
     }),
     read: entry => {
