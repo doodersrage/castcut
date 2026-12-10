@@ -64,3 +64,30 @@ describe('play checks: checks that could not run (2026-12-06)', () => {
     assert.equal(again.unchecked, undefined);
   });
 });
+
+describe('play checks merged: the state read and the screen side (2026-12-08)', () => {
+  it('stateDropped, faceSide and crossesLine are kept — they were dropped before', () => {
+    const first = mergeGalleryPlayChecks(
+      undefined,
+      { stateDropped: ' the red umbrella (from 1A) ', faceSide: 'left', crossesLine: true },
+      1
+    );
+    assert.equal(first.stateDropped, 'the red umbrella (from 1A)');
+    assert.equal(first.faceSide, 'left');
+    assert.equal(first.crossesLine, true);
+    // Nothing dropped: '' kept (the read ran, so the page doesn't read it again).
+    assert.equal(mergeGalleryPlayChecks(first, { stateDropped: '' }, 2).stateDropped, '');
+    // Not given: kept as they were.
+    const kept = mergeGalleryPlayChecks(first, { pose: 0.9 }, 3);
+    assert.equal(kept.faceSide, 'left');
+    assert.equal(kept.crossesLine, true);
+    // On its side now: the note goes; a bad side is dropped.
+    const next = mergeGalleryPlayChecks(
+      first,
+      { crossesLine: false, faceSide: 'up' as never },
+      4
+    );
+    assert.equal(next.crossesLine, undefined);
+    assert.equal(next.faceSide, undefined);
+  });
+});

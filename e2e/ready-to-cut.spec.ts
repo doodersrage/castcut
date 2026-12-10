@@ -6,6 +6,7 @@ import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
 import { FAKE_COMFY_URL, allowOnTestServer, startFakeComfyUi } from './helpers/fake-comfyui';
 import { routeBaseVoices } from './helpers/fake-narration';
+import { apiGet } from './helpers/read-retry';
 
 /**
  * Stage 1 item 4, "Ready to cut" (2026-12-07): voices given before an episode run — heard before
@@ -158,7 +159,7 @@ async function autopilotAtReviewPoint(page: Page, animate: 'lines' | 'none'): Pr
 }
 
 async function jobOf(page: Page, id: string) {
-  const response = await page.request.get(`/api/script-episode/autopilot?id=${id}`);
+  const response = await apiGet(page.request, `/api/script-episode/autopilot?id=${id}`);
   return ((await response.json()) as { job?: { status?: string; voices?: unknown[] } }).job;
 }
 

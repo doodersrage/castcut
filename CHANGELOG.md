@@ -9,6 +9,42 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.29.0] - 2026-12-10
+
+- Upload kinds: one shared test helper, hash letters not read as words
+- Server-run stills send each picture under the name the take gave it
+
+## [v4.28.0] - 2026-12-10
+
+- e2e: account B's control picture is one B sent (owner rule)
+- Roadmap: MCP API, planned after the server-side adult-check record
+- CI: the e2e connection log is on when the variable is unset
+- e2e: start a run with one click once the Start button is hydrated
+- An untraced file the picture check can't read goes to the adult gate
+- Owner back-fill: a failure is tried again on the next start; unread rows are counted
+- Migration 10 dry run: counts only, on a copy only
+- Owner rule: a test for each gated route
+- CI runs the three merge-condition tests with sign-in on
+- A clip job's ComfyUI work is the user whose request started it
+- A clip whose still was withheld fails with why; an unreadable still mark holds the clip
+- CI runs the owner-rule spec with sign-in on
+- Server clips filed in the Gallery carry their adult verdict and follow their still
+- e2e specs name the stand-in ComfyUI, never 8188
+- e2e connection log: page events beside the browser's resets (#75)
+- e2e reads survive one dropped keep-alive connection; connection log labels resets
+- ComfyUI files are served only to the user they can be traced to
+- A shot with no line that talks on every try shows its still; server clips leave the same record as page clips
+- Master cuts are the run's keeps; place-only shots record what they were made from
+- A shot cut from a master records its master take and is marked when either changes
+
+## [v4.27.0] - 2026-12-09
+
+- Server fetches, Cancel, LoRA install and picture caching tightened
+- Remove the temporary Day to Cut repeat workflow
+- e2e: the Short's script is picked by its checkbox, not its coverage line
+- TEMPORARY: run the Day to Cut tests five times with sign-in on
+- e2e: Day hands off to Cut in one state for certain
+
 ## [v4.26.0] - 2026-12-09
 
 - Stitched films keep their clip list

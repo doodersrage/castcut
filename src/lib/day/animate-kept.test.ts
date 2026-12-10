@@ -8,6 +8,7 @@ import {
   animateKeptWithChecks,
   CLIP_FAILED_REASON_MAX,
   CLIP_HEAR_RETRIES,
+  CLIP_TALKED_FLAG,
   clipFailedReason,
   clipFailedText,
   HOLD_THE_SHOT_DIRECTION,
@@ -164,5 +165,53 @@ describe('a kept take animated, heard and checked (shared by the page and server
     const held = steps({});
     await animateKeptWithChecks({ name: 'Window', line: '', steps: held.s });
     assert.deepEqual(held.checks.at(-1), ['clip-1', { clipDrift: '' }]);
+  });
+
+  describe('a shot with no line heard talking (the user’s decision, 2026-12-08)', () => {
+    const talking = (talksAtSec?: number) => ({
+      wrong: true,
+      transcript: 'Some words here',
+      ...(talksAtSec !== undefined ? { talksAtSec } : {}),
+    });
+
+    it('talks on every try: the clip set aside, flagged "talked on every try", What it did says the still is shown', async () => {
+      const { s, calls, logs, checks } = steps({
+        hearings: [talking(), talking(), talking(1.5)],
+      });
+      const out = await animateKeptWithChecks({ name: 'Window', line: '', steps: s });
+      assert.equal(calls.length, CLIP_HEAR_RETRIES + 1);
+      assert.deepEqual(out, {
+        ok: true,
+        flag: CLIP_TALKED_FLAG,
+        event: 'flagged',
+        detail: 'Window: talked on every try — showing the still; the clip is kept to check',
+        rejected: { clipUrl: '/clip-3.mp4', clipPromptId: 'clip-3', reason: 'talked', talksAtSec: 1.5 },
+      });
+      assert.equal(logs.filter(entry => entry.startsWith('redo')).length, CLIP_HEAR_RETRIES);
+      // Its Gallery entry still says it talks (a page run's clip), as before.
+      assert.deepEqual(checks.at(-1), ['clip-3', { clipTalks: true, clipTalksAt: 1.5 }]);
+    });
+
+    it('not heard where it talks: set aside all the same, no talksAtSec', async () => {
+      const { s } = steps({ hearings: [talking(), talking(), talking()] });
+      const out = await animateKeptWithChecks({ name: 'Window', line: '', steps: s });
+      assert.deepEqual(out.rejected, { clipUrl: '/clip-3.mp4', clipPromptId: 'clip-3', reason: 'talked' });
+    });
+
+    it('a try that becomes quiet: kept as before, nothing set aside', async () => {
+      const { s, calls } = steps({ hearings: [talking(), { wrong: false }] });
+      const out = await animateKeptWithChecks({ name: 'Window', line: '', steps: s });
+      assert.equal(calls.length, 2);
+      assert.deepEqual(out, { ok: true, event: 'animated', detail: 'Window: animated' });
+    });
+
+    it('a shot with its own line that never says it: flagged as before, never set aside', async () => {
+      const wrong = { wrong: true, transcript: 'Other words' };
+      const { s } = steps({ hearings: [wrong, wrong, wrong] });
+      const out = await animateKeptWithChecks({ name: 'Door', line: 'Hello there.', steps: s });
+      assert.equal(out.rejected, undefined);
+      assert.equal(out.flag, 'its clip says “Other words”');
+      assert.equal(out.detail, 'Door: its clip still doesn’t say its line — kept for review');
+    });
   });
 });

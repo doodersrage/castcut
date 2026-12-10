@@ -15,7 +15,7 @@ export const runtime = 'nodejs';
 
 /**
  * The engine addresses this server talks to (server/engine-addresses.ts). Saving one here is how
- * Settings configures a ComfyUI or Diffusers address that is not in the server's env: only this
+ * Settings configures a ComfyUI, Diffusers or LoRA trainer address that is not in the server's env: only this
  * app's own pages (same-origin), and only the admin with sign-in on.
  */
 function refuse(request: Request): Response | null {
@@ -60,7 +60,7 @@ async function change(request: Request, action: 'save' | 'forget') {
   const kind = readKind(body?.kind);
   const url = typeof body?.url === 'string' ? body.url : '';
   if (!kind || !url.trim()) {
-    return apiError('Send { kind: "comfyui" | "diffusers", url }.', 400);
+    return apiError('Send { kind: "comfyui" | "diffusers" | "trainer", url }.', 400);
   }
   if (action === 'forget') {
     const removed = forgetEngineAddress(kind, url);

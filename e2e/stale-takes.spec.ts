@@ -4,7 +4,12 @@ import { editStoredTools, seedSettingsCacheOnNextLoad } from './helpers/idb';
 import { gotoStable } from './helpers/navigation';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
-import { clipLineHash, clipLineWordsHash, sceneShotGroups } from '../src/lib/day/take-made-from';
+import {
+  clipLineHash,
+  clipLineWordsHash,
+  masterTakePrint,
+  sceneShotGroups,
+} from '../src/lib/day/take-made-from';
 import { sceneRunBaseOf } from '../src/lib/day/scenes';
 
 /**
@@ -417,4 +422,73 @@ test('a stale take kept by hand stays kept after a run’s patch, and What it di
     timeout: 30_000,
   });
   await shot(page, 'stale-hand-kept', log);
+});
+
+test('a shot cut from a master is marked once its master take changed; a cut with no record is not', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  // The master (the wide): rendered again since the cut, its new take kept.
+  const wide = {
+    ...base,
+    id: 'e2e-stale-wide',
+    name: 'Kitchen wide',
+    takes: [
+      { id: 'wide-1', promptId: 'wide-1', imageUrl: '/icon.svg', at: 10 },
+      { id: 'wide-2', promptId: 'wide-2', imageUrl: '/favicon.ico', at: 40 },
+    ],
+    keptTakeId: 'wide-2',
+  };
+  // The close, cut from the wide's first take (the shot as it is), and an older cut with no record.
+  const close = {
+    ...base,
+    id: 'e2e-stale-close',
+    name: 'Kitchen close',
+    takes: [
+      { id: 'master-lead-head-old', promptId: 'master-lead-head-old', imageUrl: '/icon.svg', at: 5 },
+      {
+        id: 'master-lead-head-new',
+        promptId: 'master-lead-head-new',
+        imageUrl: '/icon.svg',
+        at: 20,
+        madeFrom: asItIs,
+        cutFrom: {
+          scene: wide.id,
+          take: 'wide-1',
+          print: masterTakePrint({ id: 'wide-1', imageUrl: '/icon.svg' }),
+        },
+      },
+    ],
+    keptTakeId: 'master-lead-head-new',
+  };
+  await seedSettingsCacheOnNextLoad(
+    page,
+    {
+      shared: { activeCharacterId: CAST },
+      characters: cast,
+      tools: {
+        scene: {
+          isolateSubject: false,
+          scenes: [wide, close],
+          activeSceneId: close.id,
+          slots: [slot],
+        },
+      },
+    },
+    { once: true }
+  );
+  await gotoStable(page, `/scene?character=${CAST}&scene=${close.id}`);
+  await dismissBlockingOverlays(page);
+  const list = page.getByTestId('scene-take-list');
+  await expect(list.getByTestId('scene-take')).toHaveCount(2, { timeout: 60_000 });
+  // No record: never marked.
+  await expect(list.getByTestId('scene-take-stale-0')).toHaveCount(0);
+  // The recorded cut: its master take changed.
+  await expect(list.getByTestId('scene-take-stale-1')).toHaveText(
+    'Made before the master take changed'
+  );
+  await expect(tile(list, 1)).toHaveAttribute('data-kept', 'true');
+  // Make it move: the kept take says so too.
+  await expect(page.getByTestId('scene-kept-stale')).toContainText('master take changed');
+  await shot(page, 'stale-master-cut', list);
 });
