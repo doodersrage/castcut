@@ -219,15 +219,23 @@ export function useRoleplaySceneFlow({
             rejectedScenes,
           }),
         });
-        const nextPayload = (await nextScenes.json()) as RoleplayApiPayload;
+        // The scene is written and kept from here: a reply that isn't JSON (a 502 page) is the
+        // next cards failing, not the play.
+        const nextPayload = (await nextScenes.json().catch(() => ({}))) as RoleplayApiPayload;
         if (!storyHasBeat(storyRef.current, beat)) {
           return;
         }
         if (nextScenes.ok && Array.isArray(nextPayload.scenes)) {
           showHand(nextPayload.scenes, nextPayload.fallback);
         } else {
-          // The scene was played; only the next cards failed. Said, not left as the old hand.
-          setError(nextPayload.error ?? 'Could not deal the next cards — roll again.');
+          // The old hand holds the card just played: cleared, so it can't be played twice, and
+          // the button reads "Roll four scenes" as the message says.
+          setScenes([]);
+          setError(
+            `Scene played; the next cards could not be dealt: ${
+              nextPayload.error?.trim() || 'no cards came back'
+            }. Roll again.`
+          );
         }
       } catch (err) {
         updateToolSettings({ story: storyWithoutUnwrittenBeat(storyRef.current, beat) });

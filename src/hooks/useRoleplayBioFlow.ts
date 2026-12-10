@@ -50,10 +50,10 @@ type UseRoleplayBioFlowOptions = {
   setError: (value: string | null) => void;
   setScenes: Dispatch<SetStateAction<RoleplayScene[]>>;
   /**
-   * Deals the first hand with what it is (built-in cards said: useRoleplaySceneFlow's
-   * showHand, or the phone page's own). Without it the cards are set unsaid.
+   * Deals the first hand with what it is (built-in cards said): useRoleplaySceneFlow's
+   * showHand, or the phone page's own.
    */
-  showHand?: (hand: RoleplayScene[], fallback?: RoleplayHandFallback | null) => void;
+  showHand: (hand: RoleplayScene[], fallback?: RoleplayHandFallback | null) => void;
   setOwnBibleOpen: (open: boolean) => void;
   /** What writing a bible says when a From photo story has no photo (desk wording by default). */
   referenceMissingMessage?: string;
@@ -153,8 +153,7 @@ export function useRoleplayBioFlow({
           const scenesData = (await scenesResponse.json()) as RoleplayApiPayload;
           const hand =
             scenesResponse.ok && Array.isArray(scenesData.scenes) ? scenesData.scenes : [];
-          if (showHand) showHand(hand, scenesData.fallback);
-          else setScenes(hand);
+          showHand(hand, scenesData.fallback);
         } else {
           setScenes([]);
         }

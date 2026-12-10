@@ -37,16 +37,23 @@ describe('Story hand note (no silent fallbacks)', () => {
 
   // 2026-12-10: the hand after a played card and the first hand after the bible were set straight
   // from the reply's cards, so built-in cards there were never said (only a re-roll said them).
+  // The only call that sets a hand of cards is the one inside showHand; every other one clears.
   it('every hand dealt from a scenes reply goes with its note', () => {
     const root = process.cwd();
+    const dealing: Array<[string, number]> = [
+      ['src/hooks/useRoleplaySceneFlow.ts', 1],
+      ['src/hooks/useRoleplayBioFlow.ts', 0],
+      ['src/hooks/mobile-play/useMobilePlayToolOrchestrationCore.ts', 1],
+    ];
+    for (const [file, expected] of dealing) {
+      const source = fs.readFileSync(path.join(root, file), 'utf8');
+      const sets = source.match(/\bsetScenes\((?!\[\]\))/g) ?? [];
+      assert.equal(sets.length, expected, `${file}: a hand set outside showHand`);
+      if (expected) assert.match(source, /setRollNote|setHandNote/, `${file}: showHand sets the note`);
+    }
     for (const file of ['src/hooks/useRoleplaySceneFlow.ts', 'src/hooks/useRoleplayBioFlow.ts']) {
       const source = fs.readFileSync(path.join(root, file), 'utf8');
-      assert.doesNotMatch(
-        source,
-        /setScenes\([^;]*\b(?:data|nextPayload|scenesData)\.scenes/,
-        `${file} sets a reply's cards without what they are`
-      );
-      assert.match(source, /\.fallback\b/, `${file} reads the reply's fallback`);
+      assert.match(source, /showHand\([^)]*\.fallback\)/, `${file} deals with the reply's fallback`);
     }
   });
 });
