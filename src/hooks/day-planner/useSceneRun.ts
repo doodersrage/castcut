@@ -66,11 +66,12 @@ import {
 } from '@/lib/day/episode-run';
 import { checkNotRun, type CheckNotRun } from '@/lib/gallery/play-checks';
 import type { LlmFallbackReason } from '@/lib/llm/fallback-tally';
-import { SCENE_TAKE_NOTE_MAX } from '@/lib/day/scenes';
+import { SCENE_TAKE_NOTE_MAX, takeClipRejected } from '@/lib/day/scenes';
 import { normalizeSpokenLine } from '@/lib/video/ltx25-renderer';
 import { sharedLlmRequestBody } from '@/lib/llm/request-options';
 import {
   animateKeptWithChecks,
+  CLIP_TALKED_FLAG,
   clipFailedReason,
   clipFailedText,
   type ClipFailure,
@@ -377,10 +378,12 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
         },
       });
       // Its clip failed: marked on the kept take, kept for What it did; landed: both cleared.
+      // Talked on every try with no line: set aside on the take, the still shown (2026-12-08).
       pageRef.current.markTakeClipFailed(
         sceneId,
         keptPromptId,
-        outcome.ok ? undefined : outcome.clipFailed
+        outcome.ok ? undefined : outcome.clipFailed,
+        outcome.rejected
       );
       const before = runRef.current;
       if (!before) return;
@@ -483,8 +486,12 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
       const active = pageRef.current.active;
       const gallery = loadComfyGallery();
       const checks = new Map(gallery.map(entry => [entry.promptId, entry.playChecks]));
+      // The Cast's Scenes: a shot cut from a master is read against its master take too.
+      const castScenes = pageRef.current.castScenes;
       const pick =
-        active?.id === sceneId ? bestSceneTake(active, id => checks.get(id) ?? undefined) : null;
+        active?.id === sceneId
+          ? bestSceneTake(active, id => checks.get(id) ?? undefined, undefined, castScenes)
+          : null;
       // The run can be missing for a moment — the page's settings reloaded under it (a sync, a
       // remount): wait for it to come back. (Reading it at once threw, which ended the loop and
       // left the 2026-11-06 episode "running" with nothing running it; a loop error now pauses.)
@@ -505,11 +512,12 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
       }
       // Your kept take, stale (the user's rule 2026-12-07): it stays kept — the run's best take
       // is beside it, not kept, not animated; What it did says so.
-      if (active && keptStaleOfYours(active)) {
+      if (active && keptStaleOfYours(active, castScenes)) {
         const said = withRunStaleKept(
           { ...run, attempts: { ...(run.attempts ?? {}), [sceneId]: tries } },
           active,
-          pick.take.id
+          pick.take.id,
+          castScenes
         );
         save(
           withRunOutcome(
@@ -738,6 +746,8 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
           const after = pageRef.current.castScenes;
           const now = after.find(entry => entry.id === sceneId);
           const needs = now ? keptClipNeeded(now, after) : true;
+          // Its clip set aside (talked on every try): landed, the still shown, on To check.
+          const setAside = takeClipRejected(now?.takes.find(take => take.id === now.keptTakeId));
           save(
             withRunOutcome(
               runRef.current ?? run,
@@ -747,7 +757,9 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
                 ? `${scene.name}: ${clipFailedText(
                     runRef.current?.clipFailed?.[sceneId]?.reason ?? clipFailedReason('unknown')
                   )} — Animate the kept takes tries it again`
-                : `${scene.name}: kept take animated`
+                : setAside
+                  ? `${scene.name}: ${CLIP_TALKED_FLAG} — showing the still`
+                  : `${scene.name}: kept take animated`
             )
           );
           continue;
@@ -860,7 +872,9 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
         } else if (entry?.status === 'completed') {
           // Your kept take, stale: it stays kept; the new take is beside it (What it did).
           const landedOn = pageRef.current.castScenes.find(other => other.id === sceneId);
-          const said = landedOn ? withRunStaleKept(latest, landedOn, promptId) : latest;
+          const said = landedOn
+            ? withRunStaleKept(latest, landedOn, promptId, pageRef.current.castScenes)
+            : latest;
           save(withRunOutcome(said, sceneId, 'landed', `${scene.name}: a take landed`));
         } else {
           const why = entry?.statusMessage?.trim() || (entry ? entry.status : 'it timed out');

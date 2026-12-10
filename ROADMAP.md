@@ -730,3 +730,19 @@ End-to-end reliability matters more than the longest feature list.
 persistence, the Cut clip representation and the backup / restore path, then turn the findings
 into small, testable GitHub issues. Once the pipeline is trustworthy, screenplay planning,
 continuity, finishing and orchestration build on a sound foundation.
+
+## Planned: MCP API (after the server-side adult-check record)
+
+Let an MCP client (Claude Desktop, Claude Code or another agent) work with Castcut through the
+existing HTTP API. A short design note comes first and is reviewed before anything is built.
+
+- **Shape:** a local stdio MCP server that the client starts and that calls Castcut's HTTP API with
+  its own scoped, revocable token. Nothing new listens on the network.
+- **Read first:** status, queue, runs, Gallery search (ids and prompts, not pictures) and "What it
+  did".
+- **Then confirmed actions:** queue a still, start or stop a run, re-check. No delete, export or
+  settings changes.
+- **Pictures last, if at all:** only items the adult check has passed, through the same file readers
+  and held checks as the app.
+- **Rules:** every call goes through the same server-side checks as the page (owner rules, the adult
+  gate, configured addresses, server-chosen programs and paths), and the token's actions are logged.

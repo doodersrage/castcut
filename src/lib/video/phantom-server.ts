@@ -5,6 +5,7 @@
  */
 import { randomInt } from 'node:crypto';
 import { uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
+import { noteComfyJobOutputs, noteQueuedComfyJob } from '../comfyui/file-owner-server';
 import {
   comfyBaseUrl,
   comfyRunErrorMessage,
@@ -111,6 +112,7 @@ export async function queuePhantomShot(input: {
   if (!response.ok || !body.prompt_id) {
     throw new Error(`ComfyUI did not take the shot: ${body.error?.message ?? response.status}`);
   }
+  await noteQueuedComfyJob(body.prompt_id, baseUrl);
   return body.prompt_id;
 }
 
@@ -133,6 +135,7 @@ export async function phantomShotStatus(
     const file = (entry.outputs?.[PHANTOM_SAVE_NODE] as { images?: ComfyImageRef[] } | undefined)
       ?.images?.[0];
     if (file?.filename) {
+      noteComfyJobOutputs(promptId, [file]);
       return {
         status: 'ready',
         url: `/api/comfyui/view?${new URLSearchParams({
