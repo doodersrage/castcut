@@ -4,6 +4,7 @@ import { isAuthEnabled } from '@/lib/auth/store';
 import { clipDrift } from '@/lib/clip/drift-server';
 import { checkNotRun } from '@/lib/gallery/play-checks';
 import { parseLlmRequestOptions, type LlmRequestBody } from '@/lib/llm/request-options';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -17,7 +18,7 @@ export async function GET() {
  * (unchecked: why it couldn't look): whether the clip's
  * last frame left the shot its first frame set up (new people, a close-up, another shot).
  */
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   const user = isAuthEnabled() ? resolveRequestUser(request) : null;
   if (isAuthEnabled() && !user?.enabled) return apiError('Authentication required.', 401);
   let body: Record<string, unknown>;
@@ -46,3 +47,6 @@ export async function POST(request: Request) {
       : { checked: true, ...drift }
   );
 }
+
+/** The LLM call stops when the page goes away (issue #142). */
+export const POST = stopsWithPage(handlePost);

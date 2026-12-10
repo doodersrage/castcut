@@ -10,6 +10,7 @@ import type { ImagePromptFocus } from '@/lib/specialized/types';
 import { parseLlmRequestOptions } from '@/lib/llm/request-options';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { llmForPictures } from '@/lib/adult/held-picture-llm-server';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 
@@ -23,7 +24,7 @@ function modeToFocus(mode: ControlNetMode): ImagePromptFocus {
   return 'full';
 }
 
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   try {
     const body = (await request.json()) as {
       mode?: string;
@@ -81,3 +82,6 @@ export async function POST(request: Request) {
 export async function GET() {
   return apiMethodNotAllowed(['POST'], '/api/controlnet');
 }
+
+/** The LLM call stops when the page goes away (issue #142). */
+export const POST = stopsWithPage(handlePost);

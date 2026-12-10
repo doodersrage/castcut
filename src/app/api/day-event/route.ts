@@ -1,6 +1,7 @@
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { writeDayEventPlan } from '@/lib/day/event-server';
 import { parseLlmRequestOptions } from '@/lib/llm/request-options';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 
@@ -8,7 +9,7 @@ export async function GET() {
   return apiMethodNotAllowed(['POST'], '/api/day-event');
 }
 
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   try {
     const body = (await request.json()) as {
       event?: string;
@@ -33,3 +34,6 @@ export async function POST(request: Request) {
     return apiError(message, /first|at least|needs the LLM/i.test(message) ? 400 : 500);
   }
 }
+
+/** The LLM call stops when the page goes away (issue #142). */
+export const POST = stopsWithPage(handlePost);
