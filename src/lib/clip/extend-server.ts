@@ -45,6 +45,7 @@ import {
   FACE_ANCHOR_STEP,
   FACE_ANCHOR_WINDOW,
   fallbackExtendBeats,
+  h3LookWithoutStartFrame,
   pickAnchorFrame,
   renumberH3Pictures,
   withPartAction,
@@ -1904,7 +1905,8 @@ export async function extendClip(
                   ? { voiceClip: voiceAnchor.clip, clipWords: voiceAnchor.words }
                   : { voiceAudio }),
                 pictures: duoFaces?.pictures ?? h3Pictures,
-                look: duoFaces?.look ?? h3Look,
+                // The start frame is pinned here, not sent as <Picture 1>: her pictures start at 1.
+                look: duoFaces?.look ?? h3LookWithoutStartFrame(h3Look),
                 who: input.lead === 'man' ? 'He' : 'She',
               })
             : null;

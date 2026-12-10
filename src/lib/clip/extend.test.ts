@@ -20,6 +20,7 @@ import {
   pickStartSharpenIndex,
   patchWanReplayGraph,
   castReferencesForExtend,
+  h3LookWithoutStartFrame,
   groupH3Blocks,
   loudestWindow,
   voiceAnchorWindow,
@@ -145,6 +146,37 @@ describe('Make it 30 s', () => {
     assert.equal(renumberH3Pictures(look, [1]), 'Her clothes are exactly as in <Picture 2>.');
     assert.equal(renumberH3Pictures(look, [0]), 'Her clothes are exactly as in <Picture 1>.');
     assert.equal(renumberH3Pictures(undefined, []), undefined);
+  });
+
+  // A talking part pins its start frame (withH3VoiceAnchor): her pictures are <Picture 1>, <2>.
+  it('points a talking part’s clothes line at the picture sent, or at the first frame', () => {
+    const cases: Array<[Parameters<typeof castReferencesForExtend>[0], string]> = [
+      [
+        { face: '/face.png', body: '/plate.png', outfit: '/dressed.png' },
+        'Her clothes are exactly as in <Picture 2>: the same garment, colour and shoes.',
+      ],
+      [
+        { outfit: '/dressed.png' },
+        'Her clothes are exactly as in <Picture 1>: the same garment, colour and shoes.',
+      ],
+      [{ face: '/face.png', body: '/plate.png' }, 'Her clothes are exactly as in the first frame.'],
+      [{ body: '/plate.png' }, 'Her clothes are exactly as in the first frame.'],
+    ];
+    for (const [cast, said] of cases) {
+      const { references, look } = castReferencesForExtend(cast);
+      const talking = h3LookWithoutStartFrame(look);
+      assert.equal(talking, said);
+      // Every tag names a picture the part is sent, and the one named shows her clothes.
+      for (const [, n] of talking!.matchAll(/<Picture (\d+)>/g)) {
+        assert.match(references![Number(n) - 1]!.shows, /the clothes she is wearing/);
+      }
+    }
+    // A dressed plate that could not be had: the tag pointed at the start frame — the first frame.
+    assert.equal(
+      h3LookWithoutStartFrame(renumberH3Pictures('As in <Picture 3>.', [0])),
+      'As in the first frame.'
+    );
+    assert.equal(h3LookWithoutStartFrame(undefined), undefined);
   });
 
   it('says which parts may not look like her', () => {
