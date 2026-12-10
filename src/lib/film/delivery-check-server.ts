@@ -23,6 +23,7 @@ import {
   CUT_SAMPLE_W,
 } from './delivery-check';
 import { resolvePromptDataDir } from '../prompt/data-paths';
+import { holdWorkFolder } from '../storage/work-folders-server';
 import { fetchFilmShotBytes } from '../video/shot-fetch';
 import { resolveFfmpegBinary } from '../video/server-encode';
 import { freeComfyUiMemoryServer } from '../comfyui/free-server';
@@ -257,7 +258,14 @@ export async function probeDeliveryShots(
     'film-work',
     `check-${randomUUID()}`
   );
-  await fs.mkdir(/* turbopackIgnore: true */ workDir, { recursive: true });
+  // Held while the check runs: the Storage page's clear-up never offers it.
+  const releaseWork = holdWorkFolder(workDir);
+  try {
+    await fs.mkdir(/* turbopackIgnore: true */ workDir, { recursive: true });
+  } catch (error) {
+    releaseWork();
+    throw error;
+  }
   const results: ShotProbe[] = new Array(shots.length);
   let next = 0;
   const worker = async () => {
@@ -308,6 +316,7 @@ export async function probeDeliveryShots(
     await fs
       .rm(/* turbopackIgnore: true */ workDir, { recursive: true, force: true })
       .catch(() => undefined);
+    releaseWork();
   }
   return { ffmpeg: Boolean(ffmpeg), results };
 }

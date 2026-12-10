@@ -14,6 +14,7 @@ import {
   type StorageUsageGroup,
   type StorageUsageView,
 } from '@/lib/storage/usage';
+import StorageClearPanel from '@/components/settings/StorageClearPanel';
 import {
   fetchStorageUsage,
   requestStorageScan,
@@ -21,10 +22,11 @@ import {
 } from '@/lib/storage/usage-client';
 
 /**
- * Settings → Storage (App-wide item 3, option A): where the disk went, read only. The page never
- * scans on load: Scan starts a job on the server (it carries on if the page closes) and the sizes
- * shown are the last scan's, with its time. Sizes only — no pictures, no file links, nothing
- * deleted. What the account may see is decided by the server (storage/usage.ts).
+ * Settings → Storage (App-wide item 3): where the disk went (option A). The page never scans on
+ * load: Scan starts a job on the server (it carries on if the page closes) and the sizes shown are
+ * the last scan's, with its time. Sizes only — no pictures, no file links. What the account may
+ * see is decided by the server (storage/usage.ts). Clearing rebuildable caches (option B) is its
+ * own section, for whoever may clear (StorageClearPanel).
  */
 
 const POLL_MS = 2000;
@@ -364,8 +366,8 @@ export default function StoragePanel() {
   return (
     <div className="space-y-4" data-testid="settings-storage">
       <p className="text-sm text-[var(--text-secondary)]">
-        Where the disk went, by film, by Cast member and by kind of file. Sizes only: nothing here
-        deletes anything. A scan runs on the server and carries on if you close this page.
+        Where the disk went, by film, by Cast member and by kind of file. A scan only measures; it
+        runs on the server and carries on if you close this page.
       </p>
       <div className="flex flex-wrap items-center gap-3">
         <Button
@@ -419,6 +421,7 @@ export default function StoragePanel() {
           description="Press Scan to measure the folders. It doesn’t run on its own: a large ComfyUI output folder can take a few minutes."
         />
       )}
+      <StorageClearPanel />
     </div>
   );
 }

@@ -9,10 +9,12 @@ import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
 
 /**
- * Settings → Storage (App-wide item 3, option A): read only, sizes only. Runs with sign-in off
- * (the full suite) and on (test:e2e:signin). The page never scans on load; Scan runs a server job;
- * a size that can't be read says "couldn't read", never 0 B; a user sees only their own files; the
- * whole install is the admin's. And the low-space warning before a run warns, never blocks.
+ * Settings → Storage (App-wide item 3). Runs with sign-in off (the full suite) and on
+ * (test:e2e:signin). The page never scans on load; Scan runs a server job; a size that can't be
+ * read says "couldn't read", never 0 B; a user sees only their own files; the whole install is the
+ * admin's. Clear caches (option B) shows the sizes first, clears after a confirm as a server job,
+ * touches nothing outside the listed caches, and is refused to a user. And the low-space warning
+ * before a run warns, never blocks.
  */
 
 const signIn = process.env.PROMPT_AUTH_ENABLED === 'true';
@@ -229,6 +231,19 @@ test('Storage: another account sees only its own files, never the whole install'
     const checks = ((await space.json()) as { checks: Array<{ freeBytes: number | null }> }).checks;
     expect(checks.length).toBeGreaterThan(0);
     expect(checks.every(check => check.freeBytes === null)).toBe(true);
+    // Clearing the install's caches: refused for a user, whatever the body says; nothing goes.
+    const piece = path.join('film-cache', `${'e'.repeat(63)}1.mp4`);
+    put(piece, 1_000);
+    const clearAsSecond = (body: unknown) =>
+      second.post('/api/storage/clear', { headers: { origin: baseURL }, data: body });
+    expect((await clearAsSecond({ action: 'preview' })).status()).toBe(403);
+    const refused = await clearAsSecond({ action: 'clear', caches: ['film-cache'], admin: true });
+    expect(refused.status()).toBe(403);
+    const clearState = (await (
+      await second.get('/api/storage/clear', { headers: { origin: baseURL } })
+    ).json()) as { canClear: boolean; job: unknown };
+    expect(clearState).toEqual({ canClear: false, job: null });
+    expect(fs.existsSync(path.join(dataDir(), piece))).toBe(true);
     // The admin sees the whole install, and their own copy.
     const admin = (await (await page.request.get('/api/storage/usage')).json()) as {
       usage: { mine: { total: { copies: { bytes: number } } }; install?: { untraced: unknown } };
@@ -238,6 +253,183 @@ test('Storage: another account sees only its own files, never the whole install'
     expect(JSON.stringify(admin.usage.mine)).not.toContain('1234567');
   } finally {
     await second.dispose();
+  }
+});
+
+/* ------------------------------------ Clear caches ------------------------------------ */
+
+const DAY = 24 * 60 * 60 * 1000;
+
+/** Every file under the data folder (relative paths). */
+function filesUnder(dir: string, rel = ''): string[] {
+  if (!fs.existsSync(dir)) return [];
+  const out: string[] = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const key = rel ? `${rel}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) out.push(...filesUnder(path.join(dir, entry.name), key));
+    else out.push(key);
+  }
+  return out;
+}
+
+/** A folder in the data folder and everything in it, last changed `ms` ago. */
+function backdate(relative: string, ms: number) {
+  const when = new Date(Date.now() - ms);
+  const walk = (at: string) => {
+    if (fs.statSync(at).isDirectory()) for (const name of fs.readdirSync(at)) walk(path.join(at, name));
+    fs.utimesSync(at, when, when);
+  };
+  walk(path.join(dataDir(), relative));
+}
+
+/**
+ * The confirm's request, kept to the data folder's caches: the OS temp folder on a developer's
+ * machine is shared with their own app, so a local run never clears it (unit tests cover it).
+ */
+async function keepClearInDataFolder(page: Page) {
+  await page.route('**/api/storage/clear', async route => {
+    const request = route.request();
+    const body = request.method() === 'POST' ? (request.postDataJSON() as Record<string, unknown>) : null;
+    if (body?.action !== 'clear' || !Array.isArray(body.caches)) return route.fallback();
+    return route.fallback({
+      postData: JSON.stringify({
+        ...body,
+        caches: (body.caches as string[]).filter(id => id !== 'film-temp'),
+      }),
+    });
+  });
+}
+
+/** Seed the caches and what must never go; returns the paths of each. */
+function seedForClear(me: string | null) {
+  const tag = randomBytes(4).toString('hex');
+  const caches = {
+    piece: path.join('film-cache', `${randomBytes(32).toString('hex')}.mp4`),
+    thumb: path.join('comfy-view-cache', 'e2e', `${tag}.webp`),
+    staleWork: path.join('film-work', `e2e-stale-${tag}`, 'shot-0.mp4'),
+  };
+  const keep = {
+    freshWork: path.join('film-work', `e2e-fresh-${tag}`, 'shot-0.mp4'),
+    copy: path.join('gallery-media', me || '_global', randomUUID(), 'original'),
+    film: path.join('film-output', `e2e-${tag}.mp4`),
+    cutRender: path.join('cut-renders', `e2e-${tag}.mp4`),
+    input: path.join('comfy-inputs', `e2e-${tag}.png`),
+    backup: path.join('backups', `e2e-${tag}.zip`),
+    exportFile: path.join('users', 'e2e', 'exports', `${tag}.json`),
+    lora: path.join('lora-output', `e2e-${tag}.safetensors`),
+    notAPiece: path.join('film-cache', `notes-${tag}.txt`),
+  };
+  put(caches.piece, 3 * MB);
+  put(caches.thumb, 1 * MB);
+  put(caches.staleWork, 2 * MB);
+  backdate(path.dirname(caches.staleWork), 3 * DAY);
+  for (const relative of Object.values(keep)) put(relative, 1000);
+  // Everything else made long ago, as a real install's would be.
+  for (const relative of Object.values(keep)) {
+    if (relative !== keep.freshWork) backdate(relative, 30 * DAY);
+  }
+  return { caches, keep };
+}
+
+/** Open Clear caches by keyboard, check the sizes, confirm by keyboard, wait for the result. */
+async function clearByKeyboard(page: Page, seeded: ReturnType<typeof seedForClear>) {
+  const before = filesUnder(dataDir());
+  const open = page.getByTestId('storage-clear-open');
+  await expect(open).toBeEnabled({ timeout: 30_000 });
+  await open.focus();
+  await page.keyboard.press('Enter');
+  const preview = page.getByTestId('storage-clear-preview');
+  await expect(preview).toBeVisible({ timeout: 30_000 });
+  // The sizes first: the piece cache's 3 MB, the stale work folder's 2 MB, what stays and why.
+  await expect(page.getByTestId('storage-clear-size-film-cache')).toContainText(/\d+(\.\d+)? MB/);
+  await expect(page.getByTestId('storage-clear-size-film-work')).toContainText(/\d+(\.\d+)? MB/);
+  await expect(page.getByTestId('storage-clear-preview-film-work')).toContainText(
+    'changed in the last day'
+  );
+  await expect(page.getByTestId('storage-clear-total')).toContainText(/frees about/);
+  // Showing the sizes removed nothing.
+  for (const relative of Object.values(seeded.caches)) {
+    expect(fs.existsSync(path.join(dataDir(), relative)), relative).toBe(true);
+  }
+  const confirm = page.getByTestId('storage-clear-confirm');
+  await expect(confirm).toBeFocused();
+  await page.keyboard.press('Enter');
+  const result = page.getByTestId('storage-clear-result');
+  await expect(result).toBeVisible({ timeout: 90_000 });
+  await expect(result).toContainText(/Cleared: .* freed/);
+  await expect(page.getByTestId('storage-clear-result-film-cache')).toContainText(/\d+ removed/);
+
+  // The caches' items went…
+  for (const relative of Object.values(seeded.caches)) {
+    expect(fs.existsSync(path.join(dataDir(), relative)), `${relative} cleared`).toBe(false);
+  }
+  // …and nothing outside them: every file that was there, bar the caches', still is.
+  const cleared = (file: string) =>
+    /^film-cache\/[0-9a-f]{64}\.(mp4|mov)$/.test(file) ||
+    file.startsWith('comfy-view-cache/') ||
+    file.startsWith(path.dirname(seeded.caches.staleWork).split(path.sep).join('/') + '/');
+  const after = new Set(filesUnder(dataDir()));
+  const gone = before.filter(file => !after.has(file) && !cleared(file));
+  expect(gone, 'nothing outside the listed caches is removed').toEqual([]);
+  for (const relative of Object.values(seeded.keep)) {
+    expect(fs.existsSync(path.join(dataDir(), relative)), `${relative} stays`).toBe(true);
+  }
+}
+
+test('Clear caches: the sizes first, then confirm, then the result — nothing else touched', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await keepClearInDataFolder(page);
+  const me = signIn ? await myAccountId(page) : null;
+  const seeded = seedForClear(me);
+  const panel = await openStorage(page);
+  await expect(panel.getByTestId('storage-clear')).toBeVisible();
+  // The other clean-ups stay where they are, linked from here.
+  const elsewhere = page.getByTestId('storage-clear-elsewhere');
+  await expect(elsewhere.getByRole('link', { name: 'Data → Gallery disk space' })).toHaveAttribute(
+    'href',
+    '/settings?tab=data'
+  );
+  await expect(elsewhere.getByRole('link', { name: 'ComfyUI → Input folder' })).toBeVisible();
+
+  // Cancel shows the sizes and removes nothing.
+  await page.getByTestId('storage-clear-open').click();
+  await expect(page.getByTestId('storage-clear-preview')).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId('storage-clear-cancel').click();
+  await expect(page.getByTestId('storage-clear-preview')).toHaveCount(0);
+  expect(fs.existsSync(path.join(dataDir(), seeded.caches.piece))).toBe(true);
+
+  await clearByKeyboard(page, seeded);
+});
+
+test('Clear caches on a phone: preview, confirm, result, and it fits the screen', async ({
+  browser,
+}) => {
+  test.setTimeout(180_000);
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    storageState: test.info().project.use.storageState as string | undefined,
+    extraHTTPHeaders: e2eApiHeaders(),
+  });
+  const page = await context.newPage();
+  try {
+    await isolateServerStorage(page);
+    await ensureAuthenticated(page);
+    await keepClearInDataFolder(page);
+    const me = signIn ? await myAccountId(page) : null;
+    const seeded = seedForClear(me);
+    await openStorage(page);
+    await page.getByTestId('storage-clear').scrollIntoViewIfNeeded();
+    await clearByKeyboard(page, seeded);
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
+  } finally {
+    await context.close();
   }
 });
 

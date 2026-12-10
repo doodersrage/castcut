@@ -224,7 +224,7 @@ const TAB_KEYWORDS: Record<SettingsTab, string> = {
   automation: 'webhooks schedule batch timer avoided tokens words',
   advanced: 'recipes shootout usage storage sync compare',
   data: 'backup export import restore gallery storage reset',
-  storage: 'disk space size usage free full cache temp per film cast',
+  storage: 'disk space size usage free full cache temp per film cast clear clean thumbnails',
   users: 'accounts groups access permissions admin quota audit',
 };
 
