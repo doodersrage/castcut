@@ -8,6 +8,8 @@
  * profile's settings), so editing on doesn't change a version already lined up.
  */
 
+import { normalizeAdultFilmRefs, type AdultFilmRefs } from '../gallery/adult-check';
+
 /** A finished (or failed) render is kept this long, then its files are removed. */
 export const CUT_RENDER_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -40,6 +42,11 @@ export type CutRender = {
   userId?: string | null;
   /** The app's address when it was added: the encode fetches the shots from it. */
   origin?: string;
+  /**
+   * Its shots and logo (server only, never sent to the page): its download is checked against
+   * them again. Renders lined up by an earlier version have none.
+   */
+  adultRefs?: AdultFilmRefs;
 };
 
 /** Ids are file names in `cut-renders/`: letters and digits only. */
@@ -104,6 +111,9 @@ export function normalizeCutRenders(value: unknown): CutRender[] {
       ...(entry.hasStems === true ? { hasStems: true } : {}),
       ...(typeof entry.userId === 'string' ? { userId: entry.userId } : {}),
       ...(typeof entry.origin === 'string' ? { origin: entry.origin } : {}),
+      ...(normalizeAdultFilmRefs(entry.adultRefs)
+        ? { adultRefs: normalizeAdultFilmRefs(entry.adultRefs)! }
+        : {}),
     });
   }
   return out;
@@ -178,7 +188,7 @@ export function visibleCutRenders(list: readonly CutRender[], userId: string | n
 
 /** What the page shows (no address or owner). */
 export function publicCutRender(entry: CutRender): CutRender {
-  const { origin: _origin, userId: _userId, ...rest } = entry;
+  const { origin: _origin, userId: _userId, adultRefs: _adultRefs, ...rest } = entry;
   return rest;
 }
 

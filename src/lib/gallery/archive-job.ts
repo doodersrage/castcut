@@ -43,6 +43,8 @@ export type GalleryArchiveJob = {
   downloadName: string;
   /** Gallery entry ids to purge after a successful download (client resume). */
   purgeEntryIds?: string[];
+  /** The takes in it, checked again against the owner's adult list as it is downloaded. */
+  adultRefs?: { entries: { entryId: string; promptId?: string; urls: string[] }[] };
 };
 
 const JOB_ID = /^[a-zA-Z0-9_-]{8,64}$/;
@@ -120,6 +122,7 @@ export function createGalleryArchiveJob(input: {
   total: number;
   downloadName?: string;
   purgeEntryIds?: string[];
+  adultRefs?: GalleryArchiveJob['adultRefs'];
 }): GalleryArchiveJob {
   const id = crypto.randomBytes(12).toString('hex');
   const stamp = Date.now();
@@ -142,6 +145,7 @@ export function createGalleryArchiveJob(input: {
     downloadName:
       input.downloadName?.trim().replace(/\.zip$/i, '') || `gallery-archive-purge-${stamp}`,
     ...(purgeEntryIds.length > 0 ? { purgeEntryIds } : {}),
+    ...(input.adultRefs ? { adultRefs: input.adultRefs } : {}),
   };
   fs.mkdirSync(stagingDir(id), { recursive: true });
   return writeJob(job);
@@ -420,6 +424,20 @@ export function markGalleryArchiveDownloaded(jobId: string): void {
       // ignore
     }
   }, JOB_TTL_MS).unref?.();
+}
+
+/**
+ * A ZIP whose download was refused (a take in it withheld since it was made): it ends in error and
+ * nothing is purged, so Archive & purge doesn't offer it again.
+ */
+export function markGalleryArchiveRefused(jobId: string, message: string): void {
+  patchJob(jobId, {
+    status: 'error',
+    phase: 'error',
+    error: message,
+    message,
+    purgeEntryIds: [],
+  });
 }
 
 /** Clear purge ids after the client finishes removeEntries (stops auto-resume loops). */

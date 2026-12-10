@@ -653,6 +653,50 @@ describe('the reader: /api/comfyui/view', () => {
     assert.equal(heldState('local.png'), null);
   });
 
+  it('the owner record can’t be read: the file is treated as untraced — held and checked', async () => {
+    files['no_owner_table.png'] = 'a picture whose owner can’t be looked up';
+    m.db.getStudioDb().exec('DROP TABLE comfy_owned_files');
+    const errors = console.warn;
+    console.warn = () => {};
+    try {
+      // Sign-in off: the one local user is still served it, but held from the first open.
+      assert.equal((await view('no_owner_table.png')).status, 200);
+    } finally {
+      console.warn = errors;
+    }
+    assert.equal(heldState('no_owner_table.png'), 'pending', 'held from the first open');
+    await m.untraced.untracedChecksIdle();
+    assert.deepEqual(reads, ['a picture whose owner can’t be looked up'], 'and read');
+  });
+
+  it('an untraced file whose hold can’t be written is not served (503), and the failure is counted', async () => {
+    files['unholdable.png'] = 'a picture whose hold fails';
+    const db = m.db.getStudioDb();
+    db.exec(`CREATE TRIGGER no_hold_insert BEFORE INSERT ON kv WHEN NEW.key = 'adult-held-register'
+      BEGIN SELECT RAISE(ABORT, 'disk full'); END;
+      CREATE TRIGGER no_hold_update BEFORE UPDATE ON kv WHEN NEW.key = 'adult-held-register'
+      BEGIN SELECT RAISE(ABORT, 'disk full'); END;`);
+    const before = m.untraced.untracedHoldFailureCount();
+    const errors = console.error;
+    const logged: string[] = [];
+    console.error = (...args: unknown[]) => void logged.push(args.map(String).join(' '));
+    try {
+      const response = await view('unholdable.png');
+      assert.equal(response.status, 503);
+      assert.match(((await response.json()) as { error: string }).error, /could not be started or recorded/);
+    } finally {
+      console.error = errors;
+    }
+    assert.equal(m.untraced.untracedHoldFailureCount(), before + 1);
+    assert.ok(logged.some(line => /could not be recorded/.test(line)), 'logged');
+    assert.deepEqual(reads, [], 'nothing queued on a hold that isn’t there');
+    // Once the hold can be written, it is served (held) as usual.
+    db.exec('DROP TRIGGER no_hold_insert; DROP TRIGGER no_hold_update;');
+    m.held.resetAdultHeldRegisterCache();
+    assert.equal((await view('unholdable.png')).status, 200);
+    assert.equal(heldState('unholdable.png'), 'pending');
+  });
+
   it('the picture model switched off (CASTCUT_NUDITY_CLASSIFIER=off): every read unknown, so the gate decides; the owner rule stays', async () => {
     process.env.CASTCUT_NUDITY_CLASSIFIER = 'off';
     // What the classifier answers with its model off (nudity-classifier.ts): no read.
