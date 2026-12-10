@@ -1,0 +1,220 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import {
+  extendClipGalleryChecks,
+  extendDoneNoticeBody,
+  extendReferenceDropNote,
+  extendReferenceMiss,
+  extendReferenceReport,
+  gatherH3References,
+  referenceDropDetail,
+} from './extend-references';
+import { mergeGalleryPlayChecks, takeCheckKindsRan } from '../gallery/play-checks';
+import { galleryNeedsLookReasons } from '../gallery/needs-look';
+
+const FACE = { url: '/face.png', shows: 'her face' };
+const PLATE = {
+  url: '/plate.png',
+  shows: 'her face, hair, build and the clothes she is wearing',
+};
+const LOOK = 'Her face as in <Picture 2>. Her clothes are exactly as in <Picture 3>.';
+
+function deps(over: {
+  state?: 'ready' | 'missing' | Error;
+  fetchFails?: Record<string, Error>;
+  uploadFails?: Record<string, Error>;
+}) {
+  const uploads: Array<{ name: string; mimeType: string }> = [];
+  let lastUrl = '';
+  return {
+    uploads,
+    deps: {
+      modelState: async () => {
+        if (over.state instanceof Error) throw over.state;
+        return over.state ?? 'ready';
+      },
+      fetchBytes: async (url: string) => {
+        const failure = over.fetchFails?.[url];
+        if (failure) throw failure;
+        lastUrl = url;
+        return { buffer: new TextEncoder().encode(url), contentType: 'image/webp' };
+      },
+      upload: async (bytes: Uint8Array, mimeType: string) => {
+        const failure = over.uploadFails?.[lastUrl];
+        if (failure) throw failure;
+        const name = `uploaded${new TextDecoder().decode(bytes)}`;
+        uploads.push({ name, mimeType });
+        return { name };
+      },
+    },
+  };
+}
+
+describe('gatherH3References', () => {
+  it('sends every picture as before and drops none when all goes well', async () => {
+    const { deps: d, uploads } = deps({});
+    const got = await gatherH3References({ references: [FACE, PLATE], look: LOOK }, d);
+    assert.deepEqual(got.pictures, [
+      { image: 'uploaded/face.png', shows: 'her face' },
+      { image: 'uploaded/plate.png', shows: PLATE.shows },
+    ]);
+    // Every picture kept: the look is word for word what it was.
+    assert.equal(got.look, LOOK);
+    assert.deepEqual(got.dropped, []);
+    assert.equal(got.modelMissing, undefined);
+    assert.deepEqual(uploads, [
+      { name: 'uploaded/face.png', mimeType: 'image/webp' },
+      { name: 'uploaded/plate.png', mimeType: 'image/webp' },
+    ]);
+    assert.deepEqual(extendReferenceReport(got), {});
+  });
+
+  it('names a picture that could not be fetched, keeps the others and renumbers the look', async () => {
+    const { deps: d } = deps({
+      fetchFails: { '/face.png': new Error('ComfyUI view returned HTTP 404') },
+    });
+    const got = await gatherH3References({ references: [FACE, PLATE], look: LOOK }, d);
+    assert.deepEqual(got.pictures, [{ image: 'uploaded/plate.png', shows: PLATE.shows }]);
+    assert.deepEqual(got.dropped, [{ shows: 'her face', why: 'fetch', detail: 'HTTP 404' }]);
+    assert.equal(got.look, 'Her face as in <Picture 1>. Her clothes are exactly as in <Picture 2>.');
+    assert.deepEqual(extendReferenceReport(got), {
+      referenceDrops: ['the picture of her face couldn’t be fetched (HTTP 404)'],
+    });
+  });
+
+  it('names a picture ComfyUI would not take', async () => {
+    const { deps: d } = deps({
+      uploadFails: { '/plate.png': new Error('ComfyUI upload did not return a filename.') },
+    });
+    const got = await gatherH3References({ references: [FACE, PLATE], look: LOOK }, d);
+    assert.deepEqual(got.pictures, [{ image: 'uploaded/face.png', shows: 'her face' }]);
+    assert.deepEqual(got.dropped, [
+      { shows: PLATE.shows, why: 'upload', detail: 'ComfyUI upload did not return a filename' },
+    ]);
+  });
+
+  it('names every picture, all dropped, when ComfyUI could not be asked for the model', async () => {
+    const { deps: d, uploads } = deps({ state: new Error('fetch failed') });
+    const got = await gatherH3References({ references: [FACE, PLATE], look: LOOK }, d);
+    assert.deepEqual(got.pictures, []);
+    assert.equal(got.modelMissing, undefined);
+    assert.deepEqual(got.dropped, [
+      { shows: 'her face', why: 'unasked', detail: 'fetch failed' },
+      { shows: PLATE.shows, why: 'unasked', detail: 'fetch failed' },
+    ]);
+    assert.deepEqual(uploads, []);
+    const report = extendReferenceReport(got);
+    assert.equal(report.referenceDropsAll, true);
+    assert.match(report.referenceDrops![0]!, /ComfyUI couldn’t be asked for the reference model/);
+  });
+
+  it('every picture failing reads as all dropped', async () => {
+    const { deps: d } = deps({
+      fetchFails: { '/face.png': new Error('HTTP 500'), '/plate.png': new Error('HTTP 500') },
+    });
+    const got = await gatherH3References({ references: [FACE, PLATE], look: LOOK }, d);
+    assert.equal(extendReferenceReport(got).referenceDropsAll, true);
+  });
+
+  it('only notes a missing reference model, and tries no picture', async () => {
+    const { deps: d, uploads } = deps({ state: 'missing' });
+    const got = await gatherH3References({ references: [FACE, PLATE], look: LOOK }, d);
+    assert.deepEqual(got, { pictures: [], dropped: [], modelMissing: true });
+    assert.deepEqual(uploads, []);
+    assert.deepEqual(extendReferenceReport(got), {});
+  });
+
+  it('sends at most four pictures', async () => {
+    const { deps: d } = deps({});
+    const many = [1, 2, 3, 4, 5].map(n => ({ url: `/p${n}.png`, shows: `picture ${n}` }));
+    const got = await gatherH3References({ references: many }, d);
+    assert.equal(got.pictures.length, 4);
+    assert.deepEqual(got.dropped, []);
+  });
+});
+
+describe('referenceDropDetail', () => {
+  it('keeps an HTTP status, or a few words with no URL or path', () => {
+    assert.equal(
+      referenceDropDetail(new Error('GET http://127.0.0.1:8188/view?x=1 returned HTTP 502 oops')),
+      'HTTP 502'
+    );
+    assert.equal(
+      referenceDropDetail(new Error('ENOENT: no such file /home/someone/castcut/plate.png')),
+      'ENOENT: no such file'
+    );
+    assert.equal(referenceDropDetail(new Error('x'.repeat(200)))!.length, 60);
+    assert.equal(referenceDropDetail(null), undefined);
+  });
+});
+
+describe('the notes a longer clip gives', () => {
+  const some = { referenceDrops: ['the picture of her face couldn’t be fetched (HTTP 404)'] };
+  const all = { ...some, referenceDropsAll: true };
+
+  it('says nothing when every picture was sent, or on an old job', () => {
+    assert.equal(extendReferenceDropNote({}), '');
+    assert.equal(extendReferenceMiss({}), '');
+    assert.equal(extendDoneNoticeBody({}), '');
+    assert.equal(extendClipGalleryChecks({}), undefined);
+    assert.equal(extendReferenceDropNote({ referenceDrops: 'junk' as never }), '');
+  });
+
+  it('toasts and notes some pictures dropped', () => {
+    assert.equal(
+      extendReferenceDropNote(some),
+      'The longer clip’s parts were made without some of the Cast’s pictures — the picture of her face couldn’t be fetched (HTTP 404). They may not look like the Cast: make it again.'
+    );
+    assert.equal(extendDoneNoticeBody(some), extendReferenceDropNote(some));
+    assert.deepEqual(extendClipGalleryChecks(some), {
+      referenceMiss:
+        'made without some of the Cast’s pictures — the picture of her face couldn’t be fetched (HTTP 404)',
+    });
+  });
+
+  it('says what the parts fell back to when every picture was dropped', () => {
+    assert.match(extendReferenceDropNote(all), /made from its own frames alone/);
+    assert.match(extendReferenceMiss(all), /^made without the Cast’s pictures — /);
+  });
+
+  it('a missing reference model is one quiet line in the done notice, never a toast', () => {
+    const job: { referenceDrops?: string[]; referenceModelMissing?: boolean } = {
+      referenceModelMissing: true,
+    };
+    assert.equal(extendReferenceDropNote(job), '');
+    assert.equal(extendClipGalleryChecks(job), undefined);
+    assert.match(extendDoneNoticeBody(job), /no MiniMax-H3 reference model/);
+  });
+
+  it('keeps the keyframe checks beside the picture note', () => {
+    const checks = extendClipGalleryChecks({ ...some, keyframeMisses: ['part 3: a new lamp'] });
+    assert.equal(checks?.keyframeMiss, 'part 3: a new lamp');
+    assert.match(checks?.referenceMiss ?? '', /her face/);
+  });
+});
+
+describe('referenceMiss on a Gallery entry', () => {
+  const miss = 'made without the Cast’s pictures — the picture of her face couldn’t be fetched';
+
+  it('is kept, needs a look, and is not a check that ran', () => {
+    const merged = mergeGalleryPlayChecks(undefined, { referenceMiss: miss }, 5);
+    assert.equal(merged.referenceMiss, miss);
+    assert.deepEqual(galleryNeedsLookReasons({ playChecks: merged }), [`its parts were ${miss}`]);
+    assert.deepEqual(takeCheckKindsRan({ referenceMiss: miss }), []);
+  });
+
+  it('a later check, or an empty note, never clears it', () => {
+    const merged = mergeGalleryPlayChecks({ at: 1, referenceMiss: miss }, { keyframeMiss: '' }, 5);
+    assert.equal(merged.referenceMiss, miss);
+    const empty = mergeGalleryPlayChecks({ at: 1, referenceMiss: miss }, { referenceMiss: '' }, 5);
+    assert.equal(empty.referenceMiss, miss);
+  });
+
+  it('an entry saved before it reads as before', () => {
+    const old = { at: 1, keyframeMiss: 'part 2: x' };
+    assert.deepEqual(galleryNeedsLookReasons({ playChecks: old }), [
+      "a part's keyframe failed its checks (part 2: x)",
+    ]);
+    assert.equal('referenceMiss' in mergeGalleryPlayChecks(old, { face: 0.6 }, 5), false);
+  });
+});

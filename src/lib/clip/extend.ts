@@ -238,14 +238,104 @@ export function wordlessSpeaks(transcript: string, loudestDb: number): boolean {
   return new Set(spokenWords(text)).size >= 3;
 }
 
-/** A part that did not say its line as written: said something else, or more than it. */
-export function lineHeardWrong(transcript: string, line: string): boolean {
+/**
+ * Hesitation sounds that are not counted as words said over the line. Kept small: "okay", "so",
+ * "like", "you know" and the rest are left out — "Okay, okay, okay then." and "So, like what's
+ * it?" after a line are made-up words, not a voice settling in.
+ */
+export const HEARD_FILLER_WORDS: ReadonlySet<string> = new Set([
+  'oh',
+  'ah',
+  'uh',
+  'um',
+  'umm',
+  'mm',
+  'hmm',
+  'mmhmm',
+  'well',
+]);
+
+/** Three or more of the same letter as two: Whisper writes a long hum "Mmmmm" for "Mm". */
+const squashStretched = (word: string) => word.replace(/(.)\1{2,}/g, '$1$1');
+
+/** The most words a partner line may be heard with before it, nothing after (lenient check). */
+export const PARTNER_LEAD_IN_WORDS = 3;
+
+export type LineHearingOptions = {
+  /** The clip's line is the partner's (a two-shot where only the partner speaks). */
+  partner?: boolean;
+};
+
+/**
+ * A part that did not say its line as written: said something else, or more than it.
+ *
+ * What passes the strict check (`lineHeardWrong` before 2026-12-08) still passes; on top of it,
+ * a hearing is let through when, with stretched letters squashed ("Mmmmm" = "mm"), the line is
+ * heard, no part of it is said again, it is not heard twice, and fewer than three words are left
+ * over once hesitation sounds (HEARD_FILLER_WORDS) are out — or, for a partner's line, the words
+ * left over are a lead-in of PARTNER_LEAD_IN_WORDS or fewer before it with nothing after. A
+ * greeting in front of a line that has none ("Hi, …", the voice sample) is never let through.
+ * A replay of 28 stored rejections (2026-12-08; a small sample, 18 partner hearings) with a
+ * wider filler list accepted 2 of 5 wrongly flagged clips and let none of 14 real misses through.
+ */
+export function lineHeardWrong(
+  transcript: string,
+  line: string,
+  options: LineHearingOptions = {}
+): boolean {
+  if (!lineHeardWrongStrict(transcript, line)) return false;
+  if (opensWithSampleGreeting(transcript, line)) return true;
+  const heard = spokenWords(transcript).map(squashStretched);
+  const said = spokenWords(line).map(squashStretched);
+  const heardText = heard.join(' ');
+  const saidText = said.join(' ');
+  if (!said.length || !saysLine(heardText, saidText) || saysPartAgain(heardText, saidText)) {
+    return true;
+  }
+  const left = [...heard];
+  for (const word of said) {
+    const at = left.indexOf(word);
+    if (at >= 0) left.splice(at, 1);
+  }
+  // The line heard twice (saysMoreThanLine's rule), whatever else is said.
+  if (said.length >= 3 && said.filter(word => left.includes(word)).length >= said.length * 0.7) {
+    return true;
+  }
+  if (left.filter(word => !HEARD_FILLER_WORDS.has(word)).length < 3) return false;
+  return !(options.partner && partnerLeadInOnly(heard, said, left.length));
+}
+
+/**
+ * A talking clip's verdict (hearClip): its sound says a one-sentence line twice (the burst check,
+ * singleLineSaidTwice — never relaxed by the words), or its words are wrong.
+ */
+export function talkingClipHeardWrong(
+  transcript: string,
+  line: string,
+  options: LineHearingOptions & { soundSaysTwice: boolean }
+): boolean {
+  return options.soundSaysTwice || lineHeardWrong(transcript, line, { partner: options.partner });
+}
+
+function lineHeardWrongStrict(transcript: string, line: string): boolean {
   return (
     !saysLine(transcript, line) ||
     saysMoreThanLine(transcript, line) ||
     saysPartAgain(transcript, line) ||
     opensWithSampleGreeting(transcript, line)
   );
+}
+
+/**
+ * Every word over the line is heard before its first word (PARTNER_LEAD_IN_WORDS or fewer), and
+ * the line's last word is the last heard: someone settling in before the partner's line, not
+ * words made up after it.
+ */
+function partnerLeadInOnly(heard: string[], said: string[], leftOver: number): boolean {
+  const first = heard.indexOf(said[0]!);
+  const last = heard.lastIndexOf(said[said.length - 1]!);
+  if (first < 0 || last < first) return false;
+  return first <= PARTNER_LEAD_IN_WORDS && last === heard.length - 1 && leftOver === first;
 }
 
 /**
@@ -990,6 +1080,15 @@ export type ClipExtendJob = {
   keyframeUnchecked?: string[];
   /** Why the first of those couldn't be checked. */
   keyframeUncheckedReason?: LlmFallbackReason;
+  /**
+   * The Cast's pictures the parts were made without, in words (extend-references.ts): "the
+   * picture of her face couldn't be fetched (HTTP 404)". Jobs recorded before 2026-12-09 have none.
+   */
+  referenceDrops?: string[];
+  /** None of the Cast's pictures was sent: the parts were made from the clip's own frames alone. */
+  referenceDropsAll?: boolean;
+  /** This ComfyUI has no H3 reference model, so no picture was tried (an expected setup case). */
+  referenceModelMissing?: boolean;
   error?: string;
 };
 

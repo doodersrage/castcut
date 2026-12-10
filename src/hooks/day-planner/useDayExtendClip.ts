@@ -14,13 +14,13 @@ import {
   castReferencesForExtend,
   clipExtendProgressNote,
   extendFacesNote,
-  extendKeyframeChecks,
   extendKeyframeUncheckedNote,
   startClipExtend,
   waitForClipExtend,
   type ClipExtendRequest,
 } from '@/lib/clip/extend';
 import { keepClipInGallery } from '@/lib/clip/gallery-keep';
+import { extendClipGalleryChecks, extendReferenceDropNote } from '@/lib/clip/extend-references';
 import { upsertDaySlotStill, type DaySlot, type DaySlotStill } from '@/lib/day/planner';
 import { sharedLlmRequestBody } from '@/lib/llm/request-options';
 import { loadSettingsCache } from '@/lib/settings/cache';
@@ -106,7 +106,10 @@ export function useDayExtendClip(ctx: DayPlannerToolOrchestrationCore) {
           return 'The clip changed while it was being made longer — try again.';
         }
         setExtending({ slotId, note: 'Saving to the Gallery…' });
-        const keyframeChecks = extendKeyframeChecks(job);
+        // The keyframe checks, and the Cast's pictures its parts were made without (2026-12-09).
+        const keyframeChecks = extendClipGalleryChecks(job);
+        const referenceDrops = extendReferenceDropNote(job);
+        if (referenceDrops) pushAppToast({ text: referenceDrops, tone: 'warning' });
         // A keyframe a check couldn't look at is not clean: said, whatever page started it.
         const keyframeUnchecked = extendKeyframeUncheckedNote(job.keyframeUnchecked);
         if (keyframeUnchecked) pushAppToast({ text: keyframeUnchecked, tone: 'warning' });

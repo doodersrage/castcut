@@ -124,7 +124,8 @@ async function driftOfKeptClip(
 /** What the kept take's clip says against its line (/api/clip/hear); null when not heard. */
 async function hearKeptClip(
   kept: { clipUrl?: string; clipPromptId?: string } | null | undefined,
-  line: string
+  line: string,
+  partner: boolean
 ): Promise<{
   wrong: boolean;
   transcript?: string;
@@ -143,6 +144,7 @@ async function hearKeptClip(
     body: JSON.stringify({
       clipUrl,
       line,
+      ...(partner ? { partner: true } : {}),
       ...(entry ? { entryId: entry.id, comfyUrl: entry.comfyUrl } : {}),
     }),
   }).catch(() => null);
@@ -359,12 +361,12 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
               : 'timed-out';
         return { ok: false, reason: clipFailedReason(cause) };
       };
-      const line =
-        normalizeSpokenLine(pageRef.current.slot.line) ||
-        normalizeSpokenLine(pageRef.current.slot.partnerLine);
+      const ownLine = normalizeSpokenLine(pageRef.current.slot.line);
+      const line = ownLine || normalizeSpokenLine(pageRef.current.slot.partnerLine);
       const outcome = await animateKeptWithChecks({
         name,
         line,
+        partner: !ownLine && Boolean(line),
         steps: {
           animateOnce,
           kept: () => pageRef.current.kept,
@@ -940,7 +942,13 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
     };
   }, [serverRunId, serverRunLive, serverTick]);
 
+  // A Start whose bundle and start request are still on their way: a second click is ignored.
+  // Otherwise its own save(running), built from the run before the first start, could land after
+  // the server's patches (a run already done) and leave the page saying "running" for good.
+  const startingRef = useRef(false);
+  const [starting, setStarting] = useState(false);
   const start = useCallback(() => {
+    if (startingRef.current) return;
     const run = runRef.current;
     if (!run || run.state === 'running' || run.state === 'done' || run.state === 'cancelled')
       return;
@@ -952,6 +960,8 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
       return;
     }
     stopRef.current = null;
+    startingRef.current = true;
+    setStarting(true);
     void (async () => {
       // Rendered by the server (Phase 3): its inputs frozen and sent, the server asked to start;
       // the page then applies what it does (the effect below). Refused: it stays as it was and
@@ -991,7 +1001,10 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
         });
         return;
       }
-    })();
+    })().finally(() => {
+      startingRef.current = false;
+      setStarting(false);
+    });
   }, [me, save]);
 
   // Said when it ends or stops by itself (not a pause you clicked): a note in Castcut, and a
@@ -1094,7 +1107,7 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
     [save]
   );
 
-  return { looping, start, queueAll, stop, stopping };
+  return { looping, start, starting, queueAll, stop, stopping };
 }
 
 /**
