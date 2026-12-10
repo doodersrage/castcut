@@ -14,6 +14,11 @@ import { useCachedSettings } from '@/hooks/useCachedSettings';
 import { useStorySessionGuard } from '@/hooks/roleplay/useStorySessionGuard';
 import { usePromptResultActions } from '@/hooks/usePromptResultActions';
 import { useRoleplayBeatQueue } from '@/hooks/useRoleplayBeatQueue';
+import {
+  roleplayHandNote,
+  type RoleplayHandFallback,
+  type RoleplayHandNote,
+} from '@/lib/story/roleplay-hand-note';
 import { useRoleplayBioFlow } from '@/hooks/useRoleplayBioFlow';
 import { useRoleplayLookPackDeepLink } from '@/hooks/useRoleplayLookPackDeepLink';
 import { useRoleplayStorySync } from '@/hooks/useRoleplayStorySync';
@@ -82,6 +87,17 @@ export function useMobilePlayToolOrchestrationCore() {
   const [plates, setPlates] = useState<CharacterPlate[]>([]);
   const [activePlate, setActivePlate] = useState<CharacterPlate | null>(null);
   const [scenes, setScenes] = useState<RoleplayScene[]>([]);
+  // What the hand is (built-in cards said), kept beside it: the bible flow here deals the first
+  // hand, the scene flow (Part2) the rest, and both say it the same way.
+  const handNoteState = useState<RoleplayHandNote | null>(null);
+  const [, setHandNote] = handNoteState;
+  const showHand = useCallback(
+    (hand: RoleplayScene[], fallback?: RoleplayHandFallback | null) => {
+      setScenes(hand);
+      setHandNote(roleplayHandNote(hand, fallback));
+    },
+    [setHandNote]
+  );
   const story = toolSettings.story ?? EMPTY_STORY;
   const storyRef = useRef(story);
   useEffect(() => {
@@ -413,6 +429,7 @@ export function useMobilePlayToolOrchestrationCore() {
     hasReferenceImage,
     setError,
     setScenes,
+    showHand,
     setOwnBibleOpen,
     referenceMissingMessage: 'Capture a plate first.',
     sessionRef,
@@ -428,6 +445,7 @@ export function useMobilePlayToolOrchestrationCore() {
     activePlate,
     scenes,
     setScenes,
+    handNoteState,
     error,
     setError,
     bioLoading,
