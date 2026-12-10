@@ -14,6 +14,7 @@ import { checkUserRateLimit } from '@/lib/user/quotas';
 import { logApiUsage } from '@/lib/server/api-usage-log';
 import { authorizeAppRequest } from '@/lib/auth/access';
 import { phoneViewRedirect, VIEW_COOKIE } from '@/lib/app/phone-view';
+import { isInternalCall } from '@/lib/auth/internal-call-server';
 
 function timingSafeEqualString(left: string, right: string): boolean {
   if (left.length !== right.length) {
@@ -99,6 +100,11 @@ export function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname;
   const clientKey = rateLimitClientKey(request);
   const isApiRoute = path.startsWith('/api/');
+  // The server's own call to one of the few routes its internal key opens (resumed work after a
+  // restart, the scheduled batch's steps; auth/internal-call-server.ts): no user, no token.
+  const internal =
+    isApiRoute &&
+    isInternalCall({ method: request.method, pathname: path, headers: request.headers });
 
   if (isApiRoute) {
     const session = readSessionFromRequest(request);
@@ -142,7 +148,7 @@ export function proxy(request: NextRequest) {
     }
 
     const expected = process.env.PROMPT_API_TOKEN?.trim();
-    if (expected && request.method !== 'OPTIONS') {
+    if (expected && request.method !== 'OPTIONS' && !internal) {
       const provided = extractToken(request);
       const userKeyOk = provided?.startsWith('pt_') && resolveUserIdFromApiKey(provided);
       if (!provided || (!timingSafeEqualString(provided, expected) && !userKeyOk)) {
@@ -174,7 +180,7 @@ export function proxy(request: NextRequest) {
     }
   }
 
-  if (!hasValidServiceToken(request)) {
+  if (!internal && !hasValidServiceToken(request)) {
     const authResult = authorizeAppRequest(request);
     if (!authResult.ok) {
       if (isApiRoute) {
