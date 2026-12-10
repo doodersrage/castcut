@@ -8,7 +8,7 @@
  * - `POST { action: 'stop' | 'keep', id }` → `{ job }`
  */
 import { apiError, apiJson } from '@/lib/api/response';
-import { resolveRequestUser } from '@/lib/auth/access';
+import { jobViewerOf, jobVisibleTo, type JobViewer } from '@/lib/auth/job-owner-server';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { normalizeScriptBible } from '@/lib/day/script-bible';
 import { normalizeFallbackTally } from '@/lib/llm/fallback-tally';
@@ -38,12 +38,10 @@ const SHEET_MAX = 16 * 1024;
 const BASE_MAX = 64 * 1024;
 const SCENE_MAX = 40_000;
 
-/** The signed-in person (null with sign-in off), or the 401 to send. */
-function ownerOf(request: Request): { owner: string | null } | Response {
-  if (!isAuthEnabled()) return { owner: null };
-  const user = resolveRequestUser(request);
-  if (!user?.enabled) return apiError('Authentication required.', 401);
-  return { owner: user.id };
+/** The asker's own job (an admin: any; with sign-in off: any); else not found. */
+function visible(id: string, viewer: JobViewer): boolean {
+  const owner = id ? writerJobOwner(id) : undefined;
+  return owner !== undefined && jobVisibleTo(owner, viewer);
 }
 
 const sizeOf = (value: unknown) => JSON.stringify(value ?? null).length;
@@ -61,25 +59,22 @@ function record(value: unknown): Record<string, unknown> | null {
 }
 
 export async function GET(request: Request) {
-  const who = ownerOf(request);
-  if (who instanceof Response) return who;
+  const viewer = jobViewerOf(request);
+  if (viewer instanceof Response) return viewer;
   const url = new URL(request.url);
   const id = url.searchParams.get('id')?.trim();
   if (id) {
-    const owner = writerJobOwner(id);
-    if (owner === undefined || (owner !== null && owner !== who.owner)) {
-      return apiError('Writer job not found.', 404);
-    }
+    if (!visible(id, viewer)) return apiError('Writer job not found.', 404);
     return apiJson({ job: getWriterJob(id) });
   }
   const castId = url.searchParams.get('castId')?.trim();
   if (!castId) return apiError('Ask for a job id or a Cast.', 400);
-  return apiJson({ job: latestWriterJob(who.owner, castId.slice(0, 200)) });
+  return apiJson({ job: latestWriterJob(viewer.userId, castId.slice(0, 200)) });
 }
 
 export async function POST(request: Request) {
-  const who = ownerOf(request);
-  if (who instanceof Response) return who;
+  const viewer = jobViewerOf(request);
+  if (viewer instanceof Response) return viewer;
   const raw = await request.text();
   if (raw.length > START_BODY_MAX) return apiError('Too much to write from.', 413);
   let body: Record<string, unknown>;
@@ -91,10 +86,7 @@ export async function POST(request: Request) {
 
   if (body.action === 'stop' || body.action === 'keep') {
     const id = typeof body.id === 'string' ? body.id.trim() : '';
-    const owner = id ? writerJobOwner(id) : undefined;
-    if (owner === undefined || (owner !== null && owner !== who.owner)) {
-      return apiError('Writer job not found.', 404);
-    }
+    if (!visible(id, viewer)) return apiError('Writer job not found.', 404);
     return apiJson({ job: body.action === 'stop' ? stopWriterJob(id) : keepWriterJob(id) });
   }
   if (body.action !== 'start') return apiError('Unknown action.', 400);
@@ -151,12 +143,12 @@ export async function POST(request: Request) {
     },
     castId,
     sheet,
-    owner: who.owner,
+    owner: viewer.userId,
     ...(handOn ? { handOn } : {}),
   });
   if (!job) {
     return apiError('The writer is already writing — stop it first.', 409, {
-      job: runningWriterJob(who.owner),
+      job: runningWriterJob(viewer.userId),
     });
   }
   return apiJson({ job });
