@@ -1,4 +1,5 @@
 import 'server-only';
+import { downloadPublicUrl } from '../server/url-safety-server';
 
 import { LUMA_API_HOST } from '../engine/capabilities';
 import {
@@ -419,27 +420,37 @@ export async function queueLumaImage(input: {
   }
 }
 
+/** A provider's result is a clip or a still; nothing it sends back is larger than this. */
+const MAX_CLOUD_RESULT_BYTES = 1024 * 1024 * 1024;
+
+/**
+ * A result's bytes, from Luma's own hosts only (isAllowedLumaMediaUrl: https on Luma's
+ * domains and the AWS storage it serves results from), each redirect hop checked the same way and
+ * every hop's address public. Capped at MAX_CLOUD_RESULT_BYTES.
+ */
 async function downloadLumaMedia(url: string): Promise<{ bytes: Buffer; mimeType: string }> {
   const standIn = process.env.LUMA_API_URL?.trim().replace(/\/+$/, '');
-  if (!isAllowedLumaMediaUrl(url) && !(standIn && url.startsWith(`${standIn}/`))) {
+  // e2e: the stand-in Luma (LUMA_API_URL) serves its results from its own address.
+  const standInOrigin = (() => {
     try {
-      const parsed = new URL(url);
-      if (parsed.protocol !== 'https:') {
-        throw new Error('Luma returned a non-https media URL.');
-      }
+      return standIn ? new URL(standIn).origin : null;
     } catch {
-      throw new Error('Luma returned an invalid media URL.');
+      return null;
     }
-  }
-  const response = await fetch(url, { signal: AbortSignal.timeout(90_000) });
-  if (!response.ok) {
-    throw new Error(`Could not download Luma media (HTTP ${response.status}).`);
-  }
-  const bytes = Buffer.from(await response.arrayBuffer());
+  })();
+  const isStandIn = (url: URL) => Boolean(standInOrigin) && url.origin === standInOrigin;
+  const { bytes, contentType } = await downloadPublicUrl(url, {
+    maxBytes: MAX_CLOUD_RESULT_BYTES,
+    timeoutMs: 90_000,
+    label: 'Luma media download',
+    allowUrl: url => isAllowedLumaMediaUrl(url.toString()) || isStandIn(url),
+    refusedUrlText: 'Luma returned a media URL that is not on a Luma host.',
+    allowOrigins: standInOrigin ? [standInOrigin] : [],
+  });
   if (bytes.length === 0) {
     throw new Error('Luma media download was empty.');
   }
-  const mimeType = response.headers.get('content-type')?.split(';')[0]?.trim() || 'video/mp4';
+  const mimeType = contentType.split(';')[0]?.trim() || 'video/mp4';
   return { bytes, mimeType };
 }
 

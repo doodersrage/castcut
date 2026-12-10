@@ -40,8 +40,14 @@ const libTestFiles = collectTestFiles(LIB_DIR).sort();
 const desktopTestFiles = ['targets.test.mjs', 'stage-standalone.test.mjs'].map(name =>
   join(ROOT, 'desktop', 'scripts', name)
 );
-// The e2e run's ComfyUI guard (scripts/e2e-comfyui-guard.mjs): plain Node, outside src/lib.
-const scriptTestFiles = [join(ROOT, 'scripts', 'e2e-comfyui-guard.test.mjs')];
+// The e2e run's ComfyUI guard (scripts/e2e-comfyui-guard.mjs), its read retry
+// (e2e/helpers/read-retry.ts) and connection log labels: outside src/lib. The e2e ones are named
+// .unit.*, not .test.*, so Playwright (testDir e2e) does not load them as specs.
+const scriptTestFiles = [
+  join(ROOT, 'scripts', 'e2e-comfyui-guard.test.mjs'),
+  join(ROOT, 'e2e', 'helpers', 'read-retry.unit.ts'),
+  join(ROOT, 'e2e', 'helpers', 'connection-log-labels.unit.mjs'),
+];
 const allTestFiles = [...desktopTestFiles, ...scriptTestFiles, ...libTestFiles];
 
 console.log(

@@ -1,3 +1,4 @@
+import { comfyOwnerOfRequest } from '@/lib/comfyui/file-owner-server';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
@@ -41,7 +42,11 @@ export async function POST(request: Request) {
         userId: user?.id ?? null,
         job: context,
       }),
-    { describeError: describeClipJobError, owner: user?.id ?? null }
+    {
+      describeError: describeClipJobError,
+      owner: user?.id ?? null,
+      comfyOwner: comfyOwnerOfRequest(request),
+    }
   );
   return job
     ? apiJson({ job })

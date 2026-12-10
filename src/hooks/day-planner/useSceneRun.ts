@@ -34,7 +34,7 @@ import {
   recordGalleryPlayChecks,
 } from '@/lib/gallery/comfyui-gallery';
 import { scheduleComfyGalleryPoll } from '@/lib/gallery/comfyui-gallery-poller';
-import { cancelComfyGalleryJob } from '@/lib/comfyui/queue-cancel';
+import { CANCEL_LEFT_RUNNING_TEXT, cancelComfyGalleryJob } from '@/lib/comfyui/queue-cancel';
 import { typicalRenderMs } from '@/lib/queue/eta';
 import {
   nextRunStep,
@@ -486,8 +486,12 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
       const active = pageRef.current.active;
       const gallery = loadComfyGallery();
       const checks = new Map(gallery.map(entry => [entry.promptId, entry.playChecks]));
+      // The Cast's Scenes: a shot cut from a master is read against its master take too.
+      const castScenes = pageRef.current.castScenes;
       const pick =
-        active?.id === sceneId ? bestSceneTake(active, id => checks.get(id) ?? undefined) : null;
+        active?.id === sceneId
+          ? bestSceneTake(active, id => checks.get(id) ?? undefined, undefined, castScenes)
+          : null;
       // The run can be missing for a moment — the page's settings reloaded under it (a sync, a
       // remount): wait for it to come back. (Reading it at once threw, which ended the loop and
       // left the 2026-11-06 episode "running" with nothing running it; a loop error now pauses.)
@@ -508,11 +512,12 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
       }
       // Your kept take, stale (the user's rule 2026-12-07): it stays kept — the run's best take
       // is beside it, not kept, not animated; What it did says so.
-      if (active && keptStaleOfYours(active)) {
+      if (active && keptStaleOfYours(active, castScenes)) {
         const said = withRunStaleKept(
           { ...run, attempts: { ...(run.attempts ?? {}), [sceneId]: tries } },
           active,
-          pick.take.id
+          pick.take.id,
+          castScenes
         );
         save(
           withRunOutcome(
@@ -867,7 +872,9 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
         } else if (entry?.status === 'completed') {
           // Your kept take, stale: it stays kept; the new take is beside it (What it did).
           const landedOn = pageRef.current.castScenes.find(other => other.id === sceneId);
-          const said = landedOn ? withRunStaleKept(latest, landedOn, promptId) : latest;
+          const said = landedOn
+            ? withRunStaleKept(latest, landedOn, promptId, pageRef.current.castScenes)
+            : latest;
           save(withRunOutcome(said, sceneId, 'landed', `${scene.name}: a take landed`));
         } else {
           const why = entry?.statusMessage?.trim() || (entry ? entry.status : 'it timed out');
@@ -1037,7 +1044,23 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
     (how: 'pause' | 'cancel') => {
       const run = runRef.current;
       if (!run) return;
-      if (how === 'cancel') void cancelHanded(run);
+      if (how === 'cancel') {
+        // A take ComfyUI couldn't stop safely (an older ComfyUI): What it did says so.
+        void cancelHanded(run).then(left => {
+          const latest = runRef.current;
+          if (!left.length || !latest || latest.id !== run.id) return;
+          let next = latest;
+          for (const sceneId of left) {
+            next = withRunLog(next, {
+              at: Date.now(),
+              sceneId,
+              event: 'cancelled',
+              detail: `its take was already rendering. ${CANCEL_LEFT_RUNNING_TEXT}`,
+            });
+          }
+          save(next);
+        });
+      }
       // Rendered by the server: it stops after the step it is on, and says so in its patches.
       if (run.onServer && run.state === 'running' && !loopingRef.current) {
         setStopping(how);
@@ -1074,12 +1097,22 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
   return { looping, start, queueAll, stop, stopping };
 }
 
-/** The run's handed takes still waiting in ComfyUI's queue, cancelled (Gallery entries too). */
-async function cancelHanded(run: SceneRun): Promise<void> {
-  const handed = new Set(runTakesHanded(run).map(([, promptId]) => promptId));
-  if (!handed.size) return;
+/**
+ * The run's handed takes still waiting in ComfyUI's queue, cancelled (Gallery entries too).
+ * Returns the Scenes whose take was left running (a ComfyUI that can't stop one prompt by id).
+ */
+async function cancelHanded(run: SceneRun): Promise<string[]> {
+  const handed = runTakesHanded(run);
+  const sceneOf = new Map(handed.map(([sceneId, promptId]) => [promptId, sceneId]));
+  if (!sceneOf.size) return [];
   const waiting = loadComfyGallery().filter(
-    entry => handed.has(entry.promptId?.trim() ?? '') && entry.status === 'pending'
+    entry => sceneOf.has(entry.promptId?.trim() ?? '') && entry.status === 'pending'
   );
-  for (const entry of waiting) await cancelComfyGalleryJob(entry).catch(() => undefined);
+  const left: string[] = [];
+  for (const entry of waiting) {
+    const result = await cancelComfyGalleryJob(entry).catch(() => null);
+    const sceneId = sceneOf.get(entry.promptId?.trim() ?? '');
+    if (result?.ok && result.leftRunning && sceneId) left.push(sceneId);
+  }
+  return left;
 }

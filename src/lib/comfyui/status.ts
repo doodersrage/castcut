@@ -6,6 +6,7 @@ import { extractParamsFromWorkflow } from '../workflow/param-extract';
 import { extractComfyExecutionTiming } from './render-duration';
 import { renderStagesOf, type ComfyJobTimings, type RenderStages } from './stage-timing';
 import { interpretComfyJobDetail, parseComfyJobList } from './jobs';
+import { noteComfyJobOutputs } from './file-owner-server';
 
 export type ComfyPromptStatus = {
   promptId: string;
@@ -211,6 +212,8 @@ export async function getComfyUiPromptStatus(
   runtime?: ComfyUiRuntimeConfig
 ): Promise<ComfyPromptStatus> {
   const status = await promptStatusFromComfy(promptId, runtime);
+  // Its outputs, now known, are its owners' (the owner rule: comfy-file-owners.ts).
+  if (status.images?.length) noteComfyJobOutputs(promptId, status.images);
   if (status.status !== 'completed' && status.status !== 'error') return status;
   // Where its time went (ENGINE_PLAN.md phase 1): the node pack's timings with the job's graph.
   const stages = await fetchRenderStages(status.comfyUrl, promptId).catch(() => null);
@@ -676,9 +679,11 @@ export async function fetchComfyJobImportItem(
   const fromHistory = history ? historyEntryToImportItem(trimmed, origin, history) : null;
 
   if (fromHistory?.images.length) {
+    noteComfyJobOutputs(trimmed, fromHistory.images);
     return fromHistory;
   }
   if (mapped?.status === 'completed' && mapped.images?.length) {
+    noteComfyJobOutputs(trimmed, mapped.images);
     const workflow = extractWorkflowFromUnknown(detailRaw) ?? extractWorkflowFromUnknown(history);
     const extracted = history ? extractPromptFromHistoryEntry(history) : {};
     return buildHistoryImportItem({
@@ -725,6 +730,7 @@ export async function listComfyUiHistoryImports(
     for (const [promptId, entry] of Object.entries(history)) {
       const item = historyEntryToImportItem(promptId, comfyUrl, entry);
       if (item) {
+        noteComfyJobOutputs(promptId, item.images);
         items.push(item);
       }
     }

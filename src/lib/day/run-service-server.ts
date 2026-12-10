@@ -69,6 +69,7 @@ import {
 import type { SceneRun } from './scene-run';
 import { startCutReady } from '@/lib/film/cut-ready-server';
 import { serverClipLanded, serverStillHold } from './run-clip-adult-server';
+import { runAsComfyOwner } from '@/lib/comfyui/file-owner-server';
 import {
   beginRunRecheck,
   recheckDue,
@@ -82,6 +83,9 @@ const LEASE_RENEW_MS = 10_000;
 
 type Active = { stop: string | null; done: Promise<SceneRun | null> };
 const active = new Map<string, Active>();
+/** A run's scope ("user:<id>", or "global" with sign-in off) as the owner of its ComfyUI work. */
+const ownerOfRunScope = (scope: string) =>
+  scope.startsWith('user:') ? scope.slice('user:'.length) : '';
 const keyOf = (scope: string, runId: string) => `${scope}\u0000${runId}`;
 
 export type StartServerRun =
@@ -119,7 +123,11 @@ export function startServerRun(
   // The LLM stays loaded while it renders (run-hold.ts); the last run to stop — done, paused,
   // cancelled or failed — unloads it, and requests go back to the normal idle ttl.
   const endLlmHold = startRunLlmHold(key);
-  entry.done = renderOnServer(scope, runId, bundle, state, entry, appOrigin)
+  // Its user's work: what it queues and uploads is recorded as theirs (the owner rule,
+  // comfy-file-owners.ts) — also after a restart, when no request says who it is for.
+  entry.done = runAsComfyOwner(ownerOfRunScope(scope), () =>
+    renderOnServer(scope, runId, bundle, state, entry, appOrigin)
+  )
     .finally(() => {
       active.delete(key);
       releaseRunLease(scope, runId, SERVER_RUN_HOLDER);
@@ -132,7 +140,7 @@ export function startServerRun(
       // read ahead for the page's cut (cut-ready-server.ts).
       if (run?.state === 'done' && run.auto?.cutWhenDone) {
         try {
-          void startCutReady({ scope, run });
+          void runAsComfyOwner(ownerOfRunScope(scope), () => startCutReady({ scope, run }));
         } catch (error) {
           console.warn('[cut-ready] could not start:', error);
         }
@@ -209,8 +217,11 @@ function recheckAfterRun(scope: string, runId: string, appOrigin: string) {
     // Queued once, when it ends (a restart before that finds it collected but not queued).
     if (!saved?.sceneTool?.run?.recheck) beginRunRecheck(store);
     if (!recheckDue(store.readState())) return;
-    scheduleRunRecheck(keyOf(scope, runId), () =>
-      serverRecheckDeps({ scope, runId, appOrigin, isRendering: () => active.size > 0 })
+    // Started as the run's user: its background loop's ComfyUI work is theirs.
+    runAsComfyOwner(ownerOfRunScope(scope), () =>
+      scheduleRunRecheck(keyOf(scope, runId), () =>
+        serverRecheckDeps({ scope, runId, appOrigin, isRendering: () => active.size > 0 })
+      )
     );
   } catch (error) {
     console.error('[run-recheck] not queued:', error);

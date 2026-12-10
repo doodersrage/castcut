@@ -31,10 +31,19 @@ mock.module("../gallery/media-store", {
 let storageEnabled = true;
 const isServerStorageEnabled = mock.fn((): boolean => storageEnabled);
 mock.module("../storage/server-storage", { namedExports: { isServerStorageEnabled } });
-// Its DNS check is tested in proxy-hardening.test.ts; here hosts are made up and don't resolve.
+// Its DNS check and pin are tested in proxy-hardening.test.ts and pinned-fetch.test.ts; here
+// hosts are made up and don't resolve, so the pinned fetch goes to the fetch stub.
+const pinnedAllowOrigins: string[][] = [];
 mock.module("../server/url-safety-server", {
-  namedExports: { assertPublicFetchUrl: async (raw: string) => new URL(raw) },
+  namedExports: {
+    pinnedFetch: async (raw: string, init: RequestInit & { allowOrigins?: string[] }) => {
+      pinnedAllowOrigins.push(init.allowOrigins ?? []);
+      return globalThis.fetch(raw, init);
+    },
+  },
 });
+delete process.env.PORT;
+delete process.env.PROMPT_API_URL;
 
 type FetchImpl = (url: string, init?: RequestInit) => Response | Promise<Response>;
 function installFetchStub(impl: FetchImpl) {
@@ -233,27 +242,49 @@ describe("video-shot-fetch", async () => {
   });
 
   describe("relative URL resolution", () => {
-    it("resolves a relative path against requestOrigin", async () => {
+    it("fetches a relative path from the server's own origin, never requestOrigin", async () => {
+      pinnedAllowOrigins.length = 0;
       const stub = installFetchStub(url => {
-        assert.equal(url, "https://app.example.com/some/asset.png");
+        // requestOrigin is built from the request's Host header: it never names the host.
+        assert.equal(url, "http://127.0.0.1:47832/some/asset.png");
         return bytesResponse("relative-bytes");
       });
       const result = await fetchFilmShotBytes({
         url: "/some/asset.png",
-        requestOrigin: "https://app.example.com",
+        requestOrigin: "http://10.0.0.5:6379",
       });
       stub.restore();
       assert.equal(result.buffer.toString("utf8"), "relative-bytes");
+      assert.deepEqual(pinnedAllowOrigins, [["http://mock-comfy:8188", "http://127.0.0.1:47832"]]);
     });
 
-    it("defaults a relative path to http://127.0.0.1 when there is no requestOrigin", async () => {
+    it("reads an absolute URL on the page's origin as an own path", async () => {
       const stub = installFetchStub(url => {
-        assert.equal(url, "http://127.0.0.1/some/asset.png");
+        assert.equal(url, "http://127.0.0.1:47832/some/asset.png?v=2");
+        return bytesResponse("own-bytes");
+      });
+      const result = await fetchFilmShotBytes({
+        url: "http://192.168.1.5:47832/some/asset.png?v=2",
+        requestOrigin: "http://192.168.1.5:47832",
+      });
+      stub.restore();
+      assert.equal(result.buffer.toString("utf8"), "own-bytes");
+    });
+
+    it("uses the own origin when there is no requestOrigin", async () => {
+      const stub = installFetchStub(url => {
+        assert.equal(url, "http://127.0.0.1:47832/some/asset.png");
         return bytesResponse("loopback-bytes");
       });
       const result = await fetchFilmShotBytes({ url: "/some/asset.png" });
       stub.restore();
       assert.equal(result.buffer.toString("utf8"), "loopback-bytes");
+    });
+
+    it("refuses a path that names another host", async () => {
+      for (const url of ["//10.0.0.5/x.png", "/\\10.0.0.5/x.png"]) {
+        await assert.rejects(fetchFilmShotBytes({ url }), /Invalid shot URL/, url);
+      }
     });
 
     it("throws for an unparsable absolute URL", async () => {
