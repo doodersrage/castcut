@@ -189,7 +189,7 @@ for (const viewport of VIEWPORTS) {
     const removeHere = page.getByRole('button', { name: 'Remove from cast', exact: true });
     await expect(async () => {
       if (!(await removeHere.isVisible())) {
-        await page.locator('details:has(button:text-is("Remove from cast")) > summary').click();
+        await page.getByTestId('character-home-actions').locator('details > summary').click();
       }
       await removeHere.click({ timeout: 2_000 });
       await expect(dialog).toBeVisible({ timeout: 2_000 });
