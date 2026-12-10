@@ -7,6 +7,7 @@ import {
   chainIsStale,
   chainPlanFor,
   previousShotOf,
+  previewChainNote,
   sharpestFrameIndex,
 } from './continuous-take';
 import { createScene, normalizeSavedScene, type SavedScene, type SceneTake } from './scenes';
@@ -187,5 +188,23 @@ describe('a continuous take in the Cut and the run (2026-11-18)', () => {
     assert.equal(keptClipNeeded(shot('3B'), [a]), true);
     // Marked, but the shot before has no clip yet: its own clip stands.
     assert.equal(keptClipNeeded(markedLate, [shot('3A'), markedLate]), false);
+  });
+});
+
+describe('Animate the previews and a continuous take (#217)', () => {
+  it('says that a marked shot’s preview starts on its own still, and where it is chained', () => {
+    const a = shot('3A', { clip: '/a.mp4' });
+    const b = shot('3B', { continuous: true });
+    assert.equal(
+      previewChainNote(b, [a, b]),
+      '3B: a continuous take — its preview clip starts on its own still; Animate the kept takes starts it on the end of 3A’s clip'
+    );
+  });
+
+  it('says nothing for a shot not marked, or the first of its scene', () => {
+    const a = shot('3A', { clip: '/a.mp4' });
+    assert.equal(previewChainNote(shot('3B'), [a, shot('3B')]), null);
+    const first = shot('3A', { continuous: true });
+    assert.equal(previewChainNote(first, [first]), null);
   });
 });
