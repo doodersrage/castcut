@@ -33,6 +33,7 @@ export default function GalleryPlayChecksBadge({ entry }: { entry: ComfyGalleryE
     checks.placeMiss ? 'place' : null,
     checks.roomMiss ? 'room' : null,
     checks.keyframeMiss ? 'keyframe' : null,
+    checks.referenceMiss ? 'Cast pictures' : null,
     checks.realismMiss ? 'looks fake' : null,
     unchecked.length
       ? `unchecked: ${unchecked.map(entry => TAKE_CHECK_LABEL[entry.check].short).join(', ')}`

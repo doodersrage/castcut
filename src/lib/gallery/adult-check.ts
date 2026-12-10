@@ -12,6 +12,7 @@ import {
   type AdultCheckSignal,
 } from '../adult/adult-check-needed';
 import { nudityReadReason, type NudityRead } from '../adult/nudity-classifier';
+import { galleryJobOutcome } from './stalled-recovery';
 
 export type GalleryAdultCheckState =
   /** Queued as an adult still; not checked yet. Hidden. */
@@ -289,10 +290,30 @@ export type ListedGalleryJob = ComfyGalleryEntry & {
 };
 
 /**
+ * A hidden take's status line, in fixed words only: the engine's own message can quote what the
+ * take was made from (ComfyUI's error text names a node's inputs), so only what became of it is
+ * kept — in words the Queue reads the same way (a cancel stays a cancel, galleryJobOutcome).
+ */
+function hiddenStatusMessage(entry: ComfyGalleryEntry): string | undefined {
+  switch (galleryJobOutcome(entry)) {
+    case 'cancelled':
+      return 'Cancelled';
+    case 'timed-out':
+      return 'Timed out waiting for the engine';
+    case 'lost':
+      return 'Job not found';
+    case 'failed':
+      return 'Failed';
+    default:
+      return undefined;
+  }
+}
+
+/**
  * Takes as a job list outside the Gallery shows them (the tray, the Queue): one the Gallery hides
  * (held, withheld, unchecked, or made from such a take; `all` is where its sources are looked up)
- * keeps its place — status, progress and Cancel — but none of its prompt, pictures or live
- * preview. Others are returned as they are.
+ * keeps its place — status, progress and Cancel — but none of its prompt, pictures, live preview
+ * or the engine's own words about it. Others are returned as they are.
  */
 export function galleryJobsAsListed(
   entries: readonly ComfyGalleryEntry[],
@@ -308,7 +329,7 @@ export function galleryJobsAsListed(
           prompt: '',
           comfyUrl: entry.comfyUrl,
           status: entry.status,
-          ...(entry.statusMessage ? { statusMessage: entry.statusMessage } : {}),
+          ...(hiddenStatusMessage(entry) ? { statusMessage: hiddenStatusMessage(entry) } : {}),
           ...(entry.queuePosition != null ? { queuePosition: entry.queuePosition } : {}),
           ...(entry.progressValue != null ? { progressValue: entry.progressValue } : {}),
           ...(entry.progressMax != null ? { progressMax: entry.progressMax } : {}),

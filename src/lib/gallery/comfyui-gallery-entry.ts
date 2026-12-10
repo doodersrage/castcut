@@ -100,6 +100,11 @@ export type GalleryPlayChecks = {
    */
   keyframeMiss?: string;
   /**
+   * A longer clip whose parts were made without some or all of the Cast's pictures (they couldn't
+   * be fetched or sent, 2026-12-09): which, and why. Not a check — a later check never clears it.
+   */
+  referenceMiss?: string;
+  /**
    * The pose check ran but couldn't judge the still (why: its drawing disagreed with the scene's
    * words). Not a miss — a run lists it to check (2026-11-11: six shots were skipped so, silently).
    */
