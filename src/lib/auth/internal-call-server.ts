@@ -1,9 +1,9 @@
 /**
- * The server's own calls to a few of its own routes (#171). After a restart the server picks its
- * work up again through Play's routes (instrumentation-node.ts: shared code may not import Play,
- * so it can't call them in-process), and the scheduled batch asks three prompt-writing routes for
- * its prompts. With sign-in on and no PROMPT_API_TOKEN those calls had no way in: each got 401,
- * was logged, and nothing resumed.
+ * The server's own calls to its resume routes (#171). After a restart the server picks its work
+ * up again through Play's routes (instrumentation-node.ts: shared code may not import Play, so it
+ * can't call them in-process). With sign-in on and no PROMPT_API_TOKEN those calls had no way
+ * in: each got 401, was logged, and nothing resumed. Everything else the server does by itself
+ * runs in-process and needs no key.
  *
  * The key: random, made once per process at start (beginInternalCalls, from instrumentation-node),
  * kept in memory only — on globalThis, because the proxy and instrumentation are separate bundles
@@ -22,19 +22,18 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 /** The header the server's own calls carry the key in. */
 export const INTERNAL_CALL_HEADER = 'x-castcut-internal-call';
 
-/** The only routes the key opens. */
+/**
+ * The only routes the key opens: work picked up after a restart (instrumentation-node.ts). Each
+ * only resumes what was saved, as its owner. Keep it to these: a route added here is open to the
+ * server with no user.
+ */
 export const INTERNAL_CALL_PATHS: ReadonlySet<string> = new Set([
-  // Work picked up after a restart (instrumentation-node.ts). Each only resumes what was saved.
   '/api/scene-runs/server/resume',
   '/api/cut/renders/resume',
   '/api/script-episode/writer/resume',
   '/api/script-episode/autopilot/resume',
   '/api/film/read-lines/job/resume',
   '/api/film/ready-to-cut/resume',
-  // The scheduled batch's prompts (server-scheduled-batch.ts): words from the LLM, no user data.
-  '/api/topics/batch',
-  '/api/random-scene',
-  '/api/nsfw-generate',
 ]);
 
 const SECRET_KEY = Symbol.for('castcut.internalCallSecret');

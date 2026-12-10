@@ -124,17 +124,78 @@ export async function resolveServerScheduledBatchConfig(
 }
 
 /**
- * One of the batch's prompt steps, asked of this server's own route as the server itself
- * (startup-calls-server.ts: the operator's token, or without one the server's internal key —
- * with sign-in on and no token, every step was refused before, #171).
+ * The batch's prompt steps, in-process: what /api/topics/batch, /api/random-scene and
+ * /api/nsfw-generate do with the same body, without a call over HTTP (which sign-in refused when
+ * no PROMPT_API_TOKEN was set, #171). Each takes the body its route took, through the same
+ * normalisers.
  */
-async function fetchJson<T>(path: string, body: unknown): Promise<T> {
-  const { postOwnRoute } = await import('../server/startup-calls-server');
-  const result = await postOwnRoute(path, body);
-  if (!result.ok) {
-    throw new Error(`Server batch call failed: ${path}. ${result.reason}`);
+type StepBody = {
+  model?: string;
+  detail?: string;
+  avoidedTokens?: string[];
+  avoidedTokensInstruction?: string;
+};
+
+async function stepOptions(body: StepBody) {
+  const { normalizeSharedGenerationOptions } = await import('../specialized/normalize');
+  const { resolveAvoidanceOptions } = await import('../prompt/avoidance-options');
+  return {
+    shared: normalizeSharedGenerationOptions(body),
+    avoidance: resolveAvoidanceOptions(body),
+  };
+}
+
+async function topicsStep(body: StepBody & { topics: string[] }): Promise<string[]> {
+  const { batchGenerateFromTopics } = await import('./from-topics');
+  const { parseLlmRequestOptions } = await import('../llm/request-options');
+  const { shared, avoidance } = await stepOptions(body);
+  const topics = body.topics.map(entry => entry.trim()).filter(Boolean);
+  if (topics.length === 0) return [];
+  const result = await batchGenerateFromTopics({
+    topics,
+    target: 'generate',
+    model: shared.model,
+    detail: shared.detail,
+    ...avoidance,
+    // The batch sends no LLM settings of its own: the route parsed a body without any.
+    llm: parseLlmRequestOptions({}),
+  });
+  return result.results.map(entry => entry.prompt);
+}
+
+async function randomSceneStep(
+  body: StepBody & { genre?: string; includePeople: boolean; wildness: number }
+): Promise<string> {
+  const { generateRandomScene } = await import('../specialized/random-scene');
+  const { shared, avoidance } = await stepOptions(body);
+  const result = await generateRandomScene({
+    ...shared,
+    ...avoidance,
+    genre: body.genre,
+    includePeople: body.includePeople,
+    wildness: Math.min(100, Math.max(0, body.wildness)),
+    // As the route set them for a body without them.
+    alwaysIncludeClothing: false,
+    seedLlmWithIngredients: false,
+  });
+  return result.prompt;
+}
+
+/** The adult step: only where the server's adult generator is on, as its route requires. */
+async function nsfwStep(body: StepBody & { hints?: string; wildness: number }): Promise<string> {
+  const { isNsfwGeneratorEnabledServer } = await import('../adult/nsfw-generator-env');
+  if (!isNsfwGeneratorEnabledServer()) {
+    throw new Error('Adult generator is not enabled on this server.');
   }
-  return (await result.response.json()) as T;
+  const { generateNsfwPrompt } = await import('../specialized/nsfw-generator');
+  const { shared, avoidance } = await stepOptions(body);
+  const result = await generateNsfwPrompt({
+    ...shared,
+    ...avoidance,
+    hints: body.hints?.trim(),
+    wildness: body.wildness,
+  });
+  return result.prompt;
 }
 
 /**
@@ -189,23 +250,22 @@ export async function runServerScheduledBatch(
   const detail = profile.detail;
 
   if (config.target === 'topics') {
-    const data = await fetchJson<{ results?: Array<{ prompt?: string }> }>('/api/topics/batch', {
+    const written = await topicsStep({
       topics: Array.from({ length: generateCount }, (_, index) =>
         config.genre?.trim()
           ? `${config.genre.trim()} scene ${index + 1}`
           : `Scheduled scene ${index + 1}`
       ),
-      target: 'generate',
       model,
       detail,
     });
-    for (const entry of data.results ?? []) {
-      if (entry.prompt?.trim()) {
-        prompts.push(entry.prompt.trim());
+    for (const prompt of written) {
+      if (prompt?.trim()) {
+        prompts.push(prompt.trim());
       }
     }
   } else if (config.target === 'nsfw-generator') {
-    // Each call goes through /api/nsfw-generate -> chatCompletion(), which is throttled to
+    // Each call goes to generateNsfwPrompt -> chatCompletion(), which is throttled to
     // LLM_MAX_INFLIGHT concurrent requests (llm-backpressure.ts) and throws immediately rather
     // than queuing once saturated — so this can't be a flat Promise.all over up to 48 calls
     // without most of them failing outright. Bounding concurrency to the same limit the LLM
@@ -215,16 +275,16 @@ export async function runServerScheduledBatch(
       Array.from({ length: generateCount }),
       getLlmMaxInflight(),
       () =>
-        fetchJson<{ prompt?: string }>('/api/nsfw-generate', {
+        nsfwStep({
           model,
           detail,
           wildness: 55,
           hints: config.genre?.trim() || undefined,
         })
     );
-    for (const data of results) {
-      if (data.prompt?.trim()) {
-        prompts.push(data.prompt.trim());
+    for (const prompt of results) {
+      if (prompt?.trim()) {
+        prompts.push(prompt.trim());
       }
     }
   } else {
@@ -232,7 +292,7 @@ export async function runServerScheduledBatch(
       Array.from({ length: generateCount }),
       getLlmMaxInflight(),
       () =>
-        fetchJson<{ prompt?: string }>('/api/random-scene', {
+        randomSceneStep({
           model,
           detail,
           genre: config.genre?.trim() || undefined,
@@ -240,9 +300,9 @@ export async function runServerScheduledBatch(
           wildness: 50,
         })
     );
-    for (const data of results) {
-      if (data.prompt?.trim()) {
-        prompts.push(data.prompt.trim());
+    for (const prompt of results) {
+      if (prompt?.trim()) {
+        prompts.push(prompt.trim());
       }
     }
   }

@@ -35,6 +35,7 @@ const RESUME_ROUTES: Record<string, string> = {
   '/api/film/read-lines/job/resume': '../../app/api/film/read-lines/job/resume/route',
   '/api/film/ready-to-cut/resume': '../../app/api/film/ready-to-cut/resume/route',
 };
+/** The scheduled batch's prompt steps: run in-process, never opened by the key. */
 const BATCH_STEPS = ['/api/topics/batch', '/api/random-scene', '/api/nsfw-generate'];
 const ORIGIN = 'http://127.0.0.1:47999';
 
@@ -203,11 +204,6 @@ describe("the server's own calls with sign-in on and no API token (#171)", () =>
     await waitFor(() => m.writer.getWriterJob(started.id)?.status === 'completed');
     assert.equal(m.writer.writerJobOwner(started.id), 'bob', 'resumed as its owner');
     assert.deepEqual(m.notices.readServerNotices({ owner: 'admin' }).notices, [], 'nothing to say');
-    // The scheduled batch's steps go through the same way.
-    for (const step of BATCH_STEPS) {
-      const result = await m.startup.postOwnRoute(step, { model: 'x' }, serverFetch());
-      assert.equal(result.ok, true, step);
-    }
   });
 
   it("says to the administrator, and only to them, what didn't resume and why", async () => {
@@ -330,6 +326,67 @@ describe("the server's own calls with sign-in on and no API token (#171)", () =>
     m.calls.beginInternalCalls();
     assert.notEqual(m.calls.internalCallSecret(), key);
     assert.equal(proxyAnswer(route, { headers: withKey({ 'x-forwarded-for': '127.0.0.1' }) }), 401);
+  });
+
+  it("the key opens none of the scheduled batch's prompt steps (they run in-process)", () => {
+    m.calls.beginInternalCalls();
+    const key = m.calls.internalCallSecret()!;
+    for (const step of BATCH_STEPS) {
+      assert.equal(
+        proxyAnswer(step, {
+          headers: { [m.calls.INTERNAL_CALL_HEADER]: key, 'x-forwarded-for': '127.0.0.1' },
+        }),
+        401,
+        step
+      );
+      assert.deepEqual(m.calls.internalCallHeaders(new URL(step, ORIGIN)), {}, `${step}: not sent`);
+    }
+  });
+
+  it('never follows a redirect with the key or the token', async () => {
+    // A stand-in answering 302 to a second server: the call asks fetch not to follow, and fails.
+    m.calls.beginInternalCalls();
+    const asked: Array<{ url: string; redirect?: RequestRedirect }> = [];
+    const redirecting = (async (input: string | URL | Request, init?: RequestInit) => {
+      asked.push({ url: String(input), redirect: init?.redirect });
+      return new Response(null, { status: 302, headers: { location: 'http://203.0.113.9/x' } });
+    }) as typeof fetch;
+    const result = await m.startup.postOwnRoute('/api/cut/renders/resume', undefined, redirecting);
+    assert.equal(result.ok, false);
+    assert.deepEqual(asked, [
+      { url: 'http://127.0.0.1:47999/api/cut/renders/resume', redirect: 'error' },
+    ]);
+
+    // Real servers: this one redirects, the other records what reached it. Node's fetch with
+    // redirect 'error' never asks the other one.
+    const http = await import('node:http');
+    const reached: Array<Record<string, unknown>> = [];
+    const elsewhere = http.createServer((req, res) => {
+      reached.push(req.headers);
+      res.end('{}');
+    });
+    await new Promise<void>(resolve => elsewhere.listen(0, '127.0.0.1', resolve));
+    const elsewherePort = (elsewhere.address() as { port: number }).port;
+    const redirect = http.createServer((_req, res) => {
+      res.writeHead(307, { location: `http://127.0.0.1:${elsewherePort}/api/cut/renders/resume` });
+      res.end();
+    });
+    await new Promise<void>(resolve => redirect.listen(0, '127.0.0.1', resolve));
+    try {
+      process.env.PROMPT_API_URL = `http://127.0.0.1:${(redirect.address() as { port: number }).port}`;
+      for (const token of [undefined, 'operator-token']) {
+        if (token) process.env.PROMPT_API_TOKEN = token;
+        else delete process.env.PROMPT_API_TOKEN;
+        const real = await m.startup.postOwnRoute('/api/cut/renders/resume');
+        assert.equal(real.ok, false, `token: ${token ?? 'none'}`);
+      }
+      assert.deepEqual(reached, [], 'the redirect target was never asked');
+    } finally {
+      redirect.closeAllConnections();
+      elsewhere.closeAllConnections();
+      await new Promise<void>(resolve => redirect.close(() => resolve()));
+      await new Promise<void>(resolve => elsewhere.close(() => resolve()));
+    }
   });
 
   it('the key is made in memory only and is never sent with a token set, nor to another host', () => {

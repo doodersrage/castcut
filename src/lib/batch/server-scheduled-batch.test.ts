@@ -18,3 +18,54 @@ describe('isServerScheduledBatchEnabled', () => {
     assert.equal(isServerScheduledBatchEnabled(false, 'false'), false);
   });
 });
+
+describe('the scheduled batch writes its prompts in-process (#171)', () => {
+  const saved = { ...process.env };
+  const realFetch = globalThis.fetch;
+  const asked: string[] = [];
+  const restore = () => {
+    globalThis.fetch = realFetch;
+    for (const key of ['PROMPT_NSFW_GENERATOR_ENABLED', 'PROMPT_DATA_DIR', 'LLM_ENABLED']) {
+      if (saved[key] === undefined) delete process.env[key];
+      else process.env[key] = saved[key];
+    }
+  };
+  const watchFetch = () => {
+    asked.length = 0;
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      asked.push(String(input));
+      throw new Error('no network in this test');
+    }) as typeof fetch;
+  };
+
+  it('never asks its own routes, and the adult step stays off where the adult generator is off', async () => {
+    try {
+      watchFetch();
+      delete process.env.PROMPT_DATA_DIR;
+      delete process.env.PROMPT_NSFW_GENERATOR_ENABLED;
+      const { runServerScheduledBatch } = await import('./server-scheduled-batch');
+      await assert.rejects(
+        runServerScheduledBatch({ target: 'nsfw-generator', count: 1, autoQueueComfyUi: false }),
+        /Adult generator is not enabled/
+      );
+      await runServerScheduledBatch({ target: 'random-scene', count: 1, autoQueueComfyUi: false }).catch(
+        () => null
+      );
+      await runServerScheduledBatch({ target: 'topics', count: 1, autoQueueComfyUi: false }).catch(
+        () => null
+      );
+      assert.deepEqual(
+        // The LLM is asked (and fails here); the app's own prompt routes never are.
+        asked.filter(url =>
+          ['/api/topics/batch', '/api/random-scene', '/api/nsfw-generate'].includes(
+            new URL(url).pathname
+          )
+        ),
+        [],
+        'no call to the app’s own routes'
+      );
+    } finally {
+      restore();
+    }
+  });
+});

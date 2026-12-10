@@ -1,8 +1,8 @@
 /**
- * The server's own calls to its own routes (#171): the work picked up after a restart
- * (instrumentation-node.ts) and the scheduled batch's prompt steps. Sent to the server's own
- * origin (own-origin.ts) with the operator's token, or without one this process's internal key
- * (auth/internal-call-server.ts).
+ * The server's own calls to its resume routes after a restart (#171, instrumentation-node.ts).
+ * Sent with the operator's token to the server's own origin (own-origin.ts), or without one with
+ * this process's internal key (auth/internal-call-server.ts) to a loopback address. Never along a
+ * redirect: the key or token would go wherever it pointed.
  *
  * A start-up call that fails is said: a log line and, with server storage, a notice for the
  * administrator naming what didn't resume and why — once per start for each call. Before, a 401
@@ -39,6 +39,8 @@ export async function postOwnRoute(
       method: 'POST',
       headers,
       body: body !== undefined ? JSON.stringify(body) : undefined,
+      // A redirect is an error, not followed: neither the key nor the token goes elsewhere.
+      redirect: 'error',
     });
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
