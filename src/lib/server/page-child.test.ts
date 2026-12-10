@@ -12,11 +12,13 @@ let exportGet: ExportRoute['GET'];
 let exportPost: ExportRoute['POST'];
 let loudnessPost: (typeof import('@/app/api/film/loudness/route'))['POST'];
 let measureFilmLoudness: (typeof import('@/lib/film/loudness-server'))['measureFilmLoudness'];
+let sceneLineSound: (typeof import('@/lib/audio/scene-line-sound'))['sceneLineSound'];
 
 before(async () => {
   ({ GET: exportGet, POST: exportPost } = await import('@/app/api/film/export/route'));
   ({ POST: loudnessPost } = await import('@/app/api/film/loudness/route'));
   ({ measureFilmLoudness } = await import('@/lib/film/loudness-server'));
+  ({ sceneLineSound } = await import('@/lib/audio/scene-line-sound'));
 });
 
 /**
@@ -181,6 +183,26 @@ describe('ffmpeg runs stop when the page goes away (issue #142)', () => {
     assert.equal(await response.text(), '');
     assert.equal(alive(call.pid), false, 'the encode is killed');
     assert.equal(fs.existsSync(folder), false, 'the package folder is removed');
+  });
+
+  it('a narration line said in a scene (film/narration): its shaping is killed, its folder removed', async () => {
+    process.env.FAKE_FFMPEG_HOLD_IF = 'aecho';
+    const page = new AbortController();
+    const route = stopsWithPage(async (_request: Request) => {
+      await sceneLineSound(new Uint8Array(Buffer.from('not really a wav')));
+      return new Response('{}');
+    });
+    const answer = route(post('http://castcut.test/api/film/narration', {}, page.signal));
+    const call = await callWith('aecho');
+    const folder = path.dirname(call.args[call.args.indexOf('-i') + 1]!);
+    assert.match(path.basename(folder), /^line-/);
+    assert.ok(fs.existsSync(folder));
+
+    page.abort();
+    const response = await within(answer, ANSWER_WAIT_MS, 'the answer after the page went');
+    assert.equal(response.status, 499);
+    assert.equal(alive(call.pid), false, 'the shaping ffmpeg is killed');
+    assert.equal(fs.existsSync(folder), false, 'its folder is removed');
   });
 
   it('a finished run keeps its output: the package is made, downloadable, and left in place', async () => {

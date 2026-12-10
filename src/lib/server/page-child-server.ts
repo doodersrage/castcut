@@ -1,5 +1,5 @@
 import type { ChildProcess } from 'node:child_process';
-import { requestAbortSignal, requestGone } from './request-abort';
+import { requestAbortSignal, throwIfAbandoned } from './request-abort';
 
 /**
  * Child processes (ffmpeg) a route runs while its page waits, stopped when that page goes away
@@ -32,10 +32,10 @@ export function endsWithPage<C extends ChildProcess>(child: C): C {
 }
 
 /**
- * Throws an AbortError when the page this route answers has gone: for a loop over shots, so it
- * stops instead of fetching and writing the next one for nobody. `stopsWithPage` answers it with
- * its empty 499.
+ * Throws RequestAbandonedError when the page this route answers has gone: for a loop over shots,
+ * so it stops instead of fetching and writing the next one for nobody. `stopsWithPage` answers it
+ * with its empty 499.
  */
 export function stopIfPageGone(): void {
-  if (requestGone()) throw new DOMException('The page went away.', 'AbortError');
+  throwIfAbandoned(requestAbortSignal(), 'The page’s request');
 }
