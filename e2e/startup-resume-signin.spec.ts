@@ -255,8 +255,8 @@ test('sign-in on: a writer cut short by a restart carries on by itself, with or 
     expect(notices.notices.map(notice => notice.title).join('\n')).not.toContain("didn't resume");
     await api.dispose();
 
-    // From outside, without sign-in, the resume routes are still closed.
-    const outside = await playwrightRequest.newContext({ baseURL: base });
+    // From outside, without sign-in or token, the resume routes are still closed. Plain fetch: a
+    // Playwright context would carry the run's token (playwright.config.ts extraHTTPHeaders).
     for (const route of [
       '/api/scene-runs/server/resume',
       '/api/cut/renders/resume',
@@ -265,9 +265,9 @@ test('sign-in on: a writer cut short by a restart carries on by itself, with or 
       '/api/film/read-lines/job/resume',
       '/api/film/ready-to-cut/resume',
     ]) {
-      expect((await outside.post(route)).status(), route).toBe(401);
+      const response = await fetch(`${base}${route}`, { method: 'POST' });
+      expect(response.status, route).toBe(401);
     }
-    await outside.dispose();
   } finally {
     await killServer(server);
     await standIn.close();
