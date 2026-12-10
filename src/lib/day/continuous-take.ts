@@ -59,7 +59,7 @@ export function previewChainNote(scene: SavedScene, scenes: readonly SavedScene[
   if (scene.continuousTake !== true) return null;
   const parent = previousShotOf(scene, scenes);
   if (!parent) return null;
-  return `${shotLabel(scene)}: a continuous take — its preview clip starts on its own still; Animate the kept takes starts it on the end of ${shotLabel(parent)}’s clip`;
+  return `${scene.name}: a continuous take — its preview clip starts on its own still, not on the end of ${parent.name}’s clip (previews are never kept; the chain is made from kept clips)`;
 }
 
 /** How many continuous shots in a row end on this one (0: it isn't one). */

@@ -197,8 +197,14 @@ describe('Animate the previews and a continuous take (#217)', () => {
     const b = shot('3B', { continuous: true });
     assert.equal(
       previewChainNote(b, [a, b]),
-      '3B: a continuous take — its preview clip starts on its own still; Animate the kept takes starts it on the end of 3A’s clip'
+      '3B KITCHEN · Dialogue: a continuous take — its preview clip starts on its own still, not on the end of 3A KITCHEN · Dialogue’s clip (previews are never kept; the chain is made from kept clips)'
     );
+  });
+
+  it('names the shots in full, as renamed (the order is still by their labels)', () => {
+    const a = { ...shot('3A', { clip: '/a.mp4' }), name: '3A Morning coffee' };
+    const b = { ...shot('3B', { continuous: true }), name: '3B Kitchen talk' };
+    assert.match(previewChainNote(b, [a, b]) ?? '', /^3B Kitchen talk: .* not on the end of 3A Morning coffee’s clip/);
   });
 
   it('says nothing for a shot not marked, or the first of its scene', () => {
