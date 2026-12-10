@@ -80,26 +80,13 @@ Recipes-run: --prompt "..." --steps compact,format [--model sdxl-base]`);
   }
 
   if (tool === 'recipes-run') {
-    const prompt = String(args.prompt ?? '').trim();
-    const steps = String(args.steps ?? '')
-      .split(',')
-      .map(step => step.trim())
-      .filter(Boolean);
-    if (!prompt || steps.length === 0) {
-      console.error('recipes-run requires --prompt and --steps (comma-separated)');
-      process.exit(1);
-    }
-    const response = await fetch(`${BASE_URL}/api/recipes/run`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        prompt,
-        model: args.model ?? 'sdxl-base',
-        steps: steps.map(id => ({ id })),
-      }),
-    });
-    console.log(JSON.stringify(await response.json(), null, 2));
-    return;
+    // Recipes run in the page now (Settings → Advanced → Prompt recipes, or under a prompt
+    // result); the server can't run their steps yet.
+    console.error(
+      'recipes-run is not available from the command line yet: run the recipe from the page. ' +
+        'https://github.com/doodersrage/castcut/issues/134'
+    );
+    process.exit(1);
   }
 
   const routes = {

@@ -1792,7 +1792,9 @@ test('Make the episode: the autopilot keeps, plans, prepares and starts the run'
   await sheet.getByTestId('episode-write-outline').click();
   await expect(sheet.locator('[data-testid^="episode-scene-"]')).toHaveCount(2);
   await sheet.getByTestId('episode-write-scenes').click();
-  await expect(sheet.getByTestId('episode-use')).toContainText('Put it in the script box');
+  // The scenes are written by the server's job and the sheet asks how it went every 1.5 s: more
+  // than the usual 5 s where the server is slow to answer (`next dev` under load, #135).
+  await expect(sheet.getByTestId('episode-use')).toContainText('Put it in the script box', { timeout: 30_000 });
   // No silent fallbacks: the stand-in's story notes were empty, and the sheet says so.
   await expect(sheet.getByTestId('episode-fallbacks')).toContainText(
     'Story notes: 2 of 2 scenes not added to the story bible, not the LLM — it gave an empty reply (2).'
@@ -6662,11 +6664,12 @@ for (const variant of goldenVariants) {
   test(`golden take requests: ${variant.name}`, async ({ page }) => {
     test.skip(!GOLDEN_MODE, 'GOLDEN_TAKES=1 or UPDATE_GOLDEN=1 (a local refactoring tool)');
     test.setTimeout(240_000);
-    // The app's random picks (a blank beat filled, a pose chosen) from a seeded sequence. Not the
-    // same every run: how many numbers the page draws before the take varies with timing, so the
-    // drawn beat of suggestive and place-no-beat can differ run to run (issue #170; reseeding just
-    // before Queue take did not steady it). lead-alone and with-partner keep their written beat.
+    // The app's random picks from a seeded sequence. How many numbers the page draws before the
+    // take varies with timing, so the take's own draws (a blank beat filled, a beat drawn again)
+    // come from a seed of their own, fresh per take (window.__castcutTakeDrawSeed, #180); the
+    // server test (run-take-server.test.ts) passes the same seed.
     await page.addInitScript(() => {
+      (window as unknown as { __castcutTakeDrawSeed: number }).__castcutTakeDrawSeed = 0x2f6b1e35;
       let state = 0x2f6b1e35;
       Math.random = () => {
         state = (state + 0x6d2b79f5) | 0;
