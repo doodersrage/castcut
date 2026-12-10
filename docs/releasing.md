@@ -62,7 +62,7 @@ see what a release changed in real renders, and attach the report when it is rea
 ### Run a pass
 
 Each pass on its own **fresh** server and data folder (a production build, as the
-[real-render skill](../.claude/skills/real-render/SKILL.md) says), never the app you use:
+real-render skill (`.claude/skills/real-render/SKILL.md`) says), never the app you use:
 
 ```bash
 # the server: its own port and an empty data folder, same seed every time
