@@ -30,7 +30,7 @@ export async function startFakeComfyUi(
     objectInfo?: Record<string, unknown>;
   } = {}
 ) {
-  const objectInfo = options.objectInfo ? { ...repoNodeTypes(), ...options.objectInfo } : null;
+  let objectInfo = options.objectInfo ? { ...repoNodeTypes(), ...options.objectInfo } : null;
   const renderMs = options.renderMs ?? 500;
   const jobs: FakeComfyJob[] = [];
   let uploads = 0;
@@ -48,6 +48,7 @@ export async function startFakeComfyUi(
    * Pause and Cancel; dress plates still finish); `fail` ends each job with that error (an engine that lost the job);
    * `failClips` ends only clip jobs (a graph that saves a video) with that error.
    */
+  const inventory = { fails: false };
   const control: { hold: boolean; fail: string | null; failClips: string | null } = {
     hold: false,
     fail: null,
@@ -154,6 +155,10 @@ export async function startFakeComfyUi(
           devices: [{ name: 'fake', vram_total: 24e9, vram_free: 20e9 }],
         });
       }
+      // `objectInfoFails`: ComfyUI answering its inventory with an error (still loading, restarting).
+      if (inventory.fails && url.pathname.startsWith('/object_info')) {
+        return json(res, 500, { error: 'object_info failed' });
+      }
       if (objectInfo && url.pathname === '/object_info') {
         return json(res, 200, objectInfo);
       }
@@ -177,6 +182,16 @@ export async function startFakeComfyUi(
     control,
     uploaded,
     uploadedImages,
+    /**
+     * What /object_info answers from now on (the repo's node types added, as at start), or that it
+     * fails (HTTP 500): ComfyUI's inventory changing under a page, without a reload.
+     */
+    setObjectInfo: (next: Record<string, unknown> | null) => {
+      objectInfo = next ? { ...repoNodeTypes(), ...next } : null;
+    },
+    setObjectInfoFails: (fails: boolean) => {
+      inventory.fails = fails;
+    },
     // The app keeps its connections to "ComfyUI" alive: closed first, or close() waits forever.
     close: () =>
       new Promise<void>(resolve => {
