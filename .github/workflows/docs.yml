@@ -17,41 +17,64 @@ on:
 permissions:
   contents: read
 
+# One docs run per branch at a time. A pull request's newer push cancels its older run; a run on
+# main is never cancelled part-way, since a Pages deploy stopped mid-way fails the run
+# (issue #109).
 concurrency:
   group: docs-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  verify:
+  # Builds the site once. On main it also uploads it for the deploy job; the deploy runs in a
+  # job of its own so the upload is finished before Pages asks for it (runs 47204245921,
+  # 48092751702 and others: "No artifacts named github-pages were found").
+  build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+          cache: pip
+          cache-dependency-path: docs/requirements-docs.txt
       - run: pip install -r docs/requirements-docs.txt
       - run: mkdocs build --strict
+      # Named per attempt: re-running a failed run uploads again into the same run, and two
+      # artifacts of one name stop the deploy (runs 47847132443, 48378542169: "Multiple artifacts
+      # named github-pages").
+      - if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+          name: github-pages-${{ github.run_attempt }}
 
   deploy:
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-    needs: verify
+    needs: build
     runs-on: ubuntu-latest
+    # Only one Pages deploy at a time across every docs run, and never cancelled.
+    concurrency:
+      group: docs-pages-deploy
+      cancel-in-progress: false
     permissions:
       contents: read
       pages: write
       id-token: write
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment-again.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - run: pip install -r docs/requirements-docs.txt
-      - run: mkdocs build --strict
-      - uses: actions/upload-pages-artifact@v4
-        with:
-          path: site
+      # Pages sometimes answers "Deployment failed, try again later" (runs 47572677425 to
+      # 47712235367): one more try a minute later before the run fails.
       - id: deployment
+        continue-on-error: true
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
+      - if: steps.deployment.outcome == 'failure'
+        run: sleep 60
+      - id: deployment-again
+        if: steps.deployment.outcome == 'failure'
+        uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}

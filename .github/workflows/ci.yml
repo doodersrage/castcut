@@ -35,12 +35,25 @@ jobs:
       # The film tests render with ffmpeg (video/film-assembly.test.ts, the colour chart in
       # video/film-colour-chart.test.ts): the same static ffmpeg 9.0.2 the Docker image ships, so
       # they test what users run (Ubuntu's ffmpeg is older and can't decode animated WebP).
+      # Kept between runs under its image digest, so Docker Hub is asked once per digest, not every
+      # push (issue #109). Change the digest in both places at once.
+      - name: Restore ffmpeg 9.0.2
+        id: ffmpeg-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/castcut-ffmpeg
+          key: ffmpeg-9.0.2-7d9bdaaf887f7e6ce6151f67325c344074b5ff1fb75316011c3376503e449a7b
       - name: ffmpeg 9.0.2, as the Docker image ships
         run: |
-          id=$(docker create mwader/static-ffmpeg:9.0.2@sha256:7d9bdaaf887f7e6ce6151f67325c344074b5ff1fb75316011c3376503e449a7b)
-          sudo docker cp "$id:/ffmpeg" /usr/local/bin/ffmpeg
-          sudo docker cp "$id:/ffprobe" /usr/local/bin/ffprobe
-          docker rm "$id"
+          dir="$HOME/.cache/castcut-ffmpeg"
+          if [ ! -x "$dir/ffmpeg" ] || [ ! -x "$dir/ffprobe" ]; then
+            mkdir -p "$dir"
+            id=$(docker create mwader/static-ffmpeg:9.0.2@sha256:7d9bdaaf887f7e6ce6151f67325c344074b5ff1fb75316011c3376503e449a7b)
+            docker cp "$id:/ffmpeg" "$dir/ffmpeg"
+            docker cp "$id:/ffprobe" "$dir/ffprobe"
+            docker rm "$id"
+          fi
+          sudo install -m 755 "$dir/ffmpeg" "$dir/ffprobe" /usr/local/bin/
           ffmpeg -version | head -1
       # The local matte's model (Xenova/modnet, edit/isolate-subject-server.test.ts) is the only one
       # a unit test downloads. It's pinned to a commit (edit/isolate-model.ts) and kept between runs
@@ -113,15 +126,42 @@ jobs:
       - run: npm ci
         env:
           ONNXRUNTIME_NODE_INSTALL: skip
-      - run: npx playwright install --with-deps chromium
+      # Playwright's Chromium, kept between runs under the exact Playwright version in the lockfile
+      # (issue #109); the system libraries it needs still come from apt every run.
+      - name: Playwright version
+        id: playwright
+        run: echo "version=$(node -p "require('./node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - name: Restore Playwright's Chromium
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+      - if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
       # The film specs cut on the server (sign-in-paths.spec.ts): the same static ffmpeg 9.0.2 the
       # Docker image ships, as in the test job.
+      # Kept between runs under its image digest, so Docker Hub is asked once per digest, not every
+      # push (issue #109). Change the digest in both places at once.
+      - name: Restore ffmpeg 9.0.2
+        id: ffmpeg-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/castcut-ffmpeg
+          key: ffmpeg-9.0.2-7d9bdaaf887f7e6ce6151f67325c344074b5ff1fb75316011c3376503e449a7b
       - name: ffmpeg 9.0.2, as the Docker image ships
         run: |
-          id=$(docker create mwader/static-ffmpeg:9.0.2@sha256:7d9bdaaf887f7e6ce6151f67325c344074b5ff1fb75316011c3376503e449a7b)
-          sudo docker cp "$id:/ffmpeg" /usr/local/bin/ffmpeg
-          sudo docker cp "$id:/ffprobe" /usr/local/bin/ffprobe
-          docker rm "$id"
+          dir="$HOME/.cache/castcut-ffmpeg"
+          if [ ! -x "$dir/ffmpeg" ] || [ ! -x "$dir/ffprobe" ]; then
+            mkdir -p "$dir"
+            id=$(docker create mwader/static-ffmpeg:9.0.2@sha256:7d9bdaaf887f7e6ce6151f67325c344074b5ff1fb75316011c3376503e449a7b)
+            docker cp "$id:/ffmpeg" "$dir/ffmpeg"
+            docker cp "$id:/ffprobe" "$dir/ffprobe"
+            docker rm "$id"
+          fi
+          sudo install -m 755 "$dir/ffmpeg" "$dir/ffprobe" /usr/local/bin/
           ffmpeg -version | head -1
       # Issue #75 (a test client's GET dropped, read ECONNRESET): with CONNECTION_LOG_ON, every e2e
       # step below logs each connection to the test server, on both sides (who closed it, after
