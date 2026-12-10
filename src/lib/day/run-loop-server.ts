@@ -287,7 +287,7 @@ export type ServerRunDeps = ServerTakeDeps & {
     cut: { who: 'both' | 'lead' | 'partner'; shot: 'waist' | 'head' };
   }) => Promise<{ imageUrl?: string; reason?: string; noDetail?: boolean }>;
   /** Does the clip say its line (or nothing): ClipHearing as the page reads it. */
-  hearClip?: (kept: KeptClip, line: string) => Promise<ClipHearingVerdict>;
+  hearClip?: (kept: KeptClip, line: string, partner: boolean) => Promise<ClipHearingVerdict>;
   /** Does the clip stay on its shot (`{ unchecked: why }`: it couldn't be looked at). */
   clipDrift?: (
     kept: KeptClip
@@ -1011,15 +1011,17 @@ export async function runSceneRunOnServer(
       );
     };
     const scene = sceneOf(sceneId);
-    const line =
-      normalizeSpokenLine(scene?.slot.line) || normalizeSpokenLine(scene?.slot.partnerLine);
+    const ownLine = normalizeSpokenLine(scene?.slot.line);
+    const line = ownLine || normalizeSpokenLine(scene?.slot.partnerLine);
     const outcome = await animateKeptWithChecks({
       name,
       line,
+      partner: !ownLine && Boolean(line),
       steps: {
         animateOnce,
         kept: () => keptClipOf(sceneId),
-        hear: (kept, said) => (deps.hearClip ? deps.hearClip(kept, said) : Promise.resolve(null)),
+        hear: (kept, said, partner) =>
+          deps.hearClip ? deps.hearClip(kept, said, partner) : Promise.resolve(null),
         drift: kept => (deps.clipDrift ? deps.clipDrift(kept) : Promise.resolve(null)),
         recordChecks: (clipId, checks) => {
           state.checks[clipId] = withPlayChecks(state.checks[clipId], checks, now());
