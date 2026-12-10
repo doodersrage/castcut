@@ -114,8 +114,9 @@ nav:
       - Troubleshooting: troubleshooting.md
       - Limitations: limitations.md
       - Quick reference: quick-reference.md
+      - Glossary: glossary.md
   - Reference:
-      - Play in depth: play-guide.md
+      - Film in depth: play-guide.md
       - Features in depth: features.md
       - Operator guide: operator.md
       - Configuration: configuration.md
