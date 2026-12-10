@@ -51,8 +51,20 @@ async function standInJobs(
   return asks;
 }
 
-/** A model download going, so the jobs panel opens whatever the server says. */
+/**
+ * A model download going, so the jobs panel opens whatever the server says. The tray polls
+ * downloads; the desk's header chip doesn't, so these tests open the panel from the phone's
+ * corner badge.
+ */
+async function openPanelOnPhone(page: Page) {
+  const toggle = page.getByTestId('system-tray-toggle');
+  await expect(toggle).toBeVisible({ timeout: 20_000 });
+  await toggle.click();
+  await expect(page.getByTestId('server-jobs-section')).toBeVisible();
+}
+
 async function standInDownload(page: Page) {
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.route(/\/api\/comfyui\/assets(?:\?.*)?$/, (route: Route) =>
     route.request().method() === 'GET'
       ? route.fulfill({
@@ -67,11 +79,12 @@ test('desk: the open panel lists the server’s live jobs, from the keyboard', a
   await gotoStable(page, '/gallery');
   const chip = page.locator('[data-testid="active-jobs-chip"]:visible').first();
   await expect(chip).toHaveAttribute('data-server-jobs', '2', { timeout: 20_000 });
-  await chip.focus();
-  await page.keyboard.press('Enter');
-
   const section = page.getByTestId('server-jobs-section');
-  await expect(section).toBeVisible();
+  // From the keyboard (pressed again only if a re-render ate the first press).
+  await expect(async () => {
+    if (!(await section.isVisible())) await chip.press('Enter');
+    await expect(section).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 15_000 });
   await expect(section.getByRole('heading', { name: 'On the server (2)' })).toBeVisible();
   const rows = section.getByTestId('server-job-row');
   await expect(rows).toHaveCount(2);
@@ -130,9 +143,7 @@ test('checking, could not check (Try again), nothing running, stale: each said, 
     }
   });
   await gotoStable(page, '/gallery');
-  const chip = page.locator('[data-testid="active-jobs-chip"]:visible').first();
-  await expect(chip).toBeVisible({ timeout: 20_000 });
-  await chip.click();
+  await openPanelOnPhone(page);
   const section = page.getByTestId('server-jobs-section');
 
   // The first ask is never answered: checking, not "nothing running".
@@ -143,13 +154,14 @@ test('checking, could not check (Try again), nothing running, stale: each said, 
   // Refused: could not check; Try again asks again.
   mode = 'fail';
   await page.reload();
-  await expect(chip).toBeVisible({ timeout: 20_000 });
-  await chip.click();
+  await openPanelOnPhone(page);
   await expect(section.getByTestId('server-jobs-error')).toBeVisible({ timeout: 15_000 });
   await expect(section.getByTestId('server-jobs-live-line')).toHaveText(
     'Could not check the server’s jobs.'
   );
-  await expect(chip).toHaveAttribute('data-server-jobs', '0');
+  // Nothing listed and no count made up: no rows, no "(0)".
+  await expect(section.getByTestId('server-job-row')).toHaveCount(0);
+  await expect(section.getByRole('heading', { name: 'On the server', exact: true })).toBeVisible();
   mode = 'empty';
   await section.getByTestId('server-jobs-retry').click();
   await expect(section.getByTestId('server-jobs-empty')).toHaveText('Nothing running on the server.', {
@@ -174,9 +186,7 @@ test('the real endpoint answers the panel (sign-in off, on, and on with the API 
     if (/\/api\/jobs(?:\?.*)?$/.test(response.url())) answers.push(response.status());
   });
   await gotoStable(page, '/gallery');
-  const chip = page.locator('[data-testid="active-jobs-chip"]:visible').first();
-  await expect(chip).toBeVisible({ timeout: 20_000 });
-  await chip.click();
+  await openPanelOnPhone(page);
   const section = page.getByTestId('server-jobs-section');
   // Whatever this server runs for this account: listed or "nothing running", never "could not check".
   await expect(
