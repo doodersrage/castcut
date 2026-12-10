@@ -496,8 +496,26 @@ function animatedOf(value: object): Record<string, string> {
   );
 }
 
+/**
+ * The working copy the server saved is of another start of this run id: "Animate the kept takes"
+ * and "Animate the previews" prepare the finished run again under its id (scene-run.ts), and the
+ * page starts it with a new startedAt. Resuming that copy would resume the run that already
+ * ended — done at once, with its old outcomes, nothing made. A Resume of the same start (a pause,
+ * a restart) sends the startedAt it was saved with. Without a startedAt on both sides (a run
+ * from before it, a bundle sent without one) it resumes as before.
+ */
+export function savedRunIsAnotherStart(bundle: RunBundle, saved: unknown): boolean {
+  const savedRun = (saved as { sceneTool?: { run?: { startedAt?: unknown } } } | null | undefined)
+    ?.sceneTool?.run;
+  const sentRun = (bundle.page?.sceneTool as { run?: { startedAt?: unknown } } | undefined)?.run;
+  if (typeof savedRun?.startedAt !== 'number' || typeof sentRun?.startedAt !== 'number')
+    return false;
+  return savedRun.startedAt !== sentRun.startedAt;
+}
+
 export function serverRunState(bundle: RunBundle, saved?: unknown): ServerRunState | null {
-  const restored = saved as Partial<ServerRunState> | null | undefined;
+  const restored = (savedRunIsAnotherStart(bundle, saved) ? null : saved) as
+    Partial<ServerRunState> | null | undefined;
   if (restored?.sceneTool && Array.isArray(restored.patches)) {
     return {
       sceneTool: restored.sceneTool,
