@@ -514,8 +514,8 @@ export function savedRunIsAnotherStart(bundle: RunBundle, saved: unknown): boole
 }
 
 export function serverRunState(bundle: RunBundle, saved?: unknown): ServerRunState | null {
-  const restored = (savedRunIsAnotherStart(bundle, saved) ? null : saved) as
-    Partial<ServerRunState> | null | undefined;
+  if (savedRunIsAnotherStart(bundle, saved)) return anotherStartState(bundle, saved);
+  const restored = saved as Partial<ServerRunState> | null | undefined;
   if (restored?.sceneTool && Array.isArray(restored.patches)) {
     return {
       sceneTool: restored.sceneTool,
@@ -537,6 +537,31 @@ export function serverRunState(bundle: RunBundle, saved?: unknown): ServerRunSta
   }
   if (!bundle.page) return null;
   return { ...runTakeState(bundle.page), checks: {} };
+}
+
+/**
+ * Another start under the run's id: the run as sent, plus what the earlier start left to check
+ * again (its re-check queue, and the checks those takes have so far), so its end queues them
+ * with its own. The earlier start's re-check record goes: this run's end writes its own.
+ */
+function anotherStartState(bundle: RunBundle, saved: unknown): ServerRunState | null {
+  if (!bundle.page) return null;
+  const fresh: ServerRunState = { ...runTakeState(bundle.page), checks: {} };
+  const run = fresh.sceneTool.run;
+  if (run?.recheck) {
+    const { recheck: _earlier, ...rest } = run;
+    fresh.sceneTool = { ...fresh.sceneTool, run: rest };
+  }
+  const old = saved as Partial<ServerRunState>;
+  const queue = normalizeRunRecheckQueue(old.recheck);
+  if (Object.keys(queue).length) {
+    fresh.recheck = queue;
+    for (const promptId of Object.keys(queue)) {
+      const checks = old.checks?.[promptId];
+      if (checks) fresh.checks[promptId] = checks;
+    }
+  }
+  return fresh;
 }
 
 /**

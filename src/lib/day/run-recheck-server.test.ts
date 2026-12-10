@@ -380,6 +380,41 @@ describe('the missed checks run again after a server run (run-recheck-server.ts)
     assert.equal((saved as { gateRedo?: unknown }).gateRedo, undefined);
   });
 
+  it('another start under the run’s id while a pass checks: nothing goes back to the old run (#215)', async () => {
+    const { beginRunRecheck, runRecheckPass } = await import('./run-recheck-server');
+    const restarted = {
+      id: 'run-1',
+      castId: 'cast',
+      label: 'Run',
+      items: [{ sceneId: 's1', include: true }],
+      state: 'running',
+      startedAt: 5000,
+      animatePreviews: false,
+      auto: { redo: 0, keep: true, animate: true },
+      log: [],
+      createdAt: 1,
+      updatedAt: 5000,
+    };
+    const h = harness({
+      room: async ({ imageUrl }: { imageUrl: string }) => {
+        h.calls.push(`room ${imageUrl}`);
+        // Animate the kept takes starts under the same id while this take is checked.
+        const next = h.saved();
+        next.sceneTool.run = restarted as never;
+        (h.deps as unknown as { writeState: (s: unknown) => void }).writeState(next);
+        return { same: true };
+      },
+    });
+    beginRunRecheck(h.deps);
+    // The pass marks the run "checking" before its first take: still the old run then.
+    const before = h.patches.length + 1;
+    assert.equal(await runRecheckPass(h.deps), 'gone');
+    // The take in hand (the kept one: its room, then its marks), and no other take after it.
+    assert.deepEqual(h.calls, ['room /one.png', 'marks /one.png']);
+    assert.deepEqual(runOf(h.saved()) as unknown, restarted, 'the new run stays the saved one');
+    assert.equal(h.patches.length, before, 'no patch with the old run after the other start');
+  });
+
   it('a run paused or rendering again is left alone', async () => {
     const { beginRunRecheck, recheckDue, runRecheckPass } = await import('./run-recheck-server');
     const h = harness();

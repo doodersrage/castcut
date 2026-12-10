@@ -95,3 +95,45 @@ describe('a run prepared again under its id starts fresh on the server (#215)', 
     assert.equal(serverRunState(bundle as never, stamped)!.sceneTool, stamped.sceneTool);
   });
 });
+
+describe('another start keeps what the earlier start left to check again (#215)', () => {
+  it('its re-check queue and those takes’ checks carry over; its end queues them with its own', async () => {
+    const { beginRunRecheck } = await import('./run-recheck-server');
+    const busy = { check: 'room', reason: 'busy', at: 1 };
+    const entry = (imageUrl: string) => ({ sceneId: 's1', imageUrl, kinds: ['room'] });
+    const done = stillsRun({
+      recheck: { state: 'waiting', total: 1, cleared: 0, flagged: 0, at: 1 },
+    } as Partial<SceneRun>);
+    const saved = {
+      ...savedState(done),
+      checks: { 'job-old': { unchecked: [busy], at: 1 }, 'job-other': { face: 0.9, at: 1 } },
+      recheck: { 'job-old': entry('/old.png') },
+    };
+    const again = animateKeptRun(done, T0 + 120_000);
+    const state = serverRunState(startBundle(again, T0 + 130_000) as never, saved)!;
+    assert.equal(state.sceneTool.run?.state, 'running');
+    assert.equal(state.sceneTool.run?.recheck, undefined, 'the earlier start’s record goes');
+    assert.deepEqual(Object.keys(state.recheck ?? {}), ['job-old']);
+    assert.deepEqual(Object.keys(state.checks), ['job-old'], 'only the queued takes’ checks');
+
+    // The new run ends with an unchecked take of its own (collected while it rendered).
+    state.sceneTool.run = { ...state.sceneTool.run!, state: 'done' };
+    state.checks['job-new'] = { unchecked: [busy], at: 2 } as never;
+    state.recheck = { ...state.recheck, 'job-new': entry('/new.png') } as never;
+    let json = JSON.stringify(state);
+    const store = {
+      readState: () => JSON.parse(json) as unknown,
+      writeState: (next: unknown) => void (json = JSON.stringify(next)),
+      appendPatch: () => undefined,
+      now: () => T0 + 200_000,
+    };
+    assert.equal(beginRunRecheck(store as never), true);
+    const after = JSON.parse(json) as {
+      recheck: Record<string, unknown>;
+      sceneTool: { run: { recheck?: { total: number; state: string } } };
+    };
+    assert.deepEqual(Object.keys(after.recheck).sort(), ['job-new', 'job-old']);
+    assert.equal(after.sceneTool.run.recheck?.total, 2);
+    assert.equal(after.sceneTool.run.recheck?.state, 'waiting');
+  });
+});
