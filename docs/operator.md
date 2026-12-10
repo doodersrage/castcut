@@ -82,9 +82,38 @@ If vision tools fail, no vision model was found: with `LLM_VISION_MODEL` unset, 
 | **ComfyUI**    | Connection, workflow map, model assets, cluster (extra hosts, load-balance, OOM retry) |
 | **Automation** | Webhooks, avoided tokens, browser scheduled batch, **server** scheduled batch overlay  |
 | **Data**       | Gallery snapshot, reliability, settings bundle, full studio backup, local reset        |
+| **Storage**    | Where the disk went: by film, by Cast member, by kind of file; free space (read only)  |
 | **Users**      | SMTP overlay, accounts, groups, audit, **Invite by email**                             |
 
 Profile (`/profile`) holds appearance, 2FA, sessions, personal email, and the same full backup/restore JSON.
+
+### Storage {#storage}
+
+Settings → **Storage** shows where the disk went. It only measures: nothing on it deletes a file
+(clean-up comes later, in its own release).
+
+- **Scan** measures the folders on the server. It never runs on its own and never when the page
+  opens: the sizes are the last scan's, with its time. The scan is a server job, so you can close
+  the page while it runs (a large ComfyUI output folder can take minutes).
+- **Your films and Cast**: your renders in ComfyUI and your Gallery copies, by film (a script; shots
+  made on their own are one line) and by Cast member. A file used by two films counts in each.
+  Totals per film and per Cast member are still incomplete: your files none of them names yet
+  (Story, Day stills, plates no record names…) show as **Not yet matched**, with their size.
+- **The whole install** (with sign-in off, or for the admin only): free space on the data folder's
+  disk and on ComfyUI's, the size of each kind of file (ComfyUI output, input and temp, Gallery
+  copies, the database, finished films, Cut room renders, the long-film piece cache, encode work
+  and temp folders, LoRA training, installed engines, and anything else in the data folder),
+  ComfyUI files no account is on record for, and copies of no current account. With sign-in on,
+  any other account sees only its own films and Cast. The server decides who sees what from the
+  session; the page sends no account, folder or path.
+- **ComfyUI's folders** are read from this server's disk when ComfyUI's folder is set here
+  (`COMFYUI_ROOT`, the Switching ComfyUI assistant, or the install found on this machine). The
+  Castcut node pack has no size listing yet, so a ComfyUI on another machine or in a Docker volume
+  reads **couldn't read**, never 0 B. A folder the server may not read says so too.
+- **Low space**: before a run (Start / Resume) and in Cut's export checks, Castcut warns when free
+  space is under 10 GB, or under twice what the run or export is estimated to need. It shows the
+  numbers and never stops you (an export with less room than the encode itself still stops, as
+  before). With sign-in on, an account that isn't the admin is told it is low, not the free space.
 
 ---
 

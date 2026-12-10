@@ -407,6 +407,23 @@ export function comfyFileOwners(file: ComfyFileRef): ComfyFileOwnerRow[] {
 }
 
 /**
+ * Every file's owners on record, by file key (the Storage page's scan: one read, not one per
+ * file). Read only.
+ */
+export function allComfyFileOwners(): Map<string, string[]> {
+  ensureComfyOwnerBackfill();
+  const out = new Map<string, string[]>();
+  for (const row of getStudioDb()
+    .prepare('SELECT file_key, owner FROM comfy_owned_files')
+    .iterate() as Iterable<{ file_key: string; owner: string }>) {
+    const list = out.get(row.file_key);
+    if (list) list.push(row.owner);
+    else out.set(row.file_key, [row.owner]);
+  }
+  return out;
+}
+
+/**
  * An owner's jobs whose outputs the app hasn't learned yet (queued in the last `withinMs`,
  * newest first): an output opened before its job's status was read is looked up there.
  */
