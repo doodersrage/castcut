@@ -3,6 +3,7 @@
  * outfit's label, a slot's look and plates, its brief, its engine, the room of a script's scene.
  * The Day/Scene hook calls them with its state; the server's run calls them with the run's.
  */
+import { renderSeed } from '../comfyui/test-seed';
 import type { CharacterRecord } from '@/lib/character/os';
 import { withCastPlace } from '@/lib/cast/places';
 import type { ComfyUiModelLists } from '@/lib/comfyui/object-info';
@@ -265,7 +266,7 @@ export function placeShotJob(
     prompt: locationPicturePrompt(where),
     negativePrompt: LOCATION_PICTURE_NEGATIVE,
     model: LOCATION_PICTURE_MODEL,
-    workflowJson: JSON.stringify(locationPictureGraph(where, Math.floor(Math.random() * 2 ** 31))),
+    workflowJson: JSON.stringify(locationPictureGraph(where, renderSeed('place-shot'))),
   };
 }
 

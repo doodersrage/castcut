@@ -5,6 +5,7 @@
  * clip's view URL.
  */
 
+import { renderSeed } from '../comfyui/test-seed';
 import { promises as fs } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
@@ -244,7 +245,7 @@ export async function lipSyncStill(input: {
         ...genSize,
         seconds: seconds + secondSeconds,
         second,
-        seed: input.seed ?? Math.floor(Math.random() * 1_000_000),
+        seed: input.seed ?? renderSeed('lip-sync'),
         prefix: 'Castcut-lipsync',
       }),
       read: entry => {
