@@ -45,6 +45,8 @@ const desktopTestFiles = ['targets.test.mjs', 'stage-standalone.test.mjs'].map(n
 // .unit.*, not .test.*, so Playwright (testDir e2e) does not load them as specs.
 const scriptTestFiles = [
   join(ROOT, 'scripts', 'e2e-comfyui-guard.test.mjs'),
+  // The picture check model's build-time fetch, and the places that ship it.
+  join(ROOT, 'scripts', 'fetch-picture-check-model.test.mjs'),
   join(ROOT, 'e2e', 'helpers', 'read-retry.unit.ts'),
   join(ROOT, 'e2e', 'helpers', 'connection-log-labels.unit.mjs'),
 ];

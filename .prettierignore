@@ -81,3 +81,6 @@ src/lib/clothing-catalog-7.ts
 **/out/**
 **/dist/**
 **/coverage/**
+# The picture check model's pinned files: byte for byte as converted (sha256 in
+# src/lib/adult/nudity-model-pins.ts) — never reformatted.
+models/picture-check/

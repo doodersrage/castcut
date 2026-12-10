@@ -61,7 +61,7 @@ async function getSegmenter(): Promise<(source: Blob) => Promise<CutoutRaw>> {
       });
       env.allowLocalModels = false;
       env.allowRemoteModels = true;
-      // HF_ENDPOINT: a Hugging Face mirror, as for the picture check's model.
+      // HF_ENDPOINT: a Hugging Face mirror.
       const endpoint = process.env.HF_ENDPOINT?.trim();
       if (endpoint) env.remoteHost = `${endpoint.replace(/\/+$/, '')}/`;
       // CASTCUT_ISOLATE_MODEL_DIR: where the files are kept (CI caches it); unset, the

@@ -16,6 +16,20 @@ COPY package.json package-lock.json ./
 ENV HUSKY=0
 RUN npm ci
 
+# The picture check's model, shipped with the image (scripts/fetch-picture-check-model.mjs): the
+# files in git and the weights from our pinned release asset, each checked against its pin
+# (src/lib/adult/nudity-model-pins.ts) — anything else stops the build. Its own stage with only
+# what it needs, and fixed file times, so its layer stays the same from one release to the next.
+# PICTURE_CHECK_MODEL_FROM: another source for the weights (a local build); the pins still apply.
+FROM base AS picture-check-model
+WORKDIR /src
+ARG PICTURE_CHECK_MODEL_FROM=
+COPY scripts/fetch-picture-check-model.mjs scripts/
+COPY src/lib/adult/nudity-model-pins.ts src/lib/adult/
+COPY models/picture-check models/picture-check
+RUN node scripts/fetch-picture-check-model.mjs --dest /picture-check-model \
+  ${PICTURE_CHECK_MODEL_FROM:+--from "$PICTURE_CHECK_MODEL_FROM"}
+
 FROM base AS builder
 WORKDIR /app
 
@@ -49,6 +63,10 @@ ENV FFMPEG_PATH=/usr/local/bin/ffmpeg
 
 # Server storage (Cast, gallery, settings, gallery-media originals). Mount a volume here.
 ENV PROMPT_DATA_DIR=/data
+
+# Read-only to the server (owned by root): the only copy it reads — never downloaded at run time.
+COPY --link --from=picture-check-model /picture-check-model /app/picture-check-model
+ENV CASTCUT_NUDITY_BUNDLED_MODEL_DIR=/app/picture-check-model
 
 COPY --from=builder /app/public ./public
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
