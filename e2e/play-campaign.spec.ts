@@ -1447,6 +1447,49 @@ test('story mid-flow: write your own scene, then take it back', async ({ page })
   await expect(page.getByText('She misses the last ferry and…')).toHaveCount(0);
 });
 
+// 2026-12-10: the hand dealt after a played scene set its cards unsaid (only a re-roll said them).
+test('story: the hand after a played scene says its built-in cards', async ({ page }) => {
+  await seedStoryMidFlow(page, 'e2e-story-nexthand');
+  const scenes = [
+    { id: 'n1', title: 'The dock', blurb: 'She sits on the edge of the dock.' },
+    { id: 'n2', title: 'The hill', blurb: 'She runs up the hill behind the station.' },
+    { id: 'n3', title: 'The bench', blurb: 'She lies on a park bench.' },
+    { id: 'n4', title: 'The wave', blurb: 'She waves at the ferry from the pier.' },
+  ];
+  await page.route('**/api/roleplay', async route => {
+    const body = route.request().postDataJSON() as { action?: string; situation?: { blurb?: string } };
+    if (body.action === 'prompt') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ prompt: `Story still: ${body.situation?.blurb ?? ''}`, provider: 'template' }),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        scenes,
+        provider: 'llm',
+        fallback: { cards: 2, of: 4, reason: 'it wrote fewer than four cards' },
+      }),
+    });
+  });
+  await gotoStable(page, '/story?character=e2e-story-nexthand');
+  await dismissBlockingOverlays(page);
+  const picker = page.getByTestId('story-beat-picker');
+  await expect(picker).toBeVisible({ timeout: 30_000 });
+  const own = picker.getByTestId('story-own-scene');
+  await own.locator('summary').click();
+  await own.getByTestId('story-own-scene-text').fill('she buys a postcard and writes it on the steps');
+  await own.getByTestId('story-own-scene-play').click();
+  await expect(picker.getByTestId('story-scene-card')).toHaveCount(4, { timeout: 15_000 });
+  await expect(picker.getByTestId('story-roll-fallback')).toHaveText(
+    'Built-in cards: 2 of 4, not the LLM’s — it wrote fewer than four cards.'
+  );
+});
+
 test('outfit pose from a photo: reads the pose and selects it', async ({ page }) => {
   await seedSettingsCacheOnNextLoad(page, {
     shared: { activeCharacterId: '' },
