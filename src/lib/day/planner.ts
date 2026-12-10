@@ -55,8 +55,8 @@ import {
 } from '@/lib/day/pose-guide';
 import {
   POSE_GUIDE_ACTION_LOCK,
-  isOpenPoseStyle,
   inferPoseGuidePartner,
+  normalizeStoredPoseGuideStyle,
   KLEIN_MALE_PARTNER_GARMENTS,
   KLEIN_MALE_PARTNER_OUTFIT_LINE,
   poseGuidePromptBlock,
@@ -1569,14 +1569,7 @@ export const DAY_SLOT_CAMERA_PRESETS: string[] = [
   'tight medium close-up with background bokeh',
 ];
 
-/**
- * Extra Day still cue when Image 3 is attached — blocks flesh-blob / incomplete
- * companion leaks that Read as pose-guide bleed (esp. night window scenes).
- */
-export const DAY_POSE_GUIDE_ANTI_LEAK =
-  'Never paint Image 3 into the photo as a flesh-colored blob, featureless nude torso, incomplete second body, window-reflection doppelganger, detached hand, stick overlay, neon outline, white speckle rain, film-grain snow, dither dots, or pose diagram — only one finished clothed adult matching Image 1; never a second woman in beige lingerie standing beside her.';
-
-/** OpenPose Image 3 variant of DAY_POSE_GUIDE_ANTI_LEAK — a keypoint map has no fills to bleed. */
+/** Day still cue when the Image 3 OpenPose map is attached — a keypoint map has no fills to bleed. */
 export const DAY_OPENPOSE_ANTI_LEAK =
   'Image 3 is only a pose map — never draw its lines, dots, or black background into the photo, and never add a second body the beat does not name.';
 
@@ -3874,7 +3867,10 @@ export function buildDaySlotPrompt(input: {
   const plateIsolated = input.plateIsolated === true;
   const garmentReinforce = input.garmentReinforce === true && !omitGarment && !replaceKeepOutfit;
   const poseGuide = input.poseGuide === true;
-  const openPoseGuide = poseGuide && isOpenPoseStyle(input.poseGuideStyle);
+  // The guide is always an OpenPose map now (the legacy capsule art is retired, #121): a stored
+  // 'legacy' style reads as OpenPose. Where `openPoseGuide` is false below, no guide is attached.
+  const poseGuideStyle = normalizeStoredPoseGuideStyle(input.poseGuideStyle);
+  const openPoseGuide = poseGuide;
   const leadPositionPhrase = input.poseLeadPosition
     ? describePoseLeadPosition(input.poseLeadPosition)
     : null;
@@ -3988,9 +3984,9 @@ export function buildDaySlotPrompt(input: {
     ? poseGuidePromptBlock(realismMode, {
         headcount: poseHeadcount,
         model: input.model,
-        style: openPoseGuide ? input.poseGuideStyle : 'legacy',
+        style: poseGuideStyle,
         leadPosition: leadPositionPhrase,
-        camera: openPoseGuide ? input.poseCamera : null,
+        camera: input.poseCamera,
         partner,
         partnerOutfit: kleinClothedDuo && partner === 'man' ? KLEIN_MALE_PARTNER_OUTFIT_LINE : null,
       })
@@ -4125,17 +4121,11 @@ export function buildDaySlotPrompt(input: {
   const poseAntiLeak = kleinClothedDuo
     ? null
     : poseGuide
-      ? openPoseGuide
-        ? isDayAdultMood(dayMood)
-          ? soloSubject
-            ? 'Image 3 is only a pose map — one finished human adult with bare real skin on the whole body and natural lamp light only; Cast face on the posed body.'
-            : `Image 3 is only a pose map — finished human adults with bare real skin on the whole body and natural lamp light only; Cast face on ${leadSkeleton}; partner is a different bare-skinned adult fully in frame.`
-          : DAY_OPENPOSE_ANTI_LEAK
-        : isDayAdultMood(dayMood)
-          ? rapidAio
-            ? 'Never paint Image 3 as a stick overlay, black morphsuit, zentai, catsuit, black bodysuit, latex void suit, flesh blob, black rubber blob between bodies, cyan/magenta light, smoke stand-in, diagram notebook, or pose diagram — finished human adults with bare real skin on the whole body and natural lamp light only; Cast face on the lead outline; partner is a different bare-skinned adult fully in frame (never only face and hands uncovered on a black suit).'
-            : 'Never paint Image 3 as a black morphsuit/zentai/catsuit, flesh blob, black rubber blob between bodies, featureless torso, cyan/magenta gel light, smoke, diagram notebook, or diagram — finished human adults with bare real skin on the whole body and natural lamp light only; Cast face on the magenta lead pose only (not as scene lights); partner is a different bare-skinned adult fully in frame (never only face and hands uncovered on a black suit).'
-          : DAY_POSE_GUIDE_ANTI_LEAK
+      ? isDayAdultMood(dayMood)
+        ? soloSubject
+          ? 'Image 3 is only a pose map — one finished human adult with bare real skin on the whole body and natural lamp light only; Cast face on the posed body.'
+          : `Image 3 is only a pose map — finished human adults with bare real skin on the whole body and natural lamp light only; Cast face on ${leadSkeleton}; partner is a different bare-skinned adult fully in frame.`
+        : DAY_OPENPOSE_ANTI_LEAK
       : null;
   const photorealOutput =
     poseGuide && (realismMode === 'realistic' || realismMode === 'hyper-realistic');
@@ -4443,9 +4433,7 @@ export function buildDaySlotPrompt(input: {
       ? garmentReinforce
         ? 'Image 2 white is packshot only — do not use Image 2 or Image 3 white as the scene background.'
         : poseGuide
-          ? openPoseGuide
-            ? 'Image 3 is a pose map on black — fill Image 1 white with the SETTING, not a studio or black void.'
-            : 'Image 3 white is pose-guide only — fill Image 1 white with the SETTING, not a studio void.'
+          ? 'Image 3 is a pose map on black — fill Image 1 white with the SETTING, not a studio or black void.'
           : null
       : null;
     const lateWhiteVoidLine = referenceWhiteVoid

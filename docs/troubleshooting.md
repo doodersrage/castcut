@@ -113,7 +113,6 @@ queue:
 | `Pose guide (OpenPose) attached on 4 of 4 slots.` | Image 3 reached the queue for every slot | Posing problems are prompt/model quality, not plumbing. If the map itself looks wrong in **Show pose guides**, the beat text picked the wrong layout |
 | `Pose guide failed on … — <reason>` | The canvas render or the ComfyUI upload threw | Check the reason; most are ComfyUI upload failures (offline, auth, wrong URL). Full error is in the browser console |
 | `Pose guide attached on a non-Edit model (…)` | The guide went to a text-to-image model | Switch the engine in Short to an Edit model — a T2I model copies the wireframe into the still instead of reading it as a pose |
-| `Pose guide off on … — Lightning identity path…` | Legacy style only: Edit-2511 Lightning keeps Image 1 whole and takes stance from prompt text, because the legacy art leaked there | Switch Pose guide style back to OpenPose, which attaches on Lightning |
 | `Pose guide off on … — no plate` | No plate is set, so there is nothing to pose | Set a Short plate (Look or Outfit Keep) |
 
 Story logs the same failures to the browser console (`Story pose guide could not be attached: …`),
@@ -170,8 +169,10 @@ and since the words don't draw the guide's exact joints, a custom pose's limbs n
 instead of 75%. On Story the miss line says so, and **Retry** goes out the same way.
 
 Each score is also logged per guide style, and **Film loop → Pose match by guide** shows the
-average and miss rate for OpenPose, OpenPose + hands and Legacy. Run a few shorts in each style
-and switch to the one with the higher match.
+average and miss rate for OpenPose and OpenPose + hands. Run a few shorts in each style and switch
+to the one with the higher match. Scores from takes made with the retired legacy guide art keep
+their own Legacy row. A prompt saved with the old legacy guide wording and queued again is handled
+as before.
 
 Story runs the same check on every still that was queued with a guide and shows `Pose match …%`
 on the beat card; under 50% it suggests **Retry**, which draws a reseeded / mirrored variant.
