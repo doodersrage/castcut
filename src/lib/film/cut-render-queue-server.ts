@@ -18,6 +18,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { resolvePromptDataDir } from '../prompt/data-paths';
 import { addServerNotice } from '../sqlite/server-notices';
+import { adultFilmRefsOf } from '../gallery/adult-check';
 import {
   filmAssembleBusy,
   forgetFilmAssembleJob,
@@ -284,6 +285,7 @@ export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
         createdAt: deps.now(),
         userId: input.userId,
         ...(input.origin ? { origin: input.origin } : {}),
+        adultRefs: adultFilmRefsOf(input.request.shots, input.request.logo?.url),
       };
       list = [...current, entry];
       await save();

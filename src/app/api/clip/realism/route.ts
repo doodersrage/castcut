@@ -4,8 +4,12 @@ import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { normalizeClipRealismStrength } from '@/lib/clip/realism';
 import { makeClipRealistic } from '@/lib/clip/realism-server';
-import { ClipJobBusyError } from '@/lib/clip/clip-jobs';
-import { describeClipJobError, runningClipJob, startClipJob } from '@/lib/clip/clip-jobs-server';
+import {
+  clipJobBusyRefusal,
+  describeClipJobError,
+  runningClipJob,
+  startClipJob,
+} from '@/lib/clip/clip-jobs-server';
 
 export const runtime = 'nodejs';
 
@@ -29,8 +33,7 @@ export async function POST(request: Request) {
   }
   const clipUrl = typeof body.clipUrl === 'string' ? body.clipUrl.trim().slice(0, 2000) : '';
   if (!clipUrl) return apiError('clipUrl is required.', 400);
-  const running = runningClipJob();
-  if (running) return apiError(new ClipJobBusyError(running).message, 409, { running });
+  if (runningClipJob()) return clipJobBusyRefusal(request);
   const job = startClipJob(
     'realism',
     context =>
@@ -50,7 +53,5 @@ export async function POST(request: Request) {
       comfyOwner: comfyOwnerOfRequest(request),
     }
   );
-  return job
-    ? apiJson({ job })
-    : apiError(new ClipJobBusyError().message, 409, { running: runningClipJob() });
+  return job ? apiJson({ job }) : clipJobBusyRefusal(request);
 }

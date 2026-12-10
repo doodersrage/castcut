@@ -5,7 +5,11 @@ import { apiError, apiJson, apiMethodNotAllowed, apiOptions } from '@/lib/api/re
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { parseFilmAssembleRequest } from '@/lib/video/assemble-request';
-import { adultHeldIndexFor, refuseAdultHeldShots } from '@/lib/gallery/adult-held-server';
+import {
+  adultHeldIndexFor,
+  refuseAdultHeldShots,
+  refuseHeldFilmDownload,
+} from '@/lib/gallery/adult-held-server';
 import { isServerFilmEncodeAvailable } from '@/lib/video/server-encode';
 import { cutRenderQueue } from '@/lib/film/cut-render-queue-server';
 import { filmJobToRebuild, type FilmJobRecord } from '@/lib/video/film-job';
@@ -57,6 +61,10 @@ export async function GET(request: Request) {
     const file = owns(entry, who.userId) ? await queue.filePath(id, which) : null;
     const stat = file ? await fs.promises.stat(file).catch(() => null) : null;
     if (!entry || !file || !stat) return apiError('That render is not here any more.', 404);
+    // Checked again as it leaves, against its owner's list: a shot withheld since it rendered
+    // holds it; one lined up by an earlier version (nothing kept to check) doesn't leave.
+    const held = refuseHeldFilmDownload(entry.userId ?? null, entry.adultRefs);
+    if (held) return held;
     const name =
       which === 'stems'
         ? `${entry.filename}-stems.zip`

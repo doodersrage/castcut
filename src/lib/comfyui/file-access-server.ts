@@ -212,13 +212,14 @@ export async function resolveComfyFileAccess(
     const adminId = requester?.kind === 'user' ? installAdministratorId() : null;
     return { allowed: comfyFileAllowed(requester, rows, adminId), untraced, requester };
   } catch (error) {
-    // No store to ask: sign-in off has one user; with sign-in on, only the administrator.
+    // No store to ask: sign-in off has one user; with sign-in on, only the administrator. Whose
+    // it is can't be told, so it is treated as untraced: held and checked before it is shown.
     console.warn('[file-owner] owner lookup failed:', error);
     const allowed =
       requester?.kind === 'local' ||
       requester?.kind === 'operator' ||
       (requester?.kind === 'user' && safeAdminId() === requester.id);
-    return { allowed, untraced: false, requester };
+    return { allowed, untraced: true, requester };
   }
 }
 
