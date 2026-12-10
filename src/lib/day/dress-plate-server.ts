@@ -87,11 +87,14 @@ export function serverDressPlateDeps(input: {
           inventory: input.inventory ?? null,
           ...(input.character ? { character: input.character } : {}),
           ...(input.readVram ? { readVram: input.readVram } : {}),
-          upload: async url => {
+          // Under the name the take gave the picture, as the page uploads it (the engines read a
+          // pose map or a face crop by its name); the upload makes it unique by its content.
+          upload: async (url, name) => {
             const blob = await io.loadBlob([url]);
             uploads += 1;
+            const given = name?.trim().split(/[\\/]/).pop();
             return io.upload(
-              new File([blob], `castcut-run-${Date.now()}-${uploads}.png`, {
+              new File([blob], given || `castcut-run-${Date.now()}-${uploads}.png`, {
                 type: blob.type || 'image/png',
               })
             );
