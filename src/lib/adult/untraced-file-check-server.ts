@@ -90,6 +90,29 @@ export function untracedHoldId(fileKey: string): string {
   return `untraced:${fileKey}`;
 }
 
+/** A hold that couldn't be written: the file isn't shown (the reader answers 503). */
+export class UntracedHoldFailed extends Error {
+  constructor(cause: unknown) {
+    super(
+      `the adult check hold could not be recorded${cause instanceof Error ? ` (${cause.message})` : ''}`,
+      { cause }
+    );
+    this.name = 'UntracedHoldFailed';
+  }
+}
+
+let holdFailures = 0;
+let lastHoldFailure = '';
+
+/** Holds that couldn't be written since the server started. */
+export function untracedHoldFailureCount(): number {
+  return holdFailures;
+}
+
+/**
+ * Write (or take off) an untraced file's hold. Never silent: a failed write is counted, logged
+ * (the first, every 100th, and when the reason changes) and thrown, so nothing is served on it.
+ */
 function hold(
   item: Pick<Waiting, 'file' | 'fileKey'>,
   state: 'pending' | 'withheld' | null,
@@ -98,8 +121,16 @@ function hold(
   try {
     // '' : the shared register — held for every user's routes out.
     recordAdultHeldFile('', untracedHoldId(item.fileKey), { file: item.file, sha256 }, state);
-  } catch {
-    // No store: the owner rule still keeps it to the administrator.
+  } catch (error) {
+    holdFailures += 1;
+    const failed = new UntracedHoldFailed(error);
+    if (holdFailures === 1 || holdFailures % 100 === 0 || failed.message !== lastHoldFailure) {
+      lastHoldFailure = failed.message;
+      console.error(
+        `[file-owner] an untraced file's ${state ?? 'release'}: ${failed.message} — ${holdFailures} failed so far`
+      );
+    }
+    throw failed;
   }
 }
 
@@ -134,7 +165,8 @@ export function ensureUntracedFileCheck(input: {
     subfolder: input.file.subfolder?.trim() ?? '',
     type: input.file.type?.trim() || 'output',
   };
-  // Held from this moment, before the reader sends a byte.
+  // Held from this moment, before the reader sends a byte; a hold that can't be written throws
+  // (UntracedHoldFailed), and the reader doesn't send it.
   hold({ file, fileKey }, 'pending', input.sha256);
   try {
     writeComfyFileCheck(fileKey, input.sha256, 'pending', 'waiting for the picture check', now);
