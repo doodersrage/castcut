@@ -11,7 +11,13 @@ import {
   throwIfCancelled,
   type ClipJobContext,
 } from './clip-jobs-server';
-import { clipJobPercent, clipJobProgressText, ffmpegFailureMessage } from './clip-jobs';
+import {
+  ClipJobBusyError,
+  clipJobPercent,
+  clipJobProgressText,
+  ffmpegFailureMessage,
+  startClipJob as startClipJobFromPage,
+} from './clip-jobs';
 import { MissingModelsError } from '../server/heavy-graph-server';
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -110,5 +116,28 @@ describe('clip jobs (shared)', () => {
       'ffmpeg could not process the clip (Error while decoding stream #0:0: Invalid data found when processing input).'
     );
     assert.equal(ffmpegFailureMessage('', 137), 'ffmpeg could not process the clip (exit 137).');
+  });
+});
+
+describe('clip jobs (page): another clip job running', () => {
+  const answer = (body: unknown) => (async () =>
+    Response.json(body, { status: 409 })) as unknown as typeof fetch;
+
+  it('a 409 that names no job (another account’s) still reads as busy, in general words', async () => {
+    await assert.rejects(
+      startClipJobFromPage('finish', { clipUrl: '/a.mp4' }, answer({ error: 'x', busy: true })),
+      (error: unknown) =>
+        error instanceof ClipJobBusyError &&
+        error.message === 'Another clip job is running — one at a time.'
+    );
+  });
+
+  it('one that names the job says which', async () => {
+    const running = { id: 'j', tool: 'realism', status: 'running', done: 0, total: 1, note: '', startedAt: 1 };
+    await assert.rejects(
+      startClipJobFromPage('finish', { clipUrl: '/a.mp4' }, answer({ error: 'x', running })),
+      (error: unknown) =>
+        error instanceof ClipJobBusyError && /Make more realistic is still running/.test(error.message)
+    );
   });
 });
