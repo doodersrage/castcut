@@ -5,6 +5,7 @@ import { findUserById } from '@/lib/auth/store';
 import { generatePrompt } from '@/lib/prompt/generator';
 import { normalizeGenerationSettings } from '@/lib/queue/generation-settings';
 import { readSessionFromRequest } from '@/lib/auth/session';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 
@@ -35,7 +36,7 @@ function resolveHookUser(request: Request) {
   return userId ? findUserById(userId) : null;
 }
 
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   const secret = process.env.INBOUND_WEBHOOK_SECRET?.trim();
   const providedSecret = request.headers.get('x-prompt-hook-secret')?.trim();
   const user = resolveHookUser(request);
@@ -71,3 +72,11 @@ export async function POST(request: Request) {
 export async function OPTIONS() {
   return apiMethodNotAllowed(['POST'], '/api/hooks/generate');
 }
+
+/**
+ * The LLM call stops when the caller goes away (issue #142). Outside tools call this (inbound
+ * webhooks), not a page, but the answer is only the prompt in this reply and nothing is saved:
+ * a caller that has hung up (its own timeout) gets nothing from the rest of the work, which would
+ * only hold an LLM slot.
+ */
+export const POST = stopsWithPage(handlePost);
