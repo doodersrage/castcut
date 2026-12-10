@@ -15,7 +15,8 @@ import { loadToolSettings, saveToolSettings } from '../settings/cache';
 import { DEFAULT_SCENE_TOOL_CACHE } from '../play/settings';
 import { normalizeSavedScenes, setSceneTakeNotes, upsertScene, type SavedScene } from './scenes';
 
-function takeKeys(take: SavedScene['takes'][number]): string[] {
+/** The ids a take answers to: its id, prompt id and clip's prompt id (also stacks.ts's lookup). */
+export function takeKeys(take: SavedScene['takes'][number]): string[] {
   return [take.id, take.promptId, take.clipPromptId].filter(
     (key): key is string => typeof key === 'string' && key.trim().length > 0
   );

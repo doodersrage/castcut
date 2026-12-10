@@ -43,6 +43,8 @@ import { registerGalleryReferenceSource } from '../gallery/reference-sources';
 import { playGalleryReferences } from './gallery-references';
 import { registerGalleryTakeSource } from '../gallery/take-marks';
 import { playGalleryTakeSource } from '../day/gallery-take-marks';
+import { registerGalleryTakeShotSource } from '../gallery/stacks';
+import { playGalleryTakeShots } from '../day/gallery-take-shots';
 import { registerQueueJobDescriber } from '../queue/job-context';
 import { registerCharacterNormalizer, registerStickyCharacterFields } from '../character/os';
 import { normalizeCharacterLookPacks } from './cast';
@@ -146,6 +148,10 @@ registerGalleryReferenceSource(playGalleryReferences);
 // A Scene take's stars, Keep and Approve (Gallery item 5): a kept, approved or 4★+ take stays
 // through the cap and Archive & purge, and a rating given in the Gallery is written to the take.
 registerGalleryTakeSource(playGalleryTakeSource);
+
+// Which Shot each take is on (Gallery item 4): a Shot's takes, and versions made from them, stack
+// together in the Gallery, the kept take on top.
+registerGalleryTakeShotSource(playGalleryTakeShots);
 
 // Nav: Film / Day / Outfit / Story links carry the active Cast, and a click follows the Cast
 // active now.

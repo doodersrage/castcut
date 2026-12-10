@@ -38,6 +38,15 @@ import {
 } from '@/lib/settings/cache';
 import { DEFAULT_ROLEPLAY_TOOL_CACHE } from '@/lib/play/settings';
 import { ToolPageSkeleton } from '@/components/ui/ViewState';
+import { SegmentedControl } from '@/components/ui/ToolPageShell';
+import { useGalleryStacksMode, useGalleryTakeShots } from '@/hooks/gallery/useGalleryStacks';
+import { saveGalleryStacksMode, type GalleryStacksMode } from '@/lib/gallery/stack-view';
+import {
+  buildGalleryStacks,
+  GALLERY_STACKS_SHOTS_UNREADABLE,
+  galleryStackBadgeLabel,
+  stackGalleryEntries,
+} from '@/lib/gallery/stacks';
 
 const RATINGS = [1, 2, 3, 4, 5] as const;
 
@@ -90,17 +99,54 @@ export default function MobileGalleryTool() {
     }));
   }, [characterId, lookId, filmMode, setFilter]);
 
-  const entries = useMemo(() => {
+  // Stacks (Gallery item 4), as on the desk: a Shot's takes and a picture's versions in one tile
+  // each, the kept take on top. Watch (films) stays flat: films are not takes.
+  const stacksMode = useGalleryStacksMode();
+  const stacksOn = !filmMode && stacksMode === 'stacked';
+  const takeShots = useGalleryTakeShots(stacksOn);
+  const [openStackKeys, setOpenStackKeys] = useState<ReadonlySet<string>>(() => new Set());
+
+  const stacked = useMemo(() => {
     const filtered = filterComfyGalleryEntries(allEntries, {
       status: 'completed',
       ...(filmMode ? { derivedKind: 'film' as const } : {}),
       ...(characterId ? { characterId } : {}),
       ...(lookId ? { lookId } : {}),
     }).filter(entry => galleryEntryPrimaryThumbUrl(entry) || galleryEntryPrimaryViewUrl(entry));
-    return filtered.slice(0, filmMode ? 24 : 48);
-  }, [allEntries, characterId, lookId, filmMode]);
+    // Stacked before the cut to 48, so a stack takes one tile of them.
+    const result = stacksOn
+      ? stackGalleryEntries(
+          filtered,
+          buildGalleryStacks(filtered, allEntries, takeShots ?? new Map()),
+          openStackKeys
+        )
+      : null;
+    const list = result?.list ?? filtered;
+    return {
+      entries: list.slice(0, filmMode ? 24 : 48),
+      infoById: result?.infoById ?? new Map(),
+      hidden: result?.hiddenCount ?? 0,
+    };
+  }, [allEntries, characterId, lookId, filmMode, stacksOn, takeShots, openStackKeys]);
+  const entries = stacked.entries;
 
   const selected = entries.find(entry => entry.id === selectedId) ?? entries[0] ?? null;
+  const selectedStack = selected ? stacked.infoById.get(selected.id) : undefined;
+  const toggleStack = (key: string) => {
+    const closing = openStackKeys.has(key);
+    if (closing) {
+      // Closing: the selection goes back to the stack's top (the only one it shows).
+      for (const [id, info] of stacked.infoById) {
+        if (info.key === key && info.isTop) setSelectedId(id);
+      }
+    }
+    setOpenStackKeys(previous => {
+      const next = new Set(previous);
+      if (closing) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
   const selectedUrl = selected
     ? galleryEntryPrimaryViewUrl(selected) || galleryEntryPrimaryThumbUrl(selected)
     : null;
@@ -161,6 +207,32 @@ export default function MobileGalleryTool() {
         </p>
         {!filmMode ? (
           <GalleryUploadButton className="ui-btn-secondary mt-2 px-3 py-2 text-xs" />
+        ) : null}
+        {!filmMode ? (
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <SegmentedControl
+              aria-label="Stacks"
+              value={stacksMode}
+              onChange={value => saveGalleryStacksMode(value as GalleryStacksMode)}
+              options={[
+                { value: 'stacked', label: 'Stacks', testId: 'mobile-gallery-stacks-stacked' },
+                { value: 'flat', label: 'Flat', testId: 'mobile-gallery-stacks-flat' },
+              ]}
+            />
+            {stacksOn && stacked.hidden > 0 ? (
+              <span
+                className="type-caption text-[var(--text-muted)]"
+                data-testid="mobile-gallery-stacks-hidden"
+              >
+                {stacked.hidden} more in stacks
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+        {stacksOn && takeShots === null ? (
+          <p role="status" className="type-caption text-[var(--tint-warning-text)]">
+            {GALLERY_STACKS_SHOTS_UNREADABLE}
+          </p>
         ) : null}
         {filmMode ? (
           <div className="mt-2 space-y-2" data-testid="mobile-watch-cast-strip">
@@ -253,6 +325,7 @@ export default function MobileGalleryTool() {
             {entries.map(entry => {
               const thumb = galleryEntryPrimaryThumbUrl(entry) || galleryEntryPrimaryViewUrl(entry);
               const active = (selected?.id ?? selectedId) === entry.id;
+              const stack = stacked.infoById.get(entry.id);
               return (
                 <button
                   key={entry.id}
@@ -260,13 +333,23 @@ export default function MobileGalleryTool() {
                   aria-label={galleryCardCaption(entry.prompt) || 'Gallery still'}
                   aria-pressed={active}
                   onClick={() => setSelectedId(entry.id)}
+                  data-testid={stack ? 'mobile-gallery-stack-tile' : undefined}
+                  data-stack-open={stack ? (stack.open ? 'true' : 'false') : undefined}
                   className={[
-                    'overflow-hidden rounded-2xl border text-left',
+                    'relative overflow-hidden rounded-2xl border text-left',
                     active
                       ? 'border-[var(--accent-border)] ring-2 ring-[var(--accent-ring)]'
                       : 'border-[var(--border-subtle)]',
                   ].join(' ')}
                 >
+                  {stack ? (
+                    <span
+                      className="pointer-events-none absolute right-1.5 top-1.5 z-10 rounded-full border border-white/15 bg-black/65 px-1.5 py-0.5 text-3xs font-medium text-white/95"
+                      data-testid="mobile-gallery-stack-count"
+                    >
+                      {stack.open ? `${stack.position}/${stack.count}` : `×${stack.count}`}
+                    </span>
+                  ) : null}
                   {thumb ? (
                     <StillImage
                       src={thumb}
@@ -296,6 +379,18 @@ export default function MobileGalleryTool() {
           className="space-y-3 rounded-2xl border border-[var(--border-subtle)] p-3"
         >
           <p className="type-caption text-[var(--text-muted)]">Selected</p>
+          {selectedStack ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              aria-label={galleryStackBadgeLabel(selectedStack)}
+              aria-expanded={selectedStack.open}
+              data-testid="mobile-gallery-stack-toggle"
+              onClick={() => toggleStack(selectedStack.key)}
+            >
+              {selectedStack.open ? 'Close stack' : `Open stack (${selectedStack.count})`}
+            </Button>
+          ) : null}
           <div className="flex flex-wrap gap-1">
             {RATINGS.map(rating => (
               <Button

@@ -32,6 +32,15 @@ import {
 } from '@/lib/gallery/comfyui-gallery';
 import type { GalleryDensity } from '@/lib/gallery/density';
 import type { ExperimentGroup } from '@/lib/experiment/groups';
+import {
+  buildGalleryStacks,
+  expandGroupsWithOpenStacks,
+  galleryStackingAllowed,
+  openStackPagingUnits,
+  stackGalleryEntries,
+  type GalleryStackInfo,
+  type GalleryTakeShot,
+} from '@/lib/gallery/stacks';
 
 /**
  * Compact embeds (Settings Data) set showFilters=false so URL/filter chrome stays
@@ -66,11 +75,32 @@ export type UseGalleryDisplayPlanOptions = {
   capWizardOpen: boolean;
   visionInboxOpen: boolean;
   visionInboxSkipIds: Set<string>;
+  /**
+   * Stacks (Gallery item 4): on unless the view is flat or a filter pins one file or one kind.
+   * `takeShots`: each take's Shot (null: the Shots would not read — lineage stacks only).
+   */
+  stacking?: {
+    enabled: boolean;
+    openKeys: ReadonlySet<string>;
+    takeShots: ReadonlyMap<string, GalleryTakeShot> | null;
+  };
 };
 
 export type UseGalleryDisplayPlanResult = {
+  /** What the Gallery walks in order (closed stacks as their top): paging, the lightbox. */
   sortedSource: ComfyGalleryEntry[];
   experimentGroups: ExperimentGroup[];
+  /** The blocks plus each open stack as a paging unit — what pages are planned with. */
+  pagingGroups: ExperimentGroup[];
+  /** Stacks applied now. */
+  stackingActive: boolean;
+  /** Each stacked card shown now. */
+  stackInfoById: ReadonlyMap<string, GalleryStackInfo>;
+  /** A file hidden in a closed stack → that stack's key. */
+  hiddenStackOf: ReadonlyMap<string, string>;
+  hiddenInStacks: number;
+  /** Stacks shown closed now. */
+  stackCount: number;
   visibleEntries: ComfyGalleryEntry[];
   totalPages: number;
   currentPage: number;
@@ -88,6 +118,9 @@ export type UseGalleryDisplayPlanResult = {
   galleryCardGridClass: string;
   galleryVirtualGridClass: string;
 };
+
+const EMPTY_STACK_INFO: ReadonlyMap<string, GalleryStackInfo> = new Map();
+const EMPTY_HIDDEN: ReadonlyMap<string, string> = new Map();
 
 /** Cast lead name for a run header — read at render; the roster is small. */
 function castNameFor(characterId: string): string | undefined {
@@ -111,6 +144,7 @@ export function useGalleryDisplayPlan({
   capWizardOpen,
   visionInboxOpen,
   visionInboxSkipIds,
+  stacking,
 }: UseGalleryDisplayPlanOptions): UseGalleryDisplayPlanResult {
   const filteredSource = resolveGalleryDisplaySource({
     showFilters,
@@ -118,24 +152,63 @@ export function useGalleryDisplayPlan({
     filteredEntries,
     entries,
   });
-  const sortedSource = useMemo(
+  const sortedFiltered = useMemo(
     () => (paginationEnabled ? sortGalleryEntries(filteredSource, sort) : filteredSource),
     [filteredSource, paginationEnabled, sort]
   );
 
+  // Stacks: only on the main Gallery (filters shown, paged), never on a compact embed, the cap
+  // wizard or the vision inbox, and off while a filter pins one file, one kind or a clean-up list.
+  const stackingActive =
+    Boolean(stacking?.enabled) &&
+    showFilters &&
+    paginationEnabled &&
+    !capWizardOpen &&
+    !visionInboxOpen &&
+    galleryStackingAllowed(filter);
+  const takeShots = stacking?.takeShots ?? null;
+  const openKeys = stacking?.openKeys;
+  const stacks = useMemo(
+    () =>
+      stackingActive ? buildGalleryStacks(sortedFiltered, entries, takeShots ?? new Map()) : null,
+    [stackingActive, sortedFiltered, entries, takeShots]
+  );
+  const stacked = useMemo(
+    () => (stacks ? stackGalleryEntries(sortedFiltered, stacks, openKeys ?? new Set()) : null),
+    [stacks, sortedFiltered, openKeys]
+  );
+  // Closed stacks are their top; an open stack's members follow it.
+  const sortedSource = stacked?.list ?? sortedFiltered;
+  // Film runs, experiments and batches are grouped from the tops only.
+  const groupingSource = stacked?.tops ?? sortedFiltered;
+
   const experimentGroups = useMemo(() => {
     // Film runs first (a Cast lead's Day / Story session reads as one block), then same-prompt
     // experiments and queue batches among what's left.
-    const filmRuns = groupGalleryFilmRuns(sortedSource, { nameFor: castNameFor });
+    const filmRuns = groupGalleryFilmRuns(groupingSource, { nameFor: castNameFor });
     const inRun = new Set(filmRuns.flatMap(group => group.entries.map(entry => entry.id)));
-    const rest = sortedSource.filter(entry => !inRun.has(entry.id));
+    const rest = groupingSource.filter(entry => !inRun.has(entry.id));
     const experiments = groupGalleryExperiments(rest);
     const claimed = new Set(experiments.flatMap(group => group.entries.map(entry => entry.id)));
     const runs = groupGalleryQueueRuns(rest).filter(
       group => !group.entries.some(entry => claimed.has(entry.id))
     );
-    return normalizeExperimentGroupAnchors([...filmRuns, ...experiments, ...runs], sortedSource);
-  }, [sortedSource]);
+    const groups = normalizeExperimentGroupAnchors(
+      [...filmRuns, ...experiments, ...runs],
+      groupingSource
+    );
+    // An open stack's members go back right after their top, inside the top's block.
+    return stacked ? expandGroupsWithOpenStacks(groups, stacked.openMembersByTop) : groups;
+  }, [groupingSource, stacked]);
+
+  // An open stack outside any block pages as one unit, so it isn't cut by a page boundary.
+  const pagingGroups = useMemo(
+    () =>
+      stacked
+        ? [...experimentGroups, ...openStackPagingUnits(experimentGroups, stacked)]
+        : experimentGroups,
+    [experimentGroups, stacked]
+  );
 
   const pagination = useMemo(() => {
     if (!paginationEnabled) {
@@ -164,13 +237,8 @@ export function useGalleryDisplayPlan({
     }
 
     const effectivePageSize = resolveGalleryPageSize(pageSize, sortedSource.length);
-    return paginateGalleryEntriesWithGroups(
-      sortedSource,
-      experimentGroups,
-      page,
-      effectivePageSize
-    );
-  }, [sortedSource, experimentGroups, limit, page, pageSize, paginationEnabled]);
+    return paginateGalleryEntriesWithGroups(sortedSource, pagingGroups, page, effectivePageSize);
+  }, [sortedSource, pagingGroups, limit, page, pageSize, paginationEnabled]);
 
   const visibleEntries = pagination.items;
   const totalPages = pagination.totalPages;
@@ -238,6 +306,12 @@ export function useGalleryDisplayPlan({
   return {
     sortedSource,
     experimentGroups,
+    pagingGroups,
+    stackingActive,
+    stackInfoById: stacked?.infoById ?? EMPTY_STACK_INFO,
+    hiddenStackOf: stacked?.hiddenStackOf ?? EMPTY_HIDDEN,
+    hiddenInStacks: stacked?.hiddenCount ?? 0,
+    stackCount: stacked?.closedCount ?? 0,
     visibleEntries,
     totalPages,
     currentPage,
