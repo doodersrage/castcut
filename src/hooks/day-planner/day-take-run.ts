@@ -1,3 +1,4 @@
+import { createDeterministicRandom } from '@/lib/prompt/wildcard-expand';
 import { loadLocations, shotPlacePhoto } from '@/lib/location/records';
 
 import { takeShotGroups } from '@/lib/day/take-made-from';
@@ -315,7 +316,29 @@ export type DayTakeOptions = {
   backdropRedo?: boolean;
   /** Queued by the player (board, slot sheet, retry) — counted in the re-roll record. */
   byPlayer?: boolean;
+  /**
+   * Where this take's draws come from (a blank beat filled, a stale beat or one its place can't
+   * host drawn again). Default Math.random. A test passes a seeded one so a drawn beat is the
+   * same every run, whatever the page drew before the take (issue #180).
+   */
+  drawRandom?: () => number;
 };
+
+declare global {
+  interface Window {
+    /** Test-only (golden take test, #180): each take's draws from this seed, fresh per take. */
+    __castcutTakeDrawSeed?: number;
+  }
+}
+
+/** This take's draws: the caller's, else a test's seed on the page, else Math.random. */
+function takeDrawRandom(options: DayTakeOptions | undefined): () => number {
+  if (options?.drawRandom) return options.drawRandom;
+  const seed = typeof window !== 'undefined' ? window.__castcutTakeDrawSeed : undefined;
+  return typeof seed === 'number' && Number.isFinite(seed)
+    ? createDeterministicRandom(seed)
+    : Math.random;
+}
 
 export type DayTakeContext = {
   /** Over the page's steps (PAGE_TAKE_STEPS). */
@@ -485,6 +508,7 @@ export async function runDayTake(
   } = ctx;
   const steps: DayTakeSteps = { ...PAGE_TAKE_STEPS, ...ctx.steps };
   const manageBusy = options?.manageBusy !== false;
+  const drawRandom = takeDrawRandom(options);
   // One event, moment 2 on: an edit of the moment before, not a Day still of its own.
   const dayEvent = activeDayEvent(toolSettings.dayEvent, slots);
   const momentIndex = dayEvent ? slots.findIndex(entry => entry.id === slot.id) : -1;
@@ -567,6 +591,7 @@ export async function runDayTake(
     let workingSlots = latestSlotsRef.current;
     const moodAligned = ensureDaySlotsMatchMood(workingSlots, {
       dayMood: toolSettings.dayMood,
+      random: drawRandom,
       intimateMix: toolSettings.intimateMix,
       allowCompanions: toolSettings.allowCompanions === true,
       // A scene's Setting is the player's: a blank beat is filled under it, never rerolled.
@@ -582,6 +607,7 @@ export async function runDayTake(
       const diversified = diversifyDaySlotScenes(
         workingSlots.map(entry => (entry.id === queueTarget.id ? queueTarget : entry)),
         {
+          random: drawRandom,
           allowCompanions: toolSettings.allowCompanions === true,
           dayMood: toolSettings.dayMood,
           intimateMix: toolSettings.intimateMix,
@@ -615,6 +641,7 @@ export async function runDayTake(
       const redrawn = diversifyDaySlotScenes(
         workingSlots.map(entry => (entry.id === queueTarget.id ? { ...entry, ...redraw } : entry)),
         {
+          random: drawRandom,
           allowCompanions: toolSettings.allowCompanions === true,
           dayMood: toolSettings.dayMood,
           intimateMix: toolSettings.intimateMix,

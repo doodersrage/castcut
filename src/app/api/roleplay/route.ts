@@ -21,6 +21,7 @@ import {
 } from '@/lib/story/roleplay';
 import { apiError, apiJson, apiMethodNotAllowed, apiOptions } from '@/lib/api/response';
 import { isNsfwGeneratorEnabledServer } from '@/lib/adult/nsfw-generator-env';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 
@@ -114,7 +115,7 @@ export async function GET() {
   return apiMethodNotAllowed(['POST'], '/api/roleplay');
 }
 
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   try {
     const body = (await request.json()) as RoleplayRequestBody;
     const action = parseAction(body.action);
@@ -183,3 +184,6 @@ export async function POST(request: Request) {
 export function OPTIONS() {
   return apiOptions();
 }
+
+/** The LLM call stops when the page goes away (issue #142). */
+export const POST = stopsWithPage(handlePost);

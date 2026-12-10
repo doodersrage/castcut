@@ -11,6 +11,7 @@ import { parseLlmRequestOptions, serverOwnLlmOptions } from '@/lib/llm/request-o
 import { normalizeImageDataUrl } from '@/lib/specialized/image-prompt-generator';
 import { isPictureRef, readPictureRef } from '@/lib/adult/picture-ref-server';
 import { askAboutClipFrames } from '@/lib/adult/clip-frame-gate-server';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 
@@ -65,7 +66,7 @@ export async function GET() {
  * built-in LLM): a provider, address, key or vision model in the body is ignored, so a held
  * picture's kept copy read here never goes to a provider the page names (2026-12-08).
  */
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   try {
     const body = (await request.json().catch(() => ({}))) as {
       image?: string;
@@ -160,3 +161,6 @@ export async function POST(request: Request) {
     return apiError(error instanceof Error ? error.message : 'Adult check failed.', 500);
   }
 }
+
+/** The LLM call stops when the page goes away (issue #142). */
+export const POST = stopsWithPage(handlePost);
