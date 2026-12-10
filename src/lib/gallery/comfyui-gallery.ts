@@ -41,6 +41,7 @@ import { initGalleryStore } from '../app/db-init';
 import { getActiveUserId } from '../user/scope';
 import { scheduleUserAnalyticsSync } from '../user/analytics-sync';
 import { capGalleryEntriesForLocalStorage } from './cap';
+import { rateGalleryTakes } from './take-marks';
 import { loadCharacters, looksOf } from '../character/os';
 import { galleryEntryMatchesLook } from './look-filter';
 import { collectGalleryProtectedEntryIds, collectGalleryReferencedEntryIds } from './protected-ids';
@@ -1071,13 +1072,7 @@ export function setGalleryReviewRating(
   id: string,
   reviewRating: ComfyGalleryEntry['reviewRating']
 ): void {
-  saveComfyGallery(
-    loadComfyGallery().map(entry =>
-      entry.id === id
-        ? { ...entry, reviewRating, favorite: reviewRating === 5 ? true : entry.favorite }
-        : entry
-    )
-  );
+  setComfyGalleryReviewRatings([id], reviewRating);
 }
 
 // The merge is shared with the server's runs (play-checks.ts).
@@ -1374,8 +1369,9 @@ export function setComfyGalleryReviewRatings(
     return;
   }
   const idSet = new Set(ids);
+  const entries = loadComfyGallery();
   saveComfyGallery(
-    loadComfyGallery().map(entry =>
+    entries.map(entry =>
       idSet.has(entry.id)
         ? {
             ...entry,
@@ -1385,6 +1381,20 @@ export function setComfyGalleryReviewRatings(
         : entry
     )
   );
+  // A film take's rating is its take's (Gallery item 5): written to the Shot too, from every
+  // place the Gallery rates (desk, phone, Compare's winner, bulk). What a rating triggers is
+  // unchanged.
+  const rated = entries.filter(entry => idSet.has(entry.id));
+  const result = rateGalleryTakes(rated, reviewRating ?? null);
+  if ('failed' in result) {
+    void import('../app/toast').then(({ pushAppToast }) => {
+      pushAppToast({
+        text: `Rated in the Gallery, but the take's Shot could not be updated: ${result.failed}`,
+        tone: 'warning',
+        ttlMs: 8000,
+      });
+    });
+  }
 }
 
 export function setComfyGalleryUserTags(
