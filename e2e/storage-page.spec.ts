@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { test, expect, type Page } from '@playwright/test';
 import { ensureAuthenticated, e2eApiHeaders } from './helpers/auth';
 import { seedSettingsCacheOnNextLoad } from './helpers/idb';
@@ -175,7 +175,8 @@ test('Storage: another account sees only its own files, never the whole install'
   test.skip(!signIn, 'accounts only exist with sign-in on (test:e2e:signin)');
   test.setTimeout(180_000);
   const baseURL = test.info().project.use.baseURL!;
-  const password = `storage-second-${Date.now()}`;
+  // A throwaway account on the test server only: its sign-in is made up here, per run.
+  const password = randomBytes(18).toString('base64url');
   const created = await page.request.post('/api/auth/users', {
     data: { username: `storage${Date.now().toString(36)}`, password, role: 'user', enabled: true },
   });
