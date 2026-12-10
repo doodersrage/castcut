@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { describe, it, mock } from "node:test";
+import { after, describe, it, mock } from "node:test";
 
 mock.module("server-only", { defaultExport: {}, namedExports: {} });
 
@@ -85,6 +85,19 @@ describe("runway-client", async () => {
     runwayVideoRatioFromSize,
     runwayVideoDurationSec,
   } = await import("./runway-protocol");
+  // Result hosts are looked up before a download; answer with a public address, without DNS.
+  // Results are fetched over a connection pinned to the checked address: through the stub here.
+  const { setHostLookupForTests, setPinnedTransportForTests } = await import(
+    "../server/url-safety-server"
+  );
+  setHostLookupForTests(async () => ["93.184.215.14"]);
+  setPinnedTransportForTests((url, _address, init) =>
+    globalThis.fetch(url.toString(), { ...init, redirect: "manual" })
+  );
+  after(() => {
+    setHostLookupForTests(null);
+    setPinnedTransportForTests(null);
+  });
 
   describe("resolveRunwayApiKey", () => {
     it("throws when no request key or env var is set", () => {
@@ -369,10 +382,15 @@ describe("runway-client", async () => {
       stub.restore();
     });
 
-    it("resolves a relative parent clip URL against requestOrigin, downloading it", async () => {
+    it("downloads a relative parent clip from the server's own origin, not requestOrigin", async () => {
       const clipBytes = new Uint8Array([1, 2, 3, 4]);
+      const savedPort = process.env.PORT;
+      const savedApiUrl = process.env.PROMPT_API_URL;
+      delete process.env.PORT;
+      delete process.env.PROMPT_API_URL;
       const stub = installFetchStub(url => {
-        if (url === "https://studio.example.com/clips/parent.mp4") {
+        // requestOrigin comes from the request's Host header: only the path is used.
+        if (url === "http://127.0.0.1:47832/clips/parent.mp4") {
           return new Response(new Blob([clipBytes as unknown as BlobPart]), {
             status: 200,
             headers: { "content-type": "video/mp4" },
@@ -389,9 +407,12 @@ describe("runway-client", async () => {
         videoUrl: "/clips/parent.mp4",
         requestOrigin: "https://studio.example.com",
       });
+      if (savedPort !== undefined) process.env.PORT = savedPort;
+      if (savedApiUrl !== undefined) process.env.PROMPT_API_URL = savedApiUrl;
       const body = JSON.parse(String(stub.calls[1].init?.body)) as Record<string, unknown>;
       assert.ok((body.videoUri as string).startsWith("data:video/mp4;base64,"));
       assert.equal(result.ok, true);
+      assert.ok(!stub.calls.some(call => call.url.includes("studio.example.com")));
       stub.restore();
     });
 
@@ -557,26 +578,61 @@ describe("runway-client", async () => {
       stub.restore();
     });
 
-    it("downloads a completed video from a non-allowlisted-but-https CDN host (best-effort allow)", async () => {
+    it("downloads a completed video from Runway's CloudFront storage", async () => {
       const modelId = "gen4.5";
       const id = taskId("viddownld1");
       const promptId = encodeRunwayPromptId(modelId, id);
       const videoBytes = new Uint8Array([9, 9, 9]);
+      const clip = "https://dnznrvs05pmza.cloudfront.net/task/clip.mp4";
       const stub = installFetchStub(url => {
-        if (url === "https://some-other-cdn.example.com/clip.mp4") {
+        if (url === clip) {
           return new Response(new Blob([videoBytes as unknown as BlobPart]), {
             status: 200,
             headers: { "content-type": "video/mp4" },
           });
         }
-        return jsonResponse({
-          status: "SUCCEEDED",
-          output: "https://some-other-cdn.example.com/clip.mp4",
-        });
+        return jsonResponse({ status: "SUCCEEDED", output: clip });
       });
       const result = await fetchRunwayJobStatus(promptId, "k");
       assert.equal(result?.status, "completed");
       assert.equal(result?.images?.[0]?.filename, `${id}.mp4`);
+      stub.restore();
+    });
+
+    it("refuses a result on a host that is not Runway's, without downloading it", async () => {
+      const id = taskId("viddownld2");
+      const promptId = encodeRunwayPromptId("gen4.5", id);
+      const stub = installFetchStub(() =>
+        jsonResponse({ status: "SUCCEEDED", output: "https://some-other-cdn.example.com/clip.mp4" })
+      );
+      const result = await fetchRunwayJobStatus(promptId, "k");
+      assert.equal(result?.status, "error");
+      assert.match(result?.statusMessage ?? "", /not on a Runway host/);
+      assert.ok(!stub.calls.some(call => call.url.includes("some-other-cdn")));
+      stub.restore();
+    });
+
+    it("refuses a Runway-host result that resolves to, or redirects to, a private address", async () => {
+      const promptId = encodeRunwayPromptId("gen4.5", taskId("viddownld3"));
+      setHostLookupForTests(async () => ["10.0.0.5"]);
+      let stub = installFetchStub(() =>
+        jsonResponse({ status: "SUCCEEDED", output: "https://cdn.runwayml.com/clip.mp4" })
+      );
+      let result = await fetchRunwayJobStatus(promptId, "k");
+      assert.equal(result?.status, "error");
+      assert.match(result?.statusMessage ?? "", /private or local/);
+      assert.ok(!stub.calls.some(call => call.url.includes("clip.mp4")));
+      stub.restore();
+
+      setHostLookupForTests(async () => ["93.184.215.14"]);
+      stub = installFetchStub(url =>
+        url.includes("clip.mp4")
+          ? new Response(null, { status: 302, headers: { location: "http://169.254.169.254/x" } })
+          : jsonResponse({ status: "SUCCEEDED", output: "https://cdn.runwayml.com/clip.mp4" })
+      );
+      result = await fetchRunwayJobStatus(promptId, "k");
+      assert.equal(result?.status, "error");
+      assert.ok(!stub.calls.some(call => call.url.includes("169.254")));
       stub.restore();
     });
 

@@ -48,7 +48,50 @@ import { preparedDeliveries } from './run-deliveries-server';
 export { runLlmOptions } from './run-llm-options';
 import { runLlmOptions } from './run-llm-options';
 
-export type ServerAnimateResult = DayAnimateResult & { error?: string };
+/**
+ * What the clip was queued with, kept so the page can file it in its Gallery as a page run's clip
+ * is (run-patches-client.ts applyServerRunTakes): its words, engine and the queue's speech and
+ * hold settings — the fields the Gallery, Cut and the clip checks read on a clip's entry.
+ */
+export type ServerClipQueued = {
+  prompt: string;
+  model?: string;
+  queueParams?: Record<string, string | number | boolean>;
+};
+
+export type ServerAnimateResult = DayAnimateResult & { error?: string; queued?: ServerClipQueued };
+
+/** The queue settings a clip's Gallery entry keeps (as the page's queue stores them). */
+const CLIP_QUEUE_PARAMS = [
+  'videoSpeech',
+  'videoVoiceRead',
+  'videoStillHold',
+  'videoReaction',
+  'videoFrames',
+  'videoFps',
+  'videoDraft',
+] as const;
+
+/** {@link ServerClipQueued} of a clip queue call's prompt and options. Pure. */
+export function serverClipQueued(
+  prompt: string,
+  options: Record<string, unknown>
+): ServerClipQueued {
+  const base = (options.queueParamsBase ?? {}) as Record<string, unknown>;
+  const queueParams: Record<string, string | number | boolean> = {};
+  for (const key of CLIP_QUEUE_PARAMS) {
+    const value = base[key];
+    if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+      queueParams[key] = value;
+    }
+  }
+  const model = typeof options.queueModel === 'string' ? options.queueModel.trim() : '';
+  return {
+    prompt,
+    ...(model ? { model } : {}),
+    ...(Object.keys(queueParams).length ? { queueParams } : {}),
+  };
+}
 
 /** The clip's file among a finished job's outputs (a video before any preview picture). */
 export function clipOutputOf(
@@ -140,8 +183,9 @@ export async function runServerAnimate(
   };
   const llm = runLlmOptions({ queue: { ...queue, shared } });
 
+  let queued: ServerClipQueued | undefined;
   try {
-    return await runDayAnimate({
+    const result = await runDayAnimate({
       slot,
       still,
       imageUrl,
@@ -237,10 +281,13 @@ export async function runServerAnimate(
           });
           return (entry ? plateDeps.resultUrl(entry)?.trim() : '') || null;
         },
-        sendComfyUi: (prompt, queueOptions) =>
-          plateDeps.sendComfyUi(prompt, null, undefined, queueOptions),
+        sendComfyUi: (prompt, queueOptions) => {
+          queued = serverClipQueued(prompt, queueOptions);
+          return plateDeps.sendComfyUi(prompt, null, undefined, queueOptions);
+        },
       },
     });
+    return result.promptId && queued ? { ...result, queued } : result;
   } catch (error) {
     return {
       endPoseNote: '',

@@ -7,11 +7,13 @@ import { ensureAuthenticated } from './helpers/auth';
 import { editStoredTools, putAppKv, seedSettingsCacheOnNextLoad } from './helpers/idb';
 import { closeDaySheets, openDaySlotSheet } from './helpers/day';
 import { gotoStable } from './helpers/navigation';
+import { startRun } from './helpers/scene-run';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
 import { FAKE_COMFY_URL, isStillJob, allowOnTestServer, startFakeComfyUi } from './helpers/fake-comfyui';
 import { dayShortFingerprint } from '../src/lib/day/day-as-short';
 import type { DayToolCache } from '../src/lib/play/settings';
+import { uploadKind } from '../src/lib/comfyui/upload-kind-test-helper';
 
 /**
  * Scene — one shot, exactly as you want it: Day's slot editor and engine on one shot, the Cast's
@@ -44,7 +46,12 @@ const cast = {
   removedIds: [],
 };
 
-/** ComfyUI stubbed: queued jobs are captured, uploads accepted, pictures a 1×1 PNG. */
+let stubUploads = 0;
+
+/**
+ * ComfyUI stubbed: queued jobs are captured, uploads accepted (named by the kind of picture they
+ * were sent as, so the golden take requests see it), pictures a 1×1 PNG.
+ */
 async function stubComfyQueue(page: Page) {
   const queued: string[] = [];
   const dressPlates = new Set<string>();
@@ -71,7 +78,11 @@ async function stubComfyQueue(page: Page) {
     }
     if (path === '/api/comfyui/upload') {
       await route.fulfill({
-        json: { name: `e2e-upload-${Date.now()}.png`, subfolder: '', type: 'input' },
+        json: {
+          name: `e2e-upload-${uploadKind(/filename="([^"]+)"/.exec(request.postDataBuffer()?.toString('latin1') ?? '')?.[1])}-${Date.now()}${++stubUploads}.png`,
+          subfolder: '',
+          type: 'input',
+        },
       });
       return;
     }
@@ -117,25 +128,6 @@ async function stubComfyQueue(page: Page) {
     await route.continue();
   });
   return queued;
-}
-
-/**
- * Start (or Resume) a run: a click before the page hydrates is lost, so it is clicked until the
- * run's state moves on from the one it had.
- */
-async function startRun(page: Page): Promise<void> {
-  const state = page.getByTestId('scene-run-state');
-  const before = await state.getAttribute('data-state');
-  await expect
-    .poll(
-      async () => {
-        const now = await state.getAttribute('data-state');
-        if (now === before) await page.getByTestId('scene-run-start').click();
-        return now;
-      },
-      { timeout: 60_000, intervals: [1000] }
-    )
-    .not.toBe(before);
 }
 
 /** A saved scene with two finished takes, open on the page. */
@@ -663,7 +655,7 @@ test('a location\'s picture is added, shown and removed', async ({ page }) => {
   });
   await expect(cafe.getByRole('img', { name: 'Corner café, as it looks' })).toHaveAttribute(
     'src',
-    /filename=e2e-upload-\d+\.png&type=input/,
+    /filename=e2e-upload-[a-z0-9-]+-\d+\.png&type=input/,
     { timeout: 30_000 }
   );
   await cafe.getByTestId('location-photo-remove').click();
@@ -702,7 +694,7 @@ test('a photo of the place added beside the Setting becomes the shot\'s location
   });
   await expect(field.getByTestId('day-slot-setting-photo-thumb')).toHaveAttribute(
     'src',
-    /filename=e2e-upload-\d+\.png&type=input/,
+    /filename=e2e-upload-[a-z0-9-]+-\d+\.png&type=input/,
     { timeout: 30_000 }
   );
   await expect(field).toContainText('Set at Sunlit café terrace');
@@ -959,7 +951,7 @@ test('a location\'s picture is made from its words and kept', async ({ page }) =
 
   await expect(cafe.getByRole('img', { name: 'Harbour café, as it looks' })).toHaveAttribute(
     'src',
-    /filename=e2e-upload-\d+\.png&type=input/,
+    /filename=e2e-upload-[a-z0-9-]+-\d+\.png&type=input/,
     { timeout: 60_000 }
   );
   const body = JSON.parse(queued[0]!) as { comfy?: { workflowFinal?: boolean; workflowJson?: string } };
@@ -6646,8 +6638,9 @@ const goldenVariants: Array<{ name: string; scene: (base: ReturnType<typeof scen
 function normalizedTakeRequests(raw: readonly string[]): unknown[] {
   const uploads = new Map<string, string>();
   return raw.map(text => {
-    const named = text.replace(/e2e-upload-\d+\.png/g, name => {
-      if (!uploads.has(name)) uploads.set(name, `upload-${uploads.size + 1}.png`);
+    // An upload keeps its kind, so the page and the server must send each picture as the same kind.
+    const named = text.replace(/e2e-upload-([a-z0-9-]+)-\d+\.png/g, (name, kind: string) => {
+      if (!uploads.has(name)) uploads.set(name, `upload-${kind}-${uploads.size + 1}.png`);
       return uploads.get(name)!;
     });
     const walk = (value: unknown): unknown => {
@@ -6730,7 +6723,7 @@ for (const variant of goldenVariants) {
           inventory: call.inventory,
           character: call.character,
           // As the page's upload: a name in ComfyUI, and the size of the picture it got.
-          upload: async (url: string) => {
+          upload: async (url: string, name?: string) => {
             // Measured as the page measures it (its routes, its decoder).
             const size = await page.evaluate(async src => {
               try {
@@ -6746,7 +6739,7 @@ for (const variant of goldenVariants) {
                 });
               }
             }, url);
-            return { filename: `e2e-upload-${900_000 + ++uploadsOnServer}.png`, ...size };
+            return { filename: `e2e-upload-${uploadKind(name)}-${900_000 + ++uploadsOnServer}.png`, ...size };
           },
         },
         call.sport

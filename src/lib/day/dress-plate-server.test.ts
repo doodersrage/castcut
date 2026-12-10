@@ -228,6 +228,111 @@ describe('a partner stand-in made on the server (Phase 3)', () => {
   });
 });
 
+/** A fake ComfyUI that keeps the names pictures are uploaded under. */
+function namingComfy(png: Buffer, uploads: string[]) {
+  return (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(String(input instanceof Request ? input.url : input));
+    if (url.pathname === '/view') {
+      if (init?.method === 'HEAD') return new Response(null, { status: 404 });
+      return new Response(new Uint8Array(png), { headers: { 'content-type': 'image/png' } });
+    }
+    if (url.pathname === '/upload/image' && init?.method === 'POST') {
+      const image = (init.body as FormData).get('image') as File;
+      uploads.push(image.name);
+      return Response.json({ name: image.name, subfolder: '', type: 'input' });
+    }
+    if (url.pathname.startsWith('/object_info')) return Response.json(OBJECT_INFO);
+    return Response.json({});
+  }) as typeof fetch;
+}
+
+async function takeDeps(fetchImpl: typeof fetch, queue: (body: unknown) => void) {
+  const { loadSettingsCache } = await import('../settings/cache');
+  const { loadComfyUiSettings } = await import('../comfyui/settings');
+  const { serverDressPlateDeps } = await import('./dress-plate-server');
+  return serverDressPlateDeps({
+    settings: {
+      shared: { ...loadSettingsCache().shared, selectedWorkflowFileId: 'e2e-wf' },
+      comfyUi: { ...loadComfyUiSettings(), apiUrl: COMFY },
+      workflowFiles: [{ id: 'e2e-wf', name: 'e2e', json: WORKFLOW, createdAt: Date.now() } as never],
+    },
+    config: { model: 'qwen-image-edit-2511', tool: 'day' },
+    comfyUrl: COMFY,
+    store: { all: () => [], find: () => null, save: () => undefined },
+    fetchImpl,
+    queue: async body => {
+      queue(body);
+      return { ok: true, promptId: 'take-1' } as never;
+    },
+  });
+}
+
+describe('a take’s pictures sent by URL on the server', () => {
+  // The engines read what a picture is from its name (qwen-image-21-renderer.ts drops a planned
+  // pose map; lightning-qwen-edit-queue.ts sends a pose map, an outfit picture and a face crop to
+  // the vision side only, a body plate as a latent only). The page uploads a picture under the
+  // name the take gave it; the server renamed every one castcut-run-…, so its stills got the
+  // stick figure as an ordinary picture (plate test, 2026-12-09).
+  it('keep the name the take gave them, so each engine treats them as the page’s', async () => {
+    const png = await sharp({ create: { width: 64, height: 96, channels: 3, background: '#000' } })
+      .png()
+      .toBuffer();
+    const uploads: string[] = [];
+    const fetchImpl = namingComfy(png, uploads);
+    const original = globalThis.fetch;
+    globalThis.fetch = fetchImpl;
+    try {
+      const { isPoseGuideFilename } = await import('../engine/qwen-image-21-renderer');
+      const { isPoseGuideReferenceFilename, isDayFaceBreakCropFilename, isDayIdentityLatentFilename } =
+        await import('../workflow/lightning-qwen-edit-queue');
+      let queued: { params?: { inputImageFilenames?: string[] } } | undefined;
+      const deps = await takeDeps(fetchImpl, body => (queued = body as typeof queued));
+      const view = (name: string) => `/api/comfyui/view?filename=${name}&subfolder=&type=input`;
+      const names = {
+        face: 'day-vacation-face-day-ab12cd-1111111111111111.png',
+        outfit: 'day-outfit-vl-2222222222222222.png',
+        pose: 'day-pose-guide-lap-59c64f-3333333333333333.png',
+        body: 'day-identity-rl-4444444444444444.png',
+      };
+      await deps.sendComfyUi('a take', null, undefined, {
+        inputImageUrl: view(names.face),
+        inputImageFilename: names.face,
+        inputImageUrls: [undefined, view(names.outfit), view(names.pose), view(names.body)],
+        inputImageFilenames: ['', names.outfit, names.pose, names.body],
+      } as never);
+      const sent = queued?.params?.inputImageFilenames ?? [];
+      assert.equal(uploads.length, 4, 'each picture sent by URL is uploaded');
+      assert.ok(isDayFaceBreakCropFilename(sent[0]), `Image 1 is still a face crop: ${sent[0]}`);
+      assert.ok(isPoseGuideReferenceFilename(sent[1]), `the outfit picture stays vision-only: ${sent[1]}`);
+      assert.ok(isPoseGuideFilename(sent[2] ?? ''), `Qwen-Image 2.1 can drop the pose map: ${sent[2]}`);
+      assert.ok(isPoseGuideReferenceFilename(sent[2]), `the edit engines read the pose map only: ${sent[2]}`);
+      assert.ok(isDayIdentityLatentFilename(sent[3]), `the body plate stays a latent only: ${sent[3]}`);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('a picture with no name of its own is still uploaded under the server’s name', async () => {
+    const png = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#123' } })
+      .png()
+      .toBuffer();
+    const uploads: string[] = [];
+    const fetchImpl = namingComfy(png, uploads);
+    const original = globalThis.fetch;
+    globalThis.fetch = fetchImpl;
+    try {
+      const deps = await takeDeps(fetchImpl, () => undefined);
+      await deps.sendComfyUi('a take', null, undefined, {
+        inputImageUrl: '/api/comfyui/view?filename=x.png&subfolder=&type=output',
+      } as never);
+      assert.equal(uploads.length, 1);
+      assert.match(uploads[0]!, /^castcut-run-/);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+});
+
 describe('comfyOutputViewUrl', () => {
   it('names a finished job’s picture as the page does', async () => {
     const { comfyOutputViewUrl } = await import('./dress-plate-server');

@@ -34,9 +34,14 @@ export type ServerQueueContext = {
   character?: CharacterRecord;
   /** The card's free VRAM (ComfyUI's /system_stats); none: the guard keeps the profile. */
   readVram?: (comfyUrl?: string) => Promise<VramSnapshot | null>;
-  /** A picture URL put in ComfyUI's input folder: its name there and its size. */
+  /**
+   * A picture URL put in ComfyUI's input folder: its name there and its size. `name` is the name
+   * the take gave it, as the page uploads it under — the engines read what a picture is from its
+   * name (a pose map, a face crop), so it must arrive under it.
+   */
   upload?: (
-    url: string
+    url: string,
+    name?: string
   ) => Promise<{ filename: string; width?: number; height?: number } | null | undefined>;
 };
 
@@ -123,7 +128,7 @@ export async function buildServerQueueRequest(
   }
   const imageOneUrl = options?.inputImageUrl?.trim();
   if (imageOneUrl) {
-    const uploaded = await ctx.upload?.(imageOneUrl);
+    const uploaded = await ctx.upload?.(imageOneUrl, inputImageFilename);
     inputImageFilename = uploaded?.filename;
     if (uploaded?.width && uploaded?.height) {
       uploadedFigureSize = { width: uploaded.width, height: uploaded.height };
@@ -133,7 +138,7 @@ export async function buildServerQueueRequest(
   for (let i = 1; i < MAX_INPUT_IMAGE_FILENAMES; i += 1) {
     const url = options?.inputImageUrls?.[i]?.trim();
     if (!url) continue;
-    const uploaded = await ctx.upload?.(url);
+    const uploaded = await ctx.upload?.(url, filenames[i] || undefined);
     if (uploaded?.filename) filenames[i] = uploaded.filename;
   }
   const inputImageFilenames = filenames.map(name => name.trim());

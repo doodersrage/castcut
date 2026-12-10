@@ -1,6 +1,11 @@
 import { apiError, apiJson } from '@/lib/api/response';
 import { appendAuditLog } from '@/lib/auth/audit-log';
-import { createSessionToken, readSessionFromRequest, sessionCookieValue } from '@/lib/auth/session';
+import {
+  accountChangeHeaders,
+  createSessionToken,
+  readSessionFromRequest,
+  sessionCookieValue,
+} from '@/lib/auth/session';
 import { findUserById, isAuthEnabled, toPublicUser } from '@/lib/auth/store';
 
 export const runtime = 'nodejs';
@@ -52,7 +57,7 @@ export async function POST(request: Request) {
 
   return apiJson(
     { user: toPublicUser(target), impersonating: true },
-    { headers: { 'Set-Cookie': sessionCookieValue(token, request) } }
+    { headers: accountChangeHeaders(sessionCookieValue(token, request)) }
   );
 }
 
@@ -82,6 +87,6 @@ export async function DELETE(request: Request) {
 
   return apiJson(
     { user: toPublicUser(admin), impersonating: false },
-    { headers: { 'Set-Cookie': sessionCookieValue(token, request) } }
+    { headers: accountChangeHeaders(sessionCookieValue(token, request)) }
   );
 }

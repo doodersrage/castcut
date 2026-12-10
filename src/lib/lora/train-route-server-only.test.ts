@@ -119,9 +119,10 @@ describe('LoRA trainer program comes only from the server', () => {
     assert.deepEqual(spawnCalls[0]!.args.slice(0, 2), ['--config', 'a b.toml']);
   });
 
-  it('TRAINER_COMMAND writes under the data folder, whatever output path the request names', async () => {
+  it('TRAINER_COMMAND writes under the data folder: the request only names the file', async () => {
     process.env.TRAINER_COMMAND = '/opt/trainer/run';
-    const { status, json } = await start({ outputPath: '/etc/cron.d/../../tmp/mine.safetensors' });
+    // A path outside the trainer output folders is refused at start (train-route-install.test.ts).
+    const { status, json } = await start({ outputPath: 'some/where/mine.safetensors' });
     assert.equal(status, 200);
     const args = spawnCalls[0]!.args;
     const output = args[args.indexOf('--output') + 1]!;

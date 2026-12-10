@@ -7,8 +7,10 @@
  * A take records short hashes of its shot as it was queued, one per group of fields
  * ({@link TakeMadeFrom}); its clip records a hash of the words it speaks ({@link clipLineHash}).
  * Compared with the shot now, a group that differs makes the still stale, a line that differs
- * makes the clip stale. No record (a take made before this release, or one made outside a render
- * such as a master cut): unknown, never marked. Pure — the page, the server run and Film read it.
+ * makes the clip stale. A shot cut from a master also records the master take it came from
+ * ({@link TakeCutFrom}): a changed master take marks it too ({@link masterTakeStale}). No record (a
+ * take made before this release): unknown, never marked. Pure — the page, the server run and Film
+ * read it.
  */
 import { sceneKeptBy, type SavedScene, type SceneOutfit, type SceneTake } from './scenes';
 import {
@@ -22,28 +24,38 @@ import { normalizeDayWeather } from './weather';
 import { normalizeSpokenLine } from '../video/ltx25-renderer';
 import {
   CLIP_LINE_VERSION,
+  STALE_PARTS,
   TAKE_GROUPS,
   TAKE_MADE_FROM_VERSION,
   clipLineHash,
   clipLineWordsHash,
   fieldsHash,
+  masterTakePrint,
   normalizeClipLineHash,
   normalizeLineClearedByApp,
+  normalizeTakeCutFrom,
   normalizeTakeMadeFrom,
   readClipLine,
   type ClipLineFields,
+  type StalePart,
+  type TakeCutFrom,
   type TakeGroup,
   type TakeMadeFrom,
 } from './take-made-from-record';
 
 export {
   CLIP_LINE_VERSION,
+  STALE_PARTS,
   TAKE_GROUPS,
   TAKE_MADE_FROM_VERSION,
   clipLineHash,
   clipLineWordsHash,
+  masterTakePrint,
   normalizeClipLineHash,
+  normalizeTakeCutFrom,
   normalizeTakeMadeFrom,
+  type StalePart,
+  type TakeCutFrom,
   type TakeGroup,
   type TakeMadeFrom,
 };
@@ -107,6 +119,11 @@ function normalSlot(slot: DaySlot): DaySlot {
  * - other: the story state (what she carries, how she feels) and an empty-place shot.
  * Not read: the engine (how it is rendered, not what), the line and everything the clip alone
  * says (narration, an event's move).
+ *
+ * An empty-place shot (`placeOnly`, take-helpers.ts placeShotJob) renders only its place and its
+ * words: it records {@link PLACE_ONLY_GROUPS} — nobody's pose, people, kit, clothes or mood is in
+ * it, and its light and weather are not read either. Only groups both sides know are compared
+ * ({@link staleGroups}), so a shot turned to or from an empty place is marked by `other`.
  */
 export function takeShotGroups(input: TakeShotInput): TakeMadeFrom {
   const slot = normalSlot(input.slot);
@@ -159,6 +176,13 @@ export function takeShotGroups(input: TakeShotInput): TakeMadeFrom {
     other: hashOf({ state: slot.state, placeOnly: slot.placeOnly === true }),
     ...(hasSide ? { side } : {}),
   };
+  if (slot.placeOnly === true) {
+    return Object.fromEntries(
+      Object.entries(out).filter(
+        ([key]) => key === 'v' || (PLACE_ONLY_GROUPS as readonly string[]).includes(key)
+      )
+    ) as TakeMadeFrom;
+  }
   if (input.outfit) {
     const outfit = input.outfit as Record<string, unknown>;
     out.clothes = hashOf(
@@ -167,6 +191,14 @@ export function takeShotGroups(input: TakeShotInput): TakeMadeFrom {
   }
   return out;
 }
+
+/**
+ * The groups an empty-place shot is made from (the user's answer 2026-12-08: place-only shots
+ * record too): its place, its words (the beat — the place picture's look) and `other` (that it is
+ * an empty place). Not pose, people, kit, clothes, mood, side, light or weather: the place
+ * picture reads none of them (location/picture.ts).
+ */
+export const PLACE_ONLY_GROUPS = ['beat', 'place', 'other'] as const satisfies readonly TakeGroup[];
 
 /** A Scene's shot, as {@link takeShotGroups} reads it (its outfit only when it kept one). */
 export function sceneShotGroups(
@@ -210,6 +242,68 @@ export function staleGroups(
   });
 }
 
+/** What {@link masterTakeStale} reads of the Cast's Scenes: each one's id, takes and kept take. */
+export type MasterLookupScene = Pick<SavedScene, 'id' | 'takes' | 'keptTakeId'>;
+
+/** The master's kept take, as a cut is taken from it (scene-master.ts, run-loop-server.ts). */
+function masterKeptTake(master: MasterLookupScene | undefined) {
+  return master?.keptTakeId ? master.takes.find(take => take.id === master.keptTakeId) : undefined;
+}
+
+/**
+ * What a shot cut from its master is made from, recorded on the cut's take when it is kept: the
+ * shot as it was ({@link sceneShotGroups}, the same groups as a rendered take) and the master take
+ * it was cut from ({@link TakeCutFrom}). `master` is the master Scene as it was when the cut was
+ * asked for; its kept take is the one cut from. No cut-from part when it has no kept take.
+ */
+export function masterCutMadeFrom(
+  scene: StaleScene,
+  master: MasterLookupScene,
+  /** The master take the cut was made from, when known (else the master's kept take). */
+  masterTake: { id: string; imageUrl: string } | undefined = masterKeptTake(master)
+): Pick<SceneTake, 'madeFrom' | 'cutFrom'> {
+  return {
+    madeFrom: sceneShotGroups(scene),
+    ...(masterTake
+      ? { cutFrom: { scene: master.id, take: masterTake.id, print: masterTakePrint(masterTake) } }
+      : {}),
+  };
+}
+
+/**
+ * A shot cut from a master whose master take has changed since (the user's rule 2026-12-07):
+ * true when the master Scene is gone, has no kept take, keeps another take, or its kept take's
+ * picture was replaced ({@link masterTakePrint}); false when it is the same; null when unknown — no
+ * cut-from record (not a cut, or one cut before this was recorded), or no Scenes to look in.
+ * `scenes` must be the Cast's Scenes (or at least the cut's script scene): a master not among them
+ * reads as gone.
+ */
+export function masterTakeStale(
+  take: Pick<SceneTake, 'cutFrom'> | null | undefined,
+  scenes: readonly MasterLookupScene[] | undefined
+): boolean | null {
+  const from = normalizeTakeCutFrom(take?.cutFrom);
+  if (!from || !scenes) return null;
+  const kept = masterKeptTake(scenes.find(scene => scene.id === from.scene));
+  return !kept || masterTakePrint(kept) !== from.print;
+}
+
+/**
+ * What is stale about a take's still: its shot's changed groups ({@link staleGroups}) and, on a
+ * shot cut from a master, `master` when its master take changed ({@link masterTakeStale}) — the one
+ * rule for a still's mark, a run's ranking and its kept-take decisions. [] when nothing is known
+ * to have changed (unknown parts are not marked). Without `scenes`, the master is not compared.
+ */
+export function staleParts(
+  take: Pick<SceneTake, 'madeFrom' | 'cutFrom'> | null | undefined,
+  scene: StaleScene,
+  now?: TakeMadeFrom,
+  scenes?: readonly MasterLookupScene[]
+): StalePart[] {
+  const groups: StalePart[] = staleGroups(take, scene, now) ?? [];
+  return masterTakeStale(take, scenes) ? [...groups, 'master'] : groups;
+}
+
 /** The fields of a shot {@link clipLineStale} reads: the words, and who cleared them. */
 export type ClipLineShot = ClipLineFields & { lineClearedByApp?: string };
 
@@ -245,7 +339,7 @@ export function clipLineStale(
   return true;
 }
 
-const GROUP_NAME: Record<TakeGroup, string> = {
+const GROUP_NAME: Record<StalePart, string> = {
   beat: 'the beat',
   place: 'the place',
   pose: 'the pose',
@@ -257,13 +351,16 @@ const GROUP_NAME: Record<TakeGroup, string> = {
   light: 'the light',
   side: 'the screen side',
   other: 'the shot',
+  master: 'the master take',
 };
 
 /**
  * "made before the beat changed" — the changed groups named (lower case, to go in a sentence):
- * one, or two joined with "and"; three or more read "the shot". Empty when none changed.
+ * one, or two joined with "and"; three or more read "the shot". A cut's master take is named
+ * like a group: "made before the master take changed", "…the beat and the master take changed".
+ * Empty when none changed.
  */
-export function madeBeforeText(groups: readonly TakeGroup[] | null | undefined): string {
+export function madeBeforeText(groups: readonly StalePart[] | null | undefined): string {
   const names = [...new Set((groups ?? []).map(group => GROUP_NAME[group]))];
   if (!names.length) return '';
   const what =
@@ -272,7 +369,7 @@ export function madeBeforeText(groups: readonly TakeGroup[] | null | undefined):
 }
 
 /** A still's mark: "Made before the beat changed" (empty when it matches or is unknown). */
-export function staleMarkText(groups: readonly TakeGroup[] | null | undefined): string {
+export function staleMarkText(groups: readonly StalePart[] | null | undefined): string {
   const text = madeBeforeText(groups);
   return text ? text.charAt(0).toUpperCase() + text.slice(1) : '';
 }
@@ -285,19 +382,21 @@ export const CLIP_LINE_STALE_TEXT = 'Made before the line changed';
  * What next): its still's changed groups and its clip's line. Unknown parts are not marked.
  */
 export type TakeStaleness = {
-  /** The still's changed groups ([] none, or unknown). */
-  still: TakeGroup[];
+  /** The still's changed groups, and `master` for a cut whose master take changed ([] none, or unknown). */
+  still: StalePart[];
   /** Its clip says words the shot no longer has. */
   clip: boolean;
 };
 
 export function takeStaleness(
-  take: Pick<SceneTake, 'madeFrom' | 'clipUrl' | 'clipLine'> | null | undefined,
+  take: Pick<SceneTake, 'madeFrom' | 'cutFrom' | 'clipUrl' | 'clipLine'> | null | undefined,
   scene: StaleScene,
-  now?: TakeMadeFrom
+  now?: TakeMadeFrom,
+  /** The Cast's Scenes: a cut's master take is compared ({@link masterTakeStale}); unset: not. */
+  scenes?: readonly MasterLookupScene[]
 ): TakeStaleness {
   return {
-    still: staleGroups(take, scene, now) ?? [],
+    still: staleParts(take, scene, now, scenes),
     clip: clipLineStale(take, scene) === true,
   };
 }
@@ -314,26 +413,78 @@ export function keptStaleLine(staleness: TakeStaleness): string {
 
 /** The kept take's staleness ({@link takeStaleness}); none when nothing is kept. */
 export function keptTakeStaleness(
-  scene: StaleScene & Pick<SavedScene, 'takes' | 'keptTakeId'>
+  scene: StaleScene & Pick<SavedScene, 'takes' | 'keptTakeId'>,
+  /** The Cast's Scenes: a kept cut's master take is compared; unset: not. */
+  scenes?: readonly MasterLookupScene[]
 ): TakeStaleness {
   const kept = scene.keptTakeId ? scene.takes.find(take => take.id === scene.keptTakeId) : null;
-  return kept ? takeStaleness(kept, scene) : { still: [], clip: false };
+  return kept ? takeStaleness(kept, scene, undefined, scenes) : { still: [], clip: false };
 }
 
-/** The Scene's kept take was made before its shot changed (the still; its clip is apart). */
+/**
+ * The Scene's kept take was made before its shot changed, or (a cut, `scenes` given) before its
+ * master take changed — the still; its clip is apart.
+ */
 export function keptStillStale(
-  scene: StaleScene & Pick<SavedScene, 'takes' | 'keptTakeId'>
+  scene: StaleScene & Pick<SavedScene, 'takes' | 'keptTakeId'>,
+  scenes?: readonly MasterLookupScene[]
 ): boolean {
-  return keptTakeStaleness(scene).still.length > 0;
+  return keptTakeStaleness(scene, scenes).still.length > 0;
+}
+
+/**
+ * A take cut from a master (scene-master.ts): its id says so (`master-<who>-<shot>-…`, the server
+ * run's cut step and Shoot from the masters) or it recorded its master take ({@link TakeCutFrom}).
+ */
+export function takeIsMasterCut(
+  take: Pick<SceneTake, 'id'> & Partial<Pick<SceneTake, 'cutFrom'>>
+): boolean {
+  return take.id.startsWith('master-') || Boolean(normalizeTakeCutFrom(take.cutFrom));
 }
 
 /**
  * The Scene's kept take stands as yours: kept by your hand, or by a keeper not recorded (a take kept
  * before 2026-12-07) — read as yours, so a run never overrides a choice it can't tell was its own.
  * False when nothing is kept, or a run kept it.
+ *
+ * A cut from a master with no keeper recorded is the run's (the user's answer 2026-12-08: "Cuts
+ * from 'Shoot from the masters' and from Short runs count as the run's keeps … I'd treat [existing
+ * cuts] as the run's unless I've changed their kept take since"): only a cut you kept by hand
+ * (`keptBy` hand) is yours. A kept take that isn't a cut, keeper unknown, stays yours. Without
+ * `takes`, a cut is told by its id alone.
  */
-export function keptAsYours(scene: Pick<SavedScene, 'keptTakeId' | 'keptBy'>): boolean {
-  return Boolean(scene.keptTakeId) && sceneKeptBy(scene) !== 'run';
+export function keptAsYours(
+  scene: Pick<SavedScene, 'keptTakeId' | 'keptBy'> & Partial<Pick<SavedScene, 'takes'>>
+): boolean {
+  if (!scene.keptTakeId) return false;
+  const by = sceneKeptBy(scene);
+  if (by) return by === 'hand';
+  const kept = scene.takes?.find(take => take.id === scene.keptTakeId) ?? { id: scene.keptTakeId };
+  return !takeIsMasterCut(kept);
+}
+
+/**
+ * Shoot from the masters leaves a shot's kept take as it is (SceneShootFromMasters.tsx): a cut you
+ * kept by hand — yours, even when its master changed (the user's answer 2026-12-08; its mark says
+ * so) — or this shot's cut (`cutPrefix`, `master-<who>-<shot>-`) from the master take as it is
+ * now: recorded and unchanged, or (cut before that was recorded) newer than the master take. Any
+ * other kept take, or none, is cut again.
+ */
+export function masterCutStands(
+  scene: Pick<SavedScene, 'takes' | 'keptTakeId' | 'keptBy'>,
+  cutPrefix: string,
+  masterTake: Pick<SceneTake, 'at'>,
+  /** The Cast's Scenes (the master among them). */
+  scenes: readonly MasterLookupScene[]
+): boolean {
+  const kept = scene.keptTakeId
+    ? scene.takes.find(take => take.id === scene.keptTakeId)
+    : undefined;
+  if (!kept) return false;
+  if (takeIsMasterCut(kept) && keptAsYours(scene)) return true;
+  if (!kept.id.startsWith(cutPrefix)) return false;
+  const masterChanged = masterTakeStale(kept, scenes);
+  return masterChanged === false || (masterChanged === null && kept.at >= masterTake.at);
 }
 
 /**
@@ -346,9 +497,11 @@ export function keptAsYours(scene: Pick<SavedScene, 'keptTakeId' | 'keptBy'>): b
  * before (3a): the run's new take may replace it, and its clip is made again.
  */
 export function keptStaleOfYours(
-  scene: StaleScene & Pick<SavedScene, 'takes' | 'keptTakeId' | 'keptBy'>
+  scene: StaleScene & Pick<SavedScene, 'takes' | 'keptTakeId' | 'keptBy'>,
+  /** The Cast's Scenes: a kept cut whose master take changed is stale too; unset: not compared. */
+  scenes?: readonly MasterLookupScene[]
 ): TakeStaleness | null {
   if (!keptAsYours(scene)) return null;
-  const staleness = keptTakeStaleness(scene);
+  const staleness = keptTakeStaleness(scene, scenes);
   return staleness.still.length || staleness.clip ? staleness : null;
 }

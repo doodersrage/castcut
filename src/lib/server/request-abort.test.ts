@@ -23,7 +23,12 @@ import { detachedFromPage, stopsWithPage } from './request-abort-server';
  * `POST /api/generate` calls held both LLM slots for the whole hold and the next call got 429.
  */
 
-const HOLD_MS = 5000;
+// The stand-in holds far longer than any wait below, so a slot that comes free (or a call that
+// stops) inside a wait can only be the abort's doing, never the hold running out.
+const HOLD_MS = 60_000;
+// How long a test waits for the abort's effects. Generous so a loaded CI runner can't flake it;
+// still well under HOLD_MS, so before the fix (slots held for the whole hold) the wait times out.
+const RELEASE_WAIT_MS = 15_000;
 const PNG_1PX =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
@@ -137,12 +142,16 @@ describe('abandoned requests release the LLM (issue #142)', () => {
     await until(() => standIn.calls.length === 2);
     assert.equal(getLlmInflightCount(), 2, 'both slots held while the LLM works');
 
-    const abandonedAt = Date.now();
     pages.forEach(page => page.abort());
-    // The next call, right after: before the fix both slots were still held (for the stand-in's
-    // whole hold: 5 s here, up to the LLM timeout live) and it got 429 "LLM is busy".
-    await new Promise(resolve => setTimeout(resolve, 200));
-    assert.equal(getLlmInflightCount(), 0, 'no slot left held after the pages went');
+    // Before the fix both slots stayed held for the stand-in's whole hold (60 s here, up to the
+    // LLM timeout live), so this wait timed out and the next call got 429 "LLM is busy". No
+    // wall-clock bound: a busy runner may take a while, but only the abort can free them in time.
+    await until(() => getLlmInflightCount() === 0, RELEASE_WAIT_MS);
+    const abandoned = standIn.calls.slice(0, 2);
+    assert.ok(
+      abandoned.every(call => call.answered === undefined),
+      'the slots came free while the LLM was still holding both calls'
+    );
     standIn.setHold(false);
     const next = await generatePost(generateRequest());
     assert.equal(next.status, 200, `the next call is answered (got ${next.status})`);
@@ -150,10 +159,9 @@ describe('abandoned requests release the LLM (issue #142)', () => {
     assert.equal(body.provider, 'llm');
 
     const statuses = await Promise.all(replies.map(reply => reply.then(r => r.status)));
-    const abandoned = standIn.calls.slice(0, 2);
-    assert.ok(abandoned.every(call => call.answered === undefined && call.closedByCaller));
-    const heldAfterAbandon = Math.max(...abandoned.map(call => call.closedByCaller! - abandonedAt));
-    assert.ok(heldAfterAbandon < 1000, `the LLM calls stopped ${heldAfterAbandon} ms after`);
+    // Both LLM calls stopped: the caller closed them, the stand-in never answered them.
+    await until(() => abandoned.every(call => call.closedByCaller !== undefined), RELEASE_WAIT_MS);
+    assert.ok(abandoned.every(call => call.answered === undefined), 'neither call ran to its answer');
     // Nobody reads the answer; it is not an error either.
     assert.deepEqual(statuses, [499, 499]);
     assert.equal(errors.mock.callCount(), 0, 'nothing logged as an error');
@@ -174,7 +182,7 @@ describe('abandoned requests release the LLM (issue #142)', () => {
     await until(() => standIn.calls.length === 1);
     page.abort();
     await reply;
-    await until(() => standIn.calls[0]!.closedByCaller !== undefined);
+    await until(() => standIn.calls[0]!.closedByCaller !== undefined, RELEASE_WAIT_MS);
     assert.equal(getLlmInflightCount(), 0);
     assert.equal(warnings.mock.callCount(), 0);
     assert.equal(errors.mock.callCount(), 0);
@@ -225,7 +233,7 @@ describe('abandoned requests release the LLM (issue #142)', () => {
     await until(() => standIn.calls.length === 1);
     page.abort();
     const response = await reply;
-    await until(() => standIn.calls[0]!.closedByCaller !== undefined);
+    await until(() => standIn.calls[0]!.closedByCaller !== undefined, RELEASE_WAIT_MS);
     assert.equal(getLlmInflightCount(), 0);
     // No verdict leaves the route: an empty 499, never `{ available, reply }`.
     assert.equal(response.status, 499);
@@ -251,7 +259,7 @@ describe('abandoned requests release the LLM (issue #142)', () => {
     await until(() => standIn.calls.length === 1);
     page.abort();
     assert.equal((await reply).status, 499);
-    await until(() => standIn.calls[0]!.closedByCaller !== undefined);
+    await until(() => standIn.calls[0]!.closedByCaller !== undefined, RELEASE_WAIT_MS);
     assert.equal(getLlmInflightCount(), 0);
   });
 

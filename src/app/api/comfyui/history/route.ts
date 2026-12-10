@@ -7,6 +7,7 @@ import {
   listComfyUiHistoryImports,
 } from '@/lib/comfyui/status';
 import { NextResponse } from 'next/server';
+import { comfyJobFilterFor } from '@/lib/comfyui/file-access-server';
 
 export const runtime = 'nodejs';
 
@@ -18,10 +19,15 @@ export async function GET(request: Request) {
   });
 
   try {
-    const items = await listComfyUiHistoryImports(
-      runtime,
-      Number.isFinite(limit) ? Math.min(80, Math.max(1, limit)) : 40
-    );
+    // The owner rule (file-access-server.ts): only the jobs this user may see — theirs, shared
+    // ones, and (the administrator) the ones no one could be traced to.
+    const mayHave = comfyJobFilterFor(request);
+    const items = (
+      await listComfyUiHistoryImports(
+        runtime,
+        Number.isFinite(limit) ? Math.min(80, Math.max(1, limit)) : 40
+      )
+    ).filter(item => mayHave(item.promptId));
     return apiJson({ items, count: items.length, comfyUrl: items[0]?.comfyUrl });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'ComfyUI history import failed.';
@@ -42,7 +48,9 @@ export async function POST(request: Request) {
     ...(Array.isArray(body.promptIds) ? body.promptIds : []),
     ...(Array.isArray(body.delete) ? body.delete : []),
   ];
-  const payload = buildComfyHistoryDeletePayload(promptIds);
+  // The owner rule: a user prunes only the jobs they may see (file-access-server.ts).
+  const mayHave = comfyJobFilterFor(request);
+  const payload = buildComfyHistoryDeletePayload(promptIds.filter(id => mayHave(String(id))));
   if (payload.delete.length === 0) {
     return apiError('promptIds are required.', 400);
   }

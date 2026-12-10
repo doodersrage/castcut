@@ -12,7 +12,7 @@ import {
 } from '@/lib/app/system-tray-messages';
 import { useSystemTrayState } from '@/hooks/useSystemTrayState';
 import { COMFY_ASSET_JOBS_UPDATED_EVENT } from '@/lib/comfyui/comfy-asset-events';
-import { cancelComfyGalleryJob } from '@/lib/comfyui/queue-cancel';
+import { cancelComfyGalleryJob, toastCancelOutcome } from '@/lib/comfyui/queue-cancel';
 import { TrayNotice } from '@/components/system-tray/TrayNotice';
 import { SystemTrayActivityCard } from '@/components/system-tray/SystemTrayActivityCard';
 import { SYSTEM_TRAY_PANEL_EVENT, type SystemTrayPanelAnchor } from '@/lib/app/system-tray-panel';
@@ -66,12 +66,8 @@ export default function SystemTray() {
     setCancellingGalleryIds(prev => new Set(prev).add(entry.id));
     void cancelComfyGalleryJob(entry)
       .then(result => {
-        if (!result.ok) {
-          toastQueueOutcome({ ok: false, text: result.error ?? 'Cancel failed.' });
-          return;
-        }
-        toastQueueOutcome({ ok: true, text: 'Job cancelled' });
-        refresh();
+        toastCancelOutcome(result);
+        if (result.ok) refresh();
       })
       .catch(() => {
         toastQueueOutcome({ ok: false, text: 'Cancel failed.' });
