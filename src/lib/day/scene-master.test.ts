@@ -5,6 +5,7 @@ import {
   buildMasterCutDetailGraph,
   masterCutFor,
   masterCutsInOrder,
+  masterCutWhoOf,
   pngSize,
   sceneMasters,
 } from './scene-master';
@@ -79,6 +80,31 @@ describe('a scene shot from its master', () => {
     assert.deepEqual(cuts.get('5C CITY PARK · Dialogue'), { who: 'partner', shot: 'head' }, 'no line: him listening');
     const withLine = masterCutsInOrder([shot('7B · Dialogue'), shot('7C · Dialogue', 'Careful.')], 'Oriel');
     assert.deepEqual(withLine.get('7C · Dialogue'), { who: 'lead', shot: 'head' }, 'her line: on her');
+  });
+
+  it('the partner’s line framed close is their close-up, not the two-shot (issue #112)', () => {
+    const partnerLine = (framing: string, extra: Record<string, unknown> = {}, name = '7C · Dialogue') =>
+      scene(name, { allowCompanions: true }, { poseCamera: { shot: framing }, partnerLine: 'Not yet.', ...extra });
+    assert.deepEqual(masterCutFor(partnerLine('head'), 'Oriel'), { who: 'partner', shot: 'head' });
+    assert.deepEqual(masterCutFor(partnerLine('waist'), 'Oriel'), { who: 'both', shot: 'waist' }, 'framed wider: the two of them');
+    assert.deepEqual(
+      masterCutFor(partnerLine('head', { line: 'Then when?' }), 'Oriel'),
+      { who: 'both', shot: 'waist' },
+      'her line on it: not the partner’s shot'
+    );
+    // Two of the partner’s close lines in a row: the second goes wider on them, never the same cut twice.
+    const cuts = masterCutsInOrder([partnerLine('head'), partnerLine('head', {}, '7D · Dialogue')], 'Oriel');
+    assert.deepEqual(cuts.get('7C · Dialogue'), { who: 'partner', shot: 'head' });
+    assert.deepEqual(cuts.get('7D · Dialogue'), { who: 'partner', shot: 'waist' });
+  });
+
+  it('who a cut shows, from its take id', () => {
+    assert.equal(masterCutWhoOf('master-partner-head-m1x2'), 'partner');
+    assert.equal(masterCutWhoOf('master-both-waist-m1x2-0'), 'both');
+    assert.equal(masterCutWhoOf('master-lead-head-m1x2'), 'lead');
+    assert.equal(masterCutWhoOf('still-job'), null);
+    assert.equal(masterCutWhoOf('master-partner-wide-1'), null);
+    assert.equal(masterCutWhoOf(undefined), null);
   });
 
   it('a master’s size from the picture when its graph doesn’t say (a face finish)', () => {

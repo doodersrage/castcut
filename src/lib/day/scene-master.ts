@@ -15,6 +15,16 @@ import { shotsForScene } from './script-shots';
 /** What a shot cuts from its master: both, or one of them; how close. */
 export type MasterCut = { who: 'both' | 'lead' | 'partner'; shot: 'waist' | 'head' };
 
+/**
+ * Who a take cut from its master shows, read from its id (`master-<who>-<shot>-…`, the server
+ * run's cut step and Shoot from the masters; a cut's still carries it as its prompt id). Null for
+ * any other take.
+ */
+export function masterCutWhoOf(takeId: string | null | undefined): MasterCut['who'] | null {
+  const match = /^master-(both|lead|partner)-(?:waist|head)-/.exec(takeId?.trim() ?? '');
+  return match ? (match[1] as MasterCut['who']) : null;
+}
+
 /** The script scene a Scene belongs to (its shots share a master). */
 export function sceneMasterGroup(scene: SavedScene): string | null {
   const from = scene.fromScript;
@@ -49,6 +59,12 @@ export function masterCutFor(scene: SavedScene, leadName?: string): MasterCut | 
   const shot: MasterCut['shot'] = framing === 'head' ? 'head' : 'waist';
   if (scene.allowCompanions !== true) return { who: 'lead', shot };
   if (shot === 'head') {
+    // The partner's own line framed close: their close-up, in place of the two-shot (issue #112,
+    // the owner's choice 2026-12-10: "A, close lines, replace"). A line framed wider stays the
+    // two of them.
+    if (scene.slot.partnerLine?.trim() && !scene.slot.line?.trim()) {
+      return { who: 'partner', shot: 'head' };
+    }
     const reactor = slotReactor(scene.slot);
     if (reactor) {
       const lead = leadName?.trim().toLowerCase();

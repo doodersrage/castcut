@@ -195,6 +195,11 @@ the light and where each person stands are the master's in every shot. A master 
 of them side by side, faces at one height; one that drew someone else in her place is caught by
 the face check and rendered again. **Animate the kept takes** then makes their clips.
 
+A line the other person speaks, framed close (a close-up in the shot list), is cut as their own
+close-up, not the two-shot: the reverse on their line. Their clip says the line to her, just off
+frame. Framed waist up or wider, their line stays a two-shot of the two of them. Two cuts in a
+row are never the same, so a second close line of theirs straight after goes out to waist up.
+
 A master that has no detail-pass settings to work from isn't cut quietly soft: those shots are
 named, and **Cut them plain** cuts them without it when you choose to.
 
