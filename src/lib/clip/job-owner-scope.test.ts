@@ -102,8 +102,20 @@ beforeEach(() => {
   m.clip.resetClipJobsForTest();
 });
 
-afterEach(() => {
-  releaseFilm();
+/**
+ * Let a film encode a test started finish: it writes its film and its record into the data
+ * folder as it ends, so the folder is removed only after that.
+ */
+async function settleFilms(): Promise<void> {
+  for (let i = 0; i < 400 && m.film.filmAssembleBusy(); i += 1) {
+    releaseFilm();
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+  assert.equal(m.film.filmAssembleBusy(), false, 'a film encode was still running');
+}
+
+afterEach(async () => {
+  await settleFilms();
   m.clip.resetClipJobsForTest();
   m.db.closeStudioDb();
   m.auth.invalidateAuthStoreCache();
@@ -353,7 +365,8 @@ describe('film encodes: each person sees and downloads their own', () => {
         200
       );
     } finally {
-      releaseFilm();
+      // Its film and record are written into this folder as it ends: removed after that.
+      await settleFilms();
       m.db.closeStudioDb();
       fs.rmSync(process.env.PROMPT_DATA_DIR!, { recursive: true, force: true });
       process.env.PROMPT_DATA_DIR = tempDir;
@@ -525,6 +538,8 @@ describe('Cut renders: the download is checked again', () => {
       await new Promise(resolve => setTimeout(resolve, 5));
     }
     assert.equal((await queue.get(render.id))?.status, 'done');
+    // It still tidies up and saves its list after it reads done: let that finish.
+    await queue.idle();
     return render.id;
   }
 
