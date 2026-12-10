@@ -293,7 +293,7 @@ export function latestWriterJob(owner: string | null, castId: string): WriterJob
   return stored ? publicJob(stored) : null;
 }
 
-/** Owned by this owner (a job from before sign-in counts as anyone's). */
+/** Whose it is: its owner's id, null when none was recorded; undefined: no such job. */
 export function writerJobOwner(id: string): string | null | undefined {
   const held = jobs.get(id.trim());
   if (held) return held.owner ?? null;

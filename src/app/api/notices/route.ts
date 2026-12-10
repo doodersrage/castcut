@@ -24,6 +24,7 @@ export async function GET(request: Request) {
     return apiJson(
       readServerNotices({
         owner: user?.id ?? null,
+        admin: user?.role === 'admin',
         afterSeq: whole(params.get('after')),
         sinceAt: whole(params.get('since')),
       })
