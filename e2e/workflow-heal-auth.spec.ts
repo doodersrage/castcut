@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { e2eCredentials, ensureAuthenticated } from './helpers/auth';
 import { seedGalleryFixture } from './helpers/gallery';
 import { putAppKv, seedSettingsCacheOnNextLoad } from './helpers/idb';
-import { gotoStable } from './helpers/navigation';
+import { gotoStable, waitForHydrated } from './helpers/navigation';
 import { dismissBlockingOverlays } from './helpers/overlays';
 
 test.describe('Heal failure path', () => {
@@ -48,6 +48,10 @@ test.describe('Heal failure path', () => {
       .or(connection.getByRole('button', { name: /Heal & ready/i }))
       .first();
     await expect(heal).toBeVisible({ timeout: 30_000 });
+    // The button is in the server HTML long before React hydrates it, and a click before that
+    // is lost: Heal never starts and no status shows. Under parallel workers `next dev`
+    // compiles for several pages at once and hydration came after the click (#166).
+    await waitForHydrated(heal);
     const healthAfterClick = page.waitForResponse(
       response => response.url().includes('/api/health') && response.request().method() === 'GET',
       { timeout: 45_000 }
