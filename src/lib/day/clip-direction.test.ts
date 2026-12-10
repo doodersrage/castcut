@@ -115,3 +115,71 @@ describe('a shot framed "head" whose still came out wide is no close-up (the fla
     );
   });
 });
+
+describe('a shot with no line of its own sends nobody’s line (issue #114)', () => {
+  // A run's wordless redos said the very line their beat quoted, or a voice heard off screen,
+  // while H3's tail said nobody speaks.
+  const said = (sceneHints: string) => ({ id: 'night', label: '1B', sceneHints }) as DaySlot;
+
+  it('drops the quoted line and its "heard, not seen", keeps what they do', async () => {
+    const { withoutQuotedLines } = await import('./clip-direction');
+    const cases: Array<[string, string]> = [
+      [
+        'She smiles at the window. The lamp flickers. Voice says: “Hey, it’s me, I’ll be late.” Voice is heard, not seen.',
+        'She smiles at the window. The lamp flickers.',
+      ],
+      [
+        'Oriel and Oriel, the two of them together. Oriel combs her hair. Steam rises. Oriel says: “That went well.” Oriel, smirking.',
+        'Oriel and Oriel, the two of them together. Oriel combs her hair. Steam rises. Oriel, smirking.',
+      ],
+      // Someone not in the Cast, his line closed with a second full stop.
+      [
+        'Oriel and Harry, the two of them together. Harry pours a coffee. Harry says: “Busy morning.”.',
+        'Oriel and Harry, the two of them together. Harry pours a coffee.',
+      ],
+      ['On the towel, one knee raised V.o. says: “Guess what.”', 'On the towel, one knee raised'],
+      ['Her phone rings. V.o. Young Woman says: “We can’t come tonight...”', 'Her phone rings.'],
+      // Names as the Cast or the script writes them: accents, several words, a particle.
+      [
+        'Nora sits. Matéo Ruiz says: “Still at the station.” Matéo Ruiz is heard, not seen.',
+        'Nora sits.',
+      ],
+      ['Nora sits. Élodie says: “Hi.”', 'Nora sits.'],
+      ['Nora sits. Zoë says: “Hi.”', 'Nora sits.'],
+      ['Nora sits. Mary Anne Van Dyke says: “Hi.”', 'Nora sits.'],
+      ['Nora sits. Anna de Wit says: “Hi.”', 'Nora sits.'],
+      // A straight quote inside the line doesn't end it early.
+      ['Nora sits. Jason says: “He said "no" to me.”', 'Nora sits.'],
+      ['Nora sits. Jason says: “My shirt says “Do not disturb”!”', 'Nora sits.'],
+      // The sentence before the name stays whole.
+      ['She looks at Ted. Ted says: “Late again.”', 'She looks at Ted.'],
+      ['pours coffee by the window', 'pours coffee by the window'],
+    ];
+    for (const [text, expected] of cases) assert.equal(withoutQuotedLines(text), expected, text);
+  });
+
+  it('a wordless clip’s prompt, either template, and the Animate sheet’s direction', () => {
+    const slot = said(
+      'Oriel kneels beside the tub, a towel in her hands. Oriel says: “There you are,” Oriel, smiling.'
+    );
+    const everyday = buildDaySlotClipPrompt({ slot, dayMood: 'everyday', stillPrompt: '' });
+    assert.doesNotMatch(everyday, /says|There you are/);
+    assert.match(everyday, /kneels beside the tub/);
+    const intimate = buildDaySlotClipPrompt({ slot, dayMood: 'intimate', stillPrompt: '' });
+    assert.doesNotMatch(intimate, /says|There you are/);
+    assert.equal(
+      defaultDayClipDirection(slot),
+      'Oriel kneels beside the tub, a towel in her hands. Oriel, smiling.'
+    );
+    // Nothing left but the line: the moment from the slot, as with no beat.
+    assert.equal(
+      defaultDayClipDirection(said('Voice says: “Hello?” Voice is heard, not seen.')),
+      defaultDayClipDirection({ ...said(''), sceneHints: undefined } as DaySlot)
+    );
+    // A direction the player typed is theirs, as typed.
+    assert.match(
+      buildDaySlotClipPrompt({ slot, direction: 'Oriel says: “Hi.” and waves', dayMood: 'everyday' }),
+      /Oriel says: “Hi\.”/
+    );
+  });
+});

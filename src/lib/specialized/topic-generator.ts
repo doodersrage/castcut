@@ -10,6 +10,7 @@ import { buildTemplateTopicList } from './scene-pools';
 import { mergeLocationExclusions } from '../scene/location-exclusions';
 import { parseTopicLines } from './topic-list-parse';
 import type { TopicGenerateResult, TopicOptions } from './types';
+import { requestGone } from '@/lib/server/request-abort';
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -171,10 +172,11 @@ export async function generateTopics(options: TopicOptions): Promise<TopicGenera
         throw error instanceof Error ? error : new Error('Topic generation failed.');
       }
 
-      console.warn(
-        '[topic-generator] LLM failed, using template fallback:',
-        error instanceof Error ? error.message : error
-      );
+      if (!requestGone())
+        console.warn(
+          '[topic-generator] LLM failed, using template fallback:',
+          error instanceof Error ? error.message : error
+        );
     }
   }
 
