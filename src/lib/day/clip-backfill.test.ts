@@ -13,6 +13,7 @@ import {
   backfillUncheckedKinds,
   clipBackfillNotice,
   clipBackfillAdultUndo,
+  clipBackfillReadSince,
   clipBackfillUndoPlan,
   clipOutputFromUrl,
   mergeClipBackfillRecord,
@@ -260,10 +261,11 @@ describe('the way back', () => {
       },
       2
     );
+    const unread = { state: 'pending' as const, classify: true, at: 1 };
     const plan = clipBackfillUndoPlan(record, [
-      { id: 'e-1', promptId: 'clip-1' },
+      { id: 'e-1', promptId: 'clip-1', adultCheck: unread },
       // A held stub keeps its job id, nothing else.
-      { id: 'e-2', promptId: 'clip-2' },
+      { id: 'e-2', promptId: 'clip-2', adultCheck: unread },
       // An entry id reused by something else: left alone.
       { id: 'e-3', promptId: 'a-page-still' },
       { id: 'e-other', promptId: 'clip-9', filedFromRun: { runId: 'r', at: 1 } },
@@ -298,6 +300,29 @@ describe('the links a back-fill wrote, and their way back', () => {
     // A page can't name links: a record patch has no such field.
     const merged = mergeClipBackfillRecord(record, { links: { x: 1 } } as never, 9);
     assert.deepEqual(merged.links, record.links);
+  });
+
+  it('a clip counts as read since only with a result of its own', () => {
+    const at = 1;
+    assert.equal(clipBackfillReadSince(undefined), true, 'read clean: no mark left');
+    assert.equal(clipBackfillReadSince({ state: 'passed', at }), true);
+    assert.equal(clipBackfillReadSince({ state: 'withheld', at }), true);
+    assert.equal(
+      clipBackfillReadSince({ state: 'pending', sweep: true, picture: { flag: 'adult' }, at }),
+      true,
+      'flagged by its read'
+    );
+    assert.equal(clipBackfillReadSince({ state: 'pending', classify: true, at }), false, 'unread');
+    assert.equal(
+      clipBackfillReadSince({ state: 'pending', sweep: true, picture: { flag: 'unknown' }, at }),
+      false,
+      'its read could not run'
+    );
+    assert.equal(
+      clipBackfillReadSince({ state: 'withheld', inherited: true, at }),
+      false,
+      'only following its still'
+    );
   });
 
   it('a link that was there already is put back as it was; one the back-fill added goes', () => {

@@ -4,7 +4,7 @@
  * entries it filed are removed (tombstoned, as a Gallery delete is), and on the server's adult
  * list (kv `adult-held-register`, `adult-derived-links`) exactly what filing them added: their own
  * records, the links the record lists, the films held only by them (clipBackfillAdultUndo). A clip
- * read or marked since it was filed is left as it is, its result and links with it. A dry run by
+ * read since it was filed with a result of its own is left as it is, its result and links with it. A dry run by
  * default: nothing is written. The record stays (marked undone): the clips are never filed again.
  */
 import type { DatabaseSync } from 'node:sqlite';
@@ -28,7 +28,7 @@ export type ClipBackfillUndoReport = {
   remove: string[];
   /** Entries already gone: their records on the adult list are left (a later read may own them). */
   missing: number;
-  /** Clips read or marked since they were filed: left, with their result. */
+  /** Clips read since they were filed, with a result of their own: left, with it. */
   kept: number;
   adult: ClipBackfillAdultUndoCounts;
   /** The record can't be read: nothing done for this owner. */

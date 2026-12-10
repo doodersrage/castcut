@@ -530,6 +530,31 @@ describe('the way back (scripts/clip-backfill-undo.mts)', () => {
     for (const job of CLIPS) assert.deepEqual(await serverMarks(user, job), none, job);
   });
 
+  it('a clip whose read could not run is still undecided: the undo takes it off, and the film may go out', async () => {
+    const { user, page, before } = await filmedAndFiled();
+    const clip = page.byJob('clip-new')!;
+    clip.adultCheck = adultCheckAfterPictureRead({ flag: 'unknown', why: 'off' }, 30);
+    await page.push();
+    assert.ok((await filmMarks(user)).every(Boolean));
+    const [report] = await undo(true);
+    assert.equal(report!.kept, 0);
+    assert.equal(await adultRows(), before.adult);
+    assert.deepEqual(await filmMarks(user), none);
+  });
+
+  it('a clip read clean after the back-fill is left in the Gallery; the film was released already', async () => {
+    const { user, page } = await filmedAndFiled();
+    page.readClean('clip-new');
+    await page.push();
+    assert.deepEqual(await filmMarks(user), none);
+    const [report] = await undo(true);
+    assert.equal(report!.kept, 1);
+    assert.ok((await galleryIds()).includes('entry-clip-new'));
+    assert.ok(!(await galleryIds()).includes('entry-clip-old'));
+    assert.deepEqual(await filmMarks(user), none);
+    assert.deepEqual(await serverMarks(user, 'clip-new'), none);
+  });
+
   for (const read of ['flagged', 'withheld'] as const) {
     it(`a clip ${read} after the back-fill keeps its result: its entry, record and links survive the undo`, async () => {
       const { user, page } = await filmedAndFiled();

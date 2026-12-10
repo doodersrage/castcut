@@ -116,9 +116,11 @@ puts the held list back as it was before the back-fill:
 
 What the script leaves as it is:
 
-- **A clip read or marked since it was filed** (read clean, flagged for the re-check, or
-  withheld). Its entry, its result on the adult list and its links stay, and so do the holds on
-  films cut from it. The dry run counts these clips.
+- **A clip read since it was filed, with a result of its own**: read clean, passed, withheld,
+  or flagged as adult by its picture read. Its entry, its result on the adult list and its links
+  stay, and so do the holds on films cut from it. The dry run counts these clips. A clip whose read
+  hasn't run yet, or couldn't run (the picture check off or failing), has no result: it is taken
+  off with the rest.
 - **An entry already gone.** Its record on the adult list stays, because a later read may have
   written it.
 - **The checks already queued** on the runs that made the clips. They still run and are kept on

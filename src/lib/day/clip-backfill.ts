@@ -24,7 +24,6 @@ import type { GalleryPlayChecks, TakeCheckKind } from '../gallery/comfyui-galler
 import {
   adultFilmLink,
   adultMediaKeys,
-  isGalleryEntryAwaitingPictureCheck,
   nextAdultHeldRegister,
   normalizeAdultDerivedLinks,
   pictureCheckHold,
@@ -551,13 +550,23 @@ export function clipBackfillUndoPlan(
     const row = byId.get(id);
     if (!row) missing.push(id);
     else if ((row.promptId && jobs.has(row.promptId)) || row.filedFromRun) {
-      // Read (or marked) since it was filed — still held for its read no longer: its result is
-      // left as it is, with the clip (2026-12-10).
-      if (row.adultCheck && !isGalleryEntryAwaitingPictureCheck(row)) kept.push(id);
+      // Read since it was filed, with a result of its own — clean (no mark left), passed,
+      // withheld, or flagged as adult by the picture read — left as it is, with the clip
+      // (2026-12-10). Still waiting (its read not yet run, or one that couldn't run, a mark it
+      // only follows from its still): removed, as nothing was decided about it.
+      if (clipBackfillReadSince(row.adultCheck)) kept.push(id);
       else remove.push(id);
     }
   }
   return { remove, missing, kept };
+}
+
+/** A filed clip's mark says it was read since, with a result of its own (clipBackfillUndoPlan). */
+export function clipBackfillReadSince(check: GalleryAdultCheck | undefined): boolean {
+  if (!check) return true;
+  if (check.inherited) return false;
+  if (check.state === 'passed' || check.state === 'withheld') return true;
+  return check.state === 'pending' && check.picture?.flag === 'adult';
 }
 
 /** A Gallery row as the way back reads it (a held entry's row is a stub: no cut recipe). */

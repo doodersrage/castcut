@@ -2,8 +2,8 @@
  * The way back for the server-clip back-fill (src/lib/day/clip-backfill.ts; docs/clip-backfill.md):
  * remove exactly what it filed — the Gallery entries in each owner's kv record
  * `server-clip-backfill`, and on the server's adult list what filing them added (their records,
- * the links the record lists, films held only by them). A clip read or marked since it was filed
- * is left, with its result. A dry run by default (prints what it would do); `--apply` does it.
+ * the links the record lists, films held only by them). A clip read since it was filed, with a
+ * result of its own (clipBackfillReadSince), is left, with its result. A dry run by default (prints what it would do); `--apply` does it.
  * ComfyUI's files, Scenes, runs and every other Gallery entry are not touched.
  *
  *   node --import tsx scripts/clip-backfill-undo.mts <data-dir> [--owner <user id>] [--apply]
@@ -55,7 +55,7 @@ for (const report of reports) {
       `${report.scope}: ${report.filed} clips filed`,
       `  Gallery entries to remove: ${report.remove.length}`,
       `  already gone (their adult records left): ${report.missing}`,
-      `  read or marked since they were filed (left, with their result): ${report.kept}`,
+      `  read since they were filed, with a result (left as they are): ${report.kept}`,
       `  adult list — clip records: ${adult.clipRecords}, film records: ${adult.filmRecords}`,
       `  adult list — links removed: ${adult.linksRemoved}, put back as they were: ${adult.linksRestored}, written again since (left): ${adult.linksChangedSince}`,
       `  adult list — linked records no longer held: ${linked || '0'}`,
