@@ -13,6 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it, mock } from 'node:test';
 import sharp from 'sharp';
+import { createDeterministicRandom } from '../prompt/wildcard-expand';
 import { serverOwnOrigin } from '../server/own-origin';
 import { uploadKind } from '../comfyui/upload-kind-test-helper';
 
@@ -80,6 +81,9 @@ function sceneWithTakes() {
     dayMood: 'everyday',
   };
 }
+
+/** The golden take test's draw seed (e2e/scene.spec.ts sets the same on the page). */
+const TAKE_DRAW_SEED = 0x2f6b1e35;
 
 /** As the golden test normalizes them: seeds, client ids and upload names made stable. */
 function normalized(raw: readonly string[]): unknown[] {
@@ -252,6 +256,10 @@ describe('a run’s take on the server (Phase 3)', () => {
           if (/outfit try-on/i.test(prompt)) dressPlates.add(promptId);
           return { ok: true, promptId } as never;
         },
+      }, {
+        // The page's take draws from the same seed (window.__castcutTakeDrawSeed in the golden
+        // e2e), fresh per take: a drawn beat is the same here, alone or in this file (#180).
+        drawRandom: createDeterministicRandom(TAKE_DRAW_SEED),
       });
       assert.equal(result.error, null);
       // The take on its still, in the run's working copy and in the patches the page applies.
@@ -277,14 +285,6 @@ describe('a run’s take on the server (Phase 3)', () => {
         path.join(os.tmpdir(), `run-take-got-${variant.name}.json`),
         JSON.stringify(got, null, 1)
       );
-      if (variant.name === 'place-no-beat') {
-        // A blank beat is drawn at random: the page drew other numbers before its take, so the
-        // same seed lands on another beat. Everything but the prompt text is compared.
-        const strip = (list: unknown[]) =>
-          list.map(body => ({ ...(body as object), prompt: 'PROMPT' }));
-        assert.deepEqual(strip(got), strip(golden));
-        return;
-      }
       assert.deepEqual(got, golden);
     } finally {
       globalThis.fetch = original;
