@@ -15,7 +15,7 @@ import { RAPID_DUO_RECIPE_MARK } from '../prompt/recipe-mark';
 import { buildStillClipPrompt, stillPromptPeople } from '../still/clip-prompt';
 
 /**
- * A speaker as script-shots.ts names them (a Cast name or the script's cue, as written): "Rob",
+ * A speaker as script-shots.ts names them (a Cast name or the script's cue, as written): "Jason",
  * "Matéo Ruiz", "Mary Anne Van Dyke", "V.o. Young Woman". Each word capitalised (or a name's
  * particle), so a sentence before it isn't taken in; a word before the last ends in a full stop
  * only inside it ("V.o."), so "She looks at Ted. Ted says" keeps the first sentence whole.
@@ -26,13 +26,13 @@ const QUOTE_SPEAKER = String.raw`(?:${NAME_WORD}\s+(?:${PARTICLE}\s+)?){0,4}${NA
 /**
  * Someone's line quoted in a shot's text, as script-shots.ts writes it (curly quotes only, so a
  * straight quote inside the line can't end it; nor can a curly-quoted phrase within it):
- * `Rob says: “…”`, and the full stop after it.
+ * `Jason says: “…”`, and the full stop after it.
  */
 const QUOTED_LINE_RE = new RegExp(
   String.raw`${QUOTE_SPEAKER} says: “(?:[^“”\n]|“[^“”\n]*”)*”\.?`,
   'gu'
 );
-/** Its "Rob is heard, not seen." (a voice off screen). */
+/** Its "Jason is heard, not seen." (a voice off screen). */
 const HEARD_NOT_SEEN_RE = new RegExp(String.raw`${QUOTE_SPEAKER} is heard, not seen\.`, 'gu');
 
 /**
