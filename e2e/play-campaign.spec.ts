@@ -843,7 +843,7 @@ test('day planner happy path chrome loads', async ({ page }) => {
   await closeDaySheets(page);
   await expect(page.getByTestId('day-reel')).toBeVisible();
   await expect(
-    page.getByTestId('day-reel').getByRole('link', { name: /Cut film/i })
+    page.getByTestId('day-reel').getByRole('link', { name: /Open Cut/i })
   ).toBeVisible();
 });
 
@@ -2892,7 +2892,7 @@ test('day cut film chrome and save-to-cast testids are wired', async ({ page }) 
   await dismissBlockingOverlays(page);
   await expect(page.getByTestId('day-reel')).toBeVisible({ timeout: 30_000 });
   await expect(
-    page.getByTestId('day-reel').getByRole('link', { name: /Cut film/i })
+    page.getByTestId('day-reel').getByRole('link', { name: /Open Cut/i })
   ).toBeAttached();
 });
 
@@ -4378,6 +4378,8 @@ test('mobile More menu is drawn and its links can be tapped', async ({ page }) =
   await page.getByTestId('mobile-tab-more').click({ timeout: 30_000 });
   const menu = page.getByTestId('mobile-more-menu');
   await expect(menu).toBeVisible();
+  // Named as on the desk (Film item 1): the page is Film Director; Move director is the pose tool.
+  await expect(menu.getByTestId('mobile-tab-director')).toHaveText('Film Director');
   // toBeVisible passes for a clipped element (the menu was once cut off by the scrolling tab
   // list) — the top-most element at its centre must be inside the menu.
   const hit = await menu.evaluate(el => {
