@@ -24,6 +24,7 @@ import {
   withAdultDerivedEntryKeys,
   withAdultDerivedLink,
   withAdultDerivedLinks,
+  type AdultDerivedLink,
   type AdultDerivedLinks,
   type AdultHeldIndex,
   type AdultHeldRegister,
@@ -588,9 +589,53 @@ function reported<A extends unknown[], R>(where: string, write: (...args: A) => 
 }
 
 export const recordAdultHeldPush = reported('a gallery push', recordAdultHeldPushUnreported);
+/**
+ * recordAdultHeldDerived for the server-clip back-fill (day/clip-backfill-server.ts), saying what
+ * it wrote so its way back (scripts/clip-backfill-undo.mts) undoes exactly that: each output's
+ * link (`file:<key>`) added, or — one there already — joined with this source, `before` as it was.
+ * A link that already names this source is left as it is and not listed.
+ */
+function linkAdultDerivedFilesUnreported(
+  owner: string | null | undefined,
+  source: AdultMediaRef,
+  outputs: readonly { filename?: string; subfolder?: string; type?: string }[],
+  now = Date.now()
+): Record<string, { t: number; before?: AdultDerivedLink }> {
+  const src = adultRefKeys(source);
+  const sha = normalizeAdultSha256(source.sha256);
+  if (sha) src.push(`h:${sha}`);
+  const keys = outputs.map(output => adultFileKey(output)).filter((key): key is string => !!key);
+  const written: Record<string, { t: number; before?: AdultDerivedLink }> = {};
+  if (src.length === 0 || keys.length === 0) return written;
+  let links = readAdultDerivedLinks(owner);
+  for (const key of keys) {
+    const id = `file:${key}`;
+    const known = links.links[id];
+    if (!known) {
+      links = withAdultDerivedLink(links, id, { k: [key], src, t: now });
+      written[id] = { t: now };
+      continue;
+    }
+    const k = [...new Set([...known.k, key])];
+    const joined = [...new Set([...known.src, ...src])];
+    if (k.length === known.k.length && joined.length === known.src.length) continue;
+    links = withAdultDerivedLink(links, id, { k, src: joined, t: now });
+    written[id] = { t: now, before: known };
+  }
+  if (Object.keys(written).length === 0) return written;
+  writeKv(ownerScope(owner), ADULT_LINKS_KEY, links);
+  const previous = readAdultHeldRegister(owner);
+  writeAdultHeldRegister(owner, previous, previous, links);
+  return written;
+}
+
 export const recordAdultHeldDerived = reported(
   'media made from a picture',
   recordAdultHeldDerivedUnreported
+);
+export const linkAdultDerivedFiles = reported(
+  'media made from a picture',
+  linkAdultDerivedFilesUnreported
 );
 export const recordAdultHeldClip = reported("a server run's clip", recordAdultHeldClipUnreported);
 

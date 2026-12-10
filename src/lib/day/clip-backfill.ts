@@ -21,7 +21,19 @@
  * Pure; client and server.
  */
 import type { GalleryPlayChecks, TakeCheckKind } from '../gallery/comfyui-gallery-entry';
-import { pictureCheckHold } from '../gallery/adult-check';
+import {
+  adultFilmLink,
+  adultMediaKeys,
+  isGalleryEntryAwaitingPictureCheck,
+  nextAdultHeldRegister,
+  normalizeAdultDerivedLinks,
+  pictureCheckHold,
+  withAdultDerivedLinks,
+  type AdultDerivedLink,
+  type AdultDerivedLinks,
+  type AdultHeldRegister,
+  type GalleryAdultCheck,
+} from '../gallery/adult-check';
 import { normalizeTakeUnchecked, uncheckedEntry } from '../gallery/play-checks';
 import { normalizeSpokenLine } from '../video/ltx25-renderer';
 import type { RunPatchTake } from './run-loop-server';
@@ -59,7 +71,48 @@ export type ClipBackfillRecord = {
   waitingSaid?: number;
   /** The way back removed its entries (scripts/clip-backfill-undo.mts): the ids stay, never refiled. */
   undone?: number;
+  /**
+   * The links it wrote on the server's adult list (kv `adult-derived-links`, id `file:<key>`):
+   * whose clip (`job`), when (`t`), and — a link that was there already — `before`, as it was. The
+   * way back removes (or puts back) exactly these, and only while `t` is still theirs (2026-12-10).
+   */
+  links?: Record<string, ClipBackfillLinkWrite>;
 };
+
+export type ClipBackfillLinkWrite = { job: string; t: number; before?: AdultDerivedLink };
+
+function normalizeLinkWrites(value: unknown): Record<string, ClipBackfillLinkWrite> {
+  const out: Record<string, ClipBackfillLinkWrite> = {};
+  if (!value || typeof value !== 'object') return out;
+  for (const [id, raw] of Object.entries(value as Record<string, unknown>)) {
+    const write = raw as Partial<ClipBackfillLinkWrite> | null;
+    if (!id.startsWith('file:') || !write || typeof write !== 'object') continue;
+    const job = typeof write.job === 'string' ? write.job.trim() : '';
+    const t = time(write.t);
+    if (!job || t === undefined) continue;
+    const before = write.before
+      ? normalizeAdultDerivedLinks({ links: { [id]: write.before } }).links[id]
+      : undefined;
+    out[id] = { job, t, ...(before ? { before } : {}) };
+  }
+  return out;
+}
+
+/** The record with links written now added: one listed already keeps its `before`. */
+export function withClipBackfillLinks(
+  record: ClipBackfillRecord,
+  written: Record<string, ClipBackfillLinkWrite>
+): ClipBackfillRecord {
+  const links = { ...(record.links ?? {}) };
+  for (const [id, write] of Object.entries(normalizeLinkWrites(written))) {
+    // Listed by an earlier pass: what it was before that pass stays the way back.
+    const first = links[id];
+    links[id] = first
+      ? { job: write.job, t: write.t, ...(first.before ? { before: first.before } : {}) }
+      : write;
+  }
+  return { ...record, ...(Object.keys(links).length ? { links } : {}) };
+}
 
 const ids = (value: unknown): string[] =>
   Array.isArray(value)
@@ -98,6 +151,7 @@ export function normalizeClipBackfillRecord(raw: unknown, now = Date.now()): Cli
   const notified = time(value.notified);
   const undone = time(value.undone);
   const waitingSaid = count(value.waitingSaid);
+  const links = normalizeLinkWrites(value.links);
   return {
     v: 1,
     at: time(value.at) ?? now,
@@ -110,6 +164,7 @@ export function normalizeClipBackfillRecord(raw: unknown, now = Date.now()): Cli
     ...(notified ? { notified } : {}),
     ...(undone ? { undone } : {}),
     ...(waitingSaid !== undefined ? { waitingSaid } : {}),
+    ...(Object.keys(links).length ? { links } : {}),
   };
 }
 
@@ -480,16 +535,141 @@ export function clipBackfillWaitingNotice(
  */
 export function clipBackfillUndoPlan(
   record: ClipBackfillRecord,
-  rows: readonly { id: string; promptId?: string | null; filedFromRun?: unknown }[]
-): { remove: string[]; missing: string[] } {
+  rows: readonly {
+    id: string;
+    promptId?: string | null;
+    filedFromRun?: unknown;
+    adultCheck?: GalleryAdultCheck;
+  }[]
+): { remove: string[]; missing: string[]; kept: string[] } {
   const jobs = new Set(record.ids);
   const byId = new Map(rows.map(row => [row.id, row] as const));
   const remove: string[] = [];
   const missing: string[] = [];
+  const kept: string[] = [];
   for (const id of record.entryIds) {
     const row = byId.get(id);
     if (!row) missing.push(id);
-    else if ((row.promptId && jobs.has(row.promptId)) || row.filedFromRun) remove.push(id);
+    else if ((row.promptId && jobs.has(row.promptId)) || row.filedFromRun) {
+      // Read (or marked) since it was filed — still held for its read no longer: its result is
+      // left as it is, with the clip (2026-12-10).
+      if (row.adultCheck && !isGalleryEntryAwaitingPictureCheck(row)) kept.push(id);
+      else remove.push(id);
+    }
   }
-  return { remove, missing };
+  return { remove, missing, kept };
+}
+
+/** A Gallery row as the way back reads it (a held entry's row is a stub: no cut recipe). */
+export type ClipBackfillUndoRow = Parameters<typeof adultMediaKeys>[0] & {
+  id: string;
+  promptId?: string | null;
+  cutRecipe?: { shots?: readonly unknown[] } | null;
+  adultCheck?: GalleryAdultCheck;
+};
+
+export type ClipBackfillAdultUndoCounts = {
+  /** The removed clips' own records on the adult list. */
+  clipRecords: number;
+  /** Films cut from them, held by them, whose own records go. */
+  filmRecords: number;
+  /** Links the back-fill added, removed. */
+  linksRemoved: number;
+  /** Links that were there already, put back as they were. */
+  linksRestored: number;
+  /** Links written again since (another `t`): left. */
+  linksChangedSince: number;
+  /** Linked records (`link:` — films, clips) no longer held, by kind (`link:film`, `link:file`). */
+  linkRecords: Record<string, number>;
+};
+
+/**
+ * The way back on the server's adult list (2026-12-10: removing the entries alone left the
+ * clips held for a read that will never come, and the films cut from them held with them): for
+ * the clips whose entries are removed (`removed` rows, as stored before), their own records, the
+ * links this back-fill wrote (by its record: only while `t` is still the one it wrote; one that
+ * was there already put back as it was), the records of films cut from them that would go now,
+ * and the linked records worked out again (withAdultDerivedLinks) — nothing else. A record a
+ * later read or push wrote for something else is not touched. Returns the inputs themselves when
+ * nothing changes.
+ */
+export function clipBackfillAdultUndo(input: {
+  record: ClipBackfillRecord;
+  removed: readonly ClipBackfillUndoRow[];
+  gallery: readonly ClipBackfillUndoRow[];
+  register: AdultHeldRegister;
+  links: AdultDerivedLinks;
+}): { register: AdultHeldRegister; links: AdultDerivedLinks; counts: ClipBackfillAdultUndoCounts } {
+  const counts: ClipBackfillAdultUndoCounts = {
+    clipRecords: 0,
+    filmRecords: 0,
+    linksRemoved: 0,
+    linksRestored: 0,
+    linksChangedSince: 0,
+    linkRecords: {},
+  };
+  const removedIds = new Set(input.removed.map(row => row.id));
+  const removedJobs = new Set(
+    input.removed
+      .map(row => row.promptId?.trim() ?? '')
+      .filter(job => job && input.record.ids.includes(job))
+  );
+  const entries = { ...input.register.entries };
+  for (const id of removedIds) {
+    if (entries[id]) {
+      delete entries[id];
+      counts.clipRecords += 1;
+    }
+  }
+  const links = { ...input.links.links };
+  for (const [id, write] of Object.entries(input.record.links ?? {})) {
+    if (!removedJobs.has(write.job)) continue;
+    const current = links[id];
+    if (!current) continue;
+    if (current.t !== write.t) {
+      counts.linksChangedSince += 1;
+      continue;
+    }
+    if (write.before) {
+      links[id] = write.before;
+      counts.linksRestored += 1;
+    } else {
+      delete links[id];
+      counts.linksRemoved += 1;
+    }
+  }
+  // Films cut from a removed clip, held on the list by their own record: worked out again as a
+  // push of the film would, against the list without the clips — kept unless that drops it.
+  const removedKeys = new Set<string>();
+  for (const row of input.removed) {
+    removedKeys.add(`e:${row.id}`);
+    if (row.promptId?.trim()) removedKeys.add(`p:${row.promptId.trim()}`);
+    for (const key of adultMediaKeys(row)) removedKeys.add(key);
+  }
+  const nextLinks: AdultDerivedLinks = { v: 1, links };
+  let register: AdultHeldRegister = withAdultDerivedLinks({ v: 1, entries }, nextLinks);
+  for (const row of input.gallery) {
+    if (removedIds.has(row.id) || !register.entries[row.id]) continue;
+    const film = adultFilmLink(row as Parameters<typeof adultFilmLink>[0]);
+    if (!film || !film.src.some(key => removedKeys.has(key))) continue;
+    const pushed = nextAdultHeldRegister(register, [
+      row as Parameters<typeof nextAdultHeldRegister>[1][number],
+    ]);
+    if (pushed.entries[row.id]) continue;
+    const without = { ...register.entries };
+    delete without[row.id];
+    register = withAdultDerivedLinks({ v: 1, entries: without }, nextLinks);
+    counts.filmRecords += 1;
+  }
+  for (const id of Object.keys(input.register.entries)) {
+    if (!id.startsWith('link:') || register.entries[id]) continue;
+    const kind = id.split(':').slice(0, 2).join(':');
+    counts.linkRecords[kind] = (counts.linkRecords[kind] ?? 0) + 1;
+  }
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  return {
+    register: same(register.entries, input.register.entries) ? input.register : register,
+    links: same(links, input.links.links) ? input.links : nextLinks,
+    counts,
+  };
 }

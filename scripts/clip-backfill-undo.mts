@@ -1,8 +1,10 @@
 /**
  * The way back for the server-clip back-fill (src/lib/day/clip-backfill.ts; docs/clip-backfill.md):
- * remove exactly the Gallery entries it filed — the entry ids in each owner's kv record
- * `server-clip-backfill`. A dry run by default (prints what it would remove); `--apply` removes
- * them. ComfyUI's files, Scenes, runs and every other Gallery entry are not touched.
+ * remove exactly what it filed — the Gallery entries in each owner's kv record
+ * `server-clip-backfill`, and on the server's adult list what filing them added (their records,
+ * the links the record lists, films held only by them). A clip read or marked since it was filed
+ * is left, with its result. A dry run by default (prints what it would do); `--apply` does it.
+ * ComfyUI's files, Scenes, runs and every other Gallery entry are not touched.
  *
  *   node --import tsx scripts/clip-backfill-undo.mts <data-dir> [--owner <user id>] [--apply]
  *
@@ -13,11 +15,7 @@
  */
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import {
-  CLIP_BACKFILL_KV_KEY,
-  clipBackfillUndoPlan,
-  normalizeClipBackfillRecord,
-} from '../src/lib/day/clip-backfill';
+import { undoClipBackfill } from '../src/lib/day/clip-backfill-undo';
 
 function arg(name: string): string | undefined {
   const index = process.argv.indexOf(name);
@@ -32,81 +30,41 @@ if (!dataDir) {
   process.exit(2);
 }
 const apply = process.argv.includes('--apply');
-const onlyOwner = arg('--owner');
 
 const db = new DatabaseSync(join(resolve(dataDir), 'studio.sqlite'), { readOnly: !apply });
-const records = db
-  .prepare('SELECT scope, json FROM kv WHERE key = ?')
-  .all(CLIP_BACKFILL_KV_KEY) as Array<{ scope: string; json: string }>;
-if (!records.length) {
+const reports = undoClipBackfill(db, { apply, owner: arg('--owner') });
+db.close();
+if (!reports.length) {
   console.log('No back-fill record: nothing was filed, nothing to remove.');
   process.exit(0);
 }
 
 let total = 0;
-for (const row of records) {
-  // kv scope "user:<id>" ↔ Gallery owner "<id>"; "global" (sign-in off) ↔ "".
-  const owner = row.scope.startsWith('user:') ? row.scope.slice('user:'.length) : '';
-  if (onlyOwner !== undefined && owner !== onlyOwner) continue;
-  let raw: unknown;
-  try {
-    raw = JSON.parse(row.json);
-  } catch {
-    console.log(`${row.scope}: the record can't be read — skipped.`);
+for (const report of reports) {
+  if (report.unreadable) {
+    console.log(`${report.scope}: the record can't be read — skipped.`);
     continue;
   }
-  const record = normalizeClipBackfillRecord(raw);
-  const gallery = (
-    db
-      .prepare('SELECT id, prompt_id, json FROM gallery_entries WHERE owner = ?')
-      .all(owner) as Array<{
-      id: string;
-      prompt_id: string | null;
-      json: string;
-    }>
-  ).map(entry => {
-    let filedFromRun: unknown;
-    try {
-      filedFromRun = (JSON.parse(entry.json) as { filedFromRun?: unknown }).filedFromRun;
-    } catch {
-      filedFromRun = undefined;
-    }
-    return { id: entry.id, promptId: entry.prompt_id, filedFromRun };
-  });
-  const plan = clipBackfillUndoPlan(record, gallery);
-  total += plan.remove.length;
+  total += report.remove.length;
+  const { adult } = report;
+  const linked = Object.entries(adult.linkRecords)
+    .map(([kind, count]) => `${count} ${kind}`)
+    .join(', ');
   console.log(
-    `${row.scope}: ${record.ids.length} clips filed, ${plan.remove.length} entries to remove` +
-      (plan.missing.length ? `, ${plan.missing.length} already gone` : '')
+    [
+      `${report.scope}: ${report.filed} clips filed`,
+      `  Gallery entries to remove: ${report.remove.length}`,
+      `  already gone (their adult records left): ${report.missing}`,
+      `  read or marked since they were filed (left, with their result): ${report.kept}`,
+      `  adult list — clip records: ${adult.clipRecords}, film records: ${adult.filmRecords}`,
+      `  adult list — links removed: ${adult.linksRemoved}, put back as they were: ${adult.linksRestored}, written again since (left): ${adult.linksChangedSince}`,
+      `  adult list — linked records no longer held: ${linked || '0'}`,
+    ].join('\n')
   );
-  for (const id of plan.remove) console.log(`  ${id}`);
-  if (!apply || !plan.remove.length) continue;
-  const now = Date.now();
-  db.exec('BEGIN');
-  try {
-    const tomb = db.prepare(
-      'INSERT OR REPLACE INTO gallery_deleted_ids (owner, id, deleted_at) VALUES (?, ?, ?)'
-    );
-    const drop = db.prepare('DELETE FROM gallery_entries WHERE owner = ? AND id = ?');
-    for (const id of plan.remove) {
-      tomb.run(owner, id, now);
-      drop.run(owner, id);
-    }
-    db.prepare('UPDATE kv SET json = ?, updated_at = ? WHERE scope = ? AND key = ?').run(
-      JSON.stringify({ ...(raw as object), undone: now }),
-      now,
-      row.scope,
-      CLIP_BACKFILL_KV_KEY
-    );
-    db.exec('COMMIT');
-  } catch (error) {
-    db.exec('ROLLBACK');
-    throw error;
-  }
+  for (const id of report.remove) console.log(`    ${id}`);
 }
-db.close();
 console.log(
   apply
-    ? `Removed ${total} entries.`
+    ? `Removed ${total} entries, and what filing them added to the adult list.`
     : `Dry run: ${total} entries would be removed. Run again with --apply to remove them.`
 );

@@ -7,7 +7,7 @@
  */
 import 'server-only';
 
-import { recordAdultHeldDerived } from '@/lib/sqlite/adult-held';
+import { linkAdultDerivedFiles } from '@/lib/sqlite/adult-held';
 import { readKv, writeKv } from '@/lib/sqlite/kv';
 import { readGalleryJobIds } from '@/lib/sqlite/gallery';
 import { readRunBundle } from '@/lib/sqlite/scene-run-bundles';
@@ -27,6 +27,7 @@ import {
   mergeClipBackfillRecord,
   normalizeClipBackfillRecord,
   serverClipCandidates,
+  withClipBackfillLinks,
   type ClipBackfillRecord,
   type ClipBackfillRecordPatch,
   type ServerClipCandidate,
@@ -174,7 +175,7 @@ export function queueBackfillRechecks(input: {
 
 /**
  * Filed clips (job ids in the owner's record) linked to their stills on the server's adult
- * register (sqlite/adult-held.ts recordAdultHeldDerived), as a server run links a clip it makes
+ * register (sqlite/adult-held.ts linkAdultDerivedFiles, listed in the record for the way back), as a server run links a clip it makes
  * now: each is held exactly while its still is — now, and whenever the still is held, passed or
  * withheld later — on every route that asks the register, whether or not a page that holds the
  * still is open. When the page pushes the clip's entry, the link takes its entry id too
@@ -191,14 +192,23 @@ export function linkBackfillClipsToStills(
   const asked = new Set(jobIds.filter(id => filed.has(id)));
   if (!asked.size) return 0;
   let linked = 0;
+  const written: NonNullable<ClipBackfillRecord['links']> = {};
   for (const candidate of allRunClips(scope)) {
     if (!asked.has(candidate.jobId)) continue;
     const still = {
       promptId: candidate.stillPromptId,
       ...(candidate.stillImageUrl ? { url: candidate.stillImageUrl } : {}),
     };
-    recordAdultHeldDerived(owner || null, still, candidate.images);
+    const links = linkAdultDerivedFiles(owner || null, still, candidate.images);
+    for (const [id, link] of Object.entries(links)) {
+      written[id] = { job: candidate.jobId, ...link };
+    }
     linked += 1;
+  }
+  // The links written, in the record: the way back removes exactly these (2026-12-10).
+  if (Object.keys(written).length) {
+    const current = normalizeClipBackfillRecord(readKv<unknown>(scope, CLIP_BACKFILL_KV_KEY));
+    writeKv(scope, CLIP_BACKFILL_KV_KEY, withClipBackfillLinks(current, written));
   }
   return linked;
 }

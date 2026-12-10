@@ -12,10 +12,12 @@ import {
   backfillRecheckKinds,
   backfillUncheckedKinds,
   clipBackfillNotice,
+  clipBackfillAdultUndo,
   clipBackfillUndoPlan,
   clipOutputFromUrl,
   mergeClipBackfillRecord,
   normalizeClipBackfillRecord,
+  withClipBackfillLinks,
   serverClipCandidates,
   type BackfillRunSource,
 } from './clip-backfill';
@@ -266,8 +268,68 @@ describe('the way back', () => {
       { id: 'e-3', promptId: 'a-page-still' },
       { id: 'e-other', promptId: 'clip-9', filedFromRun: { runId: 'r', at: 1 } },
     ]);
-    assert.deepEqual(plan, { remove: ['e-1', 'e-2'], missing: ['e-4'] });
+    assert.deepEqual(plan, { remove: ['e-1', 'e-2'], missing: ['e-4'], kept: [] });
+    // Read since it was filed (no longer held for its read): left, with its result.
+    const read = clipBackfillUndoPlan(record, [
+      { id: 'e-1', promptId: 'clip-1', adultCheck: { state: 'withheld', at: 5 } },
+      { id: 'e-2', promptId: 'clip-2', adultCheck: { state: 'pending', classify: true, at: 1 } },
+    ]);
+    assert.deepEqual(read, { remove: ['e-2'], missing: ['e-3', 'e-4'], kept: ['e-1'] });
     // The record keeps its ids after the way back (never filed again).
     assert.equal(normalizeClipBackfillRecord({ ...record, undone: 9 }).undone, 9);
+  });
+});
+
+describe('the links a back-fill wrote, and their way back', () => {
+  const before = { k: ['f:aaaaaaaaaaaaaaaa'], src: ['p:other'], t: 1 };
+  it('are kept in the record: an earlier pass keeps what the link was before it', () => {
+    let record = normalizeClipBackfillRecord({ ids: ['clip-1'], entryIds: ['e-1'] }, 1);
+    record = withClipBackfillLinks(record, {
+      'file:f:aaaaaaaaaaaaaaaa': { job: 'clip-1', t: 5, before },
+      'file:f:bbbbbbbbbbbbbbbb': { job: 'clip-1', t: 5 },
+    });
+    record = withClipBackfillLinks(record, {
+      'file:f:aaaaaaaaaaaaaaaa': { job: 'clip-1', t: 7, before: { ...before, t: 5 } },
+    });
+    assert.deepEqual(normalizeClipBackfillRecord(JSON.parse(JSON.stringify(record))).links, {
+      'file:f:aaaaaaaaaaaaaaaa': { job: 'clip-1', t: 7, before },
+      'file:f:bbbbbbbbbbbbbbbb': { job: 'clip-1', t: 5 },
+    });
+    // A page can't name links: a record patch has no such field.
+    const merged = mergeClipBackfillRecord(record, { links: { x: 1 } } as never, 9);
+    assert.deepEqual(merged.links, record.links);
+  });
+
+  it('a link that was there already is put back as it was; one the back-fill added goes', () => {
+    const record = normalizeClipBackfillRecord(
+      {
+        ids: ['clip-1'],
+        entryIds: ['e-1'],
+        links: {
+          'file:f:aaaaaaaaaaaaaaaa': { job: 'clip-1', t: 5, before },
+          'file:f:bbbbbbbbbbbbbbbb': { job: 'clip-1', t: 5 },
+        },
+      },
+      1
+    );
+    const { links, counts } = clipBackfillAdultUndo({
+      record,
+      removed: [{ id: 'e-1', promptId: 'clip-1' }],
+      gallery: [],
+      register: { v: 1, entries: {} },
+      links: {
+        v: 1,
+        links: {
+          'file:f:aaaaaaaaaaaaaaaa': { k: before.k, src: ['p:other', 'p:still-1'], t: 5 },
+          'file:f:bbbbbbbbbbbbbbbb': { k: ['f:bbbbbbbbbbbbbbbb'], src: ['p:still-1'], t: 5 },
+          'film:x': { k: ['e:x'], src: ['p:clip-9'], t: 2 },
+        },
+      },
+    });
+    assert.deepEqual(links.links, {
+      'file:f:aaaaaaaaaaaaaaaa': before,
+      'film:x': { k: ['e:x'], src: ['p:clip-9'], t: 2 },
+    });
+    assert.deepEqual([counts.linksRestored, counts.linksRemoved], [1, 1]);
   });
 });

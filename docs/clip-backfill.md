@@ -80,10 +80,11 @@ marked done and the runs are not read again.
 
 ## The way back
 
-To remove exactly the entries the back-fill filed:
+To remove exactly what the back-fill added:
 
 1. Stop the app and close its tabs. Keep a copy of `studio.sqlite` from the data folder.
-2. Do a dry run. It changes nothing and lists the entries it would remove:
+2. Do a dry run. It changes nothing. It lists the entries it would remove, and counts what it
+   would take off the adult list, kind by kind:
 
    ```bash
    node --import tsx scripts/clip-backfill-undo.mts <data folder>
@@ -103,11 +104,23 @@ copy at its next sync. It does not touch ComfyUI's files, your Scenes, the runs,
 Gallery entry. The record stays, marked undone, so the clips are not filed again. Kept copies of
 the removed entries stay on disk until **Settings → Data → Find old copies** removes them.
 
+On the server's adult list, it takes off what filing those clips added, and nothing else. That
+puts the held list back as it was before the back-fill:
+
+- **The clips' own records**, held for their picture read.
+- **The links to their stills** (kv `adult-derived-links`). The record lists each link the
+  back-fill wrote, with its time. A link that was there already is put back as it was. A link
+  written again since (another time) is left.
+- **The records of films cut from these clips** that only they held. Without them the films can
+  go out again, as before the back-fill.
+
 What the script leaves as it is:
 
-- **The links to the stills** (kv `adult-derived-links`). The clips' files stay in ComfyUI's
-  output folder, so they stay held while their stills are held. A link can only hold a clip,
-  never release one, so keeping it fails closed.
+- **A clip read or marked since it was filed** (read clean, flagged for the re-check, or
+  withheld). Its entry, its result on the adult list and its links stay, and so do the holds on
+  films cut from it. The dry run counts these clips.
+- **An entry already gone.** Its record on the adult list stays, because a later read may have
+  written it.
 - **The checks already queued** on the runs that made the clips. They still run and are kept on
   the runs, but no Gallery entry receives them, and nothing is filed again.
 

@@ -461,3 +461,130 @@ describe('a back-fill pass with an unreadable adult record', () => {
     assert.ok(adultRegisterUnreadableCount() > 0, 'logged and noticed');
   });
 });
+
+/**
+ * The way back on the server's adult list (2026-12-10, the reviewer: "an undo that leaves 7 films
+ * held isn't one"): it takes off exactly what filing the clips added, and nothing a later read
+ * wrote.
+ */
+describe('the way back (scripts/clip-backfill-undo.mts)', () => {
+  const adultRows = async () => {
+    const { getStudioDb } = await import('../sqlite/studio-db');
+    return JSON.stringify(
+      getStudioDb()
+        .prepare(
+          "SELECT scope, key, json FROM kv WHERE key IN ('adult-held-register', 'adult-derived-links') ORDER BY key, scope"
+        )
+        .all()
+    );
+  };
+  const galleryIds = async () => {
+    const { getStudioDb } = await import('../sqlite/studio-db');
+    return (
+      getStudioDb().prepare('SELECT id FROM gallery_entries ORDER BY id').all() as { id: string }[]
+    ).map(row => row.id);
+  };
+  async function undo(apply: boolean) {
+    const { getStudioDb } = await import('../sqlite/studio-db');
+    const { resetAdultHeldRegisterCache, noteGalleryRowsChanged } = await import(
+      '../sqlite/adult-held'
+    );
+    const { undoClipBackfill } = await import('./clip-backfill-undo');
+    const reports = undoClipBackfill(getStudioDb(), { apply, now: 99 });
+    resetAdultHeldRegisterCache();
+    noteGalleryRowsChanged();
+    return reports;
+  }
+  async function filmedAndFiled() {
+    const { user } = await setUp();
+    const page = new Page(user, 'passed');
+    page.entries.push({ ...FILM });
+    await page.push();
+    const before = { adult: await adultRows(), gallery: await galleryIds() };
+    const { outcome } = await page.backfill();
+    assert.equal(outcome.filed, 2);
+    await page.push();
+    assert.ok((await filmMarks(user)).every(Boolean), 'the film held after the back-fill');
+    return { user, page, before };
+  }
+
+  it('back-fill then undo: the adult list is byte for byte as before, and the film may go out again', async () => {
+    const { user, before } = await filmedAndFiled();
+    assert.notEqual(await adultRows(), before.adult);
+
+    // The dry run says what it would do, per kind, and writes nothing.
+    const afterFiling = await adultRows();
+    const [dry] = await undo(false);
+    assert.deepEqual(dry!.remove.sort(), ['entry-clip-new', 'entry-clip-old']);
+    assert.equal(dry!.kept, 0);
+    assert.equal(dry!.adult.clipRecords, 2);
+    assert.equal(dry!.adult.filmRecords, 1);
+    assert.equal(dry!.adult.linksRemoved, 2);
+    assert.equal(dry!.adult.linksChangedSince, 0);
+    assert.equal(await adultRows(), afterFiling, 'a dry run writes nothing');
+
+    await undo(true);
+    assert.equal(await adultRows(), before.adult, 'register and links byte-identical');
+    assert.deepEqual(await galleryIds(), before.gallery);
+    assert.deepEqual(await filmMarks(user), none, 'the film is released');
+    for (const job of CLIPS) assert.deepEqual(await serverMarks(user, job), none, job);
+  });
+
+  for (const read of ['flagged', 'withheld'] as const) {
+    it(`a clip ${read} after the back-fill keeps its result: its entry, record and links survive the undo`, async () => {
+      const { user, page } = await filmedAndFiled();
+      const clip = page.byJob('clip-new')!;
+      clip.adultCheck =
+        read === 'flagged'
+          ? adultCheckAfterPictureRead({ flag: 'adult', score: 0.9 }, 30)
+          : { state: 'withheld', at: 30 };
+      await page.push();
+      const marks = await serverMarks(user, 'clip-new');
+      const film = await filmMarks(user);
+
+      const [report] = await undo(true);
+      assert.equal(report!.kept, 1);
+      assert.deepEqual(report!.remove, ['entry-clip-old']);
+      // The one read since: left as it is, and the film held by it with it.
+      assert.ok((await galleryIds()).includes('entry-clip-new'));
+      assert.deepEqual(await serverMarks(user, 'clip-new'), marks);
+      assert.deepEqual(await filmMarks(user), film);
+      assert.ok(film.every(Boolean));
+      // The one never read: gone, and nothing holds it.
+      assert.ok(!(await galleryIds()).includes('entry-clip-old'));
+      assert.deepEqual(await serverMarks(user, 'clip-old'), none);
+    });
+  }
+
+  it('a link written again after the back-fill is left by the undo', async () => {
+    const { user } = await filmedAndFiled();
+    // Another write of clip-old's link (a later run's, its own time): not the back-fill's any more.
+    const { getStudioDb } = await import('../sqlite/studio-db');
+    const { adultOwnerScope, resetAdultHeldRegisterCache } = await import('../sqlite/adult-held');
+    const scope = adultOwnerScope(user || null);
+    const row = getStudioDb()
+      .prepare("SELECT json FROM kv WHERE scope = ? AND key = 'adult-derived-links'")
+      .get(scope) as { json: string };
+    const links = JSON.parse(row.json) as { links: Record<string, { t: number }> };
+    const { adultFileKey } = await import('../gallery/adult-check');
+    const id = `file:${adultFileKey({ filename: 'clip-old.mp4', subfolder: '', type: 'output' })}`;
+    assert.ok(links.links[id], 'the back-fill linked clip-old');
+    links.links[id]!.t += 1000;
+    getStudioDb()
+      .prepare("UPDATE kv SET json = ? WHERE scope = ? AND key = 'adult-derived-links'")
+      .run(JSON.stringify(links), scope);
+    resetAdultHeldRegisterCache();
+
+    const [report] = await undo(true);
+    assert.equal(report!.adult.linksChangedSince, 1);
+    assert.equal(report!.adult.linksRemoved, 1);
+    const after = getStudioDb()
+      .prepare("SELECT json FROM kv WHERE scope = ? AND key = 'adult-derived-links'")
+      .get(scope) as { json: string };
+    assert.deepEqual(
+      (JSON.parse(after.json) as typeof links).links[id],
+      links.links[id],
+      'left as written'
+    );
+  });
+});
