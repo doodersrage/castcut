@@ -84,7 +84,21 @@ export function useGalleryCardActions({
   useLayoutEffect(() => {
     galleryCardActionsRef.current = {
       toggleSelected,
-      remove: removeEntry,
+      // A used file warns first and names where it's used (Gallery item 3); an unused one goes
+      // without a question, as before (it is in Trash).
+      remove: (id: string) => {
+        const entry = entriesRef.current.find(item => item.id === id);
+        if (!entry) {
+          removeEntry(id);
+          return;
+        }
+        void import('@/components/gallery/galleryRemoveCheck')
+          .then(({ confirmGalleryRemove }) => confirmGalleryRemove([entry], null))
+          .catch(() => true)
+          .then(ok => {
+            if (ok) removeEntry(id);
+          });
+      },
       toggleFavorite: (id: string) => {
         const entry = entriesRef.current.find(item => item.id === id);
         const willFavorite = entry ? !entry.favorite : false;

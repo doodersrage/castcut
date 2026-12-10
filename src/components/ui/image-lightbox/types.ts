@@ -54,6 +54,8 @@ export type ImageLightboxSlideMeta = {
   usedIn?: string;
   /** What its checks found (gallery-needs-look.ts). */
   needsLook?: string;
+  /** Where the file is used, rendered by the Gallery (GalleryWhereUsed.tsx). */
+  whereUsed?: (compact: boolean) => import('react').ReactNode;
 };
 
 export type ImageLightboxJobChrome = {

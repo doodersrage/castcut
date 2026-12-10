@@ -38,8 +38,13 @@ import {
 } from '@/lib/settings/cache';
 import { DEFAULT_ROLEPLAY_TOOL_CACHE } from '@/lib/play/settings';
 import { ToolPageSkeleton } from '@/components/ui/ViewState';
+import GalleryWhereUsed from '@/components/gallery/GalleryWhereUsed';
+import { confirmGalleryRemove } from '@/components/gallery/galleryRemoveCheck';
+import { useGalleryUsageIndex, useGalleryUsageState } from '@/hooks/gallery/useGalleryUsage';
+import { GALLERY_USAGE_UNTRACED_NOTE } from '@/lib/gallery/usage-client';
 
 const RATINGS = [1, 2, 3, 4, 5] as const;
+const NO_ENTRIES: ComfyGalleryEntry[] = [];
 
 export default function MobileGalleryTool() {
   const router = useRouter();
@@ -64,6 +69,7 @@ export default function MobileGalleryTool() {
     entries: allEntries,
     setReviewRating,
     setFilter,
+    removeEntry,
   } = useComfyUiGallery({
     status: 'completed',
     ...(filmMode ? { derivedKind: 'film' as const } : {}),
@@ -71,6 +77,9 @@ export default function MobileGalleryTool() {
     ...(lookId ? { lookId } : {}),
   });
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // "Not used anywhere" (Gallery item 3): the server's answer; nothing is unused until it's in.
+  const [unusedOnly, setUnusedOnly] = useState(false);
+  const usageState = useGalleryUsageState(unusedOnly);
   // The panel for the tapped still sits under the whole grid — bring it into view, or a tap
   // looked like it did nothing.
   const selectedPanelRef = useRef<HTMLDivElement | null>(null);
@@ -90,15 +99,25 @@ export default function MobileGalleryTool() {
     }));
   }, [characterId, lookId, filmMode, setFilter]);
 
-  const entries = useMemo(() => {
+  const matching = useMemo(() => {
     const filtered = filterComfyGalleryEntries(allEntries, {
       status: 'completed',
       ...(filmMode ? { derivedKind: 'film' as const } : {}),
       ...(characterId ? { characterId } : {}),
       ...(lookId ? { lookId } : {}),
     }).filter(entry => galleryEntryPrimaryThumbUrl(entry) || galleryEntryPrimaryViewUrl(entry));
-    return filtered.slice(0, filmMode ? 24 : 48);
+    return filtered;
   }, [allEntries, characterId, lookId, filmMode]);
+  const usageIndex = useGalleryUsageIndex(unusedOnly ? matching : NO_ENTRIES, usageState);
+  const entries = useMemo(() => {
+    const shown =
+      unusedOnly && !filmMode
+        ? usageIndex
+          ? matching.filter(entry => !usageIndex.has(entry.id))
+          : []
+        : matching;
+    return shown.slice(0, filmMode ? 24 : 48);
+  }, [matching, unusedOnly, usageIndex, filmMode]);
 
   const selected = entries.find(entry => entry.id === selectedId) ?? entries[0] ?? null;
   const selectedUrl = selected
@@ -161,6 +180,35 @@ export default function MobileGalleryTool() {
         </p>
         {!filmMode ? (
           <GalleryUploadButton className="ui-btn-secondary mt-2 px-3 py-2 text-xs" />
+        ) : null}
+        {!filmMode && !(usageState.status === 'unavailable' && usageState.absent) ? (
+          <div className="mt-2 space-y-1">
+            <Button
+              size="sm"
+              variant={unusedOnly ? 'primary' : 'secondary'}
+              aria-pressed={unusedOnly}
+              onClick={() => setUnusedOnly(on => !on)}
+              data-testid="mobile-gallery-filter-unused"
+            >
+              Not used anywhere
+            </Button>
+            {unusedOnly ? (
+              <p
+                className="type-caption text-[var(--text-muted)]"
+                role="status"
+                data-testid="mobile-gallery-unused-note"
+              >
+                {usageState.status === 'ready'
+                  ? !usageState.complete || usageState.maybeBehind
+                    ? 'This may be missing places: your latest changes may not have reached the server yet.'
+                    : 'Files no Shot, Cut version, film, plate or reference uses.'
+                  : usageState.status === 'unavailable'
+                    ? `Couldn’t check where files are used: ${usageState.reason} Nothing is shown as unused.`
+                    : 'Checking where files are used…'}{' '}
+                {GALLERY_USAGE_UNTRACED_NOTE}
+              </p>
+            ) : null}
+          </div>
         ) : null}
         {filmMode ? (
           <div className="mt-2 space-y-2" data-testid="mobile-watch-cast-strip">
@@ -227,6 +275,15 @@ export default function MobileGalleryTool() {
             characterId={characterId || null}
             onClearFilters={() => router.push('/m/gallery')}
           />
+        ) : unusedOnly && matching.length > 0 ? (
+          <p
+            className="text-sm text-[var(--text-secondary)]"
+            data-testid="mobile-gallery-unused-empty"
+          >
+            {usageState.status === 'ready'
+              ? 'Every file here is used somewhere.'
+              : 'No files to show until the check answers.'}
+          </p>
         ) : (
           <GalleryEmptyPanel
             filtered={false}
@@ -319,6 +376,26 @@ export default function MobileGalleryTool() {
               Open in Compose
             </Button>
           </div>
+          <GalleryWhereUsed entry={selected} />
+          <Button
+            variant="ghost"
+            className="text-[var(--tint-danger-text)]"
+            data-testid="mobile-gallery-remove"
+            onClick={() => {
+              const entry = selected;
+              // A used file is named with every place it's used in, then Remove anyway or Cancel.
+              void confirmGalleryRemove([entry], {
+                title: 'Remove this from the Gallery?',
+                confirmLabel: 'Remove',
+              }).then(ok => {
+                if (!ok) return;
+                removeEntry(entry.id);
+                setSelectedId(null);
+              });
+            }}
+          >
+            Remove from Gallery
+          </Button>
         </div>
       ) : null}
     </div>

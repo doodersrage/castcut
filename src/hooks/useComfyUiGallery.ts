@@ -18,6 +18,7 @@ function undoToast(trashIds: string[]): void {
     },
   });
 }
+import { useGalleryUsageIndex, useGalleryUsageState } from '@/hooks/gallery/useGalleryUsage';
 import {
   clearComfyGallery,
   COMFYUI_GALLERY_UPDATED_EVENT,
@@ -78,6 +79,8 @@ function notePoseOutcomeForEntries(ids: readonly string[], outcome: PoseOutcome)
 
 /** Guards the opportunistic server-gallery merge to run once per page session. */
 let serverGalleryMergeAttempted = false;
+
+const NO_ENTRIES: ComfyGalleryEntry[] = [];
 
 export function useComfyUiGallery(initialFilter?: ComfyGalleryFilter) {
   // Keep first client render identical to SSR (empty / not ready) to avoid hydration mismatch.
@@ -247,7 +250,7 @@ export function useComfyUiGallery(initialFilter?: ComfyGalleryFilter) {
       .finally(() => setSimilarSearchLoading(false));
   }, [entries, filter.similarToEntryId, filter.similarMode]);
 
-  const filteredEntries = useMemo(() => {
+  const filteredBeforeUsage = useMemo(() => {
     const query = filter.query?.trim();
 
     if (query && filter.semanticSearch) {
@@ -289,6 +292,19 @@ export function useComfyUiGallery(initialFilter?: ComfyGalleryFilter) {
     }
     return base;
   }, [entries, filter, ownerFilter, embeddingRankIds, similarRankIds]);
+
+  // "Not used anywhere" (Gallery item 3): needs the server's answer. Until it's in — or when it
+  // can't be had — nothing is shown as unused (the filter's note says why).
+  const usageState = useGalleryUsageState(Boolean(filter.unusedOnly));
+  const usageIndex = useGalleryUsageIndex(
+    filter.unusedOnly ? filteredBeforeUsage : NO_ENTRIES,
+    usageState
+  );
+  const filteredEntries = useMemo(() => {
+    if (!filter.unusedOnly) return filteredBeforeUsage;
+    if (!usageIndex) return [];
+    return filteredBeforeUsage.filter(entry => !usageIndex.has(entry.id));
+  }, [filter.unusedOnly, filteredBeforeUsage, usageIndex]);
 
   const tools = useMemo(() => uniqueGalleryTools(entries), [entries]);
   const models = useMemo(() => uniqueGalleryModels(entries), [entries]);
@@ -419,6 +435,8 @@ export function useComfyUiGallery(initialFilter?: ComfyGalleryFilter) {
     storeReady,
     entries,
     filteredEntries,
+    /** "Where files are used" as last asked (the Not used anywhere filter's note). */
+    usageState,
     filter,
     setFilter,
     tools,
