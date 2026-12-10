@@ -4,6 +4,7 @@
  * LTX-2.5 writes only its soundtrack. Returns the new MP4's ComfyUI view URL.
  */
 
+import { renderSeed } from '../comfyui/test-seed';
 import { promises as fs } from 'node:fs';
 import { writeClipSource } from './clip-source-server';
 import { randomUUID } from 'node:crypto';
@@ -135,7 +136,7 @@ export async function dubClipWithVoice(input: {
         prompt: input.soundPrompt?.trim() || dubPrompt(input),
         frames: dubFrames,
         ...dubEncodeSize(Number(size[1]), Number(size[2])),
-        seed: input.seed ?? Math.floor(Math.random() * 1_000_000),
+        seed: input.seed ?? renderSeed('dub'),
         prefix: 'Castcut-voiced',
       }),
       read: entry => {

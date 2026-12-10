@@ -1,3 +1,4 @@
+import { renderSeed } from '../comfyui/test-seed';
 import { clampScheduledBatchConfig, type ScheduledBatchConfig } from './scheduled-batch';
 import {
   mergeScheduledBatchProfile,
@@ -273,7 +274,7 @@ export async function runServerScheduledBatch(
       resolveQueueParams({
         model,
         tool: 'scheduled-batch',
-        base: { seed: String(Math.floor(Math.random() * 2 ** 32) + index) },
+        base: { seed: String(renderSeed('scheduled-batch') + index) },
         qualityProfile: profile.qualityProfile,
       })
     );

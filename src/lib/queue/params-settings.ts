@@ -1,3 +1,4 @@
+import { renderSeed } from '../comfyui/test-seed';
 import {
   MAX_INPUT_IMAGE_FILENAMES,
   normalizeInputImageFilenames,
@@ -106,7 +107,7 @@ export type ResolveQueueParamsOptions = {
 
 /** Random KSampler seed for a new queue job. */
 export function rollQueueSeed(): string {
-  return String(Math.floor(Math.random() * 2 ** 32));
+  return String(renderSeed('queue-still'));
 }
 
 export function resolvePinnedQueueSeed(

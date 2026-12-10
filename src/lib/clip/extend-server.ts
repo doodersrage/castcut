@@ -4,6 +4,7 @@
  * a ComfyUI input. In-memory jobs, polled by the client.
  */
 
+import { renderSeed } from '../comfyui/test-seed';
 import { promises as fs } from 'node:fs';
 import { writeClipSource } from './clip-source-server';
 import {
@@ -1720,7 +1721,7 @@ export async function extendClip(
     // next part starts from one of them rather than from the twice-compressed piece.
     let firstLoudness: number | null | undefined;
     const tails: Array<{ files: ComfyImageRef[]; from: number; match?: string } | undefined> = [];
-    const seed = Math.floor(Math.random() * 1_000_000_000);
+    const seed = renderSeed('extend');
     // The Cast's face as the first clip shows it (M11 T4): each part after the first starts from
     // the frame of the part before that matches it best. Off when the face check can't run.
     let faceReference: string | null = null;
