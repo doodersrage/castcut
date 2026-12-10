@@ -50,6 +50,14 @@ One notice says how many clips were filed, for example: "Filed 38 clips from ser
 Gallery (29 on a take, 9 replaced by a newer clip); their checks will run when the model is free."
 If there is nothing to file, there is no notice.
 
+## Who can open the clips
+
+The back-fill doesn't change who can open a ComfyUI file (the file owner rule, v4.28.0). It adds
+no file or job owner records. A clip whose file is already traced to your account (a take's clip
+named by your Scenes) opens for you as before. A replaced clip is usually named nowhere, so its
+file has no owner record. It is treated as untraced: only the install's administrator can open
+it. With sign-in off there is one user, who can open it.
+
 ## The record
 
 Each account has a record of what was filed, kept in the server store (`kv` row
