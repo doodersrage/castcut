@@ -32,6 +32,8 @@ jobs:
       # Real Cast names: the list is kept only on the maintainer's machine (.private-names, git-ignored)
       # and checked by the pre-push hook. CI has no list, so the check says it skipped.
       - run: npm run check:private-names
+      # Old names in the docs (docs/glossary.md; the list is src/lib/app/retired-words.ts).
+      - run: npm run check:docs-words
       # The film tests render with ffmpeg (video/film-assembly.test.ts, the colour chart in
       # video/film-colour-chart.test.ts): the same static ffmpeg 9.0.2 the Docker image ships, so
       # they test what users run (Ubuntu's ffmpeg is older and can't decode animated WebP).

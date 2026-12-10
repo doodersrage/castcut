@@ -19,7 +19,7 @@ Common failures, where to click, and what to check in Settings or `.env.local`. 
 
 ??? question "Out of GPU memory"
     A video model and a loaded vision LLM don't both fit on 24 GB. The video tools free the LLM
-    and retry once, and so does a Scene run for its takes and clips (its **What it did** counts
+    and retry once, and so does a run for its takes and clips (its **What it did** counts
     them); for other jobs, unload LM Studio's model or use **Retry as Draft**.
 
 ??? question "Renders are slow to start"
@@ -242,7 +242,7 @@ subject.
 | Resume wrong character | **Switch to resume character** on Play or re-import look pack |
 | Share link too long | **Export JSON** instead of hash link |
 
-Full walkthrough: [Play film guide](play-guide.md).
+Full walkthrough: [Film guide](play-guide.md).
 
 ---
 
