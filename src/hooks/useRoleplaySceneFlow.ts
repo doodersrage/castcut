@@ -98,9 +98,13 @@ export function useRoleplaySceneFlow({
   const scenesNote = roleplayHandNoteFor(scenes, rollNote);
   /** Every hand dealt from a `scenes` reply goes through here: the cards and what they are. */
   const showHand = useCallback(
-    (hand: RoleplayScene[], fallback?: RoleplayHandFallback | null) => {
+    (
+      hand: RoleplayScene[],
+      fallback?: RoleplayHandFallback | null,
+      options?: { factsMissing?: boolean }
+    ) => {
       setScenes(hand);
-      setRollNote(roleplayHandNote(hand, fallback));
+      setRollNote(roleplayHandNote(hand, fallback, options));
     },
     [setRollNote, setScenes]
   );
@@ -162,6 +166,25 @@ export function useRoleplaySceneFlow({
     storyRef,
   ]);
 
+  const writeStoryFacts = useCallback(
+    async (story: RoleplayStoryBeat[]): Promise<string> => {
+      try {
+        const response = await fetch('/api/roleplay', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          // The facts written through the scene before this pick travel as storyFacts.
+          body: JSON.stringify({ ...requestBody('scenes'), action: 'facts', story }),
+        });
+        const payload = (await response.json().catch(() => ({}))) as { facts?: unknown };
+        return response.ok && typeof payload.facts === 'string' ? payload.facts.trim() : '';
+      } catch (err) {
+        console.warn('Story: the facts section could not be written', err);
+        return '';
+      }
+    },
+    [requestBody]
+  );
+
   const playScene = useCallback(
     async (scene: RoleplayScene) => {
       if (!bio) {
@@ -210,6 +233,15 @@ export function useRoleplaySceneFlow({
           setScenes([]);
           return;
         }
+        // The story's facts section, written once per pick and kept with the story (Story item 5).
+        // If it can't be written, the next hand is dealt without facts rather than with old ones.
+        const storyFacts = await writeStoryFacts(nextStory);
+        if (!storyHasBeat(storyRef.current, beat)) {
+          return;
+        }
+        if (storyFacts) {
+          updateToolSettings({ storyFacts: { text: storyFacts, throughAt: beat.at } });
+        }
         const nextScenes = await fetch('/api/roleplay', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -217,6 +249,7 @@ export function useRoleplaySceneFlow({
             ...requestBody('scenes'),
             story: nextStory,
             rejectedScenes,
+            storyFacts: storyFacts || undefined,
           }),
         });
         // The scene is written and kept from here: a reply that isn't JSON (a 502 page) is the
@@ -226,7 +259,7 @@ export function useRoleplaySceneFlow({
           return;
         }
         if (nextScenes.ok && Array.isArray(nextPayload.scenes)) {
-          showHand(nextPayload.scenes, nextPayload.fallback);
+          showHand(nextPayload.scenes, nextPayload.fallback, { factsMissing: !storyFacts });
         } else {
           // The old hand holds the card just played: cleared, so it can't be played twice, and
           // the button reads "Roll four scenes" as the message says.
@@ -260,6 +293,7 @@ export function useRoleplaySceneFlow({
       setError,
       storyRef,
       updateToolSettings,
+      writeStoryFacts,
     ]
   );
 

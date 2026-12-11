@@ -42,6 +42,17 @@ import {
 } from '@/lib/settings/cache';
 import { DEFAULT_ROLEPLAY_TOOL_CACHE } from '@/lib/play/settings';
 import { ToolPageSkeleton } from '@/components/ui/ViewState';
+import GalleryWhereUsed from '@/components/gallery/GalleryWhereUsed';
+import { confirmGalleryRemove } from '@/components/gallery/galleryRemoveCheck';
+import { useGalleryUsageState } from '@/hooks/gallery/useGalleryUsage';
+import {
+  GALLERY_USAGE_UNTRACED_NOTE,
+  galleryNotUsedEntries,
+  galleryUnusedFilterNote,
+  galleryUsageListsUnused,
+} from '@/lib/gallery/usage-client';
+import MobileGalleryByFilm from '@/components/mobile/MobileGalleryByFilm';
+import MobileGalleryViewTabs from '@/components/mobile/MobileGalleryViewTabs';
 import { SegmentedControl } from '@/components/ui/ToolPageShell';
 import { useGalleryStacksMode, useGalleryTakeShots } from '@/hooks/gallery/useGalleryStacks';
 import { saveGalleryStacksMode, type GalleryStacksMode } from '@/lib/gallery/stack-view';
@@ -54,7 +65,13 @@ import {
 
 const RATINGS = [1, 2, 3, 4, 5] as const;
 
+/** The phone Gallery: Stills and Watch here, By film in its own component (?view=film). */
 export default function MobileGalleryTool() {
+  const searchParams = useSearchParams();
+  return searchParams.get('view') === 'film' ? <MobileGalleryByFilm /> : <MobileGalleryStills />;
+}
+
+function MobileGalleryStills() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const characterId = searchParams.get('character')?.trim() || '';
@@ -77,6 +94,7 @@ export default function MobileGalleryTool() {
     entries: allEntries,
     setReviewRating,
     setFilter,
+    removeEntry,
   } = useComfyUiGallery({
     status: 'completed',
     ...(filmMode ? { derivedKind: 'film' as const } : {}),
@@ -84,6 +102,9 @@ export default function MobileGalleryTool() {
     ...(lookId ? { lookId } : {}),
   });
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // "Not used anywhere" (Gallery item 3): the server's answer; nothing is unused until it's in.
+  const [unusedOnly, setUnusedOnly] = useState(false);
+  const usageState = useGalleryUsageState(unusedOnly);
   // The panel for the tapped still sits under the whole grid — bring it into view, or a tap
   // looked like it did nothing.
   const selectedPanelRef = useRef<HTMLDivElement | null>(null);
@@ -117,21 +138,34 @@ export default function MobileGalleryTool() {
       ...(characterId ? { characterId } : {}),
       ...(lookId ? { lookId } : {}),
     }).filter(entry => galleryEntryPrimaryThumbUrl(entry) || galleryEntryPrimaryViewUrl(entry));
+    // "Not used anywhere" (Gallery item 3) first: the stacks are built from what it shows.
+    const shown = unusedOnly && !filmMode ? galleryNotUsedEntries(filtered, usageState) : filtered;
     // Stacked before the cut to 48, so a stack takes one tile of them.
     const result = stacksOn
       ? stackGalleryEntries(
-          filtered,
-          buildGalleryStacks(filtered, allEntries, takeShots ?? new Map()),
+          shown,
+          buildGalleryStacks(shown, allEntries, takeShots ?? new Map()),
           openStackKeys
         )
       : null;
-    const list = result?.list ?? filtered;
+    const list = result?.list ?? shown;
     return {
       entries: list.slice(0, filmMode ? 24 : 48),
       infoById: result?.infoById ?? new Map(),
       hidden: result?.hiddenCount ?? 0,
+      matchingCount: filtered.length,
     };
-  }, [allEntries, characterId, lookId, filmMode, stacksOn, takeShots, openStackKeys]);
+  }, [
+    allEntries,
+    characterId,
+    lookId,
+    filmMode,
+    stacksOn,
+    takeShots,
+    openStackKeys,
+    unusedOnly,
+    usageState,
+  ]);
   const entries = stacked.entries;
 
   // Compare clips in sync (Gallery item 6): pick 2–4 clips, then play them together.
@@ -228,6 +262,10 @@ export default function MobileGalleryTool() {
 
   return (
     <div className="space-y-4" data-testid={filmMode ? 'mobile-gallery-films' : 'mobile-gallery'}>
+      <MobileGalleryViewTabs
+        active={filmMode ? 'watch' : 'stills'}
+        characterId={characterId || undefined}
+      />
       <div className="space-y-1">
         <h1 className="type-display text-2xl tracking-tight">{filmMode ? 'Watch' : 'Gallery'}</h1>
         <p className="text-sm text-[var(--text-secondary)]">
@@ -265,6 +303,28 @@ export default function MobileGalleryTool() {
           <p role="status" className="type-caption text-[var(--tint-warning-text)]">
             {GALLERY_STACKS_SHOTS_UNREADABLE}
           </p>
+        ) : null}
+        {!filmMode && !(usageState.status === 'unavailable' && usageState.absent) ? (
+          <div className="mt-2 space-y-1">
+            <Button
+              size="sm"
+              variant={unusedOnly ? 'primary' : 'secondary'}
+              aria-pressed={unusedOnly}
+              onClick={() => setUnusedOnly(on => !on)}
+              data-testid="mobile-gallery-filter-unused"
+            >
+              Not used anywhere
+            </Button>
+            {unusedOnly ? (
+              <p
+                className="type-caption text-[var(--text-muted)]"
+                role="status"
+                data-testid="mobile-gallery-unused-note"
+              >
+                {galleryUnusedFilterNote(usageState)} {GALLERY_USAGE_UNTRACED_NOTE}
+              </p>
+            ) : null}
+          </div>
         ) : null}
         {filmMode ? (
           <div className="mt-2 space-y-2" data-testid="mobile-watch-cast-strip">
@@ -331,6 +391,15 @@ export default function MobileGalleryTool() {
             characterId={characterId || null}
             onClearFilters={() => router.push('/m/gallery')}
           />
+        ) : unusedOnly && stacked.matchingCount > 0 ? (
+          <p
+            className="text-sm text-[var(--text-secondary)]"
+            data-testid="mobile-gallery-unused-empty"
+          >
+            {galleryUsageListsUnused(usageState)
+              ? 'Every file here is used somewhere, or is a finished film.'
+              : 'No files to show until the check answers.'}
+          </p>
         ) : (
           <GalleryEmptyPanel
             filtered={false}
@@ -515,6 +584,26 @@ export default function MobileGalleryTool() {
               Open in Compose
             </Button>
           </div>
+          <GalleryWhereUsed entry={selected} />
+          <Button
+            variant="ghost"
+            className="text-[var(--tint-danger-text)]"
+            data-testid="mobile-gallery-remove"
+            onClick={() => {
+              const entry = selected;
+              // A used file is named with every place it's used in, then Remove anyway or Cancel.
+              void confirmGalleryRemove([entry], {
+                title: 'Remove this from the Gallery?',
+                confirmLabel: 'Remove',
+              }).then(ok => {
+                if (!ok) return;
+                removeEntry(entry.id);
+                setSelectedId(null);
+              });
+            }}
+          >
+            Remove from Gallery
+          </Button>
         </div>
       ) : null}
     </div>

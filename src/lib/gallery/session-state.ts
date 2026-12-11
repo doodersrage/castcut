@@ -23,6 +23,7 @@ const GALLERY_BROWSE_PARAM_KEYS = [
   'minRating',
   'fav',
   'atRisk',
+  'unused',
   'media',
   'semantic',
   'similar',

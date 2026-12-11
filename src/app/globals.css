@@ -221,6 +221,13 @@ body {
     padding-bottom: min(var(--system-tray-height, 0px), 5rem);
   }
 }
+/* Desk too (2026-12-11): a notice in the corner covered the page's last controls, with nothing
+   to scroll past it. Capped higher: desk notices run longer. */
+@media (min-width: 768px) {
+  body {
+    padding-bottom: min(var(--system-tray-height, 0px), 10rem);
+  }
+}
 
 ::selection {
   background: var(--accent-ring);
@@ -691,15 +698,14 @@ section:has(details[open] > .ui-menu-panel),
   background: var(--bg-base);
 }
 
-/* A bar kept at the bottom of the screen (Day, Scene, Outfit, Story's composer): keyboard focus
-   and scrollIntoView stop above it instead of under it (2026-11-05). */
+/* A bar kept at the bottom of the screen (Short, Shot on desk and phone, Outfit, Story's
+   composer): keyboard focus and scrollIntoView stop above it instead of under it (2026-11-05).
+   Its height is measured (useStickyBottomBars: --sticky-bottom-height); a fixed 7rem let a
+   taller bar cover the focused control. The fallback is for the first paint. */
 html:has([data-sticky-bottom]) {
-  scroll-padding-bottom: calc(var(--bottom-dock-height, 0px) + 7rem);
-}
-@media (min-width: 1024px) {
-  html:has([data-sticky-bottom='tall']) {
-    scroll-padding-bottom: 19rem;
-  }
+  scroll-padding-bottom: calc(
+    var(--bottom-dock-height, 0px) + var(--sticky-bottom-height, 6.5rem) + 1rem
+  );
 }
 
 /* A card kept in view (Story's composer): the light theme's card mix is translucent, and beat
@@ -1773,6 +1779,22 @@ html[data-theme='light'] .page-canvas::before {
 .ui-segmented-wrap {
   flex-wrap: wrap;
   overflow-x: visible;
+}
+
+/* Cut's panel tabs: one row (2026-12-11; they wrapped onto two). When they don't fit, a thin
+   scrollbar says there are more to the side. */
+.cut-tabs .ui-segmented {
+  scrollbar-width: thin;
+}
+
+/* Cut's combined Sound lane: every track's blocks and waveforms in one row, as a picture of where
+   there is sound; their words would pile on top of each other, so they are hidden here. */
+.cut-sound-combined,
+.cut-sound-combined * {
+  color: transparent;
+}
+.cut-sound-combined [data-lane-label] {
+  display: none;
 }
 
 .ui-segmented-item {
@@ -3534,6 +3556,45 @@ button.ui-badge:disabled {
     color: #1a4a8a !important;
     text-decoration: underline;
   }
+}
+
+/* ─── Cut monitor surround (CutRoom's `cut-watch` section) ───────────────
+   The monitor and its scopes sit on a fixed dark neutral, the same in both themes, so the picture
+   is judged against grey rather than the page. The theme's text, border and surface tokens are
+   re-scoped to the dark palette inside it (as .ui-force-dark does), so every control and caption
+   keeps ≥4.5:1 on #1b1c1f: text-muted #9a9ea8 is 6.3:1, text-secondary #b4b7bf 8.5:1, accent-text
+   #9eb6e0 8.3:1. `html … .ui-card` matches the light theme's card rule and comes later, so it wins. */
+.cut-surround {
+  color-scheme: dark;
+  --bg-elevated: #1b1c1f;
+  --bg-muted: #141518;
+  --bg-subtle: rgb(255 255 255 / 0.04);
+  --bg-hover: rgb(255 255 255 / 0.07);
+  --bg-active: rgb(255 255 255 / 0.1);
+  --text-primary: #ececef;
+  --text-secondary: #b4b7bf;
+  --text-tertiary: #a3a7b0;
+  --text-muted: #9a9ea8;
+  --border-subtle: rgb(255 255 255 / 0.08);
+  --border-default: rgb(255 255 255 / 0.12);
+  --border-strong: rgb(255 255 255 / 0.18);
+  --accent-muted: rgb(69 104 168 / 0.12);
+  --accent-soft: rgb(69 104 168 / 0.18);
+  --accent-border: rgb(69 104 168 / 0.3);
+  --accent-ring: rgb(69 104 168 / 0.24);
+  --accent-text: #9eb6e0;
+  --tint-danger-text: #fda4af;
+  --tint-warning-text: #fcd34d;
+  --tint-success-text: #86efcb;
+  --tint-info-text: #7dd3fc;
+  --shadow-card: 0 1px 0 rgb(255 255 255 / 0.03) inset, 0 1px 2px rgb(0 0 0 / 0.12);
+  --shadow-card-hover: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 2px 8px rgb(0 0 0 / 0.16);
+  color: var(--text-primary);
+}
+
+.cut-surround,
+html .cut-surround.ui-card {
+  background: #1b1c1f;
 }
 
 /* ─── Cut options panel (components/cut/CutOptionParts.tsx) ─────────────── */
