@@ -1,7 +1,13 @@
 import { test, expect, type Page } from '@playwright/test';
 import { ensureAuthenticated } from './helpers/auth';
 import { putAppKv, replaceGalleryIdb, seedSettingsCacheOnNextLoad } from './helpers/idb';
-import { closeDaySheets, openDayAdvanced, openDaySetup, openDaySlotSheet } from './helpers/day';
+import {
+  closeDaySheets,
+  openDayAdvanced,
+  openDaySetup,
+  openDaySlotSheet,
+  openShortSetup,
+} from './helpers/day';
 import { gotoStable, waitForHydrated } from './helpers/navigation';
 import { closeOutfitSheets, openOutfitAdvanced, openOutfitClothing } from './helpers/outfit';
 import { closeStorySheets, openStoryBeatSheet } from './helpers/story';
@@ -2456,6 +2462,7 @@ test('day cut: face marks, what the cut leaves out, shape, clip trim, and a miss
   await gotoStable(page, '/day?character=e2e-day-deliver');
   await dismissBlockingOverlays(page);
   // What the Day holds the same, and how long the batch buttons would take.
+  await openShortSetup(page);
   await expect(page.getByTestId('day-continuity-face')).toContainText('Face · no plate');
   await expect(page.getByTestId('day-continuity-face')).toHaveAttribute('data-held', 'false');
   await expect(page.getByTestId('day-continuity-place')).toBeVisible();
@@ -4820,6 +4827,7 @@ test('Day: one look and clothing for every slot, and slots that differ go back i
   });
   await gotoStable(page, '/day?character=e2e-day-scope');
   await dismissBlockingOverlays(page);
+  await openShortSetup(page);
   // What the whole Day wears reads without opening anything: look, kit, shoes, and pictures.
   const summary = page.getByTestId('day-outfit-row-summary');
   await expect(summary).toContainText('Studio', { timeout: 30_000 });
@@ -4898,6 +4906,7 @@ test('Outfit hands a new outfit to Day: stale slot kits go, hand-picked slots st
   await page.getByRole('link', { name: 'Short', exact: true }).first().click();
   await page.waitForURL(/\/day/);
   await dismissBlockingOverlays(page);
+  await openShortSetup(page);
   const notice = page.getByTestId('day-outfit-handoff-notice');
   await expect(notice).toContainText('2 moments keep their own outfit', { timeout: 30_000 });
   await expect(page.getByTestId('day-outfit-row-summary')).toContainText('barefoot');
@@ -5365,6 +5374,7 @@ test('day Intimate · Playful: a Raunchy Day opens as Intimate with Playful on, 
   });
   await expect(page.getByTestId('day-rating-adult')).toHaveCount(1);
   await expect(page.getByTestId('day-mood-raunchy')).toHaveCount(0);
+  await openShortSetup(page);
   const playful = page.getByTestId('day-intimate-playful');
   await expect(playful).toHaveAttribute('aria-pressed', 'true');
   await expect(playful).toHaveAttribute('title', /wardrobe fails & slapstick/);
