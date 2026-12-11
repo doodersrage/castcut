@@ -22,3 +22,13 @@ no Script tab.
     and a full-screen window.
 
 Everything you make on the phone is on the desk too (with server storage on).
+
+## Gallery: Stills, By film, Watch
+
+**More → Gallery** has three views at the top. **Stills** is the picture grid. **By film** groups one Cast's
+takes by script, scene and Shot: the kept take comes first with its clip, and **Shot ›** and **Script ›**
+open that Shot or script. A Shot whose script was deleted sits under **No script**, labelled
+"Script deleted"; nothing is hidden. Finished films sit in their script, or in **Films across scripts**
+(a chip per script), or in **Finished films, no script**. **Loose files** are the pictures no Shot
+claims. Filters (stars, kept only, has clip) show only the takes that pass and say how many; a held
+take is a plain "Held" tile. **Watch** plays the finished films.

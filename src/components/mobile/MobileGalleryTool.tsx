@@ -38,10 +38,18 @@ import {
 } from '@/lib/settings/cache';
 import { DEFAULT_ROLEPLAY_TOOL_CACHE } from '@/lib/play/settings';
 import { ToolPageSkeleton } from '@/components/ui/ViewState';
+import MobileGalleryByFilm from '@/components/mobile/MobileGalleryByFilm';
+import MobileGalleryViewTabs from '@/components/mobile/MobileGalleryViewTabs';
 
 const RATINGS = [1, 2, 3, 4, 5] as const;
 
+/** The phone Gallery: Stills and Watch here, By film in its own component (?view=film). */
 export default function MobileGalleryTool() {
+  const searchParams = useSearchParams();
+  return searchParams.get('view') === 'film' ? <MobileGalleryByFilm /> : <MobileGalleryStills />;
+}
+
+function MobileGalleryStills() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const characterId = searchParams.get('character')?.trim() || '';
@@ -150,6 +158,10 @@ export default function MobileGalleryTool() {
 
   return (
     <div className="space-y-4" data-testid={filmMode ? 'mobile-gallery-films' : 'mobile-gallery'}>
+      <MobileGalleryViewTabs
+        active={filmMode ? 'watch' : 'stills'}
+        characterId={characterId || undefined}
+      />
       <div className="space-y-1">
         <h1 className="type-display text-2xl tracking-tight">{filmMode ? 'Watch' : 'Gallery'}</h1>
         <p className="text-sm text-[var(--text-secondary)]">
