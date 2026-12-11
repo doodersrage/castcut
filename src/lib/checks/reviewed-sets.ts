@@ -91,6 +91,8 @@ export type ReviewedRuleRow = Pick<CheckQualityRow, 'rule' | 'found'> & {
 
 export type ReviewedSetMeasure = {
   rows: ReviewedRuleRow[];
+  /** Takes in the set. */
+  takes: number;
   misses: RuleMissRow[];
   /** Takes the reviewer rejected; of them the ones never checked, and checked ones no check flagged. */
   rejected: number;
@@ -137,6 +139,7 @@ export function measureReviewedSet(
   }
   return {
     rows,
+    takes: takes.length,
     misses: ruleMisses(entries, labels.wrongBecause ?? {}),
     rejected,
     rejectedUnchecked,
