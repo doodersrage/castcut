@@ -1154,6 +1154,17 @@ function apiToken() {
   );
 }
 
+/**
+ * The app's API token as a Bearer header, when there is one. With PROMPT_API_TOKEN set, the proxy
+ * turns away a request that is neither same-origin nor carries the token: `page.request` and Node's
+ * fetch send no Sec-Fetch-Site, so each call to the app from here sends this (with the profile's
+ * sign-in cookie, which `page.request` shares, for the user).
+ */
+function appAuth(): Record<string, string> {
+  const token = apiToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
 async function v3Stored(page: Page) {
   const takes = JSON.parse(readFileSync(join(OUT, 'v3-takes.json'), 'utf8')) as V3Take[];
   await page.goto(`${BASE}/api/catalog`, { waitUntil: 'domcontentloaded' });
@@ -1446,7 +1457,7 @@ async function ensurePlate(page: Page, castId: string) {
  */
 async function comfyIdle(page: Page) {
   const response = await page.request.get(`${BASE}/api/comfyui/engine-state`, {
-    headers: apiToken() ? { Authorization: `Bearer ${apiToken()}` } : {},
+    headers: appAuth(),
   });
   if (!response.ok()) throw new Error(`ComfyUI's queue could not be read (${response.status()})`);
   const state = (await response.json()) as { running?: unknown[]; pending?: unknown[] };
@@ -2072,6 +2083,7 @@ const phases: Record<string, Phase> = {
     const serverScenes = async () => {
       const response = await fetch(`${base}/api/storage?namespace=settings-cache`, {
         method: 'PUT',
+        headers: appAuth(),
       });
       const body = (await response.json()) as {
         data?: {
@@ -4501,18 +4513,28 @@ const phases: Record<string, Phase> = {
       };
     };
     const patches = async (): Promise<Patch[]> => {
-      const response = await page.request.get(`${BASE}/api/scene-runs/server?runId=${runId}`);
-      return response.ok()
-        ? (((await response.json()) as { patches?: Patch[] }).patches ?? [])
-        : [];
+      const response = await page.request.get(`${BASE}/api/scene-runs/server?runId=${runId}`, {
+        headers: appAuth(),
+      });
+      if (!response.ok()) {
+        // Said, not taken as "no news": a run the runner can't read would otherwise sit until
+        // SRV_MINUTES (a 401 here once hid a finished run for its whole wait).
+        const said = `run state not read (HTTP ${response.status()})`;
+        if (said !== unread) log(said);
+        unread = said;
+        return [];
+      }
+      unread = '';
+      return ((await response.json()) as { patches?: Patch[] }).patches ?? [];
     };
+    let unread = '';
     let rebooted = process.env.SRV_REBOOT === '0';
     const seenQueued = new Map<string, string>();
     let last = '';
     let latest: V2Run | undefined;
     const until = Date.now() + Number(process.env.SRV_MINUTES ?? 90) * 60_000;
     for (;;) {
-      if (Date.now() > until) throw new Error(`server run not done in time (${last})`);
+      if (Date.now() > until) throw new Error(`server run not done in time (${unread || last})`);
       const rows = await patches();
       latest = rows.at(-1)?.patch.run ?? latest;
       // Every queued event seen (the run's own log keeps only the latest entries).
@@ -4659,8 +4681,11 @@ const phases: Record<string, Phase> = {
           status: still.status,
         });
         if (still.imageUrl) {
-          const bytes = await page.request.get(new URL(still.imageUrl, BASE).href);
-          writeFileSync(join(OUT, `pair-${results.length}.png`), await bytes.body());
+          const bytes = await page.request.get(new URL(still.imageUrl, BASE).href, {
+            headers: appAuth(),
+          });
+          if (!bytes.ok()) log(`pair still not read (HTTP ${bytes.status()})`);
+          else writeFileSync(join(OUT, `pair-${results.length}.png`), await bytes.body());
         }
         await shot(page, `pair-${results.length}`);
       });
@@ -6308,7 +6333,7 @@ const phases: Record<string, Phase> = {
     const run = JSON.parse(readFileSync(join(OUT, 'testfilm.json'), 'utf8')) as TestFilmSummary;
     const fetchTo = async (url: string, file: string) => {
       const response = await page.request.get(new URL(url, BASE).toString(), {
-        headers: apiToken() ? { Authorization: `Bearer ${apiToken()}` } : {},
+        headers: appAuth(),
         timeout: 300_000,
       });
       if (!response.ok()) throw new Error(`${response.status()} for ${url.slice(0, 120)}`);
