@@ -15,6 +15,7 @@ import ActiveJobsChip from '@/components/ActiveJobsChip';
 import ConnectionHealthChip from '@/components/ConnectionHealthChip';
 import ReportBugLink from '@/components/ReportBugLink';
 import { dockGridColsClass } from '@/lib/play/dock-cols';
+import { FILM_DOCK_TABS } from '@/lib/play/film-dock-tabs';
 import PlayContinueChip from '@/components/PlayContinueChip';
 import { canAccessNavFeature, useAuth } from '@/hooks/useAuth';
 import { useBottomDockRef } from '@/hooks/useBottomDockRef';
@@ -32,32 +33,8 @@ import ActionMenu, {
   type ActionMenuHandle,
 } from '@/components/ui/ActionMenu';
 
-type KioskTab = {
-  href: string;
-  label: string;
-  requiresFirstFilm?: boolean;
-  /** Primary film-loop dock vs More overflow. */
-  primary?: boolean;
-  /** Desktop: in the header's tab row beside the film steps (on phones it stays in More). */
-  desk?: boolean;
-};
-
-const PLAY_KIOSK_TABS: KioskTab[] = [
-  { href: '/play', label: 'Film', primary: true },
-  { href: '/day', label: 'Short', primary: true },
-  { href: '/fitting', label: 'Outfit', primary: true },
-  { href: '/story', label: 'Story', requiresFirstFilm: true, primary: true },
-  // Write it, plan its shots, start the run (scripts' own page; the run renders on Scene).
-  { href: '/script', label: 'Script', primary: true },
-  // One shot exactly as wanted (Day's engine on one slot): shots → Cut, so before Cut.
-  { href: '/scene', label: 'Shot', primary: true },
-  // The film's own step: put the shots together (cut-room.ts).
-  { href: '/cut', label: 'Cut', primary: true },
-  // Optional and rarely needed now that Day plans the scenes: in More, not the dock.
-  { href: '/characters', label: 'Cast', desk: true },
-  { href: '/gallery', label: 'Gallery', desk: true },
-  { href: '/queue', label: 'Queue' },
-];
+// The tabs live in lib/play/film-dock-tabs.ts (the phone dock and the steps use the same names).
+const PLAY_KIOSK_TABS = FILM_DOCK_TABS;
 
 function tabIsActive(href: string, pathname: string): boolean {
   if (href === '/characters') {
@@ -258,7 +235,12 @@ export default function PlayKioskShell() {
         // Solid: page text showed through the translucent bar on phones (UI review 2026-10-15).
         className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border-subtle)] bg-[var(--bg-base)] pb-[env(safe-area-inset-bottom)] lg:hidden"
       >
-        <ul className={`mx-auto grid max-w-4xl ${colClass} gap-0.5 px-2 py-2`}>
+        {/* Phones: no gap and a 4 px edge, so eight across 360 px are 44 px wide each (seven tabs
+            + More, dock-cols.ts). From sm up the old spacing. */}
+        <ul
+          className={`mx-auto grid max-w-4xl ${colClass} gap-0 px-1 py-2 sm:gap-0.5 sm:px-2`}
+          data-testid="play-kiosk-dock"
+        >
           {primaryTabs.map(entry => {
             const active = tabIsActive(entry.href, pathname);
             const href = entry.href === '/gallery' ? galleryHref : entry.href;
@@ -268,9 +250,10 @@ export default function PlayKioskShell() {
                   href={href}
                   data-active={active ? 'true' : 'false'}
                   className={[
-                    // 44 px tall (a tap target); seven across a 360 px phone, so the label is small there.
+                    // 44 px tall (a tap target); eight across a 360 px phone (seven tabs + More), so the label is small there.
                     'flex min-h-11 flex-col items-center justify-center rounded-[var(--radius-md)] px-0.5 py-1 text-center transition',
-                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]',
+                    // Above its neighbours: with no gap the next tab's fill would cover the ring.
+                    'relative focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]',
                     active
                       ? 'bg-[var(--accent-muted)] text-[var(--accent-text)]'
                       : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
@@ -288,7 +271,8 @@ export default function PlayKioskShell() {
                 data-active={moreActive ? 'true' : 'false'}
                 className={[
                   'flex min-h-11 w-full flex-col items-center justify-center rounded-[var(--radius-md)] px-0.5 py-1 text-center transition',
-                  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]',
+                  // Above its neighbours: with no gap the next tab's fill would cover the ring.
+                  'relative focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]',
                   moreActive
                     ? 'bg-[var(--accent-muted)] text-[var(--accent-text)]'
                     : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',

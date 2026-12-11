@@ -59,6 +59,13 @@ export type RunBundle = {
   runId: string;
   castId: string;
   capturedAt: number;
+  /**
+   * The start it was sent for: the run's startedAt as the page starts it (#215). The page's
+   * sceneTool still holds the run as prepared (it saves the running copy after sending), so the
+   * server tells a Resume (the same startedAt as its saved copy) from another start under the run's
+   * id (Animate the kept takes, the previews, Make another) by this. Unset: a bundle from before.
+   */
+  startedAt?: number;
   /** The page's settings at Start (a Scene's own are over them). */
   settings: RunTakeSettings & {
     model: ComfyImageModel;
@@ -252,6 +259,9 @@ export function normalizeRunBundle(raw: unknown): RunBundle | null {
     runId: raw.runId,
     castId: raw.castId,
     capturedAt: typeof raw.capturedAt === 'number' ? raw.capturedAt : 0,
+    ...(typeof raw.startedAt === 'number' && Number.isFinite(raw.startedAt)
+      ? { startedAt: raw.startedAt }
+      : {}),
     settings: {
       ...(raw.settings as RunBundle['settings']),
       intimateEnabled: raw.settings.intimateEnabled === true,

@@ -15,12 +15,14 @@ import { fetchFilmShotBytes } from '../video/shot-fetch';
 import { filmTempOsDir, resolveFfmpegBinary } from '../video/server-encode';
 import { lineFitPlan, speechSpan } from './line-fit';
 import { SCENE_LINE_FILTER } from './scene-line-sound';
+import { endsWithPage } from '../server/page-child-server';
 
 const RATE = 24000;
 
 function run(bin: string, args: string[], out?: 'pcm'): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const child = spawn(bin, args, { stdio: ['ignore', out ? 'pipe' : 'ignore', 'pipe'] });
+    endsWithPage(child);
     const chunks: Buffer[] = [];
     let stderr = '';
     child.stdout?.on('data', chunk => chunks.push(chunk as Buffer));
