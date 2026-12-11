@@ -40,6 +40,7 @@ import {
 } from '@/lib/face/finish';
 import { normalizeModelKey } from '@/lib/comfyui/comfy-model-batch';
 import { faceSimilarityFromDistance } from '@/lib/face/match';
+import { rethrowIfAbandoned } from '@/lib/server/request-abort';
 
 export type FaceFinishResult =
   | { available: true; image: ComfyImageRef; finisher: FaceFinisher['kind'] }
@@ -65,7 +66,8 @@ function inputRef(name: string): ComfyImageRef {
 async function probeLeadFace(
   baseUrl: string,
   stillName: string,
-  faceName: string
+  faceName: string,
+  signal?: AbortSignal
 ): Promise<LeadFaceProbe | null | typeof NO_REFERENCE_FACE> {
   // The Castcut pack answers the same probe without waiting for the render in progress.
   if (castcutCanAnalyze(await castcutRoutes(baseUrl), 'face-probe')) {
@@ -98,6 +100,7 @@ async function probeLeadFace(
       baseUrl,
       label: 'face-finish-probe',
       priority: 'check',
+      signal,
       timeoutMs: 60_000,
       prompt: buildLeadFaceProbeGraph({ stillName, faceName }),
       read: entry =>
@@ -108,6 +111,7 @@ async function probeLeadFace(
     });
     return run.result ?? null;
   } catch (error) {
+    rethrowIfAbandoned(error);
     // The crop shows no face (a crop of hair off a lying plate): the pass would be conditioned
     // on no face at all.
     if (error instanceof Error && /no face detected in reference/i.test(error.message)) {
@@ -179,6 +183,8 @@ export async function planFaceFinishInComfy(input: {
   comfyUrl?: string;
   faceUrl?: string;
   people?: number;
+  /** The request's signal: aborted, the probe's prompt is taken off ComfyUI's queue. */
+  signal?: AbortSignal;
 }): Promise<
   | {
       available: true;
@@ -206,7 +212,7 @@ export async function planFaceFinishInComfy(input: {
     stageComfyImageAsInput(baseUrl, stillRef, 'face-finish'),
     stageComfyImageAsInput(baseUrl, faceRef, 'face-finish-ref'),
   ]);
-  const probed = await probeLeadFace(baseUrl, stillName, faceName);
+  const probed = await probeLeadFace(baseUrl, stillName, faceName, input.signal);
   const probe = probed === NO_REFERENCE_FACE ? null : probed;
   return {
     available: true,
@@ -232,6 +238,8 @@ export async function runFaceFinishInComfy(input: {
   people?: number;
   /** The lead-face probe the plan already took on this still (two people: not probed again). */
   probe?: LeadFaceProbe | null;
+  /** The request's signal: aborted, the pass's prompt is taken off ComfyUI's queue. */
+  signal?: AbortSignal;
 }): Promise<FaceFinishResult> {
   const stillRef = parseComfyViewRef(input.imageUrl);
   const faceRef = parseComfyViewRef(input.faceUrl);
@@ -271,7 +279,9 @@ export async function runFaceFinishInComfy(input: {
     }
     // The plan's probe when Day sent it — the same still is not probed twice.
     const probed =
-      input.probe !== undefined ? input.probe : await probeLeadFace(baseUrl, stillName, faceName);
+      input.probe !== undefined
+        ? input.probe
+        : await probeLeadFace(baseUrl, stillName, faceName, input.signal);
     const probe = probed === NO_REFERENCE_FACE ? null : probed;
     // One visible face that is plausibly hers: still the one-face pass (the largest detected
     // face), never the all-faces detailer — its own detector may find a partner this probe
@@ -289,6 +299,7 @@ export async function runFaceFinishInComfy(input: {
     baseUrl,
     label: 'face-finish',
     timeoutMs: input.timeoutMs ?? 240_000,
+    signal: input.signal,
     prompt: buildFaceFinishGraph({
       stillName,
       faceName,
@@ -323,7 +334,8 @@ export async function runFaceFinishInComfy(input: {
     const after = await probeLeadFace(
       baseUrl,
       await stageComfyImageAsInput(baseUrl, finished, 'face-finish-check'),
-      faceName
+      faceName,
+      input.signal
     );
     const closest =
       after && after !== NO_REFERENCE_FACE

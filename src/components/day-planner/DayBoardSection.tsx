@@ -33,6 +33,7 @@ import DayPlanBar, { DayMoodHints } from '@/components/day-planner/DayPlanBar';
 import DaySlotBoard from '@/components/day-planner/DaySlotBoard';
 import DayOutfitRow from '@/components/day-planner/DayOutfitRow';
 import ShortShotList from './ShortShotList';
+import ShortSetupLine from './ShortSetupLine';
 import { CUT_TIME_CHECKS } from '@/lib/film/delivery-check';
 
 import type { DayPlannerSectionsState } from '@/components/day-planner/useDayPlannerSectionsState';
@@ -140,7 +141,6 @@ export function DayBoardSection({ s }: { s: DayPlannerSectionsState }) {
     setAutoReviewStills,
     setBestEnginePerPose,
     setBestOfTwoHardPoses,
-    setBoardView,
     setCheckMarks,
     setDayLength,
     setDayMood,
@@ -182,6 +182,10 @@ export function DayBoardSection({ s }: { s: DayPlannerSectionsState }) {
     widescreenFilm,
     writeDayFromIdea,
   } = s;
+  // The moments come first (2026-12-11): with moments, the setup folds into one line, kept beside
+  // the phase strip above (DayPlannerToolSections) — here only when the strip makes way for the
+  // first-cut card.
+  const { setup, setupParts } = s;
   return (
     <>
       {/* No heading: the page title already says Day. */}
@@ -197,58 +201,62 @@ export function DayBoardSection({ s }: { s: DayPlannerSectionsState }) {
             autoReview: autoReviewStills,
           }}
         />
-        {/* Where a Day starts: an idea (or a script) — first, as the page is read. */}
-        <DayIdeaRow
-          className="mb-3"
-          dayMood={dayMood}
-          busy={busy}
-          slotCount={slots.length}
-          onWrite={writeDayFromIdea}
-          event={activeDayEvent(toolSettings.dayEvent, slots)}
-          // One event is no longer offered for a new short (2026-11-22): a script scene does it (one
-          // room a scene, continuous takes). A saved one keeps its banner and Back to a whole short.
-          onLeaveEvent={leaveDayEvent}
-          onSwitchToWholeDay={() => void suggestDayScenes()}
-          castId={character?.id}
-          dialogue={shortDialogue}
-        />
-        {character?.id ? (
-          // One script path (2026-11-06): a script is imported on Script, where every scene and line is
-          // kept — not squeezed onto a Day's eight cards.
-          <Link
-            className="ui-text-link type-caption -mt-1 mb-3 inline-block"
-            href={`/script?character=${encodeURIComponent(character.id)}&script=import`}
-            data-testid="day-script-open"
-          >
-            Import a script… (on Script)
-          </Link>
-        ) : null}
-        {/* The plan decides the board — chosen once, so it sits above the cards. */}
-        <DayPlanBar
-          className="mb-2"
-          busy={busy}
-          dayLength={dayLength}
-          onDayLengthChange={setDayLength}
-          fromScript={shortMoments.moments.length > 0}
-          shortTime={shortTimeOf(slots)}
-          onShortTimeChange={part => updateToolSettings({ slots: slotsAtTime(slots, part) })}
-          dayMood={dayMood}
-          onDayMoodChange={setDayMood}
-          onIntimatePlayfulChange={setIntimatePlayful}
-          intimateEnabled={intimateEnabled}
-          people={people}
-          onPeopleChange={setPeople}
-          leadNoun={leadNoun}
-          dayWeather={dayWeather}
-          onDayWeatherChange={setDayWeather}
-          qualityPreset={quality.preset}
-          onQualityPresetChange={quality.setPreset}
-          qualitySummary={quality.summary}
-          advancedOpen={advancedOpen}
-          onAdvancedToggle={() => setAdvancedOpen(open => !open)}
-          advancedId={advancedId}
-        />
-        <div className="mb-3 space-y-1.5">
+        {firstCutCelebrate ? <ShortSetupLine disclosure={setup} parts={setupParts} /> : null}
+        <div {...setup.regionProps('plan')}>
+          {/* Where a Day starts: an idea (or a script) — first, as the page is read. */}
+          <DayIdeaRow
+            className="mb-3"
+            dayMood={dayMood}
+            busy={busy}
+            slotCount={slots.length}
+            onWrite={writeDayFromIdea}
+            event={activeDayEvent(toolSettings.dayEvent, slots)}
+            // One event is no longer offered for a new short (2026-11-22): a script scene does it (one
+            // room a scene, continuous takes). A saved one keeps its banner and Back to a whole short.
+            onLeaveEvent={leaveDayEvent}
+            onSwitchToWholeDay={() => void suggestDayScenes()}
+            castId={character?.id}
+            dialogue={shortDialogue}
+          />
+          {character?.id ? (
+            // One script path (2026-11-06): a script is imported on Script, where every scene and line is
+            // kept — not squeezed onto a Day's eight cards.
+            <Link
+              className="ui-text-link type-caption -mt-1 mb-3 inline-block"
+              href={`/script?character=${encodeURIComponent(character.id)}&script=import`}
+              data-testid="day-script-open"
+            >
+              Import a script… (on Script)
+            </Link>
+          ) : null}
+          {/* The plan decides the board — chosen once, so it sits above the cards. */}
+          <DayPlanBar
+            className="mb-2"
+            busy={busy}
+            dayLength={dayLength}
+            onDayLengthChange={setDayLength}
+            fromScript={shortMoments.moments.length > 0}
+            shortTime={shortTimeOf(slots)}
+            onShortTimeChange={part => updateToolSettings({ slots: slotsAtTime(slots, part) })}
+            dayMood={dayMood}
+            onDayMoodChange={setDayMood}
+            onIntimatePlayfulChange={setIntimatePlayful}
+            intimateEnabled={intimateEnabled}
+            people={people}
+            onPeopleChange={setPeople}
+            leadNoun={leadNoun}
+            dayWeather={dayWeather}
+            onDayWeatherChange={setDayWeather}
+            qualityPreset={quality.preset}
+            onQualityPresetChange={quality.setPreset}
+            qualitySummary={quality.summary}
+            advancedOpen={advancedOpen}
+            onAdvancedToggle={() => setAdvancedOpen(open => !open)}
+            advancedId={advancedId}
+          />
+        </div>
+        {/* Hidden when nothing in it shows (the setup folded, no notices): no empty gap above the cards. */}
+        <div className="mb-3 space-y-1.5 [&:not(:has(>:not([hidden])))]:hidden">
           <DayPlanUndo
             canUndo={canUndoPlan}
             canRedo={canRedoPlan}
@@ -263,36 +271,38 @@ export function DayBoardSection({ s }: { s: DayPlannerSectionsState }) {
             onBringBack={bringBackSetAsideDay}
             onDismiss={dismissSetAsideDay}
           />
-          <DayContinuityLocks
-            locks={dayContinuityLocks({
-              eventPlace: activeDayEvent(toolSettings.dayEvent, slots)?.place,
-              cast: character,
-              hasPlate,
-              faceFinish,
-              clothing: {
-                summary: clothingView.day.summary,
-                set: Boolean(shared.lockedWardrobeId?.trim() || hasCustomGarment),
-              },
-              differingSlots: differingSlotIds.length,
-              slots,
-              weather: dayWeather,
-              fromScript: shortMoments.moments.length > 0,
-            })}
-          />
-          <DayOutfitRow
-            character={character}
-            slots={slots}
-            busy={busy}
-            clothingSummary={clothingView.day.summary}
-            clothingThumbs={clothingView.day.thumbs}
-            differingSlotIds={differingSlotIds}
-            handoffKeptSlotIds={handoffKeptSlotIds}
-            onChooseLook={chooseDayLook}
-            onUseForEverySlot={applyDayOutfitEverywhere}
-            onUseHandoffEverywhere={applyHandoffOutfitEverywhere}
-            onDismissHandoff={dismissHandoffNotice}
-            renderClothingPicker={() => clothingPicker('day')}
-          />
+          <div {...setup.regionProps('held', 'space-y-1.5')}>
+            <DayContinuityLocks
+              locks={dayContinuityLocks({
+                eventPlace: activeDayEvent(toolSettings.dayEvent, slots)?.place,
+                cast: character,
+                hasPlate,
+                faceFinish,
+                clothing: {
+                  summary: clothingView.day.summary,
+                  set: Boolean(shared.lockedWardrobeId?.trim() || hasCustomGarment),
+                },
+                differingSlots: differingSlotIds.length,
+                slots,
+                weather: dayWeather,
+                fromScript: shortMoments.moments.length > 0,
+              })}
+            />
+            <DayOutfitRow
+              character={character}
+              slots={slots}
+              busy={busy}
+              clothingSummary={clothingView.day.summary}
+              clothingThumbs={clothingView.day.thumbs}
+              differingSlotIds={differingSlotIds}
+              handoffKeptSlotIds={handoffKeptSlotIds}
+              onChooseLook={chooseDayLook}
+              onUseForEverySlot={applyDayOutfitEverywhere}
+              onUseHandoffEverywhere={applyHandoffOutfitEverywhere}
+              onDismissHandoff={dismissHandoffNotice}
+              renderClothingPicker={() => clothingPicker('day')}
+            />
+          </div>
           <DayMoodHints
             dayMood={dayMood}
             intimateMix={intimateMix}
@@ -328,87 +338,62 @@ export function DayBoardSection({ s }: { s: DayPlannerSectionsState }) {
             twoTakesOrderStatus={twoTakesOrderStatus}
           />
         </div>
-        {advancedOpen ? (
-          <DayAdvancedDrawer
-            id={advancedId}
-            className="mb-3"
-            busy={busy}
-            renderQuality={quality.renderQuality}
-            onRenderQualityChange={quality.setRenderQuality}
-            posePriority={posePriority}
-            onPosePriorityChange={setPosePriority}
-            identityBoost={identityBoost}
-            onIdentityBoostChange={setIdentityBoost}
-            faceFinish={faceFinish}
-            onFaceFinishChange={setFaceFinish}
-            checkMarks={checkMarks}
-            onCheckMarksChange={setCheckMarks}
-            widescreenFilm={widescreenFilm}
-            onWidescreenFilmChange={setWidescreenFilm}
-            wideStills={wideStills}
-            onWideStillsChange={setWideStills}
-            autoReviewStills={autoReviewStills}
-            onAutoReviewStillsChange={setAutoReviewStills}
-            redoPoseMisses={redoPoseMisses}
-            onRedoPoseMissesChange={setRedoPoseMisses}
-            poseMissRedo={poseMissRedo}
-            onPoseMissRedoChange={setPoseMissRedo}
-            bestOfTwoHardPoses={bestOfTwoHardPoses}
-            onBestOfTwoHardPosesChange={setBestOfTwoHardPoses}
-            twoTakesIntimate={twoTakesIntimate}
-            onTwoTakesIntimateChange={setTwoTakesIntimate}
-            bestEnginePerPose={bestEnginePerPose}
-            onBestEnginePerPoseChange={setBestEnginePerPose}
-            slots={slots}
-            dayMood={dayMood}
-            intimateEnabled={intimateEnabled}
-            intimateMix={intimateMix}
-            allowCompanions={allowCompanions}
-            model={shared.model}
-            onSlotsChange={next => updateToolSettings({ slots: next })}
-            notes={toolSettings.notes ?? ''}
-            onNotesChange={next => updateToolSettings({ notes: next })}
-          />
-        ) : null}
-        {advancedOpen ? (
-          <div className="mb-3">
-            <ClipEngineNote
-              day
-              twoPersonAdultPossible={
-                isDayAdultMood(dayMood) && normalizeDayIntimateMix(intimateMix) !== 'solo'
-              }
+        <div {...setup.regionProps('advanced')}>
+          {advancedOpen ? (
+            <DayAdvancedDrawer
+              id={advancedId}
+              className="mb-3"
+              busy={busy}
+              renderQuality={quality.renderQuality}
+              onRenderQualityChange={quality.setRenderQuality}
+              posePriority={posePriority}
+              onPosePriorityChange={setPosePriority}
+              identityBoost={identityBoost}
+              onIdentityBoostChange={setIdentityBoost}
+              faceFinish={faceFinish}
+              onFaceFinishChange={setFaceFinish}
+              checkMarks={checkMarks}
+              onCheckMarksChange={setCheckMarks}
+              widescreenFilm={widescreenFilm}
+              onWidescreenFilmChange={setWidescreenFilm}
+              wideStills={wideStills}
+              onWideStillsChange={setWideStills}
+              autoReviewStills={autoReviewStills}
+              onAutoReviewStillsChange={setAutoReviewStills}
+              redoPoseMisses={redoPoseMisses}
+              onRedoPoseMissesChange={setRedoPoseMisses}
+              poseMissRedo={poseMissRedo}
+              onPoseMissRedoChange={setPoseMissRedo}
+              bestOfTwoHardPoses={bestOfTwoHardPoses}
+              onBestOfTwoHardPosesChange={setBestOfTwoHardPoses}
+              twoTakesIntimate={twoTakesIntimate}
+              onTwoTakesIntimateChange={setTwoTakesIntimate}
+              bestEnginePerPose={bestEnginePerPose}
+              onBestEnginePerPoseChange={setBestEnginePerPose}
+              slots={slots}
+              dayMood={dayMood}
+              intimateEnabled={intimateEnabled}
+              intimateMix={intimateMix}
+              allowCompanions={allowCompanions}
+              model={shared.model}
+              onSlotsChange={next => updateToolSettings({ slots: next })}
+              notes={toolSettings.notes ?? ''}
+              onNotesChange={next => updateToolSettings({ notes: next })}
             />
-          </div>
-        ) : null}
-        {shotRows.length ? (
-          <div
-            className="mb-2 flex items-center gap-2"
-            role="group"
-            aria-label="Board view"
-            data-testid="short-board-view"
-          >
-            <div className="ui-segmented">
-              {(
-                [
-                  ['cards', 'Cards'],
-                  ['list', 'Shot list'],
-                ] as const
-              ).map(([value, label]) => (
-                <button
-                  key={value}
-                  type="button"
-                  className="ui-segmented-item"
-                  aria-pressed={boardView === value}
-                  data-active={boardView === value ? 'true' : 'false'}
-                  data-testid={`short-board-view-${value}`}
-                  onClick={() => setBoardView(value)}
-                >
-                  {label}
-                </button>
-              ))}
+          ) : null}
+          {advancedOpen ? (
+            <div className="mb-3">
+              <ClipEngineNote
+                day
+                twoPersonAdultPossible={
+                  isDayAdultMood(dayMood) && normalizeDayIntimateMix(intimateMix) !== 'solo'
+                }
+              />
             </div>
-          </div>
-        ) : null}
+          ) : null}
+        </div>
+        {/* Beside the setup line above once the short has moments (ShortBoardView). */}
+        {firstCutCelebrate || !setup.folds ? <ShortBoardView s={s} className="mb-2" /> : null}
         {shotRows.length && boardView === 'list' ? (
           <ShortShotList rows={shotRows} castId={short.castId} />
         ) : (
@@ -687,5 +672,46 @@ export function DayBoardSection({ s }: { s: DayPlannerSectionsState }) {
         </div>
       </ToolSection>
     </>
+  );
+}
+
+/** Cards or the script's shot list — a Short with a script only (2026-11-12). */
+export function ShortBoardView({
+  s,
+  className = '',
+}: {
+  s: Pick<DayPlannerSectionsState, 'shotRows' | 'boardView' | 'setBoardView'>;
+  className?: string;
+}) {
+  const { shotRows, boardView, setBoardView } = s;
+  if (!shotRows.length) return null;
+  return (
+    <div
+      className={`flex items-center gap-2 ${className}`.trim()}
+      role="group"
+      aria-label="Board view"
+      data-testid="short-board-view"
+    >
+      <div className="ui-segmented">
+        {(
+          [
+            ['cards', 'Cards'],
+            ['list', 'Shot list'],
+          ] as const
+        ).map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            className="ui-segmented-item"
+            aria-pressed={boardView === value}
+            data-active={boardView === value ? 'true' : 'false'}
+            data-testid={`short-board-view-${value}`}
+            onClick={() => setBoardView(value)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }

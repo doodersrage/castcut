@@ -149,7 +149,13 @@ export function collectCastKeeperEntryIds(characters: CharacterRecord[]): Set<st
   return ids;
 }
 
-function entryMatchTokens(entry: GalleryProtectableEntry): string[] {
+/** An entry's own match tokens: `id:<id>` and its files' names (usage.ts matches by these too). */
+export function galleryEntryMatchTokens(
+  entry: Pick<
+    GalleryProtectableEntry,
+    'id' | 'images' | 'durableOriginalPath' | 'durableOriginalPaths'
+  >
+): string[] {
   const tokens = new Set<string>([`id:${entry.id.toLowerCase()}`]);
   for (const image of entry.images ?? []) {
     addTokens(tokens, image.filename);
@@ -177,7 +183,7 @@ export function galleryEntryIsReferenced(
   const promptId = entry.promptId?.trim().toLowerCase();
   if (promptId && referenceTokens.has(promptId)) return true;
   if (referenceTokens.has(entry.id.toLowerCase())) return true;
-  return entryMatchTokens(entry).some(token => referenceTokens.has(token));
+  return galleryEntryMatchTokens(entry).some(token => referenceTokens.has(token));
 }
 
 /** Ids of the entries the production uses now (the registered sources, read once). */
@@ -197,7 +203,7 @@ export function galleryEntryMatchesCastPlate(
   if (plateTokens.size === 0) {
     return false;
   }
-  for (const token of entryMatchTokens(entry)) {
+  for (const token of galleryEntryMatchTokens(entry)) {
     if (plateTokens.has(token)) {
       return true;
     }

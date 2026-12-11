@@ -44,8 +44,15 @@ Once a Cast is picked the page is the film's home:
   so far (*4 stills · 1 clip · 1 film*) and the next step (**Continue**, **Open Cut**, **Restart at
   Short**, **One scene**; complete: **Watch film on Cast** · **Same look, new short** · **Continue in
   Story** · **Start new film**).
-- **Waiting for you** — long clip jobs still running, and review comments not yet ticked off on
-  the latest films (**Open in Cut** goes to Cut's Notes).
+- **What next** — the top three of [Film Director](guide-director.md#what-next)'s list for this
+  Cast, most pressing first: no reference picture, failed jobs, clip jobs still running (with
+  their progress), takes to review, review comments not yet ticked off on the latest films
+  (**Open in Cut** goes to Cut's Notes), and the rest. Each opens the tool at the place.
+  **Show all** opens Film Director, which keeps the full list. **Later** puts an item off for a
+  day, the same as on Film Director: put off on one page, it is put off on the other. It says
+  *Looking for what's next…* while it reads, *nothing waiting on you* when nothing does, and if
+  the review comments could not be checked it says so (**Try again**) rather than leaving them
+  out quietly.
 - **Steps** — one row of cards (Cast, Outfit, Short, Cut, Story), each with what it made: the
   plate, the short's stills, the film.
 - **Your films** — every saved film, newest first; click one to watch it up top, **Re-cut or share
@@ -123,6 +130,8 @@ Four slots (Morning → Night) by default, with wardrobe, setting, and beat per 
 - **Save poster** (also on Story and Cast film) — renders a poster/thumbnail frame from a finished still (the slot you are editing, else the first finished one), center-cropped to the cut's aspect (so a vertical cut gets a vertical poster), saved to Gallery next to the film and downloaded.
 - **In the Gallery** — Short and Outfit stills open back in their own tool on their Cast (they used to open Generate). A **Cast** filter row (look-plate thumb + name) narrows to one Cast, and with a Cast picked a **Look** row narrows to the look the stills were made in; each Cast page has **See all in Gallery**. A finished still's menu has **Open in ComfyUI** (the exact graph, saved to ComfyUI's Workflows). Stills checked by Auto-review or Story's pose check carry a *pose 82% · face 64%* badge (warning-tinted on a miss), with a **Missed pose / face** filter and a **Best pose / face match** sort. **Use this pose…** (card menu) reads a still's skeleton with DWPose and saves it to the pose library or sets it as a Short moment's or Story beat's pose.
 - **Cut options** — **Length** (as the shots hold · Fit to the music · 15 / 30 / 60 s) and **Cut on the beat** (with a music track), plus a **shot list**: reorder, leave out, edit captions (Short captions default to the beat), set still holds, **frame stills** (*waist up* / *chest up*: a crop around her face), **trim clips** (*from … to …*: only that piece plays, its voice trimmed with it), pick the **Poster** (a still, or a clip at a chosen second), and a face mark per shot (*Looks like Nora* / *Face may drift* / *Not Nora?*). Before encoding, Cut checks the shots' files (*Checking the shots…*: missing, black, a talking clip with no sound) and lists them with any shot Auto-review flagged or that missed its pose / face — **Retry them first**, **Leave them out** or **Cut anyway**. Story Cut works the same way. Each finished Short still carries the same face mark on its card.
+- **Stacks in the Gallery** — a Shot's takes show as one stack with the kept take on top and a count (**Stack · 5**); upscales and other versions of a picture join its stack. Press the count to open the stack and see every take; open, actions (select-all, Rate, Delete, Compare) reach every file in it, closed only the top. **Flat** (beside Size) shows every file on its own and stays that way in this browser. On the phone a stack is a tile marked **×5**, opened from the Selected panel.
+- **Compare clips** — select two to four clips in the Gallery (tick each card) and press **Compare**: they play together, with one scrub bar, frame steps (← / →), a loop range (I / O, X clears) and **Sound** on one clip at a time (1–4; 0 mutes). Clips of different lengths **Stop at the shortest** unless you pick **Loop the shorter ones**. Takes of a Shot can be kept or rejected right there. On a phone: Gallery → **Compare clips**, tap the clips, **Compare**.
 - **Season** — each Cut that lands in Gallery is recorded as an episode of that Cast's current Season (`Robin · Season 1`). With two or more episodes, **Stitch season** joins them oldest-first into one reel saved to Gallery; **New season** closes the current one so the next film starts Season 2.
 
 Deep links: `/day?character=<id>&wardrobe=<kit>`.
@@ -226,14 +235,26 @@ Durable keys: `play-campaign-v1` (Film resume), `comfy-play-metrics-v1`, `play-s
 
 | Chrome | Where | Behavior |
 | --- | --- | --- |
-| **Habit nudge** | Dashboard, desk Film page, Phone view (not remounted on `/m/film`) | ~24h after latest cut → “Tomorrow’s day” / same-look remix; dismiss stores `comfy-play-habit-nudge-v1` |
+| **Habit nudge** | Dashboard, desk Film page, Phone view (not remounted on `/m/film`) | ~24h after latest cut → “Tomorrow’s day” / same-look remix; dismiss stores `comfy-play-habit-nudge-v1`. Off with **Guide me through the steps** |
 | **Persistence triad** | Film page (compact) | This session’s look · saved on Cast · resume step |
-| **Soft-advance** | Outfit → Short, Short → Story | 3s cancellable countdown — Go now / Go to Short instead / Stay here |
-
-| **Celebrate · manual Watch** | Short / Story after first Cut | Celebrate owns Watch / Save — no auto soft-advance to Cast |
+| **Soft-advance** | Outfit → Short, Short → Story | 3s cancellable countdown — Go now / Go to Short instead / Stay here. With the guide off: no countdown, *Next: Short* and a **Go to Short** button |
+| **Celebrate · manual Watch** | Short / Story after first Cut | Celebrate owns Watch / Save — no auto soft-advance to Cast. With the guide off: no celebrate screen (or burst); the film's own buttons (Watch on Cast, Save to Cast, Story) show as after any cut |
+| **Guide me off note** | Film page (desk + phone) | After 3 cut films, once: *turn off the step-by-step guide?* **Turn it off** / **Keep it on** — either answer closes it for good |
 | **Cast home readiness** | Character home + roster | Status strip (plate · looks · films); No plate chips; plate upload soft-advances to Outfit |
 | **Film handoff glue** | Outfit → Short; Short/Story chrome | Adult boards realign on handoff; Short/Story status strips; Capture→Outfit soft-advance |
 | **Engine banner** | Film tools when engine ≠ ComfyUI | Warns that film stills queue on Comfy; Heal & ready + Engine settings |
+
+### Guide me through the steps {#guide-me}
+
+**Profile → Appearance → Guide me through the steps** switches the Film loop's coaching: the habit
+nudge, the countdowns that move you on to the next step, and the first-cut celebrate screen. It is
+on for a new install, and an install from before the setting keeps it on. Turned off, the next step
+is still there — as a button that waits for your click.
+
+After your third cut film, the Film page offers once to turn it off. **Turn it off** switches it
+off; **Keep it on** leaves it on. Either way the note doesn't come back, and the guide is never
+turned off without that click. The setting is saved with your other settings on the server, so it
+follows you to your other devices.
 
 The desk Film dock is **Film · Short · Outfit · Story · Script · Shot · Cut** (Story after the first cut); from `lg` up **Cast · Gallery** sit beside it. Queue, Settings, Profile, Phone view and All tools live under **More** (Cast and Gallery too, below `lg`).
 

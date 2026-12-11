@@ -206,7 +206,11 @@ export function RoleplayStoryBeatCard({
   return (
     <li key={`${beat.id}-${beat.at}`}>
       <article className="space-y-2" data-testid="story-beat-card">
-        <div className="relative">
+        {/* On a desk the scene's picture fits whole above Story's pinned "What happens next?"
+            picker (its measured height, --sticky-bottom-height) and the header: the width is
+            capped at 4/5 of that height, so the 4:5 frame keeps its shape and the menu stays on
+            its corner (2026-12-11; it ran 598 px under the picker). */}
+        <div className="relative lg:mx-auto lg:max-w-[calc((100dvh-var(--header-offset,4.35rem)-var(--sticky-bottom-height,0px)-2.5rem)*0.8)]">
           <RoleplayStillFrame
             beat={beat}
             liveUrl={liveUrl}

@@ -1,7 +1,13 @@
 import { test, expect, type Page } from '@playwright/test';
 import { ensureAuthenticated } from './helpers/auth';
 import { putAppKv, replaceGalleryIdb, seedSettingsCacheOnNextLoad } from './helpers/idb';
-import { closeDaySheets, openDayAdvanced, openDaySetup, openDaySlotSheet } from './helpers/day';
+import {
+  closeDaySheets,
+  openDayAdvanced,
+  openDaySetup,
+  openDaySlotSheet,
+  openShortSetup,
+} from './helpers/day';
 import { gotoStable, waitForHydrated } from './helpers/navigation';
 import { closeOutfitSheets, openOutfitAdvanced, openOutfitClothing } from './helpers/outfit';
 import { closeStorySheets, openStoryBeatSheet } from './helpers/story';
@@ -1456,8 +1462,16 @@ test('story: the hand after a played scene says its built-in cards', async ({ pa
     { id: 'n3', title: 'The bench', blurb: 'She lies on a park bench.' },
     { id: 'n4', title: 'The wave', blurb: 'She waves at the ferry from the pier.' },
   ];
+  // The writer answers the story-facts request too, as a working LLM does (Story item 5), so the
+  // hand's note is the built-in-cards line alone.
+  const factsText = 'Who: Mara, alone. Where: the harbour town. Open question: will she make the ferry?';
+  let scenesFacts: unknown;
   await page.route('**/api/roleplay', async route => {
-    const body = route.request().postDataJSON() as { action?: string; situation?: { blurb?: string } };
+    const body = route.request().postDataJSON() as {
+      action?: string;
+      situation?: { blurb?: string };
+      storyFacts?: unknown;
+    };
     if (body.action === 'prompt') {
       await route.fulfill({
         status: 200,
@@ -1466,6 +1480,15 @@ test('story: the hand after a played scene says its built-in cards', async ({ pa
       });
       return;
     }
+    if (body.action === 'facts') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ facts: factsText }),
+      });
+      return;
+    }
+    if (body.action === 'scenes') scenesFacts = body.storyFacts;
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -1488,6 +1511,8 @@ test('story: the hand after a played scene says its built-in cards', async ({ pa
   await expect(picker.getByTestId('story-roll-fallback')).toHaveText(
     'Built-in cards: 2 of 4, not the LLM’s — it wrote fewer than four cards.'
   );
+  // The hand after the pick was written with the facts just written.
+  expect(scenesFacts).toBe(factsText);
 });
 
 test('outfit pose from a photo: reads the pose and selects it', async ({ page }) => {
@@ -2456,6 +2481,7 @@ test('day cut: face marks, what the cut leaves out, shape, clip trim, and a miss
   await gotoStable(page, '/day?character=e2e-day-deliver');
   await dismissBlockingOverlays(page);
   // What the Day holds the same, and how long the batch buttons would take.
+  await openShortSetup(page);
   await expect(page.getByTestId('day-continuity-face')).toContainText('Face · no plate');
   await expect(page.getByTestId('day-continuity-face')).toHaveAttribute('data-held', 'false');
   await expect(page.getByTestId('day-continuity-place')).toBeVisible();
@@ -4820,6 +4846,7 @@ test('Day: one look and clothing for every slot, and slots that differ go back i
   });
   await gotoStable(page, '/day?character=e2e-day-scope');
   await dismissBlockingOverlays(page);
+  await openShortSetup(page);
   // What the whole Day wears reads without opening anything: look, kit, shoes, and pictures.
   const summary = page.getByTestId('day-outfit-row-summary');
   await expect(summary).toContainText('Studio', { timeout: 30_000 });
@@ -4898,6 +4925,7 @@ test('Outfit hands a new outfit to Day: stale slot kits go, hand-picked slots st
   await page.getByRole('link', { name: 'Short', exact: true }).first().click();
   await page.waitForURL(/\/day/);
   await dismissBlockingOverlays(page);
+  await openShortSetup(page);
   const notice = page.getByTestId('day-outfit-handoff-notice');
   await expect(notice).toContainText('2 moments keep their own outfit', { timeout: 30_000 });
   await expect(page.getByTestId('day-outfit-row-summary')).toContainText('barefoot');
@@ -5365,6 +5393,7 @@ test('day Intimate · Playful: a Raunchy Day opens as Intimate with Playful on, 
   });
   await expect(page.getByTestId('day-rating-adult')).toHaveCount(1);
   await expect(page.getByTestId('day-mood-raunchy')).toHaveCount(0);
+  await openShortSetup(page);
   const playful = page.getByTestId('day-intimate-playful');
   await expect(playful).toHaveAttribute('aria-pressed', 'true');
   await expect(playful).toHaveAttribute('title', /wardrobe fails & slapstick/);
@@ -5451,4 +5480,134 @@ test('outfit kits: a Gore-Tex silk slip is hidden, unless you starred it', async
   await expect(browser.getByRole('button', { name: /gore-tex bias-cut silk slip/i })).toBeVisible({
     timeout: 30_000,
   });
+});
+
+/** Each dock item's box and whether its label fits inside it (dock-cols.ts). */
+async function measureDockRow(page: Page, nav: ReturnType<Page['getByRole']>) {
+  return nav.evaluate(el =>
+    [...el.querySelectorAll(':scope ul > li')]
+      .filter(li => (li as HTMLElement).offsetParent !== null)
+      .map(li => {
+        const box = li.getBoundingClientRect();
+        const target = li.querySelector('a, button') as HTMLElement;
+        const label = target.querySelector('span') as HTMLElement;
+        const t = target.getBoundingClientRect();
+        const l = label.getBoundingClientRect();
+        return {
+          label: label.textContent ?? '',
+          top: Math.round(box.top),
+          width: t.width,
+          height: t.height,
+          labelFits:
+            l.left >= t.left - 0.5 && l.right <= t.right + 0.5 && label.scrollWidth <= t.width,
+        };
+      })
+  );
+}
+
+test('Film dock keeps every tab on one row once Story unlocks: 360 px, sm and lg', async ({
+  page,
+}) => {
+  await ensureFilmWorkspace(page);
+  await seedFirstFilmDone(page);
+  const tabs = ['Film', 'Short', 'Outfit', 'Story', 'Script', 'Shot', 'Cut'];
+
+  // A phone: the seven tabs and More, eight across.
+  await page.setViewportSize({ width: 360, height: 780 });
+  await gotoStable(page, '/play');
+  await dismissBlockingOverlays(page);
+  const dock = page.getByRole('navigation', { name: 'Film', exact: true });
+  await expect(dock.getByRole('link', { name: 'Story', exact: true })).toBeVisible({
+    timeout: 30_000,
+  });
+  const phone = await measureDockRow(page, dock);
+  console.log('[dock 360]', JSON.stringify(phone));
+  expect(phone.map(item => item.label)).toEqual([...tabs, 'More']);
+  expect(new Set(phone.map(item => item.top)).size).toBe(1);
+  for (const item of phone) {
+    expect(item.labelFits, `${item.label} fits`).toBe(true);
+    expect(item.height, `${item.label} height`).toBeGreaterThanOrEqual(44);
+    expect(item.width, `${item.label} width`).toBeGreaterThanOrEqual(44);
+  }
+
+  // No gap on a phone: the open tab still stands out from its neighbour, and a keyboard focus
+  // ring sits above the tabs beside it (z-index) and inside the screen at the edge.
+  const film = dock.getByRole('link', { name: 'Film', exact: true });
+  const short = dock.getByRole('link', { name: 'Short', exact: true });
+  await expect(film).toHaveAttribute('data-active', 'true');
+  const fill = (el: Element) => getComputedStyle(el).backgroundColor;
+  expect(await film.evaluate(fill)).not.toBe(await short.evaluate(fill));
+  const ring = (el: Element) => {
+    const style = getComputedStyle(el);
+    const box = el.getBoundingClientRect();
+    return {
+      visible: el.matches(':focus-visible'),
+      zIndex: style.zIndex,
+      left: box.left,
+      right: box.right,
+    };
+  };
+  // The ring is the app's own focus ring (globals.css `a:focus-visible`, a 3 px accent shadow,
+  // which wins over the tab's Tailwind ring). It fades in (`transition`): finish the fade, then
+  // read the shadow's spread and colour.
+  const drawnRing = (el: Element) => {
+    for (const animation of el.getAnimations()) animation.finish();
+    const shadow = getComputedStyle(el).boxShadow;
+    const match = /rgba?\(([^)]*)\) 0px 0px 0px ([\d.]+)px/.exec(shadow);
+    const alpha = match ? Number(match[1].split(',')[3] ?? '1') : 0;
+    return { shadow, spread: match ? Number(match[2]) : 0, alpha };
+  };
+  await film.focus();
+  await page.keyboard.press('Tab');
+  const shortRing = await short.evaluate(ring);
+  console.log('[dock 360 focus Short]', JSON.stringify(shortRing));
+  expect(shortRing.visible).toBe(true);
+  expect(shortRing.zIndex).toBe('10');
+  const shortDrawn = await short.evaluate(drawnRing);
+  console.log('[dock 360 ring Short]', JSON.stringify(shortDrawn));
+  expect(shortDrawn.spread).toBeGreaterThanOrEqual(2);
+  expect(shortDrawn.alpha).toBeGreaterThan(0);
+  await page.keyboard.press('Shift+Tab');
+  const filmRing = await film.evaluate(ring);
+  console.log('[dock 360 focus Film]', JSON.stringify(filmRing));
+  expect(filmRing.visible).toBe(true);
+  expect(filmRing.zIndex).toBe('10');
+  const filmDrawn = await film.evaluate(drawnRing);
+  console.log('[dock 360 ring Film]', JSON.stringify(filmDrawn));
+  expect(filmDrawn.spread).toBeGreaterThanOrEqual(2);
+  expect(filmDrawn.alpha).toBeGreaterThan(0);
+  // The first tab's ring stays on screen.
+  expect(filmRing.left).toBeGreaterThanOrEqual(filmDrawn.spread);
+  await film.blur();
+
+  // From sm up More is hidden (it is in the header): the seven tabs, seven across.
+  for (const width of [640, 1000]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(dock.getByRole('button', { name: 'More' })).toBeHidden();
+    const row = await measureDockRow(page, dock);
+    console.log(`[dock ${width}]`, JSON.stringify(row));
+    expect(row.map(item => item.label)).toEqual(tabs);
+    expect(new Set(row.map(item => item.top)).size).toBe(1);
+    for (const item of row) {
+      expect(item.labelFits, `${item.label} fits at ${width}`).toBe(true);
+    }
+  }
+
+  // lg: the dock gives way to the header's tab row, which must not wrap either.
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await expect(dock).toBeHidden();
+  const header = page.getByRole('navigation', { name: 'Film sections' });
+  await expect(header).toBeVisible();
+  const desk = await header.evaluate(el =>
+    [...el.querySelectorAll('li a')].map(a => {
+      const box = a.getBoundingClientRect();
+      return { label: a.textContent ?? '', top: Math.round(box.top), right: box.right };
+    })
+  );
+  console.log('[header 1024]', JSON.stringify(desk));
+  expect(desk.map(item => item.label)).toEqual([...tabs, 'Cast', 'Gallery']);
+  expect(new Set(desk.map(item => item.top)).size).toBe(1);
+  for (const item of desk) {
+    expect(item.right, `${item.label} on screen`).toBeLessThanOrEqual(1024);
+  }
 });

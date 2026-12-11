@@ -4,6 +4,7 @@ import { isAuthEnabled } from '@/lib/auth/store';
 import { normalizeCastAccent } from '@/lib/cast/speech';
 import { CAST_VOICE_AUDITION_COUNT } from '@/lib/cast/voice';
 import { renderVoiceAudition } from '@/lib/cast/voice-audition-server';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 export const maxDuration = 280;
@@ -13,7 +14,7 @@ export async function GET() {
 }
 
 /** POST { plateUrl, name, lead, index, accent?, comfyUrl? } → { url }: one voice audition clip (MP4). */
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   const user = isAuthEnabled() ? resolveRequestUser(request) : null;
   if (isAuthEnabled() && !user?.enabled) return apiError('Authentication required.', 401);
   let body: Record<string, unknown>;
@@ -35,9 +36,12 @@ export async function POST(request: Request) {
       comfyUrl: typeof body.comfyUrl === 'string' ? body.comfyUrl : undefined,
       requestOrigin: new URL(request.url).origin,
       userId: user?.id ?? null,
+      signal: request.signal,
     });
     return apiJson({ url });
   } catch (error) {
     return apiError(error instanceof Error ? error.message : 'The audition did not render.', 502);
   }
 }
+
+export const POST = stopsWithPage(handlePost);
