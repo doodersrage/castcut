@@ -1,0 +1,48 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { findRetiredWords, retiredWordsChecksFile } from './retired-words';
+
+describe('retired words in the docs', () => {
+  it('finds each old name, by line', () => {
+    const hits = findRetiredWords(
+      'Open the Play workspace.\nWhile a Scene run renders.\nSee the [Play film guide](play-guide.md).\nThe pose Director.'
+    );
+    assert.deepEqual(
+      hits.map(hit => [hit.line, hit.found]),
+      [
+        [1, 'Play workspace'],
+        [2, 'Scene run'],
+        [3, 'Play film'],
+        [4, 'pose Director'],
+      ]
+    );
+    assert.equal(hits[1]!.use, 'run');
+  });
+
+  it('leaves the words that still mean something', () => {
+    assert.deepEqual(
+      findRetiredWords(
+        [
+          'Settings → Overview → Play checks shows what is missing.',
+          'Registered by Play — the classic app shows no Clip group.',
+          'Play another still / clip.',
+          "A script's scene, and Story's scene sheet.",
+          'Start the run on the Shot page; the Film Director page; the Move director.',
+          'Scene / Film is a first-run goal.',
+        ].join('\n')
+      ),
+      []
+    );
+  });
+
+  it('reads the docs and the README, not history or the glossary', () => {
+    assert.equal(retiredWordsChecksFile('docs/play-guide.md'), true);
+    assert.equal(retiredWordsChecksFile('README.md'), true);
+    assert.equal(retiredWordsChecksFile('docs/glossary.md'), false);
+    assert.equal(retiredWordsChecksFile('CHANGELOG.md'), false);
+    assert.equal(retiredWordsChecksFile('docs/archive/release-notes-2.3.md'), false);
+    assert.equal(retiredWordsChecksFile('docs/performance/real-run-2026-10-27.md'), false);
+    assert.equal(retiredWordsChecksFile('src/components/HomeDashboard.tsx'), false);
+    assert.equal(retiredWordsChecksFile('docs/screenshots/film.png'), false);
+  });
+});
