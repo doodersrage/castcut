@@ -114,6 +114,25 @@ describe('shotViewOf', () => {
   });
 });
 
+describe('the Gallery filters (desk)', () => {
+  const lookup = filmEntryLookup([entry('t1'), entry('t2'), entry('t3')], none);
+  it('a take whose entry the Gallery filters leave out is hidden, not "missing"', () => {
+    const view = shotViewOf(shot, lookup, {}, undefined, new Set(['t2']));
+    assert.deepEqual(
+      view.others.map(v => v.take.id),
+      ['t2']
+    );
+    assert.equal(view.filtered, true);
+    assert.equal(view.keptHiddenByFilter, true);
+    assert.equal(view.shown, 1);
+  });
+  it('with no Gallery filter on, nothing is judged', () => {
+    const view = shotViewOf(shot, lookup, {});
+    assert.equal(view.filtered, false);
+    assert.equal(view.shown, 3);
+  });
+});
+
 describe('films and loose files', () => {
   const film = (id: string, shots: object[], extra: Partial<ComfyGalleryEntry> = {}) =>
     entry(id, {

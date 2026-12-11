@@ -3087,6 +3087,11 @@ const phases: Record<string, Phase> = {
       const until = Date.now() + 60 * 60_000;
       while ((await pending()).length && Date.now() < until) await page.waitForTimeout(10_000);
     }
+    // Nothing rendered (no Scene has a take): the phase fails, not passes on none (test film
+    // run 1, 2026-12-11: "every rendered Scene has a kept take" passed with 0 Scenes).
+    if (!(await v2Scenes(page)).some(scene => scene.takes.length)) {
+      throw new Error('no Scene has a take: nothing rendered');
+    }
     const left = await pending();
     await attempt(page, 'every rendered Scene has a kept take', async () => {
       if (left.length) throw new Error(left.map(scene => scene.name).join(', '));
@@ -6575,6 +6580,8 @@ async function main() {
         problems.push(`${name}: ${error}`);
         log('✗ phase', name, error);
         await shot(page, `phase-failed`);
+        // A failed phase exits non-zero, so a wrapper (or CI) sees it without reading the log.
+        process.exitCode = 1;
       }
       record({
         phase: name,

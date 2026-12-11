@@ -144,7 +144,10 @@ test('phone Gallery: a Shot stacks as one tile with a count; open, close and Fla
   await gotoStable(page, '/m/gallery');
   await dismissBlockingOverlays(page);
 
-  const tiles = page.getByTestId('mobile-gallery').locator('button[aria-pressed]');
+  // The tiles, not the "Not used anywhere" toggle (Gallery item 3), which is pressed-or-not too.
+  const tiles = page
+    .getByTestId('mobile-gallery')
+    .locator('button[aria-pressed]:not([data-testid="mobile-gallery-filter-unused"])');
   await expect(page.getByTestId('mobile-gallery-stack-count')).toHaveText('×5', {
     timeout: 30_000,
   });

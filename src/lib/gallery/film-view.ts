@@ -104,10 +104,16 @@ export function takeViewOf(
   return { ...base, state: 'entry', entry };
 }
 
-function passes(view: TakeView, filter: FilmViewFilter): boolean {
-  if (!filmViewFilterActive(filter)) return true;
+function passes(
+  view: TakeView,
+  filter: FilmViewFilter,
+  galleryPass?: ReadonlySet<string>
+): boolean {
+  if (!filmViewFilterActive(filter) && !galleryPass) return true;
   // Held and missing takes cannot be judged against a filter: they show only with none.
   if (view.state !== 'entry') return false;
+  // The Gallery's own filters (desk): only entries that pass them.
+  if (galleryPass && view.entry && !galleryPass.has(view.entry.id)) return false;
   if (filter.keptOnly && !view.kept) return false;
   if (filter.minStars && (view.stars ?? 0) < filter.minStars) return false;
   if (filter.hasClip && view.clip.state === 'none') return false;
@@ -126,16 +132,21 @@ export type ShotView = {
   keptHiddenByFilter: boolean;
   /** Takes a filter left out because they are held or missing (not judgeable). */
   notJudged: number;
+  /** A filter (these or the Gallery's) is on for this view. */
+  filtered: boolean;
 };
 
 export function shotViewOf(
   shot: FilmTreeShot,
   lookup: FilmEntryLookup,
   filter: FilmViewFilter,
-  clearedUrls?: ReadonlySet<string>
+  clearedUrls?: ReadonlySet<string>,
+  /** The desk: ids of the entries that pass the Gallery's filters; unset when none is on. */
+  galleryPass?: ReadonlySet<string>
 ): ShotView {
+  const filtered = filmViewFilterActive(filter) || Boolean(galleryPass);
   const all = shot.takes.map(take => takeViewOf(take, shot.keptTakeId, lookup, clearedUrls));
-  const shownViews = all.filter(view => passes(view, filter));
+  const shownViews = all.filter(view => passes(view, filter, galleryPass));
   const kept = shownViews.find(view => view.kept) ?? null;
   const others = shownViews.filter(view => !view.kept).sort((a, b) => b.take.at - a.take.at);
   const keptView = all.find(view => view.kept);
@@ -145,14 +156,15 @@ export function shotViewOf(
     others,
     shown: shownViews.length,
     total: all.length,
-    keptHiddenByFilter: Boolean(keptView && !kept && filmViewFilterActive(filter)),
-    notJudged: filmViewFilterActive(filter) ? all.filter(view => view.state !== 'entry').length : 0,
+    keptHiddenByFilter: Boolean(keptView && !kept && filtered),
+    notJudged: filtered ? all.filter(view => view.state !== 'entry').length : 0,
+    filtered,
   };
 }
 
 /** A Shot shows when it has a take to show, or a filter hid its kept take (said, never dropped). */
-export function shotVisible(view: ShotView, filter: FilmViewFilter): boolean {
-  return !filmViewFilterActive(filter) || view.shown > 0 || view.keptHiddenByFilter;
+export function shotVisible(view: ShotView, _filter?: FilmViewFilter): boolean {
+  return !view.filtered || view.shown > 0 || view.keptHiddenByFilter;
 }
 
 export type FilmTileView = {
