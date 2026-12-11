@@ -17,9 +17,10 @@
   --text-primary: #ececef;
   --text-secondary: #a1a4ad;
   --text-tertiary: #8f939e;
-  /* ≥4.9:1 on every dark surface measured from the screen (WCAG AA), 5.65:1 on --bg-base —
-     #80848f measured 4.55:1 on accent-tinted cards (2026-12-11), #6b6f7a was 3.4–3.9:1. */
-  --text-muted: #868a95;
+  /* ≥4.5:1 on every dark surface measured from the screen (WCAG AA), 5.9:1 on --bg-base.
+     #868a95 measured 4.45:1 on the amber notice once `type-caption text-[var(--text-muted)]`
+     took effect (#260); #80848f 4.55:1 on accent-tinted cards; #6b6f7a was 3.4–3.9:1. */
+  --text-muted: #898d98;
 
   --border-subtle: rgb(255 255 255 / 0.06);
   --border-default: rgb(255 255 255 / 0.1);
@@ -782,7 +783,8 @@ html[data-theme='light'] {
   --tint-success-text: #047857;
   --tint-warning-bg: rgb(245 158 11 / 0.12);
   --tint-warning-border: rgb(245 158 11 / 0.3);
-  --tint-warning-text: #b45309;
+  /* #b45309 measured 3.98:1 on its own --tint-warning-bg notice (2026-12-11). */
+  --tint-warning-text: #a34a0c;
   --tint-danger-bg: rgb(244 63 94 / 0.1);
   --tint-danger-border: rgb(244 63 94 / 0.28);
   --tint-danger-text: #be123c;
@@ -3050,9 +3052,10 @@ html[data-theme='light'] .ui-force-dark {
   --text-primary: #ececef;
   --text-secondary: #a1a4ad;
   --text-tertiary: #8f939e;
-  /* ≥4.9:1 on every dark surface measured from the screen (WCAG AA), 5.65:1 on --bg-base —
-     #80848f measured 4.55:1 on accent-tinted cards (2026-12-11), #6b6f7a was 3.4–3.9:1. */
-  --text-muted: #868a95;
+  /* ≥4.5:1 on every dark surface measured from the screen (WCAG AA), 5.9:1 on --bg-base.
+     #868a95 measured 4.45:1 on the amber notice once `type-caption text-[var(--text-muted)]`
+     took effect (#260); #80848f 4.55:1 on accent-tinted cards; #6b6f7a was 3.4–3.9:1. */
+  --text-muted: #898d98;
   --border-subtle: rgb(255 255 255 / 0.06);
   --border-default: rgb(255 255 255 / 0.1);
   --border-strong: rgb(255 255 255 / 0.14);
