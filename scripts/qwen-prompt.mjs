@@ -60,6 +60,7 @@ async function main() {
 
 Tools: duo, character, batch, lint, negative, catalog, compose, generate, format, fix, compact, comfyui, topics-batch, pet, fantasy, background, random-scene, refine, image-prompt, portfolio, webhook-test, recommend, recipes-run
 Env: PROMPT_API_URL (required; never this machine's port 47832)
+Env: PROMPT_API_TOKEN (the operator token or your pt_ key; recipes-run sends it, needed when sign-in or the API token is on)
 Portfolio: --input "draft" [--models a,b] [--queue] [--negative "..."]
 Recommend: --input "neon alley portrait" [--limit 3]
 Recipes-run: --prompt "..." --steps lint,fix,compact [--model sdxl-base] (queue: page only)`);

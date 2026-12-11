@@ -25,7 +25,8 @@ function refuseUnlessSignedIn(request: Request): Response | null {
   if (!isAuthEnabled()) return null;
   if (comfyOwnerOfRequest(request) === null) return apiError('Sign in required.', 401);
   const user = resolveRequestUser(request);
-  // No user here means the operator token (comfyOwnerOfRequest accepted it).
+  // A user the request names must be allowed llm-api; with none, comfyOwnerOfRequest accepted
+  // the operator token.
   if (user && !userCanAccessFeature(user, 'llm-api')) {
     return apiError('Access to llm-api is blocked for your account.', 403);
   }
