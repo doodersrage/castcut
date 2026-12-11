@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { openShortSetup } from './helpers/day';
 import { NORA, SETTINGS } from './helpers/demo-install';
 import { seedSettingsCacheOnNextLoad } from './helpers/idb';
 import { dismissBlockingOverlays } from './helpers/overlays';
@@ -194,6 +195,9 @@ test('keyboard focus stops above Short’s pinned bar', async ({ page }) => {
   test.setTimeout(120_000);
   await page.setViewportSize(DESK);
   await openDemo(page, `/day?character=${NORA}`);
+  // Folded, the board fits above the bar on a desk and nothing passes under it (2026-12-11):
+  // open the setup so the bar pins over the board again.
+  await openShortSetup(page);
   await focusLandsAboveBar(page, '[data-testid="day-slot-board"]', 'day-action-bar');
 });
 
@@ -238,6 +242,9 @@ test.describe('a notice', () => {
     test.setTimeout(120_000);
     await page.setViewportSize(DESK);
     await openDemo(page, `/day?character=${NORA}`);
+    // Folded, the board fits above the bar on a desk and the bar sits in the page (2026-12-11):
+    // open the setup so the bar pins at the bottom again.
+    await openShortSetup(page);
     const notice = page.getByTestId('system-tray').getByText(NOTICE);
     await notice.waitFor({ timeout: 30_000 });
     const bar = page.getByTestId('day-action-bar');

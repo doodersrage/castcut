@@ -56,6 +56,8 @@ import SharedToolControls from '@/components/SharedToolControls';
 import ActionMenu, { ACTION_MENU_ITEM_CLASS } from '@/components/ui/ActionMenu';
 import { Button, ButtonLink, PrimaryButton } from '@/components/ui/Button';
 import DayIdeaRow from '@/components/day-planner/DayIdeaRow';
+import ShortSetupLine, { useShortSetupDisclosure } from '@/components/day-planner/ShortSetupLine';
+import { shortHasMoments, shortSetupSummary } from '@/lib/day/short-setup';
 import { activeDayEvent } from '@/lib/day/event';
 import { ChipButton, FieldError } from '@/components/ui/Field';
 import type { ImageLightboxState } from '@/components/ui/ImageLightbox';
@@ -462,6 +464,11 @@ export default function MobileDayToolSections(vm: ViewModel) {
     footwearImageUrl: toolSettings.footwearImageUrl,
     labelFor: wardrobeLabelFor,
   });
+  // The moments come first (2026-12-11): with moments, the plan bar, the held chips and the
+  // clothing row fold into one line (the idea box sits under the cards here).
+  const setup = useShortSetupDisclosure(
+    shortHasMoments({ slots, stills, scriptMoments: shortMoments.moments.length })
+  );
 
   const openSlotSheet = useCallback(
     (slotId: DaySlotId) => {
@@ -870,29 +877,46 @@ export default function MobileDayToolSections(vm: ViewModel) {
             autoReview: autoReviewStills,
           }}
         />
-        <DayPlanBar
-          busy={busy}
-          dayLength={dayLength}
-          onDayLengthChange={setDayLength}
-          fromScript={shortMoments.moments.length > 0}
-          shortTime={shortTimeOf(slots)}
-          onShortTimeChange={part => updateToolSettings({ slots: slotsAtTime(slots, part) })}
-          dayMood={dayMood}
-          onDayMoodChange={setDayMood}
-          onIntimatePlayfulChange={setIntimatePlayful}
-          intimateEnabled={intimateEnabled}
-          people={people}
-          onPeopleChange={setPeople}
-          leadNoun={leadNoun}
-          dayWeather={dayWeather}
-          onDayWeatherChange={setDayWeather}
-          qualityPreset={quality.preset}
-          onQualityPresetChange={quality.setPreset}
-          qualitySummary={quality.summary}
-          advancedOpen={advancedOpen}
-          onAdvancedToggle={() => setAdvancedOpen(open => !open)}
-          advancedId={advancedId}
+        <ShortSetupLine
+          disclosure={setup}
+          parts={shortSetupSummary({
+            moments: slots.length,
+            time: shortTimeOf(slots),
+            dayMood,
+            people,
+            fromScript: shortMoments.moments.length > 0,
+            weather: dayWeather,
+            quality: quality.preset,
+            hasPlate,
+            faceFinish,
+            clothing: clothingView.day.summary,
+          })}
         />
+        <div {...setup.regionProps('plan', '')}>
+          <DayPlanBar
+            busy={busy}
+            dayLength={dayLength}
+            onDayLengthChange={setDayLength}
+            fromScript={shortMoments.moments.length > 0}
+            shortTime={shortTimeOf(slots)}
+            onShortTimeChange={part => updateToolSettings({ slots: slotsAtTime(slots, part) })}
+            dayMood={dayMood}
+            onDayMoodChange={setDayMood}
+            onIntimatePlayfulChange={setIntimatePlayful}
+            intimateEnabled={intimateEnabled}
+            people={people}
+            onPeopleChange={setPeople}
+            leadNoun={leadNoun}
+            dayWeather={dayWeather}
+            onDayWeatherChange={setDayWeather}
+            qualityPreset={quality.preset}
+            onQualityPresetChange={quality.setPreset}
+            qualitySummary={quality.summary}
+            advancedOpen={advancedOpen}
+            onAdvancedToggle={() => setAdvancedOpen(open => !open)}
+            advancedId={advancedId}
+          />
+        </div>
         <DayPlanUndo
           canUndo={canUndoPlan}
           canRedo={canRedoPlan}
@@ -907,36 +931,38 @@ export default function MobileDayToolSections(vm: ViewModel) {
           onBringBack={bringBackSetAsideDay}
           onDismiss={dismissSetAsideDay}
         />
-        <DayContinuityLocks
-          locks={dayContinuityLocks({
-            eventPlace: activeDayEvent(toolSettings.dayEvent, slots)?.place,
-            cast: character,
-            hasPlate,
-            faceFinish,
-            clothing: {
-              summary: clothingView.day.summary,
-              set: Boolean(shared.lockedWardrobeId?.trim() || hasCustomGarment),
-            },
-            differingSlots: differingSlotIds.length,
-            slots,
-            weather: dayWeather,
-            fromScript: shortMoments.moments.length > 0,
-          })}
-        />
-        <DayOutfitRow
-          character={character}
-          slots={slots}
-          busy={busy}
-          clothingSummary={clothingView.day.summary}
-          clothingThumbs={clothingView.day.thumbs}
-          differingSlotIds={differingSlotIds}
-          handoffKeptSlotIds={handoffKeptSlotIds}
-          onChooseLook={chooseDayLook}
-          onUseForEverySlot={applyDayOutfitEverywhere}
-          onUseHandoffEverywhere={applyHandoffOutfitEverywhere}
-          onDismissHandoff={dismissHandoffNotice}
-          renderClothingPicker={() => clothingPicker('day')}
-        />
+        <div {...setup.regionProps('held', 'space-y-2')}>
+          <DayContinuityLocks
+            locks={dayContinuityLocks({
+              eventPlace: activeDayEvent(toolSettings.dayEvent, slots)?.place,
+              cast: character,
+              hasPlate,
+              faceFinish,
+              clothing: {
+                summary: clothingView.day.summary,
+                set: Boolean(shared.lockedWardrobeId?.trim() || hasCustomGarment),
+              },
+              differingSlots: differingSlotIds.length,
+              slots,
+              weather: dayWeather,
+              fromScript: shortMoments.moments.length > 0,
+            })}
+          />
+          <DayOutfitRow
+            character={character}
+            slots={slots}
+            busy={busy}
+            clothingSummary={clothingView.day.summary}
+            clothingThumbs={clothingView.day.thumbs}
+            differingSlotIds={differingSlotIds}
+            handoffKeptSlotIds={handoffKeptSlotIds}
+            onChooseLook={chooseDayLook}
+            onUseForEverySlot={applyDayOutfitEverywhere}
+            onUseHandoffEverywhere={applyHandoffOutfitEverywhere}
+            onDismissHandoff={dismissHandoffNotice}
+            renderClothingPicker={() => clothingPicker('day')}
+          />
+        </div>
         <DayMoodHints
           dayMood={dayMood}
           intimateMix={intimateMix}
@@ -970,47 +996,49 @@ export default function MobileDayToolSections(vm: ViewModel) {
           twoTakesIntimate={twoTakesIntimate}
           twoTakesOrderStatus={twoTakesOrderStatus}
         />
-        {advancedOpen ? (
-          <DayAdvancedDrawer
-            id={advancedId}
-            busy={busy}
-            renderQuality={quality.renderQuality}
-            onRenderQualityChange={quality.setRenderQuality}
-            posePriority={posePriority}
-            onPosePriorityChange={setPosePriority}
-            identityBoost={identityBoost}
-            onIdentityBoostChange={setIdentityBoost}
-            faceFinish={faceFinish}
-            onFaceFinishChange={setFaceFinish}
-            checkMarks={checkMarks}
-            onCheckMarksChange={setCheckMarks}
-            widescreenFilm={widescreenFilm}
-            onWidescreenFilmChange={setWidescreenFilm}
-            wideStills={wideStills}
-            onWideStillsChange={setWideStills}
-            autoReviewStills={autoReviewStills}
-            onAutoReviewStillsChange={setAutoReviewStills}
-            redoPoseMisses={redoPoseMisses}
-            onRedoPoseMissesChange={setRedoPoseMisses}
-            poseMissRedo={poseMissRedo}
-            onPoseMissRedoChange={setPoseMissRedo}
-            bestOfTwoHardPoses={bestOfTwoHardPoses}
-            onBestOfTwoHardPosesChange={setBestOfTwoHardPoses}
-            twoTakesIntimate={twoTakesIntimate}
-            onTwoTakesIntimateChange={setTwoTakesIntimate}
-            bestEnginePerPose={bestEnginePerPose}
-            onBestEnginePerPoseChange={setBestEnginePerPose}
-            slots={slots}
-            dayMood={dayMood}
-            intimateEnabled={intimateEnabled}
-            intimateMix={intimateMix}
-            allowCompanions={allowCompanions}
-            model={shared.model}
-            onSlotsChange={next => updateToolSettings({ slots: next })}
-            notes={toolSettings.notes ?? ''}
-            onNotesChange={next => updateToolSettings({ notes: next })}
-          />
-        ) : null}
+        <div {...setup.regionProps('advanced', 'empty:hidden')}>
+          {advancedOpen ? (
+            <DayAdvancedDrawer
+              id={advancedId}
+              busy={busy}
+              renderQuality={quality.renderQuality}
+              onRenderQualityChange={quality.setRenderQuality}
+              posePriority={posePriority}
+              onPosePriorityChange={setPosePriority}
+              identityBoost={identityBoost}
+              onIdentityBoostChange={setIdentityBoost}
+              faceFinish={faceFinish}
+              onFaceFinishChange={setFaceFinish}
+              checkMarks={checkMarks}
+              onCheckMarksChange={setCheckMarks}
+              widescreenFilm={widescreenFilm}
+              onWidescreenFilmChange={setWidescreenFilm}
+              wideStills={wideStills}
+              onWideStillsChange={setWideStills}
+              autoReviewStills={autoReviewStills}
+              onAutoReviewStillsChange={setAutoReviewStills}
+              redoPoseMisses={redoPoseMisses}
+              onRedoPoseMissesChange={setRedoPoseMisses}
+              poseMissRedo={poseMissRedo}
+              onPoseMissRedoChange={setPoseMissRedo}
+              bestOfTwoHardPoses={bestOfTwoHardPoses}
+              onBestOfTwoHardPosesChange={setBestOfTwoHardPoses}
+              twoTakesIntimate={twoTakesIntimate}
+              onTwoTakesIntimateChange={setTwoTakesIntimate}
+              bestEnginePerPose={bestEnginePerPose}
+              onBestEnginePerPoseChange={setBestEnginePerPose}
+              slots={slots}
+              dayMood={dayMood}
+              intimateEnabled={intimateEnabled}
+              intimateMix={intimateMix}
+              allowCompanions={allowCompanions}
+              model={shared.model}
+              onSlotsChange={next => updateToolSettings({ slots: next })}
+              notes={toolSettings.notes ?? ''}
+              onNotesChange={next => updateToolSettings({ notes: next })}
+            />
+          ) : null}
+        </div>
         <DaySlotBoard
           slotFooter={slotId => (
             <>
