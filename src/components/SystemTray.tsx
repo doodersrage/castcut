@@ -42,7 +42,7 @@ export default function SystemTray() {
     hasActivity,
     trayMessages,
     refresh,
-  } = useSystemTrayState();
+  } = useSystemTrayState({ serverJobsOpen: expanded });
 
   const cancelAssetJob = (jobId: string) => {
     void fetch('/api/comfyui/assets', {

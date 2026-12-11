@@ -1,0 +1,13 @@
+{
+  "kind": "castcut-cast",
+  "version": 1,
+  "exportedAt": 1765324800000,
+  "character": {
+    "id": "cast-testfilm-juno",
+    "name": "Juno Vale",
+    "version": 1,
+    "updatedAt": 1765324800000,
+    "descriptor": "a woman in her early thirties with shoulder-length auburn hair, green eyes, light freckles and a slim build"
+  },
+  "stories": []
+}
