@@ -62,6 +62,8 @@ export type GallerySelectionBarProps = {
   onBulkMoireCleanFinal: () => void;
   onBulkMoireCleanMax: () => void;
   lean?: boolean;
+  /** Film level with "Show experiment tools" off (Gallery item 7); defaults to `lean`. */
+  experimentsHidden?: boolean;
 };
 
 export default function GallerySelectionBar(props: GallerySelectionBarProps) {
@@ -177,7 +179,7 @@ export default function GallerySelectionBar(props: GallerySelectionBarProps) {
           Remove selected
         </button>
 
-        {!props.lean ? (
+        {!(props.experimentsHidden ?? props.lean) ? (
           <label className="ml-auto hidden items-center gap-1 text-2xs text-[var(--text-muted)] sm:flex">
             Param axis
             <select

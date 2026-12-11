@@ -84,6 +84,11 @@ export type UseGalleryDisplayPlanOptions = {
     openKeys: ReadonlySet<string>;
     takeShots: ReadonlyMap<string, GalleryTakeShot> | null;
   };
+  /**
+   * Group same-prompt experiments and queue runs (default). Off at Film level with experiment
+   * tools hidden (Gallery item 7): their pictures show as loose cards; film runs stay grouped.
+   */
+  experimentGroups?: boolean;
 };
 
 export type UseGalleryDisplayPlanResult = {
@@ -145,6 +150,7 @@ export function useGalleryDisplayPlan({
   visionInboxOpen,
   visionInboxSkipIds,
   stacking,
+  experimentGroups: groupExperiments = true,
 }: UseGalleryDisplayPlanOptions): UseGalleryDisplayPlanResult {
   const filteredSource = resolveGalleryDisplaySource({
     showFilters,
@@ -186,6 +192,10 @@ export function useGalleryDisplayPlan({
     // Film runs first (a Cast lead's Day / Story session reads as one block), then same-prompt
     // experiments and queue batches among what's left.
     const filmRuns = groupGalleryFilmRuns(groupingSource, { nameFor: castNameFor });
+    if (!groupExperiments) {
+      const groups = normalizeExperimentGroupAnchors(filmRuns, groupingSource);
+      return stacked ? expandGroupsWithOpenStacks(groups, stacked.openMembersByTop) : groups;
+    }
     const inRun = new Set(filmRuns.flatMap(group => group.entries.map(entry => entry.id)));
     const rest = groupingSource.filter(entry => !inRun.has(entry.id));
     const experiments = groupGalleryExperiments(rest);
@@ -199,7 +209,7 @@ export function useGalleryDisplayPlan({
     );
     // An open stack's members go back right after their top, inside the top's block.
     return stacked ? expandGroupsWithOpenStacks(groups, stacked.openMembersByTop) : groups;
-  }, [groupingSource, stacked]);
+  }, [groupExperiments, groupingSource, stacked]);
 
   // An open stack outside any block pages as one unit, so it isn't cut by a page boundary.
   const pagingGroups = useMemo(
