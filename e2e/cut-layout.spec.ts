@@ -51,28 +51,89 @@ async function openCut(page: Page): Promise<void> {
   await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => undefined);
 }
 
-test('at 1440x900 the filmstrip and the Narration and Music lanes show without scrolling', async ({
+/** Bottom edge (px from the top of the screen) of the first element with this testid. */
+async function bottomOf(page: Page, testId: string): Promise<number> {
+  const box = await page.getByTestId(testId).first().boundingBox();
+  expect(box, testId).not.toBeNull();
+  return box!.y + box!.height;
+}
+
+test('at 1440x900: a monitor about 300 px tall, with the filmstrip and the Sound lane on screen', async ({
   page,
 }) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1440, height: 900 });
   await openCut(page);
   await page.evaluate(() => window.scrollTo(0, 0));
-  // The owner's brief: the timeline as a filmstrip with the Lines (Narration) and Music lanes.
-  for (const testId of ['cut-timeline-ruler', 'cut-track-clips', 'cut-track-narration', 'cut-track-music']) {
-    const box = await page.getByTestId(testId).first().boundingBox();
-    expect(box, testId).not.toBeNull();
-    expect(box!.y + box!.height, testId).toBeLessThanOrEqual(900);
-  }
+  const picture = await page.getByTestId('cut-preview-canvas').boundingBox();
+  expect(picture!.height).toBeGreaterThanOrEqual(285);
+  // One combined Sound lane by default, under the filmstrip.
+  await expect(page.getByTestId('cut-sound-lane')).toHaveAttribute('data-combined', 'true');
+  expect(await bottomOf(page, 'cut-sound-lane')).toBeLessThanOrEqual(900);
+  expect(await bottomOf(page, 'cut-timeline-ruler')).toBeLessThanOrEqual(900);
 });
 
-test('on a taller desk (1440x1080) the whole timeline shows without scrolling', async ({ page }) => {
+test('at 1280x720: the monitor and the filmstrip row on screen', async ({ page }) => {
   test.setTimeout(120_000);
-  await page.setViewportSize({ width: 1440, height: 1080 });
+  await page.setViewportSize({ width: 1280, height: 720 });
   await openCut(page);
   await page.evaluate(() => window.scrollTo(0, 0));
-  const box = await page.getByTestId('cut-timeline').boundingBox();
-  expect(box!.y + box!.height).toBeLessThanOrEqual(1080);
+  expect(await bottomOf(page, 'cut-preview-canvas')).toBeLessThanOrEqual(720);
+  // The filmstrip row: the shot blocks end where the lanes begin.
+  const lanes = await page.getByTestId('cut-sound-lane').boundingBox();
+  expect(lanes!.y).toBeLessThanOrEqual(720);
+});
+
+test('the Sound lane opens into the five lanes, and the choice is kept on this device', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openCut(page);
+  const toggle = page.getByTestId('cut-sound-lanes-toggle');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await toggle.click();
+  await expect(page.getByTestId('cut-track-music')).toBeVisible();
+  await expect(page.getByTestId('cut-track-effects')).toBeVisible();
+  await expect(page.getByTestId('cut-sound-lane')).not.toHaveAttribute('data-combined', 'true');
+  // Kept across a reload.
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('cut-track-music')).toBeVisible({ timeout: 60_000 });
+  await page.getByTestId('cut-sound-lanes-toggle').click();
+  await expect(page.getByTestId('cut-sound-lane')).toHaveAttribute('data-combined', 'true');
+});
+
+test('the divider under the monitor: keyboard sets its height, kept on this device; Enter resets it', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openCut(page);
+  const canvas = page.getByTestId('cut-preview-canvas');
+  const divider = page.getByTestId('cut-monitor-divider');
+  await expect(divider).toHaveAttribute('role', 'separator');
+  const before = (await canvas.boundingBox())!.height;
+  await divider.focus();
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('Shift+ArrowUp');
+  await expect.poll(async () => Math.round((await canvas.boundingBox())!.height)).toBe(
+    Math.round(before) - 80
+  );
+  const set = Number(await divider.getAttribute('aria-valuenow'));
+  expect(set).toBe(Math.round(before) - 80);
+  // Kept across a reload.
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect
+    .poll(async () => Math.round((await page.getByTestId('cut-preview-canvas').boundingBox())?.height ?? 0), {
+      timeout: 60_000,
+    })
+    .toBe(set);
+  // Enter: back to the default.
+  await page.getByTestId('cut-monitor-divider').focus();
+  await page.keyboard.press('Enter');
+  await expect
+    .poll(async () => Math.round((await page.getByTestId('cut-preview-canvas').boundingBox())!.height))
+    .toBe(Math.round(before));
 });
 
 test('the panel tabs sit on one row', async ({ page }) => {

@@ -130,10 +130,14 @@ function ClipFilmstrip({
 }
 
 /** The ruler and shots, then a lane per sound track (CutSoundLane). */
-const TIMELINE_HEIGHT = CUT_LANES_TOP + CUT_LANES_HEIGHT + 2;
+/** The ruler and shots, then the lanes: one Sound lane (combined) or one per track. */
+const timelineHeight = (combined: boolean) =>
+  CUT_LANES_TOP + (combined ? CUT_LANE_HEIGHT : CUT_LANES_HEIGHT) + 2;
 
 export default function CutTimeline({
   leading,
+  soundLanes = 'separate',
+  onSoundLanes,
   loaded,
   order,
   edits,
@@ -186,6 +190,9 @@ export default function CutTimeline({
    * (which then sits under the lanes): one row above the filmstrip instead of two.
    */
   leading?: ReactNode;
+  /** One combined Sound lane, or the five lanes (Cut's view preference, kept on the device). */
+  soundLanes?: 'combined' | 'separate';
+  onSoundLanes?: (lanes: 'combined' | 'separate') => void;
   /** Review comments pinned to a moment (review-notes.ts): a mark on the ruler, click to jump. */
   markers?: Array<{
     id: string;
@@ -492,6 +499,8 @@ export default function CutTimeline({
   const rulerStep = pps >= 60 ? 1 : pps >= 25 ? 2 : 5;
   const ticks: number[] = [];
   for (let t = 0; t <= total + 0.001; t += rulerStep) ticks.push(t);
+  const combinedSound = soundLanes === 'combined';
+  const TIMELINE_HEIGHT = timelineHeight(combinedSound);
   const modeHint =
     mode === 'slip'
       ? 'Slip: drag a clip to play an earlier or later part of it — its length and place stay (Alt: no snapping)'
@@ -551,15 +560,48 @@ export default function CutTimeline({
           >
             Picture
           </span>
-          {CUT_TRACKS.map((track, index) => (
+          {combinedSound ? (
             <div
-              key={track}
-              className="absolute inset-x-0 border-t border-[var(--border-subtle)] px-2"
-              style={{ top: CUT_LANES_TOP + index * CUT_LANE_HEIGHT, height: CUT_LANE_HEIGHT }}
+              className="absolute inset-x-0 flex items-center border-t border-[var(--border-subtle)] px-2"
+              style={{ top: CUT_LANES_TOP, height: CUT_LANE_HEIGHT }}
             >
-              {trackHeader?.(track)}
+              <Button
+                variant="quiet"
+                className="!min-h-0 !px-1 !py-0 type-caption"
+                aria-expanded={false}
+                aria-label="Sound: show the five lanes (clip sound, narration, music, ambience, effects)"
+                data-testid="cut-sound-lanes-toggle"
+                onClick={() => onSoundLanes?.('separate')}
+              >
+                ▸ Sound
+              </Button>
             </div>
-          ))}
+          ) : (
+            <>
+              {onSoundLanes ? (
+                <Button
+                  variant="quiet"
+                  className="!absolute left-1 !min-h-0 !px-1 !py-0 type-caption"
+                  style={{ top: CUT_LANES_TOP - 20, lineHeight: '18px' }}
+                  aria-expanded
+                  aria-label="Sound: show one combined lane"
+                  data-testid="cut-sound-lanes-toggle"
+                  onClick={() => onSoundLanes('combined')}
+                >
+                  ▾ Sound
+                </Button>
+              ) : null}
+              {CUT_TRACKS.map((track, index) => (
+                <div
+                  key={track}
+                  className="absolute inset-x-0 border-t border-[var(--border-subtle)] px-2"
+                  style={{ top: CUT_LANES_TOP + index * CUT_LANE_HEIGHT, height: CUT_LANE_HEIGHT }}
+                >
+                  {trackHeader?.(track)}
+                </div>
+              ))}
+            </>
+          )}
         </div>
         <div ref={scroller} className="relative min-w-0 flex-1 overflow-x-auto">
           <div
@@ -903,6 +945,7 @@ export default function CutTimeline({
               ];
             })}
             <CutSoundLane
+              combined={combinedSound}
               loaded={loaded}
               pps={pps}
               width={trackWidth}

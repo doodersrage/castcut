@@ -1763,6 +1763,16 @@ html[data-theme='light'] .page-canvas::before {
   scrollbar-width: thin;
 }
 
+/* Cut's combined Sound lane: every track's blocks and waveforms in one row, as a picture of where
+   there is sound; their words would pile on top of each other, so they are hidden here. */
+.cut-sound-combined,
+.cut-sound-combined * {
+  color: transparent;
+}
+.cut-sound-combined [data-lane-label] {
+  display: none;
+}
+
 .ui-segmented-item {
   flex-shrink: 0;
   white-space: nowrap;

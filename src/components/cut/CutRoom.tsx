@@ -45,6 +45,21 @@ import { shotStateSummary } from '@/lib/film/shot-state';
 import CutShotPin from '@/components/cut/CutShotPin';
 import { detectTempoBpmFromUrl } from '@/lib/film/cut-media';
 import CutTimeline from '@/components/cut/CutTimeline';
+import CutMonitorDivider from '@/components/cut/CutMonitorDivider';
+import {
+  CUT_MONITOR_HEIGHT_KEY,
+  CUT_SOUND_LANES_KEY,
+  clampCutMonitorHeight,
+  normalizeCutMonitorHeight,
+  normalizeCutSoundLanes,
+  type CutSoundLanes,
+} from '@/lib/film/cut-layout-prefs';
+import {
+  readBrowserValue,
+  removeBrowserKey,
+  whenBrowserStorageReady,
+  writeBrowserValue,
+} from '@/lib/storage/browser-storage';
 import CutGalleryPicker from '@/components/cut/CutGalleryPicker';
 import CutMissingMedia from '@/components/cut/CutMissingMedia';
 import CutEffects from '@/components/cut/CutEffects';
@@ -178,6 +193,33 @@ export default function CutRoom() {
   const [pickedPanel, setPanel] = useState<CutPanel | null>(null);
   /** The timeline as a filmstrip with its lanes, or the shot list in its place (not saved). */
   const [timelineView, setTimelineView] = useState<'filmstrip' | 'list'>('filmstrip');
+  // View preferences kept on this device (lib/film/cut-layout-prefs.ts): one Sound lane or the
+  // five, and the monitor's height set with the divider (null: the page's default).
+  const [soundLanes, setSoundLanesState] = useState<CutSoundLanes>('combined');
+  const [monitorHeight, setMonitorHeightState] = useState<number | null>(null);
+  useEffect(() => {
+    let live = true;
+    void whenBrowserStorageReady().then(() => {
+      if (!live) return;
+      setSoundLanesState(normalizeCutSoundLanes(readBrowserValue(CUT_SOUND_LANES_KEY)));
+      const height = normalizeCutMonitorHeight(readBrowserValue(CUT_MONITOR_HEIGHT_KEY));
+      setMonitorHeightState(
+        height === null ? null : clampCutMonitorHeight(height, window.innerHeight)
+      );
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  const setSoundLanes = (lanes: CutSoundLanes) => {
+    setSoundLanesState(lanes);
+    writeBrowserValue(CUT_SOUND_LANES_KEY, lanes);
+  };
+  const setMonitorHeight = (height: number | null) => {
+    setMonitorHeightState(height);
+    if (height === null) removeBrowserKey(CUT_MONITOR_HEIGHT_KEY);
+    else writeBrowserValue(CUT_MONITOR_HEIGHT_KEY, height);
+  };
   const tabsRef = useRef<HTMLDivElement | null>(null);
   // The picked tab kept in view in the one-row tabs.
   useEffect(() => {
@@ -854,9 +896,10 @@ export default function CutRoom() {
                 <ToolSection
                   data-testid="cut-watch"
                   aria-label="Watch the cut"
-                  className="cut-surround"
+                  className="cut-surround xl:!p-3"
                 >
                   <CutMonitor
+                    pictureHeight={monitorHeight}
                     canvasRef={preview.canvasRef}
                     size={preview.size}
                     shape={preview.shape}
@@ -1634,6 +1677,11 @@ export default function CutRoom() {
                 </ToolSection>
               </aside>
             </div>
+            <CutMonitorDivider
+              height={monitorHeight}
+              onChange={setMonitorHeight}
+              onReset={() => setMonitorHeight(null)}
+            />
             <div
               className={`rounded-[var(--radius-lg)] ${dropping ? 'ring-2 ring-[var(--accent)]' : ''}`}
               data-testid="cut-timeline-drop"
@@ -1658,7 +1706,7 @@ export default function CutRoom() {
               <ToolSection
                 data-testid="cut-timeline-section"
                 aria-label="Timeline"
-                className={phoneHidden('timeline')}
+                className={`${phoneHidden('timeline')} xl:!pt-3`}
               >
                 {timelineView === 'list' ? (
                   <div className="mb-2 flex flex-wrap items-center gap-3">{timelineHeading}</div>
@@ -1668,6 +1716,8 @@ export default function CutRoom() {
                 ) : (
                   <CutTimeline
                     leading={timelineHeading}
+                    soundLanes={soundLanes}
+                    onSoundLanes={setSoundLanes}
                     loaded={preview.loaded}
                     order={order}
                     edits={vm.options.shotEdits}
