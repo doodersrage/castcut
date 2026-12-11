@@ -185,7 +185,7 @@ test('Online: no banner; the Made with tray names what a still used', async ({ p
   await expect(tray.getByTestId('day-slot-references-pose-keep')).toHaveCount(0);
 });
 
-test('Film steps: Cast, Day and Cut film are counted; the optional steps are named', async ({
+test('Film steps: Cast, Short and Cut are counted; the optional steps are named', async ({
   page,
 }) => {
   await page.addInitScript(() => {
@@ -200,11 +200,13 @@ test('Film steps: Cast, Day and Cut film are counted; the optional steps are nam
   });
   await gotoStable(page, '/play?character=e2e-audit');
   await dismissBlockingOverlays(page);
-  // The steps are one row of cards under the film (2026-11-05); Cut film is 3, Outfit optional.
+  // The steps are one row of cards under the film (2026-11-05); Cut is 3, Outfit optional.
   const steps = page.getByTestId('play-campaign-steps');
   await expect(steps).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('play-campaign-step-cut')).toContainText('Step 3');
-  await expect(page.getByTestId('play-campaign-step-cut')).toContainText('Cut film');
+  // Named as the Cut tab; "Cut film" is only Cut's encode button (Film item 1).
+  await expect(page.getByTestId('play-campaign-step-cut')).toContainText('Cut');
+  await expect(page.getByTestId('play-campaign-step-cut')).not.toContainText('Cut film');
   await expect(page.getByTestId('play-campaign-step-fitting')).toContainText('Optional');
   // The highlighted step is the film's (Day); the retired Look is not listed.
   await expect(page.getByTestId('play-campaign-step-day')).toContainText('Continue');

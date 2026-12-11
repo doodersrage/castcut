@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { filmTempOsDir, resolveFfmpegBinary } from '../video/server-encode';
+import { endsWithPage } from '../server/page-child-server';
 
 /** Every scene line's loudness (about the level a dry read came out at). */
 export const SCENE_LINE_LUFS = -16;
@@ -33,6 +34,7 @@ const SAMPLE_RATE = 24000;
 function run(bin: string, args: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = spawn(bin, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+    endsWithPage(child);
     let stderr = '';
     child.stderr.on('data', chunk => {
       stderr += String(chunk);

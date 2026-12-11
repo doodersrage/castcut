@@ -32,6 +32,8 @@ export function primaryTitle(primary: SystemTrayPrimary): string {
       return `${primary.running} running · ${primary.pending} queued on ComfyUI`;
     case 'clip':
       return primary.job.label;
+    case 'server':
+      return `${primary.live} job${primary.live === 1 ? '' : 's'} on the server`;
   }
 }
 
@@ -55,7 +57,18 @@ export function primarySubtitle(primary: SystemTrayPrimary): string | null {
       return 'ComfyUI server queue';
     case 'clip':
       return clipTrayStatus(primary.job);
+    case 'server':
+      return serverJobsSubtitle(primary.active, primary.waiting);
   }
+}
+
+/** "1 going · 1 waiting for you": the server's jobs, in a line. */
+export function serverJobsSubtitle(active: number, waiting: number): string {
+  const parts = [
+    ...(active > 0 ? [`${active} going`] : []),
+    ...(waiting > 0 ? [`${waiting} waiting for you`] : []),
+  ];
+  return parts.join(' · ') || 'On the server';
 }
 
 export function primaryPercent(primary: SystemTrayPrimary): number | null {

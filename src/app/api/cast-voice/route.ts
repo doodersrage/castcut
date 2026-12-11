@@ -16,6 +16,7 @@ import {
 import { uploadComfyInputContent } from '@/lib/comfyui/comfy-input-upload-server';
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { stripEmptyComfyUiRuntime } from '@/lib/comfyui/config';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 export const maxDuration = 120;
@@ -37,7 +38,7 @@ export async function GET() {
  * → { sample }: the player's own recording, first ~5 s of speech. A voice clip comes back with
  * what it says (`clipWords`); { clip, wordsOnly: true } → { clipWords } for one kept before.
  */
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   const user = isAuthEnabled() ? resolveRequestUser(request) : null;
   if (isAuthEnabled() && !user?.enabled) {
     return apiError('Authentication required.', 401);
@@ -149,3 +150,6 @@ export async function POST(request: Request) {
     return apiError(error instanceof Error ? error.message : 'ComfyUI upload failed.', 502);
   }
 }
+
+/** Stops when the page goes away (issue #142): its ffmpeg runs are killed, their temp files removed. */
+export const POST = stopsWithPage(handlePost);

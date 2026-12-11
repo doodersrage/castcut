@@ -2,31 +2,17 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { ToolLayout, ToolSection } from '@/components/ui/ToolPageShell';
-import { useCachedSettings } from '@/hooks/useCachedSettings';
-import {
-  findingDecisionMap,
-  loadFindingDecisions,
-  subscribeFindingDecisions,
-  type FindingDecision,
-} from '@/lib/checks/finding-decisions';
-import { getCharacter } from '@/lib/character/os';
+import { ButtonLink } from '@/components/ui/Button';
+import WhatNextList from '@/components/production/WhatNextList';
+import { useProductionNext, useProductionOverview } from '@/hooks/useProductionNext';
+import { usePlayFilmHome } from '@/hooks/usePlayFilmHome';
+import { clipJobProgressText } from '@/lib/clip/clip-jobs';
 import { normalizeSavedScenes } from '@/lib/day/scenes';
-import { useSceneScripts } from '@/hooks/day-planner/useSceneScripts';
-import { useLocations } from '@/components/location/useLocations';
-import { DEFAULT_CUT_TOOL_CACHE } from '@/lib/film/cut-room';
-import { productionOverview, type SceneState } from '@/lib/film/production-overview';
-import { nextProductionActions } from '@/lib/film/production-next';
-import {
-  clearSnoozes,
-  readSnoozes,
-  snoozeAction,
-  withoutSnoozed,
-  writeSnoozes,
-  type ProductionSnoozes,
-} from '@/lib/film/production-snooze';
-import { normalizeSceneRun, runProgress, type SceneRun } from '@/lib/day/scene-run';
+import type { SceneState } from '@/lib/film/production-overview';
+import { runProgress, type SceneRun } from '@/lib/day/scene-run';
+import { isMobileStudioPath, toMobileStudioHref } from '@/lib/app/mobile-studio';
 
 const RUN_STATE_LABELS: Record<SceneRun['state'], string> = {
   prepared: 'ready, not started',
@@ -36,33 +22,6 @@ const RUN_STATE_LABELS: Record<SceneRun['state'], string> = {
   done: 'done',
   cancelled: 'cancelled',
 };
-import { lookPlateKey } from '@/lib/character/os';
-import { Button, ButtonLink } from '@/components/ui/Button';
-import {
-  COMFYUI_GALLERY_UPDATED_EVENT,
-  getGalleryCache,
-  initGalleryStore,
-  type ComfyGalleryEntry,
-} from '@/lib/gallery/comfyui-gallery';
-import { DEFAULT_SCENE_TOOL_CACHE } from '@/lib/play/settings';
-import { isMobileStudioPath, toMobileStudioHref } from '@/lib/app/mobile-studio';
-
-const EMPTY_GALLERY: ComfyGalleryEntry[] = [];
-const NO_DECISIONS: FindingDecision[] = [];
-
-function subscribeGallery(onChange: () => void): () => void {
-  if (typeof window === 'undefined') return () => {};
-  window.addEventListener(COMFYUI_GALLERY_UPDATED_EVENT, onChange);
-  return () => window.removeEventListener(COMFYUI_GALLERY_UPDATED_EVENT, onChange);
-}
-
-let decisionsCache: { key: string; value: FindingDecision[] } | null = null;
-function decisionsSnapshot(): FindingDecision[] {
-  const value = loadFindingDecisions();
-  const key = JSON.stringify(value);
-  if (decisionsCache?.key !== key) decisionsCache = { key, value };
-  return decisionsCache.value;
-}
 
 const STATE_LABELS: Record<SceneState, string> = {
   planned: 'No take yet',
@@ -127,74 +86,26 @@ function Stats({ children }: { children: ReactNode }) {
  * records the tools keep, and linked to the tool that owns it. Read-only.
  */
 export default function FilmDirector() {
-  const sceneTool = useCachedSettings('scene', DEFAULT_SCENE_TOOL_CACHE);
-  const cut = useCachedSettings('cut', DEFAULT_CUT_TOOL_CACHE);
-  const gallery = useSyncExternalStore(subscribeGallery, getGalleryCache, () => EMPTY_GALLERY);
-  const decisions = useSyncExternalStore(
-    subscribeFindingDecisions,
-    decisionsSnapshot,
-    () => NO_DECISIONS
-  );
-  useEffect(() => {
-    void initGalleryStore();
-  }, []);
-  // The stored settings are read (they say who the Cast is and what was made).
-  const mounted = sceneTool.mounted && cut.mounted;
-  const castId = sceneTool.shared.activeCharacterId?.trim() ?? '';
-  const castRecord = castId ? getCharacter(castId) : null;
-  const castName = castRecord?.name;
-  const settings = sceneTool.toolSettings;
-  // Scripts keep their own store (M6 V6); any still in the settings move there.
-  const { scripts } = useSceneScripts(sceneTool);
-  const locations = useLocations();
-
-  const overview = useMemo(() => {
-    if (!castId) return null;
-    return productionOverview({
-      castId,
-      scenes: normalizeSavedScenes(settings.scenes),
-      activeSceneId: settings.activeSceneId,
-      activeStillStatus: settings.stills?.[0]?.status,
-      scripts,
-      gallery,
-      decisions: findingDecisionMap(decisions),
-      cut: cut.toolSettings,
-      locations,
-    });
-  }, [castId, cut.toolSettings, decisions, gallery, locations, scripts, settings]);
-
-  // The Scene page's run (M5 W4), as recorded — what automation did, step by step (W5).
-  const run = useMemo(() => {
-    const stored = normalizeSceneRun(settings.run);
-    return stored && stored.castId === castId ? stored : undefined;
-  }, [castId, settings.run]);
-  const actions = useMemo(
+  // The active Cast's running clip jobs and open review notes — the Film page's "What next"
+  // lists them too (Film item 2), so the full list here has them.
+  const base = useProductionOverview();
+  const home = usePlayFilmHome(base.castId);
+  const clipJobs = useMemo(
     () =>
-      overview
-        ? nextProductionActions(
-            overview,
-            {
-              ...(castName ? { name: castName } : {}),
-              hasReference: Boolean(castRecord && lookPlateKey(castRecord)),
-            },
-            run
-          )
-        : [],
-    [castName, castRecord, overview, run]
+      home.jobs.map(entry => ({ label: entry.label, progress: clipJobProgressText(entry.job) })),
+    [home.jobs]
   );
-  const [showAll, setShowAll] = useState(false);
   // On the phone (/m/production) every link opens the phone page of its tool.
   const phone = isMobileStudioPath(usePathname());
   const go = (href: string) => (phone ? toMobileStudioHref(href) : href);
-  // "Later": put off for a day in this browser — read from the app's browser store once the
-  // page is mounted (it is ready by then); a write draws the list again.
-  const [, setSnoozeWrites] = useState(0);
-  const snoozes: ProductionSnoozes = mounted ? readSnoozes() : {};
-  const keepSnoozes = (next: ProductionSnoozes) => {
-    writeSnoozes(next);
-    setSnoozeWrites(count => count + 1);
-  };
-  const { shown: listed, snoozed } = withoutSnoozed(actions, snoozes, castId);
+  const next = useProductionNext(base, {
+    clipJobs,
+    reviewNotes: home.openNotes,
+    notesHref: '/cut?from=day',
+  });
+  const { mounted, castId, castName, overview, run } = base;
+  const { actions, listed, snoozed } = next;
+  const settings = { scenes: base.scenes };
 
   if (!mounted) return null;
   const scene = `/scene?character=${encodeURIComponent(castId)}`;
@@ -231,72 +142,17 @@ export default function FilmDirector() {
             className={listed.length || actions.length || snoozed ? '' : '!py-3 sm:!py-3'}
             data-testid="director-next"
           >
-            {listed.length ? (
-              <>
-                <ol className="space-y-2">
-                  {(showAll ? listed : listed.slice(0, 5)).map(action => (
-                    <li
-                      key={action.id}
-                      className="flex flex-wrap items-center gap-3"
-                      data-testid={`director-next-${action.kind}`}
-                    >
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-medium">{action.title}</p>
-                        <p className="type-caption text-[var(--text-muted)]">{action.detail}</p>
-                      </div>
-                      <ButtonLink href={go(action.href)} size="sm" variant="secondary">
-                        {action.cta}
-                      </ButtonLink>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        title="Put this off for a day — it comes back sooner if it changes"
-                        data-testid={`director-next-later-${action.kind}`}
-                        onClick={() => keepSnoozes(snoozeAction(snoozes, castId, action))}
-                      >
-                        Later
-                      </Button>
-                    </li>
-                  ))}
-                </ol>
-                {listed.length > 5 ? (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="mt-2"
-                    data-testid="director-next-more"
-                    onClick={() => setShowAll(!showAll)}
-                  >
-                    {showAll ? 'Show fewer' : `Show all ${listed.length}`}
-                  </Button>
-                ) : null}
-              </>
-            ) : actions.length ? (
-              <p
-                className="type-caption text-[var(--text-muted)]"
-                data-testid="director-next-all-later"
-              >
-                Everything here is put off until later.
-              </p>
-            ) : (
-              <p className="type-caption text-[var(--text-muted)]" data-testid="director-next-none">
-                <span className="font-medium text-[var(--text-secondary)]">What next:</span> nothing
-                waiting on you — every shot has a kept take, no job failed and nothing is flagged.
-              </p>
-            )}
-            {snoozed ? (
-              <p className="type-caption mt-2 flex flex-wrap items-center gap-2 text-[var(--text-muted)]">
-                <span data-testid="director-next-snoozed">{snoozed} put off until later</span>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  data-testid="director-next-unsnooze"
-                  onClick={() => keepSnoozes(clearSnoozes(snoozes, castId))}
-                >
-                  Show them
-                </Button>
-              </p>
-            ) : null}
+            <WhatNextList
+              testId="director-next"
+              listed={listed}
+              total={actions.length}
+              snoozed={snoozed}
+              limit={5}
+              go={go}
+              onLater={next.later}
+              onShowSnoozed={next.showSnoozed}
+              notes={{ status: home.notesStatus, retry: home.retryNotes }}
+            />
           </ToolSection>
 
           <ToolSection title="Shots and takes" data-testid="director-scenes">
