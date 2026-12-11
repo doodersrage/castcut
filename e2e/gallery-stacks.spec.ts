@@ -123,8 +123,13 @@ test('desk Gallery: a Shot stacks under its kept take; open/closed decide what a
   await expect(page.getByTestId('gallery-stack-badge')).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem('gallery-stacks-v1'))).toBe('flat');
 
+  // Selected in Flat, then stacked: the files the stack hides leave the selection.
+  await page.getByRole('tab', { name: 'Manage' }).click();
+  await page.getByRole('button', { name: /^Select visible/ }).click();
+  await expect(page.getByTestId('gallery-contact-sheet-selected')).toHaveText('Contact sheet (6)');
   await page.getByTestId('gallery-stacks-stacked').click();
   await expect(page.getByTestId('gallery-stack-badge')).toHaveText('Stack · 5');
+  await expect(page.getByTestId('gallery-contact-sheet-selected')).toHaveText('Contact sheet (2)');
 });
 
 test('phone Gallery: a Shot stacks as one tile with a count; open, close and Flat', async ({

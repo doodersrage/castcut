@@ -39,6 +39,7 @@ import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 import { isLeanWorkspaceMode } from '@/lib/app/workspace-mode';
 import { useGalleryStacksMode, useGalleryTakeShots } from '@/hooks/gallery/useGalleryStacks';
 import { setGalleryStacksSummary } from '@/lib/gallery/stack-view';
+import { withoutHiddenStackMembers } from '@/lib/gallery/stacks';
 import { pageForGalleryEntryWithGroups } from '@/lib/gallery/display-rows';
 import GalleryStackFrame from '@/components/gallery/GalleryStackFrame';
 
@@ -282,20 +283,7 @@ export function useGalleryPanelOrchestrationCore({
   const toggleStack = useCallback(
     (key: string) => {
       const open = openStackKeys.has(key);
-      if (open) {
-        // Closing: the members it hides leave the selection, so what's selected is what bulk
-        // actions reach (the top only).
-        const hiddenIds = new Set<string>();
-        for (const [id, info] of stackInfoById) {
-          if (info.key === key && !info.isTop) hiddenIds.add(id);
-        }
-        if (hiddenIds.size > 0) {
-          setSelectedIds(previous => {
-            const next = previous.filter(id => !hiddenIds.has(id));
-            return next.length === previous.length ? previous : next;
-          });
-        }
-      } else {
+      if (!open) {
         for (const [id, info] of stackInfoById) {
           if (info.key === key && info.isTop) followStackTopRef.current = id;
         }
@@ -307,8 +295,17 @@ export function useGalleryPanelOrchestrationCore({
         return next;
       });
     },
-    [openStackKeys, stackInfoById, setSelectedIds]
+    [openStackKeys, stackInfoById]
   );
+
+  // Files hidden in a closed stack leave the selection, whatever hid them (closing the stack,
+  // Flat → Stacks, a new kept take, a filter forming a stack), so bulk actions reach only what is
+  // shown. Adjusted during render (not in an effect) like the deep-link open below.
+  const prunedSelection = withoutHiddenStackMembers(
+    selection.selectedIds,
+    displayPlan.hiddenStackOf
+  );
+  if (prunedSelection !== selection.selectedIds) setSelectedIds([...prunedSelection]);
 
   // A link to a file hidden in a closed stack (?lightbox=…) opens that stack, once per link.
   const lightboxLinkId = searchParams.get('lightbox')?.trim() || '';

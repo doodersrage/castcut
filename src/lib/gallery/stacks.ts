@@ -129,12 +129,21 @@ function stackKeyResolver(
       // Walk up the parents present in the Gallery; a loop in the chain stops the walk.
       let current = entry;
       const seen = new Set<string>([entry.id]);
+      const path = [entry.id];
       let ancestorShot: GalleryTakeShot | undefined;
+      let loopKey: string | undefined;
       while (true) {
         const parentId = current.parentGalleryEntryId?.trim();
         const parent = parentId ? byId.get(parentId) : undefined;
-        if (!parent || seen.has(parent.id)) break;
+        if (!parent) break;
+        if (seen.has(parent.id)) {
+          // A loop (corrupt data): every entry on it, and every chain leading into it, gets the
+          // loop's smallest id, so they stack together whichever entry the walk starts from.
+          loopKey = path.slice(path.indexOf(parent.id)).sort()[0];
+          break;
+        }
         seen.add(parent.id);
+        path.push(parent.id);
         const parentShot = takeShotOf(parent, takeShots);
         if (parentShot) {
           ancestorShot = parentShot;
@@ -144,6 +153,8 @@ function stackKeyResolver(
       }
       if (ancestorShot) {
         result = { key: `shot:${ancestorShot.shotId}`, shot: ancestorShot };
+      } else if (loopKey) {
+        result = { key: `lineage:${loopKey}` };
       } else if (current.id !== entry.id) {
         result = { key: `lineage:${current.id}` };
       } else {
@@ -374,4 +385,17 @@ export function galleryStackBadgeLabel(info: GalleryStackInfo): string {
   return info.open
     ? `Close stack (${what}, ${info.position} of ${info.count})`
     : `Open stack (${what}, ${info.count} files)`;
+}
+
+/**
+ * The selection without files hidden in closed stacks: whatever hid them (closing a stack, Flat →
+ * Stacks, a new top, a filter forming a stack), bulk actions reach only what is shown. Returns
+ * `selected` itself when nothing is hidden, so callers can skip a state update.
+ */
+export function withoutHiddenStackMembers(
+  selected: readonly string[],
+  hiddenStackOf: ReadonlyMap<string, string>
+): readonly string[] {
+  if (hiddenStackOf.size === 0 || !selected.some(id => hiddenStackOf.has(id))) return selected;
+  return selected.filter(id => !hiddenStackOf.has(id));
 }

@@ -5,6 +5,7 @@ import { groupGalleryFilmRuns } from './queue-runs';
 import { pageForGalleryEntryWithGroups, paginateGalleryEntriesWithGroups } from './display-rows';
 import {
   buildGalleryStacks,
+  withoutHiddenStackMembers,
   expandGroupsWithOpenStacks,
   galleryStackBadgeText,
   galleryStackingAllowed,
@@ -144,10 +145,20 @@ describe('buildGalleryStacks', () => {
   it('a loop in the parent chain ends the walk', () => {
     const a = entry('a', 100, { parentGalleryEntryId: 'b' });
     const b = entry('b', 200, { parentGalleryEntryId: 'a' });
-    const sorted = newestFirst([a, b]);
-    const stacks = buildGalleryStacks(sorted, sorted, new Map());
-    // Both resolve without hanging; each walk stops where it meets itself.
-    assert.ok(stacks.size <= 1);
+    const c = entry('c', 300, { parentGalleryEntryId: 'b' });
+    const all = newestFirst([a, b, c]);
+    const stacks = buildGalleryStacks(all, all, new Map());
+    // The walk ends; the loop and the chain into it share one key (the loop's smallest id).
+    assert.equal(stacks.size, 1);
+    assert.deepEqual(ids(stacks.get('lineage:a')!.members), ['c', 'b', 'a']);
+  });
+
+  it('hidden stack members leave the selection, whatever hid them', () => {
+    const hidden = new Map([['m1', 'shot:s1']]);
+    assert.deepEqual(withoutHiddenStackMembers(['top', 'm1', 'loose'], hidden), ['top', 'loose']);
+    const unchanged = ['top', 'loose'];
+    assert.equal(withoutHiddenStackMembers(unchanged, hidden), unchanged);
+    assert.equal(withoutHiddenStackMembers(unchanged, new Map()), unchanged);
   });
 
   it('a single member forms no stack; filtered-out takes are not counted', () => {
