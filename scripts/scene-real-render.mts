@@ -4466,7 +4466,23 @@ const phases: Record<string, Phase> = {
     if (process.env.SRV_PREPARE_ONLY === '1') return;
     const started = Date.now();
     await page.getByTestId('scene-run-start').click({ timeout: 60_000 });
-    const run = await waitForRun(page, entry => entry.state === 'running', 5);
+    // Start sends the run once the plate's cut-out is ready (2 min at most): never leave the page
+    // before then, or nothing is sent (a run sent before it failed every shot, 2026-12-11).
+    if (
+      await page
+        .getByTestId('scene-run-waiting-cutout')
+        .waitFor({ timeout: 3_000 })
+        .then(() => true)
+        .catch(() => false)
+    ) {
+      log("Start is waiting for the plate's cut-out");
+    }
+    const run = await waitForRun(
+      page,
+      entry => entry.state === 'running' || /cut-out/.test(entry.stopReason ?? ''),
+      5
+    );
+    if (run.state !== 'running') throw new Error(`the run didn't start: ${run.stopReason}`);
     const runId = (run as { id?: string }).id ?? '';
     if (!runId) throw new Error('no run id');
     log('server run', runId, 'started — leaving the page');
@@ -6085,36 +6101,52 @@ const phases: Record<string, Phase> = {
       await stage('plates', async () => {
         for (const castId of castIds) await ensurePlate(page, castId);
       });
+      // One Cast member's file, from its page's Export (in the action row's More, a closed
+      // <details>): whether it carries the plate, and the page's note when it doesn't.
+      async function exportCast(castId: string) {
+        await go(page, `/characters/${castId}`);
+        const more = page.locator('details', { has: page.getByTestId('cast-export') }).first();
+        await more.waitFor({ state: 'attached', timeout: 120_000 });
+        if ((await more.getAttribute('open')) === null)
+          await more.locator('summary').first().click();
+        const [download] = await Promise.all([
+          page.waitForEvent('download', { timeout: 120_000 }),
+          page.getByTestId('cast-export').first().click({ timeout: 60_000 }),
+        ]);
+        mkdirSync(join(OUT, 'cast'), { recursive: true });
+        const file = join(OUT, 'cast', download.suggestedFilename());
+        await download.saveAs(file);
+        const saved = JSON.parse(readFileSync(file, 'utf8')) as {
+          picture?: { dataUrl?: string };
+        };
+        if (saved.picture?.dataUrl?.startsWith('data:image/')) return { withPlate: true, note: '' };
+        const note = (
+          await page
+            .getByText(/^Exported/)
+            .first()
+            .textContent()
+            .catch(() => '')
+        )?.trim();
+        return { withPlate: false, note: note ?? '' };
+      }
       // The Cast as this pass made them, plates and all: TESTFILM_CASTS for the next pass and runs.
       await stage('export cast', async () => {
         for (const castId of castIds) {
-          await go(page, `/characters/${castId}`);
-          // Export Cast file sits in the action row's More (a closed <details>).
-          const more = page.locator('details', { has: page.getByTestId('cast-export') }).first();
-          await more.waitFor({ state: 'attached', timeout: 120_000 });
-          if ((await more.getAttribute('open')) === null)
-            await more.locator('summary').first().click();
-          const [download] = await Promise.all([
-            page.waitForEvent('download', { timeout: 120_000 }),
-            page.getByTestId('cast-export').first().click({ timeout: 60_000 }),
-          ]);
-          mkdirSync(join(OUT, 'cast'), { recursive: true });
-          const file = join(OUT, 'cast', download.suggestedFilename());
-          await download.saveAs(file);
           // The export leaves out a picture it can't read, or one the adult check holds, and only
-          // says so in a note: without its plate the next pass would render a new face.
-          const saved = JSON.parse(readFileSync(file, 'utf8')) as {
-            picture?: { dataUrl?: string };
-          };
-          if (!saved.picture?.dataUrl?.startsWith('data:image/')) {
-            const note = (
-              await page
-                .getByText(/^Exported/)
-                .first()
-                .textContent()
-                .catch(() => '')
-            )?.trim();
+          // says so in a note: without its plate the next pass would render a new face. A plate
+          // just rendered is held until the check passes it (one was exported 1 s too soon,
+          // 2026-12-11): export again while the note says so, 5 minutes at most.
+          const until = Date.now() + 5 * 60_000;
+          for (let attempt = 1; ; attempt += 1) {
+            const { withPlate, note } = await exportCast(castId);
+            if (withPlate) break;
+            if (/adult check/i.test(note) && Date.now() < until) {
+              if (attempt === 1) log(castId, 'plate held for the adult check: exporting again');
+              await page.waitForTimeout(15_000);
+              continue;
+            }
             problems.push(`testfilm: ${castId} exported without its plate (${note || 'no note'})`);
+            break;
           }
         }
         log('Cast files with plates →', join(OUT, 'cast'));
