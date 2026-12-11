@@ -7,6 +7,7 @@ import {
   cutoutLooksIsolated,
   ISOLATE_FILL_NEUTRAL,
   ISOLATE_FILL_WHITE,
+  loadImageBlobFromUrls,
   normalizeIsolateSubject,
   parseIsolateFill,
 } from './isolate-subject';
@@ -146,6 +147,39 @@ describe('isolate-subject', () => {
       ).length,
       2
     );
+  });
+
+  it("fails closed when a subfolder's file is gone, never loading the root's same-named picture", async () => {
+    // The owner's own Castcut_00001_.png sits at the output root; the plate's is in
+    // castcut-testfilm/ and can't be read (moved, ComfyUI restarted elsewhere…).
+    const asked: string[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = String(input instanceof Request ? input.url : input);
+      asked.push(url);
+      const params = new URLSearchParams(url.split('?')[1] ?? '');
+      if (params.get('filename') === 'Castcut_00001_.png' && !params.get('subfolder'))
+        return new Response(new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' }));
+      return new Response('', { status: 404 });
+    }) as typeof fetch;
+    try {
+      await assert.rejects(
+        loadImageBlobFromUrls(
+          collectIsolateSourceUrls({
+            imageUrl:
+              '/api/comfyui/view?filename=Castcut_00001_.png&subfolder=castcut-testfilm&type=output',
+            filename: 'Castcut_00001_.png',
+          })
+        ),
+        /Could not load that photo to isolate \(HTTP 404\)/
+      );
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+    assert.ok(asked.length > 0);
+    for (const url of asked) {
+      assert.equal(new URLSearchParams(url.split('?')[1] ?? '').get('subfolder'), 'castcut-testfilm', url);
+    }
   });
 
   it('gives every cut-out its own name (ComfyUI uploads overwrite)', () => {
