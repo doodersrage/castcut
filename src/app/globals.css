@@ -121,75 +121,80 @@
 }
 
 /* ─── Typography hierarchy ──────────────────────────────────────────────── */
-.type-display {
-  font-family: var(--font-display), var(--font-geist-sans), Georgia, serif;
-  font-size: clamp(1.7rem, 3.6vw, 2.1rem);
-  line-height: 1.15;
-  font-weight: 540;
-  letter-spacing: -0.025em;
-  font-optical-sizing: auto;
-  color: var(--text-primary);
-}
+/* In the components layer, under Tailwind's utilities: a colour, size or weight class on the
+   same element (`type-caption text-[var(--accent-text)]`) wins over the type-* default.
+   Unlayered, these beat every utility (2026-12-11 contrast report). */
+@layer components {
+  .type-display {
+    font-family: var(--font-display), var(--font-geist-sans), Georgia, serif;
+    font-size: clamp(1.7rem, 3.6vw, 2.1rem);
+    line-height: 1.15;
+    font-weight: 540;
+    letter-spacing: -0.025em;
+    font-optical-sizing: auto;
+    color: var(--text-primary);
+  }
 
-.type-brand {
-  font-family: var(--font-display), var(--font-geist-sans), Georgia, serif;
-  font-weight: 560;
-  letter-spacing: -0.028em;
-  font-optical-sizing: auto;
-}
+  .type-brand {
+    font-family: var(--font-display), var(--font-geist-sans), Georgia, serif;
+    font-weight: 560;
+    letter-spacing: -0.028em;
+    font-optical-sizing: auto;
+  }
 
-.type-title {
-  font-size: 1.125rem;
-  line-height: 1.35;
-  font-weight: 600;
-  color: var(--text-primary);
-}
+  .type-title {
+    font-size: 1.125rem;
+    line-height: 1.35;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
 
-.type-heading {
-  font-size: 0.875rem;
-  line-height: 1.4;
-  font-weight: 600;
-  color: var(--text-primary);
-}
+  .type-heading {
+    font-size: 0.875rem;
+    line-height: 1.4;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
 
-.type-body {
-  font-size: 0.875rem;
-  line-height: 1.6;
-  font-weight: 400;
-  color: var(--text-secondary);
-}
+  .type-body {
+    font-size: 0.875rem;
+    line-height: 1.6;
+    font-weight: 400;
+    color: var(--text-secondary);
+  }
 
-.type-body-lg {
-  font-size: 1rem;
-  line-height: 1.6;
-  font-weight: 400;
-  color: var(--text-secondary);
-}
+  .type-body-lg {
+    font-size: 1rem;
+    line-height: 1.6;
+    font-weight: 400;
+    color: var(--text-secondary);
+  }
 
-.type-caption {
-  font-size: 0.75rem;
-  line-height: 1.5;
-  font-weight: 400;
-  color: var(--text-tertiary);
-}
+  .type-caption {
+    font-size: 0.75rem;
+    line-height: 1.5;
+    font-weight: 400;
+    color: var(--text-tertiary);
+  }
 
-.type-overline {
-  font-size: 0.6875rem;
-  line-height: 1.4;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-muted);
-}
+  .type-overline {
+    font-size: 0.6875rem;
+    line-height: 1.4;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+  }
 
-.type-code {
-  font-family: var(--font-geist-mono), ui-monospace, monospace;
-  font-size: 0.8125rem;
-  line-height: 1.5;
-  color: var(--accent-text);
-  background: rgb(255 255 255 / 0.06);
-  border-radius: var(--radius-sm);
-  padding: 0.125rem 0.375rem;
+  .type-code {
+    font-family: var(--font-geist-mono), ui-monospace, monospace;
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    color: var(--accent-text);
+    background: rgb(255 255 255 / 0.06);
+    border-radius: var(--radius-sm);
+    padding: 0.125rem 0.375rem;
+  }
 }
 
 /* ─── Base ──────────────────────────────────────────────────────────────── */
@@ -623,8 +628,10 @@ html[data-density='compact'] {
   --header-offset: 3.4rem;
 }
 
-html[data-density='compact'] .type-display {
-  font-size: var(--type-display-size);
+@layer components {
+  html[data-density='compact'] .type-display {
+    font-size: var(--type-display-size);
+  }
 }
 
 html[data-density='compact'] body {
@@ -641,8 +648,10 @@ html[data-density='compact'] .ui-media-card {
   border-radius: var(--radius-md);
 }
 
-html[data-density='comfortable'] .type-display {
-  font-size: var(--type-display-size);
+@layer components {
+  html[data-density='comfortable'] .type-display {
+    font-size: var(--type-display-size);
+  }
 }
 
 html[data-density='comfortable'] body {
