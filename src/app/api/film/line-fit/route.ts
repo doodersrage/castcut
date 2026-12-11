@@ -2,6 +2,7 @@ import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { fitLineToClip } from '@/lib/audio/line-fit-server';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 export const maxDuration = 120;
@@ -14,7 +15,7 @@ export function GET() {
  * POST { clipUrl, entryId?, readFile, comfyUrl? } → { url } | 422: the talking clip's line as the
  * voice engine read it (readFile, a ComfyUI input), fitted to where the clip says it.
  */
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   const user = isAuthEnabled() ? resolveRequestUser(request) : null;
   if (isAuthEnabled() && !user?.enabled) return apiError('Authentication required.', 401);
   let body: Record<string, unknown>;
@@ -39,3 +40,6 @@ export async function POST(request: Request) {
   });
   return fitted ? apiJson(fitted) : apiError('The line could not be fitted to that clip.', 422);
 }
+
+/** Stops when the page goes away (issue #142): its ffmpeg runs are killed, their temp files removed. */
+export const POST = stopsWithPage(handlePost);

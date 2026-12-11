@@ -50,6 +50,8 @@ export async function relightStill(input: {
   requestOrigin?: string;
   userId?: string | null;
   seed?: number;
+  /** The request's signal: aborted, this run's prompt is taken off ComfyUI's queue. */
+  signal?: AbortSignal;
 }): Promise<string> {
   const baseUrl = comfyBaseUrl(input.comfyUrl);
   const [checkpoints, loras] = await Promise.all([
@@ -82,6 +84,7 @@ export async function relightStill(input: {
   const result = await runComfyUtilityGraph<ComfyImageRef>({
     baseUrl,
     label: 'relight',
+    signal: input.signal,
     timeoutMs: 5 * 60_000,
     prompt: buildRelightGraph({
       checkpoint,

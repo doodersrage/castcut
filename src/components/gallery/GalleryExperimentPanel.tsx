@@ -14,6 +14,8 @@ export type GalleryExperimentPanelProps = {
   setParamAxis: (axis: ParamExperimentAxis) => void;
   similarSearchActive: boolean;
   lean?: boolean;
+  /** Film level with "Show experiment tools" off (Gallery item 7); defaults to `lean`. */
+  experimentsHidden?: boolean;
   onClearSelection: () => void;
   onCompare: () => void;
   onAssignActiveProject: () => void;

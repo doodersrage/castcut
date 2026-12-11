@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ensureAuthenticated } from './helpers/auth';
@@ -17,6 +17,13 @@ test.beforeEach(async ({ page }) => {
 
 const CAST = 'e2e-cut-room';
 const thumb = '/wardrobe-thumbs/outfit-cropped-sage-slip-dress.webp';
+
+/** The timeline shows one combined Sound lane by default: open the five lanes (mute, solo). */
+async function showSoundLanes(page: Page): Promise<void> {
+  const toggle = page.getByTestId('cut-sound-lanes-toggle');
+  await toggle.waitFor({ timeout: 30_000 });
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+}
 
 async function seed(
   page: import('@playwright/test').Page,
@@ -820,6 +827,7 @@ test('tracks: mute and solo in the monitor, and a muted track is kept with the c
   await seed(page, false);
   await gotoStable(page, '/cut');
   await dismissBlockingOverlays(page);
+  await showSoundLanes(page);
   const music = page.getByTestId('cut-track-music');
   await expect(music).toHaveAttribute('data-audible', 'true', { timeout: 30_000 });
   // Solo the narration: only it is heard.
@@ -1018,6 +1026,7 @@ test('effects: a sound placed at the playhead, moved, muted, removed and back wi
   await dismissBlockingOverlays(page);
   const effects = page.getByTestId('cut-effects');
   await expect(effects).toContainText('placed where the playhead is', { timeout: 30_000 });
+  await showSoundLanes(page);
   await expect(page.getByTestId('cut-track-effects')).toBeVisible();
   await page.getByTestId('cut-preview-scrub').fill('1');
   await expect(page.getByTestId('cut-effect-add')).toContainText('0:01');

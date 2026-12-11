@@ -31,6 +31,7 @@ import { roleplayWatchPlaylist } from '@/lib/film/character-film';
 import { applyCharacterRecord, getCharacter } from '@/lib/character/os';
 import { upsertCharacterFromRoleplaySession } from '@/lib/play/cast';
 import { markOnboardingFirstFilmCut, markOnboardingFirstPlayCampaign } from '@/lib/play/onboarding';
+import { isGuideMeOn } from '@/lib/play/guide-me';
 import { completePlayCampaign } from '@/lib/play/campaign';
 import { loadRoleplayLibrary, persistRoleplayLibraryFromCache } from '@/lib/story/roleplay-library';
 import { loadSettingsCache, saveSharedSettings } from '@/lib/settings/cache';
@@ -260,7 +261,9 @@ export function useRoleplayFilmActions(input: {
         if (character) {
           completePlayCampaign({ characterId: character.id, stepId: 'roleplay' });
         }
-        if (firstCut) {
+        // "Guide me through the steps" off: no celebrate screen — the film's own buttons
+        // (Watch, share, Save to Cast) are the next step.
+        if (firstCut && isGuideMeOn()) {
           void import('@/lib/app/system-tray-celebrate').then(({ celebrateSystemTray }) => {
             celebrateSystemTray('job');
           });

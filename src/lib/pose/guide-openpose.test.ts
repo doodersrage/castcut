@@ -158,9 +158,9 @@ describe('pose-guide-openpose drawing', () => {
     assert.equal(ops.find(op => op.op === 'ellipse')!.fill, 'rgb(153, 0, 0)');
   });
 
-  it('drawDayPoseGuide renders OpenPose on request', () => {
+  it('drawDayPoseGuide renders OpenPose', () => {
     const { ops, ctx } = recordingContext();
-    drawDayPoseGuide(ctx, 'morning', 'openpose');
+    drawDayPoseGuide(ctx, 'morning');
     assert.equal(ops[0]!.fill, '#000000');
     assert.ok(ops.some(op => op.op === 'ellipse'));
   });

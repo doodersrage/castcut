@@ -24,10 +24,12 @@ import {
   ltx25DubFrames,
 } from '../video/ltx25-renderer';
 import { filmTempOsDir, resolveFfmpegBinary } from '../video/server-encode';
+import { endsWithPage } from '../server/page-child-server';
 
 function run(bin: string, args: string[]): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = spawn(bin, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+    endsWithPage(child);
     let stderr = '';
     child.stderr.on('data', chunk => {
       stderr += String(chunk);
@@ -85,6 +87,8 @@ export async function dubClipWithVoice(input: {
   requestOrigin?: string;
   userId?: string | null;
   seed?: number;
+  /** The request's signal: aborted, this run's prompt is taken off ComfyUI's queue. */
+  signal?: AbortSignal;
 }): Promise<string> {
   const ffmpeg = await resolveFfmpegBinary();
   if (!ffmpeg) throw new Error('ffmpeg is not available on this server.');
@@ -131,6 +135,7 @@ export async function dubClipWithVoice(input: {
       baseUrl,
       label: 'add-voice',
       timeoutMs: 240_000,
+      signal: input.signal,
       prompt: buildLtx25DubGraph({
         video: uploaded.name,
         prompt: input.soundPrompt?.trim() || dubPrompt(input),
