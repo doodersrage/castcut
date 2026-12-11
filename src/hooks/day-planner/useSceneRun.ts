@@ -37,6 +37,12 @@ import { scheduleComfyGalleryPoll } from '@/lib/gallery/comfyui-gallery-poller';
 import { CANCEL_LEFT_RUNNING_TEXT, cancelComfyGalleryJob } from '@/lib/comfyui/queue-cancel';
 import { typicalRenderMs } from '@/lib/queue/eta';
 import {
+  PLATE_CUTOUT_NOT_READY,
+  plateCutoutGate,
+  waitForPlateCutout,
+  type PlateCutoutState,
+} from '@/lib/day/run-start-cutout';
+import {
   nextRunStep,
   pausedAfterReload,
   runQueue,
@@ -167,6 +173,13 @@ async function hearKeptClip(
 }
 
 type DayEngineView = ReturnType<typeof useDayPlannerToolOrchestration>;
+
+/** The page's plate cut-out, as Start waits on it (named, so a renamed field fails to build). */
+const cutoutOf = (view: DayEngineView): PlateCutoutState => ({
+  isolateSubject: view.isolateSubject,
+  isolatePending: view.isolatePending,
+  isolateBusy: view.isolateBusy,
+});
 type ScenePage = ReturnType<typeof useScenePage>;
 
 /** How long a take may take to render, and its checks after it. */
@@ -947,6 +960,16 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
   // the server's patches (a run already done) and leave the page saying "running" for good.
   const startingRef = useRef(false);
   const [starting, setStarting] = useState(false);
+  // Start waiting for the plate's cut-out (run-start-cutout.ts): said on the controls. A page
+  // left while it waits sends nothing.
+  const [waitingForCutout, setWaitingForCutout] = useState(false);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const start = useCallback(() => {
     if (startingRef.current) return;
     const run = runRef.current;
@@ -969,19 +992,37 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
       // A run from before every run went to the server (prepared or paused): started or resumed
       // on the server too — no run starts in a page any more.
       {
+        // Isolate on white with the plate's cut-out still being made: wait for it, else every
+        // take of the run fails on the server for want of it.
+        let notReady: string | null = null;
+        if (plateCutoutGate(cutoutOf(vmRef.current)) !== 'ready') {
+          setWaitingForCutout(true);
+          const waited = await waitForPlateCutout({
+            read: () => cutoutOf(vmRef.current),
+            left: () => !mountedRef.current,
+          }).finally(() => setWaitingForCutout(false));
+          if (waited === 'left') return;
+          if (waited !== 'ready') notReady = PLATE_CUTOUT_NOT_READY;
+          // The run may have changed while it waited (up to 2 minutes): cancelled, paused,
+          // replaced. Then this Start is dropped — a cancelled run never starts.
+          const latestRun = runRef.current;
+          if (!latestRun || latestRun.id !== run.id || latestRun.state !== run.state) return;
+        }
         const now = Date.now();
         const { stopReason: _reason, ...rest } = runRef.current ?? run;
         const running = withRunLog(
           { ...rest, onServer: true, state: 'running', startedAt: run.startedAt ?? now },
           { at: now, event: 'resumed', detail: 'on the server' }
         );
-        let refused: string | null = null;
-        try {
-          refused = (await sendRunBundle(vmRef.current.captureRunBundle(running)))
-            ? await askServerRun(run.id, 'start')
-            : 'its inputs did not reach the server';
-        } catch (error) {
-          refused = error instanceof Error ? error.message : 'its inputs could not be captured';
+        let refused: string | null = notReady;
+        if (!refused) {
+          try {
+            refused = (await sendRunBundle(vmRef.current.captureRunBundle(running)))
+              ? await askServerRun(run.id, 'start')
+              : 'its inputs did not reach the server';
+          } catch (error) {
+            refused = error instanceof Error ? error.message : 'its inputs could not be captured';
+          }
         }
         if (!refused) {
           save(running);
@@ -991,7 +1032,12 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
         const latest = runRef.current ?? run;
         save(
           withRunLog(
-            { ...latest, stopReason: `the server didn't start it — ${refused}` },
+            {
+              ...latest,
+              stopReason: notReady
+                ? `not started — ${refused}`
+                : `the server didn't start it — ${refused}`,
+            },
             { at: Date.now(), event: 'paused', detail: `not started: ${refused}` }
           )
         );
@@ -1107,7 +1153,7 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
     [save]
   );
 
-  return { looping, start, starting, queueAll, stop, stopping };
+  return { looping, start, starting, waitingForCutout, queueAll, stop, stopping };
 }
 
 /**
