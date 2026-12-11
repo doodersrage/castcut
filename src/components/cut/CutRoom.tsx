@@ -714,7 +714,11 @@ export default function CutRoom() {
               full width under both (2026-11-04: the timeline sat under the monitor only). */}
             <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_28rem] xl:items-stretch">
               <div className="min-w-0 space-y-4">
-                <ToolSection data-testid="cut-watch" aria-label="Watch the cut">
+                <ToolSection
+                  data-testid="cut-watch"
+                  aria-label="Watch the cut"
+                  className="cut-surround"
+                >
                   <CutMonitor
                     canvasRef={preview.canvasRef}
                     size={preview.size}
