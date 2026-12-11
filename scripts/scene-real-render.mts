@@ -73,7 +73,15 @@ import {
   testFilmAnswers,
   testFilmReportHtml,
   type TestFilmMeasures,
+  checkTrustLines,
+  POSE_TRUST_NOTE,
+  type TrustSet,
 } from '../src/lib/film/test-film-report';
+import {
+  measureReviewedSet,
+  type ReviewedLabels,
+  type ReviewedTake,
+} from '../src/lib/checks/reviewed-sets';
 import {
   measureColour,
   measureLoudness,
@@ -1448,6 +1456,36 @@ async function comfyIdle(page: Page) {
     );
   }
   log('ComfyUI idle');
+}
+
+/**
+ * How far to trust each check, from the reviewed sets in docs/consistency (App-wide 5, PR 4):
+ * measured as the reviewed-sets test does. A set that can't be read is left out and said.
+ */
+function reviewedTrust() {
+  const dir = join(import.meta.dirname, '..', 'docs', 'consistency');
+  const sets: TrustSet[] = [];
+  const unreadable: string[] = [];
+  // The pose set judges every take; t5 and v3 label the findings and the rejected takes only.
+  for (const name of ['t5', 'v3', 'pose']) {
+    try {
+      const takes = JSON.parse(
+        readFileSync(join(dir, `${name}-set.json`), 'utf8')
+      ) as ReviewedTake[];
+      const labels = JSON.parse(
+        readFileSync(join(dir, `${name}-labels.json`), 'utf8')
+      ) as ReviewedLabels;
+      sets.push({
+        name,
+        measure: measureReviewedSet(takes, labels),
+        ...(name === 'pose' ? { everyTakeJudged: true } : {}),
+      });
+    } catch (cause) {
+      unreadable.push(name);
+      problems.push(`tfreport: reviewed set ${name} not read (${String(cause).slice(0, 80)})`);
+    }
+  }
+  return checkTrustLines(sets, { pose: POSE_TRUST_NOTE }, unreadable);
 }
 
 /** The fixed script imported on the lead's Script page, kept, each speaking part its Cast. */
@@ -6238,7 +6276,7 @@ const phases: Record<string, Phase> = {
     writeFileSync(join(OUT, 'comparison.json'), `${JSON.stringify(comparison, null, 2)}\n`);
     writeFileSync(
       join(OUT, 'report.html'),
-      testFilmReportHtml(comparison, relative(OUT, acceptedDir) || '.')
+      testFilmReportHtml(comparison, relative(OUT, acceptedDir) || '.', reviewedTrust())
     );
     log(
       'test film report:',
