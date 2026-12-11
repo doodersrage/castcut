@@ -1,7 +1,7 @@
 # Cut a film
 
-**Cut** is the film's own step — the **Cut** tab, after Short and Story (`/cut`, on a phone
-`/m/cut`). Short's _Ready to cut_ section and Story's **Cut film →** open it with their shots
+**Cut** is the film's own step — the **Cut** tab, last in the Film dock (`/cut`, on a phone
+`/m/cut`). **Open Cut →** on Short's _Ready to cut_ section and on Story opens it with their shots
 picked.
 
 The monitor and the timeline sit together, with one panel beside them — **Shots**, **Options**,

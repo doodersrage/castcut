@@ -53,18 +53,34 @@ function savedState(run: SceneRun) {
 }
 
 /** The bundle a Start sends: the run as the page starts it (useSceneRun.ts start()). */
+/**
+ * The bundle a Start sends, as the page builds it (useSceneRun.ts start(), captureRunBundle): the
+ * page's stored settings — the run still as prepared or paused, the running copy is saved after —
+ * and the start's own startedAt on the bundle.
+ */
 function startBundle(run: SceneRun, now: number) {
-  const running = { ...run, onServer: true, state: 'running', startedAt: run.startedAt ?? now };
-  return { runId: run.id, page: { sceneTool: { run: running, scenes: [] } } };
+  return { runId: run.id, startedAt: run.startedAt ?? now, page: { sceneTool: { run, scenes: [] } } };
 }
 
 describe('a run prepared again under its id starts fresh on the server (#215)', () => {
+  it('a first start takes the bundle’s start; a restart with the same bundle resumes it', () => {
+    const prepared = stillsRun({ state: 'prepared', outcomes: {}, startedAt: undefined });
+    const bundle = startBundle(prepared, T0);
+    const first = serverRunState(bundle as never, null)!;
+    assert.equal(first.sceneTool.run?.startedAt, T0, 'the start the page sent');
+    // The server renders a while, saves its copy, and restarts: the stored bundle resumes it.
+    const saved = savedState({ ...first.sceneTool.run!, state: 'running', outcomes: { s1: 'landed' } });
+    assert.equal(serverRunState(bundle as never, saved)!.sceneTool, saved.sceneTool);
+  });
+
   it('Animate the kept takes after a server run: the new run, not the finished one', () => {
     const done = stillsRun();
     const again = animateKeptRun(done, T0 + 120_000);
     assert.equal(again.id, done.id, 'the same id, as the page keeps it');
     const state = serverRunState(startBundle(again, T0 + 130_000) as never, savedState(done))!;
-    assert.equal(state.sceneTool.run?.state, 'running');
+    // The new run as the page prepared it, with the start it was sent for (the loop sets running).
+    assert.equal(state.sceneTool.run?.state, 'prepared');
+    assert.equal(state.sceneTool.run?.startedAt, T0 + 130_000);
     assert.equal(state.sceneTool.run?.auto?.animate, true);
     assert.deepEqual(state.sceneTool.run?.outcomes ?? {}, {}, 'not the stills run’s outcomes');
   });
@@ -73,7 +89,9 @@ describe('a run prepared again under its id starts fresh on the server (#215)', 
     const done = stillsRun({ tier: 'preview' } as Partial<SceneRun>);
     const again = animatePreviewsRun(done, T0 + 120_000);
     const state = serverRunState(startBundle(again, T0 + 130_000) as never, savedState(done))!;
-    assert.equal(state.sceneTool.run?.state, 'running');
+    // The new run as the page prepared it, with the start it was sent for (the loop sets running).
+    assert.equal(state.sceneTool.run?.state, 'prepared');
+    assert.equal(state.sceneTool.run?.startedAt, T0 + 130_000);
     assert.equal(state.sceneTool.run?.animatePreviews, true);
   });
 
@@ -88,7 +106,7 @@ describe('a run prepared again under its id starts fresh on the server (#215)', 
   it('without a startedAt on both sides (a run from before it) it resumes as before', () => {
     const old = stillsRun({ state: 'paused', startedAt: undefined });
     const saved = savedState(old);
-    const bundle = { runId: old.id, page: { sceneTool: { run: { ...old, state: 'running' } } } };
+    const bundle = { runId: old.id, page: { sceneTool: { run: old } } };
     assert.equal(serverRunState(bundle as never, saved)!.sceneTool, saved.sceneTool);
     // The server gave its copy a startedAt; the bundle has none: still a resume.
     const stamped = savedState(stillsRun({ state: 'paused', startedAt: T0 }));
@@ -111,7 +129,9 @@ describe('another start keeps what the earlier start left to check again (#215)'
     };
     const again = animateKeptRun(done, T0 + 120_000);
     const state = serverRunState(startBundle(again, T0 + 130_000) as never, saved)!;
-    assert.equal(state.sceneTool.run?.state, 'running');
+    // The new run as the page prepared it, with the start it was sent for (the loop sets running).
+    assert.equal(state.sceneTool.run?.state, 'prepared');
+    assert.equal(state.sceneTool.run?.startedAt, T0 + 130_000);
     assert.equal(state.sceneTool.run?.recheck, undefined, 'the earlier start’s record goes');
     assert.deepEqual(Object.keys(state.recheck ?? {}), ['job-old']);
     assert.deepEqual(Object.keys(state.checks), ['job-old'], 'only the queued takes’ checks');

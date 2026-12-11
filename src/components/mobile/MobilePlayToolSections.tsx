@@ -709,7 +709,7 @@ export default function MobilePlayToolSections({ description: _description, ...v
             className="w-full justify-center"
             data-testid="mobile-play-cut"
           >
-            Cut film →
+            Open Cut →
           </ButtonLink>
         ) : null}
         {filmStatus && !assemblingFilm && !firstCutCelebrate ? (

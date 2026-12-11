@@ -56,7 +56,9 @@ import type { FindingDecision } from '../src/lib/checks/finding-decisions';
 import { findingsForGalleryEntry } from '../src/lib/checks/findings';
 import type { ComfyGalleryEntry } from '../src/lib/gallery/comfyui-gallery-entry';
 import {
+  clipsMade,
   continuousTakeProblems,
+  shotsWithNewClip,
   parseTestFilmShotList,
   shotListDifferences,
   signInMismatch,
@@ -4691,6 +4693,8 @@ const phases: Record<string, Phase> = {
     if (only.length) await includeOnlyScenes(page, only);
     log('plan:', (await page.getByTestId('scene-run-summary').textContent())?.trim());
     await shot(page, 'animate-kept-prepared');
+    // The Shots before it starts: the clips it made are counted from them, not from its log.
+    const before = (await v2Scenes(page)) as unknown as Parameters<typeof clipsMade>[0];
     await page.getByTestId('scene-run-start').click({ timeout: 60_000 });
     // Started: running, before waiting for it to end (a run already done must not count).
     await waitForRun(page, run => run.state === 'running', 5);
@@ -4701,18 +4705,44 @@ const phases: Record<string, Phase> = {
       Number(process.env.EPISODE_HOURS ?? EP_HOURS) * 60
     );
     const run = ((await toolSettings(page)).scene as { run?: V2Run } | undefined)?.run;
-    const animated = (run?.log ?? []).filter(entry => entry.event === 'animated').length;
+    const runIds = (
+      (run as { items?: Array<{ sceneId: string; include?: boolean }> } | undefined)?.items ?? []
+    )
+      .filter(item => item.include !== false)
+      .map(item => item.sceneId);
+    const after = (await v2Scenes(page)) as unknown as Parameters<typeof clipsMade>[0];
+    const animated = clipsMade(before, after, runIds);
     log(
       'animate run',
       run?.state,
       '·',
       animated,
-      'clips in',
+      'clips made in',
       Math.round((Date.now() - started) / 60_000),
       'min',
       run?.stopReason ? `· ${run.stopReason}` : ''
     );
     if (run?.state !== 'done') problems.push(`epanimate: the run ended ${run?.state}`);
+    if (animated < runIds.length) {
+      // Each Shot that came up short, by id: its outcome in the run, and whether the run recorded
+      // its clip as failed (run.clipFailed). Ids only, no names.
+      const made = new Set(shotsWithNewClip(before, after, runIds));
+      const outcomes = (run?.outcomes ?? {}) as Record<string, string>;
+      const failed = new Set(
+        Object.keys(
+          ((run as { clipFailed?: Record<string, unknown> } | undefined)?.clipFailed ??
+            {}) as object
+        )
+      );
+      const short = runIds
+        .filter(id => !made.has(id))
+        .map(
+          id => `${id} ${outcomes[id] ?? 'no outcome'}${failed.has(id) ? ' (clip failed)' : ''}`
+        );
+      problems.push(
+        `epanimate: ${animated} clips made for the run's ${runIds.length} Shots — ${short.join(', ')}`
+      );
+    }
     await shot(page, 'animated');
   },
 

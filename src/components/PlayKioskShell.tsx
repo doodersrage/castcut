@@ -15,6 +15,7 @@ import ActiveJobsChip from '@/components/ActiveJobsChip';
 import ConnectionHealthChip from '@/components/ConnectionHealthChip';
 import ReportBugLink from '@/components/ReportBugLink';
 import { dockGridColsClass } from '@/lib/play/dock-cols';
+import { FILM_DOCK_TABS } from '@/lib/play/film-dock-tabs';
 import PlayContinueChip from '@/components/PlayContinueChip';
 import { canAccessNavFeature, useAuth } from '@/hooks/useAuth';
 import { useBottomDockRef } from '@/hooks/useBottomDockRef';
@@ -32,32 +33,8 @@ import ActionMenu, {
   type ActionMenuHandle,
 } from '@/components/ui/ActionMenu';
 
-type KioskTab = {
-  href: string;
-  label: string;
-  requiresFirstFilm?: boolean;
-  /** Primary film-loop dock vs More overflow. */
-  primary?: boolean;
-  /** Desktop: in the header's tab row beside the film steps (on phones it stays in More). */
-  desk?: boolean;
-};
-
-const PLAY_KIOSK_TABS: KioskTab[] = [
-  { href: '/play', label: 'Film', primary: true },
-  { href: '/day', label: 'Short', primary: true },
-  { href: '/fitting', label: 'Outfit', primary: true },
-  { href: '/story', label: 'Story', requiresFirstFilm: true, primary: true },
-  // Write it, plan its shots, start the run (scripts' own page; the run renders on Scene).
-  { href: '/script', label: 'Script', primary: true },
-  // One shot exactly as wanted (Day's engine on one slot): shots → Cut, so before Cut.
-  { href: '/scene', label: 'Shot', primary: true },
-  // The film's own step: put the shots together (cut-room.ts).
-  { href: '/cut', label: 'Cut', primary: true },
-  // Optional and rarely needed now that Day plans the scenes: in More, not the dock.
-  { href: '/characters', label: 'Cast', desk: true },
-  { href: '/gallery', label: 'Gallery', desk: true },
-  { href: '/queue', label: 'Queue' },
-];
+// The tabs live in lib/play/film-dock-tabs.ts (the phone dock and the steps use the same names).
+const PLAY_KIOSK_TABS = FILM_DOCK_TABS;
 
 function tabIsActive(href: string, pathname: string): boolean {
   if (href === '/characters') {
