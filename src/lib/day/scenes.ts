@@ -447,6 +447,21 @@ export const SCENE_OUTFIT_FIELDS = [
 
 export type SceneOutfit = Partial<Record<(typeof SCENE_OUTFIT_FIELDS)[number], string>>;
 
+/** The plate's own fields among a scene's outfit fields: kept or left together. */
+const SCENE_PLATE_FIELDS = new Set<string>(
+  SCENE_OUTFIT_FIELDS.filter(field => field.startsWith('plate'))
+);
+
+/** True when a scene's outfit kept a plate picture of its own (not only its Cast or keys). */
+function sceneOutfitHasPlate(outfit: SceneOutfit): boolean {
+  return Boolean(
+    outfit.plateImageUrl?.trim() ||
+    outfit.plateImageFilename?.trim() ||
+    outfit.plateOriginalUrl?.trim() ||
+    outfit.plateOriginalFilename?.trim()
+  );
+}
+
 const OUTFIT_URL_FIELDS = new Set<string>([
   'customGarmentImageUrl',
   'footwearImageUrl',
@@ -1645,8 +1660,13 @@ export function sceneWorkingPatch(scene: SavedScene): Partial<SceneToolCache> {
     (patch as Record<string, unknown>)[field] = scene[field];
   }
   // Dressed as the scene was, on its plate (an older scene that never kept it: as the page is).
+  // A scene saved with no plate of its own (a run's Shots, prepared before the plate's cut-out
+  // finished) keeps the page's plate and cut-out: clearing them left the server, which can't
+  // make a cut-out, reading it as still pending for every take (test film run 1, 2026-12-11).
   if (scene.outfit) {
+    const ownPlate = sceneOutfitHasPlate(scene.outfit);
     for (const field of SCENE_OUTFIT_FIELDS) {
+      if (!ownPlate && SCENE_PLATE_FIELDS.has(field)) continue;
       (patch as Record<string, unknown>)[field] = scene.outfit[field];
     }
   }

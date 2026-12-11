@@ -55,6 +55,7 @@ import {
   type DaySlotStill,
 } from './planner';
 import type { DayToolCache } from '../play/settings';
+import { dayPlateIsolatePending } from './plate';
 
 const kitchen = (overrides: Partial<Parameters<typeof createScene>[0]> = {}): SavedScene =>
   createScene({
@@ -515,6 +516,70 @@ describe('scenes: the open scene follows the engine', () => {
     } as SceneToolCache);
     assert.equal(changed.outfit?.footwear, 'black heels');
     assert.equal(changed.outfit?.customGarmentImageFilename, 'red-dress.png');
+  });
+
+  it('a Shot saved with no plate of its own opens on the page’s plate and its cut-out (test film run 1)', () => {
+    // The page's finished cut-out of the Cast's plate, on the open Shot.
+    const pagePlate = {
+      plateImageUrl: '/view?filename=nora-cutout.png&type=input',
+      plateImageFilename: 'nora-cutout.png',
+      plateOriginalFilename: 'nora.png',
+      plateCharacterId: 'nora',
+      plateIsolateSourceKey: 'cast:nora.png',
+    };
+    const open = kitchen({ outfit: { ...pagePlate, footwear: 'white sneakers' } });
+    // Saved before that cut-out finished (a run's Shots, prepared as Start was pressed): an
+    // outfit with no plate at all.
+    const other = kitchen({ id: 'scene-b', outfit: { footwear: 'black boots' } });
+    const cache = {
+      scenes: [open, other],
+      activeSceneId: open.id,
+      slots: [open.slot],
+      stillsCharacterId: 'nora',
+      isolateSubject: true,
+      referenceIsolated: true,
+      footwear: 'white sneakers',
+      ...pagePlate,
+    } as SceneToolCache;
+
+    const patch = sceneWorkingPatch(other);
+    for (const field of [
+      'plateImageUrl',
+      'plateImageFilename',
+      'plateOriginalUrl',
+      'plateOriginalFilename',
+      'plateCharacterId',
+      'plateIsolateSourceKey',
+      'plateIsolateFailedKey',
+    ]) {
+      assert.equal(field in patch, false, `${field} left as the page has it`);
+    }
+    // Its clothing is still its own.
+    assert.equal(patch.footwear, 'black boots');
+
+    // Opened as the page and the server both open it: the cut-out stays, not pending.
+    const opened = { ...cache, ...openScenePatch(cache, other.id) } as SceneToolCache;
+    assert.equal(opened.activeSceneId, other.id);
+    assert.equal(opened.plateIsolateSourceKey, 'cast:nora.png');
+    assert.equal(opened.plateImageFilename, 'nora-cutout.png');
+    assert.equal(
+      dayPlateIsolatePending({
+        basePlate: { source: 'cast', filename: 'nora.png', imageUrl: '/view?filename=nora.png' },
+        isolateSubject: true,
+        cache: opened,
+      }),
+      false
+    );
+
+    // A Shot that kept a plate of its own still opens on it.
+    const own = kitchen({
+      id: 'scene-c',
+      outfit: { plateImageFilename: 'nora-older.png', plateCharacterId: 'nora' },
+    });
+    const ownPatch = sceneWorkingPatch(own);
+    assert.equal(ownPatch.plateImageFilename, 'nora-older.png');
+    assert.ok('plateIsolateSourceKey' in ownPatch);
+    assert.equal(ownPatch.plateIsolateSourceKey, undefined);
   });
 
   it('an older scene that never kept its outfit opens dressed as the page is, then keeps it', () => {
