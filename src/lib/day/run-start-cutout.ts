@@ -26,6 +26,23 @@ export const PLATE_CUTOUT_WAITING = 'Waiting for the plate’s cut-out…';
 /** Said when Start gives up waiting (the run stays as it was; nothing was sent). */
 export const PLATE_CUTOUT_NOT_READY = 'the plate’s cut-out isn’t ready yet';
 
+/**
+ * Said when the cut-out stopped without finishing (pending, none being made). The page tries a
+ * plate's cut-out once a visit, so Start can't make it go again; turning the plate's "Cut out
+ * background" off and on does (it clears that once-only guard), or the plate goes uncut with it off.
+ */
+export const PLATE_CUTOUT_DIDNT_FINISH =
+  'the plate’s cut-out didn’t finish. In Setup on Scene or Script, turn Cut out background off and on to try again, or leave it off to use the photo as it is';
+
+/** The tray line for a Start that sent nothing: what works next, never a promise that's false. */
+export function notStartedTrayText(
+  label: string,
+  reason: string,
+  options: { startRetries?: boolean } = {}
+): string {
+  return `“${label}” didn't start — ${reason}.${options.startRetries === false ? '' : ' Start tries again.'}`;
+}
+
 export type PlateCutoutState = {
   isolateSubject?: boolean;
   isolatePending?: boolean;

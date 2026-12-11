@@ -172,7 +172,11 @@ describe('Start on a Scene run', () => {
       await answerAll();
       assert.equal(bundlePosts(), 0);
       assert.equal(startPosts(), 0);
-      assert.match(saved.at(-1)?.stopReason ?? '', /cut-out isn.t ready/);
+      // Start can't make a stopped cut-out go again: it says what does, not "Start tries again".
+      const reason = saved.at(-1)?.stopReason ?? '';
+      assert.match(reason, /cut-out didn.t finish/);
+      assert.match(reason, /turn Cut out background off and on to try again, or leave it off/);
+      assert.doesNotMatch(reason, /isn.t ready/);
     });
 
     it('sends nothing when the run is cancelled while Start waits for the cut-out', async () => {
