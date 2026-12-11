@@ -112,8 +112,8 @@ const ALL_APP_NAV_GROUPS: AppNavGroup[] = [
       { href: '/plugins', label: 'Plugins', description: 'Runtime manifests and nav bookmarks' },
       {
         href: '/m',
-        label: 'Castcut phone',
-        description: 'Phone film loop — Film hub, Look, Outfit, Short, Story + Cut',
+        label: 'Phone view',
+        description: 'The film on a phone — Film, Short, Outfit, Story, Shot and Cut',
       },
       {
         href: '/topics',

@@ -19,10 +19,12 @@ import { writeClipSource } from './clip-source-server';
 import { frameStats, grabFrame, normalizePiece, probe } from './clip-pieces-server';
 import { colorMatchFilter, colorMatchGains } from './extend';
 import { CHAIN_FRAME_WINDOW, sharpestFrameIndex } from './end-frame';
+import { endsWithPage } from '../server/page-child-server';
 
 function run(bin: string, args: string[]): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = spawn(bin, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+    endsWithPage(child);
     let stderr = '';
     child.stderr.on('data', chunk => {
       stderr += String(chunk);
