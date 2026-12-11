@@ -43,6 +43,8 @@ import { registerGalleryReferenceSource } from '../gallery/reference-sources';
 import { playGalleryReferences } from './gallery-references';
 import { registerGalleryTakeSource } from '../gallery/take-marks';
 import { playGalleryTakeSource } from '../day/gallery-take-marks';
+import { registerGalleryTakeShotSource } from '../gallery/stacks';
+import { playGalleryTakeShots } from '../day/gallery-take-shots';
 import { registerGalleryFilmSource } from '../gallery/film-tree';
 import { playGalleryFilmSource } from '../day/gallery-film-source';
 import { registerQueueJobDescriber } from '../queue/job-context';
@@ -153,6 +155,9 @@ registerGalleryReferenceSource(playGalleryReferences);
 // through the cap and Archive & purge, and a rating given in the Gallery is written to the take.
 registerGalleryTakeSource(playGalleryTakeSource);
 
+// Which Shot each take is on (Gallery item 4): a Shot's takes, and versions made from them, stack
+// together in the Gallery, the kept take on top.
+registerGalleryTakeShotSource(playGalleryTakeShots);
 // The Shots and scripts for the Gallery's By film view (Gallery item 2): film → scene → Shot → takes.
 registerGalleryFilmSource(playGalleryFilmSource);
 
