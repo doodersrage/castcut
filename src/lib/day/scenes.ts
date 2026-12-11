@@ -1691,7 +1691,9 @@ function plateSourceNames(plate: PlateFields): Set<string> {
       plate.plateOriginalUrl || plate.plateImageUrl,
     ]
       .map(value => platePictureName(value))
-      .filter(Boolean)
+      // Day keeps every plate, original or cut-out, at one owned address (sessionPlateMediaId):
+      // its name says nothing about which picture it is.
+      .filter(name => Boolean(name) && !/^session-plate-/.test(name))
   );
 }
 

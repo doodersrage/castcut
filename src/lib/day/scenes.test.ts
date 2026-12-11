@@ -666,6 +666,24 @@ describe('scenes: the open scene follows the engine', () => {
       assert.equal(opened.plateImageFilename, 'nora-beach.png');
       assert.equal(opened.plateIsolateSourceKey, undefined);
     });
+
+    it('a plate stored at Day’s shared address with no original named is not taken for another picture', () => {
+      const shared = '/api/gallery/media/session-plate-day?variant=original';
+      const page = {
+        plateImageUrl: shared,
+        plateCharacterId: 'nora',
+        plateIsolateSourceKey: 'cast:nora.png',
+      };
+      const open = kitchen({ outfit: { ...page } });
+      const other = kitchen({
+        id: 'scene-b',
+        outfit: { plateImageUrl: `${shared}&v=2`, plateCharacterId: 'nora' },
+      });
+      const cache = pageWith(page, [open, other]);
+      const opened = { ...cache, ...openScenePatch(cache, other.id) } as SceneToolCache;
+      assert.equal(opened.plateImageUrl, `${shared}&v=2`);
+      assert.equal(opened.plateIsolateSourceKey, undefined);
+    });
   });
 
   it('an older scene that never kept its outfit opens dressed as the page is, then keeps it', () => {
