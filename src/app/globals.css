@@ -1757,6 +1757,12 @@ html[data-theme='light'] .page-canvas::before {
   overflow-x: visible;
 }
 
+/* Cut's panel tabs: one row (2026-12-11; they wrapped onto two). When they don't fit, a thin
+   scrollbar says there are more to the side. */
+.cut-tabs .ui-segmented {
+  scrollbar-width: thin;
+}
+
 .ui-segmented-item {
   flex-shrink: 0;
   white-space: nowrap;

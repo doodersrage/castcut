@@ -19,9 +19,12 @@ import {
   type CutTrack,
 } from '@/lib/video/cut-sound';
 
-/** Where the lanes start under the shots, and each lane's height (px). */
-export const CUT_LANES_TOP = 118;
-export const CUT_LANE_HEIGHT = 28;
+/**
+ * Where the lanes start under the shots, and each lane's height (px): kept short enough that the
+ * picture row and all five lanes show without scrolling at 1440x900 (2026-12-11; were 118 and 28).
+ */
+export const CUT_LANES_TOP = 94;
+export const CUT_LANE_HEIGHT = 24;
 export const CUT_LANES_HEIGHT = CUT_LANE_HEIGHT * CUT_TRACKS.length;
 
 const laneTop = (track: CutTrack) => CUT_TRACKS.indexOf(track) * CUT_LANE_HEIGHT;
