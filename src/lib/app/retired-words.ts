@@ -1,6 +1,7 @@
 /**
  * Old names the docs no longer use (docs/glossary.md): the owner chose Film for Play, Shot for the
- * Scene tool, "run" for a Scene run, and Move director for the pose Director. Only exact phrases
+ * Scene tool, "run" for a Scene run, Move director for the pose Director, Cut for the Cut step,
+ * Phone view for the phone version and Film Director on the phone too. Only exact phrases
  * that can mean nothing else are listed — bare "Play" is also the name of a code layer
  * (docs/architecture-boundaries.md), "Play checks" is still a Settings label, and "scene" is
  * still a part of a script.
@@ -24,6 +25,15 @@ export const RETIRED_WORDS: readonly RetiredWord[] = [
   { pattern: /\bScene runs?\b/, use: 'run' },
   { pattern: /\bScene nav\b/, use: "the sidebar's Film group" },
   { pattern: /\bpose Director\b/i, use: 'Move director' },
+  // Film item 1: one name per page (the steps row, the desk dock and the phone dock agree).
+  { pattern: /\bFilm hub\b/, use: 'the Film page' },
+  { pattern: /\bMobile Studio\b/, use: 'Phone view' },
+  { pattern: /\bCastcut (?:phone|Film)\b/, use: 'Phone view' },
+  { pattern: /\bCreate & continue\b/, use: 'Create' },
+  { pattern: /More → Director\b/, use: 'More → Film Director' },
+  { pattern: /→ Look\b|\bLook →/, use: 'Cast → Outfit → Short → Cut (the Look step is retired)' },
+  { pattern: /\bfilm campaign\b/i, use: 'film' },
+  { pattern: /\bCut film →/, use: 'Open Cut → (only the encode button on Cut says Cut film)' },
 ];
 
 /**
