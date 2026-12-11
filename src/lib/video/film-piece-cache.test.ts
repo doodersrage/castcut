@@ -141,14 +141,17 @@ describe('a long film recut from the cache', { skip: !hasFfmpeg && 'no ffmpeg' }
     const clips = Array.from({ length: 4 }, (_, i) => clip(i));
     // 34 shots: two pieces (30 + 4). Every third comes in on a dissolve; the other joins are hard
     // cuts between clips with sound, which crossfade it over 100 ms.
-    const shots = (trimmedShot: number | null) =>
+    const shots = (changedShot: number | null) =>
       Array.from({ length: 34 }, (_, i) => ({
         url: clips[i % 4]!,
         title: `Shot ${i + 1}`,
         kind: 'clip' as const,
-        spoken: i % 2 ? 'Where were you?' : 'Out.',
+        // The recut changes a shot's line (its subtitle), not its picture: with shots matched,
+        // a picture change can move the whole film's colour reference (a median over every shot)
+        // and so, rightly, every piece's grade. Whether a given trim of these test clips does
+        // depends on the ffmpeg that made them (it did under 9.1, not under 9.0.2).
+        spoken: i === changedShot ? 'Not now.' : i % 2 ? 'Where were you?' : 'Out.',
         ...(i % 3 === 1 ? { transitionIn: { kind: 'fade' as const, sec: 0.5 } } : {}),
-        ...(i === trimmedShot ? { trimStartSec: 0.25 } : {}),
       }));
     const options = {
       resolution: '720p' as const,
@@ -159,10 +162,10 @@ describe('a long film recut from the cache', { skip: !hasFfmpeg && 'no ffmpeg' }
       subtitles: true,
       loudness: { lufs: -16, peakDbtp: -1.5 },
     };
-    const render = async (trimmedShot: number | null, cacheGb: string) => {
+    const render = async (changedShot: number | null, cacheGb: string) => {
       process.env.CASTCUT_FILM_CACHE_GB = cacheGb;
       const before = { ...filmPieceCacheStats };
-      const result = await encodeFilmLongFormServer(shots(trimmedShot), options);
+      const result = await encodeFilmLongFormServer(shots(changedShot), options);
       return {
         bytes: result.buffer,
         hits: filmPieceCacheStats.hits - before.hits,
@@ -177,7 +180,7 @@ describe('a long film recut from the cache', { skip: !hasFfmpeg && 'no ffmpeg' }
     const recut = await render(32, '1');
     assert.equal(recut.hits, 1);
     assert.equal(recut.misses, 1);
-    assert.notDeepEqual(recut.bytes, first.bytes, 'the trim is in the film');
+    assert.notDeepEqual(recut.bytes, first.bytes, 'the new line is in the film');
     const fresh = await render(32, '0');
     assert.equal(fresh.hits + fresh.misses, 0, 'rendered without the cache');
     assert.ok(Buffer.compare(recut.bytes, fresh.bytes) === 0, 'the recut is the film rendered from nothing');

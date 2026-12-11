@@ -3,6 +3,7 @@
  * still, queue one masked re-render per seed on the still's own graph, and read the results.
  */
 
+import { renderSeed } from '../comfyui/test-seed';
 import sharp from 'sharp';
 import { uploadComfyInputContent } from '@/lib/comfyui/comfy-input-upload-server';
 import { noteComfyJobOutputs, noteQueuedComfyJob } from '@/lib/comfyui/file-owner-server';
@@ -277,7 +278,8 @@ export async function queueFixAreaInComfy(input: {
   const seeds =
     Array.isArray(input.seeds) && input.seeds.length > 0
       ? input.seeds.filter(seed => Number.isFinite(seed)).map(seed => Math.floor(seed) >>> 0)
-      : fixAreaSeeds(count);
+      : // One 32-bit seed per draw, scaled back to [0, 1): exact, so unset it is Math.random as before.
+        fixAreaSeeds(count, () => renderSeed('fix-area') / 2 ** 32);
   const jobs: Array<{ promptId: string; seed: number }> = [];
   let identity = false;
   for (const seed of seeds) {

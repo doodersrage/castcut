@@ -227,6 +227,14 @@ export function getFilmAssembleJob(id: string): FilmAssembleJob | null {
 }
 
 /**
+ * The jobs this process holds, as getFilmAssembleJob gives each, with whose each is (the jobs
+ * status, api/jobs).
+ */
+export function listFilmAssembleJobs(): Array<FilmAssembleJob & { owner: string | null }> {
+  return [...jobs.values()].map(job => ({ ...publicJob(job), owner: job.owner || null }));
+}
+
+/**
  * What a job's film was made of, as recorded when it started; null when there is no such job or
  * it was recorded without them (by an earlier version) — then nothing says whether it may leave.
  */

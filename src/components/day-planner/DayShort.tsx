@@ -25,7 +25,8 @@ import { formatEta } from '@/lib/queue/eta';
 import { loadSceneScriptStore } from '@/lib/day/scene-script-store-client';
 import { normalizeSavedScenes, sceneScriptPartners, sceneScriptRooms } from '@/lib/day/scenes';
 import { shortReadiness, type ShortReadinessItem } from '@/lib/day/short-readiness';
-import type { CharacterRecord } from '@/lib/character/os';
+import { getCharacter, type CharacterRecord } from '@/lib/character/os';
+import { shortTwoPeople } from '@/lib/fitting/two-people';
 import type { DayToolCache } from '@/lib/play/settings';
 import { DAY_LENGTH_MAX, type DaySlot, type DaySlotStill } from '@/lib/day/planner';
 import {
@@ -37,6 +38,10 @@ import {
 } from '@/lib/day/scene-links';
 
 // The Scene page's records and runner, only while a short's run is live here (ShortRun.tsx).
+const CastPairOutfits = dynamic(
+  () => import('@/components/fitting/TwoPeopleOutfits').then(mod => mod.CastPairOutfits),
+  { ssr: false }
+);
 const ShortRun = dynamic(() => import('@/components/day-planner/ShortRun'), { ssr: false });
 
 /** A run that can still render (listed, going, paused, handed to the engine). */
@@ -217,6 +222,12 @@ export function useDayShort(input: {
         }
       : null,
     arcNote: arc && !arc.changes ? arc.note : '',
+    twoPeople: shortTwoPeople(
+      toolSettings,
+      loadSettingsCache().shared.lockedWardrobeId,
+      castId,
+      id => Boolean(getCharacter(id))
+    ),
     sync,
     progress,
     animate,
@@ -401,11 +412,14 @@ export function DayShortPanel({
   leadName,
   hasPlate,
   outfit,
+  folded = false,
 }: {
   short: DayShortView;
   busy?: boolean;
   leadName?: string;
   hasPlate?: boolean;
+  /** The phone: the two people's outfits start folded. */
+  folded?: boolean;
   /** The short's outfit (a kit or photo set for every moment), or unset. */
   outfit?: { set: boolean; summary: string };
 }) {
@@ -464,6 +478,15 @@ export function DayShortPanel({
         ) : null}
       </div>
       <ShortReadinessLine items={readiness} />
+      {/* Before it renders: the lead and the Cast partner side by side (Outfit brief item 6). */}
+      {short.twoPeople && !short.runHere ? (
+        <CastPairOutfits
+          leadId={short.castId}
+          partnerId={short.twoPeople.partnerId}
+          leadShot={short.twoPeople.leadShot}
+          folded={folded}
+        />
+      ) : null}
       {short.review ? <AnimaticReview short={short} /> : null}
       {short.arcNote ? (
         <p

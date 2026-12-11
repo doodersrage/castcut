@@ -33,6 +33,7 @@ import {
   type FaceLocateResult,
   type FaceLocateRotation,
 } from '@/lib/face/locate';
+import { rethrowIfAbandoned } from '@/lib/server/request-abort';
 
 const BOX_NODES = ['fx', 'fy', 'fw', 'fh'] as const;
 
@@ -127,6 +128,8 @@ export async function locateFaceInComfy(input: {
   width: number;
   height: number;
   comfyUrl?: string;
+  /** The request's signal: aborted, this run's prompt is taken off ComfyUI's queue. */
+  signal?: AbortSignal;
 }): Promise<FaceLocateResult> {
   const baseUrl = comfyBaseUrl(input.comfyUrl);
   const direct = await locateFaceDirect(baseUrl, input);
@@ -167,6 +170,7 @@ export async function locateFaceInComfy(input: {
         label: 'face-locate',
         priority: 'check',
         timeoutMs: 60_000,
+        signal: input.signal,
         prompt: buildFaceLocateGraph({ imageName, rotation }),
         read: readBoxTexts,
       });
@@ -201,6 +205,8 @@ export async function locateFacesInComfy(input: {
   timeoutMs?: number;
   /** Throw when the check fails or times out, instead of answering "no faces". */
   throwOnFailure?: boolean;
+  /** The request's signal: aborted, this run's prompt is taken off ComfyUI's queue. */
+  signal?: AbortSignal;
 }): Promise<FaceBox[]> {
   const baseUrl = comfyBaseUrl(input.comfyUrl);
   const [models, box, preview] = await Promise.all([
@@ -215,11 +221,13 @@ export async function locateFacesInComfy(input: {
       label: 'face-locate',
       priority: 'check',
       timeoutMs: input.timeoutMs ?? 60_000,
+      signal: input.signal,
       prompt: buildFaceLocateGraph({ imageName: input.imageName, rotation: 'none' }),
       read: readBoxTexts,
     });
     return parseFaceBoxLists(run.result).sort((a, b) => b.width * b.height - a.width * a.height);
   } catch (error) {
+    rethrowIfAbandoned(error);
     if (input.throwOnFailure) throw error;
     return [];
   }

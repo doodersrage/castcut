@@ -22,6 +22,7 @@ import { resolveAvoidanceOptions } from '@/lib/prompt/avoidance-options';
 import { composeScenePrompt, type ComposeSceneStyle } from '@/lib/scene/composer';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { NextResponse } from 'next/server';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 
@@ -57,7 +58,7 @@ export async function GET() {
   return apiMethodNotAllowed(['POST'], '/api/compose');
 }
 
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   try {
     const body = (await request.json()) as ComposeRequestBody;
     const shared = normalizeSharedGenerationOptions(body);
@@ -150,3 +151,6 @@ export function OPTIONS() {
     },
   });
 }
+
+/** The LLM call stops when the page goes away (issue #142). */
+export const POST = stopsWithPage(handlePost);

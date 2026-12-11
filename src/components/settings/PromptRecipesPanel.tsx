@@ -3,7 +3,12 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { ToolSection } from '@/components/ui/ToolPageShell';
-import { loadPromptRecipes, upsertPromptRecipe, type PromptRecipeStep } from '@/lib/prompt/recipes';
+import {
+  loadPromptRecipes,
+  runPromptRecipeSteps,
+  upsertPromptRecipe,
+  type PromptRecipeStep,
+} from '@/lib/prompt/recipes';
 
 const STEP_OPTIONS: PromptRecipeStep[] = ['lint', 'fix', 'compact', 'queue'];
 
@@ -82,24 +87,11 @@ export default function PromptRecipesPanel() {
                     setStatus('Enter a sample prompt below to run a recipe.');
                     return;
                   }
-                  void fetch('/api/recipes/run', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                      prompt: samplePrompt,
-                      model: 'sdxl',
-                      steps: recipe.steps,
-                    }),
-                  })
-                    .then(async response => {
-                      const result = (await response.json()) as {
-                        log?: string[];
-                        error?: string;
-                      };
-                      if (!response.ok) {
-                        throw new Error(result.error ?? 'Recipe run failed.');
-                      }
-                      setStatus((result.log ?? []).join(' · ') || 'Recipe finished.');
+                  setStatus(`Running ${recipe.name}…`);
+                  // In the page (#134): its queue step uses the page's ComfyUI client; the server has no queue step.
+                  void runPromptRecipeSteps(samplePrompt, recipe.steps, 'sdxl')
+                    .then(result => {
+                      setStatus(result.log.join(' · ') || 'Recipe finished.');
                     })
                     .catch(error => {
                       setStatus(error instanceof Error ? error.message : 'Recipe run failed.');
@@ -120,7 +112,11 @@ export default function PromptRecipesPanel() {
         placeholder="Sample prompt to test a recipe…"
         className="ui-input mt-4 w-full"
       />
-      {status ? <p className="mt-2 text-sm text-[var(--tint-success-text)]">{status}</p> : null}
+      {status ? (
+        <p role="status" className="mt-2 text-sm text-[var(--tint-success-text)]">
+          {status}
+        </p>
+      ) : null}
     </ToolSection>
   );
 }

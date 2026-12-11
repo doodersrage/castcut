@@ -85,11 +85,11 @@ export default function RoleplayFilmCutActions({
             <Button
               variant="primary"
               disabled
-              title="Cut film needs a scene with a finished still"
+              title="Cut needs a scene with a finished still"
               aria-describedby="story-open-cut-why"
               data-testid="story-open-cut"
             >
-              Cut film →
+              Open Cut →
             </Button>
             <span
               id="story-open-cut-why"
@@ -101,7 +101,7 @@ export default function RoleplayFilmCutActions({
           </>
         ) : (
           <ButtonLink href={cutHref} variant="primary" data-testid="story-open-cut">
-            Cut film →
+            Open Cut →
           </ButtonLink>
         )}
         {/* Download is the export path; Cut is the main one. */}

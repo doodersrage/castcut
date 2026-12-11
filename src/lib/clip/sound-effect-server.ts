@@ -4,6 +4,7 @@
  * sound made), and the sound alone comes back as an M4A in ComfyUI's input. Returns its view URL.
  */
 
+import { renderSeed } from '../comfyui/test-seed';
 import { promises as fs } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
@@ -90,7 +91,7 @@ export async function makeSoundEffect(input: {
         frames,
         width: 640,
         height: 384,
-        seed: input.seed ?? Math.floor(Math.random() * 1_000_000),
+        seed: input.seed ?? renderSeed('sound-effect'),
         prefix: 'Castcut-sound',
       }) as Record<string, unknown>,
       read: entry => {

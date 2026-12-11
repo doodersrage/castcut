@@ -200,7 +200,7 @@ describe('playEffectiveProgressLabel', () => {
 });
 
 describe('derivePlayJourney', () => {
-  it('counts Cast, Day and Cut film; names Outfit and Story as optional', async () => {
+  it('counts Cast, Day and Cut; names Outfit and Story as optional', async () => {
     const { derivePlayJourney } = await import('./step-machine');
     const campaign = { characterId: 'c1', stepIndex: 3 };
     const journey = derivePlayJourney({ campaign, completedStills: 1, slotCount: 4 });
@@ -218,7 +218,7 @@ describe('derivePlayJourney', () => {
     assert.equal(journey.label, 'Film · 2 of 3 · Short');
     assert.equal(journey.steps.find(step => step.id === 'character')?.state, 'done');
   });
-  it('a full Day of stills moves the film to Cut film (3 of 3)', async () => {
+  it('a full Day of stills moves the film to Cut (3 of 3)', async () => {
     const { derivePlayJourney } = await import('./step-machine');
     const journey = derivePlayJourney({
       campaign: { characterId: 'c1', stepIndex: 3 },
@@ -227,7 +227,7 @@ describe('derivePlayJourney', () => {
       slotCount: 4,
     });
     assert.equal(journey.current, 'cut');
-    assert.equal(journey.label, 'Film · 3 of 3 · Cut film');
+    assert.equal(journey.label, 'Film · 3 of 3 · Cut');
     assert.equal(journey.steps.find(step => step.id === 'day')?.state, 'done');
   });
   it('no film yet starts at Cast; a completed film is done', async () => {

@@ -306,4 +306,101 @@ describe("comfyui-object-info-cache", async () => {
       assert.equal(readCachedComfyObjectInfo("http://host"), null);
     });
   });
+
+  describe("readComfyInventory (#116)", async () => {
+    const { readComfyInventory, resetRefusedComfyAddressesForTests } = await import(
+      "./object-info-cache"
+    );
+    const pageAt = (apiUrl: string | undefined) =>
+      resolveSelectedWorkflowRuntime.mock.mockImplementation(() =>
+        apiUrl ? ({ apiUrl } as ComfyUiRuntimeConfig) : undefined
+      );
+
+    it("reads a refused saved address through the server's default, and says so", async () => {
+      clearComfyObjectInfoCache();
+      resetRefusedComfyAddressesForTests();
+      pageAt("http://10.0.0.9:8188");
+      const stub = installFetchStub(url =>
+        url.includes("comfyUrl=")
+          ? ({
+              ok: false,
+              status: 400,
+              json: async () => ({ error: "refused", code: "address_not_configured" }),
+            } as never)
+          : { ok: true, json: async () => ({ models: fullModels({ unets: ["a"] }), nodeTypes: [] }) }
+      );
+      try {
+        const first = await readComfyInventory();
+        assert.equal(first.state, "ok");
+        assert.equal(first.refusedAddress, "http://10.0.0.9:8188");
+        assert.deepEqual(stub.calls, [
+          "/api/comfyui/object-info?comfyUrl=http%3A%2F%2F10.0.0.9%3A8188",
+          "/api/comfyui/object-info",
+        ]);
+        // Remembered: the next read goes straight to the default, from its cache.
+        const second = await readComfyInventory();
+        assert.equal(second.state, "ok");
+        assert.equal(second.refusedAddress, "http://10.0.0.9:8188");
+        assert.equal(stub.calls.length, 2);
+      } finally {
+        stub.restore();
+        pageAt(undefined);
+        resetRefusedComfyAddressesForTests();
+      }
+    });
+
+    it("tells ComfyUI offline from a failed request, and caches neither", async () => {
+      clearComfyObjectInfoCache();
+      pageAt(undefined);
+      let answer: "offline" | "429" = "offline";
+      const stub = installFetchStub(() =>
+        answer === "offline"
+          ? { ok: true, json: async () => ({ ok: false, offline: true, error: "timed out" }) }
+          : ({ ok: false, status: 429, json: async () => ({ error: "Rate limit exceeded." }) } as never)
+      );
+      try {
+        assert.deepEqual(await readComfyInventory(), { state: "offline", detail: "timed out" });
+        answer = "429";
+        assert.deepEqual(await readComfyInventory(), {
+          state: "error",
+          detail: "Rate limit exceeded.",
+        });
+        assert.equal(stub.calls.length, 2);
+      } finally {
+        stub.restore();
+      }
+    });
+
+    it("a fresh read goes past the page's cache, a forced one past the server's too, and both join a request under way", async () => {
+      clearComfyObjectInfoCache();
+      pageAt(undefined);
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>(resolve => {
+        release = resolve;
+      });
+      const stub = installFetchStub(() => ({
+        ok: true,
+        json: async () => {
+          await gate;
+          return { models: fullModels({ unets: ["fibo"] }), nodeTypes: [] };
+        },
+      }));
+      try {
+        const a = readComfyInventory();
+        const b = readComfyInventory({ fresh: true });
+        release();
+        assert.equal((await a).state, "ok");
+        assert.equal((await b).state, "ok");
+        assert.equal(stub.calls.length, 1, "the fresh read joined the one under way");
+        await readComfyInventory({ fresh: true });
+        await readComfyInventory({ forceServer: true });
+        assert.deepEqual(stub.calls.slice(1), [
+          "/api/comfyui/object-info",
+          "/api/comfyui/object-info?forceRefresh=1",
+        ]);
+      } finally {
+        stub.restore();
+      }
+    });
+  });
 });

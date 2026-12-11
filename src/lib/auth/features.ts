@@ -137,6 +137,9 @@ const API_FEATURE_MAP: Array<{ prefix: string; feature: AppFeatureId }> = [
   { prefix: '/api/compose', feature: 'llm-api' },
   { prefix: '/api/fix', feature: 'llm-api' },
   { prefix: '/api/compact', feature: 'llm-api' },
+  // Prompt recipes run lint/fix/compact on the server (#134): their own feature, so a user
+  // blocked from those steps can't reach them through a recipe.
+  { prefix: '/api/recipes', feature: 'llm-api' },
 
   // Spawns a local trainer process/command from request input — must never be reachable by an
   // unmapped (always-allowed) route. See requireAdmin() in the route itself for the second gate.

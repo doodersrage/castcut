@@ -4,6 +4,7 @@
  * and Wan Animate 2 renders the still's person doing those moves. Returns the clip's view URL.
  */
 
+import { renderSeed } from '../comfyui/test-seed';
 import { promises as fs } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
@@ -216,7 +217,7 @@ export async function transferMotion(input: {
         motion: input.motion?.trim() || 'A reference video of a person moving.',
         ...motionTransferSize(stream.width, stream.height),
         frames,
-        seed: input.seed ?? Math.floor(Math.random() * 1_000_000),
+        seed: input.seed ?? renderSeed('motion-transfer'),
         prefix: 'Castcut-moves',
         keepSound: input.keepSound,
       }),

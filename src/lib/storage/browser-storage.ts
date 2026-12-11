@@ -24,6 +24,17 @@ export type BrowserStorageHealth = {
   dirtyCount: number;
 };
 
+/**
+ * Storage health as the server renders it: not ready, nothing saved. A page's hydration render
+ * must show this too (useBrowserStorageHealth), or it differs from the server HTML.
+ */
+export const BROWSER_STORAGE_HEALTH_SERVER_SNAPSHOT: BrowserStorageHealth = Object.freeze({
+  ready: false,
+  lastSavedAt: null,
+  lastError: null,
+  dirtyCount: 0,
+});
+
 function notifyBrowserStorageHealth(): void {
   if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') {
     return;
@@ -95,6 +106,7 @@ export const RAW_LOCALSTORAGE_KEYS = new Set([
   'castcut-run-lock-v1',
   'comfy-gallery-manage-v1',
   'comfy-gallery-session-v1',
+  'gallery-stacks-v1',
   'castcut.poseLibrary.v1',
   'castcut.poseOutcomes.device',
   'comfy-prompt-sync-status-v1',

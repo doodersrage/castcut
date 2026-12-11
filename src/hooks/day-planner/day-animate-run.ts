@@ -34,6 +34,7 @@ import { dayPartnerNoun, inventedDayPartner } from '@/lib/day/partner';
 import { castLoraSessionIds } from '@/lib/character/os';
 import { type DaySlot, isDayAdultMood } from '@/lib/day/planner';
 import { buildDaySlotClipPrompt } from '@/lib/day/clip-direction';
+import { masterCutWhoOf } from '@/lib/day/scene-master';
 import { RAPID_DUO_RECIPE_MARK } from '@/lib/prompt/recipe-mark';
 import { stillPromptPeople } from '@/lib/still/clip-prompt';
 import { reactionSoundLine, slotReactor } from '@/lib/day/clip-direction';
@@ -180,6 +181,10 @@ export async function runDayAnimate(input: DayAnimateInput): Promise<DayAnimateR
   const leadLine = normalizeSpokenLine(slot.line);
   const partnerSays = leadLine ? '' : normalizeSpokenLine(slot.partnerLine);
   const spokenLine = leadLine || partnerSays;
+  // The partner's line on their close-up, cut from the scene's wide (scene-master.ts, issue #112):
+  // the partner alone in the picture, the lead just off frame — not the two-shot's wording.
+  const partnerAlone = Boolean(partnerSays) && masterCutWhoOf(still?.promptId) === 'partner';
+  const partnerTwoShot = Boolean(partnerSays) && !partnerAlone;
   const partnerId = partnerSays ? toolSettings.partnerCharacterId?.trim() || '' : '';
   const partnerCast = lookup(toolSettings.partnerCharacterId?.trim() || undefined);
   // "A woman (same face all day)" has no Cast record: the pick itself says it.
@@ -307,7 +312,7 @@ export async function runDayAnimate(input: DayAnimateInput): Promise<DayAnimateR
   const framed =
     speaking &&
     !conversation &&
-    !partnerSays &&
+    !partnerTwoShot &&
     !endImageFilename &&
     !slot.lineFullFrame &&
     imageUrl
@@ -316,15 +321,15 @@ export async function runDayAnimate(input: DayAnimateInput): Promise<DayAnimateR
   // Kept whole and not already close: wording that holds the framing, or LTX punches in
   // to her face (talking-clip-framing.ts).
   const framing =
-    speaking && !conversation && !partnerSays && !framed && imageUrl
+    speaking && !conversation && !partnerTwoShot && !framed && imageUrl
       ? await steps.framing(imageUrl)
-      : partnerSays
+      : partnerTwoShot
         ? 'wide'
         : 'close';
   // The still's pose: seated or lying (else its words) — only then the seated hold — and the
   // limbs it caught mid-action, which the clip relaxes instead of freezing.
   const stillBody =
-    speaking && !conversation && !partnerSays && imageUrl
+    speaking && !conversation && !partnerTwoShot && imageUrl
       ? await steps.stillBody(imageUrl, parentEntry?.prompt)
       : null;
   const seated =
@@ -393,8 +398,9 @@ export async function runDayAnimate(input: DayAnimateInput): Promise<DayAnimateR
       framing !== 'close' &&
       !castVoiceSampleFor(voiceOf, lookup).videoVoiceSample,
   });
-  const talkingListener =
-    twoShot || partnerSays
+  const talkingListener = partnerAlone
+    ? { noun: 'the person they are talking to', inFrame: false }
+    : twoShot || partnerSays
       ? { noun: listenerNoun, inFrame: true }
       : sceneHasPartner
         ? { noun: 'the person they are talking to', inFrame: false }
@@ -503,9 +509,11 @@ export async function runDayAnimate(input: DayAnimateInput): Promise<DayAnimateR
         .catch(() => undefined);
     }
   }
-  // A voice kept before voice clips were cut gets its clip now, once (MiniMax-H3 speaks in it).
+  // A voice kept before voice clips were cut gets its clip now, once (MiniMax-H3 speaks in it) —
+  // the speaker's: a partner's line made sure of the lead's, and the partner spoke over the 5 s
+  // sample, whose own words leak into clips (issue #114).
   if (speaking && !conversation) {
-    await steps.ensureVoiceClip(shared.activeCharacterId).catch(() => null);
+    await steps.ensureVoiceClip(voiceOf).catch(() => null);
   }
   // Both people's, in a conversation on MiniMax-H3 (their clips' words, heard once).
   if (conversation && isH3Model(videoModel)) {

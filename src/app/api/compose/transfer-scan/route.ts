@@ -6,10 +6,11 @@ import {
   type ComposeTransferScanImage,
 } from '@/lib/prompt/compose-transfer-scan';
 import { LlmBusyError } from '@/lib/llm/client';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   try {
     const body = (await request.json()) as {
       images?: ComposeTransferScanImage[];
@@ -69,3 +70,6 @@ export async function POST(request: Request) {
 export function OPTIONS() {
   return apiMethodNotAllowed(['POST'], '/api/compose/transfer-scan');
 }
+
+/** The LLM call stops when the page goes away (issue #142). */
+export const POST = stopsWithPage(handlePost);

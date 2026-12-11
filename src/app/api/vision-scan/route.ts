@@ -5,6 +5,7 @@ import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { normalizeImageDataUrl } from '@/lib/specialized/image-prompt-generator';
 import { normalizeStillScanPurpose, scanStillReference } from '@/lib/vision/still-scan';
 import { llmForPictures } from '@/lib/adult/held-picture-llm-server';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 
@@ -12,7 +13,7 @@ export async function GET() {
   return apiMethodNotAllowed(['POST'], '/api/vision-scan');
 }
 
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   try {
     const body = (await request.json().catch(error => {
       if (error instanceof SyntaxError) {
@@ -64,3 +65,6 @@ export async function POST(request: Request) {
     return apiError(message, status);
   }
 }
+
+/** The LLM call stops when the page goes away (issue #142). */
+export const POST = stopsWithPage(handlePost);
