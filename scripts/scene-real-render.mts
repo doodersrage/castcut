@@ -4465,6 +4465,10 @@ const phases: Record<string, Phase> = {
     // SRV_PREPARE_ONLY=1: stop at the prepared run (nothing rendered).
     if (process.env.SRV_PREPARE_ONLY === '1') return;
     const started = Date.now();
+    // Why an earlier Start didn't go, if one didn't: only a new reason counts below.
+    const reasonBefore =
+      ((await toolSettings(page).catch(() => ({}))) as { scene?: { run?: V2Run } }).scene?.run
+        ?.stopReason ?? '';
     await page.getByTestId('scene-run-start').click({ timeout: 60_000 });
     // Start sends the run once the plate's cut-out is ready (2 min at most): never leave the page
     // before then, or nothing is sent (a run sent before it failed every shot, 2026-12-11).
@@ -4479,7 +4483,9 @@ const phases: Record<string, Phase> = {
     }
     const run = await waitForRun(
       page,
-      entry => entry.state === 'running' || /cut-out/.test(entry.stopReason ?? ''),
+      entry =>
+        entry.state === 'running' ||
+        (entry.stopReason !== reasonBefore && /cut-out isn.t ready/.test(entry.stopReason ?? '')),
       5
     );
     if (run.state !== 'running') throw new Error(`the run didn't start: ${run.stopReason}`);

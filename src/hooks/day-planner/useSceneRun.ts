@@ -1003,6 +1003,10 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
           }).finally(() => setWaitingForCutout(false));
           if (waited === 'left') return;
           if (waited !== 'ready') notReady = PLATE_CUTOUT_NOT_READY;
+          // The run may have changed while it waited (up to 2 minutes): cancelled, paused,
+          // replaced. Then this Start is dropped — a cancelled run never starts.
+          const latestRun = runRef.current;
+          if (!latestRun || latestRun.id !== run.id || latestRun.state !== run.state) return;
         }
         const now = Date.now();
         const { stopReason: _reason, ...rest } = runRef.current ?? run;
@@ -1028,7 +1032,12 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
         const latest = runRef.current ?? run;
         save(
           withRunLog(
-            { ...latest, stopReason: `the server didn't start it — ${refused}` },
+            {
+              ...latest,
+              stopReason: notReady
+                ? `not started — ${refused}`
+                : `the server didn't start it — ${refused}`,
+            },
             { at: Date.now(), event: 'paused', detail: `not started: ${refused}` }
           )
         );

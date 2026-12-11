@@ -175,6 +175,20 @@ describe('Start on a Scene run', () => {
       assert.match(saved.at(-1)?.stopReason ?? '', /cut-out isn.t ready/);
     });
 
+    it('sends nothing when the run is cancelled while Start waits for the cut-out', async () => {
+      const cutout: Cutout = { isolateSubject: true, isolatePending: true, isolateBusy: true };
+      const { hook, saved } = render({ ...prepared(), state: 'paused' } as SceneRun, cutout);
+      hook.start();
+      await wait(20);
+      hook.stop('cancel');
+      Object.assign(cutout, { isolatePending: false, isolateBusy: false });
+      await wait(30);
+      await answerAll();
+      assert.equal(bundlePosts(), 0);
+      assert.equal(startPosts(), 0);
+      assert.equal(saved.at(-1)?.state, 'cancelled');
+    });
+
     it('starts at once when Isolate is off, or the cut-out is done', async () => {
       for (const cutout of [
         { isolateSubject: false, isolatePending: true, isolateBusy: true },
