@@ -425,8 +425,10 @@ describe('the missed checks run again after a server run (run-recheck-server.ts)
     write(first);
     beginRunRecheck(h.deps);
     // Animate the kept takes is started: the server holds the run before it renders anything.
-    const sent = { ...h.saved().sceneTool.run, state: 'running', startedAt: 5000 };
-    const bundle = { runId: 'run-1', page: { sceneTool: { run: sent, scenes: [] } } };
+    // The page's stored run, as prepared again (no startedAt); the start rides on the bundle.
+    const { startedAt: _was, ...prepared } = h.saved().sceneTool.run as Record<string, unknown>;
+    const sent = { ...prepared, state: 'prepared' };
+    const bundle = { runId: 'run-1', startedAt: 5000, page: { sceneTool: { run: sent, scenes: [] } } };
     const saved = h.saved();
     assert.equal(savedRunIsAnotherStart(bundle as never, saved), true);
     write(serverRunState(bundle as never, saved));
@@ -434,7 +436,7 @@ describe('the missed checks run again after a server run (run-recheck-server.ts)
     const patches = h.patches.length;
     assert.equal(await runRecheckPass(h.deps), 'gone');
     const now = h.saved().sceneTool.run as { state?: string; startedAt?: number };
-    assert.deepEqual({ state: now.state, startedAt: now.startedAt }, { state: 'running', startedAt: 5000 });
+    assert.deepEqual({ state: now.state, startedAt: now.startedAt }, { state: 'prepared', startedAt: 5000 });
     assert.equal(h.patches.length, patches, 'no patch with the old run after the start');
     assert.deepEqual(Object.keys(h.saved().recheck), ['job-1', 'job-2'], 'carried for its end');
   });

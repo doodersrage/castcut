@@ -56,7 +56,9 @@ import type { FindingDecision } from '../src/lib/checks/finding-decisions';
 import { findingsForGalleryEntry } from '../src/lib/checks/findings';
 import type { ComfyGalleryEntry } from '../src/lib/gallery/comfyui-gallery-entry';
 import {
+  clipsMade,
   continuousTakeProblems,
+  shotsWithNewClip,
   parseTestFilmShotList,
   shotListDifferences,
   signInMismatch,
@@ -1486,6 +1488,88 @@ function reviewedTrust() {
     }
   }
   return checkTrustLines(sets, { pose: POSE_TRUST_NOTE }, unreadable);
+}
+
+/**
+ * The server run's takes, polled by the page (#216): it registers each in its Gallery and asks
+ * ComfyUI for its picture. Leaving the page aborts those polls, and a test build
+ * (NEXT_PUBLIC_PLAYWRIGHT=1) doesn't resume them on the next load, so the takes would stay
+ * "Queueing…" for good. Wait here until every take of the run's Scenes is in the page's Gallery
+ * and done (completed or error): 3 minutes at most, then a problem that says which case it was.
+ */
+async function galleryPolled(page: Page, sceneIds: readonly string[]) {
+  if (!sceneIds.length) {
+    problems.push("testfilm: no Shots from the run to check in the page's Gallery");
+    return;
+  }
+  type Read = { expected: number; done: number; pending: number } | null;
+  const read = (): Promise<Read> =>
+    Promise.race([
+      page
+        .evaluate(
+          ids =>
+            new Promise<Read>(resolve => {
+              try {
+                const request = indexedDB.open('comfy-prompt-studio-v1');
+                request.onerror = () => resolve(null);
+                request.onsuccess = () => {
+                  try {
+                    const tx = request.result.transaction(['galleryEntries', 'kv'], 'readonly');
+                    const all = tx.objectStore('galleryEntries').getAll();
+                    const tools = tx.objectStore('kv').get('comfy-prompt-tool-settings-tools-v1');
+                    tx.onerror = () => resolve(null);
+                    tx.oncomplete = () => {
+                      request.result.close();
+                      type Tools = { value?: { tools?: { scene?: { scenes?: unknown[] } } } };
+                      const scenes = ((tools.result as Tools | undefined)?.value?.tools?.scene
+                        ?.scenes ?? []) as Array<{
+                        id: string;
+                        takes?: Array<{ promptId?: string }>;
+                      }>;
+                      const wanted = scenes
+                        .filter(scene => ids.includes(scene.id))
+                        .flatMap(scene => (scene.takes ?? []).map(take => take.promptId))
+                        .filter((id): id is string => Boolean(id));
+                      const status = new Map(
+                        (all.result as Array<{ promptId?: string; status?: string }>).map(e => [
+                          e.promptId,
+                          e.status,
+                        ])
+                      );
+                      const done = wanted.filter(id =>
+                        ['completed', 'error'].includes(status.get(id) ?? '')
+                      ).length;
+                      resolve({ expected: wanted.length, done, pending: wanted.length - done });
+                    };
+                  } catch {
+                    resolve(null);
+                  }
+                };
+              } catch {
+                resolve(null);
+              }
+            }),
+          [...sceneIds]
+        )
+        .catch(() => null),
+      new Promise<Read>(resolve => setTimeout(() => resolve(null), 10_000)),
+    ]);
+  const started = Date.now();
+  let last: Read = null;
+  while (Date.now() - started < 180_000) {
+    last = await read();
+    if (last && last.expected >= sceneIds.length && last.pending === 0) {
+      const seconds = Math.round((Date.now() - started) / 1000);
+      log(`the page polled the run's ${last.done} takes in`, seconds, 's');
+      return;
+    }
+    await page.waitForTimeout(3000);
+  }
+  problems.push(
+    last
+      ? `testfilm: ${last.pending} of the run's ${last.expected} takes still not done in the page's Gallery after 3 min (expected at least ${sceneIds.length})`
+      : "testfilm: could not read the page's Gallery to see the run's takes"
+  );
 }
 
 /** The fixed script imported on the lead's Script page, kept, each speaking part its Cast. */
@@ -4647,6 +4731,8 @@ const phases: Record<string, Phase> = {
     if (only.length) await includeOnlyScenes(page, only);
     log('plan:', (await page.getByTestId('scene-run-summary').textContent())?.trim());
     await shot(page, 'animate-kept-prepared');
+    // The Shots before it starts: the clips it made are counted from them, not from its log.
+    const before = (await v2Scenes(page)) as unknown as Parameters<typeof clipsMade>[0];
     await page.getByTestId('scene-run-start').click({ timeout: 60_000 });
     // Started: running, before waiting for it to end (a run already done must not count).
     await waitForRun(page, run => run.state === 'running', 5);
@@ -4657,18 +4743,44 @@ const phases: Record<string, Phase> = {
       Number(process.env.EPISODE_HOURS ?? EP_HOURS) * 60
     );
     const run = ((await toolSettings(page)).scene as { run?: V2Run } | undefined)?.run;
-    const animated = (run?.log ?? []).filter(entry => entry.event === 'animated').length;
+    const runIds = (
+      (run as { items?: Array<{ sceneId: string; include?: boolean }> } | undefined)?.items ?? []
+    )
+      .filter(item => item.include !== false)
+      .map(item => item.sceneId);
+    const after = (await v2Scenes(page)) as unknown as Parameters<typeof clipsMade>[0];
+    const animated = clipsMade(before, after, runIds);
     log(
       'animate run',
       run?.state,
       '·',
       animated,
-      'clips in',
+      'clips made in',
       Math.round((Date.now() - started) / 60_000),
       'min',
       run?.stopReason ? `· ${run.stopReason}` : ''
     );
     if (run?.state !== 'done') problems.push(`epanimate: the run ended ${run?.state}`);
+    if (animated < runIds.length) {
+      // Each Shot that came up short, by id: its outcome in the run, and whether the run recorded
+      // its clip as failed (run.clipFailed). Ids only, no names.
+      const made = new Set(shotsWithNewClip(before, after, runIds));
+      const outcomes = (run?.outcomes ?? {}) as Record<string, string>;
+      const failed = new Set(
+        Object.keys(
+          ((run as { clipFailed?: Record<string, unknown> } | undefined)?.clipFailed ??
+            {}) as object
+        )
+      );
+      const short = runIds
+        .filter(id => !made.has(id))
+        .map(
+          id => `${id} ${outcomes[id] ?? 'no outcome'}${failed.has(id) ? ' (clip failed)' : ''}`
+        );
+      problems.push(
+        `epanimate: ${animated} clips made for the run's ${runIds.length} Shots — ${short.join(', ')}`
+      );
+    }
     await shot(page, 'animated');
   },
 
@@ -6057,6 +6169,10 @@ const phases: Record<string, Phase> = {
         // a preview is never kept, and only a kept take's animate chains and speaks).
         delete process.env.SRV_TIER;
         await phases.srvrun!(ctx, page);
+        await galleryPolled(
+          page,
+          [...(await sceneOf()).values()].filter((id): id is string => Boolean(id))
+        );
       });
       // What the run flagged (it keeps no take it isn't sure of), written down; then the first take
       // of any Shot left without one kept, as you would on review, so every shot has a clip to make.
