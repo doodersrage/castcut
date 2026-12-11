@@ -6,6 +6,7 @@ import { parseCastFile } from '../cast/transfer';
 import { draftShots } from '../day/script-shots';
 import { parseScript } from '../script/parse';
 import {
+  clipsMade,
   continuousTakeProblems,
   parseTestFilmShotList,
   shotListDifferences,
@@ -162,5 +163,26 @@ describe('the passes', () => {
       password: 'p2',
     });
     assert.equal(testFilmCredentials({ SCENE_USERNAME: 'tester' }), null);
+  });
+});
+
+describe('clipsMade (#222)', () => {
+  const scene = (id: string, clipUrl?: string, kept = 't1') => ({
+    id,
+    keptTakeId: kept,
+    takes: [{ id: 't1', ...(clipUrl ? { clipUrl } : {}) }, { id: 't2', clipUrl: '/other.mp4' }],
+  });
+
+  it('counts the run’s Shots whose kept take has a new clip, not log lines', () => {
+    const before = [scene('a'), scene('b'), scene('c', '/old.mp4'), scene('d')];
+    const after = [scene('a', '/a.mp4'), scene('b'), scene('c', '/old.mp4'), scene('d', '/d.mp4')];
+    assert.equal(clipsMade(before, after, ['a', 'b', 'c']), 1, 'd is not in the run');
+    assert.equal(clipsMade(before, after, ['a', 'b', 'c', 'd']), 2);
+  });
+
+  it('a clip made again (a new url) counts; a Shot gone or with no kept take does not', () => {
+    const before = [scene('c', '/old.mp4'), scene('e')];
+    const after = [scene('c', '/new.mp4'), { id: 'e', takes: [] }];
+    assert.equal(clipsMade(before, after, ['c', 'e', 'gone']), 1);
   });
 });

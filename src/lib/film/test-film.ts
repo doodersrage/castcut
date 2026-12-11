@@ -155,3 +155,29 @@ export function testFilmCredentials(
   const password = pick('SCENE_PASSWORD', 'PROMPT_ADMIN_PASSWORD');
   return password ? { username, password } : null;
 }
+
+type ClipScene = {
+  id: string;
+  keptTakeId?: string;
+  takes?: ReadonlyArray<{ id: string; clipUrl?: string }>;
+};
+
+/**
+ * How many clips an animate run made (#222): the run's Shots whose kept take has a clip after it
+ * that it didn't have before (none, or another one). The run's log is no count: it also writes
+ * notes as `animated` lines ("says its line again after").
+ */
+export function clipsMade(
+  before: readonly ClipScene[],
+  after: readonly ClipScene[],
+  sceneIds: readonly string[]
+): number {
+  const keptClip = (scenes: readonly ClipScene[], id: string) => {
+    const scene = scenes.find(entry => entry.id === id);
+    return scene?.takes?.find(take => take.id === scene.keptTakeId)?.clipUrl;
+  };
+  return sceneIds.filter(id => {
+    const now = keptClip(after, id);
+    return Boolean(now) && now !== keptClip(before, id);
+  }).length;
+}

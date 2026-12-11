@@ -55,6 +55,7 @@ import type { FindingDecision } from '../src/lib/checks/finding-decisions';
 import { findingsForGalleryEntry } from '../src/lib/checks/findings';
 import type { ComfyGalleryEntry } from '../src/lib/gallery/comfyui-gallery-entry';
 import {
+  clipsMade,
   continuousTakeProblems,
   parseTestFilmShotList,
   shotListDifferences,
@@ -4595,6 +4596,8 @@ const phases: Record<string, Phase> = {
     if (only.length) await includeOnlyScenes(page, only);
     log('plan:', (await page.getByTestId('scene-run-summary').textContent())?.trim());
     await shot(page, 'animate-kept-prepared');
+    // The Shots before it starts: the clips it made are counted from them, not from its log.
+    const before = (await v2Scenes(page)) as unknown as Parameters<typeof clipsMade>[0];
     await page.getByTestId('scene-run-start').click({ timeout: 60_000 });
     // Started: running, before waiting for it to end (a run already done must not count).
     await waitForRun(page, run => run.state === 'running', 5);
@@ -4605,18 +4608,27 @@ const phases: Record<string, Phase> = {
       Number(process.env.EPISODE_HOURS ?? EP_HOURS) * 60
     );
     const run = ((await toolSettings(page)).scene as { run?: V2Run } | undefined)?.run;
-    const animated = (run?.log ?? []).filter(entry => entry.event === 'animated').length;
+    const runIds = (
+      (run as { items?: Array<{ sceneId: string; include?: boolean }> } | undefined)?.items ?? []
+    )
+      .filter(item => item.include !== false)
+      .map(item => item.sceneId);
+    const after = (await v2Scenes(page)) as unknown as Parameters<typeof clipsMade>[0];
+    const animated = clipsMade(before, after, runIds);
     log(
       'animate run',
       run?.state,
       '·',
       animated,
-      'clips in',
+      'clips made in',
       Math.round((Date.now() - started) / 60_000),
       'min',
       run?.stopReason ? `· ${run.stopReason}` : ''
     );
     if (run?.state !== 'done') problems.push(`epanimate: the run ended ${run?.state}`);
+    if (animated < runIds.length) {
+      problems.push(`epanimate: ${animated} clips made for the run's ${runIds.length} Shots`);
+    }
     await shot(page, 'animated');
   },
 
