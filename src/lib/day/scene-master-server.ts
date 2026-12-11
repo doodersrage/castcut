@@ -1,6 +1,7 @@
 /** A shot cut from its scene's master and given its detail back (scene-master.ts), in ComfyUI. */
 
 import 'server-only';
+import { renderSeed } from '../comfyui/test-seed';
 
 import { randomInt } from 'node:crypto';
 import { uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
@@ -55,6 +56,14 @@ export async function cutShotFromMaster(input: {
    * said — a plain crop isn't made behind your back (the after-release list, 2026-11-18).
    */
   plain?: boolean;
+  /** The request's signal: aborted, this run's prompt is taken off ComfyUI's queue. */
+  signal?: AbortSignal;
+  /**
+   * Called with each picture ComfyUI writes for this cut (the plain crop, the detailed cut) as
+   * soon as it is known — before anything else can fail or the page go away — so the route links
+   * it to its master's adult hold whatever happens next.
+   */
+  onOutput?: (image: ComfyImageRef) => void;
 }): Promise<MasterCutResult> {
   const baseUrl = comfyBaseUrl(input.comfyUrl);
   const fetched = await fetchFilmShotBytes({
@@ -79,7 +88,13 @@ export async function cutShotFromMaster(input: {
   if (!size) return { available: false, reason: 'The master is not a picture Castcut can read.' };
   const source = { size };
   // She is on the left, the other on the right (script-shots.ts poseLead).
-  const faces = (await locateFacesInComfy({ imageName: stagedName, comfyUrl: input.comfyUrl }))
+  const faces = (
+    await locateFacesInComfy({
+      imageName: stagedName,
+      comfyUrl: input.comfyUrl,
+      signal: input.signal,
+    })
+  )
     .filter(face => face.width > 0 && face.height > 0)
     .sort((a, b) => a.x - b.x);
   if (!faces.length) return { available: false, reason: 'No face was found in the master.' };
@@ -96,6 +111,9 @@ export async function cutShotFromMaster(input: {
     const cropped = await runComfyUtilityGraph({
       baseUrl,
       label: 'scene-master-cut',
+      signal: input.signal,
+      // Written before the page went away: returned (and linked), not dropped.
+      keepResultOnAbort: true,
       timeoutMs: 120_000,
       prompt: buildShotReframeGraph({ stillName: stagedName, rect, size: source.size }),
       read: entry =>
@@ -104,6 +122,7 @@ export async function cutShotFromMaster(input: {
     });
     const image = cropped.result;
     if (!image?.filename) return { available: false, reason: 'The cut made no picture.' };
+    input.onOutput?.(image);
     plainCut = image;
     // The crop, as an input the detail pass loads.
     const view = new URLSearchParams({
@@ -123,7 +142,7 @@ export async function cutShotFromMaster(input: {
     });
     cutName = up.subfolder ? `${up.subfolder}/${up.name}` : up.name;
   }
-  const seed = randomInt(1, 2 ** 31 - 1);
+  const seed = renderSeed('scene-master', { roll: () => randomInt(1, 2 ** 31 - 1) });
   let detail = graph ? buildMasterCutDetailGraph(graph, cutName, seed) : null;
   // A face-finished master: the still it finished carries the Qwen-Image 2.1 graph (its models
   // and the two faces) — two finishes back at most (his face, then hers). The cut is still taken
@@ -160,11 +179,14 @@ export async function cutShotFromMaster(input: {
   const run = await runComfyUtilityGraph({
     baseUrl,
     label: 'scene-master-detail',
+    signal: input.signal,
+    keepResultOnAbort: true,
     timeoutMs: 10 * 60_000,
     priority: 'queue',
     prompt: detail,
     read: firstImage,
   });
   if (!run.result) return { available: false, reason: 'The detail pass made no picture.' };
+  input.onOutput?.(run.result);
   return { available: true, image: run.result };
 }

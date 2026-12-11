@@ -1,6 +1,7 @@
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { parseLeadFaceProbe } from '@/lib/face/finish';
 import { planFaceFinishInComfy, runFaceFinishInComfy } from '@/lib/face/finish-server';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 
@@ -12,7 +13,7 @@ export async function GET() {
  * Day Face finish: re-render the face of a finished still against the Cast face crop.
  * `available: false` + reason when the node packs or the still's engine don't fit.
  */
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   let body: {
     imageUrl?: string;
     faceUrl?: string;
@@ -42,6 +43,7 @@ export async function POST(request: Request) {
           comfyUrl: body.comfyUrl,
           ...(faceUrl ? { faceUrl } : {}),
           people: typeof body.people === 'number' ? body.people : undefined,
+          signal: request.signal,
         })
       );
     } catch (error) {
@@ -60,6 +62,7 @@ export async function POST(request: Request) {
         seed: typeof body.seed === 'number' ? body.seed : undefined,
         people: typeof body.people === 'number' ? body.people : undefined,
         ...(body.probe !== undefined ? { probe: parseLeadFaceProbe(body.probe) } : {}),
+        signal: request.signal,
       })
     );
   } catch (error) {
@@ -72,3 +75,5 @@ export async function POST(request: Request) {
     return apiError(message, status);
   }
 }
+
+export const POST = stopsWithPage(handlePost);

@@ -48,7 +48,7 @@ export default function PlayHabitNudgeBanner() {
       className="rounded-[var(--radius-lg)] border border-[var(--accent-border)] bg-[var(--accent-muted)] px-4 py-3"
       data-testid="play-habit-nudge"
     >
-      <p className="type-overline text-[var(--accent-text)]">Tomorrow’s day</p>
+      <p className="type-overline text-[var(--accent-text)]">Tomorrow’s short</p>
       <p className="type-heading mt-1 text-[var(--text-primary)]">
         Cut another short for {nudge.characterName}?
       </p>
