@@ -79,6 +79,41 @@ describe('Film step names', () => {
     assert.equal(phoneLabel('/m/production'), 'Film Director');
   });
 
+  // Film item 3: a film with a script has its own row. Script is the desk tab and sidebar link of
+  // that name (the phone has no Script page: it keeps scripts on /m/scene). Run is not a tab
+  // anywhere: it opens Script's run panel for the film's script, so no dock may call a page "Run".
+  it('a film with a script: Script is named as its desk tab and sidebar link; Run is no tab', () => {
+    const scriptRow = derivePlayJourney({
+      filmScript: {
+        scriptId: 's',
+        castId: 'c',
+        name: 'S',
+        scenes: 1,
+        shotsPlanned: 0,
+        shotsMade: 0,
+        shotsKept: 0,
+        run: null,
+        otherRun: null,
+        people: { ids: ['c'], total: 1, dressed: 0, notInCast: 0 },
+      },
+    }).steps;
+    assert.deepEqual(
+      scriptRow.map(step => step.label),
+      ['Cast', 'Outfit', 'Script', 'Run', 'Cut']
+    );
+    assert.equal(deskLabel('/script'), 'Script');
+    assert.equal(sidebarLabel('/script'), 'Script');
+    assert.equal(phoneHref('/script'), null, 'the phone has no Script page');
+    for (const label of ['Run']) {
+      assert.ok(!FILM_DOCK_TABS.some(tab => tab.label === label), `desk dock tab named ${label}`);
+      assert.ok(!MOBILE_STUDIO_TABS.some(tab => tab.label === label), `phone tab named ${label}`);
+      assert.ok(
+        !flattenAppNavLinks().some(link => link.label === label),
+        `sidebar link named ${label}`
+      );
+    }
+  });
+
   it('the phase strips inside Short and Story name the step Cut too', async () => {
     const { PLAY_DAY_PHASES, PLAY_STORY_PHASES } = await import('./step-machine');
     assert.equal(PLAY_DAY_PHASES.find(phase => phase.id === 'cut')?.label, 'Cut');
