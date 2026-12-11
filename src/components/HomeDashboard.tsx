@@ -471,7 +471,7 @@ export default function HomeDashboard() {
           title="Recent outputs"
           description={
             APP_HAS_PLAY
-              ? 'Queue a still or resume Play to fill this strip.'
+              ? 'Queue a still or resume your film to fill this strip.'
               : 'Queue a still to fill this strip.'
           }
           data-testid="dashboard-recent-empty"

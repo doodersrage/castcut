@@ -1,0 +1,13 @@
+{
+  "kind": "castcut-cast",
+  "version": 1,
+  "exportedAt": 1765324800000,
+  "character": {
+    "id": "cast-testfilm-bram",
+    "name": "Bram Castell",
+    "version": 1,
+    "updatedAt": 1765324800000,
+    "descriptor": "a man in his late thirties with short dark curly hair, a trimmed beard, brown eyes and a broad build"
+  },
+  "stories": []
+}

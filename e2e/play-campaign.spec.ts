@@ -5452,3 +5452,133 @@ test('outfit kits: a Gore-Tex silk slip is hidden, unless you starred it', async
     timeout: 30_000,
   });
 });
+
+/** Each dock item's box and whether its label fits inside it (dock-cols.ts). */
+async function measureDockRow(page: Page, nav: ReturnType<Page['getByRole']>) {
+  return nav.evaluate(el =>
+    [...el.querySelectorAll(':scope ul > li')]
+      .filter(li => (li as HTMLElement).offsetParent !== null)
+      .map(li => {
+        const box = li.getBoundingClientRect();
+        const target = li.querySelector('a, button') as HTMLElement;
+        const label = target.querySelector('span') as HTMLElement;
+        const t = target.getBoundingClientRect();
+        const l = label.getBoundingClientRect();
+        return {
+          label: label.textContent ?? '',
+          top: Math.round(box.top),
+          width: t.width,
+          height: t.height,
+          labelFits:
+            l.left >= t.left - 0.5 && l.right <= t.right + 0.5 && label.scrollWidth <= t.width,
+        };
+      })
+  );
+}
+
+test('Film dock keeps every tab on one row once Story unlocks: 360 px, sm and lg', async ({
+  page,
+}) => {
+  await ensureFilmWorkspace(page);
+  await seedFirstFilmDone(page);
+  const tabs = ['Film', 'Short', 'Outfit', 'Story', 'Script', 'Shot', 'Cut'];
+
+  // A phone: the seven tabs and More, eight across.
+  await page.setViewportSize({ width: 360, height: 780 });
+  await gotoStable(page, '/play');
+  await dismissBlockingOverlays(page);
+  const dock = page.getByRole('navigation', { name: 'Film', exact: true });
+  await expect(dock.getByRole('link', { name: 'Story', exact: true })).toBeVisible({
+    timeout: 30_000,
+  });
+  const phone = await measureDockRow(page, dock);
+  console.log('[dock 360]', JSON.stringify(phone));
+  expect(phone.map(item => item.label)).toEqual([...tabs, 'More']);
+  expect(new Set(phone.map(item => item.top)).size).toBe(1);
+  for (const item of phone) {
+    expect(item.labelFits, `${item.label} fits`).toBe(true);
+    expect(item.height, `${item.label} height`).toBeGreaterThanOrEqual(44);
+    expect(item.width, `${item.label} width`).toBeGreaterThanOrEqual(44);
+  }
+
+  // No gap on a phone: the open tab still stands out from its neighbour, and a keyboard focus
+  // ring sits above the tabs beside it (z-index) and inside the screen at the edge.
+  const film = dock.getByRole('link', { name: 'Film', exact: true });
+  const short = dock.getByRole('link', { name: 'Short', exact: true });
+  await expect(film).toHaveAttribute('data-active', 'true');
+  const fill = (el: Element) => getComputedStyle(el).backgroundColor;
+  expect(await film.evaluate(fill)).not.toBe(await short.evaluate(fill));
+  const ring = (el: Element) => {
+    const style = getComputedStyle(el);
+    const box = el.getBoundingClientRect();
+    return {
+      visible: el.matches(':focus-visible'),
+      zIndex: style.zIndex,
+      left: box.left,
+      right: box.right,
+    };
+  };
+  // The ring is the app's own focus ring (globals.css `a:focus-visible`, a 3 px accent shadow,
+  // which wins over the tab's Tailwind ring). It fades in (`transition`): finish the fade, then
+  // read the shadow's spread and colour.
+  const drawnRing = (el: Element) => {
+    for (const animation of el.getAnimations()) animation.finish();
+    const shadow = getComputedStyle(el).boxShadow;
+    const match = /rgba?\(([^)]*)\) 0px 0px 0px ([\d.]+)px/.exec(shadow);
+    const alpha = match ? Number(match[1].split(',')[3] ?? '1') : 0;
+    return { shadow, spread: match ? Number(match[2]) : 0, alpha };
+  };
+  await film.focus();
+  await page.keyboard.press('Tab');
+  const shortRing = await short.evaluate(ring);
+  console.log('[dock 360 focus Short]', JSON.stringify(shortRing));
+  expect(shortRing.visible).toBe(true);
+  expect(shortRing.zIndex).toBe('10');
+  const shortDrawn = await short.evaluate(drawnRing);
+  console.log('[dock 360 ring Short]', JSON.stringify(shortDrawn));
+  expect(shortDrawn.spread).toBeGreaterThanOrEqual(2);
+  expect(shortDrawn.alpha).toBeGreaterThan(0);
+  await page.keyboard.press('Shift+Tab');
+  const filmRing = await film.evaluate(ring);
+  console.log('[dock 360 focus Film]', JSON.stringify(filmRing));
+  expect(filmRing.visible).toBe(true);
+  expect(filmRing.zIndex).toBe('10');
+  const filmDrawn = await film.evaluate(drawnRing);
+  console.log('[dock 360 ring Film]', JSON.stringify(filmDrawn));
+  expect(filmDrawn.spread).toBeGreaterThanOrEqual(2);
+  expect(filmDrawn.alpha).toBeGreaterThan(0);
+  // The first tab's ring stays on screen.
+  expect(filmRing.left).toBeGreaterThanOrEqual(filmDrawn.spread);
+  await film.blur();
+
+  // From sm up More is hidden (it is in the header): the seven tabs, seven across.
+  for (const width of [640, 1000]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(dock.getByRole('button', { name: 'More' })).toBeHidden();
+    const row = await measureDockRow(page, dock);
+    console.log(`[dock ${width}]`, JSON.stringify(row));
+    expect(row.map(item => item.label)).toEqual(tabs);
+    expect(new Set(row.map(item => item.top)).size).toBe(1);
+    for (const item of row) {
+      expect(item.labelFits, `${item.label} fits at ${width}`).toBe(true);
+    }
+  }
+
+  // lg: the dock gives way to the header's tab row, which must not wrap either.
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await expect(dock).toBeHidden();
+  const header = page.getByRole('navigation', { name: 'Film sections' });
+  await expect(header).toBeVisible();
+  const desk = await header.evaluate(el =>
+    [...el.querySelectorAll('li a')].map(a => {
+      const box = a.getBoundingClientRect();
+      return { label: a.textContent ?? '', top: Math.round(box.top), right: box.right };
+    })
+  );
+  console.log('[header 1024]', JSON.stringify(desk));
+  expect(desk.map(item => item.label)).toEqual([...tabs, 'Cast', 'Gallery']);
+  expect(new Set(desk.map(item => item.top)).size).toBe(1);
+  for (const item of desk) {
+    expect(item.right, `${item.label} on screen`).toBeLessThanOrEqual(1024);
+  }
+});
