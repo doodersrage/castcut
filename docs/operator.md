@@ -47,15 +47,15 @@ Recent releases tightened first-run and day-to-day polish:
 - **First-run funnel** — post-Heal checklist links to `/?source=random&autogen=1&autoqueue=1` for a one-click random generate + ComfyUI queue; Welcome and palette **Heal & ready** mirror Settings.
 - **Dashboard outputs** — recent stills expose Re-queue, Refine, Story, Edit, and Hints on hover.
 - **Command palette** (`Ctrl+K`) — Continue section lists active project, recent gallery outputs, and **Heal & ready**.
-- **Mobile gallery** — layout, density, and min-rating filters collapse to selects on narrow viewports; Mobile Studio header/tab bar uses solid surfaces instead of glass blur.
-- **Phone film loop** — `/m` is a first-class Cast → Look → Outfit → Short → Story path (stills + clips, Cut on phone). Header **Desk** bridge is optional large-screen handoff to Film. Add to Home Screen via the mobile manifest when you want a phone-sized dock.
+- **Mobile gallery** — layout, density, and min-rating filters collapse to selects on narrow viewports; the Phone view header/tab bar uses solid surfaces instead of glass blur.
+- **Phone film loop** — `/m` (Phone view) is a first-class Cast → Outfit → Short → Cut path, with Story after the first cut (stills + clips, Cut on phone). Header **Desk** bridge is optional large-screen handoff to Film. Add to Home Screen via the mobile manifest when you want a phone-sized dock.
 - **Vision uploads** — Scan with vision and Image → Prompt send JSON data URLs (avoids intermittent multipart FormData parse failures).
 - **Simple Essentials** — Studio history moved under More; Outfit / Short / Look preferred near the top of More.
 - **Film happy path** — Film workspace sidebar lists Film + Look before Outfit/Short; lean chrome collapses draft-preview and animate extras until you open them.
 
 ### Play / Film walkthrough
 
-See the dedicated **[Film guide](play-guide.md)** for step-by-step Look → Cut → Cast, metrics, and share/resume.
+See the dedicated **[Film guide](play-guide.md)** for step-by-step Cast → Outfit → Short → Cut, metrics, and share/resume.
 
 Use **Film** (`/play`) for a guided film loop on one Cast character:
 
