@@ -5,6 +5,7 @@ import StoryOwnScene from '@/components/roleplay/StoryOwnScene';
 import { StoryBeatEditProvider } from '@/components/roleplay/StoryBeatEditContext';
 import StoryScenePoseFigure from '@/components/roleplay/StoryScenePoseFigure';
 import StoryStartOverDialog from '@/components/roleplay/StoryStartOverDialog';
+import StoryTakeToScript from '@/components/roleplay/StoryTakeToScript';
 import { storyBeatAwaitsRewrite } from '@/hooks/roleplay/story-beat-edit';
 import { useStoryScenePoses } from '@/hooks/roleplay/useStoryScenePoses';
 import { useStoryStartOver } from '@/hooks/roleplay/useStoryStartOver';
@@ -148,7 +149,7 @@ export default function MobilePlayToolSections({ description: _description, ...v
   // Asked in the page, as on desk: keep the bible, or have a new one written for this lead.
   const startOver = useStoryStartOver({
     clearStory: () => {
-      updateToolSettings({ story: [], rejectedScenes: [] });
+      updateToolSettings({ story: [], rejectedScenes: [], scriptLink: undefined });
       setScenes([]);
     },
     clearScenes: () => setScenes([]),
@@ -711,6 +712,16 @@ export default function MobilePlayToolSections({ description: _description, ...v
           >
             Open Cut →
           </ButtonLink>
+        ) : null}
+        {!firstCutCelebrate && (toolSettings.story?.length ?? 0) > 0 ? (
+          <StoryTakeToScript
+            toolSettings={toolSettings}
+            updateToolSettings={updateToolSettings}
+            castId={castId}
+            adultEnabled={adultEnabled}
+            busy={bioLoading}
+            block
+          />
         ) : null}
         {filmStatus && !assemblingFilm && !firstCutCelebrate ? (
           <Button

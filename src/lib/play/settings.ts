@@ -50,6 +50,12 @@ export type RoleplayToolCache = {
   footwearImageFilename?: string;
   /** Adult roll mix: solo / duo / mixed (same chips as Day Intimate). */
   intimateMix?: import('../day/planner').DayIntimateMix;
+  /**
+   * The script this story was taken to ("Take this to Script", Story brief item 1): its Cast,
+   * its id and the Story scenes it took. Read through storyScriptLinkFor (story/script-link.ts).
+   * Unset: never taken, or a save from before.
+   */
+  scriptLink?: import('../story/script-link').StoryScriptLink;
 };
 
 /** Fitting Room — outfit try-on from a Cast plate + locked wardrobe kit. */

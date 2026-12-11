@@ -1,0 +1,107 @@
+import assert from 'node:assert/strict';
+import { describe, it, mock } from 'node:test';
+import type { RoleplayStoryBeat } from './roleplay';
+import type { RoleplayToolCache } from '../play/settings';
+
+// The stores the action writes, held in memory: the scripts store and Shot's settings.
+let scripts: { scripts: unknown[]; removedAt: Record<string, number> } = {
+  scripts: [],
+  removedAt: {},
+};
+const tools: Record<string, unknown> = {};
+let gallery: unknown[] = [];
+
+mock.module('../day/scene-script-store-client', {
+  namedExports: {
+    loadSceneScriptStore: () => scripts,
+    applySceneScriptsPatch: (patch: { scripts?: unknown[] }) => {
+      scripts = { ...scripts, scripts: patch.scripts ?? scripts.scripts };
+    },
+  },
+});
+mock.module('../settings/cache', {
+  namedExports: {
+    loadToolSettings: (key: string, defaults: unknown) => tools[key] ?? defaults,
+    saveToolSettings: (key: string, value: unknown) => {
+      tools[key] = value;
+    },
+  },
+});
+mock.module('../gallery/comfyui-gallery', {
+  namedExports: { getGalleryCache: () => gallery },
+});
+mock.module('../character/os', {
+  namedExports: {
+    getCharacter: (id: string) =>
+      id === 'cast-a' ? { id: 'cast-a', name: 'Lead', descriptor: 'a woman in a red coat' } : undefined,
+  },
+});
+
+const load = () => import('./story-to-script');
+
+function beat(n: number): RoleplayStoryBeat {
+  return {
+    id: `b${n}`,
+    at: n,
+    title: `Scene ${n}`,
+    blurb: `She waits at a café table. Scene ${n}.`,
+    castId: 'cast-a',
+    promptId: `p${n}`,
+    imageUrl: `/api/comfyui/view?filename=s${n}.png`,
+    stillStatus: 'completed',
+  } as RoleplayStoryBeat;
+}
+
+describe('saveStoryAsScript', () => {
+  it('saves the script and its Scenes, returns the link, and never takes a story twice', async () => {
+    const { saveStoryAsScript, linkedStoryScriptId } = await load();
+    gallery = [1, 2].map(n => ({
+      promptId: `p${n}`,
+      status: 'completed',
+      imageUrl: `/api/comfyui/view?filename=s${n}.png`,
+    }));
+    const toolSettings: RoleplayToolCache = { story: [beat(1), beat(2)], content: 'pg13' };
+    const first = saveStoryAsScript({ toolSettings, castId: '', adultEnabled: false, now: 100 });
+    assert.ok(first.ok);
+    assert.equal(first.castId, 'cast-a');
+    assert.deepEqual(first.link.beats, ['b1@1', 'b2@2']);
+    const saved = scripts.scripts as Array<{ id: string; castId: string; bible?: unknown }>;
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0]!.id, first.scriptId);
+    assert.ok(saved[0]!.bible, 'the script has a bible');
+    const scenes = (tools.scene as { scenes: Array<{ keptTakeId?: string; fromScript?: { scriptId: string } }> })
+      .scenes;
+    assert.deepEqual(
+      scenes.map(scene => [scene.keptTakeId, scene.fromScript?.scriptId]),
+      [
+        ['p1', first.scriptId],
+        ['p2', first.scriptId],
+      ]
+    );
+    // The Story keeps the link: taking it again opens the same script.
+    const linked = { ...toolSettings, scriptLink: first.link };
+    assert.equal(linkedStoryScriptId(linked), first.scriptId);
+    const again = saveStoryAsScript({ toolSettings: linked, castId: '', adultEnabled: false });
+    assert.ok(again.ok);
+    assert.equal(again.already, true);
+    assert.equal(again.scriptId, first.scriptId);
+    assert.equal(scripts.scripts.length, 1);
+  });
+
+  it('says why when it can’t: no Cast, still rendering', async () => {
+    const { saveStoryAsScript } = await load();
+    const noCast = saveStoryAsScript({
+      toolSettings: { story: [{ ...beat(1), castId: undefined }] },
+      castId: 'nobody',
+      adultEnabled: false,
+    });
+    assert.deepEqual(noCast.ok, false);
+    assert.match(!noCast.ok ? noCast.message : '', /Save this story to Cast first/);
+    const rendering = saveStoryAsScript({
+      toolSettings: { story: [{ ...beat(3), stillStatus: 'running' }] },
+      castId: 'cast-a',
+      adultEnabled: false,
+    });
+    assert.match(!rendering.ok ? rendering.message : '', /Still rendering: “Scene 3”/);
+  });
+});
