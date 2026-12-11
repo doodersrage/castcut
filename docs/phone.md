@@ -17,6 +17,13 @@ view** opens it.
 The tabs have the same names as the desk's Film dock. The desk also has **Script**; the phone has
 no Script tab.
 
+On the **Film** tab the film's steps are a list, one row per step. Each row shows the step's
+picture, its name and what it made (*Paused · 7 of 24 · 2 to check*). Tap anywhere on a row to
+open the step. The rows have no buttons: the one **Continue** is above the list. Which steps you
+see depends on whether the film has a script. See
+[the steps row](play-guide.md#steps-row). Script and Run open that script on the **Shot** tab,
+and Cut opens **Cut** on that script's shots.
+
 !!! tip "Add to Home Screen"
     Your browser's **Add to Home Screen** gives it its own icon, named **Phone view**,
     and a full-screen window.
