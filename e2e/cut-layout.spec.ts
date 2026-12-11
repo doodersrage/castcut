@@ -73,15 +73,16 @@ test('at 1440x900: a monitor about 300 px tall, with the filmstrip and the Sound
   expect(await bottomOf(page, 'cut-timeline-ruler')).toBeLessThanOrEqual(900);
 });
 
-test('at 1280x720: the monitor and the filmstrip row on screen', async ({ page }) => {
+test('at 1280x720: the monitor keeps a workable height (about 220 px) and is all on screen', async ({
+  page,
+}) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1280, height: 720 });
   await openCut(page);
   await page.evaluate(() => window.scrollTo(0, 0));
-  expect(await bottomOf(page, 'cut-preview-canvas')).toBeLessThanOrEqual(720);
-  // The filmstrip row: the shot blocks end where the lanes begin.
-  const lanes = await page.getByTestId('cut-sound-lane').boundingBox();
-  expect(lanes!.y).toBeLessThanOrEqual(720);
+  const picture = await page.getByTestId('cut-preview-canvas').boundingBox();
+  expect(picture!.height).toBeGreaterThanOrEqual(215);
+  expect(picture!.y + picture!.height).toBeLessThanOrEqual(720);
 });
 
 test('the Sound lane opens into the five lanes, and the choice is kept on this device', async ({

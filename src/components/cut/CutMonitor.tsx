@@ -174,7 +174,7 @@ export default function CutMonitor({
             ref={canvasRef}
             width={size.width}
             height={size.height}
-            className="block h-auto max-h-[52vh] w-auto max-w-full xl:max-h-[var(--cut-monitor-height,max(9rem,min(calc(78dvh-25rem),calc(100dvh-36rem))))] [:fullscreen_&]:max-h-screen"
+            className="block h-auto max-h-[52vh] w-auto max-w-full xl:max-h-[var(--cut-monitor-height,max(13.75rem,min(calc(78dvh-25rem),calc(100dvh-36rem))))] [:fullscreen_&]:max-h-screen"
             style={
               pictureHeight
                 ? ({ '--cut-monitor-height': `${pictureHeight}px` } as CSSProperties)
