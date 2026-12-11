@@ -37,7 +37,8 @@ as PDF.
 
 **Expression sheet** renders the plate as six feelings — neutral, smiling, laughing, sad, angry,
 surprised — on Qwen-Image 2.1 Turbo (about three minutes for all six, kept in the Gallery), then
-opens them on one page: a consistency reference, and a check that the face holds as it moves.
+opens them on one page, to print or keep: a look at whether the face holds as it moves. No render
+uses these pictures yet — stills and clips start from the plate, not from the expression sheet.
 
 ## What a Cast keeps
 
