@@ -93,6 +93,8 @@ async function seed(page: Page): Promise<void> {
       if (!window.sessionStorage.getItem('e2e-compare-clips-gallery')) {
         window.sessionStorage.setItem('e2e-compare-clips-gallery', '1');
         localStorage.setItem('comfyui-gallery-v1', JSON.stringify(items));
+        // Both clips are takes of one Shot, so they stack (Gallery item 4); Flat shows each card.
+        localStorage.setItem('gallery-stacks-v1', 'flat');
       }
     } catch {
       // ignore
