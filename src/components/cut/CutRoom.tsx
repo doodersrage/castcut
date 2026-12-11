@@ -74,6 +74,7 @@ import { useCutReviewNotes } from '@/hooks/useCutReviewNotes';
 import { clearCutReadyMarks } from '@/lib/film/ready-to-cut-client';
 import { useCutAutopilot } from '@/components/cut/useCutAutopilot';
 import CutGeneratePanel from '@/components/cut/CutGeneratePanel';
+import CutPickedToolbar from '@/components/cut/CutPickedToolbar';
 import { useCutPreview } from '@/hooks/useCutPreview';
 import { CUT_KEYS, useCutKeys } from '@/hooks/useCutKeys';
 import { useCutSelection } from '@/hooks/useCutSelection';
@@ -198,6 +199,8 @@ export default function CutRoom() {
   const { activeKey, shotRange, splitAt, clipPoint, activeIsClip, pick, step } = transport;
   useCutAuditionMonitor(audition, preview);
   const activeTakeCount = activeKey ? vm.auditionTakesFor(activeKey).length : 0;
+  // Generate a shot's form: its trigger sits in the picked-shot toolbar, the form below it.
+  const [generateOpen, setGenerateOpen] = useState(false);
   // A shot's feeling, for Music by scene (the button below, and the episode autopilot's cut).
   const { shotStates, shotBeatText } = vm;
   const feelingOf = useCallback(
@@ -858,144 +861,21 @@ export default function CutRoom() {
                             + Text card
                           </Button>
                         </div>
-                        <div
-                          className="flex flex-wrap items-center gap-1 rounded-[var(--radius-md)] border border-[var(--border-subtle)] px-2 py-1"
-                          role="group"
-                          aria-label="The picked shot"
-                          data-testid="cut-picked-tools"
-                        >
-                          <span className="type-overline mr-1 text-[var(--text-muted)]">
-                            Picked shot
-                          </span>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="px-2 text-xs"
-                            disabled={busy || !activeKey}
-                            data-testid="cut-duplicate"
-                            title="The shot under the playhead again, right after it"
-                            onClick={() => activeKey && vm.duplicate(activeKey)}
-                          >
-                            Duplicate
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="px-2 text-xs"
-                            disabled={busy || !activeKey || vm.takeBusy !== null}
-                            data-testid="cut-new-take"
-                            title="Render the picked shot again with a new seed; the new take takes its place when ready (Ctrl+Z / Remove brings the old one back)"
-                            onClick={() => activeKey && void vm.newTake(activeKey)}
-                          >
-                            {vm.takeBusy ? 'Queueing…' : 'New take'}
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="px-2 text-xs"
-                            disabled={busy || !activeKey || activeTakeCount < 2}
-                            aria-pressed={audition.key !== null && audition.key === activeKey}
-                            data-testid="cut-try-takes"
-                            title={
-                              activeKey && activeTakeCount < 2
-                                ? 'This shot has no other take to try (its shot’s takes and the ones it had before)'
-                                : 'Try the shot’s other takes in place, looping it with a second either side (T, Shift+T); Enter keeps one, Esc goes back'
-                            }
-                            onClick={() =>
-                              activeKey &&
-                              audition.step(activeKey, 1, {
-                                loop: preview.loop,
-                                playing: preview.playing,
-                              })
-                            }
-                          >
-                            Try takes
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="px-2 text-xs"
-                            disabled={busy || !splitAt}
-                            data-testid="cut-split"
-                            title="Cut the clip under the playhead in two, where the playhead is"
-                            onClick={() => splitAt && vm.split(splitAt.key, splitAt.fileSec)}
-                          >
-                            Split at playhead
-                          </Button>
-                          <select
-                            aria-label="Change speed from the playhead"
-                            title="A speed ramp: from the playhead the clip eases over a second into another speed — slowed (smooth slow motion) or sped up — and plays on at it"
-                            disabled={busy || !splitAt}
-                            className="rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-base)] px-1 py-1 type-caption text-[var(--text-primary)]"
-                            value=""
-                            data-testid="cut-ramp"
-                            onChange={event => {
-                              const speed = Number(event.target.value);
-                              if (splitAt && speed > 0) {
-                                vm.ramp(splitAt.key, splitAt.fileSec, splitAt.endFileSec, speed);
-                              }
-                            }}
-                          >
-                            <option value="">Speed from here…</option>
-                            <option value="0.5">½× slow from here</option>
-                            <option value="0.25">¼× slow from here</option>
-                            <option value="2">2× fast from here</option>
-                          </select>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="px-2 text-xs"
-                            disabled={busy || !clipPoint || vm.freezeBusy}
-                            data-testid="cut-freeze"
-                            title="Hold the clip's frame under the playhead as a still for 2 s, right after the clip (F)"
-                            onClick={() =>
-                              clipPoint && void vm.freezeFrame(clipPoint.key, clipPoint.fileSec)
-                            }
-                          >
-                            {vm.freezeBusy ? 'Freezing…' : 'Freeze frame'}
-                          </Button>
-                          <select
-                            aria-label="Make the picked clip longer"
-                            title="Carry the picked clip on in the same shot (a few minutes); the longer clip takes its place when ready"
-                            disabled={busy || !activeIsClip || vm.extendBusy !== null}
-                            className="rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-base)] px-1 py-1 type-caption text-[var(--text-primary)]"
-                            value=""
-                            data-testid="cut-extend"
-                            onChange={event => {
-                              const by = Number(event.target.value);
-                              if (activeKey && by > 0) void vm.extendClip(activeKey, by);
-                            }}
-                          >
-                            <option value="">{vm.extendBusy ? 'Starting…' : 'Make longer…'}</option>
-                            <option value="4">+4 s</option>
-                            <option value="8">+8 s</option>
-                            <option value="15">+15 s</option>
-                          </select>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="px-2 text-xs"
-                            disabled={busy || !activeKey || vm.bridgeBusy !== null}
-                            data-testid="cut-bridge"
-                            title="Render a short clip that moves from the end of this shot into the next one, instead of a cut or a fade (a few minutes)"
-                            onClick={() => activeKey && void vm.bridge(activeKey)}
-                          >
-                            {vm.bridgeBusy ? 'Preparing bridge…' : 'Bridge to next'}
-                          </Button>
-                          {/* Greyed tools said nothing about why (2026-11-11 UI pass). */}
-                          {!busy && (!activeKey || !splitAt) ? (
-                            <p
-                              className="type-caption w-full text-[var(--text-muted)]"
-                              data-testid="cut-picked-hint"
-                            >
-                              {!activeKey
-                                ? 'Pick a shot in the list or on the timeline to use these.'
-                                : !activeIsClip
-                                  ? 'Split, speed, freeze and longer work on a clip — this shot is a still.'
-                                  : 'Move the playhead into the clip (not its first or last moment) to split or change speed there.'}
-                            </p>
-                          ) : null}
-                        </div>
+                        <CutPickedToolbar
+                          vm={vm}
+                          audition={audition}
+                          busy={busy}
+                          activeKey={activeKey}
+                          activeIsClip={activeIsClip}
+                          splitAt={splitAt}
+                          clipPoint={clipPoint}
+                          activeTakeCount={activeTakeCount}
+                          loadedKeys={preview.loaded?.keys ?? []}
+                          loop={preview.loop}
+                          playing={preview.playing}
+                          generateOpen={generateOpen}
+                          onGenerateOpenChange={setGenerateOpen}
+                        />
                         {audition.key ? (
                           <div
                             className="flex flex-wrap items-center gap-2 rounded-[var(--radius-md)] border border-[var(--accent)] px-2 py-1"
@@ -1153,6 +1033,8 @@ export default function CutRoom() {
                           })
                         }
                         onRemove={vm.removeAdded}
+                        open={generateOpen}
+                        onOpenChange={setGenerateOpen}
                       />
                       <FilmCutShotList
                         shots={vm.previewShots}
