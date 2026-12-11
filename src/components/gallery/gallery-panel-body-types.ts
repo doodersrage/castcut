@@ -103,6 +103,8 @@ export type GalleryPanelBrowseProps = {
   setFilter: GalleryFilterSetter;
   entries: ComfyGalleryEntry[];
   visibleEntries: ComfyGalleryEntry[];
+  /** Every entry that passes the filters, all pages (the By film view reads it). */
+  filteredEntries: ComfyGalleryEntry[];
   galleryStats: GalleryStats;
   heldMaxCount: number;
   activeProjectId: string | undefined;
