@@ -28,6 +28,7 @@ import {
   takeUncheckedReasons,
 } from './episode-run';
 import { uncheckedEntry, withPlayChecks, type CheckNotRun } from '../gallery/play-checks';
+import { previewChainNote } from './continuous-take';
 import { normalizeRunRecheckQueue, recheckEntryOf, type RunRecheckQueue } from './run-recheck';
 import { llmFailureReason, type LlmFallbackReason } from '../llm/fallback-tally';
 import { normalizeDaySlotStills, upsertDaySlotStill } from './planner';
@@ -1025,6 +1026,9 @@ export async function runSceneRunOnServer(
     };
     const result = await clipOfCard(sceneId, name, card, { draft: true }, log);
     markClipFailed(sceneId, takeId, result === true ? undefined : result.reason);
+    // A marked continuous take: its preview can't chain (no kept clip before it), and says so.
+    const note = result === true ? previewChainNote(scene, state.sceneTool.scenes ?? []) : null;
+    if (note) log('animated', note);
     if (state.clipTakes?.length) emit(withClipTakes({ scene: sceneOf(sceneId) }));
     return result;
   };

@@ -233,14 +233,26 @@ Durable keys: `play-campaign-v1` (Film resume), `comfy-play-metrics-v1`, `play-s
 
 | Chrome | Where | Behavior |
 | --- | --- | --- |
-| **Habit nudge** | Dashboard, desk Film page, Phone view (not remounted on `/m/film`) | ~24h after latest cut → “Tomorrow’s day” / same-look remix; dismiss stores `comfy-play-habit-nudge-v1` |
+| **Habit nudge** | Dashboard, desk Film page, Phone view (not remounted on `/m/film`) | ~24h after latest cut → “Tomorrow’s day” / same-look remix; dismiss stores `comfy-play-habit-nudge-v1`. Off with **Guide me through the steps** |
 | **Persistence triad** | Film page (compact) | This session’s look · saved on Cast · resume step |
-| **Soft-advance** | Outfit → Short, Short → Story | 3s cancellable countdown — Go now / Go to Short instead / Stay here |
-
-| **Celebrate · manual Watch** | Short / Story after first Cut | Celebrate owns Watch / Save — no auto soft-advance to Cast |
+| **Soft-advance** | Outfit → Short, Short → Story | 3s cancellable countdown — Go now / Go to Short instead / Stay here. With the guide off: no countdown, *Next: Short* and a **Go to Short** button |
+| **Celebrate · manual Watch** | Short / Story after first Cut | Celebrate owns Watch / Save — no auto soft-advance to Cast. With the guide off: no celebrate screen (or burst); the film's own buttons (Watch on Cast, Save to Cast, Story) show as after any cut |
+| **Guide me off note** | Film page (desk + phone) | After 3 cut films, once: *turn off the step-by-step guide?* **Turn it off** / **Keep it on** — either answer closes it for good |
 | **Cast home readiness** | Character home + roster | Status strip (plate · looks · films); No plate chips; plate upload soft-advances to Outfit |
 | **Film handoff glue** | Outfit → Short; Short/Story chrome | Adult boards realign on handoff; Short/Story status strips; Capture→Outfit soft-advance |
 | **Engine banner** | Film tools when engine ≠ ComfyUI | Warns that film stills queue on Comfy; Heal & ready + Engine settings |
+
+### Guide me through the steps {#guide-me}
+
+**Profile → Appearance → Guide me through the steps** switches the Film loop's coaching: the habit
+nudge, the countdowns that move you on to the next step, and the first-cut celebrate screen. It is
+on for a new install, and an install from before the setting keeps it on. Turned off, the next step
+is still there — as a button that waits for your click.
+
+After your third cut film, the Film page offers once to turn it off. **Turn it off** switches it
+off; **Keep it on** leaves it on. Either way the note doesn't come back, and the guide is never
+turned off without that click. The setting is saved with your other settings on the server, so it
+follows you to your other devices.
 
 The desk Film dock is **Film · Short · Outfit · Story · Script · Shot · Cut** (Story after the first cut); from `lg` up **Cast · Gallery** sit beside it. Queue, Settings, Profile, Phone view and All tools live under **More** (Cast and Gallery too, below `lg`).
 

@@ -51,6 +51,7 @@ import {
 import { filmDownloadFilename } from '@/lib/film/character-film';
 import { applyCharacterRecord, getCharacter, upsertCharacter } from '@/lib/character/os';
 import { markOnboardingFirstFilmCut, markOnboardingFirstPlayCampaign } from '@/lib/play/onboarding';
+import { isGuideMeOn } from '@/lib/play/guide-me';
 import { loadComfyGallery } from '@/lib/gallery/comfyui-gallery';
 import {
   dayStillShownImage,
@@ -914,7 +915,9 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
         if (character) {
           completePlayCampaign({ characterId: character.id, stepId: 'day' });
         }
-        if (firstCut) {
+        // "Guide me through the steps" off: no celebrate screen — the film's own buttons
+        // (Watch, Save to Cast, Story) are the next step.
+        if (firstCut && isGuideMeOn()) {
           void import('@/lib/app/system-tray-celebrate').then(({ celebrateSystemTray }) => {
             celebrateSystemTray('job');
           });
