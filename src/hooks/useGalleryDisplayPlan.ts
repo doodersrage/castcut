@@ -94,6 +94,8 @@ export type UseGalleryDisplayPlanOptions = {
 export type UseGalleryDisplayPlanResult = {
   /** What the Gallery walks in order (closed stacks as their top): paging, the lightbox. */
   sortedSource: ComfyGalleryEntry[];
+  /** Every entry that passes the filters, sorted, stacks not applied (the By film view reads it). */
+  sortedFiltered: ComfyGalleryEntry[];
   experimentGroups: ExperimentGroup[];
   /** The blocks plus each open stack as a paging unit — what pages are planned with. */
   pagingGroups: ExperimentGroup[];
@@ -315,6 +317,7 @@ export function useGalleryDisplayPlan({
 
   return {
     sortedSource,
+    sortedFiltered,
     experimentGroups,
     pagingGroups,
     stackingActive,

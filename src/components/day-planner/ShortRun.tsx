@@ -55,6 +55,7 @@ export default function ShortRun({
         onStart={runner.start}
         onStop={runner.stop}
         clipJob={cardClipJob(page.active?.id, page.still)}
+        waitingForCutout={runner.waitingForCutout}
       />
       {/* Paused: what its Scene says (why a take wasn't queued) — on Scene it is under the card. */}
       {run.state === 'paused' && (page.note || vm.error) ? (
