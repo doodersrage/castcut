@@ -163,6 +163,7 @@ export default function GalleryExperimentBlock({
 
   return (
     <div
+      data-testid="gallery-experiment-group"
       className={
         layout === 'list'
           ? 'space-y-3 rounded-2xl border border-[var(--tint-info-border)] bg-gradient-to-br from-[var(--tint-info-bg)] via-[var(--bg-elevated)]/40 to-transparent p-3'

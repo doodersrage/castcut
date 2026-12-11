@@ -13,6 +13,7 @@ import {
 import { galleryEloWinnerId, loadGalleryElo, saveGalleryElo } from '@/lib/gallery/elo-store';
 import { experimentGroupIdForPrompt } from '@/lib/experiment/groups';
 import { markExperimentWinner } from '@/lib/experiment/winners';
+import { useGalleryExperimentToolsHidden } from '@/components/gallery/GalleryExperimentToolsContext';
 import {
   canUpscaleGalleryEntry,
   galleryEntryAlreadyEnrichedForUpscale,
@@ -93,6 +94,9 @@ export default function GalleryComparePanel({
   onOpenPreview,
   status,
 }: GalleryComparePanelProps) {
+  // Film level, "Show experiment tools" off (Gallery item 7): no tournament; a winner is only
+  // marked (its handlers come without recipe, upscale and Mutate).
+  const experimentsHidden = useGalleryExperimentToolsHidden();
   const [tournament, setTournament] = useState(false);
   const [elo, setElo] = useState<EloEntry[]>([]);
   const [pairIndex, setPairIndex] = useState(0);
@@ -182,8 +186,9 @@ export default function GalleryComparePanel({
             Compare {entries.length} selected outputs
           </p>
           <p className="type-caption mt-0.5 text-[var(--text-muted)]">
-            Pick a winner to unlock recipe save and Max upscale. Or run an ELO tournament for 3+
-            images.
+            {experimentsHidden
+              ? 'Pick a winner to mark it.'
+              : 'Pick a winner to unlock recipe save and Max upscale. Or run an ELO tournament for 3+ images.'}
           </p>
         </div>
         <Button
@@ -197,9 +202,11 @@ export default function GalleryComparePanel({
       </div>
       {entries.length >= 2 ? (
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="secondary" onClick={startTournament}>
-            ELO tournament
-          </Button>
+          {experimentsHidden ? null : (
+            <Button size="sm" variant="secondary" onClick={startTournament}>
+              ELO tournament
+            </Button>
+          )}
           {onUpscaleWinner && compareWinnerId && winnerCanUpscaleMax ? (
             <Button
               size="sm"
@@ -227,11 +234,11 @@ export default function GalleryComparePanel({
             >
               Save winner as recipe
             </Button>
-          ) : (
+          ) : onSaveWinnerRecipe ? (
             <p className="self-center text-2xs text-[var(--text-muted)]">
               Select a winner below to save its quality recipe
             </p>
-          )}
+          ) : null}
         </div>
       ) : null}
       {tournament && pairs[pairIndex] ? (
