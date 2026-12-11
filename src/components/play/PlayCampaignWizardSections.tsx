@@ -12,6 +12,7 @@ import PlayCampaignSavedLookPacksSection from '@/components/play/PlayCampaignSav
 import PlayCampaignStepsSection from '@/components/play/PlayCampaignStepsSection';
 import PlayCampaignActionsSection from '@/components/play/PlayCampaignActionsSection';
 import PlayHabitNudgeBanner from '@/components/PlayHabitNudgeBanner';
+import PlayGuideMeOffNote from '@/components/play/PlayGuideMeOffNote';
 import PlayPersistenceTriad from '@/components/PlayPersistenceTriad';
 import PlayIdentityReadyBanner from '@/components/PlayIdentityReadyBanner';
 import type { usePlayCampaignWizardOrchestration } from '@/hooks/usePlayCampaignWizardOrchestration';
@@ -275,6 +276,8 @@ export default function PlayCampaignWizardSections(props: PlayCampaignWizardView
       >
         {/* Shell already mounts habit on /m/* — avoid stacking on phone Film. */}
         {!props.mobileStudio ? <PlayHabitNudgeBanner /> : null}
+        {/* After a few films: offer once to turn the step-by-step guide off (desk and phone). */}
+        <PlayGuideMeOffNote />
         <PlayIdentityReadyBanner />
         {/* The chip names who and which look once there's a Cast. */}
         {showPersistence && !castAsChip ? <PlayPersistenceTriad compact /> : null}
