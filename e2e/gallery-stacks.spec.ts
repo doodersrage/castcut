@@ -93,6 +93,10 @@ test('desk Gallery: a Shot stacks under its kept take; open/closed decide what a
   await expect(badge).toHaveText('Stack · 5', { timeout: 30_000 });
   // The top is the kept take, not the newer upscale.
   await expect(page.locator(`[data-testid="gallery-stack"] [data-gallery-entry="entry-${KEPT}"]`)).toBeVisible();
+  // The closed stack's top keeps its take marks (Gallery item 5): the kept take shows Kept.
+  await expect(
+    page.locator(`[data-gallery-entry="entry-${KEPT}"]`).getByTestId('gallery-card-take-kept')
+  ).toBeVisible();
   await expect(page.locator('[data-gallery-entry]')).toHaveCount(2);
   await expect(page.getByTestId('gallery-stacks-hidden')).toHaveText('4 more in 1 closed stack');
   // Select-all and the selection count are Manage's.
