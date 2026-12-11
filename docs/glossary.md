@@ -22,6 +22,7 @@ the app still uses an old name; it is being changed page by page.
 | **Stack**           | A Shot's takes, or a picture's versions, as one Gallery card: kept take (else newest) on top, with a count. **Flat**: every file.      | (new)                                                         | Gallery (desk and phone)             |
 | **Character bible** | Who a Cast member is: the bible kept on their Cast page.                                                                               | Bible; in one place on Cast it was called the Story bible     | Cast page                            |
 | **Story bible**     | What a script's writer knows: the people, how they talk, what is unresolved. Kept per script.                                          | (unchanged)                                                   | Script page                          |
+| **By film**         | The Gallery view that groups takes by film: Cast → script → scene → Shot, the kept take first with its clip, finished films, and the files no Shot claims ("Loose files"). On the desk a Grid and By film switch sits above the pictures; on the phone it sits beside **Stills** and **Watch**. | (new)                                                         | Gallery · `?view=film`               |
 
 "Scene" still means a part of a script or a story. Only the tool is now called Shot.
 
