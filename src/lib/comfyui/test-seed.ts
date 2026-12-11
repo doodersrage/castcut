@@ -123,3 +123,35 @@ export function testSeedRandom(
   if (testSeedSetting() == null) return undefined;
   return createDeterministicRandom(renderSeed(path, parts ? { parts } : undefined));
 }
+
+/** The folder in ComfyUI's output that test renders go to while the setting is set. */
+export const TEST_OUTPUT_FOLDER = 'castcut-testfilm';
+
+/**
+ * A graph about to be queued, its outputs sent to their own folder while the test seed is set
+ * (the release test film, docs/releasing.md): every `filename_prefix` gets `castcut-testfilm/` in
+ * front, so test renders never mix with the owner's files in ComfyUI's output folder and can be
+ * cleared in one go. Unset: the same graph, untouched (the same object).
+ *
+ * Applied where the queue's POST /prompt body is built (comfyui/client.ts
+ * buildComfyPromptPostBody): every still and clip queued through the app's queue and the run
+ * watcher's requeues. Fix area, the utility graphs, warm-up and Phantom post their own bodies and
+ * are not covered yet.
+ */
+export function withTestOutputFolder<T extends Record<string, unknown>>(prompt: T): T {
+  if (!testSeedSetting()) return prompt;
+  let changed = false;
+  const next: Record<string, unknown> = {};
+  for (const [id, node] of Object.entries(prompt)) {
+    const inputs = (node as { inputs?: Record<string, unknown> } | null)?.inputs;
+    const prefix = inputs?.filename_prefix;
+    if (typeof prefix === 'string' && !prefix.startsWith(`${TEST_OUTPUT_FOLDER}/`)) {
+      next[id] = {
+        ...(node as Record<string, unknown>),
+        inputs: { ...inputs, filename_prefix: `${TEST_OUTPUT_FOLDER}/${prefix}` },
+      };
+      changed = true;
+    } else next[id] = node;
+  }
+  return changed ? (next as T) : prompt;
+}
