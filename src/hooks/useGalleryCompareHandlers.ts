@@ -7,7 +7,10 @@ import {
   buildToolQualityRecipeFromGalleryEntry,
 } from '@/lib/app/tool-quality-recipes';
 import { loadSettingsCache, saveSharedSettings } from '@/lib/settings/cache';
-import { resolveSharedEffectiveSessionLoraStrengthOverrides } from '@/lib/comfyui/settings';
+import {
+  loadComfyUiSettings,
+  resolveSharedEffectiveSessionLoraStrengthOverrides,
+} from '@/lib/comfyui/settings';
 import { recordAvoidedTokensFromGalleryEntry } from '@/lib/prompt/avoided-tokens';
 import { recordCatalogBiasFromPrompt } from '@/lib/search/catalog-rating-bias';
 import { setLineageParent } from '@/lib/prompt/lineage-session';
@@ -20,6 +23,7 @@ import { experimentGroupIdForPrompt } from '@/lib/experiment/groups';
 import { markExperimentWinner } from '@/lib/experiment/winners';
 import { applyGalleryStackToSession } from '@/lib/gallery/stack-restore';
 import { galleryToolHrefForEntry, galleryToolLabel } from '@/lib/gallery/tool-href';
+import { galleryEntryIsFilmTake, galleryRatingTeaches } from '@/lib/gallery/take-marks';
 
 const loadGalleryRequeue = () => import('@/lib/comfyui/requeue');
 
@@ -58,8 +62,13 @@ export function useGalleryCompareHandlers({
         false
       );
       setFavorites([entry.id], true);
-      setReviewRating(entry.id, 5);
-      recordCatalogBiasFromPrompt(entry.prompt, 5);
+      // A film take picked as the winner is not rated 5★ and fires nothing on it (Gallery item 5,
+      // PR 2): picking among takes is no rating.
+      const winnerIsTake = galleryEntryIsFilmTake(entry);
+      if (!winnerIsTake) {
+        setReviewRating(entry.id, 5);
+        recordCatalogBiasFromPrompt(entry.prompt, 5);
+      }
       if (entry.historyId) {
         setLineageParent({
           parentHistoryId: entry.historyId,
@@ -85,9 +94,12 @@ export function useGalleryCompareHandlers({
       setCompareStatus(
         `Winner: ${entry.model ?? 'unknown'} · seed ${entry.queueParams?.seed ?? '?'}${
           built.ok ? ' · recipe saved' : ''
-        }${stack.applied ? ` · stack on ${galleryToolLabel(entry.tool)}` : ''}`
+        }${stack.applied ? ` · stack on ${galleryToolLabel(entry.tool)}` : ''}${
+          winnerIsTake ? ' · a take: not rated' : ''
+        }`
       );
       router.push(galleryToolHrefForEntry(entry));
+      if (winnerIsTake) return;
       void import('@/lib/edit/auto-improve-loop')
         .then(({ runAutoImproveOnRating }) => runAutoImproveOnRating(entry, 5))
         .then(message => {
@@ -131,7 +143,9 @@ export function useGalleryCompareHandlers({
   const onRate = useCallback<NonNullable<GalleryComparePanelProps['onRate']>>(
     (entryId, rating) => {
       setReviewRating(entryId, rating);
-      const entry = selectedEntries.find(item => item.id === entryId);
+      const found = selectedEntries.find(item => item.id === entryId);
+      // A film take's rating only rates it (Gallery item 5, PR 2), unless the setting is on.
+      const entry = found && galleryRatingTeaches(found, loadComfyUiSettings()) ? found : undefined;
       if (entry && rating && rating <= 2) {
         recordAvoidedTokensFromGalleryEntry({
           prompt: entry.prompt,

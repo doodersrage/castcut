@@ -10,6 +10,8 @@ import GalleryUploadButton from '@/components/gallery/GalleryUploadButton';
 import MotionMedia from '@/components/ui/MotionMedia';
 import { useComfyUiGallery } from '@/hooks/useComfyUiGallery';
 import { recordCatalogBiasFromPrompt } from '@/lib/search/catalog-rating-bias';
+import { galleryRatingTeaches } from '@/lib/gallery/take-marks';
+import { loadComfyUiSettings } from '@/lib/comfyui/settings';
 import {
   getCharacter,
   getCharactersSnapshot,
@@ -352,7 +354,9 @@ export default function MobileGalleryTool() {
                 variant={selected.reviewRating === rating ? 'primary' : 'secondary'}
                 onClick={() => {
                   setReviewRating(selected.id, rating);
-                  recordCatalogBiasFromPrompt(selected.prompt || '', rating);
+                  if (galleryRatingTeaches(selected, loadComfyUiSettings())) {
+                    recordCatalogBiasFromPrompt(selected.prompt || '', rating);
+                  }
                 }}
               >
                 {rating}★
