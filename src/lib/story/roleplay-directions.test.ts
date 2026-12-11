@@ -8,6 +8,7 @@ import {
   parseRoleplayScenes,
   roleplayDirectionIssue,
   roleplayDirectionLabel,
+  roleplayNearEndAt,
   roleplayStoryNearEnd,
   type RoleplayStoryBeat,
 } from './roleplay';
@@ -47,6 +48,9 @@ describe('Story directions (brief item 5)', () => {
     assert.equal(roleplayStoryNearEnd(played(MAX_ROLEPLAY_PLOT_BEATS - 2)), true);
     assert.equal(roleplayStoryNearEnd(played(MAX_ROLEPLAY_PLOT_BEATS - 1)), true);
     assert.equal(roleplayStoryNearEnd(played(MAX_ROLEPLAY_PLOT_BEATS)), false);
+    assert.equal(roleplayNearEndAt('mid', 8), true);
+    assert.equal(roleplayNearEndAt('mid', 7), false);
+    assert.equal(roleplayNearEndAt('finale', 10), false);
   });
 
   it('tells the writer where the story is', () => {

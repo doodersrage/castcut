@@ -2963,10 +2963,12 @@ export function roleplayStoryPhase(story: RoleplayStoryBeat[] | undefined): Role
  * for the end, so the endings don't arrive out of nowhere.
  */
 export function roleplayStoryNearEnd(story: RoleplayStoryBeat[] | undefined): boolean {
-  return (
-    roleplayStoryPhase(story) === 'mid' &&
-    roleplayPlotBeatCount(story) >= MAX_ROLEPLAY_PLOT_BEATS - 2
-  );
+  return roleplayNearEndAt(roleplayStoryPhase(story), roleplayPlotBeatCount(story));
+}
+
+/** The same rule from a phase and plot-scene count (the Story page has those, not the story). */
+export function roleplayNearEndAt(phase: RoleplayStoryPhase, plot: number): boolean {
+  return phase === 'mid' && plot >= MAX_ROLEPLAY_PLOT_BEATS - 2;
 }
 
 /** The word on a card for its direction (Story brief item 5); '' for none. */
