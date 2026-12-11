@@ -155,3 +155,40 @@ export function testFilmCredentials(
   const password = pick('SCENE_PASSWORD', 'PROMPT_ADMIN_PASSWORD');
   return password ? { username, password } : null;
 }
+
+type ClipScene = {
+  id: string;
+  keptTakeId?: string;
+  takes?: ReadonlyArray<{ id: string; clipUrl?: string; clipPromptId?: string }>;
+};
+
+/**
+ * The run's Shots whose kept take got a clip from an animate run (#222): it has a clip after the
+ * run, and its url or its ComfyUI job (a new render) differs from before. The run's log is no
+ * count: it also writes notes as `animated` lines ("says its line again after"). A clip that
+ * failed or was set aside leaves none on the kept take; a flagged clip that landed counts.
+ */
+export function shotsWithNewClip(
+  before: readonly ClipScene[],
+  after: readonly ClipScene[],
+  sceneIds: readonly string[]
+): string[] {
+  const keptClip = (scenes: readonly ClipScene[], id: string) => {
+    const scene = scenes.find(entry => entry.id === id);
+    const take = scene?.takes?.find(item => item.id === scene.keptTakeId);
+    return { url: take?.clipUrl, job: take?.clipPromptId };
+  };
+  return sceneIds.filter(id => {
+    const now = keptClip(after, id);
+    const was = keptClip(before, id);
+    return Boolean(now.url) && (now.url !== was.url || now.job !== was.job);
+  });
+}
+
+export function clipsMade(
+  before: readonly ClipScene[],
+  after: readonly ClipScene[],
+  sceneIds: readonly string[]
+): number {
+  return shotsWithNewClip(before, after, sceneIds).length;
+}
