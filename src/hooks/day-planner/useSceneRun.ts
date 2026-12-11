@@ -37,6 +37,8 @@ import { scheduleComfyGalleryPoll } from '@/lib/gallery/comfyui-gallery-poller';
 import { CANCEL_LEFT_RUNNING_TEXT, cancelComfyGalleryJob } from '@/lib/comfyui/queue-cancel';
 import { typicalRenderMs } from '@/lib/queue/eta';
 import {
+  notStartedTrayText,
+  PLATE_CUTOUT_DIDNT_FINISH,
   PLATE_CUTOUT_NOT_READY,
   plateCutoutGate,
   waitForPlateCutout,
@@ -1002,7 +1004,8 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
             left: () => !mountedRef.current,
           }).finally(() => setWaitingForCutout(false));
           if (waited === 'left') return;
-          if (waited !== 'ready') notReady = PLATE_CUTOUT_NOT_READY;
+          if (waited === 'failed') notReady = PLATE_CUTOUT_DIDNT_FINISH;
+          else if (waited !== 'ready') notReady = PLATE_CUTOUT_NOT_READY;
           // The run may have changed while it waited (up to 2 minutes): cancelled, paused,
           // replaced. Then this Start is dropped — a cancelled run never starts.
           const latestRun = runRef.current;
@@ -1042,7 +1045,9 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
           )
         );
         pushSystemTrayMessage({
-          text: `“${run.label}” didn't start — ${refused}. Start tries again.`,
+          text: notStartedTrayText(run.label, refused, {
+            startRetries: refused !== PLATE_CUTOUT_DIDNT_FINISH,
+          }),
           tone: 'warning',
         });
         return;

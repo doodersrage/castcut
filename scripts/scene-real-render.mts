@@ -4485,7 +4485,8 @@ const phases: Record<string, Phase> = {
       page,
       entry =>
         entry.state === 'running' ||
-        (entry.stopReason !== reasonBefore && /cut-out isn.t ready/.test(entry.stopReason ?? '')),
+        (entry.stopReason !== reasonBefore &&
+          /cut-out (isn.t ready|didn.t finish)/.test(entry.stopReason ?? '')),
       5
     );
     if (run.state !== 'running') throw new Error(`the run didn't start: ${run.stopReason}`);
