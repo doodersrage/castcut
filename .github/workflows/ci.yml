@@ -206,6 +206,10 @@ jobs:
           CI: true
           PROMPT_AUTH_ENABLED: 'false'
           NEXT_PUBLIC_PLAYWRIGHT: '1'
+          # The golden take requests (e2e/scene.spec.ts, #180): what the page sends ComfyUI for
+          # each kind of take, against the stored files and the server's build of the same
+          # calls. Compare only: UPDATE_GOLDEN is never set here.
+          GOLDEN_TAKES: '1'
           NODE_OPTIONS: --import ${{ github.workspace }}/e2e/helpers/connection-log.mjs
       # A throwaway login and API token for this run's test server only, generated here so no
       # literal credential sits in this file.
