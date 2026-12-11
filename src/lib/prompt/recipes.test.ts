@@ -208,7 +208,7 @@ describe("runPromptRecipeSteps with stubbed fetch", () => {
 });
 
 // #134 option A: both recipe buttons run the steps in the page; neither calls the server route,
-// which refuses (501). The Settings button is run end to end in e2e/prompt-recipes.spec.ts.
+// which has no queue step yet. The Settings button is run end to end in e2e/prompt-recipes.spec.ts.
 describe("recipe buttons run in the page (#134)", () => {
   it("neither button posts to /api/recipes/run; both call runPromptRecipeSteps", async () => {
     const fs = await import("node:fs");
