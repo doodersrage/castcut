@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useGalleryBrowseState } from '@/hooks/useGalleryBrowseState';
 import { useGalleryCardRenderer } from '@/hooks/useGalleryCardRenderer';
@@ -25,6 +25,11 @@ import { computeGalleryStats } from '@/lib/gallery/stats';
 import { loadActiveProjectId, loadPromptProjects } from '@/lib/prompt/projects';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 import { isLeanWorkspaceMode } from '@/lib/app/workspace-mode';
+import {
+  galleryExperimentToolsHidden,
+  loadShowGalleryExperimentTools,
+  saveShowGalleryExperimentTools,
+} from '@/lib/gallery/experiment-tools';
 
 export type UseGalleryPanelOrchestrationOptions = {
   limit?: number;
@@ -43,6 +48,16 @@ export function useGalleryPanelOrchestrationCore({
   const browsePaginationEnabled = showFilters && !compact && !limit;
   const workspaceMode = useWorkspaceMode();
   const leanGallery = isLeanWorkspaceMode(workspaceMode) && showFilters && !compact;
+  // "Show experiment tools" (Gallery item 7): a device view preference, read after mount.
+  const [showExperimentTools, setShowExperimentToolsState] = useState(false);
+  useEffect(() => {
+    scheduleAfterCommit(() => setShowExperimentToolsState(loadShowGalleryExperimentTools()));
+  }, []);
+  const setShowExperimentTools = useCallback((show: boolean) => {
+    saveShowGalleryExperimentTools(show);
+    setShowExperimentToolsState(show);
+  }, []);
+  const experimentToolsHidden = galleryExperimentToolsHidden(leanGallery, showExperimentTools);
 
   const gallery = useComfyUiGallery();
   const {
@@ -142,6 +157,7 @@ export function useGalleryPanelOrchestrationCore({
     capWizardOpen: ui.capWizardOpen,
     visionInboxOpen: ui.visionInboxOpen,
     visionInboxSkipIds: ui.visionInboxSkipIds,
+    experimentGroups: !experimentToolsHidden,
   });
 
   const visibleEntryIds = useMemo(
@@ -212,6 +228,7 @@ export function useGalleryPanelOrchestrationCore({
     setFavorites,
     setReviewRating,
     toggleFavorite,
+    winnerOnlyMarked: experimentToolsHidden,
   });
 
   const review = useGalleryReview({
@@ -329,6 +346,9 @@ export function useGalleryPanelOrchestrationCore({
     limit,
     leanGallery,
     leanBulkEnabled,
+    experimentToolsHidden,
+    showExperimentTools,
+    setShowExperimentTools,
     bulkEnabled,
     paginationEnabled,
     pickFor,

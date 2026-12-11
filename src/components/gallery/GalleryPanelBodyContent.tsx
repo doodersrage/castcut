@@ -16,6 +16,8 @@ import { useGalleryLoraExportConfirm } from '@/hooks/useGalleryLoraExportConfirm
 import type { GalleryPanelBodyProps } from '@/components/gallery/gallery-panel-body-types';
 import { useGalleryManageMode } from '@/lib/gallery/manage-mode';
 import { useSearchParams } from 'next/navigation';
+import { GalleryExperimentToolsProvider } from '@/components/gallery/GalleryExperimentToolsContext';
+import { GalleryExperimentToolsSwitch } from '@/components/gallery/GalleryExperimentToolsSwitch';
 
 export default function GalleryPanelBodyContent({
   chrome,
@@ -47,7 +49,7 @@ export default function GalleryPanelBodyContent({
   });
 
   return (
-    <>
+    <GalleryExperimentToolsProvider value={chrome.experimentToolsHidden}>
       <GalleryPanelLightboxSlot
         uploadInputRef={upload.uploadInputRef}
         importDroppedImages={upload.importDroppedImages}
@@ -150,8 +152,16 @@ export default function GalleryPanelBodyContent({
         setPage={browse.setPage}
       />
 
+      {chrome.leanGallery ? (
+        <GalleryExperimentToolsSwitch
+          show={chrome.showExperimentTools}
+          onChange={chrome.setShowExperimentTools}
+        />
+      ) : null}
+
       <GalleryPanelBulkSection
         leanGallery={chrome.leanGallery}
+        experimentToolsHidden={chrome.experimentToolsHidden}
         leanBulkEnabled={chrome.leanBulkEnabled && manage}
         // Browse: the selection bar appears once something is selected, not before.
         bulkEnabled={chrome.bulkEnabled && (manage || selection.selectedIds.length > 0)}
@@ -261,6 +271,6 @@ export default function GalleryPanelBodyContent({
           onSelectEntry={entryId => selection.setSelectedIds([entryId])}
         />
       ) : null}
-    </>
+    </GalleryExperimentToolsProvider>
   );
 }
