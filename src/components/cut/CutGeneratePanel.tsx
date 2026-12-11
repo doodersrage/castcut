@@ -131,7 +131,9 @@ export default function CutGeneratePanel({
             <li key={extra.key} className="flex flex-wrap items-center gap-2">
               <span
                 className={
-                  extra.status === 'failed' ? 'text-[var(--danger)]' : 'text-[var(--text-muted)]'
+                  extra.status === 'failed'
+                    ? 'text-[var(--tint-danger-text)]'
+                    : 'text-[var(--text-muted)]'
                 }
               >
                 “{cutGeneratedTitle(extra.prompt)}”:{' '}

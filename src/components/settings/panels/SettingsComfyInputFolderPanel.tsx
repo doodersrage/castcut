@@ -135,7 +135,7 @@ export default function SettingsComfyInputFolderPanel({
           </Button>
         </div>
         {error ? (
-          <p role="alert" className="text-sm text-[var(--danger)]">
+          <p role="alert" className="text-sm text-[var(--tint-danger-text)]">
             {error}
           </p>
         ) : null}

@@ -180,7 +180,7 @@ export default function ScriptReadPanel({
         </p>
       )}
       {error ? (
-        <p className="type-caption text-[var(--danger)]" role="alert">
+        <p className="type-caption text-[var(--tint-danger-text)]" role="alert">
           {error}
         </p>
       ) : null}

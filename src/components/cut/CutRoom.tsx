@@ -1073,7 +1073,7 @@ export default function CutRoom() {
                                 <span
                                   className={
                                     extra.status === 'failed'
-                                      ? 'text-[var(--danger)]'
+                                      ? 'text-[var(--tint-danger-text)]'
                                       : 'text-[var(--text-muted)]'
                                   }
                                 >
@@ -1107,7 +1107,7 @@ export default function CutRoom() {
                                 <span
                                   className={
                                     extra.status === 'failed'
-                                      ? 'text-[var(--danger)]'
+                                      ? 'text-[var(--tint-danger-text)]'
                                       : 'text-[var(--text-muted)]'
                                   }
                                 >
@@ -1476,7 +1476,7 @@ export default function CutRoom() {
                             </Button>
                             {exportError ? (
                               <p
-                                className="type-caption text-[var(--danger)]"
+                                className="type-caption text-[var(--tint-danger-text)]"
                                 data-testid="cut-export-error"
                               >
                                 {exportError}
