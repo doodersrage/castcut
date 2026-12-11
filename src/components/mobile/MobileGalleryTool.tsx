@@ -8,8 +8,12 @@ import { galleryCardCaption } from '@/lib/gallery/card-caption';
 import GalleryEmptyPanel from '@/components/gallery/GalleryEmptyPanel';
 import GalleryUploadButton from '@/components/gallery/GalleryUploadButton';
 import MotionMedia from '@/components/ui/MotionMedia';
+import Dialog from '@/components/ui/Dialog';
+import GalleryClipCompare, { galleryCompareClipUrl } from '@/components/gallery/GalleryClipCompare';
 import { useComfyUiGallery } from '@/hooks/useComfyUiGallery';
 import { recordCatalogBiasFromPrompt } from '@/lib/search/catalog-rating-bias';
+import { galleryRatingTeaches } from '@/lib/gallery/take-marks';
+import { loadComfyUiSettings } from '@/lib/comfyui/settings';
 import {
   getCharacter,
   getCharactersSnapshot,
@@ -47,6 +51,15 @@ import {
   galleryUnusedFilterNote,
   galleryUsageListsUnused,
 } from '@/lib/gallery/usage-client';
+import { SegmentedControl } from '@/components/ui/ToolPageShell';
+import { useGalleryStacksMode, useGalleryTakeShots } from '@/hooks/gallery/useGalleryStacks';
+import { saveGalleryStacksMode, type GalleryStacksMode } from '@/lib/gallery/stack-view';
+import {
+  buildGalleryStacks,
+  GALLERY_STACKS_SHOTS_UNREADABLE,
+  galleryStackBadgeLabel,
+  stackGalleryEntries,
+} from '@/lib/gallery/stacks';
 
 const RATINGS = [1, 2, 3, 4, 5] as const;
 
@@ -103,21 +116,95 @@ export default function MobileGalleryTool() {
     }));
   }, [characterId, lookId, filmMode, setFilter]);
 
-  const matching = useMemo(() => {
+  // Stacks (Gallery item 4), as on the desk: a Shot's takes and a picture's versions in one tile
+  // each, the kept take on top. Watch (films) stays flat: films are not takes.
+  const stacksMode = useGalleryStacksMode();
+  const stacksOn = !filmMode && stacksMode === 'stacked';
+  const takeShots = useGalleryTakeShots(stacksOn);
+  const [openStackKeys, setOpenStackKeys] = useState<ReadonlySet<string>>(() => new Set());
+
+  const stacked = useMemo(() => {
     const filtered = filterComfyGalleryEntries(allEntries, {
       status: 'completed',
       ...(filmMode ? { derivedKind: 'film' as const } : {}),
       ...(characterId ? { characterId } : {}),
       ...(lookId ? { lookId } : {}),
     }).filter(entry => galleryEntryPrimaryThumbUrl(entry) || galleryEntryPrimaryViewUrl(entry));
-    return filtered;
-  }, [allEntries, characterId, lookId, filmMode]);
-  const entries = useMemo(() => {
-    const shown = unusedOnly && !filmMode ? galleryNotUsedEntries(matching, usageState) : matching;
-    return shown.slice(0, filmMode ? 24 : 48);
-  }, [matching, unusedOnly, usageState, filmMode]);
+    // "Not used anywhere" (Gallery item 3) first: the stacks are built from what it shows.
+    const shown = unusedOnly && !filmMode ? galleryNotUsedEntries(filtered, usageState) : filtered;
+    // Stacked before the cut to 48, so a stack takes one tile of them.
+    const result = stacksOn
+      ? stackGalleryEntries(
+          shown,
+          buildGalleryStacks(shown, allEntries, takeShots ?? new Map()),
+          openStackKeys
+        )
+      : null;
+    const list = result?.list ?? shown;
+    return {
+      entries: list.slice(0, filmMode ? 24 : 48),
+      infoById: result?.infoById ?? new Map(),
+      hidden: result?.hiddenCount ?? 0,
+      matchingCount: filtered.length,
+    };
+  }, [
+    allEntries,
+    characterId,
+    lookId,
+    filmMode,
+    stacksOn,
+    takeShots,
+    openStackKeys,
+    unusedOnly,
+    usageState,
+  ]);
+  const entries = stacked.entries;
+
+  // Compare clips in sync (Gallery item 6): pick 2–4 clips, then play them together.
+  const [comparePicking, setComparePicking] = useState(false);
+  const [comparePicks, setComparePicks] = useState<string[]>([]);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const clipIds = useMemo(
+    () => new Set(entries.filter(entry => galleryCompareClipUrl(entry)).map(entry => entry.id)),
+    [entries]
+  );
+  const compareEntries = useMemo(
+    () =>
+      comparePicks
+        .map(id => entries.find(entry => entry.id === id))
+        .filter((entry): entry is ComfyGalleryEntry => Boolean(entry)),
+    [comparePicks, entries]
+  );
+  const toggleComparePick = (id: string) =>
+    setComparePicks(picks =>
+      picks.includes(id)
+        ? picks.filter(pick => pick !== id)
+        : picks.length >= 4
+          ? picks
+          : [...picks, id]
+    );
+  const stopComparePicking = () => {
+    setComparePicking(false);
+    setComparePicks([]);
+  };
 
   const selected = entries.find(entry => entry.id === selectedId) ?? entries[0] ?? null;
+  const selectedStack = selected ? stacked.infoById.get(selected.id) : undefined;
+  const toggleStack = (key: string) => {
+    const closing = openStackKeys.has(key);
+    if (closing) {
+      // Closing: the selection goes back to the stack's top (the only one it shows).
+      for (const [id, info] of stacked.infoById) {
+        if (info.key === key && info.isTop) setSelectedId(id);
+      }
+    }
+    setOpenStackKeys(previous => {
+      const next = new Set(previous);
+      if (closing) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
   const selectedUrl = selected
     ? galleryEntryPrimaryViewUrl(selected) || galleryEntryPrimaryThumbUrl(selected)
     : null;
@@ -178,6 +265,32 @@ export default function MobileGalleryTool() {
         </p>
         {!filmMode ? (
           <GalleryUploadButton className="ui-btn-secondary mt-2 px-3 py-2 text-xs" />
+        ) : null}
+        {!filmMode ? (
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <SegmentedControl
+              aria-label="Stacks"
+              value={stacksMode}
+              onChange={value => saveGalleryStacksMode(value as GalleryStacksMode)}
+              options={[
+                { value: 'stacked', label: 'Stacks', testId: 'mobile-gallery-stacks-stacked' },
+                { value: 'flat', label: 'Flat', testId: 'mobile-gallery-stacks-flat' },
+              ]}
+            />
+            {stacksOn && stacked.hidden > 0 ? (
+              <span
+                className="type-caption text-[var(--text-muted)]"
+                data-testid="mobile-gallery-stacks-hidden"
+              >
+                {stacked.hidden} more in stacks
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+        {stacksOn && takeShots === null ? (
+          <p role="status" className="type-caption text-[var(--tint-warning-text)]">
+            {GALLERY_STACKS_SHOTS_UNREADABLE}
+          </p>
         ) : null}
         {!filmMode && !(usageState.status === 'unavailable' && usageState.absent) ? (
           <div className="mt-2 space-y-1">
@@ -266,7 +379,7 @@ export default function MobileGalleryTool() {
             characterId={characterId || null}
             onClearFilters={() => router.push('/m/gallery')}
           />
-        ) : unusedOnly && matching.length > 0 ? (
+        ) : unusedOnly && stacked.matchingCount > 0 ? (
           <p
             className="text-sm text-[var(--text-secondary)]"
             data-testid="mobile-gallery-unused-empty"
@@ -297,24 +410,80 @@ export default function MobileGalleryTool() {
               />
             </div>
           ) : null}
+          {!filmMode && clipIds.size >= 2 ? (
+            <div
+              className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-base)] p-2"
+              data-testid="mobile-gallery-compare-bar"
+            >
+              {comparePicking ? (
+                <>
+                  <span className="text-sm text-[var(--text-secondary)]">
+                    {comparePicks.length < 2
+                      ? `Tap ${2 - comparePicks.length} more clip${comparePicks.length === 1 ? '' : 's'}`
+                      : `${comparePicks.length} clips picked`}
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    disabled={comparePicks.length < 2}
+                    data-testid="mobile-gallery-compare-open"
+                    onClick={() => setCompareOpen(true)}
+                  >
+                    Compare {comparePicks.length >= 2 ? comparePicks.length : ''}
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={stopComparePicking}>
+                    Cancel
+                  </Button>
+                </>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  data-testid="mobile-gallery-compare-start"
+                  onClick={() => setComparePicking(true)}
+                >
+                  Compare clips
+                </Button>
+              )}
+            </div>
+          ) : null}
           <div className="grid grid-cols-2 gap-2">
             {entries.map(entry => {
               const thumb = galleryEntryPrimaryThumbUrl(entry) || galleryEntryPrimaryViewUrl(entry);
-              const active = (selected?.id ?? selectedId) === entry.id;
+              const isClip = clipIds.has(entry.id);
+              const picked = comparePicks.indexOf(entry.id);
+              const active = comparePicking
+                ? picked >= 0
+                : (selected?.id ?? selectedId) === entry.id;
+              const stack = stacked.infoById.get(entry.id);
               return (
                 <button
                   key={entry.id}
                   type="button"
                   aria-label={galleryCardCaption(entry.prompt) || 'Gallery still'}
                   aria-pressed={active}
-                  onClick={() => setSelectedId(entry.id)}
+                  disabled={comparePicking && !isClip}
+                  data-gallery-entry={entry.id}
+                  onClick={() =>
+                    comparePicking ? toggleComparePick(entry.id) : setSelectedId(entry.id)
+                  }
+                  data-testid={stack ? 'mobile-gallery-stack-tile' : undefined}
+                  data-stack-open={stack ? (stack.open ? 'true' : 'false') : undefined}
                   className={[
-                    'overflow-hidden rounded-2xl border text-left',
+                    'relative overflow-hidden rounded-2xl border text-left disabled:opacity-40',
                     active
                       ? 'border-[var(--accent-border)] ring-2 ring-[var(--accent-ring)]'
                       : 'border-[var(--border-subtle)]',
                   ].join(' ')}
                 >
+                  {stack ? (
+                    <span
+                      className="pointer-events-none absolute right-1.5 top-1.5 z-10 rounded-full border border-white/15 bg-black/65 px-1.5 py-0.5 text-3xs font-medium text-white/95"
+                      data-testid="mobile-gallery-stack-count"
+                    >
+                      {stack.open ? `${stack.position}/${stack.count}` : `×${stack.count}`}
+                    </span>
+                  ) : null}
                   {thumb ? (
                     <StillImage
                       src={thumb}
@@ -325,6 +494,16 @@ export default function MobileGalleryTool() {
                           : 'aspect-square w-full object-cover'
                       }
                     />
+                  ) : null}
+                  {comparePicking && picked >= 0 ? (
+                    <span
+                      className="ui-badge absolute left-1 top-1"
+                      data-tone="accent"
+                      data-size="xs"
+                      data-on-media="true"
+                    >
+                      #{picked + 1}
+                    </span>
                   ) : null}
                   {entry.reviewRating ? (
                     <p className="px-2 py-1 text-xs text-[var(--text-muted)]">
@@ -338,12 +517,36 @@ export default function MobileGalleryTool() {
         </>
       )}
 
-      {selected && !filmMode ? (
+      <Dialog
+        open={compareOpen && compareEntries.length >= 2}
+        onClose={() => setCompareOpen(false)}
+        title="Compare clips"
+        size="full"
+        align="top"
+        testId="mobile-gallery-compare"
+        bodyClassName="min-h-0 flex-1 overflow-y-auto overscroll-contain py-2"
+      >
+        <GalleryClipCompare entries={compareEntries} layout="phone" />
+      </Dialog>
+
+      {selected && !filmMode && !comparePicking ? (
         <div
           ref={selectedPanelRef}
           className="space-y-3 rounded-2xl border border-[var(--border-subtle)] p-3"
         >
           <p className="type-caption text-[var(--text-muted)]">Selected</p>
+          {selectedStack ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              aria-label={galleryStackBadgeLabel(selectedStack)}
+              aria-expanded={selectedStack.open}
+              data-testid="mobile-gallery-stack-toggle"
+              onClick={() => toggleStack(selectedStack.key)}
+            >
+              {selectedStack.open ? 'Close stack' : `Open stack (${selectedStack.count})`}
+            </Button>
+          ) : null}
           <div className="flex flex-wrap gap-1">
             {RATINGS.map(rating => (
               <Button
@@ -352,7 +555,9 @@ export default function MobileGalleryTool() {
                 variant={selected.reviewRating === rating ? 'primary' : 'secondary'}
                 onClick={() => {
                   setReviewRating(selected.id, rating);
-                  recordCatalogBiasFromPrompt(selected.prompt || '', rating);
+                  if (galleryRatingTeaches(selected, loadComfyUiSettings())) {
+                    recordCatalogBiasFromPrompt(selected.prompt || '', rating);
+                  }
                 }}
               >
                 {rating}★

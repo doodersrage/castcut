@@ -33,14 +33,16 @@ export const MOBILE_STUDIO_TABS: MobileStudioTab[] = [
   {
     id: 'director',
     href: '/m/production',
-    label: 'Director',
+    // Named as on the desk (nav-catalog.ts): "Move director" is the pose tool, not this page.
+    label: 'Film Director',
     hint: 'What next, and where the film stands',
   },
 ];
 
 /**
- * Primary dock tabs — the same as the desktop Film dock (Film, Day, Outfit, Story, Scene, Cut:
- * the shots, then the cut); Cast, Gallery and Queue live under More on both.
+ * Primary dock tabs — the same as the desktop Film dock (Film, Short, Outfit, Story, Shot, Cut:
+ * the shots, then the cut; the phone has no Script page); Cast, Gallery and Queue live under More
+ * on both.
  */
 export const MOBILE_STUDIO_PRIMARY_TAB_IDS: MobileStudioTabId[] = [
   'film',

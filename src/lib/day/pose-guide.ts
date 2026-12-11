@@ -51,10 +51,8 @@ import {
   type PoseCameraChoice,
 } from '@/lib/pose/camera-shot';
 import {
-  isOpenPoseStyle,
-  normalizePoseGuideStylePreference,
+  normalizeStoredPoseGuideStyle,
   poseGuideStyleDrawsHands,
-  usesOutlineGrayPoseGuide,
   type PoseGuideStylePreference,
 } from '@/lib/pose/guide-prompt';
 import {
@@ -608,10 +606,6 @@ const SLOT_SKELETONS: Record<PoseGuideKey, StickSkeleton> = {
     rAnkle: { x: 0.72, y: 0.84 },
   },
 };
-
-function px(point: Point): { x: number; y: number } {
-  return { x: point.x * WIDTH, y: point.y * HEIGHT };
-}
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -6222,317 +6216,16 @@ export function resolvePoseGuideKeyFromScene(
   }
 }
 
-function drawCapsule(
-  ctx: CanvasRenderingContext2D,
-  a: Point,
-  b: Point,
-  radius: number,
-  fill: string
-): void {
-  const from = px(a);
-  const to = px(b);
-  ctx.strokeStyle = fill;
-  ctx.lineWidth = Math.max(4, radius * 2);
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.beginPath();
-  ctx.moveTo(from.x, from.y);
-  ctx.lineTo(to.x, to.y);
-  ctx.stroke();
-}
+/** The art Image 3 is drawn in: an OpenPose keypoint map (the legacy capsule art is retired). */
+export type PoseGuideVisualStyle = 'openpose';
 
-function drawJointBlob(
-  ctx: CanvasRenderingContext2D,
-  joint: Point,
-  radius: number,
-  fill: string
-): void {
-  const at = px(joint);
-  ctx.fillStyle = fill;
-  ctx.beginPath();
-  ctx.arc(at.x, at.y, Math.max(3, radius), 0, Math.PI * 2);
-  ctx.fill();
-}
-
-/** Distinct schematic fills — never near-black (Edit paints black capsules as morphsuits).
- * Index 0 (magenta) is always the Cast lead — Image 1 identity maps to this figure.
- * Index 1 (cyan) / 2 (orange) are partners with different faces.
- */
-const MULTI_FIGURE_PALETTE = [
-  { fill: '#c026d3', stroke: '#86198f' },
-  { fill: '#0891b2', stroke: '#155e75' },
-  { fill: '#ea580c', stroke: '#9a3412' },
-] as const;
-
-/**
- * Rapid AIO + Edit-2511: muted gray outlines (no neon fills).
- * Filled magenta/cyan capsules leak into the finished still on these stacks
- * (Rapid glass reflections; Edit-2511 Lightning paints purple squiggles into the scene).
- */
-/** Mid slate outlines on white — dark charcoal paper was copying into Lightning stills. */
-const RAPID_AIO_OUTLINE_PALETTE = [
-  { stroke: '#64748b', lineWidth: 4.6 },
-  { stroke: '#788396', lineWidth: 4.0 },
-  { stroke: '#8b95a5', lineWidth: 3.6 },
-] as const;
-
-const OUTLINE_GRAY_PAPER = '#ffffff';
-
-export type PoseGuideVisualStyle = 'filled' | 'outline-gray' | 'openpose';
-
-export { usesOutlineGrayPoseGuide };
-
-/**
- * OpenPose unless Settings asks for the legacy art; legacy picks gray outlines on Rapid AIO /
- * Edit-2511 and filled capsules elsewhere.
- */
-export function resolvePoseGuideVisualStyle(
-  model?: string | null,
-  preference?: PoseGuideStylePreference | null
-): PoseGuideVisualStyle {
-  if (isOpenPoseStyle(preference)) {
-    return 'openpose';
-  }
-  return usesOutlineGrayPoseGuide(model) ? 'outline-gray' : 'filled';
-}
-
-function drawStickLimbStroke(
-  ctx: CanvasRenderingContext2D,
-  a: Point,
-  b: Point,
-  lineWidth: number,
-  stroke: string
-): void {
-  const from = px(a);
-  const to = px(b);
-  ctx.strokeStyle = stroke;
-  ctx.lineWidth = Math.max(1.5, lineWidth);
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.beginPath();
-  ctx.moveTo(from.x, from.y);
-  ctx.lineTo(to.x, to.y);
-  ctx.stroke();
-}
-
-/** Draw a filled mannequin from skeleton joints — body mass, no face/clothes. */
-export function drawStickSkeleton(
-  ctx: CanvasRenderingContext2D,
-  skeleton: StickSkeleton,
-  options?: {
-    clear?: boolean;
-    strokeStyle?: string;
-    fillStyle?: string;
-    headRadius?: number;
-    lineWidth?: number;
-    /** Rapid AIO: outline-only gray limbs (no neon capsule fills). */
-    visualStyle?: PoseGuideVisualStyle;
-  }
-): void {
-  const visualStyle = options?.visualStyle ?? 'filled';
-  if (options?.clear !== false) {
-    // White paper — charcoal plates leaked as a dark color overlay on Lightning.
-    ctx.fillStyle = visualStyle === 'outline-gray' ? OUTLINE_GRAY_PAPER : '#ffffff';
-    ctx.fillRect(0, 0, WIDTH, HEIGHT);
-  }
-
-  if (visualStyle === 'outline-gray') {
-    const stroke = options?.strokeStyle ?? '#9ca3af';
-    const lineWidth = options?.lineWidth ?? 3;
-    const headRadius = options?.headRadius ?? 22;
-    const limb = (a: Point, b: Point, width = lineWidth) =>
-      drawStickLimbStroke(ctx, a, b, width, stroke);
-    limb(skeleton.lShoulder, skeleton.rShoulder);
-    limb(skeleton.neck, skeleton.pelvis, lineWidth * 1.15);
-    limb(skeleton.lHip, skeleton.rHip);
-    limb(skeleton.lShoulder, skeleton.lElbow);
-    limb(skeleton.lElbow, skeleton.lWrist);
-    limb(skeleton.rShoulder, skeleton.rElbow);
-    limb(skeleton.rElbow, skeleton.rWrist);
-    limb(skeleton.lHip, skeleton.lKnee);
-    limb(skeleton.lKnee, skeleton.lAnkle);
-    limb(skeleton.rHip, skeleton.rKnee);
-    limb(skeleton.rKnee, skeleton.rAnkle);
-    limb(skeleton.head, skeleton.neck, lineWidth * 0.9);
-    limb(skeleton.neck, skeleton.lShoulder, lineWidth * 0.85);
-    limb(skeleton.neck, skeleton.rShoulder, lineWidth * 0.85);
-    const headPx = px(skeleton.head);
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = Math.max(1.5, lineWidth * 0.9);
-    ctx.beginPath();
-    ctx.arc(headPx.x, headPx.y, headRadius, 0, Math.PI * 2);
-    ctx.stroke();
-    return;
-  }
-
-  const scale = (options?.lineWidth ?? 5) / 5;
-  const r = (n: number) => Math.max(3, Math.round(n * scale));
-  const fill = options?.fillStyle ?? options?.strokeStyle ?? '#c026d3';
-  const outline = options?.strokeStyle ?? '#86198f';
-  const headRadius = options?.headRadius ?? 30;
-
-  // Thin outline so overlapping duo figures stay separable without blob joints.
-  const outlineBoost = 1.08;
-  const drawOutlineLimb = (a: Point, b: Point, radius: number) =>
-    drawCapsule(ctx, a, b, radius * outlineBoost, outline);
-  drawOutlineLimb(skeleton.lShoulder, skeleton.rShoulder, r(11));
-  drawOutlineLimb(skeleton.neck, skeleton.pelvis, r(15));
-  drawOutlineLimb(skeleton.lHip, skeleton.rHip, r(12));
-  drawOutlineLimb(skeleton.lShoulder, skeleton.lElbow, r(9));
-  drawOutlineLimb(skeleton.lElbow, skeleton.lWrist, r(8));
-  drawOutlineLimb(skeleton.rShoulder, skeleton.rElbow, r(9));
-  drawOutlineLimb(skeleton.rElbow, skeleton.rWrist, r(8));
-  drawOutlineLimb(skeleton.lHip, skeleton.lKnee, r(10));
-  drawOutlineLimb(skeleton.lKnee, skeleton.lAnkle, r(8));
-  drawOutlineLimb(skeleton.rHip, skeleton.rKnee, r(10));
-  drawOutlineLimb(skeleton.rKnee, skeleton.rAnkle, r(8));
-
-  // Body-mass fill — tapered limbs; avoid oversized chest/hand blobs (those bleed as ball joints).
-  drawCapsule(ctx, skeleton.lShoulder, skeleton.rShoulder, r(11), fill);
-  drawCapsule(ctx, skeleton.neck, skeleton.pelvis, r(15), fill);
-  drawCapsule(ctx, skeleton.lHip, skeleton.rHip, r(12), fill);
-  drawCapsule(ctx, skeleton.pelvis, skeleton.lHip, r(9), fill);
-  drawCapsule(ctx, skeleton.pelvis, skeleton.rHip, r(9), fill);
-  drawCapsule(ctx, skeleton.neck, skeleton.lShoulder, r(8), fill);
-  drawCapsule(ctx, skeleton.neck, skeleton.rShoulder, r(8), fill);
-  drawCapsule(ctx, skeleton.head, skeleton.neck, r(7), fill);
-
-  drawCapsule(ctx, skeleton.lShoulder, skeleton.lElbow, r(9), fill);
-  drawCapsule(ctx, skeleton.lElbow, skeleton.lWrist, r(8), fill);
-  drawCapsule(ctx, skeleton.rShoulder, skeleton.rElbow, r(9), fill);
-  drawCapsule(ctx, skeleton.rElbow, skeleton.rWrist, r(8), fill);
-  drawCapsule(ctx, skeleton.lHip, skeleton.lKnee, r(10), fill);
-  drawCapsule(ctx, skeleton.lKnee, skeleton.lAnkle, r(8), fill);
-  drawCapsule(ctx, skeleton.rHip, skeleton.rKnee, r(10), fill);
-  drawCapsule(ctx, skeleton.rKnee, skeleton.rAnkle, r(8), fill);
-
-  // Head only (no face). Small wrist/ankle tips — not sphere joints.
-  drawJointBlob(ctx, skeleton.head, headRadius, fill);
-  const headPx = px(skeleton.head);
-  ctx.strokeStyle = outline;
-  ctx.lineWidth = Math.max(2, r(2));
-  ctx.beginPath();
-  ctx.arc(headPx.x, headPx.y, headRadius, 0, Math.PI * 2);
-  ctx.stroke();
-
-  drawJointBlob(ctx, skeleton.lWrist, r(5), fill);
-  drawJointBlob(ctx, skeleton.rWrist, r(5), fill);
-  drawJointBlob(ctx, skeleton.lAnkle, r(6), fill);
-  drawJointBlob(ctx, skeleton.rAnkle, r(6), fill);
-}
-
-/** Draw a Day slot mannequin on white. */
+/** Draw a Day slot's fixed pose as an OpenPose keypoint map. */
 export function drawDayPoseGuide(
   ctx: CanvasRenderingContext2D,
-  slotId: DaySlotId | PoseGuideKey | string,
-  visualStyle: PoseGuideVisualStyle = 'filled'
+  slotId: DaySlotId | PoseGuideKey | string
 ): void {
   const skeleton = SLOT_SKELETONS[normalizePoseKey(slotId)] ?? SLOT_SKELETONS.afternoon;
-  if (visualStyle === 'openpose') {
-    drawOpenPoseFigures(ctx, [skeleton]);
-    return;
-  }
-  const outline = RAPID_AIO_OUTLINE_PALETTE[0]!;
-  drawStickSkeleton(ctx, skeleton, {
-    visualStyle,
-    strokeStyle: visualStyle === 'outline-gray' ? outline.stroke : undefined,
-    lineWidth: visualStyle === 'outline-gray' ? outline.lineWidth : undefined,
-    headRadius: visualStyle === 'outline-gray' ? 24 : undefined,
-  });
-}
-
-/** Draw freshly synthesized mannequin stance(s) from scene text (1–3 figures). */
-export function drawPoseGuideFromScene(
-  ctx: CanvasRenderingContext2D,
-  text: string | null | undefined,
-  fallbackIndex = 0,
-  visualStyle: PoseGuideVisualStyle = 'filled',
-  options?: { forcePeople?: number; clothedUprightOnly?: boolean; allowIntimate?: boolean }
-): PoseGuideIntent {
-  return drawPoseGuideFiguresFromScene(ctx, text, fallbackIndex, visualStyle, options).intent;
-}
-
-function drawPoseGuideFiguresFromScene(
-  ctx: CanvasRenderingContext2D,
-  text: string | null | undefined,
-  fallbackIndex: number,
-  visualStyle: PoseGuideVisualStyle,
-  options?: SceneStickOptions
-): { intent: PoseGuideIntent; figures: StickSkeleton[] } {
-  const { intent, figures } = synthesizeSceneStickFigures(text, fallbackIndex, options);
-  if (visualStyle === 'openpose') {
-    // Pure keypoint map — no wall/chaise props: gray blocks are not part of the format the
-    // model learned, and the beat text already names the furniture.
-    drawOpenPoseFigures(ctx, figures);
-    return { intent, figures };
-  }
-  if (intent.intimate === 'wall') {
-    // Visual wall cue so Edit doesn't invent a center-floor kneel.
-    ctx.fillStyle = visualStyle === 'outline-gray' ? OUTLINE_GRAY_PAPER : '#ffffff';
-    ctx.fillRect(0, 0, WIDTH, HEIGHT);
-    ctx.fillStyle = '#d0d0d0';
-    ctx.fillRect(0, 0, Math.round(WIDTH * 0.1), HEIGHT);
-    ctx.strokeStyle = '#555555';
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.moveTo(Math.round(WIDTH * 0.1), 0);
-    ctx.lineTo(Math.round(WIDTH * 0.1), HEIGHT);
-    ctx.stroke();
-  } else if (
-    intent.intimate === 'lift' &&
-    /\b(chaise|daybed|fainting\s+couch)\b/i.test(text || '')
-  ) {
-    // Long chaise silhouette so Edit doesn't invent a short couch lap-sit.
-    ctx.fillStyle = visualStyle === 'outline-gray' ? OUTLINE_GRAY_PAPER : '#ffffff';
-    ctx.fillRect(0, 0, WIDTH, HEIGHT);
-    ctx.fillStyle = '#c8c8c8';
-    const chaiseY = Math.round(HEIGHT * 0.62);
-    ctx.fillRect(
-      Math.round(WIDTH * 0.2),
-      chaiseY,
-      Math.round(WIDTH * 0.65),
-      Math.round(HEIGHT * 0.12)
-    );
-    ctx.fillRect(
-      Math.round(WIDTH * 0.72),
-      Math.round(HEIGHT * 0.48),
-      Math.round(WIDTH * 0.1),
-      Math.round(HEIGHT * 0.26)
-    );
-  }
-  figures.forEach((figure, index) => {
-    const isLead = index === 0;
-    if (visualStyle === 'outline-gray') {
-      const outline = RAPID_AIO_OUTLINE_PALETTE[index % RAPID_AIO_OUTLINE_PALETTE.length]!;
-      // Duo+: keep partner nearly as thick as lead — thin partner outlines get dropped by Edit.
-      const duoBoost = figures.length > 1;
-      drawStickSkeleton(ctx, figure, {
-        clear:
-          intent.intimate === 'wall' ||
-          (intent.intimate === 'lift' && /\bchaise\b/i.test(text || ''))
-            ? false
-            : index === 0,
-        visualStyle: 'outline-gray',
-        strokeStyle: outline.stroke,
-        lineWidth: duoBoost ? (isLead ? 3.8 : 3.5) : outline.lineWidth,
-        headRadius: duoBoost ? (isLead ? 28 : 25) : 24,
-      });
-      return;
-    }
-    const palette = MULTI_FIGURE_PALETTE[index % MULTI_FIGURE_PALETTE.length]!;
-    drawStickSkeleton(ctx, figure, {
-      clear:
-        intent.intimate === 'wall' || (intent.intimate === 'lift' && /\bchaise\b/i.test(text || ''))
-          ? false
-          : index === 0,
-      fillStyle: palette.fill,
-      strokeStyle: palette.stroke,
-      // Larger lead so models can tell which body gets Image 1 identity.
-      headRadius: figures.length > 1 ? (isLead ? 36 : 30) : 30,
-      lineWidth: figures.length > 1 ? (isLead ? 5.5 : 5) : 5,
-    });
-  });
-  return { intent, figures };
+  drawOpenPoseFigures(ctx, [skeleton]);
 }
 
 export function dayPoseGuideSize(): { width: number; height: number } {
@@ -6543,7 +6236,7 @@ export function dayPoseGuideSize(): { width: number; height: number } {
 export type PoseGuideBuild = {
   file: File;
   style: PoseGuideVisualStyle;
-  /** Effective Settings style (OpenPose, OpenPose + hands, or legacy) for the prompt cue. */
+  /** Effective Settings style (OpenPose or OpenPose + hands) for the prompt cue. */
   stylePreference: PoseGuideStylePreference;
   /** Figures actually drawn (1–3). */
   figureCount: number;
@@ -6915,95 +6608,66 @@ export function resolveSceneGuidePlan(
 async function buildSceneGuide(
   sceneText: string,
   fallbackIndex: number,
-  style: PoseGuideVisualStyle,
   stylePreference: PoseGuideStylePreference,
   filenamePrefix: string,
   options?: PoseGuideBuildOptions
 ): Promise<PoseGuideBuild> {
   // The real-world references load on demand; have them before planning so a variant that draws
   // one draws it on the first queue too.
-  if (style === 'openpose' && !options?.references) {
+  if (!options?.references) {
     await loadPoseReferences();
   }
   const resolved = resolveSceneGuidePlan(sceneText, fallbackIndex, {
     ...options,
     hands: poseGuideStyleDrawsHands(stylePreference),
-    openPose: style === 'openpose',
+    openPose: true,
   });
-  const { intent, figures, routedAround } = resolved;
-  if (style === 'openpose') {
-    const plan = resolved.openPose;
-    const file = await canvasToPoseGuideFile(
-      ctx => {
-        drawOpenPosePeople(ctx, plan.people, plan.canvas.width, plan.canvas.height);
-        return options?.photoPose?.people.length
-          ? photoPoseGuideLabel(intent.label, plan.people.length)
-          : plan.referenceId
-            ? `${intent.label}-ref`
-            : plan.libraryEntryId
-              ? `${intent.label}-lib`
-              : intent.label;
-      },
-      filenamePrefix,
-      plan.canvas
-    );
-    return {
-      file,
-      style,
-      stylePreference,
-      figureCount: plan.people.length,
-      leadPosition: plan.leadPosition,
-      camera: plan.camera,
-      label: intent.label,
-      poseKey: plan.poseKey,
-      canvas: plan.canvas,
-      keypoints: plan.keypoints,
-      ...(plan.libraryEntryId ? { libraryEntryId: plan.libraryEntryId } : {}),
-      ...(plan.referenceId ? { referenceId: plan.referenceId } : {}),
-      ...(routedAround ? { routedAround } : {}),
-    };
-  }
-  // Legacy art stays on the fixed 512×768 design canvas (and can't draw a photo pose).
-  const drawOptions = routedAround ? { ...options, plainPosture: true } : options;
-  const file = await canvasToPoseGuideFile(ctx => {
-    drawPoseGuideFiguresFromScene(ctx, sceneText, fallbackIndex, style, drawOptions);
-    return intent.label;
-  }, filenamePrefix);
-  const people = figures.map(figure => stickToOpenPosePerson(figure, DEFAULT_POSE_CANVAS));
+  const { intent, routedAround } = resolved;
+  const plan = resolved.openPose;
+  const file = await canvasToPoseGuideFile(
+    ctx => {
+      drawOpenPosePeople(ctx, plan.people, plan.canvas.width, plan.canvas.height);
+      return options?.photoPose?.people.length
+        ? photoPoseGuideLabel(intent.label, plan.people.length)
+        : plan.referenceId
+          ? `${intent.label}-ref`
+          : plan.libraryEntryId
+            ? `${intent.label}-lib`
+            : intent.label;
+    },
+    filenamePrefix,
+    plan.canvas
+  );
   return {
     file,
-    style,
+    style: 'openpose',
     stylePreference,
-    figureCount: figures.length,
-    leadPosition: null,
-    camera: resolvePoseCamera(null, options?.camera),
+    figureCount: plan.people.length,
+    leadPosition: plan.leadPosition,
+    camera: plan.camera,
     label: intent.label,
-    poseKey: poseLibraryKey({
-      intimate: intent.intimate,
-      social: intent.social,
-      base: intent.base,
-      people: figures.length,
-    }),
-    canvas: { width: WIDTH, height: HEIGHT },
-    keypoints: normalizePeople(people, WIDTH, HEIGHT),
+    poseKey: plan.poseKey,
+    canvas: plan.canvas,
+    keypoints: plan.keypoints,
+    ...(plan.libraryEntryId ? { libraryEntryId: plan.libraryEntryId } : {}),
+    ...(plan.referenceId ? { referenceId: plan.referenceId } : {}),
     ...(routedAround ? { routedAround } : {}),
   };
 }
 
 async function buildSlotGuide(
   poseKey: PoseGuideKey,
-  style: PoseGuideVisualStyle,
   stylePreference: PoseGuideStylePreference,
   filenamePrefix: string
 ): Promise<PoseGuideBuild> {
   const skeleton = SLOT_SKELETONS[poseKey] ?? SLOT_SKELETONS.afternoon;
   const file = await canvasToPoseGuideFile(ctx => {
-    drawDayPoseGuide(ctx, poseKey, style);
+    drawDayPoseGuide(ctx, poseKey);
     return poseKey;
   }, filenamePrefix);
   return {
     file,
-    style,
+    style: 'openpose',
     stylePreference,
     figureCount: 1,
     leadPosition: null,
@@ -7028,18 +6692,18 @@ export function dayPoseGuideFallbackIndex(slotId: DaySlotId): number {
 export async function buildDayPoseGuide(
   slotId: DaySlotId,
   sceneText?: string | null,
-  model?: string | null,
+  // The guide is OpenPose on every model; kept so callers need not change.
+  _model?: string | null,
   options?: PoseGuideBuildOptions
 ): Promise<PoseGuideBuild> {
-  const stylePreference = normalizePoseGuideStylePreference(options?.stylePreference);
-  const style = resolvePoseGuideVisualStyle(model, stylePreference);
+  // OpenPose or OpenPose + hands; a stored 'legacy' (retired) draws OpenPose.
+  const stylePreference = normalizeStoredPoseGuideStyle(options?.stylePreference);
   const trimmed = sceneText?.trim() || '';
   // A photo pose is drawn even when the slot has no beat text yet.
   if (trimmed || options?.photoPose?.people.length) {
     return buildSceneGuide(
       trimmed,
       dayPoseGuideFallbackIndex(slotId),
-      style,
       stylePreference,
       'day-pose-guide',
       {
@@ -7048,7 +6712,7 @@ export async function buildDayPoseGuide(
       }
     );
   }
-  return buildSlotGuide(normalizePoseKey(slotId), style, stylePreference, 'day-pose-guide');
+  return buildSlotGuide(normalizePoseKey(slotId), stylePreference, 'day-pose-guide');
 }
 
 export type StoryPoseGuideInput = PoseGuideBuildOptions & {
@@ -7060,7 +6724,7 @@ export type StoryPoseGuideInput = PoseGuideBuildOptions & {
   quotedTitles?: readonly string[];
   /** Fallback cycle index when the scene text has no stance cue. */
   storyIndex?: number;
-  /** Active Comfy model — legacy style gives Rapid AIO / Edit-2511 outline-gray guides. */
+  /** Active Comfy model (the guide is OpenPose on every model). */
   model?: string | null;
 };
 
@@ -7115,24 +6779,16 @@ export function sceneTextFromStoryPoseInput(input: StoryPoseGuideInput): string 
 
 /** Browser-only: synthesize a stance from the beat scene text for Story Image 3. */
 export async function buildStoryPoseGuide(input: StoryPoseGuideInput): Promise<PoseGuideBuild> {
-  const stylePreference = normalizePoseGuideStylePreference(input.stylePreference);
-  const style = resolvePoseGuideVisualStyle(input.model, stylePreference);
+  // OpenPose or OpenPose + hands; a stored 'legacy' (retired) draws OpenPose.
+  const stylePreference = normalizeStoredPoseGuideStyle(input.stylePreference);
   const sceneText = sceneTextFromStoryPoseInput(input);
   const fallbackIndex = input.storyIndex ?? 0;
   if (!sceneText && !input.photoPose?.people.length) {
     return buildSlotGuide(
       resolveStoryPoseGuideKey(fallbackIndex),
-      style,
       stylePreference,
       'story-pose-guide'
     );
   }
-  return buildSceneGuide(
-    sceneText,
-    fallbackIndex,
-    style,
-    stylePreference,
-    'story-pose-guide',
-    input
-  );
+  return buildSceneGuide(sceneText, fallbackIndex, stylePreference, 'story-pose-guide', input);
 }
