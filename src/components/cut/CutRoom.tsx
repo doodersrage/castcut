@@ -506,7 +506,7 @@ export default function CutRoom() {
       >
         {vm.serverRunPending > 0 ? (
           <p
-            className="mb-3 text-sm text-[var(--warning)]"
+            className="mb-3 text-sm text-[var(--tint-warning-text)]"
             role="status"
             data-testid="cut-server-run-pending"
           >

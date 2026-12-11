@@ -149,7 +149,7 @@ export default function SettingsComfyInputFolderPanel({
               in use.
             </p>
             {!report.sources.comfyQueue ? (
-              <p className="text-sm text-[var(--warning)]">
+              <p className="text-sm text-[var(--tint-warning-text)]">
                 ComfyUI&apos;s queue could not be read, so nothing is offered for removal.
               </p>
             ) : report.removable.length === 0 ? (
