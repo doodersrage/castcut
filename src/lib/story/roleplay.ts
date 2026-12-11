@@ -2349,10 +2349,12 @@ const ROLEPLAY_CONTINUATION_FORKS: RoleplayContinuationFork[] = [
     blurb: (name, last) =>
       `${name} leaves "${last.title}" for an adjoining space, still carrying the problem: ${clipRoleplayWords(last.blurb, 14)}`,
   },
+  // Story moves, not a new hour or outfit (owner, Story item 5: "Hours later" and "Wardrobe
+  // change" broke the cards' no-time, no-clothes rule by design).
   {
-    titlePrefix: 'Hours later',
+    titlePrefix: 'Something goes wrong',
     blurb: (name, last) =>
-      `Later the same day, ${name} is somewhere else dealing with the fallout of ${last.title.toLowerCase()}.`,
+      `Something goes wrong for ${name} because of ${last.title.toLowerCase()}, and it has to be dealt with now.`,
   },
   {
     titlePrefix: 'Uninvited guest',
@@ -2360,9 +2362,9 @@ const ROLEPLAY_CONTINUATION_FORKS: RoleplayContinuationFork[] = [
       `A new person walks in on ${name} after ${last.title.toLowerCase()} and changes the power dynamic.`,
   },
   {
-    titlePrefix: 'Wardrobe change',
+    titlePrefix: 'A moment alone',
     blurb: (name, last) =>
-      `${name} changes clothes or gear after ${last.title.toLowerCase()} — new silhouette, same trouble.`,
+      `${name} gets a moment alone after ${last.title.toLowerCase()} and decides what to do about it.`,
   },
   {
     titlePrefix: 'Night shift',
@@ -2676,11 +2678,17 @@ function uniqueRoleplayTitle(title: string, used: Set<string>): string {
 /** A beat played from one of the built-in fork cards ("Hours later", "Opposite play next"). */
 function isBuiltInForkBeat(beat: RoleplayStoryBeat): boolean {
   const title = beat.title.trim().toLowerCase();
-  return [...ROLEPLAY_CONTINUATION_FORKS, ...ROLEPLAY_ENDING_FORKS].some(fork => {
-    const prefix = fork.titlePrefix.toLowerCase();
+  return [
+    ...[...ROLEPLAY_CONTINUATION_FORKS, ...ROLEPLAY_ENDING_FORKS].map(fork => fork.titlePrefix),
+    ...RETIRED_ROLEPLAY_FORK_TITLES,
+  ].some(titlePrefix => {
+    const prefix = titlePrefix.toLowerCase();
     return title === prefix || title.startsWith(`${prefix} `);
   });
 }
+
+/** Built-in cards no longer offered, still in saved stories (Story item 5, 2026-12-11). */
+const RETIRED_ROLEPLAY_FORK_TITLES = ['Hours later', 'Wardrobe change'];
 
 /**
  * The beat a built-in card refers back to: the last one with a story of its own. A card built on
@@ -3030,6 +3038,48 @@ export function formatRoleplayDirectionRules(story: RoleplayStoryBeat[] | undefi
         ]
       : []),
   ].join('\n');
+}
+
+/**
+ * Word checks for a mid-story card (owner, Story item 5): no time-of-day or clothes notes, and no
+ * stock surprise the story didn't set up. A word the story itself uses ("the night train") is
+ * fine. The writer gets one more try naming them; a card that still has one is kept, not dropped.
+ */
+const ROLEPLAY_CARD_WORD_RULES: Array<{ pattern: RegExp; what: string; fix: string }> = [
+  {
+    pattern:
+      /\b(dawn|dusk|midnight|morning|evening|night|nightfall|noon|afternoon|sunrise|sunset|twilight|daybreak|o'clock|hours later|late[- ]night|overnight|tonight)\b/i,
+    what: 'the time of day',
+    fix: 'leave the time of day out',
+  },
+  {
+    pattern:
+      /\b(coat|raincoat|jacket|oilskin|dress|dressed|well-dressed|shirt|apron|boots?|hat|scarf|gloves?|sweater|jumper|cloak|outfit|uniform|trousers|skirt|heels|pyjamas|robe|slippers|wears?|wearing|changes? into)\b/i,
+    what: 'clothes',
+    fix: 'leave clothes out',
+  },
+  {
+    pattern:
+      /\b(hidden (?:door|passage|room|key|compartment|safe)|secret (?:door|passage|room|compartment)|trap ?door|(?:a|the|hidden|wall|old|locked) safe(?! (?:place|distance|spot|haven|bet|harbour))|mysterious (?:stranger|figure|woman|man|van|key|old woman|old man)|stranger|lone figure|shadowy figure)\b/i,
+    what: 'a stock surprise',
+    fix: 'use a surprise that grows out of this story',
+  },
+];
+
+export function roleplaySceneWordIssues(
+  scene: Pick<RoleplayScene, 'title' | 'blurb'>,
+  story: RoleplayStoryBeat[] | undefined
+): string[] {
+  const told = (story ?? [])
+    .map(beat => `${beat.title} ${beat.blurb}`)
+    .join(' ')
+    .toLowerCase();
+  const text = `${scene.title}. ${scene.blurb}`;
+  return ROLEPLAY_CARD_WORD_RULES.flatMap(rule => {
+    const match = text.match(rule.pattern)?.[0];
+    if (!match || told.includes(match.toLowerCase())) return [];
+    return [`"${scene.title}" mentions ${rule.what} ("${match}"): ${rule.fix}.`];
+  });
 }
 
 /** What is wrong with a mid-story hand's directions ('' when each card has its own). */

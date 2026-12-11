@@ -36,6 +36,8 @@ import {
   ROLEPLAY_STORY_FACTS_RULE,
   formatRoleplayDirectionRules,
   roleplayDirectionIssue,
+  roleplaySceneWordIssues,
+  filterFreshRoleplayScenes,
   formatRoleplayPoseVarietyCue,
   recentRoleplayPoseKeys,
   roleplayScenePoseRepeats,
@@ -689,27 +691,55 @@ ${storyPhotographableLine(storySetup(options, bio))}
   const checkScenes = (list: RoleplayScene[]) =>
     list.map(scene => repairStoryScene(scene, checkContext));
   let checked = checkScenes(parsed);
+  // Mid-story cards also get word checks (time of day, clothes, stock surprises): named in the
+  // same one retry, and a card that still has one is kept, not dropped (owner, Story item 5).
+  const wordIssues = (list: typeof checked) =>
+    directionRules ? list.flatMap(entry => roleplaySceneWordIssues(entry.scene, options.story)) : [];
+  // A short hand (fewer than four usable cards: too few written, or dropped as too close to the
+  // story) gets the same retry before any built-in card fills it.
+  const missing = (list: typeof checked) =>
+    Math.max(
+      0,
+      4 -
+        filterFreshRoleplayScenes(
+          list.filter(entry => entry.remaining.length === 0).map(entry => entry.scene),
+          options.story,
+          rejectedScenes
+        ).length
+    );
   const wrong = checked.flatMap(entry => entry.remaining.map(issue => issue.message));
   // Two cards with one job (or none) join the same one retry: a roll stays at three calls at most.
   const directionIssue = roleplayDirectionIssue(
     checked.map(entry => entry.scene),
     options.story
   );
-  if (wrong.length > 0 || directionIssue) {
+  const firstWords = wordIssues(checked);
+  const firstMissing = missing(checked);
+  if (wrong.length > 0 || directionIssue || firstWords.length > 0 || firstMissing > 0) {
+    const named = [
+      ...new Set([...wrong, ...(directionIssue ? [directionIssue] : []), ...firstWords]),
+    ];
+    const shortNote =
+      firstMissing > 0
+        ? `Only ${4 - firstMissing} of your options were usable (too few, or too close to earlier scenes). Write four new ones.`
+        : '';
     const retryRaw = await writeScenes(
-      `- Your last options broke these rules: ${[...new Set([...wrong, ...(directionIssue ? [directionIssue] : [])])].join(' ')} Write four that do not.`
+      `- Your last options broke these rules: ${[...named, shortNote].filter(Boolean).join(' ')} Write four that do not.`
     );
     const retry = retryRaw ? checkScenes(parseScenesLoose(retryRaw)) : [];
-    // Rule breaks count most; a hand whose directions are sorted out wins a tie.
+    // A short hand counts most, then cards that break the story's rules, then word notes; a hand
+    // whose directions are sorted out wins a tie.
     const score = (list: typeof checked) =>
+      missing(list) * 100 +
       list.filter(entry => entry.remaining.length > 0).length * 10 +
+      wordIssues(list).length * 2 +
       (roleplayDirectionIssue(
         list.map(entry => entry.scene),
         options.story
       )
         ? 1
         : 0);
-    if (retry.length >= checked.length && score(retry) < score(checked)) {
+    if (retry.length > 0 && score(retry) < score(checked)) {
       checked = retry;
     }
   }
