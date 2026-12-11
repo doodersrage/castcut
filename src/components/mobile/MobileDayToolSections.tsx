@@ -1099,6 +1099,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
           busy={busy}
           leadName={character?.name}
           hasPlate={hasPlate}
+          folded
           outfit={{
             set: Boolean(shared.lockedWardrobeId?.trim() || hasCustomGarment),
             summary: clothingView.day.summary,
