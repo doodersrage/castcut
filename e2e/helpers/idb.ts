@@ -151,6 +151,8 @@ export async function seedSettingsCacheOnNextLoad(
     characters?: unknown;
     /** ComfyUI's settings (Settings → ComfyUI): e.g. `apiUrl` of a stand-in ComfyUI. */
     comfyUi?: Record<string, unknown>;
+    /** Other app kv keys, as stored (e.g. the scripts store `castcut-scene-scripts-v1`). */
+    kv?: Record<string, unknown>;
   },
   /** `once`: seed only the tab's first load (a reload keeps what the app saved since). */
   options: { once?: boolean } = {}
@@ -173,6 +175,7 @@ export async function seedSettingsCacheOnNextLoad(
   if (cache.comfyUi !== undefined) {
     entries['comfyui-settings-v4'] = cache.comfyUi;
   }
+  Object.assign(entries, cache.kv ?? {});
   // The init-script write below is async and can lose the race with the app's own hydrate (a
   // localStorage-only seed lost outright). When an app page is already open, also write now
   // from a static same-origin file — no app code is running there, and leaving the app page
