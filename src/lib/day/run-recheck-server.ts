@@ -288,12 +288,30 @@ const runOver = (run: SceneRun | undefined) => run?.state === 'done' || run?.sta
  * or the LLM is busy ('waiting': try again later), or the run is gone or rendering again ('gone').
  */
 export async function runRecheckPass(deps: RunRecheckDeps): Promise<'done' | 'waiting' | 'gone'> {
+  try {
+    return await recheckPass(deps);
+  } catch (error) {
+    if (error instanceof RecheckRunGone) return 'gone';
+    throw error;
+  }
+}
+
+/** The run the pass began on is no longer the one saved: it stops without writing (#215). */
+class RecheckRunGone extends Error {}
+
+async function recheckPass(deps: RunRecheckDeps): Promise<'done' | 'waiting' | 'gone'> {
   const now = deps.now ?? (() => Date.now());
   const raw = deps.readState() as SavedState | null;
   const run0 = raw?.sceneTool?.run as SceneRun | undefined;
   if (!raw || !run0 || !raw.sceneTool) return 'gone';
   // Rendering again (resumed) or paused: its end queues what is left.
   if (!runOver(run0)) return 'gone';
+  // Another start under the run's id (Animate the kept takes, the previews, Make another) can
+  // begin while this pass waits: its copy and patches must never go back to this run.
+  const stillThisRun = () => {
+    const saved = (deps.readState() as SavedState | null)?.sceneTool?.run as SceneRun | undefined;
+    return Boolean(saved && runOver(saved) && saved.startedAt === run0.startedAt);
+  };
   const queue: RunRecheckQueue = normalizeRunRecheckQueue(raw.recheck);
   const checksOf = (): Record<string, GalleryPlayChecks> =>
     (raw.checks ??= {}) as Record<string, GalleryPlayChecks>;
@@ -306,6 +324,7 @@ export async function runRecheckPass(deps: RunRecheckDeps): Promise<'done' | 'wa
     waitingSetup: 0,
   };
   const save = (state: SceneRunRecheck['state'], takes?: RunPatch['takes']) => {
+    if (!stillThisRun()) throw new RecheckRunGone();
     run = { ...run, recheck: recheckRecord(state, counts, now()), updatedAt: now() };
     raw.sceneTool = { ...raw.sceneTool!, run };
     if (Object.keys(queue).length) raw.recheck = queue;
@@ -341,6 +360,8 @@ export async function runRecheckPass(deps: RunRecheckDeps): Promise<'done' | 'wa
     patches: [],
   } as ServerRunState;
   for (const promptId of Object.keys(queue)) {
+    // Another start under the run's id: no more of this run's takes checked, nothing written.
+    if (!stillThisRun()) return 'gone';
     // A run started (it goes first), or the LLM filled up: back to waiting, between takes.
     if (deps.isRendering() || deps.llmBusy()) return wait();
     const entry = queue[promptId]!;

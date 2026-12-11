@@ -62,6 +62,7 @@ import {
 } from '@/lib/llm/request-options';
 import {
   runSceneRunOnServer,
+  savedRunIsAnotherStart,
   serverRunState,
   type RunPatch,
   type ServerRunState,
@@ -111,13 +112,18 @@ export function startServerRun(
       status: 409,
     };
   }
-  const state = serverRunState(bundle, readRunState(scope, runId));
+  const saved = readRunState(scope, runId);
+  const state = serverRunState(bundle, saved);
   if (!state?.sceneTool.run)
     return { ok: false, error: 'The run is not in its bundle.', status: 409 };
   const claim = claimRunLease(scope, runId, SERVER_RUN_HOLDER);
   if (!claim?.held) {
     return { ok: false, error: 'The run is rendering somewhere else.', status: 409 };
   }
+  // Another start under the run's id (#215): saved at once, before anything is fetched, so a
+  // re-check pass of the earlier start stops (its run is no longer the saved one) and a restart
+  // resumes this run, not the one that ended.
+  if (savedRunIsAnotherStart(bundle, saved)) writeRunState(scope, runId, state);
   const entry: Active = { stop: null, done: Promise.resolve(null), startedAt: Date.now() };
   active.set(key, entry);
   // The LLM stays loaded while it renders (run-hold.ts); the last run to stop — done, paused,
