@@ -44,8 +44,15 @@ Once a Cast is picked the page is the film's home:
   so far (*4 stills · 1 clip · 1 film*) and the next step (**Continue**, **Open Cut**, **Restart at
   Short**, **One scene**; complete: **Watch film on Cast** · **Same look, new short** · **Continue in
   Story** · **Start new film**).
-- **Waiting for you** — long clip jobs still running, and review comments not yet ticked off on
-  the latest films (**Open in Cut** goes to Cut's Notes).
+- **What next** — the top three of [Film Director](guide-director.md#what-next)'s list for this
+  Cast, most pressing first: no reference picture, failed jobs, clip jobs still running (with
+  their progress), takes to review, review comments not yet ticked off on the latest films
+  (**Open in Cut** goes to Cut's Notes), and the rest. Each opens the tool at the place.
+  **Show all** opens Film Director, which keeps the full list. **Later** puts an item off for a
+  day, the same as on Film Director: put off on one page, it is put off on the other. It says
+  *Looking for what's next…* while it reads, *nothing waiting on you* when nothing does, and if
+  the review comments could not be checked it says so (**Try again**) rather than leaving them
+  out quietly.
 - **Steps** — one row of cards (Cast, Outfit, Short, Cut film, Story), each with what it made: the
   plate, the short's stills, the film.
 - **Your films** — every saved film, newest first; click one to watch it up top, **Re-cut or share
