@@ -62,7 +62,8 @@ export default function StoryBeatTextEditor({
         <Button
           type="submit"
           size="sm"
-          variant="primary"
+          // Secondary: Story has one solid button (story-main-action.ts).
+          variant="secondary"
           disabled={disabled || !next}
           data-testid="story-beat-edit-save"
         >

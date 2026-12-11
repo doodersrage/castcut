@@ -330,7 +330,8 @@ export default function FittingCompareSection({
               <div className="flex flex-wrap gap-2">
                 <Button
                   size="sm"
-                  variant="primary"
+                  // Secondary: Outfit's one solid button is Try it on (outfit-main-action.ts).
+                  variant="secondary"
                   disabled={busy || !done}
                   data-testid="fitting-keep"
                   onClick={() => picked && keep(picked)}
