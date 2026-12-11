@@ -3,11 +3,11 @@ import { describe, it } from 'node:test';
 import {
   MAX_ROLEPLAY_PLOT_BEATS,
   formatRoleplayDirectionRules,
+  formatRoleplayStoryDigest,
   formatRoleplayStoryPosition,
   parseRoleplaySceneDirection,
   parseRoleplayScenes,
   roleplayDirectionIssue,
-  roleplayDirectionLabel,
   roleplayNearEndAt,
   roleplayStoryNearEnd,
   type RoleplayStoryBeat,
@@ -39,11 +39,7 @@ describe('Story directions (brief item 5)', () => {
     assert.equal(plain && 'direction' in plain, false);
   });
 
-  it('labels the cards, and the last two hands head for the ending', () => {
-    assert.equal(roleplayDirectionLabel('quiet'), 'Quiet beat');
-    assert.equal(roleplayDirectionLabel('turn'), 'Turn');
-    assert.equal(roleplayDirectionLabel('turn', true), 'Head for the ending');
-    assert.equal(roleplayDirectionLabel(undefined), '');
+  it('knows the last two hands before the endings', () => {
     assert.equal(roleplayStoryNearEnd(played(MAX_ROLEPLAY_PLOT_BEATS - 3)), false);
     assert.equal(roleplayStoryNearEnd(played(MAX_ROLEPLAY_PLOT_BEATS - 2)), true);
     assert.equal(roleplayStoryNearEnd(played(MAX_ROLEPLAY_PLOT_BEATS - 1)), true);
@@ -58,6 +54,25 @@ describe('Story directions (brief item 5)', () => {
     assert.match(formatRoleplayStoryPosition(played(4)), /scene 5 of 10\. 5 more after this one/);
     assert.match(formatRoleplayStoryPosition(played(9)), /scene 10 of 10, the last one/);
     assert.match(formatRoleplayStoryPosition(played(10)), /These are the endings/);
+  });
+
+  it('gives the writer the five rules for a mid-story hand', () => {
+    const mid = formatRoleplayDirectionRules(played(3));
+    assert.match(mid, /different thing that could happen next/);
+    assert.match(mid, /no option may depend on another/);
+    assert.match(mid, /Do not mention clothes or the time of day/);
+    assert.match(mid, /Never reuse a title/);
+    assert.doesNotMatch(mid, /The ending is close/);
+    const late = formatRoleplayDirectionRules(played(8));
+    assert.match(late, /resolving the story's main question — no new person, object or mystery/);
+    assert.match(late, /The ending is close/);
+  });
+
+  it('shows the scene writer the whole story, not the last 8', () => {
+    const story = played(9);
+    assert.match(formatRoleplayStoryDigest(story, { whole: true }), /^1\. Scene 1 —/m);
+    assert.doesNotMatch(formatRoleplayStoryDigest(story), /^1\. Scene 1 —/m);
+    assert.doesNotMatch(formatRoleplayStoryDigest(played(4), { whole: true }), /later hour/);
   });
 
   it('asks for directions mid-story only', () => {

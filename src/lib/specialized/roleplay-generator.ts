@@ -33,6 +33,7 @@ import {
   storyLastOutfitPhrase,
   formatRoleplayStoryDigest,
   formatRoleplayStoryPosition,
+  ROLEPLAY_STORY_FACTS_RULE,
   formatRoleplayDirectionRules,
   roleplayDirectionIssue,
   formatRoleplayPoseVarietyCue,
@@ -602,8 +603,11 @@ ${
     ? '- These are ENDINGS: last stills that close the story. Resolution, twist, fade-out, or aftermath. Do not tease a sequel still.'
     : "- Each option is a different way THIS character's story continues from the last chosen beat."
 }${directionRules ? `\n${directionRules}` : ''}
-- The four stills must not look alike: vary action, place or time of day, wardrobe or who else is in frame, and pose.
-- At least two options must change location, time of day, or wardrobe. Do not offer four angles on the same room and pose.
+${
+  directionRules
+    ? '- The four stills must not look alike: vary the action, who else is in frame, the place when the story moves, and the pose.'
+    : '- The four stills must not look alike: vary action, place or time of day, wardrobe or who else is in frame, and pose.\n- At least two options must change location, time of day, or wardrobe. Do not offer four angles on the same room and pose.'
+}${continuing ? `\n${ROLEPLAY_STORY_FACTS_RULE}` : ''}
 - Do not start every title with the last beat's words. Do not paraphrase an earlier blurb.
 ${
   setting
@@ -616,7 +620,7 @@ ${storyPhotographableLine(storySetup(options, bio))}
 - ${sceneGuard(content, allowGore)}`,
       user: [
         formatRoleplayBio(bio),
-        formatRoleplayStoryDigest(options.story),
+        formatRoleplayStoryDigest(options.story, { whole: true }),
         formatRoleplayStoryPosition(options.story),
         formatRoleplayAvoidedScenes(rejectedScenes),
         finale

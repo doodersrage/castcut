@@ -2276,8 +2276,15 @@ export function formatRoleplayAvoidedScenes(
   return `Already offered or played (do not repeat or paraphrase):\n${lines.join('\n')}`;
 }
 
-export function formatRoleplayStoryDigest(story: RoleplayStoryBeat[] | undefined): string {
-  const recent = (story ?? []).slice(-8);
+export function formatRoleplayStoryDigest(
+  story: RoleplayStoryBeat[] | undefined,
+  /**
+   * The scene writer sees every scene (at most MAX_ROLEPLAY_STORY_BEATS), so its cards keep to the
+   * story's facts (owner, Story item 5); the still writer keeps the last 8.
+   */
+  options?: { whole?: boolean }
+): string {
+  const recent = options?.whole ? (story ?? []) : (story ?? []).slice(-8);
   const variety =
     'Four options must look like four different photographs: change the action, the place or time of day, and the pose. Do not offer the same tableau with a new verb.';
   const phase = roleplayStoryPhase(story);
@@ -2322,8 +2329,10 @@ export function formatRoleplayStoryDigest(story: RoleplayStoryBeat[] | undefined
     `Story so far:\n${lines.join('\n')}`,
     `Last chosen beat (continue from here): ${lastPlot.title} — ${lastPlot.blurb}`,
     played,
-    'Follow from that pick, but move the story: new room, later hour, new arrival, wardrobe change, or opposite tactic. Not four angles on the same still.',
-    variety,
+    options?.whole
+      ? 'Follow from that pick. The four options are four different things that could happen next, not four angles on the same still.'
+      : 'Follow from that pick, but move the story: new room, later hour, new arrival, wardrobe change, or opposite tactic. Not four angles on the same still.',
+    options?.whole ? '' : variety,
   ]
     .filter(Boolean)
     .join('\n');
@@ -2971,25 +2980,6 @@ export function roleplayNearEndAt(phase: RoleplayStoryPhase, plot: number): bool
   return phase === 'mid' && plot >= MAX_ROLEPLAY_PLOT_BEATS - 2;
 }
 
-/** The word on a card for its direction (Story brief item 5); '' for none. */
-export function roleplayDirectionLabel(
-  direction: RoleplaySceneDirection | undefined,
-  nearEnd = false
-): string {
-  switch (direction) {
-    case 'escalate':
-      return 'Escalate';
-    case 'complicate':
-      return 'Complicate';
-    case 'quiet':
-      return 'Quiet beat';
-    case 'turn':
-      return nearEnd ? 'Head for the ending' : 'Turn';
-    default:
-      return '';
-  }
-}
-
 /**
  * Where the story is, for the scene writer (Story brief item 5): it was never told the scene
  * number, the planned length or that the endings were coming.
@@ -3011,19 +3001,35 @@ export function formatRoleplayStoryPosition(story: RoleplayStoryBeat[] | undefin
     : `Where the story is: scene ${total} of ${total}, the last one before the endings.`;
 }
 
+/**
+ * Cards keep to what the story already established (owner, Story item 5): cards had called the
+ * client's brother "her brother".
+ */
+export const ROLEPLAY_STORY_FACTS_RULE =
+  '- Keep to the facts of the story so far: who each person is, how people are related (whose brother, whose client) and where things are. Name people the way the story does ("the accountant\'s brother", not "her brother" when he is not hers).';
+
 /** The writer's rule for a mid-story hand: one card for each direction (Story brief item 5). */
 export function formatRoleplayDirectionRules(story: RoleplayStoryBeat[] | undefined): string {
   if (roleplayStoryPhase(story) !== 'mid') return '';
-  const turn = roleplayStoryNearEnd(story)
-    ? 'turn (head for the end: a move that sets up how this story can end)'
+  const nearEnd = roleplayStoryNearEnd(story);
+  const turn = nearEnd
+    ? 'turn (head for the end: a move toward resolving the story\'s main question — no new person, object or mystery)'
     : 'turn (a surprise that changes where the story is going)';
-  return (
+  return [
     '- The four options do four different jobs for the story. Give each a "direction", exactly one of each: ' +
-    'escalate (raise the stakes of what is already happening), ' +
-    'complicate (a new problem or person gets in the way), ' +
-    'quiet (a breather: a small, human moment that shows who they are), ' +
-    `${turn}.`
-  );
+      'escalate (raise the stakes of what is already happening), ' +
+      'complicate (a new problem or person gets in the way), ' +
+      'quiet (a breather: a small, human moment that shows who they are), ' +
+      `${turn}.`,
+    '- Each option is a different thing that could happen next: the player picks one of four alternatives. Never write later steps of one sequence (one card finds a key, another opens the door it unlocks), and no option may depend on another being picked first.',
+    '- The options differ in what happens, not only in where or when. Do not mention clothes or the time of day in a title or blurb.',
+    '- Never reuse a title from the story so far. Vary the surprise: no hidden doors, secret passages, hidden keys, safes or mysterious strangers unless the story already set them up.',
+    ...(nearEnd
+      ? [
+          '- The ending is close. At least one option moves toward resolving the story\'s main question, and no option starts a new thread that the ending could not close.',
+        ]
+      : []),
+  ].join('\n');
 }
 
 /** What is wrong with a mid-story hand's directions ('' when each card has its own). */
