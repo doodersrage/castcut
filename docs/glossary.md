@@ -11,11 +11,13 @@ the app still uses an old name; it is being changed page by page.
 
 | Name                | What it is                                                                                                                             | Old name                                                      | Where                                |
 | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------ |
-| **Film**            | The page and workspace where a film is made, step by step: Cast, Outfit, Short, Cut. A finished video is also called a film (small f). | Play (the Play workspace, the Play hub, the Play film loop)   | `/play` · `/m/film`                  |
+| **Film**            | The page and workspace where a film is made, step by step: Cast, Outfit, Short, Cut. A finished video is also called a film (small f). | Play (the Play workspace, the Play hub, the Play film loop); the Film hub | `/play` · `/m/film`                  |
 | **Short**           | A short film planned as a board of moments, then rendered and cut.                                                                     | Day (day-in-the-life; habit card: “Tomorrow’s day”)           | `/day` · `/m/day`                    |
 | **Shot**            | One camera set-up of a Cast member, with its takes; you keep the best take. A script plans its scenes as shots.                        | Scene (the tool, and the phone tab)                           | `/scene` · `/m/scene`                |
 | **run**             | A script's shots rendered one take at a time, started with **Start the run**.                                                          | Scene run                                                     | On the Shot page                     |
-| **Film Director**   | The page that shows the whole production of the active Cast and what to do next. It only reads.                                        | Director (on the phone it is still under **More → Director**) | `/production` · `/m/production`      |
+| **Cut**             | The page, its dock tab and the film's last step, where the shots are put together. Short and Story open it with **Open Cut →**; only its encode button says **Cut film**. | Cut film (the step); **Cut film →** (the links to it) | `/cut` · `/m/cut` |
+| **Phone view**      | Castcut on a phone: the Film page's tabs in a dock, with Cast, Gallery, Queue and Film Director under More. Also its name on the home screen. | Mobile Studio, Castcut Film, Castcut phone | `/m` |
+| **Film Director**   | The page that shows the whole production of the active Cast and what to do next. It only reads.                                        | Director (on the phone, **More → Director**)                  | `/production` · `/m/production`      |
 | **Move director**   | The pose tool that **Direct a move…** opens on a still: beats on the 3D body, then **Render**.                                         | the Director, the pose Director                               | Short, Shot, Story and Gallery menus |
 | **Character bible** | Who a Cast member is: the bible kept on their Cast page.                                                                               | Bible; in one place on Cast it was called the Story bible     | Cast page                            |
 | **Story bible**     | What a script's writer knows: the people, how they talk, what is unresolved. Kept per script.                                          | (unchanged)                                                   | Script page                          |
@@ -29,10 +31,8 @@ See also: [Film Director](guide-director.md), [Shot](guide-scene.md), [Short](gu
 
 These names are suggestions only. Until they are decided, the docs keep the words the app uses.
 
-- **Cut** for the page and step; **Cut film** only on the button that encodes.
 - **moment** or **scene** for a card on Short (the app says both "moment" and "slot").
 - **Checks** or **Film checks** for the Settings section now called **Play checks**.
-- One name for the phone version (now "Castcut phone", "Mobile Studio" and "Phone view").
 - **scene** or **beat** for Story's four choices.
 - **plate** and **dressed plate** only, for the Cast's base picture.
 - **look** only for a Cast's look; **Colour** in Cut, **Style** for a clip restyle.

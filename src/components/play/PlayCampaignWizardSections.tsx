@@ -25,7 +25,7 @@ import SideSheet from '@/components/ui/SideSheet';
 import {
   PlayCastChip,
   PlayFilmHero,
-  PlayFilmWaiting,
+  PlayFilmWhatNext,
   PlayFilmsShelf,
 } from '@/components/play/PlayFilmHome';
 import { usePlayFilmHome } from '@/hooks/usePlayFilmHome';
@@ -368,10 +368,13 @@ export default function PlayCampaignWizardSections(props: PlayCampaignWizardView
                 </div>
               }
               aside={
-                <PlayFilmWaiting
+                <PlayFilmWhatNext
+                  castId={props.characterId!}
                   jobs={home.jobs}
                   notes={home.openNotes}
-                  notesHref={props.mapHref('/cut?from=day')}
+                  notesStatus={home.notesStatus}
+                  retryNotes={home.retryNotes}
+                  mapHref={props.mapHref}
                 />
               }
             />

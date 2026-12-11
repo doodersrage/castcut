@@ -501,17 +501,26 @@ function animatedOf(value: object): Record<string, string> {
  * The working copy the server saved is of another start of this run id: "Animate the kept takes"
  * and "Animate the previews" prepare the finished run again under its id (scene-run.ts), and the
  * page starts it with a new startedAt. Resuming that copy would resume the run that already
- * ended — done at once, with its old outcomes, nothing made. A Resume of the same start (a pause,
- * a restart) sends the startedAt it was saved with. Without a startedAt on both sides (a run
- * from before it, a bundle sent without one) it resumes as before.
+ * ended — done at once, with its old outcomes, nothing made (#215). The start is the bundle's own
+ * startedAt (run-bundle.ts): the run inside the bundle is the page's stored copy, still as
+ * prepared, with none. A Resume of the same start (a pause, a restart) sends the startedAt its
+ * copy was saved with. Without one on either side (a bundle or a run from before) it resumes.
  */
 export function savedRunIsAnotherStart(bundle: RunBundle, saved: unknown): boolean {
   const savedRun = (saved as { sceneTool?: { run?: { startedAt?: unknown } } } | null | undefined)
     ?.sceneTool?.run;
-  const sentRun = (bundle.page?.sceneTool as { run?: { startedAt?: unknown } } | undefined)?.run;
-  if (typeof savedRun?.startedAt !== 'number' || typeof sentRun?.startedAt !== 'number')
-    return false;
-  return savedRun.startedAt !== sentRun.startedAt;
+  if (typeof savedRun?.startedAt !== 'number' || typeof bundle.startedAt !== 'number') return false;
+  return savedRun.startedAt !== bundle.startedAt;
+}
+
+/** A state built from the bundle carries the bundle's start, so a later Resume matches it. */
+function withBundleStart(state: ServerRunState, bundle: RunBundle): ServerRunState {
+  const run = state.sceneTool.run;
+  if (!run || typeof bundle.startedAt !== 'number') return state;
+  return {
+    ...state,
+    sceneTool: { ...state.sceneTool, run: { ...run, startedAt: bundle.startedAt } },
+  };
 }
 
 export function serverRunState(bundle: RunBundle, saved?: unknown): ServerRunState | null {
@@ -537,7 +546,7 @@ export function serverRunState(bundle: RunBundle, saved?: unknown): ServerRunSta
     } as ServerRunState;
   }
   if (!bundle.page) return null;
-  return { ...runTakeState(bundle.page), checks: {} };
+  return withBundleStart({ ...runTakeState(bundle.page), checks: {} }, bundle);
 }
 
 /**
@@ -547,7 +556,10 @@ export function serverRunState(bundle: RunBundle, saved?: unknown): ServerRunSta
  */
 function anotherStartState(bundle: RunBundle, saved: unknown): ServerRunState | null {
   if (!bundle.page) return null;
-  const fresh: ServerRunState = { ...runTakeState(bundle.page), checks: {} };
+  const fresh: ServerRunState = withBundleStart(
+    { ...runTakeState(bundle.page), checks: {} },
+    bundle
+  );
   const run = fresh.sceneTool.run;
   if (run?.recheck) {
     const { recheck: _earlier, ...rest } = run;
