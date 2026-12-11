@@ -146,7 +146,7 @@ export function useGalleryPanelOrchestrationPart2(
           setFilter,
           entries,
           visibleEntries: displayPlan.visibleEntries,
-          filteredEntries: displayPlan.sortedSource,
+          filteredEntries: displayPlan.sortedFiltered,
           galleryStats,
           heldMaxCount,
           activeProjectId,
