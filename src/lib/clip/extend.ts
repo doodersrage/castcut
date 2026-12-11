@@ -1089,6 +1089,13 @@ export type ClipExtendJob = {
   referenceDropsAll?: boolean;
   /** This ComfyUI has no H3 reference model, so no picture was tried (an expected setup case). */
   referenceModelMissing?: boolean;
+  /**
+   * Talking parts still heard saying something other than their line after every try (#240):
+   * "part 2: “…what was heard…”". The page puts it on the clip's Gallery checks (clipSpeechMiss),
+   * so the clip needs a look instead of passing. Only in the live answer: never journaled
+   * (startClipExtendJob's record leaves it out), so no stored job changes shape.
+   */
+  linesHeardWrong?: string[];
   error?: string;
 };
 

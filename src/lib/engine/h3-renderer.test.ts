@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { after, before, describe, it } from 'node:test';
 
 import {
   convertVideoWorkflowToH3,
+  h3PictureTag,
+  h3PictureTagsMode,
   H3_FILES,
   h3FrameCount,
   H3_LONG_TALK_TAIL,
@@ -222,6 +224,16 @@ describe('H3 camera words', async () => {
 
 // M11: a part on H3's reference model — the start frame as <Picture 1>, the Cast's pictures after.
 describe('withH3References', () => {
+  // The old picture sentences, kept as a mode for the before/after test (#240): pinned here so
+  // these checks still read them; the default names no picture (see "Cast pictures in H3's prompt").
+  const savedTags = process.env.CASTCUT_H3_PICTURE_TAGS;
+  before(() => {
+    process.env.CASTCUT_H3_PICTURE_TAGS = 'sentences';
+  });
+  after(() => {
+    if (savedTags === undefined) delete process.env.CASTCUT_H3_PICTURE_TAGS;
+    else process.env.CASTCUT_H3_PICTURE_TAGS = savedTags;
+  });
   const replay = () => ({
     '1': { class_type: 'UNETLoader', inputs: { unet_name: H3_FILES.transformer } },
     '2': { class_type: 'LoraLoaderModelOnly', inputs: { model: ['1', 0], lora_name: H3_FILES.turboLora } },
@@ -358,6 +370,16 @@ describe('MiniMax-H3 parts keep what she holds', () => {
 });
 
 describe('a talking part keeps her voice (M11 T16)', () => {
+  // The old picture sentences, kept as a mode for the before/after test (#240): pinned here so
+  // these checks still read them; the default names no picture (see "Cast pictures in H3's prompt").
+  const savedTags = process.env.CASTCUT_H3_PICTURE_TAGS;
+  before(() => {
+    process.env.CASTCUT_H3_PICTURE_TAGS = 'sentences';
+  });
+  after(() => {
+    if (savedTags === undefined) delete process.env.CASTCUT_H3_PICTURE_TAGS;
+    else process.env.CASTCUT_H3_PICTURE_TAGS = savedTags;
+  });
   it('runs on the reference model with her speaking clip, its first and last frames pinned', () => {
     const { workflow } = convertVideoWorkflowToH3(wanClipGraph(), { speech: true });
     const part = patchH3ReplayGraph(workflow, {
@@ -470,5 +492,58 @@ describe('a draft clip (the Animate sheet\'s Draft size)', () => {
     assert.ok(draft.every(expression => expression.includes('* 768 /')), draft.join(' | '));
     const full = sizes(convertVideoWorkflowToH3(wanClipGraph(), {}));
     assert.ok(full.every(expression => expression.includes('* 1024 /')), full.join(' | '));
+  });
+});
+
+describe("Cast pictures in H3's prompt (#240)", () => {
+  const plate = { shows: 'her face, hair and build, not her clothes' };
+  it('names no picture by default: H3 spoke the sentences aloud before the line', () => {
+    assert.equal(h3PictureTagsMode({}), 'none');
+    assert.equal(h3PictureTag(plate, 2, 'none'), '');
+  });
+  it('keeps the old sentence and a short role tag for the before/after test', () => {
+    assert.equal(h3PictureTagsMode({ CASTCUT_H3_PICTURE_TAGS: 'sentences' }), 'sentences');
+    assert.equal(h3PictureTagsMode({ CASTCUT_H3_PICTURE_TAGS: 'roles' }), 'roles');
+    assert.equal(h3PictureTagsMode({ CASTCUT_H3_PICTURE_TAGS: 'other' }), 'none');
+    assert.equal(
+      h3PictureTag(plate, 2, 'sentences'),
+      '<Picture 2> is her face, hair and build, not her clothes.'
+    );
+    assert.equal(h3PictureTag(plate, 2, 'roles'), '<Picture 2>: look reference.');
+    assert.equal(h3PictureTag({ shows: 'her face' }, 3, 'roles'), '<Picture 3>: face reference.');
+    assert.equal(
+      h3PictureTag({ shows: 'her face, hair, build and the clothes she is wearing' }, 2, 'roles'),
+      '<Picture 2>: outfit reference.'
+    );
+  });
+  it('a part on the reference model carries the pictures but no words about them', () => {
+    const saved = process.env.CASTCUT_H3_PICTURE_TAGS;
+    delete process.env.CASTCUT_H3_PICTURE_TAGS;
+    try {
+      const graph = withH3References(
+        {
+          '1': { class_type: 'UNETLoader', inputs: { unet_name: 'x' } },
+          '6': { class_type: 'LoadImage', inputs: { image: 'a.png' } },
+          '10': {
+            class_type: 'MiniMaxH3ImageToVideo',
+            inputs: { prompt: 'Action: she smiles.', first_frame: ['6', 0], width: 1, height: 1, length: 25 },
+          },
+        },
+        {
+          pictures: [
+            { image: 'start.png', shows: 'the first frame' },
+            { image: 'plate.png', shows: plate.shows },
+          ],
+        }
+      )!;
+      const prompt = String(graph['10']!.inputs!.prompt);
+      assert.equal(prompt, 'Action: she smiles.');
+      assert.ok(!/Picture \d+> is/.test(prompt));
+      // The picture itself is still sent.
+      assert.ok(Object.keys(graph['10']!.inputs!).includes('ref_images.ref_image_2'));
+    } finally {
+      if (saved === undefined) delete process.env.CASTCUT_H3_PICTURE_TAGS;
+      else process.env.CASTCUT_H3_PICTURE_TAGS = saved;
+    }
   });
 });

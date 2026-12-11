@@ -109,6 +109,11 @@ export type RejectedClipOutcome = {
 
 export type ClipHearingVerdict = {
   wrong: boolean;
+  /**
+   * It couldn't be heard, and why ("ComfyUI has no Whisper (transcribe) node"): the shot is listed
+   * to check, "not heard — …", never passed (#240, owner 2026-12-11).
+   */
+  unheard?: string;
   transcript?: string;
   lineEndSec?: number;
   talksAtSec?: number;
@@ -175,6 +180,14 @@ export async function animateKeptWithChecks(input: {
   let driftUnchecked: CheckNotRun | null = null;
   for (let attempt = 0; ok && attempt <= CLIP_HEAR_RETRIES; attempt += 1) {
     const hearing = await steps.hear(steps.kept(), line, partner);
+    if (hearing?.unheard) {
+      return {
+        ok,
+        flag: `not heard — ${hearing.unheard}`,
+        event: 'flagged',
+        detail: `${name}: its clip couldn’t be heard (${hearing.unheard}) — kept to check`,
+      };
+    }
     if (!hearing?.wrong) {
       heardWrong = '';
       driftUnchecked = null;
@@ -208,7 +221,10 @@ export async function animateKeptWithChecks(input: {
       const clipId = steps.kept()?.clipPromptId;
       if (clipId) steps.recordChecks(clipId, { clipLineEnd: hearing.lineEndSec });
       heardWrong = '';
-      steps.log('animated', `${name}: says its line again after — Cut ends it just after the line`);
+      steps.log(
+        'animated',
+        `${name}: a repeated line was trimmed — Cut ends it just after the line`
+      );
       break;
     }
     if (attempt < CLIP_HEAR_RETRIES) {

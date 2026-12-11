@@ -20,6 +20,7 @@ import { spawn } from 'node:child_process';
 import { uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
 import {
   extendDoneNoticeBody,
+  extendLinesHeardWrongNote,
   extendReferenceReport,
   gatherH3References,
   type H3ReferenceGathered,
@@ -1534,11 +1535,21 @@ export async function planClipExtend(input: ClipExtendInput): Promise<{
   }
 }
 
+/**
+ * A job as the journal keeps it (sqlite/server-jobs.ts): its stored shape, without the live
+ * answer's linesHeardWrong (#240), so no stored job record gains a field.
+ */
+export function storedExtendJob(job: ClipExtendJob): Omit<ClipExtendJob, 'linesHeardWrong'> {
+  const { linesHeardWrong: _heard, ...stored } = job;
+  return stored;
+}
+
 /** Start a job; returns at once. Poll with {@link getClipExtendJob}. */
 export function startClipExtendJob(input: ClipExtendInput): ClipExtendJob {
   const job: ClipExtendJob = { id: randomUUID(), status: 'running', done: 0, total: 0 };
   const owner = input.userId?.trim() || null;
-  const record = () => journalServerJob('extend', { ...job, ...(owner ? { owner } : {}) });
+  const record = () =>
+    journalServerJob('extend', { ...storedExtendJob(job), ...(owner ? { owner } : {}) });
   jobs.set(job.id, job);
   owners.set(job.id, owner);
   record();
@@ -1564,13 +1575,22 @@ export function startClipExtendJob(input: ClipExtendInput): ClipExtendJob {
         key: `extend:${job.id}`,
         owner: input.userId,
         ...(job.status === 'completed'
-          ? {
-              title: 'Your longer clip is ready',
-              // The Cast's pictures it was made without (2026-12-09), said here too: the page
-              // that started it may be closed.
-              ...(extendDoneNoticeBody(job) ? { body: extendDoneNoticeBody(job) } : {}),
-              tone: 'success' as const,
-            }
+          ? job.linesHeardWrong?.length
+            ? {
+                // Never said as if it passed (#240): which part still says something else.
+                title: 'Your longer clip is ready — check what it says',
+                body: [extendLinesHeardWrongNote(job.linesHeardWrong), extendDoneNoticeBody(job)]
+                  .filter(Boolean)
+                  .join(' '),
+                tone: 'danger' as const,
+              }
+            : {
+                title: 'Your longer clip is ready',
+                // The Cast's pictures it was made without (2026-12-09), said here too: the page
+                // that started it may be closed.
+                ...(extendDoneNoticeBody(job) ? { body: extendDoneNoticeBody(job) } : {}),
+                tone: 'success' as const,
+              }
           : {
               title: 'Making the clip longer didn’t finish',
               ...(job.error ? { body: job.error } : {}),
@@ -1594,6 +1614,7 @@ export async function extendClip(
   referenceDrops?: string[];
   referenceDropsAll?: boolean;
   referenceModelMissing?: boolean;
+  linesHeardWrong?: string[];
 }> {
   const ffmpeg = await resolveFfmpegBinary();
   if (!ffmpeg) throw new Error('ffmpeg is not available on this server.');
@@ -1783,6 +1804,7 @@ export async function extendClip(
       faceReference = null;
     }
     const faces: Array<number | null> = [];
+    const linesHeardWrong: string[] = [];
     const keyframeMisses: string[] = [];
     // Parts whose keyframe a check couldn't look at: said, never "clean" (2026-12-06).
     const keyframeUnchecked: string[] = [];
@@ -2109,6 +2131,8 @@ export async function extendClip(
       );
       // Heard still saying something other than its line after the retries: not a voice to keep.
       let lineWrong = false;
+      // What the last try was heard saying (the server log line has every try's).
+      let lastHeard = '';
       // Two people talking (M11 T21): said in the other person's voice — re-rendered like a wrong
       // line (live: a part of his opened with her voice clip's words in her voice).
       // (A line and its answer hold both voices: not checked by pitch.)
@@ -2131,7 +2155,8 @@ export async function extendClip(
                 baseUrl,
                 at(`seg${k}.bin`),
                 partLine,
-                (heard, isWrong) =>
+                (heard, isWrong) => {
+                  lastHeard = heard;
                   console.info(
                     partHearingLogLine({
                       part: k + 1,
@@ -2142,7 +2167,8 @@ export async function extendClip(
                       heard,
                       wrong: isWrong,
                     })
-                  )
+                  );
+                }
               ).catch(() => false)) ||
               (speakerHz > 0 &&
                 otherHz > 0 &&
@@ -2155,6 +2181,10 @@ export async function extendClip(
         if (!cut && !wrong) break;
         if (retry > CUT_RETRIES) {
           lineWrong = wrong;
+          // A talking part that never said its line is kept, but never as if it passed (#240).
+          if (wrong && partLine && lastHeard) {
+            linesHeardWrong.push(`part ${k + 1}: “${lastHeard.slice(0, 120)}”`);
+          }
           break;
         }
         const again = await runComfyUtilityGraph<ComfyImageRef>({
@@ -2340,6 +2370,7 @@ export async function extendClip(
       ...(gathered ? extendReferenceReport(gathered) : {}),
       ...(gathered?.modelMissing ? { referenceModelMissing: true } : {}),
       ...(keyframeMisses.length ? { keyframeMisses } : {}),
+      ...(linesHeardWrong.length ? { linesHeardWrong } : {}),
       ...(keyframeUnchecked.length
         ? {
             keyframeUnchecked,

@@ -60,3 +60,18 @@ describe('Make it 30 s jobs (extend-server.ts, #240)', () => {
     assert.ok(line.length < 260, 'a long hearing is cut short');
   });
 });
+
+describe('the journal keeps the extend job’s stored shape (#240)', () => {
+  it('leaves out the live answer’s linesHeardWrong', async () => {
+    const { storedExtendJob } = await import('./extend-server');
+    const job = {
+      id: 'j1',
+      status: 'completed' as const,
+      done: 2,
+      total: 2,
+      url: '/x.mp4',
+      linesHeardWrong: ['part 2: “hello”'],
+    };
+    assert.deepEqual(storedExtendJob(job), { id: 'j1', status: 'completed', done: 2, total: 2, url: '/x.mp4' });
+  });
+});

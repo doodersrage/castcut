@@ -48,6 +48,47 @@ export const H3_REF_FILES = {
 export const H3_REF_NODE = 'MiniMaxH3ReferenceToVideo';
 export const H3_REF_STEPS = 8;
 
+/**
+ * How the prompt names the Cast's pictures it sends H3 (#240, 2026-12-11). H3 spoke the old
+ * sentences aloud: "<Picture 2> is her face, hair and build, not her clothes." came back as "is
+ * her face, hair and …, not her clothes" before the line on 9 of 9 renders, and every part failed
+ * its line check. 'none' (the default) names no picture: the pictures are still sent.
+ * 'sentences' is the old wording and 'roles' a short tag ("Image 2: face reference"); both are
+ * kept for the before/after test, which sets CASTCUT_H3_PICTURE_TAGS. Never set it on a real
+ * install.
+ */
+export type H3PictureTags = 'none' | 'sentences' | 'roles';
+
+export function h3PictureTagsMode(
+  env: Readonly<Record<string, string | undefined>> = process.env
+): H3PictureTags {
+  const value = env.CASTCUT_H3_PICTURE_TAGS?.trim();
+  return value === 'sentences' || value === 'roles' ? value : 'none';
+}
+
+/** One Cast picture's words in the prompt (empty with 'none'): see h3PictureTagsMode. */
+export function h3PictureTag(
+  picture: { shows: string },
+  n: number,
+  mode: H3PictureTags = h3PictureTagsMode()
+): string {
+  if (mode === 'sentences') return `<Picture ${n}> is ${picture.shows}.`;
+  if (mode === 'roles') return `<Picture ${n}>: ${h3PictureRole(picture.shows)} reference.`;
+  return '';
+}
+
+/** A picture's short role ("face", "look", "outfit") from what it shows. */
+function h3PictureRole(shows: string): string {
+  const text = shows.toLowerCase();
+  // "not her clothes" is the look plate, not the outfit.
+  const clothes = /clothes|outfit|wearing/.test(text.replace(/not (?:her|his|their) clothes/g, ''));
+  if (clothes && /build|hair/.test(text)) return 'outfit';
+  if (/build|hair/.test(text)) return 'look';
+  if (/face/.test(text)) return 'face';
+  if (/first frame/.test(text)) return 'first frame';
+  return 'person';
+}
+
 export const H3_LICENCE_NOTE =
   'MiniMax-H3’s licence does not allow use in the US, EU, UK or South Korea.';
 /** The live test's step count for the 8-step Turbo LoRA (as good as 8, a quarter faster). */
@@ -520,7 +561,8 @@ export function withH3References(
   if (lora?.inputs) lora.inputs.lora_name = H3_REF_FILES.turboLora;
   if (scheduler?.inputs) scheduler.inputs.steps = H3_REF_STEPS;
   const tags = input.pictures
-    .map((picture, k) => `<Picture ${k + 1}> is ${picture.shows}.`)
+    .map((picture, k) => h3PictureTag(picture, k + 1))
+    .filter(Boolean)
     .join(' ');
   const videoTags = (input.videos ?? [])
     .map((video, k) => `<Video ${k + 1}> ${video.tells}`)
@@ -835,7 +877,7 @@ export function withH3VoiceAnchor(
   const them = said ? '(S1)' : who === 'He' ? 'him' : 'her';
   const speaker = said ? '(S1)' : who.toLowerCase();
   const tags = [
-    ...pictures.map((picture, k) => `<Picture ${k + 1}> is ${picture.shows}.`),
+    ...pictures.map((picture, k) => h3PictureTag(picture, k + 1)).filter(Boolean),
     // The reading anchors as a voice, its words unnamed: told to say it "exactly as heard in
     // <Audio 1>", H3 said those very words aloud before the line on 5 of the flagship's 30 clips,
     // three tries each; as a voice, 7 of 8 on those clips said the line alone (2026-11-16).
@@ -1073,7 +1115,7 @@ function withH3Speakers(
           '<Picture 1> is the first frame: the shot as it is now, which the video starts from exactly — both people stay in it, framed just so.',
         ]
       : []),
-    ...pictures.map((picture, k) => `<Picture ${k + 1 + offset}> is ${picture.shows}.`),
+    ...pictures.map((picture, k) => h3PictureTag(picture, k + 1 + offset)).filter(Boolean),
     ...voiceTags,
   ].join(' ');
   graph[id] = {

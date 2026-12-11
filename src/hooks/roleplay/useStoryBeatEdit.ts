@@ -11,7 +11,11 @@ import {
   type ClipExtendRequest,
 } from '@/lib/clip/extend';
 import { keepClipInGallery } from '@/lib/clip/gallery-keep';
-import { extendClipGalleryChecks, extendReferenceDropNote } from '@/lib/clip/extend-references';
+import {
+  extendClipGalleryChecks,
+  extendLinesHeardWrongNote,
+  extendReferenceDropNote,
+} from '@/lib/clip/extend-references';
 import { pushAppToast } from '@/lib/app/toast';
 import { castVideoReferences } from '@/lib/character/plate';
 import { getCharacter } from '@/lib/character/os';
@@ -378,6 +382,9 @@ export function useStoryBeatEdit({
         // A keyframe a check couldn't look at is not clean: said, whatever page started it.
         const keyframeUnchecked = extendKeyframeUncheckedNote(job.keyframeUnchecked);
         if (keyframeUnchecked) pushAppToast({ text: keyframeUnchecked, tone: 'warning' });
+        // A part that never said its line (#240): said, and on its Gallery checks above.
+        const linesHeardWrong = extendLinesHeardWrongNote(job.linesHeardWrong);
+        if (linesHeardWrong) pushAppToast({ text: linesHeardWrong, tone: 'warning' });
         const kept = await keepClipInGallery({
           url: job.url!,
           kind: 'extend',

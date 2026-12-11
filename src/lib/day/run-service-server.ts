@@ -448,7 +448,9 @@ async function renderOnServer(
           requestOrigin: appOrigin,
           userId,
         }).catch(() => null);
-        return hearing?.heard ? hearing : null;
+        // Couldn't be heard: why, so the run lists it to check — never read as passing (#240).
+        if (!hearing?.heard) return { wrong: false, unheard: hearing?.why || 'the hearing failed' };
+        return hearing;
       },
       // Couldn't look (the LLM busy, off, no vision model, the clip unreadable): why — the run
       // records the clip unchecked and says so, never "held its shot".

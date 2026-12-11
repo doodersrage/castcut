@@ -16,7 +16,7 @@ import {
 } from './animate-kept';
 
 function steps(input: {
-  hearings?: Array<{ wrong: boolean; transcript?: string; lineEndSec?: number; talksAtSec?: number } | null>;
+  hearings?: Array<{ wrong: boolean; unheard?: string; transcript?: string; lineEndSec?: number; talksAtSec?: number } | null>;
   drifts?: Array<{ drifted: boolean; reasons: string[] } | { unchecked: 'busy' | 'off' } | null>;
   renders?: Array<boolean | { ok: false; reason: string }>;
 }) {
@@ -213,5 +213,25 @@ describe('a kept take animated, heard and checked (shared by the page and server
       assert.equal(out.flag, 'its clip says “Other words”');
       assert.equal(out.detail, 'Door: its clip still doesn’t say its line — kept for review');
     });
+  });
+});
+
+describe('a clip that couldn’t be heard (#240, owner 2026-12-11)', () => {
+  it('is flagged "not heard" with why, to check — never passed, never redone', async () => {
+    const { s, calls } = steps({ hearings: [{ wrong: false, unheard: 'ComfyUI has no Whisper (transcribe) node' }] });
+    const out = await animateKeptWithChecks({ name: 'Kitchen', line: 'Hello.', steps: s });
+    assert.deepEqual(out, {
+      ok: true,
+      flag: 'not heard — ComfyUI has no Whisper (transcribe) node',
+      event: 'flagged',
+      detail: 'Kitchen: its clip couldn’t be heard (ComfyUI has no Whisper (transcribe) node) — kept to check',
+    });
+    assert.equal(calls.length, 1);
+  });
+  it('a clip with no line that couldn’t be heard is flagged too', async () => {
+    const { s } = steps({ hearings: [{ wrong: false, unheard: 'its clip couldn’t be fetched' }] });
+    const out = await animateKeptWithChecks({ name: 'Porch', line: '', steps: s });
+    assert.equal(out.event, 'flagged');
+    assert.equal((out as { flag?: string }).flag, 'not heard — its clip couldn’t be fetched');
   });
 });
