@@ -6,6 +6,7 @@ const PHONE_COLS: Record<number, string> = {
   5: 'grid-cols-5',
   6: 'grid-cols-6',
   7: 'grid-cols-7',
+  8: 'grid-cols-8',
 };
 const WIDE_COLS: Record<number, string> = {
   2: 'sm:grid-cols-2',
@@ -13,6 +14,7 @@ const WIDE_COLS: Record<number, string> = {
   4: 'sm:grid-cols-4',
   5: 'sm:grid-cols-5',
   6: 'sm:grid-cols-6',
+  7: 'sm:grid-cols-7',
 };
 
 /**
@@ -21,8 +23,9 @@ const WIDE_COLS: Record<number, string> = {
  */
 export function dockGridColsClass(primaryCount: number, hasMore: boolean): string {
   const clamp = (count: number, max: number) => Math.min(max, Math.max(2, count));
-  // Film, Day, Outfit, Story, Scene, Cut + More: seven on a phone.
-  const phone = clamp(primaryCount + (hasMore ? 1 : 0), 7);
-  const wide = clamp(primaryCount, 6);
+  // Film, Short, Outfit, Story, Script, Shot, Cut + More: eight on a phone, seven from sm up
+  // (PlayKioskShell's PLAY_KIOSK_TABS). A tab added there needs a class here, or it wraps.
+  const phone = clamp(primaryCount + (hasMore ? 1 : 0), 8);
+  const wide = clamp(primaryCount, 7);
   return `${PHONE_COLS[phone]} ${WIDE_COLS[wide]}`;
 }

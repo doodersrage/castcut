@@ -50,6 +50,18 @@ export function previousShotOf(
   return at > 0 ? ordered[at - 1] : undefined;
 }
 
+/**
+ * Animate the previews and a continuous take (#217): a preview is never kept, and a chain starts
+ * on the shot before's kept clip, so a marked shot's preview is animated from its own still. Said
+ * in the run's log; null when there is nothing to say (not marked, or the first of its scene).
+ */
+export function previewChainNote(scene: SavedScene, scenes: readonly SavedScene[]): string | null {
+  if (scene.continuousTake !== true) return null;
+  const parent = previousShotOf(scene, scenes);
+  if (!parent) return null;
+  return `${scene.name}: a continuous take — its preview clip starts on its own still, not on the end of ${parent.name}’s clip (previews are never kept; the chain is made from kept clips)`;
+}
+
 /** How many continuous shots in a row end on this one (0: it isn't one). */
 export function chainDepth(scene: SavedScene, scenes: readonly SavedScene[]): number {
   let depth = 0;

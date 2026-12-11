@@ -4,10 +4,11 @@
     This page is the full reference. For quick, task-by-task guides see
     [Your first film](first-film.md), [Short](guide-day.md), [Story](guide-story.md),
     [Cut a film](guide-film.md) and [Finishing tools](finishing-tools.md).
-    The **Look** page (step 2 below) has been retired: Film goes Cast → Outfit → Short, and
-    `/moodboard` opens the Cast's looks.
+    Film's steps are **Cast → Outfit (optional) → Short → Cut**, with **Story** after the first cut.
+    `/moodboard` opens the Cast's looks on their Cast page. Older names are in the
+    [glossary](glossary.md).
 
-The **Film** workspace (called Play before) is a guided film loop on one Cast character: **Look → Outfit → Short → Cut film** (Story optional after the first cut) → **Save to Cast**. This page is the product walkthrough; ops and env vars live in the [operator guide](operator.md) and [configuration](configuration.md).
+The **Film** workspace (called Play before) is a guided film loop on one Cast character: **Cast → Outfit → Short → Cut** (Outfit optional; Story after the first cut) → **Save to Cast**. This page is the product walkthrough; ops and env vars live in the [operator guide](operator.md) and [configuration](configuration.md).
 
 Jump to: [When to use Film](#when-to-use-play) · [Step-by-step](#step-by-step) · [Dashboard metrics](#dashboard-metrics) · [Share & resume](#share-and-resume) · [Film chrome & habits](#play-chrome-and-habits) · [Mobile vs desk](#mobile-vs-desk)
 
@@ -17,16 +18,15 @@ Jump to: [When to use Film](#when-to-use-play) · [Step-by-step](#step-by-step) 
 
 | Workspace | Best for |
 | --- | --- |
-| **Film** (default) | One character, one look, one day-in-the-life film |
-| **Simple** | Essentials — Generate, Gallery, Queue, Cast |
-| **Studio / Full** | History, compare, templates, advanced queue controls |
+| **Film** (default) | One character, one look, one short film |
+| **Studio** | Prompts, references, model settings and every tool, with the film kept at the top of the sidebar |
 
 Switch modes from **Profile → Appearance**. Film's slimmed chrome hides draft-preview noise and optional Story until you cut your first film.
 
-First launch asks **What do you want to make?** (Character / Scene·Film / Image / Surprise). Every goal opens in Film; **Studio** (Profile → Appearance) adds control, with your film kept at the top of its sidebar. The welcome says up front whether ComfyUI is ready. On a phone, use **Mobile Studio** (`/m`) — the same Film · Short · Outfit · Story · Shot · Cut tabs as the desk, with Cast, Gallery and Queue under More.
+First launch asks **What do you want to make?** (Character / Scene·Film / Image / Surprise). Every goal opens in Film; **Studio** (Profile → Appearance) adds control, with your film kept at the top of its sidebar. The welcome says up front whether ComfyUI is ready. On a phone, use **Phone view** (`/m`) — the same Film · Short · Outfit · Story · Shot · Cut tabs as the desk (the desk adds Script), with Cast, Gallery, Queue and Film Director under More.
 
 !!! tip "First film in minutes"
-    **Make a starter film** seeds a Cast lead, skips Look/Outfit, opens Short with **auto-queue**, and lands you on Cut. If Comfy is offline, tap **Use demo stills** to practice the cut. Welcome shows a sample morning→night reel so you know what you're making.
+    **Make a starter film** seeds a Cast lead, skips Outfit, opens Short with **auto-queue**, and lands you on Cut. If Comfy is offline, tap **Use demo stills** to practice the cut. Welcome shows a sample morning→night reel so you know what you're making.
 
 ---
 
@@ -34,7 +34,7 @@ First launch asks **What do you want to make?** (Character / Scene·Film / Image
 
 ### 1. Open Film (`/play` · `/m/film`)
 
-**Create or pick** a Cast character (name + optional **From photo** first; Part / look traits under **More traits**) → **Create & continue to Look**, or tap **Make a starter film** / **Make one like this** under the sample reel. Phone Film remaps every handoff onto `/m/...` so you stay in Mobile Studio.
+**Create or pick** a Cast character (name + optional **From photo** first; Part / look traits under **More traits**) → **Create**, or tap **Make a starter film** / **Make one like this** under the sample reel. Phone Film remaps every handoff onto `/m/...` so you stay in Phone view.
 
 Once a Cast is picked the page is the film's home:
 
@@ -44,39 +44,30 @@ Once a Cast is picked the page is the film's home:
   so far (*4 stills · 1 clip · 1 film*) and the next step (**Continue**, **Open Cut**, **Restart at
   Short**, **One scene**; complete: **Watch film on Cast** · **Same look, new short** · **Continue in
   Story** · **Start new film**).
-- **Waiting for you** — long clip jobs still running, and review comments not yet ticked off on
-  the latest films (**Open in Cut** goes to Cut's Notes).
-- **Steps** — one row of cards (Cast, Outfit, Short, Cut film, Story), each with what it made: the
+- **What next** — the top three of [Film Director](guide-director.md#what-next)'s list for this
+  Cast, most pressing first: no reference picture, failed jobs, clip jobs still running (with
+  their progress), takes to review, review comments not yet ticked off on the latest films
+  (**Open in Cut** goes to Cut's Notes), and the rest. Each opens the tool at the place.
+  **Show all** opens Film Director, which keeps the full list. **Later** puts an item off for a
+  day, the same as on Film Director: put off on one page, it is put off on the other. It says
+  *Looking for what's next…* while it reads, *nothing waiting on you* when nothing does, and if
+  the review comments could not be checked it says so (**Try again**) rather than leaving them
+  out quietly.
+- **Steps** — one row of cards (Cast, Outfit, Short, Cut, Story), each with what it made: the
   plate, the short's stills, the film.
 - **Your films** — every saved film, newest first; click one to watch it up top, **Re-cut or share
   on Cast** for the rest.
 
 With no Cast yet (or **New character**), the create form and the steps stay on the page. The habit
-nudge is desk-only on the hub (phone shell already owns it).
+nudge is desk-only on the Film page (the phone shell already owns it).
 
 Deep links: `/play?character=<id>` · `/m/film?character=<id>`.
 
-### 2. Look (`/moodboard`)
-
-Stack reference tiles (mood, lighting, location, style, palette). Optional gallery stills per tile.
-
-- **Phase strip** — Tiles → Extract → Plate → Continue; status line shows tiles · plate · pack and why Extract / Queue is blocked.
-- **Presets** — one row; pick a preset, then **Load into board** or **Use for today — skip Outfit**.
-- **Tile board** — every tile as a thumbnail (image, role, label) plus **+ Add tile**; tap one to edit it. Drop images onto the board or paste one (Ctrl/⌘+V) and each becomes a tile (up to four). With a vision model set up, a new image's role is suggested (mood / lighting / location / style / palette) — never over a role you picked.
-- **Extract look** is the film path; **Preview prompt** (text only) and **Queue scene** (an optional still) sit under More.
-- **Extract look** — builds a session look pack (vision merge when tiles have images), then queues a **full-body Outfit plate** in minimal base clothing so try-on / Short have a clean body ref. Soft-advance counts down to Outfit with **Go to Short instead**.
-- **Skip look · Short** (desk + phone) — jump to Short without extracting when you already have a Cast lead.
-- **Look plate** — upload / Gallery / Remove on Look (desk + phone); after a queued scene still, **Keep as plate** or requeue.
-- **Continue to Outfit / Short** — hand off vibe notes + optional wardrobe lock.
-- **Save on Cast** / **Export JSON** / **Share this look** — under More (power users).
-
-Deep link: `/moodboard?character=<id>`.
-
-### 3. Outfit (`/fitting`)
+### 2. Outfit (`/fitting`)
 
 Lock a character plate, browse wardrobe kits, queue try-ons.
 
-- **Get started** — with no Cast lead, a card at the top offers **Make a starter film** or jumps to the Character picker. With no plate, the Plate section offers **Upload plate**, **Choose from Gallery** or **Open Look** (extract a look → new plate).
+- **Get started** — with no Cast lead, a card at the top offers **Make a starter film** or jumps to the Character picker. With no plate, the Plate section offers **Upload plate**, **Choose from Gallery** or opens the Cast's looks (a new look → new plate).
 - **Phase strip** — Plate → Try-on → Keep → Short; status line shows plate · kit/BYO and why Queue is blocked.
 - **Clothing** — one row says what she wears (the kit or your photo, and the shoes); **Choose…** opens the Clothing sheet, the same picker as Short and Story. In it, **Kits** — **Clothing type** quick picks (All, Full outfits, Tops, Bottoms, Outerwear, Formal, Swimwear; **More types…** for the rest). The picked kit shows large with its name and position; Prev / Next appear once a kit is picked.
 - **Preview vs Queue** — draft thumbs vs full-quality try-on (explained under **Draft previews** at the bottom of the Clothing sheet, collapsed by default).
@@ -88,13 +79,13 @@ Lock a character plate, browse wardrobe kits, queue try-ons.
 - **BYO clothing** — **Upload worn photo** (someone wearing it; the clothes are extracted to a packshot) or **Upload packshot** (clothes on a plain background, used as is); **Save for later** keeps it in durable browser storage (desk + phone).
 - **Footwear** — in the Clothing sheet, pick shoes the way you pick clothing: **Kits** (36 with packshots — sneakers, heels, boots, flats, sandals, at home — plus **Auto** and **Barefoot**), **My shoes** (a worn photo: vision reads the shoes and they are cut out into a packshot; or a ready packshot), or **In words**. The shoes are named on their own line in every clothed still; on Qwen Edit 2511 the packshot also rides in Image 2 under the clothing (on Rapid AIO the picture let the dress drift, so there the words do the work). A worn photo needs a vision model. The same picker is on Short and Story. **Save for later** keeps a shoe photo under **Saved shoes** so you can re-pick it in any session; take a pair off before removing it from the list. **Browse** opens every catalog pair (or every saved pair) in a searchable grid, like clothing. A worn photo is turned into an empty-shoe product shot — sandals and strappy heels included.
 - **Pose** — **As the plate** keeps the plate's stance, **Custom pose** opens the pose editor, and **From a photo** reads the pose of someone in a photo (only the pose is used). The editor is a smooth 3D body ([the pose editor](guide-day.md#the-pose-editor)): drag the ball on a hand or foot and the elbow or knee follows (never bending backwards), the ring in front of the face turns the head, the ring at the hips moves her; click a body part to turn it on rings; orbit and zoom — the view is the picture's camera; **Toward or away from the camera** flips a limb's depth. **Wireframe editor** switches to the flat stick figure (remembered; used automatically without WebGL), where you drag joints, turn, tilt and spin by dragging and **Bend forward / back** bends at the waist. Start from Stand / Sit / Kneel / Lie down / Walk or **A Short pose…** (any of Short's one-person poses), and **Save to My poses**. The box *The prompt will open with* shows the pose in words — that line leads the try-on prompt, because the models follow the words over the pose map; check it before you queue. In the wireframe editor, **Quick positions** set the arms or legs in one tap (both sides or one), **Copy a side** mirrors a limb you posed by hand, and **More poses…** shows Short's named poses as small figures to start from. **Show her picture** puts the Cast's picture faintly behind the figure, **Show where it started** leaves a dashed outline of the pose you opened with, and the **Head** row turns the head (the figure has eyes, and a head turned to the side is drawn in profile).
-- **Character** — the **Look** picker is labelled; saving or renaming a look sits under **Save or rename this look…**. **Forget** asks before deleting the Cast record.
+- **Character** — the look picker is labelled; saving or renaming a look sits under **Save or rename this look…**. **Forget** asks before deleting the Cast record.
 - **Continue to Short** — primary CTA after a keeper. **Skip outfit · Short** (desk + phone) if you want stills without a kit lock.
 - **Save kit to Cast** — under More. Phone can upload / pick a Gallery plate in-place.
 
 Deep links: `/fitting?character=<id>&wardrobe=<kit>`.
 
-### 4. Short (`/day`)
+### 3. Short (`/day`)
 
 Four slots (Morning → Night) by default, with wardrobe, setting, and beat per slot. The page is a board: a one-line **plan bar** above the cards (Stills · Mood · People · Weather · Quality · Advanced), the slot cards, one action row, then the short's reel. Everything about one slot opens in its **slot sheet** (a right drawer on desk, a bottom sheet on a phone); **Setup** (Cast lead, look, plate) is the status chip beside the title. The **Stills** segments in the plan bar set the short's length — **2, 3, 4, 6 or 8** stills; longer shorts add Late morning / Late afternoon / Late evening / Late night slots with their own later-hours activities — brunch, markets and errands; golden-hour walks and picnics; dinner, drinks and a show; after-hours at home — and matching Vacation scenes (harbor brunch, sunset cruise, rooftop dancing, night market) and Sport windows (club matches, after-work leagues, late training). The heat moods get later-hours pools too — lazy late-morning, golden-hour siesta, back from dinner, 3 a.m. — with the same Solo / Duo split and indoor settings as their daypart pools. Every slot keeps its plan when you change the length.
 
@@ -106,7 +97,7 @@ Four slots (Morning → Night) by default, with wardrobe, setting, and beat per 
 - **Quick stills** is disabled with a one-line reason when Cast, look plate, or isolate-on-white isn’t ready.
 - **Slot progress** — a queued slot shows its queue position (*#3 in queue*, *Next in queue*) and, once ComfyUI starts it, *Rendering · 45%* with a progress bar. **Retry N flagged** (next to Quick stills, with Auto-review on) requeues every flagged still and clip at once.
 - **Plate from Short** — the Setup sheet (the *Nora · plate ready* chip beside the title) can upload a photo or pick one from Gallery; it becomes the Cast's look plate, so Outfit and Story use the same one.
-- **Cut** — the *Ready to cut* banner keeps Cut film / Queue rest up front, lists what the cut would quietly do (a slot left out because its still failed or is still rendering, a failed clip replaced by its still, a line with no talking clip) and says which checks have run (*Checked: faces 3 of 4 · Not checked: pose*); crossfade, shape and size, slow zoom, titles, audio bed and the **Music / Lines** levels sit under **Cut options**. Above the clothing row, *Held across the short* lists what every still keeps (face from the plate, the short's clothes, the Cast's places, the weather); under the buttons Short says how long *Queue the rest* / *Animate all* would take here.
+- **Cut** — the *Ready to cut* banner keeps **Open Cut →** / Queue rest up front, lists what the cut would quietly do (a slot left out because its still failed or is still rendering, a failed clip replaced by its still, a line with no talking clip) and says which checks have run (*Checked: faces 3 of 4 · Not checked: pose*); crossfade, shape and size, slow zoom, titles, audio bed and the **Music / Lines** levels sit under **Cut options**. Above the clothing row, *Held across the short* lists what every still keeps (face from the plate, the short's clothes, the Cast's places, the weather); under the buttons Short says how long *Queue the rest* / *Animate all* would take here.
 - **Outfit kit + BYO** — same clothing strip as Outfit (Image 2); optional **pose stick-figure** on Image 3 so Edit can unlock stance (Image 3 Edit only — pose guides do not attach ControlNet). Everyday beats map to stretch, wave, drink, carry, read, rail, pockets, cross-legged on the floor, lounging on elbows, lying on the front or side, perched on an edge, hands behind the head, arms up, selfie, camera to the eye, cooking, laptop, eating, and more — not only stand/walk/sit. With **People** set to Mixed or Duo, companion beats also draw holding hands, piggyback, high five, toasting, head on a shoulder, and a selfie together. **Sport** maps beat text to mid-action athletic Image 3 layouts (sprint, yoga, cycle, swing, jump shot, kick, lunge, handstand, swim, spike, box, surf, squat, deadlift, push-up, plank, pull-up, skate, etc.). Solo stills stay one adult by default; set **People** (plan bar) to Mixed or Duo for friend/selfie second adults — the Partner tiles then appear under the bar. **Everyday / Suggestive / Sport / Vacation / Intimate** sit in the plan bar's **Mood** list (Kind of day / Heat) (Intimate needs NSFW env, and has a **Playful** toggle beside People — crude sexual comedy, wardrobe fails & slapstick, what used to be the Raunchy mood; Sport picks from **23 sports** (including gym strength training and skateboarding) + cycling road/gravel/MTB/CX/track disciplines with mid-action poses for that time of day; Vacation picks matched travel poses + venues — hotel, pool, market, balcony, rooftop — and keeps Outfit Keep on). Under Intimate (Playful or not), pick **Mixed / Solo / Duo** so heat isn’t duo-only. Each slot card shows Setting · Beat; an unplanned slot shows **+ Add a beat**, which opens its sheet. With no Cast lead or plate yet, a get-started card at the top of Short offers a starter film or opens Setup; pose and camera rotate with the scene. In the slot sheet, under Setting · Beat, the pose preview shows the pose guide as a stick figure with its name — **Change pose** overrides what the beat matched, **Try another** redraws a variant. **Camera** sets the angle (auto, front, side, overhead, low) and two-person poses can put the lead on the left or right. **From a photo…** reads the pose from any photo (DWPose in ComfyUI; OpenPose guide styles) and draws that exact skeleton, with the photo shown beside the figure — a one-person slot uses the largest person in it, a two-person slot needs both people in frame, and a photo with nobody found says so; **Save to pose library** keeps it. After an Auto-review pose miss, the editor shows the still's skeleton over the guide and names the limbs that were off. **Edit joints** lets you drag the figure into shape; **Look** sets where the Cast looks (camera, away, down, at the other person). When Auto-review runs out of rerolls it keeps the best attempt, not the last. **Suggest moments** avoids repeating the same gesture across slots. **Pose pack** (under Advanced) poses the whole short from a theme — Fitness, Dance, Portrait, Lounging, Street style, Beach — or from one of *My packs* (*Save as pack* keeps the short's moment poses); *Fill empty beats* writes a matching beat only where a slot has none, and *Clear poses* puts every slot back to the pose from the beat.
 - **Footwear** — the Footwear picker in the slot sheet's Clothing sheet (see Outfit) applies to clothed stills. Sport keeps the sport's own shoes, nude stills skip it, and a beat that is about the feet (*heels in one hand*, *barefoot on the sand*) keeps its own say.
 - **Dress plate** — when you picked clothing or shoes, the first Queue dresses the Cast once (one extra render, about a minute; the status line says *Dressing … first*) and every clothed still then starts from that dressed plate. Short and Story share it — one plate per Cast plate + clothing + shoes — and a try-on you **Keep** in Outfit becomes that plate, so nothing is rendered twice. It is kept until you change the Cast plate, the clothing, the shoes or the engine, so later sessions go straight to the stills. The plate is shown under the status line: click it for a large view, or **Dress the plate again** if it came out wrong. With shoes picked and a vision model set up, the plate's feet are checked when it lands; a barefoot or wrongly shod plate gets one feet pass on Edit 2511 (*The dress plate came out without the picked shoes — putting them on…*) and the stills start from the shod plate. On Qwen-Image-Edit-2511 the dressed plate is the still's starting image; on Qwen Rapid AIO and Qwen-Image 2.1 it takes the clothing image's place (they identify her from a face crop). Other engines dress her per still as before. Intimate, adult-rated stories and Sport do not use it.
@@ -137,12 +128,12 @@ Four slots (Morning → Night) by default, with wardrobe, setting, and beat per 
 - **Undo / Redo** (Short, beside the plan) — steps back through plan edits (places, beats, outfits, lines, poses, slot count).
 - **Seasons → What went into it / Open this short again** (Cast page) — every cut short is kept on its episode: its slots' stills and clips, places, beats and lines. *Open this short again* puts it back on Short; the short that was there is kept aside behind *Bring back the short you had*.
 - **Save poster** (also on Story and Cast film) — renders a poster/thumbnail frame from a finished still (the slot you are editing, else the first finished one), center-cropped to the cut's aspect (so a vertical cut gets a vertical poster), saved to Gallery next to the film and downloaded.
-- **In the Gallery** — Short, Outfit and Look stills open back in their own tool on their Cast (they used to open Generate). A **Cast** filter row (look-plate thumb + name) narrows to one Cast, and with a Cast picked a **Look** row narrows to the look the stills were made in; each Cast page has **See all in Gallery**. A finished still's menu has **Open in ComfyUI** (the exact graph, saved to ComfyUI's Workflows). Stills checked by Auto-review or Story's pose check carry a *pose 82% · face 64%* badge (warning-tinted on a miss), with a **Missed pose / face** filter and a **Best pose / face match** sort. **Use this pose…** (card menu) reads a still's skeleton with DWPose and saves it to the pose library or sets it as a Short moment's or Story beat's pose.
+- **In the Gallery** — Short and Outfit stills open back in their own tool on their Cast (they used to open Generate). A **Cast** filter row (look-plate thumb + name) narrows to one Cast, and with a Cast picked a **Look** row narrows to the look the stills were made in; each Cast page has **See all in Gallery**. A finished still's menu has **Open in ComfyUI** (the exact graph, saved to ComfyUI's Workflows). Stills checked by Auto-review or Story's pose check carry a *pose 82% · face 64%* badge (warning-tinted on a miss), with a **Missed pose / face** filter and a **Best pose / face match** sort. **Use this pose…** (card menu) reads a still's skeleton with DWPose and saves it to the pose library or sets it as a Short moment's or Story beat's pose.
 - **Cut options** — **Length** (as the shots hold · Fit to the music · 15 / 30 / 60 s) and **Cut on the beat** (with a music track), plus a **shot list**: reorder, leave out, edit captions (Short captions default to the beat), set still holds, **frame stills** (*waist up* / *chest up*: a crop around her face), **trim clips** (*from … to …*: only that piece plays, its voice trimmed with it), pick the **Poster** (a still, or a clip at a chosen second), and a face mark per shot (*Looks like Nora* / *Face may drift* / *Not Nora?*). Before encoding, Cut checks the shots' files (*Checking the shots…*: missing, black, a talking clip with no sound) and lists them with any shot Auto-review flagged or that missed its pose / face — **Retry them first**, **Leave them out** or **Cut anyway**. Story Cut works the same way. Each finished Short still carries the same face mark on its card.
 - **Compare clips** — select two to four clips in the Gallery (tick each card) and press **Compare**: they play together, with one scrub bar, frame steps (← / →), a loop range (I / O, X clears) and **Sound** on one clip at a time (1–4; 0 mutes). Clips of different lengths **Stop at the shortest** unless you pick **Loop the shorter ones**. Takes of a Shot can be kept or rejected right there. On a phone: Gallery → **Compare clips**, tap the clips, **Compare**.
 - **Season** — each Cut that lands in Gallery is recorded as an episode of that Cast's current Season (`Robin · Season 1`). With two or more episodes, **Stitch season** joins them oldest-first into one reel saved to Gallery; **New season** closes the current one so the next film starts Season 2.
 
-Deep links: `/day?character=<id>&wardrobe=<kit>` · Look handoff: `?from=look`.
+Deep links: `/day?character=<id>&wardrobe=<kit>`.
 
 - **What sound needs** (Settings → ComfyUI → Models, filter LTX-2.5; Settings → Overview → Play checks shows what is missing):
   - *Talking clips, conversations, Add voice:* the five LTX-2.5 files (distilled int8 transformer, Gemma 4 text encoder, video VAE, audio VAE, latent upscaler — about 39 GB). Lightricks gates them: accept the terms on huggingface.co/Lightricks/LTX-2.5 once, then set `HF_TOKEN`.
@@ -160,7 +151,7 @@ Deep links: `/day?character=<id>&wardrobe=<kit>` · Look handoff: `?from=look`.
 - **Voice** (Cast → Bible) — *Audition voices* renders four short clips of the Cast saying hello in different voices; keep one (or *Use this voice* on any talking clip, or *Use my own recording* / *Record* for a real voice — about 5 s of one person talking) and nudge it *Deeper* / *Higher*. Later talking clips speak in it: on **MiniMax-H3** every talking clip (and every talking part of a longer one) is anchored on a 1.6 s clip of them speaking, cut when the voice is kept from a clip or an audition — so the voice is the same from render to render; on **LTX-2.5** every talking clip is given the voice's sample as reference (no LoRA, nothing to warp a face), and *Steer harder* adds the **LTX ID-LoRA** (Settings → ComfyUI → Models) for a stronger pull. A voice from your own recording has no picture: H3 is anchored on its sound alone, which held the voice as well in a listening test.
 - **Places** (Cast → Bible) — every Cast has one home and one workplace; any still set in one of their rooms (bedroom, kitchen, living room, bathroom, hallway, balcony; desk, meeting room, office kitchen) uses that place's look, so the rooms match from slot to slot. Pick another design, describe your own, or turn it off. Clothed moods and Story; not Intimate yet.
 
-### 5. Story (`/story`)
+### 4. Story (`/story`)
 
 **Optional** after the first short is cut: continues the Cast lead you started on Film (no re-casting).
 
@@ -173,8 +164,8 @@ Deep links: `/day?character=<id>&wardrobe=<kit>` · Look handoff: `?from=look`.
 - **A man as the lead** — Story's own lines and built-in scenes are worded for him when the Cast record or the bible's look says he is a man.
 - **Part** comes from the Cast. A Cast with no Part is written from its own name, look and notes — there's no default archetype, and a previous Cast's Part doesn't carry over.
 - **Beats** show queue position and progress (*#2 in queue*, *Rendering · 45%*, *Animating · 30%*). **Retry N flagged** redoes every failed still and every pose or face miss in one tap. **Restart story** asks first — stills and clips stay in the Gallery.
-- **Reel** — **Cut film** is the primary action (cut options folded under **Cut options**), Download beside it; the player is compact and beats sit three to a row.
-- Phase strip: Queue → Animate → Cut. After stills, an **Animate → Cut** coach nudges clips before Cut film.
+- **Reel** — **Open Cut →** is the primary action (the cut's options live on Cut), Download beside it; the player is compact and beats sit three to a row.
+- Phase strip: Stills → Animate → Cut. After stills, an **Animate → Cut** coach nudges clips before the cut.
 - Lightbox: beat-to-beat prev/next + requeue chrome (same pattern as Short).
 - **Outfit for stills** — one row (kit or your photo, and the shoes) with **Choose…** opening the shared Clothing sheet (desk + phone); the pick rides as Image 2, and photo stills also get an Image 3 pose wireframe from the beat text (intimate + social layouts). Story has no check switches — its pose and face checks always run — so Quality is the Engine's Good / Best.
 - **Pose variety** — the scene writer is told which poses the last beats used and asked for four different ones; if its options still repeat a pose (each other, or the last beat), it is asked once more with the clash named, and the more varied set wins. The writer can name the exact layout (`pose: { layout: "cook" }`). Each scene sheet's **Pose** preview shows the guide the next queue or retry will draw, with **Change pose** and **Try another**. Each take keeps its own pose and face scores; if a new take is clearly worse than an earlier one, the card switches back to the better take (never away from one you tapped).
@@ -183,9 +174,9 @@ Deep links: `/day?character=<id>&wardrobe=<kit>` · Look handoff: `?from=look`.
 - Fal **extend-video** when parent is on Fal CDN; else last-frame I2V.
 - Tone and content rating controls (see [features — Story](features.md#scene-tools)). Adult heat requires the NSFW generator env flag.
 
-### 6. Close the loop
+### 5. Close the loop
 
-1. **Cut film** in Short or Story records `firstFilmCut` metrics.
+1. **Cut film** on Cut (opened from Short or Story) records `firstFilmCut` metrics.
 2. Dashboard **Save film to Cast** CTA opens **Short** when the cut is not stamped yet (then Watch on Cast).
 3. **Watch film on Cast**, then **Cut another short** for the habit loop.
 
@@ -216,11 +207,11 @@ The **Film loop** card on `/dashboard` shows:
 | --- | --- |
 | Film start → first cut | Days from first Film start to first Cut |
 | Cut rate / Save-to-Cast rate | Local observability funnel |
-| Funnel step chips | Deep-links to resume Look, Outfit, Short, etc. |
+| Funnel step chips | Deep-links to resume Cast, Outfit, Short, Cut or Story |
 | Stall banner | Where you are stuck before first cut + CTA to that step |
 | Films per week | Cuts in the last 4 weeks ÷ 4 (shown once a cut is recorded) |
 | Stills passed review | Share of auto-reviewed stills that passed first time, with kept / requeued / flagged counts |
-| Slowest phase | Average time per visit in Look / Outfit / Short — the phase worth optimizing. A visit over 2h is treated as "walked away" and ignored |
+| Slowest phase | Average time per visit in Outfit / Short (and the old look page, for films started there) — the phase worth optimizing. A visit over 2h is treated as "walked away" and ignored |
 
 Empty state: **Open Film** + **Heal & ready** link.
 
@@ -233,7 +224,7 @@ Empty state: **Open Film** + **Heal & ready** link.
 | **Resume** | Film resume state + `lookPackId` restore on Cast; **Continue** on Film |
 | **Share link** | Copy share link embeds pack in `/play#lookpack=…` (large packs → Export JSON) |
 | **Cross-machine** | Studio backup JSON or look pack export/import |
-| **Character mismatch** | **Switch to that character** or restart at Look |
+| **Character mismatch** | **Switch to that character** or restart at Cast |
 
 Durable keys: `play-campaign-v1` (Film resume), `comfy-play-metrics-v1`, `play-series-v1` (Seasons), look packs on Cast + session `moodboard-look-pack-v1`.
 
@@ -243,16 +234,28 @@ Durable keys: `play-campaign-v1` (Film resume), `comfy-play-metrics-v1`, `play-s
 
 | Chrome | Where | Behavior |
 | --- | --- | --- |
-| **Habit nudge** | Dashboard, desk Film hub, Mobile Studio (not remounted on `/m/film`) | ~24h after latest cut → “Tomorrow’s day” / same-look remix; dismiss stores `comfy-play-habit-nudge-v1` |
-| **Persistence triad** | Film hub (compact), Look after extract (compact, desk + phone) | This session’s look · saved on Cast · resume step |
-| **Soft-advance** | Look → Outfit (with Short alternative) / Short / Story, Outfit → Short | 3s cancellable countdown — Go now / Go to Short instead / Stay here |
-
-| **Celebrate · manual Watch** | Short / Story after first Cut | Celebrate owns Watch / Save — no auto soft-advance to Cast |
+| **Habit nudge** | Dashboard, desk Film page, Phone view (not remounted on `/m/film`) | ~24h after latest cut → “Tomorrow’s day” / same-look remix; dismiss stores `comfy-play-habit-nudge-v1`. Off with **Guide me through the steps** |
+| **Persistence triad** | Film page (compact) | This session’s look · saved on Cast · resume step |
+| **Soft-advance** | Outfit → Short, Short → Story | 3s cancellable countdown — Go now / Go to Short instead / Stay here. With the guide off: no countdown, *Next: Short* and a **Go to Short** button |
+| **Celebrate · manual Watch** | Short / Story after first Cut | Celebrate owns Watch / Save — no auto soft-advance to Cast. With the guide off: no celebrate screen (or burst); the film's own buttons (Watch on Cast, Save to Cast, Story) show as after any cut |
+| **Guide me off note** | Film page (desk + phone) | After 3 cut films, once: *turn off the step-by-step guide?* **Turn it off** / **Keep it on** — either answer closes it for good |
 | **Cast home readiness** | Character home + roster | Status strip (plate · looks · films); No plate chips; plate upload soft-advances to Outfit |
-| **Film handoff glue** | Look/Outfit → Short; Short/Story chrome | Adult boards realign on handoff; Short/Story status strips; Capture→Outfit soft-advance |
+| **Film handoff glue** | Outfit → Short; Short/Story chrome | Adult boards realign on handoff; Short/Story status strips; Capture→Outfit soft-advance |
 | **Engine banner** | Film tools when engine ≠ ComfyUI | Warns that film stills queue on Comfy; Heal & ready + Engine settings |
 
-Desk Film dock keeps **Film · Look · Outfit · Short** (+ Story after first cut). Cast, Gallery, Queue, Settings, Profile, and All tools live under **More**.
+### Guide me through the steps {#guide-me}
+
+**Profile → Appearance → Guide me through the steps** switches the Film loop's coaching: the habit
+nudge, the countdowns that move you on to the next step, and the first-cut celebrate screen. It is
+on for a new install, and an install from before the setting keeps it on. Turned off, the next step
+is still there — as a button that waits for your click.
+
+After your third cut film, the Film page offers once to turn it off. **Turn it off** switches it
+off; **Keep it on** leaves it on. Either way the note doesn't come back, and the guide is never
+turned off without that click. The setting is saved with your other settings on the server, so it
+follows you to your other devices.
+
+The desk Film dock is **Film · Short · Outfit · Story · Script · Shot · Cut** (Story after the first cut); from `lg` up **Cast · Gallery** sit beside it. Queue, Settings, Profile, Phone view and All tools live under **More** (Cast and Gallery too, below `lg`).
 
 ---
 
@@ -260,9 +263,9 @@ Desk Film dock keeps **Film · Look · Outfit · Short** (+ Story after first cu
 
 | Surface | Role |
 | --- | --- |
-| **`/m` (Mobile Studio)** | First-class film loop: Cast → **Look → Outfit → Short → Story** |
-| **`/m/film`** | Phone Film hub — same resume / starter / sample reel as desk `/play`, with mobile path remaps |
-| **`/m/moodboard` · `/m/fitting` · `/m/day` · `/m/story`** | Touch-first Look / Outfit / Short / Story — stills + clips, Cut film, Save to Cast |
+| **`/m` (Phone view)** | First-class film loop: Cast → **Outfit → Short → Cut**, Story after the first cut |
+| **`/m/film`** | The Film page on a phone — same resume / starter / sample reel as desk `/play`, with mobile path remaps |
+| **`/m/fitting` · `/m/day` · `/m/story` · `/m/scene` · `/m/cut`** | Touch-first Outfit / Short / Story / Shot / Cut — stills + clips, the cut, Save to Cast |
 | **Desk** | Optional large-screen handoff (Film stepper, full Story chrome) |
 
 Phone is a first-class film loop with the same vocabulary as desk. Queue and Gallery sit under **More** on the phone dock.

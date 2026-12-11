@@ -1,6 +1,6 @@
 # Quick reference
 
-Routes, workspace modes, keyboard shortcuts, and common npm commands. For narrative guides see [operator](operator.md) and [Play guide](play-guide.md).
+Routes, workspace modes, keyboard shortcuts, and common npm commands. For narrative guides see [operator](operator.md) and [Film guide](play-guide.md).
 
 ---
 
@@ -31,9 +31,9 @@ Switch in **Profile → Appearance**. Older saved modes map over: Simple → Fil
 | Shot | `/scene` | One shot: takes, keep the best, make it move |
 | Cut | `/cut` | Put the film together: order, trim, colour, sound, titles, export |
 | Film Director | `/production` | The whole production at a glance; runs and their logs |
-| Phone | `/m` | The same film workflow on a phone (`/m/film` is the Film hub) |
+| Phone view | `/m` | The same film workflow on a phone (`/m/film` is the Film page) |
 
-Legacy: `/moodboard` (Look) is retired — a Cast's looks are on its Cast page.
+Legacy: `/moodboard` opens the Cast's looks on its Cast page.
 
 ---
 

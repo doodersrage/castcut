@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/Button';
 import { ToolSection } from '@/components/ui/ToolPageShell';
 import ThemePreferenceControl from '@/components/ThemePreferenceControl';
 import WorkspaceModeControl from '@/components/WorkspaceModeControl';
+import AppSlot from '@/components/AppSlot';
 import { confirmAction } from '@/components/ui/ConfirmDialog';
 
 export default function ProfileAppearancePanel() {
@@ -45,6 +46,8 @@ export default function ProfileAppearancePanel() {
       <div className="mt-6">
         <WorkspaceModeControl variant="panel" />
       </div>
+      {/* Feature preferences that follow the user (Play: "Guide me through the steps"). */}
+      <AppSlot name="profile.preferences" />
 
       <div className="mt-5 grid gap-4 sm:grid-cols-2">
         <label className="ui-field-row text-sm">

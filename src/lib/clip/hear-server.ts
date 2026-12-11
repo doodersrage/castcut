@@ -28,6 +28,7 @@ import {
   wordlessSpeaks,
 } from './extend';
 import { singleLineSaidTwice, speechBursts } from '../audio/line-fit';
+import { endsWithPage, stopIfPageGone } from '../server/page-child-server';
 
 /** The loudest 50 ms of a file's sound (dBFS); null without sound. */
 export async function loudestDb(ffmpeg: string, file: string): Promise<number | null> {
@@ -38,6 +39,7 @@ export async function loudestDb(ffmpeg: string, file: string): Promise<number | 
       ['-v', 'error', '-i', file, '-vn', '-ac', '1', '-ar', String(rate), '-f', 's16le', '-'],
       { stdio: ['ignore', 'pipe', 'ignore'] }
     );
+    endsWithPage(child);
     const chunks: Buffer[] = [];
     child.stdout.on('data', chunk => chunks.push(chunk as Buffer));
     child.on('error', () => resolve(Buffer.alloc(0)));
@@ -58,6 +60,7 @@ async function monoSamples(ffmpeg: string, file: string): Promise<Float32Array |
       ['-v', 'error', '-i', file, '-vn', '-ac', '1', '-ar', String(HEAR_RATE), '-f', 's16le', '-'],
       { stdio: ['ignore', 'pipe', 'ignore'] }
     );
+    endsWithPage(child);
     const chunks: Buffer[] = [];
     child.stdout.on('data', chunk => chunks.push(chunk as Buffer));
     child.on('error', () => resolve(Buffer.alloc(0)));
@@ -142,6 +145,8 @@ export async function hearClip(input: {
     }
     if (loudest === null || !(loudest > WORDLESS_SPEECH_DB)) return { heard: true, wrong: false };
   }
+  // The page went away while its sound was read: no Whisper run on ComfyUI for nobody.
+  stopIfPageGone();
   const uploaded = await uploadComfyInputContent({
     baseUrl,
     bytes: new Uint8Array(fetched.buffer),
