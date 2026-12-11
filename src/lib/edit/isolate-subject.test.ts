@@ -115,6 +115,7 @@ describe('isolate-subject', () => {
     for (const imageUrl of [
       '/api/comfyui/view?filename=Castcut_00001_.png&subfolder=castcut-testfilm&type=output',
       'http://127.0.0.1:8188/view?filename=Castcut_00001_.png&type=output&subfolder=castcut-testfilm',
+      'http://127.0.0.1:8188/api/view?filename=Castcut_00001_.png&type=output&subfolder=castcut-testfilm',
     ]) {
       const urls = collectIsolateSourceUrls({
         imageUrl,
@@ -137,6 +138,14 @@ describe('isolate-subject', () => {
         imageUrl
       );
     }
+    // Another engine's picture (its subfolder is the model): never a ComfyUI file, so nothing
+    // from ComfyUI at all.
+    const replicate =
+      '/api/replicate/view?filename=Castcut_00001_.png&subfolder=flux-schnell&promptId=x';
+    assert.deepEqual(
+      collectIsolateSourceUrls({ imageUrl: replicate, filename: 'Castcut_00001_.png' }),
+      [replicate]
+    );
     // A URL at the root (no subfolder) keeps today's fallbacks: the file as input, then output.
     assert.equal(
       bare(
