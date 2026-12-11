@@ -630,7 +630,7 @@ export default function CutTimeline({
                 return (
                   <div
                     key={`title-${index}`}
-                    className="absolute top-6 flex h-[5.5rem] items-center justify-center overflow-hidden rounded-[var(--radius-sm)] bg-black px-1 text-center text-3xs text-white/80"
+                    className="absolute top-6 flex h-16 items-center justify-center overflow-hidden rounded-[var(--radius-sm)] bg-black px-1 text-center text-3xs text-white/80"
                     style={{ left, width: blockWidth }}
                     title={item.shot === CREDITS_SHOT ? 'End credits' : 'Title card'}
                   >
@@ -741,7 +741,7 @@ export default function CutTimeline({
                     if (!add) onPick(key);
                   }}
                   aria-selected={selected?.includes(key) || undefined}
-                  className={`group absolute top-6 h-[5.5rem] cursor-pointer overflow-hidden rounded-[var(--radius-sm)] bg-black ${
+                  className={`group absolute top-6 h-16 cursor-pointer overflow-hidden rounded-[var(--radius-sm)] bg-black ${
                     selected?.includes(key) && (selected?.length ?? 0) > 1
                       ? 'ring-2 ring-[var(--tint-warning-text)]'
                       : active
