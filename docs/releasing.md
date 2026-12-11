@@ -106,6 +106,8 @@ from it. A GPU, driver or ComfyUI update moves pixels too, so expect a few "look
 after one. The LLM's answers (outfit, room) can flip on the same picture: read them as answers,
 not scores. Each pass is compared only with the accepted run of the same pass.
 
+Above the table, **How far to trust each check** gives each check's flags that were right on the reviewed sets in `docs/consistency`, labelled by eye. On a set that judges every take (the pose set), it also gives the wrong takes the check caught and the right takes it flagged. Each set is shown on its own, because the sets measured the check at different times. A check with no labelled flags says "not measured yet". Pose isn't a column: it is advice only, and its line quotes the held-out test that made it so (see [Consistency checks](consistency-report.md)).
+
 ### Accept a run
 
 Only the owner accepts a run, after reading its report:

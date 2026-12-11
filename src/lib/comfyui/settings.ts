@@ -96,6 +96,13 @@ export type ComfyUiSettings = {
   autoNegativeOnQueue?: boolean;
   /** Save to Studio history when queueing from a result panel (skips if already saved). */
   autoSaveHistoryOnQueue?: boolean;
+  /**
+   * Let ratings of film takes (a Shot's takes) teach the prompt tools and start the rating steps
+   * (Gallery item 5, PR 2): the catalogue score, sampler memory, avoided tokens, the negative
+   * learner, Refine on 1–2★, the 4–5★ upscales and mutations. Off by default: rating a take only
+   * rates it.
+   */
+  filmTakeRatingsTeach?: boolean;
   /** Open Refine with corrective intent when a gallery output is rated 1–2★. */
   autoRefineOnLowRating?: boolean;
   /** Queue mutations when a gallery output is rated 4–5★. */
@@ -148,6 +155,7 @@ export const DEFAULT_COMFYUI_SETTINGS: ComfyUiSettings = {
   autoVisionTags: true,
   autoNegativeOnQueue: true,
   autoSaveHistoryOnQueue: true,
+  filmTakeRatingsTeach: false,
   autoRefineOnLowRating: true,
   autoMutateOnHighRating: false,
   autoSeedExperimentOnHighRating: false,
