@@ -17,6 +17,10 @@ view** opens it.
 The tabs have the same names as the desk's Film dock. The desk also has **Script**; the phone has
 no Script tab.
 
+In the phone **Gallery** (More → Gallery), a Shot's takes and a picture's versions sit in one tile
+marked **×5**, the kept take on top. Tap it, then **Open stack** to see them all; **Flat** shows
+every file on its own.
+
 !!! tip "Add to Home Screen"
     Your browser's **Add to Home Screen** gives it its own icon, named **Phone view**,
     and a full-screen window.
@@ -31,7 +35,7 @@ open that Shot or script. A Shot whose script was deleted sits under **No script
 "Script deleted"; nothing is hidden. Finished films sit in their script, or in **Films across scripts**
 (a chip per script), or in **Finished films, no script**. **Loose files** are the pictures no Shot
 claims. Filters (stars, kept only, has clip) show only the takes that pass and say how many; a held
-take is a plain "Held" tile. **Watch** plays the finished films.
+take is a plain "Held" tile. A Shot's row is its stack, already open: every take is shown, the kept one first, so the **Stacks** setting applies to Stills only. **Watch** plays the finished films.
 
 **Compare clips:** in the Gallery (More → Gallery), tap **Compare clips**, tap two to four
 clips, then **Compare**. They play together with one scrub bar, frame steps, a loop range and
