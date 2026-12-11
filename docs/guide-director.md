@@ -1,6 +1,6 @@
 # Film Director
 
-**Film Director** (`/production`, in the Film menu; on a phone `/m/production`, under **More → Director**) is the whole production of the active Cast on
+**Film Director** (`/production`, in the Film menu; on a phone `/m/production`, under **More → Film Director**) is the whole production of the active Cast on
 one page: what's made, what's waiting on you, what went wrong, and what automation did. It only
 reads — every number comes from what the tools already keep, and opens the tool that owns it.
 

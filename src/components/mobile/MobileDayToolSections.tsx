@@ -1246,7 +1246,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
                 className="w-full justify-center"
                 data-testid="mobile-day-cut"
               >
-                Cut film →
+                Open Cut →
               </ButtonLink>
             ) : null}
             {character && completedShotCount > 0 ? (
