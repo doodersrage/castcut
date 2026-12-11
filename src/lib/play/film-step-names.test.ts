@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { MOBILE_STUDIO_PRIMARY_TAB_IDS, MOBILE_STUDIO_TABS } from '../app/mobile-studio';
+import {
+  MOBILE_STUDIO_PRIMARY_TAB_IDS,
+  MOBILE_STUDIO_TABS,
+  MOBILE_STUDIO_WIDE_TAB_IDS,
+  type MobileStudioTabId,
+} from '../app/mobile-studio';
 import { flattenAppNavLinks } from '../app/nav-catalog';
 import { FILM_DOCK_TABS } from './film-dock-tabs';
 import { derivePlayJourney, resolvePlayStepHref } from './step-machine';
@@ -64,14 +69,48 @@ describe('Film step names', () => {
     assert.equal(compared, FILM_DOCK_TABS.length - 1, 'only Script is desk-only');
   });
 
-  it('the phone dock is the desk dock in the same order, less Script', () => {
+  const phoneBar = (ids: MobileStudioTabId[]) =>
+    ids.map(id => MOBILE_STUDIO_TABS.find(tab => tab.id === id)?.label);
+
+  it('on a phone both bars are Film, Short, Shot, Cut and Gallery, in that order', () => {
+    // Owner's choice 2026-12-11 (A): Gallery is the fifth tab; the rest is under More.
+    const expected = ['Film', 'Short', 'Shot', 'Cut', 'Gallery'];
+    assert.deepEqual(
+      FILM_DOCK_TABS.filter(tab => tab.phone).map(tab => tab.label),
+      expected,
+      'Film page dock below 640 px'
+    );
+    assert.deepEqual(phoneBar(MOBILE_STUDIO_PRIMARY_TAB_IDS), expected, 'phone view bar');
+  });
+
+  it('from 640 px the phone view bar is the desk dock in the same order, less Script', () => {
     const desk = FILM_DOCK_TABS.filter(tab => tab.primary && tab.href !== '/script').map(
       tab => tab.label
     );
-    const phone = MOBILE_STUDIO_PRIMARY_TAB_IDS.map(
-      id => MOBILE_STUDIO_TABS.find(tab => tab.id === id)?.label
+    assert.deepEqual(phoneBar(MOBILE_STUDIO_WIDE_TAB_IDS), desk);
+  });
+
+  it('the desk header row keeps the seven steps, then Cast and Gallery', () => {
+    // `phone` must not leak into the desk's header row (`primary` or `desk`).
+    assert.deepEqual(
+      FILM_DOCK_TABS.filter(tab => tab.primary || tab.desk).map(tab => tab.label),
+      ['Film', 'Short', 'Outfit', 'Story', 'Script', 'Shot', 'Cut', 'Cast', 'Gallery']
     );
-    assert.deepEqual(phone, desk);
+  });
+
+  it('every tab that can sit on a bar has an icon, the same on both bars', () => {
+    const icons = new Map<string, string>();
+    for (const tab of FILM_DOCK_TABS.filter(entry => entry.primary || entry.phone)) {
+      assert.ok(tab.icon, `${tab.label}: Film page dock tab without an icon`);
+      icons.set(tab.label, tab.icon);
+    }
+    const onPhoneBar = new Set([...MOBILE_STUDIO_PRIMARY_TAB_IDS, ...MOBILE_STUDIO_WIDE_TAB_IDS]);
+    for (const tab of MOBILE_STUDIO_TABS.filter(entry => onPhoneBar.has(entry.id))) {
+      assert.ok(tab.icon, `${tab.label}: phone view tab without an icon`);
+      assert.equal(tab.icon, icons.get(tab.label), `${tab.label}: same icon on both bars`);
+    }
+    // One icon per page.
+    assert.equal(new Set(icons.values()).size, icons.size);
   });
 
   it('the phone names Film Director as the desk sidebar does', () => {
