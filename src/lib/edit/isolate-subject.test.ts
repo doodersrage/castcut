@@ -101,6 +101,53 @@ describe('isolate-subject', () => {
     ]);
   });
 
+  it('never falls back to a same-named file at the root when the URL names its subfolder', () => {
+    // A render saved into a subfolder (the test film's castcut-testfilm/, or any filename_prefix
+    // with a folder): its bare name at the input or output root is someone else's picture.
+    const bare = (urls: string[]) =>
+      urls.filter(url => {
+        const query = url.split('?')[1];
+        if (!query) return false;
+        const params = new URLSearchParams(query);
+        return params.get('filename') === 'Castcut_00001_.png' && !params.get('subfolder');
+      });
+    for (const imageUrl of [
+      '/api/comfyui/view?filename=Castcut_00001_.png&subfolder=castcut-testfilm&type=output',
+      'http://127.0.0.1:8188/view?filename=Castcut_00001_.png&type=output&subfolder=castcut-testfilm',
+    ]) {
+      const urls = collectIsolateSourceUrls({
+        imageUrl,
+        filename: 'Castcut_00001_.png',
+        comfyUrl: 'http://127.0.0.1:8188',
+      });
+      assert.equal(urls[0], imageUrl);
+      assert.deepEqual(bare(urls), [], imageUrl);
+      // Its own file again, in its folder, is still a fallback.
+      assert.ok(
+        urls.some(url => {
+          const params = new URLSearchParams(url.split('?')[1] ?? '');
+          return (
+            url.startsWith('/api/comfyui/view?') &&
+            params.get('filename') === 'Castcut_00001_.png' &&
+            params.get('subfolder') === 'castcut-testfilm' &&
+            params.get('type') === 'output'
+          );
+        }),
+        imageUrl
+      );
+    }
+    // A URL at the root (no subfolder) keeps today's fallbacks: the file as input, then output.
+    assert.equal(
+      bare(
+        collectIsolateSourceUrls({
+          imageUrl: '/api/comfyui/view?filename=Castcut_00001_.png&subfolder=&type=output',
+          filename: 'Castcut_00001_.png',
+        })
+      ).length,
+      2
+    );
+  });
+
   it('gives every cut-out its own name (ComfyUI uploads overwrite)', () => {
     const now = 1_790_000_000_000;
     const stamp = now.toString(36);
