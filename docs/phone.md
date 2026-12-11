@@ -32,3 +32,7 @@ open that Shot or script. A Shot whose script was deleted sits under **No script
 (a chip per script), or in **Finished films, no script**. **Loose files** are the pictures no Shot
 claims. Filters (stars, kept only, has clip) show only the takes that pass and say how many; a held
 take is a plain "Held" tile. **Watch** plays the finished films.
+
+**Compare clips:** in the Gallery (More → Gallery), tap **Compare clips**, tap two to four
+clips, then **Compare**. They play together with one scrub bar, frame steps, a loop range and
+one clip's sound at a time; a take on a Shot can be kept or rejected there.
