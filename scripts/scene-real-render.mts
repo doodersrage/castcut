@@ -1452,6 +1452,88 @@ async function comfyIdle(page: Page) {
   log('ComfyUI idle');
 }
 
+/**
+ * The server run's takes, polled by the page (#216): it registers each in its Gallery and asks
+ * ComfyUI for its picture. Leaving the page aborts those polls, and a test build
+ * (NEXT_PUBLIC_PLAYWRIGHT=1) doesn't resume them on the next load, so the takes would stay
+ * "Queueing…" for good. Wait here until every take of the run's Scenes is in the page's Gallery
+ * and done (completed or error): 3 minutes at most, then a problem that says which case it was.
+ */
+async function galleryPolled(page: Page, sceneIds: readonly string[]) {
+  if (!sceneIds.length) {
+    problems.push("testfilm: no Shots from the run to check in the page's Gallery");
+    return;
+  }
+  type Read = { expected: number; done: number; pending: number } | null;
+  const read = (): Promise<Read> =>
+    Promise.race([
+      page
+        .evaluate(
+          ids =>
+            new Promise<Read>(resolve => {
+              try {
+                const request = indexedDB.open('comfy-prompt-studio-v1');
+                request.onerror = () => resolve(null);
+                request.onsuccess = () => {
+                  try {
+                    const tx = request.result.transaction(['galleryEntries', 'kv'], 'readonly');
+                    const all = tx.objectStore('galleryEntries').getAll();
+                    const tools = tx.objectStore('kv').get('comfy-prompt-tool-settings-tools-v1');
+                    tx.onerror = () => resolve(null);
+                    tx.oncomplete = () => {
+                      request.result.close();
+                      type Tools = { value?: { tools?: { scene?: { scenes?: unknown[] } } } };
+                      const scenes = ((tools.result as Tools | undefined)?.value?.tools?.scene
+                        ?.scenes ?? []) as Array<{
+                        id: string;
+                        takes?: Array<{ promptId?: string }>;
+                      }>;
+                      const wanted = scenes
+                        .filter(scene => ids.includes(scene.id))
+                        .flatMap(scene => (scene.takes ?? []).map(take => take.promptId))
+                        .filter((id): id is string => Boolean(id));
+                      const status = new Map(
+                        (all.result as Array<{ promptId?: string; status?: string }>).map(e => [
+                          e.promptId,
+                          e.status,
+                        ])
+                      );
+                      const done = wanted.filter(id =>
+                        ['completed', 'error'].includes(status.get(id) ?? '')
+                      ).length;
+                      resolve({ expected: wanted.length, done, pending: wanted.length - done });
+                    };
+                  } catch {
+                    resolve(null);
+                  }
+                };
+              } catch {
+                resolve(null);
+              }
+            }),
+          [...sceneIds]
+        )
+        .catch(() => null),
+      new Promise<Read>(resolve => setTimeout(() => resolve(null), 10_000)),
+    ]);
+  const started = Date.now();
+  let last: Read = null;
+  while (Date.now() - started < 180_000) {
+    last = await read();
+    if (last && last.expected >= sceneIds.length && last.pending === 0) {
+      const seconds = Math.round((Date.now() - started) / 1000);
+      log(`the page polled the run's ${last.done} takes in`, seconds, 's');
+      return;
+    }
+    await page.waitForTimeout(3000);
+  }
+  problems.push(
+    last
+      ? `testfilm: ${last.pending} of the run's ${last.expected} takes still not done in the page's Gallery after 3 min (expected at least ${sceneIds.length})`
+      : "testfilm: could not read the page's Gallery to see the run's takes"
+  );
+}
+
 /** The fixed script imported on the lead's Script page, kept, each speaking part its Cast. */
 async function importTestFilmScript(page: Page, list: TestFilmShotList) {
   await go(page, `/script?character=${V2_CAST}`);
@@ -6049,6 +6131,10 @@ const phases: Record<string, Phase> = {
         // a preview is never kept, and only a kept take's animate chains and speaks).
         delete process.env.SRV_TIER;
         await phases.srvrun!(ctx, page);
+        await galleryPolled(
+          page,
+          [...(await sceneOf()).values()].filter((id): id is string => Boolean(id))
+        );
       });
       // What the run flagged (it keeps no take it isn't sure of), written down; then the first take
       // of any Shot left without one kept, as you would on review, so every shot has a clip to make.
