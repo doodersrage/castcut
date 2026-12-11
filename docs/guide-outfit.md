@@ -97,4 +97,4 @@ different: each new part also gets the dressed plate the take was made from, as 
 so the outfit doesn't drift from part to part. A take keeps its dressed plate when it goes
 back on a card: when you reopen the Shot, when a run animates it, or when the Short shows the
 Shot's take. A take filed before this update has no record of its plate, so its longer clips
-are shown the bare plate. Longer clips on LTX-2.5 and WAN carry on from the last frame alone.
+get the plate without the outfit. Longer clips on LTX-2.5 and WAN carry on from the last frame alone.
