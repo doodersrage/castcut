@@ -17,6 +17,7 @@ import { runLowRatingMutation } from '../prompt/rating-prompt-mutations';
 import type { ComfyGalleryEntry } from '../gallery/comfyui-gallery';
 import { isQwenLightningModel } from '../workflow/model-sampling-patch';
 import { isQwenRapidAioModel } from '../model/denoise-defaults';
+import { galleryRatingTeaches } from '../gallery/take-marks';
 
 function formatRequeueFailure(label: string, result: { ok: boolean; error?: string }): string {
   return `Auto-improve: ${label} re-queue failed — ${result.error ?? 'ComfyUI queue failed.'}`;
@@ -162,6 +163,11 @@ export async function runAutoImproveOnRating(
   rating: ComfyGalleryEntry['reviewRating']
 ): Promise<string | null> {
   if (!rating) {
+    return null;
+  }
+  // A film take's rating only rates it, unless the setting lets it teach (Gallery item 5, PR 2):
+  // no Refine, no upscale (or Lightning re-seed, Rapid moiré clean), no mutations.
+  if (!galleryRatingTeaches(entry, loadComfyUiSettings())) {
     return null;
   }
 
