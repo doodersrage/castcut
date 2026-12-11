@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
 import {
+  notStartedTrayText,
   plateCutoutGate,
   plateCutoutWait,
   waitForPlateCutout,
@@ -103,6 +104,23 @@ describe('run-start-cutout', () => {
         ...clock(),
       }),
       'left'
+    );
+  });
+
+  it('says what works when Start did not send the run', () => {
+    // Out of time: the cut-out may still land, so Start does try again.
+    assert.equal(
+      notStartedTrayText('A run', 'the plate’s cut-out isn’t ready yet'),
+      '“A run” didn\'t start — the plate’s cut-out isn’t ready yet. Start tries again.'
+    );
+    // A cut-out that stopped: Start can't make it go again; the page's own control does.
+    assert.equal(
+      notStartedTrayText(
+        'A run',
+        'the plate’s cut-out didn’t finish. Turn Cut out background off and on to try again, or leave it off',
+        { startRetries: false }
+      ),
+      '“A run” didn\'t start — the plate’s cut-out didn’t finish. Turn Cut out background off and on to try again, or leave it off.'
     );
   });
 });
