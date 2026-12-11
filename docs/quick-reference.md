@@ -64,6 +64,7 @@ The classic prompt and image tools (Format, Variations, ControlNet and others) a
 | --- | --- |
 | `Ctrl+K` / `⌘K` | Command palette — tools, heal, recent gallery, continue |
 | Gallery review | `1`–`5` rate (review mode) |
+| Gallery Compare (clips) | `Space`/`K` play · `←`/`→` one frame · `I`/`O` loop in/out · `X` clear loop · `1`–`4` hear that clip · `0` mute all |
 | Escape | Close modals / lightbox |
 
 Command palette sections: **Continue**, **Tools**, **Settings**, **Heal & ready**.
