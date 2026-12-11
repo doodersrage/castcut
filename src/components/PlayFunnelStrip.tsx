@@ -19,7 +19,7 @@ import {
   resolvePlayFunnelStepHref,
   type PlayMetrics,
 } from '@/lib/play/metrics';
-import { derivePlayJourney, playStepById } from '@/lib/play/step-machine';
+import { derivePlayJourney, filmStepHref, playStepById } from '@/lib/play/step-machine';
 import { isMobileStudioPath, toMobileStudioHref } from '@/lib/app/mobile-studio';
 
 function formatDays(days: number): string {
@@ -144,11 +144,14 @@ export default function PlayFunnelStrip({ compact = false }: PlayFunnelStripProp
                 : '!border-[var(--border-subtle)] !text-[var(--text-muted)]'
           }`;
           const label = step.number != null ? `${step.number}. ${step.label}` : step.label;
-          const campaignStep = step.id === 'cut' ? undefined : playStepById(step.id);
+          const campaignStep =
+            step.id === 'cut' || step.id === 'script' || step.id === 'run'
+              ? undefined
+              : playStepById(step.id);
           const stepHref = mapHref(
             characterId && campaignStep?.href
               ? campaignStep.href({ characterId, pack: packForLinks })
-              : resolvePlayFunnelStepHref(step.id, characterId || undefined, packForLinks)
+              : filmStepHref(step.id, { characterId, pack: packForLinks })
           );
 
           // The tint marks the film's next step; the ring marks the page you are on. Without it

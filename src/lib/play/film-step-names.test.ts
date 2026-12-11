@@ -44,6 +44,7 @@ describe('Film step names', () => {
 
   it('each step has the name of the desk tab, phone tab and sidebar link that open its page', () => {
     for (const step of steps) {
+      if (step.id === 'script' || step.id === 'run') continue; // the script's row, below
       const href = resolvePlayStepHref(step.id);
       const phone = phoneHref(href);
       assert.ok(phone, `${step.id}: no phone tab for ${href}`);

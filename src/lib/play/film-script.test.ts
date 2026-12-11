@@ -44,8 +44,8 @@ function shots(n: number, made: number): SavedScript['shots'] {
   return Array.from({ length: n }, (_, i) => ({
     id: `shot-${i}`,
     sceneId: 'sc1',
-    purpose: 'establish' as const,
-    framing: 'wide' as const,
+    purpose: 'establishing' as const,
+    framing: 'full' as const,
     who: [],
     seconds: 3,
     ...(i < made ? { madeSceneId: `scene-${i}` } : {}),

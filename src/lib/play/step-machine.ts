@@ -1104,3 +1104,39 @@ export function filmStepHref(
   }
   return resolvePlayStepHref(stepId, castId || undefined, input.pack);
 }
+
+/**
+ * Where a step of the film's row opens (Film item 3): the Short's row opens each step's page (Cut
+ * opens Cut, not Short); the script's row opens that script — Cast on its Who's who, Script on
+ * the script, Run on its run panel, Cut on its shots in Cut. Desk paths: the phone maps them
+ * (mobile-studio.ts toMobileStudioHref: Script and Run land on /m/scene, Cut on /m/cut).
+ */
+export function filmStepHref(
+  stepId: PlayJourneyStepId,
+  input: { characterId?: string | null; pack?: LookPack | null; film?: PlayFilmScript | null }
+): string {
+  const castId = input.characterId?.trim() || input.film?.castId || '';
+  const film = input.film;
+  if (film) {
+    const query = (extra: Record<string, string> = {}) =>
+      new URLSearchParams({ ...(castId ? { character: castId } : {}), ...extra }).toString();
+    const script = `/script?${query({ script: film.scriptId })}`;
+    switch (stepId) {
+      case 'character':
+        return `${script}#whos-who`;
+      case 'script':
+        return script;
+      case 'run':
+        // Script's run panel (run-links.ts runScriptHref builds the same).
+        return `${script}#run`;
+      case 'cut':
+        return `/cut?${query({ from: 'scenes', script: film.scriptId })}`;
+      default:
+        break;
+    }
+  }
+  if (stepId === 'script' || stepId === 'run') {
+    return castId ? `/script?character=${encodeURIComponent(castId)}` : '/script';
+  }
+  return resolvePlayStepHref(stepId, castId || undefined, input.pack);
+}
