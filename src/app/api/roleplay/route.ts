@@ -2,6 +2,7 @@ import {
   generateRoleplayBio,
   generateRoleplayPrompt,
   generateRoleplayScenes,
+  generateRoleplayStoryFacts,
 } from '@/lib/specialized/roleplay-generator';
 import { normalizeScenePoseSpec } from '@/lib/day/pose-guide';
 import { resolveAvoidanceOptions } from '@/lib/prompt/avoidance-options';
@@ -15,6 +16,7 @@ import {
   resolveRoleplayLockedCharacterName,
   resolveRoleplayToneAndContent,
   MAX_ROLEPLAY_STORY_CONTEXT,
+  ROLEPLAY_STORY_FACTS_MAX,
   type RoleplayBio,
   type RoleplayScene,
   type RoleplayStoryBeat,
@@ -25,7 +27,7 @@ import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 
-type RoleplayAction = 'bio' | 'scenes' | 'prompt';
+type RoleplayAction = 'bio' | 'scenes' | 'prompt' | 'facts';
 
 type RoleplayRequestBody = {
   action?: RoleplayAction;
@@ -46,6 +48,7 @@ type RoleplayRequestBody = {
   isolatedSubject?: boolean;
   bio?: RoleplayBio;
   story?: RoleplayStoryBeat[];
+  storyFacts?: unknown;
   rejectedScenes?: RoleplayScene[];
   situation?: RoleplayScene;
   avoidedTokens?: string[];
@@ -71,7 +74,7 @@ function parseLeadSex(value: unknown): 'woman' | 'man' | 'nonbinary' | undefined
 }
 
 function parseAction(value: unknown): RoleplayAction {
-  if (value === 'bio' || value === 'scenes' || value === 'prompt') {
+  if (value === 'bio' || value === 'scenes' || value === 'prompt' || value === 'facts') {
     return value;
   }
   return 'prompt';
@@ -155,12 +158,25 @@ async function handlePost(request: Request) {
           : undefined,
       bio: body.bio ? parseRoleplayBio(body.bio) : undefined,
       story: parseStory(body.story),
+      // The story's facts section (Story item 5), read only by the scene and facts writers.
+      storyFacts:
+        typeof body.storyFacts === 'string'
+          ? body.storyFacts.trim().slice(0, ROLEPLAY_STORY_FACTS_MAX) || undefined
+          : undefined,
       rejectedScenes: parseRoleplayScenes(body.rejectedScenes),
     };
 
     if (action === 'bio') {
       const result = await generateRoleplayBio(common);
       return apiJson(result);
+    }
+
+    if (action === 'facts') {
+      const facts = await generateRoleplayStoryFacts({
+        ...common,
+        previousFacts: common.storyFacts,
+      });
+      return apiJson({ facts });
     }
 
     if (action === 'scenes') {

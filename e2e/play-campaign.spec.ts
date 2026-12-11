@@ -1462,8 +1462,16 @@ test('story: the hand after a played scene says its built-in cards', async ({ pa
     { id: 'n3', title: 'The bench', blurb: 'She lies on a park bench.' },
     { id: 'n4', title: 'The wave', blurb: 'She waves at the ferry from the pier.' },
   ];
+  // The writer answers the story-facts request too, as a working LLM does (Story item 5), so the
+  // hand's note is the built-in-cards line alone.
+  const factsText = 'Who: Mara, alone. Where: the harbour town. Open question: will she make the ferry?';
+  let scenesFacts: unknown;
   await page.route('**/api/roleplay', async route => {
-    const body = route.request().postDataJSON() as { action?: string; situation?: { blurb?: string } };
+    const body = route.request().postDataJSON() as {
+      action?: string;
+      situation?: { blurb?: string };
+      storyFacts?: unknown;
+    };
     if (body.action === 'prompt') {
       await route.fulfill({
         status: 200,
@@ -1472,6 +1480,15 @@ test('story: the hand after a played scene says its built-in cards', async ({ pa
       });
       return;
     }
+    if (body.action === 'facts') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ facts: factsText }),
+      });
+      return;
+    }
+    if (body.action === 'scenes') scenesFacts = body.storyFacts;
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -1494,6 +1511,8 @@ test('story: the hand after a played scene says its built-in cards', async ({ pa
   await expect(picker.getByTestId('story-roll-fallback')).toHaveText(
     'Built-in cards: 2 of 4, not the LLM’s — it wrote fewer than four cards.'
   );
+  // The hand after the pick was written with the facts just written.
+  expect(scenesFacts).toBe(factsText);
 });
 
 test('outfit pose from a photo: reads the pose and selects it', async ({ page }) => {
