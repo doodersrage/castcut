@@ -64,6 +64,7 @@ export default function StoryTakeToScript({
 }: Props) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
+  const [taking, setTaking] = useState(false);
   const [note, setNote] = useState<{ text: string; href: string } | null>(null);
   // The scripts store is the browser's: read once mounted (none on the server's render).
   const mounted = useSyncExternalStore(noSubscribe, isClient, isServer);
@@ -97,9 +98,12 @@ export default function StoryTakeToScript({
     );
   }
 
-  const take = () => {
+  const take = async () => {
     setError(null);
-    const result = saveStoryAsScript({ toolSettings, castId, adultEnabled });
+    setTaking(true);
+    const result = await saveStoryAsScript({ toolSettings, castId, adultEnabled }).finally(() =>
+      setTaking(false)
+    );
     if (!result.ok) {
       setError(result.message);
       return;
@@ -116,13 +120,15 @@ export default function StoryTakeToScript({
     <>
       <Button
         variant="secondary"
-        disabled={busy || !story?.length || !castId}
+        disabled={busy || taking || !story?.length || !castId}
         title={
           !castId
             ? 'Save this story to Cast first'
             : 'Make this story a script: each scene’s still becomes its shot, nothing is re-rendered'
         }
-        onClick={take}
+        loading={taking}
+        loadingLabel="Taking it to Script"
+        onClick={() => void take()}
         className={width}
         data-testid="story-take-to-script"
       >

@@ -12,6 +12,7 @@
  */
 import { getCharacter } from '../character/os';
 import { getGalleryCache } from '../gallery/comfyui-gallery';
+import { awaitFullGalleryHydration } from '../gallery/db-store';
 import { loadToolSettings, saveToolSettings } from '../settings/cache';
 import { DEFAULT_SCENE_TOOL_CACHE, type RoleplayToolCache } from '../play/settings';
 import { normalizeSavedScenes, settleWorking, upsertScene, type SavedScene } from '../day/scenes';
@@ -73,13 +74,13 @@ export function linkedStoryScriptId(toolSettings: RoleplayToolCache): string | u
  * Take the Story to Script: the script and its Scenes saved, the link to keep on the Story
  * returned. Writes the scripts store and Shot's settings; Story's own settings are the caller's.
  */
-export function saveStoryAsScript(input: {
+export async function saveStoryAsScript(input: {
   toolSettings: RoleplayToolCache;
   castId: string;
   /** Adult content is on (the page's read of the server setting). */
   adultEnabled: boolean;
   now?: number;
-}): StoryToScriptResult {
+}): Promise<StoryToScriptResult> {
   const now = input.now ?? Date.now();
   const story = input.toolSettings.story ?? [];
   const existing = linkedStoryScriptId(input.toolSettings);
@@ -112,6 +113,10 @@ export function saveStoryAsScript(input: {
     (sofar, beat) => withSceneNote(sofar, { happened: beat.title }),
     scriptBibleFromCast(about ? `${leadName} — ${about}` : leadName, [])
   );
+  // The whole Gallery, not its first page: each picture's adult mark is read from it, and a take
+  // only goes in under its Gallery entry's id (live 2026-12-11: read before it loaded, every
+  // still came out "not in the Gallery").
+  await awaitFullGalleryHydration();
   const made = storyAsScript({
     story: input.toolSettings,
     castId: cast.id,

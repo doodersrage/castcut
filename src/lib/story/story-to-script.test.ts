@@ -30,6 +30,9 @@ mock.module('../settings/cache', {
 mock.module('../gallery/comfyui-gallery', {
   namedExports: { getGalleryCache: () => gallery },
 });
+mock.module('../gallery/db-store', {
+  namedExports: { awaitFullGalleryHydration: async () => undefined },
+});
 mock.module('../character/os', {
   namedExports: {
     getCharacter: (id: string) =>
@@ -61,7 +64,7 @@ describe('saveStoryAsScript', () => {
       imageUrl: `/api/comfyui/view?filename=s${n}.png`,
     }));
     const toolSettings: RoleplayToolCache = { story: [beat(1), beat(2)], content: 'pg13' };
-    const first = saveStoryAsScript({ toolSettings, castId: '', adultEnabled: false, now: 100 });
+    const first = await saveStoryAsScript({ toolSettings, castId: '', adultEnabled: false, now: 100 });
     assert.ok(first.ok);
     assert.equal(first.castId, 'cast-a');
     assert.deepEqual(first.link.beats, ['b1@1', 'b2@2']);
@@ -81,7 +84,7 @@ describe('saveStoryAsScript', () => {
     // The Story keeps the link: taking it again opens the same script.
     const linked = { ...toolSettings, scriptLink: first.link };
     assert.equal(linkedStoryScriptId(linked), first.scriptId);
-    const again = saveStoryAsScript({ toolSettings: linked, castId: '', adultEnabled: false });
+    const again = await saveStoryAsScript({ toolSettings: linked, castId: '', adultEnabled: false });
     assert.ok(again.ok);
     assert.equal(again.already, true);
     assert.equal(again.scriptId, first.scriptId);
@@ -90,14 +93,14 @@ describe('saveStoryAsScript', () => {
 
   it('says why when it can’t: no Cast, still rendering', async () => {
     const { saveStoryAsScript } = await load();
-    const noCast = saveStoryAsScript({
+    const noCast = await saveStoryAsScript({
       toolSettings: { story: [{ ...beat(1), castId: undefined }] },
       castId: 'nobody',
       adultEnabled: false,
     });
     assert.deepEqual(noCast.ok, false);
     assert.match(!noCast.ok ? noCast.message : '', /Save this story to Cast first/);
-    const rendering = saveStoryAsScript({
+    const rendering = await saveStoryAsScript({
       toolSettings: { story: [{ ...beat(3), stillStatus: 'running' }] },
       castId: 'cast-a',
       adultEnabled: false,

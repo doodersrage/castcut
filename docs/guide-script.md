@@ -9,6 +9,8 @@ every step below — see [Make an episode](guide-episode.md).
 
 ## From text to shots
 
+- **From a Story** — **Take this to Script** on [Story](guide-story.md) makes the story a script,
+  each scene's still the kept take of its shot, nothing rendered again.
 - **Import a script** — paste it, or upload a `.fountain`, `.txt` or `.md` file. Before you keep
   it, it reads as a screenplay, scene by scene (heading, place, time of day, who speaks, each
   line), and anything it couldn't understand is listed first. Fountain and plain text both work;
