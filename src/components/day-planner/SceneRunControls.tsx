@@ -2,6 +2,7 @@
 
 import { usePathname, useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
+import { RunTwoPeopleOutfits } from '@/components/fitting/TwoPeopleOutfits';
 import { checksOffLine } from '@/lib/day/episode-run';
 import { outOfMemoryLine } from '@/lib/day/run-oom';
 import { clipsNotCheckedLine, runClipsNotChecked } from '@/lib/day/run-clip-adult';
@@ -217,6 +218,15 @@ export default function SceneRunControls({
           </Button>
         ) : null}
       </div>
+      {/* Before it starts: the two people of its two-person shots, side by side (Outfit brief
+          item 6) — advice only; folded on the phone. */}
+      {run.state === 'prepared' ? (
+        <RunTwoPeopleOutfits
+          run={run}
+          scenes={scenes}
+          folded={pathname?.startsWith('/m/') === true}
+        />
+      ) : null}
       {run.stopReason && run.state === 'paused' ? (
         <p className="type-caption ui-status-danger" data-testid="scene-run-stop-reason">
           {run.stopReason}

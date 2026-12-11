@@ -5,6 +5,7 @@ import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { packCutProject, type ProjectExportShot } from '@/lib/video/cut-project-export-server';
 import { adultHeldIndexFor, refuseAdultHeldShots } from '@/lib/gallery/adult-held-server';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -23,7 +24,7 @@ const num = (value: unknown, min: number, max: number, fallback: number) =>
  * { url, fromSec }, srt? } → a .zip: media/, timeline.fcpxml, timeline.edl, subtitles.srt — the
  * cut for another editor (cut-project-export-server.ts).
  */
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   const user = isAuthEnabled() ? resolveRequestUser(request) : null;
   if (isAuthEnabled() && !user?.enabled) return apiError('Authentication required.', 401);
   let body: Record<string, unknown>;
@@ -78,6 +79,12 @@ export async function POST(request: Request) {
       requestOrigin: new URL(request.url).origin,
       userId: user?.id ?? null,
     });
+    if (request.signal.aborted) {
+      // Packed as the page went away: nothing will stream it, so it goes now (stopsWithPage
+      // answers the empty 499).
+      await packed.cleanup();
+      return apiError('The page went away.', 499);
+    }
     const stat = await fs.promises.stat(packed.zipPath);
     const stream = fs.createReadStream(packed.zipPath);
     stream.on('close', () => void packed.cleanup());
@@ -98,3 +105,6 @@ export async function POST(request: Request) {
     return apiError(error instanceof Error ? error.message : 'Could not export the project.', 502);
   }
 }
+
+/** Stops when the page goes away (issue #142): its ffmpeg runs are killed, their temp files removed. */
+export const POST = stopsWithPage(handlePost);

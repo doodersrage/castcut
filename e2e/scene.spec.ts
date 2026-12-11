@@ -6,7 +6,7 @@ import { routeScriptEpisode, routeScriptShots } from './helpers/fake-writer';
 import { ensureAuthenticated } from './helpers/auth';
 import { editStoredTools, putAppKv, seedSettingsCacheOnNextLoad } from './helpers/idb';
 import { closeDaySheets, openDaySlotSheet } from './helpers/day';
-import { gotoStable } from './helpers/navigation';
+import { gotoStable, waitForHydrated } from './helpers/navigation';
 import { startRun } from './helpers/scene-run';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
@@ -2568,6 +2568,35 @@ test('a run rendered on the server goes on with the page closed; the page catche
           .join('|');
       }, { timeout: 30_000 })
       .toBe('srv-a:1k|srv-b:1k');
+
+    // Animate the kept takes, after the run the server rendered (#215): the same run id started
+    // again. The server must render the new run — each kept take its clip — not resume the run
+    // that ended (done at once with its old outcomes, nothing queued).
+    const jobsBefore = fake.jobs.length;
+    const animate = page.getByTestId('scene-run-animate-kept');
+    await waitForHydrated(animate, 60_000);
+    await animate.click();
+    await expect(page.getByTestId('scene-run-state')).toHaveAttribute('data-state', 'prepared', {
+      timeout: 30_000,
+    });
+    await startRun(page);
+    await expect
+      .poll(() => fake.jobs.length, { timeout: 150_000, intervals: [2000] })
+      .toBeGreaterThan(jobsBefore);
+    await expect
+      .poll(
+        async () => {
+          const answer = (await (
+            await page.request.get(`/api/scene-runs/server?runId=${runId}`)
+          ).json()) as {
+            patches?: Array<{ patch: { run?: { state?: string; auto?: { animate?: boolean } } } }>;
+          };
+          const run = answer.patches?.at(-1)?.patch.run;
+          return run ? `${run.state}:${run.auto?.animate === true}` : '';
+        },
+        { timeout: 150_000, intervals: [2000] }
+      )
+      .toBe('done:true');
   } finally {
     await fake.close();
   }

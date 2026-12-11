@@ -88,7 +88,7 @@ export function DayReelSection({ s }: { s: DayPlannerSectionsState }) {
             {/* The sticky banner owns Cut while it shows; this is the way to it otherwise. */}
             {showReelCut ? (
               <ButtonLink href={cutHref} size="sm" variant="primary" data-testid="day-reel-cut">
-                Cut film →
+                Open Cut →
               </ButtonLink>
             ) : null}
             {character && completedShotCount > 0 ? (
