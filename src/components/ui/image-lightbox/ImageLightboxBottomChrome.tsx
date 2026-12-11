@@ -176,6 +176,7 @@ function SharedPanels({
         onCopyPrompt={slideChrome?.onCopyPrompt}
         onCopyNegative={slideChrome?.onCopyNegative}
         note={slideChrome?.note}
+        noteLabel={slideChrome?.noteLabel}
         noteDraft={noteDraft}
         onNoteDraftChange={onNoteDraftChange}
         preferFullRes={preferFullRes}

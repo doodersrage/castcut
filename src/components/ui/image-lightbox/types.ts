@@ -100,6 +100,20 @@ export type ImageLightboxSlideChrome = {
   meta?: ImageLightboxSlideMeta | null;
   note?: string;
   onNoteChange?: (note: string) => void;
+  /** The note field's heading (default "Review note"). */
+  noteLabel?: string;
+  /**
+   * A film take's Shot marks and actions (Gallery item 5, PR 1 remainder): Kept, Rejected and
+   * "Looks wrong" shown; Keep, Reject and Restore when set. Unset: the picture is no take.
+   */
+  filmTake?: {
+    kept: boolean;
+    rejected: boolean;
+    looksWrong: boolean;
+    onKeep?: () => void;
+    onReject?: () => void;
+    onRestore?: () => void;
+  } | null;
   onCopyPrompt?: () => void;
   onCopyNegative?: () => void;
   onAddToCompare?: () => void;
