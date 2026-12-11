@@ -34,7 +34,8 @@ every step below — see [Make an episode](guide-episode.md).
   comes back (lines in two scenes, or three lines) is listed, and **Make … Cast** (with the LLM
   on) casts each one from their lines — sex, age, build, hair; the rest is rolled as on Cast's
   create — makes them a Cast member, renders their plate (one at a time) and gives them the part,
-  so their shots show them instead of the lead. Never a child (a little girl, a teenager), a
+  so their shots show them instead of the lead. They are made **supporting** parts of this script
+  (Cast lists them apart from the leads; see the [Cast guide](guide-cast.md)). Never a child (a little girl, a teenager), a
   numbered extra (Customer #2) or a bare role (Woman): they stay strangers.
 - **Where** — each place shows how Castcut reads it (a kitchen as her home's kitchen, an office
   as her workplace) and can be set to her home, her workplace or somewhere else.

@@ -9,6 +9,22 @@ film** and **⋯** (try on outfits, open Short, details, remove) are under it. *
 **New character** and **Import** sit in the header, and the last card is **+ New character**.
 Past four people, search by name and sort by name or recently changed.
 
+## Leads and supporting parts
+
+A part made a Cast member from a script's **Who's who** (**Make … Cast**, see the
+[Script guide](guide-script.md)) is a **supporting** part. It keeps the script it came from. Everyone
+else is a **lead**, including every Cast member made before supporting parts existed, so nobody
+leaves your grid.
+
+- **Cast** shows the leads. **Supporting** shows the supporting parts, each card saying the script
+  it came from (*Supporting · from Cafe*). **In this film** shows the people in the film of the
+  Cast on Film: the lead, the Cast members its scripts' Who's who gives parts to, and the
+  supporting parts made from its scripts. Each filter shows how many people it holds.
+- **⋯ → Make a lead** on a supporting card makes them a lead. They keep the script they came from.
+- The Cast pickers (Outfit, Short, Story, Film and the rest) list the leads first, then the
+  supporting parts of the film you are on. A Who's who picker lists the leads, then that script's
+  supporting parts, marked *(supporting)*. The person picked now is always listed.
+
 A Cast's page starts with their profile: the plate large (with none, the frame is **Add a plate**),
 a line of facts (*no plate · 1 look · 0 films*), their looks to switch between, their voice
 (**Add a voice** / **Change** opens Bible → Voice), what's next (*2 of 7 done · Next: Plate ready*,

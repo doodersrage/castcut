@@ -119,6 +119,9 @@ export function SceneScriptPart({
             id: member.id,
             name: member.name,
             ...(member.traits?.sex ? { sex: member.traits.sex } : {}),
+            // Who's who lists the leads, then this script's supporting parts (character/role.ts).
+            ...(member.castRole ? { castRole: member.castRole } : {}),
+            ...(member.sourceScript ? { sourceScript: member.sourceScript } : {}),
           }))}
           // Scripts keep their own store (M6 V6); any still in the settings move there.
           sceneTool={{

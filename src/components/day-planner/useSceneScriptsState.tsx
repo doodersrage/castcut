@@ -103,6 +103,7 @@ import {
 import { syncSharedIdentityToCast } from '@/lib/character/identity';
 import type { CharacterAppearanceFormDraft } from '@/lib/character/appearance';
 import { queueCastLookPlate } from '@/lib/cast/plate-queue';
+import { supportingPartFields } from '@/lib/character/role';
 import { tryAttachPendingOutfitPlate } from '@/lib/look/outfit-plate';
 import { waitForGalleryPromptIds } from '@/lib/best-of-n/vision-queue';
 import { DEFAULT_FITTING_TOOL_CACHE, DEFAULT_SCENE_TOOL_CACHE } from '@/lib/play/settings';
@@ -685,7 +686,12 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
         if (!response.ok || !data.draft) {
           throw new Error(data.error ?? 'The LLM did not write a usable part.');
         }
-        const record = createBlankCharacter(name, data.draft);
+        // A supporting part, with the script it came from (Cast brief item 5): the Cast grid
+        // keeps it off the leads, and pickers list it with this script's film.
+        const record = {
+          ...createBlankCharacter(name, data.draft),
+          ...supportingPartFields(script),
+        };
         upsertCharacter(record);
         const patch = setScriptCastPatch(current, script.id, speaker, record.id);
         if (patch) {
