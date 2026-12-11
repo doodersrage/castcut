@@ -4,6 +4,7 @@ import type { ComfyGallerySort, GalleryLayoutMode } from '@/lib/gallery/comfyui-
 import type { GalleryDensity } from '@/lib/gallery/density';
 import { SegmentedControl } from '@/components/ui/ToolPageShell';
 import { GALLERY_SORT_OPTIONS } from '@/components/gallery/gallery-filters-shared';
+import { GalleryStacksToggle } from '@/components/gallery/filters/GalleryStacksToggle';
 
 type Props = {
   lean: boolean;
@@ -107,6 +108,8 @@ export function GalleryFiltersLayoutGroup({
           testId: `gallery-size-${size.value}`,
         }))}
       />
+
+      {paginationEnabled ? <GalleryStacksToggle /> : null}
 
       <p className="shrink-0 type-caption text-[var(--text-muted)]">
         {/* The paginator says the range and page; here only how many match a filter. */}

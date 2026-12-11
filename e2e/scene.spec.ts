@@ -6609,8 +6609,10 @@ test('a short’s scene starts an episode’s cut that has no shots yet', async 
 
 // FINISHING_PLAN Phase 3, step 4: the take builder (queueSlot) is split into a plan and an execute
 // step, one path at a time. What each kind of take sends to ComfyUI is frozen here first, and every
-// increment of the split must send exactly the same. A local refactoring tool, not a CI test (the
-// words follow .env.local's adult setting): GOLDEN_TAKES=1 compares, UPDATE_GOLDEN=1 writes.
+// increment of the split must send exactly the same. GOLDEN_TAKES=1 compares (CI's full e2e step
+// sets it, #180), UPDATE_GOLDEN=1 writes. The four variants send the same with Adult on or off
+// (checked 2026-12-11 on a build, both ways); a new variant whose words depend on it would need
+// its own golden file per setting.
 const GOLDEN_MODE = process.env.UPDATE_GOLDEN === '1' ? 'write' : process.env.GOLDEN_TAKES === '1' ? 'compare' : null;
 const PARTNER = 'e2e-scene-partner';
 const goldenCast = {
@@ -6691,7 +6693,7 @@ function normalizedTakeRequests(raw: readonly string[]): unknown[] {
 
 for (const variant of goldenVariants) {
   test(`golden take requests: ${variant.name}`, async ({ page }) => {
-    test.skip(!GOLDEN_MODE, 'GOLDEN_TAKES=1 or UPDATE_GOLDEN=1 (a local refactoring tool)');
+    test.skip(!GOLDEN_MODE, 'GOLDEN_TAKES=1 or UPDATE_GOLDEN=1 (CI sets GOLDEN_TAKES)');
     test.setTimeout(240_000);
     // The app's random picks from a seeded sequence. How many numbers the page draws before the
     // take varies with timing, so the take's own draws (a blank beat filled, a beat drawn again)
