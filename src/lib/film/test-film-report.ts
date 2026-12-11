@@ -5,6 +5,8 @@
  * (past its limit, or an answer that changed), or nothing to compare (no accepted run yet, or no
  * value on one side). Nothing here stops a release.
  */
+import type { ContinuityRule } from '../checks/findings';
+import type { ReviewedSetMeasure } from '../checks/reviewed-sets';
 import type { TestFilmPass, TestFilmRender } from './test-film';
 
 /** A check's answer on a still: passed, missed (with what it saw), or never looked at. */
@@ -320,7 +322,67 @@ function cellHtml(cell: TestFilmCell): string {
  * The report as a page: the film's numbers, then a row per shot with this run's still beside the
  * accepted one's. `acceptedPrefix`: the accepted run folder, relative to this report's folder.
  */
-export function testFilmReportHtml(comparison: TestFilmComparison, acceptedPrefix: string): string {
+/**
+ * A reviewed set as the report reads it (docs/consistency, measured by measureReviewedSet).
+ * `everyTakeJudged`: its labels judge every take right or wrong (the pose set), so its misses
+ * caught and right takes flagged can be said too; otherwise only its flags right.
+ */
+export type TrustSet = { name: string; measure: ReviewedSetMeasure; everyTakeJudged?: boolean };
+
+/** The checks the report shows, and the rule each one's flags are measured as. */
+export const TRUST_CHECKS: ReadonlyArray<{ check: string; rule: ContinuityRule }> = [
+  { check: 'face', rule: 'face-miss' },
+  { check: 'outfit', rule: 'outfit-miss' },
+  { check: 'place', rule: 'place-miss' },
+  { check: 'room', rule: 'room-miss' },
+  // Not a column: the pose check runs on every take, and is advice only.
+  { check: 'pose', rule: 'pose-miss' },
+];
+
+/**
+ * How far to trust each check (App-wide item 5, PR 4), set by set (the sets measured the check at
+ * different times, so they aren't summed): its flags right of those decided; on a set that judges
+ * every take, also the wrong takes it caught and the right takes it flagged. "not measured yet"
+ * when no set decided any; a set that couldn't be read is said, never read as "not measured".
+ * From measureReviewedSet, as the reviewed-sets test reads them; `notes` adds a check's caveat.
+ */
+export function checkTrustLines(
+  sets: readonly TrustSet[],
+  notes: Partial<Record<string, string>> = {},
+  unreadable: readonly string[] = []
+): Array<{ check: string; line: string }> {
+  return TRUST_CHECKS.map(({ check, rule }) => {
+    const parts: string[] = [];
+    for (const set of sets) {
+      const row = set.measure.rows.find(entry => entry.rule === rule);
+      if (!row || row.right + row.wrong === 0) continue;
+      const flags = `${row.right} of ${row.right + row.wrong} flags right`;
+      const { takes, rejected } = set.measure;
+      parts.push(
+        set.everyTakeJudged
+          ? `${flags}, ${row.right} of ${rejected} wrong takes caught, ${row.wrong} of ${takes - rejected} right takes flagged, on ${set.name}`
+          : `${flags} on ${set.name} (flags right only)`
+      );
+    }
+    for (const name of unreadable) parts.push(`could not read set ${name}`);
+    const note = notes[check] ? ` — ${notes[check]}` : '';
+    return { check, line: `${parts.length ? parts.join('; ') : 'not measured yet'}${note}` };
+  });
+}
+
+/**
+ * The pose set's caveat, said with its numbers: a dated record of the skeleton check, and the
+ * whole check's held-out result (2026-11-30, castcut-pose-gold2/final-report.txt) that made the
+ * pose check advice only.
+ */
+export const POSE_TRUST_NOTE =
+  'the pose skeleton check as of 2026-12-10 (main 3f3e21b0), without its vision questions, on the pose gold set (measure only). The whole check with its questions, on 377 held-out stills on 2026-11-30: 17 of 61 flags right, 17 of 84 wrong stills caught, 44 of 293 right stills flagged. Advice only.';
+
+export function testFilmReportHtml(
+  comparison: TestFilmComparison,
+  acceptedPrefix: string,
+  trust: ReadonlyArray<{ check: string; line: string }> = []
+): string {
   const head = TEST_FILM_SHOT_COLUMNS.map(column => `<th>${column}</th>`).join('');
   const rows = comparison.shots
     .map(row => {
@@ -358,6 +420,13 @@ td.pics img{width:160px;margin-right:4px}small.flag{color:#a14b00}small{color:#5
 <h1>Test film · ${comparison.pass}</h1>
 <p>Measured ${escape(comparison.measuredAt)} · accepted run ${escape(comparison.acceptedAt ?? 'none yet')} · <strong>${comparison.looks}</strong> to look at. A report, not a pass or fail: it never blocks a release.</p>
 ${notes ? `<ul>${notes}</ul>` : ''}
+${
+  trust.length
+    ? `<h2>How far to trust each check</h2><p>From the reviewed sets in docs/consistency, labelled by eye.</p><ul>${trust
+        .map(entry => `<li><strong>${escape(entry.check)}</strong>: ${escape(entry.line)}</li>`)
+        .join('')}</ul>`
+    : ''
+}
 <h2>The film</h2><table>${film}</table>
 <h2>Shots</h2><p>Each still: this run, then the accepted run.</p>
 <table><tr><th>shot</th><th>stills</th>${head}</tr>

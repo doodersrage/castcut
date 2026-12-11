@@ -32,6 +32,12 @@ type UseGalleryCompareHandlersInput = {
   setFavorites: (ids: string[], favorite: boolean) => void;
   setReviewRating: (entryId: string, rating: ComfyGalleryEntry['reviewRating']) => void;
   toggleFavorite: (entryId: string) => void;
+  /**
+   * Film level with experiment tools hidden (Gallery item 7): a winner picked is only marked —
+   * no favourite, rating, recipe, stack, going to its tool or upscale — and Compare offers no
+   * recipe save, Upscale winner or Mutate.
+   */
+  winnerOnlyMarked?: boolean;
 };
 
 export function useGalleryCompareHandlers({
@@ -39,6 +45,7 @@ export function useGalleryCompareHandlers({
   setFavorites,
   setReviewRating,
   toggleFavorite,
+  winnerOnlyMarked = false,
 }: UseGalleryCompareHandlersInput) {
   const router = useRouter();
   const [compareStatus, setCompareStatus] = useState<string | null>(null);
@@ -55,6 +62,10 @@ export function useGalleryCompareHandlers({
       const groupId = experimentGroupIdForPrompt(entry.prompt);
       if (groupId) {
         markExperimentWinner(groupId, entry.id);
+      }
+      if (winnerOnlyMarked) {
+        setCompareStatus('Winner marked.');
+        return;
       }
       const compareIds = selectedEntries.slice(0, 4).map(item => item.id);
       setFavorites(
@@ -111,7 +122,7 @@ export function useGalleryCompareHandlers({
           setCompareStatus(error instanceof Error ? error.message : 'Auto-improve failed.');
         });
     },
-    [router, selectedEntries, setFavorites, setReviewRating]
+    [router, selectedEntries, setFavorites, setReviewRating, winnerOnlyMarked]
   );
 
   const onSaveWinnerRecipe = useCallback<
@@ -343,16 +354,16 @@ export function useGalleryCompareHandlers({
     resetCompare,
     compareHandlers: {
       onPickWinner,
-      onSaveWinnerRecipe,
+      onSaveWinnerRecipe: winnerOnlyMarked ? undefined : onSaveWinnerRecipe,
       onRate,
       onFavorite: toggleFavorite,
-      onMutate,
+      onMutate: winnerOnlyMarked ? undefined : onMutate,
       onUpscale,
       onMoireClean,
       onRefine,
       onSoftSecondPass,
       onSkinRefine,
-      onUpscaleWinner,
+      onUpscaleWinner: winnerOnlyMarked ? undefined : onUpscaleWinner,
       onImprove: startImproveFromGalleryEntry,
       status: compareStatus,
       compareWinnerId,
