@@ -67,7 +67,7 @@ setup time, and it's easy to miss when it's scattered across a dozen feature bul
 
 ## Generation engines
 
-- **A run keeps the local LLM loaded, and ComfyUI has less room for it.** While a Scene run
+- **A run keeps the local LLM loaded, and ComfyUI has less room for it.** While a run
   renders, a same-machine LLM (LM Studio) stays loaded between its checks instead of unloading
   after 10 s idle; when the last run ends, the model the run loaded is unloaded (one already
   loaded by hand or by another app when the run started is left alone). Measured on 24 GB (9 jobs × 3 tries,
@@ -79,7 +79,7 @@ setup time, and it's easy to miss when it's scattered across a dozen feature bul
   Only runs rendered on the server do this (every run starts there now); the hold is per server
   process, so a restart mid-run leaves the model to unload by itself after an hour idle.
 - **Diffusers is an optional stills sidecar — not the product bet.** txt2img/img2img
-  through Diffusers works for stills, but Play film (Short, Story clips, Cast video)
+  through Diffusers works for stills, but the film steps (Short, Story clips, Cast video)
   always routes through ComfyUI or a cloud engine. Further Diffusers parity beyond the
   documented stills surface is **parked**; hard non-goals (PuLID, FaceDetailer, Dynamic
   VRAM, Boogu/GGUF, video, etc.) stay on Comfy.
@@ -135,7 +135,7 @@ setup time, and it's easy to miss when it's scattered across a dozen feature bul
 - **Topics, Audio, Mesh, Logo, and legacy Pet/Fantasy/Background pages are parked.**
   They remain reachable via ⌘K / direct URL / Character page switcher, but live under
   the sidebar **Extras** group (collapsed by default in Studio). The flagship product
-  surface is the Play film loop plus Generate / Edit / Video / Gallery.
+  surface is the Film loop plus Generate / Edit / Video / Gallery.
 
 ## Backup and data
 
@@ -180,10 +180,10 @@ setup time, and it's easy to miss when it's scattered across a dozen feature bul
 
 ## Testing and platform
 
-- **The accessibility check covers the Play loop plus high-traffic tools, and only
+- **The accessibility check covers the Film loop plus high-traffic tools, and only
   two severities.** `npm run test:e2e:a11y` (`e2e/accessibility.spec.ts`) checks
-  Generate, Gallery, Compose, Inpaint, Workflow editor, Film, Look, Outfit, Short,
-  Story, Cast, and Mobile Studio routes for `critical`/`serious` axe-core
+  Generate, Gallery, Compose, Inpaint, Workflow editor, Film, Outfit, Short,
+  Story, Cast, and Phone view routes for `critical`/`serious` axe-core
   violations — it does ride along in CI (the catch-all `npm run test:e2e` step
   at the end of the `e2e` job scans all of `e2e/`), but not as its own named,
   isolated gate, and a clean run says nothing about `moderate`/`minor` findings,

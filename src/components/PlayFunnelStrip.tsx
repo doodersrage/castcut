@@ -194,7 +194,7 @@ export default function PlayFunnelStrip({ compact = false }: PlayFunnelStripProp
           <p className="type-caption text-[var(--accent-text)]">
             Stalled at {stall.stepLabel}
             {stall.daysSinceCampaignStart != null
-              ? ` · ${formatDays(stall.daysSinceCampaignStart)} since campaign start`
+              ? ` · ${formatDays(stall.daysSinceCampaignStart)} since the film started`
               : ''}
             . {stall.reason}
           </p>

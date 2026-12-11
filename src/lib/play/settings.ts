@@ -5,6 +5,7 @@
  */
 
 import type { CutToolCache } from '../film/cut-room';
+import type { FilmGuideToolCache } from './guide-me';
 import { registerToolSchema, type StoredMigration } from '../settings/tool-schema';
 
 export type RoleplayToolCache = {
@@ -384,5 +385,7 @@ declare module '../settings/cache' {
     scene?: SceneToolCache;
     moodboard?: MoodboardToolCache;
     cut?: CutToolCache;
+    /** "Guide me through the steps" (guide-me.ts). */
+    filmGuide?: FilmGuideToolCache;
   }
 }

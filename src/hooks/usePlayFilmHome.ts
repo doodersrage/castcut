@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { BROWSER_STORAGE_HEALTH_EVENT } from '@/lib/storage/browser-storage';
 import {
   COMFYUI_GALLERY_UPDATED_EVENT,
@@ -63,9 +63,14 @@ export function usePlayFilmHome(characterId: string | null | undefined) {
     .slice(0, CUT_REVIEW_FILMS_MAX)
     .map(film => film.id)
     .join(',');
-  const [reviews, setReviews] = useState<{ key: string; notes: CutReviewNote[] }>({
+  // A failed fetch is "could not check", never "no comments" (Film item 2): the page says so
+  // and offers Try again (`attempt` asks once more).
+  const [attempt, setAttempt] = useState(0);
+  const requestKey = `${attempt}|${filmKey}`;
+  const [reviews, setReviews] = useState<{ key: string; notes: CutReviewNote[]; failed: boolean }>({
     key: '',
     notes: [],
+    failed: false,
   });
   useEffect(() => {
     if (!filmKey) return;
@@ -74,22 +79,39 @@ export function usePlayFilmHome(characterId: string | null | undefined) {
       filmKey.split(',').map(entryId =>
         fetch(`/api/film/review?entryId=${encodeURIComponent(entryId)}`, {
           credentials: 'same-origin',
+        }).then(async response => {
+          if (!response.ok) throw new Error(`Review comments: HTTP ${response.status}`);
+          const json = (await response.json()) as { reviews?: FilmReview[] };
+          return (json.reviews ?? []) as FilmReview[];
         })
-          .then(response => (response.ok ? response.json() : { reviews: [] }))
-          .then(json => ((json as { reviews?: FilmReview[] }).reviews ?? []) as FilmReview[])
-          .catch(() => [] as FilmReview[])
       )
-    ).then(lists => {
-      if (!cancelled) setReviews({ key: filmKey, notes: cutReviewNotes(lists.flat()) });
-    });
+    ).then(
+      lists => {
+        if (!cancelled)
+          setReviews({ key: requestKey, notes: cutReviewNotes(lists.flat()), failed: false });
+      },
+      () => {
+        if (!cancelled) setReviews({ key: requestKey, notes: [], failed: true });
+      }
+    );
     return () => {
       cancelled = true;
     };
-  }, [filmKey]);
+  }, [filmKey, requestKey]);
+  const current = reviews.key === requestKey;
   const openNotes = useMemo(
-    () => (reviews.key === filmKey ? reviews.notes.filter(note => !note.resolved) : []),
-    [reviews, filmKey]
+    () => (current ? reviews.notes.filter(note => !note.resolved) : []),
+    [current, reviews]
   );
+  /** No films: nothing to ask. Otherwise loading until this request's answer is in. */
+  const notesStatus: 'ready' | 'loading' | 'error' = !filmKey
+    ? 'ready'
+    : !current
+      ? 'loading'
+      : reviews.failed
+        ? 'error'
+        : 'ready';
+  const retryNotes = useCallback(() => setAttempt(count => count + 1), []);
 
-  return { ...summary, jobs, openNotes };
+  return { ...summary, jobs, openNotes, notesStatus, retryNotes };
 }
