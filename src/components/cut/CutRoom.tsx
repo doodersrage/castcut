@@ -473,6 +473,27 @@ export default function CutRoom() {
       ? 'films'
       : keepShown;
 
+  // The timeline's heading and its Filmstrip | List toggle: on the filmstrip's toolbar row, or
+  // above the list in its place.
+  const timelineHeading = (
+    <>
+      <h2 className="type-heading">Timeline</h2>
+      <SegmentedControl
+        aria-label="Show the film as a filmstrip or a list"
+        value={timelineView}
+        onChange={setTimelineView}
+        options={[
+          {
+            value: 'filmstrip',
+            label: 'Filmstrip',
+            testId: 'cut-timeline-view-filmstrip',
+          },
+          { value: 'list', label: 'List', testId: 'cut-timeline-view-list' },
+        ]}
+      />
+    </>
+  );
+
   // The shot list: in the Shots tab, or under the monitor in place of the filmstrip (the
   // timeline's List view). One mount at a time, so its testids and the transport's
   // scroll-to-shot keep working.
@@ -1639,26 +1660,14 @@ export default function CutRoom() {
                 aria-label="Timeline"
                 className={phoneHidden('timeline')}
               >
-                <div className="mb-2 flex flex-wrap items-center gap-3">
-                  <h2 className="type-heading">Timeline</h2>
-                  <SegmentedControl
-                    aria-label="Show the film as a filmstrip or a list"
-                    value={timelineView}
-                    onChange={setTimelineView}
-                    options={[
-                      {
-                        value: 'filmstrip',
-                        label: 'Filmstrip',
-                        testId: 'cut-timeline-view-filmstrip',
-                      },
-                      { value: 'list', label: 'List', testId: 'cut-timeline-view-list' },
-                    ]}
-                  />
-                </div>
+                {timelineView === 'list' ? (
+                  <div className="mb-2 flex flex-wrap items-center gap-3">{timelineHeading}</div>
+                ) : null}
                 {timelineView === 'list' ? (
                   shotList
                 ) : (
                   <CutTimeline
+                    leading={timelineHeading}
                     loaded={preview.loaded}
                     order={order}
                     edits={vm.options.shotEdits}

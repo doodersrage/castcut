@@ -168,7 +168,7 @@ export default function CutMonitor({
             ref={canvasRef}
             width={size.width}
             height={size.height}
-            className="block h-auto max-h-[52vh] w-auto max-w-full [:fullscreen_&]:max-h-screen"
+            className="block h-auto max-h-[52vh] w-auto max-w-full xl:max-h-[max(13.5rem,calc(100dvh-49rem))] [:fullscreen_&]:max-h-screen"
             aria-label="The cut"
             data-testid="cut-preview-canvas"
             data-shape={shape}
@@ -384,18 +384,23 @@ export default function CutMonitor({
         >
           ⛶
         </button>
-        {extra ? <span className="ml-auto flex items-center gap-1">{extra}</span> : null}
+        {/* The film's shots and length, in the transport row: a line of its own pushed the
+            timeline under the fold at 1440x900 (2026-12-11). */}
+        {loaded ? (
+          <span
+            className="type-caption ml-auto min-w-0 truncate text-[var(--text-muted)]"
+            data-testid="cut-preview-notes"
+            title={loaded.notes.length ? loaded.notes.join(' · ') : undefined}
+          >
+            {loaded.timeline.items.filter(item => item.kind !== 'title').length} shots ·{' '}
+            {formatCutTime(total)}
+            {loaded.notes.length ? ` · ${loaded.notes.join(' · ')}` : ''}
+          </span>
+        ) : null}
+        {extra ? (
+          <span className={`${loaded ? '' : 'ml-auto '}flex items-center gap-1`}>{extra}</span>
+        ) : null}
       </div>
-      {loaded ? (
-        <p
-          className="type-caption col-span-full text-[var(--text-muted)]"
-          data-testid="cut-preview-notes"
-        >
-          {loaded.timeline.items.filter(item => item.kind !== 'title').length} shots ·{' '}
-          {formatCutTime(total)}
-          {loaded.notes.length ? ` · ${loaded.notes.join(' · ')}` : ''}
-        </p>
-      ) : null}
       {scopesOn ? (
         <div className="col-span-full min-w-0 xl:col-[2] xl:row-start-1">
           <CutScopes canvasRef={canvasRef} time={time} playing={playing} />

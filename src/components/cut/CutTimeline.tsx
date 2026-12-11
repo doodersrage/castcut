@@ -133,6 +133,7 @@ function ClipFilmstrip({
 const TIMELINE_HEIGHT = CUT_LANES_TOP + CUT_LANES_HEIGHT + 2;
 
 export default function CutTimeline({
+  leading,
   loaded,
   order,
   edits,
@@ -180,6 +181,11 @@ export default function CutTimeline({
   audible?: Partial<Record<CutTrack, boolean>>;
   /** Each sound lane's header (its name, mute and solo), at the start of the lane. */
   trackHeader?: (track: CutTrack) => ReactNode;
+  /**
+   * The section's own heading and view toggle, on the toolbar's row in place of the drag hint
+   * (which then sits under the lanes): one row above the filmstrip instead of two.
+   */
+  leading?: ReactNode;
   /** Review comments pinned to a moment (review-notes.ts): a mark on the ruler, click to jump. */
   markers?: Array<{
     id: string;
@@ -486,18 +492,22 @@ export default function CutTimeline({
   const rulerStep = pps >= 60 ? 1 : pps >= 25 ? 2 : 5;
   const ticks: number[] = [];
   for (let t = 0; t <= total + 0.001; t += rulerStep) ticks.push(t);
+  const modeHint =
+    mode === 'slip'
+      ? 'Slip: drag a clip to play an earlier or later part of it — its length and place stay (Alt: no snapping)'
+      : mode === 'roll'
+        ? 'Roll: drag a cut — the shot before ends later as the next starts later; the film’s length stays (Alt: no snapping)'
+        : 'Click to jump · drag a shot to move it · drag its edge to hold or trim';
   const trackWidth = Math.max(width - 8, total * pps + 24);
 
   return (
     <div className="space-y-1" data-testid="cut-timeline">
-      <div className="flex items-center justify-between gap-2">
-        <span className="type-caption text-[var(--text-muted)]">
-          {mode === 'slip'
-            ? 'Slip: drag a clip to play an earlier or later part of it — its length and place stay (Alt: no snapping)'
-            : mode === 'roll'
-              ? 'Roll: drag a cut — the shot before ends later as the next starts later; the film’s length stays (Alt: no snapping)'
-              : 'Click to jump · drag a shot to move it · drag its edge to hold or trim'}
-        </span>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {leading ? (
+          <span className="flex min-w-0 items-center gap-3">{leading}</span>
+        ) : (
+          <span className="type-caption text-[var(--text-muted)]">{modeHint}</span>
+        )}
         <span className="flex items-center gap-1">
           <SegmentedControl
             aria-label="What dragging does"
@@ -925,6 +935,7 @@ export default function CutTimeline({
           </div>
         </div>
       </div>
+      {leading ? <p className="type-caption text-[var(--text-muted)]">{modeHint}</p> : null}
     </div>
   );
 }

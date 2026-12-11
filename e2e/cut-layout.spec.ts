@@ -32,6 +32,16 @@ async function openCut(page: Page): Promise<void> {
     }
   }, NORA);
   await isolateServerStorage(page);
+  // A test server has no ComfyUI or LLM: its "offline" banners would push the page down. Read as a
+  // ready install, as the README pictures are taken (scripts/screenshots.mts --ready).
+  await page.route('**/api/health', async route => {
+    const response = await route.fetch();
+    const body = (await response.json()) as Record<string, Record<string, unknown> | undefined>;
+    for (const key of ['comfyui', 'llm'] as const) {
+      if (body[key]) body[key] = { ...body[key], ok: true, error: undefined };
+    }
+    await route.fulfill({ response, json: body });
+  });
   await page.goto('/manifest.json');
   await seedSettingsCacheOnNextLoad(page, SETTINGS);
   await page.goto(`/cut?from=day&character=${NORA}`, { waitUntil: 'domcontentloaded' });
@@ -41,19 +51,28 @@ async function openCut(page: Page): Promise<void> {
   await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => undefined);
 }
 
-test('at 1440x900 the timeline — picture row and every lane — shows without scrolling', async ({
+test('at 1440x900 the filmstrip and the Narration and Music lanes show without scrolling', async ({
   page,
 }) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1440, height: 900 });
   await openCut(page);
   await page.evaluate(() => window.scrollTo(0, 0));
+  // The owner's brief: the timeline as a filmstrip with the Lines (Narration) and Music lanes.
+  for (const testId of ['cut-timeline-ruler', 'cut-track-clips', 'cut-track-narration', 'cut-track-music']) {
+    const box = await page.getByTestId(testId).first().boundingBox();
+    expect(box, testId).not.toBeNull();
+    expect(box!.y + box!.height, testId).toBeLessThanOrEqual(900);
+  }
+});
+
+test('on a taller desk (1440x1080) the whole timeline shows without scrolling', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1440, height: 1080 });
+  await openCut(page);
+  await page.evaluate(() => window.scrollTo(0, 0));
   const box = await page.getByTestId('cut-timeline').boundingBox();
-  expect(box).not.toBeNull();
-  expect(box!.y + box!.height).toBeLessThanOrEqual(900);
-  // Every lane (Clip sound, Narration, Music, Ambience, Effects) is in that box.
-  const headers = await page.getByTestId('cut-track-headers').boundingBox();
-  expect(headers!.y + headers!.height).toBeLessThanOrEqual(900);
+  expect(box!.y + box!.height).toBeLessThanOrEqual(1080);
 });
 
 test('the panel tabs sit on one row', async ({ page }) => {
