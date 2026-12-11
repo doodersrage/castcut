@@ -2,13 +2,16 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
+import { buildComfyPromptPostBody } from './client';
 import {
   RENDER_SEED_PATHS,
+  TEST_OUTPUT_FOLDER,
   TEST_SEED_ENV,
   renderSeed,
   resetTestSeedDraws,
   testSeedRandom,
   testSeedSetting,
+  withTestOutputFolder,
   type RenderSeedPath,
 } from './test-seed';
 import { fixAreaSeeds } from '../edit/fix-area';
@@ -265,5 +268,43 @@ describe('the queued still (the run takes and the page share this)', () => {
     const { rollQueueSeed } = await import('../queue/params-settings');
     Math.random = () => 0.5;
     assert.equal(rollQueueSeed(), String(2 ** 31));
+  });
+});
+
+describe('the test output folder (filename_prefix)', () => {
+  const graph = {
+    '1': { class_type: 'KSampler', inputs: { seed: 1 } },
+    '9': { class_type: 'SaveImage', inputs: { images: ['8', 0], filename_prefix: 'Castcut' } },
+    '12': { class_type: 'VHS_VideoCombine', inputs: { filename_prefix: 'Castcut/clips' } },
+  };
+  let before: string | undefined;
+  beforeEach(() => {
+    before = process.env[TEST_SEED_ENV];
+  });
+  afterEach(() => {
+    if (before === undefined) delete process.env[TEST_SEED_ENV];
+    else process.env[TEST_SEED_ENV] = before;
+  });
+
+  it('unset or blank: the same graph, the same object, and the same POST body', () => {
+    delete process.env[TEST_SEED_ENV];
+    assert.equal(withTestOutputFolder(graph), graph);
+    const body = buildComfyPromptPostBody({ prompt: graph, clientId: 'c' });
+    assert.equal(body.prompt, graph);
+    process.env[TEST_SEED_ENV] = '  ';
+    assert.equal(withTestOutputFolder(graph), graph);
+  });
+
+  it('set: every save goes to castcut-testfilm/, in the body ComfyUI gets and its replay copy', () => {
+    process.env[TEST_SEED_ENV] = 'release';
+    const body = buildComfyPromptPostBody({ prompt: graph, clientId: 'c' });
+    const prompt = body.prompt as typeof graph;
+    assert.equal(prompt['9'].inputs.filename_prefix, `${TEST_OUTPUT_FOLDER}/Castcut`);
+    assert.equal(prompt['12'].inputs.filename_prefix, `${TEST_OUTPUT_FOLDER}/Castcut/clips`);
+    assert.deepEqual(prompt['1'], graph['1']);
+    assert.equal(body.extra_data.extra_pnginfo.workflow, body.prompt);
+    // The caller's graph is not changed, and a second pass adds nothing.
+    assert.equal(graph['9'].inputs.filename_prefix, 'Castcut');
+    assert.equal(withTestOutputFolder(prompt), prompt);
   });
 });

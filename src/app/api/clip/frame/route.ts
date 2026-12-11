@@ -2,6 +2,7 @@ import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { clipEndFrameUrl } from '@/lib/clip/continue-server';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 
@@ -14,7 +15,7 @@ export async function GET() {
  * image (the still a directed continuation starts from) — with `sharpest`, the sharpest of its
  * last few frames and its time (a continuous take's start; day/continuous-take.ts).
  */
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   const user = isAuthEnabled() ? resolveRequestUser(request) : null;
   if (isAuthEnabled() && !user?.enabled) return apiError('Authentication required.', 401);
   let body: { clipUrl?: string; comfyUrl?: string; sharpest?: unknown } = {};
@@ -39,3 +40,6 @@ export async function POST(request: Request) {
     return apiError(message, /not allowed|Invalid URL|allowlist/i.test(message) ? 400 : 502);
   }
 }
+
+/** Stops when the page goes away (issue #142): its ffmpeg runs are killed, their temp files removed. */
+export const POST = stopsWithPage(handlePost);

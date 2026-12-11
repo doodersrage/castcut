@@ -59,6 +59,7 @@ import {
   missingComfyInputsMessage,
 } from './comfy-input-presence';
 import { captureComfyInputs, restoreComfyInputsFromStore } from './input-store-server';
+import { withTestOutputFolder } from './test-seed';
 
 export type ComfyQueueRequest = {
   prompt: string;
@@ -273,13 +274,15 @@ export function buildComfyPromptPostBody(input: {
   clientId: string;
   front?: boolean;
 }): ComfyPromptPostBody {
+  // The release test film's renders in their own output folder (test only: unset, unchanged).
+  const prompt = withTestOutputFolder(input.prompt);
   return {
-    prompt: input.prompt,
+    prompt,
     client_id: input.clientId,
     extra_data: {
       preview_method: 'auto',
       extra_pnginfo: {
-        workflow: input.prompt,
+        workflow: prompt,
       },
     },
     ...(input.front ? { front: true } : {}),

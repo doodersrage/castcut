@@ -329,3 +329,22 @@ ones (close-ups with blurred backgrounds, look-alike rooms) 7 — two hotel room
 four blurred or differently framed shots of one scene read as somewhere else. Its "different
 place" findings: 12 of 16 right. **Advisory**: said on the take (`roomMiss`, the `room-miss`
 rule) and listed to check; never a redo until a reviewed set holds it to the 70% bar.
+
+## The pose gold set (App-wide item 5, 2026-12-10)
+
+**Measure only.** This set's held-out stills were used up by the pose judge's final test (2026-11-30), which failed and left the pose check advice only. Never tune or change a pose check against this set. It is here to say how far to trust the pose check, nothing more.
+
+- **What:** the pose report card's one-person Short stills (5 Short still engines, seeds 11, 22 and 33), judged right or wrong by eye on 2026-11-23/29. Each wrong still has its miss reasons, as reviewed by the owner. The pictures and the full records stay outside the repo, in `castcut-pose-gold`.
+- **In the repo:** `docs/consistency/pose-set.json` holds one row per still, with its id, engine, layout, mood and pose score. `pose-labels.json` holds each pose-miss flag confirmed or false-positive, plus the wrong stills and why. Neither file has pictures, file names, beats, skeletons or Cast names.
+- **Left out:** 6 stills judged unsure, and 3 whose rebuilt target differs from their guide. That leaves 981 stills.
+- **Which check:** the pose **skeleton** check as it was on 2026-12-10 (`scripts/pose-bench/judge-baseline.mts` on main 3f3e21b0), with no vision questions. It is a dated record, not today's whole check.
+
+|                       | Count     |
+| --------------------- | --------- |
+| Flags right           | 4 of 17   |
+| Wrong stills it flags | 4 of 145  |
+| Right stills it flags | 13 of 836 |
+
+For the whole check, with its posture and gesture questions, the fair figure is the 2026-11-30 held-out test (`castcut-pose-gold2/final-report.txt`), on 377 stills: 17 of 61 flags right, and 44 of 293 right stills flagged.
+
+**Re-run:** copy `gold.jsonl` and `targets.json` from `castcut-pose-gold` to a scratch folder (the bench writes `baseline.json` there). Run `node --import tsx scripts/pose-bench/judge-baseline.mts <that folder>`, then `node --import tsx scripts/pose-gold-to-set.mts <that folder> <date> <commit>` and `npx prettier --write docs/consistency/pose-*.json`. `src/lib/checks/reviewed-sets.test.ts` pins the numbers, and the test film's report shows them under "How far to trust each check".

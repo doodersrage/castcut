@@ -25,6 +25,7 @@
  * drafts the shots by the rules and checks them against the fixture, then renders the stills, the
  * five clips and the cut, and writes SCENE_OUT/testfilm.json. `login` alone signs this profile in
  * (SCENE_USERNAME / SCENE_PASSWORD, else PROMPT_ADMIN_USERNAME / PROMPT_ADMIN_PASSWORD).
+ * `tfreport` then measures the pass and compares it with the accepted run: report.html.
  *
  * Consistency set (M6 V3, docs/consistency-report.md), on one install: setup v3script, then v3run
  * once per engine (SCENE_V3_ENGINE; SCENE_V3_PAIRS=1 on the first), v3cut, v3sheet (a local review
@@ -42,7 +43,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import { putAppKv } from '../e2e/helpers/idb';
 import {
   CONTINUITY_RULE_LABELS,
@@ -55,7 +56,9 @@ import type { FindingDecision } from '../src/lib/checks/finding-decisions';
 import { findingsForGalleryEntry } from '../src/lib/checks/findings';
 import type { ComfyGalleryEntry } from '../src/lib/gallery/comfyui-gallery-entry';
 import {
+  clipsMade,
   continuousTakeProblems,
+  shotsWithNewClip,
   parseTestFilmShotList,
   shotListDifferences,
   signInMismatch,
@@ -65,6 +68,27 @@ import {
   type TestFilmPass,
   type TestFilmShotList,
 } from '../src/lib/film/test-film';
+import {
+  acceptedFolderName,
+  compareTestFilm,
+  isTestFilmRunFolder,
+  testFilmAnswers,
+  testFilmReportHtml,
+  type TestFilmMeasures,
+  checkTrustLines,
+  POSE_TRUST_NOTE,
+  type TrustSet,
+} from '../src/lib/film/test-film-report';
+import {
+  measureReviewedSet,
+  type ReviewedLabels,
+  type ReviewedTake,
+} from '../src/lib/checks/reviewed-sets';
+import {
+  measureColour,
+  measureLoudness,
+  measureSeconds,
+} from '../src/lib/film/test-film-measure-server';
 
 const BASE = process.env.SCENE_BASE ?? 'http://127.0.0.1:47923';
 const OUT = process.env.SCENE_OUT ?? '/tmp/scene-real';
@@ -1434,6 +1458,118 @@ async function comfyIdle(page: Page) {
     );
   }
   log('ComfyUI idle');
+}
+
+/**
+ * How far to trust each check, from the reviewed sets in docs/consistency (App-wide 5, PR 4):
+ * measured as the reviewed-sets test does. A set that can't be read is left out and said.
+ */
+function reviewedTrust() {
+  const dir = join(import.meta.dirname, '..', 'docs', 'consistency');
+  const sets: TrustSet[] = [];
+  const unreadable: string[] = [];
+  // The pose set judges every take; t5 and v3 label the findings and the rejected takes only.
+  for (const name of ['t5', 'v3', 'pose']) {
+    try {
+      const takes = JSON.parse(
+        readFileSync(join(dir, `${name}-set.json`), 'utf8')
+      ) as ReviewedTake[];
+      const labels = JSON.parse(
+        readFileSync(join(dir, `${name}-labels.json`), 'utf8')
+      ) as ReviewedLabels;
+      sets.push({
+        name,
+        measure: measureReviewedSet(takes, labels),
+        ...(name === 'pose' ? { everyTakeJudged: true } : {}),
+      });
+    } catch (cause) {
+      unreadable.push(name);
+      problems.push(`tfreport: reviewed set ${name} not read (${String(cause).slice(0, 80)})`);
+    }
+  }
+  return checkTrustLines(sets, { pose: POSE_TRUST_NOTE }, unreadable);
+}
+
+/**
+ * The server run's takes, polled by the page (#216): it registers each in its Gallery and asks
+ * ComfyUI for its picture. Leaving the page aborts those polls, and a test build
+ * (NEXT_PUBLIC_PLAYWRIGHT=1) doesn't resume them on the next load, so the takes would stay
+ * "Queueing…" for good. Wait here until every take of the run's Scenes is in the page's Gallery
+ * and done (completed or error): 3 minutes at most, then a problem that says which case it was.
+ */
+async function galleryPolled(page: Page, sceneIds: readonly string[]) {
+  if (!sceneIds.length) {
+    problems.push("testfilm: no Shots from the run to check in the page's Gallery");
+    return;
+  }
+  type Read = { expected: number; done: number; pending: number } | null;
+  const read = (): Promise<Read> =>
+    Promise.race([
+      page
+        .evaluate(
+          ids =>
+            new Promise<Read>(resolve => {
+              try {
+                const request = indexedDB.open('comfy-prompt-studio-v1');
+                request.onerror = () => resolve(null);
+                request.onsuccess = () => {
+                  try {
+                    const tx = request.result.transaction(['galleryEntries', 'kv'], 'readonly');
+                    const all = tx.objectStore('galleryEntries').getAll();
+                    const tools = tx.objectStore('kv').get('comfy-prompt-tool-settings-tools-v1');
+                    tx.onerror = () => resolve(null);
+                    tx.oncomplete = () => {
+                      request.result.close();
+                      type Tools = { value?: { tools?: { scene?: { scenes?: unknown[] } } } };
+                      const scenes = ((tools.result as Tools | undefined)?.value?.tools?.scene
+                        ?.scenes ?? []) as Array<{
+                        id: string;
+                        takes?: Array<{ promptId?: string }>;
+                      }>;
+                      const wanted = scenes
+                        .filter(scene => ids.includes(scene.id))
+                        .flatMap(scene => (scene.takes ?? []).map(take => take.promptId))
+                        .filter((id): id is string => Boolean(id));
+                      const status = new Map(
+                        (all.result as Array<{ promptId?: string; status?: string }>).map(e => [
+                          e.promptId,
+                          e.status,
+                        ])
+                      );
+                      const done = wanted.filter(id =>
+                        ['completed', 'error'].includes(status.get(id) ?? '')
+                      ).length;
+                      resolve({ expected: wanted.length, done, pending: wanted.length - done });
+                    };
+                  } catch {
+                    resolve(null);
+                  }
+                };
+              } catch {
+                resolve(null);
+              }
+            }),
+          [...sceneIds]
+        )
+        .catch(() => null),
+      new Promise<Read>(resolve => setTimeout(() => resolve(null), 10_000)),
+    ]);
+  const started = Date.now();
+  let last: Read = null;
+  while (Date.now() - started < 180_000) {
+    last = await read();
+    if (last && last.expected >= sceneIds.length && last.pending === 0) {
+      const seconds = Math.round((Date.now() - started) / 1000);
+      log(`the page polled the run's ${last.done} takes in`, seconds, 's');
+      return;
+    }
+    await page.waitForTimeout(3000);
+  }
+  problems.push(
+    last
+      ? `testfilm: ${last.pending} of the run's ${last.expected} takes still not done in the page's Gallery after 3 min (expected at least ${sceneIds.length})`
+      : "testfilm: could not read the page's Gallery to see the run's takes"
+  );
 }
 
 /** The fixed script imported on the lead's Script page, kept, each speaking part its Cast. */
@@ -4595,6 +4731,8 @@ const phases: Record<string, Phase> = {
     if (only.length) await includeOnlyScenes(page, only);
     log('plan:', (await page.getByTestId('scene-run-summary').textContent())?.trim());
     await shot(page, 'animate-kept-prepared');
+    // The Shots before it starts: the clips it made are counted from them, not from its log.
+    const before = (await v2Scenes(page)) as unknown as Parameters<typeof clipsMade>[0];
     await page.getByTestId('scene-run-start').click({ timeout: 60_000 });
     // Started: running, before waiting for it to end (a run already done must not count).
     await waitForRun(page, run => run.state === 'running', 5);
@@ -4605,18 +4743,44 @@ const phases: Record<string, Phase> = {
       Number(process.env.EPISODE_HOURS ?? EP_HOURS) * 60
     );
     const run = ((await toolSettings(page)).scene as { run?: V2Run } | undefined)?.run;
-    const animated = (run?.log ?? []).filter(entry => entry.event === 'animated').length;
+    const runIds = (
+      (run as { items?: Array<{ sceneId: string; include?: boolean }> } | undefined)?.items ?? []
+    )
+      .filter(item => item.include !== false)
+      .map(item => item.sceneId);
+    const after = (await v2Scenes(page)) as unknown as Parameters<typeof clipsMade>[0];
+    const animated = clipsMade(before, after, runIds);
     log(
       'animate run',
       run?.state,
       '·',
       animated,
-      'clips in',
+      'clips made in',
       Math.round((Date.now() - started) / 60_000),
       'min',
       run?.stopReason ? `· ${run.stopReason}` : ''
     );
     if (run?.state !== 'done') problems.push(`epanimate: the run ended ${run?.state}`);
+    if (animated < runIds.length) {
+      // Each Shot that came up short, by id: its outcome in the run, and whether the run recorded
+      // its clip as failed (run.clipFailed). Ids only, no names.
+      const made = new Set(shotsWithNewClip(before, after, runIds));
+      const outcomes = (run?.outcomes ?? {}) as Record<string, string>;
+      const failed = new Set(
+        Object.keys(
+          ((run as { clipFailed?: Record<string, unknown> } | undefined)?.clipFailed ??
+            {}) as object
+        )
+      );
+      const short = runIds
+        .filter(id => !made.has(id))
+        .map(
+          id => `${id} ${outcomes[id] ?? 'no outcome'}${failed.has(id) ? ' (clip failed)' : ''}`
+        );
+      problems.push(
+        `epanimate: ${animated} clips made for the run's ${runIds.length} Shots — ${short.join(', ')}`
+      );
+    }
     await shot(page, 'animated');
   },
 
@@ -5790,6 +5954,12 @@ const phases: Record<string, Phase> = {
    */
   async testfilm(ctx, page) {
     const pass = testFilmPass(process.env.TESTFILM_SIGNIN);
+    // Its own output prefix: SCENE_OUT is testfilm-<date>-<pass>, never another run's folder.
+    if (!isTestFilmRunFolder(basename(OUT)) || !basename(OUT).includes(pass)) {
+      throw new Error(
+        `SCENE_OUT must be a folder named testfilm-<YYYY-MM-DD>-${pass} (it is ${basename(OUT)})`
+      );
+    }
     // A fresh install for every pass: its own folder and browser profile, never the owner's app.
     if (new URL(BASE).port === '47832') throw new Error('SCENE_BASE is :47832, the owner’s app');
     if (PROFILE_EXISTED || existsSync(join(OUT, 'testfilm.json'))) {
@@ -5999,6 +6169,10 @@ const phases: Record<string, Phase> = {
         // a preview is never kept, and only a kept take's animate chains and speaks).
         delete process.env.SRV_TIER;
         await phases.srvrun!(ctx, page);
+        await galleryPolled(
+          page,
+          [...(await sceneOf()).values()].filter((id): id is string => Boolean(id))
+        );
       });
       // What the run flagged (it keeps no take it isn't sure of), written down; then the first take
       // of any Shot left without one kept, as you would on review, so every shot has a clip to make.
@@ -6080,6 +6254,154 @@ const phases: Record<string, Phase> = {
           problems.push(`testfilm: ${entry.shotId}'s clip did not start on the shot before's`);
       }
     }
+  },
+
+  /**
+   * After testfilm, on the same install: each shot's still and clip and the cut film saved into
+   * SCENE_OUT (stills/, clips/, film.mp4) and measured — Auto-review's face score, outfit and
+   * room answers from the take's Gallery entry; mean colour (ffmpeg signalstats); clip and film
+   * length (ffprobe); the film's loudness and true peak (ffmpeg ebur128) — into measures.json.
+   * Then compared with the accepted run of the same pass (TESTFILM_ACCEPTED, default
+   * testfilm-accepted-<pass> beside SCENE_OUT): comparison.json and report.html. A report, never a
+   * pass or fail. scripts/testfilm-accept.mts makes a run the accepted one, only when the owner
+   * says so.
+   */
+  async tfreport(_ctx, page) {
+    const run = JSON.parse(readFileSync(join(OUT, 'testfilm.json'), 'utf8')) as TestFilmSummary;
+    const fetchTo = async (url: string, file: string) => {
+      const response = await page.request.get(new URL(url, BASE).toString(), {
+        headers: apiToken() ? { Authorization: `Bearer ${apiToken()}` } : {},
+        timeout: 300_000,
+      });
+      if (!response.ok()) throw new Error(`${response.status()} for ${url.slice(0, 120)}`);
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, await response.body());
+      return file;
+    };
+    // The takes' Gallery entries (Auto-review's answers live on them).
+    await page.goto(`${BASE}/api/catalog`, { waitUntil: 'domcontentloaded' });
+    const entries = (await page.evaluate(
+      () =>
+        new Promise<unknown[]>((resolve, reject) => {
+          const request = indexedDB.open('comfy-prompt-studio-v1');
+          request.onerror = () => reject(request.error);
+          request.onsuccess = () => {
+            const all = request.result
+              .transaction('galleryEntries', 'readonly')
+              .objectStore('galleryEntries')
+              .getAll();
+            all.onsuccess = () => {
+              request.result.close();
+              resolve(all.result as unknown[]);
+            };
+          };
+        })
+    )) as ComfyGalleryEntry[];
+    const entryOf = (takeId: string) =>
+      entries.find(entry => entry.promptId === takeId || entry.id === takeId);
+    const measures: TestFilmMeasures = {
+      version: 1,
+      pass: run.pass,
+      measuredAt: new Date().toISOString(),
+      seed: run.seed,
+      film: {},
+      shots: [],
+    };
+    for (const shot of run.shots) {
+      const entry = shot.takeId ? entryOf(shot.takeId) : undefined;
+      const answers = testFilmAnswers(entry?.playChecks as Record<string, unknown> | undefined);
+      const missing: string[] = [];
+      if (!shot.takeId) missing.push('no take');
+      else if (!entry) missing.push(`no Gallery entry for take ${shot.takeId}: no checks read`);
+      const row: TestFilmMeasures['shots'][number] = {
+        shotId: shot.shotId,
+        render: shot.render as TestFilmMeasures['shots'][number]['render'],
+        ...answers,
+        ...(run.flagged?.[shot.shotId] ? { flagged: run.flagged[shot.shotId] } : {}),
+      };
+      // Each measure that can't be taken is listed on the shot, never left blank.
+      const take = <T,>(measured: { value: T } | { missing: string }, set: (value: T) => void) => {
+        if ('value' in measured) set(measured.value);
+        else missing.push(measured.missing);
+      };
+      if (shot.imageUrl) {
+        const file = await fetchTo(shot.imageUrl, join(OUT, 'stills', `${shot.shotId}.png`)).catch(
+          (cause: unknown) => {
+            missing.push(`still: ${cause instanceof Error ? cause.message : String(cause)}`);
+            return null;
+          }
+        );
+        if (file) {
+          row.still = relative(OUT, file);
+          take(measureColour(file), colour => (row.colour = colour));
+        }
+      } else if (shot.takeId) missing.push('still: the take has no picture');
+      if (shot.clipUrl) {
+        const file = await fetchTo(shot.clipUrl, join(OUT, 'clips', `${shot.shotId}.mp4`)).catch(
+          (cause: unknown) => {
+            missing.push(`clip: ${cause instanceof Error ? cause.message : String(cause)}`);
+            return null;
+          }
+        );
+        if (file) take(measureSeconds(file), value => (row.clipSeconds = value));
+      } else if (shot.render !== 'still') missing.push('clip: the shot has no clip');
+      if (missing.length) row.missing = missing;
+      measures.shots.push(row);
+    }
+    const filmMissing: string[] = [];
+    await attempt(page, 'the film measured', async () => {
+      await go(page, `/cut?from=scenes&character=${V2_CAST}`);
+      const films = page.locator('[data-testid="cut-film-entry"]');
+      await films
+        .first()
+        .waitFor({ state: 'attached', timeout: 180_000 })
+        .catch(() => undefined);
+      const count = await films.count();
+      if (!count) {
+        filmMissing.push('no film was cut');
+        return;
+      }
+      // A fresh install has one film: more means the newest (listed first) may not be this one.
+      if (count > 1) problems.push(`tfreport: ${count} films on Cut, measured the newest`);
+      const src = await films.first().locator('video').getAttribute('src');
+      if (!src) {
+        filmMissing.push('the film has no video to measure');
+        return;
+      }
+      const file = await fetchTo(src, join(OUT, 'film.mp4')).catch((cause: unknown) => {
+        filmMissing.push(`film: ${cause instanceof Error ? cause.message : String(cause)}`);
+        return null;
+      });
+      if (!file) return;
+      const seconds = measureSeconds(file);
+      if ('value' in seconds) measures.film.seconds = seconds.value;
+      else filmMissing.push(seconds.missing);
+      const loudness = measureLoudness(file);
+      if ('value' in loudness) Object.assign(measures.film, loudness.value);
+      else filmMissing.push(loudness.missing);
+    });
+    if (filmMissing.length) measures.film.missing = filmMissing;
+    writeFileSync(join(OUT, 'measures.json'), `${JSON.stringify(measures, null, 2)}\n`);
+    const acceptedDir =
+      process.env.TESTFILM_ACCEPTED ?? join(dirname(OUT), acceptedFolderName(run.pass));
+    const acceptedFile = join(acceptedDir, 'measures.json');
+    const accepted = existsSync(acceptedFile)
+      ? (JSON.parse(readFileSync(acceptedFile, 'utf8')) as TestFilmMeasures)
+      : null;
+    const comparison = compareTestFilm(measures, accepted);
+    writeFileSync(join(OUT, 'comparison.json'), `${JSON.stringify(comparison, null, 2)}\n`);
+    writeFileSync(
+      join(OUT, 'report.html'),
+      testFilmReportHtml(comparison, relative(OUT, acceptedDir) || '.', reviewedTrust())
+    );
+    log(
+      'test film report:',
+      join(OUT, 'report.html'),
+      '·',
+      comparison.looks,
+      'to look at ·',
+      accepted ? `against ${basename(acceptedDir)}` : 'no accepted run yet'
+    );
   },
 
   async setup(_ctx, page) {
