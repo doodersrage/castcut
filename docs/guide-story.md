@@ -55,7 +55,9 @@ can work on in [Script](guide-script.md). Nothing is rendered again.
   check, or not in the Gallery, is left out, and the page says which ones.
 - The story itself is left as it is. From then on the button reads **Open its script →**, and
   taking it again never makes a second script. Scenes you play after that aren't added to the
-  script by themselves: the page says *N scenes aren't in its script yet*. Starting the story over,
+  script by themselves: the page says *N scenes aren't in its script yet*. In
+  [Cut](guide-film.md) the story plays once: the scenes in its script play as the script's shots,
+  and the ones played since play as Story, after the script. Starting the story over,
   a new story or a branch leaves the script where it is.
 - While a still or clip is still rendering, it waits: take it to Script when that's done.
 - A story whose Cast isn't saved yet asks you to save it to Cast first.

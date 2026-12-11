@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { ensureAuthenticated } from './helpers/auth';
 import { gotoStable } from './helpers/navigation';
-import { replaceGalleryIdb, seedSettingsCacheOnNextLoad } from './helpers/idb';
+import { editStoredTools, replaceGalleryIdb, seedSettingsCacheOnNextLoad } from './helpers/idb';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
 import { FAKE_COMFY_URL } from './helpers/fake-comfyui';
@@ -76,7 +76,7 @@ async function seedGallery(page: Page) {
   );
 }
 
-async function takeAndCheck(page: Page, storyPath: string, scriptPath: RegExp) {
+async function takeAndCheck(page: Page, storyPath: string, scriptPath: RegExp): Promise<string> {
   await seed(page);
   await gotoStable(page, storyPath);
   await seedGallery(page);
@@ -150,12 +150,46 @@ async function takeAndCheck(page: Page, storyPath: string, scriptPath: RegExp) {
   await expect(open).toBeVisible({ timeout: 30_000 });
   await expect(open).toHaveAttribute('href', new RegExp(`script=${scriptId}`));
   await expect(page.getByTestId('story-take-to-script')).toHaveCount(0);
+  return scriptId!;
 }
 
 test('Take this to Script: the story as a script, its stills kept, linked back (desk)', async ({
   page,
 }) => {
   await takeAndCheck(page, '/story', /\/script\?/);
+  // Cut plays it once (the owner's answer B): its two scenes as the script's shots, not again
+  // as Story.
+  await gotoStable(page, '/cut');
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('cut-film').first()).toContainText('2 shots', { timeout: 30_000 });
+  // A scene played since plays as Story, after the script: never left out, and said on Story.
+  await editStoredTools(page, tools => {
+    const roleplay = tools.roleplay as { story: Array<Record<string, unknown>> };
+    roleplay.story = [
+      ...roleplay.story,
+      {
+        id: 'beat-3',
+        at: 1003,
+        kind: 'plot',
+        title: 'The station',
+        blurb: 'She waits on the platform.',
+        castId: 'e2e-story-script',
+        promptId: 'story-p3',
+        imageUrl: '/wardrobe-thumbs/outfit-cropped-sage-slip-dress.webp',
+        stillStatus: 'completed',
+      },
+    ];
+  });
+  await gotoStable(page, '/cut');
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('cut-film').first()).toContainText('3 shots', { timeout: 30_000 });
+  await expect(page.getByTestId('cut-source-story')).toContainText('1 shot');
+  await gotoStable(page, '/story');
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('story-scenes-not-in-script').first()).toContainText(
+    '1 scene isn’t in its script yet',
+    { timeout: 30_000 }
+  );
 });
 
 test('Take this to Script on the phone', async ({ page }) => {
