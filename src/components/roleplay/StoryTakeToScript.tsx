@@ -1,19 +1,25 @@
 'use client';
 
-import { useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button, ButtonLink } from '@/components/ui/Button';
 import { FieldError } from '@/components/ui/Field';
 import { scriptPagePath } from '@/lib/day/scene-links';
+import { SCENE_SCRIPTS_CHANGED_EVENT } from '@/lib/day/scene-script-store';
+import { syncSceneScriptsWithServer } from '@/lib/day/scene-script-store-client';
 import type { RoleplayToolCache } from '@/lib/play/settings';
 import { storyScriptLinkFor } from '@/lib/story/script-link';
-import { linkedStoryScriptId, saveStoryAsScript } from '@/lib/story/story-to-script';
+import {
+  linkedStoryScriptId,
+  saveStoryAsScript,
+  storyScenesNotInScript,
+} from '@/lib/story/story-to-script';
 import type { StoryNotCarried } from '@/lib/day/story-as-script';
 
 type Props = {
   toolSettings: RoleplayToolCache;
   updateToolSettings: (patch: Partial<RoleplayToolCache>) => void;
-  /** The Cast the story's film is (the Story's Cast). */
+  /** The page's Cast (the save prefers the Cast each Story scene is stamped with). */
   castId: string;
   adultEnabled: boolean;
   busy?: boolean;
@@ -52,7 +58,8 @@ function leftOutLine(notCarried: readonly StoryNotCarried[], held: number): stri
 
 /**
  * "Take this to Script" (Story brief item 1): the story as a script, each scene's still the kept
- * take of its shot — nothing re-rendered. Once taken, "Open its script". The story stays as it is.
+ * take of its shot — nothing re-rendered. Once taken, "Open its script", with the scenes played
+ * since counted (adding them is a later step). The story stays as it is.
  */
 export default function StoryTakeToScript({
   toolSettings,
@@ -65,17 +72,27 @@ export default function StoryTakeToScript({
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [taking, setTaking] = useState(false);
-  const [note, setNote] = useState<{ text: string; href: string } | null>(null);
-  // The scripts store is the browser's: read once mounted (none on the server's render).
+  const [note, setNote] = useState<string | null>(null);
+  // The scripts store is the browser's: read once mounted, and again when it changes — the
+  // server's copy merged in (taken on another device), or a script deleted on Script.
   const mounted = useSyncExternalStore(noSubscribe, isClient, isServer);
+  const [scriptsSeen, setScriptsSeen] = useState(0);
+  useEffect(() => {
+    const read = () => setScriptsSeen(n => n + 1);
+    window.addEventListener(SCENE_SCRIPTS_CHANGED_EVENT, read);
+    void syncSceneScriptsWithServer().catch(() => undefined);
+    return () => window.removeEventListener(SCENE_SCRIPTS_CHANGED_EVENT, read);
+  }, []);
   const story = toolSettings.story;
   const scriptLink = toolSettings.scriptLink;
   const linked = useMemo(() => {
+    void scriptsSeen;
     if (!mounted) return null;
     const scriptId = linkedStoryScriptId({ story, scriptLink });
     const link = storyScriptLinkFor(scriptLink, story);
     return scriptId && link ? { castId: link.castId, scriptId } : null;
-  }, [mounted, story, scriptLink]);
+  }, [mounted, scriptsSeen, story, scriptLink]);
+  const notInScript = linked ? storyScenesNotInScript({ story, scriptLink }) : 0;
 
   const width = block ? 'w-full justify-center' : undefined;
   if (linked) {
@@ -89,9 +106,21 @@ export default function StoryTakeToScript({
         >
           Open its script →
         </ButtonLink>
+        {notInScript > 0 ? (
+          <p
+            className="type-caption self-center text-[var(--text-muted)]"
+            data-testid="story-scenes-not-in-script"
+          >
+            {notInScript} scene{notInScript === 1 ? ' isn’t' : 's aren’t'} in its script yet
+          </p>
+        ) : null}
         {note ? (
-          <p className="type-caption text-[var(--text-muted)]" data-testid="story-to-script-note">
-            {note.text}
+          <p
+            role="status"
+            className="type-caption text-[var(--text-muted)]"
+            data-testid="story-to-script-note"
+          >
+            {note}
           </p>
         ) : null}
       </>
@@ -101,33 +130,34 @@ export default function StoryTakeToScript({
   const take = async () => {
     setError(null);
     setTaking(true);
-    const result = await saveStoryAsScript({ toolSettings, castId, adultEnabled }).finally(() =>
-      setTaking(false)
-    );
-    if (!result.ok) {
-      setError(result.message);
-      return;
+    try {
+      const result = await saveStoryAsScript({ toolSettings, castId, adultEnabled });
+      if (!result.ok) {
+        setError(result.message);
+        return;
+      }
+      updateToolSettings({ scriptLink: result.link });
+      const leftOut = leftOutLine(result.notCarried, result.held);
+      // Something to say first: stay, with the link; else straight to the script.
+      if (leftOut) setNote(`Taken to Script. ${leftOut}.`);
+      else router.push(scriptHref(result.castId, result.scriptId));
+    } catch (caught) {
+      setError(
+        `Couldn’t take it to Script: ${caught instanceof Error ? caught.message : String(caught)}`
+      );
+    } finally {
+      setTaking(false);
     }
-    updateToolSettings({ scriptLink: result.link });
-    const href = scriptHref(result.castId, result.scriptId);
-    const leftOut = leftOutLine(result.notCarried, result.held);
-    // Something to say first: stay, with the link; else straight to the script.
-    if (leftOut) setNote({ text: `Taken to Script. ${leftOut}.`, href });
-    else router.push(href);
   };
 
   return (
     <>
       <Button
         variant="secondary"
-        disabled={busy || taking || !story?.length || !castId}
-        title={
-          !castId
-            ? 'Save this story to Cast first'
-            : 'Make this story a script: each scene’s still becomes its shot, nothing is re-rendered'
-        }
+        disabled={busy || taking || !story?.length}
         loading={taking}
         loadingLabel="Taking it to Script"
+        title="Make this story a script: each scene’s still becomes its shot, nothing is re-rendered"
         onClick={() => void take()}
         className={width}
         data-testid="story-take-to-script"
@@ -135,7 +165,7 @@ export default function StoryTakeToScript({
         Take this to Script
       </Button>
       {error ? (
-        <div data-testid="story-to-script-error">
+        <div role="alert" data-testid="story-to-script-error">
           <FieldError>{error}</FieldError>
         </div>
       ) : null}

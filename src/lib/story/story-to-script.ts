@@ -18,7 +18,12 @@ import { DEFAULT_SCENE_TOOL_CACHE, type RoleplayToolCache } from '../play/settin
 import { normalizeSavedScenes, settleWorking, upsertScene, type SavedScene } from '../day/scenes';
 import { addScriptPatch } from '../day/scene-scripts';
 import { scriptsCacheOf } from '../day/scene-script-store';
-import { applySceneScriptsPatch, loadSceneScriptStore } from '../day/scene-script-store-client';
+import {
+  applySceneScriptsPatch,
+  loadSceneScriptStore,
+  syncSceneScriptsWithServer,
+} from '../day/scene-script-store-client';
+import { whenBrowserStorageReady } from '../storage/browser-storage';
 import { scriptBibleFromCast, withSceneNote } from '../day/script-bible';
 import { episodeCastAbout } from '../day/episode-cast';
 import {
@@ -60,6 +65,14 @@ export function storyToScriptRefusalMessage(refusal: StoryAsScriptRefusal): stri
   }
 }
 
+/** The reel's scenes played since the story was taken to Script (none when it wasn't). */
+export function storyScenesNotInScript(toolSettings: RoleplayToolCache): number {
+  const link = storyScriptLinkFor(toolSettings.scriptLink, toolSettings.story);
+  if (!link) return 0;
+  const taken = new Set(link.beats);
+  return (toolSettings.story ?? []).filter(beat => !taken.has(`${beat.id}@${beat.at}`)).length;
+}
+
 /** The script a linked story was taken to, when it is still there (for that Cast). */
 export function linkedStoryScriptId(toolSettings: RoleplayToolCache): string | undefined {
   const link = storyScriptLinkFor(toolSettings.scriptLink, toolSettings.story);
@@ -83,6 +96,11 @@ export async function saveStoryAsScript(input: {
 }): Promise<StoryToScriptResult> {
   const now = input.now ?? Date.now();
   const story = input.toolSettings.story ?? [];
+  // The scripts as the server keeps them, first: taken on another device (or before this page's
+  // store loaded), the script isn't in the browser's copy yet, and a second one would be made.
+  // The server out of reach: the browser's copy is what there is.
+  await whenBrowserStorageReady();
+  await syncSceneScriptsWithServer().catch(() => undefined);
   const existing = linkedStoryScriptId(input.toolSettings);
   const link0 = storyScriptLinkFor(input.toolSettings.scriptLink, story);
   if (existing && link0) {

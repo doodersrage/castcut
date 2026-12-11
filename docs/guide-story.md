@@ -53,9 +53,12 @@ can work on in [Script](guide-script.md). Nothing is rendered again.
   content on.
 - A picture still at the adult check joins its shot if the check passes. A picture withheld by the
   check, or not in the Gallery, is left out, and the page says which ones.
-- The story itself is left as it is. From then on the button reads **Open its script →**. Starting
-  the story over, a new story or a branch leaves the script where it is.
+- The story itself is left as it is. From then on the button reads **Open its script →**, and
+  taking it again never makes a second script. Scenes you play after that aren't added to the
+  script by themselves: the page says *N scenes aren't in its script yet*. Starting the story over,
+  a new story or a branch leaves the script where it is.
 - While a still or clip is still rendering, it waits: take it to Script when that's done.
+- A story whose Cast isn't saved yet asks you to save it to Cast first.
 - The story's tone isn't passed on yet: Script writes for the new script without it.
 
 **Edit scene** also has **Narration** — a voice-over line for the film (*Suggest a narration*
