@@ -617,6 +617,37 @@ describe('scenes: the open scene follows the engine', () => {
     assert.equal(swapSceneForCast({ ...gone, activeSceneId: 'scene-t' }, 'nora', 60).activeSceneId, 'scene-b');
   });
 
+  it('a take keeps the dressed plate it was rendered from, back on the card (H3 Make longer)', () => {
+    const plate = '/api/comfyui/view?filename=dress-plate-1.png&type=input';
+    const scene = recordSceneFromWorking(kitchen(), {
+      slots: [kitchen().slot],
+      stills: [
+        done('p1', {
+          dressedPlateUrl: plate,
+          twoTakes: { promptId: 'p2', status: 'completed', imageUrl: '/view?filename=p2.png' },
+        }),
+      ],
+    });
+    const take = scene.takes[0]!;
+    assert.equal(take.dressedPlateUrl, plate);
+    // The second of two takes was queued from the same plate.
+    assert.equal(scene.takes.find(entry => entry.id === 'p2')?.dressedPlateUrl, plate);
+    // Saved and read back.
+    const read = normalizeSavedScenes([scene])[0]?.takes[0];
+    assert.equal(read?.dressedPlateUrl, plate);
+    // Reopened, a kept-takes run or the previews put it on the card: Make longer shows it.
+    assert.equal(takeAsStill('evening', read!).dressedPlateUrl, plate);
+    // A take saved before it kept one: none, as before.
+    const { dressedPlateUrl: _gone, ...older } = read!;
+    assert.equal(takeAsStill('evening', older).dressedPlateUrl, undefined);
+    // The take shown again without it (an older card) doesn't lose the one it has.
+    const again = recordSceneFromWorking(scene, {
+      slots: [kitchen().slot],
+      stills: [done('p1')],
+    });
+    assert.equal(again.takes[0]?.dressedPlateUrl, plate);
+  });
+
   it('a take cut to its close shot goes back on the card as the cut (not the full frame)', () => {
     const cut = '/view?filename=reframe-1.png';
     const scene = recordSceneFromWorking(kitchen(), {

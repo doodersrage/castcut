@@ -86,6 +86,12 @@ export type SceneTake = {
    */
   madeFrom?: TakeMadeFrom;
   /**
+   * The dressed plate it was rendered from (DaySlotStill.dressedPlateUrl): back on a card, H3's
+   * Make it 30 s shows it as her clothes (clip/extend.ts castReferencesForExtend). Unset: a take
+   * made without one, or filed before 2026-12-10 — its longer clips get the bare look plate.
+   */
+  dressedPlateUrl?: string;
+  /**
    * The words its clip says, hashed as the clip was queued (take-made-from.ts clipLineHash). Only
    * with a clip. Unset: unknown, never marked.
    */
@@ -547,6 +553,7 @@ function normalizeTake(raw: unknown, now: number): SceneTake | null {
   const clipPromptId = text(take.clipPromptId, 160);
   const chainFrom = clipUrl ? normalizeTakeChain(take.chainFrom) : undefined;
   const madeFrom = normalizeTakeMadeFrom(take.madeFrom);
+  const dressedPlateUrl = storableUrl(take.dressedPlateUrl);
   const clipLine = clipUrl ? normalizeClipLineHash(take.clipLine) : undefined;
   const cutFrom = normalizeTakeCutFrom(take.cutFrom);
   // A clip that landed clears it: only a take with no clip is marked.
@@ -570,6 +577,7 @@ function normalizeTake(raw: unknown, now: number): SceneTake | null {
     ...(text(take.note, SCENE_TAKE_NOTE_MAX) ? { note: text(take.note, SCENE_TAKE_NOTE_MAX) } : {}),
     ...(take.tier === 'preview' ? { tier: 'preview' as const } : {}),
     ...(madeFrom ? { madeFrom } : {}),
+    ...(dressedPlateUrl ? { dressedPlateUrl } : {}),
     ...(clipLine ? { clipLine } : {}),
     ...(cutFrom ? { cutFrom } : {}),
     ...(clipFailed ? { clipFailed } : {}),
@@ -1601,6 +1609,7 @@ export function takeAsStill(slotId: DaySlotId, take: SceneTake): DaySlotStill {
         }
       : {}),
     ...(take.madeFrom ? { madeFrom: take.madeFrom } : {}),
+    ...(take.dressedPlateUrl ? { dressedPlateUrl: take.dressedPlateUrl } : {}),
   };
 }
 
@@ -1672,6 +1681,8 @@ function takesOfStill(still: DaySlotStill | undefined, now: number): SceneTake[]
   const raw = storableUrl(still.imageUrl);
   // The shown picture is the finish only while it is this take's (dayStillShownImage).
   const shown = storableUrl(dayStillShownImage(still));
+  // Both takes were queued from the same dressed plate.
+  const dressedPlateUrl = storableUrl(still.dressedPlateUrl);
   if (promptId && shown) {
     const clipUrl = still.clipStatus === 'completed' ? storableUrl(still.clipUrl) : '';
     // Its own cut only: a still keeps an older take's frame until the next cut.
@@ -1687,6 +1698,7 @@ function takesOfStill(still: DaySlotStill | undefined, now: number): SceneTake[]
       ...(clipUrl && still.clipChain ? { chainFrom: still.clipChain } : {}),
       ...(clipUrl && still.clipLine ? { clipLine: still.clipLine } : {}),
       ...(still.madeFrom ? { madeFrom: still.madeFrom } : {}),
+      ...(dressedPlateUrl ? { dressedPlateUrl } : {}),
       at: now,
     });
   }
@@ -1699,6 +1711,7 @@ function takesOfStill(still: DaySlotStill | undefined, now: number): SceneTake[]
       promptId: second.promptId,
       imageUrl: secondUrl,
       ...(still.madeFrom ? { madeFrom: still.madeFrom } : {}),
+      ...(dressedPlateUrl ? { dressedPlateUrl } : {}),
       at: now,
     });
   }

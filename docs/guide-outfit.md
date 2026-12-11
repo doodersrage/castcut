@@ -88,3 +88,13 @@ closer than full body leaves her feet out of frame, so no shoe pass runs.
 
 **Continue to Short**. Changing the plate, clothes, shoes or engine later dresses her again
 (about a minute, once).
+
+## In clips
+
+A clip starts from the take's still, so it wears what the still wears. No engine is sent
+the dressed plate for a new clip. **Make it 30 s** (and longer dialogue) on MiniMax-H3 is
+different: each new part also gets the dressed plate the take was made from, as her clothes,
+so the outfit doesn't drift from part to part. A take keeps its dressed plate when it goes
+back on a card: when you reopen the Shot, when a run animates it, or when the Short shows the
+Shot's take. A take filed before this update has no record of its plate, so its longer clips
+are shown the bare plate. Longer clips on LTX-2.5 and WAN carry on from the last frame alone.
