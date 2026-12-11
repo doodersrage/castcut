@@ -57,6 +57,7 @@ import type { ComfyGalleryEntry } from '../src/lib/gallery/comfyui-gallery-entry
 import {
   clipsMade,
   continuousTakeProblems,
+  shotsWithNewClip,
   parseTestFilmShotList,
   shotListDifferences,
   signInMismatch,
@@ -4627,7 +4628,24 @@ const phases: Record<string, Phase> = {
     );
     if (run?.state !== 'done') problems.push(`epanimate: the run ended ${run?.state}`);
     if (animated < runIds.length) {
-      problems.push(`epanimate: ${animated} clips made for the run's ${runIds.length} Shots`);
+      // Each Shot that came up short, by id: its outcome in the run, and whether the run recorded
+      // its clip as failed (run.clipFailed). Ids only, no names.
+      const made = new Set(shotsWithNewClip(before, after, runIds));
+      const outcomes = (run?.outcomes ?? {}) as Record<string, string>;
+      const failed = new Set(
+        Object.keys(
+          ((run as { clipFailed?: Record<string, unknown> } | undefined)?.clipFailed ??
+            {}) as object
+        )
+      );
+      const short = runIds
+        .filter(id => !made.has(id))
+        .map(
+          id => `${id} ${outcomes[id] ?? 'no outcome'}${failed.has(id) ? ' (clip failed)' : ''}`
+        );
+      problems.push(
+        `epanimate: ${animated} clips made for the run's ${runIds.length} Shots — ${short.join(', ')}`
+      );
     }
     await shot(page, 'animated');
   },

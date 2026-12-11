@@ -180,6 +180,16 @@ describe('clipsMade (#222)', () => {
     assert.equal(clipsMade(before, after, ['a', 'b', 'c', 'd']), 2);
   });
 
+  it('a clip rendered again at the same url counts by its new job; the same job does not', () => {
+    const at = (job: string) => ({
+      id: 'f',
+      keptTakeId: 't1',
+      takes: [{ id: 't1', clipUrl: '/same.mp4', clipPromptId: job }],
+    });
+    assert.equal(clipsMade([at('job-1')], [at('job-2')], ['f']), 1);
+    assert.equal(clipsMade([at('job-1')], [at('job-1')], ['f']), 0);
+  });
+
   it('a clip made again (a new url) counts; a Shot gone or with no kept take does not', () => {
     const before = [scene('c', '/old.mp4'), scene('e')];
     const after = [scene('c', '/new.mp4'), { id: 'e', takes: [] }];

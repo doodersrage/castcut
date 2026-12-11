@@ -159,25 +159,36 @@ export function testFilmCredentials(
 type ClipScene = {
   id: string;
   keptTakeId?: string;
-  takes?: ReadonlyArray<{ id: string; clipUrl?: string }>;
+  takes?: ReadonlyArray<{ id: string; clipUrl?: string; clipPromptId?: string }>;
 };
 
 /**
- * How many clips an animate run made (#222): the run's Shots whose kept take has a clip after it
- * that it didn't have before (none, or another one). The run's log is no count: it also writes
- * notes as `animated` lines ("says its line again after").
+ * The run's Shots whose kept take got a clip from an animate run (#222): it has a clip after the
+ * run, and its url or its ComfyUI job (a new render) differs from before. The run's log is no
+ * count: it also writes notes as `animated` lines ("says its line again after"). A clip that
+ * failed or was set aside leaves none on the kept take; a flagged clip that landed counts.
  */
+export function shotsWithNewClip(
+  before: readonly ClipScene[],
+  after: readonly ClipScene[],
+  sceneIds: readonly string[]
+): string[] {
+  const keptClip = (scenes: readonly ClipScene[], id: string) => {
+    const scene = scenes.find(entry => entry.id === id);
+    const take = scene?.takes?.find(item => item.id === scene.keptTakeId);
+    return { url: take?.clipUrl, job: take?.clipPromptId };
+  };
+  return sceneIds.filter(id => {
+    const now = keptClip(after, id);
+    const was = keptClip(before, id);
+    return Boolean(now.url) && (now.url !== was.url || now.job !== was.job);
+  });
+}
+
 export function clipsMade(
   before: readonly ClipScene[],
   after: readonly ClipScene[],
   sceneIds: readonly string[]
 ): number {
-  const keptClip = (scenes: readonly ClipScene[], id: string) => {
-    const scene = scenes.find(entry => entry.id === id);
-    return scene?.takes?.find(take => take.id === scene.keptTakeId)?.clipUrl;
-  };
-  return sceneIds.filter(id => {
-    const now = keptClip(after, id);
-    return Boolean(now) && now !== keptClip(before, id);
-  }).length;
+  return shotsWithNewClip(before, after, sceneIds).length;
 }
