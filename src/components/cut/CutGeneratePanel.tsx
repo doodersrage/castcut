@@ -21,6 +21,8 @@ export default function CutGeneratePanel({
   withCast,
   onGenerate,
   onRemove,
+  open: openProp,
+  onOpenChange,
 }: {
   extras: ReadonlyArray<CutExtra>;
   busy: boolean;
@@ -31,8 +33,20 @@ export default function CutGeneratePanel({
   withCast?: { name: string } | null;
   onGenerate: (prompt: string, shotKind: 'still' | 'clip', withCast: boolean) => void;
   onRemove: (key: string) => void;
+  /**
+   * Held by the page, whose own trigger opens the form (Cut's picked-shot toolbar): the panel
+   * then shows no "Generate a shot…" button of its own.
+   */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const controlled = openProp !== undefined;
+  const open = controlled ? openProp : ownOpen;
+  const setOpen = (next: boolean) => {
+    if (!controlled) setOwnOpen(next);
+    onOpenChange?.(next);
+  };
   const [prompt, setPrompt] = useState('');
   const [shotKind, setShotKind] = useState<'still' | 'clip'>('clip');
   const [castOn, setCastOn] = useState(true);
@@ -112,7 +126,7 @@ export default function CutGeneratePanel({
             </Button>
           </ToolActionRow>
         </form>
-      ) : (
+      ) : controlled ? null : (
         <Button
           type="button"
           size="sm"
