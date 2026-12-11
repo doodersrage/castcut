@@ -98,9 +98,13 @@ export function useRoleplaySceneFlow({
   const scenesNote = roleplayHandNoteFor(scenes, rollNote);
   /** Every hand dealt from a `scenes` reply goes through here: the cards and what they are. */
   const showHand = useCallback(
-    (hand: RoleplayScene[], fallback?: RoleplayHandFallback | null) => {
+    (
+      hand: RoleplayScene[],
+      fallback?: RoleplayHandFallback | null,
+      options?: { factsMissing?: boolean }
+    ) => {
       setScenes(hand);
-      setRollNote(roleplayHandNote(hand, fallback));
+      setRollNote(roleplayHandNote(hand, fallback, options));
     },
     [setRollNote, setScenes]
   );
@@ -255,7 +259,7 @@ export function useRoleplaySceneFlow({
           return;
         }
         if (nextScenes.ok && Array.isArray(nextPayload.scenes)) {
-          showHand(nextPayload.scenes, nextPayload.fallback);
+          showHand(nextPayload.scenes, nextPayload.fallback, { factsMissing: !storyFacts });
         } else {
           // The old hand holds the card just played: cleared, so it can't be played twice, and
           // the button reads "Roll four scenes" as the message says.
