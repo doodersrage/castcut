@@ -627,20 +627,20 @@ describe('day-planner', () => {
     assert.match(prompt, /mandatory new body pose/i);
   });
 
-  it('buildDaySlotPrompt with poseGuide names Image 3 wireframe', () => {
+  it('buildDaySlotPrompt reads a stored legacy guide style as OpenPose (retired, #121)', () => {
     const slot = DEFAULT_DAY_SLOTS[1]!;
-    const prompt = buildDaySlotPrompt({
-      slot,
-      hasPlate: true,
-      plateSource: 'keeper',
-      poseGuide: true,
-      poseGuideStyle: 'legacy',
-    });
-    assert.match(prompt, /Image 3 is a flat SCHEMATIC|Image 3 is a flat mannequin|Image 3 is a crude stick-figure/i);
-    assert.match(prompt, /never draw (?:stick figures|mannequins)/i);
-    assert.match(prompt, /photorealistic live-action photograph/i);
-    assert.match(prompt, /exactly one person|Exactly one adult|SOLO SUBJECT/i);
-    assert.match(prompt, /Match Image 3 body positions/i);
+    const input = { slot, hasPlate: true, plateSource: 'keeper' as const, poseGuide: true };
+    const legacy = buildDaySlotPrompt({ ...input, poseGuideStyle: 'legacy' });
+    assert.equal(legacy, buildDaySlotPrompt({ ...input, poseGuideStyle: 'openpose' }));
+    assert.match(legacy, /Image 3 is an OpenPose keypoint/i);
+    assert.doesNotMatch(legacy, /magenta|cyan|flat SCHEMATIC|flat mannequin|gray OUTLINE/i);
+    assert.match(legacy, /photorealistic live-action photograph/i);
+    assert.match(legacy, /exactly one person|Exactly one adult|SOLO SUBJECT/i);
+    // Malformed styles read as the default too.
+    assert.equal(
+      buildDaySlotPrompt({ ...input, poseGuideStyle: 'capsules' as never }),
+      buildDaySlotPrompt(input)
+    );
   });
 
   it('buildDaySlotPrompt allowCompanions skips solo lock', () => {
@@ -653,13 +653,12 @@ describe('day-planner', () => {
       hasPlate: true,
       plateSource: 'keeper',
       poseGuide: true,
-      poseGuideStyle: 'legacy',
       allowCompanions: true,
     });
     assert.doesNotMatch(prompt, /SOLO SUBJECT \(mandatory\)/i);
     assert.match(prompt, /COMPANIONS:/i);
     assert.match(prompt, /camera:/i);
-    assert.match(prompt, /Never paint Image 3 into the photo/i);
+    assert.match(prompt, /Image 3 is only a pose map/i);
   });
 
   it('buildDaySlotPrompt OpenPose guide names the lead by position, not color', () => {

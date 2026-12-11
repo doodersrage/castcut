@@ -18,10 +18,12 @@ import { fetchFilmShotBytes } from '../video/shot-fetch';
 import { filmTempOsDir, readInputColour, resolveFfmpegBinary } from '../video/server-encode';
 import { REC709_OUTPUT_ARGS, clipToRec709Filter } from '../video/film-colour';
 import { FILM_PRESET_SIZE, normalizeFilmResolution } from '../video/resolution';
+import { endsWithPage, stopIfPageGone } from '../server/page-child-server';
 
 function run(bin: string, args: string[]): Promise<{ code: number | null; stderr: string }> {
   return new Promise(resolve => {
     const child = spawn(bin, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+    endsWithPage(child);
     let stderr = '';
     child.stderr.on('data', chunk => {
       if (stderr.length < 64_000) stderr += String(chunk);
@@ -65,6 +67,23 @@ export async function buildFilmNleExport(input: {
   const ffmpeg = await resolveFfmpegBinary();
   if (!ffmpeg) throw new Error('ffmpeg is not available on this server.');
   const dir = path.join(/* turbopackIgnore: true */ filmTempOsDir(), `nle-${randomUUID()}`);
+  try {
+    return await buildInto(dir, ffmpeg, input);
+  } catch (error) {
+    // Failed, or the page went away (issue #142): nobody downloads it, so its folder goes now
+    // (it was left behind until the server restarted).
+    await fs
+      .rm(/* turbopackIgnore: true */ dir, { recursive: true, force: true })
+      .catch(() => undefined);
+    throw error;
+  }
+}
+
+async function buildInto(
+  dir: string,
+  ffmpeg: string,
+  input: Parameters<typeof buildFilmNleExport>[0]
+): Promise<FilmNleExportResult> {
   const media = path.join(/* turbopackIgnore: true */ dir, 'media');
   await fs.mkdir(media, { recursive: true });
   const size = FILM_PRESET_SIZE[normalizeFilmResolution(input.recipe.resolution)];
@@ -72,6 +91,8 @@ export async function buildFilmNleExport(input: {
   let skipped = 0;
 
   for (const [index, shot] of input.recipe.shots.entries()) {
+    // The page went away: no next shot for nobody (outside the try, which skips a bad shot).
+    stopIfPageGone();
     const number = String(index + 1).padStart(2, '0');
     const base = `${number}-${slug(shot.title || shot.kind)}`;
     try {
@@ -163,6 +184,7 @@ export async function buildFilmNleExport(input: {
   if (shots.length === 0) throw new Error('None of this film’s shots could be fetched.');
 
   let music: { file: string; durationSec: number } | undefined;
+  stopIfPageGone();
   if (input.recipe.audioBedUrl?.trim()) {
     try {
       const fetched = await fetchFilmShotBytes({
@@ -237,6 +259,7 @@ export async function buildFilmNleExport(input: {
         ]
       : []),
   ];
+  stopIfPageGone();
   const zipPath = path.join(/* turbopackIgnore: true */ dir, `${folder}.zip`);
   await createZipFileFromDiskPaths(zipPath, entries);
   return { zipPath, dir, shots: shots.length, skipped };

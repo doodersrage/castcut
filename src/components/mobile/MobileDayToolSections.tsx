@@ -1099,6 +1099,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
           busy={busy}
           leadName={character?.name}
           hasPlate={hasPlate}
+          folded
           outfit={{
             set: Boolean(shared.lockedWardrobeId?.trim() || hasCustomGarment),
             summary: clothingView.day.summary,
@@ -1245,7 +1246,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
                 className="w-full justify-center"
                 data-testid="mobile-day-cut"
               >
-                Cut film →
+                Open Cut →
               </ButtonLink>
             ) : null}
             {character && completedShotCount > 0 ? (

@@ -1,7 +1,7 @@
 {
-  "name": "Mobile Studio",
-  "short_name": "Mobile Studio",
-  "description": "Capture a character plate, watch the queue, rate stills, and play Roleplay from photo.",
+  "name": "Phone view",
+  "short_name": "Phone view",
+  "description": "Castcut on a phone: Film, Short, Outfit, Story, Shot and Cut.",
   "start_url": "/m",
   "display": "standalone",
   "background_color": "#0c0c10",
