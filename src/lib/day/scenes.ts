@@ -32,6 +32,7 @@ import {
 import { normalizeDayWeather, type DayWeather } from './weather';
 import { parseScript } from '../script/parse';
 import { shortHash, stableJson } from './shot-hash';
+import { platePictureName } from './plate-picture-name';
 import {
   normalizeClipLineHash,
   normalizeTakeCutFrom,
@@ -1623,7 +1624,10 @@ export function takeAsStill(slotId: DaySlotId, take: SceneTake): DaySlotStill {
  * The Day working fields for an open scene: its slot, its mood, and on the board the kept take
  * (else the newest). The partner's invented face belongs to the last scene, so it goes.
  */
-export function sceneWorkingPatch(scene: SavedScene): Partial<SceneToolCache> {
+export function sceneWorkingPatch(
+  scene: SavedScene,
+  current?: Partial<SceneToolCache>
+): Partial<SceneToolCache> {
   const shown = keptTakeOf(scene) ?? scene.takes.at(-1);
   // A take left at the adult check comes back on the card, held, and is checked there; one still
   // rendering comes back rendering (its job lands on the card).
@@ -1663,14 +1667,67 @@ export function sceneWorkingPatch(scene: SavedScene): Partial<SceneToolCache> {
   // A scene saved with no plate of its own (a run's Shots, prepared before the plate's cut-out
   // finished) keeps the page's plate and cut-out: clearing them left the server, which can't
   // make a cut-out, reading it as still pending for every take (test film run 1, 2026-12-11).
+  // `current` (the working settings it opens over): a scene whose plate is the same picture keeps
+  // the copy that is really cut out, the page's first (#264).
   if (scene.outfit) {
-    const ownPlate = sceneOutfitHasPlate(scene.outfit);
+    const keepPagePlate =
+      !sceneOutfitHasPlate(scene.outfit) ||
+      (current !== undefined && pagePlateWins(scene, scene.outfit, current));
     for (const field of SCENE_OUTFIT_FIELDS) {
-      if (!ownPlate && SCENE_PLATE_FIELDS.has(field)) continue;
+      if (keepPagePlate && SCENE_PLATE_FIELDS.has(field)) continue;
       (patch as Record<string, unknown>)[field] = scene.outfit[field];
     }
   }
   return patch;
+}
+
+type PlateFields = Partial<Record<(typeof SCENE_OUTFIT_FIELDS)[number], string>>;
+
+/** The picture a plate was made from: its original, else the picture itself. */
+function plateSourceNames(plate: PlateFields): Set<string> {
+  return new Set(
+    [
+      plate.plateOriginalFilename || plate.plateImageFilename,
+      plate.plateOriginalUrl || plate.plateImageUrl,
+    ]
+      .map(value => platePictureName(value))
+      // Day keeps every plate, original or cut-out, at one owned address (sessionPlateMediaId):
+      // its name says nothing about which picture it is.
+      .filter(name => Boolean(name) && !/^session-plate-/.test(name))
+  );
+}
+
+/** A plate that is a cut-out of its picture: a key, and a picture that isn't its original. */
+function plateIsCutout(plate: PlateFields): boolean {
+  if (!plate.plateIsolateSourceKey?.trim()) return false;
+  const shown = [plate.plateImageFilename, plate.plateImageUrl]
+    .map(value => platePictureName(value))
+    .filter(Boolean);
+  const sources = new Set(
+    [plate.plateOriginalFilename, plate.plateOriginalUrl]
+      .map(value => platePictureName(value))
+      .filter(Boolean)
+  );
+  return shown.length > 0 && sources.size > 0 && shown.every(name => !sources.has(name));
+}
+
+/**
+ * True when the page's plate fields stay as a scene opens over them: the scene's plate is the
+ * same picture of the same Cast, and the scene's own copy is no cut-out the page lacks. A plate of
+ * another picture, or another Cast, is the scene's own and opens as saved.
+ */
+function pagePlateWins(
+  scene: SavedScene,
+  outfit: SceneOutfit,
+  current: Partial<SceneToolCache>
+): boolean {
+  const page = current as PlateFields & { stillsCharacterId?: string };
+  const sceneCast = outfit.plateCharacterId?.trim() || scene.castId;
+  const pageCast = page.plateCharacterId?.trim() || page.stillsCharacterId?.trim() || '';
+  if (!pageCast || sceneCast !== pageCast) return false;
+  const pageSources = plateSourceNames(page);
+  if (![...plateSourceNames(outfit)].some(name => pageSources.has(name))) return false;
+  return plateIsCutout(page) || !plateIsCutout(outfit);
 }
 
 /** The working fields with no scene open. */
@@ -2344,7 +2401,7 @@ export function serverScenePatch(
     return { scenes: list, working: null, decision: merged.decision, ...flagged };
   }
   const saved = list.find(scene => scene.id === server.id) ?? merged.scene;
-  const { partnerStandIn: _p, partnerSentFace: _f, ...full } = sceneWorkingPatch(saved);
+  const { partnerStandIn: _p, partnerSentFace: _f, ...full } = sceneWorkingPatch(saved, cache);
   const cardBase = normalizeSceneWorkingBase(cache.workingBase);
   const cardAhead =
     hasWorkingSlot(cache.slots) &&
@@ -2667,9 +2724,13 @@ function withOpenedScene(scenes: SavedScene[], scene: SavedScene): SavedScene[] 
  * {@link sceneWorkingPatch} for `scene` as it opens in `scenes` (after withOpenedScene): its base
  * record is the copy saved in the list, whose revision moved on when its checks came off it.
  */
-function openedWorkingPatch(scenes: SavedScene[], scene: SavedScene): Partial<SceneToolCache> {
+function openedWorkingPatch(
+  scenes: SavedScene[],
+  scene: SavedScene,
+  current?: Partial<SceneToolCache>
+): Partial<SceneToolCache> {
   const stored = scenes.find(entry => entry.id === scene.id) ?? scene;
-  return { ...sceneWorkingPatch(scene), workingBase: sceneWorkingBaseOf(stored) };
+  return { ...sceneWorkingPatch(scene, current), workingBase: sceneWorkingBaseOf(stored) };
 }
 
 /** Open another of the Cast's scenes: the open one saved first. */
@@ -2684,7 +2745,7 @@ export function openScenePatch(
   const scenes = withOpenedScene(saved, scene);
   return {
     ...(scenes !== cache.scenes ? { scenes } : {}),
-    ...openedWorkingPatch(scenes, scene),
+    ...openedWorkingPatch(scenes, scene, cache),
     openByCast: openFor(cache, scene),
   };
 }
@@ -2699,7 +2760,7 @@ export function addScenePatch(
   const scenes = normalizeSavedScenes(upsertScene(saved, scene), now);
   return {
     scenes,
-    ...openedWorkingPatch(scenes, scene),
+    ...openedWorkingPatch(scenes, scene, cache),
     openByCast: openFor(cache, scene),
   };
 }
@@ -2729,7 +2790,7 @@ export function deleteScenePatch(
     scenes: after,
     removedSceneAt,
     ...(next
-      ? { ...openedWorkingPatch(after, next), openByCast: openFor(cache, next) }
+      ? { ...openedWorkingPatch(after, next, cache), openByCast: openFor(cache, next) }
       : NO_SCENE_PATCH),
   };
 }
