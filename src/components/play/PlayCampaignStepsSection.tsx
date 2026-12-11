@@ -47,6 +47,8 @@ export default function PlayCampaignStepsSection({
           const isOptional = step.optional;
           // The Short's row only until the cards follow the film (Film item 3, PR 2).
           if (step.id === 'script' || step.id === 'run') return null;
+          // Narrowed for the click handler below (a closure does not keep the check above).
+          const campaignStepId = step.id;
           const campaignStep =
             step.id === 'cut' ? null : PLAY_CAMPAIGN_STEPS.find(s => s.id === step.id);
           const gate =
@@ -111,16 +113,16 @@ export default function PlayCampaignStepsSection({
                     if (openDisabled) {
                       return;
                     }
-                    if (step.id === 'cut') {
+                    if (campaignStepId === 'cut') {
                       goToStep('day', activeLookPack);
                       return;
                     }
-                    setStepOverride(step.id);
+                    setStepOverride(campaignStepId);
                     if (step.id === 'character' && characterId) {
                       pushPlay(`/characters/${encodeURIComponent(characterId)}`);
                       return;
                     }
-                    goToStep(step.id, activeLookPack);
+                    goToStep(campaignStepId, activeLookPack);
                   }}
                 >
                   {storyLocked ? 'Locked' : isActive ? 'Continue' : 'Open'}
