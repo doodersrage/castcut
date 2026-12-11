@@ -29,7 +29,8 @@ import {
 } from './scenes';
 import type { SceneRun } from './scene-run';
 
-function takeKeys(take: SavedScene['takes'][number]): string[] {
+/** The ids a take answers to: its id, prompt id and clip's prompt id (also stacks.ts's lookup). */
+export function takeKeys(take: SavedScene['takes'][number]): string[] {
   return [take.id, take.promptId, take.clipPromptId].filter(
     (key): key is string => typeof key === 'string' && key.trim().length > 0
   );

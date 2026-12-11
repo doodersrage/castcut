@@ -75,7 +75,15 @@ import {
   testFilmAnswers,
   testFilmReportHtml,
   type TestFilmMeasures,
+  checkTrustLines,
+  POSE_TRUST_NOTE,
+  type TrustSet,
 } from '../src/lib/film/test-film-report';
+import {
+  measureReviewedSet,
+  type ReviewedLabels,
+  type ReviewedTake,
+} from '../src/lib/checks/reviewed-sets';
 import {
   measureColour,
   measureLoudness,
@@ -1146,6 +1154,17 @@ function apiToken() {
   );
 }
 
+/**
+ * The app's API token as a Bearer header, when there is one. With PROMPT_API_TOKEN set, the proxy
+ * turns away a request that is neither same-origin nor carries the token: `page.request` and Node's
+ * fetch send no Sec-Fetch-Site, so each call to the app from here sends this (with the profile's
+ * sign-in cookie, which `page.request` shares, for the user).
+ */
+function appAuth(): Record<string, string> {
+  const token = apiToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
 async function v3Stored(page: Page) {
   const takes = JSON.parse(readFileSync(join(OUT, 'v3-takes.json'), 'utf8')) as V3Take[];
   await page.goto(`${BASE}/api/catalog`, { waitUntil: 'domcontentloaded' });
@@ -1438,7 +1457,7 @@ async function ensurePlate(page: Page, castId: string) {
  */
 async function comfyIdle(page: Page) {
   const response = await page.request.get(`${BASE}/api/comfyui/engine-state`, {
-    headers: apiToken() ? { Authorization: `Bearer ${apiToken()}` } : {},
+    headers: appAuth(),
   });
   if (!response.ok()) throw new Error(`ComfyUI's queue could not be read (${response.status()})`);
   const state = (await response.json()) as { running?: unknown[]; pending?: unknown[] };
@@ -1450,6 +1469,36 @@ async function comfyIdle(page: Page) {
     );
   }
   log('ComfyUI idle');
+}
+
+/**
+ * How far to trust each check, from the reviewed sets in docs/consistency (App-wide 5, PR 4):
+ * measured as the reviewed-sets test does. A set that can't be read is left out and said.
+ */
+function reviewedTrust() {
+  const dir = join(import.meta.dirname, '..', 'docs', 'consistency');
+  const sets: TrustSet[] = [];
+  const unreadable: string[] = [];
+  // The pose set judges every take; t5 and v3 label the findings and the rejected takes only.
+  for (const name of ['t5', 'v3', 'pose']) {
+    try {
+      const takes = JSON.parse(
+        readFileSync(join(dir, `${name}-set.json`), 'utf8')
+      ) as ReviewedTake[];
+      const labels = JSON.parse(
+        readFileSync(join(dir, `${name}-labels.json`), 'utf8')
+      ) as ReviewedLabels;
+      sets.push({
+        name,
+        measure: measureReviewedSet(takes, labels),
+        ...(name === 'pose' ? { everyTakeJudged: true } : {}),
+      });
+    } catch (cause) {
+      unreadable.push(name);
+      problems.push(`tfreport: reviewed set ${name} not read (${String(cause).slice(0, 80)})`);
+    }
+  }
+  return checkTrustLines(sets, { pose: POSE_TRUST_NOTE }, unreadable);
 }
 
 /**
@@ -2034,6 +2083,7 @@ const phases: Record<string, Phase> = {
     const serverScenes = async () => {
       const response = await fetch(`${base}/api/storage?namespace=settings-cache`, {
         method: 'PUT',
+        headers: appAuth(),
       });
       const body = (await response.json()) as {
         data?: {
@@ -4427,8 +4477,31 @@ const phases: Record<string, Phase> = {
     // SRV_PREPARE_ONLY=1: stop at the prepared run (nothing rendered).
     if (process.env.SRV_PREPARE_ONLY === '1') return;
     const started = Date.now();
+    // Why an earlier Start didn't go, if one didn't: only a new reason counts below.
+    const reasonBefore =
+      ((await toolSettings(page).catch(() => ({}))) as { scene?: { run?: V2Run } }).scene?.run
+        ?.stopReason ?? '';
     await page.getByTestId('scene-run-start').click({ timeout: 60_000 });
-    const run = await waitForRun(page, entry => entry.state === 'running', 5);
+    // Start sends the run once the plate's cut-out is ready (2 min at most): never leave the page
+    // before then, or nothing is sent (a run sent before it failed every shot, 2026-12-11).
+    if (
+      await page
+        .getByTestId('scene-run-waiting-cutout')
+        .waitFor({ timeout: 3_000 })
+        .then(() => true)
+        .catch(() => false)
+    ) {
+      log("Start is waiting for the plate's cut-out");
+    }
+    const run = await waitForRun(
+      page,
+      entry =>
+        entry.state === 'running' ||
+        (entry.stopReason !== reasonBefore &&
+          /cut-out (isn.t ready|didn.t finish)/.test(entry.stopReason ?? '')),
+      5
+    );
+    if (run.state !== 'running') throw new Error(`the run didn't start: ${run.stopReason}`);
     const runId = (run as { id?: string }).id ?? '';
     if (!runId) throw new Error('no run id');
     log('server run', runId, 'started — leaving the page');
@@ -4441,18 +4514,28 @@ const phases: Record<string, Phase> = {
       };
     };
     const patches = async (): Promise<Patch[]> => {
-      const response = await page.request.get(`${BASE}/api/scene-runs/server?runId=${runId}`);
-      return response.ok()
-        ? (((await response.json()) as { patches?: Patch[] }).patches ?? [])
-        : [];
+      const response = await page.request.get(`${BASE}/api/scene-runs/server?runId=${runId}`, {
+        headers: appAuth(),
+      });
+      if (!response.ok()) {
+        // Said, not taken as "no news": a run the runner can't read would otherwise sit until
+        // SRV_MINUTES (a 401 here once hid a finished run for its whole wait).
+        const said = `run state not read (HTTP ${response.status()})`;
+        if (said !== unread) log(said);
+        unread = said;
+        return [];
+      }
+      unread = '';
+      return ((await response.json()) as { patches?: Patch[] }).patches ?? [];
     };
+    let unread = '';
     let rebooted = process.env.SRV_REBOOT === '0';
     const seenQueued = new Map<string, string>();
     let last = '';
     let latest: V2Run | undefined;
     const until = Date.now() + Number(process.env.SRV_MINUTES ?? 90) * 60_000;
     for (;;) {
-      if (Date.now() > until) throw new Error(`server run not done in time (${last})`);
+      if (Date.now() > until) throw new Error(`server run not done in time (${unread || last})`);
       const rows = await patches();
       latest = rows.at(-1)?.patch.run ?? latest;
       // Every queued event seen (the run's own log keeps only the latest entries).
@@ -4599,8 +4682,11 @@ const phases: Record<string, Phase> = {
           status: still.status,
         });
         if (still.imageUrl) {
-          const bytes = await page.request.get(new URL(still.imageUrl, BASE).href);
-          writeFileSync(join(OUT, `pair-${results.length}.png`), await bytes.body());
+          const bytes = await page.request.get(new URL(still.imageUrl, BASE).href, {
+            headers: appAuth(),
+          });
+          if (!bytes.ok()) log(`pair still not read (HTTP ${bytes.status()})`);
+          else writeFileSync(join(OUT, `pair-${results.length}.png`), await bytes.body());
         }
         await shot(page, `pair-${results.length}`);
       });
@@ -6047,36 +6133,52 @@ const phases: Record<string, Phase> = {
       await stage('plates', async () => {
         for (const castId of castIds) await ensurePlate(page, castId);
       });
+      // One Cast member's file, from its page's Export (in the action row's More, a closed
+      // <details>): whether it carries the plate, and the page's note when it doesn't.
+      async function exportCast(castId: string) {
+        await go(page, `/characters/${castId}`);
+        const more = page.locator('details', { has: page.getByTestId('cast-export') }).first();
+        await more.waitFor({ state: 'attached', timeout: 120_000 });
+        if ((await more.getAttribute('open')) === null)
+          await more.locator('summary').first().click();
+        const [download] = await Promise.all([
+          page.waitForEvent('download', { timeout: 120_000 }),
+          page.getByTestId('cast-export').first().click({ timeout: 60_000 }),
+        ]);
+        mkdirSync(join(OUT, 'cast'), { recursive: true });
+        const file = join(OUT, 'cast', download.suggestedFilename());
+        await download.saveAs(file);
+        const saved = JSON.parse(readFileSync(file, 'utf8')) as {
+          picture?: { dataUrl?: string };
+        };
+        if (saved.picture?.dataUrl?.startsWith('data:image/')) return { withPlate: true, note: '' };
+        const note = (
+          await page
+            .getByText(/^Exported/)
+            .first()
+            .textContent()
+            .catch(() => '')
+        )?.trim();
+        return { withPlate: false, note: note ?? '' };
+      }
       // The Cast as this pass made them, plates and all: TESTFILM_CASTS for the next pass and runs.
       await stage('export cast', async () => {
         for (const castId of castIds) {
-          await go(page, `/characters/${castId}`);
-          // Export Cast file sits in the action row's More (a closed <details>).
-          const more = page.locator('details', { has: page.getByTestId('cast-export') }).first();
-          await more.waitFor({ state: 'attached', timeout: 120_000 });
-          if ((await more.getAttribute('open')) === null)
-            await more.locator('summary').first().click();
-          const [download] = await Promise.all([
-            page.waitForEvent('download', { timeout: 120_000 }),
-            page.getByTestId('cast-export').first().click({ timeout: 60_000 }),
-          ]);
-          mkdirSync(join(OUT, 'cast'), { recursive: true });
-          const file = join(OUT, 'cast', download.suggestedFilename());
-          await download.saveAs(file);
           // The export leaves out a picture it can't read, or one the adult check holds, and only
-          // says so in a note: without its plate the next pass would render a new face.
-          const saved = JSON.parse(readFileSync(file, 'utf8')) as {
-            picture?: { dataUrl?: string };
-          };
-          if (!saved.picture?.dataUrl?.startsWith('data:image/')) {
-            const note = (
-              await page
-                .getByText(/^Exported/)
-                .first()
-                .textContent()
-                .catch(() => '')
-            )?.trim();
+          // says so in a note: without its plate the next pass would render a new face. A plate
+          // just rendered is held until the check passes it (one was exported 1 s too soon,
+          // 2026-12-11): export again while the note says so, 5 minutes at most.
+          const until = Date.now() + 5 * 60_000;
+          for (let attempt = 1; ; attempt += 1) {
+            const { withPlate, note } = await exportCast(castId);
+            if (withPlate) break;
+            if (/adult check/i.test(note) && Date.now() < until) {
+              if (attempt === 1) log(castId, 'plate held for the adult check: exporting again');
+              await page.waitForTimeout(15_000);
+              continue;
+            }
             problems.push(`testfilm: ${castId} exported without its plate (${note || 'no note'})`);
+            break;
           }
         }
         log('Cast files with plates →', join(OUT, 'cast'));
@@ -6232,7 +6334,7 @@ const phases: Record<string, Phase> = {
     const run = JSON.parse(readFileSync(join(OUT, 'testfilm.json'), 'utf8')) as TestFilmSummary;
     const fetchTo = async (url: string, file: string) => {
       const response = await page.request.get(new URL(url, BASE).toString(), {
-        headers: apiToken() ? { Authorization: `Bearer ${apiToken()}` } : {},
+        headers: appAuth(),
         timeout: 300_000,
       });
       if (!response.ok()) throw new Error(`${response.status()} for ${url.slice(0, 120)}`);
@@ -6354,7 +6456,7 @@ const phases: Record<string, Phase> = {
     writeFileSync(join(OUT, 'comparison.json'), `${JSON.stringify(comparison, null, 2)}\n`);
     writeFileSync(
       join(OUT, 'report.html'),
-      testFilmReportHtml(comparison, relative(OUT, acceptedDir) || '.')
+      testFilmReportHtml(comparison, relative(OUT, acceptedDir) || '.', reviewedTrust())
     );
     log(
       'test film report:',

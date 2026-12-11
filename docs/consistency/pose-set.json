@@ -1,0 +1,7850 @@
+[
+  {
+    "promptId": "fibo-2-edit-turbo|arms_up|11",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "arms_up",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|arms_up|22",
+    "checked": true,
+    "pose": 0.92,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "arms_up",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|arms_up|33",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "arms_up",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|bend_pick|11",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "bend_pick",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|bend_pick|22",
+    "checked": true,
+    "pose": 0.84,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "bend_pick",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|bend_pick|33",
+    "checked": true,
+    "pose": 0.84,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "bend_pick",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|carry|11",
+    "checked": true,
+    "pose": 0.81,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "carry",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|carry|22",
+    "checked": true,
+    "pose": 0.79,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "carry",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|carry|33",
+    "checked": true,
+    "pose": 0.81,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "carry",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|climb|11",
+    "checked": true,
+    "pose": 0.77,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "climb",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|climb|22",
+    "checked": true,
+    "pose": 0.17,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "climb",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|climb|33",
+    "checked": true,
+    "pose": 0.79,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "climb",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|cook|11",
+    "checked": true,
+    "pose": 0.95,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "cook",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|cook|22",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "cook",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|cook|33",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "cook",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|cross_arms|11",
+    "checked": true,
+    "pose": 0.92,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "cross_arms",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|cross_arms|22",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "cross_arms",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|cross_arms|33",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "cross_arms",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|crouch|11",
+    "checked": true,
+    "pose": 0.77,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "crouch",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|crouch|22",
+    "checked": true,
+    "pose": 0.71,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "crouch",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|crouch|33",
+    "checked": true,
+    "pose": 0.7,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "crouch",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|drink|11",
+    "checked": true,
+    "pose": 0.9,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "drink",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|drink|22",
+    "checked": true,
+    "pose": 0.89,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "drink",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|drink|33",
+    "checked": true,
+    "pose": 0.9,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "drink",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|eat|11",
+    "checked": true,
+    "pose": 0.92,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "eat",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|eat|22",
+    "checked": true,
+    "pose": 0.93,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "eat",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|eat|33",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "eat",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|foot_up|11",
+    "checked": true,
+    "pose": 0.9,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "foot_up",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|foot_up|22",
+    "checked": true,
+    "pose": 0.9,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "foot_up",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|foot_up|33",
+    "checked": true,
+    "pose": 0.9,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "foot_up",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|hair_touch|11",
+    "checked": true,
+    "pose": 0.93,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "hair_touch",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|hair_touch|22",
+    "checked": true,
+    "pose": 0.93,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "hair_touch",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|hair_touch|33",
+    "checked": true,
+    "pose": 0.9,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "hair_touch",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|hands_behind_head|11",
+    "checked": true,
+    "pose": 0.95,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "hands_behind_head",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|hands_behind_head|22",
+    "checked": true,
+    "pose": 0.96,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "hands_behind_head",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|hands_behind_head|33",
+    "checked": true,
+    "pose": 0.97,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "hands_behind_head",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|hands_hips|11",
+    "checked": true,
+    "pose": 0.97,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "hands_hips",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|hands_hips|22",
+    "checked": true,
+    "pose": 0.97,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "hands_hips",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|hands_hips|33",
+    "checked": true,
+    "pose": 0.98,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "hands_hips",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|jump|11",
+    "checked": true,
+    "pose": 0.74,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "jump",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|jump|22",
+    "checked": true,
+    "pose": 0.76,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "jump",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|jump|33",
+    "checked": true,
+    "pose": 0.73,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "jump",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|kneel|11",
+    "checked": true,
+    "pose": 0.8,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "kneel",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|kneel|22",
+    "checked": true,
+    "pose": 0.76,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "kneel",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|kneel|33",
+    "checked": true,
+    "pose": 0.78,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "kneel",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|laptop|11",
+    "checked": true,
+    "pose": 0.81,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "laptop",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|laptop|22",
+    "checked": true,
+    "pose": 0.83,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "laptop",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|laptop|33",
+    "checked": true,
+    "pose": 0.81,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "laptop",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|lean|11",
+    "checked": true,
+    "pose": 0.93,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "lean",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|lean|22",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "lean",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|lean|33",
+    "checked": true,
+    "pose": 0.93,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "lean",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|lean_wall|11",
+    "checked": true,
+    "pose": 0.88,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "lean_wall",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|lean_wall|22",
+    "checked": true,
+    "pose": 0.88,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "lean_wall",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|lean_wall|33",
+    "checked": true,
+    "pose": 0.88,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "lean_wall",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|lie|11",
+    "checked": true,
+    "pose": 0.82,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "lie",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|lie|22",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "lie",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|lie|33",
+    "checked": true,
+    "pose": 0.79,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "lie",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|lie_front|11",
+    "checked": true,
+    "pose": 0.76,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "lie_front",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|lie_front|22",
+    "checked": true,
+    "pose": 0.76,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "lie_front",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|lie_front|33",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "lie_front",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|lie_side|11",
+    "checked": true,
+    "pose": 0.72,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "lie_side",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|lie_side|22",
+    "checked": true,
+    "pose": 0.79,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "lie_side",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|lie_side|33",
+    "checked": true,
+    "pose": 0.77,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "lie_side",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|look_back|11",
+    "checked": true,
+    "pose": 0.96,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "look_back",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|look_back|22",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "look_back",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|look_back|33",
+    "checked": true,
+    "pose": 0.96,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "look_back",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|lounge_elbows|11",
+    "checked": true,
+    "pose": 0.71,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "lounge_elbows",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|lounge_elbows|22",
+    "checked": true,
+    "pose": 0.68,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "lounge_elbows",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|lounge_elbows|33",
+    "checked": true,
+    "pose": 0.78,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "lounge_elbows",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|perch_edge|11",
+    "checked": true,
+    "pose": 0.88,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "perch_edge",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|perch_edge|22",
+    "checked": true,
+    "pose": 0.83,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "perch_edge",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|perch_edge|33",
+    "checked": true,
+    "pose": 0.9,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "perch_edge",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|phone|11",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "phone",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|phone|22",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "phone",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|phone|33",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "phone",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|photograph|11",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "photograph",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|photograph|22",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "photograph",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|photograph|33",
+    "checked": true,
+    "pose": 0.9,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "photograph",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|pockets|11",
+    "checked": true,
+    "pose": 0.98,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "pockets",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|pockets|22",
+    "checked": true,
+    "pose": 0.98,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "pockets",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|pockets|33",
+    "checked": true,
+    "pose": 0.98,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "pockets",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|point|11",
+    "checked": true,
+    "pose": 0.92,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "point",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|point|22",
+    "checked": true,
+    "pose": 0.9,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "point",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|point|33",
+    "checked": true,
+    "pose": 0.92,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "point",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|rail|11",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "rail",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|rail|22",
+    "checked": true,
+    "pose": 0.9,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "rail",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|rail|33",
+    "checked": true,
+    "pose": 0.88,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "rail",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|reach|11",
+    "checked": true,
+    "pose": 0.83,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "reach",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|reach|22",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "reach",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|reach|33",
+    "checked": true,
+    "pose": 0.85,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "reach",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|read|11",
+    "checked": true,
+    "pose": 0.21,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "read",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|read|22",
+    "checked": true,
+    "pose": 0.21,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "read",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|read|33",
+    "checked": true,
+    "pose": 0.21,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "read",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|run|11",
+    "checked": true,
+    "pose": 0.77,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "run",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|run|22",
+    "checked": true,
+    "pose": 0.78,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "run",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|run|33",
+    "checked": true,
+    "pose": 0.77,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "run",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|selfie|11",
+    "checked": true,
+    "pose": 0.89,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "selfie",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|selfie|22",
+    "checked": true,
+    "pose": 0.88,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "selfie",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|selfie|33",
+    "checked": true,
+    "pose": 0.89,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "selfie",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|shrug|11",
+    "checked": true,
+    "pose": 0.93,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "shrug",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|shrug|22",
+    "checked": true,
+    "pose": 0.92,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "shrug",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|shrug|33",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "shrug",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sit|11",
+    "checked": true,
+    "pose": 0.83,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sit",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sit|22",
+    "checked": true,
+    "pose": 0.79,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sit",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sit|33",
+    "checked": true,
+    "pose": 0.8,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sit",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sit_floor|11",
+    "checked": true,
+    "pose": 0.73,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sit_floor",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sit_floor|22",
+    "checked": true,
+    "pose": 0.73,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sit_floor",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sit_floor|33",
+    "checked": true,
+    "pose": 0.73,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sit_floor",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|stairs|11",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "stairs",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|stairs|22",
+    "checked": true,
+    "pose": 0.9,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "stairs",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|stairs|33",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "stairs",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|stand|11",
+    "checked": true,
+    "pose": 0.95,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "stand",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|stand|22",
+    "checked": true,
+    "pose": 0.96,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "stand",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|stand|33",
+    "checked": true,
+    "pose": 0.97,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "stand",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|stretch|11",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "stretch",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|stretch|22",
+    "checked": true,
+    "pose": 0.92,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "stretch",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|stretch|33",
+    "checked": true,
+    "pose": 0.84,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "stretch",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|walk|11",
+    "checked": true,
+    "pose": 0.8,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "walk",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|walk|22",
+    "checked": true,
+    "pose": 0.8,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "walk",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|walk|33",
+    "checked": true,
+    "pose": 0.79,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "walk",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|wave|11",
+    "checked": true,
+    "pose": 0.84,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "wave",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|wave|22",
+    "checked": true,
+    "pose": 0.83,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "wave",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|wave|33",
+    "checked": true,
+    "pose": 0.84,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "wave",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_block|11",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_block",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_block|22",
+    "checked": true,
+    "pose": 0.9,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_block",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_block|33",
+    "checked": true,
+    "pose": 0.92,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_block",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_box|11",
+    "checked": true,
+    "pose": 0.88,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_box",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_box|22",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_box",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_box|33",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_box",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_cycle|11",
+    "checked": true,
+    "pose": 0.7,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_cycle",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_cycle|22",
+    "checked": true,
+    "pose": 0.71,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_cycle",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_cycle|33",
+    "checked": true,
+    "pose": 0.7,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_cycle",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_deadlift|11",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_deadlift",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_deadlift|22",
+    "checked": true,
+    "pose": 0.79,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_deadlift",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_deadlift|33",
+    "checked": true,
+    "pose": 0.84,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_deadlift",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_dunk|11",
+    "checked": true,
+    "pose": 0.71,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_dunk",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_dunk|22",
+    "checked": true,
+    "pose": 0.77,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_dunk",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_dunk|33",
+    "checked": true,
+    "pose": 0.77,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_dunk",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_forehand|11",
+    "checked": true,
+    "pose": 0.89,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_forehand",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_forehand|22",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_forehand",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_forehand|33",
+    "checked": true,
+    "pose": 0.93,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_forehand",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_handstand|11",
+    "checked": true,
+    "pose": 0.97,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_handstand",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_handstand|22",
+    "checked": true,
+    "pose": 0.31,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_handstand",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_handstand|33",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_handstand",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_hurdle|11",
+    "checked": true,
+    "pose": 0.7,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_hurdle",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_hurdle|22",
+    "checked": true,
+    "pose": 0.71,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_hurdle",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_jump_shot|11",
+    "checked": true,
+    "pose": 0.9,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_jump_shot",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_jump_shot|22",
+    "checked": true,
+    "pose": 0.88,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_jump_shot",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_jump_shot|33",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_jump_shot",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_kick|11",
+    "checked": true,
+    "pose": 0.78,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_kick",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_kick|22",
+    "checked": true,
+    "pose": 0.76,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_kick",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_kick|33",
+    "checked": true,
+    "pose": 0.76,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_kick",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_lunge|11",
+    "checked": true,
+    "pose": 0.74,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_lunge",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_lunge|22",
+    "checked": true,
+    "pose": 0.78,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_lunge",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_lunge|33",
+    "checked": true,
+    "pose": 0.77,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_lunge",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_overhead|11",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_overhead",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_overhead|22",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_overhead",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_overhead|33",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_overhead",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_pitch|11",
+    "checked": true,
+    "pose": 0.74,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_pitch",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_pitch|22",
+    "checked": true,
+    "pose": 0.73,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_pitch",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_pitch|33",
+    "checked": true,
+    "pose": 0.74,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_pitch",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_plank|11",
+    "checked": true,
+    "pose": 0.93,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_plank",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_plank|22",
+    "checked": true,
+    "pose": 0.92,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_plank",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_plank|33",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_plank",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_pullup|11",
+    "checked": true,
+    "pose": 0.93,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_pullup",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_pullup|22",
+    "checked": true,
+    "pose": 0.93,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_pullup",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_pullup|33",
+    "checked": true,
+    "pose": 0.93,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_pullup",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_pushup|11",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_pushup",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_pushup|22",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_pushup",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_pushup|33",
+    "checked": true,
+    "pose": 0.93,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_pushup",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_putt|11",
+    "checked": true,
+    "pose": 0.72,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_putt",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_putt|22",
+    "checked": true,
+    "pose": 0.72,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_putt",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_putt|33",
+    "checked": true,
+    "pose": 0.73,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_putt",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_serve|11",
+    "checked": true,
+    "pose": 0.82,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_serve",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_serve|22",
+    "checked": true,
+    "pose": 0.84,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_serve",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_serve|33",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_serve",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_skate|11",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_skate",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_skate|22",
+    "checked": true,
+    "pose": 0.83,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_skate",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_skate|33",
+    "checked": true,
+    "pose": 0.82,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_skate",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_ski|11",
+    "checked": true,
+    "pose": 0.79,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_ski",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_ski|22",
+    "checked": true,
+    "pose": 0.82,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_ski",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_ski|33",
+    "checked": true,
+    "pose": 0.8,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_ski",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_slide|11",
+    "checked": true,
+    "pose": 0.77,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_slide",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_slide|22",
+    "checked": true,
+    "pose": 0.78,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_slide",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_slide|33",
+    "checked": true,
+    "pose": 0.75,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_slide",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_spike|11",
+    "checked": true,
+    "pose": 0.85,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_spike",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_spike|22",
+    "checked": true,
+    "pose": 0.83,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_spike",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_spike|33",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_spike",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_sprint|11",
+    "checked": true,
+    "pose": 0.8,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_sprint",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_sprint|22",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_sprint",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_sprint|33",
+    "checked": true,
+    "pose": 0.75,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_sprint",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_squat|11",
+    "checked": true,
+    "pose": 0.82,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_squat",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_squat|22",
+    "checked": true,
+    "pose": 0.82,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_squat",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_squat|33",
+    "checked": true,
+    "pose": 0.82,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_squat",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_stick|11",
+    "checked": true,
+    "pose": 0.85,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_stick",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_stick|22",
+    "checked": true,
+    "pose": 0.9,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_stick",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_stick|33",
+    "checked": true,
+    "pose": 0.81,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_stick",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_surf|11",
+    "checked": true,
+    "pose": 0.74,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_surf",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_surf|22",
+    "checked": true,
+    "pose": 0.75,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_surf",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_surf|33",
+    "checked": true,
+    "pose": 0.73,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_surf",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_swim|11",
+    "checked": true,
+    "pose": 0.76,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_swim",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_swim|22",
+    "checked": true,
+    "pose": 0.63,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_swim",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_swim|33",
+    "checked": true,
+    "pose": 0.74,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_swim",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_swing|11",
+    "checked": true,
+    "pose": 0.83,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_swing",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_swing|22",
+    "checked": true,
+    "pose": 0.84,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_swing",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_swing|33",
+    "checked": true,
+    "pose": 0.85,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_swing",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_throw|11",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_throw",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_throw|22",
+    "checked": true,
+    "pose": 0.89,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_throw",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_throw|33",
+    "checked": true,
+    "pose": 0.84,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_throw",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_yoga_dog|11",
+    "checked": true,
+    "pose": 0.8,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_yoga_dog",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_yoga_dog|22",
+    "checked": true,
+    "pose": 0.82,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_yoga_dog",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_yoga_dog|33",
+    "checked": true,
+    "pose": 0.89,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_yoga_dog",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_yoga_warrior|11",
+    "checked": true,
+    "pose": 0.88,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_yoga_warrior",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_yoga_warrior|22",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_yoga_warrior",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|sport_yoga_warrior|33",
+    "checked": true,
+    "pose": 0.29,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_yoga_warrior",
+    "mood": "sport"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|suggestive/dance|11",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "dance",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|suggestive/dance|22",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "dance",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|suggestive/dance|33",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "dance",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|suggestive/drink|11",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "drink",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|suggestive/drink|22",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "drink",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|suggestive/drink|33",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "drink",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|suggestive/lean|11",
+    "checked": true,
+    "pose": 0.95,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "lean",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|suggestive/lean|22",
+    "checked": true,
+    "pose": 0.96,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "lean",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|suggestive/lean|33",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "lean",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|suggestive/lean_wall|11",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "lean_wall",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|suggestive/lean_wall|22",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "lean_wall",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|suggestive/lean_wall|33",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "lean_wall",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|suggestive/lie|11",
+    "checked": true,
+    "pose": 0.75,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "lie",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|suggestive/lie|22",
+    "checked": true,
+    "pose": 0.83,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "lie",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|suggestive/lie|33",
+    "checked": true,
+    "pose": 0.74,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "lie",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|suggestive/lie_front|11",
+    "checked": true,
+    "pose": 0.83,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "lie_front",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|suggestive/lie_front|22",
+    "checked": true,
+    "pose": 0.88,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "lie_front",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|suggestive/lie_front|33",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "lie_front",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|suggestive/lie_side|11",
+    "checked": true,
+    "pose": 0.75,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "lie_side",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|suggestive/lie_side|22",
+    "checked": true,
+    "pose": 0.88,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "lie_side",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|suggestive/lie_side|33",
+    "checked": true,
+    "pose": 0.75,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "lie_side",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|suggestive/look_back|11",
+    "checked": true,
+    "pose": 0.97,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "look_back",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|suggestive/look_back|22",
+    "checked": true,
+    "pose": 0.97,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "look_back",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|suggestive/look_back|33",
+    "checked": true,
+    "pose": 0.96,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "look_back",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|suggestive/perch_edge|11",
+    "checked": true,
+    "pose": 0.82,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "perch_edge",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|suggestive/perch_edge|22",
+    "checked": true,
+    "pose": 0.81,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "perch_edge",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|suggestive/perch_edge|33",
+    "checked": true,
+    "pose": 0.82,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "perch_edge",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|suggestive/phone|11",
+    "checked": true,
+    "pose": 0.95,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "phone",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|suggestive/phone|22",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "phone",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|suggestive/phone|33",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "phone",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|suggestive/sit|11",
+    "checked": true,
+    "pose": 0.83,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sit",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|suggestive/sit|22",
+    "checked": true,
+    "pose": 0.79,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sit",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|suggestive/sit|33",
+    "checked": true,
+    "pose": 0.84,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sit",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|suggestive/sit_floor|11",
+    "checked": true,
+    "pose": 0.77,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sit_floor",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|suggestive/sit_floor|22",
+    "checked": true,
+    "pose": 0.73,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sit_floor",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|suggestive/sit_floor|33",
+    "checked": true,
+    "pose": 0.78,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sit_floor",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|suggestive/stretch|11",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "stretch",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|suggestive/stretch|22",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "stretch",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|suggestive/stretch|33",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "stretch",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/climb|11",
+    "checked": true,
+    "pose": 0.77,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "climb",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/climb|22",
+    "checked": true,
+    "pose": 0.77,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "climb",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/climb|33",
+    "checked": true,
+    "pose": 0.8,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "climb",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/dance|11",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "dance",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/dance|22",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "dance",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/dance|33",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "dance",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/eat|11",
+    "checked": true,
+    "pose": 0.92,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "eat",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/eat|22",
+    "checked": true,
+    "pose": 0.92,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "eat",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/eat|33",
+    "checked": true,
+    "pose": 0.9,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "eat",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/jump|11",
+    "checked": true,
+    "pose": 0.72,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "jump",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/jump|22",
+    "checked": true,
+    "pose": 0.73,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "jump",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/jump|33",
+    "checked": true,
+    "pose": 0.72,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "jump",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/lie|11",
+    "checked": true,
+    "pose": 0.8,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "lie",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/lie|22",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "lie",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/lie|33",
+    "checked": true,
+    "pose": 0.77,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "lie",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/lie_front|11",
+    "checked": true,
+    "pose": 0.73,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "lie_front",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/lie_front|22",
+    "checked": true,
+    "pose": 0.75,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "lie_front",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/lie_front|33",
+    "checked": true,
+    "pose": 0.85,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "lie_front",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/lie_side|11",
+    "checked": true,
+    "pose": 0.76,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "lie_side",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/lie_side|22",
+    "checked": true,
+    "pose": 0.84,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "lie_side",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/lie_side|33",
+    "checked": true,
+    "pose": 0.75,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "lie_side",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/perch_edge|11",
+    "checked": true,
+    "pose": 0.88,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "perch_edge",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/perch_edge|22",
+    "checked": true,
+    "pose": 0.84,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "perch_edge",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/perch_edge|33",
+    "checked": true,
+    "pose": 0.9,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "perch_edge",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/reach|11",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "reach",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/reach|22",
+    "checked": true,
+    "pose": 0.84,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "reach",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/reach|33",
+    "checked": true,
+    "pose": 0.84,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "reach",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/sit|11",
+    "checked": true,
+    "pose": 0.8,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sit",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/sit|22",
+    "checked": true,
+    "pose": 0.77,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sit",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/sit|33",
+    "checked": true,
+    "pose": 0.77,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sit",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/sit_floor|11",
+    "checked": true,
+    "pose": 0.72,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sit_floor",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/sit_floor|22",
+    "checked": true,
+    "pose": 0.76,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sit_floor",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/sit_floor|33",
+    "checked": true,
+    "pose": 0.73,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sit_floor",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/sport_cycle|11",
+    "checked": true,
+    "pose": 0.72,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_cycle",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/sport_cycle|22",
+    "checked": true,
+    "pose": 0.73,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_cycle",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/sport_cycle|33",
+    "checked": true,
+    "pose": 0.71,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_cycle",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/sport_kick|11",
+    "checked": true,
+    "pose": 0.76,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_kick",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/sport_kick|22",
+    "checked": true,
+    "pose": 0.76,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_kick",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/sport_kick|33",
+    "checked": true,
+    "pose": 0.78,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_kick",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/sport_throw|11",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_throw",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/sport_throw|22",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_throw",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/sport_throw|33",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "sport_throw",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/stretch|11",
+    "checked": true,
+    "pose": 0.9,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "stretch",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/stretch|22",
+    "checked": true,
+    "pose": 0.88,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "stretch",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/stretch|33",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "stretch",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/walk|11",
+    "checked": true,
+    "pose": 0.75,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "walk",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/walk|22",
+    "checked": true,
+    "pose": 0.73,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "walk",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/walk|33",
+    "checked": true,
+    "pose": 0.74,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "walk",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/wave|11",
+    "checked": true,
+    "pose": 0.83,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "wave",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/wave|22",
+    "checked": true,
+    "pose": 0.83,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "wave",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "fibo-2-edit-turbo|vacation/wave|33",
+    "checked": true,
+    "pose": 0.83,
+    "engine": "fibo-2-edit-turbo",
+    "layout": "wave",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|arms_up|11",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "arms_up",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|arms_up|22",
+    "checked": true,
+    "pose": 0.89,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "arms_up",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|arms_up|33",
+    "checked": true,
+    "pose": 0.88,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "arms_up",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|bend_pick|11",
+    "checked": true,
+    "pose": 0.88,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "bend_pick",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|bend_pick|22",
+    "checked": true,
+    "pose": 0.88,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "bend_pick",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|bend_pick|33",
+    "checked": true,
+    "pose": 0.89,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "bend_pick",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|carry|11",
+    "checked": true,
+    "pose": 0.84,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "carry",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|carry|22",
+    "checked": true,
+    "pose": 0.84,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "carry",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|carry|33",
+    "checked": true,
+    "pose": 0.82,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "carry",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|climb|11",
+    "checked": true,
+    "pose": 0.76,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "climb",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|climb|22",
+    "checked": true,
+    "pose": 0.83,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "climb",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|climb|33",
+    "checked": true,
+    "pose": 0.8,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "climb",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|cook|11",
+    "checked": true,
+    "pose": 0.93,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "cook",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|cook|22",
+    "checked": true,
+    "pose": 0.84,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "cook",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|cook|33",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "cook",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|cross_arms|11",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "cross_arms",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|cross_arms|22",
+    "checked": true,
+    "pose": 0.9,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "cross_arms",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|cross_arms|33",
+    "checked": true,
+    "pose": 0.92,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "cross_arms",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|crouch|11",
+    "checked": true,
+    "pose": 0.73,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "crouch",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|crouch|22",
+    "checked": true,
+    "pose": 0.73,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "crouch",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|crouch|33",
+    "checked": true,
+    "pose": 0.71,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "crouch",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|drink|11",
+    "checked": true,
+    "pose": 0.92,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "drink",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|drink|22",
+    "checked": true,
+    "pose": 0.92,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "drink",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|drink|33",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "drink",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|eat|11",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "eat",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|eat|22",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "eat",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|eat|33",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "eat",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|foot_up|11",
+    "checked": true,
+    "pose": 0.93,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "foot_up",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|foot_up|22",
+    "checked": true,
+    "pose": 0.9,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "foot_up",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|foot_up|33",
+    "checked": true,
+    "pose": 0.92,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "foot_up",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|hair_touch|11",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "hair_touch",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|hair_touch|22",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "hair_touch",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|hair_touch|33",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "hair_touch",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|hands_behind_head|11",
+    "checked": true,
+    "pose": 0.93,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "hands_behind_head",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|hands_behind_head|22",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "hands_behind_head",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|hands_behind_head|33",
+    "checked": true,
+    "pose": 0.93,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "hands_behind_head",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|hands_hips|11",
+    "checked": true,
+    "pose": 0.95,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "hands_hips",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|hands_hips|22",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "hands_hips",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|hands_hips|33",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "hands_hips",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|jump|11",
+    "checked": true,
+    "pose": 0.72,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "jump",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|jump|22",
+    "checked": true,
+    "pose": 0.72,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "jump",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|jump|33",
+    "checked": true,
+    "pose": 0.72,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "jump",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|kneel|11",
+    "checked": true,
+    "pose": 0.85,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "kneel",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|kneel|22",
+    "checked": true,
+    "pose": 0.98,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "kneel",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|kneel|33",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "kneel",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|laptop|11",
+    "checked": true,
+    "pose": 0.82,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "laptop",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|laptop|22",
+    "checked": true,
+    "pose": 0.82,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "laptop",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|laptop|33",
+    "checked": true,
+    "pose": 0.81,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "laptop",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|lean|11",
+    "checked": true,
+    "pose": 0.95,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "lean",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|lean|22",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "lean",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|lean|33",
+    "checked": true,
+    "pose": 0.98,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "lean",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|lean_wall|11",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "lean_wall",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|lean_wall|22",
+    "checked": true,
+    "pose": 0.88,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "lean_wall",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|lean_wall|33",
+    "checked": true,
+    "pose": 0.89,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "lean_wall",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|lie|11",
+    "checked": true,
+    "pose": 0.84,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "lie",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|lie|22",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "lie",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|lie|33",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "lie",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|lie_front|11",
+    "checked": true,
+    "pose": 0.8,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "lie_front",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|lie_front|22",
+    "checked": true,
+    "pose": 0.74,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "lie_front",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|lie_front|33",
+    "checked": true,
+    "pose": 0.8,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "lie_front",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|lie_side|11",
+    "checked": true,
+    "pose": 0.89,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "lie_side",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|lie_side|22",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "lie_side",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|lie_side|33",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "lie_side",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|look_back|11",
+    "checked": true,
+    "pose": 0.93,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "look_back",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|look_back|22",
+    "checked": true,
+    "pose": 0.95,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "look_back",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|look_back|33",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "look_back",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|lounge_elbows|11",
+    "checked": true,
+    "pose": 0.68,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "lounge_elbows",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|lounge_elbows|22",
+    "checked": true,
+    "pose": 0.73,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "lounge_elbows",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|lounge_elbows|33",
+    "checked": true,
+    "pose": 0.66,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "lounge_elbows",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|perch_edge|11",
+    "checked": true,
+    "pose": 0.8,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "perch_edge",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|perch_edge|22",
+    "checked": true,
+    "pose": 0.84,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "perch_edge",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|perch_edge|33",
+    "checked": true,
+    "pose": 0.81,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "perch_edge",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|phone|11",
+    "checked": true,
+    "pose": 0.93,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "phone",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|phone|22",
+    "checked": true,
+    "pose": 0.93,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "phone",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|phone|33",
+    "checked": true,
+    "pose": 0.92,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "phone",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|photograph|11",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "photograph",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|photograph|22",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "photograph",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|photograph|33",
+    "checked": true,
+    "pose": 0.88,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "photograph",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|pockets|11",
+    "checked": true,
+    "pose": 0.95,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "pockets",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|pockets|22",
+    "checked": true,
+    "pose": 0.96,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "pockets",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|pockets|33",
+    "checked": true,
+    "pose": 0.96,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "pockets",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|point|11",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "point",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|point|22",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "point",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|point|33",
+    "checked": true,
+    "pose": 0.93,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "point",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|rail|11",
+    "checked": true,
+    "pose": 0.85,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "rail",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|rail|22",
+    "checked": true,
+    "pose": 0.92,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "rail",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|rail|33",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "rail",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|reach|11",
+    "checked": true,
+    "pose": 0.84,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "reach",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|reach|22",
+    "checked": true,
+    "pose": 0.85,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "reach",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|reach|33",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "reach",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|read|11",
+    "checked": true,
+    "pose": 0.17,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "read",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|read|22",
+    "checked": true,
+    "pose": 0.8,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "read",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|read|33",
+    "checked": true,
+    "pose": 0.15,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "read",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|run|11",
+    "checked": true,
+    "pose": 0.77,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "run",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|run|22",
+    "checked": true,
+    "pose": 0.76,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "run",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|run|33",
+    "checked": true,
+    "pose": 0.75,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "run",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|selfie|11",
+    "checked": true,
+    "pose": 0.88,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "selfie",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|selfie|22",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "selfie",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|selfie|33",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "selfie",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|shrug|11",
+    "checked": true,
+    "pose": 0.89,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "shrug",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|shrug|22",
+    "checked": true,
+    "pose": 0.92,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "shrug",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|shrug|33",
+    "checked": true,
+    "pose": 0.93,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "shrug",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sit|11",
+    "checked": true,
+    "pose": 0.78,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sit",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sit|22",
+    "checked": true,
+    "pose": 0.84,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sit",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sit|33",
+    "checked": true,
+    "pose": 0.85,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sit",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sit_floor|11",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sit_floor",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sit_floor|22",
+    "checked": true,
+    "pose": 0.96,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sit_floor",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sit_floor|33",
+    "checked": true,
+    "pose": 0.95,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sit_floor",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|stairs|11",
+    "checked": true,
+    "pose": 0.82,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "stairs",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|stairs|22",
+    "checked": true,
+    "pose": 0.82,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "stairs",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|stairs|33",
+    "checked": true,
+    "pose": 0.84,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "stairs",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|stand|11",
+    "checked": true,
+    "pose": 0.97,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "stand",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|stand|22",
+    "checked": true,
+    "pose": 0.95,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "stand",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|stand|33",
+    "checked": true,
+    "pose": 0.96,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "stand",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|stretch|11",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "stretch",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|stretch|22",
+    "checked": true,
+    "pose": 0.84,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "stretch",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|stretch|33",
+    "checked": true,
+    "pose": 0.84,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "stretch",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|walk|11",
+    "checked": true,
+    "pose": 0.79,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "walk",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|walk|22",
+    "checked": true,
+    "pose": 0.78,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "walk",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|walk|33",
+    "checked": true,
+    "pose": 0.79,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "walk",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|wave|11",
+    "checked": true,
+    "pose": 0.84,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "wave",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|wave|22",
+    "checked": true,
+    "pose": 0.84,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "wave",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|wave|33",
+    "checked": true,
+    "pose": 0.85,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "wave",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_block|11",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_block",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_block|22",
+    "checked": true,
+    "pose": 0.92,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_block",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_block|33",
+    "checked": true,
+    "pose": 0.93,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_block",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_box|11",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_box",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_box|22",
+    "checked": true,
+    "pose": 0.88,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_box",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_box|33",
+    "checked": true,
+    "pose": 0.89,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_box",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_cycle|11",
+    "checked": true,
+    "pose": 0.76,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_cycle",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_cycle|22",
+    "checked": true,
+    "pose": 0.8,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_cycle",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_cycle|33",
+    "checked": true,
+    "pose": 0.72,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_cycle",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_deadlift|11",
+    "checked": true,
+    "pose": 0.76,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_deadlift",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_deadlift|22",
+    "checked": true,
+    "pose": 0.81,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_deadlift",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_deadlift|33",
+    "checked": true,
+    "pose": 0.8,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_deadlift",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_dunk|11",
+    "checked": true,
+    "pose": 0.71,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_dunk",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_dunk|22",
+    "checked": true,
+    "pose": 0.71,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_dunk",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_dunk|33",
+    "checked": true,
+    "pose": 0.71,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_dunk",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_forehand|11",
+    "checked": true,
+    "pose": 0.9,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_forehand",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_forehand|22",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_forehand",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_forehand|33",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_forehand",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_handstand|11",
+    "checked": true,
+    "pose": 0.98,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_handstand",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_handstand|22",
+    "checked": true,
+    "pose": 0.98,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_handstand",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_handstand|33",
+    "checked": true,
+    "pose": 0.98,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_handstand",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_hurdle|11",
+    "checked": true,
+    "pose": 0.7,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_hurdle",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_hurdle|22",
+    "checked": true,
+    "pose": 0.75,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_hurdle",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_hurdle|33",
+    "checked": true,
+    "pose": 0.77,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_hurdle",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_jump_shot|11",
+    "checked": true,
+    "pose": 0.92,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_jump_shot",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_jump_shot|22",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_jump_shot",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_jump_shot|33",
+    "checked": true,
+    "pose": 0.92,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_jump_shot",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_kick|11",
+    "checked": true,
+    "pose": 0.76,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_kick",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_kick|22",
+    "checked": true,
+    "pose": 0.76,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_kick",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_kick|33",
+    "checked": true,
+    "pose": 0.81,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_kick",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_lunge|11",
+    "checked": true,
+    "pose": 0.79,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_lunge",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_lunge|22",
+    "checked": true,
+    "pose": 0.79,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_lunge",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_lunge|33",
+    "checked": true,
+    "pose": 0.81,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_lunge",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_overhead|11",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_overhead",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_overhead|22",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_overhead",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_overhead|33",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_overhead",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_pitch|11",
+    "checked": true,
+    "pose": 0.83,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_pitch",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_pitch|22",
+    "checked": true,
+    "pose": 0.79,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_pitch",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_pitch|33",
+    "checked": true,
+    "pose": 0.77,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_pitch",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_plank|11",
+    "checked": true,
+    "pose": 0.95,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_plank",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_plank|22",
+    "checked": true,
+    "pose": 0.88,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_plank",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_plank|33",
+    "checked": true,
+    "pose": 0.89,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_plank",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_pullup|11",
+    "checked": true,
+    "pose": 0.98,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_pullup",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_pullup|22",
+    "checked": true,
+    "pose": 0.95,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_pullup",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_pullup|33",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_pullup",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_pushup|11",
+    "checked": true,
+    "pose": 0.95,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_pushup",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_pushup|22",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_pushup",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_pushup|33",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_pushup",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_putt|11",
+    "checked": true,
+    "pose": 0.72,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_putt",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_putt|22",
+    "checked": true,
+    "pose": 0.73,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_putt",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_putt|33",
+    "checked": true,
+    "pose": 0.74,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_putt",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_serve|11",
+    "checked": true,
+    "pose": 0.82,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_serve",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_serve|22",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_serve",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_serve|33",
+    "checked": true,
+    "pose": 0.85,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_serve",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_skate|11",
+    "checked": true,
+    "pose": 0.77,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_skate",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_skate|22",
+    "checked": true,
+    "pose": 0.8,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_skate",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_skate|33",
+    "checked": true,
+    "pose": 0.8,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_skate",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_ski|11",
+    "checked": true,
+    "pose": 0.79,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_ski",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_ski|22",
+    "checked": true,
+    "pose": 0.82,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_ski",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_ski|33",
+    "checked": true,
+    "pose": 0.75,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_ski",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_slide|11",
+    "checked": true,
+    "pose": 0.76,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_slide",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_slide|22",
+    "checked": true,
+    "pose": 0.76,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_slide",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_slide|33",
+    "checked": true,
+    "pose": 0.74,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_slide",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_spike|11",
+    "checked": true,
+    "pose": 0.78,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_spike",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_spike|22",
+    "checked": true,
+    "pose": 0.78,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_spike",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_spike|33",
+    "checked": true,
+    "pose": 0.8,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_spike",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_sprint|11",
+    "checked": true,
+    "pose": 0.84,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_sprint",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_sprint|22",
+    "checked": true,
+    "pose": 0.79,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_sprint",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_sprint|33",
+    "checked": true,
+    "pose": 0.79,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_sprint",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_squat|11",
+    "checked": true,
+    "pose": 0.83,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_squat",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_squat|22",
+    "checked": true,
+    "pose": 0.81,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_squat",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_squat|33",
+    "checked": true,
+    "pose": 0.83,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_squat",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_stick|11",
+    "checked": true,
+    "pose": 0.89,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_stick",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_stick|22",
+    "checked": true,
+    "pose": 0.88,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_stick",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_stick|33",
+    "checked": true,
+    "pose": 0.89,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_stick",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_surf|11",
+    "checked": true,
+    "pose": 0.7,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_surf",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_surf|22",
+    "checked": true,
+    "pose": 0.73,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_surf",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_surf|33",
+    "checked": true,
+    "pose": 0.69,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_surf",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_swim|11",
+    "checked": true,
+    "pose": 0.74,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_swim",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_swim|22",
+    "checked": true,
+    "pose": 0.76,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_swim",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_swim|33",
+    "checked": true,
+    "pose": 0.73,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_swim",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_swing|11",
+    "checked": true,
+    "pose": 0.88,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_swing",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_swing|22",
+    "checked": true,
+    "pose": 0.88,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_swing",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_swing|33",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_swing",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_throw|11",
+    "checked": true,
+    "pose": 0.81,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_throw",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_throw|22",
+    "checked": true,
+    "pose": 0.81,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_throw",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_throw|33",
+    "checked": true,
+    "pose": 0.83,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_throw",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_yoga_dog|11",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_yoga_dog",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_yoga_dog|22",
+    "checked": true,
+    "pose": 0.5,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_yoga_dog",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_yoga_dog|33",
+    "checked": true,
+    "pose": 0.92,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_yoga_dog",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_yoga_warrior|11",
+    "checked": true,
+    "pose": 0.85,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_yoga_warrior",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_yoga_warrior|22",
+    "checked": true,
+    "pose": 0.85,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_yoga_warrior",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|sport_yoga_warrior|33",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_yoga_warrior",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|suggestive/dance|11",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "dance",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|suggestive/dance|22",
+    "checked": true,
+    "pose": 0.89,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "dance",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|suggestive/dance|33",
+    "checked": true,
+    "pose": 0.83,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "dance",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|suggestive/drink|11",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "drink",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|suggestive/drink|22",
+    "checked": true,
+    "pose": 0.9,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "drink",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|suggestive/drink|33",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "drink",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|suggestive/lean|11",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "lean",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|suggestive/lean|22",
+    "checked": true,
+    "pose": 0.92,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "lean",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|suggestive/lean|33",
+    "checked": true,
+    "pose": 0.96,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "lean",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|suggestive/lean_wall|11",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "lean_wall",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|suggestive/lean_wall|22",
+    "checked": true,
+    "pose": 0.92,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "lean_wall",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|suggestive/lean_wall|33",
+    "checked": true,
+    "pose": 0.92,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "lean_wall",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|suggestive/lie|11",
+    "checked": true,
+    "pose": 0.81,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "lie",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|suggestive/lie|22",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "lie",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|suggestive/lie|33",
+    "checked": true,
+    "pose": 0.85,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "lie",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|suggestive/lie_front|11",
+    "checked": true,
+    "pose": 0.75,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "lie_front",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|suggestive/lie_front|22",
+    "checked": true,
+    "pose": 0.75,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "lie_front",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|suggestive/lie_front|33",
+    "checked": true,
+    "pose": 0.74,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "lie_front",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|suggestive/lie_side|11",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "lie_side",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|suggestive/lie_side|22",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "lie_side",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|suggestive/lie_side|33",
+    "checked": true,
+    "pose": 0.84,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "lie_side",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|suggestive/look_back|11",
+    "checked": true,
+    "pose": 0.92,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "look_back",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|suggestive/look_back|22",
+    "checked": true,
+    "pose": 0.95,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "look_back",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|suggestive/look_back|33",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "look_back",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|suggestive/perch_edge|11",
+    "checked": true,
+    "pose": 0.81,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "perch_edge",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|suggestive/perch_edge|22",
+    "checked": true,
+    "pose": 0.26,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "perch_edge",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|suggestive/perch_edge|33",
+    "checked": true,
+    "pose": 0.83,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "perch_edge",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|suggestive/phone|11",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "phone",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|suggestive/phone|22",
+    "checked": true,
+    "pose": 0.92,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "phone",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|suggestive/phone|33",
+    "checked": true,
+    "pose": 0.97,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "phone",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|suggestive/sit|11",
+    "checked": true,
+    "pose": 0.79,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sit",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|suggestive/sit|22",
+    "checked": true,
+    "pose": 0.81,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sit",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|suggestive/sit|33",
+    "checked": true,
+    "pose": 0.71,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sit",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|suggestive/sit_floor|11",
+    "checked": true,
+    "pose": 0.95,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sit_floor",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|suggestive/sit_floor|22",
+    "checked": true,
+    "pose": 0.96,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sit_floor",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|suggestive/sit_floor|33",
+    "checked": true,
+    "pose": 0.97,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sit_floor",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|suggestive/stretch|11",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "stretch",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|suggestive/stretch|22",
+    "checked": true,
+    "pose": 0.85,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "stretch",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|suggestive/stretch|33",
+    "checked": true,
+    "pose": 0.89,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "stretch",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/climb|11",
+    "checked": true,
+    "pose": 0.23,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "climb",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/climb|22",
+    "checked": true,
+    "pose": 0.8,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "climb",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/climb|33",
+    "checked": true,
+    "pose": 0.22,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "climb",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/dance|11",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "dance",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/dance|22",
+    "checked": true,
+    "pose": 0.88,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "dance",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/dance|33",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "dance",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/eat|11",
+    "checked": true,
+    "pose": 0.89,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "eat",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/eat|22",
+    "checked": true,
+    "pose": 0.89,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "eat",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/eat|33",
+    "checked": true,
+    "pose": 0.9,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "eat",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/jump|11",
+    "checked": true,
+    "pose": 0.73,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "jump",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/jump|22",
+    "checked": true,
+    "pose": 0.73,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "jump",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/jump|33",
+    "checked": true,
+    "pose": 0.72,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "jump",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/lie|11",
+    "checked": true,
+    "pose": 0.84,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "lie",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/lie|22",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "lie",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/lie|33",
+    "checked": true,
+    "pose": 0.85,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "lie",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/lie_front|11",
+    "checked": true,
+    "pose": 0.75,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "lie_front",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/lie_front|22",
+    "checked": true,
+    "pose": 0.75,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "lie_front",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/lie_front|33",
+    "checked": true,
+    "pose": 0.75,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "lie_front",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/lie_side|11",
+    "checked": true,
+    "pose": 0.81,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "lie_side",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/lie_side|22",
+    "checked": true,
+    "pose": 0.77,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "lie_side",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/lie_side|33",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "lie_side",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/perch_edge|11",
+    "checked": true,
+    "pose": 0.81,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "perch_edge",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/perch_edge|22",
+    "checked": true,
+    "pose": 0.83,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "perch_edge",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/perch_edge|33",
+    "checked": true,
+    "pose": 0.83,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "perch_edge",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/reach|11",
+    "checked": true,
+    "pose": 0.84,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "reach",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/reach|22",
+    "checked": true,
+    "pose": 0.88,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "reach",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/reach|33",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "reach",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/sit|11",
+    "checked": true,
+    "pose": 0.81,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sit",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/sit|22",
+    "checked": true,
+    "pose": 0.8,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sit",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/sit|33",
+    "checked": true,
+    "pose": 0.72,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sit",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/sit_floor|11",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sit_floor",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/sit_floor|22",
+    "checked": true,
+    "pose": 0.96,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sit_floor",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/sit_floor|33",
+    "checked": true,
+    "pose": 0.97,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sit_floor",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/sport_cycle|11",
+    "checked": true,
+    "pose": 0.75,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_cycle",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/sport_cycle|22",
+    "checked": true,
+    "pose": 0.71,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_cycle",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/sport_cycle|33",
+    "checked": true,
+    "pose": 0.72,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_cycle",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/sport_kick|11",
+    "checked": true,
+    "pose": 0.74,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_kick",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/sport_kick|22",
+    "checked": true,
+    "pose": 0.78,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_kick",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/sport_kick|33",
+    "checked": true,
+    "pose": 0.79,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_kick",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/sport_throw|11",
+    "checked": true,
+    "pose": 0.85,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_throw",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/sport_throw|22",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_throw",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/sport_throw|33",
+    "checked": true,
+    "pose": 0.84,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "sport_throw",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/stretch|11",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "stretch",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/stretch|22",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "stretch",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/stretch|33",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "stretch",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/walk|11",
+    "checked": true,
+    "pose": 0.75,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "walk",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/walk|22",
+    "checked": true,
+    "pose": 0.75,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "walk",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/walk|33",
+    "checked": true,
+    "pose": 0.74,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "walk",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/wave|11",
+    "checked": true,
+    "pose": 0.83,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "wave",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/wave|22",
+    "checked": true,
+    "pose": 0.83,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "wave",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-2.1-edit-turbo-8|vacation/wave|33",
+    "checked": true,
+    "pose": 0.85,
+    "engine": "qwen-image-2.1-edit-turbo-8",
+    "layout": "wave",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|arms_up|11",
+    "checked": true,
+    "pose": 0.93,
+    "engine": "qwen-image-edit-2511",
+    "layout": "arms_up",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|arms_up|22",
+    "checked": true,
+    "pose": 0.93,
+    "engine": "qwen-image-edit-2511",
+    "layout": "arms_up",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|arms_up|33",
+    "checked": true,
+    "pose": 0.93,
+    "engine": "qwen-image-edit-2511",
+    "layout": "arms_up",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|bend_pick|11",
+    "checked": true,
+    "pose": 0.84,
+    "engine": "qwen-image-edit-2511",
+    "layout": "bend_pick",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|bend_pick|22",
+    "checked": true,
+    "pose": 0.81,
+    "engine": "qwen-image-edit-2511",
+    "layout": "bend_pick",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|bend_pick|33",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "qwen-image-edit-2511",
+    "layout": "bend_pick",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|carry|11",
+    "checked": true,
+    "pose": 0.81,
+    "engine": "qwen-image-edit-2511",
+    "layout": "carry",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|carry|22",
+    "checked": true,
+    "pose": 0.84,
+    "engine": "qwen-image-edit-2511",
+    "layout": "carry",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|carry|33",
+    "checked": true,
+    "pose": 0.78,
+    "engine": "qwen-image-edit-2511",
+    "layout": "carry",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|climb|11",
+    "checked": true,
+    "pose": 0.81,
+    "engine": "qwen-image-edit-2511",
+    "layout": "climb",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|climb|22",
+    "checked": true,
+    "pose": 0.83,
+    "engine": "qwen-image-edit-2511",
+    "layout": "climb",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|climb|33",
+    "checked": true,
+    "pose": 0.81,
+    "engine": "qwen-image-edit-2511",
+    "layout": "climb",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|cook|11",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "qwen-image-edit-2511",
+    "layout": "cook",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|cook|22",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "qwen-image-edit-2511",
+    "layout": "cook",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|cook|33",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "qwen-image-edit-2511",
+    "layout": "cook",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|cross_arms|11",
+    "checked": true,
+    "pose": 0.95,
+    "engine": "qwen-image-edit-2511",
+    "layout": "cross_arms",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|cross_arms|22",
+    "checked": true,
+    "pose": 0.95,
+    "engine": "qwen-image-edit-2511",
+    "layout": "cross_arms",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|cross_arms|33",
+    "checked": true,
+    "pose": 0.95,
+    "engine": "qwen-image-edit-2511",
+    "layout": "cross_arms",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|crouch|11",
+    "checked": true,
+    "pose": 0.74,
+    "engine": "qwen-image-edit-2511",
+    "layout": "crouch",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|crouch|22",
+    "checked": true,
+    "pose": 0.75,
+    "engine": "qwen-image-edit-2511",
+    "layout": "crouch",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|crouch|33",
+    "checked": true,
+    "pose": 0.71,
+    "engine": "qwen-image-edit-2511",
+    "layout": "crouch",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|drink|11",
+    "checked": true,
+    "pose": 0.93,
+    "engine": "qwen-image-edit-2511",
+    "layout": "drink",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|drink|22",
+    "checked": true,
+    "pose": 0.89,
+    "engine": "qwen-image-edit-2511",
+    "layout": "drink",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|drink|33",
+    "checked": true,
+    "pose": 0.95,
+    "engine": "qwen-image-edit-2511",
+    "layout": "drink",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|eat|11",
+    "checked": true,
+    "pose": 0.93,
+    "engine": "qwen-image-edit-2511",
+    "layout": "eat",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|eat|22",
+    "checked": true,
+    "pose": 0.95,
+    "engine": "qwen-image-edit-2511",
+    "layout": "eat",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|eat|33",
+    "checked": true,
+    "pose": 0.93,
+    "engine": "qwen-image-edit-2511",
+    "layout": "eat",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|foot_up|11",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "qwen-image-edit-2511",
+    "layout": "foot_up",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|foot_up|22",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "qwen-image-edit-2511",
+    "layout": "foot_up",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|foot_up|33",
+    "checked": true,
+    "pose": 0.95,
+    "engine": "qwen-image-edit-2511",
+    "layout": "foot_up",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|hair_touch|11",
+    "checked": true,
+    "pose": 0.9,
+    "engine": "qwen-image-edit-2511",
+    "layout": "hair_touch",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|hair_touch|22",
+    "checked": true,
+    "pose": 0.92,
+    "engine": "qwen-image-edit-2511",
+    "layout": "hair_touch",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|hair_touch|33",
+    "checked": true,
+    "pose": 0.9,
+    "engine": "qwen-image-edit-2511",
+    "layout": "hair_touch",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|hands_behind_head|11",
+    "checked": true,
+    "pose": 0.95,
+    "engine": "qwen-image-edit-2511",
+    "layout": "hands_behind_head",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|hands_behind_head|22",
+    "checked": true,
+    "pose": 0.98,
+    "engine": "qwen-image-edit-2511",
+    "layout": "hands_behind_head",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|hands_behind_head|33",
+    "checked": true,
+    "pose": 0.98,
+    "engine": "qwen-image-edit-2511",
+    "layout": "hands_behind_head",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|hands_hips|11",
+    "checked": true,
+    "pose": 0.97,
+    "engine": "qwen-image-edit-2511",
+    "layout": "hands_hips",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|hands_hips|22",
+    "checked": true,
+    "pose": 0.97,
+    "engine": "qwen-image-edit-2511",
+    "layout": "hands_hips",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|hands_hips|33",
+    "checked": true,
+    "pose": 0.97,
+    "engine": "qwen-image-edit-2511",
+    "layout": "hands_hips",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|jump|11",
+    "checked": true,
+    "pose": 0.71,
+    "engine": "qwen-image-edit-2511",
+    "layout": "jump",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|jump|22",
+    "checked": true,
+    "pose": 0.77,
+    "engine": "qwen-image-edit-2511",
+    "layout": "jump",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|jump|33",
+    "checked": true,
+    "pose": 0.75,
+    "engine": "qwen-image-edit-2511",
+    "layout": "jump",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|laptop|11",
+    "checked": true,
+    "pose": 0.83,
+    "engine": "qwen-image-edit-2511",
+    "layout": "laptop",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|laptop|22",
+    "checked": true,
+    "pose": 0.83,
+    "engine": "qwen-image-edit-2511",
+    "layout": "laptop",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|laptop|33",
+    "checked": true,
+    "pose": 0.8,
+    "engine": "qwen-image-edit-2511",
+    "layout": "laptop",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|lean|11",
+    "checked": true,
+    "pose": 0.89,
+    "engine": "qwen-image-edit-2511",
+    "layout": "lean",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|lean|22",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "qwen-image-edit-2511",
+    "layout": "lean",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|lean|33",
+    "checked": true,
+    "pose": 0.95,
+    "engine": "qwen-image-edit-2511",
+    "layout": "lean",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|lean_wall|11",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "qwen-image-edit-2511",
+    "layout": "lean_wall",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|lean_wall|22",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "qwen-image-edit-2511",
+    "layout": "lean_wall",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|lean_wall|33",
+    "checked": true,
+    "pose": 0.8,
+    "engine": "qwen-image-edit-2511",
+    "layout": "lean_wall",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|lie|11",
+    "checked": true,
+    "pose": 0.83,
+    "engine": "qwen-image-edit-2511",
+    "layout": "lie",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|lie|22",
+    "checked": true,
+    "pose": 0.79,
+    "engine": "qwen-image-edit-2511",
+    "layout": "lie",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|lie|33",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "qwen-image-edit-2511",
+    "layout": "lie",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|lie_front|11",
+    "checked": true,
+    "pose": 0.97,
+    "engine": "qwen-image-edit-2511",
+    "layout": "lie_front",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|lie_front|22",
+    "checked": true,
+    "pose": 0.78,
+    "engine": "qwen-image-edit-2511",
+    "layout": "lie_front",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|lie_front|33",
+    "checked": true,
+    "pose": 0.9,
+    "engine": "qwen-image-edit-2511",
+    "layout": "lie_front",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|lie_side|11",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "qwen-image-edit-2511",
+    "layout": "lie_side",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|lie_side|22",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "qwen-image-edit-2511",
+    "layout": "lie_side",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|lie_side|33",
+    "checked": true,
+    "pose": 0.84,
+    "engine": "qwen-image-edit-2511",
+    "layout": "lie_side",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|look_back|11",
+    "checked": true,
+    "pose": 0.93,
+    "engine": "qwen-image-edit-2511",
+    "layout": "look_back",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|look_back|22",
+    "checked": true,
+    "pose": 0.93,
+    "engine": "qwen-image-edit-2511",
+    "layout": "look_back",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|look_back|33",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "qwen-image-edit-2511",
+    "layout": "look_back",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|lounge_elbows|11",
+    "checked": true,
+    "pose": 0.78,
+    "engine": "qwen-image-edit-2511",
+    "layout": "lounge_elbows",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|lounge_elbows|22",
+    "checked": true,
+    "pose": 0.8,
+    "engine": "qwen-image-edit-2511",
+    "layout": "lounge_elbows",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|lounge_elbows|33",
+    "checked": true,
+    "pose": 0.64,
+    "engine": "qwen-image-edit-2511",
+    "layout": "lounge_elbows",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|perch_edge|11",
+    "checked": true,
+    "pose": 0.82,
+    "engine": "qwen-image-edit-2511",
+    "layout": "perch_edge",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|perch_edge|22",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "qwen-image-edit-2511",
+    "layout": "perch_edge",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|perch_edge|33",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "qwen-image-edit-2511",
+    "layout": "perch_edge",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|phone|11",
+    "checked": true,
+    "pose": 0.88,
+    "engine": "qwen-image-edit-2511",
+    "layout": "phone",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|phone|22",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "qwen-image-edit-2511",
+    "layout": "phone",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|phone|33",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "qwen-image-edit-2511",
+    "layout": "phone",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|photograph|11",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "qwen-image-edit-2511",
+    "layout": "photograph",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|photograph|22",
+    "checked": true,
+    "pose": 0.92,
+    "engine": "qwen-image-edit-2511",
+    "layout": "photograph",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|photograph|33",
+    "checked": true,
+    "pose": 0.9,
+    "engine": "qwen-image-edit-2511",
+    "layout": "photograph",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|pockets|11",
+    "checked": true,
+    "pose": 0.98,
+    "engine": "qwen-image-edit-2511",
+    "layout": "pockets",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|pockets|22",
+    "checked": true,
+    "pose": 0.98,
+    "engine": "qwen-image-edit-2511",
+    "layout": "pockets",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|pockets|33",
+    "checked": true,
+    "pose": 0.98,
+    "engine": "qwen-image-edit-2511",
+    "layout": "pockets",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|point|11",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "qwen-image-edit-2511",
+    "layout": "point",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|point|22",
+    "checked": true,
+    "pose": 0.95,
+    "engine": "qwen-image-edit-2511",
+    "layout": "point",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|point|33",
+    "checked": true,
+    "pose": 0.93,
+    "engine": "qwen-image-edit-2511",
+    "layout": "point",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|rail|11",
+    "checked": true,
+    "pose": 0.85,
+    "engine": "qwen-image-edit-2511",
+    "layout": "rail",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|rail|22",
+    "checked": true,
+    "pose": 0.88,
+    "engine": "qwen-image-edit-2511",
+    "layout": "rail",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|rail|33",
+    "checked": true,
+    "pose": 0.85,
+    "engine": "qwen-image-edit-2511",
+    "layout": "rail",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|reach|11",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "qwen-image-edit-2511",
+    "layout": "reach",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|reach|22",
+    "checked": true,
+    "pose": 0.92,
+    "engine": "qwen-image-edit-2511",
+    "layout": "reach",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|reach|33",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "qwen-image-edit-2511",
+    "layout": "reach",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|read|11",
+    "checked": true,
+    "pose": 0.18,
+    "engine": "qwen-image-edit-2511",
+    "layout": "read",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|read|22",
+    "checked": true,
+    "pose": 0.81,
+    "engine": "qwen-image-edit-2511",
+    "layout": "read",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|read|33",
+    "checked": true,
+    "pose": 0.13,
+    "engine": "qwen-image-edit-2511",
+    "layout": "read",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|run|11",
+    "checked": true,
+    "pose": 0.75,
+    "engine": "qwen-image-edit-2511",
+    "layout": "run",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|run|22",
+    "checked": true,
+    "pose": 0.78,
+    "engine": "qwen-image-edit-2511",
+    "layout": "run",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|run|33",
+    "checked": true,
+    "pose": 0.79,
+    "engine": "qwen-image-edit-2511",
+    "layout": "run",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|selfie|11",
+    "checked": true,
+    "pose": 0.93,
+    "engine": "qwen-image-edit-2511",
+    "layout": "selfie",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|selfie|22",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "qwen-image-edit-2511",
+    "layout": "selfie",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|selfie|33",
+    "checked": true,
+    "pose": 0.88,
+    "engine": "qwen-image-edit-2511",
+    "layout": "selfie",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|shrug|11",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "qwen-image-edit-2511",
+    "layout": "shrug",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|shrug|22",
+    "checked": true,
+    "pose": 0.95,
+    "engine": "qwen-image-edit-2511",
+    "layout": "shrug",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|shrug|33",
+    "checked": true,
+    "pose": 0.9,
+    "engine": "qwen-image-edit-2511",
+    "layout": "shrug",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sit|11",
+    "checked": true,
+    "pose": 0.79,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sit",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sit|22",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sit",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sit|33",
+    "checked": true,
+    "pose": 0.78,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sit",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sit_floor|11",
+    "checked": true,
+    "pose": 0.9,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sit_floor",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sit_floor|22",
+    "checked": true,
+    "pose": 0.93,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sit_floor",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sit_floor|33",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sit_floor",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|stairs|11",
+    "checked": true,
+    "pose": 0.84,
+    "engine": "qwen-image-edit-2511",
+    "layout": "stairs",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|stairs|22",
+    "checked": true,
+    "pose": 0.8,
+    "engine": "qwen-image-edit-2511",
+    "layout": "stairs",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|stairs|33",
+    "checked": true,
+    "pose": 0.81,
+    "engine": "qwen-image-edit-2511",
+    "layout": "stairs",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|stand|11",
+    "checked": true,
+    "pose": 0.99,
+    "engine": "qwen-image-edit-2511",
+    "layout": "stand",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|stand|22",
+    "checked": true,
+    "pose": 0.99,
+    "engine": "qwen-image-edit-2511",
+    "layout": "stand",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|stand|33",
+    "checked": true,
+    "pose": 0.99,
+    "engine": "qwen-image-edit-2511",
+    "layout": "stand",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|stretch|11",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "qwen-image-edit-2511",
+    "layout": "stretch",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|stretch|22",
+    "checked": true,
+    "pose": 0.88,
+    "engine": "qwen-image-edit-2511",
+    "layout": "stretch",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|stretch|33",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "qwen-image-edit-2511",
+    "layout": "stretch",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|walk|11",
+    "checked": true,
+    "pose": 0.8,
+    "engine": "qwen-image-edit-2511",
+    "layout": "walk",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|walk|22",
+    "checked": true,
+    "pose": 0.74,
+    "engine": "qwen-image-edit-2511",
+    "layout": "walk",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|walk|33",
+    "checked": true,
+    "pose": 0.78,
+    "engine": "qwen-image-edit-2511",
+    "layout": "walk",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|wave|11",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "qwen-image-edit-2511",
+    "layout": "wave",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|wave|22",
+    "checked": true,
+    "pose": 0.88,
+    "engine": "qwen-image-edit-2511",
+    "layout": "wave",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|wave|33",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "qwen-image-edit-2511",
+    "layout": "wave",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_block|11",
+    "checked": true,
+    "pose": 0.83,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_block",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_block|22",
+    "checked": true,
+    "pose": 0.83,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_block",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_block|33",
+    "checked": true,
+    "pose": 0.84,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_block",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_box|11",
+    "checked": true,
+    "pose": 0.81,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_box",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_box|22",
+    "checked": true,
+    "pose": 0.83,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_box",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_box|33",
+    "checked": true,
+    "pose": 0.84,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_box",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_cycle|11",
+    "checked": true,
+    "pose": 0.71,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_cycle",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_cycle|22",
+    "checked": true,
+    "pose": 0.71,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_cycle",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_cycle|33",
+    "checked": true,
+    "pose": 0.73,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_cycle",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_deadlift|11",
+    "checked": true,
+    "pose": 0.78,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_deadlift",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_deadlift|22",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_deadlift",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_deadlift|33",
+    "checked": true,
+    "pose": 0.73,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_deadlift",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_dunk|11",
+    "checked": true,
+    "pose": 0.77,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_dunk",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_dunk|22",
+    "checked": true,
+    "pose": 0.75,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_dunk",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_forehand|11",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_forehand",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_forehand|22",
+    "checked": true,
+    "pose": 0.89,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_forehand",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_forehand|33",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_forehand",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_handstand|11",
+    "checked": true,
+    "pose": 0.97,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_handstand",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_handstand|22",
+    "checked": true,
+    "pose": 0.95,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_handstand",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_handstand|33",
+    "checked": true,
+    "pose": 0.97,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_handstand",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_hurdle|11",
+    "checked": true,
+    "pose": 0.66,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_hurdle",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_hurdle|22",
+    "checked": true,
+    "pose": 0.67,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_hurdle",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_jump_shot|11",
+    "checked": true,
+    "pose": 0.83,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_jump_shot",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_jump_shot|22",
+    "checked": true,
+    "pose": 0.9,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_jump_shot",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_jump_shot|33",
+    "checked": true,
+    "pose": 0.92,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_jump_shot",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_kick|11",
+    "checked": true,
+    "pose": 0.74,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_kick",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_kick|22",
+    "checked": true,
+    "pose": 0.72,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_kick",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_kick|33",
+    "checked": true,
+    "pose": 0.75,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_kick",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_lunge|11",
+    "checked": true,
+    "pose": 0.74,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_lunge",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_lunge|22",
+    "checked": true,
+    "pose": 0.7,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_lunge",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_lunge|33",
+    "checked": true,
+    "pose": 0.75,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_lunge",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_overhead|11",
+    "checked": true,
+    "pose": 0.9,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_overhead",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_overhead|22",
+    "checked": true,
+    "pose": 0.9,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_overhead",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_overhead|33",
+    "checked": true,
+    "pose": 0.89,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_overhead",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_pitch|11",
+    "checked": true,
+    "pose": 0.77,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_pitch",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_pitch|22",
+    "checked": true,
+    "pose": 0.76,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_pitch",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_pitch|33",
+    "checked": true,
+    "pose": 0.74,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_pitch",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_plank|11",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_plank",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_plank|22",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_plank",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_plank|33",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_plank",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_pullup|11",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_pullup",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_pullup|22",
+    "checked": true,
+    "pose": 0.85,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_pullup",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_pullup|33",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_pullup",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_pushup|11",
+    "checked": true,
+    "pose": 0.95,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_pushup",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_pushup|22",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_pushup",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_pushup|33",
+    "checked": true,
+    "pose": 0.93,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_pushup",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_putt|11",
+    "checked": true,
+    "pose": 0.75,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_putt",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_putt|22",
+    "checked": true,
+    "pose": 0.68,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_putt",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_putt|33",
+    "checked": true,
+    "pose": 0.77,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_putt",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_serve|11",
+    "checked": true,
+    "pose": 0.85,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_serve",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_serve|22",
+    "checked": true,
+    "pose": 0.78,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_serve",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_serve|33",
+    "checked": true,
+    "pose": 0.82,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_serve",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_skate|11",
+    "checked": true,
+    "pose": 0.81,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_skate",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_skate|22",
+    "checked": true,
+    "pose": 0.83,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_skate",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_skate|33",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_skate",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_ski|11",
+    "checked": true,
+    "pose": 0.92,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_ski",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_ski|22",
+    "checked": true,
+    "pose": 0.21,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_ski",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_ski|33",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_ski",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_slide|11",
+    "checked": true,
+    "pose": 0.64,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_slide",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_slide|22",
+    "checked": true,
+    "pose": 0.74,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_slide",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_slide|33",
+    "checked": true,
+    "pose": 0.71,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_slide",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_spike|11",
+    "checked": true,
+    "pose": 0.77,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_spike",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_spike|22",
+    "checked": true,
+    "pose": 0.79,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_spike",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_spike|33",
+    "checked": true,
+    "pose": 0.72,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_spike",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_sprint|11",
+    "checked": true,
+    "pose": 0.8,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_sprint",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_sprint|22",
+    "checked": true,
+    "pose": 0.84,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_sprint",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_sprint|33",
+    "checked": true,
+    "pose": 0.73,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_sprint",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_squat|11",
+    "checked": true,
+    "pose": 0.83,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_squat",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_squat|22",
+    "checked": true,
+    "pose": 0.78,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_squat",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_squat|33",
+    "checked": true,
+    "pose": 0.83,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_squat",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_stick|11",
+    "checked": true,
+    "pose": 0.88,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_stick",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_stick|22",
+    "checked": true,
+    "pose": 0.89,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_stick",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_stick|33",
+    "checked": true,
+    "pose": 0.89,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_stick",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_surf|11",
+    "checked": true,
+    "pose": 0.74,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_surf",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_surf|22",
+    "checked": true,
+    "pose": 0.71,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_surf",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_surf|33",
+    "checked": true,
+    "pose": 0.7,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_surf",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_swim|11",
+    "checked": true,
+    "pose": 0.68,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_swim",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_swim|22",
+    "checked": true,
+    "pose": 0.78,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_swim",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_swim|33",
+    "checked": true,
+    "pose": 0.5,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_swim",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_swing|11",
+    "checked": true,
+    "pose": 0.81,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_swing",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_swing|22",
+    "checked": true,
+    "pose": 0.8,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_swing",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_swing|33",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_swing",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_throw|11",
+    "checked": true,
+    "pose": 0.82,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_throw",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_throw|22",
+    "checked": true,
+    "pose": 0.79,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_throw",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_throw|33",
+    "checked": true,
+    "pose": 0.76,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_throw",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_yoga_dog|11",
+    "checked": true,
+    "pose": 0.88,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_yoga_dog",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_yoga_dog|22",
+    "checked": true,
+    "pose": 0.92,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_yoga_dog",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_yoga_dog|33",
+    "checked": true,
+    "pose": 0.79,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_yoga_dog",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_yoga_warrior|11",
+    "checked": true,
+    "pose": 0.92,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_yoga_warrior",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_yoga_warrior|22",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_yoga_warrior",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|sport_yoga_warrior|33",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_yoga_warrior",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|suggestive/dance|22",
+    "checked": true,
+    "pose": 0.83,
+    "engine": "qwen-image-edit-2511",
+    "layout": "dance",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|suggestive/dance|33",
+    "checked": true,
+    "pose": 0.75,
+    "engine": "qwen-image-edit-2511",
+    "layout": "dance",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|suggestive/drink|11",
+    "checked": true,
+    "pose": 0.93,
+    "engine": "qwen-image-edit-2511",
+    "layout": "drink",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|suggestive/drink|22",
+    "checked": true,
+    "pose": 0.96,
+    "engine": "qwen-image-edit-2511",
+    "layout": "drink",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|suggestive/drink|33",
+    "checked": true,
+    "pose": 0.95,
+    "engine": "qwen-image-edit-2511",
+    "layout": "drink",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|suggestive/lean|11",
+    "checked": true,
+    "pose": 0.89,
+    "engine": "qwen-image-edit-2511",
+    "layout": "lean",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|suggestive/lean|22",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "qwen-image-edit-2511",
+    "layout": "lean",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|suggestive/lean|33",
+    "checked": true,
+    "pose": 0.93,
+    "engine": "qwen-image-edit-2511",
+    "layout": "lean",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|suggestive/lean_wall|11",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "qwen-image-edit-2511",
+    "layout": "lean_wall",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|suggestive/lean_wall|22",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "qwen-image-edit-2511",
+    "layout": "lean_wall",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|suggestive/lean_wall|33",
+    "checked": true,
+    "pose": 0.82,
+    "engine": "qwen-image-edit-2511",
+    "layout": "lean_wall",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|suggestive/lie|11",
+    "checked": true,
+    "pose": 0.83,
+    "engine": "qwen-image-edit-2511",
+    "layout": "lie",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|suggestive/lie|22",
+    "checked": true,
+    "pose": 0.5,
+    "engine": "qwen-image-edit-2511",
+    "layout": "lie",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|suggestive/lie|33",
+    "checked": true,
+    "pose": 0.75,
+    "engine": "qwen-image-edit-2511",
+    "layout": "lie",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|suggestive/lie_front|11",
+    "checked": true,
+    "pose": 0.76,
+    "engine": "qwen-image-edit-2511",
+    "layout": "lie_front",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|suggestive/lie_front|22",
+    "checked": true,
+    "pose": 0.5,
+    "engine": "qwen-image-edit-2511",
+    "layout": "lie_front",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|suggestive/lie_front|33",
+    "checked": true,
+    "pose": 0.82,
+    "engine": "qwen-image-edit-2511",
+    "layout": "lie_front",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|suggestive/lie_side|11",
+    "checked": true,
+    "pose": 0.79,
+    "engine": "qwen-image-edit-2511",
+    "layout": "lie_side",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|suggestive/lie_side|22",
+    "checked": true,
+    "pose": 0.83,
+    "engine": "qwen-image-edit-2511",
+    "layout": "lie_side",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|suggestive/lie_side|33",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "qwen-image-edit-2511",
+    "layout": "lie_side",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|suggestive/look_back|11",
+    "checked": true,
+    "pose": 0.92,
+    "engine": "qwen-image-edit-2511",
+    "layout": "look_back",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|suggestive/look_back|22",
+    "checked": true,
+    "pose": 0.92,
+    "engine": "qwen-image-edit-2511",
+    "layout": "look_back",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|suggestive/look_back|33",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "qwen-image-edit-2511",
+    "layout": "look_back",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|suggestive/perch_edge|11",
+    "checked": true,
+    "pose": 0.84,
+    "engine": "qwen-image-edit-2511",
+    "layout": "perch_edge",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|suggestive/perch_edge|22",
+    "checked": true,
+    "pose": 0.25,
+    "engine": "qwen-image-edit-2511",
+    "layout": "perch_edge",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|suggestive/perch_edge|33",
+    "checked": true,
+    "pose": 0.92,
+    "engine": "qwen-image-edit-2511",
+    "layout": "perch_edge",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|suggestive/phone|11",
+    "checked": true,
+    "pose": 0.93,
+    "engine": "qwen-image-edit-2511",
+    "layout": "phone",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|suggestive/phone|22",
+    "checked": true,
+    "pose": 0.5,
+    "engine": "qwen-image-edit-2511",
+    "layout": "phone",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|suggestive/phone|33",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "qwen-image-edit-2511",
+    "layout": "phone",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|suggestive/sit|11",
+    "checked": true,
+    "pose": 0.76,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sit",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|suggestive/sit|22",
+    "checked": true,
+    "pose": 0.8,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sit",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|suggestive/sit|33",
+    "checked": true,
+    "pose": 0.67,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sit",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|suggestive/sit_floor|11",
+    "checked": true,
+    "pose": 0.92,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sit_floor",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|suggestive/sit_floor|22",
+    "checked": true,
+    "pose": 0.93,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sit_floor",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|suggestive/sit_floor|33",
+    "checked": true,
+    "pose": 0.96,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sit_floor",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|suggestive/stretch|11",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "qwen-image-edit-2511",
+    "layout": "stretch",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|suggestive/stretch|22",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "qwen-image-edit-2511",
+    "layout": "stretch",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|suggestive/stretch|33",
+    "checked": true,
+    "pose": 0.81,
+    "engine": "qwen-image-edit-2511",
+    "layout": "stretch",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/climb|11",
+    "checked": true,
+    "pose": 0.77,
+    "engine": "qwen-image-edit-2511",
+    "layout": "climb",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/climb|33",
+    "checked": true,
+    "pose": 0.81,
+    "engine": "qwen-image-edit-2511",
+    "layout": "climb",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/dance|11",
+    "checked": true,
+    "pose": 0.75,
+    "engine": "qwen-image-edit-2511",
+    "layout": "dance",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/dance|22",
+    "checked": true,
+    "pose": 0.78,
+    "engine": "qwen-image-edit-2511",
+    "layout": "dance",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/dance|33",
+    "checked": true,
+    "pose": 0.8,
+    "engine": "qwen-image-edit-2511",
+    "layout": "dance",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/eat|11",
+    "checked": true,
+    "pose": 0.16,
+    "engine": "qwen-image-edit-2511",
+    "layout": "eat",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/eat|22",
+    "checked": true,
+    "pose": 0.22,
+    "engine": "qwen-image-edit-2511",
+    "layout": "eat",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/eat|33",
+    "checked": true,
+    "pose": 0.92,
+    "engine": "qwen-image-edit-2511",
+    "layout": "eat",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/jump|11",
+    "checked": true,
+    "pose": 0.71,
+    "engine": "qwen-image-edit-2511",
+    "layout": "jump",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/jump|22",
+    "checked": true,
+    "pose": 0.73,
+    "engine": "qwen-image-edit-2511",
+    "layout": "jump",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/jump|33",
+    "checked": true,
+    "pose": 0.75,
+    "engine": "qwen-image-edit-2511",
+    "layout": "jump",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/lie|11",
+    "checked": true,
+    "pose": 0.83,
+    "engine": "qwen-image-edit-2511",
+    "layout": "lie",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/lie|22",
+    "checked": true,
+    "pose": 0.5,
+    "engine": "qwen-image-edit-2511",
+    "layout": "lie",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/lie|33",
+    "checked": true,
+    "pose": 0.75,
+    "engine": "qwen-image-edit-2511",
+    "layout": "lie",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/lie_front|11",
+    "checked": true,
+    "pose": 0.76,
+    "engine": "qwen-image-edit-2511",
+    "layout": "lie_front",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/lie_front|22",
+    "checked": true,
+    "pose": 0.5,
+    "engine": "qwen-image-edit-2511",
+    "layout": "lie_front",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/lie_front|33",
+    "checked": true,
+    "pose": 0.82,
+    "engine": "qwen-image-edit-2511",
+    "layout": "lie_front",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/lie_side|11",
+    "checked": true,
+    "pose": 0.8,
+    "engine": "qwen-image-edit-2511",
+    "layout": "lie_side",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/lie_side|22",
+    "checked": true,
+    "pose": 0.85,
+    "engine": "qwen-image-edit-2511",
+    "layout": "lie_side",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/lie_side|33",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "qwen-image-edit-2511",
+    "layout": "lie_side",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/perch_edge|11",
+    "checked": true,
+    "pose": 0.83,
+    "engine": "qwen-image-edit-2511",
+    "layout": "perch_edge",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/perch_edge|22",
+    "checked": true,
+    "pose": 0.84,
+    "engine": "qwen-image-edit-2511",
+    "layout": "perch_edge",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/perch_edge|33",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "qwen-image-edit-2511",
+    "layout": "perch_edge",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/reach|11",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "qwen-image-edit-2511",
+    "layout": "reach",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/reach|22",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "qwen-image-edit-2511",
+    "layout": "reach",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/reach|33",
+    "checked": true,
+    "pose": 0.92,
+    "engine": "qwen-image-edit-2511",
+    "layout": "reach",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/sit|11",
+    "checked": true,
+    "pose": 0.81,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sit",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/sit|22",
+    "checked": true,
+    "pose": 0.83,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sit",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/sit|33",
+    "checked": true,
+    "pose": 0.72,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sit",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/sit_floor|11",
+    "checked": true,
+    "pose": 0.97,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sit_floor",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/sit_floor|22",
+    "checked": true,
+    "pose": 0.93,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sit_floor",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/sit_floor|33",
+    "checked": true,
+    "pose": 0.93,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sit_floor",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/sport_cycle|11",
+    "checked": true,
+    "pose": 0.73,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_cycle",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/sport_cycle|22",
+    "checked": true,
+    "pose": 0.63,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_cycle",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/sport_cycle|33",
+    "checked": true,
+    "pose": 0.73,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_cycle",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/sport_kick|11",
+    "checked": true,
+    "pose": 0.74,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_kick",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/sport_kick|22",
+    "checked": true,
+    "pose": 0.74,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_kick",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/sport_kick|33",
+    "checked": true,
+    "pose": 0.75,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_kick",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/sport_throw|11",
+    "checked": true,
+    "pose": 0.82,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_throw",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/sport_throw|22",
+    "checked": true,
+    "pose": 0.81,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_throw",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/sport_throw|33",
+    "checked": true,
+    "pose": 0.77,
+    "engine": "qwen-image-edit-2511",
+    "layout": "sport_throw",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/stretch|11",
+    "checked": true,
+    "pose": 0.89,
+    "engine": "qwen-image-edit-2511",
+    "layout": "stretch",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/stretch|22",
+    "checked": true,
+    "pose": 0.81,
+    "engine": "qwen-image-edit-2511",
+    "layout": "stretch",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/stretch|33",
+    "checked": true,
+    "pose": 0.88,
+    "engine": "qwen-image-edit-2511",
+    "layout": "stretch",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/walk|11",
+    "checked": true,
+    "pose": 0.75,
+    "engine": "qwen-image-edit-2511",
+    "layout": "walk",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/walk|22",
+    "checked": true,
+    "pose": 0.75,
+    "engine": "qwen-image-edit-2511",
+    "layout": "walk",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/walk|33",
+    "checked": true,
+    "pose": 0.75,
+    "engine": "qwen-image-edit-2511",
+    "layout": "walk",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/wave|11",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "qwen-image-edit-2511",
+    "layout": "wave",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/wave|22",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "qwen-image-edit-2511",
+    "layout": "wave",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-image-edit-2511|vacation/wave|33",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "qwen-image-edit-2511",
+    "layout": "wave",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|carry|11",
+    "checked": true,
+    "pose": 0.83,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "carry",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|carry|22",
+    "checked": true,
+    "pose": 0.82,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "carry",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|carry|33",
+    "checked": true,
+    "pose": 0.84,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "carry",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|photograph|11",
+    "checked": true,
+    "pose": 0.89,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "photograph",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|photograph|22",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "photograph",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|photograph|33",
+    "checked": true,
+    "pose": 0.88,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "photograph",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|run|11",
+    "checked": true,
+    "pose": 0.73,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "run",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|run|22",
+    "checked": true,
+    "pose": 0.75,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "run",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|run|33",
+    "checked": true,
+    "pose": 0.72,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "run",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|shrug|11",
+    "checked": true,
+    "pose": 0.93,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "shrug",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|shrug|22",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "shrug",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|shrug|33",
+    "checked": true,
+    "pose": 0.93,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "shrug",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|stairs|11",
+    "checked": true,
+    "pose": 0.88,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "stairs",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|stairs|22",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "stairs",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|stairs|33",
+    "checked": true,
+    "pose": 0.89,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "stairs",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|stretch|11",
+    "checked": true,
+    "pose": 0.88,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "stretch",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|stretch|22",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "stretch",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|stretch|33",
+    "checked": true,
+    "pose": 0.88,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "stretch",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|wave|11",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "wave",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|wave|22",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "wave",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|wave|33",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "wave",
+    "mood": "everyday"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|sport_block|22",
+    "checked": true,
+    "pose": 0.5,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "sport_block",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|sport_block|33",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "sport_block",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|sport_hurdle|11",
+    "checked": true,
+    "pose": 0.67,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "sport_hurdle",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|sport_hurdle|22",
+    "checked": true,
+    "pose": 0.65,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "sport_hurdle",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|sport_hurdle|33",
+    "checked": true,
+    "pose": 0.66,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "sport_hurdle",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|sport_lunge|11",
+    "checked": true,
+    "pose": 0.8,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "sport_lunge",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|sport_lunge|22",
+    "checked": true,
+    "pose": 0.8,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "sport_lunge",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|sport_lunge|33",
+    "checked": true,
+    "pose": 0.81,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "sport_lunge",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|suggestive/dance|11",
+    "checked": true,
+    "pose": 0.88,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "dance",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|suggestive/dance|22",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "dance",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|suggestive/dance|33",
+    "checked": true,
+    "pose": 0.86,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "dance",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|suggestive/phone|11",
+    "checked": true,
+    "pose": 0.92,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "phone",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|suggestive/phone|22",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "phone",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|suggestive/phone|33",
+    "checked": true,
+    "pose": 0.92,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "phone",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|suggestive/stretch|11",
+    "checked": true,
+    "pose": 0.92,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "stretch",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|suggestive/stretch|22",
+    "checked": true,
+    "pose": 0.94,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "stretch",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|suggestive/stretch|33",
+    "checked": true,
+    "pose": 0.82,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "stretch",
+    "mood": "suggestive"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|vacation/climb|11",
+    "checked": true,
+    "pose": 0.74,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "climb",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|vacation/climb|22",
+    "checked": true,
+    "pose": 0.79,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "climb",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|vacation/climb|33",
+    "checked": true,
+    "pose": 0.8,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "climb",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|vacation/dance|11",
+    "checked": true,
+    "pose": 0.89,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "dance",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|vacation/dance|22",
+    "checked": true,
+    "pose": 0.88,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "dance",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|vacation/dance|33",
+    "checked": true,
+    "pose": 0.89,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "dance",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|vacation/stretch|11",
+    "checked": true,
+    "pose": 0.87,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "stretch",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|vacation/stretch|22",
+    "checked": true,
+    "pose": 0.93,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "stretch",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|vacation/stretch|33",
+    "checked": true,
+    "pose": 0.9,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "stretch",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|vacation/walk|11",
+    "checked": true,
+    "pose": 0.75,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "walk",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|vacation/walk|22",
+    "checked": true,
+    "pose": 0.75,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "walk",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|vacation/walk|33",
+    "checked": true,
+    "pose": 0.75,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "walk",
+    "mood": "vacation"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|sport_forehand|11",
+    "checked": true,
+    "pose": 0.89,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "sport_forehand",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|sport_forehand|22",
+    "checked": true,
+    "pose": 0.9,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "sport_forehand",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|sport_forehand|33",
+    "checked": true,
+    "pose": 0.92,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "sport_forehand",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|sport_pushup|11",
+    "checked": true,
+    "pose": 0.84,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "sport_pushup",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|sport_pushup|22",
+    "checked": true,
+    "pose": 0.5,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "sport_pushup",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|sport_pushup|33",
+    "checked": true,
+    "pose": 0.93,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "sport_pushup",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|sport_squat|11",
+    "checked": true,
+    "pose": 0.85,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "sport_squat",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|sport_squat|22",
+    "checked": true,
+    "pose": 0.85,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "sport_squat",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-rapid-aio-edit|sport_squat|33",
+    "checked": true,
+    "pose": 0.82,
+    "engine": "qwen-rapid-aio-edit",
+    "layout": "sport_squat",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511-lightning-8|sport_forehand|11",
+    "checked": true,
+    "pose": 0.8,
+    "engine": "qwen-image-edit-2511-lightning-8",
+    "layout": "sport_forehand",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511-lightning-8|sport_forehand|22",
+    "checked": true,
+    "pose": 0.82,
+    "engine": "qwen-image-edit-2511-lightning-8",
+    "layout": "sport_forehand",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511-lightning-8|sport_forehand|33",
+    "checked": true,
+    "pose": 0.81,
+    "engine": "qwen-image-edit-2511-lightning-8",
+    "layout": "sport_forehand",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511-lightning-8|sport_jump_shot|11",
+    "checked": true,
+    "pose": 0.92,
+    "engine": "qwen-image-edit-2511-lightning-8",
+    "layout": "sport_jump_shot",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511-lightning-8|sport_jump_shot|22",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "qwen-image-edit-2511-lightning-8",
+    "layout": "sport_jump_shot",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511-lightning-8|sport_jump_shot|33",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "qwen-image-edit-2511-lightning-8",
+    "layout": "sport_jump_shot",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511-lightning-8|sport_pushup|11",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "qwen-image-edit-2511-lightning-8",
+    "layout": "sport_pushup",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511-lightning-8|sport_pushup|22",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "qwen-image-edit-2511-lightning-8",
+    "layout": "sport_pushup",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511-lightning-8|sport_pushup|33",
+    "checked": true,
+    "pose": 0.91,
+    "engine": "qwen-image-edit-2511-lightning-8",
+    "layout": "sport_pushup",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511-lightning-8|sport_squat|11",
+    "checked": true,
+    "pose": 0.82,
+    "engine": "qwen-image-edit-2511-lightning-8",
+    "layout": "sport_squat",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511-lightning-8|sport_squat|22",
+    "checked": true,
+    "pose": 0.83,
+    "engine": "qwen-image-edit-2511-lightning-8",
+    "layout": "sport_squat",
+    "mood": "sport"
+  },
+  {
+    "promptId": "qwen-image-edit-2511-lightning-8|sport_squat|33",
+    "checked": true,
+    "pose": 0.84,
+    "engine": "qwen-image-edit-2511-lightning-8",
+    "layout": "sport_squat",
+    "mood": "sport"
+  }
+]

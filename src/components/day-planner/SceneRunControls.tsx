@@ -1,5 +1,6 @@
 'use client';
 
+import { PLATE_CUTOUT_WAITING } from '@/lib/day/run-start-cutout';
 import { usePathname, useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
 import { RunTwoPeopleOutfits } from '@/components/fitting/TwoPeopleOutfits';
@@ -76,6 +77,7 @@ export default function SceneRunControls({
   onQueueAll,
   onStop,
   clipJob,
+  waitingForCutout = false,
 }: {
   run: SceneRun;
   scenes: readonly SavedScene[];
@@ -87,6 +89,8 @@ export default function SceneRunControls({
   onStart: () => void;
   onQueueAll?: () => void;
   onStop: (how: 'pause' | 'cancel') => void;
+  /** Start is waiting for the plate's cut-out before it sends the run (run-start-cutout.ts). */
+  waitingForCutout?: boolean;
 }) {
   const progress = runProgress(run, scenes);
   const nameOf = (id?: string) => scenes.find(scene => scene.id === id)?.name ?? id ?? '';
@@ -164,6 +168,15 @@ export default function SceneRunControls({
           >
             {run.state === 'prepared' ? 'Start the run' : 'Resume'}
           </Button>
+        ) : null}
+        {waitingForCutout ? (
+          <span
+            className="type-caption text-[var(--text-muted)]"
+            role="status"
+            data-testid="scene-run-waiting-cutout"
+          >
+            {PLATE_CUTOUT_WAITING}
+          </span>
         ) : null}
         {/* An episode run judges each take on the card: it can't hand them all off. Only a run
             stored before every run went to the server (it renders on the page) still offers it. */}

@@ -29,6 +29,7 @@ import {
   parseRoleplayAllowGore,
   parseRoleplayBio,
   parseRoleplayScenes,
+  normalizeRoleplayStoryFacts,
   ROLEPLAY_INTRO_SCENE_ID,
   type RoleplayBio,
   type RoleplayStoryBeat,
@@ -306,6 +307,7 @@ export function normalizeRoleplayLibrarySnapshot(value: unknown): RoleplayToolCa
     : [];
   const bio = normalizeBio(record.bio);
   const scriptLink = normalizeStoryScriptLink(record.scriptLink);
+  const storyFacts = normalizeRoleplayStoryFacts(record.storyFacts);
   const rejectedScenes = Array.isArray(record.rejectedScenes)
     ? parseRoleplayScenes(record.rejectedScenes).slice(-MAX_ROLEPLAY_REJECTED_SCENES)
     : [];
@@ -332,6 +334,7 @@ export function normalizeRoleplayLibrarySnapshot(value: unknown): RoleplayToolCa
     bio,
     story,
     ...(rejectedScenes.length > 0 ? { rejectedScenes } : {}),
+    ...(storyFacts ? { storyFacts } : {}),
     autoQueue: record.autoQueue !== false,
     allowGore: parseRoleplayAllowGore(record.allowGore),
     activeSessionId: readString(record.activeSessionId, 80) || undefined,
