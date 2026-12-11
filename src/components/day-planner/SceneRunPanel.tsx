@@ -1,5 +1,7 @@
 'use client';
 
+import { storySceneAwaitsCheck } from '@/lib/day/story-as-script';
+
 import {
   COMFY_IMAGE_MODELS,
   comfyModelLabel,
@@ -533,18 +535,20 @@ export default function SceneRunPanel({
               plan.left.find(e => e.sceneId === item.sceneId);
             const status = !scene
               ? 'gone'
-              : !item.include
-                ? 'left out'
-                : run.skipKept && sceneKeptForRun(scene, scenes)
-                  ? 'has a kept take'
-                  : run.skipKept && scene.keptTakeId && queuedIds.has(item.sceneId)
-                    ? // Its kept take was made before the shot changed (stale takes): a new take.
-                      `${keptStaleLine(keptTakeStaleness(scene, scenes)).replace(/^Kept take/, 'kept take')} — a new take`
-                    : queuedIds.has(item.sceneId)
-                      ? `${entry?.engine} · ${formatEta(entry?.estimateSec ?? 0)}`
-                      : leftIds.has(item.sceneId)
-                        ? 'past the limits'
-                        : '';
+              : storySceneAwaitsCheck(scene)
+                ? 'waiting for the check (its Story still)'
+                : !item.include
+                  ? 'left out'
+                  : run.skipKept && sceneKeptForRun(scene, scenes)
+                    ? 'has a kept take'
+                    : run.skipKept && scene.keptTakeId && queuedIds.has(item.sceneId)
+                      ? // Its kept take was made before the shot changed (stale takes): a new take.
+                        `${keptStaleLine(keptTakeStaleness(scene, scenes)).replace(/^Kept take/, 'kept take')} — a new take`
+                      : queuedIds.has(item.sceneId)
+                        ? `${entry?.engine} · ${formatEta(entry?.estimateSec ?? 0)}`
+                        : leftIds.has(item.sceneId)
+                          ? 'past the limits'
+                          : '';
             return (
               <li
                 key={item.sceneId}

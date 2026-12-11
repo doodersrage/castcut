@@ -51,6 +51,8 @@ can work on in [Script](guide-script.md). Nothing is rendered again.
 - The rating carries over as the script's mood: PG-13 is Everyday, Suggestive stays Suggestive,
   and Sultry, Explicit or Raunchy is Intimate (Raunchy with Playful). An adult story needs adult
   content on.
+- A run on the script never renders over a scene whose Story still didn't come over (waiting for
+  the check, withheld, or not in the Gallery): the run lists it as *waiting for the check*.
 - A picture still at the adult check joins its shot if the check passes. A picture withheld by the
   check, or not in the Gallery, is left out, and the page says which ones.
 - The story itself is left as it is. From then on the button reads **Open its script →**, and

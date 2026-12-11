@@ -625,3 +625,19 @@ function clipOf(
   const clipPromptId = beat.clipPromptId?.trim();
   return { clipUrl, ...(clipPromptId ? { clipPromptId } : {}) };
 }
+
+/**
+ * A Scene made from a Story still that didn't come over as its kept take — not taken (no Gallery
+ * entry, withheld) or still waiting for the adult check. A run never renders it: its picture is
+ * the Story still, to be checked and kept, never rendered over automatically (the owner's
+ * default, 2026-12-11). Told by the shot it was made for (storyAsScript's `<scene>-story`,
+ * `-face`, `-detail`). Once it has a kept take it is a shot like any other.
+ */
+export function storySceneAwaitsCheck(
+  scene: Pick<SavedScene, 'keptTakeId' | 'fromScript'>
+): boolean {
+  if (scene.keptTakeId) return false;
+  const link = scene.fromScript;
+  if (!link?.sceneId || !link.shotId) return false;
+  return ['story', 'face', 'detail'].some(kind => link.shotId === `${link.sceneId}-${kind}`);
+}
