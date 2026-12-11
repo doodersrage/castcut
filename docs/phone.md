@@ -22,3 +22,7 @@ no Script tab.
     and a full-screen window.
 
 Everything you make on the phone is on the desk too (with server storage on).
+
+**Compare clips:** in the Gallery (More → Gallery), tap **Compare clips**, tap two to four
+clips, then **Compare**. They play together with one scrub bar, frame steps, a loop range and
+one clip's sound at a time; a take on a Shot can be kept or rejected there.
