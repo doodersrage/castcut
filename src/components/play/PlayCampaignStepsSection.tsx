@@ -45,6 +45,8 @@ export default function PlayCampaignStepsSection({
           // default — that highlighted the optional Look under "Continue to Short".
           const isActive = journey ? step.state === 'current' : step.id === activeStep;
           const isOptional = step.optional;
+          // The Short's row only until the cards follow the film (Film item 3, PR 2).
+          if (step.id === 'script' || step.id === 'run') return null;
           const campaignStep =
             step.id === 'cut' ? null : PLAY_CAMPAIGN_STEPS.find(s => s.id === step.id);
           const gate =
