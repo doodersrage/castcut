@@ -40,11 +40,15 @@ import { DEFAULT_ROLEPLAY_TOOL_CACHE } from '@/lib/play/settings';
 import { ToolPageSkeleton } from '@/components/ui/ViewState';
 import GalleryWhereUsed from '@/components/gallery/GalleryWhereUsed';
 import { confirmGalleryRemove } from '@/components/gallery/galleryRemoveCheck';
-import { useGalleryUsageIndex, useGalleryUsageState } from '@/hooks/gallery/useGalleryUsage';
-import { GALLERY_USAGE_UNTRACED_NOTE } from '@/lib/gallery/usage-client';
+import { useGalleryUsageState } from '@/hooks/gallery/useGalleryUsage';
+import {
+  GALLERY_USAGE_UNTRACED_NOTE,
+  galleryNotUsedEntries,
+  galleryUnusedFilterNote,
+  galleryUsageListsUnused,
+} from '@/lib/gallery/usage-client';
 
 const RATINGS = [1, 2, 3, 4, 5] as const;
-const NO_ENTRIES: ComfyGalleryEntry[] = [];
 
 export default function MobileGalleryTool() {
   const router = useRouter();
@@ -108,16 +112,10 @@ export default function MobileGalleryTool() {
     }).filter(entry => galleryEntryPrimaryThumbUrl(entry) || galleryEntryPrimaryViewUrl(entry));
     return filtered;
   }, [allEntries, characterId, lookId, filmMode]);
-  const usageIndex = useGalleryUsageIndex(unusedOnly ? matching : NO_ENTRIES, usageState);
   const entries = useMemo(() => {
-    const shown =
-      unusedOnly && !filmMode
-        ? usageIndex
-          ? matching.filter(entry => !usageIndex.has(entry.id))
-          : []
-        : matching;
+    const shown = unusedOnly && !filmMode ? galleryNotUsedEntries(matching, usageState) : matching;
     return shown.slice(0, filmMode ? 24 : 48);
-  }, [matching, unusedOnly, usageIndex, filmMode]);
+  }, [matching, unusedOnly, usageState, filmMode]);
 
   const selected = entries.find(entry => entry.id === selectedId) ?? entries[0] ?? null;
   const selectedUrl = selected
@@ -198,15 +196,7 @@ export default function MobileGalleryTool() {
                 role="status"
                 data-testid="mobile-gallery-unused-note"
               >
-                {usageState.status === 'ready'
-                  ? 'Files no Shot, Cut version, film, plate or reference uses.' +
-                    (!usageState.complete || usageState.maybeBehind
-                      ? ' This may be missing places: your latest changes may not have reached the server yet.'
-                      : '')
-                  : usageState.status === 'unavailable'
-                    ? `Couldn’t check where files are used: ${usageState.reason} Nothing is shown as unused.`
-                    : 'Checking where files are used…'}{' '}
-                {GALLERY_USAGE_UNTRACED_NOTE}
+                {galleryUnusedFilterNote(usageState)} {GALLERY_USAGE_UNTRACED_NOTE}
               </p>
             ) : null}
           </div>
@@ -281,8 +271,8 @@ export default function MobileGalleryTool() {
             className="text-sm text-[var(--text-secondary)]"
             data-testid="mobile-gallery-unused-empty"
           >
-            {usageState.status === 'ready'
-              ? 'Every file here is used somewhere.'
+            {galleryUsageListsUnused(usageState)
+              ? 'Every file here is used somewhere, or is a finished film.'
               : 'No files to show until the check answers.'}
           </p>
         ) : (

@@ -85,6 +85,13 @@ describe('galleryUsageCounts', () => {
     assert.equal(counts.byKind.take, 1);
     assert.equal(counts.byKind.film, 2);
     assert.equal(counts.byKind.room, 0);
+    assert.equal(counts.films, 0);
+  });
+
+  it('never counts a finished film as unused', () => {
+    const film = { ...entry('f'), derivedKind: 'film' as const };
+    const counts = galleryUsageCounts([film, entry('x')], new Map());
+    assert.deepEqual([counts.unused, counts.films, counts.used], [1, 1, 0]);
   });
 });
 

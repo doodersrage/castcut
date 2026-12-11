@@ -22,11 +22,13 @@ import { galleryUseLine, type GalleryUse } from '@/lib/gallery/usage';
 export async function planGalleryRemove(
   entries: readonly ComfyGalleryEntry[]
 ): Promise<GalleryRemovePlan<ComfyGalleryEntry>> {
-  return galleryRemovePlanFrom(entries, await refreshGalleryUsage());
+  try {
+    return galleryRemovePlanFrom(entries, await refreshGalleryUsage());
+  } catch {
+    // Never read a check that broke as "not used".
+    return { kind: 'unknown', reason: 'The check broke.', absent: false };
+  }
 }
-
-const PARTIAL_NOTE =
-  'The check may be missing places: your latest changes may not have reached the server yet.';
 
 function entryName(entry: ComfyGalleryEntry): string {
   return galleryCardCaption(entry.prompt) || entry.tool || 'A file';
@@ -67,7 +69,7 @@ export async function confirmGalleryRemove(
   const plan = await planGalleryRemove(entries);
   const count = entries.length;
   const them = count === 1 ? 'it' : 'them';
-  const trashNote = `Removed files go to Trash for 14 days; you can put ${them} back.`;
+  const trashNote = `Removed files wait in Recently deleted for 14 days; you can restore ${them} there.`;
   if (plan.kind === 'clear' || (plan.kind === 'unknown' && plan.absent)) {
     if (!plain) return true;
     return confirmAction({
@@ -98,7 +100,7 @@ export async function confirmGalleryRemove(
           {plain?.body ? <p>{plain.body}</p> : null}
           <p>{count === 1 ? 'It is used in:' : 'Where each one is used:'}</p>
           <UsedList used={plan.used} />
-          {plan.partial ? <p className="text-xs">{PARTIAL_NOTE}</p> : null}
+          {plan.caveat ? <p className="text-xs">{plan.caveat}</p> : null}
           <p className="text-xs">{trashNote}</p>
         </div>
       ),
@@ -115,9 +117,7 @@ export async function confirmGalleryRemove(
         <p>
           {plan.kind === 'unknown'
             ? `Couldn’t check where ${count === 1 ? 'this file is' : 'these files are'} used: ${plan.reason}`
-            : 'No use was found, but ' +
-              PARTIAL_NOTE.charAt(0).toLowerCase() +
-              PARTIAL_NOTE.slice(1)}
+            : `No use was found. ${plan.caveat}`}
         </p>
         <p className="text-xs">{GALLERY_USAGE_UNTRACED_NOTE}</p>
         <p className="text-xs">{trashNote}</p>

@@ -57,7 +57,20 @@ export const GALLERY_USE_KIND_LABELS: Record<GalleryUseKind, string> = {
 };
 
 export type GalleryMatchableEntry = Pick<ComfyGalleryEntry, 'id' | 'images'> &
-  Partial<Pick<ComfyGalleryEntry, 'promptId' | 'durableOriginalPath' | 'durableOriginalPaths'>>;
+  Partial<
+    Pick<
+      ComfyGalleryEntry,
+      'promptId' | 'durableOriginalPath' | 'durableOriginalPaths' | 'derivedKind' | 'cutRecipe'
+    >
+  >;
+
+/**
+ * A finished film: nothing in the film uses it (it is the result), so it is never "not used
+ * anywhere" — the filter and the counts leave films out rather than offer them for clearing.
+ */
+export function galleryEntryIsFilm(entry: GalleryMatchableEntry): boolean {
+  return entry.derivedKind === 'film' || Boolean(entry.cutRecipe);
+}
 
 function placeKey(use: GalleryUse): string {
   return `${use.kind}\u0000${use.label}\u0000${use.href ?? ''}`;
@@ -118,8 +131,10 @@ export type GalleryUsageCounts = {
   /** Entries looked at. */
   total: number;
   used: number;
-  /** Entries no place uses: what "Not used anywhere" shows. */
+  /** Entries no place uses, finished films left out: what "Not used anywhere" shows. */
   unused: number;
+  /** Finished films (never counted as unused: they are the result, not a part). */
+  films: number;
   /** Entries used by each kind of place (an entry used by two kinds counts in both). */
   byKind: Record<GalleryUseKind, number>;
 };
@@ -134,13 +149,19 @@ export function galleryUsageCounts(
     number
   >;
   let used = 0;
+  let unused = 0;
+  let films = 0;
   for (const entry of entries) {
     const uses = index.get(entry.id);
-    if (!uses?.length) continue;
+    if (!uses?.length) {
+      if (galleryEntryIsFilm(entry)) films += 1;
+      else unused += 1;
+      continue;
+    }
     used += 1;
     for (const kind of new Set(uses.map(use => use.kind))) byKind[kind] += 1;
   }
-  return { total: entries.length, used, unused: entries.length - used, byKind };
+  return { total: entries.length, used, unused, films, byKind };
 }
 
 /** "Kept take · Shot “Cafe”" — one line per place, for a warning or a list. */

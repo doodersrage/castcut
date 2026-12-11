@@ -110,7 +110,7 @@ test('desk Gallery: Not used anywhere, and removing a used file names every plac
   await expect(looseCard).toHaveCount(1);
 
   await page.getByTestId('gallery-filter-unused').click();
-  await expect(page.getByTestId('gallery-unused-note')).toContainText('not used by any Shot');
+  await expect(page.getByTestId('gallery-unused-note')).toContainText('Files no Shot, Cut version');
   await expect(looseCard).toHaveCount(1);
   await expect(usedCard).toHaveCount(0);
   await page.getByTestId('gallery-filter-unused').click();

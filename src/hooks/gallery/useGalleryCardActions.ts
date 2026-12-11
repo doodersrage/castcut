@@ -1,5 +1,6 @@
 'use client';
 
+import { confirmAction } from '@/components/ui/ConfirmDialog';
 import { useLayoutEffect, useRef } from 'react';
 import type { GalleryCardActions } from '@/components/gallery/GalleryCardItem';
 import { startAnatomyRepairFromGalleryEntry } from '@/lib/edit/improve-output';
@@ -94,7 +95,15 @@ export function useGalleryCardActions({
         }
         void import('@/components/gallery/galleryRemoveCheck')
           .then(({ confirmGalleryRemove }) => confirmGalleryRemove([entry], null))
-          .catch(() => true)
+          // The check itself failed: ask, saying so — never remove without a word.
+          .catch(() =>
+            confirmAction({
+              title: 'Remove this from the Gallery?',
+              body: 'Couldn’t check where this file is used.',
+              confirmLabel: 'Remove anyway',
+              tone: 'danger',
+            })
+          )
           .then(ok => {
             if (ok) removeEntry(id);
           });

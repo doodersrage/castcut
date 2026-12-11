@@ -5,7 +5,7 @@ import GalleryDuplicateClustersPanel from '@/components/gallery/GalleryDuplicate
 import GalleryTrash from '@/components/gallery/GalleryTrash';
 import GalleryVisionInbox from '@/components/gallery/GalleryVisionInbox';
 import type { ComfyGalleryEntry, ComfyGalleryFilter } from '@/lib/gallery/comfyui-gallery';
-import { galleryEntryPrimaryViewUrl } from '@/lib/gallery/comfyui-gallery';
+import { galleryEntryPrimaryViewUrl, loadComfyGallery } from '@/lib/gallery/comfyui-gallery';
 import type { GalleryDuplicateCluster } from '@/lib/gallery/duplicate-clusters';
 import { duplicateDropIds } from '@/lib/gallery/duplicate-clusters';
 
@@ -60,7 +60,9 @@ export default function GalleryPanelAuxiliarySection({
             const { confirmGalleryRemove } =
               await import('@/components/gallery/galleryRemoveCheck');
             const dropping = cluster.dropIds.flatMap(id => {
-              const entry = duplicateEntriesById?.get(id);
+              // Not in the panel's map: the Gallery's own list, so none goes unchecked.
+              const entry =
+                duplicateEntriesById?.get(id) ?? loadComfyGallery().find(item => item.id === id);
               return entry ? [entry] : [];
             });
             if (
@@ -82,7 +84,9 @@ export default function GalleryPanelAuxiliarySection({
             const { confirmGalleryRemove } =
               await import('@/components/gallery/galleryRemoveCheck');
             const dropping = dropIds.flatMap(id => {
-              const entry = duplicateEntriesById?.get(id);
+              // Not in the panel's map: the Gallery's own list, so none goes unchecked.
+              const entry =
+                duplicateEntriesById?.get(id) ?? loadComfyGallery().find(item => item.id === id);
               return entry ? [entry] : [];
             });
             if (

@@ -34,9 +34,10 @@ The places it checks:
 ### Not used anywhere
 
 **Not used anywhere** (under the row of totals above the grid, and at the top on a phone) shows only
-the files no place uses. These are the safe ones to clear out. While the check runs it says
-**Checking where files are used…**. If the check can't be made, it says why and shows nothing as
-unused. **Check again** asks again.
+the files no place uses. Finished films aren't listed: nothing uses a film, because it is the
+result. While the check runs it says **Checking where files are used…**. If the check can't be
+made, or part of it didn't run, it says so and shows nothing as unused. **Check again** asks
+again.
 
 ### Removing a used file
 
@@ -44,6 +45,10 @@ Removing a file that is used asks first and names every place it's used. Choose
 **Remove anyway** or **Cancel**. This works the same from a card's menu, the lightbox, a
 selection, the duplicate clean-up and the phone. If the check can't be made, the question says so
 and still lets you choose. Removed files wait in **Recently deleted** for 14 days.
+
+Clean-ups that remove many files at once (the Gallery's size limit, **Purge rest** and **Archive &
+purge**) don't ask this question yet. They keep favourites, 4★ files, kept takes, Cast plates and
+the film's pictures, but not every place listed here.
 
 ### What it can't see yet
 

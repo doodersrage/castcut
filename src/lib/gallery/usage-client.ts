@@ -9,6 +9,7 @@
  * and a `complete: false` or `maybeBehind` answer is shown as possibly missing places.
  */
 import {
+  galleryEntryIsFilm,
   galleryUsageIndex,
   type GalleryMatchableEntry,
   type GalleryUse,
@@ -134,15 +135,62 @@ export function refreshGalleryUsage(): Promise<GalleryUsageState> {
   return inFlight;
 }
 
+/** Why an answer may be missing places, in words; null when it is whole. */
+export function galleryUsageCaveat(answer: GalleryUsageState): string | null {
+  if (answer.status !== 'ready') return null;
+  if (!answer.complete) return 'Part of the check didn’t run, so places may be missing.';
+  if (answer.maybeBehind) {
+    return 'Your latest changes may not have reached the server yet, so places may be missing.';
+  }
+  return null;
+}
+
+/**
+ * Whether "Not used anywhere" may list files from this answer: only a whole one. Part of the
+ * check not running (a source failed or wasn't loaded) would list every file it should have
+ * found as unused. Changes not yet on the server still list (with the caveat): what the server
+ * has is whole, only this page's last moments may be missing.
+ */
+export function galleryUsageListsUnused(answer: GalleryUsageState): boolean {
+  return answer.status === 'ready' && answer.complete;
+}
+
+/**
+ * What "Not used anywhere" lists: entries no place uses, finished films left out (they are the
+ * result, not a part). Nothing while the answer isn't whole (galleryUsageListsUnused).
+ */
+export function galleryNotUsedEntries<T extends GalleryMatchableEntry>(
+  entries: readonly T[],
+  answer: GalleryUsageState
+): T[] {
+  if (!galleryUsageListsUnused(answer) || answer.status !== 'ready') return [];
+  const index = galleryUsageIndex(entries, answer.records);
+  return entries.filter(entry => !galleryEntryIsFilm(entry) && !index.has(entry.id));
+}
+
+/** The "Not used anywhere" filter's note (desk and phone say the same). */
+export function galleryUnusedFilterNote(answer: GalleryUsageState): string {
+  if (answer.status === 'unavailable') {
+    return `Couldn’t check where files are used: ${answer.reason} Nothing is shown as unused.`;
+  }
+  if (answer.status !== 'ready') return 'Checking where files are used…';
+  if (!answer.complete) return 'Part of the check didn’t run, so nothing is shown as unused.';
+  const caveat = galleryUsageCaveat(answer);
+  return (
+    'Files no Shot, Cut version, film, plate or reference uses. Finished films aren’t listed.' +
+    (caveat ? ` ${caveat}` : '')
+  );
+}
+
 export type GalleryRemovePlan<T extends GalleryMatchableEntry = GalleryMatchableEntry> =
   /** Nothing uses them and the answer is whole: remove as before. */
   | { kind: 'clear' }
-  /** Some are used: `used` lists each one's places. `partial`: places may be missing. */
-  | { kind: 'used'; used: { entry: T; uses: GalleryUse[] }[]; partial: boolean }
+  /** Some are used: `used` lists each one's places. `caveat`: why places may be missing. */
+  | { kind: 'used'; used: { entry: T; uses: GalleryUse[] }[]; caveat: string | null }
   /** The check couldn't be made (reason); `absent`: this app has none. */
   | { kind: 'unknown'; reason: string; absent: boolean }
-  /** No use found, but the answer may be missing places. */
-  | { kind: 'partial' };
+  /** No use found, but the answer may be missing places (`caveat` says why). */
+  | { kind: 'partial'; caveat: string };
 
 /** What removing `entries` would touch, from an answer (pure; "couldn't check" is never "clear"). */
 export function galleryRemovePlanFrom<T extends GalleryMatchableEntry>(
@@ -155,11 +203,11 @@ export function galleryRemovePlanFrom<T extends GalleryMatchableEntry>(
       : { kind: 'unknown', reason: 'The check didn’t finish.', absent: false };
   }
   const index = galleryUsageIndex(entries, answer.records);
-  const partial = !answer.complete || answer.maybeBehind;
+  const caveat = galleryUsageCaveat(answer);
   const used = entries.flatMap(entry => {
     const uses = index.get(entry.id);
     return uses?.length ? [{ entry, uses }] : [];
   });
-  if (used.length) return { kind: 'used', used, partial };
-  return partial ? { kind: 'partial' } : { kind: 'clear' };
+  if (used.length) return { kind: 'used', used, caveat };
+  return caveat ? { kind: 'partial', caveat } : { kind: 'clear' };
 }

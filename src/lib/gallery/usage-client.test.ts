@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { GalleryMatchableEntry } from './usage';
-import { galleryRemovePlanFrom, galleryUsageStateFrom, type GalleryUsageState } from './usage-client';
+import {
+  galleryNotUsedEntries,
+  galleryRemovePlanFrom,
+  galleryUsageListsUnused,
+  galleryUsageStateFrom,
+  type GalleryUsageState,
+} from './usage-client';
 
 /**
  * Gallery item 3 (2026-12-10): the delete warning's plan. A used file is named with every place;
@@ -40,17 +46,17 @@ describe('galleryRemovePlanFrom', () => {
         ['e2', ['Lead']],
       ]
     );
-    assert.equal(plan.partial, false);
+    assert.equal(plan.caveat, null);
   });
 
   it('clear only when nothing uses them and the answer is whole', () => {
     assert.deepEqual(galleryRemovePlanFrom([entry('e3')], ready()), { kind: 'clear' });
-    assert.deepEqual(galleryRemovePlanFrom([entry('e3')], ready({ complete: false })), {
-      kind: 'partial',
-    });
-    assert.deepEqual(galleryRemovePlanFrom([entry('e3')], ready({ maybeBehind: true })), {
-      kind: 'partial',
-    });
+    const incomplete = galleryRemovePlanFrom([entry('e3')], ready({ complete: false }));
+    assert.equal(incomplete.kind, 'partial');
+    // Its reason is the check's, not "your latest changes".
+    assert.match(incomplete.kind === 'partial' ? incomplete.caveat : '', /didn’t run/);
+    const behind = galleryRemovePlanFrom([entry('e3')], ready({ maybeBehind: true }));
+    assert.match(behind.kind === 'partial' ? behind.caveat : '', /latest changes/);
   });
 
   it('couldn’t check: unknown, with the reason — never clear', () => {
@@ -81,5 +87,29 @@ describe('galleryUsageStateFrom', () => {
     assert.equal(failed.status, 'unavailable');
     assert.equal(failed.status === 'unavailable' && Boolean(failed.absent), false);
     assert.equal(galleryUsageStateFrom(401, null, false).status, 'unavailable');
+  });
+});
+
+describe('galleryUsageListsUnused', () => {
+  it('lists unused files only from a whole answer', () => {
+    assert.equal(galleryUsageListsUnused(ready()), true);
+    // Part of the check didn't run: a kept take it should have found would show as unused.
+    assert.equal(galleryUsageListsUnused(ready({ complete: false })), false);
+    assert.equal(galleryUsageListsUnused(ready({ maybeBehind: true })), true);
+    assert.equal(galleryUsageListsUnused({ status: 'unavailable', reason: 'x' }), false);
+    assert.equal(galleryUsageListsUnused({ status: 'loading' }), false);
+  });
+});
+
+describe('galleryNotUsedEntries', () => {
+  it('lists unused files, never a finished film, and nothing from an incomplete answer', () => {
+    const film = { ...entry('film-1'), derivedKind: 'film' as const };
+    const list = [entry('e1', 'job-1'), entry('e3'), film];
+    assert.deepEqual(
+      galleryNotUsedEntries(list, ready()).map(item => item.id),
+      ['e3']
+    );
+    assert.deepEqual(galleryNotUsedEntries(list, ready({ complete: false })), []);
+    assert.deepEqual(galleryNotUsedEntries(list, { status: 'unavailable', reason: 'x' }), []);
   });
 });

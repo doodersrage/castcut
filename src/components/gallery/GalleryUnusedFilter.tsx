@@ -9,7 +9,12 @@ import { Button } from '@/components/ui/Button';
 import { FilterChip } from '@/components/gallery/GalleryFilterChip';
 import { useGalleryUsageState } from '@/hooks/gallery/useGalleryUsage';
 import type { ComfyGalleryFilter } from '@/lib/gallery/comfyui-gallery';
-import { GALLERY_USAGE_UNTRACED_NOTE, refreshGalleryUsage } from '@/lib/gallery/usage-client';
+import {
+  GALLERY_USAGE_UNTRACED_NOTE,
+  galleryUnusedFilterNote,
+  galleryUsageListsUnused,
+  refreshGalleryUsage,
+} from '@/lib/gallery/usage-client';
 
 export default function GalleryUnusedFilter({
   filter,
@@ -44,21 +49,12 @@ export default function GalleryUnusedFilter({
           data-testid="gallery-unused-note"
           role="status"
         >
-          {state.status === 'ready' ? (
-            <p>
-              {shown === 1 ? '1 file' : `${shown} files`} not used by any Shot, Cut version, film,
-              plate or reference.
-              {!state.complete || state.maybeBehind
-                ? ' This may be missing places: your latest changes may not have reached the server yet.'
-                : ''}
-            </p>
-          ) : state.status === 'unavailable' ? (
-            <p data-testid="gallery-unused-unavailable">
-              Couldn’t check where files are used: {state.reason} Nothing is shown as unused.
-            </p>
-          ) : (
-            <p>Checking where files are used…</p>
-          )}
+          <p
+            data-testid={state.status === 'unavailable' ? 'gallery-unused-unavailable' : undefined}
+          >
+            {galleryUsageListsUnused(state) ? `${shown === 1 ? '1 file' : `${shown} files`}. ` : ''}
+            {galleryUnusedFilterNote(state)}
+          </p>
           <p>{GALLERY_USAGE_UNTRACED_NOTE}</p>
           {state.status === 'ready' || state.status === 'unavailable' ? (
             <Button
