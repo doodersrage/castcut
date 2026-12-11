@@ -53,6 +53,10 @@ export type GalleryPanelChromeProps = {
   limit?: number;
   leanGallery: boolean;
   leanBulkEnabled: boolean;
+  /** Film level with "Show experiment tools" off (Gallery item 7). */
+  experimentToolsHidden: boolean;
+  showExperimentTools: boolean;
+  setShowExperimentTools: (show: boolean) => void;
   bulkEnabled: boolean;
   paginationEnabled: boolean;
   pickFor: GalleryHandoffPayload['target'] | null;

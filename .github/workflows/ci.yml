@@ -180,6 +180,13 @@ jobs:
         if: env.CONNECTION_LOG_ON == 'true'
         run: |
           echo "E2E_CONNECTION_LOG=$RUNNER_TEMP/connection-log.jsonl" >> "$GITHUB_ENV"
+      # The test server listens on 47832, inside Linux's outgoing-connection range (32768–60999).
+      # An outgoing connection that happens to take 47832 first stops the server starting
+      # (EADDRINUSE, runs 47527626037 and 47876288898, issue #109). Reserving it keeps outgoing
+      # connections off it. The stand-ins moved below the range for the same reason (432ced55).
+      - name: Keep the test server's port out of the outgoing-connection range
+        run: |
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports=47832
       # Gallery reliability specs first for clearer CI signal on exact-replay regressions.
       - run: npm run test:e2e:gallery
         env:
