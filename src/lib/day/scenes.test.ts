@@ -648,6 +648,40 @@ describe('scenes: the open scene follows the engine', () => {
     assert.equal(again.takes[0]?.dressedPlateUrl, plate);
   });
 
+  it('a take whose clip is a kept copy keeps the job that rendered it (Make it 30 s replays it)', () => {
+    // Voiced or made longer: the clip is a Gallery copy ("extended-…"), not a ComfyUI job.
+    const scene = recordSceneFromWorking(kitchen(), {
+      slots: [kitchen().slot],
+      stills: [
+        done('p1', {
+          clipUrl: '/view?filename=long.mp4',
+          clipStatus: 'completed',
+          clipPromptId: 'extended-abc',
+          clipRenderPromptId: 'wan-job-1',
+        }),
+      ],
+    });
+    const take = scene.takes[0]!;
+    assert.equal(take.clipRenderPromptId, 'wan-job-1');
+    const read = normalizeSavedScenes([scene])[0]?.takes[0];
+    assert.equal(read?.clipRenderPromptId, 'wan-job-1');
+    // Back on the card: Make it 30 s reads this job's graph (WAN / H3), not the copy's (none).
+    const still = takeAsStill('evening', read!);
+    assert.equal(still.clipPromptId, 'extended-abc');
+    assert.equal(still.clipRenderPromptId, 'wan-job-1');
+    // A new clip of its own on the card: the old copy's job doesn't stay with it.
+    const fresh = recordSceneFromWorking(scene, {
+      slots: [kitchen().slot],
+      stills: [
+        done('p1', { clipUrl: '/view?filename=new.mp4', clipStatus: 'completed', clipPromptId: 'wan-job-2' }),
+      ],
+    });
+    assert.equal(fresh.takes[0]?.clipPromptId, 'wan-job-2');
+    assert.equal(fresh.takes[0]?.clipRenderPromptId, undefined);
+    // No clip: no render job.
+    assert.equal(normalizeSavedScenes([{ ...scene, takes: [{ ...take, clipUrl: undefined }] }])[0]?.takes[0]?.clipRenderPromptId, undefined);
+  });
+
   it('a take cut to its close shot goes back on the card as the cut (not the full frame)', () => {
     const cut = '/view?filename=reframe-1.png';
     const scene = recordSceneFromWorking(kitchen(), {
