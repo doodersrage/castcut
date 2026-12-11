@@ -743,7 +743,8 @@ export async function runSceneRunOnServer(
       scenes: upsertScene(state.sceneTool.scenes ?? [], read.scene),
     };
     const stored = sceneOf(sceneId)!;
-    if (onCard) state.sceneTool = { ...state.sceneTool, ...sceneWorkingPatch(stored) };
+    if (onCard)
+      state.sceneTool = { ...state.sceneTool, ...sceneWorkingPatch(stored, state.sceneTool) };
     const base = sceneRunBaseOf(stored);
     state.sentShots = { ...(state.sentShots ?? {}), [sceneId]: base };
     rememberSent(stored, base);
@@ -803,7 +804,7 @@ export async function runSceneRunOnServer(
     });
     if (!deps.animate) return failed('no-animate');
     // The take on the card (as the page opens a Scene): the still the clip is filed on.
-    const working = sceneWorkingPatch(card);
+    const working = sceneWorkingPatch(card, state.sceneTool);
     state.sceneTool = { ...state.sceneTool, ...working, activeSceneId: sceneId };
     const marked = (patch: Partial<DaySlotStill>) => {
       const still = activeStill(state);
