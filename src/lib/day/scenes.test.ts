@@ -41,6 +41,7 @@ import {
   swapSceneForCast,
   takeAsStill,
   withKeptNewTake,
+  workingWriteBack,
   type SavedScene,
   type SceneToolCache,
   sceneScriptPartners,
@@ -570,6 +571,15 @@ describe('scenes: the open scene follows the engine', () => {
       }),
       false
     );
+    // Its next save records the page's cut-out on it (as the page did after redoing its cut-out),
+    // a plain record, not a clash, with its own clothing kept.
+    const openedScene = opened.scenes!.find(entry => entry.id === other.id)!;
+    const written = workingWriteBack(openedScene, opened, 20);
+    assert.equal(written.decision, 'record');
+    assert.equal(written.scene.outfit?.plateIsolateSourceKey, 'cast:nora.png');
+    assert.equal(written.scene.outfit?.plateImageFilename, 'nora-cutout.png');
+    assert.equal(written.scene.outfit?.footwear, 'black boots');
+    assert.equal(written.extra, undefined);
 
     // A Shot that kept a plate of its own still opens on it.
     const own = kitchen({
