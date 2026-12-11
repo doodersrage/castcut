@@ -17,6 +17,10 @@ view** opens it.
 The tabs have the same names as the desk's Film dock. The desk also has **Script**; the phone has
 no Script tab.
 
+In the phone **Gallery** (More → Gallery), a Shot's takes and a picture's versions sit in one tile
+marked **×5**, the kept take on top. Tap it, then **Open stack** to see them all; **Flat** shows
+every file on its own.
+
 !!! tip "Add to Home Screen"
     Your browser's **Add to Home Screen** gives it its own icon, named **Phone view**,
     and a full-screen window.
