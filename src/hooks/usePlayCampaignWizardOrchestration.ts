@@ -11,6 +11,7 @@ import {
 import { SETTINGS_SYNCED_WITH_SERVER_EVENT } from '@/lib/settings/push-flush';
 import { loadOnboardingState } from '@/lib/app/onboarding-store';
 import { derivePlayJourney, derivePlayProgress } from '@/lib/play/step-machine';
+import { FILM_SCRIPT_EVENTS, readFilmScript } from '@/lib/play/film-script-client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCachedSettings } from '@/hooks/useCachedSettings';
@@ -105,6 +106,8 @@ export function usePlayCampaignWizardOrchestration({
       PLAY_CAMPAIGN_UPDATED_EVENT,
       PLAY_METRICS_UPDATED_EVENT,
       SETTINGS_SYNCED_WITH_SERVER_EVENT,
+      // The film's script and its run (Film item 3): a script kept, the run moving, a Shot kept.
+      ...FILM_SCRIPT_EVENTS,
       'focus',
     ];
     for (const name of events) window.addEventListener(name, bump);
@@ -169,7 +172,9 @@ export function usePlayCampaignWizardOrchestration({
       activeCharacterId: characterId,
     };
     return {
-      journey: derivePlayJourney(artifacts),
+      // With a script the row is the script's (Film item 3); the next action stays the Short's
+      // until Film item 2's "What next".
+      journey: derivePlayJourney({ ...artifacts, ...readFilmScript(characterId) }),
       nextAction: resolveNextPlayAction({
         ...artifacts,
         watchedFirstFilm: loadOnboardingState().some(

@@ -7,6 +7,7 @@ import { isPlayStoryLocked } from '@/lib/play/step-machine';
 import { loadLocalObservability } from '@/lib/server/local-observability';
 import { loadLookPack } from '@/lib/look/pack';
 import { playEffectiveProgressLabel } from '@/lib/play/campaign';
+import { FILM_SCRIPT_EVENTS, readFilmScript } from '@/lib/play/film-script-client';
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
@@ -75,6 +76,8 @@ export default function PlayKioskShell() {
           campaign,
           lookPack: loadLookPack(),
           activeCharacterId: loadSettingsCache().shared.activeCharacterId,
+          // A film with a script counts its own steps (Film item 3): "Film · 3 of 4 · Run".
+          ...readFilmScript(loadSettingsCache().shared.activeCharacterId),
         })
       );
     };
@@ -85,7 +88,9 @@ export default function PlayKioskShell() {
     window.addEventListener('focus', refresh);
     // The picked Cast can land after mount (server sync): re-read whose film it is.
     window.addEventListener(SETTINGS_SYNCED_WITH_SERVER_EVENT, refresh);
+    for (const name of FILM_SCRIPT_EVENTS) window.addEventListener(name, refresh);
     return () => {
+      for (const name of FILM_SCRIPT_EVENTS) window.removeEventListener(name, refresh);
       window.removeEventListener(PLAY_METRICS_UPDATED_EVENT, refresh);
       window.removeEventListener(PLAY_CAMPAIGN_UPDATED_EVENT, refresh);
       window.removeEventListener('storage', refresh);
