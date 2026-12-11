@@ -1,5 +1,6 @@
 'use client';
 
+import GalleryUnusedFilter from '@/components/gallery/GalleryUnusedFilter';
 import type { Dispatch, SetStateAction } from 'react';
 import GalleryFiltersBar from '@/components/gallery/GalleryFiltersBar';
 import GalleryFailedRecoveryBanner from '@/components/gallery/GalleryFailedRecoveryBanner';
@@ -137,6 +138,10 @@ export default function GalleryPanelFiltersSection({
           onRefreshPending={() => void refreshPending()}
           onQuickFilter={patch => setFilter(previous => ({ ...previous, ...patch }))}
         />
+      ) : null}
+
+      {showFilters && entries.length > 0 ? (
+        <GalleryUnusedFilter filter={filter} setFilter={setFilter} shown={totalFiltered} />
       ) : null}
 
       {showFilters ? (

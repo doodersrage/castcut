@@ -41,6 +41,7 @@ import {
   swapSceneForCast,
   takeAsStill,
   withKeptNewTake,
+  workingWriteBack,
   type SavedScene,
   type SceneToolCache,
   sceneScriptPartners,
@@ -55,6 +56,7 @@ import {
   type DaySlotStill,
 } from './planner';
 import type { DayToolCache } from '../play/settings';
+import { dayPlateIsolatePending } from './plate';
 
 const kitchen = (overrides: Partial<Parameters<typeof createScene>[0]> = {}): SavedScene =>
   createScene({
@@ -515,6 +517,173 @@ describe('scenes: the open scene follows the engine', () => {
     } as SceneToolCache);
     assert.equal(changed.outfit?.footwear, 'black heels');
     assert.equal(changed.outfit?.customGarmentImageFilename, 'red-dress.png');
+  });
+
+  it('a Shot saved with no plate of its own opens on the page’s plate and its cut-out (test film run 1)', () => {
+    // The page's finished cut-out of the Cast's plate, on the open Shot.
+    const pagePlate = {
+      plateImageUrl: '/view?filename=nora-cutout.png&type=input',
+      plateImageFilename: 'nora-cutout.png',
+      plateOriginalFilename: 'nora.png',
+      plateCharacterId: 'nora',
+      plateIsolateSourceKey: 'cast:nora.png',
+    };
+    const open = kitchen({ outfit: { ...pagePlate, footwear: 'white sneakers' } });
+    // Saved before that cut-out finished (a run's Shots, prepared as Start was pressed): an
+    // outfit with no plate at all.
+    const other = kitchen({ id: 'scene-b', outfit: { footwear: 'black boots' } });
+    const cache = {
+      scenes: [open, other],
+      activeSceneId: open.id,
+      slots: [open.slot],
+      stillsCharacterId: 'nora',
+      isolateSubject: true,
+      referenceIsolated: true,
+      footwear: 'white sneakers',
+      ...pagePlate,
+    } as SceneToolCache;
+
+    const patch = sceneWorkingPatch(other);
+    for (const field of [
+      'plateImageUrl',
+      'plateImageFilename',
+      'plateOriginalUrl',
+      'plateOriginalFilename',
+      'plateCharacterId',
+      'plateIsolateSourceKey',
+      'plateIsolateFailedKey',
+    ]) {
+      assert.equal(field in patch, false, `${field} left as the page has it`);
+    }
+    // Its clothing is still its own.
+    assert.equal(patch.footwear, 'black boots');
+
+    // Opened as the page and the server both open it: the cut-out stays, not pending.
+    const opened = { ...cache, ...openScenePatch(cache, other.id) } as SceneToolCache;
+    assert.equal(opened.activeSceneId, other.id);
+    assert.equal(opened.plateIsolateSourceKey, 'cast:nora.png');
+    assert.equal(opened.plateImageFilename, 'nora-cutout.png');
+    assert.equal(
+      dayPlateIsolatePending({
+        basePlate: { source: 'cast', filename: 'nora.png', imageUrl: '/view?filename=nora.png' },
+        isolateSubject: true,
+        cache: opened,
+      }),
+      false
+    );
+    // Its next save records the page's cut-out on it (as the page did after redoing its cut-out),
+    // a plain record, not a clash, with its own clothing kept.
+    const openedScene = opened.scenes!.find(entry => entry.id === other.id)!;
+    const written = workingWriteBack(openedScene, opened, 20);
+    assert.equal(written.decision, 'record');
+    assert.equal(written.scene.outfit?.plateIsolateSourceKey, 'cast:nora.png');
+    assert.equal(written.scene.outfit?.plateImageFilename, 'nora-cutout.png');
+    assert.equal(written.scene.outfit?.footwear, 'black boots');
+    assert.equal(written.extra, undefined);
+
+    // A Shot that kept a plate of its own still opens on it.
+    const own = kitchen({
+      id: 'scene-c',
+      outfit: { plateImageFilename: 'nora-older.png', plateCharacterId: 'nora' },
+    });
+    const ownPatch = sceneWorkingPatch(own);
+    assert.equal(ownPatch.plateImageFilename, 'nora-older.png');
+    assert.ok('plateIsolateSourceKey' in ownPatch);
+    assert.equal(ownPatch.plateIsolateSourceKey, undefined);
+  });
+
+  describe('a Shot whose plate is the same picture as the page’s (#264)', () => {
+    const base = { source: 'cast' as const, filename: 'nora.png', imageUrl: '/view?filename=nora.png' };
+    const pageCutout = {
+      plateImageUrl: '/view?filename=nora-cutout.png&type=input',
+      plateImageFilename: 'nora-cutout.png',
+      plateOriginalFilename: 'nora.png',
+      plateCharacterId: 'nora',
+      plateIsolateSourceKey: 'cast:nora.png',
+    };
+    const pageWith = (plate: Record<string, string>, shots: SavedScene[]) =>
+      ({
+        scenes: shots,
+        activeSceneId: shots[0]!.id,
+        slots: [shots[0]!.slot],
+        stillsCharacterId: 'nora',
+        isolateSubject: true,
+        referenceIsolated: true,
+        ...plate,
+      }) as SceneToolCache;
+    const pending = (cache: SceneToolCache) =>
+      dayPlateIsolatePending({ basePlate: base, isolateSubject: true, cache });
+
+    it('saved uncut with no cut-out key: opens on the page’s finished cut-out', () => {
+      const open = kitchen({ outfit: { ...pageCutout } });
+      const uncut = kitchen({
+        id: 'scene-b',
+        outfit: { plateImageFilename: 'nora.png', plateCharacterId: 'nora', footwear: 'black boots' },
+      });
+      const cache = pageWith(pageCutout, [open, uncut]);
+      const opened = { ...cache, ...openScenePatch(cache, uncut.id) } as SceneToolCache;
+      assert.equal(opened.plateImageFilename, 'nora-cutout.png');
+      assert.equal(opened.plateIsolateSourceKey, 'cast:nora.png');
+      assert.equal(opened.footwear, 'black boots');
+      assert.equal(pending(opened), false);
+    });
+
+    it('saved uncut with the cut-out key (Isolate off): opens on the page’s cut-out, else pending', () => {
+      const uncutKeyed = {
+        plateImageFilename: 'nora.png',
+        plateCharacterId: 'nora',
+        plateIsolateSourceKey: 'cast:nora.png',
+      };
+      const open = kitchen({ outfit: { ...pageCutout } });
+      const off = kitchen({ id: 'scene-b', outfit: uncutKeyed });
+      const cache = pageWith(pageCutout, [open, off]);
+      const opened = { ...cache, ...openScenePatch(cache, off.id) } as SceneToolCache;
+      assert.equal(opened.plateImageFilename, 'nora-cutout.png');
+      assert.equal(pending(opened), false);
+      // The page has no cut-out either: pending (made again), never the photo as if cut out.
+      const bare = pageWith(uncutKeyed, [off, open]);
+      const reopened = { ...bare, ...openScenePatch(bare, off.id) } as SceneToolCache;
+      assert.equal(pending(reopened), true);
+    });
+
+    it('a Shot’s own real cut-out wins over a page with none yet', () => {
+      const cut = kitchen({ id: 'scene-b', outfit: { ...pageCutout } });
+      const open = kitchen({ outfit: { plateImageFilename: 'nora.png', plateCharacterId: 'nora' } });
+      const cache = pageWith({ plateImageFilename: 'nora.png', plateCharacterId: 'nora' }, [open, cut]);
+      const opened = { ...cache, ...openScenePatch(cache, cut.id) } as SceneToolCache;
+      assert.equal(opened.plateImageFilename, 'nora-cutout.png');
+      assert.equal(pending(opened), false);
+    });
+
+    it('a Shot on a different picture still opens on its own', () => {
+      const open = kitchen({ outfit: { ...pageCutout } });
+      const other = kitchen({
+        id: 'scene-b',
+        outfit: { plateImageFilename: 'nora-beach.png', plateCharacterId: 'nora' },
+      });
+      const cache = pageWith(pageCutout, [open, other]);
+      const opened = { ...cache, ...openScenePatch(cache, other.id) } as SceneToolCache;
+      assert.equal(opened.plateImageFilename, 'nora-beach.png');
+      assert.equal(opened.plateIsolateSourceKey, undefined);
+    });
+
+    it('a plate stored at Day’s shared address with no original named is not taken for another picture', () => {
+      const shared = '/api/gallery/media/session-plate-day?variant=original';
+      const page = {
+        plateImageUrl: shared,
+        plateCharacterId: 'nora',
+        plateIsolateSourceKey: 'cast:nora.png',
+      };
+      const open = kitchen({ outfit: { ...page } });
+      const other = kitchen({
+        id: 'scene-b',
+        outfit: { plateImageUrl: `${shared}&v=2`, plateCharacterId: 'nora' },
+      });
+      const cache = pageWith(page, [open, other]);
+      const opened = { ...cache, ...openScenePatch(cache, other.id) } as SceneToolCache;
+      assert.equal(opened.plateImageUrl, `${shared}&v=2`);
+      assert.equal(opened.plateIsolateSourceKey, undefined);
+    });
   });
 
   it('an older scene that never kept its outfit opens dressed as the page is, then keeps it', () => {

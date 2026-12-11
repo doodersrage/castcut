@@ -199,6 +199,7 @@ import { cutLineNotes } from '@/lib/film/line-delivery-cut';
 import { isAssembledFilmEntry } from '@/lib/media/kind';
 import { completePlayCampaign } from '@/lib/play/campaign';
 import { markOnboardingFirstFilmCut, markOnboardingFirstPlayCampaign } from '@/lib/play/onboarding';
+import { isGuideMeOn } from '@/lib/play/guide-me';
 import {
   loadPlaySeriesStore,
   nextDayFilmTitleCard,
@@ -3618,7 +3619,8 @@ export function useCutRoom() {
                 : `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}${notes}) — it couldn’t be kept on ${cast.name} (server storage); keep the downloaded file.`
         );
         markOnboardingFirstPlayCampaign();
-        if (markOnboardingFirstFilmCut()) {
+        // The first-cut burst is the guide's ("Guide me through the steps", guide-me.ts).
+        if (markOnboardingFirstFilmCut() && isGuideMeOn()) {
           void import('@/lib/app/system-tray-celebrate').then(({ celebrateSystemTray }) => {
             celebrateSystemTray('job');
           });

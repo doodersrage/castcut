@@ -8,6 +8,8 @@ import { learnFromLowRatedPrompt } from '@/lib/prompt/negative-learner';
 import { markOnboardingGalleryReview } from '@/lib/app/onboarding-hooks';
 import { pushNotification } from '@/lib/app/notification-center';
 import { scrollGalleryEntryIntoView } from '@/lib/gallery/scroll';
+import { galleryRatingTeaches } from '@/lib/gallery/take-marks';
+import { loadComfyUiSettings } from '@/lib/comfyui/settings';
 import type { ComfyGalleryEntry, ComfyGalleryFilter } from '@/lib/gallery/comfyui-gallery';
 
 type UseGalleryReviewOptions = {
@@ -64,6 +66,12 @@ export function useGalleryReview({
   const handleReviewRating = useCallback(
     (entry: ComfyGalleryEntry, rating: NonNullable<ComfyGalleryEntry['reviewRating']>) => {
       setReviewRating(entry.id, rating);
+      // A film take's rating only rates it (Gallery item 5, PR 2), unless the setting is on.
+      if (!galleryRatingTeaches(entry, loadComfyUiSettings())) {
+        markOnboardingGalleryReview();
+        advanceReviewFocus(entry.id);
+        return;
+      }
       recordCatalogBiasFromPrompt(entry.prompt, rating);
       if (rating >= 4) {
         void import('@/lib/history/sampler-memory').then(({ rememberSamplerFromGalleryEntry }) => {

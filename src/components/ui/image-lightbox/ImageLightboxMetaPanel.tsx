@@ -12,6 +12,7 @@ export type ImageLightboxMetaPanelProps = {
   onCopyPrompt?: () => void;
   onCopyNegative?: () => void;
   note?: string;
+  noteLabel?: string;
   noteDraft: string;
   onNoteDraftChange: (value: string) => void;
   preferFullRes: boolean;
@@ -29,6 +30,7 @@ export default function ImageLightboxMetaPanel({
   onCopyPrompt,
   onCopyNegative,
   note,
+  noteLabel = 'Review note',
   noteDraft,
   onNoteDraftChange,
   preferFullRes,
@@ -83,6 +85,7 @@ export default function ImageLightboxMetaPanel({
           ))}
         </div>
       ) : null}
+      {meta?.whereUsed ? meta.whereUsed(Boolean(compact)) : null}
       {meta?.prompt ? (
         <div className="space-y-1">
           <div className="flex items-center justify-between gap-2">
@@ -148,9 +151,10 @@ export default function ImageLightboxMetaPanel({
           <p
             className={`type-overline ${compact ? 'text-white/45' : 'text-[var(--text-tertiary)]'}`}
           >
-            Review note
+            {noteLabel}
           </p>
           <textarea
+            data-testid="lightbox-note"
             value={noteDraft}
             onChange={event => onNoteDraftChange(event.target.value)}
             onBlur={() => {

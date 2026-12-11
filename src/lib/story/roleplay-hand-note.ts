@@ -19,15 +19,26 @@ export function roleplayHandIds(hand: readonly RoleplayScene[]): string {
 /** The note for a dealt hand, or null when every card is the writer's. */
 export function roleplayHandNote(
   hand: readonly RoleplayScene[],
-  fallback: RoleplayHandFallback | null | undefined
+  fallback: RoleplayHandFallback | null | undefined,
+  /** The story's facts couldn't be written at the pick before this hand (Story item 5). */
+  options?: { factsMissing?: boolean }
 ): RoleplayHandNote | null {
-  if (!fallback || !(fallback.cards > 0) || hand.length === 0) return null;
-  const count =
-    fallback.cards === fallback.of ? `all ${fallback.of}` : `${fallback.cards} of ${fallback.of}`;
-  return {
-    ids: roleplayHandIds(hand),
-    text: `Built-in cards: ${count}, not the LLM’s — ${fallback.reason}.`,
-  };
+  if (hand.length === 0) return null;
+  const builtIn = fallback && fallback.cards > 0 ? fallback : null;
+  const count = builtIn
+    ? builtIn.cards === builtIn.of
+      ? `all ${builtIn.of}`
+      : `${builtIn.cards} of ${builtIn.of}`
+    : '';
+  const text = [
+    builtIn ? `Built-in cards: ${count}, not the LLM’s — ${builtIn.reason}.` : '',
+    options?.factsMissing
+      ? 'The story facts couldn’t be updated, so these cards were written from the scenes alone.'
+      : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  return text ? { ids: roleplayHandIds(hand), text } : null;
 }
 
 /** The note to show with the hand on screen: only the one dealt with this very hand. */

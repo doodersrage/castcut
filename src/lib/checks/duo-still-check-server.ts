@@ -65,6 +65,8 @@ export async function countDuoStillInComfy(input: {
   imageUrl: string;
   comfyUrl?: string;
   timeoutMs?: number;
+  /** The request's signal: aborted, this run's prompt is taken off ComfyUI's queue. */
+  signal?: AbortSignal;
 }): Promise<DuoStillCheckResult> {
   const ref = parseComfyViewRef(input.imageUrl);
   if (!ref) {
@@ -125,6 +127,7 @@ export async function countDuoStillInComfy(input: {
     baseUrl,
     label: 'duo-count',
     priority: 'check',
+    signal: input.signal,
     timeoutMs: input.timeoutMs,
     prompt: buildDuoCountGraph({
       imageName,

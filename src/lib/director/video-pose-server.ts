@@ -24,7 +24,8 @@ import { parseVideoPoseFrames, type VideoPoseRead } from './video-motion';
 
 export type VideoPoseJob = {
   id: string;
-  status: 'running' | 'completed' | 'error';
+  /** `cancelled`: nobody asked after it for VIDEO_POSE_UNWATCHED_MS (the page went away). */
+  status: 'running' | 'completed' | 'error' | 'cancelled';
   note?: string;
   read?: VideoPoseRead;
   error?: string;
@@ -35,9 +36,23 @@ const jobs = new Map<string, VideoPoseJob>();
 const owners = new Map<string, string | null>();
 const TORCH_DETECTOR = 'yolox_l.torchscript.pt';
 const MAX_JOBS = 8;
+/** When each running job was last asked after (GET ?jobId=). */
+const lastSeen = new Map<string, number>();
+
+/**
+ * A read nobody has asked after for this long is stopped (issue #142): its page went away, and its
+ * DWPose prompt — queued ahead of renders — is taken off ComfyUI's queue by its id. The page asks
+ * every 1.5 s; three minutes leaves room for a background tab's throttled timers (about one a
+ * minute).
+ */
+export const VIDEO_POSE_UNWATCHED_MS = 3 * 60_000;
+/** What the page shows for a read stopped that way (it offers to read the video again). */
+export const VIDEO_POSE_STOPPED_NOTE =
+  'Stopped: the page didn’t ask after this read for 3 minutes, so ComfyUI was freed.';
 
 export function getVideoPoseJob(id: string): VideoPoseJob | null {
   const job = jobs.get(id.trim());
+  if (job?.status === 'running') lastSeen.set(job.id, Date.now());
   return job ? { ...job } : null;
 }
 
@@ -65,6 +80,8 @@ export async function readVideoPoses(input: {
   video: Uint8Array;
   comfyUrl?: string;
   onNote?: (note: string) => void;
+  /** Aborted, the DWPose prompt is taken off ComfyUI's queue (runComfyUtilityGraph). */
+  signal?: AbortSignal;
 }): Promise<VideoPoseRead> {
   const ffmpeg = await resolveFfmpegBinary();
   if (!ffmpeg) throw new Error('ffmpeg is not available on this server.');
@@ -119,6 +136,7 @@ export async function readVideoPoses(input: {
       baseUrl,
       label: 'director-video-pose',
       priority: 'check',
+      signal: input.signal,
       timeoutMs: 15 * 60_000,
       prompt: {
         '1': { class_type: 'LoadVideo', inputs: { file: uploaded.name } },
@@ -145,12 +163,15 @@ export function setVideoPoseReaderForTest(next: typeof readVideoPoses | null): v
   readPoses = next ?? readVideoPoses;
 }
 
-export function startVideoPoseJob(input: {
-  video: Uint8Array;
-  comfyUrl?: string;
-  /** Who starts it (the signed-in user's id): only they (and an admin) read it. */
-  owner?: string | null;
-}): VideoPoseJob {
+export function startVideoPoseJob(
+  input: {
+    video: Uint8Array;
+    comfyUrl?: string;
+    /** Who starts it (the signed-in user's id): only they (and an admin) read it. */
+    owner?: string | null;
+  },
+  deps: { read?: typeof readVideoPoses; unwatchedMs?: number } = {}
+): VideoPoseJob {
   const { owner, ...read } = input;
   const job: VideoPoseJob = {
     id: randomUUID(),
@@ -158,19 +179,41 @@ export function startVideoPoseJob(input: {
     note: 'Getting the video ready',
   };
   jobs.set(job.id, job);
+  lastSeen.set(job.id, Date.now());
   owners.set(job.id, owner?.trim() || null);
   while (jobs.size > MAX_JOBS) {
     const oldest = jobs.keys().next().value as string;
     jobs.delete(oldest);
+    lastSeen.delete(oldest);
     owners.delete(oldest);
   }
-  void readPoses({ ...read, onNote: note => Object.assign(job, { note }) })
+  const controller = new AbortController();
+  const unwatchedMs = deps.unwatchedMs ?? VIDEO_POSE_UNWATCHED_MS;
+  const watch = setInterval(
+    () => {
+      if (Date.now() - (lastSeen.get(job.id) ?? 0) > unwatchedMs) controller.abort();
+    },
+    Math.max(50, Math.min(15_000, unwatchedMs / 4))
+  );
+  watch.unref?.();
+  void (deps.read ?? readPoses)({
+    ...read,
+    onNote: note => Object.assign(job, { note }),
+    signal: controller.signal,
+  })
     .then(read => Object.assign(job, { status: 'completed', read, note: undefined }))
     .catch(error =>
-      Object.assign(job, {
-        status: 'error',
-        error: error instanceof Error ? error.message : 'Could not read the moves.',
-      })
-    );
+      // Stopped for nobody: said so (quietly), not reported as a failure.
+      controller.signal.aborted
+        ? Object.assign(job, { status: 'cancelled', note: VIDEO_POSE_STOPPED_NOTE })
+        : Object.assign(job, {
+            status: 'error',
+            error: error instanceof Error ? error.message : 'Could not read the moves.',
+          })
+    )
+    .finally(() => {
+      clearInterval(watch);
+      lastSeen.delete(job.id);
+    });
   return { ...job };
 }

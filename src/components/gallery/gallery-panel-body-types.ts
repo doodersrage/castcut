@@ -53,6 +53,10 @@ export type GalleryPanelChromeProps = {
   limit?: number;
   leanGallery: boolean;
   leanBulkEnabled: boolean;
+  /** Film level with "Show experiment tools" off (Gallery item 7). */
+  experimentToolsHidden: boolean;
+  showExperimentTools: boolean;
+  setShowExperimentTools: (show: boolean) => void;
   bulkEnabled: boolean;
   paginationEnabled: boolean;
   pickFor: GalleryHandoffPayload['target'] | null;
@@ -99,6 +103,8 @@ export type GalleryPanelBrowseProps = {
   setFilter: GalleryFilterSetter;
   entries: ComfyGalleryEntry[];
   visibleEntries: ComfyGalleryEntry[];
+  /** Every entry that passes the filters, all pages (the By film view reads it). */
+  filteredEntries: ComfyGalleryEntry[];
   galleryStats: GalleryStats;
   heldMaxCount: number;
   activeProjectId: string | undefined;
