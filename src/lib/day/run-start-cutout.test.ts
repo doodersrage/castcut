@@ -117,10 +117,10 @@ describe('run-start-cutout', () => {
     assert.equal(
       notStartedTrayText(
         'A run',
-        'the plate’s cut-out didn’t finish. Turn Cut out background off and on to try again, or leave it off',
+        'the plate’s cut-out didn’t finish. In Setup on Scene or Script, turn Cut out background off and on to try again, or leave it off to use the photo as it is',
         { startRetries: false }
       ),
-      '“A run” didn\'t start — the plate’s cut-out didn’t finish. Turn Cut out background off and on to try again, or leave it off.'
+      '“A run” didn\'t start — the plate’s cut-out didn’t finish. In Setup on Scene or Script, turn Cut out background off and on to try again, or leave it off to use the photo as it is.'
     );
   });
 });

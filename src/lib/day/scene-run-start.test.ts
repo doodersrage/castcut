@@ -175,7 +175,7 @@ describe('Start on a Scene run', () => {
       // Start can't make a stopped cut-out go again: it says what does, not "Start tries again".
       const reason = saved.at(-1)?.stopReason ?? '';
       assert.match(reason, /cut-out didn.t finish/);
-      assert.match(reason, /Turn Cut out background off and on to try again, or leave it off/);
+      assert.match(reason, /turn Cut out background off and on to try again, or leave it off/);
       assert.doesNotMatch(reason, /isn.t ready/);
     });
 

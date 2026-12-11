@@ -32,7 +32,7 @@ export const PLATE_CUTOUT_NOT_READY = 'the plate’s cut-out isn’t ready yet';
  * background" off and on does (it clears that once-only guard), or the plate goes uncut with it off.
  */
 export const PLATE_CUTOUT_DIDNT_FINISH =
-  'the plate’s cut-out didn’t finish. Turn Cut out background off and on to try again, or leave it off';
+  'the plate’s cut-out didn’t finish. In Setup on Scene or Script, turn Cut out background off and on to try again, or leave it off to use the photo as it is';
 
 /** The tray line for a Start that sent nothing: what works next, never a promise that's false. */
 export function notStartedTrayText(
