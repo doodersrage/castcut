@@ -1942,6 +1942,8 @@ describe('a covered moment cut from its wide on a server run (Cover this moment)
       const s2 = state.sceneTool.scenes!.find(entry => entry.id === 's2')!;
       const kept = s2.takes.find(take => take.id === s2.keptTakeId);
       assert.match(kept?.id ?? '', /^master-lead-head-/);
+      // Its id is its job id: the card's still carries it, so its clip knows who it shows.
+      assert.equal(kept?.promptId, kept?.id);
       assert.match(kept?.imageUrl ?? '', /cut\.png/);
       assert.deepEqual(Object.keys(run?.masterCuts ?? {}), []);
       assert.ok(run?.log.some(entry => /cut from its wide/.test(entry.detail ?? '')));

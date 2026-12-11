@@ -71,6 +71,7 @@ import {
   type GenerateWardrobeAssignment,
 } from '../wardrobe/generate-wardrobe';
 import { buildNoClothingUserDirective, hintsImplyNoClothing } from '../wardrobe/clothing-tags';
+import { requestGone } from '@/lib/server/request-abort';
 
 export type PromptMode = 'positive' | 'negative';
 export type { GenerationSettings, VariationSettings } from '../queue/generation-settings';
@@ -876,7 +877,8 @@ export async function generatePrompt(
         throw new Error(message);
       }
 
-      console.warn('[prompt-generator] LLM failed, using template fallback:', message);
+      if (!requestGone())
+        console.warn('[prompt-generator] LLM failed, using template fallback:', message);
     }
   }
 
@@ -999,7 +1001,8 @@ export async function* generatePromptStream(
         return;
       }
 
-      console.warn('[prompt-generator] LLM stream failed, using template fallback:', message);
+      if (!requestGone())
+        console.warn('[prompt-generator] LLM stream failed, using template fallback:', message);
     }
   }
 

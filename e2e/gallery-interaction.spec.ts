@@ -102,9 +102,18 @@ test("a removed render is in Recently deleted and Restore brings it back", async
   await page.waitForLoadState("networkidle");
   await card.getByTestId("gallery-card-menu").click();
   await page.getByRole("menuitem", { name: "Remove from gallery" }).click();
+  // Remove first asks the server where the file is used (Gallery item 3): when the answer can't
+  // promise "not used" (the page not yet synced, say), a question follows a moment later.
   const confirm = page.getByTestId("confirm-dialog-confirm");
-  if (await confirm.isVisible().catch(() => false)) await confirm.click();
-  await expect(card).toHaveCount(0);
+  await expect
+    .poll(
+      async () => {
+        if (await confirm.isVisible().catch(() => false)) await confirm.click();
+        return card.count();
+      },
+      { timeout: 20_000 }
+    )
+    .toBe(0);
 
   const trash = page.getByTestId("gallery-trash");
   await expect(trash).toContainText("Recently deleted renders");

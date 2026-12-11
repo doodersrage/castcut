@@ -45,6 +45,11 @@ function bootId(): string {
   return (flag.__castcutServerBoot ??= randomUUID());
 }
 
+/** This process's mark on the rows it writes: a queued or running row with another was cut off. */
+export function serverJobBoot(): string {
+  return bootId();
+}
+
 /** Test hook: act as a new server process (as after a restart). */
 export function restartServerJobsForTest(): void {
   (globalThis as { __castcutServerBoot?: string }).__castcutServerBoot = randomUUID();

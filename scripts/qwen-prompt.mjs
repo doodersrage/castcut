@@ -25,6 +25,12 @@ import { appAddressOrExit } from './lib/app-address.mjs';
 
 let BASE_URL = '';
 
+/** PROMPT_API_TOKEN (or a personal pt_ key) as a Bearer header, when set. */
+function authHeaders() {
+  const token = process.env.PROMPT_API_TOKEN?.trim();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
 function parseArgs(argv) {
   const args = { _: [] };
   for (let index = 0; index < argv.length; index += 1) {
@@ -54,9 +60,10 @@ async function main() {
 
 Tools: duo, character, batch, lint, negative, catalog, compose, generate, format, fix, compact, comfyui, topics-batch, pet, fantasy, background, random-scene, refine, image-prompt, portfolio, webhook-test, recommend, recipes-run
 Env: PROMPT_API_URL (required; never this machine's port 47832)
+Env: PROMPT_API_TOKEN (the operator token or your pt_ key; recipes-run sends it, needed when sign-in or the API token is on)
 Portfolio: --input "draft" [--models a,b] [--queue] [--negative "..."]
 Recommend: --input "neon alley portrait" [--limit 3]
-Recipes-run: --prompt "..." --steps compact,format [--model sdxl-base]`);
+Recipes-run: --prompt "..." --steps lint,fix,compact [--model sdxl-base] (queue: page only)`);
     process.exit(0);
   }
   BASE_URL = appAddressOrExit(
@@ -86,19 +93,27 @@ Recipes-run: --prompt "..." --steps compact,format [--model sdxl-base]`);
       .map(step => step.trim())
       .filter(Boolean);
     if (!prompt || steps.length === 0) {
-      console.error('recipes-run requires --prompt and --steps (comma-separated)');
+      console.error(
+        'recipes-run requires --prompt and --steps (comma-separated: lint,fix,compact)'
+      );
       process.exit(1);
     }
+    // Runs on the server (/api/recipes/run, #134). The queue step is page-only for now: the
+    // server refuses a recipe with one (501) and says so.
     const response = await fetch(`${BASE_URL}/api/recipes/run`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        prompt,
-        model: args.model ?? 'sdxl-base',
-        steps: steps.map(id => ({ id })),
-      }),
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
+      body: JSON.stringify({ prompt, steps, ...(args.model ? { model: args.model } : {}) }),
     });
-    console.log(JSON.stringify(await response.json(), null, 2));
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      console.error(data.error ?? `recipes-run failed: HTTP ${response.status}`);
+      if (Array.isArray(data.log) && data.log.length > 0) {
+        console.error(`Done before it stopped: ${data.log.join(' · ')}`);
+      }
+      process.exit(1);
+    }
+    console.log(JSON.stringify(data, null, 2));
     return;
   }
 

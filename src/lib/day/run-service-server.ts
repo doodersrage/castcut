@@ -62,6 +62,7 @@ import {
 } from '@/lib/llm/request-options';
 import {
   runSceneRunOnServer,
+  savedRunIsAnotherStart,
   serverRunState,
   type RunPatch,
   type ServerRunState,
@@ -81,7 +82,7 @@ import {
 export const SERVER_RUN_HOLDER = 'castcut-server';
 const LEASE_RENEW_MS = 10_000;
 
-type Active = { stop: string | null; done: Promise<SceneRun | null> };
+type Active = { stop: string | null; done: Promise<SceneRun | null>; startedAt: number };
 const active = new Map<string, Active>();
 /** A run's scope ("user:<id>", or "global" with sign-in off) as the owner of its ComfyUI work. */
 const ownerOfRunScope = (scope: string) =>
@@ -111,14 +112,19 @@ export function startServerRun(
       status: 409,
     };
   }
-  const state = serverRunState(bundle, readRunState(scope, runId));
+  const saved = readRunState(scope, runId);
+  const state = serverRunState(bundle, saved);
   if (!state?.sceneTool.run)
     return { ok: false, error: 'The run is not in its bundle.', status: 409 };
   const claim = claimRunLease(scope, runId, SERVER_RUN_HOLDER);
   if (!claim?.held) {
     return { ok: false, error: 'The run is rendering somewhere else.', status: 409 };
   }
-  const entry: Active = { stop: null, done: Promise.resolve(null) };
+  // Another start under the run's id (#215): saved at once, before anything is fetched, so a
+  // re-check pass of the earlier start stops (its run is no longer the saved one) and a restart
+  // resumes this run, not the one that ended.
+  if (savedRunIsAnotherStart(bundle, saved)) writeRunState(scope, runId, state);
+  const entry: Active = { stop: null, done: Promise.resolve(null), startedAt: Date.now() };
   active.set(key, entry);
   // The LLM stays loaded while it renders (run-hold.ts); the last run to stop — done, paused,
   // cancelled or failed — unloads it, and requests go back to the normal idle ttl.
@@ -156,6 +162,14 @@ export function pauseServerRun(scope: string, runId: string, why = 'Paused'): bo
   if (!entry) return false;
   entry.stop = why;
   return true;
+}
+
+/** The runs this process is rendering now: whose (scope), which, and since when (api/jobs). */
+export function listActiveServerRuns(): Array<{ scope: string; runId: string; startedAt: number }> {
+  return [...active.entries()].map(([key, entry]) => {
+    const at = key.indexOf('\u0000');
+    return { scope: key.slice(0, at), runId: key.slice(at + 1), startedAt: entry.startedAt };
+  });
 }
 
 export function serverRunActive(scope: string, runId: string): boolean {

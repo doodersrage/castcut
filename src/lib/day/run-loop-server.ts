@@ -28,6 +28,7 @@ import {
   takeUncheckedReasons,
 } from './episode-run';
 import { uncheckedEntry, withPlayChecks, type CheckNotRun } from '../gallery/play-checks';
+import { previewChainNote } from './continuous-take';
 import { normalizeRunRecheckQueue, recheckEntryOf, type RunRecheckQueue } from './run-recheck';
 import { llmFailureReason, type LlmFallbackReason } from '../llm/fallback-tally';
 import { normalizeDaySlotStills, upsertDaySlotStill } from './planner';
@@ -496,7 +497,34 @@ function animatedOf(value: object): Record<string, string> {
   );
 }
 
+/**
+ * The working copy the server saved is of another start of this run id: "Animate the kept takes"
+ * and "Animate the previews" prepare the finished run again under its id (scene-run.ts), and the
+ * page starts it with a new startedAt. Resuming that copy would resume the run that already
+ * ended — done at once, with its old outcomes, nothing made (#215). The start is the bundle's own
+ * startedAt (run-bundle.ts): the run inside the bundle is the page's stored copy, still as
+ * prepared, with none. A Resume of the same start (a pause, a restart) sends the startedAt its
+ * copy was saved with. Without one on either side (a bundle or a run from before) it resumes.
+ */
+export function savedRunIsAnotherStart(bundle: RunBundle, saved: unknown): boolean {
+  const savedRun = (saved as { sceneTool?: { run?: { startedAt?: unknown } } } | null | undefined)
+    ?.sceneTool?.run;
+  if (typeof savedRun?.startedAt !== 'number' || typeof bundle.startedAt !== 'number') return false;
+  return savedRun.startedAt !== bundle.startedAt;
+}
+
+/** A state built from the bundle carries the bundle's start, so a later Resume matches it. */
+function withBundleStart(state: ServerRunState, bundle: RunBundle): ServerRunState {
+  const run = state.sceneTool.run;
+  if (!run || typeof bundle.startedAt !== 'number') return state;
+  return {
+    ...state,
+    sceneTool: { ...state.sceneTool, run: { ...run, startedAt: bundle.startedAt } },
+  };
+}
+
 export function serverRunState(bundle: RunBundle, saved?: unknown): ServerRunState | null {
+  if (savedRunIsAnotherStart(bundle, saved)) return anotherStartState(bundle, saved);
   const restored = saved as Partial<ServerRunState> | null | undefined;
   if (restored?.sceneTool && Array.isArray(restored.patches)) {
     return {
@@ -518,7 +546,35 @@ export function serverRunState(bundle: RunBundle, saved?: unknown): ServerRunSta
     } as ServerRunState;
   }
   if (!bundle.page) return null;
-  return { ...runTakeState(bundle.page), checks: {} };
+  return withBundleStart({ ...runTakeState(bundle.page), checks: {} }, bundle);
+}
+
+/**
+ * Another start under the run's id: the run as sent, plus what the earlier start left to check
+ * again (its re-check queue, and the checks those takes have so far), so its end queues them
+ * with its own. The earlier start's re-check record goes: this run's end writes its own.
+ */
+function anotherStartState(bundle: RunBundle, saved: unknown): ServerRunState | null {
+  if (!bundle.page) return null;
+  const fresh: ServerRunState = withBundleStart(
+    { ...runTakeState(bundle.page), checks: {} },
+    bundle
+  );
+  const run = fresh.sceneTool.run;
+  if (run?.recheck) {
+    const { recheck: _earlier, ...rest } = run;
+    fresh.sceneTool = { ...fresh.sceneTool, run: rest };
+  }
+  const old = saved as Partial<ServerRunState>;
+  const queue = normalizeRunRecheckQueue(old.recheck);
+  if (Object.keys(queue).length) {
+    fresh.recheck = queue;
+    for (const promptId of Object.keys(queue)) {
+      const checks = old.checks?.[promptId];
+      if (checks) fresh.checks[promptId] = checks;
+    }
+  }
+  return fresh;
 }
 
 /**
@@ -687,7 +743,8 @@ export async function runSceneRunOnServer(
       scenes: upsertScene(state.sceneTool.scenes ?? [], read.scene),
     };
     const stored = sceneOf(sceneId)!;
-    if (onCard) state.sceneTool = { ...state.sceneTool, ...sceneWorkingPatch(stored) };
+    if (onCard)
+      state.sceneTool = { ...state.sceneTool, ...sceneWorkingPatch(stored, state.sceneTool) };
     const base = sceneRunBaseOf(stored);
     state.sentShots = { ...(state.sentShots ?? {}), [sceneId]: base };
     rememberSent(stored, base);
@@ -747,7 +804,7 @@ export async function runSceneRunOnServer(
     });
     if (!deps.animate) return failed('no-animate');
     // The take on the card (as the page opens a Scene): the still the clip is filed on.
-    const working = sceneWorkingPatch(card);
+    const working = sceneWorkingPatch(card, state.sceneTool);
     state.sceneTool = { ...state.sceneTool, ...working, activeSceneId: sceneId };
     const marked = (patch: Partial<DaySlotStill>) => {
       const still = activeStill(state);
@@ -970,6 +1027,9 @@ export async function runSceneRunOnServer(
     };
     const result = await clipOfCard(sceneId, name, card, { draft: true }, log);
     markClipFailed(sceneId, takeId, result === true ? undefined : result.reason);
+    // A marked continuous take: its preview can't chain (no kept clip before it), and says so.
+    const note = result === true ? previewChainNote(scene, state.sceneTool.scenes ?? []) : null;
+    if (note) log('animated', note);
     if (state.clipTakes?.length) emit(withClipTakes({ scene: sceneOf(sceneId) }));
     return result;
   };
@@ -1414,8 +1474,12 @@ export async function runSceneRunOnServer(
       if (tried.imageUrl) {
         // What it was cut from (stale takes): the shot as it was when the cut was asked for, and
         // the master take it came from — marked when either changes.
+        const takeId = `master-${cutPlan.who}-${cutPlan.shot}-${now().toString(36)}`;
         const take = {
-          id: `master-${cutPlan.who}-${cutPlan.shot}-${now().toString(36)}`,
+          id: takeId,
+          // Its id is its job id too, as Shoot from the masters' cuts (withKeptNewTake): the card's
+          // still carries it, so its clip knows who the cut shows (masterCutWhoOf).
+          promptId: takeId,
           imageUrl: tried.imageUrl,
           ...(master ? masterCutMadeFrom(scene, master, masterTake) : {}),
           at: now(),

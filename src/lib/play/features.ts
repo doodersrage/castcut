@@ -41,6 +41,12 @@ import { followCurrentPlayLoopHref } from './loop-nav-click';
 import { registerGalleryKeeperHook } from '../gallery/judgment-hooks';
 import { registerGalleryReferenceSource } from '../gallery/reference-sources';
 import { playGalleryReferences } from './gallery-references';
+import { registerGalleryTakeSource } from '../gallery/take-marks';
+import { playGalleryTakeSource } from '../day/gallery-take-marks';
+import { registerGalleryTakeShotSource } from '../gallery/stacks';
+import { playGalleryTakeShots } from '../day/gallery-take-shots';
+import { registerGalleryFilmSource } from '../gallery/film-tree';
+import { playGalleryFilmSource } from '../day/gallery-film-source';
 import { registerQueueJobDescriber } from '../queue/job-context';
 import { registerCharacterNormalizer, registerStickyCharacterFields } from '../character/os';
 import { normalizeCharacterLookPacks } from './cast';
@@ -53,8 +59,12 @@ import { registerGalleryStillTool } from '../gallery/still-tools';
 import { openDirector } from '../director/open-event';
 import { registerCommandActions } from '../app/command-actions';
 import { PLAY_APP_COMMAND_ACTIONS } from './command-actions';
+import { registerServerJobsSource } from '../app/server-jobs-poll';
+import { countJobSummaries } from './job-status';
 
 registerCastChangeScrubber(scrubPlayToolCachesOnCastChange);
+// The server's long jobs in the jobs chip and tray (App-wide item 2): GET /api/jobs, counted.
+registerServerJobsSource({ url: '/api/jobs', count: countJobSummaries });
 // Command palette: New Cast member, Open Story / Outfit / Day, Cut the film (pages add more).
 registerCommandActions(PLAY_APP_COMMAND_ACTIONS);
 registerStudioExtrasSection('play', PLAY_STUDIO_EXTRAS_SECTION);
@@ -140,6 +150,16 @@ registerGalleryKeeperHook(entries => {
 // The renders the film uses (Scene takes, Day stills, Story takes, Cut's added shots) keep their
 // stored graph and stay through the Gallery's cap and Archive & purge.
 registerGalleryReferenceSource(playGalleryReferences);
+
+// A Scene take's stars, Keep and Approve (Gallery item 5): a kept, approved or 4★+ take stays
+// through the cap and Archive & purge, and a rating given in the Gallery is written to the take.
+registerGalleryTakeSource(playGalleryTakeSource);
+
+// Which Shot each take is on (Gallery item 4): a Shot's takes, and versions made from them, stack
+// together in the Gallery, the kept take on top.
+registerGalleryTakeShotSource(playGalleryTakeShots);
+// The Shots and scripts for the Gallery's By film view (Gallery item 2): film → scene → Shot → takes.
+registerGalleryFilmSource(playGalleryFilmSource);
 
 // Nav: Film / Day / Outfit / Story links carry the active Cast, and a click follows the Cast
 // active now.

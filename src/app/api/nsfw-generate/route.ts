@@ -4,6 +4,7 @@ import { isNsfwGeneratorEnabledServer } from '@/lib/adult/nsfw-generator-env';
 import { normalizeSharedGenerationOptions } from '@/lib/specialized/normalize';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { NextResponse } from 'next/server';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 
@@ -21,7 +22,7 @@ export async function GET() {
   return apiMethodNotAllowed(['POST'], '/api/nsfw-generate');
 }
 
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   if (!isNsfwGeneratorEnabledServer()) {
     return apiJson({ error: 'Adult generator is not enabled on this server.' }, { status: 404 });
   }
@@ -55,3 +56,6 @@ export function OPTIONS() {
     },
   });
 }
+
+/** The LLM call stops when the page goes away (issue #142). */
+export const POST = stopsWithPage(handlePost);

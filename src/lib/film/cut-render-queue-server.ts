@@ -79,6 +79,8 @@ export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
   let list: CutRender[] | null = null;
   let pumping: Promise<void> | null = null;
   let closed = false;
+  /** The film encodes this queue started and still holds (the jobs status counts them once). */
+  const encodes = new Set<string>();
   let saving: Promise<void> = Promise.resolve();
 
   const file = (name: string) => path.join(/* turbopackIgnore: true */ deps.dir(), name);
@@ -194,6 +196,7 @@ export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
         userId: entry.userId ?? null,
       });
       jobId = started.id;
+      encodes.add(jobId);
       for (;;) {
         await wait(deps.pollMs);
         const job = deps.job(jobId);
@@ -231,7 +234,10 @@ export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
         tone: 'danger',
       });
     } finally {
-      if (jobId) deps.forget(jobId);
+      if (jobId) {
+        deps.forget(jobId);
+        encodes.delete(jobId);
+      }
       // The snapshot has served: the film (or the reason it failed) is what's kept.
       await fs.rm(requestFile(entry.id), { force: true }).catch(() => undefined);
       await save();
@@ -308,6 +314,14 @@ export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
     },
 
     get,
+
+    /** The queue as it stands, read only: nothing swept, nothing started (the jobs status). */
+    async peek(): Promise<CutRender[]> {
+      return [...(await load())];
+    },
+
+    /** The film encode jobs this queue's renders are running now. */
+    encodeIds: (): string[] => [...encodes],
 
     /** A waiting or finished render, with its files; a running one can't be taken out. */
     async remove(id: string): Promise<'removed' | 'running' | 'missing'> {

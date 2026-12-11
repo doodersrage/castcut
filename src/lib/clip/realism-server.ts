@@ -5,6 +5,7 @@
  * file; the caller keeps it in the Gallery).
  */
 
+import { renderSeed } from '../comfyui/test-seed';
 import { promises as fs } from 'node:fs';
 import { writeClipSource } from './clip-source-server';
 import { randomUUID } from 'node:crypto';
@@ -254,7 +255,7 @@ export async function rerenderClipInChunks(
     const extra = how.prepare ? await how.prepare(context) : {};
 
     // One seed for every chunk, so the shared frames match where they crossfade.
-    const seed = input.seed ?? Math.floor(Math.random() * 1_000_000);
+    const seed = input.seed ?? renderSeed('realism');
     const rendered: string[] = [];
     for (const [index, chunk] of chunks.entries()) {
       throwIfCancelled(signal);

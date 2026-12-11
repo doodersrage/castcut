@@ -6,6 +6,7 @@ import { parseLlmRequestOptions, type LlmRequestBody } from '@/lib/llm/request-o
 import { serverPictureIo } from '@/lib/media/picture-io-server';
 import { checkNotRun } from '@/lib/gallery/play-checks';
 import { askSameRoom } from '@/lib/still/room-server';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 
@@ -17,7 +18,7 @@ export async function GET() {
  * Same room? A take beside its scene's reference (still/room.ts; advisory). → { verdict }, or
  * { verdict: null, unchecked, detail? } when it couldn't look.
  */
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   const body = (await request.json().catch(() => null)) as
     ({ imageUrl?: unknown; referenceUrl?: unknown } & LlmRequestBody) | null;
   const imageUrl = appRelativePath(body?.imageUrl);
@@ -43,3 +44,6 @@ export async function POST(request: Request) {
       })
     : apiJson({ verdict: outcome });
 }
+
+/** The LLM call stops when the page goes away (issue #142). */
+export const POST = stopsWithPage(handlePost);

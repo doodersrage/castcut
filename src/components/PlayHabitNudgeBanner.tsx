@@ -11,6 +11,7 @@ import {
   type PlayHabitNudge,
 } from '@/lib/play/habit-nudge';
 import { PLAY_METRICS_UPDATED_EVENT } from '@/lib/play/metrics';
+import { SETTINGS_CACHE_UPDATED_EVENT } from '@/lib/settings/cache';
 import { isMobileStudioPath, toMobileStudioHref } from '@/lib/app/mobile-studio';
 
 /** Soft 24h habit prompt after the latest film cut. */
@@ -29,10 +30,13 @@ export default function PlayHabitNudgeBanner() {
     // missed on about one load in six.
     void whenBrowserStorageReady().then(refresh);
     window.addEventListener(PLAY_METRICS_UPDATED_EVENT, refresh);
+    // "Guide me through the steps" turned off (or on) hides (or shows) it straight away.
+    window.addEventListener(SETTINGS_CACHE_UPDATED_EVENT, refresh);
     window.addEventListener('focus', refresh);
     return () => {
       live = false;
       window.removeEventListener(PLAY_METRICS_UPDATED_EVENT, refresh);
+      window.removeEventListener(SETTINGS_CACHE_UPDATED_EVENT, refresh);
       window.removeEventListener('focus', refresh);
     };
   }, []);
@@ -48,7 +52,7 @@ export default function PlayHabitNudgeBanner() {
       className="rounded-[var(--radius-lg)] border border-[var(--accent-border)] bg-[var(--accent-muted)] px-4 py-3"
       data-testid="play-habit-nudge"
     >
-      <p className="type-overline text-[var(--accent-text)]">Tomorrow’s day</p>
+      <p className="type-overline text-[var(--accent-text)]">Tomorrow’s short</p>
       <p className="type-heading mt-1 text-[var(--text-primary)]">
         Cut another short for {nudge.characterName}?
       </p>

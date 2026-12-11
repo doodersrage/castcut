@@ -381,6 +381,7 @@ export function useMobilePlayToolOrchestrationCore() {
         hasGarmentReference: wardrobeFields.hasGarmentReference,
         intimateMix: toolSettings.intimateMix,
         lead: getCharacter(shared.activeCharacterId),
+        storyFacts: toolSettings.storyFacts,
       });
     },
     [
@@ -392,6 +393,7 @@ export function useMobilePlayToolOrchestrationCore() {
       shared,
       tone,
       toolSettings.allowGore,
+      toolSettings.storyFacts,
       toolSettings.customGarmentDescription,
       toolSettings.customGarmentImageFilename,
       toolSettings.customGarmentImageUrl,

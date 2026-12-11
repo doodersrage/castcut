@@ -32,6 +32,7 @@ const RAW_WRITERS: Record<string, readonly string[]> = {
   'src/lib/gallery/auto-vision-tags.ts': ['castcut-autotag-after-run-v1'],
   'src/lib/gallery/manage-mode.ts': ['comfy-gallery-manage-v1'],
   'src/lib/gallery/session-state.ts': ['comfy-gallery-session-v1'],
+  'src/lib/gallery/stack-view.ts': ['gallery-stacks-v1'],
   'src/lib/pose/library.ts': ['castcut.poseLibrary.v1'],
   'src/lib/pose/outcome-stats.ts': ['castcut.poseOutcomes.device'],
   'src/lib/storage/sync-status.ts': ['comfy-prompt-sync-status-v1'],

@@ -575,6 +575,8 @@ export default function MobileSceneToolSections({ vm, page, runner }: Props) {
           ref={actionBarRef}
           className="sticky z-20 -mx-4 flex gap-2 border-t border-[var(--border-subtle)] ui-phone-bar px-4 py-2"
           style={{ bottom: 'calc(var(--bottom-dock-height, 0px) + 0px)' }}
+          // Focus and scrollIntoView stop above it (globals.css), as on the desk Shot page.
+          data-sticky-bottom
           data-testid="scene-action-bar"
         >
           <Button

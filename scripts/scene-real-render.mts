@@ -19,6 +19,14 @@
  * measures it; `package` packs the cut with its media and imports it in a fresh browser.
  * Each phase's time and problems go to SCENE_OUT/report.json.
  *
+ * The release test film (docs/releasing.md): `testfilm` on a fresh server and data folder, once
+ * with sign-in off and once with it on (TESTFILM_SIGNIN=off|on, as the server's
+ * PROMPT_AUTH_ENABLED). It imports the made-up Cast and the fixed script in scripts/testfilm,
+ * drafts the shots by the rules and checks them against the fixture, then renders the stills, the
+ * five clips and the cut, and writes SCENE_OUT/testfilm.json. `login` alone signs this profile in
+ * (SCENE_USERNAME / SCENE_PASSWORD, else PROMPT_ADMIN_USERNAME / PROMPT_ADMIN_PASSWORD).
+ * `tfreport` then measures the pass and compares it with the accepted run: report.html.
+ *
  * Consistency set (M6 V3, docs/consistency-report.md), on one install: setup v3script, then v3run
  * once per engine (SCENE_V3_ENGINE; SCENE_V3_PAIRS=1 on the first), v3cut, v3sheet (a local review
  * page in SCENE_OUT/review), v3report (the tables, from the review's saved labels). M7 T5 re-runs
@@ -35,7 +43,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import { putAppKv } from '../e2e/helpers/idb';
 import {
   CONTINUITY_RULE_LABELS,
@@ -47,10 +55,53 @@ import {
 import type { FindingDecision } from '../src/lib/checks/finding-decisions';
 import { findingsForGalleryEntry } from '../src/lib/checks/findings';
 import type { ComfyGalleryEntry } from '../src/lib/gallery/comfyui-gallery-entry';
+import {
+  clipsMade,
+  continuousTakeProblems,
+  shotsWithNewClip,
+  parseTestFilmShotList,
+  shotListDifferences,
+  signInMismatch,
+  testFilmClipShots,
+  testFilmCredentials,
+  testFilmPass,
+  type TestFilmPass,
+  type TestFilmShotList,
+} from '../src/lib/film/test-film';
+import {
+  acceptedFolderName,
+  compareTestFilm,
+  isTestFilmRunFolder,
+  testFilmAnswers,
+  testFilmReportHtml,
+  type TestFilmMeasures,
+  checkTrustLines,
+  POSE_TRUST_NOTE,
+  type TrustSet,
+} from '../src/lib/film/test-film-report';
+import {
+  measureReviewedSet,
+  type ReviewedLabels,
+  type ReviewedTake,
+} from '../src/lib/checks/reviewed-sets';
+import {
+  measureColour,
+  measureLoudness,
+  measureSeconds,
+} from '../src/lib/film/test-film-measure-server';
 
 const BASE = process.env.SCENE_BASE ?? 'http://127.0.0.1:47923';
 const OUT = process.env.SCENE_OUT ?? '/tmp/scene-real';
-const CASTS = process.env.SCENE_CASTS ?? join(OUT, 'in');
+/** The release test film's fixtures (script, shot list, made-up Cast): scripts/testfilm. */
+const TESTFILM_DIR = join(import.meta.dirname, 'testfilm');
+const TESTFILM = process.argv.slice(2).includes('testfilm');
+/** The test film's Cast files: TESTFILM_CASTS (an accepted run's, plates and all), else the fixtures. */
+const TESTFILM_CASTS = process.env.TESTFILM_CASTS ?? join(TESTFILM_DIR, 'cast');
+/** The test film's clips: MiniMax-H3, the Short's default engine. */
+const TESTFILM_CLIP_ENGINE = 'h3';
+/** The browser profile was there before this run (a used SCENE_OUT): testfilm refuses it. */
+const PROFILE_EXISTED = existsSync(join(OUT, 'profile'));
+const CASTS = process.env.SCENE_CASTS ?? (TESTFILM ? TESTFILM_CASTS : join(OUT, 'in'));
 mkdirSync(OUT, { recursive: true });
 /** Screenshots: SCENE_SHOTS (default SCENE_OUT/shots), each phase run prefixed by its name. */
 const SHOTS = process.env.SCENE_SHOTS ?? join(OUT, 'shots');
@@ -638,7 +689,8 @@ async function importCast(page: Page, name: string) {
 }
 
 // M6 V2: the script-to-film run's Cast and script.
-const V2_CAST = process.env.SCENE_CAST ?? 'cast-mara';
+// The test film's lead (scripts/testfilm/shots.json) when the testfilm phase runs.
+const V2_CAST = process.env.SCENE_CAST ?? (TESTFILM ? 'cast-testfilm-juno' : 'cast-mara');
 const V2_SCRIPT = [
   "Title: Mara's Day",
   '',
@@ -725,11 +777,20 @@ async function openMore(page: Page) {
   await go(page, `${url.pathname}${url.search}`);
 }
 
-/** A run prepared on Script is set and started on Scene: follow its link there. */
+/**
+ * The run's panel after Prepare a run: on Script itself now; on an older build, behind a link to
+ * Scene (script-open-run).
+ */
 async function toRunOnScene(page: Page) {
-  await page.getByTestId('script-open-run').click({ timeout: 60_000 });
+  const panel = page.getByTestId('scene-run');
+  const link = page.getByTestId('script-open-run');
+  await Promise.race([panel.waitFor({ timeout: 60_000 }), link.waitFor({ timeout: 60_000 })]).catch(
+    () => undefined
+  );
+  if (await panel.isVisible().catch(() => false)) return;
+  await link.click({ timeout: 60_000 });
   await page.waitForURL(/\/scene\?/, { timeout: 60_000 });
-  await page.getByTestId('scene-run').waitFor({ timeout: 60_000 });
+  await panel.waitFor({ timeout: 60_000 });
 }
 
 /** What Animate renders on (Video → dayClips: h3, wan or ltx), then the Scene page open again. */
@@ -1093,6 +1154,17 @@ function apiToken() {
   );
 }
 
+/**
+ * The app's API token as a Bearer header, when there is one. With PROMPT_API_TOKEN set, the proxy
+ * turns away a request that is neither same-origin nor carries the token: `page.request` and Node's
+ * fetch send no Sec-Fetch-Site, so each call to the app from here sends this (with the profile's
+ * sign-in cookie, which `page.request` shares, for the user).
+ */
+function appAuth(): Record<string, string> {
+  const token = apiToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
 async function v3Stored(page: Page) {
   const takes = JSON.parse(readFileSync(join(OUT, 'v3-takes.json'), 'utf8')) as V3Take[];
   await page.goto(`${BASE}/api/catalog`, { waitUntil: 'domcontentloaded' });
@@ -1297,6 +1369,316 @@ async function autoReviewOn(page: Page) {
 function autoReviewed(checks: ComfyGalleryEntry['playChecks']) {
   return ['outfitMiss', 'placeMiss', 'gestureMiss'].filter(key => checks && key in checks);
 }
+
+/**
+ * Sign this profile in when the server asks for it (the sign-in-on pass), with the run's own
+ * credentials, never logged. With a pass named, a server that does the other thing is an error.
+ */
+async function signIn(page: Page, pass?: TestFilmPass) {
+  await go(page, '/queue');
+  const asks = async () =>
+    new URL(page.url()).pathname.startsWith('/login') ||
+    (await page
+      .getByRole('heading', { name: 'Sign in', exact: true })
+      .isVisible({ timeout: 3000 })
+      .catch(() => false));
+  const asked = await asks();
+  const mismatch = pass ? signInMismatch(pass, asked) : null;
+  if (mismatch) throw new Error(mismatch);
+  if (!asked) {
+    log('sign-in: not asked (sign-in is off)');
+    return;
+  }
+  const credentials = testFilmCredentials(process.env);
+  if (!credentials)
+    throw new Error('sign-in asked, and no SCENE_PASSWORD or PROMPT_ADMIN_PASSWORD');
+  const token = apiToken();
+  const response = await page.request.post(`${BASE}/api/auth/login`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    data: credentials,
+  });
+  // The status only: the body may echo what was sent.
+  if (!response.ok()) throw new Error(`sign-in refused (${response.status()})`);
+  await go(page, '/queue');
+  if (await asks()) throw new Error('signed in, and the page still asks for a sign-in');
+  log('sign-in: signed in as', credentials.username);
+}
+
+/** The run's plan lists only these Scenes (the rest left out): logs any it does not list. */
+async function includeOnlyScenes(page: Page, sceneIds: readonly string[]) {
+  const rows = page.locator('[data-testid^="scene-run-item-"]');
+  await rows.first().waitFor({ timeout: 60_000 });
+  const listed: string[] = [];
+  for (let i = 0; i < (await rows.count()); i += 1) {
+    const row = rows.nth(i);
+    const id = ((await row.getAttribute('data-testid')) ?? '').replace('scene-run-item-', '');
+    listed.push(id);
+    const box = row.locator('input[type="checkbox"]');
+    const want = sceneIds.includes(id);
+    if ((await box.isChecked()) !== want) await box.setChecked(want);
+  }
+  const missing = sceneIds.filter(id => !listed.includes(id));
+  if (missing.length) problems.push(`the run does not list ${missing.join(', ')}`);
+  log('run: only', sceneIds.length, 'of', listed.length, 'Shots');
+}
+
+/** A Cast member's plate: rendered from their description when they have none yet. */
+async function ensurePlate(page: Page, castId: string) {
+  await go(page, `/characters/${castId}`);
+  const plate = page.getByTestId('cast-look-plate-preview');
+  const empty = page.getByTestId('cast-look-plate-empty');
+  await Promise.race([
+    plate.waitFor({ timeout: 120_000 }),
+    empty.waitFor({ timeout: 120_000 }),
+  ]).catch(() => undefined);
+  if (await plate.isVisible().catch(() => false)) {
+    log(castId, 'has a plate');
+    return;
+  }
+  if (!(await empty.isVisible().catch(() => false))) throw new Error(`${castId}: no plate section`);
+  const started = Date.now();
+  await empty.locator('button[data-testid="cast-look-generate"]').click({ timeout: 60_000 });
+  // A plate that could not be queued says so at once: fail then, not after 20 minutes.
+  const refused = page.getByText(/Could not queue a plate/).first();
+  await Promise.race([
+    plate.waitFor({ timeout: 20 * 60_000 }),
+    refused.waitFor({ timeout: 20 * 60_000 }),
+  ]);
+  if (!(await plate.isVisible().catch(() => false))) {
+    throw new Error(`${castId}: ${(await refused.textContent())?.trim() ?? 'no plate'}`);
+  }
+  log(castId, 'plate rendered in', Math.round((Date.now() - started) / 1000), 's');
+  await shot(page, `plate-${castId}`);
+}
+
+/**
+ * The idle rule: the test film starts only on an idle ComfyUI (nothing running or waiting), so
+ * it never queues behind, or ahead of, someone else's work. Checked once, before the first render.
+ */
+async function comfyIdle(page: Page) {
+  const response = await page.request.get(`${BASE}/api/comfyui/engine-state`, {
+    headers: appAuth(),
+  });
+  if (!response.ok()) throw new Error(`ComfyUI's queue could not be read (${response.status()})`);
+  const state = (await response.json()) as { running?: unknown[]; pending?: unknown[] };
+  const running = state.running?.length ?? 0;
+  const waiting = state.pending?.length ?? 0;
+  if (running || waiting) {
+    throw new Error(
+      `ComfyUI is busy (${running} running, ${waiting} waiting): run the test film when it is idle`
+    );
+  }
+  log('ComfyUI idle');
+}
+
+/**
+ * How far to trust each check, from the reviewed sets in docs/consistency (App-wide 5, PR 4):
+ * measured as the reviewed-sets test does. A set that can't be read is left out and said.
+ */
+function reviewedTrust() {
+  const dir = join(import.meta.dirname, '..', 'docs', 'consistency');
+  const sets: TrustSet[] = [];
+  const unreadable: string[] = [];
+  // The pose set judges every take; t5 and v3 label the findings and the rejected takes only.
+  for (const name of ['t5', 'v3', 'pose']) {
+    try {
+      const takes = JSON.parse(
+        readFileSync(join(dir, `${name}-set.json`), 'utf8')
+      ) as ReviewedTake[];
+      const labels = JSON.parse(
+        readFileSync(join(dir, `${name}-labels.json`), 'utf8')
+      ) as ReviewedLabels;
+      sets.push({
+        name,
+        measure: measureReviewedSet(takes, labels),
+        ...(name === 'pose' ? { everyTakeJudged: true } : {}),
+      });
+    } catch (cause) {
+      unreadable.push(name);
+      problems.push(`tfreport: reviewed set ${name} not read (${String(cause).slice(0, 80)})`);
+    }
+  }
+  return checkTrustLines(sets, { pose: POSE_TRUST_NOTE }, unreadable);
+}
+
+/**
+ * The server run's takes, polled by the page (#216): it registers each in its Gallery and asks
+ * ComfyUI for its picture. Leaving the page aborts those polls, and a test build
+ * (NEXT_PUBLIC_PLAYWRIGHT=1) doesn't resume them on the next load, so the takes would stay
+ * "Queueing…" for good. Wait here until every take of the run's Scenes is in the page's Gallery
+ * and done (completed or error): 3 minutes at most, then a problem that says which case it was.
+ */
+async function galleryPolled(page: Page, sceneIds: readonly string[]) {
+  if (!sceneIds.length) {
+    problems.push("testfilm: no Shots from the run to check in the page's Gallery");
+    return;
+  }
+  type Read = { expected: number; done: number; pending: number } | null;
+  const read = (): Promise<Read> =>
+    Promise.race([
+      page
+        .evaluate(
+          ids =>
+            new Promise<Read>(resolve => {
+              try {
+                const request = indexedDB.open('comfy-prompt-studio-v1');
+                request.onerror = () => resolve(null);
+                request.onsuccess = () => {
+                  try {
+                    const tx = request.result.transaction(['galleryEntries', 'kv'], 'readonly');
+                    const all = tx.objectStore('galleryEntries').getAll();
+                    const tools = tx.objectStore('kv').get('comfy-prompt-tool-settings-tools-v1');
+                    tx.onerror = () => resolve(null);
+                    tx.oncomplete = () => {
+                      request.result.close();
+                      type Tools = { value?: { tools?: { scene?: { scenes?: unknown[] } } } };
+                      const scenes = ((tools.result as Tools | undefined)?.value?.tools?.scene
+                        ?.scenes ?? []) as Array<{
+                        id: string;
+                        takes?: Array<{ promptId?: string }>;
+                      }>;
+                      const wanted = scenes
+                        .filter(scene => ids.includes(scene.id))
+                        .flatMap(scene => (scene.takes ?? []).map(take => take.promptId))
+                        .filter((id): id is string => Boolean(id));
+                      const status = new Map(
+                        (all.result as Array<{ promptId?: string; status?: string }>).map(e => [
+                          e.promptId,
+                          e.status,
+                        ])
+                      );
+                      const done = wanted.filter(id =>
+                        ['completed', 'error'].includes(status.get(id) ?? '')
+                      ).length;
+                      resolve({ expected: wanted.length, done, pending: wanted.length - done });
+                    };
+                  } catch {
+                    resolve(null);
+                  }
+                };
+              } catch {
+                resolve(null);
+              }
+            }),
+          [...sceneIds]
+        )
+        .catch(() => null),
+      new Promise<Read>(resolve => setTimeout(() => resolve(null), 10_000)),
+    ]);
+  const started = Date.now();
+  let last: Read = null;
+  while (Date.now() - started < 180_000) {
+    last = await read();
+    if (last && last.expected >= sceneIds.length && last.pending === 0) {
+      const seconds = Math.round((Date.now() - started) / 1000);
+      log(`the page polled the run's ${last.done} takes in`, seconds, 's');
+      return;
+    }
+    await page.waitForTimeout(3000);
+  }
+  problems.push(
+    last
+      ? `testfilm: ${last.pending} of the run's ${last.expected} takes still not done in the page's Gallery after 3 min (expected at least ${sceneIds.length})`
+      : "testfilm: could not read the page's Gallery to see the run's takes"
+  );
+}
+
+/** The fixed script imported on the lead's Script page, kept, each speaking part its Cast. */
+async function importTestFilmScript(page: Page, list: TestFilmShotList) {
+  await go(page, `/script?character=${V2_CAST}`);
+  await page.getByTestId('script-import').first().click({ timeout: 60_000 });
+  await page
+    .getByTestId('script-import-text')
+    .fill(readFileSync(join(TESTFILM_DIR, 'script.fountain'), 'utf8'));
+  await page.getByTestId('script-keep').click();
+  await page.getByTestId('script-reading').waitFor({ timeout: 60_000 });
+  const parts = await page
+    .locator('[data-testid^="script-speaker-"][data-status]')
+    .evaluateAll(rows =>
+      rows.map(el => (el as HTMLElement).dataset.testid!.replace('script-speaker-', ''))
+    );
+  log('speaking parts:', parts.join(', '));
+  for (const [cue, castId] of Object.entries(list.cast)) {
+    const part = parts.find(entry => entry.toUpperCase() === cue);
+    if (!part) throw new Error(`no speaking part ${cue}`);
+    const confirm = page.getByTestId(`script-speaker-confirm-${part}`);
+    const choice = page.getByTestId(`script-speaker-${part}`).getByRole('combobox');
+    if (await confirm.isVisible().catch(() => false)) await confirm.click();
+    else await choice.selectOption(castId);
+    await page.waitForTimeout(800);
+    // Confirm takes whoever the app suggested: it must be the fixture's Cast member.
+    if ((await choice.inputValue().catch(() => '')) !== castId) {
+      await choice.selectOption(castId).catch(() => undefined);
+      await page.waitForTimeout(800);
+      const now = await choice.inputValue().catch(() => '');
+      if (now !== castId) throw new Error(`${cue} is cast as ${now || 'nobody'}, not ${castId}`);
+    }
+  }
+  await shot(page, 'testfilm-script');
+}
+
+/** Each script scene's shots drafted by the rules (Draft shots, never the LLM): fixed. */
+async function draftTestFilmShots(page: Page, scriptId: string) {
+  await go(page, `/script?character=${V2_CAST}&script=${scriptId}`);
+  await page.getByTestId('script-reading').waitFor({ timeout: 120_000 });
+  // The scenes' <details> only: each scene also holds a script-scene-edit-<id> button.
+  const ids = await page
+    .locator('details[data-testid^="script-scene-"]')
+    .evaluateAll(rows =>
+      rows
+        .map(el => (el as HTMLElement).dataset.testid!.replace('script-scene-', ''))
+        .filter(id => !id.includes('-shot'))
+    );
+  for (const sceneId of ids) {
+    const scene = page.getByTestId(`script-scene-${sceneId}`);
+    if ((await scene.getAttribute('open')) === null) await scene.locator('summary').click();
+    if (await page.locator(`[data-testid^="script-shot-${sceneId}~"]`).count()) continue;
+    await page.getByTestId(`script-shots-draft-${sceneId}`).click({ timeout: 30_000 });
+    await page.locator(`[data-testid^="script-shot-${sceneId}~"]`).first().waitFor();
+  }
+  await shot(page, 'testfilm-shots');
+}
+
+/** TESTFILM_STOP_AFTER reached: the pass ends there, as asked (not a failure). */
+class StopAfter extends Error {
+  constructor(readonly step: string) {
+    super(`stopped after ${step}`);
+  }
+}
+
+/** What the test film wrote down: its steps, the shot list check, and each shot's take. */
+type TestFilmSummary = {
+  pass: TestFilmPass;
+  base: string;
+  /** CASTCUT_TEST_SEED as this script saw it (the server's own must match: set both). */
+  seed: string | null;
+  startedAt: string;
+  finishedAt?: string;
+  /** What the clips rendered on (the clips step sets it). */
+  clipEngine?: string;
+  /** TESTFILM_STOP_AFTER: the step the pass stopped after (a dry run). */
+  stoppedAfter?: string;
+  steps: Array<{
+    name: string;
+    seconds: number;
+    error?: string;
+    skipped?: boolean;
+    /** Problems noted during the step without stopping it. */
+    problems?: string[];
+  }>;
+  shotDifferences: string[];
+  /** Shots whose take the stills' run flagged (why), kept anyway by the keep step. */
+  flagged: Record<string, string>;
+  shots: Array<{
+    shotId: string;
+    render: string;
+    sceneId?: string;
+    takeId?: string;
+    imageUrl?: string;
+    clipUrl?: string;
+    chained?: boolean;
+  }>;
+};
 
 type Phase = (ctx: BrowserContext, page: Page) => Promise<void>;
 
@@ -1701,6 +2083,7 @@ const phases: Record<string, Phase> = {
     const serverScenes = async () => {
       const response = await fetch(`${base}/api/storage?namespace=settings-cache`, {
         method: 'PUT',
+        headers: appAuth(),
       });
       const body = (await response.json()) as {
         data?: {
@@ -2675,6 +3058,11 @@ const phases: Record<string, Phase> = {
       const until = Date.now() + 60 * 60_000;
       while ((await pending()).length && Date.now() < until) await page.waitForTimeout(10_000);
     }
+    // Nothing rendered (no Scene has a take): the phase fails, not passes on none (test film
+    // run 1, 2026-12-11: "every rendered Scene has a kept take" passed with 0 Scenes).
+    if (!(await v2Scenes(page)).some(scene => scene.takes.length)) {
+      throw new Error('no Scene has a take: nothing rendered');
+    }
     const left = await pending();
     await attempt(page, 'every rendered Scene has a kept take', async () => {
       if (left.length) throw new Error(left.map(scene => scene.name).join(', '));
@@ -2689,7 +3077,12 @@ const phases: Record<string, Phase> = {
     await button.waitFor({ timeout: 180_000 });
     await page.waitForTimeout(4000);
     log('cut:', (await button.textContent())?.trim());
-    await page.getByTestId('cut-profile-review').click();
+    // The export profile sits under Cut's Options tab now (it was always shown before).
+    const review = page.getByTestId('cut-profile-review');
+    if (!(await review.isVisible().catch(() => false))) {
+      await page.getByTestId('cut-tab-options').click({ timeout: 30_000 });
+    }
+    await review.click();
     await page.waitForTimeout(1500);
     const checks = async (prefix: string) =>
       page
@@ -3864,7 +4257,7 @@ const phases: Record<string, Phase> = {
     await openMore(page);
     await page.getByTestId('script-reading').waitFor({ timeout: 120_000 });
     const ids = await page
-      .locator('[data-testid^="script-scene-"]')
+      .locator('details[data-testid^="script-scene-"]')
       .evaluateAll(list =>
         list
           .map(el => (el as HTMLElement).dataset.testid!.replace('script-scene-', ''))
@@ -4078,7 +4471,9 @@ const phases: Record<string, Phase> = {
         log('final tier: one redo (SRV_REDO ignored)');
       }
     } else {
-      await page.getByTestId('scene-run-on-server').check();
+      // Every run renders on the server now; an older build had a box for it.
+      const onServer = page.getByTestId('scene-run-on-server');
+      if (await onServer.count()) await onServer.check();
     }
     // SRV_ONE_ROOM=1: one room a scene (each script scene's empty room rendered once).
     if (process.env.SRV_ONE_ROOM === '1') await page.getByTestId('scene-run-one-room').check();
@@ -4087,8 +4482,31 @@ const phases: Record<string, Phase> = {
     // SRV_PREPARE_ONLY=1: stop at the prepared run (nothing rendered).
     if (process.env.SRV_PREPARE_ONLY === '1') return;
     const started = Date.now();
+    // Why an earlier Start didn't go, if one didn't: only a new reason counts below.
+    const reasonBefore =
+      ((await toolSettings(page).catch(() => ({}))) as { scene?: { run?: V2Run } }).scene?.run
+        ?.stopReason ?? '';
     await page.getByTestId('scene-run-start').click({ timeout: 60_000 });
-    const run = await waitForRun(page, entry => entry.state === 'running', 5);
+    // Start sends the run once the plate's cut-out is ready (2 min at most): never leave the page
+    // before then, or nothing is sent (a run sent before it failed every shot, 2026-12-11).
+    if (
+      await page
+        .getByTestId('scene-run-waiting-cutout')
+        .waitFor({ timeout: 3_000 })
+        .then(() => true)
+        .catch(() => false)
+    ) {
+      log("Start is waiting for the plate's cut-out");
+    }
+    const run = await waitForRun(
+      page,
+      entry =>
+        entry.state === 'running' ||
+        (entry.stopReason !== reasonBefore &&
+          /cut-out (isn.t ready|didn.t finish)/.test(entry.stopReason ?? '')),
+      5
+    );
+    if (run.state !== 'running') throw new Error(`the run didn't start: ${run.stopReason}`);
     const runId = (run as { id?: string }).id ?? '';
     if (!runId) throw new Error('no run id');
     log('server run', runId, 'started — leaving the page');
@@ -4101,18 +4519,28 @@ const phases: Record<string, Phase> = {
       };
     };
     const patches = async (): Promise<Patch[]> => {
-      const response = await page.request.get(`${BASE}/api/scene-runs/server?runId=${runId}`);
-      return response.ok()
-        ? (((await response.json()) as { patches?: Patch[] }).patches ?? [])
-        : [];
+      const response = await page.request.get(`${BASE}/api/scene-runs/server?runId=${runId}`, {
+        headers: appAuth(),
+      });
+      if (!response.ok()) {
+        // Said, not taken as "no news": a run the runner can't read would otherwise sit until
+        // SRV_MINUTES (a 401 here once hid a finished run for its whole wait).
+        const said = `run state not read (HTTP ${response.status()})`;
+        if (said !== unread) log(said);
+        unread = said;
+        return [];
+      }
+      unread = '';
+      return ((await response.json()) as { patches?: Patch[] }).patches ?? [];
     };
+    let unread = '';
     let rebooted = process.env.SRV_REBOOT === '0';
     const seenQueued = new Map<string, string>();
     let last = '';
     let latest: V2Run | undefined;
     const until = Date.now() + Number(process.env.SRV_MINUTES ?? 90) * 60_000;
     for (;;) {
-      if (Date.now() > until) throw new Error(`server run not done in time (${last})`);
+      if (Date.now() > until) throw new Error(`server run not done in time (${unread || last})`);
       const rows = await patches();
       latest = rows.at(-1)?.patch.run ?? latest;
       // Every queued event seen (the run's own log keeps only the latest entries).
@@ -4259,8 +4687,11 @@ const phases: Record<string, Phase> = {
           status: still.status,
         });
         if (still.imageUrl) {
-          const bytes = await page.request.get(new URL(still.imageUrl, BASE).href);
-          writeFileSync(join(OUT, `pair-${results.length}.png`), await bytes.body());
+          const bytes = await page.request.get(new URL(still.imageUrl, BASE).href, {
+            headers: appAuth(),
+          });
+          if (!bytes.ok()) log(`pair still not read (HTTP ${bytes.status()})`);
+          else writeFileSync(join(OUT, `pair-${results.length}.png`), await bytes.body());
         }
         await shot(page, `pair-${results.length}`);
       });
@@ -4330,29 +4761,79 @@ const phases: Record<string, Phase> = {
     await openScene(page, V2_CAST);
     await setClipEngine(page, process.env.EPISODE_CLIP_ENGINE?.trim());
     const button = page.getByTestId('scene-run-animate-kept');
+    // The run's panel is on Script now (an older build showed it on Scene).
+    if (
+      !(await button.waitFor({ timeout: 20_000 }).then(
+        () => true,
+        () => false
+      ))
+    ) {
+      const script = await v2Script(page);
+      if (!script) throw new Error('no script to animate');
+      await go(page, `/script?character=${V2_CAST}&script=${script.id}`);
+    }
     await button.waitFor({ timeout: 180_000 });
     log('offered:', (await button.textContent())?.trim());
     await button.click();
+    // ANIMATE_SCENES: only these Scenes (comma-separated ids) — the test film's clip shots. The
+    // kept takes' animate chains a continuous take and hears a spoken line (run-loop-server.ts).
+    const only = (process.env.ANIMATE_SCENES ?? '')
+      .split(',')
+      .map(id => id.trim())
+      .filter(Boolean);
+    if (only.length) await includeOnlyScenes(page, only);
+    log('plan:', (await page.getByTestId('scene-run-summary').textContent())?.trim());
+    await shot(page, 'animate-kept-prepared');
+    // The Shots before it starts: the clips it made are counted from them, not from its log.
+    const before = (await v2Scenes(page)) as unknown as Parameters<typeof clipsMade>[0];
     await page.getByTestId('scene-run-start').click({ timeout: 60_000 });
+    // Started: running, before waiting for it to end (a run already done must not count).
+    await waitForRun(page, run => run.state === 'running', 5);
     const started = Date.now();
     await waitForRun(
       page,
       run => run.state === 'done' || run.state === 'cancelled' || run.state === 'paused',
-      EP_HOURS * 60
+      Number(process.env.EPISODE_HOURS ?? EP_HOURS) * 60
     );
     const run = ((await toolSettings(page)).scene as { run?: V2Run } | undefined)?.run;
-    const animated = (run?.log ?? []).filter(entry => entry.event === 'animated').length;
+    const runIds = (
+      (run as { items?: Array<{ sceneId: string; include?: boolean }> } | undefined)?.items ?? []
+    )
+      .filter(item => item.include !== false)
+      .map(item => item.sceneId);
+    const after = (await v2Scenes(page)) as unknown as Parameters<typeof clipsMade>[0];
+    const animated = clipsMade(before, after, runIds);
     log(
       'animate run',
       run?.state,
       '·',
       animated,
-      'clips in',
+      'clips made in',
       Math.round((Date.now() - started) / 60_000),
       'min',
       run?.stopReason ? `· ${run.stopReason}` : ''
     );
     if (run?.state !== 'done') problems.push(`epanimate: the run ended ${run?.state}`);
+    if (animated < runIds.length) {
+      // Each Shot that came up short, by id: its outcome in the run, and whether the run recorded
+      // its clip as failed (run.clipFailed). Ids only, no names.
+      const made = new Set(shotsWithNewClip(before, after, runIds));
+      const outcomes = (run?.outcomes ?? {}) as Record<string, string>;
+      const failed = new Set(
+        Object.keys(
+          ((run as { clipFailed?: Record<string, unknown> } | undefined)?.clipFailed ??
+            {}) as object
+        )
+      );
+      const short = runIds
+        .filter(id => !made.has(id))
+        .map(
+          id => `${id} ${outcomes[id] ?? 'no outcome'}${failed.has(id) ? ' (clip failed)' : ''}`
+        );
+      problems.push(
+        `epanimate: ${animated} clips made for the run's ${runIds.length} Shots — ${short.join(', ')}`
+      );
+    }
     await shot(page, 'animated');
   },
 
@@ -5510,8 +5991,490 @@ const phases: Record<string, Phase> = {
     }
   },
 
+  /** Sign in when the server asks (TESTFILM_SIGNIN=on|off, when set, must match the server). */
+  async login(_ctx, page) {
+    const said = process.env.TESTFILM_SIGNIN;
+    await signIn(page, said ? testFilmPass(said) : undefined);
+  },
+
+  /**
+   * The release test film, one pass (docs/releasing.md): sign-in as TESTFILM_SIGNIN says, the
+   * made-up Cast imported (plates rendered when the files have none), the fixed script, its shots
+   * drafted by the rules and checked against scripts/testfilm/shots.json, a kept voice for the
+   * talking clip, the stills (a server run, preview tier, one take a Shot), the continuous take
+   * marked, the five clips, and the cut with its loudness. SCENE_OUT/testfilm.json says what each
+   * step took and each shot's take; a step that fails stops the pass there.
+   */
+  async testfilm(ctx, page) {
+    const pass = testFilmPass(process.env.TESTFILM_SIGNIN);
+    // Its own output prefix: SCENE_OUT is testfilm-<date>-<pass>, never another run's folder.
+    if (!isTestFilmRunFolder(basename(OUT)) || !basename(OUT).includes(pass)) {
+      throw new Error(
+        `SCENE_OUT must be a folder named testfilm-<YYYY-MM-DD>-${pass} (it is ${basename(OUT)})`
+      );
+    }
+    // A fresh install for every pass: its own folder and browser profile, never the owner's app.
+    if (new URL(BASE).port === '47832') throw new Error('SCENE_BASE is :47832, the owner’s app');
+    if (PROFILE_EXISTED || existsSync(join(OUT, 'testfilm.json'))) {
+      throw new Error(`${OUT} has a run in it already: each pass needs a new SCENE_OUT`);
+    }
+    const list = parseTestFilmShotList(
+      JSON.parse(readFileSync(join(TESTFILM_DIR, 'shots.json'), 'utf8'))
+    );
+    const chain = continuousTakeProblems(list);
+    if (chain.length) throw new Error(chain.join('; '));
+    const lead = list.cast[list.lead]!;
+    if (V2_CAST !== lead)
+      throw new Error(`SCENE_CAST is ${V2_CAST}; the test film's lead is ${lead}`);
+    const seed = process.env.CASTCUT_TEST_SEED?.trim() || null;
+    if (!seed) problems.push('testfilm: CASTCUT_TEST_SEED unset — seeds vary between runs');
+    const summary: TestFilmSummary = {
+      pass,
+      base: BASE,
+      seed,
+      startedAt: new Date().toISOString(),
+      steps: [],
+      shotDifferences: [],
+      flagged: {},
+      shots: [],
+    };
+    const save = () =>
+      writeFileSync(join(OUT, 'testfilm.json'), `${JSON.stringify(summary, null, 2)}\n`);
+    // TESTFILM_SKIP=voice,…: a dry run on stand-ins leaves out steps they can't do (a voice needs
+    // the voice engine). Said in testfilm.json; a real pass skips nothing.
+    const skip = new Set(
+      (process.env.TESTFILM_SKIP ?? '')
+        .split(',')
+        .map(name => name.trim())
+        .filter(Boolean)
+    );
+    if (skip.size) problems.push(`testfilm: skipped ${[...skip].join(', ')} (TESTFILM_SKIP)`);
+    const stage = async (name: string, work: () => Promise<unknown>) => {
+      if (skip.has(name)) {
+        log(`testfilm · ${name} skipped (TESTFILM_SKIP)`);
+        summary.steps.push({ name, seconds: 0, skipped: true });
+        save();
+        return;
+      }
+      log(`testfilm · ${name}`);
+      const started = Date.now();
+      const before = problems.length;
+      // Problems a step notes without failing (a reused phase's attempt()), kept on the step.
+      const noted = () => {
+        const list = problems.slice(before);
+        return list.length ? { problems: list } : {};
+      };
+      const seconds = () => Math.round((Date.now() - started) / 1000);
+      try {
+        await work();
+      } catch (cause) {
+        const error = cause instanceof Error ? cause.message.split('\n')[0]! : String(cause);
+        summary.steps.push({ name, seconds: seconds(), error, ...noted() });
+        save();
+        throw new Error(`${name}: ${error}`);
+      }
+      summary.steps.push({ name, seconds: seconds(), ...noted() });
+      save();
+      // TESTFILM_STOP_AFTER=<step>: a dry run on stand-ins stops there (no voice engine, no clips).
+      if (process.env.TESTFILM_STOP_AFTER?.trim() === name) throw new StopAfter(name);
+    };
+    const castIds = Object.values(list.cast);
+    const scriptId = async () => {
+      const script = await v2Script(page);
+      if (!script) throw new Error('no script on the lead');
+      return script;
+    };
+    /** Each shot of the fixture → the Scene made from it (once the stills' run is prepared). */
+    const sceneOf = async () => {
+      const shots = (await scriptId()).shots ?? [];
+      return new Map(shots.map(entry => [entry.id, entry.madeSceneId]));
+    };
+
+    try {
+      await testFilmSteps();
+    } catch (cause) {
+      if (!(cause instanceof StopAfter)) throw cause;
+      log('testfilm: stopped after', cause.step, '(TESTFILM_STOP_AFTER)');
+      summary.stoppedAfter = cause.step;
+      save();
+      return;
+    }
+    summary.finishedAt = new Date().toISOString();
+    save();
+    log(
+      'testfilm',
+      pass,
+      summary.shots.filter(entry => entry.takeId).length,
+      'stills ·',
+      summary.shots.filter(entry => entry.clipUrl).length,
+      'clips ·',
+      summary.steps.map(entry => `${entry.name} ${entry.seconds}s`).join(', ')
+    );
+
+    async function testFilmSteps() {
+      await stage('sign-in', () => signIn(page, pass));
+      await stage('cast', async () => {
+        const files = readdirSync(CASTS).filter(name => /\.castcut(?:-cast)?\.json$/.test(name));
+        if (files.length !== castIds.length) {
+          throw new Error(`${files.length} Cast files in ${CASTS}, the film has ${castIds.length}`);
+        }
+        for (const name of files) await importCast(page, name);
+        // openScene finds the lead on the page by name (SCENE_CAST_NAME), as the chip shows it.
+        for (const name of files) {
+          const file = JSON.parse(readFileSync(join(CASTS, name), 'utf8')) as {
+            character?: { id?: string; name?: string };
+          };
+          if (file.character?.id === V2_CAST && file.character.name) {
+            Object.assign(process.env, {
+              SCENE_CAST: V2_CAST,
+              SCENE_CAST_NAME: file.character.name,
+            });
+          }
+        }
+        if (process.env.SCENE_CAST !== V2_CAST)
+          throw new Error(`no Cast file for the lead ${V2_CAST}`);
+      });
+      await stage('comfyui idle', () => comfyIdle(page));
+      await stage('plates', async () => {
+        for (const castId of castIds) await ensurePlate(page, castId);
+      });
+      // One Cast member's file, from its page's Export (in the action row's More, a closed
+      // <details>): whether it carries the plate, and the page's note when it doesn't.
+      async function exportCast(castId: string) {
+        await go(page, `/characters/${castId}`);
+        const more = page.locator('details', { has: page.getByTestId('cast-export') }).first();
+        await more.waitFor({ state: 'attached', timeout: 120_000 });
+        if ((await more.getAttribute('open')) === null)
+          await more.locator('summary').first().click();
+        const [download] = await Promise.all([
+          page.waitForEvent('download', { timeout: 120_000 }),
+          page.getByTestId('cast-export').first().click({ timeout: 60_000 }),
+        ]);
+        mkdirSync(join(OUT, 'cast'), { recursive: true });
+        const file = join(OUT, 'cast', download.suggestedFilename());
+        await download.saveAs(file);
+        const saved = JSON.parse(readFileSync(file, 'utf8')) as {
+          picture?: { dataUrl?: string };
+        };
+        if (saved.picture?.dataUrl?.startsWith('data:image/')) return { withPlate: true, note: '' };
+        const note = (
+          await page
+            .getByText(/^Exported/)
+            .first()
+            .textContent()
+            .catch(() => '')
+        )?.trim();
+        return { withPlate: false, note: note ?? '' };
+      }
+      // The Cast as this pass made them, plates and all: TESTFILM_CASTS for the next pass and runs.
+      await stage('export cast', async () => {
+        for (const castId of castIds) {
+          // The export leaves out a picture it can't read, or one the adult check holds, and only
+          // says so in a note: without its plate the next pass would render a new face. A plate
+          // just rendered is held until the check passes it (one was exported 1 s too soon,
+          // 2026-12-11): export again while the note says so, 5 minutes at most.
+          const until = Date.now() + 5 * 60_000;
+          for (let attempt = 1; ; attempt += 1) {
+            const { withPlate, note } = await exportCast(castId);
+            if (withPlate) break;
+            if (/adult check/i.test(note) && Date.now() < until) {
+              if (attempt === 1) log(castId, 'plate held for the adult check: exporting again');
+              await page.waitForTimeout(15_000);
+              continue;
+            }
+            problems.push(`testfilm: ${castId} exported without its plate (${note || 'no note'})`);
+            break;
+          }
+        }
+        log('Cast files with plates →', join(OUT, 'cast'));
+      });
+      await stage('script', () => importTestFilmScript(page, list));
+      await stage('shots', async () => {
+        await draftTestFilmShots(page, (await scriptId()).id);
+        summary.shotDifferences = shotListDifferences(
+          list.shots,
+          ((await scriptId()).shots ?? []) as unknown as Parameters<typeof shotListDifferences>[1]
+        );
+        for (const line of summary.shotDifferences) problems.push(`testfilm shots: ${line}`);
+        log(summary.shotDifferences.length ? summary.shotDifferences : 'shots as the fixture');
+      });
+      await stage('voice', async () => {
+        const speakers = new Set(
+          list.shots.filter(entry => entry.render === 'talking').map(entry => entry.speaker!)
+        );
+        const names = await page.evaluate(
+          ids =>
+            new Promise<string[]>(resolve => {
+              const request = indexedDB.open('comfy-prompt-studio-v1');
+              request.onsuccess = () => {
+                const get = request.result
+                  .transaction('kv', 'readonly')
+                  .objectStore('kv')
+                  .get('comfy-prompt-characters-v1');
+                get.onsuccess = () => {
+                  request.result.close();
+                  const people = (get.result?.value?.characters ?? []) as Array<{
+                    id: string;
+                    name: string;
+                  }>;
+                  resolve(people.filter(entry => ids.includes(entry.id)).map(entry => entry.name));
+                };
+              };
+            }),
+          [...speakers].map(cue => list.cast[cue]!)
+        );
+        process.env.EPISODE_VOICE_NAMES = names.join(',');
+        await phases.voices!(ctx, page);
+      });
+      await stage('stills', async () => {
+        Object.assign(process.env, {
+          SRV_SCRIPT_ID: (await scriptId()).id,
+          SRV_TAKES: String(list.shots.length),
+          SRV_REBOOT: '0',
+          SRV_REDO: '0',
+          SRV_SKIP_KEPT: '0',
+        });
+        // A run on the server that keeps each Shot's take after its checks (not the preview tier:
+        // a preview is never kept, and only a kept take's animate chains and speaks).
+        delete process.env.SRV_TIER;
+        await phases.srvrun!(ctx, page);
+        await galleryPolled(
+          page,
+          [...(await sceneOf()).values()].filter((id): id is string => Boolean(id))
+        );
+      });
+      // What the run flagged (it keeps no take it isn't sure of), written down; then the first take
+      // of any Shot left without one kept, as you would on review, so every shot has a clip to make.
+      await stage('keep', async () => {
+        const flagged =
+          (
+            JSON.parse(readFileSync(join(OUT, 'server-run.json'), 'utf8')) as {
+              run?: { flagged?: Record<string, string> };
+            }
+          ).run?.flagged ?? {};
+        const scenes = await sceneOf();
+        for (const entry of list.shots) {
+          const sceneId = scenes.get(entry.id);
+          if (sceneId && flagged[sceneId]) summary.flagged[entry.id] = flagged[sceneId];
+        }
+        process.env.SCENE_KEEP = 'first';
+        await phases.keep!(ctx, page);
+      });
+      await stage('continuous take', async () => {
+        const scenes = await sceneOf();
+        for (const entry of list.shots.filter(item => item.render === 'continuous')) {
+          const sceneId = scenes.get(entry.id);
+          if (!sceneId) throw new Error(`${entry.id}: no Scene`);
+          await go(page, `/scene?character=${V2_CAST}&scene=${encodeURIComponent(sceneId)}`);
+          const toggle = page.getByTestId('scene-continuous-take-toggle');
+          await toggle.waitFor({ timeout: 120_000 });
+          // Disabled while the Shot renders (its checks, a finish): wait for it.
+          for (let waited = 0; !(await toggle.isEnabled()) && waited < 600; waited += 5) {
+            await page.waitForTimeout(5000);
+          }
+          if (!(await toggle.isChecked())) await toggle.check();
+          await page.waitForTimeout(1500);
+          if (!(await toggle.isChecked())) throw new Error(`${entry.id}: not marked`);
+        }
+      });
+      await stage('clips', async () => {
+        const scenes = await sceneOf();
+        const ids = testFilmClipShots(list).map(entry => scenes.get(entry.id));
+        if (ids.some(id => !id)) throw new Error('a clip shot has no Scene');
+        // MiniMax-H3, and a limit that fits five clips: a stuck run ends the pass, not the night.
+        Object.assign(process.env, {
+          ANIMATE_SCENES: ids.join(','),
+          EPISODE_CLIP_ENGINE: TESTFILM_CLIP_ENGINE,
+          EPISODE_HOURS: process.env.EPISODE_HOURS ?? '2',
+        });
+        summary.clipEngine = TESTFILM_CLIP_ENGINE;
+        await phases.epanimate!(ctx, page);
+      });
+      await stage('cut', () => phases.cut2!(ctx, page));
+
+      const scenes = await sceneOf();
+      type Take = { id: string; imageUrl?: string; clipUrl?: string; chainFrom?: unknown };
+      const saved = (await v2Scenes(page)) as unknown as Array<
+        Omit<V2Scene, 'takes'> & { takes: Take[] }
+      >;
+      summary.shots = list.shots.map(entry => {
+        const sceneId = scenes.get(entry.id);
+        const scene = saved.find(item => item.id === sceneId);
+        const take = scene?.takes.find(item => item.id === scene.keptTakeId) ?? scene?.takes.at(-1);
+        return {
+          shotId: entry.id,
+          render: entry.render,
+          ...(sceneId ? { sceneId } : {}),
+          ...(take
+            ? {
+                takeId: take.id,
+                imageUrl: take.imageUrl,
+                ...(take.clipUrl ? { clipUrl: take.clipUrl } : {}),
+                ...(take.chainFrom ? { chained: true } : {}),
+              }
+            : {}),
+        };
+      });
+      for (const entry of summary.shots) {
+        if (!entry.takeId) problems.push(`testfilm: ${entry.shotId} has no take`);
+        else if (entry.render !== 'still' && !entry.clipUrl)
+          problems.push(`testfilm: ${entry.shotId} has no clip`);
+        else if (entry.render === 'continuous' && !entry.chained)
+          problems.push(`testfilm: ${entry.shotId}'s clip did not start on the shot before's`);
+      }
+    }
+  },
+
+  /**
+   * After testfilm, on the same install: each shot's still and clip and the cut film saved into
+   * SCENE_OUT (stills/, clips/, film.mp4) and measured — Auto-review's face score, outfit and
+   * room answers from the take's Gallery entry; mean colour (ffmpeg signalstats); clip and film
+   * length (ffprobe); the film's loudness and true peak (ffmpeg ebur128) — into measures.json.
+   * Then compared with the accepted run of the same pass (TESTFILM_ACCEPTED, default
+   * testfilm-accepted-<pass> beside SCENE_OUT): comparison.json and report.html. A report, never a
+   * pass or fail. scripts/testfilm-accept.mts makes a run the accepted one, only when the owner
+   * says so.
+   */
+  async tfreport(_ctx, page) {
+    const run = JSON.parse(readFileSync(join(OUT, 'testfilm.json'), 'utf8')) as TestFilmSummary;
+    const fetchTo = async (url: string, file: string) => {
+      const response = await page.request.get(new URL(url, BASE).toString(), {
+        headers: appAuth(),
+        timeout: 300_000,
+      });
+      if (!response.ok()) throw new Error(`${response.status()} for ${url.slice(0, 120)}`);
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, await response.body());
+      return file;
+    };
+    // The takes' Gallery entries (Auto-review's answers live on them).
+    await page.goto(`${BASE}/api/catalog`, { waitUntil: 'domcontentloaded' });
+    const entries = (await page.evaluate(
+      () =>
+        new Promise<unknown[]>((resolve, reject) => {
+          const request = indexedDB.open('comfy-prompt-studio-v1');
+          request.onerror = () => reject(request.error);
+          request.onsuccess = () => {
+            const all = request.result
+              .transaction('galleryEntries', 'readonly')
+              .objectStore('galleryEntries')
+              .getAll();
+            all.onsuccess = () => {
+              request.result.close();
+              resolve(all.result as unknown[]);
+            };
+          };
+        })
+    )) as ComfyGalleryEntry[];
+    const entryOf = (takeId: string) =>
+      entries.find(entry => entry.promptId === takeId || entry.id === takeId);
+    const measures: TestFilmMeasures = {
+      version: 1,
+      pass: run.pass,
+      measuredAt: new Date().toISOString(),
+      seed: run.seed,
+      film: {},
+      shots: [],
+    };
+    for (const shot of run.shots) {
+      const entry = shot.takeId ? entryOf(shot.takeId) : undefined;
+      const answers = testFilmAnswers(entry?.playChecks as Record<string, unknown> | undefined);
+      const missing: string[] = [];
+      if (!shot.takeId) missing.push('no take');
+      else if (!entry) missing.push(`no Gallery entry for take ${shot.takeId}: no checks read`);
+      const row: TestFilmMeasures['shots'][number] = {
+        shotId: shot.shotId,
+        render: shot.render as TestFilmMeasures['shots'][number]['render'],
+        ...answers,
+        ...(run.flagged?.[shot.shotId] ? { flagged: run.flagged[shot.shotId] } : {}),
+      };
+      // Each measure that can't be taken is listed on the shot, never left blank.
+      const take = <T,>(measured: { value: T } | { missing: string }, set: (value: T) => void) => {
+        if ('value' in measured) set(measured.value);
+        else missing.push(measured.missing);
+      };
+      if (shot.imageUrl) {
+        const file = await fetchTo(shot.imageUrl, join(OUT, 'stills', `${shot.shotId}.png`)).catch(
+          (cause: unknown) => {
+            missing.push(`still: ${cause instanceof Error ? cause.message : String(cause)}`);
+            return null;
+          }
+        );
+        if (file) {
+          row.still = relative(OUT, file);
+          take(measureColour(file), colour => (row.colour = colour));
+        }
+      } else if (shot.takeId) missing.push('still: the take has no picture');
+      if (shot.clipUrl) {
+        const file = await fetchTo(shot.clipUrl, join(OUT, 'clips', `${shot.shotId}.mp4`)).catch(
+          (cause: unknown) => {
+            missing.push(`clip: ${cause instanceof Error ? cause.message : String(cause)}`);
+            return null;
+          }
+        );
+        if (file) take(measureSeconds(file), value => (row.clipSeconds = value));
+      } else if (shot.render !== 'still') missing.push('clip: the shot has no clip');
+      if (missing.length) row.missing = missing;
+      measures.shots.push(row);
+    }
+    const filmMissing: string[] = [];
+    await attempt(page, 'the film measured', async () => {
+      await go(page, `/cut?from=scenes&character=${V2_CAST}`);
+      const films = page.locator('[data-testid="cut-film-entry"]');
+      await films
+        .first()
+        .waitFor({ state: 'attached', timeout: 180_000 })
+        .catch(() => undefined);
+      const count = await films.count();
+      if (!count) {
+        filmMissing.push('no film was cut');
+        return;
+      }
+      // A fresh install has one film: more means the newest (listed first) may not be this one.
+      if (count > 1) problems.push(`tfreport: ${count} films on Cut, measured the newest`);
+      const src = await films.first().locator('video').getAttribute('src');
+      if (!src) {
+        filmMissing.push('the film has no video to measure');
+        return;
+      }
+      const file = await fetchTo(src, join(OUT, 'film.mp4')).catch((cause: unknown) => {
+        filmMissing.push(`film: ${cause instanceof Error ? cause.message : String(cause)}`);
+        return null;
+      });
+      if (!file) return;
+      const seconds = measureSeconds(file);
+      if ('value' in seconds) measures.film.seconds = seconds.value;
+      else filmMissing.push(seconds.missing);
+      const loudness = measureLoudness(file);
+      if ('value' in loudness) Object.assign(measures.film, loudness.value);
+      else filmMissing.push(loudness.missing);
+    });
+    if (filmMissing.length) measures.film.missing = filmMissing;
+    writeFileSync(join(OUT, 'measures.json'), `${JSON.stringify(measures, null, 2)}\n`);
+    const acceptedDir =
+      process.env.TESTFILM_ACCEPTED ?? join(dirname(OUT), acceptedFolderName(run.pass));
+    const acceptedFile = join(acceptedDir, 'measures.json');
+    const accepted = existsSync(acceptedFile)
+      ? (JSON.parse(readFileSync(acceptedFile, 'utf8')) as TestFilmMeasures)
+      : null;
+    const comparison = compareTestFilm(measures, accepted);
+    writeFileSync(join(OUT, 'comparison.json'), `${JSON.stringify(comparison, null, 2)}\n`);
+    writeFileSync(
+      join(OUT, 'report.html'),
+      testFilmReportHtml(comparison, relative(OUT, acceptedDir) || '.', reviewedTrust())
+    );
+    log(
+      'test film report:',
+      join(OUT, 'report.html'),
+      '·',
+      comparison.looks,
+      'to look at ·',
+      accepted ? `against ${basename(acceptedDir)}` : 'no accepted run yet'
+    );
+  },
+
   async setup(_ctx, page) {
-    const files = readdirSync(CASTS).filter(name => name.endsWith('.castcut.json'));
+    const files = readdirSync(CASTS).filter(name => /\.castcut(?:-cast)?\.json$/.test(name));
     for (const name of files) await importCast(page, name);
   },
 };
@@ -5588,6 +6551,8 @@ async function main() {
         problems.push(`${name}: ${error}`);
         log('✗ phase', name, error);
         await shot(page, `phase-failed`);
+        // A failed phase exits non-zero, so a wrapper (or CI) sees it without reading the log.
+        process.exitCode = 1;
       }
       record({
         phase: name,

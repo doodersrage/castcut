@@ -55,6 +55,9 @@ import {
 import { deriveDayPhase } from '@/lib/play/step-machine';
 import { useRenderBackend } from '@/lib/engine/render-backend-status';
 import { shortShotRows } from '@/lib/day/short-shot-list';
+import { shortHasMoments, shortSetupSummary } from '@/lib/day/short-setup';
+import { shortTimeOf } from '@/lib/day/planner';
+import { useShortSetupDisclosure } from '@/components/day-planner/ShortSetupLine';
 
 const ACCENT = 'teal' as const;
 const TOOL_ID = 'day' as const;
@@ -673,8 +676,28 @@ export function useDayPlannerSectionsState({ description, ...vm }: Props) {
   const clothingPicker = (scope: 'slot' | 'day' = 'slot') => (
     <DayClothingPicker vm={clothingVm} scope={scope} accent={ACCENT} />
   );
+  // The moments come first (owner brief 2026-12-11): once the short has moments, the idea box,
+  // the plan bar, the held chips and the clothing row fold into one line (ShortSetupLine).
+  const setup = useShortSetupDisclosure(
+    shortHasMoments({ slots, stills, scriptMoments: shortMoments.moments.length })
+  );
+  const setupParts = shortSetupSummary({
+    withIdea: true,
+    moments: slots.length,
+    time: shortTimeOf(slots),
+    dayMood,
+    people,
+    fromScript: shortMoments.moments.length > 0,
+    weather: dayWeather,
+    quality: quality.preset,
+    hasPlate,
+    faceFinish,
+    clothing: clothingView.day.summary,
+  });
 
   return {
+    setup,
+    setupParts,
     description,
     vm,
     actions,

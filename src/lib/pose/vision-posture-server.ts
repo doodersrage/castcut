@@ -20,6 +20,7 @@ import {
   VISION_POSTURE_SYSTEM_PROMPT,
   type PhotoPosture,
 } from './vision-posture';
+import { requestGone } from '@/lib/server/request-abort';
 
 export async function readVisionPosture(input: {
   imageUrl: string;
@@ -59,10 +60,11 @@ export async function readVisionPosture(input: {
     });
     return parseVisionPosture(reply);
   } catch (error) {
-    console.warn(
-      '[pose] vision posture read failed:',
-      error instanceof Error ? error.message : error
-    );
+    if (!requestGone())
+      console.warn(
+        '[pose] vision posture read failed:',
+        error instanceof Error ? error.message : error
+      );
     return null;
   }
 }

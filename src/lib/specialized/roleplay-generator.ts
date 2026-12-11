@@ -32,6 +32,14 @@ import {
   formatRoleplayContinuityCue,
   storyLastOutfitPhrase,
   formatRoleplayStoryDigest,
+  formatRoleplayStoryPosition,
+  formatRoleplayStoryFactsAnswer,
+  ROLEPLAY_INTRO_SCENE_ID,
+  ROLEPLAY_STORY_FACTS_RULE,
+  formatRoleplayDirectionRules,
+  roleplayDirectionIssue,
+  roleplaySceneWordIssues,
+  filterFreshRoleplayScenes,
   formatRoleplayPoseVarietyCue,
   recentRoleplayPoseKeys,
   roleplayScenePoseRepeats,
@@ -66,6 +74,7 @@ import { runSpecializedPrompt } from './runner';
 import { getDetailLimits } from '../prompt/detail-level';
 import { SCENE_POSE_ACT_IDS, SCENE_POSE_BODY_IDS, SCENE_POSE_LAYOUT_IDS } from '../day/pose-guide';
 import type { SharedGenerationOptions, ToolGenerateResult } from './types';
+import { requestGone } from '@/lib/server/request-abort';
 
 export type RoleplaySharedOptions = SharedGenerationOptions & {
   personaId?: string;
@@ -94,6 +103,8 @@ export type RoleplaySharedOptions = SharedGenerationOptions & {
   leadDescriptor?: string;
   /** Who the lead's people are (story-cast-lines.ts storyPeopleLine) — family never romantic. */
   leadPeople?: string;
+  /** The story's facts section, when written through its last scene (roleplayStoryFactsFor). */
+  storyFacts?: string;
 };
 
 /** What decides whether the story's stills may show effects (fantasy / sci-fi setups only). */
@@ -406,10 +417,11 @@ async function llmJson(options: {
     if (!resolveRequestTemplateFallback(options.llm)) {
       throw error;
     }
-    console.warn(
-      '[roleplay] LLM failed, using the built-in text:',
-      error instanceof Error ? error.message : error
-    );
+    if (!requestGone())
+      console.warn(
+        '[roleplay] LLM failed, using the built-in text:',
+        error instanceof Error ? error.message : error
+      );
     options.onFail?.(error);
     return null;
   }
@@ -505,6 +517,42 @@ ${storyPhotographableLine(storySetup(options))}`,
   };
 }
 
+/**
+ * The story's facts section, written once when a scene is picked (owner, Story item 5): who is who
+ * and whose, where things are, and the story's main open question. '' when the writer gives none;
+ * the caller then rolls without facts rather than with stale ones.
+ */
+export async function generateRoleplayStoryFacts(
+  options: RoleplaySharedOptions & { previousFacts?: string }
+): Promise<string> {
+  const story = (options.story ?? []).filter(beat => beat.id !== ROLEPLAY_INTRO_SCENE_ID);
+  if (story.length === 0) return '';
+  const bio = applyRoleplayCharacterName(
+    options.bio ?? templateRoleplayBio(options.personaId, options.customPersona),
+    options.characterName
+  );
+  const raw = await llmJson({
+    llm: options.llm,
+    maxTokens: 260,
+    temperature: 0.3,
+    system: `You keep the facts sheet for a choose-your-own-adventure story.
+Return ONLY JSON: {"who":"","where":"","question":""}
+- who: each person in the story and who they are to whom, by the names or roles the scenes use (e.g. "Mara: the investigator, the lead. The accountant: Mara's client. His brother: the accountant's missing brother").
+- where: the places in the story and where important things are.
+- question: the story's main open question, in one sentence.
+- Only what the scenes say. No guesses, no new people or places. Under 90 words in all.`,
+    user: [
+      formatRoleplayBio(bio),
+      options.previousFacts?.trim() ? `Facts sheet so far:\n${options.previousFacts.trim()}` : '',
+      `Story so far:\n${story.map((beat, index) => `${index + 1}. ${beat.title} — ${beat.blurb}`).join('\n')}`,
+      'Write the facts sheet as it stands after the last scene.',
+    ]
+      .filter(Boolean)
+      .join('\n\n'),
+  });
+  return raw ? formatRoleplayStoryFactsAnswer(extractJsonValue(raw)) : '';
+}
+
 /** Built-in cards in a roll's hand where the LLM's should be (no silent fallbacks). */
 export type RoleplayRollFallback = { cards: number; of: number; reason: string };
 
@@ -567,6 +615,11 @@ export async function generateRoleplayScenes(options: RoleplaySharedOptions): Pr
   });
   const intimateMixCue = roleplayIntimateMixLine(content, options.intimateMix);
   const recentPoses = recentRoleplayPoseKeys(options.story);
+  // Story brief item 5: a mid-story hand's four cards each do their own job for the story.
+  const storyFacts = options.storyFacts?.trim() ?? '';
+  const directionRules = formatRoleplayDirectionRules(options.story, {
+    hasFacts: Boolean(storyFacts),
+  });
   let failedWhy: unknown = null;
   const writeScenes = (extraRule = '') =>
     llmJson({
@@ -574,8 +627,8 @@ export async function generateRoleplayScenes(options: RoleplaySharedOptions): Pr
         failedWhy = why;
       },
       llm: options.llm,
-      // Four scenes with a pose each (limbs included) need the room.
-      maxTokens: 950,
+      // Four scenes with a pose each (limbs included) and a direction need the room.
+      maxTokens: 1000,
       temperature: continuing ? 0.98 : 1.08,
       system: `You write choose-your-own-adventure forks for an image roleplay.
 ${toneLine(tone)}
@@ -585,7 +638,7 @@ ${settingCue}
 ${wardrobeCue}
 ${poseGuideCue}
 ${intimateMixCue}
-Return ONLY JSON: {"scenes":[{"title":"","blurb":"","line":"","pose":{"body":"","people":1,"act":"","limbs":{"right_arm":["",""],"left_arm":["",""]}}${finale ? ',"kind":"ending"' : ''}}]}
+Return ONLY JSON: {"scenes":[{"title":"","blurb":"","line":"",${directionRules ? '"direction":"",' : ''}"pose":{"body":"","people":1,"act":"","limbs":{"right_arm":["",""],"left_arm":["",""]}}${finale ? ',"kind":"ending"' : ''}}]}
 - Exactly 4 scenes. Titles 2–6 words. Blurbs one sentence, visual, actionable.
 - line: what the lead says out loud in that scene, in their own voice — 2 to 12 words, no quotation marks, no stage directions; about something concrete in that scene (not a description of what they are doing, no metaphors). ${SCENE_LINE_TONE[spokenLineHeat(content)]}
 ${scenePoseFieldLine(content)}
@@ -594,9 +647,12 @@ ${
   finale
     ? '- These are ENDINGS: last stills that close the story. Resolution, twist, fade-out, or aftermath. Do not tease a sequel still.'
     : "- Each option is a different way THIS character's story continues from the last chosen beat."
-}
-- The four stills must not look alike: vary action, place or time of day, wardrobe or who else is in frame, and pose.
-- At least two options must change location, time of day, or wardrobe. Do not offer four angles on the same room and pose.
+}${directionRules ? `\n${directionRules}` : ''}
+${
+  directionRules
+    ? '- The four stills must not look alike: vary the action, who else is in frame, the place when the story moves, and the pose.'
+    : '- The four stills must not look alike: vary action, place or time of day, wardrobe or who else is in frame, and pose.\n- At least two options must change location, time of day, or wardrobe. Do not offer four angles on the same room and pose.'
+}${continuing ? `\n${ROLEPLAY_STORY_FACTS_RULE}` : ''}
 - Do not start every title with the last beat's words. Do not paraphrase an earlier blurb.
 ${
   setting
@@ -609,7 +665,9 @@ ${storyPhotographableLine(storySetup(options, bio))}
 - ${sceneGuard(content, allowGore)}`,
       user: [
         formatRoleplayBio(bio),
-        formatRoleplayStoryDigest(options.story),
+        formatRoleplayStoryDigest(options.story, { whole: true }),
+        storyFacts ? `Story facts (keep to these):\n${storyFacts}` : '',
+        formatRoleplayStoryPosition(options.story),
         formatRoleplayAvoidedScenes(rejectedScenes),
         finale
           ? 'The plot is complete. Write four mutually exclusive endings that follow from the last chosen beat — four last photographs, not four captions for the same one.'
@@ -677,15 +735,57 @@ ${storyPhotographableLine(storySetup(options, bio))}
   const checkScenes = (list: RoleplayScene[]) =>
     list.map(scene => repairStoryScene(scene, checkContext));
   let checked = checkScenes(parsed);
+  // Mid-story cards also get word checks (time of day, clothes, stock surprises): named in the
+  // same one retry, and a card that still has one is kept, not dropped (owner, Story item 5).
+  const wordIssues = (list: typeof checked) =>
+    directionRules
+      ? list.flatMap(entry => roleplaySceneWordIssues(entry.scene, options.story))
+      : [];
+  // A short hand (fewer than four usable cards: too few written, or dropped as too close to the
+  // story) gets the same retry before any built-in card fills it.
+  const missing = (list: typeof checked) =>
+    Math.max(
+      0,
+      4 -
+        filterFreshRoleplayScenes(
+          list.filter(entry => entry.remaining.length === 0).map(entry => entry.scene),
+          options.story,
+          rejectedScenes
+        ).length
+    );
   const wrong = checked.flatMap(entry => entry.remaining.map(issue => issue.message));
-  if (wrong.length > 0) {
+  // Two cards with one job (or none) join the same one retry: a roll stays at three calls at most.
+  const directionIssue = roleplayDirectionIssue(
+    checked.map(entry => entry.scene),
+    options.story
+  );
+  const firstWords = wordIssues(checked);
+  const firstMissing = missing(checked);
+  if (wrong.length > 0 || directionIssue || firstWords.length > 0 || firstMissing > 0) {
+    const named = [
+      ...new Set([...wrong, ...(directionIssue ? [directionIssue] : []), ...firstWords]),
+    ];
+    const shortNote =
+      firstMissing > 0
+        ? `Only ${4 - firstMissing} of your options were usable (too few, or too close to earlier scenes). Write four new ones.`
+        : '';
     const retryRaw = await writeScenes(
-      `- Your last options broke these rules: ${[...new Set(wrong)].join(' ')} Write four that do not.`
+      `- Your last options broke these rules: ${[...named, shortNote].filter(Boolean).join(' ')} Write four that do not.`
     );
     const retry = retryRaw ? checkScenes(parseScenesLoose(retryRaw)) : [];
-    const stillWrong = (list: typeof checked) =>
-      list.filter(entry => entry.remaining.length > 0).length;
-    if (retry.length >= checked.length && stillWrong(retry) < stillWrong(checked)) {
+    // A short hand counts most, then cards that break the story's rules, then word notes; a hand
+    // whose directions are sorted out wins a tie.
+    const score = (list: typeof checked) =>
+      missing(list) * 100 +
+      list.filter(entry => entry.remaining.length > 0).length * 10 +
+      wordIssues(list).length * 2 +
+      (roleplayDirectionIssue(
+        list.map(entry => entry.scene),
+        options.story
+      )
+        ? 1
+        : 0);
+    if (retry.length > 0 && score(retry) < score(checked)) {
       checked = retry;
     }
   }

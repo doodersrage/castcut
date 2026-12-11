@@ -2,6 +2,7 @@ import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { detectPeopleInComfyStill, detectPoseInComfyStill } from '@/lib/pose/detect-server';
 import { readVisionPosture } from '@/lib/pose/vision-posture-server';
 import { parseLlmRequestOptions, type LlmRequestBody } from '@/lib/llm/request-options';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 
@@ -15,7 +16,7 @@ export async function GET() {
  * `perPerson: true` reads each person on their own (two-person stills, pose-person-reads.ts).
  * `posture: true` also asks the vision model for the posture (vision-posture.ts), in parallel.
  */
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   let body: {
     imageUrl?: string;
     comfyUrl?: string;
@@ -34,7 +35,7 @@ export async function POST(request: Request) {
   try {
     const detect = body.perPerson === true ? detectPeopleInComfyStill : detectPoseInComfyStill;
     const [result, posture] = await Promise.all([
-      detect({ imageUrl, comfyUrl: body.comfyUrl }),
+      detect({ imageUrl, comfyUrl: body.comfyUrl, signal: request.signal }),
       body.posture === true
         ? readVisionPosture({
             imageUrl,
@@ -50,3 +51,5 @@ export async function POST(request: Request) {
     return apiError(message, status);
   }
 }
+
+export const POST = stopsWithPage(handlePost);
