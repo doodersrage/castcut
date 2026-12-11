@@ -33,6 +33,8 @@ import {
   storyLastOutfitPhrase,
   formatRoleplayStoryDigest,
   formatRoleplayStoryPosition,
+  formatRoleplayStoryFactsAnswer,
+  ROLEPLAY_INTRO_SCENE_ID,
   ROLEPLAY_STORY_FACTS_RULE,
   formatRoleplayDirectionRules,
   roleplayDirectionIssue,
@@ -101,6 +103,8 @@ export type RoleplaySharedOptions = SharedGenerationOptions & {
   leadDescriptor?: string;
   /** Who the lead's people are (story-cast-lines.ts storyPeopleLine) — family never romantic. */
   leadPeople?: string;
+  /** The story's facts section, when written through its last scene (roleplayStoryFactsFor). */
+  storyFacts?: string;
 };
 
 /** What decides whether the story's stills may show effects (fantasy / sci-fi setups only). */
@@ -513,6 +517,42 @@ ${storyPhotographableLine(storySetup(options))}`,
   };
 }
 
+/**
+ * The story's facts section, written once when a scene is picked (owner, Story item 5): who is who
+ * and whose, where things are, and the story's main open question. '' when the writer gives none;
+ * the caller then rolls without facts rather than with stale ones.
+ */
+export async function generateRoleplayStoryFacts(
+  options: RoleplaySharedOptions & { previousFacts?: string }
+): Promise<string> {
+  const story = (options.story ?? []).filter(beat => beat.id !== ROLEPLAY_INTRO_SCENE_ID);
+  if (story.length === 0) return '';
+  const bio = applyRoleplayCharacterName(
+    options.bio ?? templateRoleplayBio(options.personaId, options.customPersona),
+    options.characterName
+  );
+  const raw = await llmJson({
+    llm: options.llm,
+    maxTokens: 260,
+    temperature: 0.3,
+    system: `You keep the facts sheet for a choose-your-own-adventure story.
+Return ONLY JSON: {"who":"","where":"","question":""}
+- who: each person in the story and who they are to whom, by the names or roles the scenes use (e.g. "Mara: the investigator, the lead. The accountant: Mara's client. His brother: the accountant's missing brother").
+- where: the places in the story and where important things are.
+- question: the story's main open question, in one sentence.
+- Only what the scenes say. No guesses, no new people or places. Under 90 words in all.`,
+    user: [
+      formatRoleplayBio(bio),
+      options.previousFacts?.trim() ? `Facts sheet so far:\n${options.previousFacts.trim()}` : '',
+      `Story so far:\n${story.map((beat, index) => `${index + 1}. ${beat.title} — ${beat.blurb}`).join('\n')}`,
+      'Write the facts sheet as it stands after the last scene.',
+    ]
+      .filter(Boolean)
+      .join('\n\n'),
+  });
+  return raw ? formatRoleplayStoryFactsAnswer(extractJsonValue(raw)) : '';
+}
+
 /** Built-in cards in a roll's hand where the LLM's should be (no silent fallbacks). */
 export type RoleplayRollFallback = { cards: number; of: number; reason: string };
 
@@ -576,7 +616,10 @@ export async function generateRoleplayScenes(options: RoleplaySharedOptions): Pr
   const intimateMixCue = roleplayIntimateMixLine(content, options.intimateMix);
   const recentPoses = recentRoleplayPoseKeys(options.story);
   // Story brief item 5: a mid-story hand's four cards each do their own job for the story.
-  const directionRules = formatRoleplayDirectionRules(options.story);
+  const storyFacts = options.storyFacts?.trim() ?? '';
+  const directionRules = formatRoleplayDirectionRules(options.story, {
+    hasFacts: Boolean(storyFacts),
+  });
   let failedWhy: unknown = null;
   const writeScenes = (extraRule = '') =>
     llmJson({
@@ -623,6 +666,7 @@ ${storyPhotographableLine(storySetup(options, bio))}
       user: [
         formatRoleplayBio(bio),
         formatRoleplayStoryDigest(options.story, { whole: true }),
+        storyFacts ? `Story facts (keep to these):\n${storyFacts}` : '',
         formatRoleplayStoryPosition(options.story),
         formatRoleplayAvoidedScenes(rejectedScenes),
         finale
@@ -694,7 +738,9 @@ ${storyPhotographableLine(storySetup(options, bio))}
   // Mid-story cards also get word checks (time of day, clothes, stock surprises): named in the
   // same one retry, and a card that still has one is kept, not dropped (owner, Story item 5).
   const wordIssues = (list: typeof checked) =>
-    directionRules ? list.flatMap(entry => roleplaySceneWordIssues(entry.scene, options.story)) : [];
+    directionRules
+      ? list.flatMap(entry => roleplaySceneWordIssues(entry.scene, options.story))
+      : [];
   // A short hand (fewer than four usable cards: too few written, or dropped as too close to the
   // story) gets the same retry before any built-in card fills it.
   const missing = (list: typeof checked) =>

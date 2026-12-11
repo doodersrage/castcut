@@ -3010,6 +3010,51 @@ export function formatRoleplayStoryPosition(story: RoleplayStoryBeat[] | undefin
 }
 
 /**
+ * The story's facts section (owner, Story item 5): who is who and whose, where things are, and
+ * the story's main open question. Written once when a scene is picked and given to every roll
+ * after it. `throughAt` is the `at` of the scene it was written through: after a take-back the
+ * story no longer ends there, and the facts are not used (the next pick writes them again).
+ */
+export type RoleplayStoryFacts = { text: string; throughAt: number };
+
+export const ROLEPLAY_STORY_FACTS_MAX = 700;
+
+export function normalizeRoleplayStoryFacts(value: unknown): RoleplayStoryFacts | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const record = value as Record<string, unknown>;
+  const text =
+    typeof record.text === 'string' ? record.text.trim().slice(0, ROLEPLAY_STORY_FACTS_MAX) : '';
+  const throughAt =
+    typeof record.throughAt === 'number' && Number.isFinite(record.throughAt)
+      ? record.throughAt
+      : NaN;
+  return text && Number.isFinite(throughAt) ? { text, throughAt } : undefined;
+}
+
+/** The facts text when it was written through the story's last scene; '' otherwise. */
+export function roleplayStoryFactsFor(
+  facts: RoleplayStoryFacts | undefined,
+  story: RoleplayStoryBeat[] | undefined
+): string {
+  const last = (story ?? []).at(-1);
+  return facts && last && facts.throughAt === last.at ? facts.text : '';
+}
+
+/** The facts writer's answer as the section's text ('' when it gave none). */
+export function formatRoleplayStoryFactsAnswer(value: unknown): string {
+  if (!value || typeof value !== 'object') return '';
+  const record = value as Record<string, unknown>;
+  const field = (key: string) =>
+    typeof record[key] === 'string' ? (record[key] as string).replace(/\s+/g, ' ').trim() : '';
+  const lines = [
+    field('who') ? `Who: ${field('who')}` : '',
+    field('where') ? `Where: ${field('where')}` : '',
+    field('question') ? `Open question: ${field('question')}` : '',
+  ].filter(Boolean);
+  return lines.join('\n').slice(0, ROLEPLAY_STORY_FACTS_MAX);
+}
+
+/**
  * Cards keep to what the story already established (owner, Story item 5): cards had called the
  * client's brother "her brother".
  */
@@ -3017,11 +3062,17 @@ export const ROLEPLAY_STORY_FACTS_RULE =
   '- Keep to the facts of the story so far: who each person is, how people are related (whose brother, whose client) and where things are. Name people the way the story does ("the accountant\'s brother", not "her brother" when he is not hers).';
 
 /** The writer's rule for a mid-story hand: one card for each direction (Story brief item 5). */
-export function formatRoleplayDirectionRules(story: RoleplayStoryBeat[] | undefined): string {
+export function formatRoleplayDirectionRules(
+  story: RoleplayStoryBeat[] | undefined,
+  options?: { hasFacts?: boolean }
+): string {
   if (roleplayStoryPhase(story) !== 'mid') return '';
   const nearEnd = roleplayStoryNearEnd(story);
+  const question = options?.hasFacts
+    ? 'the open question in the story facts'
+    : "the story's main question";
   const turn = nearEnd
-    ? 'turn (head for the end: a move toward resolving the story\'s main question — no new person, object or mystery)'
+    ? `turn (head for the end: a move toward resolving ${question} — no new person, object or mystery)`
     : 'turn (a surprise that changes where the story is going)';
   return [
     '- The four options do four different jobs for the story. Give each a "direction", exactly one of each: ' +
@@ -3034,7 +3085,7 @@ export function formatRoleplayDirectionRules(story: RoleplayStoryBeat[] | undefi
     '- Never reuse a title from the story so far. Vary the surprise: no hidden doors, secret passages, hidden keys, safes or mysterious strangers unless the story already set them up.',
     ...(nearEnd
       ? [
-          '- The ending is close. At least one option moves toward resolving the story\'s main question, and no option starts a new thread that the ending could not close.',
+          `- The ending is close. At least one option moves toward resolving ${question}, and no option starts a new thread that the ending could not close.`,
         ]
       : []),
   ].join('\n');

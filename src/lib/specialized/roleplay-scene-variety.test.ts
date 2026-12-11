@@ -465,3 +465,51 @@ describe('Story card word checks', () => {
     assert.ok(titles.every(title => !/^(Hours later|Wardrobe change)/.test(title)));
   });
 });
+
+describe('Story facts reach the writers (Story item 5)', () => {
+  const story = [
+    { id: 'b1', title: 'A client', blurb: 'The accountant asks Mara to find his brother.', at: 1 },
+    { id: 'b2', title: 'The flat', blurb: 'Mara searches the brother’s flat.', at: 2 },
+  ];
+  const bio = { name: 'Mara', look: 'a grey raincoat', personality: 'stubborn' };
+
+  it('writes the facts section from the whole story', async () => {
+    const { generateRoleplayStoryFacts } = await import('./roleplay-generator');
+    replies.length = 0;
+    prompts.length = 0;
+    replies.push(
+      JSON.stringify({
+        who: 'Mara: the lead. The accountant: her client. His brother: missing.',
+        where: 'The brother’s flat is above a laundrette.',
+        question: 'Where is the accountant’s brother?',
+      })
+    );
+    const facts = await generateRoleplayStoryFacts({
+      content: 'pg13',
+      bio,
+      llm: { llmEnabled: true, allowTemplateFallback: false },
+      story,
+      previousFacts: 'Who: Mara: the lead.',
+    } as never);
+    assert.match(facts, /^Who: Mara: the lead\. The accountant: her client\./);
+    assert.match(facts, /Open question: Where is the accountant’s brother\?$/);
+    assert.match(prompts.at(-1)!, /Facts sheet so far:\nWho: Mara: the lead\./);
+    assert.match(prompts.at(-1)!, /1\. A client — The accountant asks Mara/);
+  });
+
+  it('gives the scene writer the facts section', async () => {
+    const { generateRoleplayScenes } = await import('./roleplay-generator');
+    replies.length = 0;
+    prompts.length = 0;
+    replies.push(scenes(['bent', 'prone', 'oral', 'lap']));
+    await generateRoleplayScenes({
+      content: 'pg13',
+      bio,
+      leadSex: 'woman',
+      llm: { llmEnabled: true, allowTemplateFallback: false },
+      story,
+      storyFacts: 'Open question: Where is the accountant’s brother?',
+    } as never);
+    assert.match(prompts[0]!, /Story facts \(keep to these\):\nOpen question: Where is the accountant’s brother\?/);
+  });
+});
