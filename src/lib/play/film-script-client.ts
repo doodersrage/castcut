@@ -10,13 +10,19 @@ import { loadSceneScriptStore } from '../day/scene-script-store-client';
 import { SCENE_SCRIPTS_CHANGED_EVENT } from '../day/scene-script-store';
 import { normalizeSavedScenes } from '../day/scenes';
 import { SETTINGS_CACHE_UPDATED_EVENT, loadToolSettings } from '../settings/cache';
+import { BROWSER_STORAGE_HEALTH_EVENT } from '../storage/browser-storage';
 import { SETTINGS_SYNCED_WITH_SERVER_EVENT } from '../settings/push-flush';
 import { DEFAULT_DAY_TOOL_CACHE, DEFAULT_SCENE_TOOL_CACHE } from './settings';
 import { filmScriptSummary, pickFilmScript, type FilmScriptPerson } from './film-script';
 import type { PlayFilmScript } from './step-machine';
 
-/** What changes the film's script: a script kept or changed, the run or a Scene, the Cast. */
+/**
+ * What changes the film's script: a script kept or changed, the run or a Scene, the Cast — and the
+ * browser's store finishing its load (the scripts are not among the keys read first, so a page's
+ * first read can come before them).
+ */
 export const FILM_SCRIPT_EVENTS = [
+  BROWSER_STORAGE_HEALTH_EVENT,
   SCENE_SCRIPTS_CHANGED_EVENT,
   SETTINGS_CACHE_UPDATED_EVENT,
   SETTINGS_SYNCED_WITH_SERVER_EVENT,
