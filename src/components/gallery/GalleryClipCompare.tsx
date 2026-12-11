@@ -219,6 +219,26 @@ function ClipCompareView({
     return () => cancelAnimationFrame(frame);
   }, [layout]);
 
+  // The keys work wherever focus sits in the Compare dialog, not only on the view: focus may be
+  // on the dialog itself, on the page (a control that took it went away) or not yet on the view
+  // (CI, 2026-12-10: K right after opening did nothing). The view's own keys stop there.
+  const keyHandlerRef = useRef<(event: globalThis.KeyboardEvent) => void>(() => undefined);
+  useEffect(() => {
+    if (layout !== 'desk') return;
+    const onDocumentKey = (event: globalThis.KeyboardEvent) => {
+      const section = sectionRef.current;
+      if (!section || event.defaultPrevented) return;
+      const target = event.target as Node | null;
+      if (!target || section.contains(target)) return;
+      const dialog = section.closest('[aria-modal="true"]');
+      const outside = target !== document.body && !(dialog?.contains(target) ?? false);
+      if (outside) return;
+      keyHandlerRef.current(event);
+    };
+    document.addEventListener('keydown', onDocumentKey);
+    return () => document.removeEventListener('keydown', onDocumentKey);
+  }, [layout]);
+
   // Solo sound: only that clip is unmuted.
   useEffect(() => {
     videoRefs.current.forEach((video, index) => {
@@ -294,7 +314,8 @@ function ClipCompareView({
     );
   }, []);
 
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+  // A React event on the view, or a native one from elsewhere in its dialog (below).
+  const onKeyDown = (event: KeyboardEvent<HTMLElement> | globalThis.KeyboardEvent) => {
     const target = event.target as HTMLElement;
     if (event.altKey || event.ctrlKey || event.metaKey) return;
     if (target.closest('textarea, select, [contenteditable="true"]')) return;
@@ -319,6 +340,10 @@ function ClipCompareView({
       event.stopPropagation();
     }
   };
+
+  useLayoutEffect(() => {
+    keyHandlerRef.current = onKeyDown;
+  });
 
   if (clips.length < 2) return null;
 

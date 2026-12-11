@@ -265,6 +265,13 @@ test('desk Gallery Compare: two clips play in sync, with keys, and Keep / Reject
   await expect(view).toHaveAttribute('data-playing', 'true');
   await page.keyboard.press('k');
   await expect(view).toHaveAttribute('data-playing', 'false');
+  // Focus elsewhere in the Compare dialog (on the dialog itself): the keys still reach the view.
+  await view.getByTestId('clip-compare-scrub').fill('0');
+  await page.getByTestId('gallery-compare').focus();
+  await page.keyboard.press('k');
+  await expect(view).toHaveAttribute('data-playing', 'true');
+  await page.keyboard.press('k');
+  await expect(view).toHaveAttribute('data-playing', 'false');
 
   await checkSyncedPlayback(page, view);
 
