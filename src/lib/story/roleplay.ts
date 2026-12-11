@@ -95,7 +95,30 @@ export type RoleplayScene = {
   pose?: ScenePoseSpec;
   /** The writer's suggested spoken line (spoken-line.ts) — offered, never used until picked. */
   suggestedLine?: string;
+  /**
+   * The story job the writer gave this card (Story brief item 5): escalate, complicate, a quiet
+   * beat or a turn. Mid-story hands only; unset on openings, endings, built-in cards and scenes
+   * played before it existed.
+   */
+  direction?: RoleplaySceneDirection;
 };
+
+/** The four jobs a mid-story hand's cards do, one each (Story brief item 5). */
+export const ROLEPLAY_SCENE_DIRECTIONS = ['escalate', 'complicate', 'quiet', 'turn'] as const;
+export type RoleplaySceneDirection = (typeof ROLEPLAY_SCENE_DIRECTIONS)[number];
+
+export function parseRoleplaySceneDirection(value: unknown): RoleplaySceneDirection | undefined {
+  const text = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  if (!text) return undefined;
+  if ((ROLEPLAY_SCENE_DIRECTIONS as readonly string[]).includes(text)) {
+    return text as RoleplaySceneDirection;
+  }
+  if (text.startsWith('quiet')) return 'quiet';
+  if (text.startsWith('escalat')) return 'escalate';
+  if (text.startsWith('complicat')) return 'complicate';
+  if (text.startsWith('turn') || text.startsWith('head for')) return 'turn';
+  return undefined;
+}
 
 export type RoleplayStillStatus = 'writing' | 'queued' | 'running' | 'completed' | 'error';
 
@@ -1984,6 +2007,7 @@ export function parseRoleplayScenes(payload: unknown): RoleplayScene[] {
     }
     const pose = normalizeScenePoseSpec(record.pose);
     const suggestedLine = parseSpokenLine(readString(record.line));
+    const direction = parseRoleplaySceneDirection(record.direction);
     scenes.push({
       id: slugId(title, index),
       title,
@@ -1991,6 +2015,7 @@ export function parseRoleplayScenes(payload: unknown): RoleplayScene[] {
       ...(suggestedLine ? { suggestedLine } : {}),
       ...(record.kind === 'ending' || record.kind === 'plot' ? { kind: record.kind } : {}),
       ...(pose ? { pose } : {}),
+      ...(direction ? { direction } : {}),
     });
   }
   return scenes.slice(0, 6);
@@ -2933,6 +2958,84 @@ export function roleplayStoryPhase(story: RoleplayStoryBeat[] | undefined): Role
   return 'mid';
 }
 
+/**
+ * The last two mid-story hands before the endings (Story brief item 5): their "turn" card heads
+ * for the end, so the endings don't arrive out of nowhere.
+ */
+export function roleplayStoryNearEnd(story: RoleplayStoryBeat[] | undefined): boolean {
+  return (
+    roleplayStoryPhase(story) === 'mid' &&
+    roleplayPlotBeatCount(story) >= MAX_ROLEPLAY_PLOT_BEATS - 2
+  );
+}
+
+/** The word on a card for its direction (Story brief item 5); '' for none. */
+export function roleplayDirectionLabel(
+  direction: RoleplaySceneDirection | undefined,
+  nearEnd = false
+): string {
+  switch (direction) {
+    case 'escalate':
+      return 'Escalate';
+    case 'complicate':
+      return 'Complicate';
+    case 'quiet':
+      return 'Quiet beat';
+    case 'turn':
+      return nearEnd ? 'Head for the ending' : 'Turn';
+    default:
+      return '';
+  }
+}
+
+/**
+ * Where the story is, for the scene writer (Story brief item 5): it was never told the scene
+ * number, the planned length or that the endings were coming.
+ */
+export function formatRoleplayStoryPosition(story: RoleplayStoryBeat[] | undefined): string {
+  const phase = roleplayStoryPhase(story);
+  const total = MAX_ROLEPLAY_PLOT_BEATS;
+  if (phase === 'complete') return '';
+  if (phase === 'finale') {
+    return `Where the story is: all ${total} scenes are played. These are the endings.`;
+  }
+  const scene = roleplayPlotBeatCount(story) + 1;
+  if (phase === 'open') {
+    return `Where the story is: the opening — scene 1 of ${total}. After scene ${total}, four endings close the story.`;
+  }
+  const left = total - scene;
+  return left > 0
+    ? `Where the story is: scene ${scene} of ${total}. ${left} more after this one, then the endings.`
+    : `Where the story is: scene ${total} of ${total}, the last one before the endings.`;
+}
+
+/** The writer's rule for a mid-story hand: one card for each direction (Story brief item 5). */
+export function formatRoleplayDirectionRules(story: RoleplayStoryBeat[] | undefined): string {
+  if (roleplayStoryPhase(story) !== 'mid') return '';
+  const turn = roleplayStoryNearEnd(story)
+    ? 'turn (head for the end: a move that sets up how this story can end)'
+    : 'turn (a surprise that changes where the story is going)';
+  return (
+    '- The four options do four different jobs for the story. Give each a "direction", exactly one of each: ' +
+    'escalate (raise the stakes of what is already happening), ' +
+    'complicate (a new problem or person gets in the way), ' +
+    'quiet (a breather: a small, human moment that shows who they are), ' +
+    `${turn}.`
+  );
+}
+
+/** What is wrong with a mid-story hand's directions ('' when each card has its own). */
+export function roleplayDirectionIssue(
+  scenes: Array<Pick<RoleplayScene, 'direction'>>,
+  story: RoleplayStoryBeat[] | undefined
+): string {
+  if (roleplayStoryPhase(story) !== 'mid' || scenes.length < 2) return '';
+  const given = scenes.map(scene => scene.direction).filter(Boolean);
+  const unique = new Set(given);
+  if (given.length === scenes.length && unique.size === given.length) return '';
+  return 'Each option needs its own direction: one escalate, one complicate, one quiet, one turn.';
+}
+
 export function formatRoleplayStoryProgress(story: RoleplayStoryBeat[] | undefined): {
   phase: RoleplayStoryPhase;
   heading: string;
@@ -3154,8 +3257,11 @@ export function appendRoleplayStoryBeat(
       : scene.kind === 'plot' || extras?.kind === 'plot'
         ? 'plot'
         : undefined;
+  // A card's direction is not saved with the played scene yet: that is its own later release
+  // (owner, Story item 5 Q4), so this one changes no saved data.
+  const { direction: _direction, ...played } = scene;
   const next: RoleplayStoryBeat = {
-    ...scene,
+    ...played,
     at: Date.now(),
     ...extras,
     ...(kind ? { kind } : {}),

@@ -32,6 +32,9 @@ import {
   formatRoleplayContinuityCue,
   storyLastOutfitPhrase,
   formatRoleplayStoryDigest,
+  formatRoleplayStoryPosition,
+  formatRoleplayDirectionRules,
+  roleplayDirectionIssue,
   formatRoleplayPoseVarietyCue,
   recentRoleplayPoseKeys,
   roleplayScenePoseRepeats,
@@ -569,6 +572,8 @@ export async function generateRoleplayScenes(options: RoleplaySharedOptions): Pr
   });
   const intimateMixCue = roleplayIntimateMixLine(content, options.intimateMix);
   const recentPoses = recentRoleplayPoseKeys(options.story);
+  // Story brief item 5: a mid-story hand's four cards each do their own job for the story.
+  const directionRules = formatRoleplayDirectionRules(options.story);
   let failedWhy: unknown = null;
   const writeScenes = (extraRule = '') =>
     llmJson({
@@ -576,8 +581,8 @@ export async function generateRoleplayScenes(options: RoleplaySharedOptions): Pr
         failedWhy = why;
       },
       llm: options.llm,
-      // Four scenes with a pose each (limbs included) need the room.
-      maxTokens: 950,
+      // Four scenes with a pose each (limbs included) and a direction need the room.
+      maxTokens: 1000,
       temperature: continuing ? 0.98 : 1.08,
       system: `You write choose-your-own-adventure forks for an image roleplay.
 ${toneLine(tone)}
@@ -587,7 +592,7 @@ ${settingCue}
 ${wardrobeCue}
 ${poseGuideCue}
 ${intimateMixCue}
-Return ONLY JSON: {"scenes":[{"title":"","blurb":"","line":"","pose":{"body":"","people":1,"act":"","limbs":{"right_arm":["",""],"left_arm":["",""]}}${finale ? ',"kind":"ending"' : ''}}]}
+Return ONLY JSON: {"scenes":[{"title":"","blurb":"","line":"",${directionRules ? '"direction":"",' : ''}"pose":{"body":"","people":1,"act":"","limbs":{"right_arm":["",""],"left_arm":["",""]}}${finale ? ',"kind":"ending"' : ''}}]}
 - Exactly 4 scenes. Titles 2–6 words. Blurbs one sentence, visual, actionable.
 - line: what the lead says out loud in that scene, in their own voice — 2 to 12 words, no quotation marks, no stage directions; about something concrete in that scene (not a description of what they are doing, no metaphors). ${SCENE_LINE_TONE[spokenLineHeat(content)]}
 ${scenePoseFieldLine(content)}
@@ -596,7 +601,7 @@ ${
   finale
     ? '- These are ENDINGS: last stills that close the story. Resolution, twist, fade-out, or aftermath. Do not tease a sequel still.'
     : "- Each option is a different way THIS character's story continues from the last chosen beat."
-}
+}${directionRules ? `\n${directionRules}` : ''}
 - The four stills must not look alike: vary action, place or time of day, wardrobe or who else is in frame, and pose.
 - At least two options must change location, time of day, or wardrobe. Do not offer four angles on the same room and pose.
 - Do not start every title with the last beat's words. Do not paraphrase an earlier blurb.
@@ -612,6 +617,7 @@ ${storyPhotographableLine(storySetup(options, bio))}
       user: [
         formatRoleplayBio(bio),
         formatRoleplayStoryDigest(options.story),
+        formatRoleplayStoryPosition(options.story),
         formatRoleplayAvoidedScenes(rejectedScenes),
         finale
           ? 'The plot is complete. Write four mutually exclusive endings that follow from the last chosen beat — four last photographs, not four captions for the same one.'
@@ -680,14 +686,26 @@ ${storyPhotographableLine(storySetup(options, bio))}
     list.map(scene => repairStoryScene(scene, checkContext));
   let checked = checkScenes(parsed);
   const wrong = checked.flatMap(entry => entry.remaining.map(issue => issue.message));
-  if (wrong.length > 0) {
+  // Two cards with one job (or none) join the same one retry: a roll stays at three calls at most.
+  const directionIssue = roleplayDirectionIssue(
+    checked.map(entry => entry.scene),
+    options.story
+  );
+  if (wrong.length > 0 || directionIssue) {
     const retryRaw = await writeScenes(
-      `- Your last options broke these rules: ${[...new Set(wrong)].join(' ')} Write four that do not.`
+      `- Your last options broke these rules: ${[...new Set([...wrong, ...(directionIssue ? [directionIssue] : [])])].join(' ')} Write four that do not.`
     );
     const retry = retryRaw ? checkScenes(parseScenesLoose(retryRaw)) : [];
-    const stillWrong = (list: typeof checked) =>
-      list.filter(entry => entry.remaining.length > 0).length;
-    if (retry.length >= checked.length && stillWrong(retry) < stillWrong(checked)) {
+    // Rule breaks count most; a hand whose directions are sorted out wins a tie.
+    const score = (list: typeof checked) =>
+      list.filter(entry => entry.remaining.length > 0).length * 10 +
+      (roleplayDirectionIssue(
+        list.map(entry => entry.scene),
+        options.story
+      )
+        ? 1
+        : 0);
+    if (retry.length >= checked.length && score(retry) < score(checked)) {
       checked = retry;
     }
   }

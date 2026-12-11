@@ -16,6 +16,7 @@ import {
 import { resolveQueueFailureGuideLabel } from '@/lib/queue/failure-playbook';
 import {
   isRoleplayAdultContent,
+  roleplayDirectionLabel,
   type RoleplayContentId,
   type RoleplayScene,
   type RoleplayStoryPhase,
@@ -109,6 +110,11 @@ export default function RoleplayBeatOutputSection({
   footer,
 }: RoleplayBeatOutputSectionProps) {
   const rollBlocked = Boolean(queueBlockReason) || !bioPresent;
+  // The last two hands before the endings: "Turn" reads "Head for the ending" (roleplayStoryNearEnd).
+  const directionNearEnd =
+    storyProgress.phase === 'mid' &&
+    storyProgress.plotTotal !== undefined &&
+    (storyProgress.plot ?? 0) >= storyProgress.plotTotal - 2;
   const showIntimateMix =
     Boolean(onIntimateMixChange) && content != null && isRoleplayAdultContent(content);
   const mix = normalizeDayIntimateMix(intimateMix);
@@ -300,6 +306,16 @@ export default function RoleplayBeatOutputSection({
                   }`}
                 >
                   <span className="block min-w-0 flex-1">
+                    {/* The card's job for the story (Story brief item 5): one small word above
+                        the title. Openings, endings and built-in cards have none. */}
+                    {scene.direction && storyProgress.phase === 'mid' ? (
+                      <span
+                        className="type-caption block uppercase tracking-wide text-[var(--text-muted)]"
+                        data-testid="story-scene-direction"
+                      >
+                        {roleplayDirectionLabel(scene.direction, directionNearEnd)}
+                      </span>
+                    ) : null}
                     <span className="block text-sm font-medium text-[var(--text-primary)]">
                       {scene.title}
                     </span>

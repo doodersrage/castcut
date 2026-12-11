@@ -19,12 +19,15 @@ const PLACES = [
   ['Garden greenhouse', 'Warm glass, rain on the roof, nobody around'],
   ['Night train cabin', 'The sleeper car rocks through the countryside'],
 ];
+const DIRECTIONS = ['escalate', 'complicate', 'quiet', 'turn'];
 const scenes = (acts: string[]) =>
   JSON.stringify({
     scenes: acts.map((act, i) => ({
       title: PLACES[i]![0],
       blurb: PLACES[i]![1],
       pose: { body: 'stand', people: 2, act },
+      // Mid-story cards each carry their own job (Story brief item 5).
+      direction: DIRECTIONS[i],
     })),
   });
 
