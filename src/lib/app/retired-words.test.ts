@@ -19,6 +19,49 @@ describe('retired words in the docs', () => {
     assert.equal(hits[1]!.use, 'run');
   });
 
+  it('finds the Film step and phone names retired by Film item 1', () => {
+    const hits = findRetiredWords(
+      [
+        'On the desk Film hub.',
+        'Open Mobile Studio on the phone.',
+        'Castcut phone and Castcut Film.',
+        '**Create & continue to Look**.',
+        'On a phone, under **More → Director**.',
+        'Cast → Look → Outfit → Short.',
+        'Time from film campaign start.',
+        'Story has **Cut film →**.',
+      ].join('\n')
+    );
+    assert.deepEqual(
+      hits.map(hit => [hit.line, hit.found]),
+      [
+        [1, 'Film hub'],
+        [2, 'Mobile Studio'],
+        [3, 'Castcut phone'],
+        [4, 'Create & continue'],
+        [5, 'More → Director'],
+        [6, '→ Look'],
+        [7, 'film campaign'],
+        [8, 'Cut film →'],
+      ]
+    );
+  });
+
+  it('leaves the Film item 1 words that still mean something', () => {
+    assert.deepEqual(
+      findRetiredWords(
+        [
+          '**Cut film** encodes it.',
+          'Open Cut → on Short; Phone view; More → Film Director.',
+          'Pick a look; Look packs; the Look row in the Gallery.',
+          'Studio campaign runner and campaign templates.',
+          'Press **Create**.',
+        ].join('\n')
+      ),
+      []
+    );
+  });
+
   it('leaves the words that still mean something', () => {
     assert.deepEqual(
       findRetiredWords(

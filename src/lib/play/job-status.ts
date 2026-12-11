@@ -7,6 +7,8 @@
  * when it started and a label from {@link JOB_KIND_LABEL} (or a clip tool's own name).
  */
 
+import type { ServerJobsCounts } from '../app/server-jobs-poll';
+
 /** The server's long jobs, by kind. */
 export type JobStatusKind =
   /** Cut's render queue (film/cut-render-queue-server.ts). */
@@ -72,4 +74,38 @@ export const JOB_KIND_LABEL: Record<JobStatusKind, string> = {
 /** Still going (or waiting for a person): counted as live. */
 export function isLiveJobState(state: JobStatusState): boolean {
   return state === 'queued' || state === 'running' || state === 'waiting';
+}
+
+const KINDS = new Set<string>(Object.keys(JOB_KIND_LABEL));
+const STATES = new Set<string>([
+  'queued',
+  'running',
+  'waiting',
+  'done',
+  'failed',
+  'stopped',
+  'cancelled',
+]);
+
+/**
+ * GET /api/jobs's answer counted for the app frame's chip and tray (lib/app/server-jobs-poll.ts,
+ * registered in play/features.ts): live jobs, those queued or running, those waiting for a
+ * person, and live jobs by kind. Null when the answer isn't one (then the count is unknown).
+ */
+export function countJobSummaries(body: unknown): ServerJobsCounts | null {
+  const jobs = (body as { jobs?: unknown } | null)?.jobs;
+  if (!Array.isArray(jobs)) return null;
+  const counts: ServerJobsCounts = { live: 0, active: 0, waiting: 0, byKind: {} };
+  for (const raw of jobs) {
+    const job = raw as { kind?: unknown; state?: unknown } | null;
+    const kind = typeof job?.kind === 'string' ? job.kind : '';
+    const state = typeof job?.state === 'string' ? job.state : '';
+    if (!KINDS.has(kind) || !STATES.has(state)) continue;
+    if (!isLiveJobState(state as JobStatusState)) continue;
+    counts.live += 1;
+    if (state === 'waiting') counts.waiting += 1;
+    else counts.active += 1;
+    counts.byKind[kind] = (counts.byKind[kind] ?? 0) + 1;
+  }
+  return counts;
 }

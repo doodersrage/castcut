@@ -964,12 +964,13 @@ export function prepareNegativeForQueue(
     anatomyMode?: AnatomyGuardMode;
     /** When true, or when pairing with a pose-guide positive, block stick-figure bleed. */
     poseGuide?: boolean;
-    /** Which Image 3 art the paired positive used (OpenPose keeps a short negative). */
+    /** Which Image 3 art the paired positive used (OpenPose when not given). */
     poseGuideStyle?: PoseGuideStylePreference;
   }
 ): string | undefined {
+  // No style given = OpenPose (the legacy capsule art is retired, #121).
   const withPoseNeg = mergePoseGuideNegatives(negative, options?.poseGuide === true, {
-    style: options?.poseGuideStyle ?? 'legacy',
+    style: options?.poseGuideStyle,
   });
   const withRealism = applyRenderRealismToNegative(
     withPoseNeg,

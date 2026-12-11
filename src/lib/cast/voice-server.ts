@@ -12,6 +12,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { CAST_VOICE_SAMPLE_SEC } from './voice';
 import { filmTempOsDir, resolveFfmpegBinary } from '../video/server-encode';
+import { endsWithPage } from '../server/page-child-server';
 
 /** ffmpeg args: the first sample-length of sound, mono 24 kHz WAV. */
 export function voiceSampleArgs(input: string, output: string): string[] {
@@ -35,6 +36,7 @@ export function voiceSampleArgs(input: string, output: string): string[] {
 function run(bin: string, args: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = spawn(bin, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+    endsWithPage(child);
     let stderr = '';
     child.stderr.on('data', chunk => {
       stderr += String(chunk);

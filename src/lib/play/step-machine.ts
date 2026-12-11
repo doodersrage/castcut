@@ -140,7 +140,7 @@ export const PLAY_DAY_PHASES: Array<{
   },
   {
     id: 'cut',
-    label: 'Cut film',
+    label: 'Cut',
     description: 'Assemble the Short.',
   },
   {
@@ -167,7 +167,7 @@ export const PLAY_STORY_PHASES: Array<{
   },
   {
     id: 'cut',
-    label: 'Cut film',
+    label: 'Cut',
     description: 'Assemble the Story reel.',
   },
 ];
@@ -182,11 +182,13 @@ const STEP_INDEX: Record<PlayCampaignStepId, number> = {
 
 const FUNNEL_STEP_LABELS: Record<PlayFunnelStepId, string> = {
   character: 'Cast',
-  moodboard: 'Look',
+  // The retired Look step resumes at Short (retired-look.ts), so a stall there reads as Short.
+  moodboard: 'Short',
   fitting: 'Outfit',
   day: 'Short',
   roleplay: 'Story',
-  cut: 'Cut film',
+  // The step is named as its page and dock tab; "Cut film" is only Cut's encode button.
+  cut: 'Cut',
 };
 
 export type PlayFunnelLike = {
@@ -729,8 +731,8 @@ function dayPhaseAction(input: {
     return {
       label:
         input.completedStills >= slotCount
-          ? `Cut film · ${slotCount} of ${slotCount}`
-          : `Cut film · ${input.completedStills} stills`,
+          ? `Open Cut · ${slotCount} of ${slotCount}`
+          : `Open Cut · ${input.completedStills} stills`,
       href,
       reason:
         input.completedClips > 0
@@ -814,7 +816,7 @@ export function resolvePlayStall(artifacts: PlayArtifacts = {}): PlayFunnelStall
   };
 }
 
-/** The film's steps as every reader shows them: Cast → Day → Cut film, with optional extras. */
+/** The film's steps as every reader shows them: Cast → Short → Cut, with optional extras. */
 export type PlayJourneyStepId = PlayCampaignStepId | 'cut';
 
 export type PlayJourneyStep = {
@@ -838,7 +840,8 @@ const PLAY_JOURNEY_ORDER: Array<{ id: PlayJourneyStepId; label: string; optional
   { id: 'character', label: 'Cast', optional: false },
   { id: 'fitting', label: 'Outfit', optional: true },
   { id: 'day', label: 'Short', optional: false },
-  { id: 'cut', label: 'Cut film', optional: false },
+  // Named as the dock tab that opens it (film-step-names.test.ts checks the three agree).
+  { id: 'cut', label: 'Cut', optional: false },
   { id: 'roleplay', label: 'Story', optional: true },
 ];
 
@@ -848,7 +851,7 @@ export const PLAY_JOURNEY_CORE_COUNT = PLAY_JOURNEY_ORDER.filter(step => !step.o
  * One progress model for the header label, the step strip, the Play Steps list and the next
  * action. UI audit (2026-10-11): the header said "Film · 2 of 2 · Day", the strip numbered five
  * steps with Story but no Cut, and the Steps list counted a third way — the film's end (Cut)
- * was not a step anywhere. Core steps are Cast, Day and Cut film; Outfit and Story are named
+ * was not a step anywhere. Core steps are Cast, Short and Cut; Outfit and Story are named
  * as optional and never counted (Look is retired, retired-look.ts).
  */
 export function derivePlayJourney(artifacts: PlayArtifacts = {}): PlayJourney {
