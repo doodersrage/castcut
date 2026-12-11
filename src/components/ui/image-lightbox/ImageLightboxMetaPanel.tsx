@@ -85,6 +85,7 @@ export default function ImageLightboxMetaPanel({
           ))}
         </div>
       ) : null}
+      {meta?.whereUsed ? meta.whereUsed(Boolean(compact)) : null}
       {meta?.prompt ? (
         <div className="space-y-1">
           <div className="flex items-center justify-between gap-2">

@@ -113,6 +113,11 @@ export type ComfyGalleryFilter = {
   projectId?: string;
   reviewMode?: boolean;
   unreviewedOnly?: boolean;
+  /**
+   * Only files no place uses (Gallery item 3: a Shot's take, a Cut version, a film, a plate…).
+   * Needs the server's answer (usage-client.ts); applied by useComfyUiGallery, not here.
+   */
+  unusedOnly?: boolean;
   reviewAutoAdvance?: boolean;
   /** Only entries with vision LLM tags. */
   visionTagsOnly?: boolean;
