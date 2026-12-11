@@ -4662,7 +4662,8 @@ const phases: Record<string, Phase> = {
           const bytes = await page.request.get(new URL(still.imageUrl, BASE).href, {
             headers: appAuth(),
           });
-          writeFileSync(join(OUT, `pair-${results.length}.png`), await bytes.body());
+          if (!bytes.ok()) log(`pair still not read (HTTP ${bytes.status()})`);
+          else writeFileSync(join(OUT, `pair-${results.length}.png`), await bytes.body());
         }
         await shot(page, `pair-${results.length}`);
       });
