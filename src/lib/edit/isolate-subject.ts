@@ -34,10 +34,15 @@ export function parseIsolateFill(value: unknown): IsolateFillRgb | null {
   return null;
 }
 
-function comfyViewUrl(filename: string, type: 'input' | 'output', comfyUrl?: string): string {
+function comfyViewUrl(
+  filename: string,
+  type: 'input' | 'output' | 'temp',
+  comfyUrl?: string,
+  subfolder = ''
+): string {
   const params = new URLSearchParams({
     filename,
-    subfolder: '',
+    subfolder,
     type,
   });
   const host = comfyUrl?.trim().replace(/\/+$/, '');
@@ -45,6 +50,35 @@ function comfyViewUrl(filename: string, type: 'input' | 'output', comfyUrl?: str
     params.set('comfyUrl', host);
   }
   return `/api/comfyui/view?${params.toString()}`;
+}
+
+/**
+ * A view URL for `filename` in a subfolder: its folder and type, and whose file it is. `comfy` is
+ * a ComfyUI file (the app's /api/comfyui/view, or ComfyUI's own /view behind any host or proxy);
+ * `engine` is another engine's view in the app (/api/replicate/view, /api/openai/view…), whose
+ * picture is never a ComfyUI file. Null for anything else, or a file at the root.
+ */
+function viewInSubfolder(
+  url: string | undefined,
+  filename: string
+): { kind: 'comfy' | 'engine'; subfolder: string; type: 'input' | 'output' | 'temp' } | null {
+  const trimmed = url?.trim();
+  if (!trimmed || trimmed.startsWith('blob:') || trimmed.startsWith('data:')) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed, 'http://castcut.local');
+  } catch {
+    return null;
+  }
+  const path = parsed.pathname.replace(/\/+$/, '');
+  if (!/(^|\/)view$/.test(path)) return null;
+  if (parsed.searchParams.get('filename')?.trim() !== filename) return null;
+  const subfolder = parsed.searchParams.get('subfolder')?.trim() ?? '';
+  if (!subfolder) return null;
+  const kind =
+    path === '/api/comfyui/view' || !/^\/api\/[^/]+\/view$/.test(path) ? 'comfy' : 'engine';
+  const type = parsed.searchParams.get('type')?.trim();
+  return { kind, subfolder, type: type === 'input' || type === 'temp' ? type : 'output' };
 }
 
 /** Fetch candidates for an already-uploaded photo: its URL, then its ComfyUI file (identity lock only when no file is named). */
@@ -63,7 +97,14 @@ export function collectIsolateSourceUrls(input: {
   };
   push(input.imageUrl);
   const filename = input.filename?.trim();
-  if (filename) {
+  const foldered = filename ? viewInSubfolder(input.imageUrl, filename) : null;
+  if (filename && foldered) {
+    // The URL names this file in a subfolder: the same name at the input or output root is
+    // a different picture (ComfyUI numbers each folder's files on its own), so only this file
+    // again — and for another engine's picture, nothing from ComfyUI at all. Fails closed.
+    if (foldered.kind === 'comfy')
+      push(comfyViewUrl(filename, foldered.type, input.comfyUrl, foldered.subfolder));
+  } else if (filename) {
     push(comfyViewUrl(filename, 'input', input.comfyUrl));
     push(comfyViewUrl(filename, 'output', input.comfyUrl));
   } else {

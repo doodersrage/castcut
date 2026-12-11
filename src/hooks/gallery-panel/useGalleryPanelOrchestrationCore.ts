@@ -1,6 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  createElement,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useGalleryBrowseState } from '@/hooks/useGalleryBrowseState';
 import { useGalleryCardRenderer } from '@/hooks/useGalleryCardRenderer';
@@ -18,13 +26,22 @@ import { useComfyUiGallery } from '@/hooks/useComfyUiGallery';
 import { useHeldMaxCount } from '@/hooks/useHeldMaxJobs';
 import { useWorkspaceMode } from '@/hooks/useWorkspaceMode';
 import { assessGalleryCapWarning } from '@/lib/gallery/cap';
-import { isGalleryStoreReady } from '@/lib/gallery/comfyui-gallery';
+import {
+  isGalleryStoreReady,
+  resolveGalleryPageSize,
+  type ComfyGalleryEntry,
+} from '@/lib/gallery/comfyui-gallery';
 import { parseGalleryPickTarget } from '@/lib/gallery/handoff';
 import { MAX_GALLERY_ENTRIES } from '@/lib/gallery/comfyui-gallery-storage-meta';
 import { computeGalleryStats } from '@/lib/gallery/stats';
 import { loadActiveProjectId, loadPromptProjects } from '@/lib/prompt/projects';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 import { isLeanWorkspaceMode } from '@/lib/app/workspace-mode';
+import { useGalleryStacksMode, useGalleryTakeShots } from '@/hooks/gallery/useGalleryStacks';
+import { setGalleryStacksSummary } from '@/lib/gallery/stack-view';
+import { withoutHiddenStackMembers } from '@/lib/gallery/stacks';
+import { pageForGalleryEntryWithGroups } from '@/lib/gallery/display-rows';
+import GalleryStackFrame from '@/components/gallery/GalleryStackFrame';
 import {
   galleryExperimentToolsHidden,
   loadShowGalleryExperimentTools,
@@ -140,7 +157,18 @@ export function useGalleryPanelOrchestrationCore({
   );
   const activeJobs = galleryStats.pending + galleryStats.running;
 
+  // Stacks (Gallery item 4): every stack starts closed; open ones are remembered for this visit.
+  const stacksMode = useGalleryStacksMode();
+  const stacksWanted = stacksMode === 'stacked' && showFilters && paginationEnabled;
+  const takeShots = useGalleryTakeShots(stacksWanted);
+  const [openStackKeys, setOpenStackKeys] = useState<ReadonlySet<string>>(() => new Set());
+  const stacking = useMemo(
+    () => ({ enabled: stacksWanted, openKeys: openStackKeys, takeShots }),
+    [stacksWanted, openStackKeys, takeShots]
+  );
+
   const displayPlan = useGalleryDisplayPlan({
+    stacking,
     showFilters,
     filteredEntries,
     entries,
@@ -175,7 +203,7 @@ export function useGalleryPanelOrchestrationCore({
           enabled: true,
           page: displayPlan.currentPage,
           pageSize: browse.pageSize,
-          experimentGroups: displayPlan.experimentGroups,
+          experimentGroups: displayPlan.pagingGroups,
           visibleEntryIds,
           setPage: browse.setPage,
         }
@@ -222,6 +250,87 @@ export function useGalleryPanelOrchestrationCore({
   });
 
   const selection = useGallerySelection(displayPlan.visibleEntries);
+
+  // The stacks toggle's caption: how many files closed stacks hide, and whether Shots read.
+  useEffect(() => {
+    if (!showFilters) return;
+    setGalleryStacksSummary({
+      active: displayPlan.stackingActive,
+      hidden: displayPlan.hiddenInStacks,
+      stacks: displayPlan.stackCount,
+      shotsUnreadable: displayPlan.stackingActive && takeShots === null,
+    });
+  }, [
+    showFilters,
+    displayPlan.stackingActive,
+    displayPlan.hiddenInStacks,
+    displayPlan.stackCount,
+    takeShots,
+  ]);
+
+  // An opened stack's top stays in view: opening can move the stack to the next page (it pages
+  // as one unit), so follow its top there.
+  const followStackTopRef = useRef<string | null>(null);
+  const { setPage } = browse;
+  useEffect(() => {
+    const topId = followStackTopRef.current;
+    if (!topId || !paginationEnabled) return;
+    followStackTopRef.current = null;
+    if (displayPlan.visibleEntries.some(entry => entry.id === topId)) return;
+    const target = pageForGalleryEntryWithGroups(
+      displayPlan.sortedSource,
+      displayPlan.pagingGroups,
+      topId,
+      resolveGalleryPageSize(browse.pageSize, displayPlan.sortedSource.length)
+    );
+    if (target !== displayPlan.currentPage) setPage(target);
+  }, [
+    displayPlan.visibleEntries,
+    displayPlan.sortedSource,
+    displayPlan.pagingGroups,
+    displayPlan.currentPage,
+    browse.pageSize,
+    paginationEnabled,
+    setPage,
+  ]);
+
+  const { setSelectedIds } = selection;
+  const stackInfoById = displayPlan.stackInfoById;
+  const toggleStack = useCallback(
+    (key: string) => {
+      const open = openStackKeys.has(key);
+      if (!open) {
+        for (const [id, info] of stackInfoById) {
+          if (info.key === key && info.isTop) followStackTopRef.current = id;
+        }
+      }
+      setOpenStackKeys(previous => {
+        const next = new Set(previous);
+        if (open) next.delete(key);
+        else next.add(key);
+        return next;
+      });
+    },
+    [openStackKeys, stackInfoById]
+  );
+
+  // Files hidden in a closed stack leave the selection, whatever hid them (closing the stack,
+  // Flat → Stacks, a new kept take, a filter forming a stack), so bulk actions reach only what is
+  // shown. Adjusted during render (not in an effect) like the deep-link open below.
+  const prunedSelection = withoutHiddenStackMembers(
+    selection.selectedIds,
+    displayPlan.hiddenStackOf
+  );
+  if (prunedSelection !== selection.selectedIds) setSelectedIds([...prunedSelection]);
+
+  // A link to a file hidden in a closed stack (?lightbox=…) opens that stack, once per link.
+  const lightboxLinkId = searchParams.get('lightbox')?.trim() || '';
+  const linkStackKey = lightboxLinkId ? displayPlan.hiddenStackOf.get(lightboxLinkId) : undefined;
+  const [linkOpenedFor, setLinkOpenedFor] = useState('');
+  if (linkStackKey && linkOpenedFor !== lightboxLinkId) {
+    setLinkOpenedFor(lightboxLinkId);
+    setOpenStackKeys(previous => new Set(previous).add(linkStackKey));
+  }
 
   const { compareHandlers, resetCompare } = useGalleryCompareHandlers({
     selectedEntries: selection.selectedEntries,
@@ -312,7 +421,7 @@ export function useGalleryPanelOrchestrationCore({
     entriesRef.current = entries;
   }, [entries]);
 
-  const renderGalleryCard = useGalleryCardRenderer({
+  const renderPlainGalleryCard = useGalleryCardRenderer({
     galleryCardActionsRef,
     compact,
     layout: browse.layout,
@@ -324,6 +433,14 @@ export function useGalleryPanelOrchestrationCore({
     entryIdsWithDerivatives,
     leanGallery,
   });
+  const renderGalleryCard = useCallback(
+    (entry: ComfyGalleryEntry) => {
+      const card = renderPlainGalleryCard(entry);
+      const info = stackInfoById.get(entry.id);
+      return info ? createElement(GalleryStackFrame, { info, onToggle: toggleStack }, card) : card;
+    },
+    [renderPlainGalleryCard, stackInfoById, toggleStack]
+  );
 
   const experimentGridHandlers = useGalleryExperimentGridHandlers({
     experimentWinners: browse.experimentWinners,
