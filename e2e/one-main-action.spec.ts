@@ -5,16 +5,17 @@ import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
 
 /**
- * One main action per screen (owner's item 4, 2026-12-11): on Shot, Story and Outfit, desk and
- * phone, exactly one button is solid (`.ui-btn-primary`, visible and not disabled) and it is the
- * one the page's helper picks for its state (shot-main-action.ts, story-main-action.ts,
- * outfit-main-action.ts). While a render is going, none is (none of these pages has a button
- * that opens a render's progress). On the demo install (e2e/helpers/demo-install.ts), read-only:
- * every write to the API is answered here, as scripts/screenshots.mts does.
+ * One main action per screen (owner's item 4, 2026-12-11): on Shot, Story, Outfit and Cut, desk
+ * and phone, exactly one button is solid (`.ui-btn-primary`, visible and not disabled) and it is
+ * the one the page's helper picks for its state (shot-main-action.ts, story-main-action.ts,
+ * outfit-main-action.ts, cut-main-action.ts). While a render is going, none is (none of these
+ * pages has a button that opens a render's progress). On the demo install
+ * (e2e/helpers/demo-install.ts), read-only: every write to the API is answered here, as
+ * scripts/screenshots.mts does.
  *
  * States the demo install can't hold (a clip rendering, Continue shot, a Story scene being
- * rolled, the first-cut card, an outfit kept with Short next) are covered by the helpers' unit
- * tests.
+ * rolled, the first-cut card, an outfit kept with Short next, a film being cut, Cut with no
+ * kept shot) are covered by the helpers' unit tests.
  */
 
 const DESK = { width: 1440, height: 900 };
@@ -146,9 +147,12 @@ const OUTFIT: State[] = [
   },
   {
     name: 'a plate: Try it on',
-    // The demo plate, cut out (else Try it on waits for the cut-out).
-    settings: () =>
-      demo(tools => (tools.fitting = { ...tools.fitting, referenceIsolated: true })),
+    // The demo plate, cut out (else Try it on waits for the cut-out), and a kit picked.
+    settings: () => {
+      const settings = demo(tools => (tools.fitting = { ...tools.fitting, referenceIsolated: true }));
+      (settings.shared as Loose).lockedWardrobeId = 'outfit-cropped-sage-slip-dress';
+      return settings;
+    },
     solid: { desk: { testId: 'fitting-queue-try-on' }, phone: { testId: 'fitting-queue-try-on' } },
   },
   {
@@ -164,10 +168,19 @@ const OUTFIT: State[] = [
   },
 ];
 
+const CUT: State[] = [
+  {
+    name: 'kept shots to cut: Cut film (Play is filled, not the accent)',
+    settings: () => demo(),
+    solid: { desk: { testId: 'cut-film' }, phone: { testId: 'cut-film' } },
+  },
+];
+
 const PAGES = [
   { page: 'Shot', desk: '/scene', phone: '/m/scene', ready: 'scene-list', states: SHOT },
   { page: 'Story', desk: '/story', phone: '/m/story', ready: 'story-reel', states: STORY },
   { page: 'Outfit', desk: '/fitting', phone: '/m/fitting', ready: 'fitting-queue-try-on', states: OUTFIT },
+  { page: 'Cut', desk: '/cut?from=day', phone: '/m/cut?from=day', ready: 'cut-shot-list', states: CUT },
 ] as const;
 
 async function openDemo(page: Page, path: string, settings: Settings): Promise<void> {
@@ -212,7 +225,9 @@ async function openDemo(page: Page, path: string, settings: Settings): Promise<v
   );
   await page.goto('/manifest.json');
   await seedSettingsCacheOnNextLoad(page, settings);
-  await page.goto(`${path}?character=${NORA}`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`${path}${path.includes('?') ? '&' : '?'}character=${NORA}`, {
+    waitUntil: 'domcontentloaded',
+  });
   await dismissBlockingOverlays(page);
 }
 
@@ -277,6 +292,10 @@ for (const target of PAGES) {
           await page.waitForTimeout(1500);
           const after = await solidButtons(page);
           expect(after.length, JSON.stringify(after)).toBe(want ? 1 : 0);
+          if (target.page === 'Cut') {
+            // The monitor's Play: a filled player control, not the accent.
+            await expect(page.getByTestId('cut-preview-play')).toHaveClass(/ui-btn-filled/);
+          }
         });
       }
     }
