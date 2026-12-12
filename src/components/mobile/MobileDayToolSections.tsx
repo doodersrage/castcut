@@ -54,10 +54,11 @@ import DayStatusStrip from '@/components/day-planner/DayStatusStrip';
 import PlaySoftAdvanceBanner from '@/components/PlaySoftAdvanceBanner';
 import SharedToolControls from '@/components/SharedToolControls';
 import ActionMenu, { ACTION_MENU_ITEM_CLASS } from '@/components/ui/ActionMenu';
-import { Button, ButtonLink, PrimaryButton } from '@/components/ui/Button';
+import { Button, ButtonLink } from '@/components/ui/Button';
 import DayIdeaRow from '@/components/day-planner/DayIdeaRow';
 import ShortSetupLine, { useShortSetupDisclosure } from '@/components/day-planner/ShortSetupLine';
 import { shortHasMoments, shortSetupSummary } from '@/lib/day/short-setup';
+import { shortMainAction, shortRenderBusy, shortRunPart } from '@/lib/day/short-main-action';
 import { activeDayEvent } from '@/lib/day/event';
 import { ChipButton, FieldError } from '@/components/ui/Field';
 import type { ImageLightboxState } from '@/components/ui/ImageLightbox';
@@ -438,6 +439,26 @@ export default function MobileDayToolSections(vm: ViewModel) {
     campaignCompleted: firstCutCelebrate || firstFilmDone,
     slotCount: slots.length,
   });
+  // The one solid button (owner's item 4): by the short's state, as on the desk page
+  // (short-main-action.ts).
+  const shortRun = shortRunPart({ runHere: short.runHere, state: short.progress?.state });
+  const mainAction = shortMainAction({
+    busy:
+      busy ||
+      assemblingFilm ||
+      Boolean(voicingSlotId) ||
+      Boolean(extending) ||
+      Boolean(slotMedia.busy) ||
+      shortRenderBusy(stills) ||
+      shortRun.busy,
+    firstCut: firstCutCelebrate,
+    runWaiting: shortRun.waiting,
+    stills: completedShotCount,
+    slotTotal,
+    clips: completedClipCount,
+    canAnimate: canAnimateAll && !animateFilesMissing && !renderOffline,
+  });
+  const solid = (action: typeof mainAction) => (mainAction === action ? 'primary' : 'secondary');
   const batchPlan = useDayPlannerBatchPlan({ slots, stills, model: shared.model });
   const cutReadiness = useDayCutReadiness({
     slots,
@@ -715,7 +736,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
           <div className="mt-3 grid gap-2">
             {filmNeedsCast ? (
               <Button
-                variant="primary"
+                variant={solid('first-cut')}
                 className="w-full justify-center"
                 disabled={busy || assemblingFilm}
                 onClick={saveFilmToCast}
@@ -736,7 +757,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
             {character && !filmNeedsCast ? (
               <Link
                 href={watchCastHref}
-                className="ui-btn-primary w-full justify-center text-center text-sm"
+                className={`ui-btn-${solid('first-cut')} w-full justify-center text-center text-sm`}
                 data-testid="day-first-cut-watch"
               >
                 Watch on Cast
@@ -845,7 +866,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
             {/* Cut is the film's own step: options, preview and the cut live there. */}
             <ButtonLink
               href="/m/cut?from=day"
-              variant="primary"
+              variant={solid('open-cut')}
               className="w-full justify-center"
               data-testid="day-cut-coach-cut"
             >
@@ -1125,6 +1146,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
         <DayShortPanel
           short={short}
           busy={busy}
+          solidRunStart={mainAction === 'run-start'}
           leadName={character?.name}
           hasPlate={hasPlate}
           folded
@@ -1134,7 +1156,8 @@ export default function MobileDayToolSections(vm: ViewModel) {
           }}
         />
         <div className="grid gap-2" data-testid="day-queue-actions">
-          <PrimaryButton
+          <Button
+            variant={solid('quick-stills')}
             disabled={busy || queueBlocked || short.runHere}
             loading={busy}
             data-testid="day-queue-all"
@@ -1142,7 +1165,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
             className="w-full justify-center"
           >
             {completedShotCount > 0 ? 'Quick stills for the rest' : 'Quick stills'}
-          </PrimaryButton>
+          </Button>
           {canAnimateAll && animateAllOffersDraft ? (
             <div data-testid="day-animate-all-size">
               <SegmentedControl
@@ -1158,7 +1181,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
           ) : null}
           {canAnimateAll ? (
             <Button
-              variant={dayPhase === 'animate' && !animateFilesMissing ? 'primary' : 'secondary'}
+              variant={solid('animate-all')}
               disabled={busy || renderOffline}
               data-testid="day-animate-all"
               onClick={() => void animateAllClips()}
@@ -1248,6 +1271,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
           input={{ animate: true, adult: isDayAdultMood(dayMood) && intimateEnabled }}
         />
         <FilmWatchPlayer
+          watchVariant="secondary"
           shots={sampleWatch ? sampleShots : watchPlaylist}
           onOpenShot={sampleWatch ? undefined : shot => shot.key && openProgressLightbox(shot.key)}
           emptyLabel="Queue day, then Cut film."
@@ -1270,7 +1294,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
             {!showCutCoach ? (
               <ButtonLink
                 href="/m/cut?from=day"
-                variant="primary"
+                variant={solid('open-cut')}
                 className="w-full justify-center"
                 data-testid="mobile-day-cut"
               >
@@ -1302,7 +1326,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
           <div className="grid gap-2" data-testid="day-after-cut">
             {filmNeedsCast ? (
               <Button
-                variant="primary"
+                variant="secondary"
                 disabled={busy || assemblingFilm}
                 onClick={saveFilmToCast}
                 className="w-full justify-center"
@@ -1317,7 +1341,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
                   href={toMobileStudioHref(
                     `/characters/${encodeURIComponent(character.id)}?media=films`
                   )}
-                  className={`${filmNeedsCast ? 'ui-btn-secondary' : 'ui-btn-primary'} w-full justify-center text-center text-sm`}
+                  className="ui-btn-secondary w-full justify-center text-center text-sm"
                   data-testid="day-open-cast-film"
                 >
                   Watch on Cast
@@ -1471,7 +1495,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
           <FieldError>{error}</FieldError>
           <div className="grid gap-2">
             <Button
-              variant="primary"
+              variant="secondary"
               disabled={busy}
               data-testid="day-error-demo-stills"
               onClick={seedDemoStills}
@@ -1589,7 +1613,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
             </div>
           ) : null}
           {plateUploadError ? (
-            <p className="type-caption text-[var(--danger-text)]">{plateUploadError}</p>
+            <p className="type-caption text-[var(--tint-danger-text)]">{plateUploadError}</p>
           ) : null}
           {hasPlate ? (
             <div className="flex flex-wrap gap-2">

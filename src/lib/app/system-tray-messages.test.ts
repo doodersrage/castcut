@@ -44,6 +44,8 @@ describe('system tray messages (the one notice store)', async () => {
     dismissSystemTrayMessage,
     getSystemTrayMessages,
     getSystemTrayMessagesSnapshot,
+    SYSTEM_TRAY_RESUME_GRACE_MS,
+    holdSystemTrayMessages,
     pushSystemTrayMessage,
     subscribeSystemTrayMessages,
   } = await import('./system-tray-messages');
@@ -128,5 +130,26 @@ describe('system tray messages (the one notice store)', async () => {
     unsubscribe();
     pushSystemTrayMessage({ text: 'y' });
     assert.equal(calls, 2);
+  });
+
+  it('holds a notice on screen while the pointer or focus is on it, then fades it after a grace', () => {
+    const win = installWindow();
+    const id = pushSystemTrayMessage({ text: 'Deleted', action: { label: 'Undo', onClick: () => {} }, ttlMs: 10_000 })!;
+    const release = holdSystemTrayMessages();
+    const second = holdSystemTrayMessages();
+    win.timers[0]!.fn(); // its time runs out while held
+    assert.deepEqual(getSystemTrayMessages().map(m => m.id), [id]);
+    release();
+    release(); // twice is once
+    assert.equal(win.timers.length, 1, 'still held by the other hold');
+    second();
+    assert.equal(win.timers.length, 2);
+    assert.equal(win.timers[1]!.ms, SYSTEM_TRAY_RESUME_GRACE_MS);
+    const third = holdSystemTrayMessages(); // held again before the grace ends
+    win.timers[1]!.fn();
+    assert.equal(getSystemTrayMessages().length, 1);
+    third();
+    win.timers[2]!.fn();
+    assert.equal(getSystemTrayMessages().length, 0);
   });
 });

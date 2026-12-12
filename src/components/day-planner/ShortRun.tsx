@@ -20,8 +20,11 @@ import { useDayPlannerToolOrchestration } from '@/hooks/useDayPlannerToolOrchest
 export default function ShortRun({
   scriptId,
   onLooping,
+  solidStart = true,
 }: {
   scriptId: string;
+  /** Start / Resume is Short's one solid button now (short-main-action.ts). */
+  solidStart?: boolean;
   /** Whether it is rendering now (Short holds its own Queue meanwhile). */
   onLooping?: (looping: boolean) => void;
 }) {
@@ -56,6 +59,7 @@ export default function ShortRun({
         onStop={runner.stop}
         clipJob={cardClipJob(page.active?.id, page.still)}
         waitingForCutout={runner.waitingForCutout}
+        startVariant={solidStart ? 'primary' : 'secondary'}
       />
       {/* Paused: what its Scene says (why a take wasn't queued) — on Scene it is under the card. */}
       {run.state === 'paused' && (page.note || vm.error) ? (

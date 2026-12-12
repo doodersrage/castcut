@@ -226,7 +226,7 @@ export default function CutEffects({
         }}
       />
       {error ? (
-        <p className="type-caption text-[var(--danger)]" role="alert">
+        <p className="type-caption text-[var(--tint-danger-text)]" role="alert">
           {error}
         </p>
       ) : null}

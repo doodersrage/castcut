@@ -15,6 +15,7 @@ import {
 } from '@/lib/video/assemble-jobs';
 import { isServerFilmEncodeAvailable } from '@/lib/video/server-encode';
 import { parseFilmAssembleRequest } from '@/lib/video/assemble-request';
+import { comfyReaderOf, refuseUnreadableComfyUrls } from '@/lib/comfyui/file-read-server';
 import {
   adultHeldIndexFor,
   refuseAdultHeldShots,
@@ -33,6 +34,13 @@ function requireUser(request: Request): Response | null {
     return apiError('Authentication required.', 401);
   }
   return null;
+}
+
+/** The local user (sign-in off), or an enabled administrator. */
+function mayReadFreeSpace(request: Request): boolean {
+  if (!isAuthEnabled()) return true;
+  const user = resolveRequestUser(request);
+  return Boolean(user?.enabled && user.role === 'admin');
 }
 
 export async function OPTIONS() {
@@ -98,11 +106,15 @@ export async function GET(request: Request) {
   }
 
   const available = await isServerFilmEncodeAvailable();
-  // Room for the film where it's written (M4 F6 preflight); null when it can't be read.
-  const freeBytes = await fs
-    .statfs(resolvePromptDataDir())
-    .then(stats => Number(stats.bavail) * Number(stats.bsize))
-    .catch(() => null);
+  // Room for the film where it's written (M4 F6 preflight); null when it can't be read. The
+  // server's free disk space is the administrator's to see (the local user with sign-in off):
+  // anyone else gets null, which the preflight reads as "couldn't check".
+  const freeBytes = mayReadFreeSpace(request)
+    ? await fs
+        .statfs(resolvePromptDataDir())
+        .then(stats => Number(stats.bavail) * Number(stats.bsize))
+        .catch(() => null)
+    : null;
   return apiJson({ ok: true, available, encoder: available ? 'ffmpeg' : null, freeBytes });
 }
 
@@ -124,6 +136,14 @@ export async function POST(request: Request) {
   if (!input) {
     return apiError('Include at least one shot with url and kind.', 400);
   }
+  // A shot, logo or music this account may not have is not there (file-read-server.ts): refused
+  // before the encode starts. The encode reads each again as this account.
+  const unreadable = await refuseUnreadableComfyUrls(comfyReaderOf(request), [
+    ...input.shots.flatMap(shot => [shot.url, shot.pipUrl, shot.narrationUrl]),
+    input.audioBedUrl,
+    input.logo?.url,
+  ]);
+  if (unreadable) return unreadable;
   // A shot the adult check hasn't passed never goes into a film (adult-held-server.ts).
   const held = refuseAdultHeldShots(adultHeldIndexFor(input.userId), input.shots, 'film', [
     { url: input.logo?.url },

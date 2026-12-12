@@ -27,6 +27,7 @@ import {
   WORDLESS_SPEECH_DB,
   wordlessSpeaks,
 } from './extend';
+import { lineSounds } from './sound-line';
 import { singleLineSaidTwice, speechBursts } from '../audio/line-fit';
 import { endsWithPage, stopIfPageGone } from '../server/page-child-server';
 
@@ -74,6 +75,8 @@ async function monoSamples(ffmpeg: string, file: string): Promise<Float32Array |
 export type ClipHearing = {
   /** False when it couldn't be heard (no Whisper node, no ffmpeg, the fetch failed). */
   heard: boolean;
+  /** Why it couldn't be heard, said on the take ("not heard — …"); set with heard false. */
+  why?: string;
   /** What Whisper heard ('' quiet; absent when a quiet clip needed no hearing). */
   transcript?: string;
   /** A line not said as written (something else, or more), or words where none belong. */
@@ -97,7 +100,7 @@ export async function hearClip(input: {
 }): Promise<ClipHearing> {
   const baseUrl = comfyBaseUrl(input.comfyUrl);
   if (!(await resolveComfyNode(baseUrl, [COMFY_TRANSCRIBE_NODE]))) {
-    return { heard: false, wrong: false };
+    return { heard: false, wrong: false, why: 'ComfyUI has no Whisper (transcribe) node' };
   }
   const fetched = await fetchFilmShotBytes({
     url: input.url,
@@ -105,14 +108,18 @@ export async function hearClip(input: {
     userId: input.userId,
     requestOrigin: input.requestOrigin,
   }).catch(() => null);
-  if (!fetched?.buffer.byteLength) return { heard: false, wrong: false };
+  if (!fetched?.buffer.byteLength) {
+    return { heard: false, wrong: false, why: 'its clip couldn’t be fetched' };
+  }
   const line = input.line.trim();
+  // A line that is only a sound ("Mmm...", "(laughs)") comes in bursts: not a line said twice.
+  const soundOnly = lineSounds(line) !== null;
   let loudest: number | null = null;
   let saidTwice = false;
   let lineEndSec: number | undefined;
   let lineBursts: Array<{ startSec: number; endSec: number }> = [];
   let talksAtSec: number | undefined;
-  if (line) {
+  if (line && !soundOnly) {
     // A one-sentence line said twice can be heard as once by Whisper: its sound says so.
     const ffmpeg = await resolveFfmpegBinary();
     if (ffmpeg) {
@@ -131,7 +138,8 @@ export async function hearClip(input: {
   if (!line) {
     // Loudness first: a quiet clip holds no voice and needs no ComfyUI call.
     const ffmpeg = await resolveFfmpegBinary();
-    if (!ffmpeg) return { heard: false, wrong: false };
+    if (!ffmpeg)
+      return { heard: false, wrong: false, why: 'ffmpeg isn’t available on this server' };
     const file = path.join(await readyFilmTempOsDir(), `castcut-hear-${randomUUID()}.mp4`);
     try {
       await fs.writeFile(/* turbopackIgnore: true */ file, fetched.buffer);
@@ -153,9 +161,11 @@ export async function hearClip(input: {
     filename: 'castcut-clip-hear.mp4',
     mimeType: 'video/mp4',
   }).catch(() => null);
-  if (!uploaded) return { heard: false, wrong: false };
+  if (!uploaded) return { heard: false, wrong: false, why: 'its clip couldn’t be sent to ComfyUI' };
   const transcript = await transcribeInComfy(baseUrl, uploaded.name);
-  if (transcript === null) return { heard: false, wrong: false };
+  if (transcript === null) {
+    return { heard: false, wrong: false, why: 'Whisper gave nothing back' };
+  }
   return {
     heard: true,
     transcript,
@@ -169,6 +179,7 @@ export async function hearClip(input: {
     // Part of it said again (7C): the line ends with the burst before the last.
     ...(lineEndSec === undefined &&
     line &&
+    !soundOnly &&
     saysPartAgain(transcript, line) &&
     lineBursts.length >= 2
       ? { lineEndSec: lineBursts[lineBursts.length - 2]!.endSec }

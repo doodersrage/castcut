@@ -14,7 +14,6 @@ import { RoleplayCastToneSettingSection } from '@/components/roleplay/sections/R
 import { useNsfwGeneratorStatus } from '@/hooks/useNsfwGeneratorEnabled';
 import { roleplayMoodSummary } from '@/lib/story/roleplay';
 import TaskRequirementsCard from '@/components/TaskRequirementsCardLazy';
-import CutProblemsDialog from '@/components/CutProblemsDialog';
 import Link from 'next/link';
 import { useMemo, useSyncExternalStore } from 'react';
 import RoleplayStoryReel from '@/components/RoleplayStoryReel';
@@ -87,10 +86,6 @@ export default function MobilePlayToolSections({ description: _description, ...v
     filmStatus,
     filmNeedsCast,
     filmCharacterId,
-    firstCutCelebrate,
-    clearFirstCutCelebrate,
-    cutProblems,
-    resolveCutProblems,
     saveFilmToCast,
     shareLastCut,
     filmError,
@@ -202,13 +197,9 @@ export default function MobilePlayToolSections({ description: _description, ...v
     phase: storyProgress.phase,
     busy: busy || storyRenderBusy(story),
     dayOpening: story.length === 0 && Boolean(dayOpening),
-    firstCut: Boolean(firstCutCelebrate),
   });
   const showAnimateCoach =
-    completedShotCount > 0 &&
-    completedClipCount < completedShotCount &&
-    !firstCutCelebrate &&
-    !assemblingFilm;
+    completedShotCount > 0 && completedClipCount < completedShotCount && !assemblingFilm;
   const queueBlockReason = useMemo(
     () =>
       roleplayQueueBlockReason({
@@ -270,10 +261,6 @@ export default function MobilePlayToolSections({ description: _description, ...v
 
   return (
     <div className="space-y-4" data-testid="mobile-play">
-      <CutProblemsDialog
-        problems={cutProblems}
-        onResolve={action => void resolveCutProblems(action, retryStill)}
-      />
       <StoryStartOverDialog
         open={startOver.open}
         sceneCount={story.length}
@@ -293,17 +280,15 @@ export default function MobilePlayToolSections({ description: _description, ...v
         onCancel={cancelSoftAdvance}
       />
 
-      {!firstCutCelebrate ? (
-        <div className="space-y-2">
-          <StoryPlayPhaseStrip
-            activePhase={storyPhase}
-            completedStills={completedShotCount}
-            completedClips={completedClipCount}
-            beatTotal={story.length}
-          />
-          <StoryStatusStrip statusLine={storyStatusLine} queueBlockReason={queueBlockReason} />
-        </div>
-      ) : null}
+      <div className="space-y-2">
+        <StoryPlayPhaseStrip
+          activePhase={storyPhase}
+          completedStills={completedShotCount}
+          completedClips={completedClipCount}
+          beatTotal={story.length}
+        />
+        <StoryStatusStrip statusLine={storyStatusLine} queueBlockReason={queueBlockReason} />
+      </div>
 
       {!castId ? (
         <div
@@ -651,79 +636,16 @@ export default function MobilePlayToolSections({ description: _description, ...v
             </Button>
           </div>
         ) : null}
-        {firstCutCelebrate ? (
-          <div
-            className="rounded-2xl border border-[var(--tint-success-border)] bg-[var(--tint-success-bg)] px-3 py-3"
-            data-testid="story-first-cut-celebrate"
-          >
-            <p className="type-overline text-[var(--tint-success-text)]">First film</p>
-            <p className="type-heading mt-1 text-[var(--text-primary)]">You cut your first reel</p>
-            <p className="type-caption mt-1 text-[var(--text-muted)]">
-              {filmNeedsCast
-                ? 'Save the cut to Cast first — then tap Watch on Cast.'
-                : 'Tap Watch on Cast when you are ready — or share / cut another Story reel.'}
-            </p>
-            <div className="mt-3 grid gap-2">
-              {filmNeedsCast ? (
-                <Button
-                  variant={mainAction === 'first-cut' ? 'primary' : 'secondary'}
-                  className="w-full justify-center"
-                  disabled={bioLoading || assemblingFilm}
-                  onClick={saveFilmToCast}
-                  data-testid="story-save-film-cast"
-                >
-                  Save film to Cast
-                </Button>
-              ) : null}
-              {filmCharacterId && !filmNeedsCast ? (
-                <Link
-                  href={toMobileStudioHref(
-                    `/characters/${encodeURIComponent(filmCharacterId)}?media=films`
-                  )}
-                  className={`${mainAction === 'first-cut' ? 'ui-btn-primary' : 'ui-btn-secondary'} w-full justify-center text-center text-sm`}
-                  data-testid="story-first-cut-watch"
-                  onClick={() => {
-                    clearFirstCutCelebrate();
-                  }}
-                >
-                  Watch on Cast
-                </Link>
-              ) : null}
-              <Button
-                variant="secondary"
-                className="w-full justify-center"
-                data-testid="story-first-cut-share"
-                onClick={() => void shareLastCut()}
-              >
-                Share cut
-              </Button>
-              {filmCharacterId ? (
-                <Link
-                  href={toMobileStudioHref(remixDayFilmHref(filmCharacterId))}
-                  className="ui-btn-secondary w-full justify-center text-center text-sm"
-                  data-testid="story-first-cut-remix"
-                  onClick={() => {
-                    clearFirstCutCelebrate();
-                  }}
-                >
-                  Same look, new short
-                </Link>
-              ) : null}
-            </div>
-          </div>
-        ) : null}
         {/* Cut is the film's own step: options, preview, shot list and the cut live there. */}
-        {!firstCutCelebrate ? (
-          <ButtonLink
-            href="/m/cut?from=story"
-            variant={mainAction === 'open-cut' ? 'primary' : 'secondary'}
-            className="w-full justify-center"
-            data-testid="mobile-play-cut"
-          >
-            Open Cut →
-          </ButtonLink>
-        ) : null}
-        {!firstCutCelebrate && (toolSettings.story?.length ?? 0) > 0 ? (
+        <ButtonLink
+          href="/m/cut?from=story"
+          variant={mainAction === 'open-cut' ? 'primary' : 'secondary'}
+          className="w-full justify-center"
+          data-testid="mobile-play-cut"
+        >
+          Open Cut →
+        </ButtonLink>
+        {(toolSettings.story?.length ?? 0) > 0 ? (
           <StoryTakeToScript
             toolSettings={toolSettings}
             updateToolSettings={updateToolSettings}
@@ -733,7 +655,7 @@ export default function MobilePlayToolSections({ description: _description, ...v
             block
           />
         ) : null}
-        {filmStatus && !assemblingFilm && !firstCutCelebrate ? (
+        {filmStatus && !assemblingFilm ? (
           <Button
             variant="secondary"
             disabled={bioLoading}
@@ -745,7 +667,7 @@ export default function MobilePlayToolSections({ description: _description, ...v
           </Button>
         ) : null}
         {/* Only once there is a cut to save — a greyed button sat under every empty Story. */}
-        {!firstCutCelebrate && (filmNeedsCast || filmStatus) ? (
+        {filmNeedsCast || filmStatus ? (
           <Button
             variant="secondary"
             disabled={bioLoading || assemblingFilm}
@@ -756,7 +678,7 @@ export default function MobilePlayToolSections({ description: _description, ...v
             Save to Cast
           </Button>
         ) : null}
-        {filmCharacterId && filmStatus && !assemblingFilm && !firstCutCelebrate ? (
+        {filmCharacterId && filmStatus && !assemblingFilm ? (
           <Link
             href={toMobileStudioHref(
               `/characters/${encodeURIComponent(filmCharacterId)}?media=films`
@@ -767,7 +689,7 @@ export default function MobilePlayToolSections({ description: _description, ...v
             Open on Cast
           </Link>
         ) : null}
-        {filmCharacterId && filmStatus && !assemblingFilm && !firstCutCelebrate ? (
+        {filmCharacterId && filmStatus && !assemblingFilm ? (
           <Link
             href={toMobileStudioHref(
               `/gallery?character=${encodeURIComponent(filmCharacterId)}&derivedKind=film`
@@ -778,7 +700,7 @@ export default function MobilePlayToolSections({ description: _description, ...v
             Open in Gallery
           </Link>
         ) : null}
-        {filmCharacterId && filmStatus && !assemblingFilm && !firstCutCelebrate ? (
+        {filmCharacterId && filmStatus && !assemblingFilm ? (
           <Link
             href={toMobileStudioHref(remixDayFilmHref(filmCharacterId))}
             className="ui-btn-secondary w-full justify-center text-center text-sm"

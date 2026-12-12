@@ -134,7 +134,7 @@ export default function DayPlateSection({
       ) : null}
       {uploadError ? (
         <p
-          className="type-caption mt-2 text-[var(--danger-text)]"
+          className="type-caption mt-2 text-[var(--tint-danger-text)]"
           data-testid="day-plate-upload-error"
         >
           {uploadError}

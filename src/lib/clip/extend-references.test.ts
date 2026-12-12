@@ -218,3 +218,43 @@ describe('referenceMiss on a Gallery entry', () => {
     assert.equal('referenceMiss' in mergeGalleryPlayChecks(old, { face: 0.6 }, 5), false);
   });
 });
+
+describe('a Make it 30 s part that never said its line (#240)', () => {
+  it('is said in the notice and on the clip’s Gallery checks, never as a pass', async () => {
+    const { extendLinesHeardWrongNote, extendClipGalleryChecks } = await import('./extend-references');
+    assert.equal(extendLinesHeardWrongNote(undefined), '');
+    assert.equal(extendLinesHeardWrongNote([]), '');
+    assert.equal(
+      extendLinesHeardWrongNote(['part 2: “is her face, hair. Sit with me.”']),
+      'Part 2 still says something else: “is her face, hair. Sit with me.” Check it before you use the clip.'
+    );
+    const checks = extendClipGalleryChecks({ linesHeardWrong: ['part 2: “hello”'] }, 5);
+    assert.equal(checks?.clipSpeechMiss, 'may say something else (part 2: “hello”)');
+    // Nothing heard wrong: no speech check added.
+    assert.equal(extendClipGalleryChecks({}, 5)?.clipSpeechMiss, undefined);
+  });
+});
+
+describe('a Make it 30 s part that couldn’t be heard (#240 review)', () => {
+  it('is said in the notice and on the clip’s Gallery checks, never as a pass', async () => {
+    const { extendLinesHeardWrongNote, extendClipGalleryChecks } = await import('./extend-references');
+    const unheard = ['part 3: couldn’t be heard — ComfyUI has no Whisper (transcribe) node'];
+    assert.equal(
+      extendLinesHeardWrongNote(undefined, unheard),
+      'Part 3 couldn’t be heard — ComfyUI has no Whisper (transcribe) node. Check it before you use the clip.'
+    );
+    assert.equal(
+      extendLinesHeardWrongNote(['part 2: “hello”'], unheard),
+      'Part 2 still says something else: “hello” Part 3 couldn’t be heard — ComfyUI has no Whisper (transcribe) node. Check it before you use the clip.'
+    );
+    assert.equal(
+      extendClipGalleryChecks({ linesUnheard: unheard }, 5)?.clipSpeechMiss,
+      'couldn’t be heard in part 3 — ComfyUI has no Whisper (transcribe) node'
+    );
+    assert.equal(
+      extendClipGalleryChecks({ linesHeardWrong: ['part 2: “hello”'], linesUnheard: unheard }, 5)
+        ?.clipSpeechMiss,
+      'may say something else (part 2: “hello”); couldn’t be heard in part 3 — ComfyUI has no Whisper (transcribe) node'
+    );
+  });
+});

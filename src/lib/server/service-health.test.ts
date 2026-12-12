@@ -488,14 +488,24 @@ describe("service-health", async () => {
       // test, not just a slow one. The unset-env path below is the safe,
       // deterministic, I/O-free one.
       const health = await withEnv(
-        { COLLAB_REDIS_URL: undefined, PROMPT_DATA_DIR: undefined },
+        { COLLAB_REDIS_URL: undefined, PROMPT_DATA_DIR: undefined, COLLAB_ENABLED: "1" },
         () => checkCollabHealth()
       );
 
+      assert.equal(health.enabled, true);
       assert.equal(health.backend, "memory");
       assert.equal(health.redisConfigured, false);
       assert.equal(health.redisConnected, false);
       assert.equal(health.filePersistence, false);
+    });
+
+    it("reports collab off when COLLAB_ENABLED is unset (the default)", async () => {
+      const health = await withEnv(
+        { COLLAB_REDIS_URL: undefined, PROMPT_DATA_DIR: undefined, COLLAB_ENABLED: undefined },
+        () => checkCollabHealth()
+      );
+      assert.equal(health.enabled, false);
+      assert.equal(health.backend, "off");
     });
   });
 });

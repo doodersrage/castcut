@@ -1,0 +1,326 @@
+import 'server-only';
+
+/**
+ * The one check every server path runs before it reads a ComfyUI file by its name for someone
+ * (shot-fetch.ts, picture-ref-server.ts, engine/output-fetch.ts, the Gallery ZIP, the Pictures
+ * backup): the same answer /api/comfyui/view gives that someone.
+ *
+ *  1. The owner rule (file-access-server.ts): a file someone else owns, or one no one could be
+ *     traced to (the administrator's), is refused before it is fetched.
+ *  2. The adult verdict on what was read (adult-seal-server.ts adultFileVerdict): by the file's
+ *     name and by its content under any name, inherited marks too. An untraced file starts its
+ *     picture check, as on /api/comfyui/view.
+ *
+ * A refusal is ComfyFileRefused: "Not found." and nothing else, so no answer says the file exists.
+ *
+ * Who reads (a ComfyReader): the request's requester, or for a server job (a resumed render, a
+ * scene run, a clip job) the owner it recorded. No one to read for, with sign-in on: refused.
+ */
+
+import { apiError } from '@/lib/api/response';
+import { isAuthEnabled } from '@/lib/auth/store';
+import {
+  normalizeComfyViewType,
+  sanitizeComfyViewFilename,
+  sanitizeComfyViewSubfolder,
+} from '@/lib/server/url-safety';
+import {
+  adultFileChecksActive,
+  adultFileVerdict,
+  resolveMissingSealOnRead,
+  sha256Hex,
+} from '@/lib/gallery/adult-seal-server';
+import {
+  ensureUntracedFileCheck,
+  keepableBytes,
+  UntracedHoldFailed,
+} from '@/lib/adult/untraced-file-check-server';
+import { comfyFileOwners, type ComfyFileRef } from '@/lib/sqlite/comfy-file-owners';
+import {
+  comfyFileAllowed,
+  comfyFileReadableBy,
+  comfyReaderForOwner,
+  comfyReaderOf,
+  installAdministratorId,
+  resolveComfyFileAccessFor,
+  type ComfyReader,
+} from './file-access-server';
+
+// The reader and the owner-rule check live in file-access-server.ts (not server-only, so the
+// ComfyUI client's graph check can use them); re-exported here for every file reader.
+export { comfyFileReadableBy, comfyReaderForOwner, comfyReaderOf, type ComfyReader };
+import { serverJobComfyOwner } from './file-owner-server';
+import { resolveComfyOutputMediaKind } from './outputs';
+import { getComfyUiBaseUrl } from './client';
+import { isConfiguredComfyUiAddress } from '@/lib/server/engine-addresses';
+import { stripEmptyComfyUiRuntime } from './config';
+
+/** A refused read: answered as a plain 404, with no other text. */
+export class ComfyFileRefused extends Error {
+  readonly status = 404;
+  /** For the caller's counts only (a backup's left-out tally); never sent. */
+  readonly reason: 'owner' | 'adult';
+  constructor(reason: 'owner' | 'adult') {
+    super('Not found.');
+    this.name = 'ComfyFileRefused';
+    this.reason = reason;
+  }
+}
+
+export function isComfyFileRefused(error: unknown): error is ComfyFileRefused {
+  return error instanceof ComfyFileRefused;
+}
+
+/**
+ * The reader for a call that names its user only (the shot readers' `userId`): an explicit reader
+ * wins; with sign-in off, the local user; a user id, that user; inside a server job, its recorded
+ * owner. Nothing else: null (refused).
+ */
+export function comfyReaderFor(input: {
+  reader?: ComfyReader;
+  userId?: string | null;
+}): ComfyReader {
+  if (input.reader !== undefined) return input.reader;
+  if (!isAuthEnabled()) return { kind: 'local' };
+  const userId = input.userId?.trim();
+  if (userId && userId !== '_global') return { kind: 'user', id: userId };
+  const jobOwner = serverJobComfyOwner();
+  if (jobOwner !== undefined) return comfyReaderForOwner(jobOwner);
+  return null;
+}
+
+/** Pictures and clips: what the picture check can read (not audio, not a mesh). */
+function pictureCheckApplies(filename: string, contentType?: string | null): boolean {
+  if (contentType?.startsWith('audio/') || contentType?.startsWith('model/')) return false;
+  const kind = resolveComfyOutputMediaKind({
+    filename,
+    ...(contentType ? { format: contentType } : {}),
+  });
+  return kind === 'image' || kind === 'video';
+}
+
+type NamedComfyFile = { filename: string; subfolder: string; type: string };
+
+export type ComfyFileLoaded = {
+  bytes: Uint8Array;
+  contentType?: string | null;
+  /** ComfyUI's Last-Modified, as ms (a mark sealed while the file was missing is judged by it). */
+  modifiedMs?: number | null;
+};
+
+/**
+ * Read one ComfyUI file for `reader`: the owner rule first (nothing is fetched for a refusal),
+ * then `load`, then the adult verdict on the bytes. Null: `load` found nothing. Throws
+ * ComfyFileRefused on a refusal; `load`'s own errors pass through.
+ */
+export async function readComfyFileFor<T extends ComfyFileLoaded>(
+  reader: ComfyReader,
+  file: ComfyFileRef,
+  options: { comfyUrl: string; fetchImpl?: typeof fetch },
+  load: () => Promise<T | null>
+): Promise<T | null> {
+  const ref: NamedComfyFile = {
+    filename: file.filename ?? '',
+    subfolder: file.subfolder ?? '',
+    type: file.type || 'output',
+  };
+  const access = await resolveComfyFileAccessFor(reader, ref, {
+    comfyUrl: options.comfyUrl,
+    ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+  });
+  if (!access.allowed) throw new ComfyFileRefused('owner');
+  const loaded = await load();
+  if (!loaded) return null;
+  if (!comfyFileContentAllowed(reader, ref, loaded, { untraced: access.untraced, load })) {
+    throw new ComfyFileRefused('adult');
+  }
+  return loaded;
+}
+
+/**
+ * The adult half on bytes already read (as /api/comfyui/view judges them): an untraced file is
+ * held for its picture check (a hold that can't be written: refused), then the verdict for this
+ * reader. Never throws.
+ */
+function comfyFileContentAllowed(
+  reader: ComfyReader,
+  file: NamedComfyFile,
+  loaded: ComfyFileLoaded,
+  context: { untraced: boolean; load: () => Promise<ComfyFileLoaded | null> }
+): boolean {
+  try {
+    const adultActive = adultFileChecksActive();
+    const sha256 = sha256Hex(loaded.bytes);
+    if (adultActive) {
+      try {
+        resolveMissingSealOnRead(file, sha256, loaded.modifiedMs ?? null);
+      } catch {
+        // best-effort: judged on the next read
+      }
+    }
+    if (context.untraced && pictureCheckApplies(file.filename, loaded.contentType)) {
+      try {
+        const kept = keepableBytes(loaded.bytes);
+        ensureUntracedFileCheck({
+          file,
+          sha256,
+          mime: loaded.contentType || 'image/png',
+          load: kept
+            ? async () => kept
+            : async () => {
+                const again = await context.load();
+                if (!again) throw new Error('the file is gone');
+                return again.bytes;
+              },
+        });
+      } catch (error) {
+        // Its hold couldn't be written, or its check couldn't start: not read until it can be.
+        if (!(error instanceof UntracedHoldFailed)) {
+          console.error(
+            `[file-owner] an untraced file's check could not start: ${error instanceof Error ? error.message : String(error)}`
+          );
+        }
+        return false;
+      }
+    }
+    if (!adultActive && !adultFileChecksActive()) return true;
+    const userId = reader?.kind === 'user' ? reader.id : null;
+    // Whose the file is when the adult record can't be read: sign-in off, the local user's.
+    const ownedBy = isAuthEnabled() ? {} : { ownedBy: null };
+    return adultFileVerdict(userId, { file, sha256, ...ownedBy }).verdict === 'serve';
+  } catch (error) {
+    console.error('[file-owner] a file read could not be judged:', error);
+    return false;
+  }
+}
+
+/**
+ * Another engine's output (Fal, Replicate, OpenAI, Gemini, Grok, Diffusers) read on the server for
+ * `reader`: the adult verdict its own view route gives (adult-view-server.ts), on the bytes read.
+ * These engines keep no owner records, so the owner rule has nothing to read; no one to read for,
+ * with sign-in on, is refused as on a ComfyUI read. Throws ComfyFileRefused; a verdict that can't
+ * be had is a refusal.
+ */
+export function assertEngineFileServable(
+  reader: ComfyReader,
+  file: { filename: string; subfolder: string; type?: string },
+  bytes: Uint8Array
+): void {
+  if (isAuthEnabled() && !reader) throw new ComfyFileRefused('owner');
+  let allowed = false;
+  try {
+    if (!adultFileChecksActive()) return;
+    const userId = reader?.kind === 'user' ? reader.id : null;
+    const ownedBy = isAuthEnabled() ? {} : { ownedBy: null };
+    allowed =
+      adultFileVerdict(userId, {
+        file: { filename: file.filename, subfolder: file.subfolder, type: file.type || 'output' },
+        sha256: sha256Hex(bytes),
+        ...ownedBy,
+      }).verdict === 'serve';
+  } catch (error) {
+    console.error('[file-owner] an engine file read could not be judged:', error);
+    allowed = false;
+  }
+  if (!allowed) throw new ComfyFileRefused('adult');
+}
+
+/** Is this the address of a ComfyUI the server is configured with? Never throws. */
+export function isComfyUiOrigin(origin: string): boolean {
+  try {
+    return origin === new URL(getComfyUiBaseUrl()).origin || isConfiguredComfyUiAddress(origin);
+  } catch {
+    return false;
+  }
+}
+
+/** The ComfyUI file an address names (the app's /api/comfyui/view, or ComfyUI's own /view). */
+function comfyFileOfUrl(
+  raw: string,
+  loose = false
+): { file: NamedComfyFile; comfyUrl: string } | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw, 'http://castcut.invalid');
+  } catch {
+    return null;
+  }
+  let params: URLSearchParams | null = null;
+  if (parsed.pathname.startsWith('/api/comfyui/view')) params = parsed.searchParams;
+  else if (isComfyUiOrigin(parsed.origin)) {
+    const view = /^(.*?)\/(?:api\/)?view\/?$/.exec(parsed.pathname);
+    if (!view) return null;
+    params = new URLSearchParams(parsed.searchParams);
+    params.set('comfyUrl', `${parsed.origin}${view[1] ?? ''}`);
+  } else if (loose && parsed.searchParams.get('filename')?.trim()) {
+    // Read as parseComfyViewRef reads a page's picture: any address with a file name.
+    params = parsed.searchParams;
+  }
+  if (!params) return null;
+  try {
+    const file = {
+      filename: sanitizeComfyViewFilename(params.get('filename') ?? ''),
+      subfolder: sanitizeComfyViewSubfolder(params.get('subfolder') ?? ''),
+      type: normalizeComfyViewType(params.get('type')?.trim() || 'output'),
+    };
+    const comfyUrl = getComfyUiBaseUrl(
+      stripEmptyComfyUiRuntime({ apiUrl: params.get('comfyUrl') ?? undefined })
+    );
+    return { file, comfyUrl };
+  } catch {
+    // Not a file name this app reads (or an address it isn't configured with): the work that
+    // reads it refuses it then.
+    return null;
+  }
+}
+
+/**
+ * Before a route starts work from addresses a page sent: the owner rule on each ComfyUI file they
+ * name (nothing is fetched). A file this reader may not have answers a plain 404 now, as it would
+ * on /api/comfyui/view; null: go on (the adult verdict applies when the work reads the bytes).
+ */
+export async function refuseUnreadableComfyUrls(
+  reader: ComfyReader,
+  urls: readonly (string | null | undefined)[],
+  options: {
+    /**
+     * Any address with a `filename` names a ComfyUI file (as parseComfyViewRef reads one, for
+     * work that loads it into a graph by name), not only the app's /api/comfyui/view.
+     */
+    anyFilename?: boolean;
+  } = {}
+): Promise<Response | null> {
+  for (const raw of urls) {
+    const url = typeof raw === 'string' ? raw.trim() : '';
+    if (!url || url.startsWith('data:')) continue;
+    const named = comfyFileOfUrl(url, options.anyFilename === true);
+    if (!named) continue;
+    const access = await resolveComfyFileAccessFor(reader, named.file, {
+      comfyUrl: named.comfyUrl,
+    });
+    if (!access.allowed) return apiError('Not found.', 404);
+  }
+  return null;
+}
+
+/**
+ * May this writer put a file under this name (a restore)? 'free': no record, or one the owner rule
+ * gives this writer. 'taken': another account's: never written over (a restore would replace
+ * their picture under the name their saved data points at). 'untraced': only the untraced
+ * record a read of the name leaves (no one could be traced to it): the caller writes it only when
+ * nothing is there to overwrite. The record can't be read: 'taken'. Never throws; records nothing.
+ */
+export function comfyFileWriteAccess(
+  writer: ComfyReader,
+  file: ComfyFileRef
+): 'free' | 'taken' | 'untraced' {
+  try {
+    const rows = comfyFileOwners(file);
+    if (rows.length === 0) return 'free';
+    const adminId = writer?.kind === 'user' ? installAdministratorId() : null;
+    if (comfyFileAllowed(writer, rows, adminId)) return 'free';
+    return rows.every(row => row.origin === 'untraced') ? 'untraced' : 'taken';
+  } catch {
+    return 'taken';
+  }
+}

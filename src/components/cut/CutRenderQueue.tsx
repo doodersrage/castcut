@@ -7,6 +7,12 @@ import {
   type CutRender,
 } from '@/lib/film/cut-render-queue';
 import { EXPORT_PROFILES, type ExportProfileId } from '@/lib/film/export-profiles';
+import {
+  cutRenderBytes,
+  cutRenderClearQuestion,
+  cutRenderRemoveQuestion,
+} from '@/lib/film/cut-render-loss';
+import { confirmLoss } from '@/components/ui/confirm-loss';
 
 const STATUS: Record<CutRender['status'], string> = {
   waiting: 'Waiting',
@@ -18,14 +24,14 @@ const STATUS: Record<CutRender['status'], string> = {
 const day = (at: number) =>
   new Date(at).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 
-const size = (bytes?: number) =>
-  bytes === undefined
-    ? ''
-    : bytes >= 1e9
-      ? ` · ${(bytes / 1e9).toFixed(1)} GB`
-      : ` · ${Math.max(1, Math.round(bytes / 1e6))} MB`;
+const size = (bytes?: number) => (cutRenderBytes(bytes) ? ` · ${cutRenderBytes(bytes)}` : '');
 
 /**
+ * Removing a finished render deletes its files on the server for good, so Remove and Clear
+ * finished ask first, naming the files and sizes (the owner's delete rule; cut-render-loss.ts).
+ * A waiting or failed render has no file and just leaves the queue. Both are danger-styled and
+ * set apart from the Download / Stems links and the add buttons.
+ *
  * Cut → Export: the render queue. Line up a version per profile, the ProRes master or an
  * audio-described one: each is the cut as it is when added, rendered on the server one after
  * another (useCutRenders) — the page can be closed. They wait in the data folder's cut-renders/
@@ -50,9 +56,24 @@ export default function CutRenderQueue({
     extra?: { audioDescription?: boolean };
   }) => void;
   onRemove: (id: string) => void;
-  onClear: () => void;
+  /** Clears the finished renders with these ids (the ones the question counted). */
+  onClear: (ids: string[]) => void;
 }) {
   const finished = queue.some(entry => entry.status === 'done' || entry.status === 'error');
+  const clearQuestion = cutRenderClearQuestion(queue);
+  const remove = async (entry: CutRender) => {
+    const question = cutRenderRemoveQuestion(entry);
+    if (question && !(await confirmLoss(question))) return;
+    onRemove(entry.id);
+  };
+  const clear = async () => {
+    // The ones counted now: one that finishes while the question is open isn't deleted unasked.
+    const ids = queue
+      .filter(entry => entry.status === 'done' || entry.status === 'error')
+      .map(entry => entry.id);
+    if (clearQuestion && !(await confirmLoss(clearQuestion))) return;
+    onClear(ids);
+  };
   return (
     <details className="space-y-1.5" data-testid="cut-render-queue" open={queue.length > 0}>
       <summary className="type-caption cursor-pointer font-medium">
@@ -143,15 +164,23 @@ export default function CutRenderQueue({
                   </>
                 ) : null}
                 {entry.status !== 'running' ? (
-                  <Button
-                    size="sm"
-                    variant="underline"
-                    aria-label={`Take ${entry.label} out of the queue`}
-                    data-testid="cut-queue-remove"
-                    onClick={() => onRemove(entry.id)}
-                  >
-                    Remove
-                  </Button>
+                  // Set apart from Download / Stems: a rule between them, and the danger colour.
+                  <span className="ml-1 border-l border-[var(--border-subtle)] pl-3">
+                    <Button
+                      size="sm"
+                      variant="danger-text"
+                      aria-label={
+                        entry.status === 'done'
+                          ? `Remove ${entry.label} and delete its file`
+                          : `Take ${entry.label} out of the queue`
+                      }
+                      aria-haspopup={entry.status === 'done' ? 'dialog' : undefined}
+                      data-testid="cut-queue-remove"
+                      onClick={() => void remove(entry)}
+                    >
+                      {entry.status === 'done' ? 'Remove…' : 'Remove'}
+                    </Button>
+                  </span>
                 ) : null}
               </span>
             </li>
@@ -159,9 +188,17 @@ export default function CutRenderQueue({
         </ol>
       ) : null}
       {finished ? (
-        <Button size="sm" variant="underline" onClick={onClear} data-testid="cut-queue-clear">
-          Clear finished
-        </Button>
+        <div className="flex justify-end border-t border-[var(--border-subtle)] pt-1.5">
+          <Button
+            size="sm"
+            variant="danger-text"
+            aria-haspopup={clearQuestion ? 'dialog' : undefined}
+            onClick={() => void clear()}
+            data-testid="cut-queue-clear"
+          >
+            {clearQuestion ? 'Clear finished…' : 'Clear finished'}
+          </Button>
+        </div>
       ) : null}
     </details>
   );

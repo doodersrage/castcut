@@ -10,6 +10,7 @@ import type { SpokenLineHeat } from '../audio/spoken-line';
 import type { GalleryPlayChecks } from '../gallery/comfyui-gallery-entry';
 import { uncheckedEntry } from '../gallery/play-checks';
 import { LLM_FALLBACK_REASON_TEXT, type LlmFallbackReason } from '../llm/fallback-tally';
+import { lineSounds, soundLineHeardRight } from './sound-line';
 
 /** Where "Make it 30 s" stops. */
 export const CLIP_EXTEND_TARGET_SECONDS = 30;
@@ -283,6 +284,9 @@ export function lineHeardWrong(
   line: string,
   options: LineHearingOptions = {}
 ): boolean {
+  // A line that is only a sound ("Mmm...", "*sighs*"): the matching sound is right, words are not.
+  const soundRight = soundLineHeardRight(transcript, line);
+  if (soundRight !== null) return !soundRight;
   if (!lineHeardWrongStrict(transcript, line)) return false;
   if (opensWithSampleGreeting(transcript, line)) return true;
   const heard = spokenWords(transcript).map(squashStretched);
@@ -307,14 +311,18 @@ export function lineHeardWrong(
 
 /**
  * A talking clip's verdict (hearClip): its sound says a one-sentence line twice (the burst check,
- * singleLineSaidTwice — never relaxed by the words), or its words are wrong.
+ * singleLineSaidTwice — never relaxed by the words), or its words are wrong. A line that is only a
+ * sound (lineSounds) has no burst check: a laugh or a hum comes in bursts.
  */
 export function talkingClipHeardWrong(
   transcript: string,
   line: string,
   options: LineHearingOptions & { soundSaysTwice: boolean }
 ): boolean {
-  return options.soundSaysTwice || lineHeardWrong(transcript, line, { partner: options.partner });
+  return (
+    (options.soundSaysTwice && !lineSounds(line)) ||
+    lineHeardWrong(transcript, line, { partner: options.partner })
+  );
 }
 
 function lineHeardWrongStrict(transcript: string, line: string): boolean {
@@ -1089,6 +1097,19 @@ export type ClipExtendJob = {
   referenceDropsAll?: boolean;
   /** This ComfyUI has no H3 reference model, so no picture was tried (an expected setup case). */
   referenceModelMissing?: boolean;
+  /**
+   * Talking parts still heard saying something other than their line after every try (#240):
+   * "part 2: “…what was heard…”". The page puts it on the clip's Gallery checks (clipSpeechMiss),
+   * so the clip needs a look instead of passing. Only in the live answer: never journaled
+   * (startClipExtendJob's record leaves it out), so no stored job changes shape.
+   */
+  linesHeardWrong?: string[];
+  /**
+   * Parts that couldn't be heard at all, and why (#240): "part 3: couldn’t be heard — Whisper gave
+   * nothing back". Treated as linesHeardWrong: on the Gallery checks (clipSpeechMiss) and in the
+   * notice, never passed. Live answer only: never journaled (storedExtendJob).
+   */
+  linesUnheard?: string[];
   error?: string;
 };
 

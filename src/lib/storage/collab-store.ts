@@ -3,12 +3,22 @@ import {
   type CollabDraftPayload,
   type CollabPresencePeer,
 } from './collab-presence';
-import { isServerStorageEnabled } from './server-storage';
-import { loadCollabRoom, saveCollabRoom } from '../sqlite/tables';
+import { isCollabEnabled } from './collab-config';
+import type { AdultMediaRef } from '../gallery/adult-check';
 
+/**
+ * Collab rooms, by the server-side key collab-access-server.ts works out (`user:<id>`,
+ * `project:<id>`). Kept in memory (and in Redis when COLLAB_REDIS_URL is set, for several
+ * nodes); since 2026-12-10 no longer written to studio.sqlite — the old rows (`collab_rooms`,
+ * keyed by a page-sent id) are left as they are and never read.
+ */
 export type CollabRoomState = {
   peers: CollabPresencePeer[];
-  draft?: CollabDraftPayload;
+  /**
+   * Server-only, never sent to a page: `authorId`, whose draft it is; `sources`, the pictures the
+   * page said its text came from (checked again on every delivery — collab-draft-server.ts).
+   */
+  draft?: CollabDraftPayload & { authorId?: string; sources?: AdultMediaRef[] };
 };
 
 type CollabSseSend = (event: string, data: unknown) => void;
@@ -16,8 +26,9 @@ type CollabSseSend = (event: string, data: unknown) => void;
 const memoryRooms = new Map<string, CollabRoomState>();
 const sseSubscribers = new Map<string, Set<CollabSseSend>>();
 
-const REDIS_KEY_PREFIX = 'cps:collab:room:';
-const REDIS_CHANNEL = 'cps:collab:events';
+// v2 (2026-12-10): rooms keyed on the server; the old page-keyed rooms are never read.
+const REDIS_KEY_PREFIX = 'cps:collab:v2:room:';
+const REDIS_CHANNEL = 'cps:collab:v2:events';
 
 let redisInitPromise: Promise<void> | null = null;
 let redisClient: {
@@ -27,26 +38,12 @@ let redisClient: {
   subscribe(channel: string, listener: (message: string) => void): Promise<unknown>;
 } | null = null;
 
-function roomKey(projectId: string): string {
-  return projectId.trim() || 'default';
+function roomKey(key: string): string {
+  return key.trim();
 }
 
 function emptyRoom(): CollabRoomState {
   return { peers: [] };
-}
-
-function readPersistedRoom(projectId: string): CollabRoomState | null {
-  if (!isServerStorageEnabled()) {
-    return null;
-  }
-  return loadCollabRoom(projectId);
-}
-
-function writePersistedRoom(projectId: string, room: CollabRoomState): void {
-  if (!isServerStorageEnabled()) {
-    return;
-  }
-  saveCollabRoom(projectId, room);
 }
 
 async function initRedis(): Promise<void> {
@@ -121,7 +118,6 @@ async function loadRoomFromRedis(projectId: string): Promise<CollabRoomState | n
 async function persistRoom(projectId: string, room: CollabRoomState): Promise<void> {
   const key = roomKey(projectId);
   memoryRooms.set(key, room);
-  writePersistedRoom(key, room);
 
   await ensureRedis();
   if (redisClient) {
@@ -154,15 +150,6 @@ export async function getCollabRoom(projectId: string): Promise<CollabRoomState>
     return {
       peers: pruneStalePeers(fromRedis.peers),
       draft: fromRedis.draft,
-    };
-  }
-
-  const fromFile = readPersistedRoom(key);
-  if (fromFile) {
-    memoryRooms.set(key, fromFile);
-    return {
-      peers: pruneStalePeers(fromFile.peers),
-      draft: fromFile.draft,
     };
   }
 
@@ -224,22 +211,42 @@ export function subscribeCollabRoom(projectId: string, send: CollabSseSend): () 
 }
 
 export type CollabBackendStatus = {
+  /** COLLAB_ENABLED: off by default. */
+  enabled: boolean;
   redisConfigured: boolean;
   redisConnected: boolean;
+  /** Always false since 2026-12-10: rooms are not written to studio.sqlite. */
   filePersistence: boolean;
-  backend: 'redis' | 'sqlite' | 'memory';
+  backend: 'redis' | 'memory' | 'off';
 };
 
 /** Summarizes collab persistence backend for health/observability surfaces. */
-export async function getCollabBackendStatus(): Promise<CollabBackendStatus> {
+export async function getCollabBackendStatus(
+  enabled: boolean = isCollabEnabled()
+): Promise<CollabBackendStatus> {
   const redisConfigured = Boolean(process.env.COLLAB_REDIS_URL?.trim());
-  const filePersistence = isServerStorageEnabled();
+  if (!enabled) {
+    return {
+      enabled: false,
+      redisConfigured,
+      redisConnected: false,
+      filePersistence: false,
+      backend: 'off',
+    };
+  }
   await ensureRedis();
   const redisConnected = Boolean(redisClient);
-  const backend: CollabBackendStatus['backend'] = redisConnected
-    ? 'redis'
-    : filePersistence
-      ? 'sqlite'
-      : 'memory';
-  return { redisConfigured, redisConnected, filePersistence, backend };
+  return {
+    enabled: true,
+    redisConfigured,
+    redisConnected,
+    filePersistence: false,
+    backend: redisConnected ? 'redis' : 'memory',
+  };
+}
+
+/** Tests only: forget every room and subscriber in memory. */
+export function resetCollabRoomsForTests(): void {
+  memoryRooms.clear();
+  sseSubscribers.clear();
 }

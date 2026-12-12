@@ -3,6 +3,7 @@ import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { upscaleStill } from '@/lib/still/upscale-server';
+import { comfyReaderOf, refuseUnreadableComfyUrls } from '@/lib/comfyui/file-read-server';
 import {
   clipJobBusyRefusal,
   describeClipJobError,
@@ -28,6 +29,9 @@ export async function POST(request: Request) {
   }
   const stillUrl = typeof body.stillUrl === 'string' ? body.stillUrl.trim().slice(0, 2000) : '';
   if (!stillUrl) return apiError('stillUrl is required.', 400);
+  // A still this account may not have is not there (file-read-server.ts): refused before any work.
+  const unreadable = await refuseUnreadableComfyUrls(comfyReaderOf(request), [stillUrl]);
+  if (unreadable) return unreadable;
   if (runningClipJob()) return clipJobBusyRefusal(request);
   const job = startClipJob(
     'upscale',

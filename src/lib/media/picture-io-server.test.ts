@@ -6,6 +6,9 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it, mock } from 'node:test';
 
+// The ComfyUI reader's access check (file-read-server.ts) is marked server-only.
+mock.module('server-only', { defaultExport: {}, namedExports: {} });
+
 let storage = true;
 const reads: Array<Record<string, unknown>> = [];
 const kept: Record<string, Buffer> = { 'u1:plate-a:original': Buffer.from('plate') };
