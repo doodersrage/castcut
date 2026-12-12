@@ -65,7 +65,7 @@
     "test:e2e:ops:auth": "PROMPT_E2E_AUTH=1 playwright test e2e/auth-queue-inpaint.spec.ts e2e/workflow-heal-auth.spec.ts --workers=1",
     "test:e2e:a11y": "playwright test e2e/accessibility.spec.ts",
     "test:e2e:contrast": "playwright test e2e/a11y-contrast.spec.ts --workers=1",
-    "test:e2e:signin": "playwright test e2e/sign-in-paths.spec.ts e2e/jobs-status.spec.ts e2e/jobs-status-tray.spec.ts e2e/file-owner-rule.spec.ts e2e/picture-arrival.spec.ts e2e/auth-queue-inpaint.spec.ts e2e/workflow-heal-auth.spec.ts e2e/sw-cache-accounts.spec.ts --workers=1",
+    "test:e2e:signin": "playwright test e2e/sign-in-paths.spec.ts e2e/jobs-status.spec.ts e2e/jobs-status-tray.spec.ts e2e/jobs-status-queue.spec.ts e2e/file-owner-rule.spec.ts e2e/picture-arrival.spec.ts e2e/auth-queue-inpaint.spec.ts e2e/workflow-heal-auth.spec.ts e2e/sw-cache-accounts.spec.ts --workers=1",
     "test:e2e:signin:three": "playwright test e2e/clip-parity.spec.ts e2e/cut-room.spec.ts e2e/scene.spec.ts --grep \"Motion brush: a drawn path and a pin go up with the still|Day and Story hand off to Cut|after a Preview run, Animate the previews makes each preview a Draft clip, on the server\" --workers=1",
     "compose:validate": "node scripts/validate-compose.mjs",
     "size": "size-limit --config size-limit.json && node scripts/check-shared-bundle-size.mjs",

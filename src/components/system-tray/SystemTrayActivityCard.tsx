@@ -278,6 +278,7 @@ export function SystemTrayActivityCard({
             <ServerJobsSection
               snapshot={serverJobs}
               runningClipJobs={clipJobs.filter(job => job.state === 'running').length}
+              onNavigate={() => setExpanded(false)}
             />
           ) : null}
 

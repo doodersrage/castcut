@@ -62,6 +62,38 @@ export function serverJobRowsForTray(
   return live.filter(row => !dropped.has(row.key));
 }
 
+export type ServerJobsEnded = {
+  /** Ended in the server's recent window (a day), cut off by a restart. */
+  restarted: ServerJobRow[];
+  /** Every other ended job (done, failed, stopped, cancelled). */
+  others: ServerJobRow[];
+};
+
+/** The ended jobs, a restart's stopped ones apart (one line for them, not one row each). */
+export function serverJobsEnded(rows: readonly ServerJobRow[]): ServerJobsEnded {
+  const ended = rows.filter(row => !isLiveServerJob(row));
+  return {
+    restarted: ended.filter(row => row.restarted === true),
+    others: ended.filter(row => row.restarted !== true),
+  };
+}
+
+/**
+ * "1 failed · 2 stopped by a restart": what went wrong lately, for the jobs panel's one line
+ * (the Queue page lists them); null when nothing did.
+ */
+export function serverJobsTroubleLine(rows: readonly ServerJobRow[]): string | null {
+  const { restarted, others } = serverJobsEnded(rows);
+  const failed = others.filter(row => row.state === 'failed').length;
+  const stopped = others.filter(row => row.state === 'stopped').length;
+  const parts = [
+    ...(failed > 0 ? [`${failed} failed`] : []),
+    ...(stopped > 0 ? [`${stopped} stopped`] : []),
+    ...(restarted.length > 0 ? [`${restarted.length} stopped by a restart`] : []),
+  ];
+  return parts.length ? parts.join(' · ') : null;
+}
+
 /**
  * The one line read out when it changes (an aria-live region): counts only, so a moving progress
  * bar doesn't speak every few seconds. Empty while the first answer is awaited.

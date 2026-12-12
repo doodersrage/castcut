@@ -10,7 +10,9 @@ import {
   serverJobPercent,
   serverJobRowsForTray,
   serverJobStartedAgo,
+  serverJobsEnded,
   serverJobsLiveLine,
+  serverJobsTroubleLine,
 } from './server-jobs-view';
 
 const row = (key: string, kind: string, state: ServerJobRow['state']): ServerJobRow => ({
@@ -81,6 +83,40 @@ describe('the line read out', () => {
     assert.equal(
       serverJobsLiveLine(known, [{ state: 'running' }, { state: 'running' }, { state: 'waiting' }]),
       '3 jobs on the server: 2 running, 1 waiting for you.'
+    );
+  });
+});
+
+describe('what ended (the Queue page, and the panel’s one line)', () => {
+  const restarted = (key: string): ServerJobRow => ({ ...row(key, 'scene-run', 'stopped'), restarted: true });
+  const rows = [
+    row('live', 'writer', 'running'),
+    row('f', 'film', 'failed'),
+    row('s', 'lines', 'stopped'),
+    row('d', 'cut-render', 'done'),
+    row('x', 'extend', 'cancelled'),
+    restarted('r1'),
+    restarted('r2'),
+    restarted('r3'),
+  ];
+
+  it('a restart’s stopped jobs apart from the rest; the live ones in neither', () => {
+    const ended = serverJobsEnded(rows);
+    assert.deepEqual(
+      ended.restarted.map(r => r.key),
+      ['r1', 'r2', 'r3']
+    );
+    assert.deepEqual(
+      ended.others.map(r => r.key),
+      ['f', 's', 'd', 'x']
+    );
+  });
+
+  it('the panel’s line counts what went wrong; done and cancelled aren’t trouble', () => {
+    assert.equal(serverJobsTroubleLine(rows), '1 failed · 1 stopped · 3 stopped by a restart');
+    assert.equal(
+      serverJobsTroubleLine([row('d', 'film', 'done'), row('x', 'clip', 'cancelled'), row('l', 'writer', 'running')]),
+      null
     );
   });
 });
