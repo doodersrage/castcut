@@ -1,5 +1,6 @@
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { runLoraCheckRender } from '@/lib/lora/check-server';
+import { comfyReaderOf, refuseUnreadableComfyUrls } from '@/lib/comfyui/file-read-server';
 
 export const runtime = 'nodejs';
 
@@ -39,6 +40,15 @@ export async function POST(request: Request) {
   ) {
     return apiError('stillUrl, referenceUrl, loraFilename and strength (0–2) are required.', 400);
   }
+  // A picture this account may not have is not there (file-read-server.ts): nothing is run.
+  const unreadable = await refuseUnreadableComfyUrls(
+    comfyReaderOf(request),
+    [stillUrl, referenceUrl],
+    {
+      anyFilename: true,
+    }
+  );
+  if (unreadable) return unreadable;
   try {
     return apiJson(
       await runLoraCheckRender({

@@ -22,6 +22,8 @@ export type MediaRestoreStatus = {
   castData?: string;
   /** Files the exporting install already lacked. */
   missingAtExport?: string[];
+  /** ComfyUI files left alone: a file of that name belongs to another account. */
+  notOwned?: number;
 };
 
 export type MediaRestoreProgress =

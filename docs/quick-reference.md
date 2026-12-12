@@ -66,6 +66,7 @@ The classic prompt and image tools (Format, Variations, ControlNet and others) a
 | Gallery review | `1`–`5` rate (review mode) |
 | Gallery Compare (clips) | `Space`/`K` play · `←`/`→` one frame · `I`/`O` loop in/out · `X` clear loop · `1`–`4` hear that clip · `0` mute all |
 | Escape | Close modals / lightbox |
+| `Alt+Shift+Z` (`⌥⇧Z`) | While an **Undo** notice shows: undo it, unless the cursor is in a text field (Tab also reaches its button; the notice doesn't fade while the pointer or focus is on it) |
 
 Command palette sections: **Continue**, **Tools**, **Settings**, **Heal & ready**.
 

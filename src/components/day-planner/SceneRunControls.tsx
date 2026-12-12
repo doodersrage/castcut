@@ -80,6 +80,7 @@ export default function SceneRunControls({
   onStop,
   clipJob,
   waitingForCutout = false,
+  startVariant = 'primary',
 }: {
   run: SceneRun;
   scenes: readonly SavedScene[];
@@ -93,6 +94,8 @@ export default function SceneRunControls({
   onStop: (how: 'pause' | 'cancel') => void;
   /** Start is waiting for the plate's cut-out before it sends the run (run-start-cutout.ts). */
   waitingForCutout?: boolean;
+  /** Start / Resume's look: solid unless the page's one solid button is another (Short). */
+  startVariant?: 'primary' | 'secondary';
 }) {
   const progress = runProgress(run, scenes);
   const nameOf = (id?: string) => scenes.find(scene => scene.id === id)?.name ?? id ?? '';
@@ -170,7 +173,7 @@ export default function SceneRunControls({
         {!finished && !live && run.state !== 'handed' ? (
           <Button
             size="sm"
-            variant="primary"
+            variant={startVariant}
             disabled={disabled || progress.total === progress.done}
             data-testid="scene-run-start"
             onClick={onStart}

@@ -491,8 +491,9 @@ test('6. a second account is refused what it can’t be traced to (404)', async 
     const asSecond = async (path: string) =>
       (await second.get(path, { headers: { origin: test.info().project.use.baseURL! } })).status();
     // The proxy's account list is re-read every few seconds: wait for the new account.
+    // (A job's status is its owner's now: the history list answers any signed-in account.)
     await expect
-      .poll(async () => asSecond('/api/comfyui/status?promptId=none'), { timeout: 30_000 })
+      .poll(async () => asSecond('/api/comfyui/history?limit=1'), { timeout: 30_000 })
       .toBe(200);
     const theirs = await queueThroughAppAs(second, 'the second account’s picture');
     const results = {
@@ -518,6 +519,91 @@ test('6. a second account is refused what it can’t be traced to (404)', async 
     expect(results.adminSeesSecondsPicture).toBe(404);
     expect(results.historyItems.every(id => !id.startsWith('comfy-made-'))).toBe(true);
     if (results.tokenSeesUntraced !== 'no token set') expect(results.tokenSeesUntraced).toBe(200);
+  } finally {
+    await second.dispose();
+  }
+});
+
+test('7. the second account is refused the server’s other readers and the job controls', async ({
+  page,
+  playwright,
+}) => {
+  test.setTimeout(150_000);
+  const origin = test.info().project.use.baseURL!;
+  const mine = await queueThroughApp(page, 'the admin’s picture the second account names');
+  const myPrompt = mine.replace(/\.png$/, '');
+  const password = `second-account-${Date.now()}`;
+  const created = await page.request.post('/api/auth/users', {
+    data: { username: `reader${Date.now().toString(36)}`, password, role: 'user', enabled: true },
+  });
+  expect(created.ok(), await created.text()).toBe(true);
+  const { user } = (await created.json()) as { user: { username: string } };
+  const second = await playwright.request.newContext({
+    baseURL: origin,
+    storageState: { cookies: [], origins: [] },
+    extraHTTPHeaders: {},
+  });
+  try {
+    const login = await second.post('/api/auth/login', {
+      data: { username: user.username, password },
+      headers: { origin },
+    });
+    expect(login.ok(), await login.text()).toBe(true);
+    const get = async (path: string) => (await second.get(path, { headers: { origin } })).status();
+    const post = async (path: string, data: unknown) =>
+      (await second.post(path, { data, headers: { origin } })).status();
+    await expect.poll(async () => get('/api/comfyui/history?limit=1'), { timeout: 30_000 }).toBe(200);
+    const theirs = await queueThroughAppAs(second, 'the second account’s own picture');
+    /** The Pictures backup as `who` asks for it: does the tar hold `name`? */
+    const backupHolds = async (who: import('@playwright/test').APIRequestContext, name: string) => {
+      const started = await who.post('/api/storage/media-backup', {
+        data: { comfyFiles: [{ filename: name, subfolder: '', type: 'output' }] },
+        headers: { origin },
+      });
+      expect(started.ok(), await started.text()).toBe(true);
+      const { url } = (await started.json()) as { url: string };
+      const tar = await who.get(url, { headers: { origin } });
+      expect(tar.ok()).toBe(true);
+      return (await tar.body()).toString('latin1').includes(`comfy/output/${name}`);
+    };
+    const playable = (name: string) => `/api/cut/playable?url=${encodeURIComponent(view(name))}`;
+    const results = {
+      playable: await get(playable(mine)),
+      frame: await post('/api/clip/frame', { clipUrl: view(mine) }),
+      status: await get(`/api/comfyui/status?promptId=${myPrompt}`),
+      cancel: await post('/api/comfyui/cancel', { promptId: myPrompt }),
+      queueDelete: await post('/api/comfyui/queue/delete', { promptId: myPrompt }),
+      clear: await post('/api/comfyui/queue/delete', { clear: true }),
+      interrupt: await post('/api/comfyui/interrupt', {}),
+      interruptById: await post('/api/comfyui/interrupt', { promptId: myPrompt }),
+      upscale: await post('/api/still/upscale', { stillUrl: view(mine) }),
+      extend: await post('/api/clip/extend', { clipUrl: view(mine), plan: true }),
+      assemble: await post('/api/film/assemble', { shots: [{ url: view(mine), kind: 'still' }] }),
+      backupHasMine: await backupHolds(second, mine),
+      ownPlayable: await get(playable(theirs)),
+      ownStatus: await get(`/api/comfyui/status?promptId=${theirs.replace(/\.png$/, '')}`),
+      adminPlayable: (await page.request.get(playable(mine))).status(),
+      adminBackupHasMine: await backupHolds(page.request, mine),
+    };
+    report.push(`7 second account, other readers: ${JSON.stringify(results)}`);
+    expect(results).toEqual({
+      playable: 404,
+      frame: 404,
+      status: 404,
+      cancel: 404,
+      queueDelete: 404,
+      clear: 403,
+      interrupt: 403,
+      interruptById: 404,
+      upscale: 404,
+      extend: 404,
+      assemble: 404,
+      backupHasMine: false,
+      ownPlayable: 200,
+      ownStatus: 200,
+      adminPlayable: 200,
+      adminBackupHasMine: true,
+    });
   } finally {
     await second.dispose();
   }
@@ -554,3 +640,106 @@ async function queueThroughAppAs(
     .toBe('completed');
   return `${promptId}.png`;
 }
+
+test('8. a second account: no graph loads the admin’s file, no live id or disk space of theirs', async ({
+  page,
+  playwright,
+}) => {
+  test.setTimeout(120_000);
+  const origin = test.info().project.use.baseURL!;
+  const mine = await queueThroughApp(page, 'the admin’s picture a graph must not load');
+  const password = `third-account-${Date.now()}`;
+  const created = await page.request.post('/api/auth/users', {
+    data: { username: `third${Date.now().toString(36)}`, password, role: 'user', enabled: true },
+  });
+  expect(created.ok(), await created.text()).toBe(true);
+  const { user } = (await created.json()) as { user: { username: string } };
+  const second = await playwright.request.newContext({
+    baseURL: origin,
+    storageState: { cookies: [], origins: [] },
+    extraHTTPHeaders: {},
+  });
+  try {
+    const login = await second.post('/api/auth/login', {
+      data: { username: user.username, password },
+      headers: { origin },
+    });
+    expect(login.ok(), await login.text()).toBe(true);
+    // Signed in and past the proxy: the status route answers it itself. A job that isn't this
+    // account's (here: none) is "Not found." (404) under the owner rule; not signed in is a 401.
+    await expect
+      .poll(
+        async () =>
+          [200, 404].includes(
+            (await second.get('/api/comfyui/status?promptId=none', { headers: { origin } })).status()
+          ),
+        { timeout: 30_000 }
+      )
+      .toBe(true);
+    const loads = (image: string) =>
+      JSON.stringify({
+        '1': { class_type: 'LoadImage', inputs: { image } },
+        '3': { class_type: 'SaveImage', inputs: { images: ['1', 0], filename_prefix: 'castcut' } },
+      });
+    const queueAs = async (
+      request: import('@playwright/test').APIRequestContext,
+      workflowJson: string,
+      clientId?: string
+    ) => {
+      const response = await request.post('/api/comfyui', {
+        headers: { origin },
+        data: {
+          prompt: 'a copy',
+          model: 'qwen-image-edit-2511',
+          ...(clientId ? { clientId } : {}),
+          // A finished graph, queued as it is (a replay): its file names reach ComfyUI unchanged.
+          comfy: { workflowJson, workflowFinal: true },
+        },
+      });
+      if (response.status() >= 500) report.push(`  7 queue ${response.status()}: ${await response.text()}`);
+      return response.status();
+    };
+    const plain = JSON.stringify({
+      '1': { class_type: 'CheckpointLoaderSimple', inputs: { ckpt_name: 'm.safetensors' } },
+      '3': { class_type: 'SaveImage', inputs: { images: ['1', 0], filename_prefix: 'castcut' } },
+    });
+    const adminsTab = `e2e-admin-tab-${Date.now().toString(36)}`;
+    const results = {
+      loadsAdminsOutput: await queueAs(second, loads(`${mine} [output]`)),
+      loadsUntraced: await queueAs(second, loads('made-in-comfy-long-ago.png [output]')),
+      adminQueuesOnItsTab: await queueAs(page.request, plain, adminsTab),
+      secondOpensAdminsTab: (
+        await second.get(`/api/comfyui/live?clientId=${adminsTab}`, { headers: { origin } })
+      ).status(),
+      secondQueuesOnAdminsTab: await queueAs(second, plain, adminsTab),
+      secondOpensServerStream: (
+        await second.get('/api/comfyui/live?clientId=castcut-run-watch', { headers: { origin } })
+      ).status(),
+      secondFreeBytes: (
+        (await (await second.get('/api/film/assemble', { headers: { origin } })).json()) as {
+          freeBytes: number | null;
+        }
+      ).freeBytes,
+      adminFreeBytes: typeof (
+        (await (await page.request.get('/api/film/assemble')).json()) as {
+          freeBytes: number | null;
+        }
+      ).freeBytes,
+    };
+    report.push(`7 second account, graphs and live ids: ${JSON.stringify(results)}`);
+    expect(results.loadsAdminsOutput).toBe(404);
+    expect(results.loadsUntraced).toBe(404);
+    expect(results.adminQueuesOnItsTab).toBe(200);
+    expect(results.secondOpensAdminsTab).toBe(404);
+    expect(results.secondQueuesOnAdminsTab).toBe(403);
+    expect(results.secondOpensServerStream).toBe(404);
+    expect(results.secondFreeBytes).toBeNull();
+    expect(results.adminFreeBytes).toBe('number');
+    // Its own picture, loaded by its own graph, is queued.
+    const theirs = await queueThroughAppAs(second, 'the third account’s own picture');
+    expect(await queueAs(second, loads(`${theirs} [output]`))).toBe(200);
+  } finally {
+    await second.dispose();
+  }
+});
+

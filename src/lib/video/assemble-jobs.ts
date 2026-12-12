@@ -30,6 +30,7 @@ import {
   readJournaledServerJob,
 } from '../sqlite/server-jobs';
 import { addServerNotice } from '../sqlite/server-notices';
+import { jobVisibleTo, type JobViewer } from '../auth/job-owner-server';
 import {
   encodeFilmLongFormServer,
   encodeFilmPlaylistServer,
@@ -572,6 +573,11 @@ async function keepOnCast(
     if (result.buffer.byteLength > MAX_SERVER_GALLERY_FILM_BYTES) {
       return { error: 'The film is too large to keep (max 220MB).' };
     }
+    // Linked to its shots before its copy is written, as keepFinishedFilm does.
+    const refs = normalizeAdultFilmRefs(job.adultRefs);
+    if (!refs) return { error: 'The film can’t be checked before it is kept.' };
+    const { recordAdultKeptFilm } = await import('../sqlite/adult-held');
+    recordAdultKeptFilm([job.owner, userId, ''], keep.entryId, refs);
     job.ratio = 0.995;
     job.label = 'Keeping the film on the Cast…';
     job.updatedAt = Date.now();
@@ -607,12 +613,48 @@ export async function keepFinishedFilm(input: {
   jobId: string;
   entryId: string;
   userId: string | null;
-}): Promise<{ ok: true; originalPath: string } | { ok: false; status: 404 | 413; error: string }> {
+  /** Who asks: only a job they may see is kept (the same rule as reading it, job-owner-server.ts). */
+  viewer: JobViewer;
+}): Promise<
+  | { ok: true; originalPath: string }
+  | { ok: false; status: 404 | 409 | 413 | 503; error: string; adultRegisterUnreadable?: true }
+> {
+  // Someone else's job reads as gone, like a job that isn't here: nothing is read or written.
+  const owner = filmAssembleJobOwner(input.jobId);
+  if (owner === undefined || !jobVisibleTo(owner, input.viewer)) {
+    return { ok: false, status: 404, error: 'That encode is not here any more.' };
+  }
   const job = getFilmAssembleJob(input.jobId);
   const buffer = job?.status === 'completed' ? await readFilmAssembleOutput(input.jobId) : null;
   if (!buffer) return { ok: false, status: 404, error: 'That encode is not here any more.' };
   if (buffer.byteLength > MAX_SERVER_GALLERY_FILM_BYTES) {
     return { ok: false, status: 413, error: 'The film is too large to keep (max 220MB).' };
+  }
+  // The kept copy follows the film's shots (adult check): linked before it is written, so it is
+  // never served while one of them is held, now or later — as its download is
+  // (refuseHeldFilmDownload). A film with no shot list can't be checked: not kept, as it isn't
+  // downloaded.
+  const refs = filmAssembleJobAdultRefs(input.jobId);
+  if (!refs) {
+    return {
+      ok: false,
+      status: 409,
+      error:
+        'This film can’t be checked before it is kept (it was made by an earlier version). Cut it again to keep it.',
+    };
+  }
+  const { recordAdultKeptFilm, isAdultRegisterUnreadable } = await import('../sqlite/adult-held');
+  try {
+    recordAdultKeptFilm([owner, input.userId, ''], input.entryId, refs);
+  } catch (error) {
+    if (!isAdultRegisterUnreadable(error)) throw error;
+    const { adultRegisterUnreadableSaveMessage } = await import('../gallery/adult-check');
+    return {
+      ok: false,
+      status: 503,
+      error: adultRegisterUnreadableSaveMessage('film', false),
+      adultRegisterUnreadable: true,
+    };
   }
   const { persistGalleryOriginalFile } = await import('../gallery/media-store');
   const original = persistGalleryOriginalFile({
