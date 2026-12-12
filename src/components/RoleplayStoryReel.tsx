@@ -1,6 +1,7 @@
 'use client';
 
 import dynamic from 'next/dynamic';
+import type { StoryMainAction } from '@/lib/play/story-main-action';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ImageLightboxState } from '@/components/ui/ImageLightbox';
 import type { ImageLightboxSlideChrome } from '@/components/ui/image-lightbox/types';
@@ -58,6 +59,7 @@ export default function RoleplayStoryReel({
   castBibleHref,
   fixAreaFor,
   layout = 'grid',
+  mainAction = null,
 }: {
   story: RoleplayStoryBeat[];
   /**
@@ -92,6 +94,8 @@ export default function RoleplayStoryReel({
   castBibleHref?: string;
   /** Fix an area (fix-area.ts): the dialog target for a beat's shown still, null when none. */
   fixAreaFor?: (beat: RoleplayStoryBeat) => FixAreaTarget | null;
+  /** Story's one solid button (story-main-action.ts): the Day offer is solid when it is picked. */
+  mainAction?: StoryMainAction | null;
 }) {
   const promptIds = useMemo(() => roleplayStoryPromptIds(story), [story]);
   const promptKey = promptIds.join('|');
@@ -228,7 +232,7 @@ export default function RoleplayStoryReel({
           <div className="mt-3 grid gap-3 sm:grid-cols-2" data-testid="roleplay-day-opening">
             <div className="space-y-2">
               <Button
-                variant="primary"
+                variant={mainAction === 'start-from-short' ? 'primary' : 'secondary'}
                 className="w-full"
                 disabled={busy}
                 data-testid="roleplay-day-opening-use"

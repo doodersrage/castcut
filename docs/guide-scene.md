@@ -34,7 +34,7 @@ no script, shows nothing extra. On a phone they sit in a short row above the car
 
 ## On a phone
 
-**Shot** is in the phone's bottom bar (between Story and Cut), and `/m/scene` has its own layout
+**Shot** is in the phone's bottom bar (between Short and Cut), and `/m/scene` has its own layout
 for one thumb:
 
 | Part                     | What's in it                                                                                                                                                                                                                             |

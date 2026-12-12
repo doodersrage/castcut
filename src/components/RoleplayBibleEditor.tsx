@@ -151,7 +151,7 @@ export default function RoleplayBibleEditor({
           </Button>
         </div>
       </details>
-      {error ? <p className="text-xs text-[var(--danger-text)]">{error}</p> : null}
+      {error ? <p className="text-xs text-[var(--tint-danger-text)]">{error}</p> : null}
     </div>
   );
 }

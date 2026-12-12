@@ -212,11 +212,15 @@ export async function checkReferenceInComfy(input: {
       ...(lead !== undefined ? { lead } : {}),
     };
   }
-  if (cache.size >= CACHE_MAX) {
-    const oldest = cache.keys().next().value;
-    if (oldest !== undefined) cache.delete(oldest);
+  // A face match that did not run is asked again next time, not kept for the hour.
+  const unmeasured = facts.similarity?.partner === null || facts.similarity?.lead === null;
+  if (!unmeasured) {
+    if (cache.size >= CACHE_MAX) {
+      const oldest = cache.keys().next().value;
+      if (oldest !== undefined) cache.delete(oldest);
+    }
+    cache.set(key, { at: Date.now(), facts });
   }
-  cache.set(key, { at: Date.now(), facts });
   return {
     available: true,
     facts,
@@ -230,8 +234,8 @@ export async function checkReferenceInComfy(input: {
 
 /**
  * checkReferenceImage's shape on the server (FINISHING_PLAN Phase 3): the same check, asked of
- * ComfyUI directly — its verdict, `unknown` when it could not run (callers fail open, as the
- * page's do). Cached in this process (checkReferenceInComfy), not in a page's localStorage.
+ * ComfyUI directly — its verdict, `unknown` when it could not run (the picture still goes, and
+ * the take says its face was not checked: take-partner-face.ts). Cached in this process (checkReferenceInComfy), not in a page's localStorage.
  */
 export async function checkReferenceOnServer(input: {
   role: ReferenceRole;

@@ -1,4 +1,4 @@
-type UiIconName =
+export type UiIconName =
   | 'play'
   | 'pending'
   | 'download'
@@ -10,7 +10,16 @@ type UiIconName =
   | 'chevronRight'
   | 'search'
   | 'grid'
-  | 'upload';
+  | 'upload'
+  // Page icons for the bottom tab bars (MobileStudioShell, PlayKioskShell).
+  | 'film'
+  | 'board'
+  | 'camera'
+  | 'scissors'
+  | 'hanger'
+  | 'book'
+  | 'page'
+  | 'more';
 
 const common = {
   fill: 'none',
@@ -94,6 +103,63 @@ export default function UiIcon({
           <rect x="9.25" y="2.75" width="4" height="4" rx="1" />
           <rect x="2.75" y="9.25" width="4" height="4" rx="1" />
           <rect x="9.25" y="9.25" width="4" height="4" rx="1" />
+        </>
+      ) : null}
+      {name === 'film' ? (
+        <>
+          <rect x="2.75" y="2.75" width="10.5" height="10.5" rx="1.5" />
+          <path d="M5.5 2.75v10.5" />
+          <path d="M10.5 2.75v10.5" />
+          <path d="M2.75 8h2.75" />
+          <path d="M10.5 8h2.75" />
+        </>
+      ) : null}
+      {name === 'board' ? (
+        <>
+          <rect x="1.75" y="4.75" width="3.5" height="6.5" rx="0.75" />
+          <rect x="6.25" y="4.75" width="3.5" height="6.5" rx="0.75" />
+          <rect x="10.75" y="4.75" width="3.5" height="6.5" rx="0.75" />
+        </>
+      ) : null}
+      {name === 'camera' ? (
+        <>
+          <rect x="1.75" y="4.5" width="8.5" height="7" rx="1.5" />
+          <path d="M10.25 7 14.25 5v6l-4-2" />
+        </>
+      ) : null}
+      {name === 'scissors' ? (
+        <>
+          <circle cx="4.75" cy="11.25" r="1.75" />
+          <circle cx="11.25" cy="11.25" r="1.75" />
+          <path d="M5.9 9.9 11.5 2.75" />
+          <path d="M10.1 9.9 4.5 2.75" />
+        </>
+      ) : null}
+      {name === 'hanger' ? (
+        <>
+          <path d="M6.5 4.25A1.5 1.5 0 1 1 8 5.75V7" />
+          <path d="M8 7 2.25 11.75h11.5z" />
+        </>
+      ) : null}
+      {name === 'book' ? (
+        <>
+          <path d="M8 4.5C6.5 3.4 4.5 3 2.25 3.25v8.5c2.25-.25 4.25.15 5.75 1.25 1.5-1.1 3.5-1.5 5.75-1.25v-8.5C11.5 3 9.5 3.4 8 4.5z" />
+          <path d="M8 4.5V13" />
+        </>
+      ) : null}
+      {name === 'page' ? (
+        <>
+          <path d="M4 2.25h5.25L12 5v8.75H4z" />
+          <path d="M9.25 2.25V5H12" />
+          <path d="M6 8.25h4" />
+          <path d="M6 10.75h4" />
+        </>
+      ) : null}
+      {name === 'more' ? (
+        <>
+          <circle cx="3.5" cy="8" r="1.1" fill="currentColor" stroke="none" />
+          <circle cx="8" cy="8" r="1.1" fill="currentColor" stroke="none" />
+          <circle cx="12.5" cy="8" r="1.1" fill="currentColor" stroke="none" />
         </>
       ) : null}
     </svg>

@@ -23,7 +23,7 @@ Jump to: [When to use Film](#when-to-use-play) · [Step-by-step](#step-by-step) 
 
 Switch modes from **Profile → Appearance**. Film's slimmed chrome hides draft-preview noise and optional Story until you cut your first film.
 
-First launch asks **What do you want to make?** (Character / Scene·Film / Image / Surprise). Every goal opens in Film; **Studio** (Profile → Appearance) adds control, with your film kept at the top of its sidebar. The welcome says up front whether ComfyUI is ready. On a phone, use **Phone view** (`/m`) — the same Film · Short · Outfit · Story · Shot · Cut tabs as the desk (the desk adds Script), with Cast, Gallery, Queue and Film Director under More.
+First launch asks **What do you want to make?** (Character / Scene·Film / Image / Surprise). Every goal opens in Film; **Studio** (Profile → Appearance) adds control, with your film kept at the top of its sidebar. The welcome says up front whether ComfyUI is ready. On a phone, use **Phone view** (`/m`) — Film · Short · Shot · Cut · Gallery along the bottom, with Outfit, Story, Cast, Queue and Film Director under More (on a tablet, the desk's Film · Short · Outfit · Story · Shot · Cut; the desk adds Script).
 
 !!! tip "First film in minutes"
     **Make a starter film** seeds a Cast lead, skips Outfit, opens Short with **auto-queue**, and lands you on Cut. If Comfy is offline, tap **Use demo stills** to practice the cut. Welcome shows a sample morning→night reel so you know what you're making.
