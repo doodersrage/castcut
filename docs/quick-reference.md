@@ -10,7 +10,7 @@ Castcut has three levels:
 
 | Level | What it is for | Where |
 | --- | --- | --- |
-| **Film** (default) | Everyday filmmaking — Cast, Outfit, Short, Script, Story, Shot, Cut and Gallery | Film dock: Film · Short · Outfit · Story · Script · Shot · Cut, then Cast · Gallery; the rest under More (on a phone: Film · Short · Outfit · Story · Shot · Cut · More) |
+| **Film** (default) | Everyday filmmaking — Cast, Outfit, Short, Script, Story, Shot, Cut and Gallery | Film dock: Film · Short · Outfit · Story · Script · Shot · Cut, then Cast · Gallery; the rest under More (on a phone: Film · Short · Shot · Cut · Gallery · More, with Outfit and Story under More; on a tablet: Film · Short · Outfit · Story · Shot · Cut · More) |
 | **Studio** | More control — prompts, references, model settings, every tool | Sidebar groups; the film in progress stays at the top of the sidebar with its next step and **Back to Film** |
 | **More tools** (inside Studio) | Specialist tools, workflow graphs, integrations | Studio's *More tools* group, ⌘K, Settings → All settings |
 

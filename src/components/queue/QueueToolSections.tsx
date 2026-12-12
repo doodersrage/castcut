@@ -26,6 +26,7 @@ import { APP_HAS_PLAY } from '@/lib/app/profile';
 import { galleryFailureSummary } from '@/lib/gallery/failure-summary';
 import { engineFamilyLabel } from '@/lib/model/files';
 import { confirmAction } from '@/components/ui/ConfirmDialog';
+import { ServerJobsPageSection } from '@/components/system-tray/ServerJobsSection';
 
 const ACCENT = 'brand' as const;
 
@@ -207,6 +208,9 @@ export default function QueueToolSections({
           </>
         )}
       </ToolSection>
+
+      {/* The server's own long jobs (a writer, a Scene run, a render…), where a feature lists them. */}
+      <ServerJobsPageSection />
 
       {orphanHostJobs.length > 0 ? (
         <ToolSection title={`On ComfyUI (${orphanHostJobs.length})`}>

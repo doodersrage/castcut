@@ -709,7 +709,8 @@ export function RoleplayStoryBeatCard({
               </p>
               <Button
                 size="sm"
-                variant="primary"
+                // Secondary: one per edited scene, and Story has one solid button.
+                variant="secondary"
                 loading={rewriting}
                 loadingLabel="Writing the scene again"
                 disabled={busy || textLocked}

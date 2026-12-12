@@ -13,38 +13,74 @@ export type MobileStudioTabId =
   | 'cut'
   | 'director';
 
+/**
+ * A page's icon on the bottom tab bars (UiIcon names). The phone view's bar and the Film page's
+ * dock give a page the same icon (film-step-names.test.ts).
+ */
+export type NavTabIcon =
+  'film' | 'board' | 'camera' | 'scissors' | 'hanger' | 'book' | 'page' | 'grid';
+
 export type MobileStudioTab = {
   id: MobileStudioTabId;
   href: string;
   label: string;
+  /** Shorter name for the More tab's label when this page is open from More. */
+  shortLabel?: string;
   hint: string;
+  /** Set for pages that can sit on the bar. */
+  icon?: NavTabIcon;
 };
 
 export const MOBILE_STUDIO_TABS: MobileStudioTab[] = [
-  { id: 'film', href: '/m/film', label: 'Film', hint: 'Your film' },
-  { id: 'day', href: '/m/day', label: 'Short', hint: 'Plan a short' },
-  { id: 'fitting', href: '/m/fitting', label: 'Outfit', hint: 'Try clothes on' },
-  { id: 'story', href: '/m/story', label: 'Story', hint: 'What happens next' },
-  { id: 'scene', href: '/m/scene', label: 'Shot', hint: 'One shot, exactly as you want it' },
-  { id: 'cut', href: '/m/cut', label: 'Cut', hint: 'Put the film together' },
+  { id: 'film', href: '/m/film', label: 'Film', hint: 'Your film', icon: 'film' },
+  { id: 'day', href: '/m/day', label: 'Short', hint: 'Plan a short', icon: 'board' },
+  { id: 'fitting', href: '/m/fitting', label: 'Outfit', hint: 'Try clothes on', icon: 'hanger' },
+  { id: 'story', href: '/m/story', label: 'Story', hint: 'What happens next', icon: 'book' },
+  {
+    id: 'scene',
+    href: '/m/scene',
+    label: 'Shot',
+    hint: 'One shot, exactly as you want it',
+    icon: 'camera',
+  },
+  { id: 'cut', href: '/m/cut', label: 'Cut', hint: 'Put the film together', icon: 'scissors' },
   { id: 'capture', href: '/m', label: 'Cast', hint: 'Cast → Short → Cut' },
-  { id: 'gallery', href: '/m/gallery', label: 'Gallery', hint: 'Everything you’ve made' },
+  {
+    id: 'gallery',
+    href: '/m/gallery',
+    label: 'Gallery',
+    hint: 'Everything you’ve made',
+    icon: 'grid',
+  },
   { id: 'queue', href: '/m/queue', label: 'Queue', hint: 'What’s rendering' },
   {
     id: 'director',
     href: '/m/production',
     // Named as on the desk (nav-catalog.ts): "Move director" is the pose tool, not this page.
     label: 'Film Director',
+    shortLabel: 'Director',
     hint: 'What next, and where the film stands',
   },
 ];
 
 /**
- * Primary dock tabs — the same as the desktop Film dock (Film, Short, Outfit, Story, Shot, Cut:
- * the shots, then the cut; the phone has no Script page); Cast, Gallery and Queue live under More
- * on both.
+ * The bar on a phone (below 640 px): Film, Short, Shot, Cut and Gallery, then More — the same as
+ * the Film page's dock on a phone (film-dock-tabs.ts `phone`). Everything else is under More:
+ * Outfit, Story, Cast, Queue and Film Director (owner's choice, 2026-12-11).
  */
 export const MOBILE_STUDIO_PRIMARY_TAB_IDS: MobileStudioTabId[] = [
+  'film',
+  'day',
+  'scene',
+  'cut',
+  'gallery',
+];
+
+/**
+ * The bar from 640 px up (tablets): the film's steps as on the desk dock (Film, Short, Outfit,
+ * Story, Shot, Cut; the phone view has no Script page). Cast, Gallery and Queue are under More.
+ */
+export const MOBILE_STUDIO_WIDE_TAB_IDS: MobileStudioTabId[] = [
   'film',
   'day',
   'fitting',
@@ -52,6 +88,9 @@ export const MOBILE_STUDIO_PRIMARY_TAB_IDS: MobileStudioTabId[] = [
   'scene',
   'cut',
 ];
+
+/** The width from which the phone view's bar shows {@link MOBILE_STUDIO_WIDE_TAB_IDS} (Tailwind `sm`). */
+export const MOBILE_STUDIO_WIDE_QUERY = '(min-width: 640px)';
 
 export type CharacterPlate = {
   id: string;

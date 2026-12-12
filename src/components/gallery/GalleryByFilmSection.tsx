@@ -5,8 +5,8 @@ import { useEffect, useMemo, useState } from 'react';
 import StillImage from '@/components/ui/StillImage';
 import MotionMedia from '@/components/ui/MotionMedia';
 import { Button } from '@/components/ui/Button';
-import { useHeldGalleryPromptIds } from '@/hooks/gallery/useHeldGalleryPromptIds';
-import { useClearedClipUrls } from '@/hooks/gallery/useClearedClipUrls';
+import { FilmShotRow, FilmTile } from '@/components/gallery/GalleryFilmParts';
+import { useByFilmData } from '@/hooks/gallery/useByFilmData';
 import { loadCharacters } from '@/lib/character/os';
 import {
   galleryEntryPrimaryThumbUrl,
@@ -62,77 +62,26 @@ export default function GalleryByFilmSection({
   characterId,
   setCharacterId,
 }: Props) {
-  const held = useHeldGalleryPromptIds();
-  const [tick, setTick] = useState(0);
-  useEffect(() => {
-    const bump = () => setTick(value => value + 1);
-    window.addEventListener(COMFYUI_GALLERY_UPDATED_EVENT, bump);
-    window.addEventListener('storage', bump);
-    return () => {
-      window.removeEventListener(COMFYUI_GALLERY_UPDATED_EVENT, bump);
-      window.removeEventListener('storage', bump);
-    };
-  }, []);
-  const source = useMemo(() => {
-    void tick;
-    return readGalleryFilmSource();
-  }, [tick]);
-  const tree = useMemo(() => buildFilmTree(source.shots, source.scripts), [source]);
-  const takeIndex = useMemo(() => buildTakeIndex(source.shots), [source]);
-  const castIds = useMemo(() => {
-    const ids = new Set<string>(tree.keys());
-    for (const entry of entries)
-      if (entry.characterId && entry.cutRecipe) ids.add(entry.characterId);
-    return [...ids];
-  }, [tree, entries]);
-  const castId = characterId || castIds[0] || '';
+  const {
+    held,
+    source,
+    castIds,
+    castId,
+    castTree,
+    lookup,
+    galleryPass,
+    cleared,
+    films,
+    filmById,
+    placed,
+    loose,
+  } = useByFilmData({ entries, filteredEntries, castParam: characterId });
   const castName = (id: string) => loadCharacters().find(c => c.id === id)?.name || 'Cast';
-  const castTree = tree.get(castId);
 
   const [scriptId, setScriptId] = useState('');
   const [playing, setPlaying] = useState<string | null>(null);
   const [looseShown, setLooseShown] = useState(LOOSE_PAGE);
   const [closed, setClosed] = useState<Set<string>>(new Set());
-
-  const lookup = useMemo(() => filmEntryLookup(entries, held), [entries, held]);
-  const galleryPass = useMemo(
-    () =>
-      filteredEntries.length < entries.length
-        ? new Set(filteredEntries.map(entry => entry.id))
-        : undefined,
-    [filteredEntries, entries]
-  );
-  const urlOnly = useMemo(
-    () =>
-      source.shots
-        .filter(shot => shot.castId === castId)
-        .flatMap(shot =>
-          shot.takes.flatMap(take =>
-            take.clipUrl && !(take.clipPromptId && lookup.byKey.has(take.clipPromptId))
-              ? [take.clipUrl]
-              : []
-          )
-        ),
-    [source, castId, lookup]
-  );
-  const cleared = useClearedClipUrls(urlOnly);
-
-  const films = useMemo(() => castFilms(filteredEntries, castId), [filteredEntries, castId]);
-  const filmById = useMemo(() => new Map(films.map(film => [film.id, film])), [films]);
-  const placed = useMemo(
-    () =>
-      placeFilms(
-        films.map(film => ({ id: film.id, shots: filmShotRefs(film) })),
-        takeIndex,
-        new Set(source.scripts.map(script => script.id))
-      ),
-    [films, takeIndex, source]
-  );
-  const claimed = useMemo(() => claimedKeys(source.shots), [source]);
-  const loose = useMemo(
-    () => looseEntries(filteredEntries, castId, claimed),
-    [filteredEntries, castId, claimed]
-  );
 
   const selected =
     castTree?.scripts.find(node => node.script.id === scriptId) ?? castTree?.scripts[0];
@@ -144,175 +93,38 @@ export default function GalleryByFilmSection({
       return next;
     });
 
-  const tile = (view: TakeView, big: boolean) => {
-    const size = big ? 'w-44' : 'w-28';
-    if (view.state === 'held') {
-      return (
-        <div
-          key={view.take.id}
-          className={`${size} shrink-0 rounded-lg border border-[var(--border-subtle)] p-2 text-xs text-[var(--text-muted)]`}
-          data-testid="by-film-held-take"
-        >
-          Held
-        </div>
-      );
-    }
-    if (view.state === 'missing') {
-      return (
-        <div
-          key={view.take.id}
-          className={`${size} shrink-0 rounded-lg border border-dashed border-[var(--border-subtle)] p-2 text-xs text-[var(--text-muted)]`}
-          data-testid="by-film-missing-take"
-        >
-          Picture not in the Gallery
-        </div>
-      );
-    }
-    const thumb = view.entry
-      ? galleryEntryPrimaryThumbUrl(view.entry) || galleryEntryPrimaryViewUrl(view.entry)
-      : null;
-    const clipUrl =
-      view.clip.state === 'entry'
-        ? galleryEntryPrimaryViewUrl(view.clip.entry)
-        : view.clip.state === 'url'
-          ? view.clip.url
-          : null;
-    return (
-      <div key={view.take.id} className="flex shrink-0 gap-2" data-testid="by-film-take">
-        <div className={`${size} space-y-1`}>
-          <div
-            className={[
-              'relative overflow-hidden rounded-lg border',
-              view.kept
-                ? 'border-[var(--accent-border)] ring-2 ring-[var(--accent-ring)]'
-                : 'border-[var(--border-subtle)]',
-              view.take.review === 'rejected' ? 'opacity-50' : '',
-            ].join(' ')}
-          >
-            {thumb ? (
-              <StillImage src={thumb} compact className="aspect-square w-full object-cover" />
-            ) : null}
-            {view.kept ? (
-              <span className="absolute left-1 top-1 rounded bg-black/70 px-1.5 text-xs text-white">
-                Kept ✓
-              </span>
-            ) : null}
-            {view.take.review === 'rejected' ? (
-              <span className="absolute bottom-1 left-1 rounded bg-black/70 px-1.5 text-xs text-white">
-                Rejected
-              </span>
-            ) : null}
-          </div>
-          <p className="text-xs text-[var(--text-muted)]">
-            {view.stars ? `${view.stars}★` : ''}
-            {view.take.review === 'approved' ? ' · approved' : ''}
-          </p>
-        </div>
-        {big && clipUrl ? (
-          <div className="w-44 space-y-1" data-testid="by-film-clip">
-            <MotionMedia
-              src={clipUrl}
-              className="aspect-square w-full rounded-lg object-cover"
-              muted
-              loop
-              autoPlay={playing === clipUrl}
-              controls={false}
-            />
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() => setPlaying(playing === clipUrl ? null : clipUrl)}
-            >
-              {playing === clipUrl ? 'Pause clip' : '▶ Clip'}
-            </Button>
-          </div>
-        ) : clipUrl ? (
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => setPlaying(playing === clipUrl ? null : clipUrl)}
-          >
-            ▶
-          </Button>
-        ) : view.clip.state === 'held' ? (
-          <p className="text-xs text-[var(--text-muted)]" data-testid="by-film-held-clip">
-            Clip held
-          </p>
-        ) : null}
-      </div>
-    );
-  };
+  const play = (url: string) => setPlaying(current => (current === url ? null : url));
+  const allPlaced = [...placed.across, ...placed.none, ...[...placed.inScript.values()].flat()];
 
   const shotRow = (shot: FilmTreeShot, label?: string) => {
     const view = shotViewOf(shot, lookup, {}, cleared, galleryPass);
     if (!shotVisible(view)) return null;
     return (
-      <div
+      <FilmShotRow
         key={shot.id}
-        className="space-y-2 rounded-xl border border-[var(--border-subtle)] p-3"
-        data-testid="by-film-shot"
-      >
-        <div className="flex items-center justify-between gap-3">
-          <p className="min-w-0 truncate text-sm font-medium">
-            {shot.name}
-            {label ? <span className="ml-2 text-xs text-[var(--text-muted)]">{label}</span> : null}
-          </p>
-          <Link href={shotPath(shot.castId, shot.id)} className="shrink-0 text-xs underline">
-            Shot ›
-          </Link>
-        </div>
-        <p className="text-xs text-[var(--text-muted)]">
-          {view.filtered
-            ? `${view.shown} of ${view.total} takes shown`
-            : `${view.total} take${view.total === 1 ? '' : 's'}`}
-          {view.notJudged ? ` · ${view.notJudged} held or missing not shown` : ''}
-        </p>
-        {view.keptHiddenByFilter ? (
-          <p className="text-xs" data-testid="by-film-kept-hidden">
-            Kept take hidden by filters
-          </p>
-        ) : null}
-        <div className="flex gap-3 overflow-x-auto pb-1">
-          {view.kept ? tile(view.kept, true) : null}
-          {view.others.map(other => tile(other, false))}
-        </div>
-      </div>
+        shot={shot}
+        view={view}
+        label={label}
+        shotHref={shotPath(shot.castId, shot.id)}
+        layout="desk"
+        onPlay={play}
+        playingUrl={playing}
+      />
     );
   };
 
   const filmTile = (id: string) => {
     const film = filmById.get(id);
-    if (!film) return null;
-    const thumb = galleryEntryPrimaryThumbUrl(film) || galleryEntryPrimaryViewUrl(film);
-    const url = galleryEntryPrimaryViewUrl(film);
-    const info = [...placed.across, ...placed.none, ...[...placed.inScript.values()].flat()].find(
-      item => item.id === id
-    );
-    return (
-      <div key={id} className="w-48 shrink-0 space-y-1" data-testid={`by-film-film-${id}`}>
-        {filmIsHeld(film, held) ? (
-          <div className="flex aspect-video items-center justify-center rounded-lg border border-[var(--border-subtle)] text-xs text-[var(--text-muted)]">
-            Held
-          </div>
-        ) : (
-          <button
-            type="button"
-            className="block w-full overflow-hidden rounded-lg border border-[var(--border-subtle)]"
-            aria-label="Play film"
-            onClick={() => url && setPlaying(url)}
-          >
-            {thumb ? (
-              <StillImage src={thumb} compact className="aspect-video w-full object-cover" />
-            ) : null}
-          </button>
-        )}
-        {info && info.scripts.untraced > 0 ? (
-          <p className="text-xs text-[var(--text-muted)]">
-            {info.scripts.untraced} shot{info.scripts.untraced === 1 ? '' : 's'} not traced
-          </p>
-        ) : null}
-      </div>
-    );
+    return film ? (
+      <FilmTile
+        key={id}
+        film={film}
+        held={held}
+        info={allPlaced.find(item => item.id === id)}
+        layout="desk"
+        onPlay={play}
+      />
+    ) : null;
   };
 
   if (!castTree && films.length === 0) {

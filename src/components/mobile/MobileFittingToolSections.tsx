@@ -21,6 +21,7 @@ import { fittingSessionStatusLine } from '@/lib/fitting/room';
 import { galleryPickPath } from '@/lib/gallery/handoff';
 import { toMobileStudioHref } from '@/lib/app/mobile-studio';
 import FittingStatusStrip from '@/components/fitting/FittingStatusStrip';
+import { outfitMainAction } from '@/lib/fitting/outfit-main-action';
 import PlayGetStartedCard from '@/components/play/PlayGetStartedCard';
 import FittingCompareSection from '@/components/fitting/FittingCompareSection';
 import FittingWardrobeKitSection from '@/components/fitting/FittingWardrobeKitSection';
@@ -106,6 +107,12 @@ export default function MobileFittingToolSections(vm: ViewModel) {
   const mobileContinueDay = continueDayHref ? toMobileStudioHref(continueDayHref) : null;
   const mobileDayHref = toMobileStudioHref(dayPlannerHref);
   const plateUrl = referencePreviewUrl || toolSettings.referenceImageUrl?.trim() || '';
+  // The one solid button (owner's item 4), picked as on the desk (outfit-main-action.ts).
+  const mainAction = outfitMainAction({
+    hasPlate: Boolean(plateUrl),
+    busy: busy || Boolean(toolSettings.pendingTryOn),
+    continueDay: Boolean(mobileContinueDay && !softAdvance),
+  });
   const quality = useOutfitQualityPreset({
     shared,
     updateShared,
@@ -232,7 +239,9 @@ export default function MobileFittingToolSections(vm: ViewModel) {
   ) : (
     <div className="rounded-2xl border border-dashed border-[var(--border-subtle)] px-4 py-8 text-center">
       <p className="text-sm text-[var(--text-muted)]">No plate yet.</p>
-      <label className="ui-btn-primary mt-3 inline-flex cursor-pointer justify-center px-4 py-2">
+      <label
+        className={`${mainAction === 'upload-plate' ? 'ui-btn-primary' : 'ui-btn-secondary'} mt-3 inline-flex cursor-pointer justify-center px-4 py-2`}
+      >
         Upload plate
         <input
           type="file"
@@ -430,14 +439,14 @@ export default function MobileFittingToolSections(vm: ViewModel) {
         {mobileContinueDay && !softAdvance ? (
           <Link
             href={mobileContinueDay}
-            className="ui-btn-primary w-full justify-center text-center"
+            className={`${mainAction === 'continue-day' ? 'ui-btn-primary' : 'ui-btn-secondary'} w-full justify-center text-center`}
             data-testid="fitting-continue-day"
           >
             Continue to Short
           </Link>
         ) : null}
         <Button
-          variant={mobileContinueDay ? 'secondary' : 'primary'}
+          variant={mainAction === 'try-on' ? 'primary' : 'secondary'}
           disabled={queueBlocked}
           loading={busy}
           title={queueBlockReason || undefined}

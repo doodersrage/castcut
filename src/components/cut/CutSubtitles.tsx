@@ -258,7 +258,8 @@ export default function CutSubtitles({
           <div className="flex gap-2">
             <Button
               size="sm"
-              variant="primary"
+              // Secondary: Cut's one solid button is Cut film (cut-main-action.ts).
+              variant="secondary"
               disabled={disabled || incoming.matches.length === 0}
               data-testid="cut-subtitles-apply"
               onClick={() => {

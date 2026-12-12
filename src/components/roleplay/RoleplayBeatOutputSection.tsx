@@ -1,6 +1,7 @@
 'use client';
 
 import StoryOwnScene from '@/components/roleplay/StoryOwnScene';
+import type { StoryMainAction } from '@/lib/play/story-main-action';
 import StoryProgressBar from '@/components/roleplay/StoryProgressBar';
 import StoryScenePoseFigure from '@/components/roleplay/StoryScenePoseFigure';
 import type { StoryScenePose } from '@/hooks/roleplay/story-scene-pose';
@@ -75,6 +76,8 @@ export type RoleplayBeatOutputSectionProps = {
   /** The start card above already offers Roll (beside "Open with today's Day"). */
   hideRoll?: boolean;
   footer?: ReactNode;
+  /** Story's one solid button (story-main-action.ts): the roll is solid when it is picked. */
+  mainAction?: StoryMainAction | null;
 };
 
 export default function RoleplayBeatOutputSection({
@@ -107,6 +110,7 @@ export default function RoleplayBeatOutputSection({
   composer = false,
   hideRoll = false,
   footer,
+  mainAction = null,
 }: RoleplayBeatOutputSectionProps) {
   const rollBlocked = Boolean(queueBlockReason) || !bioPresent;
   const showIntimateMix =
@@ -229,7 +233,7 @@ export default function RoleplayBeatOutputSection({
           <div className={composer ? 'flex flex-wrap items-center gap-2' : 'contents'}>
             {hideRoll ? null : (
               <Button
-                variant="primary"
+                variant={mainAction === 'roll-scenes' ? 'primary' : 'secondary'}
                 loading={scenesLoading}
                 loadingLabel="Rolling scenes"
                 disabled={rollBlocked || busy}

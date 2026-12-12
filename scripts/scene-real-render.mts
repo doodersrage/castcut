@@ -150,6 +150,31 @@ async function go(page: Page, path: string) {
   await dismiss(page);
 }
 
+/**
+ * The phone view's Story tab (`mobile-tab-story`), wherever this width puts it: on the bar from
+ * 640 px, under More (`mobile-tab-more` opens `mobile-more-menu`) on a phone. Opens More when
+ * Story is in it. Null when no Story tab shows within the time (Story waits for the first film).
+ */
+async function phoneStoryTab(page: Page, timeout = 30_000): Promise<Locator | null> {
+  const onBar = page.locator(
+    '[data-testid="mobile-studio-dock"] ul [data-testid="mobile-tab-story"]'
+  );
+  const menu = page.getByTestId('mobile-more-menu');
+  const inMenu = menu.getByTestId('mobile-tab-story');
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    if (await onBar.isVisible()) return onBar;
+    // The menu's items are in the page while it is closed: open it to reach Story.
+    if ((await inMenu.count()) > 0) {
+      if (!(await menu.isVisible())) await page.getByTestId('mobile-tab-more').click();
+      await inMenu.waitFor({ state: 'visible', timeout: 5_000 });
+      return inMenu;
+    }
+    await page.waitForTimeout(500);
+  }
+  return null;
+}
+
 /** The tools settings as the app holds them (IndexedDB). */
 export async function toolSettings(page: Page): Promise<Record<string, unknown>> {
   return page.evaluate(
@@ -2475,7 +2500,7 @@ const phases: Record<string, Phase> = {
   },
 
   /**
-   * The Film bars with Scene in them: the phone dock (/m, six tabs + More) at 360/390/430, and
+   * The Film bars with Scene in them: the phone dock (/m, five tabs + More) at 360/390/430, and
    * the Play kiosk's dock (phones, 768) and header tab row (1024, 1280). Story is shown (first
    * film done), the widest case.
    */
@@ -2565,10 +2590,14 @@ const phases: Record<string, Phase> = {
         });
         await go(page, '/m/scene');
         await page.locator('nav[aria-label="Film"]').waitFor({ timeout: 120_000 });
-        await page
-          .getByTestId('mobile-tab-story')
-          .waitFor({ timeout: 30_000 })
-          .catch(() => log('no Story tab'));
+        // On a phone Story is under More (five tabs + More since #266): reached through the menu,
+        // which is closed again before the bar is measured.
+        const story = await phoneStoryTab(page);
+        if (!story) log('no Story tab');
+        else log(`[phone Story ${width}]`, (await story.isVisible()) ? 'reached' : 'not visible');
+        if (await page.getByTestId('mobile-more-menu').isVisible()) {
+          await page.getByTestId('mobile-tab-more').tap();
+        }
         await page.waitForTimeout(1500);
         report(`[phone dock ${width}]`, await measure(page, 'nav[aria-label="Film"]'));
         await page.screenshot({ path: join(SHOTS, `dock-phone-${width}.png`) });
