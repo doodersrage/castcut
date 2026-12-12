@@ -1,19 +1,15 @@
 'use client';
 
 import { SETTINGS_SYNCED_WITH_SERVER_EVENT } from '@/lib/settings/push-flush';
-import { loadSettingsCache } from '@/lib/settings/cache';
 import { isPlayStoryLocked } from '@/lib/play/step-machine';
 
 import { loadLocalObservability } from '@/lib/server/local-observability';
-import { loadLookPack } from '@/lib/look/pack';
-import { playEffectiveProgressLabel } from '@/lib/play/campaign';
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import BrandMark from '@/components/BrandMark';
 import UiIcon from '@/components/ui/UiIcon';
-import ActiveJobsChip from '@/components/ActiveJobsChip';
-import ConnectionHealthChip from '@/components/ConnectionHealthChip';
+import AppStatusLine from '@/components/AppStatusLine';
 import ReportBugLink from '@/components/ReportBugLink';
 import { dockGridColsClass } from '@/lib/play/dock-cols';
 import { FILM_DOCK_TABS } from '@/lib/play/film-dock-tabs';
@@ -25,7 +21,7 @@ import { APP_NAV_PROFILE_LINK, APP_NAV_SETTINGS_LINK } from '@/lib/app/nav-catal
 import { ROLEPLAY_FOCUS_ESCAPE_HREF, saveWorkspaceMode } from '@/lib/app/workspace-mode';
 import { galleryNavHref } from '@/lib/gallery/session-state';
 import { accentForPath } from '@/lib/app/tool-theme';
-import { loadActivePlayCampaign, PLAY_CAMPAIGN_UPDATED_EVENT } from '@/lib/play/campaign';
+import { PLAY_CAMPAIGN_UPDATED_EVENT } from '@/lib/play/campaign';
 import { loadPlayMetrics, PLAY_METRICS_UPDATED_EVENT } from '@/lib/play/metrics';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 import { choosePhoneView } from '@/lib/app/phone-view';
@@ -60,24 +56,12 @@ export default function PlayKioskShell() {
   const auth = useAuth();
   const allowed = auth?.allowedFeatures ?? 'all';
   const [firstFilmDone, setFirstFilmDone] = useState(false);
-  const [progressLabel, setProgressLabel] = useState('Film · start');
   const moreMenu = useRef<ActionMenuHandle>(null);
 
   useEffect(() => {
     const refresh = () => {
-      const metrics = loadPlayMetrics();
-      const campaign = loadActivePlayCampaign(loadSettingsCache().shared.activeCharacterId);
       // Story's tab: after the first cut, or once a whole Day of stills has rendered.
-      setFirstFilmDone(!isPlayStoryLocked(metrics, loadLocalObservability()));
-      setProgressLabel(
-        playEffectiveProgressLabel({
-          metrics,
-          funnel: loadLocalObservability(),
-          campaign,
-          lookPack: loadLookPack(),
-          activeCharacterId: loadSettingsCache().shared.activeCharacterId,
-        })
-      );
+      setFirstFilmDone(!isPlayStoryLocked(loadPlayMetrics(), loadLocalObservability()));
     };
     scheduleAfterCommit(refresh);
     window.addEventListener(PLAY_METRICS_UPDATED_EVENT, refresh);
@@ -133,22 +117,13 @@ export default function PlayKioskShell() {
   return (
     <div data-accent={accent}>
       <header className="fixed inset-x-0 top-0 z-40 flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[color-mix(in_oklab,var(--bg-base)_88%,transparent)] px-4 py-3 pt-[max(0.75rem,env(safe-area-inset-top))] backdrop-blur-md">
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           <BrandMark size={28} />
-          <div className="min-w-0">
-            {/* Logo only on phones — beside the Continue button the name truncated to "Ca…". */}
-            <p className="type-brand type-heading hidden truncate tracking-tight sm:block">
-              Castcut
-            </p>
-            {/* One truncated line from sm up. On a phone it only had room for "Fil…" beside the
-                buttons — the bottom tabs already mark the step. Report a bug lives in More. */}
-            <p
-              className="type-caption hidden truncate whitespace-nowrap text-[var(--text-muted)] sm:block"
-              data-testid="play-kiosk-progress"
-            >
-              {progressLabel}
-            </p>
-          </div>
+          {/* Logo only on phones — beside the Continue button the name truncated to "Ca…". The
+              film's step ("Film · 3 of 3 · Cut") is no longer under it: the Film page's steps,
+              the step strip and the Continue button say where the film is; the header says what
+              the app is doing (AppStatusLine). Report a bug lives in More. */}
+          <p className="type-brand type-heading hidden truncate tracking-tight sm:block">Castcut</p>
         </div>
         {/* Desktop: the sections are a tab row in the header, not a phone dock along the bottom
             of a wide screen (UI review 2026-10-15). */}
@@ -184,13 +159,12 @@ export default function PlayKioskShell() {
             })}
           </ul>
         </nav>
-        <div className="relative flex shrink-0 items-center justify-end gap-2">
-          {/* Desktop only: phones keep the corner card (a wrapper — the chip's own inline-flex
-              beat a passed `hidden`). */}
-          <span className="hidden md:contents">
-            <ActiveJobsChip compact trayToggle />
-          </span>
-          <ConnectionHealthChip compact />
+        {/* The status line is the one part that gives way (its words truncate) when Continue and
+            More leave it little room on a phone. */}
+        <div className="relative flex min-w-0 items-center justify-end gap-1.5 sm:gap-2 [&>*]:shrink-0 [&>[data-testid=app-status]]:shrink">
+          {/* The one status line (ComfyUI, what renders, how many wait), opening the Queue; its
+              ▾ opens the jobs panel, on a phone too (the corner badge then steps aside). */}
+          <AppStatusLine />
           <PlayContinueChip variant="secondary" />
           <ActionMenu
             label="More"

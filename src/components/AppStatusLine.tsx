@@ -1,0 +1,181 @@
+'use client';
+
+/**
+ * The app frame's one status line (owner's UI brief item 5): ComfyUI connected or not, what is
+ * rendering, how many wait, an ETA when one is known; it opens the Queue. It replaces the header's
+ * film-progress caption and its unlabelled health dot.
+ *
+ * No poller of its own: it reads the shared /api/health poll (shared-health-poll.ts) and the
+ * tray's state, which reads the shared jobs poll (server-jobs-poll.ts). The wording is
+ * lib/app/app-status.ts.
+ *
+ * The jobs panel stays one press away: while jobs are going, a small ▾ beside the line opens it
+ * (it was the separate "2 jobs" chip). On a phone that ▾ stands in for the tray's corner badge,
+ * which said the same count (SystemTrayActivityCard hides it while the ▾ is shown).
+ */
+
+import Link from 'next/link';
+import { Button } from '@/components/ui/Button';
+import { useEffect, useMemo, useState } from 'react';
+import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
+import { refreshSharedHealth, subscribeSharedHealth } from '@/lib/storage/shared-health-poll';
+import { useSystemTrayState } from '@/hooks/useSystemTrayState';
+import { loadComfyGallery } from '@/lib/gallery/comfyui-gallery';
+import { galleryCardCaption } from '@/lib/gallery/card-caption';
+import { estimateQueueEta, formatEta } from '@/lib/queue/eta';
+import { openSystemTrayPanel } from '@/lib/app/system-tray-panel';
+import {
+  appStatusHealth,
+  appStatusJobs,
+  buildAppStatus,
+  type AppStatusHealth,
+  type AppStatusTone,
+} from '@/lib/app/app-status';
+
+/** The same interval the header's health chip asked at (the shared poll runs the fastest asked). */
+const HEALTH_POLL_MS = 60_000;
+
+/** Set on <html> while the ▾ is in the header: the tray's corner badge then steps aside. */
+export const JOBS_IN_HEADER_ATTR = 'data-jobs-in-header';
+
+const DOT: Record<AppStatusTone, string> = {
+  checking: 'bg-[var(--text-muted)]',
+  ready: 'bg-[var(--tint-success-text)]',
+  busy: 'animate-pulse bg-[var(--accent-text)]',
+  warn: 'bg-[var(--tint-warning-text)]',
+  offline: 'bg-[var(--tint-danger-text)]',
+};
+
+// The header's other chips: a quiet outline; a problem is tinted, as the health chip was.
+const CHIP: Record<AppStatusTone, string> = {
+  checking: 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]',
+  ready: 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]',
+  busy: 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]',
+  warn: 'border-[var(--tint-warning-border)] bg-[var(--tint-warning-bg)] text-[var(--tint-warning-text)]',
+  offline:
+    'border-[var(--tint-danger-border)] bg-[var(--tint-danger-bg)] text-[var(--tint-danger-text)]',
+};
+
+export default function AppStatusLine({ queueHref = '/queue' }: { queueHref?: string }) {
+  const [health, setHealth] = useState<AppStatusHealth | null>(null);
+  const {
+    activeGalleryJobs,
+    heldJobs,
+    clipJobs,
+    queueHealth,
+    serverJobs,
+    serverActiveCount,
+    totalActiveCount,
+  } = useSystemTrayState({ pollAssets: false });
+
+  useEffect(() => {
+    const unsubscribe = subscribeSharedHealth(data => {
+      scheduleAfterCommit(() => setHealth(appStatusHealth(data)));
+    }, HEALTH_POLL_MS);
+    const onFocus = () => void refreshSharedHealth({ force: true });
+    window.addEventListener('focus', onFocus);
+    return () => {
+      unsubscribe();
+      window.removeEventListener('focus', onFocus);
+    };
+  }, []);
+
+  // A rough time left, only where the jobs data has one: this browser's renders, timed against
+  // how long recent ones took (never a guess from no history), as the jobs chip showed it.
+  const eta = useMemo(() => {
+    if (activeGalleryJobs.length === 0) return '';
+    const estimate = estimateQueueEta(activeGalleryJobs, loadComfyGallery());
+    return estimate.guess ? '' : formatEta(estimate.totalSec);
+  }, [activeGalleryJobs]);
+
+  const status = useMemo(() => {
+    const clipsRunning = clipJobs.filter(job => job.state === 'running');
+    const jobs = appStatusJobs({
+      gallery: activeGalleryJobs.map(entry => ({
+        status: entry.status,
+        // A take the Gallery hides has no words here either (its prompt is blank).
+        label: entry.adultHidden ? '' : galleryCardCaption(entry.prompt) || entry.model || '',
+      })),
+      clipsRunning: clipsRunning.map(job => ({ label: job.label })),
+      held: heldJobs.length,
+      comfyQueue: queueHealth
+        ? { running: queueHealth.queueRunning, pending: queueHealth.queuePending }
+        : null,
+      server: serverJobs,
+    });
+    return buildAppStatus({ health, eta, ...jobs });
+  }, [activeGalleryJobs, clipJobs, heldJobs, queueHealth, serverJobs, health, eta]);
+
+  // The jobs panel's ▾: shown while anything is going, as the "2 jobs" chip was.
+  const queueDepth = (queueHealth?.queuePending ?? 0) + (queueHealth?.queueRunning ?? 0);
+  const jobCount = Math.max(totalActiveCount, activeGalleryJobs.length, queueDepth);
+  const showPanelToggle = jobCount > 0;
+
+  useEffect(() => {
+    if (!showPanelToggle) return;
+    document.documentElement.setAttribute(JOBS_IN_HEADER_ATTR, '');
+    return () => document.documentElement.removeAttribute(JOBS_IN_HEADER_ATTR);
+  }, [showPanelToggle]);
+
+  const onServer = serverActiveCount > 0 ? ` (${serverActiveCount} on the server)` : '';
+  const toggleTitle = `${jobCount} active job${jobCount === 1 ? '' : 's'}${onServer} — show jobs here`;
+  const chipBase =
+    // A phone's tap area is 44 px (the header's own buttons are about 40); 32 px from 640 px.
+    'inline-flex min-h-11 sm:min-h-8 items-center border text-2xs font-medium transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:relative focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]';
+
+  return (
+    <div className="flex min-w-0 items-stretch" data-testid="app-status">
+      <Link
+        href={queueHref}
+        data-testid="app-status-line"
+        data-tone={status.tone}
+        data-engine={status.engine}
+        title={status.ariaLabel}
+        className={`${chipBase} min-w-0 gap-1.5 px-2 py-1.5 sm:gap-2 sm:px-2.5 ${CHIP[status.tone]} ${
+          showPanelToggle
+            ? 'rounded-l-[var(--radius-lg)] rounded-r-none'
+            : 'rounded-[var(--radius-lg)]'
+        }`}
+      >
+        <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT[status.tone]}`} aria-hidden />
+        {/* One line: the full words from 640 px, counts only on a phone. A screen reader
+            hears the full line at every width (a cut name included), then where it goes. */}
+        <span
+          aria-hidden
+          className="hidden max-w-[17rem] truncate whitespace-nowrap sm:inline xl:max-w-[24rem]"
+          data-testid="app-status-text"
+        >
+          {status.text}
+        </span>
+        {/* A row one line high that wraps and clips: when Continue and More leave little room,
+            the later parts ("· 2 waiting") drop out whole instead of being cut mid-word. */}
+        <span
+          aria-hidden
+          className="flex h-[1lh] min-w-0 flex-wrap overflow-hidden whitespace-nowrap sm:hidden"
+          data-testid="app-status-short"
+        >
+          {status.shortParts.map((part, index) => (
+            <span key={part} className={index === 0 ? 'truncate' : undefined}>
+              {index > 0 ? `\u00a0· ${part}` : part}
+            </span>
+          ))}
+        </span>
+        <span className="sr-only">{status.ariaLabel}</span>
+      </Link>
+      {showPanelToggle ? (
+        <Button
+          variant="outline"
+          type="button"
+          data-testid="active-jobs-chip"
+          data-server-jobs={serverActiveCount}
+          title={toggleTitle}
+          aria-label={`Show jobs here, ${jobCount} active`}
+          onClick={() => openSystemTrayPanel('top')}
+          className={`${chipBase} min-w-11 sm:min-w-8 justify-center rounded-l-none rounded-r-[var(--radius-lg)] border-l-0 px-2 ${CHIP[status.tone]}`}
+        >
+          <span aria-hidden>▾</span>
+        </Button>
+      ) : null}
+    </div>
+  );
+}
