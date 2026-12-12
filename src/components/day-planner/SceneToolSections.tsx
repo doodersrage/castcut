@@ -712,7 +712,7 @@ export default function SceneToolSections({ vm, page, runner }: Props) {
                       </label>
                       {chainStale ? (
                         <p
-                          className="type-caption text-[var(--warning-text,var(--text-secondary))]"
+                          className="type-caption text-[var(--tint-warning-text)]"
                           data-testid="scene-continuous-take-stale"
                         >
                           {chainBefore.name.split(' ')[0]}’s clip has changed since this one was
