@@ -305,9 +305,13 @@ type StoryCutActionsProps = Pick<
   | 'canShareCut'
   | 'downloadAction'
   | 'mainAction'
->;
+> & { hideOpenCut?: boolean };
 
-/** Cut film, Download, Share and Save poster for this Story (under the reel, or in the composer). */
+/**
+ * Open Cut, Download, Share and Save poster for this Story, and the cut's readiness and links
+ * (under the reel). Desk Story draws Open Cut by its title and Download / Save poster in Story
+ * options, and keeps the rest here.
+ */
 export function StoryCutActions({
   story,
   filmCutOptions,
@@ -330,6 +334,7 @@ export function StoryCutActions({
   canShareCut = false,
   downloadAction,
   mainAction = null,
+  hideOpenCut = false,
 }: StoryCutActionsProps) {
   return (
     <RoleplayFilmCutActions
@@ -362,6 +367,7 @@ export function StoryCutActions({
       posterBusy={posterBusy}
       canShareCut={canShareCut && !firstCutCelebrate}
       mainAction={mainAction}
+      hideOpenCut={hideOpenCut}
     >
       {firstCutCelebrate ? null : downloadAction}
     </RoleplayFilmCutActions>

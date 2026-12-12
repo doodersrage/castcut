@@ -23,6 +23,22 @@ export async function showStoryBeat(page: Page, index = 0): Promise<number> {
   return 0;
 }
 
+/**
+ * Open Story's "Story options" (Each scene makes, Story settings, Download, Save poster, Start
+ * the story over: no longer in the pinned panel, 2026-12-11). A click before hydration is lost,
+ * so it clicks until the button says it is open. Returns the options region.
+ */
+export async function openStoryOptions(page: Page): Promise<Locator> {
+  const toggle = page.getByTestId('story-options-toggle');
+  await expect(async () => {
+    if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true', { timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
+  const options = page.getByTestId('story-options');
+  await expect(options).toBeVisible();
+  return options;
+}
+
 export async function openStoryBeatMenu(page: Page, index = 0): Promise<Locator> {
   const card = await showStoryBeat(page, index);
   // The menu is portalled to the body: open state is on the trigger, items are in the panel.

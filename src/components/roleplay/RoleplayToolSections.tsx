@@ -30,7 +30,7 @@ import { useStoryStartOver } from '@/hooks/roleplay/useStoryStartOver';
 import PlaySoftAdvanceBanner from '@/components/PlaySoftAdvanceBanner';
 import { usePlaySoftAdvance } from '@/hooks/usePlaySoftAdvance';
 import type { useRoleplayToolOrchestration } from '@/hooks/useRoleplayToolOrchestration';
-import { Button } from '@/components/ui/Button';
+import { Button, ButtonLink } from '@/components/ui/Button';
 import { ToolActionRow, ToolLayout, ToolSection } from '@/components/ui/ToolPageShell';
 import { useWorkspaceMode } from '@/hooks/useWorkspaceMode';
 import { getCharacter } from '@/lib/character/os';
@@ -337,6 +337,19 @@ export default function RoleplayToolSections({
       Download story + stills + clips
     </Button>
   );
+  const posterAction = film.assemblingFilm ? null : (
+    <Button
+      variant="secondary"
+      disabled={busy || story.length === 0}
+      loading={film.posterBusy}
+      loadingLabel="Saving"
+      onClick={() => void film.saveFilmPoster()}
+      data-testid="roleplay-save-poster"
+      title="Save a poster frame from a finished still"
+    >
+      Save poster
+    </Button>
+  );
 
   const engineControls = (
     <SharedToolControls
@@ -430,6 +443,18 @@ export default function RoleplayToolSections({
                 queueBlockReason={queueBlockReason}
               />
             ) : null}
+            {/* Cut is the film's own step (options, preview, shot list and the cut live there):
+                by the title, out of the pinned panel, solid once the ending is picked. */}
+            {story.length > 0 ? (
+              <ButtonLink
+                href="/cut?from=story"
+                variant={mainAction === 'open-cut' ? 'primary' : 'secondary'}
+                className="ml-auto"
+                data-testid="story-open-cut"
+              >
+                Open Cut →
+              </ButtonLink>
+            ) : null}
           </div>
 
           {/* Reel first: the story so far (newest scene large), what happens next; who, photo
@@ -510,38 +535,39 @@ export default function RoleplayToolSections({
                   <ClipEngineNote twoPersonAdultPossible story />
                 </ToolSection>
               ) : null}
+              {story.length > 0 ? (
+                <div className="space-y-2" data-testid="story-cut-actions">
+                  <StoryCutActions
+                    hideOpenCut
+                    story={story}
+                    filmCutOptions={film.filmCutOptions}
+                    onFilmCutOptionsChange={film.setFilmCutOptions}
+                    assemblingFilm={film.assemblingFilm}
+                    cutChecking={film.cutChecking}
+                    busy={busy}
+                    filmNeedsCast={film.filmNeedsCast}
+                    filmCharacterId={film.filmCharacterId}
+                    filmStatus={film.filmStatus}
+                    filmError={film.filmError}
+                    filmGuideHref={film.filmGuideHref}
+                    firstCutCelebrate={film.firstCutCelebrate}
+                    previouslyAvailable={film.storyPreviouslyAvailable}
+                    onCutFilm={() => void film.cutRoleplayFilm()}
+                    onSaveToCast={film.saveFilmToCast}
+                    onShareCut={() => void film.shareLastCut()}
+                    canShareCut={Boolean(film.filmStatus && !film.assemblingFilm)}
+                    downloadAction={null}
+                    mainAction={mainAction}
+                  />
+                </div>
+              ) : null}
               <RoleplayBeatOutputSection
                 composer
                 hideRoll={
                   story.length === 0 && Boolean(dayOpening) && sceneFlow.scenes.length === 0
                 }
-                footer={
-                  story.length > 0 ? (
-                    <StoryCutActions
-                      story={story}
-                      filmCutOptions={film.filmCutOptions}
-                      onFilmCutOptionsChange={film.setFilmCutOptions}
-                      assemblingFilm={film.assemblingFilm}
-                      cutChecking={film.cutChecking}
-                      busy={busy}
-                      filmNeedsCast={film.filmNeedsCast}
-                      filmCharacterId={film.filmCharacterId}
-                      filmStatus={film.filmStatus}
-                      filmError={film.filmError}
-                      filmGuideHref={film.filmGuideHref}
-                      firstCutCelebrate={film.firstCutCelebrate}
-                      previouslyAvailable={film.storyPreviouslyAvailable}
-                      onCutFilm={() => void film.cutRoleplayFilm()}
-                      onSaveToCast={film.saveFilmToCast}
-                      onShareCut={() => void film.shareLastCut()}
-                      onSavePoster={() => void film.saveFilmPoster()}
-                      posterBusy={film.posterBusy}
-                      canShareCut={Boolean(film.filmStatus && !film.assemblingFilm)}
-                      downloadAction={downloadAction}
-                      mainAction={mainAction}
-                    />
-                  ) : null
-                }
+                downloadAction={downloadAction}
+                posterAction={posterAction}
                 mainAction={mainAction}
                 storyProgress={storyProgress}
                 beatOutput={beatOutput}
