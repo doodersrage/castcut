@@ -788,6 +788,71 @@ describe('scenes: the open scene follows the engine', () => {
     assert.equal(swapSceneForCast({ ...gone, activeSceneId: 'scene-t' }, 'nora', 60).activeSceneId, 'scene-b');
   });
 
+  it('a take keeps the dressed plate it was rendered from, back on the card (H3 Make longer)', () => {
+    const plate = '/api/comfyui/view?filename=dress-plate-1.png&type=input';
+    const scene = recordSceneFromWorking(kitchen(), {
+      slots: [kitchen().slot],
+      stills: [
+        done('p1', {
+          dressedPlateUrl: plate,
+          twoTakes: { promptId: 'p2', status: 'completed', imageUrl: '/view?filename=p2.png' },
+        }),
+      ],
+    });
+    const take = scene.takes[0]!;
+    assert.equal(take.dressedPlateUrl, plate);
+    // The second of two takes was queued from the same plate.
+    assert.equal(scene.takes.find(entry => entry.id === 'p2')?.dressedPlateUrl, plate);
+    // Saved and read back.
+    const read = normalizeSavedScenes([scene])[0]?.takes[0];
+    assert.equal(read?.dressedPlateUrl, plate);
+    // Reopened, a kept-takes run or the previews put it on the card: Make longer shows it.
+    assert.equal(takeAsStill('evening', read!).dressedPlateUrl, plate);
+    // A take saved before it kept one: none, as before.
+    const { dressedPlateUrl: _gone, ...older } = read!;
+    assert.equal(takeAsStill('evening', older).dressedPlateUrl, undefined);
+    // The take shown again without it (an older card) doesn't lose the one it has.
+    const again = recordSceneFromWorking(scene, {
+      slots: [kitchen().slot],
+      stills: [done('p1')],
+    });
+    assert.equal(again.takes[0]?.dressedPlateUrl, plate);
+  });
+
+  it('a take whose clip is a kept copy keeps the job that rendered it (Make it 30 s replays it)', () => {
+    // Voiced or made longer: the clip is a Gallery copy ("extended-…"), not a ComfyUI job.
+    const scene = recordSceneFromWorking(kitchen(), {
+      slots: [kitchen().slot],
+      stills: [
+        done('p1', {
+          clipUrl: '/view?filename=long.mp4',
+          clipStatus: 'completed',
+          clipPromptId: 'extended-abc',
+          clipRenderPromptId: 'wan-job-1',
+        }),
+      ],
+    });
+    const take = scene.takes[0]!;
+    assert.equal(take.clipRenderPromptId, 'wan-job-1');
+    const read = normalizeSavedScenes([scene])[0]?.takes[0];
+    assert.equal(read?.clipRenderPromptId, 'wan-job-1');
+    // Back on the card: Make it 30 s reads this job's graph (WAN / H3), not the copy's (none).
+    const still = takeAsStill('evening', read!);
+    assert.equal(still.clipPromptId, 'extended-abc');
+    assert.equal(still.clipRenderPromptId, 'wan-job-1');
+    // A new clip of its own on the card: the old copy's job doesn't stay with it.
+    const fresh = recordSceneFromWorking(scene, {
+      slots: [kitchen().slot],
+      stills: [
+        done('p1', { clipUrl: '/view?filename=new.mp4', clipStatus: 'completed', clipPromptId: 'wan-job-2' }),
+      ],
+    });
+    assert.equal(fresh.takes[0]?.clipPromptId, 'wan-job-2');
+    assert.equal(fresh.takes[0]?.clipRenderPromptId, undefined);
+    // No clip: no render job.
+    assert.equal(normalizeSavedScenes([{ ...scene, takes: [{ ...take, clipUrl: undefined }] }])[0]?.takes[0]?.clipRenderPromptId, undefined);
+  });
+
   it('a take cut to its close shot goes back on the card as the cut (not the full frame)', () => {
     const cut = '/view?filename=reframe-1.png';
     const scene = recordSceneFromWorking(kitchen(), {

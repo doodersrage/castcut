@@ -65,6 +65,12 @@ export type SceneTake = {
   /** Its clip (Animate, Copy moves, the Director), once one landed. */
   clipUrl?: string;
   clipPromptId?: string;
+  /**
+   * The ComfyUI job that rendered the clip when {@link clipPromptId} names a kept copy (voiced,
+   * made longer: DaySlotStill.clipRenderPromptId). Make it 30 s replays its graph — a copy's id
+   * has none, and the clip was carried on as LTX whatever its engine. Only with a clip.
+   */
+  clipRenderPromptId?: string;
   /** Its clip started on the shot before's last frame (a continuous take): which, and where. */
   chainFrom?: SceneTakeChain;
   /**
@@ -86,6 +92,12 @@ export type SceneTake = {
    * queued. Unset: unknown — a take made before 2026-12-07, or outside a render — never marked.
    */
   madeFrom?: TakeMadeFrom;
+  /**
+   * The dressed plate it was rendered from (DaySlotStill.dressedPlateUrl): back on a card, H3's
+   * Make it 30 s shows it as her clothes (clip/extend.ts castReferencesForExtend). Unset: a take
+   * made without one, or filed before 2026-12-10 — its longer clips get the bare look plate.
+   */
+  dressedPlateUrl?: string;
   /**
    * The words its clip says, hashed as the clip was queued (take-made-from.ts clipLineHash). Only
    * with a clip. Unset: unknown, never marked.
@@ -561,8 +573,10 @@ function normalizeTake(raw: unknown, now: number): SceneTake | null {
   // Saved before 2026-11-18 without one, it gets it here.
   const promptId = text(take.promptId, 160) || (id.startsWith('master-') ? id : '');
   const clipPromptId = text(take.clipPromptId, 160);
+  const clipRenderPromptId = text(take.clipRenderPromptId, 160);
   const chainFrom = clipUrl ? normalizeTakeChain(take.chainFrom) : undefined;
   const madeFrom = normalizeTakeMadeFrom(take.madeFrom);
+  const dressedPlateUrl = storableUrl(take.dressedPlateUrl);
   const clipLine = clipUrl ? normalizeClipLineHash(take.clipLine) : undefined;
   const cutFrom = normalizeTakeCutFrom(take.cutFrom);
   // A clip that landed clears it: only a take with no clip is marked.
@@ -578,6 +592,7 @@ function normalizeTake(raw: unknown, now: number): SceneTake | null {
     ...(framedUrl ? { framedUrl } : {}),
     ...(clipUrl ? { clipUrl } : {}),
     ...(clipUrl && clipPromptId ? { clipPromptId } : {}),
+    ...(clipUrl && clipRenderPromptId ? { clipRenderPromptId } : {}),
     ...(chainFrom ? { chainFrom } : {}),
     ...(take.review === 'approved' || take.review === 'rejected' ? { review: take.review } : {}),
     ...(typeof take.stars === 'number' && take.stars >= 1 && take.stars <= 5
@@ -586,6 +601,7 @@ function normalizeTake(raw: unknown, now: number): SceneTake | null {
     ...(text(take.note, SCENE_TAKE_NOTE_MAX) ? { note: text(take.note, SCENE_TAKE_NOTE_MAX) } : {}),
     ...(take.tier === 'preview' ? { tier: 'preview' as const } : {}),
     ...(madeFrom ? { madeFrom } : {}),
+    ...(dressedPlateUrl ? { dressedPlateUrl } : {}),
     ...(clipLine ? { clipLine } : {}),
     ...(cutFrom ? { cutFrom } : {}),
     ...(clipFailed ? { clipFailed } : {}),
@@ -671,6 +687,7 @@ export function withTakeClipRejected(
   const {
     clipUrl,
     clipPromptId,
+    clipRenderPromptId: _render,
     chainFrom,
     clipLine,
     clipTalks: _talks,
@@ -799,6 +816,7 @@ export function withoutBorrowedClips(takes: SceneTake[]): SceneTake[] {
     const {
       clipUrl: _clip,
       clipPromptId: _id,
+      clipRenderPromptId: _render,
       chainFrom: _chain,
       clipLine: _line,
       clipTalks: _talks,
@@ -1633,11 +1651,13 @@ export function takeAsStill(slotId: DaySlotId, take: SceneTake): DaySlotStill {
           clipUrl: take.clipUrl,
           clipStatus: 'completed' as const,
           ...(take.clipPromptId ? { clipPromptId: take.clipPromptId } : {}),
+          ...(take.clipRenderPromptId ? { clipRenderPromptId: take.clipRenderPromptId } : {}),
           ...(take.chainFrom ? { clipChain: take.chainFrom } : {}),
           ...(take.clipLine ? { clipLine: take.clipLine } : {}),
         }
       : {}),
     ...(take.madeFrom ? { madeFrom: take.madeFrom } : {}),
+    ...(take.dressedPlateUrl ? { dressedPlateUrl: take.dressedPlateUrl } : {}),
   };
 }
 
@@ -1771,6 +1791,8 @@ function takesOfStill(still: DaySlotStill | undefined, now: number): SceneTake[]
   const raw = storableUrl(still.imageUrl);
   // The shown picture is the finish only while it is this take's (dayStillShownImage).
   const shown = storableUrl(dayStillShownImage(still));
+  // Both takes were queued from the same dressed plate.
+  const dressedPlateUrl = storableUrl(still.dressedPlateUrl);
   if (promptId && shown) {
     const clipUrl = still.clipStatus === 'completed' ? storableUrl(still.clipUrl) : '';
     // Its own cut only: a still keeps an older take's frame until the next cut.
@@ -1783,9 +1805,13 @@ function takesOfStill(still: DaySlotStill | undefined, now: number): SceneTake[]
       ...(framed ? { framedUrl: framed } : {}),
       ...(clipUrl ? { clipUrl } : {}),
       ...(clipUrl && still.clipPromptId ? { clipPromptId: still.clipPromptId } : {}),
+      ...(clipUrl && still.clipRenderPromptId
+        ? { clipRenderPromptId: still.clipRenderPromptId }
+        : {}),
       ...(clipUrl && still.clipChain ? { chainFrom: still.clipChain } : {}),
       ...(clipUrl && still.clipLine ? { clipLine: still.clipLine } : {}),
       ...(still.madeFrom ? { madeFrom: still.madeFrom } : {}),
+      ...(dressedPlateUrl ? { dressedPlateUrl } : {}),
       at: now,
     });
   }
@@ -1798,6 +1824,7 @@ function takesOfStill(still: DaySlotStill | undefined, now: number): SceneTake[]
       promptId: second.promptId,
       imageUrl: secondUrl,
       ...(still.madeFrom ? { madeFrom: still.madeFrom } : {}),
+      ...(dressedPlateUrl ? { dressedPlateUrl } : {}),
       at: now,
     });
   }
@@ -1850,20 +1877,28 @@ function withLandedTakes(scene: SavedScene, landed: SceneTake[]): SceneTake[] {
       if (take.clipUrl && take.clipUrl === before.rejectedClip?.clipUrl) {
         delete merged.clipUrl;
         delete merged.clipPromptId;
+        delete merged.clipRenderPromptId;
         delete merged.chainFrom;
         delete merged.clipLine;
         if (before.clipUrl) merged.clipUrl = before.clipUrl;
         if (before.clipPromptId) merged.clipPromptId = before.clipPromptId;
+        if (before.clipRenderPromptId) merged.clipRenderPromptId = before.clipRenderPromptId;
         if (before.chainFrom) merged.chainFrom = before.chainFrom;
         if (before.clipLine) merged.clipLine = before.clipLine;
       } else if (!take.clipUrl && takes[index]!.clipUrl) {
         merged.clipUrl = takes[index]!.clipUrl;
         if (takes[index]!.clipPromptId) merged.clipPromptId = takes[index]!.clipPromptId;
+        if (takes[index]!.clipRenderPromptId)
+          merged.clipRenderPromptId = takes[index]!.clipRenderPromptId;
         if (takes[index]!.chainFrom) merged.chainFrom = takes[index]!.chainFrom;
         if (takes[index]!.clipLine) merged.clipLine = takes[index]!.clipLine;
       } else if (take.clipUrl && !take.chainFrom) {
         // A clip of its own (not chained): an older clip's chain doesn't stay on the take.
         delete merged.chainFrom;
+      }
+      // Another clip that doesn't name the job that rendered it: its own (not the old copy's).
+      if (take.clipUrl && take.clipUrl !== before.clipUrl && !take.clipRenderPromptId) {
+        delete merged.clipRenderPromptId;
       }
       // Another clip that doesn't say what it was made to say: unknown, not the old clip's words.
       if (take.clipUrl && take.clipUrl !== takes[index]!.clipUrl && !take.clipLine) {
@@ -2255,7 +2290,14 @@ function withYourFields(
       // The run's clip set aside, which you used anyway since: yours stays (its clip, talking).
       if (mine.clipUrl && !take.clipUrl && take.rejectedClip?.clipUrl === mine.clipUrl) {
         delete next.rejectedClip;
-        for (const field of ['clipUrl', 'clipPromptId', 'chainFrom', 'clipLine', 'clipTalks']) {
+        for (const field of [
+          'clipUrl',
+          'clipPromptId',
+          'clipRenderPromptId',
+          'chainFrom',
+          'clipLine',
+          'clipTalks',
+        ]) {
           const value = (mine as Record<string, unknown>)[field];
           if (value === undefined) delete next[field];
           else next[field] = value;
