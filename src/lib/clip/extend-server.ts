@@ -25,7 +25,7 @@ import {
   gatherH3References,
   type H3ReferenceGathered,
 } from './extend-references';
-import { loudestDb } from './hear-server';
+import { fileSoundLevel, loudestDb } from './hear-server';
 import {
   comfyBaseUrl,
   COMFY_TRANSCRIBE_NODE,
@@ -78,6 +78,13 @@ import {
   type KeyframeCheckAnswer,
   type KeyframeDraftScore,
 } from './extend';
+import {
+  hearSoundLine,
+  lineSounds,
+  soundLevelText,
+  soundNotSaidText,
+  type SoundLevel,
+} from './sound-line';
 import { llmFailureReason, type LlmFallbackReason } from '../llm/fallback-tally';
 import {
   buildLtx25ExtendGraph,
@@ -1092,7 +1099,9 @@ export async function partHeardWrong(
   line: string,
   /** What was heard and the verdict, for the server log (#240). */
   note: (heard: string, wrong: boolean) => void = () => undefined,
-  hear: (baseUrl: string, file: string) => Promise<PartHearing> = hearPart
+  hear: (baseUrl: string, file: string) => Promise<PartHearing> = hearPart,
+  /** A sound-only line's level (fileSoundLevel); null when its sound can't be read. */
+  readLevel: (ffmpeg: string, file: string) => Promise<SoundLevel | null> = fileSoundLevel
 ): Promise<PartHearingVerdict> {
   const heardOrWhy = async (): Promise<PartHearing> =>
     hear(baseUrl, file).catch((error: unknown) => {
@@ -1101,6 +1110,19 @@ export async function partHeardWrong(
         unheard: said ? `the hearing failed (${said.slice(0, 120)})` : 'the hearing failed',
       };
     });
+  if (line && lineSounds(line)) {
+    // Only a sound (owner 2026-12-12, "B"): its level, then Whisper, as hearClip hears it.
+    const level = await readLevel(ffmpeg, file).catch(() => null);
+    const hearing = await hearSoundLine({ line, level, transcribe: heardOrWhy });
+    const levelSaid = hearing.level ? ` (${soundLevelText(hearing.level)})` : '';
+    if ('unheard' in hearing) return { wrong: false, unheard: `${hearing.unheard}${levelSaid}` };
+    if ('notSaid' in hearing) {
+      note(`(nothing — ${soundNotSaidText(hearing.notSaid)})${levelSaid}`, true);
+      return { wrong: true };
+    }
+    note(`${hearing.heard}${levelSaid}`, hearing.wrong);
+    return { wrong: hearing.wrong };
+  }
   if (line) {
     const hearing = await heardOrWhy();
     if ('unheard' in hearing) return { wrong: false, unheard: hearing.unheard };
