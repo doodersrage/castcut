@@ -24,11 +24,33 @@ export function StoryStillsCountLine({
   view: StoryStillsView;
 }) {
   const line = storyStillsCountLine(scenes, view.statusOf);
-  if (!line) return null;
+  const failed = view.lookupFailed;
+  if (!line && !failed) return null;
   return (
-    <p className="type-caption text-[var(--text-muted)]" data-testid="story-stills-count">
-      {line}
-    </p>
+    <div className="flex flex-wrap items-center gap-2">
+      {line ? (
+        <p className="type-caption text-[var(--text-muted)]" data-testid="story-stills-count">
+          {line}
+        </p>
+      ) : null}
+      {failed ? (
+        <p
+          role="status"
+          className="type-caption ui-status-warning"
+          data-testid="story-stills-lookup-failed"
+        >
+          Couldn&apos;t look up {failed} Story still{failed === 1 ? '' : 's'} just now.{' '}
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={view.retryLookup}
+            data-testid="story-stills-retry"
+          >
+            Try again
+          </Button>
+        </p>
+      ) : null}
+    </div>
   );
 }
 
@@ -84,9 +106,24 @@ function StillRow({
             className="type-caption text-[var(--text-muted)]"
             data-testid="story-still-checking"
           >
-            Being checked. It&apos;s kept for this shot if the check passes.
+            {view.couldntCheck(still.checkingId)
+              ? "Couldn't be checked yet. It's tried again, and kept for this shot only if the check passes."
+              : "Being checked. It's kept for this shot if the check passes."}
           </span>
-        ) : missing ? null : (
+        ) : missing ? null : !status ? (
+          <span className="type-caption text-[var(--text-muted)]" data-testid="story-still-looking">
+            {view.lookupFailed ? (
+              <>
+                Couldn&apos;t look it up just now.{' '}
+                <Button size="sm" variant="ghost" onClick={view.retryLookup}>
+                  Try again
+                </Button>
+              </>
+            ) : (
+              'Looking it up…'
+            )}
+          </span>
+        ) : (
           <Button
             size="sm"
             variant="secondary"
@@ -98,6 +135,11 @@ function StillRow({
             {busy ? 'Keeping…' : 'Check and keep'}
           </Button>
         )}
+        {still.lost && !still.checkingId ? (
+          <span className="type-caption ui-status-warning" data-testid="story-still-lost">
+            Its Gallery entry is gone, so it wasn&apos;t kept. You can check and keep it again.
+          </span>
+        ) : null}
         {error ? (
           <span role="alert" className="type-caption ui-status-danger">
             {error}

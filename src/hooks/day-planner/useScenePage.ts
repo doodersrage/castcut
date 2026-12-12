@@ -201,6 +201,9 @@ export function useScenePage(
       )
         return list;
       const gallery = loadComfyGallery().map(entry => ({
+        // Its id and source: a Story still's check reads the marks up the chain (story-stills.ts).
+        id: entry.id,
+        parentGalleryEntryId: entry.parentGalleryEntryId,
         promptId: entry.promptId,
         status: entry.status,
         imageUrl: galleryEntryPrimaryViewUrl(entry),

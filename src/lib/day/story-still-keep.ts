@@ -8,8 +8,10 @@
  */
 
 import { addComfyGalleryEntry } from '../gallery/comfyui-gallery';
+import { importedEntryAdultMark } from '../gallery/picture-check';
 import { loadComfyUiSettings } from '../comfyui/settings';
 import {
+  STORY_STILL_PROMPT_PREFIX,
   storyStillKeepMark,
   storyStillSource,
   type StoryStill,
@@ -20,10 +22,24 @@ export type StoryStillLookup = { status: StoryStillStatus; promptId?: string };
 
 const ROUTE = '/api/gallery/story-stills';
 
-/** What the server knows of each still's picture, by its address. Empty when it can't say. */
+/**
+ * The mark a kept Story still's new entry starts with: a picture brought in from outside, by the
+ * import rule (importedEntryAdultMark — held, `imported`, its picture read to order the queue),
+ * started from a pending hold so it is always pending. Never a restored entry's, never passed.
+ */
+export function storyStillEntryMark(now: number): ReturnType<typeof storyStillKeepMark> {
+  const hold = storyStillKeepMark(now);
+  const mark = importedEntryAdultMark({ prompt: '', tool: 'roleplay', adultCheck: hold }, now);
+  return mark?.state === 'pending' ? { ...mark, sweep: true, imported: true } : hold;
+}
+
+/**
+ * What the server knows of each still's picture, by its address. Null when it couldn't say (the
+ * page says so, and offers to look again).
+ */
 export async function fetchStoryStillStatuses(
   stills: ReadonlyArray<Pick<StoryStill, 'url' | 'promptId'>>
-): Promise<Record<string, StoryStillLookup>> {
+): Promise<Record<string, StoryStillLookup> | null> {
   if (!stills.length) return {};
   try {
     const response = await fetch(ROUTE, {
@@ -34,11 +50,11 @@ export async function fetchStoryStillStatuses(
         stills: stills.map(still => ({ url: still.url, promptId: still.promptId })),
       }),
     });
-    if (!response.ok) return {};
+    if (!response.ok) return null;
     const body = (await response.json()) as { statuses?: Record<string, StoryStillLookup> };
-    return body.statuses ?? {};
+    return body.statuses ?? null;
   } catch {
-    return {};
+    return null;
   }
 }
 
@@ -93,11 +109,11 @@ export async function keepStoryStill(input: {
   const now = input.now ?? Date.now();
   const comfyUrl = loadComfyUiSettings().apiUrl?.trim() || 'http://127.0.0.1:8188';
   // Held for the full adult check whatever its rating: never a restored entry's mark.
-  const adultCheck = storyStillKeepMark(now);
+  const adultCheck = storyStillEntryMark(now);
   if (answer.status === 'copied') {
     const entry = addComfyGalleryEntry({
       id: answer.id,
-      promptId: `story-still-${answer.id}`,
+      promptId: `${STORY_STILL_PROMPT_PREFIX}${answer.id}`,
       prompt: '',
       tool: 'roleplay',
       comfyUrl,
@@ -114,7 +130,7 @@ export async function keepStoryStill(input: {
   }
   if (source.kind !== 'comfy') return { outcome: 'missing' };
   const entry = addComfyGalleryEntry({
-    promptId: `story-still-${crypto.randomUUID()}`,
+    promptId: `${STORY_STILL_PROMPT_PREFIX}${crypto.randomUUID()}`,
     prompt: '',
     tool: 'roleplay',
     comfyUrl: source.comfyUrl || comfyUrl,

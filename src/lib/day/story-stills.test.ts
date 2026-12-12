@@ -5,12 +5,26 @@ import type { RoleplayToolCache } from '../play/settings';
 import { addedEntryAdultMark } from '../gallery/picture-check';
 import { filterOutDeletedGalleryEntries } from '../gallery/deleted-ids';
 import { mergeGalleryWithServer } from '../gallery/server-sync';
-import { normalizeSavedScene, resolveSceneChecks, type SavedScene } from './scenes';
+import { withMergedToolRecords } from '../storage/tool-record-merge';
+import {
+  chooseSceneVersion,
+  createScene,
+  normalizeSavedScene,
+  resolveSceneChecks,
+  sceneFromServerRun,
+  sceneRevised,
+  sceneWorkingBaseOf,
+  sceneWorkingPatch,
+  workingWriteBack,
+  type SavedScene,
+  type SceneToolCache,
+} from './scenes';
 import { storyAsScript } from './story-as-script';
 import {
   normalizeStoryStills,
   settleStoryStills,
   STORY_STILL_KEEP_QUESTION,
+  STORY_STILL_LOST_AFTER_MS,
   STORY_STILL_NOT_IN_GALLERY,
   STORY_STILL_REMOVED,
   STORY_STILLS_PER_SCENE,
@@ -21,8 +35,10 @@ import {
   storyStillSource,
   storyStillsOpenAtFirst,
   withStoryStillChecking,
+  type StoryStillGalleryEntry,
   type StoryStillStatus,
 } from './story-stills';
+import type { GalleryAdultCheck } from '../gallery/adult-check';
 
 // Story stills with no Gallery entry (Story brief item 1, the owner's option 1, 2026-12-12):
 // they stay Story stills beside their shot, folded, shown only to their owner, and each is kept
@@ -180,45 +196,86 @@ describe('Check and keep: a new entry held for the check', () => {
   });
 
   it('asked: the still waits on the new entry', () => {
-    const stills = withStoryStillChecking([{ url: kept() }, { url: comfy('a') }], kept(), 'n1');
-    assert.deepEqual(stills, [{ url: kept(), checkingId: 'n1' }, { url: comfy('a') }]);
+    const stills = withStoryStillChecking([{ url: kept(), lost: true }, { url: comfy('a') }], kept(), 'n1', 7);
+    assert.deepEqual(stills, [{ url: kept(), checkingId: 'n1', askedAt: 7 }, { url: comfy('a') }]);
   });
 });
 
 describe('kept only when the check passes', () => {
-  const waiting = () => scene({ storyStills: [{ url: kept(), checkingId: 'n1' }] });
-  const entry = (state?: string, status = 'completed') => ({
-    promptId: 'n1',
-    status,
-    imageUrl: kept(NEW),
-    ...(state ? { adultCheck: { state } } : {}),
-  });
+  // An entry Check and keep made (fail closed: only a `passed` mark is a pass).
+  const ID = 'story-still-n1';
+  const waiting = (askedAt = 5) => scene({ storyStills: [{ url: kept(), checkingId: ID, askedAt }] });
+  const entry = (adultCheck?: Partial<GalleryAdultCheck>, status = 'completed') =>
+    ({
+      id: NEW,
+      promptId: ID,
+      status,
+      imageUrl: kept(NEW),
+      ...(adultCheck ? { adultCheck: { at: 1, ...adultCheck } } : {}),
+    }) as StoryStillGalleryEntry;
 
   it('still being checked: no take, still waiting', () => {
-    for (const state of ['pending', 'unchecked']) {
-      const settled = settleStoryStills(waiting(), [entry(state)], 9);
+    for (const state of ['pending', 'unchecked'] as const) {
+      const settled = settleStoryStills(waiting(), [entry({ state })], 9);
       assert.equal(settled.takes.length, 0);
       assert.equal(settled.keptTakeId, undefined);
-      assert.equal(settled.storyStills?.[0]?.checkingId, 'n1');
+      assert.equal(settled.storyStills?.[0]?.checkingId, ID);
     }
   });
 
-  it('its entry not in this gallery yet: waits', () => {
-    const before = waiting();
-    assert.equal(settleStoryStills(before, [], 9), before);
-    const settled = settleStoryStills(waiting(), [], 9);
+  it('no mark at all on an entry Check and keep made is not a pass (fails closed)', () => {
+    const settled = settleStoryStills(waiting(), [entry()], 9);
     assert.equal(settled.takes.length, 0);
-    assert.equal(settled.storyStills?.[0]?.checkingId, 'n1');
+    assert.equal(settled.storyStills?.[0]?.checkingId, ID);
+  });
+
+  it("couldn't be checked (withheld for want of a check): still waiting, never withheld", () => {
+    const settled = settleStoryStills(waiting(), [entry({ state: 'withheld', cause: 'unchecked' })], 9);
+    assert.equal(settled.takes.length, 0);
+    assert.equal(settled.storyStills?.[0]?.checkingId, ID);
+    assert.equal(settled.storyStills?.[0]?.outcome, undefined);
+  });
+
+  it('its entry not in this gallery yet: waits; gone for good: stops waiting, offered again', () => {
+    const before = waiting(5);
+    assert.equal(settleStoryStills(before, [], 5 + 1000), before);
+    const lost = settleStoryStills(before, [], 5 + STORY_STILL_LOST_AFTER_MS + 1);
+    assert.deepEqual(lost.storyStills, [{ url: kept(), lost: true }]);
+    assert.equal(lost.takes.length, 0);
   });
 
   it('passed: a take, and the kept take of a shot with none', () => {
-    const settled = settleStoryStills(waiting(), [entry('passed')], 9);
-    assert.deepEqual(settled.takes.map(take => take.id), ['n1']);
-    assert.equal(settled.keptTakeId, 'n1');
-    assert.deepEqual(settled.keptBy, { takeId: 'n1', by: 'hand' });
+    const settled = settleStoryStills(waiting(), [entry({ state: 'passed' })], 9);
+    assert.deepEqual(
+      settled.takes.map(take => take.id),
+      [ID]
+    );
+    assert.equal(settled.keptTakeId, ID);
+    assert.deepEqual(settled.keptBy, { takeId: ID, by: 'hand' });
     assert.equal(settled.storyStills, undefined);
-    // A clean picture check takes the mark off: no mark is a pass too.
-    assert.equal(settleStoryStills(waiting(), [entry()], 9).keptTakeId, 'n1');
+  });
+
+  it('an entry that was there already: held up the chain it was made from is not a pass', () => {
+    const there = scene({ storyStills: [{ url: kept(), checkingId: 'p-old', askedAt: 5 }] });
+    const parent: StoryStillGalleryEntry = {
+      id: 'parent',
+      promptId: 'p-parent',
+      status: 'completed',
+      adultCheck: { state: 'withheld', at: 1 },
+    };
+    const child: StoryStillGalleryEntry = {
+      id: 'child',
+      promptId: 'p-old',
+      status: 'completed',
+      imageUrl: kept(),
+      parentGalleryEntryId: 'parent',
+    };
+    const settled = settleStoryStills(there, [parent, child], 9);
+    assert.equal(settled.takes.length, 0);
+    assert.equal(settled.keptTakeId, undefined);
+    // With a clear parent it passes as Take this to Script reads it.
+    const clear = settleStoryStills(there, [{ ...parent, adultCheck: undefined }, child], 9);
+    assert.equal(clear.keptTakeId, 'p-old');
   });
 
   it('passed on a shot that already has a kept take: added, the kept take stays', () => {
@@ -226,15 +283,18 @@ describe('kept only when the check passes', () => {
       takes: [{ id: 't0', promptId: 't0', imageUrl: comfy('t0'), at: 1 }],
       keptTakeId: 't0',
       keptBy: { takeId: 't0', by: 'hand' },
-      storyStills: [{ url: kept(), checkingId: 'n1' }],
+      storyStills: [{ url: kept(), checkingId: ID }],
     });
-    const settled = settleStoryStills(before, [entry('passed')], 9);
+    const settled = settleStoryStills(before, [entry({ state: 'passed' })], 9);
     assert.equal(settled.keptTakeId, 't0');
-    assert.deepEqual(settled.takes.map(take => take.id), ['t0', 'n1']);
+    assert.deepEqual(
+      settled.takes.map(take => take.id),
+      ['t0', ID]
+    );
   });
 
   it('withheld: never a take, said on the still', () => {
-    const settled = settleStoryStills(waiting(), [entry('withheld')], 9);
+    const settled = settleStoryStills(waiting(), [entry({ state: 'withheld', cause: 'age' })], 9);
     assert.equal(settled.takes.length, 0);
     assert.equal(settled.keptTakeId, undefined);
     assert.deepEqual(settled.storyStills, [{ url: kept(), outcome: 'withheld' }]);
@@ -246,13 +306,77 @@ describe('kept only when the check passes', () => {
     assert.deepEqual(settled.storyStills, [{ url: kept(), outcome: 'missing' }]);
   });
 
-  it('through the Shot page\'s check pass, with the revision raised', () => {
+  it("through the Shot page's check pass, with the revision raised", () => {
     const before = waiting();
-    const settled = resolveSceneChecks(before, [entry('passed')], 9);
-    assert.equal(settled.keptTakeId, 'n1');
+    const settled = resolveSceneChecks(before, [entry({ state: 'passed' })], 9);
+    assert.equal(settled.keptTakeId, ID);
     assert.ok((settled.rev ?? 0) > (before.rev ?? 0));
     // And a pending one leaves the shot as it was.
-    assert.equal(resolveSceneChecks(before, [entry('pending')], 9), before);
+    assert.equal(resolveSceneChecks(before, [entry({ state: 'pending' })], 9), before);
+  });
+});
+
+describe('the Story stills stay with their own shot', () => {
+  const base = (): SavedScene => ({
+    ...createScene({
+      castId: 'cast-a',
+      id: 's1',
+      name: 'Kitchen',
+      slot: { id: 'morning', label: 'Morning', location: 'kitchen', sceneHints: 'pours coffee', line: 'Coffee first.' } as never,
+      mood: { dayMood: 'everyday' },
+      now: 1000,
+    }),
+    storyStills: [{ url: kept(), checkingId: 'story-still-n1', askedAt: 5 }],
+    rev: 3,
+  });
+
+  it('Keep both: the other version carries none of them (one check never lands twice)', () => {
+    const opened = base();
+    const card = { ...sceneWorkingPatch(opened), slots: [{ ...opened.slot, line: 'Tea first.' }] };
+    const saved = sceneRevised(opened, { ...opened, slot: { ...opened.slot, line: 'Saved elsewhere.' } as never, updatedAt: 2000 });
+    const scene = workingWriteBack(saved, card as Partial<SceneToolCache>, 5000).scene;
+    assert.ok(scene.pendingEdit, 'a clash');
+    const cache = { scenes: [scene], activeSceneId: scene.id } as SceneToolCache;
+    const { patch } = chooseSceneVersion(cache, scene.id, 'both', 6000)!;
+    const copy = patch.scenes.find(entry => entry.id !== scene.id)!;
+    assert.match(copy.name, /other version/);
+    assert.equal(copy.storyStills, undefined);
+    assert.ok(patch.scenes.find(entry => entry.id === scene.id)?.storyStills?.length);
+  });
+
+  it("a run's copy of the shot keeps the page's Story stills, and a take a check passed", () => {
+    const start = base();
+    const sent = sceneWorkingBaseOf(start);
+    // On the page: Check and keep passed while the run rendered.
+    const page: SavedScene = {
+      ...start,
+      takes: [{ id: 'story-still-n1', promptId: 'story-still-n1', imageUrl: kept(NEW), at: 3000 }],
+      keptTakeId: 'story-still-n1',
+      keptBy: { takeId: 'story-still-n1', by: 'hand' },
+      storyStills: [{ url: comfy('a'), checkingId: 'story-still-n2', askedAt: 9 }],
+    };
+    // The run's copy: none of that.
+    const { storyStills: _none, ...runCopy } = start;
+    const server: SavedScene = { ...runCopy, rev: 4, updatedAt: 2500 };
+    const merged = sceneFromServerRun(page, server, sent).scene;
+    assert.deepEqual(merged.storyStills, page.storyStills);
+    assert.deepEqual(
+      merged.takes.map(take => take.id),
+      ['story-still-n1']
+    );
+    assert.equal(merged.keptTakeId, 'story-still-n1');
+  });
+
+  it('across devices the newer copy of the whole shot wins, Story stills and all (known)', () => {
+    // A device that kept it (older), and one that still offers it (newer): the newer copy wins,
+    // as every Scene field does — the still is offered again there.
+    const keptHere = { ...base(), storyStills: undefined, keptTakeId: undefined, updatedAt: 100 };
+    const offered = { ...base(), storyStills: [{ url: kept() }], updatedAt: 200 };
+    const merged = withMergedToolRecords(
+      { scene: { scenes: [keptHere] } },
+      { scene: { scenes: [offered] } }
+    ) as { scene: { scenes: SavedScene[] } };
+    assert.deepEqual(merged.scene.scenes[0]?.storyStills, [{ url: kept() }]);
   });
 });
 
