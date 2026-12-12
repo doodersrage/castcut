@@ -142,7 +142,11 @@ test('Outline: scenes with screen time and acts; Branch from here keeps scenes u
 // ─── The slim pinned panel (owner's UI brief, 2026-12-11) ───────────────────────────────────
 
 /** The demo install's Story (three scenes with pictures), read-only: every API write is refused. */
-async function openDemoStory(page: Page, path: string): Promise<void> {
+async function openDemoStory(
+  page: Page,
+  path: string,
+  settings: typeof SETTINGS = SETTINGS
+): Promise<void> {
   const baseURL = test.info().project.use.baseURL ?? 'http://127.0.0.1:47832';
   await page
     .context()
@@ -170,7 +174,7 @@ async function openDemoStory(page: Page, path: string): Promise<void> {
   );
   await isolateServerStorage(page);
   await page.goto('/manifest.json');
-  await seedSettingsCacheOnNextLoad(page, SETTINGS);
+  await seedSettingsCacheOnNextLoad(page, settings);
   await page.goto(path, { waitUntil: 'domcontentloaded' });
   await dismissBlockingOverlays(page);
   await page.getByTestId('story-reel').first().waitFor({ state: 'attached', timeout: 60_000 });
@@ -334,4 +338,93 @@ test.describe('the slim pinned panel', () => {
     await expect(options.getByTestId('mobile-story-settings')).toBeVisible();
     await expect(options.getByTestId('story-start-over')).toBeVisible();
   });
+
+  for (const size of [
+    { width: 1440, height: 900 },
+    { width: 1280, height: 720 },
+  ]) {
+    test(`at ${size.width}×${size.height}: opening Story options leaves the picture its size`, async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      await page.setViewportSize(size);
+      await openDemoStory(page, `/story?character=${NORA}`);
+      const frame = page
+        .getByTestId('story-stage')
+        .getByRole('button', { name: /full size$/ })
+        .first();
+      await frame.waitFor({ timeout: 60_000 });
+      const width = async () => Math.round((await frame.boundingBox())?.width ?? 0);
+      // Settled: the panel's closed height is measured after the first paint, and what sits
+      // above the stage can still move it for a moment, so wait for one steady half second.
+      await expect(page.getByTestId('story-stage').locator('ol[style*="--story-panel-rest"]')).toHaveCount(1);
+      let closed = 0;
+      await expect
+        .poll(
+          async () => {
+            const now = await width();
+            const same = now > 0 && now === closed;
+            closed = now;
+            return same;
+          },
+          { intervals: [500] },
+        )
+        .toBe(true);
+      await openStoryOptions(page);
+      // The options pass over the picture; they don't squeeze it (it was 6rem at 1280×720).
+      await page.waitForTimeout(500);
+      expect(Math.abs((await width()) - closed)).toBeLessThanOrEqual(1);
+      await page.getByTestId('story-options-toggle').click();
+      await expect(page.getByTestId('story-options')).toHaveCount(0);
+      expect(Math.abs((await width()) - closed)).toBeLessThanOrEqual(1);
+    });
+  }
+
+  for (const surface of ['desk', 'phone'] as const) {
+    test(`${surface}: once the ending is picked, Story options are open and Start over is in them`, async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const ended = JSON.parse(JSON.stringify(SETTINGS)) as typeof SETTINGS;
+      (ended.tools.roleplay.story as Array<Record<string, unknown>>).push({
+        id: 'demo-beat-end',
+        at: Date.now() - 1000,
+        kind: 'ending',
+        title: 'The rooftop',
+        blurb: 'She closes the notebook on the roof as the city lights come on.',
+        stillStatus: 'completed',
+        imageUrl: '/samples/day-night.webp',
+      });
+      await page.setViewportSize(
+        surface === 'desk' ? { width: 1440, height: 900 } : { width: 390, height: 844 }
+      );
+      await openDemoStory(
+        page,
+        surface === 'desk' ? `/story?character=${NORA}` : `/m/story?character=${NORA}`,
+        ended
+      );
+      // No roll at the end; the options are already open.
+      await expect(page.getByTestId('story-roll-scenes')).toHaveCount(0, { timeout: 30_000 });
+      await expect(page.getByTestId('story-options-toggle')).toHaveAttribute(
+        'aria-expanded',
+        'true',
+        { timeout: 30_000 }
+      );
+      const options = page.getByTestId('story-options');
+      await expect(options).toBeVisible();
+      if (surface === 'desk') {
+        await expect(options.getByRole('button', { name: /Download story/ })).toBeVisible();
+      }
+      const startOver = options.getByTestId('story-start-over');
+      await startOver.scrollIntoViewIfNeeded();
+      await startOver.click();
+      const dialog = page.getByTestId('story-start-over-dialog');
+      await expect(dialog).toContainText('This clears 4 scenes from the reel');
+      await dialog.getByTestId('story-start-over-cancel').click();
+      await expect(dialog).toHaveCount(0);
+      // There is one Start over: none in the Cast sheet or elsewhere.
+      await expect(page.getByRole('button', { name: /^Restart story$/ })).toHaveCount(0);
+      await expect(page.getByTestId('story-start-over')).toHaveCount(1);
+    });
+  }
 });

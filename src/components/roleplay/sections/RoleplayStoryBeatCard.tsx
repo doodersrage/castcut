@@ -212,7 +212,7 @@ export function RoleplayStoryBeatCard({
             its corner (2026-12-11; it ran 598 px under the picker). On the stage the height is
             from where the picture starts on the page (--story-stage-top, useStoryStageTop), so
             the newest picture is whole as the page opens, not only once scrolled to. */}
-        <div className="relative lg:mx-auto lg:max-w-[max(6rem,calc((100dvh-var(--story-stage-top,calc(var(--header-offset,4.35rem)+1.5rem))-var(--sticky-bottom-height,0px)-1rem)*0.8))]">
+        <div className="relative lg:mx-auto lg:max-w-[max(6rem,calc((100dvh-var(--story-stage-top,calc(var(--header-offset,4.35rem)+1.5rem))-var(--story-panel-rest,var(--sticky-bottom-height,0px))-1rem)*0.8))]">
           <RoleplayStillFrame
             beat={beat}
             liveUrl={liveUrl}

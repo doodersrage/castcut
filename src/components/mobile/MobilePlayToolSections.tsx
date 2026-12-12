@@ -250,6 +250,15 @@ export default function MobilePlayToolSections({ description: _description, ...v
   const pinned = new Set(panel.pinned);
   const optionItems = new Set(panel.options);
   const [optionsOpen, setOptionsOpen] = useState(false);
+  // Once the ending is picked, the options open by themselves: what is left to do is there
+  // (Download, Save poster, Start the story over). Set when the story reaches its end, so a
+  // close after that holds.
+  const storyEnded = storyProgress.phase === 'complete';
+  const [endSeen, setEndSeen] = useState(false);
+  if (endSeen !== storyEnded) {
+    setEndSeen(storyEnded);
+    if (storyEnded) setOptionsOpen(true);
+  }
   const optionsId = useStoryOptionsId();
 
   // The story so far (newest scene large) — near the top once there is one.

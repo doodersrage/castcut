@@ -216,6 +216,15 @@ export default function RoleplayBeatOutputSection({
   const pinned = new Set(panel.pinned);
   const option = new Set(panel.options);
   const [optionsOpen, setOptionsOpen] = useState(false);
+  // Once the ending is picked, the options open by themselves: what is left to do is there
+  // (Download, Save poster, Start the story over). Set when the story reaches its end, so a
+  // close after that holds.
+  const storyEnded = storyProgress.phase === 'complete';
+  const [endSeen, setEndSeen] = useState(false);
+  if (endSeen !== storyEnded) {
+    setEndSeen(storyEnded);
+    if (storyEnded) setOptionsOpen(true);
+  }
   const optionsId = useStoryOptionsId();
 
   // One choice: a still per scene, or a still and its clip (a Still / Clip toggle and a "Queue a

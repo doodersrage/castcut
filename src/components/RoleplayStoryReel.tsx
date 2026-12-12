@@ -536,7 +536,7 @@ export default function RoleplayStoryReel({
               </div>
               <ol
                 ref={stageCardRef}
-                className="mx-auto max-w-[30rem] lg:mx-0 lg:w-[min(30rem,max(6rem,calc((100dvh-var(--story-stage-top,calc(var(--header-offset,4.35rem)+1.5rem))-var(--sticky-bottom-height,0px)-1rem)*0.8)))] lg:max-w-none lg:shrink-0"
+                className="mx-auto max-w-[30rem] lg:mx-0 lg:w-[min(30rem,max(6rem,calc((100dvh-var(--story-stage-top,calc(var(--header-offset,4.35rem)+1.5rem))-var(--story-panel-rest,var(--sticky-bottom-height,0px))-1rem)*0.8)))] lg:max-w-none lg:shrink-0"
               >
                 <RoleplayStoryBeatCard
                   key={`${beat.id}-${beat.at}`}

@@ -249,7 +249,6 @@ export default function RoleplayToolSections({
     onIsolateStatusChange: reference.setIsolateStatus,
     onError: setError,
     onScanWithVision: () => void reference.scanWithVision(),
-    onRestartStory: startOver.ask,
     hideMoodSection: true as const,
   };
 
