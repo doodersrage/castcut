@@ -18,7 +18,7 @@ import { normalizeDayClipVideoSettings, type DayClipVideoSettings } from './clip
 import type { ComfyGalleryEntry } from '../gallery/comfyui-gallery';
 import { normalizeLocations, type LocationRecord } from '../location/records';
 import type { PoseLibraryEntry } from '../pose/library';
-import type { DaySlot } from './planner';
+import { isDayAdultMood, type DaySlot } from './planner';
 import { planTakeModel, planTakeOutfit, planTakePartner, planTakePoseGuide } from './take-plan';
 import type { DayAutoKitOption } from './auto-kit';
 import { dayPartnerNoun } from './partner';
@@ -71,6 +71,14 @@ export type RunBundle = {
     model: ComfyImageModel;
     modelCheckpointMap?: ModelCheckpointMap;
     intimateEnabled: boolean;
+    /**
+     * The page did not know yet whether Adult is on (its /api/health read had not answered, or
+     * failed) when it sent this: `intimateEnabled` false then means "not known", not "off", and
+     * the server uses its own setting (withServerAdultSetting). Unset — every bundle before
+     * 2026-12-12 — keeps `intimateEnabled` as the page's word. A server from before ignores it
+     * and reads the false, as it always did.
+     */
+    intimateUnknown?: boolean;
     bestEnginePerPose: boolean;
     lockedWardrobeId?: string;
     /** The lead's catalog (wardrobe kits are filtered to it). */
@@ -235,22 +243,79 @@ export function normalizeRunQueueSettings(raw: unknown): ServerQueueSettings | n
   };
 }
 
-/** A bundle from untrusted JSON, or null. */
 /**
  * The bundle as this server renders it: Intimate only when the server's own adult setting
  * (PROMPT_NSFW_GENERATOR_ENABLED) allows it — the page's value can narrow it, never widen it
- * (2026-12-08: a run took the page's word). Returns `bundle` when nothing changes.
+ * (2026-12-08: a run took the page's word). A page that did not know yet (`intimateUnknown`)
+ * leaves it to the server's setting (2026-12-12: Render the short started its run before the
+ * page's health read answered, and an Adult Short was refused on an install with Adult on).
+ * Returns `bundle` when nothing changes.
  */
 export function withServerAdultSetting(bundle: RunBundle, serverAdultOn: boolean): RunBundle {
-  if (serverAdultOn || !bundle.settings.intimateEnabled) return bundle;
-  return { ...bundle, settings: { ...bundle.settings, intimateEnabled: false } };
+  const { intimateEnabled, intimateUnknown } = bundle.settings;
+  const next = intimateUnknown === true ? serverAdultOn : intimateEnabled === true && serverAdultOn;
+  if (next === intimateEnabled) return bundle;
+  return { ...bundle, settings: { ...bundle.settings, intimateEnabled: next } };
 }
 
+/**
+ * Adult as the page sends it in a bundle (useNsfwGeneratorStatus): on; off when the server said
+ * so; otherwise not known — false with `intimateUnknown`, which the server reads as "use mine".
+ */
+export function pageAdultBundleSetting(status: {
+  enabled: boolean;
+  ready: boolean;
+  checked: boolean;
+}): { intimateEnabled: boolean; intimateUnknown?: true } {
+  if (status.enabled) return { intimateEnabled: true };
+  return status.ready && status.checked
+    ? { intimateEnabled: false }
+    : { intimateEnabled: false, intimateUnknown: true };
+}
+
+/**
+ * A bundle sent again for a run this server is already rendering (a Resume while it waits to try
+ * a take again): its Adult setting, as withServerAdultSetting reads it, goes into `live` — the
+ * bundle the run renders from, read at each take. Only Adult: the rest of a live run's inputs
+ * stay as it started. Another start under the run's id (#215) is left alone. True when `live`
+ * changed. (2026-12-12: a run kept the Adult off of the bundle it started with, and each of its
+ * three tries was refused, while the page had stored a bundle with Adult on 30 s after the start.)
+ */
+export function adoptResentAdultSetting(
+  live: RunBundle,
+  resent: RunBundle | null,
+  serverAdultOn: boolean
+): boolean {
+  if (!resent || resent.runId !== live.runId) return false;
+  if (
+    typeof live.startedAt === 'number' &&
+    typeof resent.startedAt === 'number' &&
+    live.startedAt !== resent.startedAt
+  ) {
+    return false;
+  }
+  const next = withServerAdultSetting(resent, serverAdultOn).settings.intimateEnabled;
+  if (next === live.settings.intimateEnabled) return false;
+  live.settings.intimateEnabled = next;
+  return true;
+}
+
+/** Whether a run's bundle renders an adult mood: its settings' or one of its Scenes'. */
+export function runBundleIsAdult(bundle: Pick<RunBundle, 'settings' | 'scenes'>): boolean {
+  return (
+    isDayAdultMood(bundle.settings?.dayMood) ||
+    (bundle.scenes ?? []).some(scene => isDayAdultMood(scene?.dayMood))
+  );
+}
+
+/** A bundle from untrusted JSON, or null. */
 export function normalizeRunBundle(raw: unknown): RunBundle | null {
   if (!isRec(raw) || raw.version !== RUN_BUNDLE_VERSION) return null;
   if (typeof raw.runId !== 'string' || !raw.runId || typeof raw.castId !== 'string') return null;
   if (!isRec(raw.settings) || typeof raw.settings.model !== 'string') return null;
   const gender = raw.settings.clothingGender;
+  // Kept only as `true` (withServerAdultSetting): anything else is the page's word, as before.
+  const { intimateUnknown, ...rawSettings } = raw.settings;
   const queue = normalizeRunQueueSettings(raw.queue);
   const page = normalizeRunBundlePage(raw.page);
   const lineCast = normalizeRunLineCast(raw.lineCast);
@@ -263,7 +328,8 @@ export function normalizeRunBundle(raw: unknown): RunBundle | null {
       ? { startedAt: raw.startedAt }
       : {}),
     settings: {
-      ...(raw.settings as RunBundle['settings']),
+      ...(rawSettings as RunBundle['settings']),
+      ...(intimateUnknown === true ? { intimateUnknown: true } : {}),
       intimateEnabled: raw.settings.intimateEnabled === true,
       allowCompanions: raw.settings.allowCompanions === true,
       bestEnginePerPose: raw.settings.bestEnginePerPose === true,

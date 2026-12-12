@@ -20,6 +20,7 @@ import {
   assembleDayStillPrompt,
   dayStillCamera,
   dayAdultQueueBlocked,
+  dayAdultStatusBlocked,
   dayBeatIsTyped,
   dayStillAgeFacts,
   dayStillSceneRedraw,
@@ -359,6 +360,11 @@ export type DayTakeContext = {
   setBusy: Dispatch<SetStateAction<boolean>>;
   sceneMode: boolean;
   intimateEnabled: boolean;
+  /**
+   * The page's: whether `intimateEnabled` is known yet (useNsfwGeneratorStatus). Left out where
+   * the value is the server's own setting (run-take-server.ts).
+   */
+  adultStatus?: { ready: boolean; checked: boolean };
   updateToolSettings: (partial: Parameters<(partial: Partial<DayToolCache>) => void>[0]) => void;
   storeToolSettings: (partial: Partial<DayToolCache>) => void;
   setDressPlateStatus: Dispatch<SetStateAction<{ text: string; busy: boolean } | null>>;
@@ -475,6 +481,7 @@ export async function runDayTake(
     setBusy,
     sceneMode,
     intimateEnabled,
+    adultStatus,
     updateToolSettings,
     storeToolSettings,
     setDressPlateStatus,
@@ -574,6 +581,12 @@ export async function runDayTake(
   try {
     if (isolateSubject && isolatePending) {
       throw new Error(ISOLATE_QUEUE_BLOCKED_MESSAGE);
+    }
+    const adultUnknown = adultStatus
+      ? dayAdultStatusBlocked(toolSettings.dayMood, { enabled: intimateEnabled, ...adultStatus })
+      : null;
+    if (adultUnknown) {
+      throw new Error(adultUnknown);
     }
     const adultBlocked = dayAdultQueueBlocked(toolSettings.dayMood, intimateEnabled);
     if (adultBlocked) {
