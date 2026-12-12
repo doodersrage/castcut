@@ -54,9 +54,18 @@ export type AppStatusInput = {
 /** How the line looks: the dot's colour. */
 export type AppStatusTone = 'checking' | 'ready' | 'busy' | 'warn' | 'offline';
 
+/**
+ * A part of the desk's line, and how it gives way when the header is tight (1024 and 1280 px,
+ * or a long name): 'keep' never shrinks (a count, a problem); 'squeeze' is cut with "…" a
+ * little; 'first' is cut first (a job's name, the time left, "nothing rendering").
+ */
+export type AppStatusPart = { text: string; give: 'keep' | 'squeeze' | 'first' };
+
 export type AppStatus = {
   /** The desk's line. */
   text: string;
+  /** The desk's line in parts, in reading order, each with how it gives way. */
+  deskParts: AppStatusPart[];
   /** The phone's (fits beside the logo and the header's buttons at 390 px). */
   short: string;
   /** The phone's line in parts, most important first: a tight header drops whole parts. */
@@ -126,6 +135,19 @@ export function buildAppStatus(input: AppStatusInput): AppStatus {
   const parts = [engineWords, ...jobs, llmDown ? 'LLM offline' : ''].filter(Boolean);
   const text = parts.join(' · ');
 
+  // The same words in parts: a count or a problem stays whole; a name gives way first.
+  const etaWords = running?.ownRender && input.eta ? `${input.eta} left` : '';
+  const giveOf = (part: string): AppStatusPart['give'] => {
+    if (part === `${waiting} waiting` || part === `${needsYou} needs you`) return 'keep';
+    if (part === 'ComfyUI offline' || part === 'LLM offline') return 'keep';
+    if (part === runningWords || part === etaWords || part === 'nothing rendering') return 'first';
+    if (part === 'Diffusers ready') return 'first';
+    return 'squeeze';
+  };
+  const deskParts = parts
+    .flatMap(part => (part === 'ComfyUI offline · Diffusers ready' ? part.split(' · ') : [part]))
+    .map(part => ({ text: part, give: giveOf(part) }));
+
   // The phone: counts, not names (the name is a tap away, on the Queue page). Most telling
   // first, as a tight header keeps only the first: the pulsing dot already says something runs,
   // so how many wait (or need you) comes before how many run.
@@ -171,6 +193,7 @@ export function buildAppStatus(input: AppStatusInput): AppStatus {
   const spoken = parts.map(part => (part === runningWords && fullRunning ? fullRunning : part));
   return {
     text,
+    deskParts,
     short,
     shortParts,
     ariaLabel: `${spoken.join(', ')}. Open the Queue`,

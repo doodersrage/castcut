@@ -247,58 +247,103 @@ for (const [name, size] of [
   });
 }
 
-test('desk: the tab row stays still while the line’s words change, the film’s step beside it', async ({ page }) => {
+for (const width of [1024, 1280, 1440] as const) {
+  test(`desk ${width}: the tab row stays still while the line’s words change; the film’s step and the count stay whole`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    let mode: 'idle' | 'offline' | 'rendering' | 'no-answer' = 'idle';
+    await page.route('**/api/health**', (route: Route) =>
+      mode === 'no-answer'
+        ? route.abort('connectionrefused')
+        : route.fulfill({
+            json: {
+              llm: { ok: true },
+              comfyui: { ok: mode !== 'offline', queuePending: 0, queueRunning: 0 },
+              diffusers: { ok: false },
+            },
+          })
+    );
+    await page.route(/\/api\/jobs(?:\?.*)?$/, (route: Route) =>
+      route.fulfill({ json: mode === 'rendering' ? busy : { jobs: [] } })
+    );
+    // The same page each time, Continue included.
+    await seedSettingsCacheOnNextLoad(page, {
+      shared: { activeCharacterId: CAST },
+      characters: cast,
+    });
+    await page.addInitScript(() => {
+      window.localStorage.setItem(
+        'comfy-play-metrics-v1',
+        JSON.stringify({ version: 1, firstPlayCampaignAt: Date.now() })
+      );
+    });
+    const film = page.getByRole('navigation', { name: 'Film sections' }).getByRole('link', {
+      name: 'Film',
+      exact: true,
+    });
+    const line = page.getByTestId('app-status-line');
+    const xs: Record<string, number> = {};
+    for (const [next, tone] of [
+      ['idle', 'ready'],
+      ['offline', 'offline'],
+      ['rendering', 'busy'],
+      ['no-answer', 'warn'],
+    ] as const) {
+      mode = next;
+      await gotoStable(page, '/gallery');
+      await expect(line).toHaveAttribute('data-tone', tone, { timeout: 20_000 });
+      await expect(page.locator('header [data-testid="play-continue-chip"]:visible')).toHaveCount(1);
+      await page.waitForTimeout(300);
+      // Where the film is (Film item 3) stays beside the line, whole.
+      const caption = page.getByTestId('play-kiosk-progress');
+      await expect(caption).toHaveText(/^Film · /);
+      expect(
+        await caption.evaluate(n => n.scrollWidth <= n.clientWidth),
+        `${width} ${next}: caption whole`
+      ).toBe(true);
+      if (next === 'rendering') {
+        // How many wait shows whole, inside the line; the job's name is what gives way.
+        const count = page.getByTestId('app-status-text').locator('[data-give="keep"]', {
+          hasText: '2 waiting',
+        });
+        await expect(count).toBeVisible();
+        const [whole, countBox, lineBox] = await Promise.all([
+          count.evaluate(n => n.scrollWidth <= n.clientWidth),
+          count.boundingBox(),
+          line.boundingBox(),
+        ]);
+        expect(whole, `${width}: "2 waiting" whole`).toBe(true);
+        expect(countBox!.x + countBox!.width).toBeLessThanOrEqual(lineBox!.x + lineBox!.width + 0.5);
+      }
+      xs[next] = Math.round((await film.boundingBox())!.x);
+    }
+    expect(new Set(Object.values(xs)).size, JSON.stringify(xs)).toBe(1);
+  });
+}
+
+test('ComfyUI offline: the line opens the Queue, and the Queue says so with a way to Settings', async ({
+  page,
+}) => {
   await page.setViewportSize(DESK);
-  let mode: 'idle' | 'offline' | 'rendering' | 'no-answer' = 'idle';
   await page.route('**/api/health**', (route: Route) =>
-    mode === 'no-answer'
-      ? route.abort('connectionrefused')
-      : route.fulfill({
-          json: {
-            llm: { ok: true },
-            comfyui: { ok: mode !== 'offline', queuePending: 0, queueRunning: 0 },
-            diffusers: { ok: false },
-          },
-        })
+    route.fulfill({
+      json: {
+        llm: { ok: true },
+        comfyui: { ok: false, queuePending: 0, queueRunning: 0 },
+        diffusers: { ok: false },
+      },
+    })
   );
-  await page.route(/\/api\/jobs(?:\?.*)?$/, (route: Route) =>
-    route.fulfill({ json: mode === 'rendering' ? busy : { jobs: [] } })
-  );
-  // The same page each time, Continue included.
-  await seedSettingsCacheOnNextLoad(page, {
-    shared: { activeCharacterId: CAST },
-    characters: cast,
-  });
-  await page.addInitScript(() => {
-    window.localStorage.setItem(
-      'comfy-play-metrics-v1',
-      JSON.stringify({ version: 1, firstPlayCampaignAt: Date.now() })
-    );
-  });
-  const film = page.getByRole('navigation', { name: 'Film sections' }).getByRole('link', {
-    name: 'Film',
-    exact: true,
-  });
+  await page.route(/\/api\/jobs(?:\?.*)?$/, (route: Route) => route.fulfill({ json: { jobs: [] } }));
+  await gotoStable(page, '/gallery');
   const line = page.getByTestId('app-status-line');
-  const xs: Record<string, number> = {};
-  for (const [next, tone] of [
-    ['idle', 'ready'],
-    ['offline', 'offline'],
-    ['rendering', 'busy'],
-    ['no-answer', 'warn'],
-  ] as const) {
-    mode = next;
-    await gotoStable(page, '/gallery');
-    await expect(line).toHaveAttribute('data-tone', tone, { timeout: 20_000 });
-    await expect(page.locator('header [data-testid="play-continue-chip"]:visible')).toHaveCount(1);
-    await page.waitForTimeout(300);
-    // Where the film is (Film item 3) stays beside the line, whole.
-    const caption = page.getByTestId('play-kiosk-progress');
-    await expect(caption).toHaveText(/^Film · /);
-    expect(await caption.evaluate(n => n.scrollWidth <= n.clientWidth), `${next}: caption whole`).toBe(
-      true
-    );
-    xs[next] = Math.round((await film.boundingBox())!.x);
-  }
-  expect(new Set(Object.values(xs)).size, JSON.stringify(xs)).toBe(1);
+  await expect(line).toHaveAttribute('data-engine', 'offline', { timeout: 20_000 });
+  await expect(async () => {
+    if (!/\/queue$/.test(page.url())) await line.click();
+    await expect(page).toHaveURL(/\/queue$/, { timeout: 3_000 });
+  }).toPass({ timeout: 20_000 });
+  const banner = page.getByTestId('render-offline-banner');
+  await expect(banner).toBeVisible({ timeout: 20_000 });
+  await expect(banner.getByRole('link', { name: /settings/i })).toHaveAttribute('href', /^\/settings/);
 });

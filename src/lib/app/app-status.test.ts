@@ -175,6 +175,55 @@ describe('the status line, in words', () => {
   });
 });
 
+describe('the desk line in parts: in a tight header a count stays whole, a name gives way first', () => {
+  const parts = (input: AppStatusInput) =>
+    buildAppStatus(input).deskParts.map(part => `${part.give}:${part.text}`);
+
+  it('the parts read as the line does', () => {
+    for (const input of [
+      idle,
+      { ...idle, running: { label: 'Writing the episode', render: false }, waiting: 2 },
+      { ...idle, health: { ...ready, comfyOk: false, diffusersOk: true }, waiting: 1 },
+      { ...idle, health: { ...ready, llmOk: false } },
+    ]) {
+      const status = buildAppStatus(input);
+      assert.equal(status.deskParts.map(part => part.text).join(' · '), status.text);
+    }
+  });
+
+  it('a server job and waiting: the name is cut first, the count never', () => {
+    assert.deepEqual(
+      parts({ ...idle, running: { label: 'Writing the episode', render: false }, waiting: 2 }),
+      ['squeeze:ComfyUI ready', 'first:Writing the episode', 'keep:2 waiting']
+    );
+  });
+
+  it('this browser’s render with an ETA: the name and the time left give way, the count stays', () => {
+    assert.deepEqual(
+      parts({
+        ...idle,
+        running: { label: 'Shot 3', render: true, ownRender: true },
+        waiting: 1,
+        eta: '~4 min',
+      }),
+      ['first:Rendering Shot 3', 'keep:1 waiting', 'first:~4 min left']
+    );
+  });
+
+  it('a problem stays whole: ComfyUI offline, the LLM offline, and who needs you', () => {
+    assert.deepEqual(
+      parts({ ...idle, health: { ...ready, comfyOk: false, diffusersOk: true }, waiting: 1 }),
+      ['keep:ComfyUI offline', 'first:Diffusers ready', 'keep:1 waiting']
+    );
+    assert.deepEqual(parts({ ...idle, health: { ...ready, llmOk: false }, needsYou: 1 }), [
+      'squeeze:ComfyUI ready',
+      'keep:1 needs you',
+      'keep:LLM offline',
+    ]);
+    assert.deepEqual(parts(idle), ['squeeze:ComfyUI ready', 'first:nothing rendering']);
+  });
+});
+
 describe('the jobs behind the line', () => {
   it('nothing anywhere: known, nothing running', () => {
     assert.deepEqual(appStatusJobs(noJobs), {

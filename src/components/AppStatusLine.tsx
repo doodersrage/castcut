@@ -3,7 +3,8 @@
 /**
  * The app frame's one status line (owner's UI brief item 5): ComfyUI connected or not, what is
  * rendering, how many wait, an ETA when one is known; it opens the Queue. It replaces the header's
- * film-progress caption and its unlabelled health dot.
+ * unlabelled health dot and its "2 jobs" chip; where the film is stays under the name
+ * (PlayKioskShell's caption, Film item 3).
  *
  * No poller of its own: it reads the shared /api/health poll (shared-health-poll.ts) and the
  * tray's state, which reads the shared jobs poll (server-jobs-poll.ts). The wording is
@@ -29,11 +30,19 @@ import {
   appStatusJobs,
   buildAppStatus,
   type AppStatusHealth,
+  type AppStatusPart,
   type AppStatusTone,
 } from '@/lib/app/app-status';
 
 /** The same interval the header's health chip asked at (the shared poll runs the fastest asked). */
 const HEALTH_POLL_MS = 60_000;
+
+/** How each part of the desk's line gives way (app-status.ts): a count never shrinks. */
+const GIVE: Record<AppStatusPart['give'], string> = {
+  keep: 'shrink-0',
+  squeeze: 'min-w-0 shrink truncate',
+  first: 'min-w-0 shrink-[40] truncate',
+};
 
 /** Set on <html> while the ▾ is in the header: the tray's corner badge then steps aside. */
 export const JOBS_IN_HEADER_ATTR = 'data-jobs-in-header';
@@ -145,13 +154,19 @@ export default function AppStatusLine({ queueHref = '/queue' }: { queueHref?: st
       >
         <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT[status.tone]}`} aria-hidden />
         {/* One line: the full words from 640 px, counts only on a phone. A screen reader
-            hears the full line at every width (a cut name included), then where it goes. */}
+            hears the full line at every width (a cut name included), then where it goes.
+            When the header is tight (1024, 1280 px, or a long name) the name is cut first and
+            a count is never cut: "ComfyUI ready · Writing t… · 2 waiting". */}
         <span
           aria-hidden
-          className="hidden min-w-0 max-w-[17rem] truncate whitespace-nowrap sm:block lg:max-w-none"
+          className="hidden min-w-0 max-w-[17rem] whitespace-nowrap sm:flex lg:max-w-none"
           data-testid="app-status-text"
         >
-          {status.text}
+          {status.deskParts.map((part, index) => (
+            <span key={`${index}-${part.text}`} data-give={part.give} className={GIVE[part.give]}>
+              {index > 0 ? `\u00a0· ${part.text}` : part.text}
+            </span>
+          ))}
         </span>
         {/* A row one line high that wraps and clips: when Continue and More leave little room,
             the later parts ("· 2 waiting") drop out whole instead of being cut mid-word. */}
