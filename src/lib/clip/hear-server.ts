@@ -27,7 +27,14 @@ import {
   WORDLESS_SPEECH_DB,
   wordlessSpeaks,
 } from './extend';
-import { lineSounds } from './sound-line';
+import {
+  hearSoundLine,
+  lineSounds,
+  soundLevel,
+  soundLevelText,
+  soundNotSaidText,
+  type SoundLevel,
+} from './sound-line';
 import { singleLineSaidTwice, speechBursts } from '../audio/line-fit';
 import { endsWithPage, stopIfPageGone } from '../server/page-child-server';
 
@@ -52,6 +59,28 @@ export async function loudestDb(ffmpeg: string, file: string): Promise<number | 
 }
 
 const HEAR_RATE = 16000;
+
+/**
+ * A file's sound level for a sound-only line (soundLevel: its second-loudest 50 ms window and its
+ * floor, mono 16 kHz as loudestDb reads it); null when its sound can't be read.
+ */
+export async function fileSoundLevel(ffmpeg: string, file: string): Promise<SoundLevel | null> {
+  const pcm = await new Promise<Buffer>(resolve => {
+    const child = spawn(
+      ffmpeg,
+      ['-v', 'error', '-i', file, '-vn', '-ac', '1', '-ar', String(HEAR_RATE), '-f', 's16le', '-'],
+      { stdio: ['ignore', 'pipe', 'ignore'] }
+    );
+    endsWithPage(child);
+    const chunks: Buffer[] = [];
+    child.stdout.on('data', chunk => chunks.push(chunk as Buffer));
+    child.on('error', () => resolve(Buffer.alloc(0)));
+    child.on('close', () => resolve(Buffer.concat(chunks)));
+  });
+  if (pcm.length < HEAR_RATE / 10) return null;
+  const samples = new Int16Array(pcm.buffer, pcm.byteOffset, Math.floor(pcm.length / 2));
+  return soundLevel(samples, HEAR_RATE);
+}
 
 /** A file's sound as mono samples (−1…1); null without sound. */
 async function monoSamples(ffmpeg: string, file: string): Promise<Float32Array | null> {
@@ -85,6 +114,16 @@ export type ClipHearing = {
   lineEndSec?: number;
   /** A clip meant to say nothing that talks: where its talking starts (seconds in). */
   talksAtSec?: number;
+  /**
+   * A sound-only line's level in words ("sound −34.2 dB, 32.4 dB over its floor"), for the run
+   * log. Live answer only: never stored on the take.
+   */
+  soundLevel?: string;
+  /**
+   * A sound-only line not said, and why ("too quiet", "only room tone", soundNotSaidText): the
+   * run's flag says it. Live answer only.
+   */
+  notSaid?: string;
 };
 
 export async function hearClip(input: {
@@ -114,6 +153,7 @@ export async function hearClip(input: {
   const line = input.line.trim();
   // A line that is only a sound ("Mmm...", "(laughs)") comes in bursts: not a line said twice.
   const soundOnly = lineSounds(line) !== null;
+  if (soundOnly) return hearSoundOnlyClip(baseUrl, fetched.buffer, line);
   let loudest: number | null = null;
   let saidTwice = false;
   let lineEndSec: number | undefined;
@@ -186,4 +226,66 @@ export async function hearClip(input: {
       : {}),
     ...(!line && talksAtSec !== undefined ? { talksAtSec } : {}),
   };
+}
+
+/**
+ * A clip whose line is only a sound (owner 2026-12-12, "B", hearSoundLine): its level first —
+ * unreadable is "couldn’t be heard", listed to check and never passed; too quiet or only room
+ * tone is not said — then Whisper: words or babble fail, no words or the line's sound pass.
+ */
+async function hearSoundOnlyClip(
+  baseUrl: string,
+  bytes: Buffer,
+  line: string
+): Promise<ClipHearing> {
+  const ffmpeg = await resolveFfmpegBinary();
+  let level: SoundLevel | null = null;
+  if (ffmpeg) {
+    const file = path.join(await readyFilmTempOsDir(), `castcut-hear-${randomUUID()}.mp4`);
+    try {
+      await fs.writeFile(/* turbopackIgnore: true */ file, bytes);
+      level = await fileSoundLevel(ffmpeg, file);
+    } finally {
+      await fs.rm(/* turbopackIgnore: true */ file, { force: true }).catch(() => undefined);
+    }
+  }
+  const hearing = await hearSoundLine({
+    line,
+    level,
+    unreadable: ffmpeg ? 'its sound couldn’t be read' : 'ffmpeg isn’t available on this server',
+    transcribe: async () => {
+      // The page went away while its sound was read: no Whisper run on ComfyUI for nobody.
+      stopIfPageGone();
+      const uploaded = await uploadComfyInputContent({
+        baseUrl,
+        bytes: new Uint8Array(bytes),
+        filename: 'castcut-clip-hear.mp4',
+        mimeType: 'video/mp4',
+      }).catch(() => null);
+      if (!uploaded) return { unheard: 'its clip couldn’t be sent to ComfyUI' };
+      const transcript = await transcribeInComfy(baseUrl, uploaded.name);
+      return transcript === null ? { unheard: 'Whisper gave nothing back' } : { heard: transcript };
+    },
+  });
+  return soundLineClipHearing(hearing);
+}
+
+/** A sound-only line's hearing as hearClip answers it (the route's JSON, the server's run). */
+export function soundLineClipHearing(
+  hearing: Awaited<ReturnType<typeof hearSoundLine>>
+): ClipHearing {
+  const levelSaid = hearing.level ? { soundLevel: soundLevelText(hearing.level) } : {};
+  if ('unheard' in hearing)
+    return { heard: false, wrong: false, why: hearing.unheard, ...levelSaid };
+  if ('notSaid' in hearing) {
+    // Nothing heard (Gallery: "may not say its line"); why goes with the level, for the run log.
+    return {
+      heard: true,
+      wrong: true,
+      transcript: '',
+      notSaid: soundNotSaidText(hearing.notSaid),
+      ...levelSaid,
+    };
+  }
+  return { heard: true, wrong: hearing.wrong, transcript: hearing.heard, ...levelSaid };
 }

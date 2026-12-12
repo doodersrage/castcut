@@ -30,10 +30,8 @@ export type RoleplayStorySectionProps = {
   filmGuideHref?: string | null;
   downloadAction: ReactNode;
   onSaveToCast: () => void;
-  onShareCut?: () => void;
   onSavePoster?: () => void;
   posterBusy?: boolean;
-  canShareCut?: boolean;
   onQueue: (beat: RoleplayStoryBeat) => void;
   onRetry: (beat: RoleplayStoryBeat) => void;
   onRetryClip: (beat: RoleplayStoryBeat) => void;
@@ -88,10 +86,8 @@ export default function RoleplayStorySection({
   filmGuideHref,
   downloadAction,
   onSaveToCast,
-  onShareCut,
   onSavePoster,
   posterBusy = false,
-  canShareCut = false,
   onQueue,
   onRetry,
   onRetryClip,
@@ -128,10 +124,8 @@ export default function RoleplayStorySection({
       filmError={filmError}
       filmGuideHref={filmGuideHref}
       onSaveToCast={onSaveToCast}
-      onShareCut={onShareCut}
       onSavePoster={onSavePoster}
       posterBusy={posterBusy}
-      canShareCut={canShareCut}
       downloadAction={downloadAction}
       mainAction={mainAction}
     />
@@ -200,10 +194,8 @@ type StoryCutActionsProps = Pick<
   | 'filmError'
   | 'filmGuideHref'
   | 'onSaveToCast'
-  | 'onShareCut'
   | 'onSavePoster'
   | 'posterBusy'
-  | 'canShareCut'
   | 'downloadAction'
   | 'mainAction'
 > & {
@@ -211,7 +203,7 @@ type StoryCutActionsProps = Pick<
   takeToScript?: ReactNode;
 };
 
-/** Open Cut →, Download, Share and Save poster for this Story (under the reel, or in the composer). */
+/** Open Cut →, Download and Save poster for this Story (under the reel, or in the composer). */
 export function StoryCutActions({
   story,
   filmCutOptions,
@@ -224,10 +216,8 @@ export function StoryCutActions({
   filmError,
   filmGuideHref,
   onSaveToCast,
-  onShareCut,
   onSavePoster,
   posterBusy = false,
-  canShareCut = false,
   downloadAction,
   takeToScript,
   mainAction = null,
@@ -254,10 +244,8 @@ export function StoryCutActions({
       filmCutOptions={filmCutOptions}
       onFilmCutOptionsChange={onFilmCutOptionsChange}
       onSaveToCast={onSaveToCast}
-      onShareCut={onShareCut}
       onSavePoster={onSavePoster}
       posterBusy={posterBusy}
-      canShareCut={canShareCut}
       mainAction={mainAction}
     >
       {takeToScript}

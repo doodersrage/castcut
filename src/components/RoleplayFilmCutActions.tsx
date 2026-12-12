@@ -22,11 +22,9 @@ export type RoleplayFilmCutActionsProps = {
   filmStatus: string | null | undefined;
   filmError?: string | null;
   filmGuideHref?: string | null;
-  canShareCut?: boolean;
   filmCutOptions?: FilmCutOptionsValue;
   onFilmCutOptionsChange?: (next: FilmCutOptionsValue) => void;
   onSaveToCast: () => void;
-  onShareCut?: () => void;
   onSavePoster?: () => void;
   posterBusy?: boolean;
   /** Shots the cut would use — shows the shot list under Cut options. */
@@ -52,9 +50,7 @@ export default function RoleplayFilmCutActions({
   filmStatus,
   filmError,
   filmGuideHref,
-  canShareCut = false,
   onSaveToCast,
-  onShareCut,
   onSavePoster,
   posterBusy = false,
   checksCoverage,
@@ -101,16 +97,6 @@ export default function RoleplayFilmCutActions({
         )}
         {/* Download is the export path; Cut is the main one. */}
         {children}
-        {canShareCut && onShareCut && filmStatus && !assemblingFilm ? (
-          <Button
-            variant="ghost"
-            disabled={busy}
-            onClick={onShareCut}
-            data-testid="roleplay-share-cut"
-          >
-            Share cut
-          </Button>
-        ) : null}
         {onSavePoster && !assemblingFilm ? (
           <Button
             variant="ghost"

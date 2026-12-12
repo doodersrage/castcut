@@ -87,7 +87,6 @@ export default function MobilePlayToolSections({ description: _description, ...v
     filmNeedsCast,
     filmCharacterId,
     saveFilmToCast,
-    shareLastCut,
     filmError,
     filmGuideHref,
     hasReferenceImage,
@@ -654,17 +653,6 @@ export default function MobilePlayToolSections({ description: _description, ...v
             busy={bioLoading}
             block
           />
-        ) : null}
-        {filmStatus && !assemblingFilm ? (
-          <Button
-            variant="secondary"
-            disabled={bioLoading}
-            onClick={() => void shareLastCut()}
-            className="w-full justify-center"
-            data-testid="roleplay-share-cut"
-          >
-            Share cut
-          </Button>
         ) : null}
         {/* Only once there is a cut to save — a greyed button sat under every empty Story. */}
         {filmNeedsCast || filmStatus ? (
