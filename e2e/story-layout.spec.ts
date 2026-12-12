@@ -449,12 +449,14 @@ test.describe('the slim pinned panel', () => {
       const desk = surface === 'desk';
       await page.setViewportSize(desk ? { width: 1440, height: 900 } : { width: 390, height: 844 });
       await openDemoStory(page, desk ? `/story?character=${NORA}` : `/m/story?character=${NORA}`, ended);
-      // No roll at the end, and Story options stays closed: it never opens by itself.
-      await expect(page.getByTestId('story-roll-scenes')).toHaveCount(0, { timeout: 30_000 });
-      const line = page.getByTestId('story-end-line');
-      await expect(line).toBeVisible({ timeout: 30_000 });
+      // The finished story is on the page (four scenes in the strip), no roll at the end, and
+      // Story options stays closed: it never opens by itself. Checked before anything else.
+      await expect(page.getByTestId('story-stage-thumb')).toHaveCount(4, { timeout: 30_000 });
+      await expect(page.getByTestId('story-roll-scenes')).toHaveCount(0);
       await expect(page.getByTestId('story-options-toggle')).toHaveAttribute('aria-expanded', 'false');
       await expect(page.getByTestId('story-options')).toHaveCount(0);
+      const line = page.getByTestId('story-end-line');
+      await expect(line).toBeVisible({ timeout: 30_000 });
       await expect(line).toContainText('Story finished');
       // Under the picture.
       const picture = await page
