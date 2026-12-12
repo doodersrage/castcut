@@ -7,9 +7,11 @@
  */
 
 import {
+  checkComfyNode,
   comfyBaseUrl,
+  comfyNodeAbsentReason,
+  foundComfyNode,
   parseComfyViewRef,
-  resolveComfyNode,
   runComfyUtilityGraph,
   stageComfyImageAsInput,
   type ComfyNodeInfo,
@@ -73,21 +75,42 @@ export async function countDuoStillInComfy(input: {
     return { available: false, reason: 'Still is not a ComfyUI image.' };
   }
   const baseUrl = comfyBaseUrl(input.comfyUrl);
-  const detector = await resolveComfyNode(baseUrl, DETECTOR_NODES);
+  const detectorCheck = await checkComfyNode(baseUrl, DETECTOR_NODES);
+  const detector = foundComfyNode(detectorCheck);
   if (!detector) {
     return {
       available: false,
-      reason: 'DWPose not installed in ComfyUI (comfyui_controlnet_aux).',
+      reason: comfyNodeAbsentReason(
+        detectorCheck,
+        'DWPose',
+        'DWPose not installed in ComfyUI (comfyui_controlnet_aux).'
+      ),
     };
   }
-  if (!(await resolveComfyNode(baseUrl, ['PreviewAny']))) {
-    return { available: false, reason: 'PreviewAny not in this ComfyUI (update ComfyUI).' };
+  const preview = await checkComfyNode(baseUrl, ['PreviewAny']);
+  if (preview.state !== 'found') {
+    return {
+      available: false,
+      reason: comfyNodeAbsentReason(
+        preview,
+        'PreviewAny',
+        'PreviewAny not in this ComfyUI (update ComfyUI).'
+      ),
+    };
   }
   let ultralytics: ComfyNodeInfo | null = null;
   for (const node of DUO_COUNT_NODES) {
-    const found = await resolveComfyNode(baseUrl, [node]);
+    const check = await checkComfyNode(baseUrl, [node]);
+    const found = foundComfyNode(check);
     if (!found) {
-      return { available: false, reason: `${node} not installed in ComfyUI (Impact Pack).` };
+      return {
+        available: false,
+        reason: comfyNodeAbsentReason(
+          check,
+          node,
+          `${node} not installed in ComfyUI (Impact Pack).`
+        ),
+      };
     }
     if (node === 'UltralyticsDetectorProvider') ultralytics = found.info;
   }

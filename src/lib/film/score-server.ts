@@ -2,6 +2,7 @@
 
 import { renderSeed } from '../comfyui/test-seed';
 import {
+  checkComfyNode,
   comfyBaseUrl,
   resolveComfyNode,
   runComfyUtilityGraph,
@@ -17,13 +18,18 @@ import {
   type FilmScoreBrief,
 } from './score';
 
-/** Whether this ComfyUI has the ACE-Step 1.5 nodes and model (null model: could not tell). */
+/**
+ * Whether this ComfyUI has the ACE-Step 1.5 nodes and model (null model: could not tell);
+ * `unknown` (why) when ComfyUI didn't answer a node lookup — not "missing" (#294).
+ */
 export async function probeFilmScore(
   baseUrl: string,
   options?: { fresh?: boolean }
-): Promise<{ nodes: boolean; model: boolean | null }> {
+): Promise<{ nodes: boolean; model: boolean | null; unknown?: string }> {
   for (const node of ACE_STEP_REQUIRED_NODES) {
-    if (!(await resolveComfyNode(baseUrl, [node], options))) return { nodes: false, model: null };
+    const check = await checkComfyNode(baseUrl, [node], options);
+    if (check.state === 'unknown') return { nodes: false, model: null, unknown: check.why };
+    if (check.state === 'missing') return { nodes: false, model: null };
   }
   const loader = await resolveComfyNode(baseUrl, ['CheckpointLoaderSimple'], options);
   const spec = loader?.info.input?.required?.ckpt_name;
@@ -50,7 +56,11 @@ export async function renderFilmScore(input: {
   const baseUrl = comfyBaseUrl(input.comfyUrl);
   const probe = await probeFilmScore(baseUrl);
   if (!probe.nodes) {
-    throw new Error('Scoring needs a newer ComfyUI (the ACE-Step 1.5 audio nodes).');
+    throw new Error(
+      probe.unknown
+        ? `Couldn’t check ComfyUI for the ACE-Step 1.5 audio nodes (${probe.unknown}).`
+        : 'Scoring needs a newer ComfyUI (the ACE-Step 1.5 audio nodes).'
+    );
   }
   if (probe.model === false) {
     throw new Error(

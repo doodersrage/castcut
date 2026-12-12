@@ -8,8 +8,9 @@
 import { renderSeed } from '../comfyui/test-seed';
 import { uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
 import {
+  checkComfyNode,
   comfyBaseUrl,
-  resolveComfyNode,
+  comfyNodeAbsentReason,
   runComfyUtilityGraph,
   type ComfyImageRef,
 } from '../comfyui/comfy-utility-graph-server';
@@ -98,9 +99,14 @@ export async function renderNarration(input: {
   if (input.engineOnly) throw new Error('The voice engine is not running.');
   const voiceSample = input.voiceBase ? undefined : input.voiceSample;
   for (const node of NARRATION_REQUIRED_NODES) {
-    if (!(await resolveComfyNode(baseUrl, [node]))) {
+    const check = await checkComfyNode(baseUrl, [node]);
+    if (check.state !== 'found') {
       throw new Error(
-        'Narration needs the ComfyUI-LTXVideo nodes (LTXV Audio Only) — update that node pack.'
+        comfyNodeAbsentReason(
+          check,
+          'the narration nodes',
+          'Narration needs the ComfyUI-LTXVideo nodes (LTXV Audio Only) — update that node pack.'
+        )
       );
     }
   }
