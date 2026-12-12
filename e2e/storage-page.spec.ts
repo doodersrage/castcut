@@ -256,6 +256,39 @@ test('Storage: another account sees only its own files, never the whole install'
   }
 });
 
+test('Clear caches: the operator token alone is refused (admin only)', async ({ playwright }) => {
+  const token = process.env.PROMPT_API_TOKEN?.trim();
+  test.skip(
+    !signIn || !token,
+    'the token is its own requester only with sign-in on and PROMPT_API_TOKEN set (CI token lane)'
+  );
+  const baseURL = test.info().project.use.baseURL!;
+  // No session: the token and nothing else.
+  const operator = await playwright.request.newContext({
+    baseURL,
+    storageState: { cookies: [], origins: [] },
+    extraHTTPHeaders: { Authorization: `Bearer ${token}` },
+  });
+  try {
+    const piece = path.join('film-cache', `${'d'.repeat(63)}2.mp4`);
+    put(piece, 1_000);
+    const clearAsOperator = (body: unknown) =>
+      operator.post('/api/storage/clear', { headers: { origin: baseURL }, data: body });
+    // The token still reads the page (it is a requester), but may not clear.
+    expect((await operator.get('/api/storage/usage', { headers: { origin: baseURL } })).status()).toBe(200);
+    expect((await clearAsOperator({ action: 'preview' })).status()).toBe(403);
+    const refused = await clearAsOperator({ action: 'clear', caches: ['film-cache'], admin: true });
+    expect(refused.status()).toBe(403);
+    const state = (await (
+      await operator.get('/api/storage/clear', { headers: { origin: baseURL } })
+    ).json()) as { canClear: boolean; job: unknown };
+    expect(state).toEqual({ canClear: false, job: null });
+    expect(fs.existsSync(path.join(dataDir(), piece))).toBe(true);
+  } finally {
+    await operator.dispose();
+  }
+});
+
 /* ------------------------------------ Clear caches ------------------------------------ */
 
 const DAY = 24 * 60 * 60 * 1000;
