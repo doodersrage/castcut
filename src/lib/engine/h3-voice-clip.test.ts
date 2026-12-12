@@ -142,6 +142,37 @@ describe('one speaker in a kept voice: the line on the timeline, the voice as so
     );
   });
 
+  it('a line made only of sounds goes with no recording and no words about one (#280)', () => {
+    for (const line of ['Haaah...', 'Mmm...', 'Ahh...', 'Mm-hmm.']) {
+      for (const params of [both, { videoVoiceSample: 'sample.wav' }]) {
+        const { graph, inputs, prompt } = refOf(params, `She says clearly, "${line}" Her lips move.`);
+        const types = Object.values(graph).map(node => node.class_type);
+        assert.ok(!types.includes('LoadVideo') && !types.includes('LoadAudio'), line);
+        assert.ok(!types.includes('GetVideoComponents'), line);
+        assert.ok(!Object.keys(inputs).some(key => /^ref_(?:audios|videos|video_audios)\./.test(key)));
+        assert.doesNotMatch(prompt, /Audio 1|voice-timbre|voice referenced|audio reference|Nora/);
+        assert.deepEqual(prompt.match(/^[a-z_]+:/gm), [
+          'summary:',
+          'detailed_description:',
+          'overall_soundscape:',
+          'non_diegetic_music:',
+        ]);
+        assert.match(prompt, /At 00:00\.500, the woman \(S1\) says clearly, <d>\[English\] /);
+        assert.ok(prompt.includes(`<d>[English] ${line}</d>`), line);
+      }
+    }
+  });
+
+  it('a spoken line, or a sound with a word in it, keeps its recording', () => {
+    for (const line of ['Hi there.', 'Mmm, okay.']) {
+      const { inputs, prompt } = refOf(both, `She says clearly, "${line}" Her lips move.`);
+      assert.ok(inputs['ref_audios.ref_audio_1'], line);
+      assert.match(prompt, /^subject_definitions:\n<Audio 1> is the voice-timbre reference/);
+      assert.match(prompt, /says clearly in the voice referenced from <Audio 1>, <d>/);
+      assert.match(prompt, /retention_analysis:\n<Audio 1>: reference/);
+    }
+  });
+
   it('is in MiniMax’s six sections, in order, the line timed and then a quiet pause', () => {
     const { prompt } = refOf(
       both,
