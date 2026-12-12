@@ -20,6 +20,7 @@
  */
 
 import { PRODUCT_OUTPUT_PREFIX } from '../app/brand';
+import { lineSounds } from '../clip/sound-line';
 import {
   CLIP_SAMPLERS,
   CLIP_SAVES,
@@ -692,12 +693,17 @@ function h3LineSeconds(line: string): number {
  * without the times did no better than before. It never names the recording's words, which H3 has
  * no negative prompt to leave out. The user heard no wrong voice in either (9 clips each). Null when
  * the prompt has no line.
+ *
+ * `noVoice`: no recording is sent (a line made only of sounds, {@link withH3VoiceLine}), so no
+ * section or phrase names <Audio 1>.
  */
 export function h3VoiceLinePrompt(
   source: string,
   who: 'She' | 'He' = 'She',
-  frames: number = H3_MIN_FRAMES
+  frames: number = H3_MIN_FRAMES,
+  options: { noVoice?: boolean } = {}
 ): string | null {
+  const noVoice = options.noVoice === true;
   // The timeline says what the long clip's tail did.
   const prompt = source.replace(H3_LONG_TALK_TAIL, '').replace(/ {2,}/g, ' ').trim();
   const quoted = prompt.match(SAID_LINE);
@@ -724,11 +730,17 @@ export function h3VoiceLinePrompt(
     Math.min(clipSeconds - (H3_MIN_FRAMES / H3_FPS - 4), 0.5 + 0.6 + h3LineSeconds(line))
   );
   return [
-    `subject_definitions:\n<Audio 1> is the voice-timbre reference for the ${noun} (S1).`,
-    `summary:\n[audio reference] The target video is one continuous shot in which the ${noun} (S1) says one line. <Audio 1> guides only the sound of the voice.`,
-    `retention_analysis:\n<Audio 1>: reference - the target speaker follows <Audio 1>'s voice timbre and delivery without copying the original signal.`,
+    noVoice
+      ? ''
+      : `subject_definitions:\n<Audio 1> is the voice-timbre reference for the ${noun} (S1).`,
+    noVoice
+      ? `summary:\nThe target video is one continuous shot in which the ${noun} (S1) says one line.`
+      : `summary:\n[audio reference] The target video is one continuous shot in which the ${noun} (S1) says one line. <Audio 1> guides only the sound of the voice.`,
+    noVoice
+      ? ''
+      : `retention_analysis:\n<Audio 1>: reference - the target speaker follows <Audio 1>'s voice timbre and delivery without copying the original signal.`,
     `detailed_description:\n${[
-      `[Shot 1] ${head}${at} ${h3Time(0.5)}, the ${noun} (S1) ${how} in the voice referenced from <Audio 1>, <d>[${language}] ${line}</d>`,
+      `[Shot 1] ${head}${at} ${h3Time(0.5)}, the ${noun} (S1) ${how}${noVoice ? '' : ' in the voice referenced from <Audio 1>'}, <d>[${language}] ${line}</d>`,
       rest,
       `The line ends by ${end}. From ${end} to the end of the video, the ${noun}'s lips stay closed in a quiet pause, breathing softly, and only the room tone is heard. ${who} silently keeps looking, lips closed, until the shot ends.`,
     ]
@@ -736,26 +748,39 @@ export function h3VoiceLinePrompt(
       .join(' ')}`,
     `overall_soundscape: the quiet natural sound of ${place ? `the ${place}` : 'the place'} — soft room tone and gentle ambience, no voices.`,
     'non_diegetic_music: N/A',
-  ].join('\n\n');
+  ]
+    .filter(Boolean)
+    .join('\n\n');
 }
 
 /**
  * A first talking clip with one speaker, in their kept voice ({@link h3VoiceLinePrompt}) — the
  * voice clip's sound (`voiceSound`), else the sample (`voiceAudio`). With no line to put on the
  * timeline, as {@link withH3VoiceAnchor}.
+ *
+ * A line made only of sounds ("Haaah...", "Mmm...": lineSounds) goes with no recording at all
+ * (#280, owner's choice A, 2026-12-12): with nothing to say, H3 filled the sound with the
+ * recording's own words. Live, the made-up Cast, 12 sound lines on the same seeds: with the
+ * partner's voice clip, 4 of 12 said its words ("Hi, I'm …"; sighs 4 of 6); without it, 0 of 12,
+ * and 0 of 12 again in a second voice (the lead's). Telling H3 in the prompt that the recording's
+ * words are not spoken made it worse (10 of 12). The cost: the sound is in a voice H3 picks, and
+ * quieter (−14.7 to −29.2 LUFS, against −9.8 to −16.8 with the recording).
  */
 export function withH3VoiceLine(
   source: Workflow,
   input: { voiceSound?: string; voiceAudio?: string; clipWords?: string; who?: 'She' | 'He' }
 ): Workflow | null {
   const h3 = Object.values(source).find(node => node?.class_type === H3_REQUIRED_NODE);
-  const graph = withH3VoiceAnchor(source, input);
+  const line = String(h3?.inputs?.prompt ?? '').match(SAID_LINE)?.[2] ?? '';
+  const noVoice = lineSounds(line) !== null;
+  const graph = withH3VoiceAnchor(source, noVoice ? { noVoice, who: input.who } : input);
   const node = Object.values(graph ?? {}).find(other => other?.class_type === H3_REF_NODE);
   if (!h3 || !node?.inputs) return graph;
   const said = h3VoiceLinePrompt(
     String(h3.inputs?.prompt ?? ''),
     input.who,
-    Number(h3.inputs?.length)
+    Number(h3.inputs?.length),
+    { noVoice }
   );
   if (said) node.inputs.prompt = said;
   return graph;
@@ -815,6 +840,8 @@ export function withH3VoiceAnchor(
     pictures?: ReadonlyArray<{ image: string; shows: string }>;
     look?: string;
     who?: 'She' | 'He';
+    /** No recording at all: the reference model, no voice node and no words about one. */
+    noVoice?: boolean;
   }
 ): Workflow | null {
   const graph = JSON.parse(JSON.stringify(source)) as Workflow;
@@ -830,7 +857,7 @@ export function withH3VoiceAnchor(
   const voiceClip = input.voiceClip?.trim();
   const voiceAudio = input.voiceAudio?.trim();
   const voiceSound = input.voiceSound?.trim();
-  if (!voiceClip && !voiceSound && !voiceAudio) return null;
+  if (!input.noVoice && !voiceClip && !voiceSound && !voiceAudio) return null;
   const [id, node] = h3;
   const old = node.inputs!;
   unet.inputs.unet_name = H3_REF_FILES.transformer;
@@ -842,7 +869,9 @@ export function withH3VoiceAnchor(
     graph[`h3ref${k + 1}`] = { class_type: 'LoadImage', inputs: { image: picture.image } };
     refs[`ref_images.ref_image_${k + 1}`] = [`h3ref${k + 1}`, 0];
   });
-  if (voiceClip) {
+  if (input.noVoice) {
+    // No voice node and no ref audio.
+  } else if (voiceClip) {
     graph.h3voice = { class_type: 'LoadVideo', inputs: { file: voiceClip } };
     graph.h3voiceparts = { class_type: 'GetVideoComponents', inputs: { video: ['h3voice', 0] } };
     refs['ref_videos.ref_video_1'] = ['h3voiceparts', 0];
@@ -865,10 +894,14 @@ export function withH3VoiceAnchor(
     // The reading anchors as a voice, its words unnamed: told to say it "exactly as heard in
     // <Audio 1>", H3 said those very words aloud before the line on 5 of the flagship's 30 clips,
     // three tries each; as a voice, 7 of 8 on those clips said the line alone (2026-11-16).
-    !voiceClip && input.readLine
-      ? `<Audio 1> is ${who === 'He' ? 'his' : 'her'} voice: ${speaker} speaks in exactly that voice — the same person, pitch, tone, accent and pace.`
-      : `${voiceClip ? `<Video 1> with its sound <Audio 1> is ${them}, speaking` : `<Audio 1> is ${who === 'He' ? 'his' : 'her'} voice`}: ${speaker} speaks in exactly that voice — the same person, pitch, tone, accent and pace. ${voiceWordsLine(input.clipWords, who)}`,
-  ].join(' ');
+    input.noVoice
+      ? ''
+      : !voiceClip && input.readLine
+        ? `<Audio 1> is ${who === 'He' ? 'his' : 'her'} voice: ${speaker} speaks in exactly that voice — the same person, pitch, tone, accent and pace.`
+        : `${voiceClip ? `<Video 1> with its sound <Audio 1> is ${them}, speaking` : `<Audio 1> is ${who === 'He' ? 'his' : 'her'} voice`}: ${speaker} speaks in exactly that voice — the same person, pitch, tone, accent and pace. ${voiceWordsLine(input.clipWords, who)}`,
+  ]
+    .filter(Boolean)
+    .join(' ');
   graph[id] = {
     class_type: H3_REF_NODE,
     inputs: {
