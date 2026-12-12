@@ -15,6 +15,7 @@ describe('cut render queue on the server', () => {
   let busy = false;
   let fail = '';
   let notices: Array<{ key: string; title: string; tone: string; owner?: string | null }> = [];
+  let clock = () => Date.now();
   const deps = (): CutRenderQueueDeps => ({
     dir: () => path.join(dataDir, 'cut-renders'),
     dataDir: () => dataDir,
@@ -51,7 +52,7 @@ describe('cut render queue on the server', () => {
     busy: () => busy,
     forget: id => void jobs.delete(id),
     pollMs: 5,
-    now: () => Date.now(),
+    now: () => clock(),
     notify: notice => void notices.push(notice),
   });
 
@@ -62,6 +63,7 @@ describe('cut render queue on the server', () => {
     busy = false;
     fail = '';
     notices = [];
+    clock = () => Date.now();
   });
   afterEach(() => fs.rmSync(dataDir, { recursive: true, force: true }));
 
@@ -130,6 +132,38 @@ describe('cut render queue on the server', () => {
     const waiting = await queue.add({ label: 'Y', filename: 'y', request: { shots }, userId: null });
     assert.equal(await queue.remove(waiting.id), 'removed');
     assert.equal(fs.existsSync(path.join(dataDir, 'cut-renders', `${waiting.id}.json`)), false);
+    busy = false;
+  });
+
+  it('the Storage page clears only finished renders past their week', async () => {
+    let now = Date.UTC(2026, 11, 1);
+    clock = () => now;
+    const queue = createCutRenderQueue(deps());
+    const old = await queue.add({ label: 'Old', filename: 'o', request: { shots }, userId: null });
+    await queue.idle();
+    now += 8 * 24 * 60 * 60 * 1000;
+    const fresh = await queue.add({ label: 'New', filename: 'n', request: { shots }, userId: null });
+    await queue.idle();
+    busy = true;
+    const waiting = await queue.add({ label: 'W', filename: 'w', request: { shots }, userId: null });
+    const dir = path.join(dataDir, 'cut-renders');
+    assert.deepEqual(await queue.pastWeek(), { renders: 1, bytes: 'film bytes'.length, files: 1 });
+    // Measuring removes nothing.
+    assert.equal(fs.existsSync(path.join(dir, `${old.id}.mp4`)), true);
+    assert.deepEqual(await queue.clearPastWeek(), {
+      renders: 1,
+      bytes: 'film bytes'.length,
+      files: 1,
+    });
+    assert.equal(fs.existsSync(path.join(dir, `${old.id}.mp4`)), false);
+    assert.equal(await queue.get(old.id), null);
+    // Under a week old, and waiting: both stay, with their files.
+    assert.equal((await queue.get(fresh.id))!.status, 'done');
+    assert.equal(fs.existsSync(path.join(dir, `${fresh.id}.mp4`)), true);
+    assert.equal((await queue.get(waiting.id))!.status, 'waiting');
+    assert.equal(fs.existsSync(path.join(dir, `${waiting.id}.json`)), true);
+    assert.deepEqual(await queue.pastWeek(), { renders: 0, bytes: 0, files: 0 });
+    queue.close();
     busy = false;
   });
 });

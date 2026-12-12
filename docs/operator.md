@@ -82,15 +82,15 @@ If vision tools fail, no vision model was found: with `LLM_VISION_MODEL` unset, 
 | **ComfyUI**    | Connection, workflow map, model assets, cluster (extra hosts, load-balance, OOM retry) |
 | **Automation** | Webhooks, avoided tokens, browser scheduled batch, **server** scheduled batch overlay  |
 | **Data**       | Gallery snapshot, reliability, settings bundle, full studio backup, local reset        |
-| **Storage**    | Where the disk went: by film, by Cast member, by kind of file; free space (read only)  |
+| **Storage**    | Where the disk went (by film, Cast member, kind of file), free space, clear caches     |
 | **Users**      | SMTP overlay, accounts, groups, audit, **Invite by email**                             |
 
 Profile (`/profile`) holds appearance, 2FA, sessions, personal email, and the same full backup/restore JSON.
 
 ### Storage {#storage}
 
-Settings → **Storage** shows where the disk went. It only measures: nothing on it deletes a file
-(clean-up comes later, in its own release).
+Settings → **Storage** shows where the disk went, and clears caches the app can make again. The
+scan only measures; the one thing that deletes is **Clear caches**, below.
 
 - **Scan** measures the folders on the server. It never runs on its own and never when the page
   opens: the sizes are the last scan's, with its time. The scan is a server job, so you can close
@@ -110,6 +110,30 @@ Settings → **Storage** shows where the disk went. It only measures: nothing on
   (`COMFYUI_ROOT`, the Switching ComfyUI assistant, or the install found on this machine). The
   Castcut node pack has no size listing yet, so a ComfyUI on another machine or in a Docker volume
   reads **couldn't read**, never 0 B. A folder the server may not read says so too.
+- **Clear caches** (sign-in off, or the admin; any other account is refused): only what Castcut
+  makes again when it needs it.
+
+  | Cache                 | Where                                                                      | What goes                                                                                                    |
+  | --------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+  | Long-film piece cache | `film-cache/` in the data folder                                           | the pieces (`<sha256>.mp4/.mov`), and half-written copies over an hour old; any other file there stays       |
+  | Thumbnail cache       | `comfy-view-cache/` in the data folder (OS temp without `PROMPT_DATA_DIR`) | all of it                                                                                                    |
+  | Cut room renders      | `cut-renders/`                                                             | finished renders past their week (what Cut's queue would sweep anyway); waiting, running and newer ones stay |
+  | Film work folders     | `film-work/`                                                               | folders left by an encode that was stopped (crash, restart)                                                  |
+  | Film and clip temp    | `<OS temp>/prompt-studio-film/`                                            | scratch files left behind                                                                                    |
+
+  Work folders and temp files go only when untouched for a day, held by no encode, and while no
+  film encode, clip job or other long job runs on this server ("couldn't check" counts as
+  running). The temp folder is the machine's: another Castcut process on the same machine (a test
+  server) isn't seen, so the day's wait is what protects its files.
+
+  **Clear caches…** shows each cache's size, and what stays and why, first. Nothing goes until you
+  confirm; the clear then runs as a server job (it carries on if you close the page) and picks
+  again when it runs, so an encode started meanwhile keeps its folder. The result lists what was
+  removed and freed. It never touches takes, finished films, Gallery copies, ComfyUI's output or
+  input, backups, exports or any other data. The Gallery-copy clean-up (Data → Gallery disk space)
+  and the ComfyUI input-folder clean-up (ComfyUI → Input folder) stay where they are; the page
+  links to them. API: `GET/POST /api/storage/clear` (`preview`, then `clear` with the caches).
+
 - **Low space**: before a run (Start / Resume) and in Cut's export checks, Castcut warns when free
   space is under 10 GB, or under twice what the run or export is estimated to need. It shows the
   numbers and never stops you (an export with less room than the encode itself still stops, as

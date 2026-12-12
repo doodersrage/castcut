@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { resolvePromptDataDir } from '../prompt/data-paths';
+import { holdWorkFolder } from '../storage/work-folders-server';
 import {
   clampStillHoldSec,
   DEFAULT_STILL_HOLD_SEC,
@@ -1358,7 +1359,12 @@ export async function encodeFilmPlaylistServer(
   const crossfadeSec = normalizeFilmCrossfadeSec(options.crossfadeSec);
   const workId = randomUUID();
   const workDir = path.join(/* turbopackIgnore: true */ filmWorkRoot(), workId);
-  await ensureDir(workDir);
+  // Held while the encode runs: the Storage page's clear-up never offers it.
+  const releaseWork = holdWorkFolder(workDir);
+  await ensureDir(workDir).catch(error => {
+    releaseWork();
+    throw error;
+  });
 
   try {
     options.onProgress?.(0.05, 'Downloading shots…');
@@ -2325,6 +2331,7 @@ export async function encodeFilmPlaylistServer(
     await fs
       .rm(/* turbopackIgnore: true */ workDir, { recursive: true, force: true })
       .catch(() => undefined);
+    releaseWork();
   }
 }
 
@@ -2557,7 +2564,11 @@ export async function encodeFilmLongFormServer(
   const ffmpeg = await resolveFfmpegBinary();
   if (!ffmpeg) throw new Error('ffmpeg is not available on this server.');
   const workDir = path.join(/* turbopackIgnore: true */ filmWorkRoot(), `long-${randomUUID()}`);
-  await ensureDir(workDir);
+  const releaseWork = holdWorkFolder(workDir);
+  await ensureDir(workDir).catch(error => {
+    releaseWork();
+    throw error;
+  });
   const codec = filmCodec(options.master === true);
   const chunks = longFormChunks(shots.length, options.titleCard?.afterShots ?? 0);
   const progress = (from: number, to: number) => (ratio: number, label: string) =>
@@ -2929,6 +2940,7 @@ export async function encodeFilmLongFormServer(
     await fs
       .rm(/* turbopackIgnore: true */ workDir, { recursive: true, force: true })
       .catch(() => undefined);
+    releaseWork();
   }
 }
 
