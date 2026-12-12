@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { ensureAuthenticated } from './helpers/auth';
+import { openShortSetup } from './helpers/day';
 import { gotoStable } from './helpers/navigation';
 import { seedSettingsCacheOnNextLoad } from './helpers/idb';
 import { dismissBlockingOverlays } from './helpers/overlays';
@@ -53,7 +54,8 @@ test('Day reads top to bottom: idea, cards of one size, one action bar', async (
   await expect(bar.getByTestId('day-cut-coach')).toContainText(/Ready to cut · 2 of \d stills/);
   await expect(bar.getByTestId('day-cut-coach-cut')).toHaveAttribute('href', /\/cut\?from=day/);
   await expect(page.getByTestId('day-cut-coach-queue')).toHaveCount(0);
-  // The idea comes before the cards.
+  // The idea comes before the cards (folded into the setup line once there are moments).
+  await openShortSetup(page);
   const ideaY = (await page.getByTestId('day-idea').first().boundingBox())!.y;
   const cardY = (await page.getByTestId('day-progress-morning').boundingBox())!.y;
   expect(ideaY).toBeLessThan(cardY);

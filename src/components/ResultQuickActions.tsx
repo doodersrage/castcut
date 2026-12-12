@@ -36,7 +36,7 @@ export default function ResultQuickActions({
   async function runRecipe(recipe: PromptRecipe) {
     setStatus(`Running ${recipe.name}…`);
     try {
-      // In the page, where its steps work (#134): the server route refuses.
+      // In the page (#134): its queue step uses the page's ComfyUI client; the server has no queue step.
       const result = await runPromptRecipeSteps(prompt, recipe.steps, model);
       const summary = result.log.join(' · ') || 'Recipe finished';
       setStatus(summary);

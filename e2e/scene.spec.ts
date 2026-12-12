@@ -5,7 +5,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { routeScriptEpisode, routeScriptShots } from './helpers/fake-writer';
 import { ensureAuthenticated } from './helpers/auth';
 import { editStoredTools, putAppKv, seedSettingsCacheOnNextLoad } from './helpers/idb';
-import { closeDaySheets, openDaySlotSheet } from './helpers/day';
+import { closeDaySheets, openDaySlotSheet, openShortSetup } from './helpers/day';
 import { gotoStable, waitForHydrated } from './helpers/navigation';
 import { startRun } from './helpers/scene-run';
 import { dismissBlockingOverlays } from './helpers/overlays';
@@ -1684,6 +1684,7 @@ test('Make it a short: Day’s idea opens the writer, counted in scenes', async 
   });
   await gotoStable(page, `/day?character=${CAST}`);
   await dismissBlockingOverlays(page);
+  await openShortSetup(page);
   const input = page.getByTestId('day-idea-input').first();
   await expect(input).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('day-idea-short')).toHaveCount(0);
@@ -3447,6 +3448,7 @@ test('Short’s board takes any number of moments, 2 to 12', async ({ page }) =>
   });
   await gotoStable(page, `/day?character=${CAST}`);
   await dismissBlockingOverlays(page);
+  await openShortSetup(page);
   const more = page.getByTestId('day-length-more').first();
   await expect(more).toBeVisible({ timeout: 30_000 });
   // Four to nine, a moment at a time (retried: a tap before the page hydrates does nothing).
@@ -3716,6 +3718,7 @@ test('Make it a short in Sport: the mood goes with the script', async ({ page })
   });
   await gotoStable(page, `/day?character=${CAST}`);
   await dismissBlockingOverlays(page);
+  await openShortSetup(page);
   const input = page.getByTestId('day-idea-input').first();
   await expect(input).toBeVisible({ timeout: 30_000 });
   // Sport writes its moments too now (Write it beside Write it as a script).
@@ -4888,6 +4891,7 @@ test('a Short with moments gets its short when opened, once; its edits keep that
   );
   await gotoStable(page, `/day?character=${CAST}`);
   await dismissBlockingOverlays(page);
+  await openShortSetup(page);
   const input = page.getByTestId('day-idea-input').first();
   await expect(input).toBeVisible({ timeout: 30_000 });
   await expect.poll(() => storedScripts(page), { timeout: 30_000 }).toMatch(new RegExp(`^1\\|${CAST}\\|`));
@@ -4936,6 +4940,7 @@ test('Write it on a Suggestive Short writes its moments in the mood', async ({ p
   );
   await gotoStable(page, `/day?character=${CAST}`);
   await dismissBlockingOverlays(page);
+  await openShortSetup(page);
   const input = page.getByTestId('day-idea-input').first();
   await expect(input).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('day-idea-write').first()).toBeVisible();
@@ -5009,6 +5014,7 @@ test('Write it with dialogue writes each moment’s scene; the card shows its li
   );
   await gotoStable(page, `/day?character=${CAST}`);
   await dismissBlockingOverlays(page);
+  await openShortSetup(page);
   const input = page.getByTestId('day-idea-input').first();
   await expect(input).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('day-idea-dialogue').first()).toBeChecked();
@@ -5126,6 +5132,7 @@ test('Next short makes a new short; the one before is left as it was', async ({ 
   );
   await gotoStable(page, `/day?character=${CAST}`);
   await dismissBlockingOverlays(page);
+  await openShortSetup(page);
   const input = page.getByTestId('day-idea-input').first();
   await expect(input).toBeVisible({ timeout: 30_000 });
   await expect(async () => {
@@ -5265,6 +5272,7 @@ test('a Short moment’s time of day is chosen in its editor', async ({ page }) 
   );
   await gotoStable(page, `/day?character=${CAST}`);
   await dismissBlockingOverlays(page);
+  await openShortSetup(page);
   await expect(page.getByTestId('day-idea-input').first()).toBeVisible({ timeout: 30_000 });
   await openDaySlotSheet(page, 'morning');
   const time = page.getByTestId('day-slot-sheet').getByTestId('day-slot-time');
@@ -5321,6 +5329,7 @@ test('a Short moment edited on its Scene shows on the board', async ({ page }) =
   );
   await gotoStable(page, `/day?character=${CAST}`);
   await dismissBlockingOverlays(page);
+  await openShortSetup(page);
   const input = page.getByTestId('day-idea-input').first();
   await expect(input).toBeVisible({ timeout: 30_000 });
   await expect(async () => {
@@ -5372,6 +5381,7 @@ test('Write it titles each moment at one time; Time sets every moment', async ({
   );
   await gotoStable(page, `/day?character=${CAST}`);
   await dismissBlockingOverlays(page);
+  await openShortSetup(page);
   const input = page.getByTestId('day-idea-input').first();
   await expect(input).toBeVisible({ timeout: 30_000 });
   await expect(async () => {

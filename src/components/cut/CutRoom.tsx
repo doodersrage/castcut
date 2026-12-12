@@ -45,6 +45,21 @@ import { shotStateSummary } from '@/lib/film/shot-state';
 import CutShotPin from '@/components/cut/CutShotPin';
 import { detectTempoBpmFromUrl } from '@/lib/film/cut-media';
 import CutTimeline from '@/components/cut/CutTimeline';
+import CutMonitorDivider from '@/components/cut/CutMonitorDivider';
+import {
+  CUT_MONITOR_HEIGHT_KEY,
+  CUT_SOUND_LANES_KEY,
+  clampCutMonitorHeight,
+  normalizeCutMonitorHeight,
+  normalizeCutSoundLanes,
+  type CutSoundLanes,
+} from '@/lib/film/cut-layout-prefs';
+import {
+  readBrowserValue,
+  removeBrowserKey,
+  whenBrowserStorageReady,
+  writeBrowserValue,
+} from '@/lib/storage/browser-storage';
 import CutGalleryPicker from '@/components/cut/CutGalleryPicker';
 import CutMissingMedia from '@/components/cut/CutMissingMedia';
 import CutEffects from '@/components/cut/CutEffects';
@@ -74,6 +89,7 @@ import { useCutReviewNotes } from '@/hooks/useCutReviewNotes';
 import { clearCutReadyMarks } from '@/lib/film/ready-to-cut-client';
 import { useCutAutopilot } from '@/components/cut/useCutAutopilot';
 import CutGeneratePanel from '@/components/cut/CutGeneratePanel';
+import CutPickedToolbar from '@/components/cut/CutPickedToolbar';
 import { useCutPreview } from '@/hooks/useCutPreview';
 import { CUT_KEYS, useCutKeys } from '@/hooks/useCutKeys';
 import { useCutSelection } from '@/hooks/useCutSelection';
@@ -103,6 +119,7 @@ import { applyCutShotEdits, orderedCutShots, withCutShotEdit } from '@/lib/film/
 import { continueDayAsStoryHref } from '@/lib/day/story-seed';
 import { resolveQueueFailureGuideLabel } from '@/lib/queue/failure-playbook';
 import { isMobileStudioPath, toMobileStudioHref } from '@/lib/app/mobile-studio';
+import { cutMainAction } from '@/lib/film/cut-main-action';
 
 /** The panel beside the monitor, and the tab below it. */
 type CutPanel =
@@ -175,6 +192,42 @@ export default function CutRoom() {
   // Solo (M4 F4): hear one track in the monitor — not saved, not encoded.
   const [solo, setSolo] = useState<CutTrack | null>(null);
   const [pickedPanel, setPanel] = useState<CutPanel | null>(null);
+  /** The timeline as a filmstrip with its lanes, or the shot list in its place (not saved). */
+  const [timelineView, setTimelineView] = useState<'filmstrip' | 'list'>('filmstrip');
+  // View preferences kept on this device (lib/film/cut-layout-prefs.ts): one Sound lane or the
+  // five, and the monitor's height set with the divider (null: the page's default).
+  const [soundLanes, setSoundLanesState] = useState<CutSoundLanes>('combined');
+  const [monitorHeight, setMonitorHeightState] = useState<number | null>(null);
+  useEffect(() => {
+    let live = true;
+    void whenBrowserStorageReady().then(() => {
+      if (!live) return;
+      setSoundLanesState(normalizeCutSoundLanes(readBrowserValue(CUT_SOUND_LANES_KEY)));
+      const height = normalizeCutMonitorHeight(readBrowserValue(CUT_MONITOR_HEIGHT_KEY));
+      setMonitorHeightState(
+        height === null ? null : clampCutMonitorHeight(height, window.innerHeight)
+      );
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  const setSoundLanes = (lanes: CutSoundLanes) => {
+    setSoundLanesState(lanes);
+    writeBrowserValue(CUT_SOUND_LANES_KEY, lanes);
+  };
+  const setMonitorHeight = (height: number | null) => {
+    setMonitorHeightState(height);
+    if (height === null) removeBrowserKey(CUT_MONITOR_HEIGHT_KEY);
+    else writeBrowserValue(CUT_MONITOR_HEIGHT_KEY, height);
+  };
+  const tabsRef = useRef<HTMLDivElement | null>(null);
+  // The picked tab kept in view in the one-row tabs.
+  useEffect(() => {
+    tabsRef.current
+      ?.querySelector<HTMLElement>('[aria-selected="true"]')
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [pickedPanel]);
   // On a phone one part at a time under the monitor: the shots and their panels, the timeline,
   // or the films (UI audit 2026-11-12: all three stacked made Cut a long scroll). Desktop shows all.
   const [phoneView, setPhoneView] = useState<'edit' | 'timeline' | 'films'>('edit');
@@ -198,6 +251,8 @@ export default function CutRoom() {
   const { activeKey, shotRange, splitAt, clipPoint, activeIsClip, pick, step } = transport;
   useCutAuditionMonitor(audition, preview);
   const activeTakeCount = activeKey ? vm.auditionTakesFor(activeKey).length : 0;
+  // Generate a shot's form: its trigger sits in the picked-shot toolbar, the form below it.
+  const [generateOpen, setGenerateOpen] = useState(false);
   // A shot's feeling, for Music by scene (the button below, and the episode autopilot's cut).
   const { shotStates, shotBeatText } = vm;
   const feelingOf = useCallback(
@@ -344,6 +399,8 @@ export default function CutRoom() {
   const phone = typeof window !== 'undefined' && isMobileStudioPath(window.location.pathname);
   const href = (path: string) => (phone ? toMobileStudioHref(path) : path);
   const busy = vm.assembling || vm.checking;
+  // The one solid button (owner's item 4): Cut film, by state (cut-main-action.ts).
+  const mainAction = cutMainAction({ busy, shotCount: kept.length });
   // Export for an editor (cut-project-export.ts): the monitor's own timeline, packed server-side.
   const exportProject = async () => {
     const loaded = preview.loaded;
@@ -405,7 +462,7 @@ export default function CutRoom() {
   const cutButton = (
     <Button
       size="sm"
-      variant="primary"
+      variant={mainAction === 'cut-film' ? 'primary' : 'secondary'}
       disabled={busy || kept.length === 0}
       loading={vm.checking}
       loadingLabel="Checking the shots"
@@ -460,6 +517,131 @@ export default function CutRoom() {
     keepShown === 'versions' && !keepTabs.some(tab => tab.value === 'versions')
       ? 'films'
       : keepShown;
+
+  // The timeline's heading and its Filmstrip | List toggle: on the filmstrip's toolbar row, or
+  // above the list in its place.
+  const timelineHeading = (
+    <>
+      <h2 className="type-heading">Timeline</h2>
+      <SegmentedControl
+        aria-label="Show the film as a filmstrip or a list"
+        value={timelineView}
+        onChange={setTimelineView}
+        options={[
+          {
+            value: 'filmstrip',
+            label: 'Filmstrip',
+            testId: 'cut-timeline-view-filmstrip',
+          },
+          { value: 'list', label: 'List', testId: 'cut-timeline-view-list' },
+        ]}
+      />
+    </>
+  );
+
+  // The shot list: in the Shots tab, or under the monitor in place of the filmstrip (the
+  // timeline's List view). One mount at a time, so its testids and the transport's
+  // scroll-to-shot keep working.
+  const shotList = (
+    <FilmCutShotList
+      shots={vm.previewShots}
+      edits={vm.options.shotEdits}
+      captions={vm.options.titles === true}
+      holdsLocked={(vm.options.length ?? 'shots') !== 'shots'}
+      disabled={busy}
+      testIdPrefix="cut"
+      onChange={shotEdits => vm.setOptions({ ...vm.options, shotEdits })}
+      onPickCutawayClip={setCutawayKey}
+      matchToKey={vm.options.matchToKey}
+      onMatchTo={key =>
+        vm.setOptions({
+          ...vm.options,
+          matchToKey: key,
+          // Matching to a shot needs Match shots on.
+          ...(key ? { matchShots: true } : {}),
+        })
+      }
+      activeKey={activeKey}
+      onPick={pick}
+      tagFor={
+        vm.sources.length > 1
+          ? shot => {
+              const { source } = splitCutRoomKey(shot.key);
+              return source === 'day'
+                ? 'Short'
+                : source === 'story'
+                  ? 'Story'
+                  : source === 'scenes'
+                    ? 'Shot'
+                    : source === 'script'
+                      ? 'Animatic'
+                      : 'Added';
+            }
+          : undefined
+      }
+      identityFor={shot => {
+        const { source, key } = splitCutRoomKey(shot.key);
+        return source === 'day' ? dayIdentity({ key }) : null;
+      }}
+      renderExtra={shot => {
+        const extra = vm.extras.find(entry => entry.key === shot.key);
+        if (!extra) {
+          const base = shot.key.replace(/~\d+$/, '');
+          const state = vm.shotStates[shot.key];
+          const summary = state ? shotStateSummary(state) : '';
+          return (
+            <>
+              {summary ? (
+                <p
+                  className="type-caption text-[var(--text-muted)]"
+                  data-testid={`cut-shot-state-${shot.key}`}
+                  title="Who, look, clothing, place, time and things in this shot"
+                >
+                  {summary}
+                </p>
+              ) : null}
+              <CutShotPin
+                shotKey={shot.key}
+                state={vm.pinStates[shot.key]}
+                hasCopies={vm.previewShots.some(
+                  entry => entry.key !== shot.key && entry.key.replace(/~\d+$/, '') === base
+                )}
+                disabled={busy}
+                onToggle={() => vm.togglePin(shot.key)}
+                onUse={everywhere => void vm.takeOffered(shot.key, everywhere)}
+                onKeep={() => vm.keepPinned(shot.key)}
+                onBack={() => vm.backToEarlierTake(shot.key)}
+              />
+            </>
+          );
+        }
+        return (
+          <div className="flex flex-wrap items-center gap-2">
+            {extra.kind === 'text' ? (
+              <input
+                type="text"
+                maxLength={160}
+                aria-label="Words on the card"
+                className="min-w-[12rem] flex-1 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-base)] px-1.5 py-0.5 text-[var(--text-primary)]"
+                value={extra.text}
+                data-testid={`cut-text-${shot.key}`}
+                onChange={event => vm.setText(shot.key, event.target.value)}
+              />
+            ) : null}
+            <Button
+              variant="quiet"
+              type="button"
+              className="text-2xs hover:underline"
+              data-testid={`cut-remove-${shot.key}`}
+              onClick={() => vm.removeAdded(shot.key)}
+            >
+              Remove
+            </Button>
+          </div>
+        );
+      }}
+    />
+  );
 
   return (
     <>
@@ -714,8 +896,13 @@ export default function CutRoom() {
               full width under both (2026-11-04: the timeline sat under the monitor only). */}
             <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_28rem] xl:items-stretch">
               <div className="min-w-0 space-y-4">
-                <ToolSection data-testid="cut-watch" aria-label="Watch the cut">
+                <ToolSection
+                  data-testid="cut-watch"
+                  aria-label="Watch the cut"
+                  className="cut-surround xl:!p-3"
+                >
                   <CutMonitor
+                    pictureHeight={monitorHeight}
                     canvasRef={preview.canvasRef}
                     size={preview.size}
                     shape={preview.shape}
@@ -821,10 +1008,10 @@ export default function CutRoom() {
               >
                 {/* As tall as the monitor beside it (it scrolls inside), so the timeline follows. */}
                 <ToolSection className="sidebar-scroll xl:absolute xl:inset-0 xl:overflow-y-auto">
-                  <div className="mb-3">
+                  {/* One row that scrolls sideways (not two wrapped rows); the picked tab is kept in view. */}
+                  <div className="cut-tabs mb-3" ref={tabsRef}>
                     <SegmentedControl
                       aria-label="Shots, options, transcript, subtitles, continuity and review notes"
-                      wrap
                       value={panel}
                       onChange={setPanel}
                       options={panels}
@@ -854,144 +1041,21 @@ export default function CutRoom() {
                             + Text card
                           </Button>
                         </div>
-                        <div
-                          className="flex flex-wrap items-center gap-1 rounded-[var(--radius-md)] border border-[var(--border-subtle)] px-2 py-1"
-                          role="group"
-                          aria-label="The picked shot"
-                          data-testid="cut-picked-tools"
-                        >
-                          <span className="type-overline mr-1 text-[var(--text-muted)]">
-                            Picked shot
-                          </span>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="px-2 text-xs"
-                            disabled={busy || !activeKey}
-                            data-testid="cut-duplicate"
-                            title="The shot under the playhead again, right after it"
-                            onClick={() => activeKey && vm.duplicate(activeKey)}
-                          >
-                            Duplicate
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="px-2 text-xs"
-                            disabled={busy || !activeKey || vm.takeBusy !== null}
-                            data-testid="cut-new-take"
-                            title="Render the picked shot again with a new seed; the new take takes its place when ready (Ctrl+Z / Remove brings the old one back)"
-                            onClick={() => activeKey && void vm.newTake(activeKey)}
-                          >
-                            {vm.takeBusy ? 'Queueing…' : 'New take'}
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="px-2 text-xs"
-                            disabled={busy || !activeKey || activeTakeCount < 2}
-                            aria-pressed={audition.key !== null && audition.key === activeKey}
-                            data-testid="cut-try-takes"
-                            title={
-                              activeKey && activeTakeCount < 2
-                                ? 'This shot has no other take to try (its shot’s takes and the ones it had before)'
-                                : 'Try the shot’s other takes in place, looping it with a second either side (T, Shift+T); Enter keeps one, Esc goes back'
-                            }
-                            onClick={() =>
-                              activeKey &&
-                              audition.step(activeKey, 1, {
-                                loop: preview.loop,
-                                playing: preview.playing,
-                              })
-                            }
-                          >
-                            Try takes
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="px-2 text-xs"
-                            disabled={busy || !splitAt}
-                            data-testid="cut-split"
-                            title="Cut the clip under the playhead in two, where the playhead is"
-                            onClick={() => splitAt && vm.split(splitAt.key, splitAt.fileSec)}
-                          >
-                            Split at playhead
-                          </Button>
-                          <select
-                            aria-label="Change speed from the playhead"
-                            title="A speed ramp: from the playhead the clip eases over a second into another speed — slowed (smooth slow motion) or sped up — and plays on at it"
-                            disabled={busy || !splitAt}
-                            className="rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-base)] px-1 py-1 type-caption text-[var(--text-primary)]"
-                            value=""
-                            data-testid="cut-ramp"
-                            onChange={event => {
-                              const speed = Number(event.target.value);
-                              if (splitAt && speed > 0) {
-                                vm.ramp(splitAt.key, splitAt.fileSec, splitAt.endFileSec, speed);
-                              }
-                            }}
-                          >
-                            <option value="">Speed from here…</option>
-                            <option value="0.5">½× slow from here</option>
-                            <option value="0.25">¼× slow from here</option>
-                            <option value="2">2× fast from here</option>
-                          </select>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="px-2 text-xs"
-                            disabled={busy || !clipPoint || vm.freezeBusy}
-                            data-testid="cut-freeze"
-                            title="Hold the clip's frame under the playhead as a still for 2 s, right after the clip (F)"
-                            onClick={() =>
-                              clipPoint && void vm.freezeFrame(clipPoint.key, clipPoint.fileSec)
-                            }
-                          >
-                            {vm.freezeBusy ? 'Freezing…' : 'Freeze frame'}
-                          </Button>
-                          <select
-                            aria-label="Make the picked clip longer"
-                            title="Carry the picked clip on in the same shot (a few minutes); the longer clip takes its place when ready"
-                            disabled={busy || !activeIsClip || vm.extendBusy !== null}
-                            className="rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-base)] px-1 py-1 type-caption text-[var(--text-primary)]"
-                            value=""
-                            data-testid="cut-extend"
-                            onChange={event => {
-                              const by = Number(event.target.value);
-                              if (activeKey && by > 0) void vm.extendClip(activeKey, by);
-                            }}
-                          >
-                            <option value="">{vm.extendBusy ? 'Starting…' : 'Make longer…'}</option>
-                            <option value="4">+4 s</option>
-                            <option value="8">+8 s</option>
-                            <option value="15">+15 s</option>
-                          </select>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="px-2 text-xs"
-                            disabled={busy || !activeKey || vm.bridgeBusy !== null}
-                            data-testid="cut-bridge"
-                            title="Render a short clip that moves from the end of this shot into the next one, instead of a cut or a fade (a few minutes)"
-                            onClick={() => activeKey && void vm.bridge(activeKey)}
-                          >
-                            {vm.bridgeBusy ? 'Preparing bridge…' : 'Bridge to next'}
-                          </Button>
-                          {/* Greyed tools said nothing about why (2026-11-11 UI pass). */}
-                          {!busy && (!activeKey || !splitAt) ? (
-                            <p
-                              className="type-caption w-full text-[var(--text-muted)]"
-                              data-testid="cut-picked-hint"
-                            >
-                              {!activeKey
-                                ? 'Pick a shot in the list or on the timeline to use these.'
-                                : !activeIsClip
-                                  ? 'Split, speed, freeze and longer work on a clip — this shot is a still.'
-                                  : 'Move the playhead into the clip (not its first or last moment) to split or change speed there.'}
-                            </p>
-                          ) : null}
-                        </div>
+                        <CutPickedToolbar
+                          vm={vm}
+                          audition={audition}
+                          busy={busy}
+                          activeKey={activeKey}
+                          activeIsClip={activeIsClip}
+                          splitAt={splitAt}
+                          clipPoint={clipPoint}
+                          activeTakeCount={activeTakeCount}
+                          loadedKeys={preview.loaded?.keys ?? []}
+                          loop={preview.loop}
+                          playing={preview.playing}
+                          generateOpen={generateOpen}
+                          onGenerateOpenChange={setGenerateOpen}
+                        />
                         {audition.key ? (
                           <div
                             className="flex flex-wrap items-center gap-2 rounded-[var(--radius-md)] border border-[var(--accent)] px-2 py-1"
@@ -1149,107 +1213,27 @@ export default function CutRoom() {
                           })
                         }
                         onRemove={vm.removeAdded}
+                        open={generateOpen}
+                        onOpenChange={setGenerateOpen}
                       />
-                      <FilmCutShotList
-                        shots={vm.previewShots}
-                        edits={vm.options.shotEdits}
-                        captions={vm.options.titles === true}
-                        holdsLocked={(vm.options.length ?? 'shots') !== 'shots'}
-                        disabled={busy}
-                        testIdPrefix="cut"
-                        onChange={shotEdits => vm.setOptions({ ...vm.options, shotEdits })}
-                        onPickCutawayClip={setCutawayKey}
-                        matchToKey={vm.options.matchToKey}
-                        onMatchTo={key =>
-                          vm.setOptions({
-                            ...vm.options,
-                            matchToKey: key,
-                            // Matching to a shot needs Match shots on.
-                            ...(key ? { matchShots: true } : {}),
-                          })
-                        }
-                        activeKey={activeKey}
-                        onPick={pick}
-                        tagFor={
-                          vm.sources.length > 1
-                            ? shot => {
-                                const { source } = splitCutRoomKey(shot.key);
-                                return source === 'day'
-                                  ? 'Short'
-                                  : source === 'story'
-                                    ? 'Story'
-                                    : source === 'scenes'
-                                      ? 'Shot'
-                                      : source === 'script'
-                                        ? 'Animatic'
-                                        : 'Added';
-                              }
-                            : undefined
-                        }
-                        identityFor={shot => {
-                          const { source, key } = splitCutRoomKey(shot.key);
-                          return source === 'day' ? dayIdentity({ key }) : null;
-                        }}
-                        renderExtra={shot => {
-                          const extra = vm.extras.find(entry => entry.key === shot.key);
-                          if (!extra) {
-                            const base = shot.key.replace(/~\d+$/, '');
-                            const state = vm.shotStates[shot.key];
-                            const summary = state ? shotStateSummary(state) : '';
-                            return (
-                              <>
-                                {summary ? (
-                                  <p
-                                    className="type-caption text-[var(--text-muted)]"
-                                    data-testid={`cut-shot-state-${shot.key}`}
-                                    title="Who, look, clothing, place, time and things in this shot"
-                                  >
-                                    {summary}
-                                  </p>
-                                ) : null}
-                                <CutShotPin
-                                  shotKey={shot.key}
-                                  state={vm.pinStates[shot.key]}
-                                  hasCopies={vm.previewShots.some(
-                                    entry =>
-                                      entry.key !== shot.key &&
-                                      entry.key.replace(/~\d+$/, '') === base
-                                  )}
-                                  disabled={busy}
-                                  onToggle={() => vm.togglePin(shot.key)}
-                                  onUse={everywhere => void vm.takeOffered(shot.key, everywhere)}
-                                  onKeep={() => vm.keepPinned(shot.key)}
-                                  onBack={() => vm.backToEarlierTake(shot.key)}
-                                />
-                              </>
-                            );
-                          }
-                          return (
-                            <div className="flex flex-wrap items-center gap-2">
-                              {extra.kind === 'text' ? (
-                                <input
-                                  type="text"
-                                  maxLength={160}
-                                  aria-label="Words on the card"
-                                  className="min-w-[12rem] flex-1 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-base)] px-1.5 py-0.5 text-[var(--text-primary)]"
-                                  value={extra.text}
-                                  data-testid={`cut-text-${shot.key}`}
-                                  onChange={event => vm.setText(shot.key, event.target.value)}
-                                />
-                              ) : null}
-                              <Button
-                                variant="quiet"
-                                type="button"
-                                className="text-2xs hover:underline"
-                                data-testid={`cut-remove-${shot.key}`}
-                                onClick={() => vm.removeAdded(shot.key)}
-                              >
-                                Remove
-                              </Button>
-                            </div>
-                          );
-                        }}
-                      />
+                      {timelineView === 'list' ? (
+                        <p
+                          className="type-caption text-[var(--text-muted)]"
+                          data-testid="cut-shot-list-moved"
+                        >
+                          The list is open under the monitor.{' '}
+                          <Button
+                            variant="quiet"
+                            size="sm"
+                            data-testid="cut-shot-list-show-filmstrip"
+                            onClick={() => setTimelineView('filmstrip')}
+                          >
+                            Show the filmstrip
+                          </Button>
+                        </p>
+                      ) : (
+                        shotList
+                      )}
                     </div>
                   ) : null}
                   {panel === 'options' ? (
@@ -1696,6 +1680,11 @@ export default function CutRoom() {
                 </ToolSection>
               </aside>
             </div>
+            <CutMonitorDivider
+              height={monitorHeight}
+              onChange={setMonitorHeight}
+              onReset={() => setMonitorHeight(null)}
+            />
             <div
               className={`rounded-[var(--radius-lg)] ${dropping ? 'ring-2 ring-[var(--accent)]' : ''}`}
               data-testid="cut-timeline-drop"
@@ -1719,85 +1708,95 @@ export default function CutRoom() {
             >
               <ToolSection
                 data-testid="cut-timeline-section"
-                title="Timeline"
-                className={phoneHidden('timeline')}
+                aria-label="Timeline"
+                className={`${phoneHidden('timeline')} xl:!pt-3`}
               >
-                <CutTimeline
-                  loaded={preview.loaded}
-                  order={order}
-                  edits={vm.options.shotEdits}
-                  time={preview.time}
-                  activeKey={activeKey}
-                  holdsLocked={(vm.options.length ?? 'shots') !== 'shots'}
-                  disabled={busy}
-                  thumbFor={key => {
-                    const shot = vm.previewShots.find(entry => entry.key === key);
-                    if (!shot) return null;
-                    // A clip shows the still it started from (a video frame may not paint).
-                    return shot.kind === 'clip' && shot.thumbUrl
-                      ? { url: shot.thumbUrl, clip: false }
-                      : { url: shot.url, clip: shot.kind === 'clip' };
-                  }}
-                  playing={preview.playing}
-                  bedUrl={vm.options.audioBedUrl.trim() || undefined}
-                  bedLabel={vm.options.audioBedName}
-                  sound={vm.options.sound}
-                  audible={Object.fromEntries(
-                    CUT_TRACKS.map(track => [
-                      track,
-                      cutTrackGain(vm.options.sound, track, solo) === 1,
-                    ])
-                  )}
-                  trackHeader={track => (
-                    <CutTrackHeader
-                      track={track}
-                      sound={vm.options.sound}
-                      solo={solo}
-                      disabled={busy}
-                      onMute={vm.setTrackMuted}
-                      onSolo={setSolo}
-                    />
-                  )}
-                  snapTimes={[
-                    preview.time,
-                    ...markTimes,
-                    ...(beatSec && beatSec.url === bedUrl
-                      ? Array.from(
-                          { length: Math.floor(preview.total / beatSec.sec) },
-                          (_, i) => (i + 1) * beatSec.sec
-                        )
-                      : []),
-                  ]}
-                  selected={selected}
-                  onSelect={(key, add) => selection.toggle(key, add, activeKey)}
-                  onSkim={preview.skim}
-                  markers={[
-                    ...normalizeCutMarkers(vm.options.markers).map(marker => ({
-                      id: `own-${marker.id}`,
-                      timeSec: marker.timeSec,
-                      label: marker.note || 'Your marker',
-                      own: true,
-                    })),
-                    ...review.notes
-                      .filter(note => note.timeSec !== undefined)
-                      .map(note => ({
-                        id: `${note.token}-${note.id}`,
-                        timeSec: note.timeSec!,
-                        label: `${note.name}: ${note.text}`,
-                        ...(note.resolved ? { resolved: true } : {}),
+                {timelineView === 'list' ? (
+                  <div className="mb-2 flex flex-wrap items-center gap-3">{timelineHeading}</div>
+                ) : null}
+                {timelineView === 'list' ? (
+                  shotList
+                ) : (
+                  <CutTimeline
+                    leading={timelineHeading}
+                    soundLanes={soundLanes}
+                    onSoundLanes={setSoundLanes}
+                    loaded={preview.loaded}
+                    order={order}
+                    edits={vm.options.shotEdits}
+                    time={preview.time}
+                    activeKey={activeKey}
+                    holdsLocked={(vm.options.length ?? 'shots') !== 'shots'}
+                    disabled={busy}
+                    thumbFor={key => {
+                      const shot = vm.previewShots.find(entry => entry.key === key);
+                      if (!shot) return null;
+                      // A clip shows the still it started from (a video frame may not paint).
+                      return shot.kind === 'clip' && shot.thumbUrl
+                        ? { url: shot.thumbUrl, clip: false }
+                        : { url: shot.url, clip: shot.kind === 'clip' };
+                    }}
+                    playing={preview.playing}
+                    bedUrl={vm.options.audioBedUrl.trim() || undefined}
+                    bedLabel={vm.options.audioBedName}
+                    sound={vm.options.sound}
+                    audible={Object.fromEntries(
+                      CUT_TRACKS.map(track => [
+                        track,
+                        cutTrackGain(vm.options.sound, track, solo) === 1,
+                      ])
+                    )}
+                    trackHeader={track => (
+                      <CutTrackHeader
+                        track={track}
+                        sound={vm.options.sound}
+                        solo={solo}
+                        disabled={busy}
+                        onMute={vm.setTrackMuted}
+                        onSolo={setSolo}
+                      />
+                    )}
+                    snapTimes={[
+                      preview.time,
+                      ...markTimes,
+                      ...(beatSec && beatSec.url === bedUrl
+                        ? Array.from(
+                            { length: Math.floor(preview.total / beatSec.sec) },
+                            (_, i) => (i + 1) * beatSec.sec
+                          )
+                        : []),
+                    ]}
+                    selected={selected}
+                    onSelect={(key, add) => selection.toggle(key, add, activeKey)}
+                    onSkim={preview.skim}
+                    markers={[
+                      ...normalizeCutMarkers(vm.options.markers).map(marker => ({
+                        id: `own-${marker.id}`,
+                        timeSec: marker.timeSec,
+                        label: marker.note || 'Your marker',
+                        own: true,
                       })),
-                  ]}
-                  onSeek={preview.seek}
-                  onPick={pick}
-                  onChange={shotEdits => vm.setOptions({ ...vm.options, shotEdits })}
-                  onNote={vm.note}
-                  onMusicKeys={keys =>
-                    vm.setOptions({
-                      ...vm.options,
-                      sound: { ...vm.options.sound, musicKeys: keys.length ? keys : undefined },
-                    })
-                  }
-                />
+                      ...review.notes
+                        .filter(note => note.timeSec !== undefined)
+                        .map(note => ({
+                          id: `${note.token}-${note.id}`,
+                          timeSec: note.timeSec!,
+                          label: `${note.name}: ${note.text}`,
+                          ...(note.resolved ? { resolved: true } : {}),
+                        })),
+                    ]}
+                    onSeek={preview.seek}
+                    onPick={pick}
+                    onChange={shotEdits => vm.setOptions({ ...vm.options, shotEdits })}
+                    onNote={vm.note}
+                    onMusicKeys={keys =>
+                      vm.setOptions({
+                        ...vm.options,
+                        sound: { ...vm.options.sound, musicKeys: keys.length ? keys : undefined },
+                      })
+                    }
+                  />
+                )}
                 {selected.length > 1 ? (
                   <div
                     className="mt-1 flex flex-wrap items-center gap-2"

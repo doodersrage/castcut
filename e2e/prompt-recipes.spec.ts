@@ -6,8 +6,8 @@ test.beforeEach(async ({ page }) => {
   await ensureAuthenticated(page);
 });
 
-// #134: a recipe's steps are page code (page-relative /api URLs, the page's ComfyUI client), so
-// the Run button runs them in the browser. /api/recipes/run refuses every call.
+// #134: the Run button runs a recipe's steps in the page (page-relative /api URLs, the page's
+// ComfyUI client). /api/recipes/run runs lint, fix and compact on the server (tested below).
 /** Save a lint → fix → compact recipe in Settings → Advanced (no ComfyUI step). */
 async function saveTidyRecipe(page: import('@playwright/test').Page) {
   await gotoStable(page, '/settings?tab=advanced');
@@ -71,3 +71,36 @@ test('settings: a prompt recipe runs its steps from the page', async ({ page }) 
 // Prompt Studio layout: in Castcut the workspace is never 'full', so the result's actions stay
 // compact and the panel isn't on the page. Those buttons are held to the same in-page run by the
 // source check in src/lib/prompt/recipes.test.ts.
+
+// #134 option B: the server runs lint → fix → compact (the CLI's recipes-run posts here). A
+// recipe with a queue step is refused before any step runs: the queue step is page-only for now.
+test('server: /api/recipes/run runs lint, fix and compact, and refuses a queue step', async ({
+  page,
+}) => {
+  const run = await page.request.post('/api/recipes/run', {
+    data: {
+      prompt: 'a woman standing in a sunlit kitchen, soft light, 35mm photo',
+      steps: ['lint', 'fix', 'compact'],
+      model: 'sdxl',
+    },
+  });
+  expect(run.status()).toBe(200);
+  const body = (await run.json()) as { prompt: string; log: string[]; queued: unknown[] };
+  expect(body.prompt.length).toBeGreaterThan(0);
+  expect(body.log).toHaveLength(3);
+  expect(body.log[0]).toMatch(/^Lint (passed|found \d+ issues?)$/);
+  expect(body.log[1]).toMatch(/^(Applied rule fixes|Fix: nothing to change)$/);
+  expect(body.log[2]).toMatch(/^(Compacted prompt|Compact: already short enough)$/);
+  expect(body.queued).toEqual([]);
+
+  const queue = await page.request.post('/api/recipes/run', {
+    data: { prompt: 'a red door', steps: ['lint', 'queue'] },
+  });
+  expect(queue.status()).toBe(501);
+  expect(((await queue.json()) as { error: string }).error).toMatch(/queue step is not available/);
+
+  const bad = await page.request.post('/api/recipes/run', {
+    data: { prompt: 'a red door', steps: ['format'] },
+  });
+  expect(bad.status()).toBe(400);
+});

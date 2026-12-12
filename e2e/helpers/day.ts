@@ -44,10 +44,37 @@ export async function openDaySetup(page: Page): Promise<void> {
   await expect(sheet).toBeVisible({ timeout: 30_000 });
 }
 
+/**
+ * Once a short has moments, its idea box, plan bar, held chips and clothing row fold into one
+ * line above the cards (ShortSetupLine, 2026-12-11): open it. A short with no moments has no line
+ * and its setup open already — nothing to do.
+ */
+export async function openShortSetup(page: Page): Promise<void> {
+  const line = page.getByTestId('short-setup-line').first();
+  const bar = page.getByTestId('day-plan-bar').first();
+  await expect(line.or(bar).first()).toBeVisible({ timeout: 30_000 });
+  if (!(await line.isVisible().catch(() => false))) return;
+  if ((await line.getAttribute('aria-expanded')) !== 'true') {
+    await line.click();
+  }
+  await expect(line).toHaveAttribute('aria-expanded', 'true');
+}
+
 /** The check switches, pose pack and notes sit in the Advanced drawer under the plan bar. */
 export async function openDayAdvanced(page: Page): Promise<void> {
+  // Folded with the rest of the setup once the short has moments (ShortSetupLine): open the line
+  // whenever it shows folded — it can fold as the seeded short loads.
+  const line = page.getByTestId('short-setup-line').first();
   const toggle = page.getByTestId('day-quality-advanced').first();
-  await expect(toggle).toBeVisible({ timeout: 30_000 });
+  await expect(async () => {
+    if (
+      (await line.isVisible().catch(() => false)) &&
+      (await line.getAttribute('aria-expanded')) !== 'true'
+    ) {
+      await line.click();
+    }
+    await expect(toggle).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 30_000 });
   if ((await toggle.getAttribute('aria-expanded')) !== 'true') {
     await toggle.click();
   }

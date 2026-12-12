@@ -62,6 +62,27 @@ function SafeAreaGuides({ shape }: { shape: string }) {
   );
 }
 
+/**
+ * The scrub bar's marks: a tick where each piece of the cut starts (title cards included, as on
+ * the timeline) and the span of the piece under the playhead, as shares of the cut's length.
+ */
+function scrubMarks(
+  loaded: CutPreviewLoaded | null,
+  time: number,
+  total: number
+): { ticks: number[]; active: { from: number; to: number } | null } {
+  if (!loaded || !(total > 0)) return { ticks: [], active: null };
+  const share = (sec: number) => Math.min(1, Math.max(0, sec / total));
+  const items = loaded.timeline.items;
+  const ticks = items.map(item => share(item.startSec)).filter(at => at > 0 && at < 1);
+  let current: (typeof items)[number] | undefined;
+  for (const item of items) if (item.startSec <= time) current = item;
+  const active = current
+    ? { from: share(current.startSec), to: share(current.startSec + current.durSec) }
+    : null;
+  return { ticks, active };
+}
+
 export default function CutMonitor({
   canvasRef,
   size,
@@ -77,6 +98,7 @@ export default function CutMonitor({
   onSeek,
   onPrev,
   onNext,
+  pictureHeight,
   extra,
   timeline,
   subtitle,
@@ -103,6 +125,11 @@ export default function CutMonitor({
   onPrev: () => void;
   onNext: () => void;
   /** Beside the transport (Record narration, undo / redo). */
+  /**
+   * The picture's height on a desk, set with the divider under the monitor (px; null: the page's
+   * default, which leaves the filmstrip and Sound lane on screen at 1440x900).
+   */
+  pictureHeight?: number | null;
   extra?: ReactNode;
   timeline: ReactNode;
   /** The subtitle cue at the playhead (M10 T3): shown over the picture while CC is on. */
@@ -127,13 +154,19 @@ export default function CutMonitor({
   // Scopes (waveform + vectorscope) of the frame on the monitor.
   const [scopesOn, setScopesOn] = useState(false);
   const pictureRef = useRef<HTMLDivElement>(null);
+  const marks = scrubMarks(loaded, time, total);
   const transportButton =
     'inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-40';
   return (
-    <div className="space-y-2" data-testid="cut-preview">
+    // At xl the scopes sit beside the picture (a column of their own), so turning them on doesn't
+    // push the page down; narrower, they stay under the transport.
+    <div
+      className={`grid grid-cols-[minmax(0,1fr)] items-start gap-2 ${scopesOn ? 'xl:grid-cols-[minmax(0,1fr)_170px]' : ''}`}
+      data-testid="cut-preview"
+    >
       <div
         ref={pictureRef}
-        className="relative flex items-center justify-center overflow-hidden rounded-[var(--radius-md)] bg-black"
+        className="relative flex min-w-0 items-center justify-center overflow-hidden rounded-[var(--radius-md)] bg-black xl:col-start-1 xl:row-start-1"
         data-testid="cut-preview-picture"
       >
         <div className="relative max-w-full">
@@ -141,7 +174,12 @@ export default function CutMonitor({
             ref={canvasRef}
             width={size.width}
             height={size.height}
-            className="block h-auto max-h-[52vh] w-auto max-w-full [:fullscreen_&]:max-h-screen"
+            className="block h-auto max-h-[52vh] w-auto max-w-full xl:max-h-[var(--cut-monitor-height,max(13.75rem,min(calc(78dvh-25rem),calc(100dvh-36rem))))] [:fullscreen_&]:max-h-screen"
+            style={
+              pictureHeight
+                ? ({ '--cut-monitor-height': `${pictureHeight}px` } as CSSProperties)
+                : undefined
+            }
             aria-label="The cut"
             data-testid="cut-preview-canvas"
             data-shape={shape}
@@ -169,11 +207,53 @@ export default function CutMonitor({
         ) : null}
       </div>
       {error && !loaded ? (
-        <p className="type-caption text-[var(--tint-danger-text)]" role="alert">
+        <p className="type-caption col-span-full text-[var(--tint-danger-text)]" role="alert">
           {error}
         </p>
       ) : null}
-      <div className="flex flex-wrap items-center gap-2">
+      {/* The scrub bar on a row of its own, the full width of the monitor, with a tick where each
+          shot starts and the shot under the playhead lightly tinted. */}
+      <div className="relative col-span-full min-w-0" data-testid="cut-preview-scrub-row">
+        <input
+          type="range"
+          min={0}
+          max={total}
+          step={0.05}
+          value={Math.min(time, total)}
+          disabled={!loaded}
+          aria-label="Position in the cut"
+          aria-valuetext={`${formatCutTime(time)} of ${formatCutTime(total)}`}
+          className="block w-full accent-[var(--accent)]"
+          data-testid="cut-preview-scrub"
+          onChange={event => onSeek(Number(event.target.value))}
+        />
+        {loaded && total > 0 ? (
+          // Inset by half the thumb, where the thumb's centre runs from and to.
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-2 top-1/2 h-3.5 -translate-y-1/2"
+            data-testid="cut-preview-scrub-marks"
+          >
+            {marks.active ? (
+              <span
+                className="absolute inset-y-0 rounded-sm bg-white/15"
+                style={{
+                  left: `${marks.active.from * 100}%`,
+                  width: `${(marks.active.to - marks.active.from) * 100}%`,
+                }}
+              />
+            ) : null}
+            {marks.ticks.map((at, index) => (
+              <span
+                key={index}
+                className="absolute inset-y-0 w-px -translate-x-1/2 bg-white/55"
+                style={{ left: `${at * 100}%` }}
+              />
+            ))}
+          </div>
+        ) : null}
+      </div>
+      <div className="col-span-full flex min-w-0 flex-wrap items-center gap-2">
         <button
           type="button"
           className={transportButton}
@@ -186,7 +266,8 @@ export default function CutMonitor({
         </button>
         <Button
           size="sm"
-          variant="primary"
+          // Filled, not the accent: the page's one accent button is Cut film (owner, 2026-12-11).
+          variant="filled"
           disabled={!loaded}
           data-testid="cut-preview-play"
           title="Play / pause (Space)"
@@ -204,19 +285,6 @@ export default function CutMonitor({
         >
           ⏭
         </button>
-        <input
-          type="range"
-          min={0}
-          max={total}
-          step={0.05}
-          value={Math.min(time, total)}
-          disabled={!loaded}
-          aria-label="Position in the cut"
-          aria-valuetext={`${formatCutTime(time)} of ${formatCutTime(total)}`}
-          className="min-w-[6rem] flex-1 accent-[var(--accent)]"
-          data-testid="cut-preview-scrub"
-          onChange={event => onSeek(Number(event.target.value))}
-        />
         <span
           className="type-caption tabular-nums text-[var(--text-muted)]"
           data-testid="cut-preview-time"
@@ -328,17 +396,29 @@ export default function CutMonitor({
         >
           ⛶
         </button>
-        {extra ? <span className="ml-auto flex items-center gap-1">{extra}</span> : null}
+        {/* The film's shots and length, in the transport row: a line of its own pushed the
+            timeline under the fold at 1440x900 (2026-12-11). */}
+        {loaded ? (
+          <span
+            className="type-caption ml-auto min-w-0 truncate text-[var(--text-muted)]"
+            data-testid="cut-preview-notes"
+            title={loaded.notes.length ? loaded.notes.join(' · ') : undefined}
+          >
+            {loaded.timeline.items.filter(item => item.kind !== 'title').length} shots ·{' '}
+            {formatCutTime(total)}
+            {loaded.notes.length ? ` · ${loaded.notes.join(' · ')}` : ''}
+          </span>
+        ) : null}
+        {extra ? (
+          <span className={`${loaded ? '' : 'ml-auto '}flex items-center gap-1`}>{extra}</span>
+        ) : null}
       </div>
-      {loaded ? (
-        <p className="type-caption text-[var(--text-muted)]" data-testid="cut-preview-notes">
-          {loaded.timeline.items.filter(item => item.kind !== 'title').length} shots ·{' '}
-          {formatCutTime(total)}
-          {loaded.notes.length ? ` · ${loaded.notes.join(' · ')}` : ''}
-        </p>
+      {scopesOn ? (
+        <div className="col-span-full min-w-0 xl:col-[2] xl:row-start-1">
+          <CutScopes canvasRef={canvasRef} time={time} playing={playing} />
+        </div>
       ) : null}
-      {scopesOn ? <CutScopes canvasRef={canvasRef} time={time} playing={playing} /> : null}
-      {timeline}
+      {timeline ? <div className="col-span-full min-w-0">{timeline}</div> : null}
     </div>
   );
 }

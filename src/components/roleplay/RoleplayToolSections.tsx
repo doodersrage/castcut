@@ -53,6 +53,7 @@ import {
 } from '@/lib/story/roleplay';
 import { isLeanWorkspaceMode } from '@/lib/app/workspace-mode';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { storyMainAction, storyRenderBusy } from '@/lib/play/story-main-action';
 
 const ACCENT = 'amber' as const;
 const TOOL_ID = 'roleplay';
@@ -138,6 +139,20 @@ export default function RoleplayToolSections({
     completedClipCount < completedShotCount &&
     !film.firstCutCelebrate &&
     !film.assemblingFilm;
+
+  // The one solid button (owner's item 4): by the story's state (story-main-action.ts).
+  const mainAction = storyMainAction({
+    hasCast: Boolean(activeCharacterId),
+    phase: storyProgress.phase,
+    busy:
+      busy ||
+      sceneFlow.scenesLoading ||
+      film.assemblingFilm ||
+      Boolean(film.cutChecking) ||
+      storyRenderBusy(story),
+    dayOpening: story.length === 0 && Boolean(dayOpening),
+    firstCut: Boolean(film.firstCutCelebrate),
+  });
 
   const queueBlockReason = useMemo(
     () =>
@@ -474,6 +489,7 @@ export default function RoleplayToolSections({
                   beatEdit={beatEdit}
                   onRollScenes={() => void sceneFlow.rollScenes()}
                   dayOpening={dayOpening}
+                  mainAction={mainAction}
                 />
               ) : null}
               {showAnimateCoach ? (
@@ -484,7 +500,7 @@ export default function RoleplayToolSections({
                 >
                   <ToolActionRow>
                     <Button
-                      variant="primary"
+                      variant="secondary"
                       disabled={busy || film.assemblingFilm || renderOffline}
                       data-testid="story-animate-all"
                       onClick={() => void animateAllReady()}
@@ -532,9 +548,11 @@ export default function RoleplayToolSections({
                           busy={busy}
                         />
                       }
+                      mainAction={mainAction}
                     />
                   ) : null
                 }
+                mainAction={mainAction}
                 storyProgress={storyProgress}
                 beatOutput={beatOutput}
                 autoQueue={autoQueue}

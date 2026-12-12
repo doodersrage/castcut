@@ -115,7 +115,8 @@ export default function FittingCompareCard({
       <TryOnReviewLine review={review} reviewing={reviewing} suggested={suggested} />
       <Button
         size="sm"
-        variant="primary"
+        // Secondary: Outfit's one solid button is Try it on (outfit-main-action.ts).
+        variant="secondary"
         disabled={busy}
         className="mt-2 w-full justify-center"
         data-testid="fitting-keep"

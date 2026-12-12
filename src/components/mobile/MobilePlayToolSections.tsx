@@ -2,6 +2,7 @@
 
 import { useRenderBackend } from '@/lib/engine/render-backend-status';
 import StoryOwnScene from '@/components/roleplay/StoryOwnScene';
+import { storyMainAction, storyRenderBusy } from '@/lib/play/story-main-action';
 import { StoryBeatEditProvider } from '@/components/roleplay/StoryBeatEditContext';
 import StoryScenePoseFigure from '@/components/roleplay/StoryScenePoseFigure';
 import StoryStartOverDialog from '@/components/roleplay/StoryStartOverDialog';
@@ -195,6 +196,14 @@ export default function MobilePlayToolSections({ description: _description, ...v
       }),
     [completedClipCount, completedShotCount, story.length]
   );
+  // The one solid button (owner's item 4), picked as on the desk (story-main-action.ts).
+  const mainAction = storyMainAction({
+    hasCast: Boolean(castId),
+    phase: storyProgress.phase,
+    busy: busy || storyRenderBusy(story),
+    dayOpening: story.length === 0 && Boolean(dayOpening),
+    firstCut: Boolean(firstCutCelebrate),
+  });
   const showAnimateCoach =
     completedShotCount > 0 &&
     completedClipCount < completedShotCount &&
@@ -253,6 +262,7 @@ export default function MobilePlayToolSections({ description: _description, ...v
           dayOpening={dayOpening}
           fixAreaFor={fixAreaTargetForBeat}
           layout="stage"
+          mainAction={mainAction}
         />
       </StoryBeatEditProvider>
     </>
@@ -520,7 +530,7 @@ export default function MobilePlayToolSections({ description: _description, ...v
           <p className="type-caption text-[var(--text-muted)]">{storyProgress.heading}</p>
           <p className="text-xs text-[var(--text-muted)]">{storyProgress.hint}</p>
           <Button
-            variant="secondary"
+            variant={mainAction === 'roll-scenes' ? 'primary' : 'secondary'}
             loading={scenesLoading}
             loadingLabel="Rolling scenes"
             disabled={Boolean(queueBlockReason) || busy}
@@ -631,7 +641,7 @@ export default function MobilePlayToolSections({ description: _description, ...v
               Stills are ready — animate them, then cut.
             </p>
             <Button
-              variant="primary"
+              variant="secondary"
               disabled={busy || renderOffline}
               data-testid="story-animate-all"
               onClick={() => void animateAllReady()}
@@ -656,7 +666,7 @@ export default function MobilePlayToolSections({ description: _description, ...v
             <div className="mt-3 grid gap-2">
               {filmNeedsCast ? (
                 <Button
-                  variant="primary"
+                  variant={mainAction === 'first-cut' ? 'primary' : 'secondary'}
                   className="w-full justify-center"
                   disabled={bioLoading || assemblingFilm}
                   onClick={saveFilmToCast}
@@ -670,7 +680,7 @@ export default function MobilePlayToolSections({ description: _description, ...v
                   href={toMobileStudioHref(
                     `/characters/${encodeURIComponent(filmCharacterId)}?media=films`
                   )}
-                  className="ui-btn-primary w-full justify-center text-center text-sm"
+                  className={`${mainAction === 'first-cut' ? 'ui-btn-primary' : 'ui-btn-secondary'} w-full justify-center text-center text-sm`}
                   data-testid="story-first-cut-watch"
                   onClick={() => {
                     clearFirstCutCelebrate();
@@ -706,7 +716,7 @@ export default function MobilePlayToolSections({ description: _description, ...v
         {!firstCutCelebrate ? (
           <ButtonLink
             href="/m/cut?from=story"
-            variant="primary"
+            variant={mainAction === 'open-cut' ? 'primary' : 'secondary'}
             className="w-full justify-center"
             data-testid="mobile-play-cut"
           >
