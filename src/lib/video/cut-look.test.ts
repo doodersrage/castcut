@@ -186,4 +186,34 @@ describe('match shots in a long film', () => {
     });
     assert.notDeepEqual(alone[0], monitor[start]);
   });
+
+  // The piece cache (film-piece-cache.ts) keys a piece on its grade, so this is what decides
+  // whether a recut can take an earlier piece from the cache.
+  it("a later shot's new colour regrades an earlier piece only when it moves the film's reference", () => {
+    // Every shot a different colour, so the reference (the median of each) is two shots' values.
+    const spread: ShotColourStats[] = Array.from({ length: 70 }, (_, i) => ({
+      mean: [0.2 + i / 200, 0.3 + i / 250, 0.25 + i / 300],
+      std: [0.1 + i / 1000, 0.12 + i / 1000, 0.14 + i / 1000],
+    }));
+    const [firstStart, firstEnd] = chunks[0]!;
+    const lastShot = chunks[chunks.length - 1]![0];
+    const firstPiece = (all: ShotColourStats[]) =>
+      filmPieceGradeMatrices({ ...film, stats: all }, firstStart, firstEnd);
+    const withShot = (shot: ShotColourStats) => spread.map((s, i) => (i === lastShot ? shot : s));
+    const own = spread[lastShot]!;
+
+    // A small change that keeps the shot above every median: the first piece is graded as it was.
+    const nudged = withShot({
+      mean: [own.mean[0]! + 0.001, own.mean[1]! - 0.001, own.mean[2]!],
+      std: [own.std[0]!, own.std[1]!, own.std[2]! + 0.001],
+    });
+    assert.deepEqual(filmReferenceStats(nudged), filmReferenceStats(spread));
+    assert.deepEqual(firstPiece(nudged), firstPiece(spread));
+
+    // The same shot made darker and flatter than the middle of the film: the reference moves, and
+    // so does the first piece's grade, so its cached piece is rightly not used.
+    const moved = withShot({ mean: [0.1, 0.1, 0.1], std: [0.05, 0.05, 0.05] });
+    assert.notDeepEqual(filmReferenceStats(moved), filmReferenceStats(spread));
+    assert.notDeepEqual(firstPiece(moved), firstPiece(spread));
+  });
 });

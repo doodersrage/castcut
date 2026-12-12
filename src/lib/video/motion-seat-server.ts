@@ -5,6 +5,7 @@
  * frees and tries once more (runHeavyComfyGraph); a second failure throws, and the caller falls back.
  */
 
+import { renderSeed } from '../comfyui/test-seed';
 import sharp from 'sharp';
 import { uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
 import type { ComfyImageRef } from '../comfyui/comfy-utility-graph-server';
@@ -50,7 +51,7 @@ export async function seatStill(input: {
       image: uploaded.name,
       prompt: seatStillPrompt(input.seat),
       ...relightSize(meta.width, meta.height),
-      seed: input.seed ?? Math.floor(Math.random() * 1_000_000),
+      seed: input.seed ?? renderSeed('motion-seat'),
       prefix: 'Castcut-moves-seat',
       noLora: true,
     }),

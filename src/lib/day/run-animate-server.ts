@@ -127,7 +127,7 @@ export async function runServerAnimate(
   const scene = state.sceneTool.scenes?.find(entry => entry.id === sceneId);
   if (!scene) return { endPoseNote: '', error: 'The Shot is gone.' };
   // The kept take on the card (as the page opens a Scene): the still the clip starts from.
-  const working = sceneWorkingPatch(scene);
+  const working = sceneWorkingPatch(scene, state.sceneTool);
   state.sceneTool = { ...state.sceneTool, ...working, activeSceneId: sceneId };
   state.patches.push({ ...working, activeSceneId: sceneId });
   const slot = sceneSlotOf(state.sceneTool.slots);
