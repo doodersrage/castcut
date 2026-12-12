@@ -174,6 +174,17 @@ describe('the sigh-leak test’s 24 transcripts (2026-12-12): um is a hum, ha/ah
     assert.equal(soundLineHeardRight('Ha!', 'Mmm...'), false);
     assert.equal(soundLineHeardRight('A.', '*sighs*'), false);
     assert.equal(soundLineHeardRight('Hah.', '(sighs)'), true);
+    // Two or more "ha"s for a sigh line are a laugh, not a sigh.
+    for (const line of ['*sighs*', 'Haaah...']) {
+      for (const heard of ['Ha ha.', 'Ha, ha, ha.', 'Ha! Ha! Ha!']) {
+        assert.equal(soundLineHeardRight(heard, line), false, `${line}: ${heard}`);
+      }
+      for (const heard of ['Ha!', 'Hah.']) {
+        assert.equal(soundLineHeardRight(heard, line), true, `${line}: ${heard}`);
+      }
+    }
+    // A line that is both a sigh and a laugh still takes its laugh.
+    assert.equal(soundLineHeardRight('Ha ha.', '*sighs* (laughs)'), true);
     assert.equal(soundLineHeardRight('Umm.', 'Mm.'), true);
     assert.equal(soundLineHeardRight('Um, okay.', 'Mmm...'), false);
     // "Um, no." has a word in it: a spoken line, the word check's.

@@ -49,6 +49,18 @@ const soundOf = (word: string): LineSound | null =>
  */
 const SIGH_HEARD_RE = /^(?:a+h+|h+a+h*)$/;
 
+/**
+ * A sigh line heard as two or more "ha"s ("Ha ha.", "Ha! Ha! Ha!") was laughed, not sighed: only
+ * one is let through as the sigh's own sound.
+ */
+const SIGH_HA_MAX = 1;
+
+/** A heard word a sigh line takes only through SIGH_HEARD_RE: another sound's word ("Ha!"). */
+const borrowedForSigh = (word: string, sounds: ReadonlySet<LineSound>): boolean => {
+  const sound = soundOf(word);
+  return sounds.has('sigh') && sound !== null && !sounds.has(sound) && SIGH_HEARD_RE.test(word);
+};
+
 /** Whether a heard word is one of the line's sounds. */
 const heardAsLineSound = (word: string, sounds: ReadonlySet<LineSound>): boolean => {
   const sound = soundOf(word);
@@ -92,6 +104,7 @@ export function soundLineHeardRight(
   const heard = soundWords(transcript);
   // No words: right only when the clip's level says a sound is there (soundLevelSays).
   if (!heard.length) return options.soundHeard === true;
+  if (heard.filter(word => borrowedForSigh(word, sounds)).length > SIGH_HA_MAX) return false;
   return heard.every(word => heardAsLineSound(word, sounds));
 }
 
