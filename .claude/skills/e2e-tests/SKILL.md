@@ -65,7 +65,8 @@ description: Run Castcut's Playwright e2e specs safely — on their own server a
     `COMFYUI_POOL` members) is not a stand-in's (loopback on 27941–27944) and accepts a TCP
     connection within 1 s. The check only connects. It sends nothing. CI is not checked.
 
-  Leave `COMFYUI_API_URL` and `COMFYUI_POOL` unset for a run, so the config uses the stand-in.
+  Leave `COMFYUI_API_URL` and `COMFYUI_POOL` unset for a run, so the config uses the stand-in (only under
+  Playwright; a hand-started server needs a dead address).
   Still give the LLM a dead port (`LLM_API_BASE_URL=http://127.0.0.1:1/v1`): process env wins over
   `.env.local`, and the guard does not cover the LLM. On 2026-11-13 a run without dead ports sent
   cut-out jobs to the ComfyUI an overnight render was using, and "adult writing" hung on the real
