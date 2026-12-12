@@ -857,6 +857,31 @@ export function dayAdultQueueBlocked(
   return isDayAdultMood(dayMood) && !intimateEnabled ? DAY_ADULT_OFF_QUEUE_BLOCKED_MESSAGE : null;
 }
 
+/** An adult Short whose page has not heard yet whether Adult is on: not queued, not "turn it on". */
+export const DAY_ADULT_STATUS_CHECKING_MESSAGE =
+  'This Short is Adult — still checking whether Adult is on for this install. Try again in a moment.';
+
+/** An adult Short whose page could not read whether Adult is on (health failed). */
+export const DAY_ADULT_STATUS_UNKNOWN_MESSAGE =
+  'This Short is Adult — Castcut couldn’t check whether Adult is on for this install (its status check didn’t answer). Reload the page and try again.';
+
+/**
+ * In the page, before dayAdultQueueBlocked: an adult Short while Adult's status is not known yet
+ * (still being read from /api/health, or it could not be read). Not known is never said as
+ * "turn Adult on" — that is only for an install whose server says off (2026-12-12: a Docker
+ * install with Adult on was told to turn it on). Null when Adult is on, known off, or the mood is
+ * not adult.
+ */
+export function dayAdultStatusBlocked(
+  dayMood: string | null | undefined,
+  status: { enabled: boolean; ready: boolean; checked: boolean }
+): string | null {
+  if (!isDayAdultMood(dayMood) || status.enabled) return null;
+  if (!status.ready) return DAY_ADULT_STATUS_CHECKING_MESSAGE;
+  if (!status.checked) return DAY_ADULT_STATUS_UNKNOWN_MESSAGE;
+  return null;
+}
+
 /** The mood a still plays as. */
 export function dayPlayedMood(dayMood: string | null | undefined, intimateEnabled: boolean) {
   return normalizeDayMood(isDayAdultMood(dayMood) && !intimateEnabled ? 'everyday' : dayMood);

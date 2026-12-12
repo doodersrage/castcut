@@ -20,7 +20,12 @@ import { getClothingSelectOptions } from '@/lib/wardrobe/clothing-catalog';
 import { getClothingCatalogFieldCategories } from '@/lib/wardrobe/clothing-catalog-fields';
 import { loadWardrobeGarmentThumbManifest } from '@/lib/wardrobe/garment-thumbs';
 import type { DayDressPlateEntry } from './dress-plate-cache';
-import { normalizeRunBundle, withServerAdultSetting, type RunBundle } from './run-bundle';
+import {
+  adoptResentAdultSetting,
+  normalizeRunBundle,
+  withServerAdultSetting,
+  type RunBundle,
+} from './run-bundle';
 import { isNsfwGeneratorEnabledServer } from '@/lib/adult/nsfw-generator-env';
 import { checkServerTake, repairServerMarks, roomReferenceFor } from './run-checks-server';
 import { resolveCastPlatePrepareModel } from '@/lib/cast/plate-prepare';
@@ -83,7 +88,13 @@ import {
 export const SERVER_RUN_HOLDER = 'castcut-server';
 const LEASE_RENEW_MS = 10_000;
 
-type Active = { stop: string | null; done: Promise<SceneRun | null>; startedAt: number };
+type Active = {
+  stop: string | null;
+  done: Promise<SceneRun | null>;
+  startedAt: number;
+  /** The bundle it renders from (its Adult setting can be updated: adoptResentAdultSetting). */
+  bundle: RunBundle;
+};
 const active = new Map<string, Active>();
 /** A run's scope ("user:<id>", or "global" with sign-in off) as the owner of its ComfyUI work. */
 const ownerOfRunScope = (scope: string) =>
@@ -101,7 +112,17 @@ export function startServerRun(
   appOrigin: string
 ): StartServerRun {
   const key = keyOf(scope, runId);
-  if (active.has(key)) return { ok: true, started: false };
+  const running = active.get(key);
+  if (running) {
+    // Already rendering (waiting to try a take again, say): the bundle just sent may say
+    // Adult as the page knows it now — taken for the takes still to come (run-bundle.ts).
+    adoptResentAdultSetting(
+      running.bundle,
+      normalizeRunBundle(readRunBundle(scope, runId)),
+      isNsfwGeneratorEnabledServer()
+    );
+    return { ok: true, started: false };
+  }
   const stored = normalizeRunBundle(readRunBundle(scope, runId));
   if (!stored) return { ok: false, error: 'No bundle for that run.', status: 404 };
   // The server's own adult setting decides Intimate, never the page's (run-bundle.ts).
@@ -125,7 +146,12 @@ export function startServerRun(
   // re-check pass of the earlier start stops (its run is no longer the saved one) and a restart
   // resumes this run, not the one that ended.
   if (savedRunIsAnotherStart(bundle, saved)) writeRunState(scope, runId, state);
-  const entry: Active = { stop: null, done: Promise.resolve(null), startedAt: Date.now() };
+  const entry: Active = {
+    stop: null,
+    done: Promise.resolve(null),
+    startedAt: Date.now(),
+    bundle,
+  };
   active.set(key, entry);
   // The LLM stays loaded while it renders (run-hold.ts); the last run to stop — done, paused,
   // cancelled or failed — unloads it, and requests go back to the normal idle ttl.

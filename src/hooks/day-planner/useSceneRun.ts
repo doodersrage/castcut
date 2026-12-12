@@ -44,6 +44,8 @@ import {
   waitForPlateCutout,
   type PlateCutoutState,
 } from '@/lib/day/run-start-cutout';
+import { captureRunBundleWhenAdultKnown } from '@/lib/day/run-start-adult';
+import { runBundleIsAdult } from '@/lib/day/run-bundle';
 import {
   nextRunStep,
   pausedAfterReload,
@@ -1008,7 +1010,19 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
         let refused: string | null = notReady;
         if (!refused) {
           try {
-            refused = (await sendRunBundle(vmRef.current.captureRunBundle(running)))
+            // An adult run waits for this page's Adult status (run-start-adult.ts): a runner
+            // just mounted (ShortRun on Render the short) has not read it yet.
+            const bundle = await captureRunBundleWhenAdultKnown({
+              capture: () => vmRef.current.captureRunBundle(running),
+              isAdult: runBundleIsAdult,
+              ready: () => vmRef.current.adultReady,
+              left: () => !mountedRef.current,
+            });
+            if (!bundle) return;
+            // Changed while it waited (cancelled, paused, replaced): this Start is dropped.
+            const latestRun = runRef.current;
+            if (!latestRun || latestRun.id !== run.id || latestRun.state !== run.state) return;
+            refused = (await sendRunBundle(bundle))
               ? await askServerRun(run.id, 'start')
               : 'its inputs did not reach the server';
           } catch (error) {
