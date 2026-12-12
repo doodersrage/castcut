@@ -413,8 +413,11 @@ export function DayShortPanel({
   hasPlate,
   outfit,
   folded = false,
+  solidRunStart = true,
 }: {
   short: DayShortView;
+  /** Its run's Start / Resume is the page's one solid button (short-main-action.ts). */
+  solidRunStart?: boolean;
   busy?: boolean;
   leadName?: string;
   hasPlate?: boolean;
@@ -519,7 +522,11 @@ export function DayShortPanel({
       ) : null}
       {short.runHere && short.link ? (
         // Rendered here: the run's own controls and how far it has got.
-        <ShortRun key={short.startedHere ?? short.link.scriptId} scriptId={short.link.scriptId} />
+        <ShortRun
+          key={short.startedHere ?? short.link.scriptId}
+          scriptId={short.link.scriptId}
+          solidStart={solidRunStart}
+        />
       ) : progress ? (
         <p className="type-caption" role="status" data-testid="day-short-run">
           {progress.state === 'done'
