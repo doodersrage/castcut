@@ -1,0 +1,234 @@
+/**
+ * The app frame's one status line (owner's UI brief item 5; the app-wide brief's "one status in
+ * the app frame"): is ComfyUI connected, what is rendering, how many are waiting, and an ETA only
+ * when one is already known. Pure: the header (AppStatusLine) reads the shared health poll and the
+ * shared jobs poll and hands the facts here; this only words them.
+ *
+ * Shared code: it names no feature. Nothing here makes up a number. A count that isn't known
+ * (the server's jobs before their first answer, or after a refused ask) is left out, never shown
+ * as zero, so "nothing rendering" is said only when every source has answered.
+ */
+
+import { serverJobRowsForTray } from './server-jobs-view';
+import type { ServerJobsSnapshot } from './server-jobs-poll';
+
+/** What /api/health said, as the status needs it (null: not answered yet). */
+export type AppStatusHealth = {
+  comfyOk: boolean;
+  /** The optional Diffusers engine (renders some pictures when ComfyUI is down). */
+  diffusersOk: boolean;
+  llmOk: boolean;
+  /** The LLM is switched off on this install on purpose: not a problem to flag. */
+  llmOff: boolean;
+};
+
+export type AppStatusInput = {
+  health: AppStatusHealth | null;
+  /**
+   * The job running now, by its short name ("Shot 3 clip", "Writing the episode"); null when
+   * nothing runs. `render`: it renders on ComfyUI ("Rendering …"); else it is the server's own
+   * work, named as it is.
+   */
+  running: { label: string; render: boolean } | null;
+  /** More running at once than the one named (a ComfyUI pool, a server job beside a render). */
+  alsoRunning: number;
+  /** Queued, not started yet. */
+  waiting: number;
+  /** Waiting for a person (an autopilot's review point). */
+  needsYou: number;
+  /** Every job source has answered (false: some count is unknown, so "nothing" isn't said). */
+  jobsKnown: boolean;
+  /** "~6 min", only when the jobs data already has an estimate; '' otherwise. */
+  eta: string;
+};
+
+/** How the line looks: the dot's colour. */
+export type AppStatusTone = 'checking' | 'ready' | 'busy' | 'warn' | 'offline';
+
+export type AppStatus = {
+  /** The desk's line. */
+  text: string;
+  /** The phone's (fits beside the logo and the header's buttons at 390 px). */
+  short: string;
+  /** Read out: the whole line and where it goes. */
+  ariaLabel: string;
+  tone: AppStatusTone;
+  /** ComfyUI, for tests and styles. */
+  engine: 'checking' | 'ready' | 'offline';
+};
+
+/** A label longer than this is cut with "…" (the full one stays in the read-out label). */
+export const APP_STATUS_LABEL_MAX = 40;
+
+function cut(label: string): string {
+  const clean = label.replace(/\s+/g, ' ').trim();
+  return clean.length > APP_STATUS_LABEL_MAX
+    ? `${clean.slice(0, APP_STATUS_LABEL_MAX - 1).trimEnd()}…`
+    : clean;
+}
+
+const count = (n: number) => Math.max(0, Math.floor(Number.isFinite(n) ? n : 0));
+
+export function buildAppStatus(input: AppStatusInput): AppStatus {
+  const { health } = input;
+  const waiting = count(input.waiting);
+  const needsYou = count(input.needsYou);
+  const alsoRunning = count(input.alsoRunning);
+  const running = input.running && input.running.label.trim() ? input.running : null;
+
+  const engine: AppStatus['engine'] =
+    health == null ? 'checking' : health.comfyOk ? 'ready' : 'offline';
+  const llmDown = health != null && !health.llmOk && !health.llmOff;
+
+  // ComfyUI's state: left out while a render runs on it (it plainly answers then).
+  const engineWords =
+    engine === 'checking'
+      ? 'Checking ComfyUI…'
+      : engine === 'offline'
+        ? health?.diffusersOk
+          ? 'ComfyUI offline · Diffusers ready'
+          : 'ComfyUI offline'
+        : running?.render
+          ? ''
+          : 'ComfyUI ready';
+
+  const runningWords = running
+    ? `${running.render ? 'Rendering ' : ''}${cut(running.label)}${alsoRunning > 0 ? ` (+${alsoRunning} more)` : ''}`
+    : '';
+  const jobs = [
+    runningWords,
+    waiting > 0 ? `${waiting} waiting` : '',
+    needsYou > 0 ? `${needsYou} needs you` : '',
+    running && input.eta ? `${input.eta} left` : '',
+  ].filter(Boolean);
+  // "Nothing rendering" only when it is known (and ComfyUI answers: offline says enough).
+  if (jobs.length === 0 && input.jobsKnown && engine === 'ready') jobs.push('nothing rendering');
+
+  const parts = [engineWords, ...jobs, llmDown ? 'LLM offline' : ''].filter(Boolean);
+  const text = parts.join(' · ');
+
+  // The phone: counts, not names (the name is a tap away, on the Queue page).
+  const runningCount = running ? 1 + alsoRunning : 0;
+  const phoneJobs = [
+    runningCount > 0 ? `${runningCount} running` : '',
+    waiting > 0 ? `${waiting} waiting` : '',
+    needsYou > 0 ? `${needsYou} needs you` : '',
+  ].filter(Boolean);
+  const phoneEngine =
+    engine === 'checking'
+      ? 'Checking…'
+      : engine === 'offline'
+        ? phoneJobs.length > 0
+          ? 'Offline'
+          : 'ComfyUI offline'
+        : phoneJobs.length > 0
+          ? ''
+          : 'ComfyUI ready';
+  const short = [phoneEngine, ...phoneJobs.slice(0, 2)].filter(Boolean).join(' · ');
+
+  const tone: AppStatusTone =
+    engine === 'checking'
+      ? 'checking'
+      : engine === 'offline'
+        ? health?.diffusersOk
+          ? 'warn'
+          : 'offline'
+        : llmDown
+          ? 'warn'
+          : running || waiting > 0 || needsYou > 0
+            ? 'busy'
+            : 'ready';
+
+  const fullRunning = running
+    ? `${running.render ? 'Rendering ' : ''}${running.label.replace(/\s+/g, ' ').trim()}${alsoRunning > 0 ? ` (+${alsoRunning} more)` : ''}`
+    : '';
+  const spoken = parts.map(part => (part === runningWords && fullRunning ? fullRunning : part));
+  return {
+    text,
+    short,
+    ariaLabel: `${spoken.join(', ')}. Open the Queue`,
+    tone,
+    engine,
+  };
+}
+
+/** What the page knows of its jobs, as the tray's state holds it (useSystemTrayState). */
+export type AppStatusJobsInput = {
+  /** This browser's ComfyUI jobs, by their short name ('' when it may not be shown). */
+  gallery: ReadonlyArray<{ status: string; label: string }>;
+  /** Clip tools this browser follows, running. */
+  clipsRunning: ReadonlyArray<{ label: string }>;
+  /** Best jobs held back until the machine is free. */
+  held: number;
+  /** ComfyUI's own queue (every session's), from /api/health; null before it answers. */
+  comfyQueue: { running: number; pending: number } | null;
+  /** The server's own jobs (the shared jobs poll). */
+  server: ServerJobsSnapshot;
+};
+
+/**
+ * The running job, how many wait and how many need a person, from the page's job sources. Each
+ * job counted once: a clip job this browser follows is also on the server's list (left out
+ * there, as the tray does), and this browser's queued renders are also in ComfyUI's queue.
+ */
+export function appStatusJobs(
+  input: AppStatusJobsInput
+): Pick<AppStatusInput, 'running' | 'alsoRunning' | 'waiting' | 'needsYou' | 'jobsKnown'> {
+  const galleryRunning = input.gallery.filter(job => job.status === 'running');
+  const galleryPending = input.gallery.filter(job => job.status === 'pending').length;
+  const server = input.server;
+  const rows =
+    server.state === 'known' && server.jobs
+      ? serverJobRowsForTray(server.jobs, { runningClipJobs: input.clipsRunning.length })
+      : [];
+  const serverRunning = rows.filter(row => row.state === 'running');
+  const serverQueued = rows.filter(row => row.state === 'queued').length;
+  const serverNeedsYou =
+    server.state !== 'known'
+      ? 0
+      : server.jobs
+        ? rows.filter(row => row.state === 'waiting').length
+        : server.counts.waiting;
+  // Counted, not listed (a source that only counts): going, without names.
+  const serverCountedOnly =
+    server.state === 'known' && !server.jobs ? Math.max(0, server.counts.active) : 0;
+
+  const named: Array<{ label: string; render: boolean }> = [
+    ...galleryRunning.map(job => ({ label: job.label.trim() || 'a picture', render: true })),
+    ...input.clipsRunning.map(job => ({ label: job.label.trim() || 'a clip', render: true })),
+    ...serverRunning.map(row => ({ label: row.label, render: false })),
+  ];
+  const comfyRunning = input.comfyQueue?.running ?? 0;
+  // Only ComfyUI's queue knows of it (another session's, or another tab's).
+  if (named.length === 0 && comfyRunning > 0) named.push({ label: 'a ComfyUI job', render: true });
+  // ComfyUI's own count already holds this browser's renders (and a server job's): the larger.
+  const total = Math.max(named.length + serverCountedOnly, comfyRunning);
+  const first = named[0] ?? (serverCountedOnly > 0 ? { label: 'Server job', render: false } : null);
+
+  return {
+    running: first,
+    alsoRunning: first ? Math.max(0, total - 1) : 0,
+    waiting:
+      Math.max(galleryPending, input.comfyQueue?.pending ?? 0) +
+      Math.max(0, input.held) +
+      serverQueued,
+    needsYou: serverNeedsYou,
+    jobsKnown: server.state === 'known' && input.comfyQueue != null,
+  };
+}
+
+/** /api/health's answer, as the status reads it (null or not JSON: nothing answers). */
+export function appStatusHealth(raw: unknown): AppStatusHealth {
+  const typed = raw as {
+    llm?: { ok?: boolean };
+    comfyui?: { ok?: boolean };
+    diffusers?: { ok?: boolean };
+    config?: { llmEnabled?: boolean };
+  } | null;
+  return {
+    comfyOk: Boolean(typed?.comfyui?.ok),
+    diffusersOk: Boolean(typed?.diffusers?.ok),
+    llmOk: Boolean(typed?.llm?.ok),
+    llmOff: typed?.config?.llmEnabled === false,
+  };
+}

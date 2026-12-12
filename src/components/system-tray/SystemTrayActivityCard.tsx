@@ -78,7 +78,9 @@ export function SystemTrayActivityCard({
             ? // Phones: the pill sat over chips and links; the header's status dot covers it.
               // Desktop: the header / sidebar jobs chip opens it (it covered page content).
               'w-fit max-w-full self-end max-md:hidden md:hidden'
-            : 'max-md:w-fit max-md:max-w-full max-md:self-end md:hidden'
+            : // Phones: the header's ▾ (AppStatusLine) shows the jobs while it is there, so
+              // the count badge in the corner would say the same thing twice.
+              'max-md:w-fit max-md:max-w-full max-md:self-end md:hidden [html[data-jobs-in-header]_&]:hidden'
       }`}
       data-compact={serverOnly ? 'true' : undefined}
     >
