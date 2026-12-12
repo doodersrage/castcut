@@ -127,13 +127,17 @@ function readSaved(page: Page): Promise<Saved> {
             resolve(empty);
             return;
           }
-          const store = db.transaction('kv', 'readonly').objectStore('kv');
-          const tools = store.get('comfy-prompt-tool-settings-tools-v1');
-          const all = store.getAll();
+          const stores = ['kv', 'galleryEntries'].filter(name => db.objectStoreNames.contains(name));
+          const tx = db.transaction(stores, 'readonly');
+          const tools = tx.objectStore('kv').get('comfy-prompt-tool-settings-tools-v1');
+          // The Gallery's entries (and anything else kept as kv, for safety).
+          const all = stores.includes('galleryEntries')
+            ? tx.objectStore('galleryEntries').getAll()
+            : tx.objectStore('kv').getAll();
           all.onsuccess = () => {
             db.close();
             const scenes = (tools.result?.value?.tools?.scene?.scenes ?? []) as Saved['scenes'];
-            // Every Gallery entry made for a Story still, wherever the Gallery keeps it.
+            // Every Gallery entry made for a Story still.
             const held: Saved['held'] = [];
             const walk = (value: unknown) => {
               if (Array.isArray(value)) value.forEach(walk);
