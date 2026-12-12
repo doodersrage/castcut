@@ -91,7 +91,7 @@ import {
   type ComfyGalleryEntry,
 } from '@/lib/gallery/comfyui-gallery';
 
-import { useNsfwGeneratorEnabled } from '@/hooks/useNsfwGeneratorEnabled';
+import { useNsfwGeneratorStatus } from '@/hooks/useNsfwGeneratorEnabled';
 
 import {
   dayMoodReplacesKeepOutfit,
@@ -127,7 +127,12 @@ import {
 import { resolveDayPlate, resolveDayQueueIdentityPlate } from '@/lib/day/plate';
 
 import { dayOutfitBlock } from '@/lib/day/auto-kit';
-import { plateGalleryEntries, RUN_BUNDLE_VERSION, type RunBundle } from '@/lib/day/run-bundle';
+import {
+  pageAdultBundleSetting,
+  plateGalleryEntries,
+  RUN_BUNDLE_VERSION,
+  type RunBundle,
+} from '@/lib/day/run-bundle';
 import { captureRunQueueSettings } from '@/lib/day/run-bundle-client';
 
 import { setLearnedHardLayoutsSource } from '@/lib/day/best-of-two';
@@ -221,7 +226,13 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
   const router = useRouter();
   const workspaceMode = useWorkspaceMode();
   const leanChrome = isLeanWorkspaceMode(workspaceMode);
-  const intimateEnabled = useNsfwGeneratorEnabled();
+  // Adult as this install's server says it (PROMPT_NSFW_GENERATOR_ENABLED). Without the public
+  // flag built in it is read from /api/health and is false until that answers: a take asked for
+  // meanwhile says it is still checking, never "turn Adult on" (day-take-run.ts).
+  const adultStatus = useNsfwGeneratorStatus();
+  const intimateEnabled = adultStatus.enabled;
+  const adultReady = adultStatus.ready;
+  const adultChecked = adultStatus.checked;
   const {
     mounted,
     shared,
@@ -983,7 +994,13 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
           ...(shared.modelCheckpointMap ? { modelCheckpointMap: shared.modelCheckpointMap } : {}),
           dayMood: toolSettings.dayMood,
           intimateMix: toolSettings.intimateMix,
-          intimateEnabled,
+          // Adult not known yet (health not answered, or unreadable): sent as not known, and the
+          // server decides by its own setting, never this page's false (withServerAdultSetting).
+          ...pageAdultBundleSetting({
+            enabled: intimateEnabled,
+            ready: adultReady,
+            checked: adultChecked,
+          }),
           allowCompanions: toolSettings.allowCompanions === true,
           bestEnginePerPose: toolSettings.bestEnginePerPose === true,
           ...(toolSettings.partnerCharacterId
@@ -1036,6 +1053,8 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
       clothingGender,
       hasPlate,
       intimateEnabled,
+      adultReady,
+      adultChecked,
       plate?.source,
       shared.lockedWardrobeId,
       shared.model,
@@ -1277,6 +1296,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
           setBusy,
           sceneMode,
           intimateEnabled,
+          adultStatus: { ready: adultReady, checked: adultChecked },
           updateToolSettings,
           storeToolSettings,
           setDressPlateStatus,
@@ -1341,6 +1361,8 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
       toolSettings.posePriority,
       toolSettings.twoTakesIntimate,
       intimateEnabled,
+      adultReady,
+      adultChecked,
       shared.lockedLocation,
       shared.model,
       sharedRef,
@@ -1685,6 +1707,8 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     intimatePlayful: normalizeDayMood(toolSettings.dayMood) === 'raunchy',
     setIntimatePlayful: (next: boolean) => applyDayMood(next ? 'raunchy' : 'intimate'),
     intimateEnabled,
+    /** Whether `intimateEnabled` is this install's answer yet (useNsfwGeneratorStatus). */
+    adultReady,
     partnerCharacterId:
       toolSettings.partnerCharacterId && toolSettings.partnerCharacterId !== character?.id
         ? toolSettings.partnerCharacterId
