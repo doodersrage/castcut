@@ -5,7 +5,13 @@ import type { StoryMainAction } from '@/lib/play/story-main-action';
 import StoryProgressBar from '@/components/roleplay/StoryProgressBar';
 import StoryScenePoseFigure from '@/components/roleplay/StoryScenePoseFigure';
 import type { StoryScenePose } from '@/hooks/roleplay/story-scene-pose';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import {
+  StoryOptionsPanel,
+  StoryOptionsToggle,
+  useStoryOptionsId,
+} from '@/components/roleplay/StoryOptions';
+import { storyPanelItems } from '@/lib/play/story-panel';
 import { Button, ButtonLink } from '@/components/ui/Button';
 import { ChipButton, FieldError } from '@/components/ui/Field';
 import { ToolSection, accentFocusClass } from '@/components/ui/ToolPageShell';
@@ -76,6 +82,10 @@ export type RoleplayBeatOutputSectionProps = {
   /** The start card above already offers Roll (beside "Open with today's Day"). */
   hideRoll?: boolean;
   footer?: ReactNode;
+  /** Download story + stills + clips, shown in Story options. */
+  downloadAction?: ReactNode;
+  /** Save poster, shown in Story options. */
+  posterAction?: ReactNode;
   /** Story's one solid button (story-main-action.ts): the roll is solid when it is picked. */
   mainAction?: StoryMainAction | null;
 };
@@ -110,6 +120,8 @@ export default function RoleplayBeatOutputSection({
   composer = false,
   hideRoll = false,
   footer,
+  downloadAction,
+  posterAction,
   mainAction = null,
 }: RoleplayBeatOutputSectionProps) {
   const rollBlocked = Boolean(queueBlockReason) || !bioPresent;
@@ -120,9 +132,7 @@ export default function RoleplayBeatOutputSection({
   // Tone / Content / Setting are set-and-forget: folded so Roll leads the card.
   const settingsDetails = (
     <details
-      className={`rounded-[var(--radius-md)] border border-[var(--border-subtle)] px-3 py-2 ${
-        composer ? 'min-w-[16rem] flex-1 open:basis-full' : ''
-      }`}
+      className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] px-3 py-2"
       data-testid="story-settings"
     >
       <summary className="type-caption cursor-pointer text-[var(--text-secondary)]">
@@ -153,11 +163,8 @@ export default function RoleplayBeatOutputSection({
         {storyBeatCount > 0 ? (
           <p className="type-caption text-[var(--text-muted)]" data-testid="story-settings-midway">
             Changes apply from the next scene — the {storyBeatCount} scene
-            {storyBeatCount === 1 ? '' : 's'} so far stay as they are.{' '}
-            <button type="button" className="ui-text-link" disabled={busy} onClick={onRestartStory}>
-              Start the story over
-            </button>{' '}
-            to use them from the first scene.
+            {storyBeatCount === 1 ? '' : 's'} so far stay as they are. To use them from the first
+            scene, start the story over (below).
           </p>
         ) : null}
         {showIntimateMix ? (
@@ -197,6 +204,60 @@ export default function RoleplayBeatOutputSection({
         onPlay={onPlayScene}
       />
     ) : null;
+  // The slim panel (owner's UI brief, 2026-12-11): progress, the roll, the write-in box and Undo
+  // stay; the rest is behind Story options (lib/play/story-panel.ts).
+  const panel = storyPanelItems({
+    surface: 'desk',
+    phase: storyProgress.phase,
+    sceneCount: storyBeatCount,
+    canWriteIn: Boolean(ownScene),
+    hideRoll,
+  });
+  const pinned = new Set(panel.pinned);
+  const option = new Set(panel.options);
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  // Once the ending is picked, the options open by themselves: what is left to do is there
+  // (Download, Save poster, Start the story over). Set when the story reaches its end, so a
+  // close after that holds.
+  const storyEnded = storyProgress.phase === 'complete';
+  const [endSeen, setEndSeen] = useState(false);
+  if (endSeen !== storyEnded) {
+    setEndSeen(storyEnded);
+    if (storyEnded) setOptionsOpen(true);
+  }
+  const optionsId = useStoryOptionsId();
+
+  // One choice: a still per scene, or a still and its clip (a Still / Clip toggle and a "Queue a
+  // clip when I write a bio or pick a scene" box said it twice, unclearly).
+  const sceneOutput = (
+    <div
+      className="flex flex-wrap items-center gap-2"
+      role="group"
+      aria-label="Each new scene makes"
+      data-testid="story-scene-output"
+    >
+      <span className="type-caption text-[var(--text-muted)]">Each scene makes</span>
+      <ChipButton
+        active={beatOutput === 'still'}
+        disabled={busy}
+        onClick={() => onBeatOutputChange('still')}
+      >
+        Still
+      </ChipButton>
+      <ChipButton
+        active={beatOutput === 'clip'}
+        disabled={busy}
+        onClick={() => onBeatOutputChange('clip')}
+      >
+        Still + clip
+      </ChipButton>
+      {!autoQueue ? (
+        <span className="type-caption text-[var(--text-muted)]" data-testid="story-manual-note">
+          · prompts only (Story settings)
+        </span>
+      ) : null}
+    </div>
+  );
 
   return (
     <ToolSection
@@ -207,7 +268,7 @@ export default function RoleplayBeatOutputSection({
       data-sticky-bottom={composer ? 'tall' : undefined}
       className={
         composer
-          ? 'ui-sticky-surface px-4 py-3 lg:sticky lg:bottom-2 lg:z-20 lg:max-h-[72vh] lg:overflow-y-auto lg:shadow-lg'
+          ? 'ui-sticky-surface space-y-2 px-4 py-3 lg:sticky lg:bottom-2 lg:z-20 lg:max-h-[72vh] lg:overflow-y-auto lg:shadow-lg'
           : undefined
       }
     >
@@ -224,147 +285,128 @@ export default function RoleplayBeatOutputSection({
       ) : (
         <p className="text-sm text-[var(--text-muted)]">{storyProgress.hint}</p>
       )}
-      {storyProgress.phase === 'complete' ? (
-        <Button variant="secondary" disabled={busy} onClick={onRestartStory}>
-          Restart story
-        </Button>
-      ) : (
-        <>
-          <div className={composer ? 'flex flex-wrap items-center gap-2' : 'contents'}>
-            {hideRoll ? null : (
-              <Button
-                variant={mainAction === 'roll-scenes' ? 'primary' : 'secondary'}
-                loading={scenesLoading}
-                loadingLabel="Rolling scenes"
-                disabled={rollBlocked || busy}
-                data-testid="story-roll-scenes"
-                title="R"
-                onClick={onRollScenes}
-              >
-                {scenes.length > 0 ? storyProgress.rerollLabel : storyProgress.rollLabel}
-              </Button>
-            )}
-            {/* Mid-story there was no way back to the first scene: rerolling only replaced the
-              next four cards. */}
-            {storyBeatCount > 0 ? (
-              <div className="flex flex-wrap gap-1.5">
-                {onUndoLastScene ? (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={busy}
-                    data-testid="story-undo-scene"
-                    onClick={onUndoLastScene}
-                  >
-                    Undo last scene
-                  </Button>
-                ) : null}
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={busy}
-                  data-testid="story-start-over"
-                  onClick={onRestartStory}
-                >
-                  Start the story over
-                </Button>
-              </div>
-            ) : null}
-            {composer && ownScene ? <div className="min-w-[14rem] flex-1">{ownScene}</div> : null}
-          </div>
-          {queueBlockReason ? (
-            <p
-              className="type-caption text-[var(--text-muted)]"
-              data-testid="story-queue-block-reason"
-            >
-              {queueBlockReason}
-            </p>
-          ) : null}
-          {scenes.length > 0 && scenesNote ? (
-            <p className="type-caption ui-status-warning" data-testid="story-roll-fallback">
-              {scenesNote}
-            </p>
-          ) : null}
-          {scenes.length > 0 ? (
-            <div className={`grid gap-2 sm:grid-cols-2 ${composer ? 'xl:grid-cols-4' : ''}`}>
-              {scenes.map((scene, sceneIndex) => (
-                <Button
-                  variant="chip"
-                  selected={playingId === scene.id}
-                  key={scene.id}
-                  type="button"
-                  disabled={busy}
-                  onClick={() => onPlayScene(scene)}
-                  title={composer ? `${scene.title} (${sceneIndex + 1})` : undefined}
-                  data-testid="story-scene-card"
-                  className={`flex items-start gap-3 rounded-[var(--radius-lg)] px-4 py-3 text-left text-inherit transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)] ${
-                    playingId === scene.id
-                      ? 'border-[var(--accent-border)] bg-[var(--accent-soft)]'
-                      : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]'
-                  }`}
-                >
-                  <span className="block min-w-0 flex-1">
-                    <span className="block text-sm font-medium text-[var(--text-primary)]">
-                      {scene.title}
-                    </span>
-                    <span className="type-caption mt-1 block text-[var(--text-muted)]">
-                      {scene.blurb}
-                    </span>
-                    {playingId === scene.id ? (
-                      <span className="type-caption mt-2 block text-[var(--accent-text)]">
-                        {beatOutput === 'clip'
-                          ? scene.kind === 'ending'
-                            ? 'Writing ending clip…'
-                            : 'Writing clip…'
-                          : scene.kind === 'ending'
-                            ? 'Writing ending…'
-                            : 'Writing still…'}
-                      </span>
-                    ) : null}
-                  </span>
-                  {/* At the side, in a fixed box: the text column keeps its width whether or
-                      not a card has a figure. */}
-                  <StoryScenePoseFigure pose={scenePoses?.get(scene.id)} />
-                </Button>
-              ))}
-            </div>
-          ) : null}
-          {composer ? null : ownScene}
-          {/* One choice: a still per scene, or a still and its clip (a Still / Clip toggle and a
-              "Queue a clip when I write a bio or pick a scene" box said it twice, unclearly). */}
-          <div
-            className="flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] pt-3"
-            role="group"
-            aria-label="Each new scene makes"
+      <div className="flex flex-wrap items-center gap-2" data-testid="story-panel-row">
+        {pinned.has('roll') ? (
+          <Button
+            variant={mainAction === 'roll-scenes' ? 'primary' : 'secondary'}
+            loading={scenesLoading}
+            loadingLabel="Rolling scenes"
+            disabled={rollBlocked || busy}
+            data-testid="story-roll-scenes"
+            title="R"
+            onClick={onRollScenes}
           >
-            <span className="type-caption text-[var(--text-muted)]">Each scene makes</span>
-            <ChipButton
-              active={beatOutput === 'still'}
+            {scenes.length > 0 ? storyProgress.rerollLabel : storyProgress.rollLabel}
+          </Button>
+        ) : null}
+        {pinned.has('write-in') && ownScene ? (
+          <div className="min-w-[14rem] flex-1">{ownScene}</div>
+        ) : (
+          <span className="flex-1" aria-hidden="true" />
+        )}
+        {/* Mid-story there was no way back to the first scene: rerolling only replaced the
+            next four cards. Start over is in Story options, away from Undo (item 2). */}
+        {pinned.has('undo') && onUndoLastScene ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={busy}
+            data-testid="story-undo-scene"
+            title="U"
+            onClick={onUndoLastScene}
+          >
+            Undo last scene
+          </Button>
+        ) : null}
+        {panel.options.length > 0 ? (
+          <StoryOptionsToggle
+            open={optionsOpen}
+            onOpenChange={setOptionsOpen}
+            controlsId={optionsId}
+          />
+        ) : null}
+      </div>
+      {queueBlockReason ? (
+        <p className="type-caption text-[var(--text-muted)]" data-testid="story-queue-block-reason">
+          {queueBlockReason}
+        </p>
+      ) : null}
+      {scenes.length > 0 && scenesNote && storyProgress.phase !== 'complete' ? (
+        <p className="type-caption ui-status-warning" data-testid="story-roll-fallback">
+          {scenesNote}
+        </p>
+      ) : null}
+      {scenes.length > 0 && storyProgress.phase !== 'complete' ? (
+        <div className={`grid gap-2 sm:grid-cols-2 ${composer ? 'xl:grid-cols-4' : ''}`}>
+          {scenes.map((scene, sceneIndex) => (
+            <Button
+              variant="chip"
+              selected={playingId === scene.id}
+              key={scene.id}
+              type="button"
               disabled={busy}
-              onClick={() => onBeatOutputChange('still')}
+              onClick={() => onPlayScene(scene)}
+              title={composer ? `${scene.title} (${sceneIndex + 1})` : undefined}
+              data-testid="story-scene-card"
+              className={`flex items-start gap-3 rounded-[var(--radius-lg)] px-4 py-3 text-left text-inherit transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)] ${
+                playingId === scene.id
+                  ? 'border-[var(--accent-border)] bg-[var(--accent-soft)]'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]'
+              }`}
             >
-              Still
-            </ChipButton>
-            <ChipButton
-              active={beatOutput === 'clip'}
-              disabled={busy}
-              onClick={() => onBeatOutputChange('clip')}
-            >
-              Still + clip
-            </ChipButton>
-            {!autoQueue ? (
-              <span
-                className="type-caption text-[var(--text-muted)]"
-                data-testid="story-manual-note"
-              >
-                · prompts only (Story settings)
+              <span className="block min-w-0 flex-1">
+                <span className="block text-sm font-medium text-[var(--text-primary)]">
+                  {scene.title}
+                </span>
+                <span className="type-caption mt-1 block text-[var(--text-muted)]">
+                  {scene.blurb}
+                </span>
+                {playingId === scene.id ? (
+                  <span className="type-caption mt-2 block text-[var(--accent-text)]">
+                    {beatOutput === 'clip'
+                      ? scene.kind === 'ending'
+                        ? 'Writing ending clip…'
+                        : 'Writing clip…'
+                      : scene.kind === 'ending'
+                        ? 'Writing ending…'
+                        : 'Writing still…'}
+                  </span>
+                ) : null}
               </span>
-            ) : null}
-            {composer ? settingsDetails : null}
+              {/* At the side, in a fixed box: the text column keeps its width whether or
+                  not a card has a figure. */}
+              <StoryScenePoseFigure pose={scenePoses?.get(scene.id)} />
+            </Button>
+          ))}
+        </div>
+      ) : null}
+      <StoryOptionsPanel id={optionsId} open={optionsOpen} onOpenChange={setOptionsOpen}>
+        {option.has('scene-output') ? sceneOutput : null}
+        {option.has('settings') ? settingsDetails : null}
+        {(option.has('download') && downloadAction) || (option.has('poster') && posterAction) ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {option.has('download') ? downloadAction : null}
+            {option.has('poster') ? posterAction : null}
           </div>
-        </>
-      )}
-      {composer ? null : settingsDetails}
+        ) : null}
+        {option.has('start-over') ? (
+          <div className="border-t border-[var(--border-subtle)] pt-3">
+            <Button
+              variant="danger-text"
+              size="sm"
+              disabled={busy}
+              data-testid="story-start-over"
+              onClick={onRestartStory}
+            >
+              Start the story over…
+            </Button>
+            <span className="type-caption ml-2 text-[var(--text-muted)]">
+              Asks first. Clears the {storyBeatCount} scene{storyBeatCount === 1 ? '' : 's'} from
+              the reel.
+            </span>
+          </div>
+        ) : null}
+      </StoryOptionsPanel>
       {error || filmError ? (
         <div className="space-y-2">
           <FieldError>{error || filmError}</FieldError>
@@ -380,11 +422,7 @@ export default function RoleplayBeatOutputSection({
           ) : null}
         </div>
       ) : null}
-      {footer && storyProgress.phase !== 'complete' ? (
-        <div className="border-t border-[var(--border-subtle)] pt-3">{footer}</div>
-      ) : footer ? (
-        footer
-      ) : null}
+      {footer ? <div className="border-t border-[var(--border-subtle)] pt-3">{footer}</div> : null}
     </ToolSection>
   );
 }

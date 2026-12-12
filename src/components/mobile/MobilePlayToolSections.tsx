@@ -14,7 +14,13 @@ import { useNsfwGeneratorStatus } from '@/hooks/useNsfwGeneratorEnabled';
 import { roleplayMoodSummary } from '@/lib/story/roleplay';
 import TaskRequirementsCard from '@/components/TaskRequirementsCardLazy';
 import Link from 'next/link';
-import { useMemo, useSyncExternalStore } from 'react';
+import { useMemo, useState, useSyncExternalStore } from 'react';
+import {
+  StoryOptionsPanel,
+  StoryOptionsToggle,
+  useStoryOptionsId,
+} from '@/components/roleplay/StoryOptions';
+import { storyPanelItems } from '@/lib/play/story-panel';
 import RoleplayStoryReel from '@/components/RoleplayStoryReel';
 import RoleplayWardrobeSection from '@/components/roleplay/RoleplayWardrobeSection';
 import StoryPlayPhaseStrip from '@/components/roleplay/StoryPlayPhaseStrip';
@@ -225,6 +231,26 @@ export default function MobilePlayToolSections({ description: _description, ...v
   });
   const intimateMix = normalizeDayIntimateMix(toolSettings.intimateMix);
   const showIntimateMix = adultEnabled && isRoleplayAdultContent(content);
+  // The slim panel, as on desk (owner's UI brief, 2026-12-11): lib/play/story-panel.ts.
+  const panel = storyPanelItems({
+    surface: 'phone',
+    phase: storyProgress.phase,
+    sceneCount: story.length,
+    canWriteIn: Boolean(bio) && !queueBlockReason,
+  });
+  const pinned = new Set(panel.pinned);
+  const optionItems = new Set(panel.options);
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  // Once the ending is picked, the options open by themselves: what is left to do is there
+  // (Download, Save poster, Start the story over). Set when the story reaches its end, so a
+  // close after that holds.
+  const storyEnded = storyProgress.phase === 'complete';
+  const [endSeen, setEndSeen] = useState(false);
+  if (endSeen !== storyEnded) {
+    setEndSeen(storyEnded);
+    if (storyEnded) setOptionsOpen(true);
+  }
+  const optionsId = useStoryOptionsId();
 
   // The story so far (newest scene large) — near the top once there is one.
   const storyStage = (
@@ -352,47 +378,6 @@ export default function MobilePlayToolSections({ description: _description, ...v
             wardrobe={wardrobe}
           />
           {story.length > 0 ? storyStage : null}
-          {/* Tone / content rating / setting — desk Story had these; the phone page could only
-              use whatever was last set on desk. */}
-          <details
-            className="rounded-2xl border border-[var(--border-subtle)] px-4 py-3"
-            data-testid="mobile-story-settings"
-          >
-            <summary className="flex min-h-8 cursor-pointer items-center text-sm text-[var(--text-secondary)]">
-              Story settings ·{' '}
-              {roleplayMoodSummary(tone, content, toolSettings.setting, toolSettings.allowGore)}
-            </summary>
-            <div className="mt-3 space-y-3">
-              <RoleplayCastToneSettingSection
-                busy={busy}
-                playAs={playAs}
-                tone={tone}
-                content={content}
-                adultEnabled={adultEnabled}
-                adultGateReady={adultGateReady}
-                toolSettings={toolSettings}
-                onUpdateToolSettings={updateToolSettings}
-              />
-              {story.length > 0 ? (
-                <p
-                  className="type-caption text-[var(--text-muted)]"
-                  data-testid="mobile-story-settings-midway"
-                >
-                  Changes apply from the next scene — the {story.length} scene
-                  {story.length === 1 ? '' : 's'} so far stay as they are.{' '}
-                  <button
-                    type="button"
-                    className="ui-text-link inline-block py-2"
-                    disabled={busy}
-                    onClick={startStoryOver}
-                  >
-                    Start the story over
-                  </button>{' '}
-                  to use them from the first scene.
-                </p>
-              ) : null}
-            </div>
-          </details>
         </>
       ) : null}
 
@@ -454,24 +439,6 @@ export default function MobilePlayToolSections({ description: _description, ...v
         </label>
       ) : null}
 
-      <div className="flex flex-wrap gap-2">
-        <ChipButton
-          active={beatOutput === 'still'}
-          disabled={bioLoading}
-          onClick={() => updateToolSettings({ beatOutput: 'still' })}
-        >
-          Stills
-        </ChipButton>
-        <ChipButton
-          active={beatOutput === 'clip'}
-          disabled={bioLoading}
-          onClick={() => updateToolSettings({ beatOutput: 'clip' })}
-          data-testid="mobile-play-beat-clip"
-        >
-          Clips (auto)
-        </ChipButton>
-      </div>
-
       <ButtonLink
         href={castBibleHref}
         variant="secondary"
@@ -487,32 +454,12 @@ export default function MobilePlayToolSections({ description: _description, ...v
         </p>
       ) : null}
 
-      {showIntimateMix ? (
-        <div className="space-y-2" data-testid="story-intimate-mix">
-          <p className="type-caption text-[var(--text-muted)]">Intimate mix</p>
-          <div className="flex flex-wrap gap-2">
-            {DAY_INTIMATE_MIX_OPTIONS.map(option => (
-              <ChipButton
-                key={option.id}
-                active={intimateMix === option.id}
-                disabled={busy}
-                data-testid={`story-intimate-mix-${option.id}`}
-                title={option.hint}
-                onClick={() =>
-                  updateToolSettings({ intimateMix: normalizeDayIntimateMix(option.id) })
-                }
-              >
-                {option.label}
-              </ChipButton>
-            ))}
-          </div>
-        </div>
-      ) : null}
-
-      {storyProgress.phase !== 'complete' ? (
-        <div className="space-y-2" data-testid="story-beat-picker">
-          <p className="type-caption text-[var(--text-muted)]">{storyProgress.heading}</p>
-          <p className="text-xs text-[var(--text-muted)]">{storyProgress.hint}</p>
+      {/* The slim panel, as on desk (lib/play/story-panel.ts): progress, the roll, the write-in
+          box and Undo; the rest behind Story options. */}
+      <div className="space-y-2" data-testid="story-beat-picker">
+        <p className="type-caption text-[var(--text-muted)]">{storyProgress.heading}</p>
+        <p className="text-xs text-[var(--text-muted)]">{storyProgress.hint}</p>
+        {pinned.has('roll') ? (
           <Button
             variant={mainAction === 'roll-scenes' ? 'primary' : 'secondary'}
             loading={scenesLoading}
@@ -524,94 +471,174 @@ export default function MobilePlayToolSections({ description: _description, ...v
           >
             {scenes.length > 0 ? storyProgress.rerollLabel : storyProgress.rollLabel}
           </Button>
-          {story.length > 0 ? (
-            <div className="grid grid-cols-2 gap-2">
+        ) : null}
+        {queueBlockReason ? (
+          <p
+            className="type-caption text-[var(--text-muted)]"
+            data-testid="story-queue-block-reason"
+          >
+            {queueBlockReason}
+          </p>
+        ) : null}
+        {scenes.length > 0 && scenesNote && storyProgress.phase !== 'complete' ? (
+          <p className="type-caption ui-status-warning" data-testid="story-roll-fallback">
+            {scenesNote}
+          </p>
+        ) : null}
+        {scenes.length > 0 && storyProgress.phase !== 'complete' ? (
+          <div className="grid gap-2">
+            {scenes.map(scene => (
               <Button
-                variant="ghost"
-                disabled={busy}
-                data-testid="story-undo-scene"
-                onClick={undoLastScene}
-                className="justify-center"
+                variant="outline"
+                key={scene.id}
+                type="button"
+                disabled={playingId !== null || busy}
+                onClick={() => void playScene(scene)}
+                data-testid="story-scene-card"
+                className="flex items-start gap-3 rounded-2xl border-[var(--border-subtle)] bg-[var(--bg-muted)]/40 px-3 py-3 text-left text-inherit transition hover:border-[var(--accent-border)] disabled:opacity-50"
               >
-                Undo last scene
-              </Button>
-              <Button
-                variant="ghost"
-                disabled={busy}
-                data-testid="story-start-over"
-                onClick={startStoryOver}
-                className="justify-center"
-              >
-                Start over
-              </Button>
-            </div>
-          ) : null}
-          {queueBlockReason ? (
-            <p
-              className="type-caption text-[var(--text-muted)]"
-              data-testid="story-queue-block-reason"
-            >
-              {queueBlockReason}
-            </p>
-          ) : null}
-          {scenes.length > 0 && scenesNote ? (
-            <p className="type-caption ui-status-warning" data-testid="story-roll-fallback">
-              {scenesNote}
-            </p>
-          ) : null}
-          {scenes.length > 0 ? (
-            <div className="grid gap-2">
-              {scenes.map(scene => (
-                <Button
-                  variant="outline"
-                  key={scene.id}
-                  type="button"
-                  disabled={playingId !== null || busy}
-                  onClick={() => void playScene(scene)}
-                  data-testid="story-scene-card"
-                  className="flex items-start gap-3 rounded-2xl border-[var(--border-subtle)] bg-[var(--bg-muted)]/40 px-3 py-3 text-left text-inherit transition hover:border-[var(--accent-border)] disabled:opacity-50"
-                >
-                  <span className="block min-w-0 flex-1">
-                    <span className="block text-sm font-medium">{scene.title}</span>
-                    <span className="mt-1 block text-xs text-[var(--text-muted)]">
-                      {scene.blurb}
+                <span className="block min-w-0 flex-1">
+                  <span className="block text-sm font-medium">{scene.title}</span>
+                  <span className="mt-1 block text-xs text-[var(--text-muted)]">{scene.blurb}</span>
+                  {playingId === scene.id ? (
+                    <span className="mt-1 block type-caption text-[var(--accent-text)]">
+                      {beatOutput === 'clip' && autoQueue ? 'Writing clip…' : 'Writing still…'}
                     </span>
-                    {playingId === scene.id ? (
-                      <span className="mt-1 block type-caption text-[var(--accent-text)]">
-                        {beatOutput === 'clip' && autoQueue ? 'Writing clip…' : 'Writing still…'}
-                      </span>
-                    ) : null}
-                  </span>
-                  {/* At the side, in a fixed box: the text keeps its width and the card its
-                      height whether or not it has a figure. */}
-                  <StoryScenePoseFigure pose={scenePoses.get(scene.id)} />
-                </Button>
-              ))}
-            </div>
+                  ) : null}
+                </span>
+                {/* At the side, in a fixed box: the text keeps its width and the card its
+                    height whether or not it has a figure. */}
+                <StoryScenePoseFigure pose={scenePoses.get(scene.id)} />
+              </Button>
+            ))}
+          </div>
+        ) : null}
+        {pinned.has('write-in') ? (
+          <StoryOwnScene
+            disabled={playingId !== null || busy}
+            ending={storyProgress.phase === 'finale'}
+            onPlay={scene => void playScene(scene)}
+          />
+        ) : null}
+        <div className={pinned.has('undo') ? 'grid grid-cols-2 gap-2' : 'grid gap-2'}>
+          {pinned.has('undo') ? (
+            <Button
+              variant="ghost"
+              disabled={busy}
+              data-testid="story-undo-scene"
+              onClick={undoLastScene}
+              className="justify-center"
+            >
+              Undo last scene
+            </Button>
           ) : null}
-          {bio && !queueBlockReason ? (
-            <StoryOwnScene
-              disabled={playingId !== null || busy}
-              ending={storyProgress.phase === 'finale'}
-              onPlay={scene => void playScene(scene)}
+          {panel.options.length > 0 ? (
+            <StoryOptionsToggle
+              open={optionsOpen}
+              onOpenChange={setOptionsOpen}
+              controlsId={optionsId}
+              fullWidth
             />
           ) : null}
         </div>
-      ) : null}
-
-      {storyProgress.phase === 'complete' ? (
-        <div className="space-y-2">
-          <p className="text-sm text-[var(--text-secondary)]">{storyProgress.hint}</p>
-          <Button
-            variant="secondary"
-            disabled={busy}
-            onClick={startStoryOver}
-            className="w-full justify-center"
-          >
-            Restart story
-          </Button>
-        </div>
-      ) : null}
+        <StoryOptionsPanel id={optionsId} open={optionsOpen} onOpenChange={setOptionsOpen}>
+          {optionItems.has('scene-output') ? (
+            <div
+              className="flex flex-wrap items-center gap-2"
+              role="group"
+              aria-label="Each new scene makes"
+              data-testid="story-scene-output"
+            >
+              <span className="type-caption text-[var(--text-muted)]">Each scene makes</span>
+              <ChipButton
+                active={beatOutput === 'still'}
+                disabled={bioLoading}
+                onClick={() => updateToolSettings({ beatOutput: 'still' })}
+              >
+                Stills
+              </ChipButton>
+              <ChipButton
+                active={beatOutput === 'clip'}
+                disabled={bioLoading}
+                onClick={() => updateToolSettings({ beatOutput: 'clip' })}
+                data-testid="mobile-play-beat-clip"
+              >
+                Clips (auto)
+              </ChipButton>
+            </div>
+          ) : null}
+          {optionItems.has('settings') && castId ? (
+            <details
+              className="rounded-2xl border border-[var(--border-subtle)] px-4 py-3"
+              data-testid="mobile-story-settings"
+            >
+              <summary className="flex min-h-8 cursor-pointer items-center text-sm text-[var(--text-secondary)]">
+                Story settings ·{' '}
+                {roleplayMoodSummary(tone, content, toolSettings.setting, toolSettings.allowGore)}
+              </summary>
+              <div className="mt-3 space-y-3">
+                <RoleplayCastToneSettingSection
+                  busy={busy}
+                  playAs={playAs}
+                  tone={tone}
+                  content={content}
+                  adultEnabled={adultEnabled}
+                  adultGateReady={adultGateReady}
+                  toolSettings={toolSettings}
+                  onUpdateToolSettings={updateToolSettings}
+                />
+                {story.length > 0 ? (
+                  <p
+                    className="type-caption text-[var(--text-muted)]"
+                    data-testid="mobile-story-settings-midway"
+                  >
+                    Changes apply from the next scene — the {story.length} scene
+                    {story.length === 1 ? '' : 's'} so far stay as they are. To use them from the
+                    first scene, start the story over (below).
+                  </p>
+                ) : null}
+              </div>
+            </details>
+          ) : null}
+          {optionItems.has('settings') && showIntimateMix ? (
+            <div className="space-y-2" data-testid="story-intimate-mix">
+              <p className="type-caption text-[var(--text-muted)]">Intimate mix</p>
+              <div className="flex flex-wrap gap-2">
+                {DAY_INTIMATE_MIX_OPTIONS.map(option => (
+                  <ChipButton
+                    key={option.id}
+                    active={intimateMix === option.id}
+                    disabled={busy}
+                    data-testid={`story-intimate-mix-${option.id}`}
+                    title={option.hint}
+                    onClick={() =>
+                      updateToolSettings({ intimateMix: normalizeDayIntimateMix(option.id) })
+                    }
+                  >
+                    {option.label}
+                  </ChipButton>
+                ))}
+              </div>
+            </div>
+          ) : null}
+          {optionItems.has('start-over') ? (
+            <div className="space-y-1 border-t border-[var(--border-subtle)] pt-3">
+              <Button
+                variant="danger-text"
+                disabled={busy}
+                data-testid="story-start-over"
+                onClick={startStoryOver}
+              >
+                Start the story over…
+              </Button>
+              <p className="type-caption text-[var(--text-muted)]">
+                Asks first. Clears the {story.length} scene{story.length === 1 ? '' : 's'} from the
+                reel.
+              </p>
+            </div>
+          ) : null}
+        </StoryOptionsPanel>
+      </div>
 
       {story.length === 0 ? storyStage : null}
 

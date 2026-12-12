@@ -41,6 +41,8 @@ export type RoleplayFilmCutActionsProps = {
   children?: ReactNode;
   /** Story's one solid button (story-main-action.ts): Open Cut is solid only when it is picked. */
   mainAction?: StoryMainAction | null;
+  /** Open Cut is drawn elsewhere on the page (desk Story: in the row under the title). */
+  hideOpenCut?: boolean;
 };
 
 export default function RoleplayFilmCutActions({
@@ -60,6 +62,7 @@ export default function RoleplayFilmCutActions({
   checksCoverage,
   children,
   mainAction = null,
+  hideOpenCut = false,
 }: RoleplayFilmCutActionsProps) {
   const openCutVariant = mainAction === 'open-cut' ? 'primary' : 'secondary';
   const pathname = usePathname();
@@ -75,7 +78,7 @@ export default function RoleplayFilmCutActions({
       ) : null}
       <div className="flex flex-wrap gap-2">
         {/* Cut is the film's own step: options, preview, shot list and the cut live there. */}
-        {storyEmpty ? (
+        {hideOpenCut ? null : storyEmpty ? (
           <>
             <Button
               variant={openCutVariant}
