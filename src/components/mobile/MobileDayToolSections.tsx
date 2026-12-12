@@ -1613,7 +1613,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
             </div>
           ) : null}
           {plateUploadError ? (
-            <p className="type-caption text-[var(--danger-text)]">{plateUploadError}</p>
+            <p className="type-caption text-[var(--tint-danger-text)]">{plateUploadError}</p>
           ) : null}
           {hasPlate ? (
             <div className="flex flex-wrap gap-2">

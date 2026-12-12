@@ -86,6 +86,37 @@ describe('record lists inside tool settings (R6)', () => {
     }
   });
 
+  // Test film run 1 (2026-12-11): a take landed on the server's copy, then the page saved its
+  // older copy, still marking that take as rendering (renderingTakeIds). The merge kept the take
+  // and the mark, so the server animate opened the kept take as "running", with no still.
+  it("a stale copy's rendering mark does not come back on a take that has landed", () => {
+    const landed = {
+      scene: { scenes: [scene('a', 10, [take('t1')], { keptTakeId: 't1' })] },
+    };
+    const stalePage = {
+      scene: {
+        scenes: [scene('a', 20, [], { renderingTakeIds: ['t1', 't-next'], checkingTakeIds: ['t1'] })],
+      },
+    };
+    for (const [first, second] of [
+      [stalePage, landed],
+      [landed, stalePage],
+    ] as const) {
+      const merged = withMergedToolRecords(first, second).scene.scenes[0] as {
+        takes: Array<{ id: string }>;
+        renderingTakeIds?: string[];
+        checkingTakeIds?: string[];
+      };
+      assert.deepEqual(
+        merged.takes.map(t => t.id),
+        ['t1']
+      );
+      // The take still rendering elsewhere keeps its mark; the landed one loses it.
+      assert.deepEqual(merged.renderingTakeIds, ['t-next']);
+      assert.equal(merged.checkingTakeIds, undefined);
+    }
+  });
+
   it('a deleted scene stays deleted, unless it was saved after the deletion', () => {
     const deletedHere = { scene: { scenes: [scene('keep', 5)], removedSceneAt: { gone: 50, back: 50 } } };
     const other = { scene: { scenes: [scene('keep', 5), scene('gone', 40), scene('back', 60)] } };

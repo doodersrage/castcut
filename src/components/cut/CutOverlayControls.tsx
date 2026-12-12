@@ -164,7 +164,7 @@ export function CutLogoControl({
           />
         </OptionRow>
       ) : null}
-      {error ? <p className="type-caption text-[var(--danger)]">{error}</p> : null}
+      {error ? <p className="type-caption text-[var(--tint-danger-text)]">{error}</p> : null}
     </div>
   );
 }
@@ -323,7 +323,7 @@ export function CutShotOverlayEditor({
           </>
         ) : null}
       </ToolActionRow>
-      {error ? <p className="type-caption text-[var(--danger)]">{error}</p> : null}
+      {error ? <p className="type-caption text-[var(--tint-danger-text)]">{error}</p> : null}
     </div>
   );
 }

@@ -20,7 +20,11 @@ import {
   type ClipExtendRequest,
 } from '@/lib/clip/extend';
 import { keepClipInGallery } from '@/lib/clip/gallery-keep';
-import { extendClipGalleryChecks, extendReferenceDropNote } from '@/lib/clip/extend-references';
+import {
+  extendClipGalleryChecks,
+  extendLinesHeardWrongNote,
+  extendReferenceDropNote,
+} from '@/lib/clip/extend-references';
 import { upsertDaySlotStill, type DaySlot, type DaySlotStill } from '@/lib/day/planner';
 import { sharedLlmRequestBody } from '@/lib/llm/request-options';
 import { loadSettingsCache } from '@/lib/settings/cache';
@@ -113,6 +117,9 @@ export function useDayExtendClip(ctx: DayPlannerToolOrchestrationCore) {
         // A keyframe a check couldn't look at is not clean: said, whatever page started it.
         const keyframeUnchecked = extendKeyframeUncheckedNote(job.keyframeUnchecked);
         if (keyframeUnchecked) pushAppToast({ text: keyframeUnchecked, tone: 'warning' });
+        // A part that never said its line (#240): said, and on its Gallery checks above.
+        const linesHeardWrong = extendLinesHeardWrongNote(job.linesHeardWrong, job.linesUnheard);
+        if (linesHeardWrong) pushAppToast({ text: linesHeardWrong, tone: 'warning' });
         const kept = await keepClipInGallery({
           url: job.url!,
           kind: 'extend',

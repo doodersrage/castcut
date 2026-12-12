@@ -688,7 +688,7 @@ export default function CutRoom() {
       >
         {vm.serverRunPending > 0 ? (
           <p
-            className="mb-3 text-sm text-[var(--warning)]"
+            className="mb-3 text-sm text-[var(--tint-warning-text)]"
             role="status"
             data-testid="cut-server-run-pending"
           >
@@ -1137,7 +1137,7 @@ export default function CutRoom() {
                                 <span
                                   className={
                                     extra.status === 'failed'
-                                      ? 'text-[var(--danger)]'
+                                      ? 'text-[var(--tint-danger-text)]'
                                       : 'text-[var(--text-muted)]'
                                   }
                                 >
@@ -1171,7 +1171,7 @@ export default function CutRoom() {
                                 <span
                                   className={
                                     extra.status === 'failed'
-                                      ? 'text-[var(--danger)]'
+                                      ? 'text-[var(--tint-danger-text)]'
                                       : 'text-[var(--text-muted)]'
                                   }
                                 >
@@ -1460,7 +1460,7 @@ export default function CutRoom() {
                             </Button>
                             {exportError ? (
                               <p
-                                className="type-caption text-[var(--danger)]"
+                                className="type-caption text-[var(--tint-danger-text)]"
                                 data-testid="cut-export-error"
                               >
                                 {exportError}
