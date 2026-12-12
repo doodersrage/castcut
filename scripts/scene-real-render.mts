@@ -1481,12 +1481,41 @@ async function ensurePlate(page: Page, castId: string) {
 /**
  * The idle rule: the test film starts only on an idle ComfyUI (nothing running or waiting), so
  * it never queues behind, or ahead of, someone else's work. Checked once, before the first render.
+ * A timed-out read (ComfyUI slow for a moment, e.g. during its asset scans) is tried again after
+ * 30 s, up to 3 times, and each retry is a problem in the report. A read that never answers
+ * still fails the step: "couldn't read" is never taken as idle.
  */
+const IDLE_READ_RETRIES = 3;
+const IDLE_READ_WAIT_MS = 30_000;
 async function comfyIdle(page: Page) {
-  const response = await page.request.get(`${BASE}/api/comfyui/engine-state`, {
-    headers: appAuth(),
-  });
-  if (!response.ok()) throw new Error(`ComfyUI's queue could not be read (${response.status()})`);
+  let response: Awaited<ReturnType<Page['request']['get']>> | undefined;
+  for (let attempt = 0; ; attempt++) {
+    let failure: string;
+    let timedOut: boolean;
+    try {
+      response = await page.request.get(`${BASE}/api/comfyui/engine-state`, {
+        headers: appAuth(),
+      });
+      if (response.ok()) break;
+      const body = await response.text().catch(() => '');
+      timedOut = response.status() === 502 && /timeout|timed out/i.test(body);
+      failure = `${response.status()}${body ? ` ${body.slice(0, 120)}` : ''}`;
+    } catch (cause) {
+      // The request itself didn't come back (Playwright's own timeout or a dropped connection).
+      failure = cause instanceof Error ? (cause.message.split('\n')[0] ?? '') : String(cause);
+      timedOut = /timeout|timed out|ECONNRESET|socket hang up/i.test(failure);
+    }
+    if (!timedOut || attempt >= IDLE_READ_RETRIES) {
+      throw new Error(
+        `ComfyUI's queue could not be read (${failure})${attempt ? ` after ${attempt} retries` : ''}`
+      );
+    }
+    problems.push(
+      `comfyui idle: reading ComfyUI's queue timed out (${failure}); retry ${attempt + 1} of ${IDLE_READ_RETRIES} in ${IDLE_READ_WAIT_MS / 1000} s`
+    );
+    log('ComfyUI queue read timed out:', failure, `— retry ${attempt + 1} in 30 s`);
+    await page.waitForTimeout(IDLE_READ_WAIT_MS);
+  }
   const state = (await response.json()) as { running?: unknown[]; pending?: unknown[] };
   const running = state.running?.length ?? 0;
   const waiting = state.pending?.length ?? 0;
