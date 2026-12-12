@@ -25,6 +25,7 @@ import {
   withAdultDerivedLink,
   withAdultDerivedLinks,
   type AdultDerivedLinks,
+  type AdultFilmRefs,
   type AdultHeldIndex,
   type AdultHeldRegister,
   type AdultLegacyFilmRow,
@@ -575,6 +576,42 @@ export function adultPendingCountForUser(userId: string | null | undefined): num
   return pending.size;
 }
 
+/**
+ * A finished server encode kept into the Gallery from the server's own copy (keepFinishedFilm):
+ * linked, under its Gallery entry id, to the shots and logo the encode recorded (its adultRefs),
+ * so its kept copy at /api/gallery/media/[id] — and every route that names the entry — is held
+ * while any of them is, now or later, as GET /api/film/assemble's download is
+ * (refuseHeldFilmDownload). The link is the server's own (id `keep:<entry>`): a page's push of the
+ * entry can't replace it. Written to the job owner's list, the keeper's and the shared one (where
+ * the shots' marks may be). Call before the copy is written. Throws AdultRegisterUnreadable,
+ * writing nothing more, when a register or its links can't be read.
+ */
+function recordAdultKeptFilmUnreported(
+  owners: readonly (string | null | undefined)[],
+  entryId: string,
+  refs: AdultFilmRefs
+): void {
+  const id = entryId.trim();
+  if (!id) return;
+  // The film's own shot list (adultFilmRefsOf never keeps a null).
+  const film = adultFilmLink({ id, cutRecipe: { shots: refs.shots } } as Parameters<
+    typeof adultFilmLink
+  >[0]);
+  const src = new Set(film?.src ?? []);
+  if (refs.logo) for (const key of adultRefKeys({ url: refs.logo })) src.add(key);
+  src.delete(`e:${id}`);
+  if (src.size === 0) return;
+  const link = { k: [`e:${id}`], src: [...src], t: Date.now() };
+  const scopes = new Map<string, string | null | undefined>();
+  for (const owner of owners) scopes.set(ownerScope(owner), owner);
+  for (const owner of scopes.values()) {
+    const previous = readAdultHeldRegister(owner);
+    const links = withAdultDerivedLink(readAdultDerivedLinks(owner), `keep:${id}`, link);
+    writeKv(ownerScope(owner), ADULT_LINKS_KEY, links);
+    writeAdultHeldRegister(owner, previous, previous, links);
+  }
+}
+
 /** A writer's failed read is logged and noticed, then thrown to its caller (nothing written). */
 function reported<A extends unknown[], R>(where: string, write: (...args: A) => R) {
   return (...args: A): R => {
@@ -593,6 +630,7 @@ export const recordAdultHeldDerived = reported(
   recordAdultHeldDerivedUnreported
 );
 export const recordAdultHeldClip = reported("a server run's clip", recordAdultHeldClipUnreported);
+export const recordAdultKeptFilm = reported('a kept film', recordAdultKeptFilmUnreported);
 
 /**
  * Before the server makes media from a picture (a master cut): can its record be read and

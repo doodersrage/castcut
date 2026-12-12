@@ -21,6 +21,7 @@
  */
 
 import { resolveRequestUser } from '@/lib/auth/access';
+import { hasOperatorToken } from '@/lib/auth/server-admin-server';
 import { isAuthEnabled, listUsers } from '@/lib/auth/store';
 import {
   COMFY_OWNER_ADMIN,
@@ -50,14 +51,9 @@ export function comfyRequester(request: Request): ComfyRequester | null {
   const user = resolveRequestUser(request);
   if (user?.enabled) return { kind: 'user', id: user.id };
   if (!user) {
-    // Past the proxy with no user: the service token (authorizeAppRequest was skipped for it).
-    const expected = process.env.PROMPT_API_TOKEN?.trim();
-    const authorization = request.headers.get('authorization');
-    const provided =
-      (authorization?.toLowerCase().startsWith('bearer ') ? authorization.slice(7).trim() : '') ||
-      request.headers.get('x-prompt-api-token')?.trim() ||
-      '';
-    if (expected && provided === expected) return { kind: 'operator' };
+    // Past the proxy with no user: the service token (authorizeAppRequest was skipped for it),
+    // compared in constant time (server-admin-server.ts).
+    if (hasOperatorToken(request)) return { kind: 'operator' };
   }
   return null;
 }
@@ -190,6 +186,18 @@ export async function resolveComfyFileAccess(
   } catch {
     requester = null;
   }
+  return resolveComfyFileAccessFor(requester, file, options);
+}
+
+/**
+ * The owner rule for one file and a requester already told (a server job reading as its recorded
+ * owner, a reader given the request's requester: file-read-server.ts). Never throws.
+ */
+export async function resolveComfyFileAccessFor(
+  requester: ComfyRequester | null,
+  file: ComfyFileRef,
+  options: { comfyUrl: string; fetchImpl?: typeof fetch; now?: number }
+): Promise<ComfyFileAccess> {
   try {
     let rows = comfyFileOwners(file);
     tellAdministratorOfBackfill();
@@ -267,4 +275,78 @@ export function comfyJobFilterFor(request: Request): (promptId: string) => boole
       return requester?.kind === 'user' && requester.id === adminId;
     }
   };
+}
+
+/**
+ * May this request act on ComfyUI's whole queue (clear every pending job, interrupt whatever runs,
+ * whoever's it is)? With sign-in off, the one local user; the operator's token; an enabled
+ * administrator. Never throws (no answer: no).
+ */
+export function comfyQueueWideAllowed(request: Request): boolean {
+  try {
+    const requester = comfyRequester(request);
+    if (!requester) return false;
+    if (requester.kind !== 'user') return true;
+    const user = resolveRequestUser(request);
+    return Boolean(user?.enabled && user.id === requester.id && user.role === 'admin');
+  } catch {
+    return false;
+  }
+}
+
+/** Who a read is for. Null: no one the rule can serve (refused with sign-in on). */
+export type ComfyReader = ComfyRequester | null;
+
+/** The request's requester (as /api/comfyui/view reads it). Never throws. */
+export function comfyReaderOf(request: Request): ComfyReader {
+  try {
+    return comfyRequester(request);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A server job's reader: the owner it recorded. With sign-in off, the one local user. The
+ * operator's work ('@admin', queued with the service token) reads as the operator. No owner
+ * recorded (work from before owners were kept, or begun with sign-in off) is the administrators'
+ * (job-owner-server.ts): it reads as the install's administrator.
+ */
+export function comfyReaderForOwner(owner: string | null | undefined): ComfyReader {
+  if (!isAuthEnabled()) return { kind: 'local' };
+  const id = owner?.trim() ?? '';
+  if (id === COMFY_OWNER_ADMIN) return { kind: 'operator' };
+  if (id && id !== '_global') return { kind: 'user', id };
+  try {
+    const admin = installAdministratorId();
+    return admin ? { kind: 'user', id: admin } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * May this reader have this ComfyUI file by name (the owner rule only; nothing is fetched)? For
+ * work that hands a name straight to ComfyUI (a graph's LoadImage, an existence probe) rather
+ * than reading the bytes. Never throws: an answer that can't be had is no.
+ */
+export async function comfyFileReadableBy(
+  reader: ComfyReader,
+  file: ComfyFileRef,
+  options: { comfyUrl: string; fetchImpl?: typeof fetch }
+): Promise<boolean> {
+  try {
+    const access = await resolveComfyFileAccessFor(
+      reader,
+      {
+        filename: file.filename ?? '',
+        subfolder: file.subfolder ?? '',
+        type: file.type || 'output',
+      },
+      { comfyUrl: options.comfyUrl, ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}) }
+    );
+    return access.allowed;
+  } catch {
+    return false;
+  }
 }

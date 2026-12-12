@@ -11,6 +11,7 @@
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { resolveRequestUser } from '@/lib/auth/access';
+import { isOperatorToken } from '@/lib/auth/server-admin-server';
 import { isAuthEnabled } from '@/lib/auth/store';
 import {
   COMFY_OWNER_ADMIN,
@@ -34,6 +35,14 @@ export function runAsComfyOwner<T>(owner: string | null | undefined, fn: () => T
   return ownerStorage.run({ owner: normalizeOwner(owner) }, fn);
 }
 
+/**
+ * The owner a server job runs as (runAsComfyOwner), or undefined outside one. Never the request's
+ * user: only work that said whose it is.
+ */
+export function serverJobComfyOwner(): string | undefined {
+  return ownerStorage.getStore()?.owner;
+}
+
 function bearerToken(headers: Headers): string | undefined {
   const authorization = headers.get('authorization');
   if (authorization?.toLowerCase().startsWith('bearer ')) {
@@ -51,8 +60,8 @@ export function comfyOwnerOfRequest(request: Request): string | null {
     if (!isAuthEnabled()) return COMFY_OWNER_SHARED;
     const user = resolveRequestUser(request);
     if (user?.enabled) return user.id;
-    const expected = process.env.PROMPT_API_TOKEN?.trim();
-    if (expected && bearerToken(request.headers) === expected) return COMFY_OWNER_ADMIN;
+    // The operator's token, compared in constant time (server-admin-server.ts).
+    if (isOperatorToken(bearerToken(request.headers))) return COMFY_OWNER_ADMIN;
     return null;
   } catch {
     return null;

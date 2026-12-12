@@ -32,9 +32,28 @@ import {
   personReadNodeId,
 } from '@/lib/pose/person-reads';
 import { parseOpenPoseJson, type PoseDetectResult } from '@/lib/pose/score';
+import type { ComfyReader } from '@/lib/comfyui/file-read-server';
 
 export type { PoseDetectResult };
 export { parseComfyViewRef };
+
+/**
+ * A still named for someone (`reader` given: a page's request) that they may not have is refused
+ * before its name reaches ComfyUI (file-read-server.ts). The app's own callers name stills the app
+ * made and pass no reader.
+ */
+async function refuseUnreadableStill(
+  reader: ComfyReader | undefined,
+  ref: { filename: string; subfolder?: string; type?: string },
+  baseUrl: string
+): Promise<void> {
+  if (reader === undefined) return;
+  // Loaded only here: the app's own callers (and their tests) never need the owner store.
+  const { ComfyFileRefused, comfyFileReadableBy } = await import('@/lib/comfyui/file-read-server');
+  if (!(await comfyFileReadableBy(reader, ref, { comfyUrl: baseUrl }))) {
+    throw new ComfyFileRefused('owner');
+  }
+}
 
 /** Preferred first: DWPose is far more reliable on rendered bodies than the old OpenPose net. */
 const DETECTOR_NODES = ['DWPreprocessor', 'OpenposePreprocessor'] as const;
@@ -59,6 +78,8 @@ export async function detectPoseInComfyStill(input: {
   imageUrl: string;
   comfyUrl?: string;
   timeoutMs?: number;
+  /** Whom the still is read for (a page's request): checked by the owner rule first. */
+  reader?: ComfyReader;
   /** The request's signal: aborted, this run's prompt is taken off ComfyUI's queue. */
   signal?: AbortSignal;
 }): Promise<PoseDetectResult> {
@@ -67,6 +88,7 @@ export async function detectPoseInComfyStill(input: {
     return { available: false, reason: 'Still is not a ComfyUI image.' };
   }
   const baseUrl = comfyBaseUrl(input.comfyUrl);
+  await refuseUnreadableStill(input.reader, ref, baseUrl);
   // The Castcut pack reads the pose on the CPU inside ComfyUI, without waiting for the render in
   // progress or staging the still; the same DWPose models and settings as the graph below.
   if (castcutCanAnalyze(await castcutRoutes(baseUrl), 'pose')) {
@@ -123,6 +145,8 @@ export async function detectPeopleInComfyStill(input: {
   imageUrl: string;
   comfyUrl?: string;
   timeoutMs?: number;
+  /** Whom the still is read for (a page's request): checked by the owner rule first. */
+  reader?: ComfyReader;
   /** The request's signal: aborted, this run's prompt is taken off ComfyUI's queue. */
   signal?: AbortSignal;
 }): Promise<PoseDetectResult> {
@@ -131,6 +155,7 @@ export async function detectPeopleInComfyStill(input: {
     return { available: false, reason: 'Still is not a ComfyUI image.' };
   }
   const baseUrl = comfyBaseUrl(input.comfyUrl);
+  await refuseUnreadableStill(input.reader, ref, baseUrl);
   // The Castcut pack runs the same person read in-process (YOLO and DWPose on the CPU), without
   // waiting for the render in progress or staging the still.
   if (castcutCanAnalyze(await castcutRoutes(baseUrl), 'person-poses')) {

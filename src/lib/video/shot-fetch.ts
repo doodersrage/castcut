@@ -16,6 +16,22 @@ import { readGalleryMediaVariant, readGalleryOriginalFile } from '../gallery/med
 import { pinnedFetch } from '../server/url-safety-server';
 import { ownPathUrl, serverOwnOrigin } from '../server/own-origin';
 import { isServerStorageEnabled } from '../storage/server-storage';
+import {
+  adultFileChecksActive,
+  adultFileVerdict,
+  lastModifiedMs,
+  sha256Hex,
+} from '../gallery/adult-seal-server';
+import { galleryEntryIdAdultMarks } from '../sqlite/gallery';
+import {
+  ComfyFileRefused,
+  assertEngineFileServable,
+  comfyReaderFor,
+  isComfyFileRefused,
+  isComfyUiOrigin,
+  readComfyFileFor,
+  type ComfyReader,
+} from '../comfyui/file-read-server';
 
 export type FilmShotFetchResult = {
   buffer: Buffer;
@@ -42,7 +58,33 @@ function parseGalleryMediaPath(
   return { entryId, index, variant };
 }
 
-async function fetchComfyViewBytes(searchParams: URLSearchParams): Promise<FilmShotFetchResult> {
+/**
+ * A kept Gallery copy read for `userId`: the verdict /api/gallery/media/[id] gives it — by its
+ * entry (its own mark, one it inherits, a kept film's shots) and by its content. A verdict that
+ * can't be had is a refusal. Throws ComfyFileRefused.
+ */
+function refuseUnservableKeptCopy(
+  userId: string | null,
+  owner: string | null,
+  entryId: string,
+  buffer: Uint8Array
+): void {
+  let serve = false;
+  try {
+    const rowMarks = galleryEntryIdAdultMarks(owner?.trim() || '', entryId);
+    const sha256 = adultFileChecksActive() ? sha256Hex(buffer) : null;
+    serve =
+      adultFileVerdict(userId, { entryId, sha256, ownedBy: owner }, rowMarks).verdict === 'serve';
+  } catch (error) {
+    console.error('[file-owner] a kept copy could not be judged:', error);
+  }
+  if (!serve) throw new ComfyFileRefused('adult');
+}
+
+async function fetchComfyViewBytes(
+  searchParams: URLSearchParams,
+  reader: ComfyReader
+): Promise<FilmShotFetchResult> {
   const filename = sanitizeComfyViewFilename(searchParams.get('filename') ?? '');
   const subfolder = sanitizeComfyViewSubfolder(searchParams.get('subfolder') ?? '');
   const type = normalizeComfyViewType(searchParams.get('type')?.trim() || 'output');
@@ -54,27 +96,62 @@ async function fetchComfyViewBytes(searchParams: URLSearchParams): Promise<FilmS
   viewUrl.searchParams.set('filename', filename);
   viewUrl.searchParams.set('subfolder', subfolder);
   viewUrl.searchParams.set('type', type);
-  const response = await fetch(viewUrl.toString(), {
-    signal: AbortSignal.timeout(60_000),
-    redirect: 'manual',
-  });
-  if (!response.ok) {
-    throw new Error(`ComfyUI view returned HTTP ${response.status}`);
-  }
-  const buffer = Buffer.from(await response.arrayBuffer());
-  if (buffer.byteLength === 0) {
-    throw new Error('ComfyUI view returned an empty file.');
-  }
+  // The owner rule and the adult verdict, as /api/comfyui/view gives them to this reader
+  // (file-read-server.ts): a refusal throws ComfyFileRefused.
+  const read = await readComfyFileFor(
+    reader,
+    { filename, subfolder, type },
+    { comfyUrl },
+    async () => {
+      const response = await fetch(viewUrl.toString(), {
+        signal: AbortSignal.timeout(60_000),
+        redirect: 'manual',
+      });
+      if (!response.ok) {
+        throw new Error(`ComfyUI view returned HTTP ${response.status}`);
+      }
+      const bytes = Buffer.from(await response.arrayBuffer());
+      if (bytes.byteLength === 0) {
+        throw new Error('ComfyUI view returned an empty file.');
+      }
+      return {
+        bytes,
+        contentType: response.headers.get('content-type'),
+        modifiedMs: lastModifiedMs(response.headers.get('last-modified')),
+      };
+    }
+  );
+  if (!read) throw new Error('ComfyUI view returned an empty file.');
   return {
-    buffer,
-    contentType: response.headers.get('content-type') ?? undefined,
+    buffer: read.bytes,
+    contentType: read.contentType ?? undefined,
     filenameHint: filename,
   };
 }
 
+/**
+ * A ComfyUI address named directly (its own `/view`, not the app's): read through the same check
+ * as the app's address. Anything else on a ComfyUI address is refused (never fetched as it is).
+ * Null: not a ComfyUI address.
+ */
+function directComfyView(parsed: URL): URLSearchParams | 'refused' | null {
+  if (!isComfyUiOrigin(parsed.origin)) return null;
+  const view = /^(.*?)\/(?:api\/)?view\/?$/.exec(parsed.pathname);
+  if (!view) return 'refused';
+  const params = new URLSearchParams(parsed.searchParams);
+  params.set('comfyUrl', `${parsed.origin}${view[1] ?? ''}`);
+  return params;
+}
+
+/**
+ * A cloud engine's output by its view address (Fal, Replicate, Runway, Luma), read in-process:
+ * the adult verdict its own view route gives, for `reader` (assertEngineFileServable). A refusal
+ * throws ComfyFileRefused, which the caller never falls back from.
+ */
 async function fetchNamedEngineViewBytes(
   engine: string,
-  searchParams: URLSearchParams
+  searchParams: URLSearchParams,
+  reader: ComfyReader
 ): Promise<FilmShotFetchResult> {
   const filename = sanitizeComfyViewFilename(searchParams.get('filename') ?? '');
   const subfolder = sanitizeComfyViewSubfolder(searchParams.get('subfolder') ?? '');
@@ -90,6 +167,7 @@ async function fetchNamedEngineViewBytes(
     if (!file) {
       throw new Error('Fal output not found for stitch.');
     }
+    assertEngineFileServable(reader, { filename, subfolder }, file.bytes);
     return { buffer: file.bytes, contentType: file.mimeType, filenameHint: filename };
   }
   if (engine === 'replicate') {
@@ -103,6 +181,7 @@ async function fetchNamedEngineViewBytes(
     if (!file) {
       throw new Error('Replicate output not found for stitch.');
     }
+    assertEngineFileServable(reader, { filename, subfolder }, file.bytes);
     return { buffer: file.bytes, contentType: file.mimeType, filenameHint: filename };
   }
   if (engine === 'runway') {
@@ -116,6 +195,7 @@ async function fetchNamedEngineViewBytes(
     if (!file) {
       throw new Error('Runway output not found for stitch.');
     }
+    assertEngineFileServable(reader, { filename, subfolder }, file.bytes);
     return { buffer: file.bytes, contentType: file.mimeType, filenameHint: filename };
   }
   if (engine === 'luma') {
@@ -129,6 +209,7 @@ async function fetchNamedEngineViewBytes(
     if (!file) {
       throw new Error('Luma output not found for stitch.');
     }
+    assertEngineFileServable(reader, { filename, subfolder }, file.bytes);
     return { buffer: file.bytes, contentType: file.mimeType, filenameHint: filename };
   }
 
@@ -143,6 +224,11 @@ async function fetchShotBytesAsStored(input: {
   url: string;
   entryId?: string;
   userId?: string | null;
+  /**
+   * Who reads a ComfyUI file (file-read-server.ts). Unset: `userId` (with sign-in off, the local
+   * user), or inside a server job its recorded owner; none of those with sign-in on: refused.
+   */
+  reader?: ComfyReader;
   requestOrigin?: string;
 }): Promise<FilmShotFetchResult> {
   const trimmed = input.url.trim();
@@ -170,13 +256,15 @@ async function fetchShotBytesAsStored(input: {
       try {
         const original = readGalleryOriginalFile({ userId: owner, entryId });
         if (original?.buffer?.byteLength) {
+          refuseUnservableKeptCopy(input.userId ?? null, owner, entryId, original.buffer);
           return {
             buffer: original.buffer,
             contentType: original.contentType,
             filenameHint: original.filename,
           };
         }
-      } catch {
+      } catch (error) {
+        if (isComfyFileRefused(error)) throw error;
         // try next owner
       }
     }
@@ -211,30 +299,42 @@ async function fetchShotBytesAsStored(input: {
           variant: gallery.variant === 'original' ? 'original' : 'thumb',
         });
         if (original?.buffer?.byteLength) {
+          refuseUnservableKeptCopy(input.userId ?? null, owner, gallery.entryId, original.buffer);
           return {
             buffer: original.buffer,
             contentType: original.contentType,
             filenameHint: original.filename,
           };
         }
-      } catch {
+      } catch (error) {
+        if (isComfyFileRefused(error)) throw error;
         // try next
       }
     }
   }
 
   if (parsed.pathname === '/api/comfyui/view' || parsed.pathname.startsWith('/api/comfyui/view')) {
-    return fetchComfyViewBytes(parsed.searchParams);
+    return fetchComfyViewBytes(parsed.searchParams, comfyReaderFor(input));
   }
+
+  const direct = directComfyView(parsed);
+  if (direct === 'refused') throw new ComfyFileRefused('owner');
+  if (direct) return fetchComfyViewBytes(direct, comfyReaderFor(input));
 
   const engineView = parsed.pathname.match(
     /^\/api\/(fal|replicate|runway|luma|diffusers|grok|gemini|openai)\/view\/?$/
   );
   if (engineView?.[1]) {
     try {
-      return await fetchNamedEngineViewBytes(engineView[1], parsed.searchParams);
-    } catch {
-      // Fall through to HTTP for engines without a direct resolver.
+      return await fetchNamedEngineViewBytes(
+        engineView[1],
+        parsed.searchParams,
+        comfyReaderFor(input)
+      );
+    } catch (error) {
+      // Refused: never fetched another way. Otherwise fall through to HTTP for engines without
+      // a direct resolver (their view route gives its own verdict).
+      if (isComfyFileRefused(error)) throw error;
     }
   }
 
