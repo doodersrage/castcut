@@ -63,6 +63,29 @@ nudge is desk-only on the Film page (the phone shell already owns it).
 
 Deep links: `/play?character=<id>` · `/m/film?character=<id>`.
 
+#### The steps row follows the film {#steps-row}
+
+The Steps row has two forms. Which one you see depends on whether the Cast's film has a script.
+
+| No script | With a script |
+| --- | --- |
+| **Cast** — the Cast's name; opens their Cast page | **Cast** — *3 people · 1 not in the Cast* (everyone in the script's Who's who, with their faces); opens that script's Who's who on Script |
+| **Outfit** (optional) — *Kept: <outfit>* or *Not dressed yet* | **Outfit** (optional) — *2 of 3 dressed*: how many people in Who's who keep an outfit |
+| **Short** — *3 of 4 stills · 2 clips* | **Script** — *6 scenes · 24 shots planned · 10 made*; opens the script |
+| **Cut** — *Cut 2 Dec*, *Ready to cut* or *Waiting for stills*; opens Cut | **Run** — *Running 7 of 24 · 2 to check* (warning colour, with a bar), *Paused*, *Done · 1 failed*, *Not started · 24 shots*, or *Another run is going (<name>)*; opens Script's run panel for this script |
+| **Story** (optional) — *After a full short* until then | **Cut** — *14 of 24 shots kept*; opens Cut on this script's shots |
+
+The film's script is the run's script, when the run is this Cast's and is not the Short's.
+Otherwise it is the Cast's newest script that is not archived. The board's current Short script
+is always left out, so making a short doesn't switch the row. An older short's script can't be
+told apart from a written one, though, so it can switch the row. When a film names its own script,
+this rule will go.
+
+With a script, the header counts its four steps (*Film · 3 of 4 · Run*). Cut is never marked done
+on that row, because nothing records that a script was cut. The Outfit count comes from each
+person's kept outfit; a wardrobe plan comes with a later Outfit change. If the scripts can't be
+read, the row stays the Short's and says so.
+
 ### 2. Outfit (`/fitting`)
 
 Lock a character plate, browse wardrobe kits, queue try-ons.

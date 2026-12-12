@@ -4,6 +4,7 @@ import { SETTINGS_SYNCED_WITH_SERVER_EVENT } from '@/lib/settings/push-flush';
 import { loadLocalObservability } from '@/lib/server/local-observability';
 import { loadPlayMetrics } from '@/lib/play/metrics';
 import { playEffectiveProgressLabel } from '@/lib/play/campaign';
+import { readFilmScript } from '@/lib/play/film-script-client';
 import { useEffect, useState } from 'react';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 import { loadLookPack } from '@/lib/look/pack';
@@ -48,6 +49,8 @@ export default function PlayPersistenceTriad({ compact = false }: PlayPersistenc
             campaign: theirs ? campaign : null,
             lookPack: pack,
             activeCharacterId: characterId,
+            // With a script, its own steps (Film item 3).
+            ...readFilmScript(characterId),
           })
         );
         const character = characterId ? getCharacter(characterId) : null;
