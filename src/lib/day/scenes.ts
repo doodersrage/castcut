@@ -870,6 +870,26 @@ function renderingIdsField(value: unknown): Pick<SavedScene, 'renderingTakeIds'>
   return ids.length ? { renderingTakeIds: ids } : {};
 }
 
+/**
+ * Job ids (rendering, or at the adult check) less those the scene already holds as a take, by
+ * its id or its job id: a take that has landed is never waited on again. A save from an older
+ * copy of the scene, or of its card, listed it again (test film run 1, 2026-12-11: the Shot
+ * then opened with its kept take "rendering", with no still to animate).
+ */
+/** The strings of a stored id list (anything else read back as none). */
+function stringIds(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [];
+}
+
+function notYetLanded(
+  ids: readonly string[] | undefined,
+  takes: ReadonlyArray<Pick<SceneTake, 'id' | 'promptId'>>
+): string[] {
+  if (!ids?.length) return [];
+  const held = new Set(takes.flatMap(take => [take.id, take.promptId ?? '']).filter(Boolean));
+  return ids.filter(id => !held.has(id.trim()));
+}
+
 /** A stored scene read back (an older or hand-edited copy cleaned), or null when it isn't one. */
 export type SceneScriptLink = { scriptId: string; sceneId: string; shotId: string };
 
@@ -1408,8 +1428,9 @@ export function normalizeSavedScene(raw: unknown, now = Date.now()): SavedScene 
     ...scriptLinkField(scene.fromScript),
     ...continuationField(scene.continuesFrom),
     ...(scene.continuousTake === true ? { continuousTake: true } : {}),
-    ...checkingIdsField(scene.checkingTakeIds),
-    ...renderingIdsField(scene.renderingTakeIds),
+    // A take that has landed isn't waited on again (an older copy's save listed it).
+    ...checkingIdsField(notYetLanded(stringIds(scene.checkingTakeIds), takes)),
+    ...renderingIdsField(notYetLanded(stringIds(scene.renderingTakeIds), takes)),
     ...removedTakesField(scene.removedTakeIds),
     ...revField(scene.rev),
     ...pendingEditField(scene.pendingEdit, now),
@@ -1631,8 +1652,9 @@ export function sceneWorkingPatch(
   const shown = keptTakeOf(scene) ?? scene.takes.at(-1);
   // A take left at the adult check comes back on the card, held, and is checked there; one still
   // rendering comes back rendering (its job lands on the card).
-  const [checking, checkingPair] = scene.checkingTakeIds ?? [];
-  const rendering = scene.renderingTakeIds?.at(-1);
+  // (One that has since landed is shown as the take it is: a stale save may still list it.)
+  const [checking, checkingPair] = notYetLanded(scene.checkingTakeIds, scene.takes);
+  const rendering = notYetLanded(scene.renderingTakeIds, scene.takes).at(-1);
   const stills: DaySlotStill[] = checking
     ? [
         {
@@ -2511,15 +2533,14 @@ function withCardJobs(scene: SavedScene, cache: Partial<SceneToolCache>): SavedS
       ...checkingIdsField([...(recorded.checkingTakeIds ?? []), ...checking]),
     };
   }
-  // A take still rendering goes with its scene too, and lands there (M5 run hand-off).
-  const rendering = renderingTakeIdsOf(card).filter(
-    id => !recorded.takes.some(take => take.id === id)
-  );
-  if (rendering.length) {
-    recorded = {
-      ...recorded,
-      ...renderingIdsField([...(recorded.renderingTakeIds ?? []), ...rendering]),
-    };
+  // A take still rendering goes with its scene too, and lands there (M5 run hand-off). A card
+  // from before its take landed (an older copy) never marks that take rendering again, and a
+  // mark an older save left on a take the scene holds goes.
+  const before = recorded.renderingTakeIds ?? [];
+  const rendering = notYetLanded([...before, ...renderingTakeIdsOf(card)], recorded.takes);
+  if (!sameJson([...new Set(rendering)], before)) {
+    const { renderingTakeIds: _stale, ...rest } = recorded;
+    recorded = { ...rest, ...renderingIdsField(rendering) };
   }
   return recorded;
 }

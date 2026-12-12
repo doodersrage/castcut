@@ -66,7 +66,7 @@ export default function EngineKeyCheckButton({
             result.ok === true
               ? 'text-[var(--tint-success-text,var(--text-secondary))]'
               : result.ok === false
-                ? 'text-[var(--danger)]'
+                ? 'text-[var(--tint-danger-text)]'
                 : 'text-[var(--text-muted)]'
           }`}
           data-testid={`${engineId}-check-key-result`}
