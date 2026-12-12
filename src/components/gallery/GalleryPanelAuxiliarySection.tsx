@@ -5,10 +5,9 @@ import GalleryDuplicateClustersPanel from '@/components/gallery/GalleryDuplicate
 import GalleryTrash from '@/components/gallery/GalleryTrash';
 import GalleryVisionInbox from '@/components/gallery/GalleryVisionInbox';
 import type { ComfyGalleryEntry, ComfyGalleryFilter } from '@/lib/gallery/comfyui-gallery';
-import { galleryEntryPrimaryViewUrl } from '@/lib/gallery/comfyui-gallery';
+import { galleryEntryPrimaryViewUrl, loadComfyGallery } from '@/lib/gallery/comfyui-gallery';
 import type { GalleryDuplicateCluster } from '@/lib/gallery/duplicate-clusters';
 import { duplicateDropIds } from '@/lib/gallery/duplicate-clusters';
-import { confirmAction } from '@/components/ui/ConfirmDialog';
 
 type GalleryPanelAuxiliarySectionProps = {
   showFilters: boolean;
@@ -57,12 +56,20 @@ export default function GalleryPanelAuxiliarySection({
             if (cluster.dropIds.length === 0) {
               return;
             }
+            // A used still is named with every place it's used in (Gallery item 3).
+            const { confirmGalleryRemove } =
+              await import('@/components/gallery/galleryRemoveCheck');
+            const dropping = cluster.dropIds.flatMap(id => {
+              // Not in the panel's map: the Gallery's own list, so none goes unchecked.
+              const entry =
+                duplicateEntriesById?.get(id) ?? loadComfyGallery().find(item => item.id === id);
+              return entry ? [entry] : [];
+            });
             if (
-              await confirmAction({
+              await confirmGalleryRemove(dropping, {
                 title: `Delete ${cluster.dropIds.length} duplicate stills?`,
                 body: 'The highest-rated still in the group stays.',
                 confirmLabel: 'Delete',
-                tone: 'danger',
               })
             ) {
               removeEntries(cluster.dropIds);
@@ -73,12 +80,20 @@ export default function GalleryPanelAuxiliarySection({
             if (dropIds.length === 0) {
               return;
             }
+            // A used still is named with every place it's used in (Gallery item 3).
+            const { confirmGalleryRemove } =
+              await import('@/components/gallery/galleryRemoveCheck');
+            const dropping = dropIds.flatMap(id => {
+              // Not in the panel's map: the Gallery's own list, so none goes unchecked.
+              const entry =
+                duplicateEntriesById?.get(id) ?? loadComfyGallery().find(item => item.id === id);
+              return entry ? [entry] : [];
+            });
             if (
-              await confirmAction({
+              await confirmGalleryRemove(dropping, {
                 title: `Delete ${dropIds.length} duplicate stills?`,
                 body: 'The highest-rated still in each group stays.',
                 confirmLabel: 'Delete',
-                tone: 'danger',
               })
             ) {
               removeEntries(dropIds);

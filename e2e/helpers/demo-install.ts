@@ -2,8 +2,8 @@
  * A demo install for pictures and layout checks: the Cast "Nora" and three more, a four-slot
  * Short with its stills, a three-scene Story and a Shot with three takes, all from the bundled
  * samples in public/samples (no renders, no ComfyUI). Seeded into the browser with
- * seedSettingsCacheOnNextLoad. Used by scripts/screenshots.mts (the README pictures) and the
- * layout specs (e2e/sticky-bars.spec.ts).
+ * seedSettingsCacheOnNextLoad. Used by scripts/screenshots.mts (the README pictures), the
+ * layout specs (e2e/sticky-bars.spec.ts) and the contrast check (e2e/a11y-contrast.spec.ts).
  */
 
 // ─── The demo install: Nora and three more Cast, a planned Day, a short Story ─────────────────

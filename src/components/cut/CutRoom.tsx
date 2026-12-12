@@ -119,6 +119,7 @@ import { applyCutShotEdits, orderedCutShots, withCutShotEdit } from '@/lib/film/
 import { continueDayAsStoryHref } from '@/lib/day/story-seed';
 import { resolveQueueFailureGuideLabel } from '@/lib/queue/failure-playbook';
 import { isMobileStudioPath, toMobileStudioHref } from '@/lib/app/mobile-studio';
+import { cutMainAction } from '@/lib/film/cut-main-action';
 
 /** The panel beside the monitor, and the tab below it. */
 type CutPanel =
@@ -398,6 +399,8 @@ export default function CutRoom() {
   const phone = typeof window !== 'undefined' && isMobileStudioPath(window.location.pathname);
   const href = (path: string) => (phone ? toMobileStudioHref(path) : path);
   const busy = vm.assembling || vm.checking;
+  // The one solid button (owner's item 4): Cut film, by state (cut-main-action.ts).
+  const mainAction = cutMainAction({ busy, shotCount: kept.length });
   // Export for an editor (cut-project-export.ts): the monitor's own timeline, packed server-side.
   const exportProject = async () => {
     const loaded = preview.loaded;
@@ -459,7 +462,7 @@ export default function CutRoom() {
   const cutButton = (
     <Button
       size="sm"
-      variant="primary"
+      variant={mainAction === 'cut-film' ? 'primary' : 'secondary'}
       disabled={busy || kept.length === 0}
       loading={vm.checking}
       loadingLabel="Checking the shots"

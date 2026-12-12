@@ -11,6 +11,7 @@ import { Button, ButtonLink } from '@/components/ui/Button';
 import { FieldError } from '@/components/ui/Field';
 import { resolveQueueFailureGuideLabel } from '@/lib/queue/failure-playbook';
 import { remixDayFilmHref } from '@/lib/play/starter';
+import type { StoryMainAction } from '@/lib/play/story-main-action';
 
 export type RoleplayFilmCutActionsProps = {
   assemblingFilm: boolean;
@@ -45,6 +46,8 @@ export type RoleplayFilmCutActionsProps = {
   shotIdentity?: (shot: KeyedShot) => IdentityMark | null;
   /** Optional leading controls (e.g. Download story) kept in the same flex row. */
   children?: ReactNode;
+  /** Story's one solid button (story-main-action.ts): Open Cut is solid only when it is picked. */
+  mainAction?: StoryMainAction | null;
 };
 
 export default function RoleplayFilmCutActions({
@@ -64,7 +67,9 @@ export default function RoleplayFilmCutActions({
   posterBusy = false,
   checksCoverage,
   children,
+  mainAction = null,
 }: RoleplayFilmCutActionsProps) {
+  const openCutVariant = mainAction === 'open-cut' ? 'primary' : 'secondary';
   const pathname = usePathname();
   const cutHref = isMobileStudioPath(pathname)
     ? toMobileStudioHref('/cut?from=story')
@@ -83,7 +88,7 @@ export default function RoleplayFilmCutActions({
         {storyEmpty ? (
           <>
             <Button
-              variant="primary"
+              variant={openCutVariant}
               disabled
               title="Cut needs a scene with a finished still"
               aria-describedby="story-open-cut-why"
@@ -100,7 +105,7 @@ export default function RoleplayFilmCutActions({
             </span>
           </>
         ) : (
-          <ButtonLink href={cutHref} variant="primary" data-testid="story-open-cut">
+          <ButtonLink href={cutHref} variant={openCutVariant} data-testid="story-open-cut">
             Open Cut →
           </ButtonLink>
         )}

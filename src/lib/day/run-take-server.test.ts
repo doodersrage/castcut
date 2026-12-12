@@ -293,110 +293,148 @@ describe('a run’s take on the server (Phase 3)', () => {
   });
 });
 
+/**
+ * A server take for the run's first Shot (its outfit given), on a run whose page settings (and
+ * open Shot) hold `pagePlate` with Isolate on and `referenceIsolated` true.
+ */
+async function takeOnFirstShot(
+  firstOutfit: Record<string, string>,
+  pagePlate: (key: string) => Record<string, string>
+) {
+  const png = await sharp({ create: { width: 1, height: 1, channels: 4, background: '#000' } })
+    .png()
+    .toBuffer();
+  const original = globalThis.fetch;
+  const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(String(input instanceof Request ? input.url : input), 'http://app');
+    if (url.pathname === '/view' || url.host === 'app' || url.origin === serverOwnOrigin()) {
+      return new Response(new Uint8Array(png), { headers: { 'content-type': 'image/png' } });
+    }
+    if (url.pathname === '/upload/image' && init?.method === 'POST') {
+      return Response.json({ name: 'e2e-upload.png', subfolder: '', type: 'input' });
+    }
+    return new Response(null, { status: 404 });
+  }) as typeof fetch;
+  globalThis.fetch = fetchImpl;
+  try {
+    const { DEFAULT_SHARED_SETTINGS, normalizeSharedSettingsInPlace } = await import(
+      '../settings/cache'
+    );
+    const { loadComfyUiSettings } = await import('../comfyui/settings');
+    const { loadQueueParamsSettings } = await import('../queue/params-settings');
+    const { runServerTake, runTakeState } = await import('./run-take-server');
+    const { dayPlateSourceKey, resolveDayPlate } = await import('./plate');
+    const shared = { ...DEFAULT_SHARED_SETTINGS, activeCharacterId: CAST };
+    normalizeSharedSettingsInPlace(shared);
+
+    const sourceKey = dayPlateSourceKey(resolveDayPlate({ character: cast[0] as never }));
+    const plate = pagePlate(sourceKey);
+    const base = sceneWithTakes();
+    const [scene] = base.scenes;
+    const first = { ...scene!, id: 'scene-first', outfit: firstOutfit };
+    const open = { ...scene!, id: 'scene-open', outfit: { ...plate } };
+    const sceneTool = {
+      ...base,
+      ...plate,
+      isolateSubject: true,
+      referenceIsolated: true,
+      scenes: [first, open],
+      activeSceneId: open.id,
+    };
+    const bundle = {
+      version: 1 as const,
+      runId: 'run-cutout',
+      castId: CAST,
+      capturedAt: 1,
+      settings: {
+        model: shared.model,
+        intimateEnabled: false,
+        allowCompanions: false,
+        bestEnginePerPose: false,
+        clothingGender: 'women' as const,
+      },
+      pagePlate: { hasPlate: true, plateSource: 'cast' },
+      cast: cast as never,
+      scenes: [],
+      metrics: { weakLayouts: [] },
+      queue: {
+        shared,
+        comfyUi: loadComfyUiSettings(),
+        workflowFiles: [],
+        queueParams: loadQueueParamsSettings(),
+        samplerMemory: {},
+      },
+      page: { sceneTool, gallery: [], leanChrome: false, locations: [], poseLibrary: [] },
+    };
+    let queued = 0;
+    const runState = runTakeState(bundle.page as never);
+    const result = await runServerTake(bundle as never, runState, first.id, {
+      comfyUrl: COMFY,
+      appOrigin: 'http://app',
+      inventory: null,
+      catalog: await serverCatalog(),
+      dressPlateStore: { all: () => [], find: () => null, save: () => undefined },
+      fetchImpl,
+      sleep: async () => undefined,
+      status: async promptId => ({
+        promptId,
+        status: 'completed',
+        comfyUrl: COMFY,
+        images: [{ filename: 'e2e-dress-plate.png', subfolder: '', type: 'output' }],
+      }),
+      queue: async () => {
+        queued += 1;
+        return { ok: true, promptId: `e2e-cutout-${queued}` } as never;
+      },
+    });
+    return { result, runState, queued, sourceKey, firstId: first.id };
+  } finally {
+    globalThis.fetch = original;
+  }
+}
+
+/** The page's finished cut-out of the Cast's plate. */
+const finishedCutout = (key: string) => ({
+  plateImageUrl: '/view?filename=e2e-scene-cutout.png&type=input',
+  plateImageFilename: 'e2e-scene-cutout.png',
+  plateOriginalUrl: '/icon.svg',
+  plateOriginalFilename: 'e2e-scene.png',
+  plateCharacterId: CAST,
+  plateIsolateSourceKey: key,
+});
+
+/** The Cast's original picture saved as the plate, uncut. */
+const uncutPlate = { plateImageUrl: '/icon.svg', plateImageFilename: 'e2e-scene.png', plateCharacterId: CAST };
+
 describe('a run’s Shot saved before the plate’s cut-out finished (test film run 1)', () => {
   it('is queued on the page’s finished cut-out, not stopped as pending', async () => {
-    const png = await sharp({ create: { width: 1, height: 1, channels: 4, background: '#000' } })
-      .png()
-      .toBuffer();
-    const original = globalThis.fetch;
-    const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
-      const url = new URL(String(input instanceof Request ? input.url : input), 'http://app');
-      if (url.pathname === '/view' || url.host === 'app' || url.origin === serverOwnOrigin()) {
-        return new Response(new Uint8Array(png), { headers: { 'content-type': 'image/png' } });
-      }
-      if (url.pathname === '/upload/image' && init?.method === 'POST') {
-        return Response.json({ name: 'e2e-upload.png', subfolder: '', type: 'input' });
-      }
-      return new Response(null, { status: 404 });
-    }) as typeof fetch;
-    globalThis.fetch = fetchImpl;
-    try {
-      const { DEFAULT_SHARED_SETTINGS, normalizeSharedSettingsInPlace } = await import(
-        '../settings/cache'
-      );
-      const { loadComfyUiSettings } = await import('../comfyui/settings');
-      const { loadQueueParamsSettings } = await import('../queue/params-settings');
-      const { runServerTake, runTakeState } = await import('./run-take-server');
-      const { dayPlateSourceKey, resolveDayPlate } = await import('./plate');
-      const shared = { ...DEFAULT_SHARED_SETTINGS, activeCharacterId: CAST };
-      normalizeSharedSettingsInPlace(shared);
+    // Prepared as Start was pressed, before the cut-out finished: an outfit with no plate.
+    const { result, runState, queued, sourceKey, firstId } = await takeOnFirstShot({}, finishedCutout);
+    assert.equal(result.error, null);
+    assert.ok(queued > 0, 'the take was queued');
+    assert.equal(runState.sceneTool.activeSceneId, firstId);
+    assert.equal(runState.sceneTool.plateIsolateSourceKey, sourceKey);
+    assert.equal(runState.sceneTool.plateImageFilename, 'e2e-scene-cutout.png');
+  });
+});
 
-      // The page's finished cut-out of the Cast's plate, on the open Shot (the last one).
-      const sourceKey = dayPlateSourceKey(resolveDayPlate({ character: cast[0] as never }));
-      const cutout = {
-        plateImageUrl: '/view?filename=e2e-scene-cutout.png&type=input',
-        plateImageFilename: 'e2e-scene-cutout.png',
-        plateOriginalUrl: '/icon.svg',
-        plateOriginalFilename: 'e2e-scene.png',
-        plateCharacterId: CAST,
-        plateIsolateSourceKey: sourceKey,
-      };
-      const base = sceneWithTakes();
-      const [scene] = base.scenes;
-      // Prepared as Start was pressed, before the cut-out finished: an outfit with no plate.
-      const first = { ...scene!, id: 'scene-first', outfit: {} };
-      const open = { ...scene!, id: 'scene-open', outfit: { ...cutout } };
-      const sceneTool = {
-        ...base,
-        ...cutout,
-        isolateSubject: true,
-        referenceIsolated: true,
-        scenes: [first, open],
-        activeSceneId: open.id,
-      };
-      const bundle = {
-        version: 1 as const,
-        runId: 'run-cutout',
-        castId: CAST,
-        capturedAt: 1,
-        settings: {
-          model: shared.model,
-          intimateEnabled: false,
-          allowCompanions: false,
-          bestEnginePerPose: false,
-          clothingGender: 'women' as const,
-        },
-        pagePlate: { hasPlate: true, plateSource: 'cast' },
-        cast: cast as never,
-        scenes: [],
-        metrics: { weakLayouts: [] },
-        queue: {
-          shared,
-          comfyUi: loadComfyUiSettings(),
-          workflowFiles: [],
-          queueParams: loadQueueParamsSettings(),
-          samplerMemory: {},
-        },
-        page: { sceneTool, gallery: [], leanChrome: false, locations: [], poseLibrary: [] },
-      };
-      let queued = 0;
-      const runState = runTakeState(bundle.page as never);
-      const result = await runServerTake(bundle as never, runState, first.id, {
-        comfyUrl: COMFY,
-        appOrigin: 'http://app',
-        inventory: null,
-        catalog: await serverCatalog(),
-        dressPlateStore: { all: () => [], find: () => null, save: () => undefined },
-        fetchImpl,
-        sleep: async () => undefined,
-        status: async promptId => ({
-          promptId,
-          status: 'completed',
-          comfyUrl: COMFY,
-          images: [{ filename: 'e2e-dress-plate.png', subfolder: '', type: 'output' }],
-        }),
-        queue: async () => {
-          queued += 1;
-          return { ok: true, promptId: `e2e-cutout-${queued}` } as never;
-        },
-      });
-      assert.equal(result.error, null);
-      assert.ok(queued > 0, 'the take was queued');
-      assert.equal(runState.sceneTool.activeSceneId, first.id);
-      assert.equal(runState.sceneTool.plateIsolateSourceKey, sourceKey);
-      assert.equal(runState.sceneTool.plateImageFilename, 'e2e-scene-cutout.png');
-    } finally {
-      globalThis.fetch = original;
-    }
+describe('a run’s Shot saved on the uncut picture (#264)', () => {
+  it('with no cut-out key: queued on the page’s finished cut-out', async () => {
+    const { result, runState, queued } = await takeOnFirstShot({ ...uncutPlate }, finishedCutout);
+    assert.equal(result.error, null);
+    assert.ok(queued > 0, 'the take was queued');
+    assert.equal(runState.sceneTool.plateImageFilename, 'e2e-scene-cutout.png');
+  });
+
+  it('with the cut-out key (saved with Isolate off): pending, never sent as cut out', async () => {
+    // No cut-out anywhere: the page too holds the uncut picture under the cut-out's key.
+    const keyed = (key: string) => ({ ...uncutPlate, plateIsolateSourceKey: key });
+    const { result, queued, sourceKey } = await takeOnFirstShot(
+      { ...uncutPlate, plateIsolateSourceKey: 'cast:e2e-scene.png' },
+      keyed
+    );
+    assert.equal(sourceKey, 'cast:e2e-scene.png');
+    assert.match(result.error ?? '', /still has its original background/);
+    assert.equal(queued, 0, 'nothing was queued');
   });
 });
