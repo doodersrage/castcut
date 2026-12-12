@@ -47,6 +47,11 @@ export type TestFilmFilmMeasures = {
   truePeak?: number;
   /** Measures that could not be taken, and why. */
   missing?: string[];
+  /**
+   * Shot checks Cut listed that the runner pressed "Cut anyway" past (one line each): the film
+   * was cut so it could be measured, and each one is a look in the report, never a silent pass.
+   */
+  cutPast?: string[];
 };
 
 export type TestFilmMeasures = {
@@ -221,12 +226,16 @@ export function compareTestFilm(
     now.shots.reduce((sum, shot) => sum + (shot.missing?.length ?? 0), 0) +
     (now.film.missing?.length ?? 0);
   if (gaps) notes.push(`${gaps} measures could not be taken (listed with their shot or film).`);
+  const cutPast = now.film.cutPast ?? [];
+  for (const line of cutPast)
+    notes.push(`The runner pressed "Cut anyway" past a shot check: ${line}`);
   const film = {
     seconds: numberCell(now.film.seconds, base?.film.seconds, limits.filmSeconds, 2, has),
     lufs: numberCell(now.film.lufs, base?.film.lufs, limits.lufs, 1, has),
     truePeak: numberCell(now.film.truePeak, base?.film.truePeak, limits.truePeak, 1, has),
   };
   const looks =
+    cutPast.length +
     Object.values(film).filter(cell => cell.state === 'look').length +
     shots.reduce(
       (sum, row) => sum + Object.values(row.cells).filter(cell => cell.state === 'look').length,

@@ -1,6 +1,9 @@
 'use client';
 
+import { useEffect, useRef } from 'react';
 import Link from 'next/link';
+import { holdSystemTrayMessages } from '@/lib/app/system-tray-messages';
+import { installUndoNoticeKey, UNDO_NOTICE_KEYS, UNDO_NOTICE_LABEL } from '@/lib/app/undo-notice';
 import {
   NOTICE_TONE_CLASS,
   type TrayNoticeTone,
@@ -36,9 +39,54 @@ export function TrayNotice({
   const linkLabel = actionLabel && !actionEvent && !onAction ? actionLabel : null;
   const hrefLabel =
     linkLabel ?? (href && !href.startsWith('http') ? resolveQueueFailureGuideLabel(href) : 'Open');
+  // An Undo: Alt+Shift+Z runs it from anywhere on the page (undo-notice.ts).
+  const isUndo = actionLabel === UNDO_NOTICE_LABEL && Boolean(onAction);
+  useEffect(() => {
+    if (isUndo) installUndoNoticeKey();
+  }, [isUndo]);
+
+  // The notice doesn't fade while the pointer or focus is on it (holdSystemTrayMessages).
+  const release = useRef<(() => void) | null>(null);
+  const over = useRef({ pointer: false, focus: false });
+  const sync = () => {
+    const held = over.current.pointer || over.current.focus;
+    if (held && !release.current) release.current = holdSystemTrayMessages();
+    if (!held && release.current) {
+      release.current();
+      release.current = null;
+    }
+  };
+  useEffect(
+    () => () => {
+      release.current?.();
+      release.current = null;
+    },
+    []
+  );
 
   return (
-    <div role="status" className={`pointer-events-auto ui-tray-notice ${NOTICE_TONE_CLASS[tone]}`}>
+    <div
+      role="status"
+      className={`pointer-events-auto ui-tray-notice ${NOTICE_TONE_CLASS[tone]}`}
+      data-testid="tray-notice"
+      onPointerEnter={() => {
+        over.current.pointer = true;
+        sync();
+      }}
+      onPointerLeave={() => {
+        over.current.pointer = false;
+        sync();
+      }}
+      onFocus={() => {
+        over.current.focus = true;
+        sync();
+      }}
+      onBlur={event => {
+        if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+        over.current.focus = false;
+        sync();
+      }}
+    >
       <div className="flex items-start gap-3">
         <p className="type-caption min-w-0 flex-1 leading-relaxed">{text}</p>
         <div className="flex shrink-0 items-center gap-2">
@@ -112,6 +160,8 @@ export function TrayNotice({
               type="button"
               className="type-caption text-[var(--accent-text)] transition hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]"
               data-testid="tray-notice-action"
+              aria-keyshortcuts={isUndo ? UNDO_NOTICE_KEYS : undefined}
+              title={isUndo ? `${actionLabel} (${UNDO_NOTICE_KEYS})` : undefined}
               onClick={() => {
                 onAction?.();
                 if (actionEvent) window.dispatchEvent(new Event(actionEvent));

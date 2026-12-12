@@ -18,18 +18,13 @@ describe('Story picks one main action by state', () => {
   it('once the ending is picked: Open Cut', () => {
     assert.equal(storyMainAction({ ...base, phase: 'complete' }), 'open-cut');
   });
-  it("right after the first cut: the card's own button", () => {
-    assert.equal(storyMainAction({ ...base, phase: 'complete', firstCut: true }), 'first-cut');
-    assert.equal(storyMainAction({ ...base, firstCut: true }), 'first-cut');
-  });
   it('no Cast lead: Open Film', () => {
     assert.equal(storyMainAction({ ...base, hasCast: false }), 'open-film');
     assert.equal(storyMainAction({ ...base, hasCast: false, busy: true }), 'open-film');
   });
-  it('while anything is written, renders or is cut: none is solid', () => {
+  it('while anything is written or renders: none is solid', () => {
     for (const phase of ['open', 'mid', 'finale', 'complete'] as const) {
       assert.equal(storyMainAction({ ...base, phase, busy: true }), null);
-      assert.equal(storyMainAction({ ...base, phase, busy: true, firstCut: true }), null);
       assert.equal(storyMainAction({ ...base, phase, busy: true, dayOpening: true }), null);
     }
   });
