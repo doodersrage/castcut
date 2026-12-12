@@ -2737,8 +2737,8 @@ test('mobile desk bridge links to Film on desk', async ({ page }) => {
   await dismissBlockingOverlays(page);
   await expect(page.getByTestId('mobile-desk-bridge')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('mobile-desk-play')).toHaveAttribute('href', /\/play/);
-  // The tabs appear once the session's features have loaded (the desk's four: Film, Day,
-  // Outfit, Story; Look sits under More).
+  // The tabs appear once the session's features have loaded. At this width (from 640 px) the bar
+  // is the desk's steps, Outfit among them; on a phone Outfit is under More (phone-nav.spec.ts).
   await expect(page.getByTestId('mobile-tab-fitting')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('mobile-tab-day')).toBeVisible();
   await expect(page.getByTestId('mobile-tab-film')).toBeVisible();
@@ -4040,7 +4040,10 @@ test('roleplay cut film with mocked MediaRecorder shows Cast deep-links', async 
   await gotoStable(page, '/story?character=e2e-rp-cut');
   await dismissBlockingOverlays(page);
   // Story hands off to Cut (its own step), with the Story's shots picked.
-  await page.getByTestId('story-open-cut').first().click();
+  const openCut = page.getByTestId('story-open-cut').first();
+  await expect(openCut).toHaveText('Open Cut →');
+  await expect(openCut).toHaveAttribute('href', '/cut?from=story');
+  await openCut.click();
   await expect(page).toHaveURL(/\/cut\?from=story/, { timeout: 30_000 });
   await dismissBlockingOverlays(page);
   const cutBtn = page.getByTestId('cut-film').first();
@@ -4052,6 +4055,11 @@ test('roleplay cut film with mocked MediaRecorder shows Cast deep-links', async 
   if ((await watch.count()) > 0) {
     await expect(watch).toHaveAttribute('href', /media=films/);
   }
+  // Back on Story: no first-cut card of its own (cutting is Cut's); Open Cut → is still there.
+  await page.getByTestId('cut-continue-the-story').click();
+  await expect(page).toHaveURL(/\/story/, { timeout: 30_000 });
+  await expect(page.getByTestId('story-open-cut').first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('story-first-cut-celebrate')).toHaveCount(0);
 });
 
 test('mobile play cut film with mocked MediaRecorder shows Cast deep-links', async ({ page }) => {
@@ -4104,7 +4112,10 @@ test('mobile play cut film with mocked MediaRecorder shows Cast deep-links', asy
   await gotoStable(page, '/m/story');
   await dismissBlockingOverlays(page);
   // Story hands off to Cut (its own step), with the Story's shots picked.
-  await page.getByTestId('mobile-play-cut').first().click();
+  const openCut = page.getByTestId('mobile-play-cut').first();
+  await expect(openCut).toHaveText('Open Cut →');
+  await expect(openCut).toHaveAttribute('href', '/m/cut?from=story');
+  await openCut.click();
   await expect(page).toHaveURL(/\/m\/cut\?from=story/, { timeout: 30_000 });
   await dismissBlockingOverlays(page);
   const cutBtn = page.getByTestId('cut-film').first();
@@ -4116,6 +4127,11 @@ test('mobile play cut film with mocked MediaRecorder shows Cast deep-links', asy
   if ((await watch.count()) > 0) {
     await expect(watch).toHaveAttribute('href', /media=films|derivedKind=film/);
   }
+  // Back on Story: no first-cut card of its own (cutting is Cut's); Open Cut → is still there.
+  await page.getByTestId('cut-continue-the-story').click();
+  await expect(page).toHaveURL(/\/m\/story/, { timeout: 30_000 });
+  await expect(page.getByTestId('mobile-play-cut').first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('story-first-cut-celebrate')).toHaveCount(0);
 });
 
 test('play campaign shows complete state after durable completedAt', async ({ page }) => {
@@ -5512,17 +5528,29 @@ test('Film dock keeps every tab on one row once Story unlocks: 360 px, sm and lg
   await seedFirstFilmDone(page);
   const tabs = ['Film', 'Short', 'Outfit', 'Story', 'Script', 'Shot', 'Cut'];
 
-  // A phone: the seven tabs and More, eight across.
+  // A phone: five tabs and More, six across (owner's choice 2026-12-11: Outfit, Story and
+  // Script are under More there).
   await page.setViewportSize({ width: 360, height: 780 });
   await gotoStable(page, '/play');
   await dismissBlockingOverlays(page);
   const dock = page.getByRole('navigation', { name: 'Film', exact: true });
-  await expect(dock.getByRole('link', { name: 'Story', exact: true })).toBeVisible({
+  await expect(dock.getByRole('link', { name: 'Gallery', exact: true })).toBeVisible({
     timeout: 30_000,
   });
   const phone = await measureDockRow(page, dock);
   console.log('[dock 360]', JSON.stringify(phone));
-  expect(phone.map(item => item.label)).toEqual([...tabs, 'More']);
+  expect(phone.map(item => item.label)).toEqual(['Film', 'Short', 'Shot', 'Cut', 'Gallery', 'More']);
+  for (const step of ['Outfit', 'Story', 'Script']) {
+    await expect(dock.getByRole('link', { name: step, exact: true })).toBeHidden();
+  }
+  // They are in the header's More menu on a phone.
+  await dock.getByRole('button', { name: 'More' }).click();
+  const moreMenu = page.getByTestId('play-kiosk-more-menu');
+  for (const step of ['Outfit', 'Story', 'Script']) {
+    await expect(moreMenu.getByRole('link', { name: step, exact: true })).toBeVisible();
+  }
+  await page.keyboard.press('Escape');
+  await expect(moreMenu).toBeHidden();
   expect(new Set(phone.map(item => item.top)).size).toBe(1);
   for (const item of phone) {
     expect(item.labelFits, `${item.label} fits`).toBe(true);
@@ -5580,10 +5608,12 @@ test('Film dock keeps every tab on one row once Story unlocks: 360 px, sm and lg
   expect(filmRing.left).toBeGreaterThanOrEqual(filmDrawn.spread);
   await film.blur();
 
-  // From sm up More is hidden (it is in the header): the seven tabs, seven across.
+  // From sm up More is hidden (it is in the header): the seven tabs, seven across (owner's
+  // choice 2026-12-11: tablets keep all seven), Gallery back in More.
   for (const width of [640, 1000]) {
     await page.setViewportSize({ width, height: 800 });
     await expect(dock.getByRole('button', { name: 'More' })).toBeHidden();
+    await expect(dock.getByRole('link', { name: 'Gallery', exact: true })).toBeHidden();
     const row = await measureDockRow(page, dock);
     console.log(`[dock ${width}]`, JSON.stringify(row));
     expect(row.map(item => item.label)).toEqual(tabs);

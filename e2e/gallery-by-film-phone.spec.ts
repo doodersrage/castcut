@@ -170,7 +170,7 @@ test.describe('phone Gallery: By film', () => {
           const box = el.getBoundingClientRect();
           return box.width > 0 && box.height > 0 && box.height < 44;
         })
-        .map(el => (el.textContent || '').trim().slice(0, 20))
+        .map(el => `${(el.textContent || '').trim().slice(0, 20)} ${Math.round(el.getBoundingClientRect().width)}x${Math.round(el.getBoundingClientRect().height)} ${el.outerHTML.slice(0, 120)}`)
     );
     expect(small, small.join(' | ')).toEqual([]);
     const overflow = await page.evaluate(

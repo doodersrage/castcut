@@ -12,7 +12,7 @@ export async function GET() {
 }
 
 /**
- * POST { clipUrl, entryId?, line?, partner?, comfyUrl? } → { heard, transcript?, wrong, lineEndSec? }: whether a clip
+ * POST { clipUrl, entryId?, line?, partner?, comfyUrl? } → { heard, why?, transcript?, wrong, lineEndSec? }: whether a clip
  * said its line as written (or, with no line, kept quiet) — Whisper on ComfyUI.
  */
 async function handlePost(request: Request) {

@@ -159,6 +159,23 @@ export function judgeReference(
     else if (facts.faces > 1) issues.push('extra-faces');
   }
   const unique = Array.from(new Set(issues));
+  // A face match asked for and not measured (null) never passes: the face was not checked
+  // (test film run 1, 2026-12-11: it could not read the Cast pictures, and the face passed).
+  const similarity = facts.similarity;
+  if (
+    role === 'partner-face' &&
+    unique.length === 0 &&
+    facts.faces > 0 &&
+    (similarity?.partner === null || similarity?.lead === null)
+  ) {
+    return {
+      status: 'unknown',
+      issues: [],
+      message: `${faceNotChecked(subject)}: the face match did not run.`,
+      ...(share !== null ? { faceShare: Math.round(share * 1000) / 1000 } : {}),
+      faces: facts.faces,
+    };
+  }
   return {
     status: unique.length > 0 ? 'mismatch' : 'ok',
     issues: unique,
@@ -166,6 +183,18 @@ export function judgeReference(
     ...(share !== null ? { faceShare: Math.round(share * 1000) / 1000 } : {}),
     faces: facts.faces,
   };
+}
+
+/** "Bram's face not checked" — said on the take when its face check could not run. */
+export function faceNotChecked(subject?: string | null): string {
+  const name = subject?.trim();
+  return name ? `${name}'s face not checked` : "The partner's face not checked";
+}
+
+/** The take's note for a face check that could not run (its reason after the colon). */
+export function faceNotCheckedNote(message: string | undefined, subject?: string | null): string {
+  const reason = message?.trim() || 'The check could not run.';
+  return /face not checked/i.test(reason) ? reason : `${faceNotChecked(subject)}: ${reason}`;
 }
 
 function whose(role: ReferenceRole, subject: string): string {

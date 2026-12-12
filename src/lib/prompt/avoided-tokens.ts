@@ -154,15 +154,20 @@ export function exportAvoidedTokensJson(): string {
   );
 }
 
-export function importAvoidedTokensJson(raw: string, mode: 'merge' | 'replace' = 'merge'): number {
-  const parsed = JSON.parse(raw) as { tokens?: unknown };
-  if (!Array.isArray(parsed.tokens)) {
+/** The tokens an exported avoided-tokens file holds (trimmed, lower-cased, no blanks). Throws on a bad file. */
+export function parseAvoidedTokensJson(raw: string): string[] {
+  const parsed = JSON.parse(raw) as { tokens?: unknown } | null;
+  if (!parsed || !Array.isArray(parsed.tokens)) {
     throw new Error('Invalid avoided tokens file.');
   }
   // Single pass: filter strings, trim/lowercase, and drop blanks.
-  const tokens = parsed.tokens
+  return parsed.tokens
     .filter((item): item is string => typeof item === 'string' && Boolean(item.trim()))
     .map(item => item.trim().toLowerCase());
+}
+
+export function importAvoidedTokensJson(raw: string, mode: 'merge' | 'replace' = 'merge'): number {
+  const tokens = parseAvoidedTokensJson(raw);
   if (mode === 'replace') {
     saveAvoidedTokens(tokens);
     return tokens.length;

@@ -1,5 +1,6 @@
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { countDuoStillInComfy } from '@/lib/checks/duo-still-check-server';
+import { comfyReaderOf, refuseUnreadableComfyUrls } from '@/lib/comfyui/file-read-server';
 import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
@@ -24,6 +25,11 @@ async function handlePost(request: Request) {
   if (!imageUrl) {
     return apiError('imageUrl is required.', 400);
   }
+  // A picture this account may not have is not there (file-read-server.ts): nothing is run.
+  const unreadable = await refuseUnreadableComfyUrls(comfyReaderOf(request), [imageUrl], {
+    anyFilename: true,
+  });
+  if (unreadable) return unreadable;
   try {
     const result = await countDuoStillInComfy({
       imageUrl,

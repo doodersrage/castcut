@@ -398,7 +398,9 @@ describe('two people talking, each in their own voice (M11 T21)', () => {
     );
     assert.ok(Object.keys(ref.inputs).includes('ref_video_audios.ref_video_audio_2'));
     // The start frame is <Picture 1> as well as pinned (both stay in frame).
-    assert.match(prompt, /^<Picture 1> is the first frame/);
+    assert.match(prompt, /^<Picture 1>: first frame reference\. The video starts from it exactly/);
+    // Never the old picture sentences, which H3 spoke aloud (#240).
+    assert.doesNotMatch(prompt, /<Picture \d+> is /);
     const start = nodes.find(
       node => node.class_type === 'LoadImage' && node.inputs.image === 'day-still.png'
     );
@@ -461,8 +463,9 @@ describe('a part of a two-person talking clip (M11 T21)', () => {
     })!;
     const ref = Object.values(out).find(node => node?.class_type === H3_REF_NODE)!;
     const prompt = String(ref.inputs!.prompt);
-    assert.match(prompt, /^<Picture 1> is the first frame/);
-    assert.match(prompt, /<Picture 2> is the face of the person on the left/);
+    assert.match(prompt, /^<Picture 1>: first frame reference\./);
+    assert.match(prompt, /<Picture 2>: face reference\./);
+    assert.doesNotMatch(prompt, /<Picture \d+> is /);
     assert.match(prompt, /<Video 1> with its sound <Audio 1> is \(S1\), the woman/);
     assert.match(prompt, /<Video 2> with its sound <Audio 2> is \(S2\), the man/);
     assert.match(prompt, /\(S2\), the man, on-screen, says/);

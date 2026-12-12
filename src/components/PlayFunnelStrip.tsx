@@ -19,7 +19,13 @@ import {
   resolvePlayFunnelStepHref,
   type PlayMetrics,
 } from '@/lib/play/metrics';
-import { derivePlayJourney, playStepById } from '@/lib/play/step-machine';
+import {
+  derivePlayJourney,
+  filmStepHref,
+  playStepById,
+  type PlayFilmScript,
+} from '@/lib/play/step-machine';
+import { FILM_SCRIPT_EVENTS, readFilmScript } from '@/lib/play/film-script-client';
 import { isMobileStudioPath, toMobileStudioHref } from '@/lib/app/mobile-studio';
 
 function formatDays(days: number): string {
@@ -50,6 +56,11 @@ export default function PlayFunnelStrip({ compact = false }: PlayFunnelStripProp
   } | null>(null);
   const [lookPack, setLookPack] = useState<LookPack | null>(null);
   const [activeCastId, setActiveCastId] = useState('');
+  // The film's script (Film item 3): with one, the chips are its steps.
+  const [film, setFilm] = useState<{
+    filmScript: PlayFilmScript | null;
+    filmScriptUnread?: boolean;
+  }>({ filmScript: null });
 
   useEffect(() => {
     const refresh = () => {
@@ -60,14 +71,17 @@ export default function PlayFunnelStrip({ compact = false }: PlayFunnelStripProp
         setActiveCastId(castId);
         setCampaignStep(loadActivePlayCampaign(castId));
         setLookPack(loadLookPack());
+        setFilm(readFilmScript(castId));
       });
     };
     refresh();
+    for (const name of FILM_SCRIPT_EVENTS) window.addEventListener(name, refresh);
     window.addEventListener('focus', refresh);
     // The picked Cast can land after mount (server sync): re-read whose film it is.
     window.addEventListener(SETTINGS_SYNCED_WITH_SERVER_EVENT, refresh);
     window.addEventListener(PLAY_METRICS_UPDATED_EVENT, refresh);
     return () => {
+      for (const name of FILM_SCRIPT_EVENTS) window.removeEventListener(name, refresh);
       window.removeEventListener('focus', refresh);
       window.removeEventListener(SETTINGS_SYNCED_WITH_SERVER_EVENT, refresh);
       window.removeEventListener(PLAY_METRICS_UPDATED_EVENT, refresh);
@@ -82,7 +96,7 @@ export default function PlayFunnelStrip({ compact = false }: PlayFunnelStripProp
     (funnel?.filmCutDay || 0) > 0 ||
     (funnel?.filmCutRoleplay || 0) > 0 ||
     (funnel?.campaignMaxStep || 0) > 0;
-  const hasCampaign = Boolean(campaignStep?.characterId);
+  const hasCampaign = Boolean(campaignStep?.characterId) || Boolean(film.filmScript);
   if (!hasCampaign && !hasFunnel) {
     return null;
   }
@@ -108,10 +122,33 @@ export default function PlayFunnelStrip({ compact = false }: PlayFunnelStripProp
     campaign: campaignStep,
     lookPack: packForLinks,
     activeCharacterId: activeCastId,
+    ...film,
   });
   const mobile = isMobileStudioPath(pathname);
 
   const mapHref = (href: string) => (mobile ? toMobileStudioHref(href) : href);
+  const pagePath = (href: string) => href.split(/[?#]/)[0] || '';
+  const hrefs = new Map(
+    journey.steps.map(step => {
+      // The script's row opens that script's pages (filmStepHref), not the Short's.
+      const campaignStep =
+        journey.film || step.id === 'cut' || step.id === 'script' || step.id === 'run'
+          ? undefined
+          : playStepById(step.id);
+      return [
+        step.id,
+        mapHref(
+          characterId && campaignStep?.href
+            ? campaignStep.href({ characterId, pack: packForLinks })
+            : filmStepHref(step.id, {
+                characterId: characterId || activeCastId,
+                pack: packForLinks,
+                film: journey.film,
+              })
+        ),
+      ] as const;
+    })
+  );
 
   return (
     <div className={compact ? 'space-y-2' : 'mt-3 space-y-2'} data-testid="play-funnel-strip">
@@ -144,23 +181,19 @@ export default function PlayFunnelStrip({ compact = false }: PlayFunnelStripProp
                 : '!border-[var(--border-subtle)] !text-[var(--text-muted)]'
           }`;
           const label = step.number != null ? `${step.number}. ${step.label}` : step.label;
-          const campaignStep = step.id === 'cut' ? undefined : playStepById(step.id);
-          const stepHref = mapHref(
-            characterId && campaignStep?.href
-              ? campaignStep.href({ characterId, pack: packForLinks })
-              : resolvePlayFunnelStepHref(step.id, characterId || undefined, packForLinks)
-          );
-
+          const stepHref = hrefs.get(step.id) ?? '';
           // The tint marks the film's next step; the ring marks the page you are on. Without it
-          // Outfit showed "4. Day" highlighted and nothing said where you were. Day and Cut film
-          // share /day: the ring goes on the one the film is at.
-          const samePage = (stepHref.split(/[?#]/)[0] || '') === pathname;
-          const isHere =
-            samePage &&
-            (step.id === 'day' || step.id === 'cut'
-              ? journey.current === step.id ||
-                (journey.current !== 'day' && journey.current !== 'cut' && step.id === 'day')
-              : true);
+          // Outfit showed "4. Day" highlighted and nothing said where you were. Steps that open
+          // the same page (Script and Run, and Who's who, on the script's row) ring the one the
+          // film is at, else the first.
+          const sharing = journey.steps.filter(
+            other => pagePath(hrefs.get(other.id) ?? '') === pathname
+          );
+          const ringed =
+            sharing.find(other => other.id === journey.current) ??
+            sharing.find(other => other.id === 'day') ??
+            sharing[0];
+          const isHere = ringed?.id === step.id;
 
           return (
             <li key={step.id} className={compact ? 'shrink-0 snap-start' : undefined}>

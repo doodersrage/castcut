@@ -416,6 +416,7 @@ describe('the server', () => {
     const chunks: Uint8Array[] = [];
     for await (const chunk of mediaBackupTar({
       owner: '_global',
+      reader: { kind: 'local' },
       comfyUrl: 'http://127.0.0.1:1',
       comfyFiles: [{ filename: 'gone.png', subfolder: '', type: 'output' }],
       fetchImpl: async () => new Response('never', { status: 200 }),

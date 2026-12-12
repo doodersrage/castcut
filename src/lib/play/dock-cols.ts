@@ -18,14 +18,15 @@ const WIDE_COLS: Record<number, string> = {
 };
 
 /**
- * One column per tab. On a phone More sits in the row too; from sm up More is hidden, so the
- * row is the tabs alone — counting More there left an empty column and the tabs off center.
+ * One column per tab shown at each width. Below 640 px the dock holds the phone tabs (Film,
+ * Short, Shot, Cut, Gallery) and More; from sm up it holds the film's steps (Film, Short, Outfit,
+ * Story, Script, Shot, Cut) and More is hidden (it is in the header) — counting a hidden tab
+ * there left an empty column and the tabs off center.
  */
-export function dockGridColsClass(primaryCount: number, hasMore: boolean): string {
+export function dockGridColsClass(phoneCount: number, wideCount: number, hasMore: boolean): string {
   const clamp = (count: number, max: number) => Math.min(max, Math.max(2, count));
-  // Film, Short, Outfit, Story, Script, Shot, Cut + More: eight on a phone, seven from sm up
-  // (PlayKioskShell's PLAY_KIOSK_TABS). A tab added there needs a class here, or it wraps.
-  const phone = clamp(primaryCount + (hasMore ? 1 : 0), 8);
-  const wide = clamp(primaryCount, 7);
+  // A tab added in film-dock-tabs.ts needs a class here, or it wraps.
+  const phone = clamp(phoneCount + (hasMore ? 1 : 0), 8);
+  const wide = clamp(wideCount, 7);
   return `${PHONE_COLS[phone]} ${WIDE_COLS[wide]}`;
 }

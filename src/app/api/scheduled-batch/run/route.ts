@@ -5,6 +5,7 @@ import {
   shouldRunServerScheduledBatch,
 } from '@/lib/batch/server-scheduled-batch';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
+import { refuseUnlessServerAdmin } from '@/lib/auth/server-admin-server';
 import type { ScheduledBatchConfig } from '@/lib/batch/scheduled-batch';
 
 export const runtime = 'nodejs';
@@ -15,6 +16,8 @@ type RunBody = Partial<ScheduledBatchConfig> & {
 };
 
 export async function POST(request: Request) {
+  const refused = refuseUnlessServerAdmin(request);
+  if (refused) return refused;
   try {
     const body = (await request.json().catch(() => ({}))) as RunBody;
     const { gated, ...configInput } = body;

@@ -12,6 +12,7 @@ import {
   SERVER_JOBS_ACTIVE_MS,
   SERVER_JOBS_IDLE_MS,
   SERVER_JOBS_OPEN_MS,
+  type ServerJobRow,
   type ServerJobsCounts,
   type ServerJobsSnapshot,
 } from './server-jobs-poll';
@@ -232,9 +233,9 @@ describe('the shared poller', () => {
     const stop = page.poller.subscribe(() => undefined);
     await page.settle();
     await page.advance(10_000);
-    assert.deepEqual(page.poller.snapshot(), { state: 'unknown' });
+    assert.deepEqual(page.poller.snapshot(), { state: 'unknown', failed: true });
     await page.advance(30_000);
-    assert.deepEqual(page.poller.snapshot(), { state: 'unknown' });
+    assert.deepEqual(page.poller.snapshot(), { state: 'unknown', failed: true });
     assert.equal(page.asks[2]?.etag, null, 'no ETag kept from before the refusal');
     stop();
   });
@@ -251,6 +252,28 @@ describe('the shared poller', () => {
     await page.settle();
     await page.advance(10_000);
     assert.deepEqual(page.poller.snapshot(), { state: 'known', counts: counts(1), stale: true });
+    stop();
+  });
+
+  it('not answered yet is not the same as could not check (both unknown, never zero)', async () => {
+    const page = rig([
+      () => {
+        throw new TypeError('fetch failed');
+      },
+      () => new Response('{}', { status: 429, headers: { 'Retry-After': '1' } }),
+      () => json({ live: 0 }),
+    ]);
+    page.poller.setSource(SOURCE);
+    assert.deepEqual(page.poller.snapshot(), { state: 'unknown' }, 'not asked yet');
+    const seen: ServerJobsSnapshot[] = [];
+    const stop = page.poller.subscribe(snapshot => seen.push(snapshot));
+    await page.settle();
+    assert.deepEqual(page.poller.snapshot(), { state: 'unknown', failed: true }, 'not reached');
+    await page.advance(30_000);
+    assert.deepEqual(page.poller.snapshot(), { state: 'unknown', failed: true }, 'busy (429)');
+    assert.equal(seen.length, 1, 'the same failure twice: told once');
+    await page.advance(30_000);
+    assert.deepEqual(page.poller.snapshot(), { state: 'known', counts: counts(0) });
     stop();
   });
 
@@ -282,5 +305,83 @@ describe('the server’s jobs the page doesn’t count already', () => {
 
   it('unknown: none (the tray says nothing of the server)', () => {
     assert.equal(serverJobsNotCountedHere({ state: 'unknown' }, { runningClipJobs: 0 }), 0);
+  });
+});
+
+describe('the server’s jobs, listed (a source that lists them)', () => {
+  const row = (key: string, state: ServerJobRow['state'], progress: number | null = null): ServerJobRow => ({
+    key,
+    kind: 'writer',
+    label: 'Writing the episode',
+    state,
+    progress,
+    startedAt: 1,
+  });
+  const LISTING = {
+    ...SOURCE,
+    list: (body: unknown) => {
+      const value = body as { rows?: ServerJobRow[] } | null;
+      return Array.isArray(value?.rows) ? value.rows : null;
+    },
+  };
+
+  it('the rows come with the counts; a moving progress is a change, the same answer isn’t', async () => {
+    const page = rig([
+      () => json({ live: 1, rows: [row('a', 'running', 0.2)] }),
+      () => json({ live: 1, rows: [row('a', 'running', 0.2)] }),
+      () => json({ live: 1, rows: [row('a', 'running', 0.6)] }),
+    ]);
+    page.poller.setSource(LISTING);
+    const seen: ServerJobsSnapshot[] = [];
+    const stop = page.poller.subscribe(snapshot => seen.push(snapshot));
+    await page.settle();
+    assert.deepEqual(page.poller.snapshot(), {
+      state: 'known',
+      counts: counts(1),
+      jobs: [row('a', 'running', 0.2)],
+    });
+    await page.advance(10_000);
+    assert.equal(seen.length, 1, 'the same rows: not told again');
+    await page.advance(10_000);
+    assert.equal(seen.length, 2);
+    const last = page.poller.snapshot();
+    assert.equal(last.state === 'known' && last.jobs?.[0]?.progress, 0.6);
+    stop();
+  });
+
+  it('rows that aren’t a list: could not check (not an empty list)', async () => {
+    const page = rig([() => json({ live: 0, rows: 'x' })]);
+    page.poller.setSource(LISTING);
+    const stop = page.poller.subscribe(() => undefined);
+    await page.settle();
+    assert.deepEqual(page.poller.snapshot(), { state: 'unknown', failed: true });
+    stop();
+  });
+
+  it('stale keeps the rows; the next 304 clears stale and keeps them', async () => {
+    const page = rig([
+      () => json({ live: 1, rows: [row('a', 'queued')] }, 'W/"r1"'),
+      () => {
+        throw new TypeError('fetch failed');
+      },
+      () => new Response(null, { status: 304 }),
+    ]);
+    page.poller.setSource(LISTING);
+    const stop = page.poller.subscribe(() => undefined);
+    await page.settle();
+    await page.advance(10_000);
+    assert.deepEqual(page.poller.snapshot(), {
+      state: 'known',
+      counts: counts(1),
+      jobs: [row('a', 'queued')],
+      stale: true,
+    });
+    await page.advance(10_000);
+    assert.deepEqual(page.poller.snapshot(), {
+      state: 'known',
+      counts: counts(1),
+      jobs: [row('a', 'queued')],
+    });
+    stop();
   });
 });

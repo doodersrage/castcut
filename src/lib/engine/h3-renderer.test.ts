@@ -3,7 +3,9 @@ import { describe, it } from 'node:test';
 
 import {
   convertVideoWorkflowToH3,
+  h3PictureTag,
   H3_FILES,
+  H3_PICTURE_LABEL,
   h3FrameCount,
   H3_LONG_TALK_TAIL,
   H3_PART_FRAMES,
@@ -257,7 +259,7 @@ describe('withH3References', () => {
     assert.deepEqual(h3.inputs!.audio_vae, ['5', 0]);
     assert.equal(
       h3.inputs!.prompt,
-      '<Picture 1> is the first frame. <Picture 2> is her whole body. She has long blonde hair and an orange bikini. Action: she smiles.'
+      '<Picture 1>: first frame reference. <Picture 2>: person reference. She has long blonde hair and an orange bikini. Action: she smiles.'
     );
     assert.equal(h3.inputs!.first_frame, undefined);
   });
@@ -278,7 +280,7 @@ describe('withH3References', () => {
     assert.equal(h3.inputs!['ref_video_audios.ref_video_audio_1'], undefined);
     assert.equal(
       h3.inputs!.prompt,
-      '<Video 1> is the moment before this shot. <Video 2> shows how they really look. <Picture 1> is the first frame. Action: she smiles.'
+      '<Video 1> is the moment before this shot. <Video 2> shows how they really look. <Picture 1>: first frame reference. Action: she smiles.'
     );
   });
 
@@ -376,7 +378,7 @@ describe('a talking part keeps her voice (M11 T16)', () => {
     const ref = nodes.find(node => node.class_type === H3_REF_NODE)!.inputs!;
     assert.match(
       String(ref.prompt),
-      /^<Picture 1> is her face\. <Video 1> with its sound <Audio 1> is \(S1\), speaking: \(S1\) speaks in exactly that voice/
+      /^<Picture 1>: face reference\. <Video 1> with its sound <Audio 1> is \(S1\), speaking: \(S1\) speaks in exactly that voice/
     );
     assert.match(String(ref.prompt), /Short red hair\. .*\(S1\), on-screen, says <d>\[English\] Hi\.<\/d>/);
     assert.deepEqual(ref['ref_videos.ref_video_1'], ['h3voiceparts', 0]);
@@ -470,5 +472,59 @@ describe('a draft clip (the Animate sheet\'s Draft size)', () => {
     assert.ok(draft.every(expression => expression.includes('* 768 /')), draft.join(' | '));
     const full = sizes(convertVideoWorkflowToH3(wanClipGraph(), {}));
     assert.ok(full.every(expression => expression.includes('* 1024 /')), full.join(' | '));
+  });
+});
+
+describe("Cast pictures in H3's prompt (#240, owner's choice B)", () => {
+  const plate = { shows: 'her face, hair and build, not her clothes' };
+  // The old wording, kept only as a fixture: H3 spoke it aloud before the line.
+  const OLD_SENTENCE = '<Picture 2> is her face, hair and build, not her clothes.';
+  it('labels each picture by its role, never with the old sentence', () => {
+    assert.equal(h3PictureTag(plate, 2), '<Picture 2>: look reference.');
+    assert.notEqual(h3PictureTag(plate, 2), OLD_SENTENCE);
+    assert.equal(H3_PICTURE_LABEL(4, 'face'), '<Picture 4>: face reference.');
+    assert.equal(h3PictureTag({ shows: 'her face' }, 3), '<Picture 3>: face reference.');
+    assert.equal(
+      h3PictureTag({ shows: 'the first frame: the shot as it is now' }, 1),
+      '<Picture 1>: first frame reference.'
+    );
+    assert.equal(
+      h3PictureTag({ shows: 'her face, hair, build and the clothes she is wearing' }, 2),
+      '<Picture 2>: outfit reference.'
+    );
+  });
+  it('a part on the reference model labels its pictures and still sends them; no old sentence', () => {
+    const saved = process.env.CASTCUT_H3_PICTURE_TAGS;
+    // The removed switch does nothing now.
+    process.env.CASTCUT_H3_PICTURE_TAGS = 'sentences';
+    try {
+      const graph = withH3References(
+        {
+          '1': { class_type: 'UNETLoader', inputs: { unet_name: 'x' } },
+          '6': { class_type: 'LoadImage', inputs: { image: 'a.png' } },
+          '10': {
+            class_type: 'MiniMaxH3ImageToVideo',
+            inputs: { prompt: 'Action: she smiles.', first_frame: ['6', 0], width: 1, height: 1, length: 25 },
+          },
+        },
+        {
+          pictures: [
+            { image: 'start.png', shows: 'the first frame' },
+            { image: 'plate.png', shows: plate.shows },
+          ],
+        }
+      )!;
+      const prompt = String(graph['10']!.inputs!.prompt);
+      assert.equal(
+        prompt,
+        '<Picture 1>: first frame reference. <Picture 2>: look reference. Action: she smiles.'
+      );
+      assert.ok(!prompt.includes(OLD_SENTENCE));
+      assert.doesNotMatch(prompt, /<Picture \d+> is /);
+      assert.ok(Object.keys(graph['10']!.inputs!).includes('ref_images.ref_image_2'));
+    } finally {
+      if (saved === undefined) delete process.env.CASTCUT_H3_PICTURE_TAGS;
+      else process.env.CASTCUT_H3_PICTURE_TAGS = saved;
+    }
   });
 });

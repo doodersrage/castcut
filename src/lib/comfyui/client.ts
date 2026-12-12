@@ -19,6 +19,12 @@ import {
 } from './config';
 import { writeQueueArtifact } from '../queue/artifacts';
 import { noteQueuedComfyJob } from './file-owner-server';
+import {
+  assertGraphFilesReadable,
+  currentComfyReader,
+  isComfyGraphFileRefused,
+  type ComfyReader,
+} from './graph-file-access-server';
 import { loadServerWorkflowJson } from './server-workflows';
 import { applyUserComfyUiOverride } from './user-comfy-url';
 import {
@@ -93,6 +99,11 @@ export type ComfyQueueResult = {
   replacements?: { positive: number; negative: number };
   /** How a multi-host pool pick routed this queue (when COMFYUI_POOL is set). */
   poolRouting?: ComfyUiPoolRoutingMeta;
+  /**
+   * 404: the graph loads a file its reader may not open (graph-file-access-server.ts). Nothing
+   * was queued; the route answers "Not found." with this status.
+   */
+  status?: 404;
 };
 
 function mergeHookParamsIntoWorkflowParams(
@@ -691,6 +702,11 @@ export async function queuePromptToComfyUi(
     diffusersUrl?: string;
     /** When Diffusers rejects the graph, fall back to Comfy (default true). */
     allowComfyFallback?: boolean;
+    /**
+     * Whose files the graph may load (the owner rule). Unset: the work's own (the request's user,
+     * or the server job's recorded owner: currentComfyReader).
+     */
+    fileReader?: ComfyReader;
   }
 ): Promise<ComfyQueueResult> {
   const config = await resolveComfyUiConfigForQueue(runtime);
@@ -706,9 +722,16 @@ export async function queuePromptToComfyUi(
         ? (options?.objectInfo ?? (await fetchComfyObjectInfoForPreflight(runtime)))
         : null;
 
+    // Every file the graph loads by name must be one its reader may open (the owner rule), before
+    // the preflight, before anything looks for it in ComfyUI or puts a kept copy back there.
+    const fileReader =
+      options?.fileReader !== undefined ? options.fileReader : await currentComfyReader();
+    const checkGraphFiles = (graph: Record<string, unknown> | null | undefined) =>
+      assertGraphFilesReadable(fileReader, graph, { comfyUrl: config.apiUrl });
+
     const promptBody = config.workflow
-      ? (() => {
-          const injected = injectPromptsIntoWorkflow(config.workflow, request, config, runtime, {
+      ? await (async () => {
+          const injected = injectPromptsIntoWorkflow(config.workflow!, request, config, runtime, {
             availableUpscaleModels: objectInfo?.models.upscaleModels,
             availableCheckpoints: objectInfo?.models.checkpoints,
             availableUnets: objectInfo?.models.unets,
@@ -722,6 +745,7 @@ export async function queuePromptToComfyUi(
             webpSaveAdapters: objectInfo?.webpSaveAdapters,
             fibo2Inventory: fibo2InventoryFrom(objectInfo?.models, objectInfo?.nodeTypes),
           });
+          await checkGraphFiles(injected.workflow as Record<string, unknown>);
           const unresolved = findUnresolvedLoaderPlaceholders(injected.workflow);
           if (unresolved.length > 0) {
             const modelHint = request.model ?? runtime?.queueTargetModel ?? 'unknown';
@@ -770,6 +794,10 @@ export async function queuePromptToComfyUi(
     if (promptBody.kind === 'preflight_failed') {
       return buildPreflightFailure(promptBody.preflight, config.apiUrl);
     }
+    const checkedGraph =
+      promptBody.kind === 'ready'
+        ? (promptBody.injected.workflow as Record<string, unknown>)
+        : undefined;
     // One ComfyUI only: in a pool the pictures may sit on whichever host the job is routed to.
     const singleHost =
       !poolRouting?.strategy || ['user', 'client', 'env'].includes(poolRouting.strategy);
@@ -917,6 +945,15 @@ export async function queuePromptToComfyUi(
           ),
         };
       }
+    }
+
+    // A plugin hook (or a re-injection) changed the graph: its files are checked again.
+    if (
+      activePromptBody.prompt &&
+      typeof activePromptBody.prompt === 'object' &&
+      activePromptBody.prompt !== checkedGraph
+    ) {
+      await checkGraphFiles(activePromptBody.prompt as Record<string, unknown>);
     }
 
     const clientId =
@@ -1228,6 +1265,9 @@ export async function queuePromptToComfyUi(
     });
     return success;
   } catch (error) {
+    if (isComfyGraphFileRefused(error)) {
+      return { ok: false, error: 'Not found.', status: 404, comfyUrl: routedUrl };
+    }
     return {
       ok: false,
       error: error instanceof Error ? error.message : 'ComfyUI unreachable',
@@ -1253,6 +1293,8 @@ export async function queueBatchToComfyUi(
     preferDiffusers?: boolean;
     allowComfyFallback?: boolean;
     diffusersUrl?: string;
+    /** As queuePromptToComfyUi's: whose files the graphs may load. */
+    fileReader?: ComfyReader;
   }
 ): Promise<ComfyBatchQueueResult> {
   const config = await resolveComfyUiConfigForQueue(runtime);
@@ -1273,6 +1315,7 @@ export async function queueBatchToComfyUi(
         preferDiffusers: options?.preferDiffusers === true,
         allowComfyFallback: options?.allowComfyFallback !== false,
         diffusersUrl: options?.diffusersUrl,
+        ...(options?.fileReader !== undefined ? { fileReader: options.fileReader } : {}),
       })
     );
   }

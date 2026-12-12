@@ -37,6 +37,8 @@ import {
   sceneSlotsPatch,
   scenesForCast,
   sceneWorkingPatch,
+  scenesWithWorking,
+  serverRunWriteBack,
   sendSceneToDayPatch,
   swapSceneForCast,
   takeAsStill,
@@ -1254,6 +1256,74 @@ describe('a take still rendering goes with its scene (M5 Queue all)', () => {
     const backToA = openScenePatch({ ...cache, ...toB }, 'scene-a', 50)!;
     assert.equal(backToA.stills?.[0]?.promptId, 'p-run');
     assert.equal(backToA.stills?.[0]?.status, 'running');
+  });
+});
+
+// Test film run 1 (2026-12-11): Shot 4B's take landed, then a save from the page's older copy
+// listed it as rendering again (renderingTakeIds). Opened on the server to animate, the Shot
+// showed its kept take as "running", with no still: "Its kept take has no still to animate".
+describe('a take that has landed is never marked rendering again', () => {
+  const landed = (overrides: Partial<SavedScene> = {}): SavedScene => ({
+    ...kitchen(),
+    takes: [{ id: 'p-4b', promptId: 'p-4b', imageUrl: '/view?filename=p-4b.png', at: 20 }],
+    keptTakeId: 'p-4b',
+    ...overrides,
+  });
+
+  it('opens on its kept take, never as rendering, when a stale mark names it', () => {
+    const marked = landed({ renderingTakeIds: ['p-4b'] });
+    const [still] = sceneWorkingPatch(marked).stills ?? [];
+    assert.equal(still?.promptId, 'p-4b');
+    assert.equal(still?.status, 'completed');
+    assert.equal(still?.imageUrl, '/view?filename=p-4b.png');
+    // A take at the adult check that has since landed: the same.
+    const checking = sceneWorkingPatch(landed({ checkingTakeIds: ['p-4b'] })).stills?.[0];
+    assert.equal(checking?.status, 'completed');
+    assert.equal(checking?.adultHold, undefined);
+  });
+
+  it('read back, a stale mark on a take it holds is dropped (another one still rendering stays)', () => {
+    const [read] = normalizeSavedScenes([
+      landed({ renderingTakeIds: ['p-4b', 'p-next'], checkingTakeIds: ['p-4b'] }),
+    ]);
+    assert.deepEqual(read?.renderingTakeIds, ['p-next']);
+    assert.equal(read?.checkingTakeIds, undefined);
+  });
+
+  // Run 2 (#269): the server run's own patch, 2 s after the take landed, still listed it as
+  // rendering — the mark saved while it rendered stayed once its take arrived on the card.
+  it("the server run's write-back drops the mark when its take lands on the card", () => {
+    const shot = { ...kitchen(), renderingTakeIds: ['p-4b'] };
+    const cache: SceneToolCache = {
+      scenes: [shot],
+      ...sceneWorkingPatch(shot),
+      // The take has landed on the run's card.
+      stills: [done('p-4b')],
+    };
+    const back = serverRunWriteBack(cache, 30);
+    const saved = back.scenes?.find(entry => entry.id === shot.id);
+    assert.deepEqual(saved?.takes.map(take => take.id), ['p-4b']);
+    assert.equal(saved?.renderingTakeIds, undefined);
+  });
+
+  it("a save from a card still showing it as rendering doesn't mark it again", () => {
+    // The Scene holds the take (a restored copy, its own id) and a mark from an older save.
+    const scene = landed({
+      takes: [{ id: 'p-4b-rx', promptId: 'p-4b', imageUrl: '/view?filename=p-4b.png', at: 20 }],
+      keptTakeId: 'p-4b-rx',
+      renderingTakeIds: ['p-4b'],
+    });
+    const cache: SceneToolCache = {
+      scenes: [scene],
+      ...sceneWorkingPatch(scene),
+      // The card, from before the take landed: still rendering, its shot changed since.
+      stills: [done('p-4b', { status: 'running', imageUrl: undefined })],
+      slots: [{ ...scene.slot, sceneHints: 'tasting the risotto' }],
+    };
+    const saved = scenesWithWorking(cache, 30)?.find(entry => entry.id === scene.id);
+    assert.ok(saved, 'the shot change is saved');
+    assert.equal(saved.slot.sceneHints, 'tasting the risotto');
+    assert.equal(saved.renderingTakeIds, undefined);
   });
 });
 

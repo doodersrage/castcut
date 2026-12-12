@@ -31,6 +31,7 @@ export default function ComposeToolSections({
   instruction,
   selectedModel,
   output,
+  handoffSource,
   ...rest
 }: ComposeToolSectionsProps) {
   const vm = {
@@ -43,6 +44,7 @@ export default function ComposeToolSections({
     instruction,
     selectedModel,
     output,
+    handoffSource,
     ...rest,
   } as ComposeToolViewModel;
 
@@ -95,6 +97,7 @@ export default function ComposeToolSections({
         tool="compose"
         draft={instruction}
         draftFields={{ instruction }}
+        draftSources={handoffSource ? [handoffSource] : undefined}
         onApplyRemoteDraft={payload => {
           const next = resolveCollabFieldValue(payload, 'instruction');
           if (next) {

@@ -18,9 +18,12 @@ import { whenBrowserStorageReady } from '@/lib/storage/browser-storage';
 import {
   MOBILE_STUDIO_PRIMARY_TAB_IDS,
   MOBILE_STUDIO_TABS,
+  MOBILE_STUDIO_WIDE_QUERY,
+  MOBILE_STUDIO_WIDE_TAB_IDS,
   mobileStudioTabFromPath,
   type MobileStudioTabId,
 } from '@/lib/app/mobile-studio';
+import UiIcon from '@/components/ui/UiIcon';
 import { resolvePlayLoopNavHref } from '@/lib/play/campaign';
 import { followCurrentPlayLoopHref } from '@/lib/play/loop-nav-click';
 import { loadPlayMetrics, PLAY_METRICS_UPDATED_EVENT } from '@/lib/play/metrics';
@@ -41,6 +44,28 @@ function subscribeCastChanges(onChange: () => void): () => void {
     window.removeEventListener('focus', onChange);
   };
 }
+
+// Phone (below 640 px) or wider: the bar's tabs differ (mobile-studio.ts). Read in script, not
+// CSS, so each tab is drawn once (one test id, one aria-current). The server draws the phone bar.
+function subscribeWide(onChange: () => void): () => void {
+  const query = window.matchMedia(MOBILE_STUDIO_WIDE_QUERY);
+  query.addEventListener('change', onChange);
+  return () => query.removeEventListener('change', onChange);
+}
+
+function readWide(): boolean {
+  return window.matchMedia(MOBILE_STUDIO_WIDE_QUERY).matches;
+}
+
+const TAB_CLASS = [
+  // At least 44 × 44 px; the icon and label make it about 52 px tall.
+  'flex min-h-11 min-w-11 flex-col items-center justify-center gap-0.5 rounded-[var(--radius-md)] px-0.5 py-1 text-center transition',
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]',
+].join(' ');
+const TAB_ACTIVE_CLASS = 'bg-[var(--accent-muted)] text-[var(--accent-text)]';
+const TAB_IDLE_CLASS =
+  'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]';
+const MENU_ITEM_CLASS = 'flex min-h-11 items-center px-3 text-sm';
 
 export default function MobileStudioShell({ children }: { children: ReactNode }) {
   const dockRef = useBottomDockRef<HTMLElement>();
@@ -77,14 +102,13 @@ export default function MobileStudioShell({ children }: { children: ReactNode })
       return canAccessNavFeature(allowed, featureForPath(entry.href));
     });
   }, [allowed, firstFilmDone]);
+  const wide = useSyncExternalStore(subscribeWide, readWide, () => false);
+  const barIds = wide ? MOBILE_STUDIO_WIDE_TAB_IDS : MOBILE_STUDIO_PRIMARY_TAB_IDS;
   const primaryTabs = useMemo(
-    () => tabs.filter(entry => MOBILE_STUDIO_PRIMARY_TAB_IDS.includes(entry.id)),
-    [tabs]
+    () => tabs.filter(entry => barIds.includes(entry.id)),
+    [tabs, barIds]
   );
-  const moreTabs = useMemo(
-    () => tabs.filter(entry => !MOBILE_STUDIO_PRIMARY_TAB_IDS.includes(entry.id)),
-    [tabs]
-  );
+  const moreTabs = useMemo(() => tabs.filter(entry => !barIds.includes(entry.id)), [tabs, barIds]);
 
   // The server renders without the browser's settings: read the active Cast through the store's
   // server snapshot (''), or the Desk and tab links hydrated with other hrefs than the server's
@@ -92,7 +116,9 @@ export default function MobileStudioShell({ children }: { children: ReactNode })
   const activeCharacterId = useSyncExternalStore(subscribeCastChanges, readActiveCast, () => '');
   const deskHref = resolvePlayLoopNavHref('/play', activeCharacterId);
   const hint = MOBILE_STUDIO_TABS.find(entry => entry.id === tab)?.hint ?? 'Cast → Short → Cut';
-  const moreActive = moreTabs.some(entry => entry.id === tab);
+  // A page opened from More: More lights up and its label names the page.
+  const moreOpenPage = moreTabs.find(entry => entry.id === tab);
+  const moreActive = Boolean(moreOpenPage);
 
   return (
     <div
@@ -147,7 +173,10 @@ export default function MobileStudioShell({ children }: { children: ReactNode })
         {/* The More menu sits beside the scrolling tab list, not inside it: overflow-x on the
             list also clips vertically, and the menu (which opens upward) was never drawn. */}
         <div className="mx-auto flex max-w-lg gap-0.5 px-1.5 py-1.5">
-          <ul className="flex min-w-0 flex-[6_1_0%] gap-0.5 overflow-x-auto">
+          <ul
+            className="flex min-w-0 gap-0.5 overflow-x-auto"
+            style={{ flex: `${Math.max(1, primaryTabs.length)} 1 0%` }}
+          >
             {primaryTabs.map(entry => {
               const active = entry.id === tab;
               const href = resolvePlayLoopNavHref(entry.href, activeCharacterId);
@@ -159,16 +188,11 @@ export default function MobileStudioShell({ children }: { children: ReactNode })
                       followCurrentPlayLoopHref(event, href, entry.href, next => router.push(next))
                     }
                     data-active={active ? 'true' : 'false'}
+                    aria-current={active ? 'page' : undefined}
                     data-testid={`mobile-tab-${entry.id}`}
-                    className={[
-                      // 44 px tall; six tabs and More across a 360 px phone.
-                      'flex min-h-11 flex-col items-center justify-center rounded-[var(--radius-md)] px-0.5 py-1 text-center transition',
-                      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]',
-                      active
-                        ? 'bg-[var(--accent-muted)] text-[var(--accent-text)]'
-                        : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
-                    ].join(' ')}
+                    className={`${TAB_CLASS} ${active ? TAB_ACTIVE_CLASS : TAB_IDLE_CLASS}`}
                   >
+                    {entry.icon ? <UiIcon name={entry.icon} size={20} /> : null}
                     <span className="text-xs font-medium leading-tight">{entry.label}</span>
                   </Link>
                 </li>
@@ -181,21 +205,21 @@ export default function MobileStudioShell({ children }: { children: ReactNode })
               <summary
                 data-active={moreActive ? 'true' : 'false'}
                 data-testid="mobile-tab-more"
-                className={[
-                  'flex min-h-11 list-none flex-col items-center justify-center rounded-[var(--radius-md)] px-0.5 py-1 text-center transition',
-                  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]',
-                  moreActive
-                    ? 'bg-[var(--accent-muted)] text-[var(--accent-text)]'
-                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
-                ].join(' ')}
+                // The label names the open page; the name keeps "More" (a link in its menu).
+                aria-label={moreOpenPage ? `More, ${moreOpenPage.label} open` : undefined}
+                className={`${TAB_CLASS} list-none ${moreActive ? TAB_ACTIVE_CLASS : TAB_IDLE_CLASS}`}
               >
-                <span className="text-xs font-medium leading-tight">More</span>
+                <UiIcon name="more" size={20} />
+                <span className="text-xs font-medium leading-tight">
+                  {moreOpenPage ? (moreOpenPage.shortLabel ?? moreOpenPage.label) : 'More'}
+                </span>
               </summary>
               <div
                 className="ui-menu-panel absolute bottom-full right-0 mb-2 min-w-[8rem] rounded-[var(--radius-md)] border border-[var(--border-subtle)] py-1 shadow-lg"
                 data-testid="mobile-more-menu"
               >
                 {moreTabs.map(entry => {
+                  const active = entry.id === tab;
                   const href = resolvePlayLoopNavHref(entry.href, activeCharacterId);
                   return (
                     <Link
@@ -206,15 +230,17 @@ export default function MobileStudioShell({ children }: { children: ReactNode })
                           router.push(next)
                         )
                       }
+                      data-active={active ? 'true' : 'false'}
+                      aria-current={active ? 'page' : undefined}
                       data-testid={`mobile-tab-${entry.id}`}
-                      className="flex min-h-11 items-center px-3 text-sm text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                      className={`${MENU_ITEM_CLASS} ${active ? TAB_ACTIVE_CLASS : TAB_IDLE_CLASS}`}
                     >
                       {entry.label}
                     </Link>
                   );
                 })}
                 <div className="my-1 border-t border-[var(--border-subtle)]" />
-                <ReportBugLink className="flex min-h-11 items-center px-3 text-sm text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]" />
+                <ReportBugLink className={`${MENU_ITEM_CLASS} ${TAB_IDLE_CLASS}`} />
               </div>
             </details>
           </div>
