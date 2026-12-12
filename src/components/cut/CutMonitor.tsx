@@ -266,7 +266,8 @@ export default function CutMonitor({
         </button>
         <Button
           size="sm"
-          variant="primary"
+          // Filled, not the accent: the page's one accent button is Cut film (owner, 2026-12-11).
+          variant="filled"
           disabled={!loaded}
           data-testid="cut-preview-play"
           title="Play / pause (Space)"

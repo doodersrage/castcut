@@ -2033,6 +2033,7 @@ html[data-theme='light'] .ui-input:active:not(:disabled) {
 }
 
 .ui-btn-primary,
+.ui-btn-filled,
 .ui-btn-secondary,
 .ui-btn-ghost,
 .ui-btn-danger,
@@ -2058,6 +2059,7 @@ html[data-theme='light'] .ui-input:active:not(:disabled) {
 }
 
 .ui-btn-primary:disabled,
+.ui-btn-filled:disabled,
 .ui-btn-secondary:disabled,
 .ui-btn-ghost:disabled,
 .ui-btn-danger:disabled,
@@ -2071,6 +2073,7 @@ html[data-theme='light'] .ui-input:active:not(:disabled) {
 }
 
 .ui-btn-primary:focus-visible,
+.ui-btn-filled:focus-visible,
 .ui-btn-secondary:focus-visible,
 .ui-btn-ghost:focus-visible,
 .ui-btn-danger:focus-visible,
@@ -2096,6 +2099,20 @@ html[data-theme='light'] .ui-input:active:not(:disabled) {
 
 .ui-btn-primary:active:not(:disabled):not([aria-busy='true']) {
   background: var(--accent-active);
+}
+
+/* Neutral filled (Button variant="filled"): the text colour as the fill and the card colour as the
+   text, for a control that must read as filled without being the page's one accent button (Cut's
+   Play, 2026-12-11). --bg-elevated, not --bg-base: dark surfaces such as .cut-surround re-scope it
+   with --text-primary, so the pair stays inverted there too. */
+.ui-btn-filled {
+  font-weight: 600;
+  color: var(--bg-elevated);
+  background: var(--text-primary);
+}
+
+.ui-btn-filled:hover:not(:disabled):not([aria-busy='true']) {
+  background: color-mix(in oklab, var(--text-primary) 85%, var(--bg-elevated));
 }
 
 .ui-btn-secondary {
