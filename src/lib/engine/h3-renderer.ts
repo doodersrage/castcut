@@ -761,9 +761,10 @@ export function h3VoiceLinePrompt(
  * A line made only of sounds ("Haaah...", "Mmm...": lineSounds) goes with no recording at all
  * (#280, owner's choice A, 2026-12-12): with nothing to say, H3 filled the sound with the
  * recording's own words. Live, the made-up Cast, 12 sound lines on the same seeds: with the
- * partner's voice clip, 4 of 12 said its words ("Hi, I'm …"; sighs 4 of 6); without it, 0 of 12.
- * Telling H3 in the prompt that the recording's words are not spoken made it worse (10 of 12). The
- * cost: the sound is in a voice H3 picks, and 3–11 LU quieter.
+ * partner's voice clip, 4 of 12 said its words ("Hi, I'm …"; sighs 4 of 6); without it, 0 of 12,
+ * and 0 of 12 again in a second voice (the lead's). Telling H3 in the prompt that the recording's
+ * words are not spoken made it worse (10 of 12). The cost: the sound is in a voice H3 picks, and
+ * quieter (−14.7 to −29.2 LUFS, against −9.8 to −16.8 with the recording).
  */
 export function withH3VoiceLine(
   source: Workflow,
