@@ -53,6 +53,7 @@ async function seedRemovedCopy(page: Page): Promise<string> {
   const id = randomUUID();
   const response = await page.request.post('/api/gallery/media/persist', {
     multipart: {
+      kind: 'original',
       galleryEntryId: id,
       filename: 'story-old.webp',
       file: {
@@ -63,6 +64,8 @@ async function seedRemovedCopy(page: Page): Promise<string> {
     },
   });
   expect(response.ok()).toBe(true);
+  // Written, not skipped: its kept copy is on the server.
+  expect(((await response.json()) as { originalUrl?: string }).originalUrl).toContain(id);
   return `/api/gallery/media/${id}?variant=original`;
 }
 
