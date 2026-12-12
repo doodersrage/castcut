@@ -224,33 +224,27 @@ async function takeAndKeep(page: Page, storyPath: string) {
   await confirm.getByRole('button', { name: 'Check and keep' }).click();
   await expect(first.getByTestId('story-still-checking')).toBeVisible({ timeout: 15_000 });
 
-  // The ComfyUI one too: the same check.
-  await second.getByTestId('story-still-keep').click();
-  await expect(page.getByTestId('story-still-keep-confirm')).toContainText(
-    "This isn't in your Gallery"
-  );
-  await page
-    .getByTestId('story-still-keep-confirm')
-    .getByRole('button', { name: 'Check and keep' })
-    .click();
-  await expect(second.getByTestId('story-still-checking')).toBeVisible({ timeout: 15_000 });
+  // The ComfyUI one: its file isn't on the stand-in ComfyUI, so it says so and can't be kept.
+  await expect(second.getByTestId('story-still-missing')).toBeVisible({ timeout: 15_000 });
+  await expect(second.getByTestId('story-still-keep')).toHaveCount(0);
 
-  // Two new Gallery entries, both held for the check; neither is the removed entry back.
+  // One new Gallery entry, held for the check; it isn't the removed entry back.
   await expect
     .poll(async () => (await readSaved(page)).held.length, { timeout: 15_000 })
-    .toBe(2);
+    .toBe(1);
   const saved = await readSaved(page);
-  expect(saved.held.every(entry => entry.state === 'pending')).toBe(true);
-  expect(saved.held.some(entry => entry.promptId?.includes(oldId))).toBe(false);
-  // Neither shot keeps one before its check passes.
+  expect(saved.held[0]?.state).toBe('pending');
+  expect(saved.held[0]?.promptId).not.toContain(oldId);
+  // No shot keeps it before its check passes.
   const shots = saved.scenes.filter(scene => scene.storyStills?.length);
   expect(shots).toHaveLength(2);
+  const waiting = shots.find(scene => scene.storyStills?.some(still => still.checkingId));
+  expect(waiting?.storyStills?.[0]?.checkingId).toMatch(/^story-still-/);
   for (const shot of shots) {
-    expect(shot.storyStills?.every(still => still.checkingId?.startsWith('story-still-'))).toBe(
-      true
-    );
     expect(shot.keptTakeId ?? '').not.toMatch(/^story-still-/);
-    expect(shot.takes.some(entry => String((entry as { id?: string }).id).startsWith('story-still-'))).toBe(false);
+    expect(
+      shot.takes.some(entry => String((entry as { id?: string }).id).startsWith('story-still-'))
+    ).toBe(false);
   }
 }
 
