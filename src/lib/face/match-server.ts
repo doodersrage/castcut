@@ -97,6 +97,8 @@ export async function measureFaceMatchInComfy(input: {
   imageUrl: string;
   comfyUrl?: string;
   timeoutMs?: number;
+  /** The request's signal: aborted, this run's prompt is taken off ComfyUI's queue. */
+  signal?: AbortSignal;
 }): Promise<FaceMatchResult> {
   const referenceRef = parseComfyViewRef(input.referenceUrl);
   const imageRef = parseComfyViewRef(input.imageUrl);
@@ -138,6 +140,7 @@ export async function measureFaceMatchInComfy(input: {
     baseUrl,
     label: 'face-check',
     priority: 'check',
+    signal: input.signal,
     timeoutMs: input.timeoutMs,
     prompt: {
       '1': { class_type: 'LoadImage', inputs: { image: referenceName } },

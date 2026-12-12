@@ -91,6 +91,9 @@ export function parseGalleryUrlState(params: URLSearchParams): GalleryUrlState {
   if (params.get('atRisk') === '1') {
     filter.atRiskOnly = true;
   }
+  if (params.get('unused') === '1') {
+    filter.unusedOnly = true;
+  }
   if (params.get('missed') === '1') {
     filter.playCheckMissOnly = true;
   }
@@ -197,6 +200,7 @@ export function applyGalleryUrlState(
   setOrDelete('minRating', filter.minRating ? String(filter.minRating) : undefined);
   setOrDelete('fav', filter.favoritesOnly ? '1' : undefined);
   setOrDelete('atRisk', filter.atRiskOnly ? '1' : undefined);
+  setOrDelete('unused', filter.unusedOnly ? '1' : undefined);
   setOrDelete('missed', filter.playCheckMissOnly ? '1' : undefined);
   setOrDelete(
     'media',

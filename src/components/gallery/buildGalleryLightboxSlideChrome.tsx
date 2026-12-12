@@ -14,6 +14,7 @@ import {
 import { comfyUiJobProgressPercent, comfyUiJobStatusLabel } from '@/lib/comfyui/job-status';
 import { formatComfyHostLabel } from '@/lib/queue/status-notes';
 import { filmsUsingEntry } from '@/lib/gallery/used-in';
+import GalleryWhereUsed from '@/components/gallery/GalleryWhereUsed';
 import { galleryEntryViewUrls } from '@/lib/gallery/comfyui-gallery';
 import { galleryNeedsLookReasons } from '@/lib/gallery/needs-look';
 import { galleryDerivedKindLabel } from '@/lib/gallery/derived-kind';
@@ -38,9 +39,17 @@ import {
   type ComfyGalleryFilter,
 } from '@/lib/gallery/comfyui-gallery';
 import type { LightboxOwnAction } from '@/lib/gallery/lightbox-state';
-import { confirmAction } from '@/components/ui/ConfirmDialog';
 import { hasLocalStoredWorkflow } from '@/lib/gallery/comfyui-gallery';
 import { replayOutcomeLabel } from '@/lib/gallery/provenance';
+import {
+  galleryLightboxNoteTarget,
+  galleryTakeMarksOf,
+  type GalleryTakeMarks,
+} from '@/lib/gallery/take-marks';
+import {
+  applyGalleryTakeChange,
+  galleryTakeButtons,
+} from '@/components/gallery/GalleryTakeActions';
 
 export type BuildGalleryLightboxSlideChromeArgs = {
   resolvedLightbox: ImageLightboxState | null;
@@ -62,6 +71,8 @@ export type BuildGalleryLightboxSlideChromeArgs = {
   setFilter: (updater: (previous: ComfyGalleryFilter) => ComfyGalleryFilter) => void;
   applyPlaylistState: (index: number) => void;
   noteOwnAction: (action: LightboxOwnAction) => void;
+  /** Every film take's Shot marks (useGalleryTakeMarksMap); null while they would not read. */
+  takeMarks?: ReadonlyMap<string, GalleryTakeMarks> | null;
 };
 
 export function buildGalleryLightboxSlideChrome({
@@ -81,6 +92,7 @@ export function buildGalleryLightboxSlideChrome({
   setFilter: applyFilter,
   applyPlaylistState,
   noteOwnAction,
+  takeMarks,
 }: BuildGalleryLightboxSlideChromeArgs): ImageLightboxSlideChrome | null {
   if (!resolvedLightbox) {
     return null;
@@ -130,6 +142,30 @@ export function buildGalleryLightboxSlideChrome({
           percent: comfyUiJobProgressPercent(entry),
         }
       : null;
+
+  // A film take: its note, Keep and Reject are its Shot's (Gallery item 5, PR 1 remainder).
+  const take = galleryTakeMarksOf(entry, takeMarks);
+  const noteTarget = galleryLightboxNoteTarget(
+    entry,
+    takeMarks === undefined ? new Map() : takeMarks
+  );
+  const takeButtons = galleryTakeButtons(take);
+  const takeChange = (change: Parameters<typeof applyGalleryTakeChange>[1]) => {
+    noteChanged();
+    if (applyGalleryTakeChange(entry, change)) {
+      setRequeueStatus(
+        change.kind === 'keep'
+          ? 'Kept on its Shot'
+          : change.kind === 'note'
+            ? change.note.trim()
+              ? 'Take note saved'
+              : 'Take note cleared'
+            : change.review
+              ? 'Rejected on its Shot'
+              : 'Back as a candidate on its Shot'
+      );
+    }
+  };
 
   const fixComfyUrl = isVideo ? null : galleryEntryComfyStillUrl(entry, resolved.imageIndex);
 
@@ -278,12 +314,40 @@ export function buildGalleryLightboxSlideChrome({
           );
         }
       : undefined,
-    note: entry.reviewNote ?? '',
-    onNoteChange: note => {
-      noteChanged();
-      setGalleryReviewNote(entry.id, note);
-      setRequeueStatus(note.trim() ? 'Review note saved' : 'Review note cleared');
-    },
+    filmTake:
+      take || entry.playerVerdict?.verdict === 'looks-wrong'
+        ? {
+            kept: Boolean(take?.kept),
+            rejected: take?.review === 'rejected',
+            looksWrong: entry.playerVerdict?.verdict === 'looks-wrong',
+            ...(completed && takeButtons.keep
+              ? { onKeep: () => takeChange({ kind: 'keep' }) }
+              : {}),
+            ...(completed && takeButtons.reject
+              ? { onReject: () => takeChange({ kind: 'review', review: 'rejected' }) }
+              : {}),
+            ...(takeButtons.restore
+              ? { onRestore: () => takeChange({ kind: 'review', review: null }) }
+              : {}),
+          }
+        : null,
+    ...(noteTarget === 'none'
+      ? {}
+      : take
+        ? {
+            note: take.note ?? '',
+            noteLabel: 'Take note (its Shot’s)',
+            onNoteChange: (note: string) =>
+              takeChange({ kind: 'note', note, expected: take.note ?? '' }),
+          }
+        : {
+            note: entry.reviewNote ?? '',
+            onNoteChange: (note: string) => {
+              noteChanged();
+              setGalleryReviewNote(entry.id, note);
+              setRequeueStatus(note.trim() ? 'Review note saved' : 'Review note cleared');
+            },
+          }),
     meta: {
       model: entry.model,
       tool: entry.tool,
@@ -301,6 +365,8 @@ export function buildGalleryLightboxSlideChrome({
           .map(film => `“${film.title}”`)
           .join(', ') || undefined,
       needsLook: galleryNeedsLookReasons(entry).join('; ') || undefined,
+      // Every place it's used, with links (Gallery item 3).
+      whereUsed: compact => <GalleryWhereUsed entry={entry} compact={compact} />,
     },
     onCopyPrompt: entry.prompt
       ? () => {
@@ -342,11 +408,12 @@ export function buildGalleryLightboxSlideChrome({
       }
     },
     onRemove: async () => {
+      const { confirmGalleryRemove } = await import('@/components/gallery/galleryRemoveCheck');
+      // A used file is named with every place it's used in (Gallery item 3).
       if (
-        !(await confirmAction({
+        !(await confirmGalleryRemove([entry], {
           title: 'Remove this from the Gallery?',
           confirmLabel: 'Remove',
-          tone: 'danger',
         }))
       ) {
         return;

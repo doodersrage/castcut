@@ -2,6 +2,7 @@ import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { speechSpans } from '@/lib/audio/speech-spans-server';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -13,7 +14,7 @@ export function GET() {
 }
 
 /** POST { shots: [{ key, url, entryId?, spoken? }] } → { spans: { key: { startSec, endSec } | null } }. */
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   const user = isAuthEnabled() ? resolveRequestUser(request) : null;
   if (isAuthEnabled() && !user?.enabled) return apiError('Authentication required.', 401);
   let body: { shots?: unknown };
@@ -40,3 +41,6 @@ export async function POST(request: Request) {
   });
   return apiJson({ spans });
 }
+
+/** Stops when the page goes away (issue #142): its ffmpeg runs are killed, their temp files removed. */
+export const POST = stopsWithPage(handlePost);

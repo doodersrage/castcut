@@ -20,6 +20,7 @@ import { loadEngineSettings } from '@/lib/engine/settings';
 import { continueClipActionLabel } from '@/lib/video/clip-mode';
 import { GalleryMenuButton, GalleryMenuGroup } from '@/components/gallery/GalleryMenuPrimitives';
 import type { GalleryCardMenuSectionProps } from '@/components/gallery/gallery-card-menu-types';
+import { useGalleryExperimentToolsHidden } from '@/components/gallery/GalleryExperimentToolsContext';
 
 export function GalleryEditSection({
   entry,
@@ -32,6 +33,8 @@ export function GalleryEditSection({
   router,
   setMenuOpen,
 }: GalleryCardMenuSectionProps) {
+  // Film level, "Show experiment tools" off: Studio tools and same-stack re-edits are hidden.
+  const experimentsHidden = useGalleryExperimentToolsHidden();
   if (!(entry.status === 'completed' && entry.prompt?.trim())) {
     return null;
   }
@@ -114,16 +117,18 @@ export function GalleryEditSection({
               }}
             />
           ) : null}
-          <GalleryMenuButton
-            label="Re-edit · Refine (same stack)"
-            route="/refine"
-            onClick={() => {
-              saveGalleryHandoff(buildReeditGalleryHandoff(entry, 'refine'));
-              router.push(galleryHandoffPath('refine'));
-              setMenuOpen(false);
-            }}
-          />
-          {entry.status === 'completed' ? (
+          {!experimentsHidden ? (
+            <GalleryMenuButton
+              label="Re-edit · Refine (same stack)"
+              route="/refine"
+              onClick={() => {
+                saveGalleryHandoff(buildReeditGalleryHandoff(entry, 'refine'));
+                router.push(galleryHandoffPath('refine'));
+                setMenuOpen(false);
+              }}
+            />
+          ) : null}
+          {!experimentsHidden && entry.status === 'completed' ? (
             <GalleryMenuButton
               label="Re-edit · Inpaint (same stack)"
               route="/inpaint"
@@ -134,7 +139,7 @@ export function GalleryEditSection({
               }}
             />
           ) : null}
-          {entry.status === 'completed' ? (
+          {!experimentsHidden && entry.status === 'completed' ? (
             <GalleryMenuButton
               label="Re-edit · Outpaint (same stack)"
               route="/outpaint"
@@ -145,33 +150,39 @@ export function GalleryEditSection({
               }}
             />
           ) : null}
-          <GalleryMenuButton
-            label="Open in Variations"
-            route="/variations"
-            onClick={() => {
-              prepareGalleryVariationsFromEntry(entry);
-              router.push(galleryVariationsPath());
-              setMenuOpen(false);
-            }}
-          />
-          <GalleryMenuButton
-            label="Compose"
-            route="/compose"
-            onClick={() => {
-              saveGalleryHandoff(buildGalleryHandoff(entry, 'compose'));
-              router.push(galleryHandoffPath('compose'));
-              setMenuOpen(false);
-            }}
-          />
-          <GalleryMenuButton
-            label="Re-edit · Compose (same stack)"
-            route="/compose"
-            onClick={() => {
-              saveGalleryHandoff(buildReeditGalleryHandoff(entry, 'compose'));
-              router.push(galleryHandoffPath('compose'));
-              setMenuOpen(false);
-            }}
-          />
+          {!experimentsHidden ? (
+            <GalleryMenuButton
+              label="Open in Variations"
+              route="/variations"
+              onClick={() => {
+                prepareGalleryVariationsFromEntry(entry);
+                router.push(galleryVariationsPath());
+                setMenuOpen(false);
+              }}
+            />
+          ) : null}
+          {!experimentsHidden ? (
+            <GalleryMenuButton
+              label="Compose"
+              route="/compose"
+              onClick={() => {
+                saveGalleryHandoff(buildGalleryHandoff(entry, 'compose'));
+                router.push(galleryHandoffPath('compose'));
+                setMenuOpen(false);
+              }}
+            />
+          ) : null}
+          {!experimentsHidden ? (
+            <GalleryMenuButton
+              label="Re-edit · Compose (same stack)"
+              route="/compose"
+              onClick={() => {
+                saveGalleryHandoff(buildReeditGalleryHandoff(entry, 'compose'));
+                router.push(galleryHandoffPath('compose'));
+                setMenuOpen(false);
+              }}
+            />
+          ) : null}
           {layout !== 'list' ? (
             <GalleryMenuButton
               label="Outpaint"
@@ -182,25 +193,29 @@ export function GalleryEditSection({
               }}
             />
           ) : null}
-          <GalleryMenuButton
-            label="Image → Prompt"
-            route="/image-prompt"
-            onClick={() => {
-              saveGalleryHandoff(buildGalleryHandoff(entry, 'imagePrompt'));
-              router.push(galleryHandoffPath('imagePrompt'));
-              setMenuOpen(false);
-            }}
-          />
-          <GalleryMenuButton
-            label="ControlNet"
-            route="/controlnet"
-            onClick={() => {
-              saveGalleryHandoff(buildGalleryHandoff(entry, 'controlnet'));
-              router.push(galleryHandoffPath('controlnet'));
-              setMenuOpen(false);
-            }}
-          />
-          {entry.status === 'completed' ? (
+          {!experimentsHidden ? (
+            <GalleryMenuButton
+              label="Image → Prompt"
+              route="/image-prompt"
+              onClick={() => {
+                saveGalleryHandoff(buildGalleryHandoff(entry, 'imagePrompt'));
+                router.push(galleryHandoffPath('imagePrompt'));
+                setMenuOpen(false);
+              }}
+            />
+          ) : null}
+          {!experimentsHidden ? (
+            <GalleryMenuButton
+              label="ControlNet"
+              route="/controlnet"
+              onClick={() => {
+                saveGalleryHandoff(buildGalleryHandoff(entry, 'controlnet'));
+                router.push(galleryHandoffPath('controlnet'));
+                setMenuOpen(false);
+              }}
+            />
+          ) : null}
+          {!experimentsHidden && entry.status === 'completed' ? (
             <GalleryMenuButton
               label="Re-edit · ControlNet (same stack)"
               route="/controlnet"
@@ -211,15 +226,17 @@ export function GalleryEditSection({
               }}
             />
           ) : null}
-          <GalleryMenuButton
-            label="Background"
-            route="/background"
-            onClick={() => {
-              startBackgroundFromGalleryEntry(entry);
-              setMenuOpen(false);
-            }}
-          />
-          {primaryMediaKind === 'image' && entry.status === 'completed' ? (
+          {!experimentsHidden ? (
+            <GalleryMenuButton
+              label="Background"
+              route="/background"
+              onClick={() => {
+                startBackgroundFromGalleryEntry(entry);
+                setMenuOpen(false);
+              }}
+            />
+          ) : null}
+          {!experimentsHidden && primaryMediaKind === 'image' && entry.status === 'completed' ? (
             <GalleryMenuButton
               label="Mesh / 3D"
               route="/mesh"
@@ -258,7 +275,7 @@ export function GalleryEditSection({
               }}
             />
           ) : null}
-          {entry.status === 'completed' ? (
+          {!experimentsHidden && entry.status === 'completed' ? (
             <GalleryMenuButton
               label="Re-edit · Video (same stack)"
               route="/video"

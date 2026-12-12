@@ -5,12 +5,10 @@ import {
   comfyModelLabel,
   type ComfyImageModel,
 } from '@/lib/comfy-models/client';
-import {
-  fetchComfyObjectInfoModelsCached,
-  readAnyCachedComfyObjectInfoModels,
-} from '@/lib/comfyui/object-info-cache';
+import type { ComfyUiModelLists } from '@/lib/comfyui/object-info';
 import { installedComfyModels } from '@/lib/model/picker';
-import { useEffect, useMemo, useState } from 'react';
+import { useComfyInventoryWatch } from '@/hooks/useComfyInventoryWatch';
+import { useMemo } from 'react';
 import { Button } from '@/components/ui/Button';
 import { confirmAction } from '@/components/ui/ConfirmDialog';
 import { SegmentedControl, ToolSection } from '@/components/ui/ToolPageShell';
@@ -41,6 +39,11 @@ import {
 import { loadComfyGallery } from '@/lib/gallery/comfyui-gallery';
 import { sceneClipTalked } from '@/lib/day/clip-talked';
 import { formatEta, typicalRenderMs } from '@/lib/queue/eta';
+
+/** ComfyUI has the fast Final's engine (Fibo 2.0), as the model picker resolves it. */
+function hasFastFinal(models: ComfyUiModelLists): boolean {
+  return installedComfyModels(COMFY_IMAGE_MODELS, models)?.has(FAST_FINAL_ENGINE) ?? false;
+}
 
 const FIELD =
   'w-16 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-base)] px-1 py-0.5 text-sm';
@@ -81,38 +84,16 @@ export default function SceneRunPanel({
   children?: React.ReactNode;
 }) {
   const engine = runTierEngine(run) ?? model;
-  // The fast Final is offered where ComfyUI has Fibo 2.0 (or a run already chose it). The
-  // inventory is fetched (cached) once Final is picked: read from the cache alone, a page that
-  // hadn't asked ComfyUI yet never offered it (2026-11-22, a fresh install's Scene).
-  const [fastFinalInstalled, setFastFinalInstalled] = useState(false);
-  useEffect(() => {
-    if (run.tier !== 'final') return;
-    let live = true;
-    const has = (models: Parameters<typeof installedComfyModels>[1]) =>
-      installedComfyModels(COMFY_IMAGE_MODELS, models)?.has(FAST_FINAL_ENGINE) ?? false;
-    // Asked again a few times while no answer comes: the Scene page's panels ask ComfyUI's
-    // inventory together on load, and one refused (the API's 120 a minute) left Fibo unoffered
-    // on 1 of 2 fresh installs (2026-11-22), while the next ask had it.
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const ask = (attempt: number) => {
-      void fetchComfyObjectInfoModelsCached()
-        .catch(() => null)
-        .then(models => {
-          if (!live) return;
-          if (models || attempt >= 5) {
-            setFastFinalInstalled(has(models) || has(readAnyCachedComfyObjectInfoModels()));
-            return;
-          }
-          // 5, 10, … 25 s: past the API's one-minute rate-limit window.
-          timer = setTimeout(() => ask(attempt + 1), 5_000 * (attempt + 1));
-        });
-    };
-    ask(0);
-    return () => {
-      live = false;
-      if (timer) clearTimeout(timer);
-    };
-  }, [run.tier]);
+  // The fast Final is offered where ComfyUI has Fibo 2.0 (or a run already chose it). ComfyUI's
+  // inventory is read once Final is picked, and read again while it can't be read or lacks Fibo
+  // (on a backoff, on focus, on Retry): it was read once, and a fresh install's Scene didn't
+  // offer Fibo (#116). Why it is missing is said on the page, not left silent.
+  const fastFinal = useComfyInventoryWatch(run.tier === 'final', hasFastFinal);
+  const fastFinalInstalled = fastFinal.state.kind === 'ready' && fastFinal.state.has;
+  const inventoryRefused =
+    fastFinal.state.kind === 'ready' || fastFinal.state.kind === 'unreadable'
+      ? fastFinal.state.refusedAddress
+      : undefined;
 
   // A typical take's render time here: the Queue's own measure (recent finished jobs).
   const typicalSec = useMemo(() => typicalRenderMs(loadComfyGallery(), engine) / 1000, [engine]);
@@ -221,6 +202,36 @@ export default function SceneRunPanel({
               </span>
             ) : null}
           </div>
+        ) : null}
+        {run.tier === 'final' && !run.finalEngine && fastFinal.state.kind === 'unreadable' ? (
+          <p
+            className="flex flex-wrap items-center gap-2 text-sm text-[var(--text-muted)]"
+            role="status"
+            data-testid="scene-run-inventory-unreadable"
+            title={fastFinal.state.detail}
+          >
+            {fastFinal.state.reason === 'offline'
+              ? "Couldn't read ComfyUI's models (ComfyUI didn't answer), so the fast Final (Fibo 2.0) can't be offered yet."
+              : "Couldn't read ComfyUI's models, so the fast Final (Fibo 2.0) can't be offered yet."}
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={fastFinal.retry}
+              data-testid="scene-run-inventory-retry"
+            >
+              Retry
+            </Button>
+          </p>
+        ) : null}
+        {run.tier === 'final' && inventoryRefused ? (
+          <p
+            className="type-caption text-[var(--text-muted)]"
+            data-testid="scene-run-inventory-address"
+          >
+            The ComfyUI address saved in this browser ({inventoryRefused}) isn&apos;t one the server
+            is set up with, so its models were read from the server&apos;s own ComfyUI.
+          </p>
         ) : null}
         <div className="flex flex-wrap items-center gap-3 text-sm">
           <label className="flex items-center gap-1">

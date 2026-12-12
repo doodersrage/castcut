@@ -96,6 +96,7 @@ export function useRoleplayRequestBody({
         hasGarmentReference: wardrobe.hasGarmentReference,
         intimateMix: toolSettings.intimateMix,
         lead: getCharacter(shared.activeCharacterId),
+        storyFacts: toolSettings.storyFacts,
       });
     },
     [
@@ -109,6 +110,7 @@ export function useRoleplayRequestBody({
       shared,
       tone,
       toolSettings.allowGore,
+      toolSettings.storyFacts,
       toolSettings.characterName,
       toolSettings.customGarmentDescription,
       toolSettings.customGarmentImageFilename,

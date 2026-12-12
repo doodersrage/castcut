@@ -942,7 +942,12 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
    * metrics. The server keeps it; each of the run's takes is checked against it (shadow mode).
    */
   const captureRunBundle = useCallback(
-    (run: { id: string; castId: string; items: ReadonlyArray<{ sceneId: string }> }): RunBundle => {
+    (run: {
+      id: string;
+      castId: string;
+      items: ReadonlyArray<{ sceneId: string }>;
+      startedAt?: number;
+    }): RunBundle => {
       const ids = new Set(run.items.map(item => item.sceneId));
       const scenes = (sceneCacheRef.current.scenes ?? [])
         .filter(scene => ids.has(scene.id))
@@ -971,6 +976,8 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
         runId: run.id,
         castId: run.castId,
         capturedAt: Date.now(),
+        // The start it is sent for (#215): the server tells a Resume from another start by it.
+        ...(typeof run.startedAt === 'number' ? { startedAt: run.startedAt } : {}),
         settings: {
           model: shared.model,
           ...(shared.modelCheckpointMap ? { modelCheckpointMap: shared.modelCheckpointMap } : {}),

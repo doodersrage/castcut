@@ -36,6 +36,8 @@ jobs:
       # Real Cast names: the list is kept only on the maintainer's machine (.private-names, git-ignored)
       # and checked by the pre-push hook. CI has no list, so the check says it skipped.
       - run: npm run check:private-names
+      # Old names in the docs (docs/glossary.md; the list is src/lib/app/retired-words.ts).
+      - run: npm run check:docs-words
       # The film tests render with ffmpeg (video/film-assembly.test.ts, the colour chart in
       # video/film-colour-chart.test.ts): the same static ffmpeg 9.0.2 the Docker image ships, so
       # they test what users run (Ubuntu's ffmpeg is older and can't decode animated WebP).
@@ -178,6 +180,13 @@ jobs:
         if: env.CONNECTION_LOG_ON == 'true'
         run: |
           echo "E2E_CONNECTION_LOG=$RUNNER_TEMP/connection-log.jsonl" >> "$GITHUB_ENV"
+      # The test server listens on 47832, inside Linux's outgoing-connection range (32768–60999).
+      # An outgoing connection that happens to take 47832 first stops the server starting
+      # (EADDRINUSE, runs 47527626037 and 47876288898, issue #109). Reserving it keeps outgoing
+      # connections off it. The stand-ins moved below the range for the same reason (432ced55).
+      - name: Keep the test server's port out of the outgoing-connection range
+        run: |
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports=47832
       # Gallery reliability specs first for clearer CI signal on exact-replay regressions.
       - run: npm run test:e2e:gallery
         env:
@@ -199,11 +208,19 @@ jobs:
           PROMPT_AUTH_ENABLED: 'false'
           NEXT_PUBLIC_PLAYWRIGHT: '1'
           NODE_OPTIONS: --import ${{ github.workspace }}/e2e/helpers/connection-log.mjs
+      # The full suite, e2e/a11y-contrast.spec.ts included (about 2 minutes of it): every WCAG 2
+      # A/AA violation axe finds on the main pages, and the text axe can't settle ("needs review",
+      # about 3,000 nodes) measured from the screen, below 4.5:1 (3:1 large) fails. Both themes,
+      # 1440 and 390 wide. Its readings: test-results/a11y-contrast.jsonl (uploaded on failure).
       - run: npm run test:e2e
         env:
           CI: true
           PROMPT_AUTH_ENABLED: 'false'
           NEXT_PUBLIC_PLAYWRIGHT: '1'
+          # The golden take requests (e2e/scene.spec.ts, #180): what the page sends ComfyUI for
+          # each kind of take, against the stored files and the server's build of the same
+          # calls. Compare only: UPDATE_GOLDEN is never set here.
+          GOLDEN_TAKES: '1'
           NODE_OPTIONS: --import ${{ github.workspace }}/e2e/helpers/connection-log.mjs
       # A throwaway login and API token for this run's test server only, generated here so no
       # literal credential sits in this file.

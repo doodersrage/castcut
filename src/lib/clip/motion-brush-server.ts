@@ -4,6 +4,7 @@
  * comes back (an output file; the caller keeps it in the Gallery).
  */
 
+import { renderSeed } from '../comfyui/test-seed';
 import { uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
 import { comfyBaseUrl, type ComfyImageRef } from '../comfyui/comfy-utility-graph-server';
 import {
@@ -80,7 +81,7 @@ export async function makeMotionBrushClip(input: {
         ...size,
         tracks: motionTracks(input.strokes, MOTION_BRUSH_FRAMES, size.width, size.height),
         prompt: input.prompt,
-        seed: input.seed ?? Math.floor(Math.random() * 1_000_000),
+        seed: input.seed ?? renderSeed('motion-brush'),
         prefix: 'Castcut-motion',
       }),
       read: entry => {

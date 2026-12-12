@@ -4,6 +4,7 @@
  * a ComfyUI input. In-memory jobs, polled by the client.
  */
 
+import { renderSeed } from '../comfyui/test-seed';
 import { promises as fs } from 'node:fs';
 import { writeClipSource } from './clip-source-server';
 import {
@@ -122,9 +123,18 @@ import { CLIP_FINISH_MODELS } from './finish';
 import { journalServerJob, readJournaledServerJob } from '../sqlite/server-jobs';
 import { addServerNotice } from '../sqlite/server-notices';
 
-const jobs = new Map<string, ClipExtendJob>();
+/**
+ * Shared by every route module: dev builds can load this file more than once, and a second copy
+ * with its own maps answered a poll from the job's start record, `0/0` and running, for as long
+ * as the real job ran (#240). As clip-jobs-server.ts and assemble-jobs.ts keep theirs.
+ */
+const shared = globalThis as {
+  __castcutClipExtendJobs?: Map<string, ClipExtendJob>;
+  __castcutClipExtendOwners?: Map<string, string | null>;
+};
+const jobs = (shared.__castcutClipExtendJobs ??= new Map<string, ClipExtendJob>());
 /** Who started each held job (the signed-in user's id; null with sign-in off). */
-const owners = new Map<string, string | null>();
+const owners = (shared.__castcutClipExtendOwners ??= new Map<string, string | null>());
 const MAX_JOBS = 20;
 
 /** A job as recorded, with whose it is (`owner`, absent on a row from before owners were kept). */
@@ -1067,17 +1077,45 @@ async function partHeardWrong(
   ffmpeg: string,
   baseUrl: string,
   file: string,
-  line: string
+  line: string,
+  /** What was heard and the verdict, for the server log (#240). */
+  note: (heard: string, wrong: boolean) => void = () => undefined
 ): Promise<boolean> {
   if (line) {
     const heard = await hearPart(baseUrl, file);
-    return heard !== null && lineHeardWrong(heard, line);
+    if (heard === null) return false;
+    const wrong = lineHeardWrong(heard, line);
+    note(heard, wrong);
+    return wrong;
   }
   // Loudness first: a quiet part holds no voice, and needs no ComfyUI call.
   const loudest = await loudestDb(ffmpeg, file);
   if (loudest === null || !(loudest > WORDLESS_SPEECH_DB)) return false;
   const heard = await hearPart(baseUrl, file);
-  return heard !== null && wordlessSpeaks(heard, loudest);
+  if (heard === null) return false;
+  const wrong = wordlessSpeaks(heard, loudest);
+  note(heard, wrong);
+  return wrong;
+}
+
+/**
+ * One line in the server log for each part heard: which part and render, the line it should say,
+ * what Whisper heard, and the verdict. A part made again three times looked like a stalled job
+ * (#240), and nothing said what was heard.
+ */
+export function partHearingLogLine(input: {
+  part: number;
+  parts: number;
+  render: number;
+  renders: number;
+  line: string;
+  heard: string;
+  wrong: boolean;
+}): string {
+  const clip = (text: string) => (text.length > 160 ? `${text.slice(0, 157)}…` : text);
+  return `[extend] part ${input.part}/${input.parts}, render ${input.render}/${input.renders}: ${
+    input.wrong ? 'heard wrong, made again' : 'heard right'
+  } — line ${JSON.stringify(clip(input.line))}, heard ${JSON.stringify(clip(input.heard))}`;
 }
 
 /** A part where one says a line and the other answers (~6 s, as a conversation's first clip). */
@@ -1725,7 +1763,7 @@ export async function extendClip(
     // next part starts from one of them rather than from the twice-compressed piece.
     let firstLoudness: number | null | undefined;
     const tails: Array<{ files: ComfyImageRef[]; from: number; match?: string } | undefined> = [];
-    const seed = Math.floor(Math.random() * 1_000_000_000);
+    const seed = renderSeed('extend');
     // The Cast's face as the first clip shows it (M11 T4): each part after the first starts from
     // the frame of the part before that matches it best. Off when the face check can't run.
     let faceReference: string | null = null;
@@ -2088,9 +2126,24 @@ export async function extendClip(
         const cut = await hasHardCut(ffmpeg, at(`seg${k}.bin`));
         const wrong =
           !cut && (partLine || wordlessPart)
-            ? (await partHeardWrong(ffmpeg, baseUrl, at(`seg${k}.bin`), partLine).catch(
-                () => false
-              )) ||
+            ? (await partHeardWrong(
+                ffmpeg,
+                baseUrl,
+                at(`seg${k}.bin`),
+                partLine,
+                (heard, isWrong) =>
+                  console.info(
+                    partHearingLogLine({
+                      part: k + 1,
+                      parts: renders,
+                      render: retry,
+                      renders: CUT_RETRIES + 1,
+                      line: partLine,
+                      heard,
+                      wrong: isWrong,
+                    })
+                  )
+              ).catch(() => false)) ||
               (speakerHz > 0 &&
                 otherHz > 0 &&
                 spokeInOtherVoice(

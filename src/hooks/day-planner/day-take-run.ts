@@ -892,10 +892,9 @@ export async function runDayTake(
     // Lightning keeps full Keep/Cast as Image 1 (ReferenceLatent) — tuned separately from
     // whether Image 3 rides along.
     let lightningIdentityPath = false;
-    // Lightning dropped Image 3 because the legacy capsule/outline art leaked into stills;
-    // an OpenPose keypoint map is a pose condition Edit-2511 understands, so it stays on.
+    // The Lightning identity path keeps Image 3: an OpenPose keypoint map is a pose condition
+    // Edit-2511 understands (it was dropped only for the retired legacy capsule art).
     const poseGuideStyle = loadPoseGuideStylePreference(stillModel);
-    const lightningDropsPoseGuide = poseGuideStyle === 'legacy';
     // How Image 1 is chosen (day-still-plan.ts). Findings behind the face-break cases:
     // - Seated Suggestive on Rapid with the undressed Cast plate as Image 1: the plate's full
     //   latent kept her in its underwear over the kit 5/6 whatever the brief said. Face-break
@@ -943,9 +942,8 @@ export async function runDayTake(
       const comfyUrl = steps.comfyUrl();
       const bodyPlate = identityPlate ?? slotQueuePlate;
       if (identityRoute === 'heat-full-plate') {
-        // Face-crop Image 1 invents a new person every slot. Legacy pose-guide Image 3
-        // paints a color overlay. Full Keep/Cast as Image 1 with ReferenceLatent.
-        skipPoseGuideImage = lightningDropsPoseGuide;
+        // Face-crop Image 1 invents a new person every slot. Full Keep/Cast as Image 1 with
+        // ReferenceLatent; stance from the OpenPose map.
         lightningIdentityPath = true;
         const identityVl = await resolveDayVacationIdentityVlPlate({
           bodyPlate,
@@ -984,10 +982,7 @@ export async function runDayTake(
         }
       }
     } else if (identityRoute === 'everyday-full-plate') {
-      // Everyday Lightning: legacy Image 3 paints speckle rain and a Keep-plate ghost
-      // (second woman / beige lingerie). Full Keep as Image 1; stance from text (legacy)
-      // or from the OpenPose map.
-      skipPoseGuideImage = lightningDropsPoseGuide;
+      // Everyday Lightning: full Keep as Image 1; stance from the OpenPose map.
       lightningIdentityPath = true;
       const comfyUrl = steps.comfyUrl();
       const identityVl = await resolveDayVacationIdentityVlPlate({
