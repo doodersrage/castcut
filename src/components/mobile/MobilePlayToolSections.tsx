@@ -456,7 +456,13 @@ export default function MobilePlayToolSections({ description: _description, ...v
           box and Undo; the rest behind Story options. */}
       <div className="space-y-2" data-testid="story-beat-picker">
         <p className="type-caption text-[var(--text-muted)]">{storyProgress.heading}</p>
-        <p className="text-xs text-[var(--text-muted)]">{storyProgress.hint}</p>
+        <p className="text-xs text-[var(--text-muted)]" data-testid="story-progress-hint">
+          {/* The shared end hint offers a Download (the phone has none) and a cut (Story no
+              longer cuts: Cut does). Say what the phone offers: Open Cut below, Start over. */}
+          {storyProgress.phase === 'complete'
+            ? 'This episode is over. Open Cut to make it a film, or start the story over.'
+            : storyProgress.hint}
+        </p>
         {pinned.has('roll') ? (
           <Button
             variant={mainAction === 'roll-scenes' ? 'primary' : 'secondary'}

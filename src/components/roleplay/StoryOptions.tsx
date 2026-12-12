@@ -105,7 +105,16 @@ export function StoryOptionsPanel({
       onOpenChange(false);
     };
     document.addEventListener('pointerdown', onPointerDown, true);
+    // Escape closes it from anywhere, the button included, and focus goes back to the button.
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      event.preventDefault();
+      onOpenChange(false);
+      toggle?.focus();
+    };
+    document.addEventListener('keydown', onKeyDown);
     return () => {
+      document.removeEventListener('keydown', onKeyDown);
       resize?.disconnect();
       window.removeEventListener('resize', place);
       window.removeEventListener('scroll', place, true);
@@ -165,12 +174,15 @@ export function StoryEndLine({
   /** Phone: 44 px targets. */
   touch?: boolean;
 }) {
-  const target = touch ? 'min-h-11 min-w-11 px-2' : 'px-1';
+  // Download and Start over look alike (same size, weight and padding), Start over in red.
+  const action = `inline-flex items-center justify-center rounded-[var(--radius-sm)] px-1.5 text-[0.8125rem] font-medium ${
+    touch ? 'min-h-11 min-w-11' : 'min-h-9'
+  }`;
   return (
     // One row on a desk, even past the picture's width (into the room under the strip): the
     // picture leaves exactly one row for it above the pinned panel (--story-end-line).
     <p
-      className="type-caption mx-auto flex max-w-[30rem] flex-wrap items-center gap-x-2 gap-y-1 text-[var(--text-muted)] lg:mx-0 lg:w-max lg:max-w-none lg:flex-nowrap lg:whitespace-nowrap"
+      className="mx-auto flex max-w-[30rem] flex-wrap items-center gap-x-1.5 gap-y-1 text-[0.8125rem] text-[var(--text-muted)] lg:mx-0 lg:w-max lg:max-w-none lg:flex-nowrap lg:whitespace-nowrap"
       data-testid="story-end-line"
     >
       <span className="font-medium text-[var(--text-primary)]">Story finished</span>
@@ -178,9 +190,8 @@ export function StoryEndLine({
         <>
           <span aria-hidden="true">·</span>
           <Button
-            variant="ghost"
-            size="sm"
-            className={target}
+            variant="plain"
+            className={`${action} text-[var(--accent-text)]`}
             loading={download.loading}
             loadingLabel="Packing story"
             disabled={download.disabled}
@@ -194,8 +205,7 @@ export function StoryEndLine({
       <span aria-hidden="true">·</span>
       <Button
         variant="danger-text"
-        size="sm"
-        className={target}
+        className={action}
         disabled={busy}
         data-testid="story-end-start-over"
         onClick={onStartOver}
