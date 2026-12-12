@@ -280,7 +280,7 @@ describe('/api/health, read', () => {
       assert.equal(health.noAnswer, true);
       const status = buildAppStatus({ ...idle, health });
       assert.equal(status.text, 'Castcut’s server isn’t answering');
-      assert.equal(status.short, 'Server not answering');
+      assert.equal(status.short, 'Server offline');
       assert.equal(status.engine, 'no-answer');
       assert.equal(status.tone, 'warn');
       assert.doesNotMatch(status.text, /ComfyUI|LLM/);

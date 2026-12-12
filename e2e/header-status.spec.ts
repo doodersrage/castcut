@@ -144,7 +144,7 @@ for (const [name, size] of [
       await expect(line).not.toContainText('ComfyUI offline');
       await expect(
         page.getByTestId(name === 'desk' ? 'app-status-text' : 'app-status-short')
-      ).toHaveText(name === 'desk' ? 'Castcut’s server isn’t answering' : 'Server not answering');
+      ).toHaveText(name === 'desk' ? 'Castcut’s server isn’t answering' : 'Server offline');
       if (name === 'phone') {
         const box = await line.boundingBox();
         expect(box!.height).toBeGreaterThanOrEqual(44);
@@ -189,6 +189,10 @@ for (const [name, size] of [
         await expect(page.getByTestId('app-status-text')).toHaveText(
           'ComfyUI ready · Writing the episode · 2 waiting'
         );
+        // Shown whole at 1440, not cut with "…".
+        const text = page.getByTestId('app-status-text');
+        const [scroll, client] = await text.evaluate(el => [el.scrollWidth, el.clientWidth]);
+        expect(scroll).toBeLessThanOrEqual(client);
       } else {
         await expect(page.getByTestId('app-status-short')).toHaveText('2 waiting · 1 running');
         // Beside Continue and More, the first part shows whole: how many wait (the pulsing dot

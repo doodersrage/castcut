@@ -139,7 +139,7 @@ export function buildAppStatus(input: AppStatusInput): AppStatus {
     engine === 'checking'
       ? 'Checking…'
       : engine === 'no-answer'
-        ? 'Server not answering'
+        ? 'Server offline'
         : engine === 'offline'
           ? phoneJobs.length > 0
             ? 'Offline'

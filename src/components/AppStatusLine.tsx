@@ -128,7 +128,7 @@ export default function AppStatusLine({ queueHref = '/queue' }: { queueHref?: st
     // right edge) keeps the tabs still while the words change (they slid 90 px between idle,
     // offline and rendering). Below lg there is no tab row, so it is as wide as its words.
     <div
-      className="flex min-w-0 items-stretch justify-end lg:w-[11rem] xl:w-[18rem] min-[1400px]:w-[23rem]"
+      className="flex min-w-0 items-stretch justify-end lg:w-[11rem] xl:w-[23rem]"
       data-testid="app-status"
     >
       <Link
