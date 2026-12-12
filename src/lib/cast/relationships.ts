@@ -4,7 +4,8 @@
  * leaned in like a date. The relation is said on two-person stills, and family never plays a
  * partner in the romantic or adult moods (dayPartnerApplies).
  *
- * Kept on both Casts: setting one side sets the other (parent ↔ child, the rest mirror).
+ * Kept on both Casts: setting one side sets the other (parent ↔ child, the rest mirror). The
+ * optional one-line note is about the pair, so both sides keep the same words.
  */
 
 import {
@@ -43,6 +44,16 @@ export function castRelationInfo(kind: CastRelationKind) {
   return CAST_RELATION_KINDS.find(item => item.id === kind)!;
 }
 
+/** The longest note kept: one line, a few words about the pair. */
+export const CAST_RELATION_NOTE_MAX = 140;
+
+/** One line, trimmed and capped; anything but text reads as no note. */
+export function normalizeCastRelationNote(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const line = raw.replace(/\s+/g, ' ').trim().slice(0, CAST_RELATION_NOTE_MAX).trim();
+  return line || undefined;
+}
+
 export function normalizeCastRelationships(raw: unknown): CastRelationship[] | undefined {
   if (!Array.isArray(raw)) return undefined;
   const list: CastRelationship[] = [];
@@ -50,7 +61,9 @@ export function normalizeCastRelationships(raw: unknown): CastRelationship[] | u
     const castId = typeof item?.castId === 'string' ? item.castId.trim() : '';
     const kind = typeof item?.kind === 'string' ? item.kind : '';
     if (!castId || !KIND_IDS.has(kind) || list.some(other => other.castId === castId)) continue;
-    list.push({ castId, kind: kind as CastRelationKind });
+    const note = normalizeCastRelationNote(item?.note);
+    // Only when set: records saved before the note keep their exact shape.
+    list.push({ castId, kind: kind as CastRelationKind, ...(note ? { note } : {}) });
   }
   return list.length ? list : undefined;
 }
@@ -72,31 +85,50 @@ export function inverseRelation(kind: CastRelationKind): CastRelationKind {
   return kind === 'parent' ? 'child' : kind === 'child' ? 'parent' : kind;
 }
 
+/** The note on the link from `cast` to `otherId`, if any. */
+export function castRelationNoteOf(
+  cast: Pick<CharacterRecord, 'relationships'> | null | undefined,
+  otherId: string | null | undefined
+): string | undefined {
+  const id = otherId?.trim();
+  if (!id) return undefined;
+  return normalizeCastRelationships(cast?.relationships)?.find(item => item.castId === id)?.note;
+}
+
 function withRelation(
   character: CharacterRecord,
   otherId: string,
-  kind: CastRelationKind | null
+  kind: CastRelationKind | null,
+  note: string | undefined
 ): CharacterRecord {
   const rest = (normalizeCastRelationships(character.relationships) ?? []).filter(
     item => item.castId !== otherId
   );
-  const next = kind ? [...rest, { castId: otherId, kind }] : rest;
+  const next = kind ? [...rest, { castId: otherId, kind, ...(note ? { note } : {}) }] : rest;
   if (next.length) return { ...character, relationships: next };
   // Cleared, not left out: an update without the field keeps the stored value.
   return { ...character, relationships: undefined };
 }
 
-/** Set (or clear, with null) what `otherId` is to `castId`, and the mirror on the other Cast. */
+/**
+ * Set (or clear, with null) what `otherId` is to `castId`, and the mirror on the other Cast.
+ * `note` sets the pair's one-line note on both sides ('' clears it); left out, the note this
+ * Cast has for them is kept. Clearing the kind clears the note too.
+ */
 export function saveCastRelationship(
   castId: string,
   otherId: string,
-  kind: CastRelationKind | null
+  kind: CastRelationKind | null,
+  note?: string
 ): CharacterRecord | undefined {
   const cast = getCharacter(castId.trim());
   const other = getCharacter(otherId.trim());
   if (!cast || !other || cast.id === other.id) return cast;
-  upsertCharacter(withRelation(cast, other.id, kind));
-  upsertCharacter(withRelation(other, cast.id, kind ? inverseRelation(kind) : null));
+  const kept =
+    note === undefined ? castRelationNoteOf(cast, other.id) : normalizeCastRelationNote(note);
+  const pairNote = kind ? kept : undefined;
+  upsertCharacter(withRelation(cast, other.id, kind, pairNote));
+  upsertCharacter(withRelation(other, cast.id, kind ? inverseRelation(kind) : null, pairNote));
   return getCharacter(cast.id);
 }
 

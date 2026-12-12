@@ -23,6 +23,7 @@ import {
   forgetCharacterRecord,
   subscribeCharacters,
   type CharacterRecord,
+  castRemovalConfirmBody,
 } from '@/lib/character/os';
 import { migrateCharactersFromLegacy } from '@/lib/play/cast';
 import { NEW_CAST_MEMBER_HREF, putDownActiveCast } from '@/lib/play/command-actions';
@@ -142,7 +143,10 @@ export default function CharacterCastRoster() {
     if (
       !(await confirmAction({
         title: `Remove ${name} from the cast?`,
-        body: 'Their looks go with them. Gallery stills stay in the Gallery.',
+        body: castRemovalConfirmBody(
+          'Their looks go with them. Gallery stills stay in the Gallery.',
+          id
+        ),
         confirmLabel: 'Remove',
         tone: 'danger',
       }))

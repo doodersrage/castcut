@@ -21,6 +21,7 @@ import {
   setLookPreferredKeeper,
   subscribeCharacters,
   toggleLookKeeper,
+  castRemovalConfirmBody,
 } from '@/lib/character/os';
 import { addCharacterLookPack, lookPacksOf, removeCharacterLookPack } from '@/lib/play/cast';
 import {
@@ -345,7 +346,10 @@ export function useCharacterHomeOrchestration(characterId: string) {
     if (
       !(await confirmAction({
         title: `Remove ${character.name} from the cast?`,
-        body: 'Their looks go with them. Gallery stills stay in the Gallery.',
+        body: castRemovalConfirmBody(
+          'Their looks go with them. Gallery stills stay in the Gallery.',
+          character.id
+        ),
         confirmLabel: 'Remove',
         tone: 'danger',
       }))

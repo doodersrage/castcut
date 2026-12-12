@@ -244,8 +244,11 @@ export type CastRelationKind =
   | 'parent'
   | 'child';
 
-/** What another Cast is to this one (cast-relationships.ts). */
-export type CastRelationship = { castId: string; kind: CastRelationKind };
+/**
+ * What another Cast is to this one (cast-relationships.ts), and an optional one-line note about
+ * the pair ("grew up next door; not speaking since the wedding"). Both sides keep the same note.
+ */
+export type CastRelationship = { castId: string; kind: CastRelationKind; note?: string };
 
 /** An outfit a Day still was queued in (cast-wardrobe.ts). */
 export type CastWornOutfit = {
@@ -1766,17 +1769,58 @@ export function setCharacterTrigger(
   return getCharacter(characterId);
 }
 
+/**
+ * How many of the rest of the Cast are linked to `castId`, on either side (cast-relationships.ts):
+ * removing them removes those links, and the delete confirmation says so first.
+ */
+export function castRelationshipCount(
+  castId: string,
+  cast: readonly Pick<CharacterRecord, 'id' | 'relationships'>[]
+): number {
+  const id = castId.trim();
+  const linkIds = (member: Pick<CharacterRecord, 'relationships'> | undefined) =>
+    (Array.isArray(member?.relationships) ? member.relationships : []).map(link =>
+      typeof link?.castId === 'string' ? link.castId.trim() : ''
+    );
+  const own = new Set(linkIds(cast.find(member => member.id === id)));
+  return cast.filter(
+    member => member.id !== id && (own.has(member.id) || linkIds(member).includes(id))
+  ).length;
+}
+
+/** The delete confirmation's line about links, or '' when there are none. */
+export function castRelationshipRemovalNotice(count: number): string {
+  if (count <= 0) return '';
+  return `Also removes ${count} relationship${count === 1 ? '' : 's'} from the rest of the Cast.`;
+}
+
+/** A Cast delete confirmation's body, with how many relationships go too (none: as it was). */
+export function castRemovalConfirmBody(body: string, castId: string): string {
+  const notice = castRelationshipRemovalNotice(castRelationshipCount(castId, loadCharacters()));
+  return notice ? `${body} ${notice}` : body;
+}
+
 export function removeCharacter(id: string): CharacterRecord[] {
   const key = id.trim();
   if (!key) {
     return loadCharacters();
   }
   const store = readStore();
+  // Their links on the rest of the Cast go with them (Cast brief item 2): a sister who was
+  // removed isn't still named to the writers. Those records get a fresh time so the change syncs.
+  const now = Date.now();
   writeStore({
     ...store,
-    characters: store.characters.filter(entry => entry.id !== key),
+    characters: store.characters
+      .filter(entry => entry.id !== key)
+      .map(entry => {
+        const links = Array.isArray(entry.relationships) ? entry.relationships : undefined;
+        if (!links?.some(link => link?.castId === key)) return entry;
+        const kept = links.filter(link => link?.castId !== key);
+        return { ...entry, relationships: kept.length ? kept : undefined, updatedAt: now };
+      }),
     removedIds: uniqueIds([...(store.removedIds ?? []), key]) ?? [key],
-    removedAt: { ...(store.removedAt ?? {}), [key]: Date.now() },
+    removedAt: { ...(store.removedAt ?? {}), [key]: now },
   });
   return loadCharacters();
 }
