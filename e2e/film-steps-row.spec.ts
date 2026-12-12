@@ -155,8 +155,8 @@ test('a Cast with a script: its own row, what each step made, and where each ope
   await expect(run).toHaveAttribute('data-warn', 'true');
   await expect(page.getByTestId('play-campaign-step-run')).toHaveAttribute('data-state', 'current');
   await expect(page.getByTestId('play-campaign-step-cut-made')).toHaveText('0 of 3 shots kept');
-  // The film's line beside the page (Studio's sidebar; the Film kiosk's header now says what the
-  // app is doing instead, #286) counts the script's steps.
+  // The film's line beside the page (Studio's sidebar here; the Film kiosk's header reads the
+  // same) counts the script's steps.
   await expect(page.getByRole('complementary').getByText('Film · 3 of 4 · Run')).toBeVisible();
 
   // Run continues on Script's run panel for this script (keyboard: focus and Enter).

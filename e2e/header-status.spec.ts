@@ -120,10 +120,14 @@ for (const [name, size] of [
         await expect(page.getByTestId('app-status-short')).toHaveText('ComfyUI ready');
       }
       await expect(line).toHaveAccessibleName('ComfyUI ready, nothing rendering. Open the Queue');
-      // Nothing going: no ▾, and the film's step is no longer in the header.
+      // Nothing going: no ▾. Where the film is (Film item 3) stays under the name from sm up;
+      // on a phone the bottom tabs mark the step.
       await expect(page.locator('[data-testid="active-jobs-chip"]:visible')).toHaveCount(0);
-      await expect(page.getByTestId('play-kiosk-progress')).toHaveCount(0);
-      await expect(page.getByRole('banner')).not.toContainText(/Film · (start|\d of \d)/);
+      if (name === 'desk') {
+        await expect(page.getByTestId('play-kiosk-progress')).toHaveText(/^Film · /);
+      } else {
+        await expect(page.getByTestId('play-kiosk-progress')).toBeHidden();
+      }
       await expectFits(page, size.width);
 
       await expect(async () => {
@@ -243,7 +247,7 @@ for (const [name, size] of [
   });
 }
 
-test('desk: the tab row stays still while the line’s words change', async ({ page }) => {
+test('desk: the tab row stays still while the line’s words change, the film’s step beside it', async ({ page }) => {
   await page.setViewportSize(DESK);
   let mode: 'idle' | 'offline' | 'rendering' | 'no-answer' = 'idle';
   await page.route('**/api/health**', (route: Route) =>
@@ -288,6 +292,12 @@ test('desk: the tab row stays still while the line’s words change', async ({ p
     await expect(line).toHaveAttribute('data-tone', tone, { timeout: 20_000 });
     await expect(page.locator('header [data-testid="play-continue-chip"]:visible')).toHaveCount(1);
     await page.waitForTimeout(300);
+    // Where the film is (Film item 3) stays beside the line, whole.
+    const caption = page.getByTestId('play-kiosk-progress');
+    await expect(caption).toHaveText(/^Film · /);
+    expect(await caption.evaluate(n => n.scrollWidth <= n.clientWidth), `${next}: caption whole`).toBe(
+      true
+    );
     xs[next] = Math.round((await film.boundingBox())!.x);
   }
   expect(new Set(Object.values(xs)).size, JSON.stringify(xs)).toBe(1);
