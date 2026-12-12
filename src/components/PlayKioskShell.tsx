@@ -12,6 +12,7 @@ import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import BrandMark from '@/components/BrandMark';
+import UiIcon from '@/components/ui/UiIcon';
 import ActiveJobsChip from '@/components/ActiveJobsChip';
 import ConnectionHealthChip from '@/components/ConnectionHealthChip';
 import ReportBugLink from '@/components/ReportBugLink';
@@ -109,12 +110,26 @@ export default function PlayKioskShell() {
       }),
     [allowed, firstFilmDone]
   );
-  const primaryTabs = useMemo(() => visibleTabs.filter(entry => entry.primary), [visibleTabs]);
-  const moreTabs = useMemo(() => visibleTabs.filter(entry => !entry.primary), [visibleTabs]);
+  // The bottom dock: the film's steps from 640 px to lg, the `phone` five below 640 px (Gallery
+  // is both a phone tab and, from 640 px, a More item). CSS picks each width's set.
+  const dockTabs = useMemo(
+    () => visibleTabs.filter(entry => entry.primary || entry.phone),
+    [visibleTabs]
+  );
+  const phoneTabCount = dockTabs.filter(entry => entry.phone).length;
+  const wideTabCount = dockTabs.filter(entry => entry.primary).length;
+  // The header's More menu: what is on neither dock, plus each width's leftovers.
+  const moreTabs = useMemo(
+    () => visibleTabs.filter(entry => !(entry.primary && entry.phone)),
+    [visibleTabs]
+  );
   const settingsVisible = canAccessNavFeature(allowed, 'settings');
   // More sits in the same row on phones — counted, or it wrapped onto a second row.
-  const colClass = dockGridColsClass(primaryTabs.length, moreTabs.length > 0);
-  const moreActive = moreTabs.some(entry => tabIsActive(entry.href, pathname));
+  const phoneMoreTabs = moreTabs.filter(entry => !entry.phone);
+  const colClass = dockGridColsClass(phoneTabCount, wideTabCount, phoneMoreTabs.length > 0);
+  // The More button is on phones only: a page under More there lights it up and names it.
+  const moreOpenPage = phoneMoreTabs.find(entry => tabIsActive(entry.href, pathname));
+  const moreActive = Boolean(moreOpenPage);
   const deskTabs = useMemo(
     () => visibleTabs.filter(entry => entry.primary || entry.desk),
     [visibleTabs]
@@ -192,11 +207,31 @@ export default function PlayKioskShell() {
           >
             {moreTabs.map(entry => {
               const href = entry.href === '/gallery' ? galleryHref : entry.href;
+              const active = tabIsActive(entry.href, pathname);
+              // A step is on the dock from 640 px (so in More on phones only); a phone tab is on
+              // the dock below 640 px; a desk tab is in the header's row from lg.
+              const hide = [
+                entry.primary ? 'sm:!hidden' : '',
+                entry.phone ? 'max-sm:!hidden' : '',
+                entry.desk ? 'lg:!hidden' : '',
+              ]
+                .filter(Boolean)
+                .join(' ');
               return (
                 <Link
                   key={entry.href}
                   href={href}
-                  className={`${entry.desk ? 'lg:!hidden ' : ''}${ACTION_MENU_ITEM_CLASS}`}
+                  aria-current={active ? 'page' : undefined}
+                  className={[
+                    hide,
+                    ACTION_MENU_ITEM_CLASS,
+                    // The open page below lg (the desk's menu is unchanged).
+                    active
+                      ? 'max-lg:!bg-[var(--accent-muted)] max-lg:!text-[var(--accent-text)]'
+                      : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
                 >
                   {entry.label}
                 </Link>
@@ -240,23 +275,27 @@ export default function PlayKioskShell() {
         // Solid: page text showed through the translucent bar on phones (UI review 2026-10-15).
         className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border-subtle)] bg-[var(--bg-base)] pb-[env(safe-area-inset-bottom)] lg:hidden"
       >
-        {/* Phones: no gap and a 4 px edge, so eight across 360 px are 44 px wide each (seven tabs
-            + More, dock-cols.ts). From sm up the old spacing. */}
+        {/* Phones: no gap and a 4 px edge — five tabs + More, about 60 px each at 360 px
+            (dock-cols.ts). From sm up the seven steps and the old spacing. */}
         <ul
           className={`mx-auto grid max-w-4xl ${colClass} gap-0 px-1 py-2 sm:gap-0.5 sm:px-2`}
           data-testid="play-kiosk-dock"
         >
-          {primaryTabs.map(entry => {
+          {dockTabs.map(entry => {
             const active = tabIsActive(entry.href, pathname);
             const href = entry.href === '/gallery' ? galleryHref : entry.href;
+            // A step that is not a phone tab is under More below 640 px; a phone tab that is
+            // not a step is under More from 640 px.
+            const widthClass = !entry.phone ? 'max-sm:hidden' : !entry.primary ? 'sm:hidden' : '';
             return (
-              <li key={entry.href}>
+              <li key={entry.href} className={widthClass || undefined}>
                 <Link
                   href={href}
                   data-active={active ? 'true' : 'false'}
+                  aria-current={active ? 'page' : undefined}
                   className={[
-                    // 44 px tall (a tap target); eight across a 360 px phone (seven tabs + More), so the label is small there.
-                    'flex min-h-11 flex-col items-center justify-center rounded-[var(--radius-md)] px-0.5 py-1 text-center transition',
+                    // At least 44 × 44 px (a tap target); the icon and label make it about 52 px tall.
+                    'flex min-h-11 min-w-11 flex-col items-center justify-center gap-0.5 rounded-[var(--radius-md)] px-0.5 py-1 text-center transition',
                     // Above its neighbours: with no gap the next tab's fill would cover the ring.
                     'relative focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]',
                     active
@@ -264,18 +303,21 @@ export default function PlayKioskShell() {
                       : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
                   ].join(' ')}
                 >
+                  {entry.icon ? <UiIcon name={entry.icon} size={20} /> : null}
                   <span className="text-xs font-medium min-[400px]:text-sm">{entry.label}</span>
                 </Link>
               </li>
             );
           })}
-          {moreTabs.length > 0 ? (
+          {phoneMoreTabs.length > 0 ? (
             <li className="sm:hidden">
               <button
                 type="button"
                 data-active={moreActive ? 'true' : 'false'}
+                // The label names the open page; the name keeps "More".
+                aria-label={moreOpenPage ? `More, ${moreOpenPage.label} open` : undefined}
                 className={[
-                  'flex min-h-11 w-full flex-col items-center justify-center rounded-[var(--radius-md)] px-0.5 py-1 text-center transition',
+                  'flex min-h-11 min-w-11 w-full flex-col items-center justify-center gap-0.5 rounded-[var(--radius-md)] px-0.5 py-1 text-center transition',
                   // Above its neighbours: with no gap the next tab's fill would cover the ring.
                   'relative focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]',
                   moreActive
@@ -284,7 +326,10 @@ export default function PlayKioskShell() {
                 ].join(' ')}
                 onClick={() => moreMenu.current?.open()}
               >
-                <span className="text-xs font-medium min-[400px]:text-sm">More</span>
+                <UiIcon name="more" size={20} />
+                <span className="text-xs font-medium min-[400px]:text-sm">
+                  {moreOpenPage ? moreOpenPage.label : 'More'}
+                </span>
               </button>
             </li>
           ) : null}

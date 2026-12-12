@@ -17,9 +17,10 @@
   --text-primary: #ececef;
   --text-secondary: #a1a4ad;
   --text-tertiary: #8f939e;
-  /* ≥4.9:1 on every dark surface measured from the screen (WCAG AA), 5.65:1 on --bg-base —
-     #80848f measured 4.55:1 on accent-tinted cards (2026-12-11), #6b6f7a was 3.4–3.9:1. */
-  --text-muted: #868a95;
+  /* ≥4.5:1 on every dark surface measured from the screen (WCAG AA), 5.9:1 on --bg-base.
+     #868a95 measured 4.45:1 on the amber notice once `type-caption text-[var(--text-muted)]`
+     took effect (#260); #80848f 4.55:1 on accent-tinted cards; #6b6f7a was 3.4–3.9:1. */
+  --text-muted: #898d98;
 
   --border-subtle: rgb(255 255 255 / 0.06);
   --border-default: rgb(255 255 255 / 0.1);
@@ -125,75 +126,80 @@
 }
 
 /* ─── Typography hierarchy ──────────────────────────────────────────────── */
-.type-display {
-  font-family: var(--font-display), var(--font-geist-sans), Georgia, serif;
-  font-size: clamp(1.7rem, 3.6vw, 2.1rem);
-  line-height: 1.15;
-  font-weight: 540;
-  letter-spacing: -0.025em;
-  font-optical-sizing: auto;
-  color: var(--text-primary);
-}
+/* In the components layer, under Tailwind's utilities: a colour, size or weight class on the
+   same element (`type-caption text-[var(--accent-text)]`) wins over the type-* default.
+   Unlayered, these beat every utility (2026-12-11 contrast report). */
+@layer components {
+  .type-display {
+    font-family: var(--font-display), var(--font-geist-sans), Georgia, serif;
+    font-size: clamp(1.7rem, 3.6vw, 2.1rem);
+    line-height: 1.15;
+    font-weight: 540;
+    letter-spacing: -0.025em;
+    font-optical-sizing: auto;
+    color: var(--text-primary);
+  }
 
-.type-brand {
-  font-family: var(--font-display), var(--font-geist-sans), Georgia, serif;
-  font-weight: 560;
-  letter-spacing: -0.028em;
-  font-optical-sizing: auto;
-}
+  .type-brand {
+    font-family: var(--font-display), var(--font-geist-sans), Georgia, serif;
+    font-weight: 560;
+    letter-spacing: -0.028em;
+    font-optical-sizing: auto;
+  }
 
-.type-title {
-  font-size: 1.125rem;
-  line-height: 1.35;
-  font-weight: 600;
-  color: var(--text-primary);
-}
+  .type-title {
+    font-size: 1.125rem;
+    line-height: 1.35;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
 
-.type-heading {
-  font-size: 0.875rem;
-  line-height: 1.4;
-  font-weight: 600;
-  color: var(--text-primary);
-}
+  .type-heading {
+    font-size: 0.875rem;
+    line-height: 1.4;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
 
-.type-body {
-  font-size: 0.875rem;
-  line-height: 1.6;
-  font-weight: 400;
-  color: var(--text-secondary);
-}
+  .type-body {
+    font-size: 0.875rem;
+    line-height: 1.6;
+    font-weight: 400;
+    color: var(--text-secondary);
+  }
 
-.type-body-lg {
-  font-size: 1rem;
-  line-height: 1.6;
-  font-weight: 400;
-  color: var(--text-secondary);
-}
+  .type-body-lg {
+    font-size: 1rem;
+    line-height: 1.6;
+    font-weight: 400;
+    color: var(--text-secondary);
+  }
 
-.type-caption {
-  font-size: 0.75rem;
-  line-height: 1.5;
-  font-weight: 400;
-  color: var(--text-tertiary);
-}
+  .type-caption {
+    font-size: 0.75rem;
+    line-height: 1.5;
+    font-weight: 400;
+    color: var(--text-tertiary);
+  }
 
-.type-overline {
-  font-size: 0.6875rem;
-  line-height: 1.4;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-muted);
-}
+  .type-overline {
+    font-size: 0.6875rem;
+    line-height: 1.4;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+  }
 
-.type-code {
-  font-family: var(--font-geist-mono), ui-monospace, monospace;
-  font-size: 0.8125rem;
-  line-height: 1.5;
-  color: var(--accent-text);
-  background: rgb(255 255 255 / 0.06);
-  border-radius: var(--radius-sm);
-  padding: 0.125rem 0.375rem;
+  .type-code {
+    font-family: var(--font-geist-mono), ui-monospace, monospace;
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    color: var(--accent-text);
+    background: rgb(255 255 255 / 0.06);
+    border-radius: var(--radius-sm);
+    padding: 0.125rem 0.375rem;
+  }
 }
 
 /* ─── Base ──────────────────────────────────────────────────────────────── */
@@ -634,8 +640,10 @@ html[data-density='compact'] {
   --header-offset: 3.4rem;
 }
 
-html[data-density='compact'] .type-display {
-  font-size: var(--type-display-size);
+@layer components {
+  html[data-density='compact'] .type-display {
+    font-size: var(--type-display-size);
+  }
 }
 
 html[data-density='compact'] body {
@@ -652,8 +660,10 @@ html[data-density='compact'] .ui-media-card {
   border-radius: var(--radius-md);
 }
 
-html[data-density='comfortable'] .type-display {
-  font-size: var(--type-display-size);
+@layer components {
+  html[data-density='comfortable'] .type-display {
+    font-size: var(--type-display-size);
+  }
 }
 
 html[data-density='comfortable'] body {
@@ -779,7 +789,8 @@ html[data-theme='light'] {
   --tint-success-text: #047857;
   --tint-warning-bg: rgb(245 158 11 / 0.12);
   --tint-warning-border: rgb(245 158 11 / 0.3);
-  --tint-warning-text: #b45309;
+  /* #b45309 measured 3.98:1 on its own --tint-warning-bg notice (2026-12-11). */
+  --tint-warning-text: #a34a0c;
   --tint-danger-bg: rgb(244 63 94 / 0.1);
   --tint-danger-border: rgb(244 63 94 / 0.28);
   --tint-danger-text: #be123c;
@@ -2022,6 +2033,7 @@ html[data-theme='light'] .ui-input:active:not(:disabled) {
 }
 
 .ui-btn-primary,
+.ui-btn-filled,
 .ui-btn-secondary,
 .ui-btn-ghost,
 .ui-btn-danger,
@@ -2047,6 +2059,7 @@ html[data-theme='light'] .ui-input:active:not(:disabled) {
 }
 
 .ui-btn-primary:disabled,
+.ui-btn-filled:disabled,
 .ui-btn-secondary:disabled,
 .ui-btn-ghost:disabled,
 .ui-btn-danger:disabled,
@@ -2060,6 +2073,7 @@ html[data-theme='light'] .ui-input:active:not(:disabled) {
 }
 
 .ui-btn-primary:focus-visible,
+.ui-btn-filled:focus-visible,
 .ui-btn-secondary:focus-visible,
 .ui-btn-ghost:focus-visible,
 .ui-btn-danger:focus-visible,
@@ -2085,6 +2099,20 @@ html[data-theme='light'] .ui-input:active:not(:disabled) {
 
 .ui-btn-primary:active:not(:disabled):not([aria-busy='true']) {
   background: var(--accent-active);
+}
+
+/* Neutral filled (Button variant="filled"): the text colour as the fill and the card colour as the
+   text, for a control that must read as filled without being the page's one accent button (Cut's
+   Play, 2026-12-11). --bg-elevated, not --bg-base: dark surfaces such as .cut-surround re-scope it
+   with --text-primary, so the pair stays inverted there too. */
+.ui-btn-filled {
+  font-weight: 600;
+  color: var(--bg-elevated);
+  background: var(--text-primary);
+}
+
+.ui-btn-filled:hover:not(:disabled):not([aria-busy='true']) {
+  background: color-mix(in oklab, var(--text-primary) 85%, var(--bg-elevated));
 }
 
 .ui-btn-secondary {
@@ -3063,9 +3091,10 @@ html[data-theme='light'] .ui-force-dark {
   --text-primary: #ececef;
   --text-secondary: #a1a4ad;
   --text-tertiary: #8f939e;
-  /* ≥4.9:1 on every dark surface measured from the screen (WCAG AA), 5.65:1 on --bg-base —
-     #80848f measured 4.55:1 on accent-tinted cards (2026-12-11), #6b6f7a was 3.4–3.9:1. */
-  --text-muted: #868a95;
+  /* ≥4.5:1 on every dark surface measured from the screen (WCAG AA), 5.9:1 on --bg-base.
+     #868a95 measured 4.45:1 on the amber notice once `type-caption text-[var(--text-muted)]`
+     took effect (#260); #80848f 4.55:1 on accent-tinted cards; #6b6f7a was 3.4–3.9:1. */
+  --text-muted: #898d98;
   --border-subtle: rgb(255 255 255 / 0.06);
   --border-default: rgb(255 255 255 / 0.1);
   --border-strong: rgb(255 255 255 / 0.14);

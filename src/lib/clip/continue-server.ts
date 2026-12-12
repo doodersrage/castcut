@@ -13,6 +13,8 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { uploadComfyInputContent } from '@/lib/comfyui/comfy-input-upload-server';
+import { recordAdultHeldDerived } from '@/lib/sqlite/adult-held';
+import { sha256Hex } from '@/lib/gallery/adult-seal-server';
 import { comfyBaseUrl } from '@/lib/comfyui/comfy-utility-graph-server';
 import { filmTempOsDir, resolveFfmpegBinary } from '@/lib/video/server-encode';
 import { writeClipSource } from './clip-source-server';
@@ -173,14 +175,15 @@ export async function clipEndFrameUrl(input: {
   userId?: string | null;
   sharpest?: boolean;
 }): Promise<{ url: string; atSec?: number; frame?: number; fps?: number }> {
-  const ffmpeg = await resolveFfmpegBinary();
-  if (!ffmpeg) throw new Error('ffmpeg is not available on this server.');
+  // The clip first: one this reader may not have is refused (not found) whatever this server has.
   const { fetchFilmShotBytes } = await import('@/lib/video/shot-fetch');
   const clip = await fetchFilmShotBytes({
     url: input.clipUrl,
     requestOrigin: input.requestOrigin,
     userId: input.userId,
   });
+  const ffmpeg = await resolveFfmpegBinary();
+  if (!ffmpeg) throw new Error('ffmpeg is not available on this server.');
   const dir = path.join(/* turbopackIgnore: true */ filmTempOsDir(), `clip-frame-${randomUUID()}`);
   await fs.mkdir(/* turbopackIgnore: true */ dir, { recursive: true });
   try {
@@ -198,6 +201,14 @@ export async function clipEndFrameUrl(input: {
       filename: 'castcut-clip-last-frame.png',
       mimeType: 'image/png',
     });
+    // The frame is held exactly while its clip is (the adult check's link, as a master's cut has
+    // it): a still taken from a held or withheld clip never leaves where the clip couldn't. Not
+    // recorded (the record can't be read or written): thrown, and the frame isn't handed out.
+    recordAdultHeldDerived(
+      input.userId ?? null,
+      { url: input.clipUrl, sha256: sha256Hex(clip.buffer) },
+      [{ filename: kept.name, subfolder: kept.subfolder, type: kept.type }]
+    );
     const url = `/api/comfyui/view?${new URLSearchParams({ filename: kept.name, type: 'input' }).toString()}`;
     return {
       url,

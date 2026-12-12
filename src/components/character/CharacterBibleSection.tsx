@@ -382,7 +382,7 @@ export default function CharacterBibleSection({
             )}
             {pictureError ? (
               <p
-                className="type-caption mt-2 text-[var(--danger-text)]"
+                className="type-caption mt-2 text-[var(--tint-danger-text)]"
                 data-testid="character-bible-picture-error"
               >
                 {pictureError}
@@ -499,7 +499,10 @@ export default function CharacterBibleSection({
         </div>
       ) : null}
       {error ? (
-        <p className="type-caption mt-2 text-[var(--danger-text)]" data-testid="cast-bible-error">
+        <p
+          className="type-caption mt-2 text-[var(--tint-danger-text)]"
+          data-testid="cast-bible-error"
+        >
           {error}
         </p>
       ) : null}

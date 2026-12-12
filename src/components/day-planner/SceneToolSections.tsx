@@ -1,7 +1,8 @@
 'use client';
 
 import ShotNeighboursStrip from '@/components/day-planner/ShotNeighboursStrip';
-import { shotNeighbours, shotScriptOrder } from '@/lib/day/shot-neighbours';
+import { nextShotOf, shotNeighbours, shotScriptOrder } from '@/lib/day/shot-neighbours';
+import { shotClipRendering, shotMainAction, shotShouldMove } from '@/lib/day/shot-main-action';
 import { CastMoodBoardMenu } from '@/components/character/CastMoodBoard';
 import { useLocations } from '@/components/location/useLocations';
 import { ShotRunPart } from '@/components/day-planner/SceneScriptAndRun';
@@ -158,6 +159,20 @@ export default function SceneToolSections({ vm, page, runner }: Props) {
     () => shotScriptOrder(active ?? undefined, castScenes, scripts) ?? scenesInOrder,
     [active, castScenes, scripts, scenesInOrder]
   );
+  // The one solid button (owner's item 4): by the shot's state, as on Short (shot-main-action.ts).
+  const nextShot = useMemo(
+    () => nextShotOf(active ?? undefined, castScenes, scripts),
+    [active, castScenes, scripts]
+  );
+  const mainAction = shotMainAction({
+    hasShot: Boolean(active),
+    busy: busy || inFlight || page.continuing || mediaBusy || shotClipRendering(page.still),
+    kept: Boolean(kept),
+    clipDone: Boolean(kept?.clipUrl?.trim()),
+    shouldMove: shotShouldMove(active?.slot),
+    hasNextShot: Boolean(nextShot),
+  });
+  const solid = (action: typeof mainAction) => (mainAction === action ? 'primary' : 'secondary');
   // Keys (not while typing, nor over a dialog): ← → the take before / after onto the card, K keeps
   // it, X rejects it, N another take, [ ] the scene before / after.
   const { showTake, keepTake, reviewTake, noteTake, still: cardStill } = page;
@@ -293,7 +308,7 @@ export default function SceneToolSections({ vm, page, runner }: Props) {
             ) : null}
             <Button
               size="sm"
-              variant={castScenes.length ? 'secondary' : 'primary'}
+              variant={solid('new-shot')}
               disabled={!character || rendering}
               data-testid="scene-new"
               onClick={newScene}
@@ -618,18 +633,8 @@ export default function SceneToolSections({ vm, page, runner }: Props) {
                       Keep a take (★ under Takes) — Make it move starts from it.
                     </p>
                   )}
+                  {/* Animate is in the action bar below (one Animate on the page). */}
                   <ToolActionRow>
-                    <Button
-                      size="sm"
-                      variant="primary"
-                      disabled={!kept || busy || renderOffline || mediaBusy}
-                      data-testid="scene-animate"
-                      onClick={() => {
-                        views.openMove('animate');
-                      }}
-                    >
-                      Animate
-                    </Button>
                     <Button
                       size="sm"
                       variant="secondary"
@@ -707,7 +712,7 @@ export default function SceneToolSections({ vm, page, runner }: Props) {
                       </label>
                       {chainStale ? (
                         <p
-                          className="type-caption text-[var(--warning-text,var(--text-secondary))]"
+                          className="type-caption text-[var(--tint-warning-text)]"
                           data-testid="scene-continuous-take-stale"
                         >
                           {chainBefore.name.split(' ')[0]}’s clip has changed since this one was
@@ -747,7 +752,7 @@ export default function SceneToolSections({ vm, page, runner }: Props) {
                 <ToolActionRow className="w-full sm:w-auto sm:shrink-0">
                   <Button
                     size="sm"
-                    variant="primary"
+                    variant={solid('take')}
                     disabled={busy || queueBlocked || inFlight}
                     data-testid="scene-queue-take"
                     title="Render this shot (the Short's still engine, its checks and finishes)"
@@ -773,14 +778,28 @@ export default function SceneToolSections({ vm, page, runner }: Props) {
                   </Button>
                   <Button
                     size="sm"
-                    variant={kept ? 'primary' : 'secondary'}
+                    variant={solid('animate')}
                     disabled={!kept || busy || renderOffline || mediaBusy}
-                    data-testid="scene-bar-animate"
+                    // The page's one Animate (the section's copy is gone): the id the phone's
+                    // Animate and the specs use.
+                    data-testid="scene-animate"
                     title={kept ? 'Animate the kept take' : 'Keep a take first (K)'}
                     onClick={() => views.openMove('animate')}
                   >
                     Animate
                   </Button>
+                  {nextShot ? (
+                    <Button
+                      size="sm"
+                      variant={solid('next-shot')}
+                      disabled={rendering}
+                      data-testid="scene-next-shot"
+                      title={`Open the next shot: ${nextShot.name} (])`}
+                      onClick={() => openScene(nextShot.id)}
+                    >
+                      Next shot
+                    </Button>
+                  ) : null}
                   <div className="flex flex-wrap items-center gap-2" data-testid="scene-send-day">
                     <SelectInput
                       value={sendSlotId}
@@ -817,7 +836,7 @@ export default function SceneToolSections({ vm, page, runner }: Props) {
                   <ButtonLink
                     href="/cut?from=scenes"
                     size="sm"
-                    variant="ghost"
+                    variant={mainAction === 'cut' ? 'primary' : 'ghost'}
                     data-testid="scene-bar-cut"
                   >
                     Cut →

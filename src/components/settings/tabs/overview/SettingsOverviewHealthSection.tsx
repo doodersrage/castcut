@@ -111,16 +111,21 @@ export function SettingsOverviewHealthSection({
             {!slimSettings && health.collab ? (
               <HealthCard
                 title="Collab backend"
-                ok={health.collab.redisConfigured ? health.collab.redisConnected : true}
+                ok={
+                  health.collab.enabled === false ||
+                  (health.collab.redisConfigured ? health.collab.redisConnected : true)
+                }
                 detail={[
-                  health.collab.backend,
-                  health.collab.redisConfigured
-                    ? health.collab.redisConnected
-                      ? 'Redis connected'
-                      : 'Redis configured but unreachable'
-                    : health.collab.filePersistence
-                      ? 'sqlite persistence'
-                      : 'in-memory only',
+                  health.collab.enabled === false ? 'off (COLLAB_ENABLED)' : health.collab.backend,
+                  health.collab.enabled === false
+                    ? ''
+                    : health.collab.redisConfigured
+                      ? health.collab.redisConnected
+                        ? 'Redis connected'
+                        : 'Redis configured but unreachable'
+                      : health.collab.filePersistence
+                        ? 'sqlite persistence'
+                        : 'in-memory only',
                 ]
                   .filter(Boolean)
                   .join(' · ')}

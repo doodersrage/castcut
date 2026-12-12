@@ -20,6 +20,7 @@ import { adultRegisterUnreadableSaveMessage } from '@/lib/gallery/adult-check';
 import { isAdultRegisterUnreadable } from '@/lib/sqlite/adult-held';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { resolveStorageUser } from '@/lib/storage/storage-user';
+import { refuseUnlessServerAdmin } from '@/lib/auth/server-admin-server';
 import { kvScopeForUser } from '@/lib/sqlite/kv';
 import { moveSettingsScriptsToTable } from '@/lib/sqlite/scene-scripts';
 import { recordSettingsRun } from '@/lib/sqlite/scene-runs';
@@ -105,6 +106,12 @@ export async function POST(request: Request) {
     };
     if (!isStorageNamespace(body.namespace) || body.data === undefined) {
       return apiError('namespace and data are required.', 400);
+    }
+    // A namespace kept once for the whole server (the scheduled batch's profile and schedule,
+    // and the older shared copies): with sign-in on, only an administrator writes it.
+    if (!isUserNamespace(body.namespace)) {
+      const refused = refuseUnlessServerAdmin(request);
+      if (refused) return refused;
     }
 
     const userId = resolveStorageUser(request);

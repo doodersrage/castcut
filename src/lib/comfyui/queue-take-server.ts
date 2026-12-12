@@ -5,6 +5,7 @@
  * ComfyUI exactly as one queued from the page.
  */
 import { queuePromptToComfyUi } from './client';
+import type { ComfyReader } from './graph-file-access-server';
 import {
   parseWorkflowJson,
   resolveQueueInjectionContext,
@@ -44,7 +45,12 @@ export function queueRequestContext(body: ComfyUiQueueRequest) {
 }
 
 /** Queue one prompt (`prompt`) to ComfyUI — or Diffusers first when the request says so. */
-export async function queueTakeToComfyUi(body: ComfyUiQueueRequest, prompt: string) {
+export async function queueTakeToComfyUi(
+  body: ComfyUiQueueRequest,
+  prompt: string,
+  /** Whose files the graph may load; unset: the work's own (graph-file-access-server.ts). */
+  access: { fileReader?: ComfyReader } = {}
+) {
   const { runtime, workflow, model } = queueRequestContext(body);
   const resolvedQueue = resolveQueueInjectionContext({
     runtime,
@@ -67,6 +73,7 @@ export async function queueTakeToComfyUi(body: ComfyUiQueueRequest, prompt: stri
       preferDiffusers: body.preferDiffusers === true,
       allowComfyFallback: body.allowComfyFallback !== false,
       diffusersUrl: body.engineUrl?.trim() || undefined,
+      ...(access.fileReader !== undefined ? { fileReader: access.fileReader } : {}),
     }
   );
 }

@@ -88,14 +88,18 @@ export function clearReferenceCheckCache(): void {
   }
 }
 
-/** ComfyUI view URL for a plate the checks can compare with (its input upload or view URL). */
+/** ComfyUI view URL for a plate the checks can compare with (its view URL, else its input name). */
 export function referenceViewUrl(
   plate: { filename?: string | null; imageUrl?: string | null } | null | undefined
 ): string | undefined {
-  const filename = plate?.filename?.trim();
-  if (filename) return comfyInputViewUrl(filename) ?? undefined;
+  // Where the picture is (its ComfyUI view URL: output or input, with its subfolder) before the
+  // input name it is uploaded as when a graph needs it: that name is often not in input/ yet
+  // (test film run 1, 2026-12-11: the Cast pictures were only in output/castcut-testfilm, and
+  // the face match asked for input files that weren't there).
   const imageUrl = plate?.imageUrl?.trim();
-  return imageUrl && isComfyViewUrl(imageUrl) ? imageUrl : undefined;
+  if (imageUrl && isComfyViewUrl(imageUrl)) return imageUrl;
+  const filename = plate?.filename?.trim();
+  return filename ? (comfyInputViewUrl(filename) ?? undefined) : undefined;
 }
 
 export async function checkReferenceImage(input: ReferenceCheckInput): Promise<ReferenceVerdict> {

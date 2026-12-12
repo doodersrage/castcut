@@ -853,7 +853,7 @@ export default function PoseJointEditor3D({
           </p>
           {guessedTurn != null ? (
             <p
-              className="text-sm text-[var(--warning)]"
+              className="text-sm text-[var(--tint-warning-text)]"
               role="status"
               data-testid={`${p}-guessed-turn`}
             >
