@@ -40,6 +40,7 @@
   "src/app/api/roleplay/route.ts",
   "src/app/api/scene-master/route.ts",
   "src/app/api/scene-runs/bundle/route.ts",
+  "src/app/api/scene-runs/clip-backfill/route.ts",
   "src/app/api/scene-runs/server/resume/route.ts",
   "src/app/api/scene-runs/server/route.ts",
   "src/app/api/scene-runs/shadow/route.ts",

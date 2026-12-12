@@ -3,6 +3,7 @@
 import type { ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery';
 import { entryPlayChecks, galleryNeedsLookReasons } from '@/lib/gallery/needs-look';
 import {
+  galleryClipReplaced,
   normalizeTakeUnchecked,
   TAKE_CHECK_LABEL,
   takeUncheckedPhrases,
@@ -11,14 +12,16 @@ import {
 /**
  * "pose 82% · face 64%" from Day / Story checks, and what a clip or marks check found — warning
  * tint when anything needs a look (gallery-needs-look.ts) or a check couldn't run ("unchecked:
- * room, marks", why in its title).
+ * room, marks", why in its title). A clip filed later whose take holds a newer clip says
+ * "replaced" (clip-backfill.ts).
  */
 export default function GalleryPlayChecksBadge({ entry }: { entry: ComfyGalleryEntry }) {
-  const checks = entryPlayChecks(entry);
-  if (!checks) return null;
+  const checks = entryPlayChecks(entry) ?? { at: 0 };
+  const replaced = galleryClipReplaced(entry);
   const reasons = galleryNeedsLookReasons(entry);
   const unchecked = normalizeTakeUnchecked(checks.unchecked) ?? [];
   const parts = [
+    replaced ? 'replaced' : null,
     checks.pose != null ? `pose ${Math.round(checks.pose * 100)}%` : null,
     checks.face != null ? `face ${Math.round(checks.face * 100)}%` : null,
     checks.partnerFace != null ? `partner ${Math.round(checks.partnerFace * 100)}%` : null,
@@ -42,6 +45,9 @@ export default function GalleryPlayChecksBadge({ entry }: { entry: ComfyGalleryE
     [
       reasons.length ? `Needs a look: ${reasons.join('; ')}.` : '',
       notChecked.length ? `To check: ${notChecked.join('; ')}.` : '',
+      replaced
+        ? 'Replaced: its take holds a newer clip — kept here to look at; it is no take’s clip, and Cut never picks it for a film.'
+        : '',
     ]
       .filter(Boolean)
       .join(' ') || 'Checks from Short, Story or the clip check';

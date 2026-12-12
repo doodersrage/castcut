@@ -230,3 +230,19 @@ export function writeGalleryDeletedIds(owner: string, data: unknown): void {
   });
   noteGalleryRowsChanged();
 }
+
+/**
+ * The job ids (ComfyUI prompt ids) with a Gallery entry for this owner or shared, each with its
+ * entry id — read from the columns, no entry decoded (the server-clip back-fill).
+ */
+export function readGalleryJobIds(owner: string): Map<string, string> {
+  const rows = getStudioDb()
+    .prepare(
+      `SELECT id, prompt_id FROM gallery_entries
+       WHERE owner IN (?, '') AND prompt_id IS NOT NULL AND prompt_id != ''`
+    )
+    .all(owner) as Array<{ id: string; prompt_id: string }>;
+  const out = new Map<string, string>();
+  for (const row of rows) if (!out.has(row.prompt_id)) out.set(row.prompt_id, row.id);
+  return out;
+}

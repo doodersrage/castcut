@@ -11,7 +11,11 @@ import type { DayDressPlateEntry } from './dress-plate-cache';
 import type { RunBundle } from './run-bundle';
 import type { RunPatch, RunPatchTake } from './run-loop-server';
 import type { GalleryAdultCheck } from '../gallery/adult-check';
-import type { ComfyGalleryEntry, GalleryPlayChecks } from '../gallery/comfyui-gallery-entry';
+import type {
+  ComfyGalleryEntry,
+  GalleryFiledFromRun,
+  GalleryPlayChecks,
+} from '../gallery/comfyui-gallery-entry';
 
 export type ServerRunPatchRow = {
   seq: number;
@@ -179,7 +183,12 @@ export type ServerClipGalleryIo = {
 export function applyServerClipTake(
   take: RunPatchTake,
   owner: { characterId?: string },
-  io: ServerClipGalleryIo
+  io: ServerClipGalleryIo,
+  /**
+   * Filed later (the back-fill, clip-backfill.ts): when it was made, and which run it came from
+   * (with `replaced` when its take holds another clip now) — kept on the entry.
+   */
+  later?: { at: number; filedFromRun: GalleryFiledFromRun }
 ): void {
   if (io.known.has(take.promptId) && take.adultCheck) {
     const own = io.find(take.promptId)?.adultCheck;
@@ -194,10 +203,16 @@ export function applyServerClipTake(
     io.update(take.promptId, {
       oomRetryAttempted: true,
       ...(landed
-        ? { status: 'completed', images: take.images, queuePosition: null, completedAt: Date.now() }
+        ? {
+            status: 'completed',
+            images: take.images,
+            queuePosition: null,
+            completedAt: later?.at ?? Date.now(),
+          }
         : take.status === 'error'
           ? { status: 'error', queuePosition: null }
           : {}),
+      ...(later ? { queuedAt: later.at, filedFromRun: later.filedFromRun } : {}),
     });
     if (take.status === 'completed' && !landed) io.poll(take.promptId, take.comfyUrl);
   }

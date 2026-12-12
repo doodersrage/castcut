@@ -7,6 +7,7 @@
  * decision about it (C2) can be kept. Changes no check and stores nothing. Pure.
  */
 import { entryPlayChecks } from '../gallery/needs-look';
+import { normalizeTakeUnchecked, uncheckedCheckPhrase } from '../gallery/play-checks';
 import type { ComfyGalleryEntry } from '../gallery/comfyui-gallery-entry';
 
 export type ContinuityRule =
@@ -29,6 +30,11 @@ export type ContinuityRule =
   | 'keyframe-miss'
   /** The realism check called the still computer-made (2026-11-11). */
   | 'realism-miss'
+  /**
+   * A clip whose hearing hasn't run (a server clip filed later, 2026-12-08: does it say its line,
+   * or nothing?) — a reminder, not a check's verdict: it plays as it is.
+   */
+  | 'clip-unheard'
   /** A shot plays media whose source is gone (Cut's pins, film/cut-pins.ts). */
   | 'source-gone'
   /** Cross-shot (film/continuity-rules.ts): the outfit or look changes with no stated change. */
@@ -71,6 +77,11 @@ export type ContinuityRule =
   | 'script-repeated-line'
   /** The action tells what someone thinks or knows: nothing a still can show. */
   | 'script-unseen';
+
+/** Rules that remind rather than judge: left out of how good each check is (check-quality.ts). */
+export const REMINDER_RULES: ReadonlySet<ContinuityRule> = new Set<ContinuityRule>([
+  'clip-unheard',
+]);
 
 export type ContinuitySeverity =
   /** Objectively required: the shot can't be used as it is. */
@@ -250,6 +261,19 @@ export function findingsForGalleryEntry(
       'Clip check',
       `The clip ${checks.clipSpeechMiss.trim()}`,
       'Listen to it; if it is wrong, make the clip again.'
+    );
+  }
+  // Its hearing not run yet (a server clip filed later): Cut plays it as it is, and says so here.
+  const unheard = (normalizeTakeUnchecked(checks?.unchecked) ?? []).find(
+    item => item.check === 'hearing'
+  );
+  if (unheard) {
+    add(
+      'clip-unheard',
+      'warns',
+      'Clip check',
+      `${uncheckedCheckPhrase(unheard)} — it plays as it is`,
+      'Listen to it; it is heard when the model is free, or make the clip again.'
     );
   }
   if (entry.playerVerdict?.verdict === 'looks-wrong') {

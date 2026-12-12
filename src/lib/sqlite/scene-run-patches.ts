@@ -65,3 +65,33 @@ export function readRunPatches(
     }
   });
 }
+
+/** Every run's saved state in a scope (the server-clip back-fill reads them), with when it was saved. */
+export function readRunStates(
+  scope: string
+): Array<{ runId: string; state: unknown; updatedAt: number }> {
+  const rows = getStudioDb()
+    .prepare('SELECT run_id, json, updated_at FROM scene_run_state WHERE scope = ?')
+    .all(scope) as Array<{ run_id: string; json: string; updated_at: number }>;
+  return rows.flatMap(row => {
+    try {
+      return [
+        {
+          runId: String(row.run_id),
+          state: decodeJson(row.json),
+          updatedAt: Number(row.updated_at),
+        },
+      ];
+    } catch {
+      return [];
+    }
+  });
+}
+
+/** The run's newest patch number (0: none). */
+export function lastRunPatchSeq(scope: string, runId: string): number {
+  const row = getStudioDb()
+    .prepare('SELECT MAX(seq) AS seq FROM scene_run_patches WHERE scope = ? AND run_id = ?')
+    .get(scope, runId) as { seq?: number | null } | undefined;
+  return Number(row?.seq ?? 0) || 0;
+}

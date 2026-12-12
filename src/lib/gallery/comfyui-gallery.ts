@@ -1013,6 +1013,9 @@ export function updateComfyGalleryByPromptId(
       | 'reviewRating'
       | 'projectId'
       | 'oomRetryAttempted'
+      // A clip filed later from a server run (clip-backfill.ts): when it was made, and from where.
+      | 'queuedAt'
+      | 'filedFromRun'
     >
   >
 ): ComfyGalleryEntry | null {

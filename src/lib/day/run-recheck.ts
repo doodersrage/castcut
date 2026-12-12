@@ -56,8 +56,13 @@ export type RecheckEntry = {
   sceneId: string;
   /** The still the checks look at. */
   imageUrl: string;
-  /** A kept clip's drift: the clip. */
+  /** A clip's drift or hearing: the clip. */
   clipUrl?: string;
+  /**
+   * A clip's hearing: the line it should say ('' or absent: it should say nothing). Set on a
+   * clip filed later from a server run (clip-backfill.ts) — the line its shot had then.
+   */
+  line?: string;
   /** The kinds it was left unchecked for. */
   kinds: TakeCheckKind[];
   /** The Scene's kept take (checked first; its "not checked" is on To check). */
@@ -81,7 +86,11 @@ export const RECHECKABLE_KINDS: readonly TakeCheckKind[] = [
   'realism',
   'review',
   'drift',
+  'hearing',
 ];
+
+/** The checks of a clip (its own entry): the rest are its still's. */
+export const CLIP_CHECK_KINDS: readonly TakeCheckKind[] = ['drift', 'hearing'];
 
 /** The report's fields the checks read, snapshotted for the re-check. */
 export function recheckReportOf(
@@ -182,6 +191,7 @@ export function normalizeRunRecheckQueue(raw: unknown): RunRecheckQueue {
       sceneId: entry.sceneId,
       imageUrl: entry.imageUrl,
       ...(typeof entry.clipUrl === 'string' && entry.clipUrl ? { clipUrl: entry.clipUrl } : {}),
+      ...(typeof entry.line === 'string' && entry.line.trim() ? { line: entry.line.trim() } : {}),
       kinds,
       ...(entry.kept === true ? { kept: true } : {}),
       ...(report ? { report: report as RecheckReport } : {}),
@@ -235,9 +245,12 @@ export function queueRunRecheck(input: {
   const keptIds = new Set([...kept.values()].map(job => job.still));
   const entries: [string, RecheckEntry][] = [];
   for (const [promptId, entry] of Object.entries(input.collected)) {
-    // A still's own checks (its clip's drift is the clip's); a keyframe or the shoes can't be.
+    // A still's own checks (its clip's drift and hearing are the clip's); a keyframe or the shoes
+    // can't be. A clip queued as one (filed later from the run: clip-backfill.ts) keeps its own.
     const kinds = uncheckedKindsOf(input.checks[promptId]).filter(
-      kind => kind !== 'drift' && RECHECKABLE_KINDS.includes(kind)
+      kind =>
+        RECHECKABLE_KINDS.includes(kind) &&
+        (entry.clipUrl ? CLIP_CHECK_KINDS.includes(kind) : !CLIP_CHECK_KINDS.includes(kind))
     );
     if (!kinds.length) continue;
     entries.push([promptId, { ...entry, kinds, ...(keptIds.has(promptId) ? { kept: true } : {}) }]);
