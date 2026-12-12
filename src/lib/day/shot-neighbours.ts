@@ -55,3 +55,21 @@ export function shotNeighbours(
   const after = neighbourOf(order[at + 1]);
   return { ...(before ? { before } : {}), ...(after ? { after } : {}) };
 }
+
+/**
+ * The shot after `shot`, as Shot's `]` key and Next shot step: its script's order (Cut's) for a
+ * shot of a script or a short, else the Cast's shots in the order they were made. Undefined on
+ * the last shot.
+ */
+export function nextShotOf(
+  shot: SavedScene | undefined,
+  castScenes: readonly SavedScene[],
+  scripts: readonly ScriptLike[]
+): SavedScene | undefined {
+  if (!shot) return undefined;
+  const order =
+    shotScriptOrder(shot, castScenes, scripts) ??
+    [...castScenes].sort((a, b) => a.createdAt - b.createdAt);
+  const at = order.findIndex(scene => scene.id === shot.id);
+  return at < 0 ? undefined : order[at + 1];
+}

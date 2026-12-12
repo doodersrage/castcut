@@ -196,6 +196,49 @@ describe('the partner face as it goes out (sendTakePartnerFace)', () => {
     assert.deepEqual(out.filmPartners, { 'script-2': other });
   });
 
+  // Test film run 1 (2026-12-11): the face match did not run, and nothing said so.
+  it('a Cast partner’s face the check could not read goes, and the card says it was not checked', async () => {
+    const bram = { id: 'bram', name: 'Bram' } as never;
+    const out = await sendTakePartnerFace({
+      partnerFace: { filename: 'bram-face.png' },
+      adultStill: true,
+      slotPartner: { name: 'Bram', noun: 'man' },
+      partnerCharacter: bram,
+      lead,
+      stillModel: 'qwen-image-edit-2511',
+      filmPartners: {},
+      pageStandIn: null,
+      steps: {
+        checkReference: async () => ({
+          status: 'unknown',
+          issues: [],
+          message: "Bram's face not checked: the face match did not run.",
+        }),
+      },
+    });
+    assert.equal(out.filename, 'bram-face.png');
+    assert.deepEqual(out.sentFace, { partnerId: 'bram', filename: 'bram-face.png' });
+    assert.equal(out.note, "Bram's face not checked: the face match did not run.");
+  });
+
+  it('a check that could not run at all still says the face was not checked', async () => {
+    const out = await sendTakePartnerFace({
+      partnerFace: { filename: 'stand-in.png' },
+      adultStill: true,
+      slotPartner: { name: '', noun: 'man' },
+      partnerCharacter: null,
+      lead,
+      stillModel: 'qwen-image-edit-2511',
+      filmPartners: {},
+      pageStandIn: null,
+      steps: {
+        checkReference: async () => ({ status: 'unknown', issues: [], message: 'ComfyUI is offline.' }),
+      },
+    });
+    assert.equal(out.filename, 'stand-in.png');
+    assert.equal(out.note, "The partner's face not checked: ComfyUI is offline.");
+  });
+
   it('a Cast partner’s face on an adult still goes as it is, and is kept as sent', async () => {
     const tom = { id: 'tom', name: 'Tom' } as never;
     const out = await sendTakePartnerFace({

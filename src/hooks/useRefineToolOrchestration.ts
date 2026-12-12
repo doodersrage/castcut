@@ -16,6 +16,10 @@ import { sharedLlmRequestBody } from '@/lib/llm/request-options';
 import { createDefaultRegionalSlots } from '@/lib/prompt/regional-prompt-slots';
 import { regionalSlotsQueueExtras } from '@/components/RegionalEditPanel';
 import { sharedPatchFromGalleryHandoff, type GalleryHandoffPayload } from '@/lib/gallery/handoff';
+import {
+  collabDraftSourceFromHandoff,
+  type CollabDraftSource,
+} from '@/lib/storage/collab-presence';
 import { rememberDraftFields } from '@/lib/app/remember-draft-fields';
 import {
   parseVisionScanApiResponse,
@@ -30,6 +34,8 @@ export function useRefineToolOrchestration() {
   );
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  /** The Gallery picture handed here, named with collab drafts so the server can check it. */
+  const [handoffSource, setHandoffSource] = useState<CollabDraftSource | null>(null);
   const [maskFile, setMaskFile] = useState<File | null>(null);
   const [maskPreviewUrl, setMaskPreviewUrl] = useState<string | null>(null);
   const currentPrompt = toolSettings.currentPrompt ?? '';
@@ -141,6 +147,7 @@ export function useRefineToolOrchestration() {
     }) => {
       setCurrentPrompt(handoff.prompt);
       setBeforePrompt(handoff.prompt);
+      setHandoffSource(collabDraftSourceFromHandoff(handoff.payload));
       setSourceHistoryId(handoff.payload.historyId ?? resolveParentHistoryId());
       setHandoffQueueParams(handoff.queueParams);
       if (handoff.improveIntent) {
@@ -312,6 +319,7 @@ export function useRefineToolOrchestration() {
     updateToolSettings,
     file,
     previewUrl,
+    handoffSource,
     maskFile,
     maskPreviewUrl,
     currentPrompt,

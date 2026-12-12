@@ -7,44 +7,130 @@ import {
   type CollabPresencePeer,
 } from '@/lib/storage/collab-presence';
 import {
+  COLLAB_LOCAL_USER_ID,
+  mintCollabPeerId,
+  resolveCollabRoom,
+  verifyCollabPeerId,
+  type CollabRefusal,
+  type CollabRoomAccess,
+} from '@/lib/storage/collab-access-server';
+import {
+  collabDraftWithoutHeld,
+  normalizeCollabDraftFields,
+  normalizeCollabDraftSources,
+} from '@/lib/storage/collab-draft-server';
+import {
   broadcastCollabRoom,
   getCollabRoom,
   subscribeCollabRoom,
   updateCollabRoom,
+  type CollabRoomState,
 } from '@/lib/storage/collab-store';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+/*
+ * Collab (presence + draft sync). Off unless COLLAB_ENABLED is set: every request is refused.
+ * The room comes from the signed-in account and the server's shared projects
+ * (collab-access-server.ts); the presence name and id from the session; a draft naming a held
+ * or pending picture is dropped (collab-draft-server.ts).
+ */
+
+function refuse(refusal: CollabRefusal): Response {
+  return NextResponse.json(
+    {
+      ok: false,
+      error: refusal.error,
+      ...(refusal.collabDisabled ? { collabDisabled: true } : {}),
+    },
+    { status: refusal.status }
+  );
+}
+
+/** The adult checks' owner for an account (null: sign-in off, the one local user). */
+function adultOwner(userId: string | undefined): string | null {
+  return !userId || userId === COLLAB_LOCAL_USER_ID ? null : userId;
+}
+
+/** The room's draft as a page may see it: without its author, and only while it may still go. */
+function draftForPage(draft: CollabRoomState['draft']): CollabDraftPayload | null {
+  if (!draft) return null;
+  const { authorId, sources, ...rest } = draft;
+  // Kept sources that aren't a list (a damaged or foreign Redis record): can't be checked, not sent.
+  if (sources !== undefined && !Array.isArray(sources)) return null;
+  try {
+    // A picture held since the draft was kept — named in its text or as a source — holds it now.
+    const checked = collabDraftWithoutHeld(adultOwner(authorId), {
+      ...rest,
+      sources: normalizeCollabDraftSources(sources ?? []),
+    });
+    return checked ? (checked as CollabDraftPayload) : null;
+  } catch {
+    return null;
+  }
+}
+
+const PAGE_EVENTS = new Set(['hello', 'presence', 'draft', 'ping']);
+
 /** GET SSE stream — presence snapshots every few seconds + draft pushes. */
 export async function GET(request: Request) {
   const url = new URL(request.url);
-  const projectId = url.searchParams.get('projectId')?.trim() || 'default';
+  const access = resolveCollabRoom(request, url.searchParams.get('projectId'));
+  if (!access.ok) {
+    return refuse(access);
+  }
+  const { roomKey, member } = access;
+  const peerId = mintCollabPeerId(member.userId, roomKey);
   const encoder = new TextEncoder();
 
   const stream = new ReadableStream({
     async start(controller) {
+      let closed = false;
       const send = (event: string, data: unknown) => {
-        controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+        // Only these go to a page (a Redis 'room' sync carries the whole room: never sent).
+        if (closed || !PAGE_EVENTS.has(event)) return;
+        const payload = event === 'draft' ? draftForPage(data as CollabRoomState['draft']) : data;
+        if (event === 'draft' && !payload) return;
+        try {
+          controller.enqueue(
+            encoder.encode(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`)
+          );
+        } catch {
+          closed = true;
+        }
       };
 
-      const room = await getCollabRoom(projectId);
+      // Who this connection is, as the server says: the page sends this id with its heartbeats.
+      send('hello', {
+        peerId,
+        displayName: member.displayName,
+        projectId: access.projectId,
+      });
+      const room = await getCollabRoom(roomKey);
       send('presence', { peers: pruneStalePeers(room.peers) });
       if (room.draft) {
         send('draft', room.draft);
       }
 
-      const unsubscribe = subscribeCollabRoom(projectId, send);
+      const unsubscribe = subscribeCollabRoom(roomKey, send);
 
       const timer = setInterval(async () => {
-        const current = await getCollabRoom(projectId);
+        const current = await getCollabRoom(roomKey);
         send('presence', { peers: pruneStalePeers(current.peers) });
         send('ping', { at: Date.now() });
       }, 4000);
 
       request.signal.addEventListener('abort', () => {
+        closed = true;
         clearInterval(timer);
         unsubscribe();
+        void updateCollabRoom(roomKey, current => ({
+          ...current,
+          peers: current.peers.filter(peer => peer.peerId !== peerId),
+        }))
+          .then(next => broadcastCollabRoom(roomKey, 'presence', { peers: next.peers }))
+          .catch(() => undefined);
         try {
           controller.close();
         } catch {
@@ -63,63 +149,105 @@ export async function GET(request: Request) {
   });
 }
 
+function toolOf(raw: unknown): string | undefined {
+  return typeof raw === 'string' && raw.trim() ? raw.trim().slice(0, 40) : undefined;
+}
+
+/** The page's presence id: `peer.peerId` on a heartbeat, `peerId` on a draft. */
+function sentPeerId(record: Record<string, unknown>): unknown {
+  if (record.type === 'presence' && record.peer && typeof record.peer === 'object') {
+    return (record.peer as { peerId?: unknown }).peerId;
+  }
+  return record.peerId;
+}
+
 /** POST presence heartbeat or draft update. */
 export async function POST(request: Request) {
   let body: unknown;
   try {
     body = await request.json();
   } catch {
-    return NextResponse.json({ ok: false, error: 'Invalid JSON' }, { status: 400 });
+    body = undefined;
   }
-  if (!body || typeof body !== 'object') {
-    return NextResponse.json({ ok: false, error: 'Invalid body' }, { status: 400 });
+  const record =
+    body && typeof body === 'object' && !Array.isArray(body)
+      ? (body as Record<string, unknown>)
+      : null;
+  // Refused first (collab off, signed out, a room not open to this account), whatever the body.
+  const access: CollabRoomAccess | CollabRefusal = resolveCollabRoom(request, record?.projectId);
+  if (!access.ok) {
+    return refuse(access);
   }
-  const record = body as Record<string, unknown>;
-  const projectId =
-    typeof record.projectId === 'string' && record.projectId.trim()
-      ? record.projectId.trim()
-      : 'default';
+  if (!record) {
+    return NextResponse.json(
+      { ok: false, error: body === undefined ? 'Invalid JSON' : 'Invalid body' },
+      { status: 400 }
+    );
+  }
+  const { roomKey, member } = access;
+  // The id must be one this server issued to this account for this room (the hello event).
+  const peerId = sentPeerId(record);
+  if (!verifyCollabPeerId(peerId, member.userId, roomKey)) {
+    return NextResponse.json(
+      { ok: false, error: 'Unknown collab connection: reconnect to the room.' },
+      { status: 403 }
+    );
+  }
+  const verifiedPeerId = peerId as string;
+  const roomProjectId = access.projectId ?? 'default';
 
-  if (record.type === 'presence' && record.peer && typeof record.peer === 'object') {
-    const peer = record.peer as CollabPresencePeer;
-    if (peer.peerId && peer.displayName) {
-      const room = await updateCollabRoom(projectId, current => ({
-        ...current,
-        peers: upsertPresencePeer(current.peers, {
-          ...peer,
-          projectId,
-          lastSeenAt: Date.now(),
-        }),
-      }));
-      broadcastCollabRoom(projectId, 'presence', { peers: room.peers });
-      return NextResponse.json({ ok: true, peers: room.peers });
-    }
+  if (record.type === 'presence') {
+    const peer = (record.peer ?? {}) as Record<string, unknown>;
+    const next: CollabPresencePeer = {
+      peerId: verifiedPeerId,
+      // Never the page's: the account's own name.
+      displayName: member.displayName,
+      projectId: roomProjectId,
+      tool: toolOf(peer.tool),
+      lastSeenAt: Date.now(),
+    };
+    const room = await updateCollabRoom(roomKey, current => ({
+      ...current,
+      peers: upsertPresencePeer(current.peers, next),
+    }));
+    broadcastCollabRoom(roomKey, 'presence', { peers: room.peers });
+    return NextResponse.json({ ok: true, peers: room.peers });
   }
 
   if (record.type === 'draft' && typeof record.draft === 'string') {
-    const fields =
-      record.fields && typeof record.fields === 'object'
-        ? (record.fields as CollabDraftFields)
-        : undefined;
+    const fields = normalizeCollabDraftFields(record.fields);
     const changedFields = Array.isArray(record.changedFields)
       ? record.changedFields.filter(
-          (entry): entry is keyof CollabDraftFields => typeof entry === 'string'
+          (entry): entry is keyof CollabDraftFields =>
+            typeof entry === 'string' && Boolean(fields && Object.hasOwn(fields, entry))
         )
       : undefined;
-    const payload: CollabDraftPayload = {
-      projectId,
-      peerId: typeof record.peerId === 'string' ? record.peerId : 'unknown',
-      tool: typeof record.tool === 'string' ? record.tool : undefined,
+    const sources = normalizeCollabDraftSources(record.sources);
+    const checked = collabDraftWithoutHeld(adultOwner(member.userId), {
       draft: record.draft.slice(0, 20_000),
       ...(fields ? { fields } : {}),
+      sources,
+    });
+    if (!checked) {
+      // Names a held or pending picture: nothing of it is kept or sent.
+      return NextResponse.json({ ok: true, withheld: true, draft: null });
+    }
+    const payload: CollabDraftPayload = {
+      projectId: roomProjectId,
+      peerId: verifiedPeerId,
+      tool: toolOf(record.tool),
+      draft: checked.draft,
+      ...(checked.fields ? { fields: checked.fields } : {}),
       ...(changedFields?.length ? { changedFields } : {}),
       updatedAt: Date.now(),
     };
-    await updateCollabRoom(projectId, current => ({
+    // The sources stay with the draft on the server (never sent): checked again on delivery.
+    const stored = { ...payload, authorId: member.userId, ...(sources.length ? { sources } : {}) };
+    await updateCollabRoom(roomKey, current => ({
       ...current,
-      draft: payload,
+      draft: stored,
     }));
-    broadcastCollabRoom(projectId, 'draft', payload);
+    broadcastCollabRoom(roomKey, 'draft', stored);
     return NextResponse.json({ ok: true, draft: payload });
   }
 

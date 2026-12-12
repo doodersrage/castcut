@@ -18,6 +18,12 @@
  *
  * Its answer has three states (no silent fallbacks): counts, or `unknown` until the first answer
  * and after a refusal or failure (the count it had is kept, marked stale, after a failed ask).
+ * `unknown` says whether an ask failed (`failed`), so a view can tell "checking" from "could not
+ * check"; neither is shown as zero.
+ *
+ * A source may also list the jobs (PR 3 and 4: the tray's "On the server" section, the Queue
+ * page's): a fixed shape, {@link ServerJobRow}, that carries a fixed label and never a prompt,
+ * script text, file name, URL, picture or raw error.
  */
 
 /** How many of the server's jobs are going, as the registered source counts them. */
@@ -32,21 +38,54 @@ export type ServerJobsCounts = {
   byKind: Record<string, number>;
 };
 
+/** Where a job is (`waiting`: for a person; `stopped`: ended before its end). */
+export type ServerJobState =
+  'queued' | 'running' | 'waiting' | 'done' | 'failed' | 'stopped' | 'cancelled';
+
+/** One of the server's jobs, as a view lists it (the registered source builds these). */
+export type ServerJobRow = {
+  /** Stable for this job, and nothing else. */
+  key: string;
+  /** The source's kind (the tray leaves out clip jobs it lists itself: `clip`). */
+  kind: string;
+  /** What it is, from the source's fixed list. */
+  label: string;
+  state: ServerJobState;
+  /** 0–1 when known, else null. */
+  progress: number | null;
+  /** When it started (ms), when known. */
+  startedAt: number | null;
+  /** Stopped because the server restarted while it ran. */
+  restarted?: boolean;
+  /** Whose it is (an administrator's view of someone else's job). */
+  user?: string;
+};
+
 export type ServerJobsSnapshot =
-  | { state: 'unknown' }
-  /** `stale`: the last ask failed; these are the counts from the one before. */
-  | { state: 'known'; counts: ServerJobsCounts; stale?: boolean };
+  /** `failed`: the last ask was refused or failed (else: not answered yet). */
+  | { state: 'unknown'; failed?: true }
+  /**
+   * `stale`: the last ask failed; these are the counts from the one before.
+   * `jobs`: the jobs themselves, when the source lists them.
+   */
+  | { state: 'known'; counts: ServerJobsCounts; jobs?: readonly ServerJobRow[]; stale?: boolean };
 
 export type ServerJobsSource = {
   /** Where to ask (same origin). */
   url: string;
   /** The counts in an answer's JSON; null when it isn't one. */
   count: (body: unknown) => ServerJobsCounts | null;
+  /** The jobs in an answer's JSON (newest live first, as the server orders them). */
+  list?: (body: unknown) => ServerJobRow[] | null;
 };
 
 /** Unknown (one object: what the server renders, and the start). */
 export const SERVER_JOBS_UNKNOWN: ServerJobsSnapshot = Object.freeze({ state: 'unknown' as const });
 const UNKNOWN = SERVER_JOBS_UNKNOWN;
+const UNKNOWN_FAILED: ServerJobsSnapshot = Object.freeze({
+  state: 'unknown' as const,
+  failed: true as const,
+});
 
 export const SERVER_JOBS_IDLE_MS = 30_000;
 export const SERVER_JOBS_ACTIVE_MS = 10_000;
@@ -107,10 +146,12 @@ export function createServerJobsPoller(deps: ServerJobsPollerDeps) {
   function publish(next: ServerJobsSnapshot): void {
     const same =
       next.state === snapshot.state &&
-      (next.state === 'unknown' ||
-        (snapshot.state === 'known' &&
+      (next.state === 'unknown'
+        ? next.failed === (snapshot as { failed?: true }).failed
+        : snapshot.state === 'known' &&
           next.stale === snapshot.stale &&
-          sameCounts(next.counts, snapshot.counts)));
+          sameCounts(next.counts, snapshot.counts) &&
+          JSON.stringify(next.jobs) === JSON.stringify(snapshot.jobs));
     // The same counts keep the same object (useSyncExternalStore compares it).
     if (same) return;
     snapshot = next;
@@ -143,34 +184,39 @@ export function createServerJobsPoller(deps: ServerJobsPollerDeps) {
         cache: 'no-store',
       });
     } catch {
-      // Not reached: what it had, marked stale; unknown if it had nothing.
-      if (snapshot.state === 'known') publish({ ...snapshot, stale: true });
+      // Not reached: what it had, marked stale; unknown (could not check) if it had nothing.
+      publish(snapshot.state === 'known' ? { ...snapshot, stale: true } : UNKNOWN_FAILED);
       return;
     }
     if (response.status === 304 && snapshot.state === 'known') {
-      if (snapshot.stale) publish({ state: 'known', counts: snapshot.counts });
+      if (snapshot.stale) {
+        const { counts, jobs } = snapshot;
+        publish(jobs ? { state: 'known', counts, jobs } : { state: 'known', counts });
+      }
       return;
     }
     if (response.status === 429) {
       const seconds = Number(response.headers.get('retry-after'));
       retryAfterMs = Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : SERVER_JOBS_IDLE_MS;
-      if (snapshot.state === 'known') publish({ ...snapshot, stale: true });
+      publish(snapshot.state === 'known' ? { ...snapshot, stale: true } : UNKNOWN_FAILED);
       return;
     }
     if (!response.ok) {
       // Refused (signed out…) or failed: nothing known, and nothing kept from before.
       etag = null;
-      publish(UNKNOWN);
+      publish(UNKNOWN_FAILED);
       return;
     }
-    const counts = from.count(await response.json().catch(() => null));
-    if (!counts) {
+    const body = await response.json().catch(() => null);
+    const counts = from.count(body);
+    const jobs = from.list ? from.list(body) : undefined;
+    if (!counts || jobs === null) {
       etag = null;
-      publish(UNKNOWN);
+      publish(UNKNOWN_FAILED);
       return;
     }
     etag = response.headers.get('etag');
-    publish({ state: 'known', counts });
+    publish(jobs ? { state: 'known', counts, jobs } : { state: 'known', counts });
   }
 
   function ask(): Promise<void> {

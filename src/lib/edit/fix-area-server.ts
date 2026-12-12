@@ -7,6 +7,7 @@ import { renderSeed } from '../comfyui/test-seed';
 import sharp from 'sharp';
 import { uploadComfyInputContent } from '@/lib/comfyui/comfy-input-upload-server';
 import { noteComfyJobOutputs, noteQueuedComfyJob } from '@/lib/comfyui/file-owner-server';
+import { assertGraphFilesReadable, type ComfyReader } from '@/lib/comfyui/graph-file-access-server';
 import {
   comfyBaseUrl,
   comfyRunErrorMessage,
@@ -193,6 +194,12 @@ export async function queueFixAreaInComfy(input: {
   faceUrl?: string;
   /** The soft ramp's shape (the A/B harness; the default is what ships). */
   feather?: unknown;
+  /**
+   * Who asks (the route's comfyReaderOf). Every file the still's graph loads must be one they may
+   * open, as on /api/comfyui (graph-file-access-server.ts): checked before anything is read from
+   * the graph, and again on each graph built for ComfyUI. A refusal throws ComfyGraphFileRefused.
+   */
+  fileReader: ComfyReader;
 }): Promise<FixAreaQueueResult> {
   const stillRef = parseComfyViewRef(input.imageUrl);
   if (!stillRef) return { available: false, reason: 'This picture is not a ComfyUI image.' };
@@ -221,6 +228,15 @@ export async function queueFixAreaInComfy(input: {
       reason: 'ComfyUI kept no graph for this picture, so it cannot be re-rendered.',
     };
   }
+  // The graph's own files (its face crop, plate, pose guide…): the asker's to load, before the
+  // face path reads any of them or a fix is built on them. The page may send the graph itself.
+  const checkGraph = (candidate: unknown, ownStagedInputs: readonly string[] = []) =>
+    assertGraphFilesReadable(
+      input.fileReader,
+      candidate && typeof candidate === 'object' ? (candidate as Record<string, unknown>) : null,
+      { comfyUrl: baseUrl, ownStagedInputs }
+    );
+  await checkGraph(graph);
 
   const stillBytes = await fetchComfyBytes(baseUrl, stillRef);
   const still = await sharp(Buffer.from(stillBytes))
@@ -303,6 +319,14 @@ export async function queueFixAreaInComfy(input: {
           "This picture's graph has no sampler to re-render (a clip, an upload or a finishing pass).",
       };
     }
+    // The exact graph posted: the checked graph's files plus the ones this request staged.
+    await checkGraph(built.graph, [
+      stillName,
+      fillName,
+      hardMaskName,
+      softMaskName,
+      ...(face.name ? [face.name] : []),
+    ]);
     // Back to back at the front: the player is waiting on these.
     const queued = await fetch(`${baseUrl}/prompt`, {
       method: 'POST',

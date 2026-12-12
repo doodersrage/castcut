@@ -642,7 +642,7 @@ export default function FilmCutOptionsControls({
         />
         {uploadError ? (
           <p
-            className="type-caption text-[var(--danger)]"
+            className="type-caption text-[var(--tint-danger-text)]"
             data-testid={`${testIdPrefix}-audio-bed-error`}
           >
             {uploadError}
