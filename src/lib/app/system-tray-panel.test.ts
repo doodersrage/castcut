@@ -40,6 +40,14 @@ describe('a jobs chip opens the tray’s panel', () => {
     assert.deepEqual(seen, ['bottom']);
   });
 
+  it('two presses before the tray listens open it once, from where the last was pressed', () => {
+    openSystemTrayPanel('top', 1_000);
+    openSystemTrayPanel('bottom', 1_200);
+    const seen: SystemTrayPanelAnchor[] = [];
+    listen(seen, 1_500);
+    assert.deepEqual(seen, ['bottom']);
+  });
+
   it('that press is handed over once, not again when the tray listens a second time', () => {
     openSystemTrayPanel('top', 1_000);
     const seen: SystemTrayPanelAnchor[] = [];
