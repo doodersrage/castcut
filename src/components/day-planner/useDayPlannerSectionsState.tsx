@@ -58,6 +58,7 @@ import { shortShotRows } from '@/lib/day/short-shot-list';
 import { shortHasMoments, shortSetupSummary } from '@/lib/day/short-setup';
 import { shortTimeOf } from '@/lib/day/planner';
 import { useShortSetupDisclosure } from '@/components/day-planner/ShortSetupLine';
+import { shortMainAction, shortRenderBusy, shortRunPart } from '@/lib/day/short-main-action';
 
 const ACCENT = 'teal' as const;
 const TOOL_ID = 'day' as const;
@@ -410,6 +411,24 @@ export function useDayPlannerSectionsState({ description, ...vm }: Props) {
     ),
     reviewOn: autoReviewStills,
   });
+  // The one solid button (owner's item 4): by the short's state (short-main-action.ts).
+  const shortRun = shortRunPart({ runHere: short.runHere, state: short.progress?.state });
+  const mainAction = shortMainAction({
+    busy:
+      busy ||
+      assemblingFilm ||
+      Boolean(voicingSlotId) ||
+      Boolean(extending) ||
+      Boolean(slotMedia.busy) ||
+      shortRenderBusy(stills) ||
+      shortRun.busy,
+    firstCut: firstCutCelebrate,
+    runWaiting: shortRun.waiting,
+    stills: completedShotCount,
+    slotTotal,
+    clips: completedClipCount,
+    canAnimate: canAnimateAll && !animateFilesMissing && !renderOffline,
+  });
   // Animate opens a sheet: the engine, and the direction to edit (DayAnimateSheet).
   const [animateTarget, setAnimateTarget] = useState<DaySlot | null>(null);
   const galleryFilmHref = character
@@ -733,6 +752,7 @@ export function useDayPlannerSectionsState({ description, ...vm }: Props) {
     bringBackSetAsideDay,
     busy,
     canAnimateAll,
+    mainAction,
     canRedoPlan,
     canUndoPlan,
     cancelSoftAdvance,
