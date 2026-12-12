@@ -13,8 +13,9 @@ export type LineSound = 'hum' | 'sigh' | 'laugh';
  * letters are part of each pattern ("Mmmmm", "Ahhhh", "Hahahaha").
  */
 const SOUND_WORDS: ReadonlyArray<[LineSound, RegExp]> = [
-  // mm, mmm, hm, hmm, mhm, mmhmm; uh-huh is split in two ("uh", "huh").
-  ['hum', /^(?:h*m+|m+h+m+|uh+|huh|hums?|humming)$/],
+  // mm, mmm, hm, hmm, mhm, mmhmm, uh, uh-huh (one word, soundWords). "Huh?" alone is a question,
+  // a spoken line for the word check.
+  ['hum', /^(?:h*m+|m+h+m+|uh+|uh+huh|hums?|humming)$/],
   // haa, ahh, aah; "ha" alone is a laugh.
   ['sigh', /^(?:sighs?|sighing|a+h+|ha{2,}h*)$/],
   [
@@ -25,7 +26,7 @@ const SOUND_WORDS: ReadonlyArray<[LineSound, RegExp]> = [
 
 /**
  * Whisper's marks for no speech — `[BLANK_AUDIO]`, `(silence)`, `[no speech]`, `(inaudible)` —
- * heard as nothing said.
+ * heard as nothing said (not said, as by the word check).
  */
 const NO_SPEECH_MARK_RE = /[[(*]\s*(?:blank[ _]audio|silence|no speech|inaudible)\s*[\])*]/gi;
 
@@ -34,6 +35,7 @@ const soundWords = (text: string) =>
     .replace(NO_SPEECH_MARK_RE, ' ')
     .toLowerCase()
     .replace(/[’']/g, '')
+    .replace(/\buh+[\s-]*huh\b/g, 'uhhuh')
     .split(/[^a-z0-9]+/)
     .filter(Boolean);
 
@@ -61,16 +63,15 @@ export function lineSounds(line: string): ReadonlySet<LineSound> | null {
  * For a line that is only a sound (lineSounds): whether the transcript is that sound — every word
  * heard is one of the line's own sounds, and at least one is heard. Any other word fails, real
  * ("Okay", "Thank you") or babble ("Vosio-Listic. Hmm."); so does another sound ("Haha" for
- * "Mmm..."). Nothing heard (no words, or only Whisper's no-speech marks) passes only a line that
- * is all sighs: a sigh is breath, often too soft for Whisper to write, while a hum or a laugh is
- * voiced, and the word check already counts silence as not said. Null when the line is not only
- * a sound: the word check decides as before.
+ * "Mmm..."). Nothing heard (no words, or only Whisper's no-speech marks) is not said, for every
+ * sound line, as the word check counts silence. Null when the line is not only a sound: the word
+ * check decides as before.
  */
 export function soundLineHeardRight(transcript: string, line: string): boolean | null {
   const sounds = lineSounds(line);
   if (!sounds) return null;
   const heard = soundWords(transcript);
-  if (!heard.length) return sounds.size === 1 && sounds.has('sigh');
+  if (!heard.length) return false;
   return heard.every(word => {
     const sound = soundOf(word);
     return sound !== null && sounds.has(sound);

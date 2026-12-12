@@ -30,6 +30,10 @@ describe('a line that is only a sound (issue #114)', () => {
       ['*sighs* I’m tired.', null],
       ['(laughs) You wish.', null],
       ['He did.', null],
+      ['Ah, there you are.', null],
+      ['Uh, no.', null],
+      // "Huh?" alone is a question, not a hum: only uh-huh is.
+      ['Huh?', null],
       ['Oh...', null],
       ['...', null],
       ['', null],
@@ -53,11 +57,11 @@ describe('a line that is only a sound (issue #114)', () => {
     }
   });
 
-  it('a sigh heard as a sigh, or as nothing, is right', () => {
-    for (const heard of ['*sigh*', '(sighs)', 'Haa.', 'Ahh...', 'Aah.', '', ' ... ', '[BLANK_AUDIO]', '(silence)']) {
+  it('a sigh heard as a sigh is right; silence is not said', () => {
+    for (const heard of ['*sigh*', '(sighs)', 'Haa.', 'Ahh...', 'Aah.']) {
       assert.equal(soundLineHeardRight(heard, '*sighs*'), true, heard);
     }
-    for (const heard of ['Oh well.', 'Hmm.', 'Haha.', '[Music]', 'Fine.']) {
+    for (const heard of ['', ' ... ', '[BLANK_AUDIO]', '(silence)', 'Oh well.', 'Hmm.', 'Haha.', '[Music]', 'Fine.']) {
       assert.equal(soundLineHeardRight(heard, '*sighs*'), false, heard);
     }
   });
@@ -65,7 +69,10 @@ describe('a line that is only a sound (issue #114)', () => {
   it('a laugh heard as a laugh is right; not silence, not words', () => {
     for (const heard of ['Ha!', 'Haha.', 'Hahahaha!', 'Heh.', 'Hehe.', '(laughs)', '[laughter]', 'Ha ha ha.']) {
       assert.equal(soundLineHeardRight(heard, '(laughs)'), true, heard);
+      assert.equal(soundLineHeardRight(heard, 'Ha!'), true, heard);
     }
+    assert.equal(soundLineHeardRight('', 'Ha!'), false);
+    assert.equal(soundLineHeardRight('Ha, you wish.', 'Ha!'), false);
     for (const heard of ['', '[BLANK_AUDIO]', 'He.', 'Ha, you wish.', 'Hmm.']) {
       assert.equal(soundLineHeardRight(heard, '(laughs)'), false, heard);
     }
@@ -80,6 +87,8 @@ describe('a line that is only a sound (issue #114)', () => {
   it('leaves spoken lines to the word check', () => {
     assert.equal(soundLineHeardRight('The bus leaves at noon.', 'Mm. The bus leaves at noon.'), null);
     assert.equal(soundLineHeardRight('Hmm.', 'Oh...'), null);
+    assert.equal(soundLineHeardRight('Huh.', 'Huh?'), null);
+    assert.equal(soundLineHeardRight('Uh, no.', 'Uh, no.'), null);
   });
 });
 
@@ -94,7 +103,9 @@ describe('the heard check takes the matching sound (issue #114)', () => {
 
   it('sighs and laughs as Whisper writes them', () => {
     assert.equal(lineHeardWrong('(sighs)', '*sighs*'), false);
-    assert.equal(lineHeardWrong('', '*sighs*'), false);
+    assert.equal(lineHeardWrong('', '*sighs*'), true);
+    assert.equal(lineHeardWrong('[BLANK_AUDIO]', '*sighs*'), true);
+    assert.equal(lineHeardWrong('Ha!', 'Ha!'), false);
     assert.equal(lineHeardWrong('Haha.', '(laughs)'), false);
     assert.equal(lineHeardWrong('[laughter]', 'Haha!'), false);
     assert.equal(lineHeardWrong('', 'Mmm...'), true);
