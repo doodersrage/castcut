@@ -117,7 +117,7 @@ export default function PlayKioskShell() {
   return (
     <div data-accent={accent}>
       <header className="fixed inset-x-0 top-0 z-40 flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[color-mix(in_oklab,var(--bg-base)_88%,transparent)] px-4 py-3 pt-[max(0.75rem,env(safe-area-inset-top))] backdrop-blur-md">
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           <BrandMark size={28} />
           {/* Logo only on phones — beside the Continue button the name truncated to "Ca…". The
               film's step ("Film · 3 of 3 · Cut") is no longer under it: the Film page's steps,
@@ -159,7 +159,9 @@ export default function PlayKioskShell() {
             })}
           </ul>
         </nav>
-        <div className="relative flex shrink-0 items-center justify-end gap-2">
+        {/* The status line is the one part that gives way (its words truncate) when Continue and
+            More leave it little room on a phone. */}
+        <div className="relative flex min-w-0 items-center justify-end gap-2 [&>*]:shrink-0 [&>[data-testid=app-status]]:shrink">
           {/* The one status line (ComfyUI, what renders, how many wait), opening the Queue; its
               ▾ opens the jobs panel, on a phone too (the corner badge then steps aside). */}
           <AppStatusLine />

@@ -50,6 +50,8 @@ export type AppStatus = {
   text: string;
   /** The phone's (fits beside the logo and the header's buttons at 390 px). */
   short: string;
+  /** The phone's line in parts, most important first: a tight header drops whole parts. */
+  shortParts: string[];
   /** Read out: the whole line and where it goes. */
   ariaLabel: string;
   tone: AppStatusTone;
@@ -124,7 +126,8 @@ export function buildAppStatus(input: AppStatusInput): AppStatus {
         : phoneJobs.length > 0
           ? ''
           : 'ComfyUI ready';
-  const short = [phoneEngine, ...phoneJobs.slice(0, 2)].filter(Boolean).join(' · ');
+  const shortParts = [phoneEngine, ...phoneJobs.slice(0, 2)].filter(Boolean);
+  const short = shortParts.join(' · ');
 
   const tone: AppStatusTone =
     engine === 'checking'
@@ -146,6 +149,7 @@ export function buildAppStatus(input: AppStatusInput): AppStatus {
   return {
     text,
     short,
+    shortParts,
     ariaLabel: `${spoken.join(', ')}. Open the Queue`,
     tone,
     engine,

@@ -1,6 +1,7 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { ensureAuthenticated } from './helpers/auth';
 import { ensureFilmWorkspace } from './helpers/gallery';
+import { seedSettingsCacheOnNextLoad } from './helpers/idb';
 import { gotoStable } from './helpers/navigation';
 import { isolateServerStorage } from './helpers/storage';
 
@@ -17,6 +18,23 @@ test.beforeEach(async ({ page }) => {
   // The Film kiosk's header (the Studio sidebar keeps its own chips).
   await ensureFilmWorkspace(page);
 });
+
+/** A picked Cast, so the header's Continue button is there too (the tightest phone header). */
+const CAST = 'e2e-header-status';
+const cast = {
+  version: 1,
+  characters: [
+    {
+      id: CAST,
+      name: 'Status Cast',
+      version: 1,
+      updatedAt: Date.now(),
+      descriptor: 'a woman in her thirties',
+      bio: { name: 'Status Cast', look: 'a woman', personality: 'calm' },
+    },
+  ],
+  removedIds: [],
+};
 
 const DESK = { width: 1440, height: 900 };
 const PHONE = { width: 390, height: 844 };
@@ -101,7 +119,7 @@ for (const [name, size] of [
       } else {
         await expect(page.getByTestId('app-status-short')).toHaveText('ComfyUI ready');
       }
-      await expect(line).toHaveAccessibleName(/ComfyUI ready.*open the Queue/);
+      await expect(line).toHaveAccessibleName('ComfyUI ready, nothing rendering. Open the Queue');
       // Nothing going: no ▾, and the film's step is no longer in the header.
       await expect(page.locator('[data-testid="active-jobs-chip"]:visible')).toHaveCount(0);
       await expect(page.getByTestId('play-kiosk-progress')).toHaveCount(0);
@@ -135,6 +153,18 @@ for (const [name, size] of [
     }) => {
       await standInHealth(page, true);
       await standInJobs(page, busy);
+      await seedSettingsCacheOnNextLoad(
+        page,
+        { shared: { activeCharacterId: CAST }, characters: cast },
+        { once: true }
+      );
+      // A film begun: the header's Continue button shows beside the line.
+      await page.addInitScript(() => {
+        window.localStorage.setItem(
+          'comfy-play-metrics-v1',
+          JSON.stringify({ version: 1, firstPlayCampaignAt: Date.now() })
+        );
+      });
       await gotoStable(page, '/gallery');
       const line = page.getByTestId('app-status-line');
       await expect(line).toHaveAttribute('data-tone', 'busy', { timeout: 20_000 });
@@ -144,13 +174,27 @@ for (const [name, size] of [
         );
       } else {
         await expect(page.getByTestId('app-status-short')).toHaveText('1 running · 2 waiting');
+        // Beside Continue and More, the first part shows whole (a later one may drop out).
+        const first = page.getByTestId('app-status-short').locator('span').first();
+        await expect(first).toHaveText('1 running');
+        const [part, line] = await Promise.all([
+          first.evaluate(el => [el.scrollWidth, el.clientWidth]),
+          page.getByTestId('app-status-line').boundingBox(),
+        ]);
+        expect(part[0]).toBeLessThanOrEqual(part[1]!);
+        expect(line!.width).toBeGreaterThan(60);
         // One place says it: the corner's count badge steps aside for the header.
         await expect(page.getByTestId('system-tray-count')).toBeHidden();
       }
-      await expect(line).toHaveAccessibleName(/Writing the episode.*2 waiting.*open the Queue/);
+      await expect(line).toHaveAccessibleName(
+        'ComfyUI ready, Writing the episode, 2 waiting. Open the Queue'
+      );
       // No ETA: the server's jobs carry none, and none is made up.
       await expect(line).not.toContainText(/left|~/);
+      await expect(page.locator('header [data-testid="play-continue-chip"]:visible')).toHaveCount(1);
       await expectFits(page, size.width);
+      const more = await page.getByTestId('play-kiosk-more').boundingBox();
+      expect(more!.x + more!.width).toBeLessThanOrEqual(size.width);
 
       const toggle = page.locator('[data-testid="active-jobs-chip"]:visible').first();
       await expect(toggle).toHaveAccessibleName('Show jobs here, 3 active');

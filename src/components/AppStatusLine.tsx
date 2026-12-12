@@ -137,17 +137,29 @@ export default function AppStatusLine({ queueHref = '/queue' }: { queueHref?: st
         }`}
       >
         <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT[status.tone]}`} aria-hidden />
-        {/* One line: the full words from 640 px, counts only on a phone. */}
+        {/* One line: the full words from 640 px, counts only on a phone. A screen reader
+            hears the full line at every width (a cut name included), then where it goes. */}
         <span
+          aria-hidden
           className="hidden max-w-[17rem] truncate whitespace-nowrap sm:inline xl:max-w-[24rem]"
           data-testid="app-status-text"
         >
           {status.text}
         </span>
-        <span className="truncate whitespace-nowrap sm:hidden" data-testid="app-status-short">
-          {status.short}
+        {/* A row one line high that wraps and clips: when Continue and More leave little room,
+            the later parts ("· 2 waiting") drop out whole instead of being cut mid-word. */}
+        <span
+          aria-hidden
+          className="flex h-[1lh] min-w-0 flex-wrap overflow-hidden whitespace-nowrap sm:hidden"
+          data-testid="app-status-short"
+        >
+          {status.shortParts.map((part, index) => (
+            <span key={part} className={index === 0 ? 'truncate' : undefined}>
+              {index > 0 ? `\u00a0· ${part}` : part}
+            </span>
+          ))}
         </span>
-        <span className="sr-only">, open the Queue</span>
+        <span className="sr-only">{status.ariaLabel}</span>
       </Link>
       {showPanelToggle ? (
         <Button

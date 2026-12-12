@@ -100,6 +100,8 @@ describe('the status line, in words', () => {
     });
     assert.equal(status.text, 'Rendering Shot 3 clip · 2 waiting · ~6 min left');
     assert.equal(status.short, '1 running · 2 waiting');
+    // Most important first: a tight phone header drops "2 waiting" whole, never "1 runn…".
+    assert.deepEqual(status.shortParts, ['1 running', '2 waiting']);
     assert.equal(status.tone, 'busy');
     assert.equal(
       status.ariaLabel,
