@@ -25,6 +25,14 @@ export type ToolRecordListSpec = {
     field: string;
     /** Child ids the record's own writes removed (they are not brought back by the other copy). */
     removedField: string;
+    /**
+     * Lists of child ids still on their way (a scene's takes still rendering, or at the adult
+     * check). An id the merged child list holds — by a child's id or its `pendingKeyField` — has
+     * landed, so it goes: a newer copy saved before it landed would mark it pending again (test
+     * film run 1, 2026-12-11).
+     */
+    pendingFields?: readonly string[];
+    pendingKeyField?: string;
   };
 };
 
@@ -33,7 +41,12 @@ export const TOOL_RECORD_LISTS: readonly ToolRecordListSpec[] = [
     tool: 'scene',
     field: 'scenes',
     removedField: 'removedSceneAt',
-    children: { field: 'takes', removedField: 'removedTakeIds' },
+    children: {
+      field: 'takes',
+      removedField: 'removedTakeIds',
+      pendingFields: ['renderingTakeIds', 'checkingTakeIds'],
+      pendingKeyField: 'promptId',
+    },
   },
   // A Cast's screenplays (day/scene-scripts.ts), merged per script.
   { tool: 'scene', field: 'scripts', removedField: 'removedScriptAt' },
@@ -143,12 +156,47 @@ function mergeRecord(newer: Rec, older: Rec, spec: ToolRecordListSpec): Rec {
     return id && !have.has(id) && !gone.has(id);
   });
   const kept = mine.filter(entry => !gone.has(idOf(entry)));
-  if (!added.length && kept.length === mine.length && !removed.length) return newer;
-  return {
+  const children = [...kept, ...added];
+  const pending = landedPendingCleared(newer, children, child);
+  if (!added.length && kept.length === mine.length && !removed.length && !pending) return newer;
+  const out: Rec = {
     ...newer,
-    [child.field]: [...kept, ...added],
+    [child.field]: children,
     ...(removed.length ? { [child.removedField]: removed } : {}),
+    ...pending,
   };
+  for (const field of child.pendingFields ?? []) if (out[field] === undefined) delete out[field];
+  return out;
+}
+
+/**
+ * The record's pending id lists less the ids its merged children hold (by id, or by the
+ * `pendingKeyField`): null when none of them names a child. A list left empty is unset.
+ */
+function landedPendingCleared(
+  record: Rec,
+  children: readonly unknown[],
+  child: NonNullable<ToolRecordListSpec['children']>
+): Rec | null {
+  const fields = child.pendingFields ?? [];
+  if (!fields.some(field => stringList(record[field]).length)) return null;
+  const held = new Set<string>();
+  for (const entry of children) {
+    if (!isRec(entry)) continue;
+    const id = idOf(entry);
+    if (id) held.add(id);
+    const key = child.pendingKeyField ? entry[child.pendingKeyField] : undefined;
+    if (typeof key === 'string' && key) held.add(key);
+  }
+  let out: Rec | null = null;
+  for (const field of fields) {
+    const ids = stringList(record[field]);
+    const waiting = ids.filter(id => !held.has(id));
+    if (waiting.length === ids.length) continue;
+    out ??= {};
+    out[field] = waiting.length ? waiting : undefined;
+  }
+  return out;
 }
 
 /** One tool's record list from both sides (`primary` keeps its order; the other's new follow). */
