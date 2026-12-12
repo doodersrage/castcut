@@ -1501,13 +1501,14 @@ async function comfyIdle(page: Page) {
       timedOut = response.status() === 502 && /timeout|timed out/i.test(body);
       failure = `${response.status()}${body ? ` ${body.slice(0, 120)}` : ''}`;
     } catch (cause) {
-      // The request itself didn't come back (Playwright's own timeout or a dropped connection).
+      // The request itself didn't come back in time (Playwright's own timeout). A dropped or reset
+      // connection to the app is not retried: it fails the step at once.
       failure = cause instanceof Error ? (cause.message.split('\n')[0] ?? '') : String(cause);
-      timedOut = /timeout|timed out|ECONNRESET|socket hang up/i.test(failure);
+      timedOut = /timeout|timed out/i.test(failure);
     }
     if (!timedOut || attempt >= IDLE_READ_RETRIES) {
       throw new Error(
-        `ComfyUI's queue could not be read (${failure})${attempt ? ` after ${attempt} retries` : ''}`
+        `ComfyUI's queue could not be read (${failure})${attempt ? ` after ${attempt} retr${attempt === 1 ? 'y' : 'ies'}` : ''}`
       );
     }
     problems.push(
