@@ -297,3 +297,13 @@ starts on the shot before's last frame. Two things still wait for the page: a vo
 voice clips existed gets its clip the next time a page animates with it, and **Longer** clips are
 continued on the page. **Preview** and **Final** render stills only.
 
+**A line that is only a sound** — a sigh, a hum or a laugh ("*sighs*", "Mmm...", "(laughs)") — is
+heard by its loudness first, then by Whisper, the same on the page, on the server and for each
+**Longer** part. Too quiet (under −40 dB, read from its second-loudest 50 ms so one click doesn't
+count) or nothing but steady room tone (less than 10 dB over the clip's own background) is *not said*, and the clip is made again. Loud enough with
+no words heard, or the line's own sound heard, passes; words or babble fail, however loud. A clip
+whose sound can't be read is *couldn't be heard*: kept, listed to check, never passed, and not made
+again for that. The run log says the level it measured. What it can't do: tell the line's sound
+from the scene's — a clip with only scene sound (waves, traffic, running water) and no sigh or hum
+passes a sound-only line. Listen to those.
+
