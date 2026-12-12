@@ -61,6 +61,8 @@ export type RoleplayStorySectionProps = {
   dayOpening?: { count: number; use: () => void } | null;
   /** Story's one solid button (story-main-action.ts). */
   mainAction?: StoryMainAction | null;
+  /** Stage: under the picture once the ending is picked (StoryEndLine). */
+  endLine?: ReactNode;
   /** Cast home where bible rewrite/edit/clear live. */
   castBibleHref?: string;
   filmCutOptions?: import('@/components/FilmCutOptionsControls').FilmCutOptionsValue;
@@ -113,6 +115,7 @@ export default function RoleplayStorySection({
   stage = false,
   cutInComposer = false,
   mainAction = null,
+  endLine = null,
 }: RoleplayStorySectionProps) {
   // Desk stage: Cut film under the story, not above its pictures — or in the composer.
   const cutActions = cutInComposer ? null : (
@@ -180,6 +183,7 @@ export default function RoleplayStorySection({
           mainAction={mainAction}
           fixAreaFor={fixAreaFor}
           layout={stage ? 'stage' : 'grid'}
+          endLine={stage ? endLine : null}
         />
       </StoryBeatEditProvider>
       {stage ? cutActions : null}

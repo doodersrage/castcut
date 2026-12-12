@@ -215,16 +215,9 @@ export default function RoleplayBeatOutputSection({
   });
   const pinned = new Set(panel.pinned);
   const option = new Set(panel.options);
+  // Never opens by itself: at the end, StoryEndLine under the picture offers Download and Start
+  // over (owner, 2026-12-12).
   const [optionsOpen, setOptionsOpen] = useState(false);
-  // Once the ending is picked, the options open by themselves: what is left to do is there
-  // (Download, Save poster, Start the story over). Set when the story reaches its end, so a
-  // close after that holds.
-  const storyEnded = storyProgress.phase === 'complete';
-  const [endSeen, setEndSeen] = useState(false);
-  if (endSeen !== storyEnded) {
-    setEndSeen(storyEnded);
-    if (storyEnded) setOptionsOpen(true);
-  }
   const optionsId = useStoryOptionsId();
 
   // One choice: a still per scene, or a still and its clip (a Still / Clip toggle and a "Queue a
@@ -257,6 +250,46 @@ export default function RoleplayBeatOutputSection({
         </span>
       ) : null}
     </div>
+  );
+
+  // Desk: a compact menu right after its button, so Tab goes from the button into it.
+  const optionsPanel = (
+    <StoryOptionsPanel
+      menu={composer}
+      id={optionsId}
+      open={optionsOpen}
+      onOpenChange={setOptionsOpen}
+    >
+      {option.has('scene-output') ? sceneOutput : null}
+      {option.has('settings') ? settingsDetails : null}
+      {(option.has('download') && downloadAction) || (option.has('poster') && posterAction) ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {option.has('download') ? downloadAction : null}
+          {option.has('poster') ? posterAction : null}
+        </div>
+      ) : null}
+      {option.has('start-over') ? (
+        <div className="border-t border-[var(--border-subtle)] pt-3">
+          <Button
+            variant="danger-text"
+            size="sm"
+            disabled={busy}
+            data-testid="story-start-over"
+            onClick={() => {
+              // The menu sits over the page; its question opens in the page.
+              setOptionsOpen(false);
+              onRestartStory();
+            }}
+          >
+            Start the story over…
+          </Button>
+          <span className="type-caption ml-2 text-[var(--text-muted)]">
+            Asks first. Clears the {storyBeatCount} scene{storyBeatCount === 1 ? '' : 's'} from the
+            reel.
+          </span>
+        </div>
+      ) : null}
+    </StoryOptionsPanel>
   );
 
   return (
@@ -325,6 +358,7 @@ export default function RoleplayBeatOutputSection({
             controlsId={optionsId}
           />
         ) : null}
+        {composer ? optionsPanel : null}
       </div>
       {queueBlockReason ? (
         <p className="type-caption text-[var(--text-muted)]" data-testid="story-queue-block-reason">
@@ -380,33 +414,7 @@ export default function RoleplayBeatOutputSection({
           ))}
         </div>
       ) : null}
-      <StoryOptionsPanel id={optionsId} open={optionsOpen} onOpenChange={setOptionsOpen}>
-        {option.has('scene-output') ? sceneOutput : null}
-        {option.has('settings') ? settingsDetails : null}
-        {(option.has('download') && downloadAction) || (option.has('poster') && posterAction) ? (
-          <div className="flex flex-wrap items-center gap-2">
-            {option.has('download') ? downloadAction : null}
-            {option.has('poster') ? posterAction : null}
-          </div>
-        ) : null}
-        {option.has('start-over') ? (
-          <div className="border-t border-[var(--border-subtle)] pt-3">
-            <Button
-              variant="danger-text"
-              size="sm"
-              disabled={busy}
-              data-testid="story-start-over"
-              onClick={onRestartStory}
-            >
-              Start the story over…
-            </Button>
-            <span className="type-caption ml-2 text-[var(--text-muted)]">
-              Asks first. Clears the {storyBeatCount} scene{storyBeatCount === 1 ? '' : 's'} from
-              the reel.
-            </span>
-          </div>
-        ) : null}
-      </StoryOptionsPanel>
+      {composer ? null : optionsPanel}
       {error || filmError ? (
         <div className="space-y-2">
           <FieldError>{error || filmError}</FieldError>

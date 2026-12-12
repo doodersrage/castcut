@@ -1199,6 +1199,8 @@ test('story mid-flow: start the story over after changing its settings', async (
   // Cancel keeps the story.
   await dialog.getByTestId('story-start-over-cancel').click();
   await expect(dialog).toHaveCount(0);
+  // The menu closed for the question; the story and its Start over are still there.
+  await openStoryOptions(page);
   await expect(picker.getByTestId('story-start-over')).toBeVisible();
   // Visible ones only: the title is also in the folded Cut options shot list.
   await expect(page.getByText('The letter').filter({ visible: true }).first()).toBeVisible();

@@ -4,7 +4,7 @@ import { openClipRestyle } from '@/lib/clip/restyle-open';
 import { useClipJobProgress } from '@/hooks/useClipJobProgress';
 import ClipExtendSheet from '@/components/ClipExtendSheet';
 import { clipUrlIsVideo } from '@/lib/clip/media-kind';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/Button';
 import ShotCardMenu, {
   SHOT_CARD_MENU_ITEM_CLASS,
@@ -80,6 +80,8 @@ type Props = {
   onSelectClipTake?: (beat: RoleplayStoryBeat, index: number) => void;
   /** ⋯ → Fix an area…: paint over what's wrong in the shown still (fix-area.ts). */
   onFixArea?: (beat: RoleplayStoryBeat) => void;
+  /** Right under the picture, before its title (Story's end line on the stage). */
+  afterFrame?: ReactNode;
   onPoseChange?: (
     beat: RoleplayStoryBeat,
     patch: Pick<
@@ -112,6 +114,7 @@ export function RoleplayStoryBeatCard({
   onSelectTake,
   onSelectClipTake,
   onFixArea,
+  afterFrame = null,
   onPoseChange,
 }: Props) {
   const takes = roleplayStillTakes(beat);
@@ -212,7 +215,7 @@ export function RoleplayStoryBeatCard({
             its corner (2026-12-11; it ran 598 px under the picker). On the stage the height is
             from where the picture starts on the page (--story-stage-top, useStoryStageTop), so
             the newest picture is whole as the page opens, not only once scrolled to. */}
-        <div className="relative lg:mx-auto lg:max-w-[max(6rem,calc((100dvh-var(--story-stage-top,calc(var(--header-offset,4.35rem)+1.5rem))-var(--story-panel-rest,var(--sticky-bottom-height,0px))-1rem)*0.8))]">
+        <div className="relative lg:mx-auto lg:max-w-[max(6rem,calc((100dvh-var(--story-stage-top,calc(var(--header-offset,4.35rem)+1.5rem))-var(--story-panel-rest,var(--sticky-bottom-height,0px))-var(--story-end-line,0px)-1rem)*0.8))]">
           <RoleplayStillFrame
             beat={beat}
             liveUrl={liveUrl}
@@ -557,6 +560,7 @@ export function RoleplayStoryBeatCard({
             </ShotCardMenuGroup>
           </ShotCardMenu>
         </div>
+        {afterFrame}
         <div className="space-y-1">
           <p className="text-sm font-medium text-[var(--text-primary)]">
             <span className="type-caption mr-2 text-[var(--text-muted)]">{index + 1}.</span>

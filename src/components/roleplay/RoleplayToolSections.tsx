@@ -1,5 +1,6 @@
 'use client';
 
+import { StoryEndLine } from '@/components/roleplay/StoryOptions';
 import StoryOutlineSheet from '@/components/roleplay/StoryOutlineSheet';
 import { branchRoleplayStory } from '@/lib/story/roleplay-library';
 import { CastMoodBoardMenu } from '@/components/character/CastMoodBoard';
@@ -326,6 +327,20 @@ export default function RoleplayToolSections({
       Download story + stills + clips
     </Button>
   );
+  // Once the ending is picked: the two things left, under the picture (owner, 2026-12-12).
+  // The same actions as Story options' Download and Start over; Start over asks first.
+  const endLine =
+    storyProgress.phase === 'complete' && story.length > 0 ? (
+      <StoryEndLine
+        busy={busy}
+        download={{
+          onClick: () => void session.downloadStory(),
+          loading: session.exporting,
+          disabled: (!bio && story.length === 0) || (busy && !session.exporting),
+        }}
+        onStartOver={startOver.ask}
+      />
+    ) : null;
   const posterAction = film.assemblingFilm ? null : (
     <Button
       variant="secondary"
@@ -490,6 +505,7 @@ export default function RoleplayToolSections({
                   onRollScenes={() => void sceneFlow.rollScenes()}
                   dayOpening={dayOpening}
                   mainAction={mainAction}
+                  endLine={endLine}
                 />
               ) : null}
               {showAnimateCoach ? (

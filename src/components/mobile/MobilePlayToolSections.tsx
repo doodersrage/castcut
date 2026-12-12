@@ -16,6 +16,7 @@ import TaskRequirementsCard from '@/components/TaskRequirementsCardLazy';
 import Link from 'next/link';
 import { useMemo, useState, useSyncExternalStore } from 'react';
 import {
+  StoryEndLine,
   StoryOptionsPanel,
   StoryOptionsToggle,
   useStoryOptionsId,
@@ -240,16 +241,9 @@ export default function MobilePlayToolSections({ description: _description, ...v
   });
   const pinned = new Set(panel.pinned);
   const optionItems = new Set(panel.options);
+  // Never opens by itself: at the end, StoryEndLine under the picture offers Start over (owner,
+  // 2026-12-12). Not pinned on a phone, so the options open in place under the button.
   const [optionsOpen, setOptionsOpen] = useState(false);
-  // Once the ending is picked, the options open by themselves: what is left to do is there
-  // (Download, Save poster, Start the story over). Set when the story reaches its end, so a
-  // close after that holds.
-  const storyEnded = storyProgress.phase === 'complete';
-  const [endSeen, setEndSeen] = useState(false);
-  if (endSeen !== storyEnded) {
-    setEndSeen(storyEnded);
-    if (storyEnded) setOptionsOpen(true);
-  }
   const optionsId = useStoryOptionsId();
 
   // The story so far (newest scene large) — near the top once there is one.
@@ -279,6 +273,11 @@ export default function MobilePlayToolSections({ description: _description, ...v
           fixAreaFor={fixAreaTargetForBeat}
           layout="stage"
           mainAction={mainAction}
+          endLine={
+            storyProgress.phase === 'complete' && story.length > 0 ? (
+              <StoryEndLine touch busy={busy} onStartOver={startStoryOver} />
+            ) : null
+          }
         />
       </StoryBeatEditProvider>
     </>

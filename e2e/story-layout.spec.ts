@@ -248,15 +248,23 @@ test.describe('the slim pinned panel', () => {
     await expect(options.getByTestId('roleplay-save-poster')).toBeVisible();
     const startOver = options.getByTestId('story-start-over');
     await expect(startOver).toBeVisible();
-    // Not beside Undo in its style: Undo stays in the panel's row, start over is in the options.
-    await expect(page.getByTestId('story-panel-row').getByTestId('story-start-over')).toHaveCount(0);
-    // It still asks first, and the question names what goes.
+    // Not beside Undo: the options are a menu over the page, start over on a row below Undo's.
+    const undoBox = await page.getByTestId('story-undo-scene').boundingBox();
+    const startOverBox = await startOver.boundingBox();
+    expect(Math.abs((startOverBox?.y ?? 0) - (undoBox?.y ?? 0))).toBeGreaterThan(20);
+    // Tab from the button goes into the menu.
+    await toggle.focus();
+    await page.keyboard.press('Tab');
+    expect(await options.evaluate(node => node.contains(document.activeElement))).toBe(true);
+    // It still asks first, and the question names what goes. The menu closes for it.
     await startOver.click();
     const dialog = page.getByTestId('story-start-over-dialog');
     await expect(dialog).toContainText('This clears 3 scenes from the reel');
     await expect(dialog).toContainText('Stills and clips stay in the Gallery');
+    await expect(page.getByTestId('story-options')).toHaveCount(0);
     await dialog.getByTestId('story-start-over-cancel').click();
     await expect(dialog).toHaveCount(0);
+    await openStoryOptions(page);
     // Escape folds the options and puts focus back on the control.
     await options.getByTestId('story-scene-output').getByRole('button').first().focus();
     await page.keyboard.press('Escape');
@@ -371,9 +379,35 @@ test.describe('the slim pinned panel', () => {
         )
         .toBe(true);
       await openStoryOptions(page);
-      // The options pass over the picture; they don't squeeze it (it was 6rem at 1280×720).
+      // The options are a menu; they don't squeeze the picture (it was 6rem at 1280×720).
       await page.waitForTimeout(500);
       expect(Math.abs((await width()) - closed)).toBeLessThanOrEqual(1);
+      // A compact menu sized to its rows, anchored to its button: it sits just above the button,
+      // ends at its right edge, is far from the page's width, and covers little of the picture.
+      const menu = await page.getByTestId('story-options').boundingBox();
+      const button = await page.getByTestId('story-options-toggle').boundingBox();
+      const picture = await frame.boundingBox();
+      if (!menu || !button || !picture) throw new Error('no box');
+      expect(menu.width).toBeLessThanOrEqual(24 * 16 + 1);
+      expect(menu.height).toBeLessThan(size.height / 2);
+      expect(menu.y + menu.height).toBeLessThanOrEqual(button.y + 1);
+      expect(button.y - (menu.y + menu.height)).toBeLessThan(20);
+      expect(Math.abs(menu.x + menu.width - (button.x + button.width))).toBeLessThanOrEqual(2);
+      const overlapWidth = Math.max(
+        0,
+        Math.min(menu.x + menu.width, picture.x + picture.width) - Math.max(menu.x, picture.x)
+      );
+      const overlapHeight = Math.max(
+        0,
+        Math.min(menu.y + menu.height, picture.y + picture.height) - Math.max(menu.y, picture.y)
+      );
+      expect((overlapWidth * overlapHeight) / (picture.width * picture.height)).toBeLessThan(0.1);
+      // Escape closes it and puts focus back on the button.
+      await page.getByTestId('story-options').getByRole('button').first().focus();
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('story-options')).toHaveCount(0);
+      await expect(page.getByTestId('story-options-toggle')).toBeFocused();
+      await openStoryOptions(page);
       await page.getByTestId('story-options-toggle').click();
       await expect(page.getByTestId('story-options')).toHaveCount(0);
       expect(Math.abs((await width()) - closed)).toBeLessThanOrEqual(1);
@@ -381,7 +415,7 @@ test.describe('the slim pinned panel', () => {
   }
 
   for (const surface of ['desk', 'phone'] as const) {
-    test(`${surface}: once the ending is picked, Story options are open and Start over is in them`, async ({
+    test(`${surface}: once the ending is picked, a line under the picture offers Download and Start over`, async ({
       page,
     }) => {
       test.setTimeout(120_000);
@@ -395,36 +429,54 @@ test.describe('the slim pinned panel', () => {
         stillStatus: 'completed',
         imageUrl: '/samples/day-night.webp',
       });
-      await page.setViewportSize(
-        surface === 'desk' ? { width: 1440, height: 900 } : { width: 390, height: 844 }
-      );
-      await openDemoStory(
-        page,
-        surface === 'desk' ? `/story?character=${NORA}` : `/m/story?character=${NORA}`,
-        ended
-      );
-      // No roll at the end; the options are already open.
+      const desk = surface === 'desk';
+      await page.setViewportSize(desk ? { width: 1440, height: 900 } : { width: 390, height: 844 });
+      await openDemoStory(page, desk ? `/story?character=${NORA}` : `/m/story?character=${NORA}`, ended);
+      // No roll at the end, and Story options stays closed: it never opens by itself.
       await expect(page.getByTestId('story-roll-scenes')).toHaveCount(0, { timeout: 30_000 });
-      await expect(page.getByTestId('story-options-toggle')).toHaveAttribute(
-        'aria-expanded',
-        'true',
-        { timeout: 30_000 }
-      );
-      const options = page.getByTestId('story-options');
-      await expect(options).toBeVisible();
-      if (surface === 'desk') {
-        await expect(options.getByRole('button', { name: /Download story/ })).toBeVisible();
+      const line = page.getByTestId('story-end-line');
+      await expect(line).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByTestId('story-options-toggle')).toHaveAttribute('aria-expanded', 'false');
+      await expect(page.getByTestId('story-options')).toHaveCount(0);
+      await expect(line).toContainText('Story finished');
+      // Under the picture.
+      const picture = await page
+        .getByTestId('story-stage')
+        .getByRole('button', { name: /full size$/ })
+        .first()
+        .boundingBox();
+      const lineBox = await line.boundingBox();
+      expect((lineBox?.y ?? 0) + 1).toBeGreaterThanOrEqual((picture?.y ?? 0) + (picture?.height ?? 0));
+      const startOver = line.getByTestId('story-end-start-over');
+      if (desk) {
+        // Whole above the pinned panel at load, with the picture.
+        const panel = await page.getByTestId('story-beat-picker').boundingBox();
+        expect((lineBox?.y ?? 0) + (lineBox?.height ?? 0)).toBeLessThanOrEqual((panel?.y ?? 0) + 1);
+        // Download does what Story options' Download does: the story's zip.
+        const download = page.waitForEvent('download', { timeout: 60_000 });
+        await line.getByTestId('story-end-download').click();
+        expect((await download).suggestedFilename()).toMatch(/^roleplay-.*\.zip$/);
+      } else {
+        // Phone Story has no Download (it never had one); 44 px targets.
+        await expect(line.getByTestId('story-end-download')).toHaveCount(0);
+        const box = await startOver.boundingBox();
+        expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
       }
-      const startOver = options.getByTestId('story-start-over');
-      await startOver.scrollIntoViewIfNeeded();
-      await startOver.click();
+      // Start over is the same question: it asks first. Reached from the keyboard.
+      await startOver.focus();
+      await page.keyboard.press('Enter');
       const dialog = page.getByTestId('story-start-over-dialog');
       await expect(dialog).toContainText('This clears 4 scenes from the reel');
       await dialog.getByTestId('story-start-over-cancel').click();
       await expect(dialog).toHaveCount(0);
-      // There is one Start over: none in the Cast sheet or elsewhere.
+      await expect(page.getByTestId('story-end-line')).toBeVisible();
+      // Not beside Undo: Undo is in the pinned panel, the line is under the picture.
+      await expect(page.getByTestId('story-beat-picker').getByTestId('story-end-start-over')).toHaveCount(0);
       await expect(page.getByRole('button', { name: /^Restart story$/ })).toHaveCount(0);
-      await expect(page.getByTestId('story-start-over')).toHaveCount(1);
+      // Story options still has Download and Start over: the menu is unchanged.
+      const options = await openStoryOptions(page);
+      if (desk) await expect(options.getByRole('button', { name: /Download story/ })).toBeVisible();
+      await expect(options.getByTestId('story-start-over')).toHaveCount(1);
     });
   }
 });

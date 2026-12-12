@@ -2,7 +2,15 @@
 
 import dynamic from 'next/dynamic';
 import type { StoryMainAction } from '@/lib/play/story-main-action';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 import { useStoryStageTop } from '@/hooks/roleplay/useStoryStageTop';
 import { storyStripThumb } from '@/lib/play/story-strip-thumb';
 import type { ImageLightboxState } from '@/components/ui/ImageLightbox';
@@ -62,6 +70,7 @@ export default function RoleplayStoryReel({
   fixAreaFor,
   layout = 'grid',
   mainAction = null,
+  endLine = null,
 }: {
   story: RoleplayStoryBeat[];
   /**
@@ -98,6 +107,8 @@ export default function RoleplayStoryReel({
   fixAreaFor?: (beat: RoleplayStoryBeat) => FixAreaTarget | null;
   /** Story's one solid button (story-main-action.ts): the Day offer is solid when it is picked. */
   mainAction?: StoryMainAction | null;
+  /** Stage: under the picture once the ending is picked ("Story finished · Download · Start over"). */
+  endLine?: ReactNode;
 }) {
   const promptIds = useMemo(() => roleplayStoryPromptIds(story), [story]);
   const promptKey = promptIds.join('|');
@@ -534,31 +545,39 @@ export default function RoleplayStoryReel({
                   </details>
                 ) : null}
               </div>
-              <ol
-                ref={stageCardRef}
-                className="mx-auto max-w-[30rem] lg:mx-0 lg:w-[min(30rem,max(6rem,calc((100dvh-var(--story-stage-top,calc(var(--header-offset,4.35rem)+1.5rem))-var(--story-panel-rest,var(--sticky-bottom-height,0px))-1rem)*0.8)))] lg:max-w-none lg:shrink-0"
+              {/* The end line sits under the picture; the picture leaves room for it
+                  (--story-end-line), so both show above the pinned panel. */}
+              <div
+                className="min-w-0 space-y-2 lg:shrink-0"
+                style={endLine ? ({ '--story-end-line': '2.75rem' } as CSSProperties) : undefined}
               >
-                <RoleplayStoryBeatCard
-                  key={`${beat.id}-${beat.at}`}
-                  beat={beat}
-                  index={stageIndex}
-                  liveUrl={liveUrl}
-                  busy={busy}
-                  onOpen={() => openStill(beat)}
-                  onQueue={onQueue}
-                  onCopy={onCopy}
-                  onRetry={onRetry}
-                  onRetryClip={onRetryClip}
-                  onAnimate={onAnimate}
-                  onCloseUps={onCloseUps}
-                  closeUpsBusy={closeUpsBeatId === beat.id}
-                  onExtend={onExtend}
-                  onSelectTake={onSelectTake}
-                  onSelectClipTake={onSelectClipTake}
-                  onPoseChange={onPoseChange}
-                  onFixArea={fixAreaFor ? entry => setFixTarget(fixAreaFor(entry)) : undefined}
-                />
-              </ol>
+                <ol
+                  ref={stageCardRef}
+                  className="mx-auto max-w-[30rem] lg:mx-0 lg:w-[min(30rem,max(6rem,calc((100dvh-var(--story-stage-top,calc(var(--header-offset,4.35rem)+1.5rem))-var(--story-panel-rest,var(--sticky-bottom-height,0px))-var(--story-end-line,0px)-1rem)*0.8)))] lg:max-w-none lg:shrink-0"
+                >
+                  <RoleplayStoryBeatCard
+                    key={`${beat.id}-${beat.at}`}
+                    beat={beat}
+                    index={stageIndex}
+                    liveUrl={liveUrl}
+                    busy={busy}
+                    onOpen={() => openStill(beat)}
+                    onQueue={onQueue}
+                    onCopy={onCopy}
+                    onRetry={onRetry}
+                    onRetryClip={onRetryClip}
+                    onAnimate={onAnimate}
+                    onCloseUps={onCloseUps}
+                    closeUpsBusy={closeUpsBeatId === beat.id}
+                    onExtend={onExtend}
+                    onSelectTake={onSelectTake}
+                    onSelectClipTake={onSelectClipTake}
+                    onPoseChange={onPoseChange}
+                    onFixArea={fixAreaFor ? entry => setFixTarget(fixAreaFor(entry)) : undefined}
+                    afterFrame={endLine}
+                  />
+                </ol>
+              </div>
             </div>
           );
         })()
