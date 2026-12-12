@@ -261,7 +261,8 @@ describe('pictures the server fetches', () => {
 
   it('fetches from a configured engine', async () => {
     await loadPictureAsStored('http://127.0.0.1:27942/view?filename=a.png');
-    assert.deepEqual(fetched, ['http://127.0.0.1:27942/view?filename=a.png']);
+    // ComfyUI's own /view is read through the file access check, by its full file reference.
+    assert.deepEqual(fetched, ['http://127.0.0.1:27942/view?filename=a.png&subfolder=&type=output']);
   });
 
   it('an own path never leaves the app’s origin', async () => {

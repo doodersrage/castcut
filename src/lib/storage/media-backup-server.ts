@@ -16,6 +16,14 @@ import { resolvePromptDataDir } from '../prompt/data-paths';
 import { type ComfyFileRef } from './media-backup-refs';
 import { noteComfyUpload } from '../comfyui/file-owner-server';
 import type { AdultHeldIndex } from '../gallery/adult-check';
+import { lastModifiedMs } from '../gallery/adult-seal-server';
+import {
+  comfyFileWriteAccess,
+  comfyReaderForOwner,
+  isComfyFileRefused,
+  readComfyFileFor,
+  type ComfyReader,
+} from '../comfyui/file-read-server';
 import {
   hasComfyInputCopy,
   keepComfyInputCopy,
@@ -106,6 +114,12 @@ export async function* mediaBackupTar(input: {
   fetchImpl?: FetchLike;
   /** What may not leave (default: the owner's held list); such files are left out. */
   heldIndex?: AdultHeldIndex;
+  /**
+   * Who the backup is for: each ComfyUI file is read as /api/comfyui/view would give it to them
+   * (file-read-server.ts). A file they may not have is left out as missing; one the adult verdict
+   * refuses, as held.
+   */
+  reader: ComfyReader;
 }): AsyncGenerator<Uint8Array> {
   const heldIndex =
     input.heldIndex ??
@@ -173,15 +187,40 @@ export async function* mediaBackupTar(input: {
     });
     let bytes: Uint8Array | null = null;
     try {
-      const response = await fetchImpl(`${base}/view?${params.toString()}`, {
-        signal: AbortSignal.timeout(60_000),
-      });
-      if (response.ok) bytes = new Uint8Array(await response.arrayBuffer());
-    } catch {
+      const read = await readComfyFileFor(
+        input.reader,
+        ref,
+        { comfyUrl: base, fetchImpl: fetchImpl as typeof fetch },
+        async () => {
+          let fetched: Uint8Array | null = null;
+          let modifiedMs: number | null = null;
+          let contentType: string | null = null;
+          try {
+            const response = await fetchImpl(`${base}/view?${params.toString()}`, {
+              signal: AbortSignal.timeout(60_000),
+            });
+            if (response.ok) {
+              fetched = new Uint8Array(await response.arrayBuffer());
+              modifiedMs = lastModifiedMs(response.headers.get('last-modified'));
+              contentType = response.headers.get('content-type');
+            }
+          } catch {
+            fetched = null;
+          }
+          // ComfyUI lost it (another install, a cleaned folder): the app's own copy.
+          if (!fetched) fetched = readComfyInputCopy(ref);
+          return fetched ? { bytes: fetched, modifiedMs, contentType } : null;
+        }
+      );
+      bytes = read?.bytes ?? null;
+    } catch (error) {
+      if (isComfyFileRefused(error) && error.reason === 'adult') {
+        heldLeftOut += 1;
+        continue;
+      }
+      // Not this reader's (or unreadable): left out as a file the install doesn't have.
       bytes = null;
     }
-    // ComfyUI lost it (another install, a cleaned folder): the app's own copy.
-    if (!bytes) bytes = readComfyInputCopy(ref);
     if (!bytes) {
       counts.comfyMissing += 1;
       missing.push(ref.subfolder ? `${ref.subfolder}/${ref.filename}` : ref.filename);
@@ -317,6 +356,8 @@ export type MediaRestoreJob = {
   castData?: string;
   /** Files the exporting install already lacked (from the archive's manifest). */
   missingAtExport?: string[];
+  /** ComfyUI files left alone: a file of that name belongs to another account. */
+  notOwned?: number;
 };
 
 const jobs = new Map<string, MediaRestoreJob>();
@@ -506,6 +547,14 @@ export async function runMediaRestore(input: {
           if ((type !== 'input' && type !== 'output') || !filename) throw new Error('unsafe path');
           const ref: ComfyFileRef = { type, subfolder: parts.join('/'), filename };
           const has = await comfyHas(fetchImpl, base, ref);
+          // A file of this name another account owns is never written over (not in ComfyUI,
+          // not the app's kept copy): left as it is, and counted. One no one could be traced to
+          // is written only when there is nothing under that name to overwrite.
+          const access = comfyFileWriteAccess(comfyReaderForOwner(input.owner), ref);
+          if (access === 'taken' || (access === 'untraced' && (has || hasComfyInputCopy(ref)))) {
+            job.notOwned = (job.notOwned ?? 0) + 1;
+            continue;
+          }
           if (has && hasComfyInputCopy(ref)) {
             job.skipped += 1;
             continue;

@@ -113,6 +113,9 @@ export default defineConfig({
       // build has NEXT_PUBLIC_PLAYWRIGHT=1 (nudity-classifier.ts pictureCheckWordsOnly).
       CASTCUT_NUDITY_CLASSIFIER: process.env.CASTCUT_NUDITY_CLASSIFIER ?? 'off',
       CASTCUT_E2E_PICTURE_CHECK_WORDS_ONLY: process.env.CASTCUT_E2E_PICTURE_CHECK_WORDS_ONLY ?? '1',
+      // Collab is off by default (COLLAB_ENABLED, 2026-12-10); the test server turns it on for
+      // e2e/collab.spec.ts. The off-by-default refusals are unit tests (collab-access.test.ts).
+      COLLAB_ENABLED: process.env.COLLAB_ENABLED ?? '1',
     },
   },
 });
