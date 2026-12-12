@@ -16,6 +16,12 @@ export type ConfirmDialogProps = {
   cancelLabel?: string;
   /** `danger` paints the confirm button red and focuses Cancel first. */
   tone?: ConfirmTone;
+  /**
+   * A third answer between Cancel and confirm (`confirm-dialog-alternate`). Shown only with
+   * `onAlternate`. Escape and the backdrop still answer Cancel, never this.
+   */
+  alternateLabel?: string;
+  onAlternate?: () => void;
   onConfirm: () => void;
   onCancel: () => void;
   /** Test id of the dialog; the buttons are always `confirm-dialog-confirm` / `-cancel`. */
@@ -34,6 +40,8 @@ export function ConfirmDialog({
   confirmLabel = 'OK',
   cancelLabel = 'Cancel',
   tone = 'default',
+  alternateLabel,
+  onAlternate,
   onConfirm,
   onCancel,
   testId = 'confirm-dialog',
@@ -63,6 +71,16 @@ export function ConfirmDialog({
           >
             {cancelLabel}
           </button>
+          {onAlternate && alternateLabel ? (
+            <button
+              type="button"
+              className="ui-btn-secondary"
+              data-testid="confirm-dialog-alternate"
+              onClick={onAlternate}
+            >
+              {alternateLabel}
+            </button>
+          ) : null}
           <button
             ref={confirmRef}
             type="button"
@@ -95,27 +113,57 @@ export type ConfirmActionOptions = {
   testId?: string;
 };
 
-function HostedConfirm({
+function HostedConfirm<T>({
   options,
+  answers,
   onDone,
 }: {
-  options: ConfirmActionOptions;
-  onDone: (answer: boolean) => void;
+  options: ConfirmActionOptions & { alternateLabel?: string };
+  answers: { confirm: T; cancel: T; alternate?: T };
+  onDone: (answer: T) => void;
 }) {
   const [open, setOpen] = useState(true);
-  const answer = (value: boolean) => {
+  const answer = (value: T) => {
     if (!open) return;
     setOpen(false);
     onDone(value);
   };
+  const { alternate } = answers;
   return (
     <ConfirmDialog
       open={open}
       {...options}
-      onConfirm={() => answer(true)}
-      onCancel={() => answer(false)}
+      onConfirm={() => answer(answers.confirm)}
+      onCancel={() => answer(answers.cancel)}
+      onAlternate={alternate === undefined ? undefined : () => answer(alternate)}
     />
   );
+}
+
+function askInPage<T>(
+  options: ConfirmActionOptions & { alternateLabel?: string },
+  answers: { confirm: T; cancel: T; alternate?: T }
+): Promise<T> {
+  return new Promise<T>(resolve => {
+    const host = document.createElement('div');
+    host.setAttribute('data-confirm-host', '');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    root.render(
+      <HostedConfirm
+        options={options}
+        answers={answers}
+        onDone={answer => {
+          resolve(answer);
+          // Unmount after this click finishes: focus goes back to the opener on the way out.
+          window.setTimeout(() => {
+            root.unmount();
+            host.remove();
+          }, 0);
+        }}
+      />
+    );
+  });
 }
 
 /**
@@ -127,24 +175,25 @@ export function confirmAction(options: ConfirmActionOptions): Promise<boolean> {
   if (typeof document === 'undefined') {
     return Promise.resolve(true);
   }
-  return new Promise<boolean>(resolve => {
-    const host = document.createElement('div');
-    host.setAttribute('data-confirm-host', '');
-    document.body.appendChild(host);
-    const root = createRoot(host);
-    root.render(
-      <HostedConfirm
-        options={options}
-        onDone={answer => {
-          resolve(answer);
-          // Unmount after this click finishes: focus goes back to the opener on the way out.
-          window.setTimeout(() => {
-            root.unmount();
-            host.remove();
-          }, 0);
-        }}
-      />
-    );
+  return askInPage(options, { confirm: true, cancel: false });
+}
+
+export type ChooseActionOptions = ConfirmActionOptions & { alternateLabel: string };
+export type ChooseActionAnswer = 'confirm' | 'alternate' | null;
+
+/**
+ * Like `confirmAction` with a third button: resolves `'confirm'`, `'alternate'`, or null for
+ * Cancel / Escape / the backdrop. Closing the question is never one of the two choices.
+ * Outside a browser it resolves null.
+ */
+export function chooseAction(options: ChooseActionOptions): Promise<ChooseActionAnswer> {
+  if (typeof document === 'undefined') {
+    return Promise.resolve(null);
+  }
+  return askInPage<ChooseActionAnswer>(options, {
+    confirm: 'confirm',
+    alternate: 'alternate',
+    cancel: null,
   });
 }
 
