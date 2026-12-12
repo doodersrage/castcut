@@ -48,6 +48,34 @@ export const H3_REF_FILES = {
 export const H3_REF_NODE = 'MiniMaxH3ReferenceToVideo';
 export const H3_REF_STEPS = 8;
 
+/**
+ * How the prompt names each picture it sends H3 (#240, owner's choice B, 2026-12-11): a short
+ * label, `<Picture n>: <role> reference.` ("<Picture 1>: first frame reference.", "<Picture 2>:
+ * look reference."). The old sentence, "<Picture 2> is her face, hair and build, not her
+ * clothes.", was spoken aloud: in the before/after test on the made-up Cast it was heard before
+ * the line on 15 of 16 renders, and 1 of the 6 parts said its line right on the first try. With
+ * the label, 6 of 6 did, with faces and the outfit check as before.
+ */
+export const H3_PICTURE_LABEL = (n: number, role: string): string =>
+  `<Picture ${n}>: ${role} reference.`;
+
+/** One picture's label in the prompt: see {@link H3_PICTURE_LABEL}. */
+export function h3PictureTag(picture: { shows: string }, n: number): string {
+  return H3_PICTURE_LABEL(n, h3PictureRole(picture.shows));
+}
+
+/** A picture's short role ("face", "look", "outfit") from what it shows. */
+function h3PictureRole(shows: string): string {
+  const text = shows.toLowerCase();
+  // "not her clothes" is the look plate, not the outfit.
+  const clothes = /clothes|outfit|wearing/.test(text.replace(/not (?:her|his|their) clothes/g, ''));
+  if (clothes && /build|hair/.test(text)) return 'outfit';
+  if (/build|hair/.test(text)) return 'look';
+  if (/face/.test(text)) return 'face';
+  if (/first frame/.test(text)) return 'first frame';
+  return 'person';
+}
+
 export const H3_LICENCE_NOTE =
   'MiniMax-H3’s licence does not allow use in the US, EU, UK or South Korea.';
 /** The live test's step count for the 8-step Turbo LoRA (as good as 8, a quarter faster). */
@@ -519,9 +547,7 @@ export function withH3References(
   unet.inputs.unet_name = H3_REF_FILES.transformer;
   if (lora?.inputs) lora.inputs.lora_name = H3_REF_FILES.turboLora;
   if (scheduler?.inputs) scheduler.inputs.steps = H3_REF_STEPS;
-  const tags = input.pictures
-    .map((picture, k) => `<Picture ${k + 1}> is ${picture.shows}.`)
-    .join(' ');
+  const tags = input.pictures.map((picture, k) => h3PictureTag(picture, k + 1)).join(' ');
   const videoTags = (input.videos ?? [])
     .map((video, k) => `<Video ${k + 1}> ${video.tells}`)
     .join(' ');
@@ -835,7 +861,7 @@ export function withH3VoiceAnchor(
   const them = said ? '(S1)' : who === 'He' ? 'him' : 'her';
   const speaker = said ? '(S1)' : who.toLowerCase();
   const tags = [
-    ...pictures.map((picture, k) => `<Picture ${k + 1}> is ${picture.shows}.`),
+    ...pictures.map((picture, k) => h3PictureTag(picture, k + 1)),
     // The reading anchors as a voice, its words unnamed: told to say it "exactly as heard in
     // <Audio 1>", H3 said those very words aloud before the line on 5 of the flagship's 30 clips,
     // three tries each; as a voice, 7 of 8 on those clips said the line alone (2026-11-16).
@@ -1070,10 +1096,11 @@ function withH3Speakers(
   const tags = [
     ...(start
       ? [
-          '<Picture 1> is the first frame: the shot as it is now, which the video starts from exactly — both people stay in it, framed just so.',
+          // A label, not a sentence about the picture (#240: H3 spoke those aloud).
+          `${H3_PICTURE_LABEL(1, 'first frame')} The video starts from it exactly — both people stay in it, framed just so.`,
         ]
       : []),
-    ...pictures.map((picture, k) => `<Picture ${k + 1 + offset}> is ${picture.shows}.`),
+    ...pictures.map((picture, k) => h3PictureTag(picture, k + 1 + offset)),
     ...voiceTags,
   ].join(' ');
   graph[id] = {

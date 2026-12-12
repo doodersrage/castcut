@@ -157,7 +157,7 @@ export function SettingsOverviewSetupSection({
         {health?.comfyuiExposure?.exposed ? (
           <p
             role="alert"
-            className="mt-3 text-sm text-[var(--warning)]"
+            className="mt-3 text-sm text-[var(--tint-warning-text)]"
             data-testid="comfyui-exposed-warning"
           >
             {health.comfyuiExposure.warning}
