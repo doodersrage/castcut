@@ -371,6 +371,7 @@ function SceneRunPanelOf({
             onStop={runner.stop}
             clipJob={cardClipJob(page.active?.id, page.still)}
             waitingForCutout={runner.waitingForCutout}
+            waitingForAdult={runner.waitingForAdult}
           />
           {/* Not while a run is rendering (here or on the server): a paused run can wait. */}
           {page.run.state !== 'running' && page.run.state !== 'handed' ? (
