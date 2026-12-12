@@ -13,9 +13,10 @@ export type LineSound = 'hum' | 'sigh' | 'laugh';
  * letters are part of each pattern ("Mmmmm", "Ahhhh", "Hahahaha").
  */
 const SOUND_WORDS: ReadonlyArray<[LineSound, RegExp]> = [
-  // mm, mmm, hm, hmm, mhm, mmhmm, uh, uh-huh (one word, soundWords). "Huh?" alone is a question,
-  // a spoken line for the word check.
-  ['hum', /^(?:h*m+|m+h+m+|uh+|uh+huh|hums?|humming)$/],
+  // mm, mmm, hm, hmm, mhm, mmhmm, uh, um, umm, uh-huh (one word, soundWords). Whisper writes a
+  // hummed "Mmm..." as "Um." (sigh-leak test, 2026-12-12). "Huh?" alone is a question, a spoken
+  // line for the word check.
+  ['hum', /^(?:h*m+|m+h+m+|uh+|um+|uh+huh|hums?|humming)$/],
   // haa, ahh, aah; "ha" alone is a laugh.
   ['sigh', /^(?:sighs?|sighing|a+h+|ha{2,}h*)$/],
   [
@@ -41,6 +42,19 @@ const soundWords = (text: string) =>
 
 const soundOf = (word: string): LineSound | null =>
   SOUND_WORDS.find(([, pattern]) => pattern.test(word))?.[0] ?? null;
+
+/**
+ * Heard for a sigh line, a sigh: Whisper writes a breathed "Haaah..." as "Ha!", "Hah" or "Ah."
+ * (sigh-leak test, 2026-12-12). The ah/ha/hah family only: "Haha" stays a laugh, "Hi" a word.
+ */
+const SIGH_HEARD_RE = /^(?:a+h+|h+a+h*)$/;
+
+/** Whether a heard word is one of the line's sounds. */
+const heardAsLineSound = (word: string, sounds: ReadonlySet<LineSound>): boolean => {
+  const sound = soundOf(word);
+  if (sound !== null && sounds.has(sound)) return true;
+  return sounds.has('sigh') && SIGH_HEARD_RE.test(word);
+};
 
 /**
  * The sounds a line is made of when it is only sounds ("Mmm...", "*sighs*", "(laughs)", "Uh-huh.",
@@ -78,10 +92,7 @@ export function soundLineHeardRight(
   const heard = soundWords(transcript);
   // No words: right only when the clip's level says a sound is there (soundLevelSays).
   if (!heard.length) return options.soundHeard === true;
-  return heard.every(word => {
-    const sound = soundOf(word);
-    return sound !== null && sounds.has(sound);
-  });
+  return heard.every(word => heardAsLineSound(word, sounds));
 }
 
 /**
