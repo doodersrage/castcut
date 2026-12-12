@@ -238,3 +238,53 @@ for (const [name, size] of [
     });
   });
 }
+
+test('desk: the tab row stays still while the line’s words change', async ({ page }) => {
+  await page.setViewportSize(DESK);
+  let mode: 'idle' | 'offline' | 'rendering' | 'no-answer' = 'idle';
+  await page.route('**/api/health**', (route: Route) =>
+    mode === 'no-answer'
+      ? route.abort('connectionrefused')
+      : route.fulfill({
+          json: {
+            llm: { ok: true },
+            comfyui: { ok: mode !== 'offline', queuePending: 0, queueRunning: 0 },
+            diffusers: { ok: false },
+          },
+        })
+  );
+  await page.route(/\/api\/jobs(?:\?.*)?$/, (route: Route) =>
+    route.fulfill({ json: mode === 'rendering' ? busy : { jobs: [] } })
+  );
+  // The same page each time, Continue included.
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: CAST },
+    characters: cast,
+  });
+  await page.addInitScript(() => {
+    window.localStorage.setItem(
+      'comfy-play-metrics-v1',
+      JSON.stringify({ version: 1, firstPlayCampaignAt: Date.now() })
+    );
+  });
+  const film = page.getByRole('navigation', { name: 'Film sections' }).getByRole('link', {
+    name: 'Film',
+    exact: true,
+  });
+  const line = page.getByTestId('app-status-line');
+  const xs: Record<string, number> = {};
+  for (const [next, tone] of [
+    ['idle', 'ready'],
+    ['offline', 'offline'],
+    ['rendering', 'busy'],
+    ['no-answer', 'warn'],
+  ] as const) {
+    mode = next;
+    await gotoStable(page, '/gallery');
+    await expect(line).toHaveAttribute('data-tone', tone, { timeout: 20_000 });
+    await expect(page.locator('header [data-testid="play-continue-chip"]:visible')).toHaveCount(1);
+    await page.waitForTimeout(300);
+    xs[next] = Math.round((await film.boundingBox())!.x);
+  }
+  expect(new Set(Object.values(xs)).size, JSON.stringify(xs)).toBe(1);
+});

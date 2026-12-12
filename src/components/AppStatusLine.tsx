@@ -124,7 +124,13 @@ export default function AppStatusLine({ queueHref = '/queue' }: { queueHref?: st
     'inline-flex min-h-11 sm:min-h-8 items-center border text-2xs font-medium transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:relative focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]';
 
   return (
-    <div className="flex min-w-0 items-stretch" data-testid="app-status">
+    // From lg the header's tab row sits beside this line: a fixed width here (the chip hugs its
+    // right edge) keeps the tabs still while the words change (they slid 90 px between idle,
+    // offline and rendering). Below lg there is no tab row, so it is as wide as its words.
+    <div
+      className="flex min-w-0 items-stretch justify-end lg:w-[11rem] xl:w-[18rem] min-[1400px]:w-[23rem]"
+      data-testid="app-status"
+    >
       <Link
         href={queueHref}
         data-testid="app-status-line"
@@ -142,7 +148,7 @@ export default function AppStatusLine({ queueHref = '/queue' }: { queueHref?: st
             hears the full line at every width (a cut name included), then where it goes. */}
         <span
           aria-hidden
-          className="hidden max-w-[17rem] truncate whitespace-nowrap sm:inline xl:max-w-[24rem]"
+          className="hidden min-w-0 max-w-[17rem] truncate whitespace-nowrap sm:block lg:max-w-none"
           data-testid="app-status-text"
         >
           {status.text}
