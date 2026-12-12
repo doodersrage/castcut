@@ -7,6 +7,12 @@ import 'server-only';
 
 import { getComfyUiBaseUrl } from '../comfyui/client';
 import { stripEmptyComfyUiRuntime } from '../comfyui/config';
+import {
+  assertEngineFileServable,
+  readComfyFileFor,
+  type ComfyReader,
+} from '../comfyui/file-read-server';
+import { lastModifiedMs } from '../gallery/adult-seal-server';
 
 export type FetchedEngineBuffer = { buffer: Buffer; contentType: string };
 
@@ -17,6 +23,12 @@ export async function fetchEngineOutputBuffer(input: {
   filename: string;
   subfolder: string;
   type: 'output' | 'input' | 'temp';
+  /**
+   * Who reads: on a ComfyUI file the owner rule and the adult verdict apply to them; on another
+   * engine's output, the adult verdict (assertEngineFileServable)
+   * (file-read-server.ts; a refusal throws ComfyFileRefused). Null with sign-in on: refused.
+   */
+  reader: ComfyReader;
 }): Promise<FetchedEngineBuffer | null> {
   const engineId = input.engineId?.trim() || 'comfyui';
 
@@ -40,6 +52,7 @@ export async function fetchEngineOutputBuffer(input: {
     if (!file) {
       return null;
     }
+    assertEngineFileServable(input.reader, input, file.bytes);
     return { buffer: Buffer.from(file.bytes), contentType: file.mimeType };
   }
 
@@ -53,6 +66,7 @@ export async function fetchEngineOutputBuffer(input: {
     if (!file) {
       return null;
     }
+    assertEngineFileServable(input.reader, input, file.bytes);
     return { buffer: Buffer.from(file.bytes), contentType: file.mimeType };
   }
 
@@ -67,8 +81,10 @@ export async function fetchEngineOutputBuffer(input: {
     if (!response.ok) {
       throw new Error(`Diffusers view returned HTTP ${response.status}`);
     }
+    const buffer = Buffer.from(await response.arrayBuffer());
+    assertEngineFileServable(input.reader, input, buffer);
     return {
-      buffer: Buffer.from(await response.arrayBuffer()),
+      buffer,
       contentType: response.headers.get('content-type') ?? 'application/octet-stream',
     };
   }
@@ -79,15 +95,28 @@ export async function fetchEngineOutputBuffer(input: {
   viewUrl.searchParams.set('filename', input.filename);
   viewUrl.searchParams.set('subfolder', input.subfolder);
   viewUrl.searchParams.set('type', input.type);
-  const response = await fetch(viewUrl.toString(), {
-    signal: AbortSignal.timeout(15_000),
-    redirect: 'manual',
-  });
-  if (!response.ok) {
-    throw new Error(`ComfyUI view returned HTTP ${response.status}`);
-  }
+  const read = await readComfyFileFor(
+    input.reader,
+    { filename: input.filename, subfolder: input.subfolder, type: input.type },
+    { comfyUrl },
+    async () => {
+      const response = await fetch(viewUrl.toString(), {
+        signal: AbortSignal.timeout(15_000),
+        redirect: 'manual',
+      });
+      if (!response.ok) {
+        throw new Error(`ComfyUI view returned HTTP ${response.status}`);
+      }
+      return {
+        bytes: Buffer.from(await response.arrayBuffer()),
+        contentType: response.headers.get('content-type'),
+        modifiedMs: lastModifiedMs(response.headers.get('last-modified')),
+      };
+    }
+  );
+  if (!read) return null;
   return {
-    buffer: Buffer.from(await response.arrayBuffer()),
-    contentType: response.headers.get('content-type') ?? 'application/octet-stream',
+    buffer: read.bytes,
+    contentType: read.contentType ?? 'application/octet-stream',
   };
 }

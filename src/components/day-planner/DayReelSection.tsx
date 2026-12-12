@@ -28,6 +28,7 @@ export function DayReelSection({ s }: { s: DayPlannerSectionsState }) {
     firstCutCelebrate,
     galleryFilmHref,
     intimateEnabled,
+    mainAction,
     openProgressLightbox,
     posterBusy,
     remixNewOutfitDay,
@@ -66,6 +67,7 @@ export function DayReelSection({ s }: { s: DayPlannerSectionsState }) {
         />
         <FilmWatchPlayer
           compact
+          watchVariant="secondary"
           shots={sampleWatch ? sampleShots : watchPlaylist}
           onOpenShot={sampleWatch ? undefined : shot => shot.key && openProgressLightbox(shot.key)}
           emptyLabel="Render the short — its shots fill in here, in order."
@@ -87,7 +89,12 @@ export function DayReelSection({ s }: { s: DayPlannerSectionsState }) {
           <ToolActionRow>
             {/* The sticky banner owns Cut while it shows; this is the way to it otherwise. */}
             {showReelCut ? (
-              <ButtonLink href={cutHref} size="sm" variant="primary" data-testid="day-reel-cut">
+              <ButtonLink
+                href={cutHref}
+                size="sm"
+                variant={mainAction === 'open-cut' ? 'primary' : 'secondary'}
+                data-testid="day-reel-cut"
+              >
                 Open Cut →
               </ButtonLink>
             ) : null}
@@ -118,7 +125,7 @@ export function DayReelSection({ s }: { s: DayPlannerSectionsState }) {
             {filmNeedsCast ? (
               <Button
                 size="sm"
-                variant="primary"
+                variant="secondary"
                 disabled={busy || assemblingFilm}
                 onClick={saveFilmToCast}
                 data-testid="day-save-film-cast"
@@ -140,7 +147,7 @@ export function DayReelSection({ s }: { s: DayPlannerSectionsState }) {
               <ButtonLink
                 href={`/characters/${encodeURIComponent(character.id)}?media=films`}
                 size="sm"
-                variant={filmNeedsCast ? 'secondary' : 'primary'}
+                variant="secondary"
                 data-testid="day-open-cast-film"
               >
                 Watch on Cast

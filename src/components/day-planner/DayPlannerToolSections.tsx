@@ -91,6 +91,7 @@ export default function DayPlannerToolSections(props: Props) {
     keeperStandIn,
     leanChrome,
     locations,
+    mainAction,
     makeStandingPicture,
     openAsScene,
     output,
@@ -278,7 +279,7 @@ export default function DayPlannerToolSections(props: Props) {
               {filmNeedsCast ? (
                 <Button
                   size="sm"
-                  variant="primary"
+                  variant={mainAction === 'first-cut' ? 'primary' : 'secondary'}
                   disabled={busy || assemblingFilm}
                   onClick={saveFilmToCast}
                   data-testid="day-save-film-cast"
@@ -300,7 +301,7 @@ export default function DayPlannerToolSections(props: Props) {
                 <ButtonLink
                   href={watchCastHref}
                   size="sm"
-                  variant="primary"
+                  variant={mainAction === 'first-cut' ? 'primary' : 'secondary'}
                   data-testid="day-first-cut-watch"
                 >
                   Watch on Cast
@@ -437,7 +438,7 @@ export default function DayPlannerToolSections(props: Props) {
             <ToolActionRow>
               <Button
                 size="sm"
-                variant="primary"
+                variant="secondary"
                 disabled={busy}
                 data-testid="day-error-demo-stills"
                 onClick={seedDemoStills}

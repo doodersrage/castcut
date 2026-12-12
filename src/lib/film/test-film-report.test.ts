@@ -125,6 +125,24 @@ describe('compareTestFilm', () => {
     assert.match(html, /The film: not measured: loudness: no sound to measure/);
   });
 
+  it('a shot check the runner cut anyway past is a look and a note, even with no accepted run', () => {
+    const now = measures();
+    now.film = {
+      ...now.film,
+      cutPast: ['4B GARDEN PATH · Action — cuts to another shot at 3.0 s — re-roll or trim it'],
+    };
+    const report = compareTestFilm(now, null);
+    assert.equal(report.looks, 1);
+    assert.ok(
+      report.notes.includes(
+        'The runner pressed "Cut anyway" past a shot check: 4B GARDEN PATH · Action — cuts to another shot at 3.0 s — re-roll or trim it'
+      )
+    );
+    assert.match(testFilmReportHtml(report, '.'), /<strong>1<\/strong> to look at/);
+    // Old measures without the field still compare as before.
+    assert.equal(compareTestFilm(measures(), null).looks, 0);
+  });
+
   it('never compares the sign-in-on pass with the sign-in-off baseline', () => {
     const report = compareTestFilm(measures({ pass: 'signin-on' }), measures());
     assert.equal(report.acceptedAt, null);

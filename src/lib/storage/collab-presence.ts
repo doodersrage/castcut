@@ -1,6 +1,8 @@
 /**
- * Shared-project live presence + draft broadcast (collab-lite).
- * Transport: BroadcastChannel locally + optional SSE fan-out via /api/collab.
+ * Shared-project live presence + draft broadcast (collab-lite), through /api/collab (SSE + POST).
+ * A server setting, off by default (COLLAB_ENABLED); rooms, presence names and ids come from the
+ * server (collab-access-server.ts). No BroadcastChannel since 2026-12-10: a page-sent identity
+ * between tabs could not be checked.
  */
 
 export type CollabPresencePeer = {
@@ -38,12 +40,6 @@ export type CollabRoomEvent =
   | { type: 'draft'; payload: CollabDraftPayload }
   | { type: 'ping'; at: number };
 
-const CHANNEL_PREFIX = 'cps-collab-';
-
-export function collabChannelName(projectId: string): string {
-  return `${CHANNEL_PREFIX}${projectId.trim() || 'default'}`;
-}
-
 export function normalizeCollabProjectId(projectId: string | null | undefined): string {
   return projectId?.trim() || 'default';
 }
@@ -70,32 +66,34 @@ export function buildCollabShareUrl(
   return url.toString();
 }
 
-const TAB_PEER_ID_KEY = 'comfy-collab-peer-id-v1';
+/** A picture a draft's text came from, named so the server can check it (collab-draft-server.ts). */
+export type CollabDraftSource = { url?: string; entryId?: string; promptId?: string };
 
-/**
- * One peer id per browser tab. A fresh id per page mount left the previous page's presence
- * alive for the 15 s TTL, so Character → Compose showed "You · character" as a collaborator.
- */
-export function tabCollabPeerId(): string {
-  try {
-    const existing = window.sessionStorage.getItem(TAB_PEER_ID_KEY);
-    if (existing) {
-      return existing;
-    }
-    const next = createCollabPeerId();
-    window.sessionStorage.setItem(TAB_PEER_ID_KEY, next);
-    return next;
-  } catch {
-    return createCollabPeerId();
-  }
+/** The Gallery picture a handoff came from, as a draft source; null when it names none. */
+export function collabDraftSourceFromHandoff(payload: {
+  galleryEntryId?: string;
+  promptId?: string;
+  imageUrl?: string;
+}): CollabDraftSource | null {
+  const source: CollabDraftSource = {};
+  if (payload.galleryEntryId?.trim()) source.entryId = payload.galleryEntryId.trim();
+  if (payload.promptId?.trim()) source.promptId = payload.promptId.trim();
+  const url = payload.imageUrl?.trim();
+  if (url && !url.startsWith('data:') && !url.startsWith('blob:')) source.url = url;
+  return Object.keys(source).length ? source : null;
 }
 
-export function createCollabPeerId(): string {
-  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
-    return crypto.randomUUID();
-  }
-  return `peer-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-}
+/** What GET /api/collab/status answers: off, or the account's name and the rooms open to it. */
+export type CollabStatus =
+  | { enabled: false }
+  | {
+      enabled: true;
+      ok: boolean;
+      error?: string;
+      signInOn?: boolean;
+      displayName?: string;
+      projects?: Array<{ id: string; name: string }>;
+    };
 
 export function pruneStalePeers(
   peers: CollabPresencePeer[],

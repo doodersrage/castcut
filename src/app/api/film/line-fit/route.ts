@@ -2,6 +2,7 @@ import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { fitLineToClip } from '@/lib/audio/line-fit-server';
+import { comfyReaderOf, refuseUnreadableComfyUrls } from '@/lib/comfyui/file-read-server';
 import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
@@ -30,6 +31,15 @@ async function handlePost(request: Request) {
   if (!clipUrl || !/^(?:[\w-]+\/)?[\w.-]+\.(?:wav|flac|mp3)$/i.test(readFile)) {
     return apiError('clipUrl and readFile are required.', 400);
   }
+  // A clip or reading this account may not have is not there (file-read-server.ts).
+  const slash = readFile.lastIndexOf('/');
+  const readUrl = `/api/comfyui/view?${new URLSearchParams({
+    filename: readFile.slice(slash + 1),
+    subfolder: slash >= 0 ? readFile.slice(0, slash) : '',
+    type: 'input',
+  }).toString()}`;
+  const unreadable = await refuseUnreadableComfyUrls(comfyReaderOf(request), [clipUrl, readUrl]);
+  if (unreadable) return unreadable;
   const fitted = await fitLineToClip({
     clipUrl,
     readFile,

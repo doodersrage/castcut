@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { resolveRequestUser } from '@/lib/auth/access';
+import { jobViewerOf } from '@/lib/auth/job-owner-server';
 import { isAuthEnabled } from '@/lib/auth/store';
 import {
   GALLERY_THUMB_WIDTH,
@@ -20,6 +21,7 @@ import { isAdultRegisterUnreadable } from '@/lib/sqlite/adult-held';
 import { adultRegisterUnreadableSaveMessage } from '@/lib/gallery/adult-check';
 import { keepFinishedFilm } from '@/lib/video/assemble-jobs';
 import { fetchEngineOutputBuffer } from '@/lib/engine/output-fetch';
+import { comfyReaderOf, isComfyFileRefused } from '@/lib/comfyui/file-read-server';
 import {
   normalizeComfyViewType,
   sanitizeComfyViewFilename,
@@ -80,11 +82,20 @@ async function persistServerFilm(request: Request, body: PersistJsonBody): Promi
   if (isAuthEnabled() && !userId) {
     return apiError('Sign in required.', 401);
   }
+  // The asker's own encode (an admin: any), as GET /api/film/assemble reads it.
+  const viewer = jobViewerOf(request);
+  if (viewer instanceof Response) return apiError('Sign in required.', 401);
   const entryId = body.galleryEntryId?.trim() ?? '';
   const jobId = body.jobId?.trim() ?? '';
   if (!entryId || !jobId) return apiError('galleryEntryId and jobId are required.', 400);
-  const kept = await keepFinishedFilm({ jobId, entryId, userId });
-  if (!kept.ok) return apiError(kept.error, kept.status);
+  const kept = await keepFinishedFilm({ jobId, entryId, userId, viewer });
+  if (!kept.ok) {
+    return apiError(
+      kept.error,
+      kept.status,
+      kept.adultRegisterUnreadable ? { adultRegisterUnreadable: true } : undefined
+    );
+  }
   return apiJson({
     url: `/api/gallery/media/${encodeURIComponent(entryId)}?variant=original`,
     originalUrl: `/api/gallery/media/${encodeURIComponent(entryId)}?variant=original`,
@@ -199,6 +210,7 @@ async function persistAutoFromViewParams(
     filename,
     subfolder,
     type,
+    reader: comfyReaderOf(request),
   });
   if (!fetched) {
     return apiJson({ skipped: true, reason: 'not-available' });
@@ -256,6 +268,7 @@ async function persistIdentityFromViewParams(
     filename,
     subfolder,
     type,
+    reader: comfyReaderOf(request),
   });
   if (!fetched) {
     return apiJson({ skipped: true, reason: 'not-available' });
@@ -321,6 +334,7 @@ export async function POST(request: Request) {
     }
     return await persistAutoFromViewParams(request, body);
   } catch (error) {
+    if (isComfyFileRefused(error)) return apiError('Not found.', 404);
     return apiError(error instanceof Error ? error.message : 'Persist failed.', 502);
   }
 }

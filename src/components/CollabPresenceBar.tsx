@@ -3,16 +3,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   buildCollabShareUrl,
-  collabChannelName,
-  tabCollabPeerId,
   normalizeCollabProjectId,
   readCollabProjectIdFromSearch,
   shouldWarnRemoteDraft,
   type CollabDraftFields,
   type CollabDraftPayload,
+  type CollabDraftSource,
   type CollabPresencePeer,
+  type CollabStatus,
 } from '@/lib/storage/collab-presence';
-import { loadActiveProjectId, loadPromptProjects, setActiveProjectId } from '@/lib/prompt/projects';
 import { Button } from '@/components/ui/Button';
 import { SelectInput } from '@/components/ui/Field';
 
@@ -20,40 +19,79 @@ type CollabPresenceBarProps = {
   tool?: string;
   draft?: string;
   draftFields?: CollabDraftFields;
-  displayName?: string;
+  /** Pictures the draft's text came from (a Gallery handoff): the server checks them. */
+  draftSources?: CollabDraftSource[];
   onApplyRemoteDraft?: (payload: CollabDraftPayload) => void;
 };
 
+let statusRequest: Promise<CollabStatus> | null = null;
+
+/** Is collab on, and which rooms are open to this account? Asked once per page load. */
+function loadCollabStatus(): Promise<CollabStatus> {
+  if (!statusRequest) {
+    statusRequest = fetch('/api/collab/status', { cache: 'no-store' })
+      .then(response => response.json() as Promise<CollabStatus>)
+      .then(status => (status && typeof status === 'object' ? status : { enabled: false as const }))
+      .catch(() => ({ enabled: false as const }));
+  }
+  return statusRequest;
+}
+
 /**
- * Presence strip for shared projects — BroadcastChannel + SSE /api/collab.
+ * Presence strip for shared projects — SSE /api/collab. Hidden when the server has collab off.
+ * The room, the name shown and the presence id all come from the server.
  */
 export default function CollabPresenceBar({
   tool,
   draft,
   draftFields,
-  displayName = 'You',
+  draftSources,
   onApplyRemoteDraft,
 }: CollabPresenceBarProps) {
-  const [peerId] = useState(() => tabCollabPeerId());
+  const [status, setStatus] = useState<CollabStatus | null>(null);
+  const [self, setSelf] = useState<{ peerId: string; displayName: string } | null>(null);
   const [peers, setPeers] = useState<CollabPresencePeer[]>([]);
   const [barOpen, setBarOpen] = useState(false);
   const [remoteDraft, setRemoteDraft] = useState<CollabDraftPayload | null>(null);
   const [shareCopied, setShareCopied] = useState(false);
-  const [projects] = useState(() => (typeof window === 'undefined' ? [] : loadPromptProjects()));
   const [projectId, setProjectId] = useState(() => {
     if (typeof window === 'undefined') {
       return 'default';
     }
-    return readCollabProjectIdFromSearch(window.location.search, loadActiveProjectId());
+    return readCollabProjectIdFromSearch(window.location.search);
   });
   const localDraftAtRef = useRef<number | undefined>(undefined);
+  const selfPeerId = self?.peerId ?? '';
+  const selfPeerIdRef = useRef('');
+  useEffect(() => {
+    selfPeerIdRef.current = selfPeerId;
+  }, [selfPeerId]);
+
+  useEffect(() => {
+    let live = true;
+    void loadCollabStatus().then(next => {
+      if (live) setStatus(next);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const enabled = status?.enabled === true && status.ok;
+  const projects = useMemo(
+    () => (status?.enabled === true ? (status.projects ?? []) : []),
+    [status]
+  );
+  // A project the server didn't list for this account: not joined (the server would refuse it).
+  const roomRefused =
+    projectId !== 'default' && !projects.some(project => project.id === projectId);
 
   const applyProjectId = useCallback((nextId: string) => {
     const room = normalizeCollabProjectId(nextId);
     setProjectId(room);
     setPeers([]);
+    setSelf(null);
     setRemoteDraft(null);
-    setActiveProjectId(room === 'default' ? undefined : room);
     if (typeof window === 'undefined') {
       return;
     }
@@ -63,16 +101,6 @@ export default function CollabPresenceBar({
       window.location.origin
     );
     window.history.replaceState(window.history.state, '', nextUrl);
-  }, []);
-
-  useEffect(() => {
-    if (typeof window === 'undefined') {
-      return;
-    }
-    const fromUrl = new URLSearchParams(window.location.search).get('project')?.trim();
-    if (fromUrl && fromUrl !== loadActiveProjectId()) {
-      setActiveProjectId(fromUrl);
-    }
   }, []);
 
   const copyShareLink = useCallback(async () => {
@@ -93,48 +121,25 @@ export default function CollabPresenceBar({
     }
   }, [projectId]);
 
+  // Join the room: the server says who this connection is (hello), then presence and drafts.
   useEffect(() => {
-    if (typeof window === 'undefined') {
+    if (typeof window === 'undefined' || !enabled || roomRefused) {
       return;
     }
-    const channel = new BroadcastChannel(collabChannelName(projectId));
-    const onMessage = (event: MessageEvent) => {
-      const data = event.data as
-        | { type: 'presence'; peer: CollabPresencePeer }
-        | { type: 'draft'; payload: CollabDraftPayload };
-      if (data?.type === 'presence' && data.peer) {
-        setPeers(current => {
-          const without = current.filter(p => p.peerId !== data.peer.peerId);
-          return [...without, data.peer];
-        });
-      }
-      if (data?.type === 'draft' && data.payload) {
-        if (shouldWarnRemoteDraft(localDraftAtRef.current, data.payload, peerId)) {
-          setRemoteDraft(data.payload);
-        }
-      }
-    };
-    channel.addEventListener('message', onMessage);
-
-    const beat = () => {
-      const peer: CollabPresencePeer = {
-        peerId,
-        displayName,
-        projectId,
-        tool,
-        lastSeenAt: Date.now(),
-      };
-      channel.postMessage({ type: 'presence', peer });
-      void fetch('/api/collab', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type: 'presence', projectId, peer }),
-      }).catch(() => undefined);
-    };
-    beat();
-    const timer = window.setInterval(beat, 5000);
-
     const source = new EventSource(`/api/collab?projectId=${encodeURIComponent(projectId)}`);
+    source.addEventListener('hello', event => {
+      try {
+        const parsed = JSON.parse((event as MessageEvent).data) as {
+          peerId?: string;
+          displayName?: string;
+        };
+        if (parsed.peerId) {
+          setSelf({ peerId: parsed.peerId, displayName: parsed.displayName ?? '' });
+        }
+      } catch {
+        // ignore
+      }
+    });
     source.addEventListener('presence', event => {
       try {
         const parsed = JSON.parse((event as MessageEvent).data) as {
@@ -150,48 +155,59 @@ export default function CollabPresenceBar({
     source.addEventListener('draft', event => {
       try {
         const payload = JSON.parse((event as MessageEvent).data) as CollabDraftPayload;
-        if (shouldWarnRemoteDraft(localDraftAtRef.current, payload, peerId)) {
-          setRemoteDraft(payload);
-        }
+        setRemoteDraft(current =>
+          shouldWarnRemoteDraft(localDraftAtRef.current, payload, selfPeerIdRef.current)
+            ? payload
+            : current
+        );
       } catch {
         // ignore
       }
     });
-
     return () => {
-      window.clearInterval(timer);
-      channel.removeEventListener('message', onMessage);
-      channel.close();
       source.close();
+      setSelf(null);
     };
-  }, [displayName, peerId, projectId, tool]);
+  }, [enabled, projectId, roomRefused]);
+
+  // Heartbeat with the server-issued id (the server sets the name).
+  useEffect(() => {
+    if (!selfPeerId) {
+      return;
+    }
+    const beat = () => {
+      void fetch('/api/collab', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'presence', projectId, peer: { peerId: selfPeerId, tool } }),
+      }).catch(() => undefined);
+    };
+    beat();
+    const timer = window.setInterval(beat, 5000);
+    return () => window.clearInterval(timer);
+  }, [projectId, selfPeerId, tool]);
 
   useEffect(() => {
     if (draft == null && !draftFields) {
       return;
     }
-    const at = Date.now();
-    localDraftAtRef.current = at;
+    localDraftAtRef.current = Date.now();
+    if (!selfPeerId) {
+      return;
+    }
+    const hasText =
+      Boolean(draft?.trim()) || Object.values(draftFields ?? {}).some(value => value?.trim());
+    // An empty page has nothing to share: no "Remote draft update" in the other tabs for it.
+    if (!hasText) {
+      return;
+    }
     const changedFields = draftFields
       ? (Object.keys(draftFields).filter(key =>
           draftFields[key as keyof CollabDraftFields]?.trim()
         ) as (keyof CollabDraftFields)[])
       : undefined;
-    const payload: CollabDraftPayload = {
-      projectId,
-      peerId,
-      tool,
-      draft: draft ?? draftFields?.hints ?? draftFields?.instruction ?? draftFields?.positive ?? '',
-      ...(draftFields ? { fields: draftFields, changedFields } : {}),
-      updatedAt: at,
-    };
-    try {
-      const channel = new BroadcastChannel(collabChannelName(projectId));
-      channel.postMessage({ type: 'draft', payload });
-      channel.close();
-    } catch {
-      // ignore
-    }
+    const text =
+      draft ?? draftFields?.hints ?? draftFields?.instruction ?? draftFields?.positive ?? '';
     const handle = window.setTimeout(() => {
       void fetch('/api/collab', {
         method: 'POST',
@@ -199,26 +215,31 @@ export default function CollabPresenceBar({
         body: JSON.stringify({
           type: 'draft',
           projectId,
-          peerId,
+          peerId: selfPeerId,
           tool,
-          draft: payload.draft,
+          draft: text,
           fields: draftFields,
           changedFields,
+          ...(draftSources?.length ? { sources: draftSources } : {}),
         }),
       }).catch(() => undefined);
     }, 400);
     return () => window.clearTimeout(handle);
-  }, [draft, draftFields, peerId, projectId, tool]);
+  }, [draft, draftFields, draftSources, projectId, selfPeerId, tool]);
 
-  const others = peers.filter(peer => peer.peerId !== peerId && peer.projectId === projectId);
+  const others = peers.filter(peer => peer.peerId !== selfPeerId);
   const roomLabel = useMemo(() => {
     if (projectId === 'default') {
-      return 'default';
+      return 'My room';
     }
-    return projects.find(project => project.id === projectId)?.name ?? projectId;
+    return projects.find(project => project.id === projectId)?.name ?? 'Unknown project';
   }, [projectId, projects]);
 
-  // Alone in the default room: a small link, not a room picker and share bar on every visit.
+  if (!enabled) {
+    return null;
+  }
+
+  // Alone in the account's own room: a small link, not a room picker and share bar on every visit.
   if (!barOpen && others.length === 0 && projectId === 'default' && !remoteDraft) {
     return (
       <button
@@ -233,7 +254,10 @@ export default function CollabPresenceBar({
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--border-subtle)]/80 bg-[var(--bg-base)]/50 px-3 py-2 text-2xs text-[var(--text-muted)]">
+    <div
+      className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--border-subtle)]/80 bg-[var(--bg-base)]/50 px-3 py-2 text-2xs text-[var(--text-muted)]"
+      data-testid="collab-bar"
+    >
       <span className="font-medium text-[var(--text-secondary)]">Live</span>
       <label className="flex items-center gap-1.5">
         <span className="sr-only">Collab room</span>
@@ -243,36 +267,45 @@ export default function CollabPresenceBar({
           value={projectId}
           onChange={event => applyProjectId(event.target.value)}
         >
-          <option value="default">Default room</option>
+          <option value="default">My room</option>
           {projects.map(project => (
             <option key={project.id} value={project.id}>
-              {project.name || project.id}
+              {project.name || 'Shared project'}
             </option>
           ))}
-          {projectId !== 'default' && !projects.some(project => project.id === projectId) ? (
-            <option value={projectId}>{roomLabel}</option>
-          ) : null}
+          {roomRefused ? <option value={projectId}>{roomLabel}</option> : null}
         </SelectInput>
       </label>
-      <Button
-        variant="ghost"
-        className="!min-h-7 px-2 text-3xs"
-        onClick={() => void copyShareLink()}
-      >
-        {shareCopied ? 'Link copied' : 'Copy share link'}
-      </Button>
-      {others.length === 0 ? (
-        <span>Only you here</span>
+      {roomRefused ? (
+        <span className="text-[var(--tint-warning-text)]" role="status">
+          This project’s room isn’t open to your account.
+        </span>
       ) : (
-        others.map(peer => (
-          <span
-            key={peer.peerId}
-            className="rounded-full border border-[var(--tint-success-border)] bg-[var(--tint-success-bg)] px-2 py-0.5 text-[var(--tint-success-text)]"
-          >
-            {peer.displayName}
-            {peer.tool ? ` · ${peer.tool}` : ''}
-          </span>
-        ))
+        <>
+          {projectId !== 'default' ? (
+            <Button
+              variant="ghost"
+              className="!min-h-7 px-2 text-3xs"
+              onClick={() => void copyShareLink()}
+            >
+              {shareCopied ? 'Link copied' : 'Copy share link'}
+            </Button>
+          ) : null}
+          {others.length === 0 ? (
+            <span>Only you here</span>
+          ) : (
+            others.map(peer => (
+              <span
+                key={peer.peerId}
+                data-testid="collab-peer"
+                className="rounded-full border border-[var(--tint-success-border)] bg-[var(--tint-success-bg)] px-2 py-0.5 text-[var(--tint-success-text)]"
+              >
+                {peer.displayName}
+                {peer.tool ? ` · ${peer.tool}` : ''}
+              </span>
+            ))
+          )}
+        </>
       )}
       {remoteDraft ? (
         <span className="flex flex-wrap items-center gap-2 text-[var(--tint-warning-text)]">

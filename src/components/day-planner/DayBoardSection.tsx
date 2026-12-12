@@ -66,6 +66,7 @@ export function DayBoardSection({ s }: { s: DayPlannerSectionsState }) {
     bringBackSetAsideDay,
     busy,
     canAnimateAll,
+    mainAction,
     canRedoPlan,
     canUndoPlan,
     character,
@@ -80,7 +81,6 @@ export function DayBoardSection({ s }: { s: DayPlannerSectionsState }) {
     cutReadiness,
     dayLength,
     dayMood,
-    dayPhase,
     dayWeather,
     differingSlotIds,
     dismissHandoffNotice,
@@ -458,6 +458,7 @@ export function DayBoardSection({ s }: { s: DayPlannerSectionsState }) {
         <DayShortPanel
           short={short}
           busy={busy}
+          solidRunStart={mainAction === 'run-start'}
           leadName={character?.name}
           hasPlate={hasPlate}
           outfit={{
@@ -577,7 +578,7 @@ export function DayBoardSection({ s }: { s: DayPlannerSectionsState }) {
               </Button>
               <Button
                 size="sm"
-                variant={dayPhase === 'animate' && canAnimateAll ? 'secondary' : 'primary'}
+                variant={mainAction === 'quick-stills' ? 'primary' : 'secondary'}
                 // Not while the short renders here: its run queues these moments itself.
                 disabled={busy || queueBlocked || short.runHere}
                 data-testid="day-queue-all"
@@ -612,7 +613,7 @@ export function DayBoardSection({ s }: { s: DayPlannerSectionsState }) {
               {canAnimateAll ? (
                 <Button
                   size="sm"
-                  variant={dayPhase === 'animate' && !animateFilesMissing ? 'primary' : 'secondary'}
+                  variant={mainAction === 'animate-all' ? 'primary' : 'secondary'}
                   disabled={busy || renderOffline}
                   data-testid="day-animate-all"
                   title={
@@ -659,9 +660,7 @@ export function DayBoardSection({ s }: { s: DayPlannerSectionsState }) {
                 <ButtonLink
                   href={cutHref}
                   size="sm"
-                  variant={
-                    completedShotCount >= slotTotal || dayPhase === 'cut' ? 'primary' : 'secondary'
-                  }
+                  variant={mainAction === 'open-cut' ? 'primary' : 'secondary'}
                   data-testid="day-cut-coach-cut"
                 >
                   Open Cut →

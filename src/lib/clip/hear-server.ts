@@ -27,6 +27,7 @@ import {
   WORDLESS_SPEECH_DB,
   wordlessSpeaks,
 } from './extend';
+import { lineSounds } from './sound-line';
 import { singleLineSaidTwice, speechBursts } from '../audio/line-fit';
 import { endsWithPage, stopIfPageGone } from '../server/page-child-server';
 
@@ -111,12 +112,14 @@ export async function hearClip(input: {
     return { heard: false, wrong: false, why: 'its clip couldn’t be fetched' };
   }
   const line = input.line.trim();
+  // A line that is only a sound ("Mmm...", "(laughs)") comes in bursts: not a line said twice.
+  const soundOnly = lineSounds(line) !== null;
   let loudest: number | null = null;
   let saidTwice = false;
   let lineEndSec: number | undefined;
   let lineBursts: Array<{ startSec: number; endSec: number }> = [];
   let talksAtSec: number | undefined;
-  if (line) {
+  if (line && !soundOnly) {
     // A one-sentence line said twice can be heard as once by Whisper: its sound says so.
     const ffmpeg = await resolveFfmpegBinary();
     if (ffmpeg) {
@@ -176,6 +179,7 @@ export async function hearClip(input: {
     // Part of it said again (7C): the line ends with the burst before the last.
     ...(lineEndSec === undefined &&
     line &&
+    !soundOnly &&
     saysPartAgain(transcript, line) &&
     lineBursts.length >= 2
       ? { lineEndSec: lineBursts[lineBursts.length - 2]!.endSec }
