@@ -80,3 +80,33 @@ export async function openDayAdvanced(page: Page): Promise<void> {
   }
   await expect(page.getByTestId('day-advanced-drawer')).toBeVisible();
 }
+
+/**
+ * Short options ▾ (the Short row under the cards, 2026-12-12) holds the short's links — Its
+ * script, Cut this short, Add to a cut, Write its next short, or These moments as a script — and
+ * One room a scene. Its items exist only while it is open: open it first.
+ */
+export async function openShortOptions(page: Page): Promise<void> {
+  const panel = page.getByTestId('day-short-options-panel');
+  if (await panel.isVisible().catch(() => false)) return;
+  await expect(async () => {
+    if (await panel.isVisible().catch(() => false)) return;
+    // A click before hydration is lost: click until it opens.
+    await page.getByTestId('day-short-options-trigger').first().click({ timeout: 10_000 });
+    await expect(panel).toBeVisible({ timeout: 3_000 });
+  }).toPass({ timeout: 60_000 });
+}
+
+/** Opens Short options and clicks one of its items until the page is at `url`. */
+export async function clickShortOptionUntilAt(
+  page: Page,
+  testId: string,
+  url: RegExp
+): Promise<void> {
+  await expect(async () => {
+    if (url.test(page.url())) return;
+    await openShortOptions(page);
+    await page.getByTestId(testId).first().click({ timeout: 10_000 });
+    await expect(page).toHaveURL(url, { timeout: 10_000 });
+  }).toPass({ timeout: 90_000 });
+}
