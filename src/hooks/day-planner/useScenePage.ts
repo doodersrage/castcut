@@ -204,6 +204,7 @@ export function useScenePage(
         // Its id and source: a Story still's check reads the marks up the chain (story-stills.ts).
         id: entry.id,
         parentGalleryEntryId: entry.parentGalleryEntryId,
+        cutRecipe: entry.cutRecipe,
         promptId: entry.promptId,
         status: entry.status,
         imageUrl: galleryEntryPrimaryViewUrl(entry),
