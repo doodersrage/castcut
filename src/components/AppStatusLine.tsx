@@ -120,7 +120,8 @@ export default function AppStatusLine({ queueHref = '/queue' }: { queueHref?: st
   const onServer = serverActiveCount > 0 ? ` (${serverActiveCount} on the server)` : '';
   const toggleTitle = `${jobCount} active job${jobCount === 1 ? '' : 's'}${onServer} — show jobs here`;
   const chipBase =
-    'inline-flex min-h-8 items-center border text-2xs font-medium transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:relative focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]';
+    // A phone's tap area is 44 px (the header's own buttons are about 40); 32 px from 640 px.
+    'inline-flex min-h-11 sm:min-h-8 items-center border text-2xs font-medium transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:relative focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]';
 
   return (
     <div className="flex min-w-0 items-stretch" data-testid="app-status">
@@ -170,7 +171,7 @@ export default function AppStatusLine({ queueHref = '/queue' }: { queueHref?: st
           title={toggleTitle}
           aria-label={`Show jobs here, ${jobCount} active`}
           onClick={() => openSystemTrayPanel('top')}
-          className={`${chipBase} min-w-8 justify-center rounded-l-none rounded-r-[var(--radius-lg)] border-l-0 px-2 ${CHIP[status.tone]}`}
+          className={`${chipBase} min-w-11 sm:min-w-8 justify-center rounded-l-none rounded-r-[var(--radius-lg)] border-l-0 px-2 ${CHIP[status.tone]}`}
         >
           <span aria-hidden>▾</span>
         </Button>

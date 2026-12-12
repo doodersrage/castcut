@@ -94,19 +94,38 @@ describe('the status line, in words', () => {
   it('rendering + waiting + ETA: the job by its short name, ComfyUI implied', () => {
     const status = buildAppStatus({
       ...idle,
-      running: { label: 'Shot 3 clip', render: true },
+      running: { label: 'Shot 3 clip', render: true, ownRender: true },
       waiting: 2,
       eta: '~6 min',
     });
     assert.equal(status.text, 'Rendering Shot 3 clip · 2 waiting · ~6 min left');
-    assert.equal(status.short, '1 running · 2 waiting');
-    // Most important first: a tight phone header drops "2 waiting" whole, never "1 runn…".
-    assert.deepEqual(status.shortParts, ['1 running', '2 waiting']);
+    // Most telling first: a tight phone header keeps "2 waiting" whole (the pulsing dot says
+    // something runs) and drops "1 running".
+    assert.equal(status.short, '2 waiting · 1 running');
+    assert.deepEqual(status.shortParts, ['2 waiting', '1 running']);
     assert.equal(status.tone, 'busy');
     assert.equal(
       status.ariaLabel,
       'Rendering Shot 3 clip, 2 waiting, ~6 min left. Open the Queue'
     );
+  });
+
+  it('an ETA only beside this browser’s own render, never a server job or another session’s', () => {
+    const own = buildAppStatus({
+      ...idle,
+      running: { label: 'Shot 3', render: true, ownRender: true },
+      eta: '~6 min',
+    });
+    assert.equal(own.text, 'Rendering Shot 3 · ~6 min left');
+    for (const running of [
+      { label: 'Writing the episode', render: false },
+      { label: 'a ComfyUI job', render: true },
+      { label: 'Upscale', render: true },
+    ]) {
+      const status = buildAppStatus({ ...idle, running, eta: '~6 min' });
+      assert.doesNotMatch(status.text, /left|~/, running.label);
+      assert.doesNotMatch(status.ariaLabel, /left|~/, running.label);
+    }
   });
 
   it('no ETA unless one is given (none is made up)', () => {
@@ -122,7 +141,7 @@ describe('the status line, in words', () => {
       needsYou: 1,
     });
     assert.equal(status.text, 'ComfyUI ready · Writing the episode · 1 needs you');
-    assert.equal(status.short, '1 running · 1 needs you');
+    assert.equal(status.short, '1 needs you · 1 running');
   });
 
   it('more than one running: "+N more"; a long name is cut, read out whole', () => {
@@ -178,14 +197,14 @@ describe('the jobs behind the line', () => {
       comfyQueue: { running: 1, pending: 2 },
       held: 1,
     });
-    assert.deepEqual(jobs.running, { label: 'Shot 3 clip', render: true });
+    assert.deepEqual(jobs.running, { label: 'Shot 3 clip', render: true, ownRender: true });
     assert.equal(jobs.alsoRunning, 0);
     assert.equal(jobs.waiting, 3);
   });
 
   it('a hidden take has no words: "a picture"', () => {
     const jobs = appStatusJobs({ ...noJobs, gallery: [{ status: 'running', label: '' }] });
-    assert.deepEqual(jobs.running, { label: 'a picture', render: true });
+    assert.deepEqual(jobs.running, { label: 'a picture', render: true, ownRender: true });
   });
 
   it('the server’s jobs: running named, queued waiting, waiting-for-you apart', () => {
@@ -253,11 +272,23 @@ describe('/api/health, read', () => {
       }),
       { comfyOk: true, diffusersOk: false, llmOk: false, llmOff: true }
     );
-    assert.deepEqual(appStatusHealth(null), {
-      comfyOk: false,
-      diffusersOk: false,
-      llmOk: false,
-      llmOff: false,
-    });
+  });
+
+  it('no answer from Castcut’s own server is not "ComfyUI offline"', () => {
+    for (const raw of [null, 'not json', { error: 'Sign in required.' }]) {
+      const health = appStatusHealth(raw);
+      assert.equal(health.noAnswer, true);
+      const status = buildAppStatus({ ...idle, health });
+      assert.equal(status.text, 'Castcut’s server isn’t answering');
+      assert.equal(status.short, 'Server not answering');
+      assert.equal(status.engine, 'no-answer');
+      assert.equal(status.tone, 'warn');
+      assert.doesNotMatch(status.text, /ComfyUI|LLM/);
+    }
+    // A real answer saying ComfyUI is down still says so.
+    assert.equal(
+      buildAppStatus({ ...idle, health: appStatusHealth({ comfyui: { ok: false } }) }).text,
+      'ComfyUI offline · LLM offline'
+    );
   });
 });

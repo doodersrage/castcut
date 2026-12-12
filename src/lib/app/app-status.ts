@@ -14,6 +14,11 @@ import type { ServerJobsSnapshot } from './server-jobs-poll';
 
 /** What /api/health said, as the status needs it (null: not answered yet). */
 export type AppStatusHealth = {
+  /**
+   * Castcut's own server gave no health answer (the request failed, or the answer wasn't one):
+   * nothing is known of ComfyUI then, so it is not called offline.
+   */
+  noAnswer?: true;
   comfyOk: boolean;
   /** The optional Diffusers engine (renders some pictures when ComfyUI is down). */
   diffusersOk: boolean;
@@ -27,9 +32,10 @@ export type AppStatusInput = {
   /**
    * The job running now, by its short name ("Shot 3 clip", "Writing the episode"); null when
    * nothing runs. `render`: it renders on ComfyUI ("Rendering …"); else it is the server's own
-   * work, named as it is.
+   * work, named as it is. `ownRender`: one of this browser's own ComfyUI renders, the only kind
+   * the ETA is for.
    */
-  running: { label: string; render: boolean } | null;
+  running: { label: string; render: boolean; ownRender?: boolean } | null;
   /** More running at once than the one named (a ComfyUI pool, a server job beside a render). */
   alsoRunning: number;
   /** Queued, not started yet. */
@@ -38,7 +44,10 @@ export type AppStatusInput = {
   needsYou: number;
   /** Every job source has answered (false: some count is unknown, so "nothing" isn't said). */
   jobsKnown: boolean;
-  /** "~6 min", only when the jobs data already has an estimate; '' otherwise. */
+  /**
+   * "~6 min": this browser's own renders, timed from finished ones; '' otherwise. Shown only
+   * beside one of those renders, never beside a server job or another session's.
+   */
   eta: string;
 };
 
@@ -56,7 +65,7 @@ export type AppStatus = {
   ariaLabel: string;
   tone: AppStatusTone;
   /** ComfyUI, for tests and styles. */
-  engine: 'checking' | 'ready' | 'offline';
+  engine: 'checking' | 'ready' | 'offline' | 'no-answer';
 };
 
 /** A label longer than this is cut with "…" (the full one stays in the read-out label). */
@@ -79,20 +88,28 @@ export function buildAppStatus(input: AppStatusInput): AppStatus {
   const running = input.running && input.running.label.trim() ? input.running : null;
 
   const engine: AppStatus['engine'] =
-    health == null ? 'checking' : health.comfyOk ? 'ready' : 'offline';
-  const llmDown = health != null && !health.llmOk && !health.llmOff;
+    health == null
+      ? 'checking'
+      : health.noAnswer
+        ? 'no-answer'
+        : health.comfyOk
+          ? 'ready'
+          : 'offline';
+  const llmDown = engine !== 'no-answer' && health != null && !health.llmOk && !health.llmOff;
 
   // ComfyUI's state: left out while a render runs on it (it plainly answers then).
   const engineWords =
     engine === 'checking'
       ? 'Checking ComfyUI…'
-      : engine === 'offline'
-        ? health?.diffusersOk
-          ? 'ComfyUI offline · Diffusers ready'
-          : 'ComfyUI offline'
-        : running?.render
-          ? ''
-          : 'ComfyUI ready';
+      : engine === 'no-answer'
+        ? 'Castcut’s server isn’t answering'
+        : engine === 'offline'
+          ? health?.diffusersOk
+            ? 'ComfyUI offline · Diffusers ready'
+            : 'ComfyUI offline'
+          : running?.render
+            ? ''
+            : 'ComfyUI ready';
 
   const runningWords = running
     ? `${running.render ? 'Rendering ' : ''}${cut(running.label)}${alsoRunning > 0 ? ` (+${alsoRunning} more)` : ''}`
@@ -101,7 +118,7 @@ export function buildAppStatus(input: AppStatusInput): AppStatus {
     runningWords,
     waiting > 0 ? `${waiting} waiting` : '',
     needsYou > 0 ? `${needsYou} needs you` : '',
-    running && input.eta ? `${input.eta} left` : '',
+    running?.ownRender && input.eta ? `${input.eta} left` : '',
   ].filter(Boolean);
   // "Nothing rendering" only when it is known (and ComfyUI answers: offline says enough).
   if (jobs.length === 0 && input.jobsKnown && engine === 'ready') jobs.push('nothing rendering');
@@ -109,38 +126,44 @@ export function buildAppStatus(input: AppStatusInput): AppStatus {
   const parts = [engineWords, ...jobs, llmDown ? 'LLM offline' : ''].filter(Boolean);
   const text = parts.join(' · ');
 
-  // The phone: counts, not names (the name is a tap away, on the Queue page).
+  // The phone: counts, not names (the name is a tap away, on the Queue page). Most telling
+  // first, as a tight header keeps only the first: the pulsing dot already says something runs,
+  // so how many wait (or need you) comes before how many run.
   const runningCount = running ? 1 + alsoRunning : 0;
   const phoneJobs = [
-    runningCount > 0 ? `${runningCount} running` : '',
     waiting > 0 ? `${waiting} waiting` : '',
     needsYou > 0 ? `${needsYou} needs you` : '',
+    runningCount > 0 ? `${runningCount} running` : '',
   ].filter(Boolean);
   const phoneEngine =
     engine === 'checking'
       ? 'Checking…'
-      : engine === 'offline'
-        ? phoneJobs.length > 0
-          ? 'Offline'
-          : 'ComfyUI offline'
-        : phoneJobs.length > 0
-          ? ''
-          : 'ComfyUI ready';
+      : engine === 'no-answer'
+        ? 'Server not answering'
+        : engine === 'offline'
+          ? phoneJobs.length > 0
+            ? 'Offline'
+            : 'ComfyUI offline'
+          : phoneJobs.length > 0
+            ? ''
+            : 'ComfyUI ready';
   const shortParts = [phoneEngine, ...phoneJobs.slice(0, 2)].filter(Boolean);
   const short = shortParts.join(' · ');
 
   const tone: AppStatusTone =
     engine === 'checking'
       ? 'checking'
-      : engine === 'offline'
-        ? health?.diffusersOk
-          ? 'warn'
-          : 'offline'
-        : llmDown
-          ? 'warn'
-          : running || waiting > 0 || needsYou > 0
-            ? 'busy'
-            : 'ready';
+      : engine === 'no-answer'
+        ? 'warn'
+        : engine === 'offline'
+          ? health?.diffusersOk
+            ? 'warn'
+            : 'offline'
+          : llmDown
+            ? 'warn'
+            : running || waiting > 0 || needsYou > 0
+              ? 'busy'
+              : 'ready';
 
   const fullRunning = running
     ? `${running.render ? 'Rendering ' : ''}${running.label.replace(/\s+/g, ' ').trim()}${alsoRunning > 0 ? ` (+${alsoRunning} more)` : ''}`
@@ -197,8 +220,12 @@ export function appStatusJobs(
   const serverCountedOnly =
     server.state === 'known' && !server.jobs ? Math.max(0, server.counts.active) : 0;
 
-  const named: Array<{ label: string; render: boolean }> = [
-    ...galleryRunning.map(job => ({ label: job.label.trim() || 'a picture', render: true })),
+  const named: Array<{ label: string; render: boolean; ownRender?: boolean }> = [
+    ...galleryRunning.map(job => ({
+      label: job.label.trim() || 'a picture',
+      render: true,
+      ownRender: true,
+    })),
     ...input.clipsRunning.map(job => ({ label: job.label.trim() || 'a clip', render: true })),
     ...serverRunning.map(row => ({ label: row.label, render: false })),
   ];
@@ -221,8 +248,15 @@ export function appStatusJobs(
   };
 }
 
-/** /api/health's answer, as the status reads it (null or not JSON: nothing answers). */
+/**
+ * /api/health's answer, as the status reads it. The shared poll passes null when the request
+ * itself failed or its answer wasn't JSON: Castcut's own server didn't answer, which says nothing
+ * of ComfyUI (it used to read as "ComfyUI offline"). An answer without a `comfyui` part is the same.
+ */
 export function appStatusHealth(raw: unknown): AppStatusHealth {
+  if (raw == null || typeof raw !== 'object' || !('comfyui' in raw)) {
+    return { noAnswer: true, comfyOk: false, diffusersOk: false, llmOk: false, llmOff: false };
+  }
   const typed = raw as {
     llm?: { ok?: boolean };
     comfyui?: { ok?: boolean };

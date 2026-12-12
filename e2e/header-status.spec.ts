@@ -135,6 +135,23 @@ for (const [name, size] of [
       }).toPass({ timeout: 20_000 });
     });
 
+    test('Castcut’s own server not answering: said so, not "ComfyUI offline"', async ({ page }) => {
+      await page.route('**/api/health**', (route: Route) => route.abort('connectionrefused'));
+      await standInJobs(page, { jobs: [] });
+      await gotoStable(page, '/gallery');
+      const line = page.getByTestId('app-status-line');
+      await expect(line).toHaveAttribute('data-engine', 'no-answer', { timeout: 20_000 });
+      await expect(line).not.toContainText('ComfyUI offline');
+      await expect(
+        page.getByTestId(name === 'desk' ? 'app-status-text' : 'app-status-short')
+      ).toHaveText(name === 'desk' ? 'Castcut’s server isn’t answering' : 'Server not answering');
+      if (name === 'phone') {
+        const box = await line.boundingBox();
+        expect(box!.height).toBeGreaterThanOrEqual(44);
+      }
+      await expectFits(page, size.width);
+    });
+
     test('offline: ComfyUI offline, in words', async ({ page }) => {
       await standInHealth(page, false);
       await standInJobs(page, { jobs: [] });
@@ -173,10 +190,11 @@ for (const [name, size] of [
           'ComfyUI ready · Writing the episode · 2 waiting'
         );
       } else {
-        await expect(page.getByTestId('app-status-short')).toHaveText('1 running · 2 waiting');
-        // Beside Continue and More, the first part shows whole (a later one may drop out).
+        await expect(page.getByTestId('app-status-short')).toHaveText('2 waiting · 1 running');
+        // Beside Continue and More, the first part shows whole: how many wait (the pulsing dot
+        // already says something runs).
         const first = page.getByTestId('app-status-short').locator('span').first();
-        await expect(first).toHaveText('1 running');
+        await expect(first).toHaveText('2 waiting');
         const [part, line] = await Promise.all([
           first.evaluate(el => [el.scrollWidth, el.clientWidth]),
           page.getByTestId('app-status-line').boundingBox(),
@@ -197,6 +215,13 @@ for (const [name, size] of [
       expect(more!.x + more!.width).toBeLessThanOrEqual(size.width);
 
       const toggle = page.locator('[data-testid="active-jobs-chip"]:visible').first();
+      if (name === 'phone') {
+        // A thumb's tap area: at least 44 px for the line and its ▾.
+        const [lineBox, toggleBox] = await Promise.all([line.boundingBox(), toggle.boundingBox()]);
+        expect(lineBox!.height).toBeGreaterThanOrEqual(44);
+        expect(toggleBox!.height).toBeGreaterThanOrEqual(44);
+        expect(toggleBox!.width).toBeGreaterThanOrEqual(44);
+      }
       await expect(toggle).toHaveAccessibleName('Show jobs here, 3 active');
       const section = page.getByTestId('server-jobs-section');
       await expect(async () => {
