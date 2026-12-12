@@ -194,14 +194,14 @@ export function comfyNodeCheckUnknown(checks: readonly ComfyNodeCheck[]): string
   return null;
 }
 
-/** A node lookup ComfyUI didn't answer, in words: "couldn’t check ComfyUI for X (why)". */
+/** A node lookup ComfyUI didn't answer, in words: "couldn’t check ComfyUI for X: why". */
 export function comfyNodeUncheckedText(what: string, why: string): string {
-  return `couldn’t check ComfyUI for ${what} (${why})`;
+  return `couldn’t check ComfyUI for ${what}: ${why}`;
 }
 
 /**
  * The reason a check can't run for want of a node: `missing` when ComfyUI answered without it,
- * "Couldn’t check ComfyUI for `what` (why)." when any of `checks` went unanswered — never
+ * "Couldn’t check ComfyUI for `what`: why." when any of `checks` went unanswered — never
  * "not installed" for a slow ComfyUI (#294).
  */
 export function comfyNodeAbsentReason(
@@ -210,7 +210,7 @@ export function comfyNodeAbsentReason(
   missing: string
 ): string {
   const why = comfyNodeCheckUnknown(Array.isArray(checks) ? checks : [checks as ComfyNodeCheck]);
-  return why ? `Couldn’t check ComfyUI for ${what} (${why}).` : missing;
+  return why ? `Couldn’t check ComfyUI for ${what}: ${why}.` : missing;
 }
 
 /** A combo widget's options: `[[…options]]` (older ComfyUI) or `["COMBO", { options }]`. */

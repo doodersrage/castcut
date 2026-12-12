@@ -58,7 +58,7 @@ export async function renderFilmScore(input: {
   if (!probe.nodes) {
     throw new Error(
       probe.unknown
-        ? `Couldn’t check ComfyUI for the ACE-Step 1.5 audio nodes (${probe.unknown}).`
+        ? `Couldn’t check ComfyUI for the ACE-Step 1.5 audio nodes: ${probe.unknown}.`
         : 'Scoring needs a newer ComfyUI (the ACE-Step 1.5 audio nodes).'
     );
   }

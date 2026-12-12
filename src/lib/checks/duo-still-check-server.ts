@@ -14,6 +14,7 @@ import {
   parseComfyViewRef,
   runComfyUtilityGraph,
   stageComfyImageAsInput,
+  type ComfyNodeCheck,
   type ComfyNodeInfo,
 } from '@/lib/comfyui/comfy-utility-graph-server';
 import { buildDetectorInputs } from '@/lib/pose/detect-server';
@@ -75,42 +76,31 @@ export async function countDuoStillInComfy(input: {
     return { available: false, reason: 'Still is not a ComfyUI image.' };
   }
   const baseUrl = comfyBaseUrl(input.comfyUrl);
+  // A node ComfyUI confirmed missing switches the check off; one it didn't answer (slow, down)
+  // throws instead — the route answers 502 and the next pair is still counted (#294).
+  const absent = (check: ComfyNodeCheck, what: string, missing: string) => {
+    if (check.state === 'unknown') throw new Error(comfyNodeAbsentReason(check, what, missing));
+    return { available: false as const, reason: missing };
+  };
   const detectorCheck = await checkComfyNode(baseUrl, DETECTOR_NODES);
   const detector = foundComfyNode(detectorCheck);
   if (!detector) {
-    return {
-      available: false,
-      reason: comfyNodeAbsentReason(
-        detectorCheck,
-        'DWPose',
-        'DWPose not installed in ComfyUI (comfyui_controlnet_aux).'
-      ),
-    };
+    return absent(
+      detectorCheck,
+      'DWPose',
+      'DWPose not installed in ComfyUI (comfyui_controlnet_aux).'
+    );
   }
   const preview = await checkComfyNode(baseUrl, ['PreviewAny']);
   if (preview.state !== 'found') {
-    return {
-      available: false,
-      reason: comfyNodeAbsentReason(
-        preview,
-        'PreviewAny',
-        'PreviewAny not in this ComfyUI (update ComfyUI).'
-      ),
-    };
+    return absent(preview, 'PreviewAny', 'PreviewAny not in this ComfyUI (update ComfyUI).');
   }
   let ultralytics: ComfyNodeInfo | null = null;
   for (const node of DUO_COUNT_NODES) {
     const check = await checkComfyNode(baseUrl, [node]);
     const found = foundComfyNode(check);
     if (!found) {
-      return {
-        available: false,
-        reason: comfyNodeAbsentReason(
-          check,
-          node,
-          `${node} not installed in ComfyUI (Impact Pack).`
-        ),
-      };
+      return absent(check, node, `${node} not installed in ComfyUI (Impact Pack).`);
     }
     if (node === 'UltralyticsDetectorProvider') ultralytics = found.info;
   }

@@ -15,10 +15,12 @@ let resolveComfyNode: Graph['resolveComfyNode'];
 let checkComfyNode: Graph['checkComfyNode'];
 let hearClip: typeof import('../clip/hear-server')['hearClip'];
 let partHeardWrong: typeof import('../clip/extend-server')['partHeardWrong'];
+let countDuoStillInComfy: typeof import('../checks/duo-still-check-server')['countDuoStillInComfy'];
 before(async () => {
   ({ resolveComfyNode, checkComfyNode } = await import('./comfy-utility-graph-server'));
   ({ hearClip } = await import('../clip/hear-server'));
   ({ partHeardWrong } = await import('../clip/extend-server'));
+  ({ countDuoStillInComfy } = await import('../checks/duo-still-check-server'));
 });
 
 const realFetch = globalThis.fetch;
@@ -134,8 +136,7 @@ describe('the heard check when ComfyUI is slow (#294)', () => {
     const hearing = await hearClip({ url: '/api/never-fetched.mp4', line: 'Hello there.' });
     assert.equal(hearing.heard, false);
     assert.equal(hearing.wrong, false);
-    assert.match(hearing.why ?? '', /couldn’t check ComfyUI .*Whisper \(transcribe\) node/);
-    assert.match(hearing.why ?? '', /slow to answer/);
+    assert.match(hearing.why ?? '', /^couldn’t check ComfyUI for its Whisper \(transcribe\) node: ComfyUI was slow to answer$/);
     assert.doesNotMatch(hearing.why ?? '', /has no/);
   });
 
@@ -143,7 +144,7 @@ describe('the heard check when ComfyUI is slow (#294)', () => {
     stubObjectInfo(() => timeout());
     const verdict = await partHeardWrong('ffmpeg', 'http://comfy-part.test', '/nope.mp4', 'Hello.');
     assert.equal(verdict.wrong, false);
-    assert.match(verdict.unheard ?? '', /couldn’t check ComfyUI .*slow to answer/);
+    assert.match(verdict.unheard ?? '', /couldn’t check ComfyUI for its Whisper \(transcribe\) node: ComfyUI was slow to answer/);
     assert.doesNotMatch(verdict.unheard ?? '', /has no/);
   });
 
@@ -151,5 +152,25 @@ describe('the heard check when ComfyUI is slow (#294)', () => {
     stubObjectInfo(() => new Response('{}'));
     const verdict = await partHeardWrong('ffmpeg', 'http://comfy-part2.test', '/nope.mp4', 'Hi.');
     assert.equal(verdict.unheard, 'ComfyUI has no Whisper (transcribe) node');
+  });
+});
+
+describe('the Two takes count when ComfyUI is slow (#294)', () => {
+  const still = '/api/comfyui/view?filename=duo_00001_.png&subfolder=&type=output';
+
+  it('a timeout throws "couldn’t check" — not available: false, which switches it off', async () => {
+    stubObjectInfo(() => timeout());
+    await assert.rejects(
+      countDuoStillInComfy({ imageUrl: still }),
+      { message: 'Couldn’t check ComfyUI for DWPose: ComfyUI was slow to answer.' }
+    );
+  });
+
+  it('a node ComfyUI confirmed missing is still available: false', async () => {
+    stubObjectInfo(() => new Response('{}'));
+    assert.deepEqual(
+      await countDuoStillInComfy({ imageUrl: still }),
+      { available: false, reason: 'DWPose not installed in ComfyUI (comfyui_controlnet_aux).' }
+    );
   });
 });
