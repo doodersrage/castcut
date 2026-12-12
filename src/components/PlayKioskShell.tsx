@@ -161,7 +161,7 @@ export default function PlayKioskShell() {
         </nav>
         {/* The status line is the one part that gives way (its words truncate) when Continue and
             More leave it little room on a phone. */}
-        <div className="relative flex min-w-0 items-center justify-end gap-2 [&>*]:shrink-0 [&>[data-testid=app-status]]:shrink">
+        <div className="relative flex min-w-0 items-center justify-end gap-1.5 sm:gap-2 [&>*]:shrink-0 [&>[data-testid=app-status]]:shrink">
           {/* The one status line (ComfyUI, what renders, how many wait), opening the Queue; its
               ▾ opens the jobs panel, on a phone too (the corner badge then steps aside). */}
           <AppStatusLine />

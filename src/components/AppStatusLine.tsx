@@ -131,7 +131,7 @@ export default function AppStatusLine({ queueHref = '/queue' }: { queueHref?: st
         data-tone={status.tone}
         data-engine={status.engine}
         title={status.ariaLabel}
-        className={`${chipBase} min-w-0 gap-2 px-2.5 py-1.5 ${CHIP[status.tone]} ${
+        className={`${chipBase} min-w-0 gap-1.5 px-2 py-1.5 sm:gap-2 sm:px-2.5 ${CHIP[status.tone]} ${
           showPanelToggle
             ? 'rounded-l-[var(--radius-lg)] rounded-r-none'
             : 'rounded-[var(--radius-lg)]'
