@@ -235,3 +235,96 @@ describe('a clip that couldn’t be heard (#240, owner 2026-12-11)', () => {
     assert.equal((out as { flag?: string }).flag, 'not heard — its clip couldn’t be fetched');
   });
 });
+
+describe('a clip not heard still gets its drift check, and says so on the clip (#240 review)', () => {
+  const why = 'ComfyUI has no Whisper (transcribe) node';
+  it('drift is checked and recorded; the hearing is on the clip as its speech check', async () => {
+    const { s, calls, checks } = steps({
+      hearings: [{ wrong: false, unheard: why }],
+      drifts: [{ drifted: false, reasons: [] }],
+    });
+    const out = await animateKeptWithChecks({ name: 'Kitchen', line: 'Hello.', steps: s });
+    assert.equal(out.flag, `not heard — ${why}`);
+    assert.equal(calls.length, 1, 'never animated again: nothing was heard wrong');
+    assert.deepEqual(checks, [
+      ['clip-1', { clipSpeechMiss: `couldn’t be heard — ${why}`, clipDrift: '' }],
+    ]);
+  });
+  it('a drifted clip that wasn’t heard says both', async () => {
+    const { s, checks } = steps({
+      hearings: [{ wrong: false, unheard: why }],
+      drifts: [{ drifted: true, reasons: ['a second man appears'] }],
+    });
+    const out = await animateKeptWithChecks({ name: 'Kitchen', line: 'Hello.', steps: s });
+    assert.equal(out.event, 'flagged');
+    assert.equal(
+      out.detail,
+      `Kitchen: its clip couldn’t be heard (${why}); its clip drifts — a second man appears — kept to check`
+    );
+    assert.deepEqual(checks, [
+      ['clip-1', { clipSpeechMiss: `couldn’t be heard — ${why}`, clipDrift: 'a second man appears' }],
+    ]);
+  });
+  it('drift that couldn’t be checked either: recorded unchecked, never "held its shot"', async () => {
+    const { s, checks } = steps({
+      hearings: [{ wrong: false, unheard: why }],
+      drifts: [{ unchecked: 'busy' }],
+    });
+    const out = await animateKeptWithChecks({ name: 'Kitchen', line: 'Hello.', steps: s });
+    assert.deepEqual(out.unchecked, { unchecked: 'busy' });
+    assert.equal(checks.length, 1);
+    const [id, recorded] = checks[0] as [string, { clipSpeechMiss?: string; unchecked?: Array<{ check: string; reason: string }> }];
+    assert.equal(id, 'clip-1');
+    assert.equal(recorded.clipSpeechMiss, `couldn’t be heard — ${why}`);
+    assert.deepEqual(
+      recorded.unchecked?.map(entry => [entry.check, entry.reason]),
+      [['drift', 'busy']]
+    );
+    assert.match(out.detail, /its clip’s drift not checked/);
+  });
+});
+
+describe('the page and server runs read a hearing the same way (#240 review, parity)', () => {
+  // As hearClip answers (the server's run) — the route sends these same objects as JSON (the page's).
+  const answers = [
+    { heard: true, wrong: false, transcript: 'Hello.' },
+    { heard: true, wrong: true, transcript: 'Hello. Hello.', lineEndSec: 1.25 },
+    { heard: true, wrong: true, transcript: 'mm hm', talksAtSec: 0.5 },
+    { heard: false, wrong: false, why: 'ComfyUI has no Whisper (transcribe) node' },
+    { heard: false, wrong: false, why: 'its clip couldn’t be fetched' },
+    { heard: false, wrong: false },
+  ];
+  it('the route’s JSON reads as the server’s answer does', async () => {
+    const { clipHearingVerdict } = await import('./animate-kept');
+    for (const answer of answers) {
+      assert.deepEqual(
+        clipHearingVerdict(JSON.parse(JSON.stringify(answer))),
+        clipHearingVerdict(answer)
+      );
+    }
+  });
+  it('not heard is "unheard — why" on both, never a pass (null)', async () => {
+    const { clipHearingVerdict } = await import('./animate-kept');
+    assert.deepEqual(clipHearingVerdict(answers[3]), {
+      wrong: false,
+      unheard: 'ComfyUI has no Whisper (transcribe) node',
+    });
+    assert.deepEqual(clipHearingVerdict({ heard: false, wrong: false }), {
+      wrong: false,
+      unheard: 'the hearing failed',
+    });
+    // No answer at all (the route failed, hearClip threw).
+    assert.deepEqual(clipHearingVerdict(null), { wrong: false, unheard: 'the hearing failed' });
+  });
+  it('a clip not heard is flagged the same on either run', async () => {
+    const { clipHearingVerdict } = await import('./animate-kept');
+    const outs = [];
+    for (const answer of [answers[3], JSON.parse(JSON.stringify(answers[3]))]) {
+      const { s } = steps({});
+      s.hear = async () => clipHearingVerdict(answer);
+      outs.push(await animateKeptWithChecks({ name: 'Kitchen', line: 'Hello.', steps: s }));
+    }
+    assert.equal(outs[0].flag, 'not heard — ComfyUI has no Whisper (transcribe) node');
+    assert.deepEqual(outs[0], outs[1]);
+  });
+});

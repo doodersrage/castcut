@@ -234,3 +234,27 @@ describe('a Make it 30 s part that never said its line (#240)', () => {
     assert.equal(extendClipGalleryChecks({}, 5)?.clipSpeechMiss, undefined);
   });
 });
+
+describe('a Make it 30 s part that couldn’t be heard (#240 review)', () => {
+  it('is said in the notice and on the clip’s Gallery checks, never as a pass', async () => {
+    const { extendLinesHeardWrongNote, extendClipGalleryChecks } = await import('./extend-references');
+    const unheard = ['part 3: couldn’t be heard — ComfyUI has no Whisper (transcribe) node'];
+    assert.equal(
+      extendLinesHeardWrongNote(undefined, unheard),
+      'Part 3 couldn’t be heard — ComfyUI has no Whisper (transcribe) node. Check it before you use the clip.'
+    );
+    assert.equal(
+      extendLinesHeardWrongNote(['part 2: “hello”'], unheard),
+      'Part 2 still says something else: “hello” Part 3 couldn’t be heard — ComfyUI has no Whisper (transcribe) node. Check it before you use the clip.'
+    );
+    assert.equal(
+      extendClipGalleryChecks({ linesUnheard: unheard }, 5)?.clipSpeechMiss,
+      'couldn’t be heard in part 3 — ComfyUI has no Whisper (transcribe) node'
+    );
+    assert.equal(
+      extendClipGalleryChecks({ linesHeardWrong: ['part 2: “hello”'], linesUnheard: unheard }, 5)
+        ?.clipSpeechMiss,
+      'may say something else (part 2: “hello”); couldn’t be heard in part 3 — ComfyUI has no Whisper (transcribe) node'
+    );
+  });
+});

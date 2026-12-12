@@ -119,6 +119,33 @@ export type ClipHearingVerdict = {
   talksAtSec?: number;
 } | null;
 
+/** A hearing as /api/clip/hear answers it (hear-server.ts ClipHearing), or as JSON-parsed. */
+export type ClipHearingAnswer = {
+  heard?: boolean;
+  why?: string;
+  wrong?: boolean;
+  transcript?: string;
+  lineEndSec?: number;
+  talksAtSec?: number;
+} | null;
+
+/**
+ * A hearing as a run reads it — the page's run (the route's JSON) and the server's (hearClip's
+ * answer) both, so the same clip gets the same verdict on either.
+ */
+export function clipHearingVerdict(answer: ClipHearingAnswer | undefined): ClipHearingVerdict {
+  // Not heard (or no answer: the route failed, hearClip threw): why, listed to check (#240).
+  if (!answer?.heard) {
+    return { wrong: false, unheard: answer?.why?.trim() || 'the hearing failed' };
+  }
+  return {
+    wrong: Boolean(answer.wrong),
+    ...(typeof answer.transcript === 'string' ? { transcript: answer.transcript } : {}),
+    ...(typeof answer.lineEndSec === 'number' ? { lineEndSec: answer.lineEndSec } : {}),
+    ...(typeof answer.talksAtSec === 'number' ? { talksAtSec: answer.talksAtSec } : {}),
+  };
+}
+
 export type AnimateKeptSteps = {
   /**
    * Render the clip (again): true when it landed; false or a {@link ClipFailure} (with why) when
@@ -181,11 +208,37 @@ export async function animateKeptWithChecks(input: {
   for (let attempt = 0; ok && attempt <= CLIP_HEAR_RETRIES; attempt += 1) {
     const hearing = await steps.hear(steps.kept(), line, partner);
     if (hearing?.unheard) {
+      // Not heard: its drift is still checked (never skipped), and the hearing goes on the clip
+      // as its speech check ("couldn’t be heard — …"). Not animated again: nothing was heard
+      // wrong. Gallery has no unchecked kind for a hearing (TakeCheckKind) and none is added.
+      const drift = await steps.drift(steps.kept());
+      const clipId = steps.kept()?.clipPromptId;
+      const driftNotRun = checkNotRun(drift) ? drift : null;
+      if (clipId) {
+        steps.recordChecks(clipId, {
+          clipSpeechMiss: `couldn’t be heard — ${hearing.unheard}`,
+          ...(driftNotRun
+            ? { unchecked: [uncheckedEntry('drift', driftNotRun.unchecked, driftNotRun.detail)] }
+            : drift && !checkNotRun(drift)
+              ? { clipDrift: drift.drifted ? drift.reasons.join(', ') : '' }
+              : {}),
+        });
+      }
+      const driftSaid = driftNotRun
+        ? uncheckedCheckPhrase({
+            check: 'drift',
+            reason: driftNotRun.unchecked,
+            ...(driftNotRun.detail ? { detail: driftNotRun.detail } : {}),
+          })
+        : drift && !checkNotRun(drift) && drift.drifted
+          ? `its clip drifts — ${drift.reasons.join(', ')}`
+          : '';
       return {
         ok,
         flag: `not heard — ${hearing.unheard}`,
         event: 'flagged',
-        detail: `${name}: its clip couldn’t be heard (${hearing.unheard}) — kept to check`,
+        detail: `${name}: its clip couldn’t be heard (${hearing.unheard})${driftSaid ? `; ${driftSaid}` : ''} — kept to check`,
+        ...(driftNotRun ? { unchecked: driftNotRun } : {}),
       };
     }
     if (!hearing?.wrong) {

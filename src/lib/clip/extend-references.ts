@@ -181,12 +181,21 @@ export function extendDoneNoticeBody(
  */
 /**
  * Parts still heard saying something other than their line after every try (#240), said:
- * "Part 2 still says something else: “…”. Check it before you use the clip." Empty when none.
+ * "Part 2 still says something else: “…”. Check it before you use the clip." Parts that couldn't
+ * be heard at all (`unheard`, "part 3: couldn’t be heard — why") are said the same way: "Part 3
+ * couldn’t be heard — why." Empty when none.
  */
-export function extendLinesHeardWrongNote(lines: readonly string[] | undefined): string {
+export function extendLinesHeardWrongNote(
+  lines: readonly string[] | undefined,
+  unheard?: readonly string[]
+): string {
   const said = (lines ?? []).map(line => line.trim()).filter(Boolean);
-  if (!said.length) return '';
-  const what = said.map(line => line.replace(/^part (\d+):/, 'Part $1 still says something else:'));
+  const notHeard = (unheard ?? []).map(line => line.trim()).filter(Boolean);
+  if (!said.length && !notHeard.length) return '';
+  const what = [
+    ...said.map(line => line.replace(/^part (\d+):/, 'Part $1 still says something else:')),
+    ...notHeard.map(line => `${line.replace(/^part (\d+):/, 'Part $1')}.`),
+  ];
   return `${what.join(' ')} Check it before you use the clip.`;
 }
 
@@ -194,6 +203,7 @@ export function extendClipGalleryChecks(
   job: Pick<
     ClipExtendJob,
     | 'linesHeardWrong'
+    | 'linesUnheard'
     | 'keyframeMisses'
     | 'keyframeUnchecked'
     | 'keyframeUncheckedReason'
@@ -207,7 +217,16 @@ export function extendClipGalleryChecks(
   // A part that never said its line: the clip needs a look (Gallery's clipSpeechMiss, as a talking
   // clip heard wrong as it landed), never passed (#240).
   const heard = (job.linesHeardWrong ?? []).map(line => line.trim()).filter(Boolean);
-  const clipSpeechMiss = heard.length ? `may say something else (${heard.join('; ')})` : undefined;
+  // A part that couldn't be heard: the same (#240) — "couldn’t be heard in part 3 — why".
+  const notHeard = (job.linesUnheard ?? [])
+    .map(line =>
+      line.trim().replace(/^part (\d+): couldn’t be heard/, 'couldn’t be heard in part $1')
+    )
+    .filter(Boolean);
+  const clipSpeechMiss =
+    [heard.length ? `may say something else (${heard.join('; ')})` : '', ...notHeard]
+      .filter(Boolean)
+      .join('; ') || undefined;
   if (!referenceMiss && !clipSpeechMiss) return keyframe;
   return {
     ...keyframe,

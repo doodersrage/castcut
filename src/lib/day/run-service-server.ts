@@ -39,6 +39,7 @@ import { sceneScriptSides, screenSideKey } from './screen-sides';
 import { chainPlanFor } from './continuous-take';
 import { clipEndFrameUrl } from '@/lib/clip/continue-server';
 import { hearClip } from '@/lib/clip/hear-server';
+import { clipHearingVerdict } from './animate-kept';
 import { clipDrift } from '@/lib/clip/drift-server';
 import { llmFailureReason } from '@/lib/llm/fallback-tally';
 import { freeRunLoadedLlm, startRunLlmHold } from '@/lib/llm/run-hold-server';
@@ -449,8 +450,8 @@ async function renderOnServer(
           userId,
         }).catch(() => null);
         // Couldn't be heard: why, so the run lists it to check — never read as passing (#240).
-        if (!hearing?.heard) return { wrong: false, unheard: hearing?.why || 'the hearing failed' };
-        return hearing;
+        // Read as the page's run reads the route's answer (clipHearingVerdict).
+        return clipHearingVerdict(hearing);
       },
       // Couldn't look (the LLM busy, off, no vision model, the clip unreadable): why — the run
       // records the clip unchecked and says so, never "held its shot".

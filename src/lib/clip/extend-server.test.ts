@@ -75,3 +75,71 @@ describe('the journal keeps the extend job’s stored shape (#240)', () => {
     assert.deepEqual(storedExtendJob(job), { id: 'j1', status: 'completed', done: 2, total: 2, url: '/x.mp4' });
   });
 });
+
+describe('a Make it 30 s part that couldn’t be heard is never passed (#240 review)', () => {
+  it('a talking part not heard: unheard with why, not "right"', async () => {
+    const { partHeardWrong } = await import('./extend-server');
+    const notes: string[] = [];
+    const verdict = await partHeardWrong(
+      'ffmpeg',
+      'http://127.0.0.1:1',
+      '/nowhere.mp4',
+      'Is that a challenge?',
+      heard => void notes.push(heard),
+      async () => ({ unheard: 'ComfyUI has no Whisper (transcribe) node' })
+    );
+    assert.deepEqual(verdict, { wrong: false, unheard: 'ComfyUI has no Whisper (transcribe) node' });
+    assert.deepEqual(notes, [], 'nothing heard, nothing logged as heard');
+  });
+  it('a hearing that throws is unheard too, never swallowed as a pass', async () => {
+    const { partHeardWrong } = await import('./extend-server');
+    const verdict = await partHeardWrong(
+      'ffmpeg',
+      'http://127.0.0.1:1',
+      '/nowhere.mp4',
+      'Hello.',
+      undefined,
+      async () => {
+        throw new Error('upload refused');
+      }
+    );
+    assert.deepEqual(verdict, { wrong: false, unheard: 'the hearing failed (upload refused)' });
+  });
+  it('heard: right or wrong as before', async () => {
+    const { partHeardWrong } = await import('./extend-server');
+    const hear = (said: string) => async () => ({ heard: said });
+    assert.deepEqual(
+      await partHeardWrong('ffmpeg', 'x', '/f.mp4', 'Hello there.', undefined, hear('Hello there.')),
+      { wrong: false }
+    );
+    assert.deepEqual(
+      await partHeardWrong('ffmpeg', 'x', '/f.mp4', 'Hello there.', undefined, hear('This is what I sound like. Hello there.')),
+      { wrong: true }
+    );
+  });
+  it('the notice says which part wasn’t heard, never "ready" as a pass', async () => {
+    const { extendJobNotice } = await import('./extend-server');
+    const notice = extendJobNotice({
+      id: 'j2',
+      status: 'completed',
+      done: 3,
+      total: 3,
+      url: '/x.mp4',
+      linesUnheard: ['part 3: couldn’t be heard — Whisper gave nothing back'],
+    } as ClipExtendJob);
+    assert.equal(notice.tone, 'danger');
+    assert.equal(notice.title, 'Your longer clip is ready — check what it says');
+    assert.match(notice.body ?? '', /Part 3 couldn’t be heard — Whisper gave nothing back\./);
+  });
+  it('the journal leaves out linesUnheard as it does linesHeardWrong', async () => {
+    const { storedExtendJob } = await import('./extend-server');
+    const stored = storedExtendJob({
+      id: 'j3',
+      status: 'completed',
+      done: 1,
+      total: 1,
+      linesUnheard: ['part 1: couldn’t be heard — x'],
+    } as ClipExtendJob);
+    assert.deepEqual(stored, { id: 'j3', status: 'completed', done: 1, total: 1 });
+  });
+});

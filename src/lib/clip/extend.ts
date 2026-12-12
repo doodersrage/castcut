@@ -1096,6 +1096,12 @@ export type ClipExtendJob = {
    * (startClipExtendJob's record leaves it out), so no stored job changes shape.
    */
   linesHeardWrong?: string[];
+  /**
+   * Parts that couldn't be heard at all, and why (#240): "part 3: couldn’t be heard — Whisper gave
+   * nothing back". Treated as linesHeardWrong: on the Gallery checks (clipSpeechMiss) and in the
+   * notice, never passed. Live answer only: never journaled (storedExtendJob).
+   */
+  linesUnheard?: string[];
   error?: string;
 };
 

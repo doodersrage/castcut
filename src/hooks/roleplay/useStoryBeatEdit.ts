@@ -383,7 +383,7 @@ export function useStoryBeatEdit({
         const keyframeUnchecked = extendKeyframeUncheckedNote(job.keyframeUnchecked);
         if (keyframeUnchecked) pushAppToast({ text: keyframeUnchecked, tone: 'warning' });
         // A part that never said its line (#240): said, and on its Gallery checks above.
-        const linesHeardWrong = extendLinesHeardWrongNote(job.linesHeardWrong);
+        const linesHeardWrong = extendLinesHeardWrongNote(job.linesHeardWrong, job.linesUnheard);
         if (linesHeardWrong) pushAppToast({ text: linesHeardWrong, tone: 'warning' });
         const kept = await keepClipInGallery({
           url: job.url!,
