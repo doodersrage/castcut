@@ -19,6 +19,7 @@ import {
   takeMediaBackupTicket,
 } from '@/lib/storage/media-backup-server';
 import { isServerStorageEnabled } from '@/lib/storage/server-storage';
+import { comfyReaderOf } from '@/lib/comfyui/file-read-server';
 
 export const runtime = 'nodejs';
 export const maxDuration = 3600;
@@ -145,6 +146,9 @@ export async function GET(request: Request) {
     galleryEntryIds: ticket.galleryEntryIds,
     castData: ticket.castData,
     heldIndex,
+    // Each ComfyUI file as /api/comfyui/view gives it to this account (file-read-server.ts):
+    // someone else's is left out, and so is one the adult verdict refuses.
+    reader: comfyReaderOf(request),
   });
   return new Response(stream, {
     headers: {

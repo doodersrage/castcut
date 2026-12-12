@@ -15,8 +15,6 @@ import type { StoryMainAction } from '@/lib/play/story-main-action';
 
 export type RoleplayFilmCutActionsProps = {
   assemblingFilm: boolean;
-  /** The delivery check is probing the shots before the cut. */
-  cutChecking?: boolean;
   busy: boolean;
   storyEmpty: boolean;
   filmNeedsCast: boolean;
@@ -25,13 +23,8 @@ export type RoleplayFilmCutActionsProps = {
   filmError?: string | null;
   filmGuideHref?: string | null;
   canShareCut?: boolean;
-  /** While first-cut celebrate owns Watch/Share/Remix, hide duplicate Cast links. */
-  hidePostCutLinks?: boolean;
   filmCutOptions?: FilmCutOptionsValue;
-  /** This Cast has an earlier Story to open with ("Previously on"). */
-  previouslyAvailable?: boolean;
   onFilmCutOptionsChange?: (next: FilmCutOptionsValue) => void;
-  onCutFilm: () => void;
   onSaveToCast: () => void;
   onShareCut?: () => void;
   onSavePoster?: () => void;
@@ -62,7 +55,6 @@ export default function RoleplayFilmCutActions({
   filmError,
   filmGuideHref,
   canShareCut = false,
-  hidePostCutLinks = false,
   onSaveToCast,
   onShareCut,
   onSavePoster,
@@ -77,9 +69,7 @@ export default function RoleplayFilmCutActions({
   const cutHref = isMobileStudioPath(pathname)
     ? toMobileStudioHref('/cut?from=story')
     : '/cut?from=story';
-  const showPostCut = Boolean(
-    filmCharacterId && filmStatus && !assemblingFilm && !hidePostCutLinks
-  );
+  const showPostCut = Boolean(filmCharacterId && filmStatus && !assemblingFilm);
 
   return (
     <>
@@ -137,7 +127,7 @@ export default function RoleplayFilmCutActions({
             Save poster
           </Button>
         ) : null}
-        {filmNeedsCast && !hidePostCutLinks ? (
+        {filmNeedsCast ? (
           <Button
             variant="ghost"
             disabled={busy}

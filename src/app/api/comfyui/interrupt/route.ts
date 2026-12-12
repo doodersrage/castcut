@@ -2,6 +2,7 @@ import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { stripEmptyComfyUiRuntime } from '@/lib/comfyui/config';
 import { honoursTargetedInterrupt, readComfyVersion } from '@/lib/comfyui/targeted-interrupt';
+import { comfyJobFilterFor, comfyQueueWideAllowed } from '@/lib/comfyui/file-access-server';
 
 export const runtime = 'nodejs';
 
@@ -22,6 +23,12 @@ export async function POST(request: Request) {
   }
 
   const promptId = body.promptId?.trim();
+  // With no id, ComfyUI stops whatever is running, whoever's it is: an administrator's (or the
+  // operator's) call. One job by its id: its owner's (an administrator: any).
+  if (!promptId && !comfyQueueWideAllowed(request)) {
+    return apiError('Only an administrator can stop whatever is running.', 403);
+  }
+  if (promptId && !comfyJobFilterFor(request)(promptId)) return apiError('Not found.', 404);
   const interruptUrl = `${baseUrl.replace(/\/+$/, '')}/interrupt`;
 
   // One prompt by its id: only on a ComfyUI that honours `prompt_id` (v0.3.57+). An older or

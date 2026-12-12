@@ -1,4 +1,5 @@
 import { networkErrorReason } from './friendly-error';
+import { isCollabEnabled } from '../storage/collab-config';
 import { resolveServerTextModel } from '../llm/text-model-auto';
 import { getComfyUiBaseUrl } from '../comfyui/client';
 import { configuredComfyUiPoolExtras } from './engine-addresses';
@@ -72,10 +73,12 @@ export type DiffusersHealth = {
 };
 
 export type CollabHealth = {
+  /** COLLAB_ENABLED (off by default). Missing from servers before 2026-12-10. */
+  enabled?: boolean;
   redisConfigured: boolean;
   redisConnected: boolean;
   filePersistence: boolean;
-  backend: 'redis' | 'sqlite' | 'file' | 'memory';
+  backend: 'redis' | 'sqlite' | 'file' | 'memory' | 'off';
 };
 
 type ComfyQueuePayload = {
@@ -372,6 +375,8 @@ export async function checkComfyUiPoolHealth(
 }
 
 export async function checkCollabHealth(): Promise<CollabHealth> {
+  // Read before the import's await: the setting as it is when asked.
+  const enabled = isCollabEnabled();
   const { getCollabBackendStatus } = await import('../storage/collab-store');
-  return getCollabBackendStatus();
+  return getCollabBackendStatus(enabled);
 }

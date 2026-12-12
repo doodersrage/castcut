@@ -7,6 +7,8 @@ import {
 } from '@/lib/comfyui/queue-take-server';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { resolveQueueFailureHref } from '@/lib/queue/failure-playbook';
+import { comfyReaderOf } from '@/lib/comfyui/file-read-server';
+import { claimLiveClientId } from '@/lib/comfyui/live-client-owner-server';
 import { NextResponse } from 'next/server';
 
 function apiQueueError(message: string, status: number, extra?: Record<string, unknown>) {
@@ -44,9 +46,21 @@ export async function POST(request: Request) {
       );
     }
 
-    if (prompts.length === 1) {
-      const result = await queueTakeToComfyUi(body, prompts[0]!);
+    // Who asks: the files its graph loads must be theirs to open (graph-file-access-server.ts),
+    // and its live id theirs (live-client-owner-server.ts): another account's id would send this
+    // job's previews to that account's stream, and stands for that account's session.
+    const reader = comfyReaderOf(request);
+    const clientId = body.clientId?.trim();
+    if (clientId && !claimLiveClientId(clientId, reader)) {
+      return apiError('That live preview id belongs to another session.', 403);
+    }
 
+    if (prompts.length === 1) {
+      const result = await queueTakeToComfyUi(body, prompts[0]!, { fileReader: reader });
+
+      if (result.status === 404) {
+        return apiError('Not found.', 404);
+      }
       if (!result.ok) {
         return apiQueueError(result.error ?? 'ComfyUI queue failed.', 502, {
           comfyUrl: result.comfyUrl,
@@ -83,9 +97,13 @@ export async function POST(request: Request) {
         preferDiffusers: body.preferDiffusers === true,
         allowComfyFallback: body.allowComfyFallback !== false,
         diffusersUrl: body.engineUrl?.trim() || undefined,
+        fileReader: reader,
       }
     );
 
+    if (!batch.ok && batch.results.some(result => result.status === 404)) {
+      return apiError('Not found.', 404);
+    }
     if (!batch.ok) {
       return apiQueueError('No prompts were queued to ComfyUI.', 502, batch);
     }

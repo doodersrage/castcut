@@ -1,6 +1,8 @@
 import { subscribeComfyLiveBridge } from '@/lib/comfyui/live-bridge';
 import { apiError, apiMethodNotAllowed } from '@/lib/api/response';
 import { NextResponse } from 'next/server';
+import { comfyRequester } from '@/lib/comfyui/file-access-server';
+import { claimLiveClientId } from '@/lib/comfyui/live-client-owner-server';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -19,6 +21,17 @@ export async function GET(request: Request) {
   const clientId = searchParams.get('clientId')?.trim();
   if (!clientId) {
     return apiError('clientId query parameter is required.', 400);
+  }
+  // A live id is its first user's (live-client-owner-server.ts): another account's stream, or the
+  // server's own (every account's jobs), reads as not there.
+  let requester: ReturnType<typeof comfyRequester> = null;
+  try {
+    requester = comfyRequester(request);
+  } catch {
+    requester = null;
+  }
+  if (!claimLiveClientId(clientId, requester)) {
+    return apiError('Not found.', 404);
   }
 
   const comfyUrlHint = searchParams.get('comfyUrl')?.trim() || undefined;

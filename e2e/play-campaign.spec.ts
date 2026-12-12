@@ -4049,7 +4049,10 @@ test('roleplay cut film with mocked MediaRecorder shows Cast deep-links', async 
   await gotoStable(page, '/story?character=e2e-rp-cut');
   await dismissBlockingOverlays(page);
   // Story hands off to Cut (its own step), with the Story's shots picked.
-  await page.getByTestId('story-open-cut').first().click();
+  const openCut = page.getByTestId('story-open-cut').first();
+  await expect(openCut).toHaveText('Open Cut →');
+  await expect(openCut).toHaveAttribute('href', '/cut?from=story');
+  await openCut.click();
   await expect(page).toHaveURL(/\/cut\?from=story/, { timeout: 30_000 });
   await dismissBlockingOverlays(page);
   const cutBtn = page.getByTestId('cut-film').first();
@@ -4061,6 +4064,11 @@ test('roleplay cut film with mocked MediaRecorder shows Cast deep-links', async 
   if ((await watch.count()) > 0) {
     await expect(watch).toHaveAttribute('href', /media=films/);
   }
+  // Back on Story: no first-cut card of its own (cutting is Cut's); Open Cut → is still there.
+  await page.getByTestId('cut-continue-the-story').click();
+  await expect(page).toHaveURL(/\/story/, { timeout: 30_000 });
+  await expect(page.getByTestId('story-open-cut').first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('story-first-cut-celebrate')).toHaveCount(0);
 });
 
 test('mobile play cut film with mocked MediaRecorder shows Cast deep-links', async ({ page }) => {
@@ -4113,7 +4121,10 @@ test('mobile play cut film with mocked MediaRecorder shows Cast deep-links', asy
   await gotoStable(page, '/m/story');
   await dismissBlockingOverlays(page);
   // Story hands off to Cut (its own step), with the Story's shots picked.
-  await page.getByTestId('mobile-play-cut').first().click();
+  const openCut = page.getByTestId('mobile-play-cut').first();
+  await expect(openCut).toHaveText('Open Cut →');
+  await expect(openCut).toHaveAttribute('href', '/m/cut?from=story');
+  await openCut.click();
   await expect(page).toHaveURL(/\/m\/cut\?from=story/, { timeout: 30_000 });
   await dismissBlockingOverlays(page);
   const cutBtn = page.getByTestId('cut-film').first();
@@ -4125,6 +4136,11 @@ test('mobile play cut film with mocked MediaRecorder shows Cast deep-links', asy
   if ((await watch.count()) > 0) {
     await expect(watch).toHaveAttribute('href', /media=films|derivedKind=film/);
   }
+  // Back on Story: no first-cut card of its own (cutting is Cut's); Open Cut → is still there.
+  await page.getByTestId('cut-continue-the-story').click();
+  await expect(page).toHaveURL(/\/m\/story/, { timeout: 30_000 });
+  await expect(page.getByTestId('mobile-play-cut').first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('story-first-cut-celebrate')).toHaveCount(0);
 });
 
 test('play campaign shows complete state after durable completedAt', async ({ page }) => {

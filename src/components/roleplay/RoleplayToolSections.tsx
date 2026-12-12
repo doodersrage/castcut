@@ -7,7 +7,6 @@ import StorySheetsMenu from '@/components/roleplay/StorySheetsMenu';
 import { useRenderBackend } from '@/lib/engine/render-backend-status';
 import ClipEngineNote from '@/components/ClipEngineNote';
 import TaskRequirementsCard from '@/components/TaskRequirementsCardLazy';
-import CutProblemsDialog from '@/components/CutProblemsDialog';
 import { TOOL_SETUP_LABELS } from '@/lib/app/tool-page-chrome';
 
 import SharedToolControls from '@/components/SharedToolControls';
@@ -134,23 +133,14 @@ export default function RoleplayToolSections({
   const completedShotCount = useMemo(() => countRoleplayCompletedStills(story), [story]);
   const completedClipCount = useMemo(() => countRoleplayCompletedClips(story), [story]);
   const showAnimateCoach =
-    completedShotCount > 0 &&
-    completedClipCount < completedShotCount &&
-    !film.firstCutCelebrate &&
-    !film.assemblingFilm;
+    completedShotCount > 0 && completedClipCount < completedShotCount && !film.assemblingFilm;
 
   // The one solid button (owner's item 4): by the story's state (story-main-action.ts).
   const mainAction = storyMainAction({
     hasCast: Boolean(activeCharacterId),
     phase: storyProgress.phase,
-    busy:
-      busy ||
-      sceneFlow.scenesLoading ||
-      film.assemblingFilm ||
-      Boolean(film.cutChecking) ||
-      storyRenderBusy(story),
+    busy: busy || sceneFlow.scenesLoading || film.assemblingFilm || storyRenderBusy(story),
     dayOpening: story.length === 0 && Boolean(dayOpening),
-    firstCut: Boolean(film.firstCutCelebrate),
   });
 
   const queueBlockReason = useMemo(
@@ -435,13 +425,11 @@ export default function RoleplayToolSections({
                 }
               />
             ) : null}
-            {!film.firstCutCelebrate ? (
-              <StoryStatusStrip
-                className="min-w-0 flex-1"
-                statusLine={storyStatusLine}
-                queueBlockReason={queueBlockReason}
-              />
-            ) : null}
+            <StoryStatusStrip
+              className="min-w-0 flex-1"
+              statusLine={storyStatusLine}
+              queueBlockReason={queueBlockReason}
+            />
             {/* Cut is the film's own step (options, preview, shot list and the cut live there):
                 by the title, out of the pinned panel, solid once the ending is picked. */}
             {story.length > 0 ? (
@@ -461,15 +449,10 @@ export default function RoleplayToolSections({
           <div className="ui-section-stack min-w-0" data-testid="story-layout">
             <div className="ui-section-stack min-w-0">
               <StoryRetryFlagged story={story} busy={busy} onRetry={retryStill} />
-              <CutProblemsDialog
-                problems={film.cutProblems}
-                onResolve={action => void film.resolveCutProblems(action, retryStill)}
-              />
-              {story.length > 0 || dayOpening || film.firstCutCelebrate ? (
+              {story.length > 0 || dayOpening ? (
                 <RoleplayStorySection
                   stage
                   cutInComposer
-                  cutChecking={film.cutChecking}
                   beatOutput={beatOutput}
                   autoQueue={autoQueue}
                   assemblingFilm={film.assemblingFilm}
@@ -483,12 +466,7 @@ export default function RoleplayToolSections({
                   filmStatus={film.filmStatus}
                   filmError={film.filmError}
                   filmGuideHref={film.filmGuideHref}
-                  firstCutCelebrate={film.firstCutCelebrate}
-                  onClearFirstCutCelebrate={() => {
-                    film.clearFirstCutCelebrate();
-                  }}
                   downloadAction={downloadAction}
-                  onCutFilm={() => void film.cutRoleplayFilm()}
                   onSaveToCast={film.saveFilmToCast}
                   onShareCut={() => void film.shareLastCut()}
                   onSavePoster={() => void film.saveFilmPoster()}
@@ -496,7 +474,6 @@ export default function RoleplayToolSections({
                   canShareCut={Boolean(film.filmStatus && !film.assemblingFilm)}
                   filmCutOptions={film.filmCutOptions}
                   onFilmCutOptionsChange={film.setFilmCutOptions}
-                  previouslyAvailable={film.storyPreviouslyAvailable}
                   onQueue={beat => void beatQueue.queueBeat(beat)}
                   onRetry={beat => void beatQueue.queueBeat(beat, { retry: true })}
                   onRetryClip={beat => void beatQueue.queueBeatMotion(beat, { retry: true })}
@@ -542,16 +519,12 @@ export default function RoleplayToolSections({
                     filmCutOptions={film.filmCutOptions}
                     onFilmCutOptionsChange={film.setFilmCutOptions}
                     assemblingFilm={film.assemblingFilm}
-                    cutChecking={film.cutChecking}
                     busy={busy}
                     filmNeedsCast={film.filmNeedsCast}
                     filmCharacterId={film.filmCharacterId}
                     filmStatus={film.filmStatus}
                     filmError={film.filmError}
                     filmGuideHref={film.filmGuideHref}
-                    firstCutCelebrate={film.firstCutCelebrate}
-                    previouslyAvailable={film.storyPreviouslyAvailable}
-                    onCutFilm={() => void film.cutRoleplayFilm()}
                     onSaveToCast={film.saveFilmToCast}
                     onShareCut={() => void film.shareLastCut()}
                     canShareCut={Boolean(film.filmStatus && !film.assemblingFilm)}
