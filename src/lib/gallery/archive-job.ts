@@ -9,6 +9,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fetchEngineOutputBuffer } from '../engine/output-fetch';
+import { comfyReaderForOwner } from '../comfyui/file-read-server';
 import { type GalleryArchiveEntryDescriptor } from './archive-job-client';
 import { readGalleryOriginalFile } from './media-store';
 import { createZipFileFromDiskPaths, type ZipDiskEntry } from './zip-stream';
@@ -244,6 +245,9 @@ async function stageEntryImages(input: {
           filename,
           subfolder: sanitizeComfyViewSubfolder(image.subfolder ?? ''),
           type: normalizeComfyViewType(image.type ?? 'output'),
+          // Read as the archive's owner: a file they may not have (someone else's, or held for
+          // its owner) is left out, as a missing one is (file-read-server.ts).
+          reader: comfyReaderForOwner(input.ownerId),
         });
         buffer = fetched?.buffer ?? null;
       } catch {

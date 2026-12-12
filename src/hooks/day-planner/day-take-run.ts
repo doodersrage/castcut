@@ -1632,7 +1632,7 @@ export async function runDayTake(
       if (sent.note) {
         referenceNotes.push(sent.note);
         // Also in the console: the card's note goes with its take (a later take replaces it).
-        console.warn('Day partner face left out:', queueTarget.label, sent.note);
+        console.warn('Day partner face:', queueTarget.label, sent.note);
       }
       if (sent.sentFace) partnerSentFace = sent.sentFace;
       if (sent.clearPageStandIn) {

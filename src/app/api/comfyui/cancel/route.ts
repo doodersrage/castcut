@@ -4,6 +4,7 @@ import { stripEmptyComfyUiRuntime } from '@/lib/comfyui/config';
 import { cancelComfyUiJobOnHost } from '@/lib/comfyui/job-cancel';
 import { markJobCancelled, requeuedJobOf } from '@/lib/sqlite/run-watch-jobs';
 import { readSubmittedGraph } from '@/lib/sqlite/submitted-graphs';
+import { comfyJobFilterFor } from '@/lib/comfyui/file-access-server';
 
 export const runtime = 'nodejs';
 
@@ -19,6 +20,9 @@ export async function POST(request: Request) {
   if (!promptId) {
     return apiError('promptId is required.', 400);
   }
+  // Only its owner's job (an administrator: any), as /api/comfyui/history shows it; anyone
+  // else's reads as not there, and nothing is marked or sent.
+  if (!comfyJobFilterFor(request)(promptId)) return apiError('Not found.', 404);
 
   const runtime = stripEmptyComfyUiRuntime({ apiUrl: body.comfyUrl });
   let baseUrl: string;

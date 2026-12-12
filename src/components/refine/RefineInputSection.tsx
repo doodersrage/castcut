@@ -29,6 +29,7 @@ type RefineInputSectionProps = Pick<
   | 'updateToolSettings'
   | 'file'
   | 'previewUrl'
+  | 'handoffSource'
   | 'needsInpaintMask'
   | 'regionalSlots'
   | 'currentPrompt'
@@ -51,6 +52,7 @@ export default function RefineInputSection({
   updateToolSettings,
   file,
   previewUrl,
+  handoffSource,
   needsInpaintMask,
   regionalSlots,
   currentPrompt,
@@ -93,6 +95,7 @@ export default function RefineInputSection({
         tool="refine"
         draft={[intentHints, currentPrompt].filter(Boolean).join('\n\n')}
         draftFields={{ hints: intentHints, positive: currentPrompt }}
+        draftSources={handoffSource ? [handoffSource] : undefined}
         onApplyRemoteDraft={payload => {
           const hints = resolveCollabFieldValue(payload, 'hints');
           const positive = resolveCollabFieldValue(payload, 'positive');

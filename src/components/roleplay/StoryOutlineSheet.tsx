@@ -264,7 +264,7 @@ export default function StoryOutlineSheet({
               whether it ends — from your LLM.
             </p>
           )}
-          {error ? <p className="type-caption text-[var(--danger)]">{error}</p> : null}
+          {error ? <p className="type-caption text-[var(--tint-danger-text)]">{error}</p> : null}
         </section>
       </SideSheet>
     </>

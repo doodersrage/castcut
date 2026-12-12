@@ -7,6 +7,7 @@
  * steps by default; the server passes its own.
  */
 import type { CharacterRecord } from '@/lib/character/os';
+import { faceNotCheckedNote } from '@/lib/checks/reference-check';
 import { checkReferenceImage, referenceViewUrl } from '@/lib/checks/reference-check-client';
 import { resolveDayNudeIdentityPlateWithFaceCrop } from './nude-face-crop';
 import type { DayPartner } from './partner';
@@ -171,6 +172,7 @@ export async function sendTakePartnerFace(input: {
   /** Image 2: a URL to upload or a file already in ComfyUI. */
   url?: string;
   filename: string;
+  /** For the card: the face left out, or sent with its check not run ("face not checked"). */
   note?: string;
   /** The Cast partner's face as sent (the card keeps it). */
   sentFace?: { partnerId: string; filename: string };
@@ -214,6 +216,11 @@ export async function sendTakePartnerFace(input: {
       url,
       filename,
       ...(castPartner ? { sentFace: { partnerId: castPartner.id, filename: sent } } : {}),
+      // The check could not run: the face goes (a stranger would be no better), and the card says
+      // it was not checked — never a silent pass (test film run 1, 2026-12-11).
+      ...(verdict.status === 'unknown'
+        ? { note: faceNotCheckedNote(verdict.message, castPartner?.name) }
+        : {}),
     };
   }
   const out: Awaited<ReturnType<typeof sendTakePartnerFace>> = {

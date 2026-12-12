@@ -82,7 +82,10 @@ import {
   CLIP_TALKED_FLAG,
   clipFailedReason,
   clipFailedText,
+  clipHearingVerdict,
   type ClipFailure,
+  type ClipHearingAnswer,
+  type ClipHearingVerdict,
 } from '@/lib/day/animate-kept';
 import { loadSettingsCache } from '@/lib/settings/cache';
 
@@ -129,17 +132,15 @@ async function driftOfKeptClip(
   return checkNotRun(why) ? why : { unchecked: 'other' };
 }
 
-/** What the kept take's clip says against its line (/api/clip/hear); null when not heard. */
+/**
+ * What the kept take's clip says against its line (/api/clip/hear), read as the server's run reads
+ * hearClip (clipHearingVerdict): a clip that couldn't be heard is "not heard — why", never passed.
+ */
 async function hearKeptClip(
   kept: { clipUrl?: string; clipPromptId?: string } | null | undefined,
   line: string,
   partner: boolean
-): Promise<{
-  wrong: boolean;
-  transcript?: string;
-  lineEndSec?: number;
-  talksAtSec?: number;
-} | null> {
+): Promise<ClipHearingVerdict> {
   const clipUrl = kept?.clipUrl?.trim();
   if (!clipUrl) return null;
   const entry = kept?.clipPromptId
@@ -156,22 +157,9 @@ async function hearKeptClip(
       ...(entry ? { entryId: entry.id, comfyUrl: entry.comfyUrl } : {}),
     }),
   }).catch(() => null);
-  if (!response?.ok) return null;
-  const json = (await response.json().catch(() => null)) as {
-    heard?: boolean;
-    wrong?: boolean;
-    transcript?: string;
-    lineEndSec?: number;
-    talksAtSec?: number;
-  } | null;
-  return json?.heard
-    ? {
-        wrong: Boolean(json.wrong),
-        transcript: json.transcript,
-        ...(typeof json.lineEndSec === 'number' ? { lineEndSec: json.lineEndSec } : {}),
-        ...(typeof json.talksAtSec === 'number' ? { talksAtSec: json.talksAtSec } : {}),
-      }
-    : null;
+  // The route failed: as the server's run reads hearClip throwing (no answer).
+  if (!response?.ok) return clipHearingVerdict(null);
+  return clipHearingVerdict((await response.json().catch(() => null)) as ClipHearingAnswer);
 }
 
 type DayEngineView = ReturnType<typeof useDayPlannerToolOrchestration>;

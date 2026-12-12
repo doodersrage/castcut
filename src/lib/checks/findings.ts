@@ -70,7 +70,9 @@ export type ContinuityRule =
   /** The same line said twice in one scene. */
   | 'script-repeated-line'
   /** The action tells what someone thinks or knows: nothing a still can show. */
-  | 'script-unseen';
+  | 'script-unseen'
+  /** A clip that said its line again: Cut ends it just after the first saying (clipLineEnd). */
+  | 'clip-line-trimmed';
 
 export type ContinuitySeverity =
   /** Objectively required: the shot can't be used as it is. */
@@ -241,6 +243,15 @@ export function findingsForGalleryEntry(
       'Clip check',
       'A talking clip with no sound',
       'Add the voice, or make the clip again.'
+    );
+  }
+  if (typeof checks?.clipLineEnd === 'number') {
+    add(
+      'clip-line-trimmed',
+      'warns',
+      'Clip check',
+      `A repeated line was trimmed: Cut ends the clip at ${checks.clipLineEnd.toFixed(1)} s`,
+      'Listen to the end of the line; make the clip again if the cut is too tight.'
     );
   }
   if (checks?.clipSpeechMiss?.trim()) {

@@ -347,7 +347,7 @@ export default function SettingsCastcutNodesPanel({
           </div>
         </details>
         {error ? (
-          <p role="alert" className="text-sm text-[var(--danger)]">
+          <p role="alert" className="text-sm text-[var(--tint-danger-text)]">
             {error}
           </p>
         ) : null}

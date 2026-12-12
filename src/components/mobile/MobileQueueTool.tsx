@@ -20,6 +20,7 @@ import {
 } from '@/lib/comfyui/live-preview-store';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 import { subscribeSharedHealth, type RawHealthResponse } from '@/lib/storage/shared-health-poll';
+import { ServerJobsPageSection } from '@/components/system-tray/ServerJobsSection';
 
 type ComfyHealth = {
   ok: boolean;
@@ -169,6 +170,8 @@ export default function MobileQueueTool() {
           })}
         </ul>
       )}
+
+      <ServerJobsPageSection />
 
       {recent.length > 0 ? (
         <div className="space-y-2">
