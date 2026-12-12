@@ -2198,13 +2198,134 @@ test('render queue: a version renders on the server with the page closed', async
   expect(file.headers()['content-disposition']).toContain(`${mine!.filename}.mp4`);
   expect((await file.body()).byteLength).toBeGreaterThan(1000);
 
-  // Removed: the file goes with it.
+  // Remove asks first (the file can't be put back); Escape and Cancel keep it, file and all.
+  const question = later.getByTestId('cut-queue-remove-question');
   await item.getByTestId('cut-queue-remove').click();
+  await expect(question).toContainText(`delete its file (${mine!.filename}.mp4`);
+  await later.keyboard.press('Escape');
+  await expect(question).toHaveCount(0);
+  await item.getByTestId('cut-queue-remove').click();
+  await later.getByTestId('confirm-dialog-cancel').click();
+  await expect(question).toHaveCount(0);
+  await expect(item).toHaveCount(1);
+  expect(
+    (await apiGet(later.request, `/api/cut/renders?id=${mine!.id}&download=film`)).status()
+  ).toBe(200);
+
+  // Confirmed: the file goes with it.
+  await item.getByTestId('cut-queue-remove').click();
+  await later.getByTestId('confirm-dialog-confirm').click();
   await expect(item).toHaveCount(0);
   expect(
     (await apiGet(later.request, `/api/cut/renders?id=${mine!.id}&download=film`)).status()
   ).toBe(404);
   await later.close();
+});
+
+// The delete rule (owner, 2026-12-11): a finished render's files can't be put back, so Remove and
+// Clear finished ask first, naming the file, its size and the stems, in the danger tone with
+// Cancel focused. Escape and Cancel delete nothing. A waiting or failed render has no file and
+// leaves at once. The queue is the server's, stood in for here (no ffmpeg needed).
+test('render queue: Remove and Clear finished ask before deleting files, in the danger style', async ({
+  page,
+}) => {
+  const now = Date.now();
+  const entry = (id: string, over: Record<string, unknown>) => ({
+    id,
+    label: 'Review copy',
+    filename: 'rae-film-2026-12-11',
+    status: 'done',
+    ratio: 1,
+    progress: '',
+    createdAt: now - 60_000,
+    finishedAt: now - 30_000,
+    extension: 'mp4',
+    ...over,
+  });
+  let renders = [
+    entry('rdone00001', { byteLength: 412e6, hasStems: true }),
+    entry('rdone00002', { label: 'ProRes master', extension: 'mov', byteLength: 0.8e9 }),
+    entry('rfail00001', { label: 'Vertical social', status: 'error', error: 'The encode failed.' }),
+    entry('rwait00001', { label: 'Audio-described', status: 'waiting', ratio: 0 }),
+  ];
+  const deleted: string[] = [];
+  await page.route('**/api/cut/renders**', async route => {
+    const request = route.request();
+    const id = new URL(request.url()).searchParams.get('id');
+    if (request.method() === 'DELETE' && id) {
+      deleted.push(id);
+      renders = renders.filter(item => item.id !== id);
+      return route.fulfill({ json: { ok: true } });
+    }
+    if (request.method() === 'GET' && !id) {
+      return route.fulfill({ json: { renders, keepMs: 7 * 864e5 } });
+    }
+    return route.fallback();
+  });
+  await seed(page, false);
+  await gotoStable(page, '/cut');
+  await dismissBlockingOverlays(page);
+  await page.getByTestId('cut-tab-options').click();
+  const queue = page.getByTestId('cut-render-queue');
+  const row = (label: string) => queue.getByTestId('cut-queue-item').filter({ hasText: label });
+  await expect(row('Review copy')).toHaveAttribute('data-status', 'done', { timeout: 30_000 });
+
+  // Styles: the deleting buttons are danger-styled, apart from the routine links and add buttons.
+  const remove = row('Review copy').getByTestId('cut-queue-remove');
+  await expect(remove).toHaveClass(/ui-btn-danger-text/);
+  await expect(remove).toHaveText('Remove…');
+  await expect(queue.getByTestId('cut-queue-clear')).toHaveClass(/ui-btn-danger-text/);
+  await expect(queue.getByTestId('cut-queue-clear')).toHaveText('Clear finished…');
+  await expect(row('Review copy').getByTestId('cut-queue-download')).not.toHaveClass(/danger/);
+  await expect(queue.getByTestId('cut-queue-review')).not.toHaveClass(/danger/);
+
+  // Remove: the question names the file, its size and the stems; Cancel is focused.
+  const question = page.getByTestId('cut-queue-remove-question');
+  await remove.click();
+  await expect(question).toContainText(
+    'Remove this render and delete its file (rae-film-2026-12-11.mp4, 412 MB) and its stems?'
+  );
+  await expect(question).toContainText('Your cut stays; you can render it again.');
+  await expect(question).not.toContainText(/are you sure/i);
+  await expect(page.getByTestId('confirm-dialog-cancel')).toBeFocused();
+  // The last button of the step is danger, never primary or secondary.
+  await expect(page.getByTestId('confirm-dialog-confirm')).toHaveClass(/ui-btn-danger/);
+  await expect(page.getByTestId('confirm-dialog-confirm')).toHaveText('Delete');
+  await page.keyboard.press('Escape');
+  await expect(question).toHaveCount(0);
+  await remove.click();
+  await page.getByTestId('confirm-dialog-cancel').click();
+  await expect(question).toHaveCount(0);
+  expect(deleted).toEqual([]);
+  await expect(row('Review copy')).toHaveCount(1);
+  await remove.click();
+  await page.getByTestId('confirm-dialog-confirm').click();
+  await expect(row('Review copy')).toHaveCount(0);
+  expect(deleted).toEqual(['rdone00001']);
+
+  // A failed or waiting render has no file: it leaves at once, unasked.
+  await row('Vertical social').getByTestId('cut-queue-remove').click();
+  await expect(row('Vertical social')).toHaveCount(0);
+  await expect(page.getByTestId('confirm-dialog')).toHaveCount(0);
+  expect(deleted).toEqual(['rdone00001', 'rfail00001']);
+  renders.push(entry('rfail00002', { label: 'Vertical social', status: 'error' }));
+
+  // Clear finished: counted, with the size; Escape deletes nothing, confirm deletes the counted ones.
+  // (The waiting render keeps the page reading the queue every 2 s.)
+  await expect(row('Vertical social')).toHaveCount(1, { timeout: 30_000 });
+  const clearQuestion = page.getByTestId('cut-queue-clear-question');
+  await queue.getByTestId('cut-queue-clear').click();
+  await expect(clearQuestion).toContainText('Delete 1 finished render and its file (800 MB)?');
+  await expect(clearQuestion).toContainText('The failed render goes too; it has no file.');
+  await page.keyboard.press('Escape');
+  await expect(clearQuestion).toHaveCount(0);
+  expect(deleted).toEqual(['rdone00001', 'rfail00001']);
+  await queue.getByTestId('cut-queue-clear').click();
+  await page.getByTestId('confirm-dialog-confirm').click();
+  await expect(row('ProRes master')).toHaveCount(0);
+  await expect(row('Vertical social')).toHaveCount(0);
+  expect([...deleted].sort()).toEqual(['rdone00001', 'rdone00002', 'rfail00001', 'rfail00002']);
+  await expect(row('Audio-described')).toHaveCount(1);
 });
 
 // Stage 1, narration lines: a line Cut needs is read by the server's job and kept there under the

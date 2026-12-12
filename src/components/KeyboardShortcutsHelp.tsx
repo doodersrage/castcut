@@ -7,6 +7,7 @@ import {
   keyboardShortcutActionLabel,
   loadKeyboardShortcuts,
 } from '@/lib/app/keyboard-shortcuts-store';
+import { UNDO_NOTICE_KEYS } from '@/lib/app/undo-notice';
 
 /** "Ctrl+Alt+C" → "⌘/Ctrl+Alt+C" (Ctrl bindings also take ⌘). */
 function comboLabel(combo: string): string {
@@ -79,6 +80,17 @@ export default function KeyboardShortcutsHelp({
             </kbd>
           </li>
         )}
+        <li
+          className="flex items-center justify-between gap-3 text-sm"
+          data-testid="keyboard-shortcuts-undo-notice"
+        >
+          <span className="text-[var(--text-secondary)]">
+            Undo, while an Undo notice is showing (Tab also reaches its button)
+          </span>
+          <kbd className="rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-elevated)] px-2 py-1 type-caption text-[var(--text-primary)]">
+            {UNDO_NOTICE_KEYS}
+          </kbd>
+        </li>
       </ul>
     </Dialog>
   );

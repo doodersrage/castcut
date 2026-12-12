@@ -114,10 +114,45 @@ export function pushSystemTrayMessage(input: {
   setMessages([entry, ...rest].slice(0, MAX_VISIBLE));
   if (ttl > 0) {
     window.setTimeout(() => {
-      dismissSystemTrayMessage(id);
+      expireSystemTrayMessage(id);
     }, ttl);
   }
   return id;
+}
+
+/** After a hold ends, a notice whose time ran out while held stays this much longer. */
+export const SYSTEM_TRAY_RESUME_GRACE_MS = 2500;
+
+let holds = 0;
+const expiredWhileHeld = new Set<string>();
+
+function expireSystemTrayMessage(id: string): void {
+  if (holds > 0) {
+    expiredWhileHeld.add(id);
+    return;
+  }
+  dismissSystemTrayMessage(id);
+}
+
+/**
+ * Notices don't fade while the pointer or keyboard focus is on one (TrayNotice holds them), so
+ * an Undo someone is reaching for doesn't vanish under them. Returns the release; a notice whose
+ * time ran out meanwhile fades `SYSTEM_TRAY_RESUME_GRACE_MS` after the last hold ends.
+ */
+export function holdSystemTrayMessages(): () => void {
+  holds += 1;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    holds = Math.max(0, holds - 1);
+    if (holds > 0 || expiredWhileHeld.size === 0 || typeof window === 'undefined') return;
+    const ids = [...expiredWhileHeld];
+    expiredWhileHeld.clear();
+    window.setTimeout(() => {
+      for (const id of ids) expireSystemTrayMessage(id);
+    }, SYSTEM_TRAY_RESUME_GRACE_MS);
+  };
 }
 
 export function dismissSystemTrayMessage(id: string): void {
