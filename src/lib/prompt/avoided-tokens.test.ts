@@ -15,6 +15,7 @@ import {
   exportAvoidedTokenList,
   exportAvoidedTokensJson,
   importAvoidedTokensJson,
+  parseAvoidedTokensJson,
   avoidedTokensRequestBody,
   recordAvoidedTokensFromPrompt,
   recordAvoidedTokensFromGalleryEntry,
@@ -273,5 +274,20 @@ describe("avoided-tokens with window stub", () => {
 
   it("buildAvoidedTokensInstruction is undefined when there are no avoided tokens", () => {
     assert.equal(buildAvoidedTokensInstruction(), undefined);
+  });
+});
+
+describe("parseAvoidedTokensJson", () => {
+  it("returns the file's tokens trimmed and lower-cased, without blanks or non-strings", () => {
+    assert.deepEqual(
+      parseAvoidedTokensJson(JSON.stringify({ version: 1, tokens: [" Neon ", "", 3, "fog"] })),
+      ["neon", "fog"]
+    );
+  });
+
+  it("throws on a file without a tokens list", () => {
+    assert.throws(() => parseAvoidedTokensJson(JSON.stringify({ version: 1 })));
+    assert.throws(() => parseAvoidedTokensJson("null"));
+    assert.throws(() => parseAvoidedTokensJson("not json"));
   });
 });
