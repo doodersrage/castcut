@@ -19,6 +19,7 @@ import type { DayPart } from './parts';
 import type { DaySlot, DayIntimateMix } from './planner';
 import { momentHeadingPlace } from './day-as-short';
 import { createScene, sceneOutfitOf, type SavedScene, type SceneTake } from './scenes';
+import { STORY_STILLS_PER_SCENE, type StoryStill } from './story-stills';
 import { createScript, type SavedScript } from './scene-scripts';
 import type { ScriptBible } from './script-bible';
 import { sceneShowsOthers, type PlannedShot } from './script-shots';
@@ -416,6 +417,14 @@ export function storyAsScript(input: {
         held += 1;
       } else leave(what, 'at the adult check');
     };
+    // Stills with no Gallery entry stay Story stills beside the shot (the owner's option 1): kept
+    // only through Check and keep, which checks each first (story-stills.ts).
+    const stills: StoryStill[] = [];
+    const stay = (url: string, promptId: string | undefined) => {
+      if (stills.length >= STORY_STILLS_PER_SCENE || stills.some(still => still.url === url))
+        return;
+      stills.push({ url, ...(promptId?.trim() ? { promptId: promptId.trim() } : {}) });
+    };
     let keptTakeId: string | undefined;
     // The still Story shows, by the Gallery's own adult mark (and its sources').
     const take = shownStill(beat);
@@ -441,7 +450,10 @@ export function storyAsScript(input: {
         });
         keptTakeId = promptId;
       } else if (gate === 'held' && promptId) hold(promptId, 'still');
-      else leave('still', whyOf(gate));
+      else {
+        leave('still', whyOf(gate));
+        if (gate === 'missing') stay(storableUrl(take.imageUrl) || shownUrl, take.promptId);
+      }
     }
     // No finished still (failed, or none made): a shot with no take, which a run renders.
 
@@ -463,7 +475,10 @@ export function storyAsScript(input: {
       if (gate === 'clear' && promptId)
         takes.push({ id: promptId, promptId, imageUrl: url, at: now + index });
       else if (gate === 'held' && promptId) hold(promptId, 'still');
-      else leave('still', whyOf(gate));
+      else {
+        leave('still', whyOf(gate));
+        if (gate === 'missing') stay(storableUrl(other.imageUrl) || url, other.promptId);
+      }
     }
 
     const sceneId = parsedScene.id;
@@ -484,6 +499,7 @@ export function storyAsScript(input: {
       ...scene,
       ...(keptTakeId ? { keptTakeId, keptBy: { takeId: keptTakeId, by: 'hand' as const } } : {}),
       ...(checking.length ? { checkingTakeIds: checking } : {}),
+      ...(stills.length ? { storyStills: stills } : {}),
     });
     sceneOfBeat[key] = id;
     const framing: CameraShot = beat.poseCamera?.shot ?? (said ? 'waist' : 'knees');

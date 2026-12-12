@@ -127,6 +127,7 @@ export function SceneScriptPart({
             updateToolSettings: vm.updateToolSettings as (patch: ScriptsCache) => void,
           }}
           scenes={page.castScenes}
+          storyStills={page.storyStills}
           // A shot made a Scene stays listed here (a storyboard is clicked through card by card);
           // its Open goes to it.
           makeScene={page.makeSceneFrom}

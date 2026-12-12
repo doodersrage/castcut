@@ -27,6 +27,7 @@ import {
   recordSceneJobs,
   removeSceneTake,
   resolveSceneChecks,
+  resolveStoryStillChecks,
   sceneContinuing,
   restoreSceneTake,
   sceneCardBusy,
@@ -76,6 +77,7 @@ import {
 import { galleryEntryPrimaryViewUrl, loadComfyGallery } from '@/lib/gallery/comfyui-gallery';
 import { COMFYUI_GALLERY_UPDATED_EVENT } from '@/lib/gallery/comfyui-gallery-storage-meta';
 import { daySlotsForScene } from '@/lib/day/scenes';
+import { useStoryStills } from '@/hooks/day-planner/useStoryStills';
 import { confirmAction } from '@/components/ui/ConfirmDialog';
 import { addToTrash, sceneTakeTrashItem, takeFromTrash } from '@/lib/gallery/trash';
 import { loadSettingsCache } from '@/lib/settings/cache';
@@ -189,7 +191,14 @@ export function useScenePage(
   // the gallery as they land.
   const settleChecks = useCallback(
     (list: SavedScene[]): SavedScene[] => {
-      if (!list.some(scene => scene.checkingTakeIds?.length || scene.renderingTakeIds?.length))
+      if (
+        !list.some(
+          scene =>
+            scene.checkingTakeIds?.length ||
+            scene.renderingTakeIds?.length ||
+            scene.storyStills?.some(still => still.checkingId)
+        )
+      )
         return list;
       const gallery = loadComfyGallery().map(entry => ({
         promptId: entry.promptId,
@@ -199,8 +208,11 @@ export function useScenePage(
       }));
       let changed = false;
       const next = list.map(scene => {
-        if (scene.id === cache.activeSceneId) return scene;
-        const settled = resolveSceneChecks(scene, gallery);
+        // The open shot's own checks are its card's; its Story stills are nobody else's.
+        const settled =
+          scene.id === cache.activeSceneId
+            ? resolveStoryStillChecks(scene, gallery)
+            : resolveSceneChecks(scene, gallery);
         if (settled !== scene) changed = true;
         return settled;
       });
@@ -801,9 +813,12 @@ export function useScenePage(
     [active, daySlots, vm.shared.activeCharacterId]
   );
 
+  const storyStills = useStoryStills({ mounted, castId, castScenes, scenes, write });
+
   return {
     scenes,
     castScenes,
+    storyStills,
     active,
     slot,
     still,

@@ -22,6 +22,7 @@ import {
   SceneTakeCard,
   SceneTakeList,
 } from '@/components/day-planner/SceneTakes';
+import StoryStillsFold from '@/components/day-planner/StoryStillsFold';
 import { useSceneToolViews } from '@/components/day-planner/useSceneToolViews';
 import PlayGetStartedCard from '@/components/play/PlayGetStartedCard';
 import { Button, ButtonLink } from '@/components/ui/Button';
@@ -431,6 +432,7 @@ export default function MobileSceneToolSections({ vm, page, runner }: Props) {
             />
             <SceneTakeCard vm={vm} page={page} views={views} compact onEditShot={openShot} />
             <SceneTakeList page={page} strip />
+            <StoryStillsFold scene={active} view={page.storyStills} />
             {renderOffline ? (
               <p className="type-caption text-[var(--tint-warning-text,var(--accent-text))]">
                 ComfyUI is offline — Queue waits until it’s back.

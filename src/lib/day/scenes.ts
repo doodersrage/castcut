@@ -33,6 +33,7 @@ import { normalizeDayWeather, type DayWeather } from './weather';
 import { parseScript } from '../script/parse';
 import { shortHash, stableJson } from './shot-hash';
 import { platePictureName } from './plate-picture-name';
+import { normalizeStoryStills, settleStoryStills, type StoryStill } from './story-stills';
 import {
   normalizeClipLineHash,
   normalizeTakeCutFrom,
@@ -232,6 +233,13 @@ export type SavedScene = {
    * card when the scene opens again, and is checked there.
    */
   checkingTakeIds?: string[];
+  /**
+   * Story stills this shot came from that couldn't come over as takes (no Gallery entry — Story
+   * brief item 1, the owner's option 1): shown to their owner beside the shot, each kept only
+   * through Check and keep, as a new Gallery entry that passes the adult check
+   * (story-stills.ts). Never a take: no film, cut, export or run reads them.
+   */
+  storyStills?: StoryStill[];
   /**
    * Takes still rendering when another scene was opened (their prompt ids, M5 run hand-off): the
    * job carries on in ComfyUI and lands here when it finishes ({@link resolveSceneChecks}) —
@@ -1409,6 +1417,7 @@ export function normalizeSavedScene(raw: unknown, now = Date.now()): SavedScene 
     ...continuationField(scene.continuesFrom),
     ...(scene.continuousTake === true ? { continuousTake: true } : {}),
     ...checkingIdsField(scene.checkingTakeIds),
+    ...storyStillsField(scene.storyStills),
     ...renderingIdsField(scene.renderingTakeIds),
     ...removedTakesField(scene.removedTakeIds),
     ...revField(scene.rev),
@@ -1416,6 +1425,11 @@ export function normalizeSavedScene(raw: unknown, now = Date.now()): SavedScene 
     createdAt,
     updatedAt: time(scene.updatedAt, createdAt),
   };
+}
+
+function storyStillsField(value: unknown): Pick<SavedScene, 'storyStills'> {
+  const storyStills = normalizeStoryStills(value);
+  return storyStills ? { storyStills } : {};
 }
 
 function pendingEditField(value: unknown, now: number): Pick<SavedScene, 'pendingEdit'> {
@@ -2582,8 +2596,24 @@ export function resolveSceneChecks(
 ): SavedScene {
   return sceneRevised(
     scene,
-    settleCheckingTakes(settleRenderingTakes(scene, gallery, now), gallery, now)
+    settleStoryStills(
+      settleCheckingTakes(settleRenderingTakes(scene, gallery, now), gallery, now),
+      gallery,
+      now
+    )
   );
+}
+
+/**
+ * Only the Story stills waiting on their check, settled (story-stills.ts) — for the open shot,
+ * whose other checks are its card's. The same object when nothing settled.
+ */
+export function resolveStoryStillChecks(
+  scene: SavedScene,
+  gallery: ReadonlyArray<SceneCheckGalleryEntry>,
+  now = Date.now()
+): SavedScene {
+  return sceneRevised(scene, settleStoryStills(scene, gallery, now));
 }
 
 /**

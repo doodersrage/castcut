@@ -23,6 +23,8 @@ import {
   type ShotPurpose,
 } from '@/lib/day/script-shots';
 import type { CameraShot } from '@/lib/pose/camera-shot';
+import StoryStillsFold from '@/components/day-planner/StoryStillsFold';
+import type { StoryStillsView } from '@/hooks/day-planner/useStoryStills';
 import type { ScriptScene } from '@/lib/script/parse';
 
 const FIELD =
@@ -66,6 +68,7 @@ export default function SceneScriptShots({
   scriptShots,
   onPrepareRun,
   onDraftWithLlm,
+  storyStills,
 }: {
   scene: ScriptScene;
   sceneIndex: number;
@@ -95,6 +98,8 @@ export default function SceneScriptShots({
   onPrepareRun?: () => void;
   /** The LLM's shot list for this scene (rejects with why). */
   onDraftWithLlm?: () => Promise<PlannedShot[]>;
+  /** Story stills beside their shots (story-stills.ts). */
+  storyStills?: StoryStillsView;
 }) {
   const [drafting, setDrafting] = useState(false);
   const [draftError, setDraftError] = useState<string | null>(null);
@@ -161,6 +166,11 @@ export default function SceneScriptShots({
               >
                 Remove
               </Button>
+              {status.scene?.storyStills?.length && storyStills ? (
+                <div className="w-full">
+                  <StoryStillsFold scene={status.scene} view={storyStills} />
+                </div>
+              ) : null}
             </li>
           );
         })}
@@ -424,6 +434,11 @@ export default function SceneScriptShots({
                   >
                     Not merged: {refused.why}
                   </p>
+                ) : null}
+                {status.scene?.storyStills?.length && storyStills ? (
+                  <div className="w-full">
+                    <StoryStillsFold scene={status.scene} view={storyStills} />
+                  </div>
                 ) : null}
               </li>
             );

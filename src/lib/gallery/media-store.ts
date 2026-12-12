@@ -76,6 +76,26 @@ function originalMetaFileName(index: number): string {
   return index === 0 ? 'original.meta.json' : `original-${index}.meta.json`;
 }
 
+/** Is the entry's kept original there (without reading it)? False when server storage is off. */
+export function galleryOriginalExists(userId: string | null | undefined, entryId: string): boolean {
+  if (!isServerStorageEnabled()) return false;
+  try {
+    const dir = thumbDir(mediaOwner(userId), assertSafeId(entryId, 'gallery id'));
+    return fs.existsSync(path.join(dir, originalFileName(0)));
+  } catch {
+    return false;
+  }
+}
+
+/** Where an entry's kept original sits, relative to the data folder (as an upload records it). */
+export function durableOriginalRelativePath(
+  userId: string | null | undefined,
+  entryId: string,
+  index?: number
+): string {
+  return `gallery-media/${mediaOwner(userId)}/${entryId}/${originalFileName(safeIndex(index))}`;
+}
+
 export function durableThumbRelativePath(owner: string, entryId: string, index?: number): string {
   return `gallery-media/${owner}/${entryId}/${thumbFileName(safeIndex(index))}`;
 }
