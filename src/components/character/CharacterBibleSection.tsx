@@ -88,6 +88,7 @@ function clearActiveStorySessionBio(characterId: string) {
     bio: undefined,
     story: [],
     rejectedScenes: [],
+    scriptLink: undefined,
   });
 }
 

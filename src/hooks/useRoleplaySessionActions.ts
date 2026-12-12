@@ -166,6 +166,7 @@ export function useRoleplaySessionActions({
       bio: undefined,
       story: [],
       rejectedScenes: [],
+      scriptLink: undefined,
     });
     setScenes([]);
     setOwnBibleOpen(false);
@@ -173,7 +174,7 @@ export function useRoleplaySessionActions({
 
   /** Clear the scenes, keep the bible. The question is asked in the page (StoryStartOverDialog). */
   const restartStory = useCallback(() => {
-    updateToolSettings({ story: [], rejectedScenes: [] });
+    updateToolSettings({ story: [], rejectedScenes: [], scriptLink: undefined });
     setScenes([]);
   }, [setScenes, updateToolSettings]);
 

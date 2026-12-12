@@ -206,7 +206,10 @@ type StoryCutActionsProps = Pick<
   | 'canShareCut'
   | 'downloadAction'
   | 'mainAction'
->;
+> & {
+  /** "Take this to Script" (StoryTakeToScript), beside Open Cut. */
+  takeToScript?: ReactNode;
+};
 
 /** Open Cut →, Download, Share and Save poster for this Story (under the reel, or in the composer). */
 export function StoryCutActions({
@@ -226,6 +229,7 @@ export function StoryCutActions({
   posterBusy = false,
   canShareCut = false,
   downloadAction,
+  takeToScript,
   mainAction = null,
 }: StoryCutActionsProps) {
   return (
@@ -256,6 +260,7 @@ export function StoryCutActions({
       canShareCut={canShareCut}
       mainAction={mainAction}
     >
+      {takeToScript}
       {downloadAction}
     </RoleplayFilmCutActions>
   );

@@ -36,6 +36,7 @@ import {
 } from './roleplay';
 import { normalizeStillPromptCheck } from '../still/prompt-audit';
 import { guardStoryForSession } from './session-guard';
+import { normalizeStoryScriptLink } from './script-link';
 export const ROLEPLAY_LIBRARY_KEY = 'comfy-prompt-roleplay-library-v1';
 export const ROLEPLAY_LIBRARY_UPDATED_EVENT = 'roleplay-library-updated';
 export const MAX_ROLEPLAY_LIBRARY_SESSIONS = 24;
@@ -305,6 +306,7 @@ export function normalizeRoleplayLibrarySnapshot(value: unknown): RoleplayToolCa
       )
     : [];
   const bio = normalizeBio(record.bio);
+  const scriptLink = normalizeStoryScriptLink(record.scriptLink);
   const storyFacts = normalizeRoleplayStoryFacts(record.storyFacts);
   const rejectedScenes = Array.isArray(record.rejectedScenes)
     ? parseRoleplayScenes(record.rejectedScenes).slice(-MAX_ROLEPLAY_REJECTED_SCENES)
@@ -344,6 +346,7 @@ export function normalizeRoleplayLibrarySnapshot(value: unknown): RoleplayToolCa
     customGarmentImageUrl: readString(record.customGarmentImageUrl, 2000) || undefined,
     customGarmentImageFilename: readString(record.customGarmentImageFilename, 240) || undefined,
     customGarmentDescription: readString(record.customGarmentDescription, 800) || undefined,
+    ...(scriptLink ? { scriptLink } : {}),
   };
 }
 
@@ -495,6 +498,8 @@ export function applyRoleplayLibrarySession(session: RoleplayLibrarySession): Ro
   const snapshot = normalizeRoleplayLibrarySnapshot(session.snapshot) ?? session.snapshot;
   return {
     ...DEFAULT_ROLEPLAY_TOOL_CACHE,
+    // Its own link or none: the settings merge, and the story open before may have one.
+    scriptLink: undefined,
     ...snapshot,
     activeSessionId: session.id,
   };
@@ -525,6 +530,7 @@ export function startNewRoleplaySession(current: RoleplayToolCache): RoleplayToo
     story: [],
     rejectedScenes: [],
     activeSessionId: undefined,
+    scriptLink: undefined,
   };
 }
 
@@ -812,8 +818,9 @@ export function branchRoleplayStory(
     next: {
       story: story.slice(0, atIndex + 1),
       rejectedScenes: [],
-      // A new story: saved under a new id, the original stays as it was.
+      // A new story: saved under a new id, the original stays as it was (its link with it).
       activeSessionId: undefined,
+      scriptLink: undefined,
     },
   };
 }
