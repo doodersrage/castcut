@@ -193,7 +193,7 @@ Deep links: `/day?character=<id>&wardrobe=<kit>`.
 - **A man as the lead** — Story's own lines and built-in scenes are worded for him when the Cast record or the bible's look says he is a man.
 - **Part** comes from the Cast. A Cast with no Part is written from its own name, look and notes — there's no default archetype, and a previous Cast's Part doesn't carry over.
 - **Beats** show queue position and progress (*#2 in queue*, *Rendering · 45%*, *Animating · 30%*). **Retry N flagged** redoes every failed still and every pose or face miss in one tap. **Restart story** asks first — stills and clips stay in the Gallery.
-- **Reel** — **Open Cut →** is the primary action (the cut's options live on Cut), Download beside it; the player is compact and beats sit three to a row.
+- **Reel** — **Open Cut →** (the cut's options live on Cut), Download beside it; **Roll four scenes** (or **Roll four endings** in the finale) is the solid button while the story grows, and **Open Cut →** once the ending is picked; the player is compact and beats sit three to a row.
 - Phase strip: Stills → Animate → Cut. After stills, an **Animate → Cut** coach nudges clips before the cut.
 - Lightbox: beat-to-beat prev/next + requeue chrome (same pattern as Short).
 - **Outfit for stills** — one row (kit or your photo, and the shoes) with **Choose…** opening the shared Clothing sheet (desk + phone); the pick rides as Image 2, and photo stills also get an Image 3 pose wireframe from the beat text (intimate + social layouts). Story has no check switches — its pose and face checks always run — so Quality is the Engine's Good / Best.

@@ -25,13 +25,16 @@ import {
   gatherH3References,
   type H3ReferenceGathered,
 } from './extend-references';
-import { loudestDb } from './hear-server';
+import { fileSoundLevel, loudestDb } from './hear-server';
 import {
+  checkComfyNode,
   comfyBaseUrl,
   COMFY_TRANSCRIBE_NODE,
+  foundComfyNode,
   resolveComfyNode,
   runComfyUtilityGraph,
   transcribeInComfy,
+  transcribeNodeWhy,
   type ComfyHistoryEntry,
   type ComfyImageRef,
 } from '../comfyui/comfy-utility-graph-server';
@@ -78,6 +81,13 @@ import {
   type KeyframeCheckAnswer,
   type KeyframeDraftScore,
 } from './extend';
+import {
+  hearSoundLine,
+  lineSounds,
+  soundLevelText,
+  soundNotSaidText,
+  type SoundLevel,
+} from './sound-line';
 import { llmFailureReason, type LlmFallbackReason } from '../llm/fallback-tally';
 import {
   buildLtx25ExtendGraph,
@@ -920,9 +930,11 @@ async function h3ReferenceModelState(baseUrl: string): Promise<'ready' | 'missin
     return response.json();
   };
   const [unets, loras] = await Promise.all([ask('UNETLoader'), ask('LoraLoaderModelOnly')]);
-  // ComfyUI answered: a node it can't find is not installed. Asked fresh — a lookup cached while
-  // ComfyUI was down stays null, and read every later clip as "not installed".
-  const node = await resolveComfyNode(baseUrl, [H3_REF_NODE], { fresh: true }).catch(() => null);
+  // ComfyUI answered: a node it can't find is not installed. Asked fresh; a lookup ComfyUI didn't
+  // answer throws, like the reads above — never "not installed" (#294).
+  const check = await checkComfyNode(baseUrl, [H3_REF_NODE], { fresh: true });
+  if (check.state === 'unknown') throw new Error(check.why);
+  const node = foundComfyNode(check);
   const names = (info: unknown, loader: string, field: string): string[] => {
     const options = (
       info as Record<string, { input?: { required?: Record<string, unknown[]> } }>
@@ -1063,8 +1075,10 @@ export type PartHearing = { heard: string } | { unheard: string };
  * when the node is missing or the hearing fails.
  */
 async function hearPart(baseUrl: string, file: string): Promise<PartHearing> {
-  if (!(await resolveComfyNode(baseUrl, [COMFY_TRANSCRIBE_NODE]))) {
-    return { unheard: 'ComfyUI has no Whisper (transcribe) node' };
+  const transcriber = await checkComfyNode(baseUrl, [COMFY_TRANSCRIBE_NODE]);
+  if (transcriber.state !== 'found') {
+    // Unknown (ComfyUI slow or down) is "couldn't be heard" too — never a pass (#294).
+    return { unheard: transcribeNodeWhy(transcriber) };
   }
   const uploaded = await uploadComfyInputContent({
     baseUrl,
@@ -1092,7 +1106,9 @@ export async function partHeardWrong(
   line: string,
   /** What was heard and the verdict, for the server log (#240). */
   note: (heard: string, wrong: boolean) => void = () => undefined,
-  hear: (baseUrl: string, file: string) => Promise<PartHearing> = hearPart
+  hear: (baseUrl: string, file: string) => Promise<PartHearing> = hearPart,
+  /** A sound-only line's level (fileSoundLevel); null when its sound can't be read. */
+  readLevel: (ffmpeg: string, file: string) => Promise<SoundLevel | null> = fileSoundLevel
 ): Promise<PartHearingVerdict> {
   const heardOrWhy = async (): Promise<PartHearing> =>
     hear(baseUrl, file).catch((error: unknown) => {
@@ -1101,6 +1117,19 @@ export async function partHeardWrong(
         unheard: said ? `the hearing failed (${said.slice(0, 120)})` : 'the hearing failed',
       };
     });
+  if (line && lineSounds(line)) {
+    // Only a sound (owner 2026-12-12, "B"): its level, then Whisper, as hearClip hears it.
+    const level = await readLevel(ffmpeg, file).catch(() => null);
+    const hearing = await hearSoundLine({ line, level, transcribe: heardOrWhy });
+    const levelSaid = hearing.level ? ` (${soundLevelText(hearing.level)})` : '';
+    if ('unheard' in hearing) return { wrong: false, unheard: `${hearing.unheard}${levelSaid}` };
+    if ('notSaid' in hearing) {
+      note(`(nothing — ${soundNotSaidText(hearing.notSaid)})${levelSaid}`, true);
+      return { wrong: true };
+    }
+    note(`${hearing.heard}${levelSaid}`, hearing.wrong);
+    return { wrong: hearing.wrong };
+  }
   if (line) {
     const hearing = await heardOrWhy();
     if ('unheard' in hearing) return { wrong: false, unheard: hearing.unheard };

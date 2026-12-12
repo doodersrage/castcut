@@ -414,6 +414,23 @@ test.describe('the slim pinned panel', () => {
     });
   }
 
+  test('desk: Escape closes Story options with focus still on its button', async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openDemoStory(page, `/story?character=${NORA}`);
+    const toggle = page.getByTestId('story-options-toggle');
+    // Opened with the mouse: focus stays on the button, not in the menu.
+    await expect(async () => {
+      if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+      await expect(toggle).toHaveAttribute('aria-expanded', 'true', { timeout: 2_000 });
+    }).toPass({ timeout: 30_000 });
+    await expect(page.getByTestId('story-options')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('story-options')).toHaveCount(0);
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(toggle).toBeFocused();
+  });
+
   for (const surface of ['desk', 'phone'] as const) {
     test(`${surface}: once the ending is picked, a line under the picture offers Download and Start over`, async ({
       page,
@@ -452,13 +469,24 @@ test.describe('the slim pinned panel', () => {
         // Whole above the pinned panel at load, with the picture.
         const panel = await page.getByTestId('story-beat-picker').boundingBox();
         expect((lineBox?.y ?? 0) + (lineBox?.height ?? 0)).toBeLessThanOrEqual((panel?.y ?? 0) + 1);
+        // Download and Start over look alike: same size, weight and height (Start over in red).
+        const look = (testId: string) =>
+          line.getByTestId(testId).evaluate(el => {
+            const style = getComputedStyle(el);
+            return [style.fontSize, style.fontWeight, Math.round(el.getBoundingClientRect().height)];
+          });
+        expect(await look('story-end-download')).toEqual(await look('story-end-start-over'));
         // Download does what Story options' Download does: the story's zip.
         const download = page.waitForEvent('download', { timeout: 60_000 });
         await line.getByTestId('story-end-download').click();
         expect((await download).suggestedFilename()).toMatch(/^roleplay-.*\.zip$/);
       } else {
-        // Phone Story has no Download (it never had one); 44 px targets.
+        // Phone Story has no Download (it never had one); 44 px targets. The end hint says
+        // what the phone offers.
         await expect(line.getByTestId('story-end-download')).toHaveCount(0);
+        await expect(page.getByTestId('story-progress-hint')).toHaveText(
+          'This episode is over. Open Cut to make it a film, or start the story over.'
+        );
         const box = await startOver.boundingBox();
         expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
       }
@@ -479,4 +507,33 @@ test.describe('the slim pinned panel', () => {
       await expect(options.getByTestId('story-start-over')).toHaveCount(1);
     });
   }
+});
+
+// Story's "Share cut" only ever shared the old Story cut, so it only said "Cut a film first";
+// it is gone. Sharing a film is on Cast → Films → "Share for review".
+test('desk Story: no Share cut after Save poster', async ({ page }) => {
+  await seed(page, [beat('b1', 'The letter'), beat('b2', 'The station')]);
+  await gotoStable(page, `/story?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  // Save poster is in Story options (the slim pinned panel).
+  await openStoryOptions(page);
+  const poster = page.getByTestId('roleplay-save-poster');
+  await expect(poster).toBeEnabled({ timeout: 30_000 });
+  await poster.click();
+  await expect(page.getByText(/(Saved|Downloaded) .+\(\d+×\d+\)/)).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(page.getByTestId('story-open-cut')).toBeVisible();
+  await expect(page.getByTestId('roleplay-share-cut')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Share cut' })).toHaveCount(0);
+});
+
+test('phone Story: no Share cut in the Film card', async ({ page }) => {
+  await seed(page, [beat('b1', 'The letter'), beat('b2', 'The station')]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await gotoStable(page, `/m/story?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('mobile-play-cut')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('roleplay-share-cut')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Share cut' })).toHaveCount(0);
 });

@@ -243,6 +243,21 @@ jobs:
           PROMPT_E2E_AUTH: '1'
           NEXT_PUBLIC_PLAYWRIGHT: '1'
           NODE_OPTIONS: --import ${{ github.workspace }}/e2e/helpers/connection-log.mjs
+      # Adult on, sign-in on, the public flag not built in (as in the Docker image): Render the short
+      # on an Adult Short while the page's Adult status is still loading (#296). Its own step, so
+      # Adult stays off for the rest; E2E_EXPECT_ADULT makes the test fail rather than skip. The
+      # public flag is set empty: next.config falls back to PROMPT_NSFW_GENERATOR_ENABLED only when
+      # it is unset, and the build would then have Adult built in (no loading, nothing tested).
+      - run: npx playwright test e2e/sign-in-paths.spec.ts -g "Render the short on an Adult Short" --workers=1
+        env:
+          CI: true
+          PROMPT_AUTH_ENABLED: 'true'
+          PROMPT_E2E_AUTH: '1'
+          PROMPT_NSFW_GENERATOR_ENABLED: 'true'
+          NEXT_PUBLIC_PROMPT_NSFW_GENERATOR_ENABLED: ''
+          E2E_EXPECT_ADULT: '1'
+          NEXT_PUBLIC_PLAYWRIGHT: '1'
+          NODE_OPTIONS: --import ${{ github.workspace }}/e2e/helpers/connection-log.mjs
       # Three tests from the full suite again with sign-in on (the owner rule's merge condition,
       # #143): Motion brush, Day and Story hand off to Cut, Animate the previews on the server.
       - run: npm run test:e2e:signin:three

@@ -6,11 +6,7 @@ import {
   type FilmCutOptionsValue,
 } from '@/components/FilmCutOptionsControls';
 import { useCallback, useRef, useState, type MutableRefObject } from 'react';
-import {
-  downloadFilmBlob,
-  shareFilmBlob,
-  stampAssembledFilm,
-} from '@/lib/film/character-film-assemble-lazy';
+import { downloadFilmBlob, stampAssembledFilm } from '@/lib/film/character-film-assemble-lazy';
 import { roleplayWatchPlaylist } from '@/lib/film/character-film';
 import { applyCharacterRecord, getCharacter } from '@/lib/character/os';
 import { upsertCharacterFromRoleplaySession } from '@/lib/play/cast';
@@ -22,7 +18,8 @@ import { filmResolutionForCutOptions } from '@/lib/video/resolution';
 import { exportFilmPoster, pickPosterShotUrl } from '@/lib/film/poster';
 
 /**
- * Story's film actions that are still on the page: Save poster, Save to Cast, Share cut.
+ * Story's film actions that are still on the page: Save poster and Save to Cast.
+ * Sharing a film is on Cast → Films → "Share for review".
  * The film itself is cut in Cut (Story's "Open Cut →", since e46cccb7).
  */
 export function useRoleplayFilmActions(input: {
@@ -89,22 +86,6 @@ export function useRoleplayFilmActions(input: {
     })();
   }, [input.toolSettings]);
 
-  const shareLastCut = useCallback(async () => {
-    const film = assembledFilmRef.current;
-    if (!film) {
-      setError('Cut a film first, then share or download.');
-      return;
-    }
-    const bytes = new Uint8Array(film.data);
-    const blob = new Blob([bytes], { type: 'video/mp4' });
-    try {
-      const shared = await shareFilmBlob(blob, film.filename);
-      setFilmStatus(shared ? `Shared ${film.filename}.` : `Downloaded ${film.filename}.`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not share the film.');
-    }
-  }, []);
-
   /** Save a poster frame from the first completed Story still, matching the cut's aspect. */
   const saveFilmPoster = useCallback(async () => {
     // The shot picked as poster in the shot list (a clip: one of its frames), else a still.
@@ -161,7 +142,6 @@ export function useRoleplayFilmActions(input: {
     filmNeedsCast,
     filmCharacterId,
     saveFilmToCast,
-    shareLastCut,
     filmError: error,
     filmGuideHref,
     assembledFilmRef,
