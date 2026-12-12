@@ -506,6 +506,13 @@ async function openDemo(
     }
     await route.fulfill({ response, json: body });
   });
+  // Nor the files check: with no ComfyUI folder (CI) it lists Animate's clip files as missing,
+  // and Short then (rightly) stops offering Animate all. Unanswered, the check shows nothing.
+  await page.route('**/api/comfyui/assets**', route =>
+    route.request().method() === 'GET'
+      ? route.fulfill({ status: 503, json: { error: 'Not checked in this spec.' } })
+      : route.fallback()
+  );
   await page.route('**/api/version', route =>
     route.fulfill({ json: { updateAvailable: false, currentVersion: '0.0.0' } })
   );
