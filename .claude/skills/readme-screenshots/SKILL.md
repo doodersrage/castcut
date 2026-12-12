@@ -27,6 +27,12 @@ demo scene into the user's install and overwrote a gallery plate.
 - If a page fails under the guards, debug it from code and logs, or load it guarded with only
   console capture added.
 - Prefer an isolated server (see the `e2e-tests` skill) for anything exploratory.
+- **No ComfyUI or LLM means a dead address, not an empty one.** A server you start by hand (not
+  through Playwright) has no stand-in and no ComfyUI guard: an unset `COMFYUI_API_URL` falls back to
+  the real ComfyUI at `127.0.0.1:8188`, and `.env.local` can name the real LLM. Start it with
+  `COMFYUI_API_URL=http://127.0.0.1:1 COMFYUI_POOL= LLM_API_BASE_URL=http://127.0.0.1:1/v1`, and check
+  `/api/health` reports both unreachable before you open any page. (2026-12-12: one health read
+  reached the real ComfyUI this way.)
 
 Look at every PNG before committing it: server-dependent banners (missing models, engine health)
 can still show. Shots are 1440×900 (desktop) and 390×844 @2x (phone), in light theme.
