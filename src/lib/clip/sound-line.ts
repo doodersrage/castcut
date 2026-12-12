@@ -100,6 +100,14 @@ export const SOUND_LINE_MIN_DB = -40;
  */
 export const SOUND_LINE_OVER_FLOOR_DB = 10;
 
+/**
+ * The floor guard holds only for clips quieter than this (owner 2026-12-12, "A"): a loud, even
+ * scene (music, rain, waves, traffic) passes a sound-only line. The measured room tone tops out
+ * at −37.9 (13201), 7.9 dB under; of 74 clips only 07730 (−10.6, 6.0 dB over its floor) changes,
+ * from not said to pass.
+ */
+export const SOUND_LINE_ROOM_TONE_MAX_DB = -30;
+
 /** A clip's sound level: its second-loudest 50 ms window and its floor (dBFS). */
 export type SoundLevel = { loudDb: number; floorDb: number };
 
@@ -131,14 +139,20 @@ export function soundLevel(samples: Int16Array, sampleRate: number): SoundLevel 
 }
 
 /**
- * What a clip's level says for a sound-only line: `sound` when its second-loudest window is at
- * SOUND_LINE_MIN_DB or louder and SOUND_LINE_OVER_FLOOR_DB over its floor; `too-quiet` under the
- * line; `room-tone` loud enough but too even (nothing stands out of the room). Scene sound alone
- * (waves, traffic) stands out too: it reads as `sound`, and a clip of only that passes.
+ * What a clip's level says for a sound-only line: `too-quiet` under SOUND_LINE_MIN_DB;
+ * `room-tone` under SOUND_LINE_ROOM_TONE_MAX_DB and less than SOUND_LINE_OVER_FLOOR_DB over its
+ * floor (nothing stands out of a quiet room); otherwise `sound`. Scene sound alone reads as
+ * `sound` too — waves or traffic that stand out, or any loud even scene — and a clip of only that
+ * passes: the check can't confirm the line's sound was made.
  */
 export function soundLevelSays(level: SoundLevel): 'sound' | 'too-quiet' | 'room-tone' {
   if (!(level.loudDb >= SOUND_LINE_MIN_DB)) return 'too-quiet';
-  if (!(level.loudDb - level.floorDb >= SOUND_LINE_OVER_FLOOR_DB)) return 'room-tone';
+  if (
+    level.loudDb < SOUND_LINE_ROOM_TONE_MAX_DB &&
+    !(level.loudDb - level.floorDb >= SOUND_LINE_OVER_FLOOR_DB)
+  ) {
+    return 'room-tone';
+  }
   return 'sound';
 }
 

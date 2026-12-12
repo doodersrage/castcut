@@ -119,6 +119,11 @@ export type ClipHearing = {
    * log. Live answer only: never stored on the take.
    */
   soundLevel?: string;
+  /**
+   * A sound-only line not said, and why ("too quiet", "only room tone", soundNotSaidText): the
+   * run's flag says it. Live answer only.
+   */
+  notSaid?: string;
 };
 
 export async function hearClip(input: {
@@ -278,7 +283,8 @@ export function soundLineClipHearing(
       heard: true,
       wrong: true,
       transcript: '',
-      soundLevel: `${soundNotSaidText(hearing.notSaid)}: ${soundLevelText(hearing.level)}`,
+      notSaid: soundNotSaidText(hearing.notSaid),
+      ...levelSaid,
     };
   }
   return { heard: true, wrong: hearing.wrong, transcript: hearing.heard, ...levelSaid };

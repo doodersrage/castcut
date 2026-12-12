@@ -4,12 +4,17 @@
  * its floor (the 10th-percentile window), mono 16 kHz.
  */
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { describe, it, mock } from 'node:test';
 import { animateKeptWithChecks, clipHearingVerdict, type AnimateKeptSteps } from '../day/animate-kept';
 import {
   hearSoundLine,
   SOUND_LINE_MIN_DB,
   SOUND_LINE_OVER_FLOOR_DB,
+  SOUND_LINE_ROOM_TONE_MAX_DB,
   soundLevel,
   soundLevelSays,
   type SoundLevel,
@@ -41,6 +46,10 @@ const ROOM_TONE: Record<string, SoundLevel> = {
   '13265': at(-38.1, -43.4),
   '13139': at(-38.5, -46.2),
   '14638': at(-39.5, -43.5),
+};
+// Loud and even (owner 2026-12-12, "A"): over −30 the floor guard doesn't apply.
+const LOUD_EVEN: Record<string, SoundLevel> = {
+  '07730': at(-10.6, -16.6),
 };
 // Under the line: room tone or quieter.
 const UNDER_THE_LINE: Record<string, SoundLevel> = {
@@ -88,9 +97,17 @@ describe('a sound-only line’s level (owner 2026-12-12)', () => {
     assert.equal(soundLevel(new Int16Array(1000), 16000), null);
   });
 
-  it('the line: −40 dB and 10 dB over the floor', () => {
+  it('the line: −40 dB, and 10 dB over the floor under −30 dB', () => {
     assert.equal(SOUND_LINE_MIN_DB, -40);
     assert.equal(SOUND_LINE_OVER_FLOOR_DB, 10);
+    assert.equal(SOUND_LINE_ROOM_TONE_MAX_DB, -30);
+  });
+
+  it('a loud, even background (07730: music-like bed, −10.6, 6.0 dB over its floor) is sound', () => {
+    assert.equal(soundLevelSays(LOUD_EVEN['07730']!), 'sound');
+    // The guard still holds just under −30.
+    assert.equal(soundLevelSays(at(-30.1, -36.1)), 'room-tone');
+    assert.equal(soundLevelSays(at(-30, -36)), 'sound');
   });
 
   it('every clip confirmed by ear to have its sound has it', () => {
@@ -156,6 +173,19 @@ describe('a sound-only line heard: level, then Whisper (owner 2026-12-12)', () =
     assert.equal('wrong' in laugh && laugh.wrong, true);
   });
 
+  it('a loud, even background with no words: pass (the check can’t confirm the sound)', async () => {
+    const level = LOUD_EVEN['07730']!;
+    for (const heard of ['', '[BLANK_AUDIO]']) {
+      assert.deepEqual(
+        await hearSoundLine({ line: '*sighs*', level, transcribe: whisper(heard) }),
+        { heard, wrong: false, level }
+      );
+    }
+    // Words over it still fail.
+    const words = await hearSoundLine({ line: '*sighs*', level, transcribe: whisper('Thank you.') });
+    assert.equal('wrong' in words && words.wrong, true);
+  });
+
   it('5. its sound unreadable: couldn’t be heard, never a pass, Whisper not asked', async () => {
     assert.deepEqual(await hearSoundLine({ line: '*sighs*', level: null, transcribe: never }), {
       unheard: 'its sound couldn’t be read',
@@ -194,7 +224,8 @@ describe('the single clip and the Make it 30 s part hear a sound line alike', ()
       heard: true,
       wrong: true,
       transcript: '',
-      soundLevel: 'only room tone: sound −37.9 dB, 3.9 dB over its floor',
+      notSaid: 'only room tone',
+      soundLevel: 'sound −37.9 dB, 3.9 dB over its floor',
     });
     // The Play page's clip check reads it as nothing said.
     const { clipSpeechMiss } = await import('./speech-check');
@@ -290,7 +321,8 @@ describe('a sound line that couldn’t be heard is listed to check, redone at mo
         heard: true,
         wrong: true,
         transcript: '',
-        soundLevel: 'too quiet: sound −91.5 dB, 4.6 dB over its floor',
+        notSaid: 'too quiet',
+        soundLevel: 'sound −91.5 dB, 4.6 dB over its floor',
       }),
       clipHearingVerdict({
         heard: true,
@@ -317,4 +349,92 @@ describe('a sound line that couldn’t be heard is listed to check, redone at mo
       detail: 'Porch: animated (sound −34.2 dB, 32.4 dB over its floor)',
     });
   });
+});
+
+describe('a sound line still not said after its redos says why on its flag', () => {
+  for (const [notSaid, level] of [
+    ['too-quiet', DIGITAL_SILENCE['15122']!],
+    ['room-tone', ROOM_TONE['13201']!],
+  ] as const) {
+    it(`${notSaid}: "not said — …", not "its clip says “”"`, async () => {
+      const { soundLineClipHearing } = await import('./hear-server');
+      const { soundNotSaidText } = await import('./sound-line');
+      const calls: string[] = [];
+      const steps: AnimateKeptSteps = {
+        animateOnce: async () => {
+          calls.push('animate');
+          return true;
+        },
+        kept: () => ({ clipUrl: '/clip.mp4', clipPromptId: 'clip-1' }),
+        hear: async () => clipHearingVerdict(soundLineClipHearing({ notSaid, level })),
+        drift: async () => ({ drifted: false, reasons: [] }),
+        recordChecks: () => undefined,
+        log: () => undefined,
+      };
+      const out = await animateKeptWithChecks({ name: 'Porch', line: '*sighs*', steps });
+      assert.equal(calls.length, 3, 'made again twice, as a wrong line');
+      assert.equal(out.event, 'flagged');
+      assert.equal(out.flag, `not said — ${soundNotSaidText(notSaid)}`);
+      assert.match(out.detail, /doesn’t say its line \((too quiet|only room tone): sound −/);
+    });
+  }
+});
+
+let hasFfmpeg = true;
+try {
+  execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' });
+} catch {
+  hasFfmpeg = false;
+}
+
+describe('a real clip with no sound track', () => {
+  it(
+    'fileSoundLevel reads nothing, hearSoundLine says unheard, the run redoes it 0 times',
+    { skip: !hasFfmpeg && 'no ffmpeg' },
+    async () => {
+      const { fileSoundLevel, soundLineClipHearing } = await import('./hear-server');
+      const dir = mkdtempSync(path.join(tmpdir(), 'castcut-sound-line-'));
+      try {
+        const file = path.join(dir, 'no-sound.mp4');
+        execFileSync(
+          'ffmpeg',
+          ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=16x16:d=0.5:r=8', '-an', '-pix_fmt', 'yuv420p', file],
+          { stdio: 'ignore' }
+        );
+        const level = await fileSoundLevel('ffmpeg', file);
+        assert.equal(level, null);
+        const hearing = await hearSoundLine({ line: '*sighs*', level, transcribe: never });
+        assert.deepEqual(hearing, { unheard: 'its sound couldn’t be read' });
+        const calls: string[] = [];
+        const logs: string[] = [];
+        const steps: AnimateKeptSteps = {
+          animateOnce: async () => {
+            calls.push('animate');
+            return true;
+          },
+          kept: () => ({ clipUrl: '/clip.mp4', clipPromptId: 'clip-1' }),
+          hear: async () =>
+            clipHearingVerdict(
+              soundLineClipHearing(
+                await hearSoundLine({
+                  line: '*sighs*',
+                  level: await fileSoundLevel('ffmpeg', file),
+                  transcribe: never,
+                })
+              )
+            ),
+          drift: async () => ({ drifted: false, reasons: [] }),
+          recordChecks: () => undefined,
+          log: (event, detail) => void logs.push(`${event}: ${detail}`),
+        };
+        const out = await animateKeptWithChecks({ name: 'Porch', line: '*sighs*', steps });
+        assert.equal(calls.length, 1, '0 redos');
+        assert.equal(logs.filter(entry => entry.startsWith('redo')).length, 0);
+        assert.equal(out.flag, 'not heard — its sound couldn’t be read');
+        assert.equal(out.event, 'flagged');
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  );
 });
