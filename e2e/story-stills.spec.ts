@@ -199,7 +199,10 @@ async function takeAndKeep(page: Page, storyPath: string) {
     "1 Story still here was removed from your Gallery; 1 isn't in it.",
     { timeout: 30_000 }
   );
-  // Each shot's own fold, in story order.
+  // Each shot's own fold, in story order, inside its script scene (folded until opened).
+  const scenes = page.locator('details[data-testid^="script-scene-"]');
+  await expect(scenes).toHaveCount(2);
+  for (const index of [0, 1]) await scenes.nth(index).locator('summary').first().click();
   const folds = page.locator('[data-testid^="script-shot-"] [data-testid="story-stills"]');
   await expect(folds).toHaveCount(2);
   const first = folds.nth(0);
