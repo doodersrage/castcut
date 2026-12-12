@@ -28,6 +28,7 @@ import {
   upsertCharacter,
 } from '@/lib/character/os';
 import { prepareCharacterStore, switchCharacterLook } from '@/lib/character/hooks';
+import { castPickerOrder, castSourceScriptOf, isSupportingCast } from '@/lib/character/role';
 import type { SharedToolSettings } from '@/lib/settings/cache';
 import { APP_HAS_PLAY } from '@/lib/app/profile';
 import { pushAppToast } from '@/lib/app/toast';
@@ -74,6 +75,10 @@ export default function CharacterOsPicker({
   const active = getCharacter(activeId) ?? characters.find(entry => entry.id === activeId);
   const looks = active ? looksOf(active) : [];
   const activeLookId = shared.activeLookId ?? active?.activeLookId;
+  // The leads, then the supporting parts of this film (Cast brief item 5): the film is the lead's
+  // on Film — a supporting part picked now stands for the lead its script is for.
+  const filmLeadId = isSupportingCast(active) ? castSourceScriptOf(active)?.castId : activeId;
+  const pickable = castPickerOrder(characters, { leadId: filmLeadId, keepIds: [activeId] });
 
   const applyId = (id: string) => {
     const character = characters.find(entry => entry.id === id);
@@ -220,12 +225,13 @@ export default function CharacterOsPicker({
         testIdPrefix="cast-picker-character"
         tiles={[
           { id: '', label: 'None', title: 'None — session only', glyph: '–' },
-          ...characters.map(character => {
+          ...pickable.map(character => {
             const trigger = loraTriggerFromCharacter(character);
+            const supporting = isSupportingCast(character) ? ' · supporting' : '';
             return {
               id: character.id,
               label: character.name,
-              title: trigger ? `${character.name} · ${trigger}` : character.name,
+              title: `${trigger ? `${character.name} · ${trigger}` : character.name}${supporting}`,
               thumb: castPlateThumbUrl(character) || undefined,
             };
           }),

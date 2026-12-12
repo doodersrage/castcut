@@ -15,6 +15,7 @@ import {
 } from './bible-picture';
 import type { CharacterIdentityBundle } from './identity-bundle';
 import { normalizeCastVoiceGivenNote, type CastVoiceGivenNote } from './voice-given-note';
+import { normalizeCastRoleFields, type CastRole, type CastSourceScript } from './role';
 import { normalizePlateStance, type PlateStance } from '../plate/stance';
 import { applyCharacterIdentityBundle, buildCharacterIdentityBundle } from './identity-bundle';
 import { normalizeComposeIdentityKind } from '../prompt/compose-identity-lock';
@@ -116,6 +117,13 @@ export type CharacterRecord = CharacterFeatureFields & {
   filmStyle?: { preset?: string; words?: string };
   /** Reference pictures pinned from the Cast's Gallery (character/mood-board.ts). */
   moodBoard?: Array<{ id: string; url: string; note?: string }>;
+  /**
+   * Lead or supporting part (character/role.ts). Unset: a lead, as every record made before
+   * roles. Who's who's "Make … Cast" makes supporting parts.
+   */
+  castRole?: CastRole;
+  /** The script a supporting part was made from (character/role.ts). */
+  sourceScript?: CastSourceScript;
   ipAdapter?: {
     imageFilename?: string;
     imageFilenames?: string[];
@@ -752,7 +760,10 @@ export function normalizeCharacterRecord(character: CharacterRecord): CharacterR
     },
     current
   );
-  return characterNormalizers.reduce((record, normalize) => normalize(record), normalized);
+  return characterNormalizers.reduce(
+    (record, normalize) => normalize(record),
+    normalizeCastRoleFields(normalized)
+  );
 }
 
 /** Features tidy their own Cast-record fields (Play: Look packs). Registered at app start. */

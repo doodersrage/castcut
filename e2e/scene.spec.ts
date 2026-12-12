@@ -2729,6 +2729,18 @@ test('Who’s who makes a recurring part a Cast member, with a plate, and gives 
     timeout: 30_000,
   });
   await expect(page.getByTestId('script-speaker-TOMMY')).toContainText('Tommy');
+  // A supporting part, with the script he came from (Cast brief item 5).
+  const tommy = await page.evaluate(() => {
+    const raw = window.localStorage.getItem('comfy-prompt-characters-v1');
+    const list = raw
+      ? (JSON.parse(raw) as { characters: Array<Record<string, unknown>> }).characters
+      : [];
+    return list.find(entry => entry.name === 'Tommy') ?? null;
+  });
+  expect(tommy).toMatchObject({
+    castRole: 'supporting',
+    sourceScript: { scriptId: 'script-cafe', castId: CAST, name: 'Cafe' },
+  });
   expect(asked[0]).toMatchObject({ step: 'part', speaker: 'TOMMY' });
   expect(String(asked[0]!.excerpt)).toContain('TOMMY: Closing time.');
   // His plate is asked for (here ComfyUI has no models, so the note says it wasn't made)…

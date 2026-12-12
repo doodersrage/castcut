@@ -15,6 +15,7 @@ import {
 import type { LocationRecord } from '@/lib/location/records';
 import type { SavedScript } from '@/lib/day/scene-scripts';
 import { partDisplayName, recurringScriptParts } from '@/lib/day/script-new-cast';
+import { castPickerOrder, isSupportingCast } from '@/lib/character/role';
 
 export const NO_DECISIONS: FindingDecision[] = [];
 let decisionsCache: { key: string; value: FindingDecision[] } | null = null;
@@ -67,6 +68,15 @@ export function NamesAndPlaces({
     script.placeMap,
     locations
   );
+  // The choices: the leads, then this script's supporting parts (Cast brief item 5); a part's
+  // own pick is always listed.
+  const pickable = (picked: string | null | undefined) =>
+    castPickerOrder(cast, {
+      scriptId: script.id,
+      leadId: script.castId,
+      scripts: [script],
+      keepIds: [picked],
+    });
   const nameOf = (id: string | null | undefined) =>
     id === null ? 'Not in the Cast' : (cast.find(member => member.id === id)?.name ?? '');
   const recurring = onMakeCast ? recurringScriptParts(parsed, speakers) : [];
@@ -123,9 +133,9 @@ export function NamesAndPlaces({
                   }}
                 >
                   <option value="">Not known yet</option>
-                  {cast.map(member => (
+                  {pickable(part.castId).map(member => (
                     <option key={member.id} value={member.id}>
-                      {member.name}
+                      {isSupportingCast(member) ? `${member.name} (supporting)` : member.name}
                     </option>
                   ))}
                   <option value="none">Not in the Cast</option>
