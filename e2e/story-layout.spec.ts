@@ -127,3 +127,30 @@ test('Outline: scenes with screen time and acts; Branch from here keeps scenes u
   await page.getByTestId('story-outline-open').click();
   await expect(page.getByTestId('story-outline-scenes').locator('li')).toHaveCount(2);
 });
+
+// Story's "Share cut" only ever shared the old Story cut, so it only said "Cut a film first";
+// it is gone. Sharing a film is on Cast → Films → "Share for review".
+test('desk Story: no Share cut after Save poster', async ({ page }) => {
+  await seed(page, [beat('b1', 'The letter'), beat('b2', 'The station')]);
+  await gotoStable(page, `/story?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  const poster = page.getByTestId('roleplay-save-poster');
+  await expect(poster).toBeEnabled({ timeout: 30_000 });
+  await poster.click();
+  await expect(page.getByText(/(Saved|Downloaded) .+\(\d+×\d+\)/)).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(page.getByTestId('story-open-cut')).toBeVisible();
+  await expect(page.getByTestId('roleplay-share-cut')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Share cut' })).toHaveCount(0);
+});
+
+test('phone Story: no Share cut in the Film card', async ({ page }) => {
+  await seed(page, [beat('b1', 'The letter'), beat('b2', 'The station')]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await gotoStable(page, `/m/story?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('mobile-play-cut')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('roleplay-share-cut')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Share cut' })).toHaveCount(0);
+});
