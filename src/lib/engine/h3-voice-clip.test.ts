@@ -163,6 +163,22 @@ describe('one speaker in a kept voice: the line on the timeline, the voice as so
     }
   });
 
+  it('a sound-only clip made longer replays as the plain H3 graph, with no voice in it', () => {
+    const scene = 'The place stays as in the first frame (dim cafe). The camera holds.';
+    const { graph } = refOf(both, `She leans in. She says clearly, "Haaah..." Her lips move with every word. ${scene}`);
+    const replay = h3ReplaySource(graph)!;
+    assert.ok(replay);
+    const types = Object.values(replay).map(node => node?.class_type);
+    assert.ok(types.includes(H3_REQUIRED_NODE));
+    assert.ok(!types.includes(H3_REF_NODE));
+    assert.ok(!('h3voice' in replay) && !types.includes('LoadVideo') && !types.includes('LoadAudio'));
+    const h3 = Object.values(replay).find(node => node?.class_type === H3_REQUIRED_NODE)!;
+    const prompt = String(h3.inputs!.prompt);
+    assert.match(prompt, /^She leans in\./);
+    assert.match(prompt, /\(dim cafe\)\./);
+    assert.doesNotMatch(prompt, /Haaah|<|\(S1\)|\[Shot|\d\d:\d\d|summary:|Audio 1/);
+  });
+
   it('a spoken line, or a sound with a word in it, keeps its recording', () => {
     for (const line of ['Hi there.', 'Mmm, okay.']) {
       const { inputs, prompt } = refOf(both, `She says clearly, "${line}" Her lips move.`);
