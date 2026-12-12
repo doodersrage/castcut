@@ -205,7 +205,16 @@ test.describe('Short row on the phone', () => {
       } else {
         expect(menu.y).toBeGreaterThanOrEqual(button.y + button.height - 1);
       }
-      expect(Math.abs(menu.x - button.x)).toBeLessThan(2);
+      // At the content edge: the menu's text starts where the title's and the readiness line's do.
+      const textLeft = (testId: string) =>
+        page.getByTestId(testId).first().evaluate(el => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          return range.getBoundingClientRect().left;
+        });
+      const edge = await textLeft('day-short-sync');
+      expect(Math.abs((await textLeft('day-short-options-trigger')) - edge)).toBeLessThan(2);
+      expect(Math.abs(button.x - edge)).toBeLessThan(2);
       // Open, every row of the menu is a 44 px tap too.
       await trigger.click();
       const rows = page

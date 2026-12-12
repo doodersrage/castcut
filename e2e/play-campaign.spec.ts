@@ -3818,7 +3818,8 @@ test('two takes: a pick, and a swap, made after the board became a short stay', 
   await openTwoTakesDay(page);
   const pair = page.getByTestId('day-two-takes-morning');
   await expect(pair).toHaveAttribute('data-ready', 'true', { timeout: 30_000 });
-  await expect(page.locator('a[href*="script=script-"]').first()).toBeAttached({ timeout: 30_000 });
+  // The board is a short: the Short row's title names its script (its links are in Short options).
+  await expect(page.getByTestId('day-short-sync').first()).toBeVisible({ timeout: 30_000 });
 
   await pair.getByTestId('day-two-takes-morning-keep-second').click();
   await expect(pair).toHaveCount(0);

@@ -610,7 +610,8 @@ export function DayShortPanel({
           </p>
         )}
         <DayShortBarActions short={short} busy={busy} />
-        <div className="max-md:order-last">
+        {/* On a phone its text lines up with the title's: the ghost padding and border pulled back. */}
+        <div className="max-md:order-last max-md:-ml-[calc(var(--space-4)+1px)]">
           <DayShortOptions short={short} busy={busy} />
         </div>
         <ShortReadinessLine items={readiness} className="basis-full" />
