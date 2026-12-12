@@ -38,7 +38,7 @@ export function cutRenderRemoveQuestion(entry: CutRender): LossQuestionInput | n
       `its file (${cutRenderFileName(entry)}${size ? `, ${size}` : ''})`,
       ...(entry.hasStems ? ['its stems'] : []),
     ],
-    kept: 'Your cut stays; you can render it again.',
+    kept: 'Your cut stays; you can render it again as it is now.',
     confirmLabel: 'Delete',
     testId: 'cut-queue-remove-question',
   };
@@ -68,7 +68,7 @@ export function cutRenderClearQuestion(queue: readonly CutRender[]): LossQuestio
       files,
       ...(stems ? [one ? 'its stems' : 'stems'] : []),
     ],
-    kept: `${one ? 'Your cut stays; you can render it again.' : 'Your cuts stay; you can render them again.'}${failedNote}`,
+    kept: `${one ? 'Your cut stays; you can render it again as it is now.' : 'Your cuts stay; you can render them again as they are now.'}${failedNote}`,
     confirmLabel: 'Delete',
     testId: 'cut-queue-clear-question',
   };

@@ -85,7 +85,8 @@ export default function KeyboardShortcutsHelp({
           data-testid="keyboard-shortcuts-undo-notice"
         >
           <span className="text-[var(--text-secondary)]">
-            Undo, while an Undo notice is showing (Tab also reaches its button)
+            Undo, while an Undo notice is showing (not while typing in a field; Tab also reaches its
+            button)
           </span>
           <kbd className="rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-elevated)] px-2 py-1 type-caption text-[var(--text-primary)]">
             {UNDO_NOTICE_KEYS}

@@ -2285,7 +2285,7 @@ test('render queue: Remove and Clear finished ask before deleting files, in the 
   await expect(question).toContainText(
     'Remove this render and delete its file (rae-film-2026-12-11.mp4, 412 MB) and its stems?'
   );
-  await expect(question).toContainText('Your cut stays; you can render it again.');
+  await expect(question).toContainText('Your cut stays; you can render it again as it is now.');
   await expect(question).not.toContainText(/are you sure/i);
   await expect(page.getByTestId('confirm-dialog-cancel')).toBeFocused();
   // The last button of the step is danger, never primary or secondary.
@@ -2316,7 +2316,9 @@ test('render queue: Remove and Clear finished ask before deleting files, in the 
   const clearQuestion = page.getByTestId('cut-queue-clear-question');
   await queue.getByTestId('cut-queue-clear').click();
   await expect(clearQuestion).toContainText('Delete 1 finished render and its file (800 MB)?');
-  await expect(clearQuestion).toContainText('The failed render goes too; it has no file.');
+  await expect(clearQuestion).toContainText(
+    'Your cut stays; you can render it again as it is now. The failed render goes too; it has no file.'
+  );
   await page.keyboard.press('Escape');
   await expect(clearQuestion).toHaveCount(0);
   expect(deleted).toEqual(['rdone00001', 'rfail00001']);

@@ -29,7 +29,7 @@ describe('Cut render queue: what Remove and Clear finished ask', () => {
       q.title,
       'Remove this render and delete its file (rae-film-2026-12-02.mp4, 412 MB) and its stems?'
     );
-    assert.equal(q.body, 'Your cut stays; you can render it again.');
+    assert.equal(q.body, 'Your cut stays; you can render it again as it is now.');
     assert.equal(q.tone, 'danger');
     assert.equal(q.confirmLabel, 'Delete');
   });
@@ -56,7 +56,7 @@ describe('Cut render queue: what Remove and Clear finished ask', () => {
       ])
     );
     assert.equal(q.title, 'Delete 3 finished renders and their files (1.2 GB)?');
-    assert.equal(q.body, 'Your cuts stay; you can render them again.');
+    assert.equal(q.body, 'Your cuts stay; you can render them again as they are now.');
   });
 
   it('Clear finished: one render, stems, an unknown size, and failed ones', () => {
@@ -64,7 +64,7 @@ describe('Cut render queue: what Remove and Clear finished ask', () => {
     assert.equal(one.title, 'Delete 1 finished render, its file (412 MB) and its stems?');
     assert.equal(
       one.body,
-      'Your cut stays; you can render it again. The failed render goes too; it has no file.'
+      'Your cut stays; you can render it again as it is now. The failed render goes too; it has no file.'
     );
     const two = ask(
       cutRenderClearQuestion([

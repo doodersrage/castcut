@@ -16,12 +16,12 @@ describe('lossQuestion (the delete rule: a counted question, danger, never "Are 
     const q = lossQuestion({
       what: 'Remove this render and delete',
       lost: ['its file (film.mp4, 412 MB)', 'its stems'],
-      kept: ' Your cut stays; you can render it again. ',
+      kept: ' Your cut stays; you can render it again as it is now. ',
       confirmLabel: 'Delete files',
       testId: 'x-question',
     });
     assert.equal(q.title, 'Remove this render and delete its file (film.mp4, 412 MB) and its stems?');
-    assert.equal(q.body, 'Your cut stays; you can render it again.');
+    assert.equal(q.body, 'Your cut stays; you can render it again as it is now.');
     assert.equal(q.confirmLabel, 'Delete files');
     assert.equal(q.testId, 'x-question');
   });

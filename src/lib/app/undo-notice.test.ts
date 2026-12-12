@@ -66,6 +66,7 @@ describe('undoNotice (the delete rule: act at once, Undo while the notice shows)
   );
   const {
     UNDO_NOTICE_TTL_MS,
+    isEditableTarget,
     isUndoNoticeKey,
     installUndoNoticeKey,
     runNewestUndoNotice,
@@ -158,5 +159,35 @@ describe('undoNotice (the delete rule: act at once, Undo while the notice shows)
     handle(none as unknown as KeyboardEvent); // no Undo notice left: the key is left alone
     assert.equal(none.prevented, 0);
     assert.deepEqual(undone, ['B', 'A']);
+  });
+
+  it('leaves the key to a text field, select or contenteditable (Option+Shift+Z types there)', () => {
+    const win = installWindow();
+    const undone: string[] = [];
+    undoNotice({ text: 'Deleted A', undo: () => undone.push('A') });
+    installUndoNoticeKey(win as unknown as Window);
+    const handle = win.listeners.filter(listener => listener.type === 'keydown').at(-1)!.fn;
+    const fields = [
+      { tagName: 'INPUT' },
+      { tagName: 'textarea' },
+      { tagName: 'SELECT' },
+      { tagName: 'DIV', isContentEditable: true },
+      { tagName: 'SPAN', closest: (sel: string) => (sel.includes('contenteditable') ? {} : null) },
+    ];
+    for (const target of fields) {
+      assert.equal(isEditableTarget(target as unknown as EventTarget), true);
+      const event = press({ target: target as unknown as EventTarget });
+      handle(event as unknown as KeyboardEvent);
+      assert.equal(event.prevented, 0);
+    }
+    assert.deepEqual(undone, []);
+    assert.equal(getSystemTrayMessages().length, 1);
+    for (const target of [null, { tagName: 'BUTTON', closest: () => null }, { tagName: 'BODY' }]) {
+      assert.equal(isEditableTarget(target as unknown as EventTarget), false);
+    }
+    const onButton = press({ target: { tagName: 'BUTTON', closest: () => null } as unknown as EventTarget });
+    handle(onButton as unknown as KeyboardEvent);
+    assert.deepEqual(undone, ['A']);
+    assert.equal(onButton.prevented, 1);
   });
 });

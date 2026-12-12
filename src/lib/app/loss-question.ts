@@ -13,7 +13,7 @@ export type LossQuestionInput = {
   what: string;
   /** What goes, each with its count or name: ["3 finished renders", "their files (1.2 GB)"]. */
   lost: readonly string[];
-  /** What stays, as a sentence: "Your cut stays; you can render it again." */
+  /** What stays, as a sentence: "Your cut stays; you can render it again as it is now." */
   kept?: string;
   /** The deleting answer's label. Default "Delete". */
   confirmLabel?: string;

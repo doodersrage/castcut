@@ -8,7 +8,8 @@ import { dismissSystemTrayMessage, getSystemTrayMessagesSnapshot } from './syste
  * `holdSystemTrayMessages`).
  *
  * Keyboard: the Undo is a real button in the tray (Tab reaches it), and while any Undo notice is
- * up, Alt+Shift+Z (Option+Shift+Z on a Mac) runs the newest one's Undo from anywhere on the page.
+ * up, Alt+Shift+Z (Option+Shift+Z on a Mac) runs the newest one's Undo from anywhere on the page
+ * except a text field, select or contenteditable (there the key types).
  *
  * When notices are turned off nothing shows, so `undoNotice` returns false and the caller asks
  * first instead (`confirmLoss`).
@@ -44,6 +45,23 @@ export function runNewestUndoNotice(): boolean {
   return true;
 }
 
+/** An input, textarea, select or contenteditable element (or inside one): keys there type. */
+export function isEditableTarget(target: EventTarget | null | undefined): boolean {
+  const el = target as {
+    tagName?: unknown;
+    isContentEditable?: unknown;
+    closest?: (selector: string) => unknown;
+  } | null;
+  if (!el || typeof el !== 'object') return false;
+  const tag = typeof el.tagName === 'string' ? el.tagName.toUpperCase() : '';
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  if (el.isContentEditable === true) return true;
+  return (
+    typeof el.closest === 'function' &&
+    Boolean(el.closest('[contenteditable]:not([contenteditable="false"])'))
+  );
+}
+
 type KeyTarget = Pick<Window, 'addEventListener'>;
 const installed = new WeakSet<object>();
 
@@ -57,6 +75,8 @@ export function installUndoNoticeKey(
     'keydown',
     (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.repeat || !isUndoNoticeKey(event)) return;
+      // Typing: Option+Shift+Z types "¸" on a Mac, so the key stays the field's.
+      if (isEditableTarget(event.target)) return;
       if (runNewestUndoNotice()) {
         event.preventDefault();
         event.stopPropagation();
