@@ -23,13 +23,11 @@ export type RoleplayStorySectionProps = {
   story: RoleplayStoryBeat[];
   bioPresent?: boolean;
   scenesLoading?: boolean;
-  filmNeedsCast: boolean;
   filmCharacterId: string | null | undefined;
   filmStatus: string | null | undefined;
   filmError?: string | null;
   filmGuideHref?: string | null;
   downloadAction: ReactNode;
-  onSaveToCast: () => void;
   onSavePoster?: () => void;
   posterBusy?: boolean;
   onQueue: (beat: RoleplayStoryBeat) => void;
@@ -81,13 +79,11 @@ export default function RoleplayStorySection({
   story,
   bioPresent = false,
   scenesLoading = false,
-  filmNeedsCast,
   filmCharacterId,
   filmStatus,
   filmError,
   filmGuideHref,
   downloadAction,
-  onSaveToCast,
   onSavePoster,
   posterBusy = false,
   onQueue,
@@ -121,12 +117,10 @@ export default function RoleplayStorySection({
       onFilmCutOptionsChange={onFilmCutOptionsChange}
       assemblingFilm={assemblingFilm}
       busy={busy}
-      filmNeedsCast={filmNeedsCast}
       filmCharacterId={filmCharacterId}
       filmStatus={filmStatus}
       filmError={filmError}
       filmGuideHref={filmGuideHref}
-      onSaveToCast={onSaveToCast}
       onSavePoster={onSavePoster}
       posterBusy={posterBusy}
       downloadAction={downloadAction}
@@ -192,12 +186,10 @@ type StoryCutActionsProps = Pick<
   | 'onFilmCutOptionsChange'
   | 'assemblingFilm'
   | 'busy'
-  | 'filmNeedsCast'
   | 'filmCharacterId'
   | 'filmStatus'
   | 'filmError'
   | 'filmGuideHref'
-  | 'onSaveToCast'
   | 'onSavePoster'
   | 'posterBusy'
   | 'downloadAction'
@@ -215,12 +207,10 @@ export function StoryCutActions({
   onFilmCutOptionsChange,
   assemblingFilm,
   busy,
-  filmNeedsCast,
   filmCharacterId,
   filmStatus,
   filmError,
   filmGuideHref,
-  onSaveToCast,
   onSavePoster,
   posterBusy = false,
   downloadAction,
@@ -241,14 +231,12 @@ export function StoryCutActions({
       assemblingFilm={assemblingFilm}
       busy={busy}
       storyEmpty={story.length === 0}
-      filmNeedsCast={filmNeedsCast}
       filmCharacterId={filmCharacterId}
       filmStatus={filmStatus}
       filmError={filmError}
       filmGuideHref={filmGuideHref}
       filmCutOptions={filmCutOptions}
       onFilmCutOptionsChange={onFilmCutOptionsChange}
-      onSaveToCast={onSaveToCast}
       onSavePoster={onSavePoster}
       posterBusy={posterBusy}
       mainAction={mainAction}
