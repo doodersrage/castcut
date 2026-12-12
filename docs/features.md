@@ -90,7 +90,7 @@ Jump to: [Prompt generation](#prompt-generation) · [Scene tools](#scene-tools) 
 - **Cherry-pick merge** — Studio Diff tab merges two prompts with lint checks
 - **Experiment dashboard** — Studio Experiments tab groups gallery outputs by prompt/seed variants
 - **Experiment list virtualization** — window virtualizer for large experiment group lists (48+ groups)
-- **Shared-project collab** — presence bar + field-level draft sync (`hints`, `instruction`, `positive`, etc.) via BroadcastChannel and `/api/collab` SSE; room state persists to SQLite and optional `COLLAB_REDIS_URL` for multi-node; Settings → Overview shows collab backend health; **Apply draft** merges remote edits on Generate, Character, Refine, and Compose
+- **Shared-project collab** — off unless the server sets `COLLAB_ENABLED` ([Configuration → Collab](configuration.md#collab)); presence bar + field-level draft sync (`hints`, `instruction`, `positive`, etc.) via `/api/collab` SSE, in the account's own room or a shared project's room open to its groups; presence names and ids come from the session; drafts naming a held or pending picture are dropped on the server; rooms in memory, optional `COLLAB_REDIS_URL` for multi-node; Settings → Overview shows collab health; **Apply draft** merges remote edits on Character, Refine, and Compose
 - **Experiment winner workflow** — crown winners, compare export, re-queue groups on Studio Experiments tab
 - **Style transplant** — Studio → Experiments applies lighting/camera mood from one prompt to another
 - **Duplicate detection** — Studio → Experiments finds near-identical history clusters

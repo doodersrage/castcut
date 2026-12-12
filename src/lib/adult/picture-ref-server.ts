@@ -19,8 +19,14 @@ import {
 import {
   adultFileChecksActive,
   adultFileVerdict,
+  lastModifiedMs,
   sha256Hex,
 } from '@/lib/gallery/adult-seal-server';
+import {
+  comfyReaderFor,
+  isComfyFileRefused,
+  readComfyFileFor,
+} from '@/lib/comfyui/file-read-server';
 import { readGalleryMediaVariant } from '@/lib/gallery/media-store';
 import { galleryEntryIdAdultMarks } from '@/lib/sqlite/gallery';
 import { isServerStorageEnabled } from '@/lib/storage/server-storage';
@@ -69,40 +75,53 @@ async function readComfyView(
   view.searchParams.set('filename', filename);
   view.searchParams.set('subfolder', subfolder);
   view.searchParams.set('type', type);
-  let bytes: Buffer | null = null;
-  try {
-    const response = await fetch(view.toString(), {
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-      redirect: 'manual',
-    });
-    if (response.ok) {
-      const length = Number(response.headers.get('content-length'));
-      if (Number.isFinite(length) && length > MAX_BYTES) return { ok: false, error: 'invalid' };
-      bytes = Buffer.from(await response.arrayBuffer());
+  const load = async () => {
+    let bytes: Buffer | null = null;
+    let modifiedMs: number | null = null;
+    let contentType: string | null = null;
+    try {
+      const response = await fetch(view.toString(), {
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        redirect: 'manual',
+      });
+      if (response.ok) {
+        const length = Number(response.headers.get('content-length'));
+        if (Number.isFinite(length) && length > MAX_BYTES) throw new TooLarge();
+        bytes = Buffer.from(await response.arrayBuffer());
+        modifiedMs = lastModifiedMs(response.headers.get('last-modified'));
+        contentType = response.headers.get('content-type');
+      }
+    } catch (error) {
+      if (error instanceof TooLarge) throw error;
+      bytes = null;
     }
-  } catch {
-    bytes = null;
+    if (!bytes && type !== 'temp') {
+      const copy = readComfyInputCopy({ filename, subfolder, type });
+      if (copy) bytes = Buffer.from(copy);
+    }
+    if (!bytes || bytes.length === 0) return null;
+    if (bytes.length > MAX_BYTES) throw new TooLarge();
+    return { bytes, modifiedMs, contentType };
+  };
+  // The owner rule and the adult verdict, as /api/comfyui/view gives them to this reader
+  // (file-read-server.ts): someone else's file, or a held one, is refused.
+  try {
+    const read = await readComfyFileFor(
+      comfyReaderFor({ userId }),
+      { filename, subfolder, type },
+      { comfyUrl },
+      load
+    );
+    if (!read) return { ok: false, error: 'unreadable' };
+    return { ok: true, bytes: read.bytes, sha256: sha256Hex(read.bytes) };
+  } catch (error) {
+    if (isComfyFileRefused(error)) return { ok: false, error: 'refused' };
+    if (error instanceof TooLarge) return { ok: false, error: 'invalid' };
+    return { ok: false, error: 'unreadable' };
   }
-  if (!bytes && type !== 'temp') {
-    const copy = readComfyInputCopy({ filename, subfolder, type });
-    if (copy) bytes = Buffer.from(copy);
-  }
-  if (!bytes || bytes.length === 0) return { ok: false, error: 'unreadable' };
-  if (bytes.length > MAX_BYTES) return { ok: false, error: 'invalid' };
-  const sha256 = sha256Hex(bytes);
-  if (
-    adultFileChecksActive() &&
-    adultFileVerdict(userId, {
-      file: { filename, subfolder, type },
-      sha256,
-      // Sign-in off (null): the one local user owns every file; with sign-in, not known.
-      ...(userId === null ? { ownedBy: null } : {}),
-    }).verdict === 'refuse'
-  ) {
-    return { ok: false, error: 'refused' };
-  }
-  return { ok: true, bytes, sha256 };
 }
+
+class TooLarge extends Error {}
 
 function readKeptCopy(
   entryId: string,
