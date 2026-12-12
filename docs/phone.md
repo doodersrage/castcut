@@ -18,6 +18,13 @@ The bar along the bottom has five tabs and **More**, each an icon with its name 
 A page opened from **More** lights up the More tab, which then shows that page's name (for
 example **Outfit**, or **Director** for Film Director).
 
+On the **Film** tab the film's steps are a list, one row per step. Each row shows the step's
+picture, its name and what it made (*Paused · 7 of 24 · 2 to check*). Tap anywhere on a row to
+open the step. The rows have no buttons: the one **Continue** is above the list. Which steps you
+see depends on whether the film has a script. See
+[the steps row](play-guide.md#steps-row). Script and Run open that script on the **Shot** tab,
+and Cut opens **Cut** on that script's shots.
+
 On a wider screen (640 px and up, such as a tablet) the bar shows the film's steps instead —
 **Film · Short · Outfit · Story · Shot · Cut**, with the same icons — and Gallery goes back
 under More. The tabs have the same names as the desk's Film dock. The desk also has **Script**;

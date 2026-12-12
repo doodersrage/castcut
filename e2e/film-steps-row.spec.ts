@@ -178,3 +178,84 @@ test('a Cast with a script: its own row, what each step made, and where each ope
   await expect(page.getByTestId('script-speakers')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('script-speakers')).toBeInViewport();
 });
+
+// The phone (owner's answer 1): a list, one 56 px row per step, no button in the rows (the one
+// Continue is above). Runs in CI with the rest of e2e/.
+test('phone: the steps are a list of 56 px rows that open the phone pages', async ({ browser }) => {
+  const context = await browser.newContext({
+    viewport: { width: 360, height: 780 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  const page = await context.newPage();
+  await isolateServerStorage(page);
+  await ensureAuthenticated(page);
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: LEAD },
+    characters,
+    tools: {
+      scene: {
+        run: {
+          id: 'e2e-steps-row-run',
+          castId: LEAD,
+          scriptId: SCRIPT,
+          label: 'Rainy Tuesday',
+          state: 'paused',
+          items: shots.map(shot => ({ sceneId: `scene-${shot.id}`, include: true })),
+          outcomes: { 'scene-shot-a': 'landed' },
+          flagged: { 'scene-shot-a': 'Her face drifted' },
+          log: [],
+          maxTakes: 8,
+          maxMinutes: 30,
+          skipKept: true,
+          position: 1,
+        },
+      },
+    },
+  });
+  await seedScripts(page, [
+    script(SCRIPT, 'Rainy Tuesday', { shots, castMap: { TOMMY: PARTNER, MAILMAN: null } }),
+  ]);
+  await gotoStable(page, `/m/film?character=${LEAD}`);
+  await dismissBlockingOverlays(page);
+  const list = page.getByTestId('play-steps-list');
+  await expect(list).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('play-campaign-steps')).toHaveAttribute('data-row', 'script');
+  // The cards are for wider screens.
+  await expect(page.getByTestId('play-campaign-step-run')).toBeHidden();
+  const rows = list.locator(':scope > li');
+  await expect(rows).toHaveCount(5);
+  await expect(page.getByTestId('play-steps-row-run-made')).toHaveText(
+    'Paused · 1 of 3 · 1 to check'
+  );
+  await expect(page.getByTestId('play-steps-row-run-link')).toHaveAttribute('aria-current', 'step');
+  // No button in the rows: each whole row is the link.
+  await expect(list.getByRole('button')).toHaveCount(0);
+  await expect(list.getByRole('link')).toHaveCount(5);
+  // Five rows of 56 px fit the phone's width, about half the old two-column grid's height.
+  for (let index = 0; index < 5; index += 1) {
+    const box = await rows.nth(index).boundingBox();
+    expect(box, `row ${index}`).not.toBeNull();
+    expect(box!.height).toBeGreaterThanOrEqual(56);
+    expect(box!.height).toBeLessThanOrEqual(58);
+  }
+  const listBox = await list.boundingBox();
+  expect(listBox!.width).toBeLessThanOrEqual(360);
+  expect(listBox!.height).toBeLessThanOrEqual(300);
+
+  // Run opens the phone's scripts (no /m/script) on this script's run.
+  await page.getByTestId('play-steps-row-run-link').click();
+  await expect(page).toHaveURL(
+    /\/m\/scene\?character=e2e-steps-row&script=e2e-steps-row-script#run$/,
+    { timeout: 30_000 }
+  );
+  // Cut opens the phone's Cut on this script's shots.
+  await gotoStable(page, `/m/film?character=${LEAD}`);
+  await dismissBlockingOverlays(page);
+  await page.getByTestId('play-steps-row-cut-link').click();
+  await expect(page).toHaveURL(
+    /\/m\/cut\?character=e2e-steps-row&from=scenes&script=e2e-steps-row-script$/,
+    { timeout: 30_000 }
+  );
+  await context.close();
+});

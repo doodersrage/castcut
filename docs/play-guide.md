@@ -86,6 +86,11 @@ on that row, because nothing records that a script was cut. The Outfit count com
 person's kept outfit; a wardrobe plan comes with a later Outfit change. If the scripts can't be
 read, the row stays the Short's and says so.
 
+On a phone the steps are a list, one 56 px row per step: its picture, its name and what it
+made. The whole row is the link and has no button. The one **Continue** is above the list. The
+current step has an accent edge, a done step has a tick, and a locked one is dimmed with the
+reason. From `sm` up the steps are cards, five across from `lg`.
+
 ### 2. Outfit (`/fitting`)
 
 Lock a character plate, browse wardrobe kits, queue try-ons.

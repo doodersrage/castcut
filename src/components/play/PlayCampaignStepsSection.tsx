@@ -11,6 +11,9 @@ import {
 } from '@/lib/play/step-machine';
 import { filmStepMade, type FilmStepMade } from '@/lib/play/film-step-cards';
 import { Button } from '@/components/ui/Button';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { isMobileStudioPath, toMobileStudioHref } from '@/lib/app/mobile-studio';
 import { useSyncExternalStore, type ReactNode } from 'react';
 import type { usePlayCampaignWizardOrchestration } from '@/hooks/usePlayCampaignWizardOrchestration';
 import { activeLook, getCharacter } from '@/lib/character/os';
@@ -219,6 +222,113 @@ export function FilmStepsHeading({ shown }: { shown: PlayJourney }) {
   );
 }
 
+/**
+ * The steps on a phone (Film item 3, owner's answer 1: a list): one 56 px row per step — its
+ * picture, name and what it made — the whole row the link, no button in it. The one Continue is
+ * above (the film's resume card). The cards stay from `sm` up.
+ */
+function FilmStepsList({
+  row,
+  characterId,
+  journey,
+  thumbs,
+}: {
+  row: ReturnType<typeof useFilmStepsRow>;
+  characterId: string;
+  journey?: PlayJourney | null;
+  thumbs: Partial<Record<string, ReactNode>>;
+}) {
+  const pathname = usePathname();
+  const mapHref = (href: string) =>
+    isMobileStudioPath(pathname) ? toMobileStudioHref(href) : href;
+  return (
+    <ol
+      className="divide-y divide-[var(--border-subtle)] overflow-hidden rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] sm:hidden"
+      data-testid="play-steps-list"
+    >
+      {row.shown.steps.map(step => {
+        const current = Boolean(journey) && step.state === 'current';
+        const gate = row.gateOf(step.id);
+        const locked = !gate.ok;
+        const noCast = !characterId && step.id !== 'character';
+        const made = row.madeOf(step.id);
+        const inner = (
+          <>
+            <span
+              className="flex h-12 w-12 shrink-0 overflow-hidden rounded-[var(--radius-sm)] bg-[var(--bg-muted)]"
+              aria-hidden
+            >
+              {thumbs[step.id] ?? null}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="flex items-baseline gap-1.5">
+                <span
+                  className={`type-body truncate ${current ? 'font-semibold text-[var(--accent-text)]' : 'font-medium'}`}
+                >
+                  {step.label}
+                </span>
+                {step.optional ? (
+                  <span className="type-caption text-[var(--text-muted)]">optional</span>
+                ) : null}
+                {step.state === 'done' ? (
+                  <span className="type-caption text-[var(--tint-success-text)]">
+                    <span aria-hidden>✓</span>
+                    <span className="sr-only">done</span>
+                  </span>
+                ) : null}
+              </span>
+              {locked ? (
+                <span className="type-caption block truncate text-[var(--text-muted)]">
+                  {gate.reason ?? 'After a full short'}
+                </span>
+              ) : made ? (
+                <span className="block">
+                  <FilmStepMadeLine made={made} testId={`play-steps-row-${step.id}-made`} />
+                </span>
+              ) : null}
+            </span>
+            {locked || noCast ? null : (
+              <span className="shrink-0 text-lg text-[var(--text-muted)]" aria-hidden>
+                ›
+              </span>
+            )}
+          </>
+        );
+        const rowClass = `flex min-h-14 items-center gap-3 px-3 py-1 ${
+          current
+            ? 'border-l-4 border-l-[var(--accent)] bg-[var(--accent-muted)]'
+            : 'border-l-4 border-l-transparent'
+        }`;
+        return (
+          <li key={step.id} data-testid={`play-steps-row-${step.id}`} data-state={step.state}>
+            {locked || noCast ? (
+              <div className={`${rowClass} opacity-60`} aria-disabled="true">
+                {inner}
+              </div>
+            ) : (
+              <Link
+                href={mapHref(row.hrefOf(step.id))}
+                className={`${rowClass} no-underline hover:bg-[var(--bg-muted)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--accent)]`}
+                aria-current={current ? 'step' : undefined}
+                data-testid={`play-steps-row-${step.id}-link`}
+                onClick={event => {
+                  // The Short's own steps save where the film is (goToStep), as the cards do.
+                  if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0)
+                    return;
+                  event.preventDefault();
+                  row.open(step.id);
+                }}
+              >
+                {inner}
+              </Link>
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 export default function PlayCampaignStepsSection(props: PlayCampaignStepsSectionProps) {
   const { activeStep, characterId, storyOpen = false, journey, thumbs = {} } = props;
   const row = useFilmStepsRow({ ...props, storyOpen });
@@ -240,7 +350,9 @@ export default function PlayCampaignStepsSection(props: PlayCampaignStepsSection
       aria-busy={loading ? 'true' : undefined}
     >
       <FilmStepsHeading shown={shown} />
-      <ol className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+      <FilmStepsList row={row} characterId={characterId} journey={journey} thumbs={stepThumbs} />
+      {/* From `sm` up the steps are cards; on a phone, the list above. */}
+      <ol className="hidden gap-2 sm:grid sm:grid-cols-3 lg:grid-cols-5">
         {shown.steps.map(step => {
           // The film's next step (the header's Continue points at it too); not the page's own
           // default — that highlighted the optional Look under "Continue to Short".
