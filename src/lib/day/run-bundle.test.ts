@@ -341,13 +341,17 @@ describe('a bundle sent again while its run renders: Adult goes into the live ru
     assert.equal(again.settings.intimateEnabled, true);
   });
 
-  it('never on when the server is off; an explicit false still narrows', () => {
+  it('never on when the server is off', () => {
     const running = live();
     assert.equal(adoptResentAdultSetting(running, live({ intimateEnabled: true }), false), false);
+    assert.equal(adoptResentAdultSetting(running, live({ intimateUnknown: true }), false), false);
     assert.equal(running.settings.intimateEnabled, false);
+  });
+
+  it('a live run with Intimate on, sent again with an explicit false, stays on (never lowered mid-run)', () => {
     const on = live({ intimateEnabled: true });
-    assert.equal(adoptResentAdultSetting(on, live({ intimateEnabled: false }), true), true);
-    assert.equal(on.settings.intimateEnabled, false);
+    assert.equal(adoptResentAdultSetting(on, live({ intimateEnabled: false }), true), false);
+    assert.equal(on.settings.intimateEnabled, true);
   });
 
   it('another start under the run’s id, another run, or nothing stored: left alone', () => {

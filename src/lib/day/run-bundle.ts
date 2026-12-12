@@ -276,8 +276,8 @@ export function pageAdultBundleSetting(status: {
 /**
  * A bundle sent again for a run this server is already rendering (a Resume while it waits to try
  * a take again): its Adult setting, as withServerAdultSetting reads it, goes into `live` — the
- * bundle the run renders from, read at each take. Only Adult: the rest of a live run's inputs
- * stay as it started. Another start under the run's id (#215) is left alone. True when `live`
+ * bundle the run renders from, read at each take — raised to on, never lowered. Only Adult: the
+ * rest of a live run's inputs stay as it started. Another start under the run's id (#215) is left alone. True when `live`
  * changed. (2026-12-12: a run kept the Adult off of the bundle it started with, and each of its
  * three tries was refused, while the page had stored a bundle with Adult on 30 s after the start.)
  */
@@ -294,15 +294,25 @@ export function adoptResentAdultSetting(
   ) {
     return false;
   }
+  // Only raised, never lowered mid-run: a take in flight re-reads it for its adult check's mood,
+  // and the page sends an explicit false only when the server said off (then it was never on).
   const next = withServerAdultSetting(resent, serverAdultOn).settings.intimateEnabled;
-  if (next === live.settings.intimateEnabled) return false;
-  live.settings.intimateEnabled = next;
+  if (!next || live.settings.intimateEnabled === true) return false;
+  live.settings.intimateEnabled = true;
   return true;
 }
 
-/** Whether a run's bundle renders an adult mood: its settings' or one of its Scenes'. */
-export function runBundleIsAdult(bundle: Pick<RunBundle, 'settings' | 'scenes'>): boolean {
+/**
+ * Whether a run's bundle renders an adult mood: the Scene tool's it sends (what the server's takes
+ * read; a Short's run sent `settings.dayMood` "everyday" with an Intimate Scene tool), its
+ * settings', or one of its Scenes'.
+ */
+export function runBundleIsAdult(
+  bundle: Pick<RunBundle, 'settings' | 'scenes'> & Partial<Pick<RunBundle, 'page'>>
+): boolean {
+  const sceneToolMood = bundle.page?.sceneTool?.dayMood;
   return (
+    isDayAdultMood(typeof sceneToolMood === 'string' ? sceneToolMood : undefined) ||
     isDayAdultMood(bundle.settings?.dayMood) ||
     (bundle.scenes ?? []).some(scene => isDayAdultMood(scene?.dayMood))
   );

@@ -8,6 +8,9 @@
  */
 export const RUN_START_ADULT_WAIT_MS = 15_000;
 
+/** Said on the run's controls while Start waits for it. */
+export const RUN_START_ADULT_WAITING = 'Checking whether Adult is on for this install…';
+
 export async function captureRunBundleWhenAdultKnown<B>(input: {
   capture: () => B;
   isAdult: (bundle: B) => boolean;
@@ -19,15 +22,22 @@ export async function captureRunBundleWhenAdultKnown<B>(input: {
   stepMs?: number;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
+  /** Told when the wait starts and ends (the controls say RUN_START_ADULT_WAITING meanwhile). */
+  onWaiting?: (waiting: boolean) => void;
 }): Promise<B | null> {
   const first = input.capture();
   if (input.ready() || !input.isAdult(first)) return first;
   const now = input.now ?? Date.now;
   const sleep = input.sleep ?? (ms => new Promise<void>(resolve => setTimeout(resolve, ms)));
   const deadline = now() + (input.timeoutMs ?? RUN_START_ADULT_WAIT_MS);
-  while (!input.ready() && now() < deadline) {
-    await sleep(input.stepMs ?? 250);
-    if (input.left()) return null;
+  input.onWaiting?.(true);
+  try {
+    while (!input.ready() && now() < deadline) {
+      await sleep(input.stepMs ?? 250);
+      if (input.left()) return null;
+    }
+  } finally {
+    input.onWaiting?.(false);
   }
   return input.capture();
 }

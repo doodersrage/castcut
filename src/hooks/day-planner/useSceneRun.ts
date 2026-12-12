@@ -955,6 +955,8 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
   // Start waiting for the plate's cut-out (run-start-cutout.ts): said on the controls. A page
   // left while it waits sends nothing.
   const [waitingForCutout, setWaitingForCutout] = useState(false);
+  // Start waiting for this page's Adult status (run-start-adult.ts): said on the controls.
+  const [waitingForAdult, setWaitingForAdult] = useState(false);
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
@@ -1017,6 +1019,9 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
               isAdult: runBundleIsAdult,
               ready: () => vmRef.current.adultReady,
               left: () => !mountedRef.current,
+              onWaiting: waiting => {
+                if (mountedRef.current) setWaitingForAdult(waiting);
+              },
             });
             if (!bundle) return;
             // Changed while it waited (cancelled, paused, replaced): this Start is dropped.
@@ -1160,7 +1165,7 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
     [save]
   );
 
-  return { looping, start, starting, waitingForCutout, queueAll, stop, stopping };
+  return { looping, start, starting, waitingForCutout, waitingForAdult, queueAll, stop, stopping };
 }
 
 /**

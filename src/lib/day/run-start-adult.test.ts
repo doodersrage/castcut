@@ -32,7 +32,9 @@ describe('a run started before the page’s Adult status loaded (Render the shor
   it('waits for the status and sends what it says', async () => {
     let status = LOADING;
     let ticks = 0;
+    const waiting: boolean[] = [];
     const sent = await captureRunBundleWhenAdultKnown({
+      onWaiting: next => waiting.push(next),
       capture: captureFrom(() => status),
       isAdult: runBundleIsAdult,
       ready: () => status.ready,
@@ -44,6 +46,8 @@ describe('a run started before the page’s Adult status loaded (Render the shor
     });
     assert.equal(sent?.settings.intimateEnabled, true);
     assert.equal('intimateUnknown' in sent!.settings, false);
+    // The controls say it is checking for as long as it waits.
+    assert.deepEqual(waiting, [true, false]);
     assert.equal(dayAdultQueueBlocked('intimate', withServerAdultSetting(sent!, true).settings.intimateEnabled), null);
   });
 
@@ -90,6 +94,17 @@ describe('a run started before the page’s Adult status loaded (Render the shor
     });
     assert.equal(sent, everyday);
     assert.equal(slept, false);
+  });
+
+  it('an Intimate Scene tool counts as adult, whatever settings.dayMood says (Render the short)', () => {
+    assert.equal(
+      runBundleIsAdult({
+        settings: { dayMood: 'everyday' },
+        scenes: [],
+        page: { sceneTool: { dayMood: 'intimate' } },
+      } as unknown as RunBundle),
+      true
+    );
   });
 
   it('an adult Scene in an everyday run counts as adult', () => {

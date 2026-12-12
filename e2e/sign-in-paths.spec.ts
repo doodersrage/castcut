@@ -289,7 +289,9 @@ test('Render the short renders on the server, from a kept plate', async ({ page 
 /**
  * An Adult Short on an install with Adult on (PROMPT_NSFW_GENERATOR_ENABLED=true) whose page
  * reads Adult from /api/health (the public flag set at runtime, not built in — the Docker image).
- * Render the short mounts its runner (ShortRun) and starts the run at once; that runner's health
+ * Run it with the public flag set empty at build (next.config builds PROMPT_NSFW_GENERATOR_ENABLED
+ * in when the public flag is unset, and then nothing loads). Render the short mounts its runner
+ * (ShortRun) and starts the run at once; that runner's health
  * read has not answered yet (slow, then a failed answer). Its bundle said Adult off and every
  * take was refused with "turn Adult on" (2026-12-12). Now an adult run waits for the status and,
  * still not known, says so — the server then uses its own setting.
@@ -302,6 +304,8 @@ test('Render the short on an Adult Short renders while the page has not read Adu
   const adultOn = (health.serverEnv?.groups ?? []).some(group =>
     group.fields.some(field => field.key === 'PROMPT_NSFW_GENERATOR_ENABLED' && field.value === 'true')
   );
+  // CI's step for this test sets E2E_EXPECT_ADULT: there it must run, never skip.
+  if (process.env.E2E_EXPECT_ADULT === '1') expect(adultOn, 'Adult on on the test server').toBe(true);
   test.skip(!adultOn, 'Adult is off on this test server (PROMPT_NSFW_GENERATOR_ENABLED)');
   // The page's health reads: held 20 s, and the first one then fails. The test's own reads above
   // go through page.request, which page.route does not touch.
@@ -344,6 +348,11 @@ test('Render the short on an Adult Short renders while the page has not read Adu
       await page.getByTestId('day-make-short').first().click({ timeout: 10_000 });
       await expect(page.getByTestId('day-short-run-here').first()).toBeVisible({ timeout: 10_000 });
     }).toPass({ timeout: 90_000 });
+    // Start waits for the page's Adult status, and says so.
+    await expect(page.getByTestId('scene-run-waiting-adult').first()).toContainText(
+      'Checking whether Adult is on',
+      { timeout: 10_000 }
+    );
     // Started before the page's health read answered: a still reaches ComfyUI, and the run is
     // never stopped for "turn Adult on".
     const deadline = Date.now() + 180_000;
