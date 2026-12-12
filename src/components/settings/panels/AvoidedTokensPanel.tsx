@@ -5,13 +5,14 @@ import {
   clearAvoidedTokens,
   downloadAvoidedTokensExport,
   importAvoidedTokensJson,
+  parseAvoidedTokensJson,
   removeAvoidedToken,
 } from '@/lib/prompt/avoided-tokens';
 import { ToolSection, accentFocusClass } from '@/components/ui/ToolPageShell';
 import { EmptyState } from '@/components/ui/ViewState';
 import { FieldLabel, TextArea } from '@/components/ui/Field';
 import { Button } from '@/components/ui/Button';
-import { confirmAction } from '@/components/ui/ConfirmDialog';
+import { chooseAction, confirmAction } from '@/components/ui/ConfirmDialog';
 
 export type AvoidedTokensPanelProps = {
   avoidedTokens: string[];
@@ -73,8 +74,17 @@ export default function AvoidedTokensPanel({
           variant="secondary"
           disabled={avoidedTokens.length === 0}
           onClick={() => {
-            clearAvoidedTokens();
-            setStatus('Cleared avoided tokens.');
+            const count = avoidedTokens.length;
+            void confirmAction({
+              title: `Clear all ${count} avoided token${count === 1 ? '' : 's'}?`,
+              body: 'This empties the list. Export JSON first to keep a copy.',
+              confirmLabel: 'Clear all',
+              tone: 'danger',
+            }).then(ok => {
+              if (!ok) return;
+              clearAvoidedTokens();
+              setStatus('Cleared avoided tokens.');
+            });
           }}
         >
           Clear all
@@ -101,16 +111,37 @@ export default function AvoidedTokensPanel({
               if (!file) {
                 return;
               }
-              void file.text().then(async raw => {
-                const merge = await confirmAction({
-                  title: 'Add the imported tokens to your list?',
-                  body: 'Merge keeps your list and adds these. Replace swaps your whole list for the file.',
-                  confirmLabel: 'Merge',
-                  cancelLabel: 'Replace list',
-                });
-                const count = importAvoidedTokensJson(raw, merge ? 'merge' : 'replace');
-                setStatus(`Imported ${count} avoided token(s).`);
-              });
+              void file
+                .text()
+                .then(async raw => {
+                  const incoming = parseAvoidedTokensJson(raw);
+                  const current = avoidedTokens.length;
+                  let mode: 'merge' | 'replace' = 'merge';
+                  // An empty list has nothing to lose: merging is replacing.
+                  if (current > 0) {
+                    const choice = await chooseAction({
+                      title: `Import ${incoming.length} avoided token${incoming.length === 1 ? '' : 's'}?`,
+                      body: 'Merge keeps your list and adds these. Replace swaps your whole list for the file.',
+                      confirmLabel: 'Merge',
+                      alternateLabel: 'Replace…',
+                    });
+                    // Cancel, Escape or the backdrop: no import.
+                    if (choice === null) return;
+                    if (choice === 'alternate') {
+                      const replace = await confirmAction({
+                        title: `Replace your ${current} avoided token${current === 1 ? '' : 's'} with the ${incoming.length} in this file?`,
+                        body: 'Your current list is removed. Export JSON first to keep a copy.',
+                        confirmLabel: 'Replace list',
+                        tone: 'danger',
+                      });
+                      if (!replace) return;
+                      mode = 'replace';
+                    }
+                  }
+                  const count = importAvoidedTokensJson(raw, mode);
+                  setStatus(`Imported ${count} avoided token(s).`);
+                })
+                .catch(() => setStatus('That file is not an avoided tokens export.'));
               event.target.value = '';
             }}
           />

@@ -35,7 +35,8 @@ export default function DayRemixMenu({
       {onTomorrow ? (
         <Button
           size={stacked ? undefined : 'sm'}
-          variant="primary"
+          // Never the page's one solid button (owner's item 4): Short's pick is elsewhere.
+          variant="secondary"
           className={stacked ? 'w-full justify-center' : undefined}
           disabled={disabled || tomorrowBusy}
           data-testid={`${testIdPrefix}-tomorrow`}

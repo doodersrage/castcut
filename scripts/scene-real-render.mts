@@ -283,6 +283,8 @@ async function setEngine(page: Page, label: string) {
 
 /** One step of a phase: logged, and a failure noted (with a screenshot) without stopping it. */
 const problems: string[] = [];
+/** Shot checks Cut listed that the runner pressed "Cut anyway" past (cut2): one line each. */
+const cutPastChecks: string[] = [];
 async function attempt(page: Page, what: string, work: () => Promise<unknown>) {
   try {
     await work();
@@ -1694,6 +1696,8 @@ type TestFilmSummary = {
   shotDifferences: string[];
   /** Shots whose take the stills' run flagged (why), kept anyway by the keep step. */
   flagged: Record<string, string>;
+  /** Shot checks Cut listed that the runner cut anyway past (one line each). */
+  cutPast?: string[];
   shots: Array<{
     shotId: string;
     render: string;
@@ -3149,6 +3153,17 @@ const phases: Record<string, Phase> = {
           'shot checks:',
           (await page.getByTestId('cut-problems').textContent())?.trim().slice(0, 300)
         );
+        // Cut past them so the film is still measured, but never silently: each one is a problem
+        // and goes in the test film's report (film.cutPast).
+        const lines = (
+          await page
+            .locator('[data-testid^="cut-problem-"]')
+            .evaluateAll(list => list.map(el => el.textContent?.replace(/\s+/g, ' ').trim() ?? ''))
+        ).filter(Boolean);
+        for (const line of lines.length ? lines : ['a shot check (its text could not be read)']) {
+          cutPastChecks.push(line);
+          problems.push(`cut: cut anyway past a shot check — ${line}`);
+        }
         await page.getByTestId('cut-problems-cut-anyway').click();
       }
       if (
@@ -6169,8 +6184,45 @@ const phases: Record<string, Phase> = {
       });
       // One Cast member's file, from its page's Export (in the action row's More, a closed
       // <details>): whether it carries the plate, and the page's note when it doesn't.
-      async function exportCast(castId: string) {
-        await go(page, `/characters/${castId}`);
+      /** Gallery entries the adult check hasn't answered yet (pending, or held as unchecked). */
+      async function heldForAdultCheck(): Promise<number | null> {
+        return (
+          page
+            .evaluate(
+              () =>
+                new Promise<number>((resolve, reject) => {
+                  const request = indexedDB.open('comfy-prompt-studio-v1');
+                  request.onerror = () => reject(request.error);
+                  request.onsuccess = () => {
+                    const all = request.result
+                      .transaction('galleryEntries', 'readonly')
+                      .objectStore('galleryEntries')
+                      .getAll();
+                    all.onerror = () => reject(all.error);
+                    all.onsuccess = () => {
+                      request.result.close();
+                      const rows = all.result as Array<{
+                        adultCheck?: { state?: string; cause?: string };
+                      }>;
+                      resolve(
+                        rows.filter(
+                          row =>
+                            row.adultCheck?.state === 'pending' ||
+                            row.adultCheck?.state === 'unchecked' ||
+                            (row.adultCheck?.state === 'withheld' &&
+                              row.adultCheck.cause === 'unchecked')
+                        ).length
+                      );
+                    };
+                  };
+                })
+            )
+            // Unreadable is said as such, never counted as "still waiting".
+            .catch(() => null)
+        );
+      }
+      async function exportCast(castId: string, reload = true) {
+        if (reload) await go(page, `/characters/${castId}`);
         const more = page.locator('details', { has: page.getByTestId('cast-export') }).first();
         await more.waitFor({ state: 'attached', timeout: 120_000 });
         if ((await more.getAttribute('open')) === null)
@@ -6200,20 +6252,58 @@ const phases: Record<string, Phase> = {
         for (const castId of castIds) {
           // The export leaves out a picture it can't read, or one the adult check holds, and only
           // says so in a note: without its plate the next pass would render a new face. A plate
-          // just rendered is held until the check passes it (one was exported 1 s too soon,
-          // 2026-12-11): export again while the note says so, 5 minutes at most.
-          const until = Date.now() + 5 * 60_000;
-          for (let attempt = 1; ; attempt += 1) {
-            const { withPlate, note } = await exportCast(castId);
-            if (withPlate) break;
-            if (/adult check/i.test(note) && Date.now() < until) {
-              if (attempt === 1) log(castId, 'plate held for the adult check: exporting again');
-              await page.waitForTimeout(15_000);
-              continue;
-            }
-            problems.push(`testfilm: ${castId} exported without its plate (${note || 'no note'})`);
-            break;
+          // just rendered is held until the check passes it. Wait for the check itself, on this
+          // page: reloading it (every 15 s, until 2026-12-12) kept the app's own re-check of held
+          // pictures from ever running, and run 3 gave up 32 s before the plate passed.
+          const first = await exportCast(castId);
+          if (first.withPlate) continue;
+          if (!/adult check/i.test(first.note)) {
+            problems.push(
+              `testfilm: ${castId} exported without its plate (${first.note || 'no note'})`
+            );
+            continue;
           }
+          // The wait relies on the app's own re-check of held pictures (GalleryAdultRecheck)
+          // running in this open page; a Playwright build (NEXT_PUBLIC_PLAYWRIGHT=1) doesn't mount
+          // it, so there the wait runs out and says so.
+          const asked = Number(process.env.TESTFILM_ADULT_WAIT_MIN);
+          const waitMinutes = Number.isFinite(asked) && asked > 0 ? asked : 20;
+          log(
+            castId,
+            `plate held for the adult check: waiting for it (at most ${waitMinutes} min)`
+          );
+          const started = Date.now();
+          const until = started + waitMinutes * 60_000;
+          let held = await heldForAdultCheck();
+          let lastTry = Date.now();
+          let again = first;
+          while (Date.now() < until) {
+            await page.waitForTimeout(10_000);
+            const now = await heldForAdultCheck();
+            // Export again on this page when fewer pictures wait, and at least once a minute:
+            // never only when the whole Gallery's count reaches 0.
+            const fewer = now !== null && (held === null || now < held);
+            held = now;
+            if (!fewer && Date.now() - lastTry < 60_000) continue;
+            lastTry = Date.now();
+            again = await exportCast(castId, false);
+            if (again.withPlate) break;
+          }
+          // The check answered but this page still says held: once more on a fresh page.
+          if (!again.withPlate && held === 0) again = await exportCast(castId);
+          const waited = Math.round((Date.now() - started) / 1000);
+          if (again.withPlate) {
+            log(castId, `adult check done after ${waited} s: exported with its plate`);
+            continue;
+          }
+          const note = again.note || 'no note';
+          problems.push(
+            held === null
+              ? `testfilm: ${castId} exported without its plate: gave up after ${waited} s; could not read the Gallery's adult checks (${note})`
+              : held > 0
+                ? `testfilm: ${castId} exported without its plate: gave up after ${waited} s waiting for the adult check (${held} picture(s) in the Gallery still waiting) (${note})`
+                : `testfilm: ${castId} exported without its plate: the adult check answered and still holds it (${note})`
+          );
         }
         log('Cast files with plates →', join(OUT, 'cast'));
       });
@@ -6319,7 +6409,15 @@ const phases: Record<string, Phase> = {
         summary.clipEngine = TESTFILM_CLIP_ENGINE;
         await phases.epanimate!(ctx, page);
       });
-      await stage('cut', () => phases.cut2!(ctx, page));
+      try {
+        await stage('cut', () => phases.cut2!(ctx, page));
+      } finally {
+        // Kept even when the cut step fails or the pass stops after it.
+        if (cutPastChecks.length) {
+          summary.cutPast = [...cutPastChecks];
+          save();
+        }
+      }
 
       const scenes = await sceneOf();
       type Take = { id: string; imageUrl?: string; clipUrl?: string; chainFrom?: unknown };
@@ -6402,7 +6500,7 @@ const phases: Record<string, Phase> = {
       pass: run.pass,
       measuredAt: new Date().toISOString(),
       seed: run.seed,
-      film: {},
+      film: run.cutPast?.length ? { cutPast: run.cutPast } : {},
       shots: [],
     };
     for (const shot of run.shots) {

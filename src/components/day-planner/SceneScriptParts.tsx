@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { loadFindingDecisions, type FindingDecision } from '@/lib/checks/finding-decisions';
 import { Button } from '@/components/ui/Button';
 import { scriptSummary } from '@/lib/day/scene-scripts';
@@ -70,11 +70,19 @@ export function NamesAndPlaces({
   const nameOf = (id: string | null | undefined) =>
     id === null ? 'Not in the Cast' : (cast.find(member => member.id === id)?.name ?? '');
   const recurring = onMakeCast ? recurringScriptParts(parsed, speakers) : [];
+  // Film's Cast card on a script's row opens it here (/script?script=<id>#whos-who, Film item 3):
+  // the section draws after the page has loaded, so the browser's own jump to it has passed.
+  const whosWho = useRef<HTMLDivElement | null>(null);
+  const hasSpeakers = speakers.length > 0;
+  useEffect(() => {
+    if (!hasSpeakers || window.location.hash !== '#whos-who') return;
+    whosWho.current?.scrollIntoView({ block: 'start' });
+  }, [hasSpeakers]);
   if (!speakers.length && !places.length) return null;
   return (
     <div className="grid gap-3 sm:grid-cols-2">
       {speakers.length ? (
-        <div data-testid="script-speakers">
+        <div id="whos-who" ref={whosWho} className="scroll-mt-20" data-testid="script-speakers">
           <h4 className="type-caption mb-1 font-medium">Who&apos;s who</h4>
           {recurring.length || casting ? (
             <div
