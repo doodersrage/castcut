@@ -162,8 +162,9 @@ async function takeAndKeep(page: Page, storyPath: string) {
   await gotoStable(page, storyPath);
   const removed = await seedRemovedCopy(page);
   const oldId = removed.split('/').pop()!.split('?')[0]!;
+  // The seed helper writes from a static page when one is open: back to Story after it.
   await seed(page, removed);
-  await page.reload();
+  await gotoStable(page, storyPath);
   // Only the first scene's shown still has a Gallery entry.
   const now = Date.now();
   await replaceGalleryIdb(page, [
