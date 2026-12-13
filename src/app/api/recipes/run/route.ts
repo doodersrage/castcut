@@ -36,11 +36,25 @@ function refuseUnlessSignedIn(request: Request): Response | null {
 }
 
 /**
+ * A queue step queues on ComfyUI, as POST /api/comfyui does, so it also needs that route's
+ * feature (`comfyui-api`): a user allowed llm-api but not ComfyUI can't queue through a recipe.
+ * The operator token (no user named) keeps working, as it does for /api/comfyui.
+ */
+function refuseQueueUnlessAllowed(request: Request, steps: readonly string[]): Response | null {
+  if (!steps.includes('queue') || !isAuthEnabled()) return null;
+  const user = resolveRequestUser(request);
+  if (user && !userCanAccessFeature(user, 'comfyui-api')) {
+    return apiError('Access to comfyui-api is blocked for your account.', 403);
+  }
+  return null;
+}
+
+/**
  * Run a prompt recipe on the server (issue #134): lint, fix, compact and queue, in order, the same
  * step loop the page runs (recipe-steps.ts). The queue step sends the prompt to the server's own
  * ComfyUI as POST /api/comfyui does (recipes-server.ts); `queued` lists each job's prompt id.
  * Sign-in, the API token and the `llm-api` feature are checked by the proxy (auth/features.ts
- * maps /api/recipes) and again here. When the caller goes away (stopsWithPage), no further step
+ * maps /api/recipes) and again here; a recipe with a queue step also needs `comfyui-api`. When the caller goes away (stopsWithPage), no further step
  * starts, a job queued as it went is taken back by its id, and the answer is an empty 499.
  *
  * 200 `{ prompt, log, queued }`; 400 a bad body; 422 a step failed (`error` names it, `prompt`,
@@ -66,6 +80,8 @@ async function handlePost(request: Request) {
   }
   const steps = normalizeRecipeSteps(body.steps);
   if (!steps.ok) return apiError(steps.error, 400);
+  const queueDenied = refuseQueueUnlessAllowed(request, steps.steps);
+  if (queueDenied) return queueDenied;
 
   try {
     const runners = serverRecipeStepsFor({
