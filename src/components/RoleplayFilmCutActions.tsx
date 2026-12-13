@@ -10,14 +10,12 @@ import type { FilmCutOptionsValue } from '@/components/FilmCutOptionsControls';
 import { Button, ButtonLink } from '@/components/ui/Button';
 import { FieldError } from '@/components/ui/Field';
 import { resolveQueueFailureGuideLabel } from '@/lib/queue/failure-playbook';
-import { remixDayFilmHref } from '@/lib/play/starter';
 import type { StoryMainAction } from '@/lib/play/story-main-action';
 
 export type RoleplayFilmCutActionsProps = {
   assemblingFilm: boolean;
   busy: boolean;
   storyEmpty: boolean;
-  filmCharacterId: string | null | undefined;
   filmStatus: string | null | undefined;
   filmError?: string | null;
   filmGuideHref?: string | null;
@@ -45,7 +43,6 @@ export default function RoleplayFilmCutActions({
   assemblingFilm,
   busy,
   storyEmpty,
-  filmCharacterId,
   filmStatus,
   filmError,
   filmGuideHref,
@@ -61,7 +58,6 @@ export default function RoleplayFilmCutActions({
   const cutHref = isMobileStudioPath(pathname)
     ? toMobileStudioHref('/cut?from=story')
     : '/cut?from=story';
-  const showPostCut = Boolean(filmCharacterId && filmStatus && !assemblingFilm);
 
   return (
     <>
@@ -108,16 +104,6 @@ export default function RoleplayFilmCutActions({
           >
             Save poster
           </Button>
-        ) : null}
-        {showPostCut ? (
-          <ButtonLink
-            href={remixDayFilmHref(filmCharacterId!)}
-            size="sm"
-            variant="secondary"
-            data-testid="roleplay-remix-day"
-          >
-            Same look, new short
-          </ButtonLink>
         ) : null}
       </div>
       {filmStatus ? <p className="type-caption text-[var(--text-muted)]">{filmStatus}</p> : null}

@@ -28,8 +28,6 @@ export function useRoleplayFilmActions(input: {
   // Story no longer cuts (Cut does, since e46cccb7): nothing assembles a film here.
   const assemblingFilm = false;
   const [filmStatus, setFilmStatus] = useState<string | null>(null);
-  // Only "Save to Cast" set this (removed with the buttons it fed): no film is stamped here.
-  const filmCharacterId = null as string | null;
   const [filmCutOptions, setFilmCutOptions] =
     useState<FilmCutOptionsValue>(DEFAULT_FILM_CUT_OPTIONS);
   const assembledFilmRef = useRef<{ filename: string; data: Uint8Array } | null>(null);
@@ -61,7 +59,6 @@ export function useRoleplayFilmActions(input: {
           ? { videoFrame: { url: picked.videoUrl, timeSec: picked.timeSec } }
           : { imageUrl: posterUrl ?? undefined }),
         characterName: name,
-        characterId: filmCharacterId ?? undefined,
         resolution: filmResolutionForCutOptions(filmCutOptions),
         titleCard: filmCutOptions.titles ? { title: name, subtitle: 'A Castcut story' } : null,
       });
@@ -77,20 +74,13 @@ export function useRoleplayFilmActions(input: {
     } finally {
       setPosterBusy(false);
     }
-  }, [
-    filmCharacterId,
-    filmCutOptions,
-    input.bioName,
-    input.storyRef,
-    input.toolSettings.characterName,
-  ]);
+  }, [filmCutOptions, input.bioName, input.storyRef, input.toolSettings.characterName]);
 
   return {
     assemblingFilm,
     saveFilmPoster,
     posterBusy,
     filmStatus,
-    filmCharacterId,
     filmError: error,
     filmGuideHref,
     assembledFilmRef,

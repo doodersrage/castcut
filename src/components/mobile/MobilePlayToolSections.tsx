@@ -44,7 +44,7 @@ import {
   roleplayQueueBlockReason,
   storySessionStatusLine,
 } from '@/lib/story/roleplay';
-import { roleplayPatchFromPlate, toMobileStudioHref } from '@/lib/app/mobile-studio';
+import { roleplayPatchFromPlate } from '@/lib/app/mobile-studio';
 import StoryRetryFlagged from '@/components/roleplay/StoryRetryFlagged';
 import {
   getCharacter,
@@ -53,7 +53,6 @@ import {
   subscribeCharacters,
 } from '@/lib/character/os';
 import { roleplayUndoSceneQuestion, type RoleplayStoryBeat } from '@/lib/story/roleplay';
-import { remixDayFilmHref } from '@/lib/play/starter';
 import { resolveQueueFailureGuideLabel } from '@/lib/queue/failure-playbook';
 import {
   DEFAULT_MOBILE_STUDIO_TOOL_CACHE,
@@ -90,7 +89,6 @@ export default function MobilePlayToolSections({ description: _description, ...v
     tone,
     assemblingFilm,
     filmStatus,
-    filmCharacterId,
     filmError,
     filmGuideHref,
     hasReferenceImage,
@@ -131,8 +129,8 @@ export default function MobilePlayToolSections({ description: _description, ...v
     setScenes([]);
   };
   const { ready: adultGateReady } = useNsfwGeneratorStatus();
-  // The active Cast lead (as desktop Story does). filmCharacterId is only set once a film is
-  // cut, so gating on it alone told every phone player "Story needs a Cast lead" until then.
+  // The active Cast lead (as desktop Story does). Gating on the Cast of a cut film told every
+  // phone player "Story needs a Cast lead" until a film was cut.
   const activeCastId = shared.activeCharacterId?.trim() || '';
   const dayOpening = useDayStoryOpening({ story, castId: activeCastId, updateToolSettings });
   // Follow the Cast list: it can load a moment after this page, and read once the page stayed
@@ -142,9 +140,7 @@ export default function MobilePlayToolSections({ description: _description, ...v
     getCharactersSnapshot,
     getServerCharactersSnapshot
   );
-  const castId =
-    filmCharacterId?.trim() ||
-    (activeCastId && castRoster.length > 0 ? getCharacter(activeCastId)?.id || '' : '');
+  const castId = activeCastId && castRoster.length > 0 ? getCharacter(activeCastId)?.id || '' : '';
   // Asked in the page, as on desk: keep the bible, or have a new one written for this lead.
   const startOver = useStoryStartOver({
     clearStory: () => {
@@ -673,15 +669,6 @@ export default function MobilePlayToolSections({ description: _description, ...v
         >
           Open Cut →
         </ButtonLink>
-        {filmCharacterId && filmStatus && !assemblingFilm ? (
-          <Link
-            href={toMobileStudioHref(remixDayFilmHref(filmCharacterId))}
-            className="ui-btn-secondary w-full justify-center text-center text-sm"
-            data-testid="roleplay-remix-day"
-          >
-            Same look, new short
-          </Link>
-        ) : null}
         {filmStatus ? <p className="type-caption text-[var(--text-muted)]">{filmStatus}</p> : null}
       </div>
 

@@ -190,4 +190,18 @@ describe('the sigh-leak test’s 24 transcripts (2026-12-12): um is a hum, ha/ah
     // "Um, no." has a word in it: a spoken line, the word check's.
     assert.equal(lineSounds('Um, no.'), null);
   });
+
+  it('a sigh heard as "Uh..." is a sigh; "Ugh." is not (owner 2026-12-12)', () => {
+    for (const line of ['Haaah...', 'Ahh...', '*sighs*']) {
+      for (const heard of ['Uh...', 'Uh.', 'uhh', 'UH!']) {
+        assert.equal(soundLineHeardRight(heard, line), true, `${line}: ${heard}`);
+      }
+      for (const heard of ['Ugh.', 'ugh']) {
+        assert.equal(soundLineHeardRight(heard, line), false, `${line}: ${heard}`);
+      }
+    }
+    // A hum line already took "Uh..." as a hum, and still does; a laugh line doesn't.
+    assert.equal(soundLineHeardRight('Uh...', 'Mmm...'), true);
+    assert.equal(soundLineHeardRight('Uh...', '(laughs)'), false);
+  });
 });

@@ -542,13 +542,19 @@ test('phone Story: no Share cut in the Film card', async ({ page }) => {
   await expectNoStoryCastLinks(page);
 });
 
-// Story's "Save to Cast", "Open on Cast" and "Open in Gallery" only showed after Story's own cut,
-// which is gone (Cut cuts the film). Story saves its lead to Cast by itself, desk and phone.
+// Story's "Save to Cast", "Open on Cast", "Open in Gallery" and "Same look, new short" only showed
+// after Story's own cut, which is gone (Cut cuts the film). Story saves its lead to Cast by itself,
+// desk and phone; "Same look, new short" stays on Cast → Films, the Film page and the reminder.
 async function expectNoStoryCastLinks(page: Page) {
-  for (const id of ['roleplay-save-film-cast', 'roleplay-open-cast-film', 'roleplay-open-gallery']) {
+  for (const id of [
+    'roleplay-save-film-cast',
+    'roleplay-open-cast-film',
+    'roleplay-open-gallery',
+    'roleplay-remix-day',
+  ]) {
     await expect(page.getByTestId(id)).toHaveCount(0);
   }
-  for (const name of ['Save to Cast', 'Open on Cast', 'Open in Gallery']) {
+  for (const name of ['Save to Cast', 'Open on Cast', 'Open in Gallery', 'Same look, new short']) {
     await expect(page.getByRole('button', { name })).toHaveCount(0);
     await expect(page.getByRole('link', { name })).toHaveCount(0);
   }
