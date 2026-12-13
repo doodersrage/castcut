@@ -59,6 +59,7 @@ import { fetchComfyObjectInfoPayload } from './object-info';
 import { withCastcutQwen21Encode } from '../castcut/nodes';
 import {
   capQwenEditEncoderImageInputs,
+  DIFFUSERS_EDIT_ENCODER_IMAGE_SLOTS,
   qwenEditEncoderCapNotes,
 } from '../workflow/lightning-qwen-edit-queue';
 import { formatComfyUiQueueValidationError } from './queue-validation-error';
@@ -948,8 +949,20 @@ export async function queuePromptToComfyUi(
       // No picture link on an edit encoder input this ComfyUI's node lacks (core's
       // TextEncodeQwenImageEditPlus: image1–3): ComfyUI fails the job on one. What was taken off
       // goes back with the result (queueNotes), for the take's notes and the Gallery entry.
+      // A Diffusers job: that engine's own limit (image1–image4); ComfyUI's is applied again
+      // below if the job falls back to ComfyUI. The node list: an object when it was read (an
+      // encoder it doesn't list: "not listed"), null when it wasn't.
       const queueNotes = qwenEditEncoderCapNotes(
-        capQwenEditEncoderImageInputs(activePromptBody.prompt, objectInfo?.editEncoderImageSlots)
+        preferDiffusers
+          ? capQwenEditEncoderImageInputs(
+              activePromptBody.prompt,
+              DIFFUSERS_EDIT_ENCODER_IMAGE_SLOTS,
+              { limitFrom: 'diffusers' }
+            )
+          : capQwenEditEncoderImageInputs(
+              activePromptBody.prompt,
+              objectInfo ? (objectInfo.editEncoderImageSlots ?? null) : null
+            )
       );
       if (queueNotes.length > 0) queueNoteFields = { queueNotes };
       // Then a cfg-1 Qwen-Image 2.1 encode reads its pictures once (Castcut nodes 1.10.0+).
@@ -1071,6 +1084,17 @@ export async function queuePromptToComfyUi(
         diffusersFallbackReason = `${
           classified?.reason || 'Workflow not natively supported by Diffusers.'
         }${nodes}`;
+      }
+
+      // Falling back to ComfyUI: its own edit encoder limit, on top of Diffusers' (image1–4).
+      const comfyNotes = qwenEditEncoderCapNotes(
+        capQwenEditEncoderImageInputs(
+          graph,
+          objectInfo ? (objectInfo.editEncoderImageSlots ?? null) : null
+        )
+      );
+      if (comfyNotes.length > 0) {
+        queueNoteFields = { queueNotes: [...(queueNoteFields.queueNotes ?? []), ...comfyNotes] };
       }
 
       // Fall through to Comfy with an explicit fallback tag for UI honesty.

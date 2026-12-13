@@ -151,7 +151,11 @@ export async function postComfyUiPrompt(
     // Kept for the Gallery entry this job gets (registerComfyGalleryJob), whichever page queued it.
     if (promptId && queueNotes) rememberQueueNotes(promptId, queueNotes);
     for (const entry of batchResults ?? []) {
-      if (typeof entry?.promptId === 'string') registerAppComfyJob(entry.promptId);
+      if (typeof entry?.promptId !== 'string') continue;
+      registerAppComfyJob(entry.promptId);
+      // A batch's jobs each carry their own (each still's Gallery entry gets its own notes).
+      const entryNotes = readQueueNotes((entry as { queueNotes?: unknown }).queueNotes);
+      if (entry.promptId.trim() && entryNotes) rememberQueueNotes(entry.promptId, entryNotes);
     }
 
     return {

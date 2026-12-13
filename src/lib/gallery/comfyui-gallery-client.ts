@@ -90,6 +90,11 @@ export function clampGalleryWorkflowJsonDetailed(
 export type RegisterComfyGalleryJobInput = {
   promptId: string;
   prompt: string;
+  /**
+   * What the queue changed in the job's graph (ComfyQueueResult.queueNotes), when the caller has
+   * them (a server run's take). Unset: the ones this page's queue answer left (takeQueueNotes).
+   */
+  queueNotes?: string[];
   negativePrompt?: string;
   tool?: string;
   model?: string;
@@ -334,7 +339,8 @@ export function registerComfyGalleryJob(input: RegisterComfyGalleryJobInput): Co
     ? loadComfyGallery().find(galleryEntry => galleryEntry.id === parentId)
     : undefined;
   const adultCheck = input.adultCheck ?? registeredJobAdultCheck(input, parent);
-  const queueNotes = takeQueueNotes(input.promptId);
+  const remembered = takeQueueNotes(input.promptId);
+  const queueNotes = input.queueNotes?.length ? [...input.queueNotes] : remembered;
   const entry = addComfyGalleryEntry({
     promptId: input.promptId,
     prompt: input.prompt,

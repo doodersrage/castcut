@@ -857,7 +857,14 @@ export function prepareQwenEditReferenceImagesForQueue(
   return next;
 }
 
-/** A picture link taken off an edit encoder input this ComfyUI's node does not declare. */
+/**
+ * Where an edit encoder's picture limit came from: `comfyui` this install's /object_info declares
+ * it; `not-listed` the node list was read but doesn't show the encoder's picture inputs;
+ * `unread` no node list was read for the job; `diffusers` the Diffusers engine's own (image1–4).
+ */
+export type QwenEditEncoderLimitSource = 'comfyui' | 'not-listed' | 'unread' | 'diffusers';
+
+/** A picture link taken off an edit encoder input the engine's node does not declare. */
 export type QwenEditEncoderDetachedPicture = {
   nodeId: string;
   /** The encoder's node class. */
@@ -866,12 +873,16 @@ export type QwenEditEncoderDetachedPicture = {
   slot: number;
   /** How many picture inputs the encoder takes, and where that number came from. */
   limit: number;
-  /** `comfyui`: the install's /object_info; `assumed`: it couldn't be read (core's three). */
-  limitFrom: 'comfyui' | 'assumed';
+  limitFrom: QwenEditEncoderLimitSource;
   /** The LoadImage file behind the link, when it leads to one. */
   filename: string | null;
   /** The picture still reaches the sampler as a ReferenceLatent (only its text-encoder view went). */
   keptAsLatent: boolean;
+};
+
+/** The Diffusers engine's TextEncodeQwenImageEditPlus reads image1–image4 (castcut-diffusers v1.0.1). */
+export const DIFFUSERS_EDIT_ENCODER_IMAGE_SLOTS: Readonly<Record<string, number>> = {
+  TextEncodeQwenImageEditPlus: 4,
 };
 
 /** The node a link (or a chain of resizes / crops) starts from: walks `image` / `pixels` up. */
@@ -894,16 +905,19 @@ function pictureSourceId(
 /**
  * Last step before /prompt: take every `imageN` link off an edit text encoder past the picture
  * inputs it declares. ComfyUI passes linked inputs to execute() whether declared or not, so one
- * extra link fails the whole job ("got an unexpected keyword argument 'image4'"). `declared` is
- * what this install's /object_info says (readEditEncoderImageSlots); a class it doesn't name falls
- * back to QWEN_EDIT_ENCODER_IMAGE_SLOTS (core's TextEncodeQwenImageEditPlus: image1–image3), and
- * the result says the number was assumed. Image 1 … N stay (slot order is the queue's priority:
- * Image 1 is the lead); a picture past them keeps its ReferenceLatent, when it has one. Mutates
- * `workflow`. Runs after the Qwen-Image 2.1 conversion, which reads every slot off the encoder.
+ * extra link fails the whole job ("got an unexpected keyword argument 'image4'").
+ *
+ * `declared`: what this install's /object_info says (readEditEncoderImageSlots) — an object when
+ * the node list was read (a class it doesn't name: `not-listed`), null / undefined when it wasn't
+ * (`unread`); either way core's count (QWEN_EDIT_ENCODER_IMAGE_SLOTS) is used. `limitFrom` set
+ * says where the count came from instead (`diffusers`). Image 1 … N stay (slot order is the
+ * queue's priority: Image 1 is the lead); a picture past them keeps its ReferenceLatent, when it
+ * has one. Mutates `workflow`. Runs after the Qwen-Image 2.1 conversion, which reads every slot.
  */
 export function capQwenEditEncoderImageInputs(
   workflow: Record<string, unknown>,
-  declared?: Readonly<Record<string, number>> | null
+  declared?: Readonly<Record<string, number>> | null,
+  options?: { limitFrom?: 'diffusers' }
 ): QwenEditEncoderDetachedPicture[] {
   const graph = workflow as Record<string, WorkflowNodeRecord>;
   const detached: QwenEditEncoderDetachedPicture[] = [];
@@ -911,9 +925,11 @@ export function capQwenEditEncoderImageInputs(
     const nodeType = node?.class_type ?? '';
     const fallback = QWEN_EDIT_ENCODER_IMAGE_SLOTS[nodeType];
     if (fallback === undefined || !node?.inputs) continue;
-    const fromComfy = declared?.[nodeType];
-    const limit = fromComfy && fromComfy > 0 ? fromComfy : fallback;
-    const limitFrom = fromComfy && fromComfy > 0 ? 'comfyui' : 'assumed';
+    const fromList = declared?.[nodeType];
+    const listed = typeof fromList === 'number' && fromList > 0;
+    const limit = listed ? fromList : fallback;
+    const limitFrom: QwenEditEncoderLimitSource =
+      options?.limitFrom ?? (listed ? 'comfyui' : declared ? 'not-listed' : 'unread');
     for (const key of Object.keys(node.inputs)) {
       const match = /^image(\d+)$/.exec(key);
       if (!match || Number(match[1]) <= limit) continue;
@@ -953,37 +969,52 @@ export function capQwenEditEncoderImageInputs(
 }
 
 /**
+ * What a taken-off picture is, from the name the take uploaded it under (a server run's own
+ * uploads — a Cast plate, a room photo — carry no such name: null, and the note says "Image N").
+ */
+function pictureKind(filename: string | null): string | null {
+  const name = String(filename ?? '')
+    .trim()
+    .split(/[/\\]/)
+    .pop();
+  if (!name) return null;
+  if (/^(?:day|story)-pose-guide/i.test(name)) return 'the pose map';
+  if (/^day-partner(?:-vl)?[-_]/i.test(name)) return 'the partner’s face';
+  if (/^day-outfit-(?:vl|cut)[-_]/i.test(name)) return 'the outfit picture';
+  if (
+    isDayIdentityLatentFilename(name) ||
+    /^day-(?:dress-plate|plate|vacation-keep)[-_]/i.test(name)
+  ) {
+    return 'the body plate';
+  }
+  if (/^day-(?:nude-face|vacation-face|face-id-ref)[-_]/i.test(name)) return 'a face crop';
+  if (/^day-vacation-id-vl[-_]/i.test(name)) return 'a face crop';
+  return null;
+}
+
+/**
  * What the queue took off the edit encoder, in words for a take's notes, the Gallery entry and a
- * run's record (one line per kind; nothing taken off: none). Built from what was taken off the
- * graph sent — never from file names.
+ * run's record: one sentence per picture. Built from what was taken off the graph sent — the
+ * picture named from its upload name where that tells (pictureKind), else by its number.
  */
 export function qwenEditEncoderCapNotes(
   detached: readonly QwenEditEncoderDetachedPicture[]
 ): string[] {
-  if (detached.length === 0) return [];
-  const slots = [...new Set(detached.map(entry => entry.slot))].sort((a, b) => a - b);
-  const images = (list: number[]) =>
-    `Image${list.length > 1 ? 's' : ''} ${list.join(list.length > 2 ? ', ' : ' and ')}`;
-  const { limit, limitFrom, nodeType } = detached[0]!;
-  const reads = `${
-    limitFrom === 'comfyui' ? 'this ComfyUI’s' : 'the'
-  } ${nodeType} takes image1–image${limit}${
-    limitFrom === 'assumed' ? ' (assumed: ComfyUI’s node list couldn’t be read)' : ''
-  }`;
-  const latent = slots.filter(slot =>
-    detached.some(entry => entry.slot === slot && entry.keptAsLatent)
-  );
-  const left = slots.filter(slot => !latent.includes(slot));
-  const lines: string[] = [];
-  if (latent.length > 0) {
-    lines.push(`${images(latent)} reached the model as a reference latent only: ${reads}.`);
-  }
-  if (left.length > 0) {
-    lines.push(
-      `${images(left)} ${left.length > 1 ? 'were' : 'was'} left out: ${reads}, and ${
-        left.length > 1 ? 'they have' : 'it has'
-      } no reference latent.`
-    );
-  }
-  return lines;
+  return detached.map(entry => {
+    const kind = pictureKind(entry.filename);
+    const picture = kind
+      ? `${kind.charAt(0).toUpperCase()}${kind.slice(1)} (Image ${entry.slot})`
+      : `Image ${entry.slot}`;
+    const reads =
+      entry.limitFrom === 'diffusers'
+        ? `the Diffusers engine reads ${entry.limit} pictures`
+        : entry.limitFrom === 'comfyui'
+          ? `the edit model here reads ${entry.limit} pictures`
+          : entry.limitFrom === 'not-listed'
+            ? `the edit model here is taken to read ${entry.limit} pictures (ComfyUI’s node list doesn’t show its picture inputs)`
+            : `the edit model here is taken to read ${entry.limit} pictures (ComfyUI’s node list wasn’t read for this job)`;
+    return entry.keptAsLatent
+      ? `${picture} reached the model as a reference latent only: ${reads}.`
+      : `${picture} was left out: ${reads}, and it has no other way in.`;
+  });
 }

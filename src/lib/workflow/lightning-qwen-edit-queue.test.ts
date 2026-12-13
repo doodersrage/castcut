@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import { convertQwenEditWorkflowToImage21 } from '../engine/qwen-image-21-renderer';
 import {
   capQwenEditEncoderImageInputs,
+  DIFFUSERS_EDIT_ENCODER_IMAGE_SLOTS,
   disconnectQwenEditReferenceImagesForTxt2Img,
   ensureQwenEditReferenceImagesForImg2Img,
   ensureQwenReferenceLatentWiringInWorkflow,
@@ -968,37 +969,86 @@ describe('edit encoder picture inputs (ComfyUI: image1–image3 on TextEncodeQwe
     );
   });
 
-  it('with no node list, the limit is core’s three and the result says it was assumed', () => {
+  it('says where the limit came from: read, not listed, or no node list', () => {
+    const fourPictures = () =>
+      prepareQwenEditReferenceImagesForQueue(editStillGraph(), 'qwen-image-edit-2511', {
+        inputImageFilenames: ['lead.png', 'day-partner-vl-1.png', 'third.png', 'room.png'],
+        width: 1104,
+        height: 1472,
+      });
+    const from = (declared: Record<string, number> | null) =>
+      capQwenEditEncoderImageInputs(fourPictures(), declared).map(({ slot, limit, limitFrom }) => ({
+        slot,
+        limit,
+        limitFrom,
+      }));
+    assert.deepEqual(from({ TextEncodeQwenImageEditPlus: 3 }), [
+      { slot: 4, limit: 3, limitFrom: 'comfyui' },
+    ]);
+    // The list was read, but it doesn't show the encoder's picture inputs.
+    assert.deepEqual(from({}), [{ slot: 4, limit: 3, limitFrom: 'not-listed' }]);
+    assert.deepEqual(from(null), [{ slot: 4, limit: 3, limitFrom: 'unread' }]);
+  });
+
+  it('a Diffusers job keeps image4 (that engine reads four pictures)', () => {
     const queued = prepareQwenEditReferenceImagesForQueue(editStillGraph(), 'qwen-image-edit-2511', {
-      inputImageFilenames: ['lead.png', 'day-partner-vl-1.png', 'third.png', 'room.png'],
+      inputImageFilenames: ['lead.png', 'day-partner-vl-1.png', 'third.png', 'room.png', 'fifth.png'],
       width: 1104,
       height: 1472,
     });
-    const detached = capQwenEditEncoderImageInputs(queued, null);
+    const detached = capQwenEditEncoderImageInputs(queued, DIFFUSERS_EDIT_ENCODER_IMAGE_SLOTS, {
+      limitFrom: 'diffusers',
+    });
+    assert.deepEqual(editEncoderSlots(queued), [1, 2, 3, 4]);
     assert.deepEqual(
-      detached.map(({ slot, limit, limitFrom }) => ({ slot, limit, limitFrom })),
-      [{ slot: 4, limit: 3, limitFrom: 'assumed' }]
+      detached.map(({ slot, limitFrom }) => ({ slot, limitFrom })),
+      [{ slot: 5, limitFrom: 'diffusers' }]
     );
   });
 
-  it('the take note is built from what was taken off, not from file names', () => {
+  it('the take note is built from what was taken off, naming the picture where its name tells', () => {
     const base = { nodeId: '9', nodeType: 'TextEncodeQwenImageEditPlus', limit: 3 } as const;
-    // A pose map sent by URL (no telling file name): still said, because the cap found it.
     assert.deepEqual(
       qwenEditEncoderCapNotes([
-        { ...base, slot: 4, limitFrom: 'comfyui', filename: null, keptAsLatent: false },
+        // A pose map: named; it has no latent.
+        {
+          ...base,
+          slot: 4,
+          limitFrom: 'comfyui',
+          filename: 'day-pose-guide-walk-1.png',
+          keptAsLatent: false,
+        },
+        // A server run's own upload (no telling name): by its number.
+        {
+          ...base,
+          slot: 5,
+          limitFrom: 'comfyui',
+          filename: 'castcut-run-1-2-ab.png',
+          keptAsLatent: true,
+        },
       ]),
       [
-        'Image 4 was left out: this ComfyUI’s TextEncodeQwenImageEditPlus takes image1–image3, and it has no reference latent.',
+        'The pose map (Image 4) was left out: the edit model here reads 3 pictures, and it has no other way in.',
+        'Image 5 reached the model as a reference latent only: the edit model here reads 3 pictures.',
       ]
     );
+    // A picture sent by URL (no file at all): still said, because the cap found it.
     assert.deepEqual(
       qwenEditEncoderCapNotes([
-        { ...base, slot: 4, limitFrom: 'assumed', filename: 'room.png', keptAsLatent: true },
-        { ...base, slot: 5, limitFrom: 'assumed', filename: 'x.png', keptAsLatent: true },
+        { ...base, slot: 4, limitFrom: 'unread', filename: null, keptAsLatent: true },
+        {
+          ...base,
+          slot: 5,
+          limitFrom: 'not-listed',
+          filename: 'day-identity-rl-1.png',
+          keptAsLatent: true,
+        },
+        { ...base, slot: 5, limit: 4, limitFrom: 'diffusers', filename: null, keptAsLatent: false },
       ]),
       [
-        'Images 4 and 5 reached the model as a reference latent only: the TextEncodeQwenImageEditPlus takes image1–image3 (assumed: ComfyUI’s node list couldn’t be read).',
+        'Image 4 reached the model as a reference latent only: the edit model here is taken to read 3 pictures (ComfyUI’s node list wasn’t read for this job).',
+        'The body plate (Image 5) reached the model as a reference latent only: the edit model here is taken to read 3 pictures (ComfyUI’s node list doesn’t show its picture inputs).',
+        'Image 5 was left out: the Diffusers engine reads 4 pictures, and it has no other way in.',
       ]
     );
     assert.deepEqual(qwenEditEncoderCapNotes([]), []);

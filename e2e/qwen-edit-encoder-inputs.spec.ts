@@ -156,8 +156,8 @@ test('Edit 2511: a fourth picture on the encoder no longer fails the take', asyn
   ]);
   // The picture still reaches the sampler through its reference latent.
   expect(prompt['5']!.inputs.latent).toEqual(['3', 0]);
-  // … and the queue answer says so (no node list here: the limit was assumed).
-  expect(queueNotes).toEqual([expect.stringMatching(/^Image 4 .*image1–image3 \(assumed/)]);
+  // … and the queue answer says so (no node list here: the limit was taken as core's).
+  expect(queueNotes).toEqual([expect.stringMatching(/^Image 4 .*taken to read 3 pictures \(ComfyUI’s node list wasn’t read/)]);
 });
 
 test('Qwen-Image 2.1: the fifth picture (a room photo) still reaches its encoder', async ({
@@ -200,7 +200,7 @@ test('the limit is the install’s: its node list read, image4 kept where it is 
     expect(core.status).toBe('completed');
     expect(encoderSlots(core.prompt)).toEqual(['image1', 'image2', 'image3']);
     expect(core.queueNotes).toEqual([
-      expect.stringMatching(/^Image 4 .*this ComfyUI’s TextEncodeQwenImageEditPlus takes image1–image3\.$/),
+      expect.stringMatching(/^Image 4 .*the edit model here reads 3 pictures\.$/),
     ]);
 
     // An install whose encoder takes four: image4 stays, only image5 comes off.
@@ -218,7 +218,7 @@ test('the limit is the install’s: its node list read, image4 kept where it is 
     const wider = await queueGraph(page, stillGraph(editEncoder(5)));
     expect(wider.status).toBe('completed');
     expect(encoderSlots(wider.prompt)).toEqual(['image1', 'image2', 'image3', 'image4']);
-    expect(wider.queueNotes).toEqual([expect.stringMatching(/^Image 5 .*image1–image4\.$/)]);
+    expect(wider.queueNotes).toEqual([expect.stringMatching(/^Image 5 .*the edit model here reads 4 pictures\.$/)]);
   } finally {
     await installDeclares(page, null);
   }

@@ -153,6 +153,8 @@ export type RunPatchTake = {
   playChecks?: GalleryPlayChecks;
   /** The adult-appearance gate's verdict on an adult-mood take (withheld: hidden for good). */
   adultCheck?: Omit<GalleryAdultCheck, 'at'>;
+  /** What the queue changed in the take's graph (ServerTakeReport.queueNotes): its Gallery entry's. */
+  queueNotes?: string[];
   /**
    * A clip the run made (2026-12-08): filed in the page's Gallery as a page run's clip is — a
    * video made from its still (`stillPromptId`), with what it was queued with and its checks (its
@@ -164,6 +166,21 @@ export type RunPatchTake = {
   /** The clip's output, so the entry is filed finished without asking ComfyUI again. */
   images?: Array<{ filename: string; subfolder: string; type: string }>;
 };
+
+/** A run's "queued" line: the job, then what the queue changed in its graph, if anything. */
+function queuedDetail(
+  promptId: string,
+  report: { queueNotes?: string[] } | null | undefined
+): string {
+  return report?.queueNotes?.length ? `${promptId} — ${report.queueNotes.join(' ')}` : promptId;
+}
+
+/** A take patch's `queueNotes`, from its server take's report (nothing when it has none). */
+function queueNotesOf(report: { queueNotes?: string[] } | null | undefined): {
+  queueNotes?: string[];
+} {
+  return report?.queueNotes?.length ? { queueNotes: [...report.queueNotes] } : {};
+}
 
 /** What the page applies from a server run (in order): the Scene, the run, the takes. */
 /** What the partner's face finish did: the finished picture (when kept), their score, a note. */
@@ -1261,7 +1278,12 @@ export async function runSceneRunOnServer(
     setRun(
       withRunLog(
         { ...rest, ahead: { sceneId: nextId, promptId: queued, at: now() } },
-        { at: now(), sceneId: nextId, event: 'queued', detail: queued }
+        {
+          at: now(),
+          sceneId: nextId,
+          event: 'queued',
+          detail: queuedDetail(queued, result.report),
+        }
       )
     );
     emit({ scene: sceneOf(nextId) });
@@ -1596,9 +1618,7 @@ export async function runSceneRunOnServer(
             sceneId,
             event: 'queued',
             // What the queue changed in its graph, said where the run records the take.
-            detail: report?.queueNotes?.length
-              ? `${promptId} — ${report.queueNotes.join(' ')}`
-              : promptId,
+            detail: queuedDetail(promptId, report),
           }
         )
       );
@@ -1670,7 +1690,16 @@ export async function runSceneRunOnServer(
           );
           emit({
             scene: sceneOf(sceneId),
-            takes: [{ promptId, sceneId, status: 'error', comfyUrl: deps.comfyUrl, ...provenance }],
+            takes: [
+              {
+                promptId,
+                sceneId,
+                status: 'error',
+                comfyUrl: deps.comfyUrl,
+                ...provenance,
+                ...queueNotesOf(report),
+              },
+            ],
           });
           oomAlsoLoaded.set(
             sceneId,
@@ -1695,7 +1724,16 @@ export async function runSceneRunOnServer(
       });
       emit({
         scene: sceneOf(sceneId),
-        takes: [{ promptId, sceneId, status: 'error', comfyUrl: deps.comfyUrl, ...provenance }],
+        takes: [
+          {
+            promptId,
+            sceneId,
+            status: 'error',
+            comfyUrl: deps.comfyUrl,
+            ...provenance,
+            ...queueNotesOf(report),
+          },
+        ],
       });
       return runOf()!;
     }
@@ -1901,6 +1939,7 @@ export async function runSceneRunOnServer(
           ...(report?.prompt ? { prompt: report.prompt } : {}),
           ...(withheldEngine ? { model: withheldEngine } : {}),
           adultCheck: { state: 'withheld', reason: decision.reason, cause, ...marks },
+          ...queueNotesOf(report),
         };
         if (decision.verdict === 'requeue') {
           state.gateRedo = { ...(state.gateRedo ?? {}), [sceneId]: cause };
@@ -2030,6 +2069,7 @@ export async function runSceneRunOnServer(
       imageUrl,
       comfyUrl: deps.comfyUrl,
       ...provenance,
+      ...queueNotesOf(report),
       ...(state.checks[promptId] ? { playChecks: state.checks[promptId] } : {}),
       ...(adultCheck ? { adultCheck } : {}),
     };

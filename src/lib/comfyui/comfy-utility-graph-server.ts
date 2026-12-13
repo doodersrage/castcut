@@ -383,10 +383,13 @@ export async function runComfyUtilityGraph<T>(input: {
   // is expected here; anything taken off is said in the server log.
   if (hasEditEncoderPicturePast(input.prompt)) {
     const check = await checkComfyNode(baseUrl, Object.keys(QWEN_EDIT_ENCODER_IMAGE_SLOTS));
+    // Answered (found, or ComfyUI said it has no such node): the list was read; unknown: not.
     const declared =
       check.state === 'found'
         ? readEditEncoderImageSlots({ [check.node]: check.info as unknown })
-        : null;
+        : check.state === 'missing'
+          ? {}
+          : null;
     const notes = qwenEditEncoderCapNotes(capQwenEditEncoderImageInputs(input.prompt, declared));
     if (notes.length > 0) console.warn(`[${label}] ${notes.join(' ')}`);
   }
