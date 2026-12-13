@@ -918,6 +918,7 @@ export default function CutRoom() {
                     rate={preview.rate}
                     onRate={preview.setRate}
                     shuttle={preview.shuttle}
+                    raiseNote={preview.raiseNote}
                     looping={preview.loop !== null}
                     onLoop={() => preview.setLoop(preview.loop ? null : shotRange)}
                     onExportFrame={() =>
