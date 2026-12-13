@@ -56,6 +56,8 @@ export type RoleplayStorySectionProps = {
   dayOpening?: { count: number; use: () => void } | null;
   /** Story's one solid button (story-main-action.ts). */
   mainAction?: StoryMainAction | null;
+  /** Stage: under the picture once the ending is picked (StoryEndLine). */
+  endLine?: ReactNode;
   /** Cast home where bible rewrite/edit/clear live. */
   castBibleHref?: string;
   filmCutOptions?: import('@/components/FilmCutOptionsControls').FilmCutOptionsValue;
@@ -103,6 +105,7 @@ export default function RoleplayStorySection({
   stage = false,
   cutInComposer = false,
   mainAction = null,
+  endLine = null,
 }: RoleplayStorySectionProps) {
   // Desk stage: Cut film under the story, not above its pictures — or in the composer.
   const cutActions = cutInComposer ? null : (
@@ -165,6 +168,7 @@ export default function RoleplayStorySection({
           mainAction={mainAction}
           fixAreaFor={fixAreaFor}
           layout={stage ? 'stage' : 'grid'}
+          endLine={stage ? endLine : null}
         />
       </StoryBeatEditProvider>
       {stage ? cutActions : null}
@@ -186,9 +190,13 @@ type StoryCutActionsProps = Pick<
   | 'posterBusy'
   | 'downloadAction'
   | 'mainAction'
->;
+> & { hideOpenCut?: boolean };
 
-/** Open Cut →, Download and Save poster for this Story (under the reel, or in the composer). */
+/**
+ * Open Cut, Download and Save poster for this Story, and the cut's readiness and links (under the
+ * reel). Desk Story draws Open Cut by its title and Download / Save poster in Story options, and
+ * keeps the rest here.
+ */
 export function StoryCutActions({
   story,
   filmCutOptions,
@@ -202,6 +210,7 @@ export function StoryCutActions({
   posterBusy = false,
   downloadAction,
   mainAction = null,
+  hideOpenCut = false,
 }: StoryCutActionsProps) {
   return (
     <RoleplayFilmCutActions
@@ -225,6 +234,7 @@ export function StoryCutActions({
       onSavePoster={onSavePoster}
       posterBusy={posterBusy}
       mainAction={mainAction}
+      hideOpenCut={hideOpenCut}
     >
       {downloadAction}
     </RoleplayFilmCutActions>
