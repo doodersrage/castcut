@@ -50,7 +50,7 @@ const LIVE_RUN = new Set(['prepared', 'running', 'paused', 'handed']);
 
 /**
  * The Day's short on the Short page (day-as-short.ts): one panel under the cards, just above the
- * action bar (which stays one line over the board) — its title ("As a script: <name>"),
+ * action bar (which stays one line over the board) — its title ("Script: <name> · the board and its shots stay in step"),
  * **Render the short** and what it makes, the other way to render these moments (on the script
  * road: checks, the best take kept, a redo, the cut); **Short options ▾** with Its script, Cut
  * this short, Add to a cut, Write its next short (or These moments as a script before there is
@@ -579,14 +579,16 @@ export function DayShortPanel({
       >
         {linked ? (
           <p className="type-caption basis-full" data-testid="day-short-sync">
-            <span className="text-[var(--text-secondary)]">As a script:</span>{' '}
+            <span className="text-[var(--text-secondary)]">Script:</span>{' '}
             <span
               className="font-medium text-[var(--text-primary)]"
               data-testid="day-short-script-name"
             >
               {sync.scriptName}
             </span>
-            <span className="text-[var(--text-muted)]"> · board and shots stay in step</span>
+            <span className="text-[var(--text-muted)]">
+              {' · the board and its shots stay in step'}
+            </span>
             {sync.cardless ? (
               <span
                 className="block text-[var(--tint-warning-text,var(--accent-text))]"
@@ -602,7 +604,8 @@ export function DayShortPanel({
           </p>
         ) : (
           <p className="type-caption basis-full" data-testid="day-short-title">
-            <span className="font-medium text-[var(--text-secondary)]">As a script</span>
+            <span className="text-[var(--text-secondary)]">Script:</span>{' '}
+            <span className="font-medium text-[var(--text-primary)]">none yet</span>
             <span className="text-[var(--text-muted)] max-md:hidden">
               {' · '}Renders these moments here — the best take of each by its checks — and cuts
               them; or copy them as a script.

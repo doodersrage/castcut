@@ -77,8 +77,8 @@ test.describe('Short options', () => {
   }) => {
     await openShort(page);
     // Linked: the title names the script, and the row has no loose links.
-    await expect(page.getByTestId('day-short-sync')).toContainText('As a script:', { timeout: 60_000 });
-    await expect(page.getByTestId('day-short-sync')).toContainText('board and shots stay in step');
+    await expect(page.getByTestId('day-short-sync')).toContainText('Script:', { timeout: 60_000 });
+    await expect(page.getByTestId('day-short-sync')).toContainText(/^Script: .+ · the board and its shots stay in step$/);
     await expect(page.getByTestId('day-cut-short')).toHaveCount(0);
     const trigger = page.getByTestId('day-short-options-trigger');
     await expect(trigger).toHaveText('Short options ▾');
@@ -149,7 +149,7 @@ test.describe('Short options', () => {
 
   test('unlinked: the menu holds These moments as a script and One room a scene', async ({ page }) => {
     await openShort(page, { unlinked: true });
-    await expect(page.getByTestId('day-short-title')).toContainText('As a script');
+    await expect(page.getByTestId('day-short-title')).toHaveText(/^Script: none yet/);
     await expect(page.getByTestId('day-short-sync')).toHaveCount(0);
     await openByKeyboard(page);
     const items = page
