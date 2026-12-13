@@ -4,6 +4,7 @@
  * The Storage page's calls (Settings → Storage) and the low-space warning's. Nothing here names
  * an account, a folder or a path: the server decides whose files count from the session.
  */
+import type { CachePreview, StorageCacheId, StorageClearJob } from './cache-clear';
 import type { LowSpaceCheck, StorageUsageView } from './usage';
 import type { StorageScanJob } from './usage-job-server';
 
@@ -57,4 +58,36 @@ export async function checkLowSpace(
   } catch {
     return null;
   }
+}
+
+export type StorageClearAnswer = { job: StorageClearJob | null; canClear: boolean };
+
+/** Whether this account may clear the caches, and the clear going on or the last one. */
+export async function fetchStorageClear(): Promise<StorageClearAnswer> {
+  return readJson<StorageClearAnswer>(
+    await fetch('/api/storage/clear', { cache: 'no-store', credentials: 'same-origin' })
+  );
+}
+
+async function postClear<T>(body: unknown): Promise<T> {
+  return readJson<T>(
+    await fetch('/api/storage/clear', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify(body),
+    })
+  );
+}
+
+/** What a clear would remove now (the sizes shown before the confirm). Removes nothing. */
+export async function previewStorageClear(): Promise<CachePreview[]> {
+  const { caches } = await postClear<{ caches: CachePreview[] }>({ action: 'preview' });
+  return caches;
+}
+
+/** Start the clear on the server, after the person confirmed (it picks again when it runs). */
+export async function requestStorageClear(caches: StorageCacheId[]): Promise<StorageClearJob> {
+  const { job } = await postClear<{ job: StorageClearJob }>({ action: 'clear', caches });
+  return job;
 }

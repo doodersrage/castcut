@@ -57,7 +57,7 @@ export const SETTINGS_TABS: SettingsTabDefinition[] = [
   {
     id: 'storage',
     label: 'Storage',
-    description: 'Where the disk went: by film, by Cast member and by kind of file.',
+    description: 'Where the disk went, by film, Cast member and kind of file; clear caches.',
   },
   {
     id: 'users',
