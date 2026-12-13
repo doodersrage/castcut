@@ -2,9 +2,11 @@
  * Short's one main action (owner's item 4, "one main action per screen", 2026-12-11): the one
  * button drawn solid on Short, desk and phone, picked by the short's state. Every other button on
  * Short is secondary, quiet or ghost.
+ * Stills first (owner's choice B, 2026-12-13, replacing the 11 Dec wording):
  * - No still yet: Quick stills.
- * - Stills, but the short isn't ready to cut: Animate all — or, with no still left to animate
- *   (every still has its clip, or Animate can't run here), Quick stills for the rest.
+ * - Some moments still without a still: Quick stills for the rest, whatever the clips. Animate
+ *   all stays shown, outlined (secondary).
+ * - Every moment has its still, not every still its clip: Animate all.
  * - Ready to cut (every moment has its still and every still its clip, or the stills are all in
  *   and Animate can't run): Open Cut →.
  * - Right after the first cut, the first-cut card's own button (Save film to Cast, or Watch on
@@ -39,11 +41,9 @@ export function shortMainAction(input: ShortMainActionInput): ShortMainAction | 
   if (input.busy) return null;
   if (input.firstCut) return 'first-cut';
   if (input.runWaiting) return 'run-start';
-  if (input.stills <= 0) return 'quick-stills';
-  const allStills = input.stills >= input.slotTotal;
-  if (allStills && input.clips >= input.stills) return 'open-cut';
-  if (input.canAnimate) return 'animate-all';
-  return allStills ? 'open-cut' : 'quick-stills';
+  if (input.stills <= 0 || input.stills < input.slotTotal) return 'quick-stills';
+  if (input.clips >= input.stills || !input.canAnimate) return 'open-cut';
+  return 'animate-all';
 }
 
 const live = (status: string | undefined) => status === 'queued' || status === 'running';
