@@ -50,6 +50,13 @@ const soundOf = (word: string): LineSound | null =>
 const SIGH_HEARD_RE = /^(?:a+h+|h+a+h*)$/;
 
 /**
+ * Heard for a sigh line, a sigh too: Whisper writes a sighed "Haaah..." or "Ahh..." as "Uh..."
+ * (sigh-leak test, 2026-12-12; owner: ""Uh..." counts as a sigh; "Ugh." doesn't."). A hum's word
+ * otherwise, so not counted with SIGH_HA_MAX's "ha"s.
+ */
+const SIGH_UH_RE = /^u+h+$/;
+
+/**
  * A sigh line heard as two or more "ha"s ("Ha ha.", "Ha! Ha! Ha!") was laughed, not sighed: only
  * one is let through as the sigh's own sound.
  */
@@ -65,7 +72,7 @@ const borrowedForSigh = (word: string, sounds: ReadonlySet<LineSound>): boolean 
 const heardAsLineSound = (word: string, sounds: ReadonlySet<LineSound>): boolean => {
   const sound = soundOf(word);
   if (sound !== null && sounds.has(sound)) return true;
-  return sounds.has('sigh') && SIGH_HEARD_RE.test(word);
+  return sounds.has('sigh') && (SIGH_HEARD_RE.test(word) || SIGH_UH_RE.test(word));
 };
 
 /**
