@@ -380,6 +380,11 @@ describe('a Scene run on the server (Phase 3, step 8)', () => {
           ['passed', true],
         ]
       );
+      // #326: the withheld take is filed (hidden) with its prompt and model, as the kept one is.
+      const [withheldTake, keptTake] = takes as Array<{ prompt?: string; model?: string }>;
+      assert.ok(withheldTake!.prompt && stills[0]!.includes(withheldTake!.prompt), 'its prompt as queued');
+      assert.ok(keptTake!.prompt && keptTake!.model, 'the kept take carries both');
+      assert.equal(withheldTake!.model, keptTake!.model, 'the model the kept take is filed with');
       assert.equal(state.gateRedo?.s1, undefined);
     } finally {
       globalThis.fetch = original;
