@@ -109,6 +109,7 @@ export default function CutMonitor({
   looping,
   onLoop,
   onExportFrame,
+  raiseNote,
 }: {
   canvasRef: RefObject<HTMLCanvasElement | null>;
   size: { width: number; height: number };
@@ -146,6 +147,8 @@ export default function CutMonitor({
   onLoop?: () => void;
   /** Save the frame at the playhead as a PNG. */
   onExportFrame?: () => void;
+  /** Sound-only lines the monitor plays at their own level, and why (useCutPreview). */
+  raiseNote?: string | null;
 }) {
   const [captionsOn, setCaptionsOn] = useState(true);
   // Safe areas: where a phone's own buttons and captions sit (vertical / square), or the title-safe
@@ -413,6 +416,15 @@ export default function CutMonitor({
           <span className={`${loaded ? '' : 'ml-auto '}flex items-center gap-1`}>{extra}</span>
         ) : null}
       </div>
+      {raiseNote ? (
+        <p
+          className="type-caption col-span-full min-w-0 text-[var(--tint-warning-text)]"
+          role="status"
+          data-testid="cut-preview-raise-note"
+        >
+          {raiseNote}
+        </p>
+      ) : null}
       {scopesOn ? (
         <div className="col-span-full min-w-0 xl:col-[2] xl:row-start-1">
           <CutScopes canvasRef={canvasRef} time={time} playing={playing} />
