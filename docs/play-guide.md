@@ -193,7 +193,7 @@ Deep links: `/day?character=<id>&wardrobe=<kit>`.
 - **A man as the lead** — Story's own lines and built-in scenes are worded for him when the Cast record or the bible's look says he is a man.
 - **Part** comes from the Cast. A Cast with no Part is written from its own name, look and notes — there's no default archetype, and a previous Cast's Part doesn't carry over.
 - **Beats** show queue position and progress (*#2 in queue*, *Rendering · 45%*, *Animating · 30%*). **Retry N flagged** redoes every failed still and every pose or face miss in one tap. **Restart story** asks first — stills and clips stay in the Gallery.
-- **Reel** — **Open Cut →** is the primary action (the cut's options live on Cut), Download beside it; the player is compact and beats sit three to a row.
+- **Reel** — **Open Cut →** (the cut's options live on Cut), Download beside it; **Roll four scenes** (or **Roll four endings** in the finale) is the solid button while the story grows, and **Open Cut →** once the ending is picked; the player is compact and beats sit three to a row.
 - Phase strip: Stills → Animate → Cut. After stills, an **Animate → Cut** coach nudges clips before the cut.
 - Lightbox: beat-to-beat prev/next + requeue chrome (same pattern as Short).
 - **Outfit for stills** — one row (kit or your photo, and the shoes) with **Choose…** opening the shared Clothing sheet (desk + phone); the pick rides as Image 2, and photo stills also get an Image 3 pose wireframe from the beat text (intimate + social layouts). Story has no check switches — its pose and face checks always run — so Quality is the Engine's Good / Best.
@@ -266,7 +266,7 @@ Durable keys: `play-campaign-v1` (Film resume), `comfy-play-metrics-v1`, `play-s
 | **Habit nudge** | Dashboard, desk Film page, Phone view (not remounted on `/m/film`) | ~24h after latest cut → “Tomorrow’s day” / same-look remix; dismiss stores `comfy-play-habit-nudge-v1`. Off with **Guide me through the steps** |
 | **Persistence triad** | Film page (compact) | This session’s look · saved on Cast · resume step |
 | **Soft-advance** | Outfit → Short, Short → Story | 3s cancellable countdown — Go now / Go to Short instead / Stay here. With the guide off: no countdown, *Next: Short* and a **Go to Short** button |
-| **Celebrate · manual Watch** | Short / Story after first Cut | Celebrate owns Watch / Save — no auto soft-advance to Cast. With the guide off: no celebrate screen (or burst); the film's own buttons (Watch on Cast, Save to Cast, Story) show as after any cut |
+| **Celebrate · manual Watch** | Short / Story after first Cut | Celebrate owns Watch / Save — no auto soft-advance to Cast. With the guide off: no celebrate screen (or burst); Short's own buttons (Watch on Cast, Save to Cast, Story) show as after any cut; Story saves to Cast by itself and has no such buttons |
 | **Guide me off note** | Film page (desk + phone) | After 3 cut films, once: *turn off the step-by-step guide?* **Turn it off** / **Keep it on** — either answer closes it for good |
 | **Cast home readiness** | Character home + roster | Status strip (plate · looks · films); No plate chips; plate upload soft-advances to Outfit |
 | **Film handoff glue** | Outfit → Short; Short/Story chrome | Adult boards realign on handoff; Short/Story status strips; Capture→Outfit soft-advance |

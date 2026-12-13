@@ -27,11 +27,14 @@ import {
 } from './extend-references';
 import { fileSoundLevel, loudestDb } from './hear-server';
 import {
+  checkComfyNode,
   comfyBaseUrl,
   COMFY_TRANSCRIBE_NODE,
+  foundComfyNode,
   resolveComfyNode,
   runComfyUtilityGraph,
   transcribeInComfy,
+  transcribeNodeWhy,
   type ComfyHistoryEntry,
   type ComfyImageRef,
 } from '../comfyui/comfy-utility-graph-server';
@@ -927,9 +930,11 @@ async function h3ReferenceModelState(baseUrl: string): Promise<'ready' | 'missin
     return response.json();
   };
   const [unets, loras] = await Promise.all([ask('UNETLoader'), ask('LoraLoaderModelOnly')]);
-  // ComfyUI answered: a node it can't find is not installed. Asked fresh — a lookup cached while
-  // ComfyUI was down stays null, and read every later clip as "not installed".
-  const node = await resolveComfyNode(baseUrl, [H3_REF_NODE], { fresh: true }).catch(() => null);
+  // ComfyUI answered: a node it can't find is not installed. Asked fresh; a lookup ComfyUI didn't
+  // answer throws, like the reads above — never "not installed" (#294).
+  const check = await checkComfyNode(baseUrl, [H3_REF_NODE], { fresh: true });
+  if (check.state === 'unknown') throw new Error(check.why);
+  const node = foundComfyNode(check);
   const names = (info: unknown, loader: string, field: string): string[] => {
     const options = (
       info as Record<string, { input?: { required?: Record<string, unknown[]> } }>
@@ -1070,8 +1075,10 @@ export type PartHearing = { heard: string } | { unheard: string };
  * when the node is missing or the hearing fails.
  */
 async function hearPart(baseUrl: string, file: string): Promise<PartHearing> {
-  if (!(await resolveComfyNode(baseUrl, [COMFY_TRANSCRIBE_NODE]))) {
-    return { unheard: 'ComfyUI has no Whisper (transcribe) node' };
+  const transcriber = await checkComfyNode(baseUrl, [COMFY_TRANSCRIBE_NODE]);
+  if (transcriber.state !== 'found') {
+    // Unknown (ComfyUI slow or down) is "couldn't be heard" too — never a pass (#294).
+    return { unheard: transcribeNodeWhy(transcriber) };
   }
   const uploaded = await uploadComfyInputContent({
     baseUrl,

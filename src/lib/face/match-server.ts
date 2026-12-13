@@ -17,7 +17,9 @@ import {
   comfyBaseUrl,
   fillComfyNodeInputs,
   parseComfyViewRef,
-  resolveComfyNode,
+  checkComfyNode,
+  comfyNodeAbsentReason,
+  foundComfyNode,
   runComfyUtilityGraph,
   stageComfyImageAsInput,
   type ComfyImageRef,
@@ -108,20 +110,32 @@ export async function measureFaceMatchInComfy(input: {
   const baseUrl = comfyBaseUrl(input.comfyUrl);
   const direct = await measureFaceMatchDirect(baseUrl, referenceRef, imageRef, input.timeoutMs);
   if (direct) return direct;
-  const [models, distance, preview] = await Promise.all([
-    resolveComfyNode(baseUrl, ['FaceAnalysisModels']),
-    resolveComfyNode(baseUrl, ['FaceEmbedDistance']),
-    resolveComfyNode(baseUrl, ['PreviewAny']),
-  ]);
+  const checks = await Promise.all(
+    ['FaceAnalysisModels', 'FaceEmbedDistance', 'PreviewAny'].map(name =>
+      checkComfyNode(baseUrl, [name])
+    )
+  );
+  const [models, distance, preview] = checks.map(foundComfyNode);
   if (!models || !distance) {
     return {
       available: false,
-      reason: 'Face check needs ComfyUI_FaceAnalysis (cubiq) with insightface in ComfyUI.',
+      reason: comfyNodeAbsentReason(
+        checks.slice(0, 2),
+        'the face check nodes',
+        'Face check needs ComfyUI_FaceAnalysis (cubiq) with insightface in ComfyUI.'
+      ),
     };
   }
   const previewInput = preview ? firstInputName(preview.info) : null;
   if (!preview || !previewInput) {
-    return { available: false, reason: 'Face check needs a newer ComfyUI (PreviewAny node).' };
+    return {
+      available: false,
+      reason: comfyNodeAbsentReason(
+        checks[2]!,
+        'PreviewAny',
+        'Face check needs a newer ComfyUI (PreviewAny node).'
+      ),
+    };
   }
   const [referenceName, imageName] = await Promise.all([
     stageComfyImageAsInput(baseUrl, referenceRef, 'face-check-ref'),

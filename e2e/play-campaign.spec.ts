@@ -2771,8 +2771,6 @@ test('mobile Story reaches phone Day/Outfit and the desk view', async ({ page })
   await dismissBlockingOverlays(page);
   await expect(page.getByTestId('mobile-play')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('mobile-play-cut')).toBeVisible();
-  // Nothing cut yet: no greyed Save to Cast.
-  await expect(page.getByTestId('roleplay-save-film-cast')).toHaveCount(0);
   await expect(page.getByTestId('mobile-continue-day')).toHaveCount(0);
   await expect(page.getByTestId('mobile-desk-play')).toBeVisible();
 });

@@ -437,17 +437,13 @@ export default function RoleplayToolSections({
                   bioPresent={Boolean(bio)}
                   castBibleHref={castHomeHref}
                   scenesLoading={sceneFlow.scenesLoading}
-                  filmNeedsCast={film.filmNeedsCast}
                   filmCharacterId={film.filmCharacterId}
                   filmStatus={film.filmStatus}
                   filmError={film.filmError}
                   filmGuideHref={film.filmGuideHref}
                   downloadAction={downloadAction}
-                  onSaveToCast={film.saveFilmToCast}
-                  onShareCut={() => void film.shareLastCut()}
                   onSavePoster={() => void film.saveFilmPoster()}
                   posterBusy={film.posterBusy}
-                  canShareCut={Boolean(film.filmStatus && !film.assemblingFilm)}
                   filmCutOptions={film.filmCutOptions}
                   onFilmCutOptionsChange={film.setFilmCutOptions}
                   onQueue={beat => void beatQueue.queueBeat(beat)}
@@ -500,16 +496,12 @@ export default function RoleplayToolSections({
                       onFilmCutOptionsChange={film.setFilmCutOptions}
                       assemblingFilm={film.assemblingFilm}
                       busy={busy}
-                      filmNeedsCast={film.filmNeedsCast}
                       filmCharacterId={film.filmCharacterId}
                       filmStatus={film.filmStatus}
                       filmError={film.filmError}
                       filmGuideHref={film.filmGuideHref}
-                      onSaveToCast={film.saveFilmToCast}
-                      onShareCut={() => void film.shareLastCut()}
                       onSavePoster={() => void film.saveFilmPoster()}
                       posterBusy={film.posterBusy}
-                      canShareCut={Boolean(film.filmStatus && !film.assemblingFilm)}
                       downloadAction={downloadAction}
                       mainAction={mainAction}
                     />

@@ -17,16 +17,12 @@ export type RoleplayFilmCutActionsProps = {
   assemblingFilm: boolean;
   busy: boolean;
   storyEmpty: boolean;
-  filmNeedsCast: boolean;
   filmCharacterId: string | null | undefined;
   filmStatus: string | null | undefined;
   filmError?: string | null;
   filmGuideHref?: string | null;
-  canShareCut?: boolean;
   filmCutOptions?: FilmCutOptionsValue;
   onFilmCutOptionsChange?: (next: FilmCutOptionsValue) => void;
-  onSaveToCast: () => void;
-  onShareCut?: () => void;
   onSavePoster?: () => void;
   posterBusy?: boolean;
   /** Shots the cut would use — shows the shot list under Cut options. */
@@ -47,14 +43,10 @@ export default function RoleplayFilmCutActions({
   assemblingFilm,
   busy,
   storyEmpty,
-  filmNeedsCast,
   filmCharacterId,
   filmStatus,
   filmError,
   filmGuideHref,
-  canShareCut = false,
-  onSaveToCast,
-  onShareCut,
   onSavePoster,
   posterBusy = false,
   checksCoverage,
@@ -101,16 +93,6 @@ export default function RoleplayFilmCutActions({
         )}
         {/* Download is the export path; Cut is the main one. */}
         {children}
-        {canShareCut && onShareCut && filmStatus && !assemblingFilm ? (
-          <Button
-            variant="ghost"
-            disabled={busy}
-            onClick={onShareCut}
-            data-testid="roleplay-share-cut"
-          >
-            Share cut
-          </Button>
-        ) : null}
         {onSavePoster && !assemblingFilm ? (
           <Button
             variant="ghost"
@@ -123,36 +105,6 @@ export default function RoleplayFilmCutActions({
           >
             Save poster
           </Button>
-        ) : null}
-        {filmNeedsCast ? (
-          <Button
-            variant="ghost"
-            disabled={busy}
-            onClick={onSaveToCast}
-            data-testid="roleplay-save-film-cast"
-          >
-            Save to Cast
-          </Button>
-        ) : null}
-        {showPostCut ? (
-          <ButtonLink
-            href={`/characters/${encodeURIComponent(filmCharacterId!)}?media=films`}
-            size="sm"
-            variant="ghost"
-            data-testid="roleplay-open-cast-film"
-          >
-            Open on Cast
-          </ButtonLink>
-        ) : null}
-        {showPostCut ? (
-          <ButtonLink
-            href={`/gallery?character=${encodeURIComponent(filmCharacterId!)}&derivedKind=film`}
-            size="sm"
-            variant="ghost"
-            data-testid="roleplay-open-gallery"
-          >
-            Open in Gallery
-          </ButtonLink>
         ) : null}
         {showPostCut ? (
           <ButtonLink

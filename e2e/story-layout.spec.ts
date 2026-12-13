@@ -127,3 +127,94 @@ test('Outline: scenes with screen time and acts; Branch from here keeps scenes u
   await page.getByTestId('story-outline-open').click();
   await expect(page.getByTestId('story-outline-scenes').locator('li')).toHaveCount(2);
 });
+
+// Story's "Share cut" only ever shared the old Story cut, so it only said "Cut a film first";
+// it is gone. Sharing a film is on Cast → Films → "Share for review".
+test('desk Story: no Share cut after Save poster', async ({ page }) => {
+  await seed(page, [beat('b1', 'The letter'), beat('b2', 'The station')]);
+  await gotoStable(page, `/story?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  const poster = page.getByTestId('roleplay-save-poster');
+  await expect(poster).toBeEnabled({ timeout: 30_000 });
+  await poster.click();
+  await expect(page.getByText(/(Saved|Downloaded) .+\(\d+×\d+\)/)).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(page.getByTestId('story-open-cut')).toBeVisible();
+  await expect(page.getByTestId('roleplay-share-cut')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Share cut' })).toHaveCount(0);
+  await expectNoStoryCastLinks(page);
+});
+
+test('phone Story: no Share cut in the Film card', async ({ page }) => {
+  await seed(page, [beat('b1', 'The letter'), beat('b2', 'The station')]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await gotoStable(page, `/m/story?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('mobile-play-cut')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('roleplay-share-cut')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Share cut' })).toHaveCount(0);
+  await expectNoStoryCastLinks(page);
+});
+
+// Story's "Save to Cast", "Open on Cast" and "Open in Gallery" only showed after Story's own cut,
+// which is gone (Cut cuts the film). Story saves its lead to Cast by itself, desk and phone.
+async function expectNoStoryCastLinks(page: Page) {
+  for (const id of ['roleplay-save-film-cast', 'roleplay-open-cast-film', 'roleplay-open-gallery']) {
+    await expect(page.getByTestId(id)).toHaveCount(0);
+  }
+  for (const name of ['Save to Cast', 'Open on Cast', 'Open in Gallery']) {
+    await expect(page.getByRole('button', { name })).toHaveCount(0);
+    await expect(page.getByRole('link', { name })).toHaveCount(0);
+  }
+}
+
+// The Cast store is IndexedDB-authoritative (the localStorage seed is only read on first load).
+async function castRecordLook(page: Page): Promise<string | null> {
+  return page.evaluate(
+    castId =>
+      new Promise<string | null>((resolve, reject) => {
+        const request = indexedDB.open('comfy-prompt-studio-v1');
+        request.onerror = () => reject(request.error ?? new Error('idb open failed'));
+        request.onsuccess = () => {
+          const db = request.result;
+          if (!db.objectStoreNames.contains('kv')) {
+            db.close();
+            resolve(null);
+            return;
+          }
+          const get = db
+            .transaction('kv', 'readonly')
+            .objectStore('kv')
+            .get('comfy-prompt-characters-v1');
+          get.onsuccess = () => {
+            db.close();
+            const store = (get.result as { value?: { characters?: unknown[] } } | undefined)
+              ?.value;
+            const record = (store?.characters ?? []).find(
+              entry => (entry as { id?: string }).id === castId
+            ) as { bio?: { look?: string } } | undefined;
+            resolve(record?.bio?.look ?? null);
+          };
+          get.onerror = () => reject(get.error ?? new Error('idb get failed'));
+        };
+      }),
+    CAST
+  );
+}
+
+for (const [where, path] of [
+  ['desk', '/story'],
+  ['phone', '/m/story'],
+] as const) {
+  test(`${where} Story saves its lead to Cast by itself`, async ({ page }) => {
+    await seed(page, [beat('b1', 'The letter')]);
+    if (where === 'phone') {
+      await page.setViewportSize({ width: 390, height: 844 });
+    }
+    await gotoStable(page, `${path}?character=${CAST}`);
+    await dismissBlockingOverlays(page);
+    // The seeded Cast record has no look; Story's bible says "yellow raincoat".
+    await expect.poll(() => castRecordLook(page), { timeout: 30_000 }).toBe('yellow raincoat');
+  });
+}
