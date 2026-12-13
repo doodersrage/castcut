@@ -168,7 +168,9 @@ export default function PlayKioskShell() {
                 <li
                   key={entry.href}
                   className={
-                    firstAfterSteps ? 'ml-2 border-l border-[var(--border-subtle)] pl-3' : undefined
+                    firstAfterSteps
+                      ? 'ml-2 border-l border-[var(--border-subtle)] pl-3 lg:max-xl:ml-1 lg:max-xl:pl-1.5'
+                      : undefined
                   }
                 >
                   <Link
@@ -176,7 +178,8 @@ export default function PlayKioskShell() {
                     data-active={active ? 'true' : 'false'}
                     aria-current={active ? 'page' : undefined}
                     className={[
-                      'block rounded-[var(--radius-md)] px-3 py-1.5 text-sm font-medium transition',
+                      // Padded less at 1024–1279 px, where the status line needs the room (4C).
+                      'block rounded-[var(--radius-md)] px-3 py-1.5 text-sm font-medium transition lg:max-xl:px-1.5',
                       'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]',
                       active
                         ? 'bg-[var(--accent-muted)] text-[var(--accent-text)]'

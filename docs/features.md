@@ -198,7 +198,7 @@ Jump to: [Prompt generation](#prompt-generation) · [Scene tools](#scene-tools) 
 - **Queue orchestration panel** — home/gallery view of ComfyUI server queue, VRAM, and local tracked jobs
 - **Central job queue** — `/queue` page for pending ComfyUI jobs
 - **Queue upgrades** — `/queue` shows ComfyUI queue stats (pool totals + per-host depth), failed jobs, and bulk retry
-- **Readable queue** — jobs lead with where they came from (*Short · Evening · Robin*, *Story · beat 3 “The letter” · retry*) and link back; per-job and total **time left** from recent render times on the same model (also on the active-jobs chip); **Run next** resubmits a waiting job at the front of ComfyUI's queue (the moment in Short / Story beat follows it); jobs queued together group into a **batch** with **Cancel batch**
+- **Readable queue** — jobs lead with where they came from (*Short · Evening · Robin*, *Story · beat 3 “The letter” · retry*) and link back; per-job and total **time left** from recent render times on the same model (also on the status line); **Run next** resubmits a waiting job at the front of ComfyUI's queue (the moment in Short / Story beat follows it); jobs queued together group into a **batch** with **Cancel batch**
 - **Orphan host jobs** — Queue lists in-flight Comfy jobs from every pool host that are not in this gallery; Import or Import all to track them
 - **VRAM-aware Max → Final** — when free VRAM is under ~6 GB, Max queues downgrade to Final
 - **Hold Max until idle** — optional park for Max jobs until ComfyUI is empty; flush from Orchestration
@@ -304,7 +304,7 @@ Jump to: [Prompt generation](#prompt-generation) · [Scene tools](#scene-tools) 
 - **Workspace levels** — **Film** (the default: Cast, Outfit, Short, Script, Story, Shot, Cut and Gallery), **Studio** (more control: prompts, references, model settings and every tool, with the film in progress kept at the top of the sidebar) and, inside Studio, **More tools** (specialist tools, workflow graphs, integrations); switch in Profile → Appearance (a saved Simple opens Film, a saved Full opens Studio); the saved mode is applied on first paint
 - **Unified first-run path** — Welcome goal chooser → Heal & ready → landing CTA; Settings Heal and first-queue modal share dismiss state; Generate offers Photoreal / Illustration / Edit / Video goal chips before the full model list
 - **Post-Heal checklist** — Connection first-run card lists Generate → Queue → Gallery review after Heal succeeds
-- **Active jobs chip** — sidebar and mobile header show live queue count with a deep link to `/queue`
+- **Status line** — the Film header, the Studio sidebar and the Studio's phone-width header say in words whether ComfyUI is connected, what is rendering, how many wait (and a time left only when this browser's recent renders give one); it opens `/queue`, and a ▾ beside it opens the jobs panel while jobs are going. The phone view's header shows it compact: the dot and one count ("2 waiting"), opening the jobs panel
 - **Phone view offer** — narrow viewports get a dismissible banner to open Phone view (`/m`)
 - **Lean gallery discovery** — tip strip teaches Select → Compare / Collect / Group when nothing is selected
 - **Gallery group management** — Groups rail plus rename/delete for custom groups

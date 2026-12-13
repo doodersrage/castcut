@@ -194,7 +194,7 @@ describe('the desk line in parts: in a tight header a count stays whole, a name 
   it('a server job and waiting: the name is cut first, the count never', () => {
     assert.deepEqual(
       parts({ ...idle, running: { label: 'Writing the episode', render: false }, waiting: 2 }),
-      ['squeeze:ComfyUI ready', 'first:Writing the episode', 'keep:2 waiting']
+      ['keep:ComfyUI ready', 'first:Writing the episode', 'keep:2 waiting']
     );
   });
 
@@ -216,11 +216,14 @@ describe('the desk line in parts: in a tight header a count stays whole, a name 
       ['keep:ComfyUI offline', 'first:Diffusers ready', 'keep:1 waiting']
     );
     assert.deepEqual(parts({ ...idle, health: { ...ready, llmOk: false }, needsYou: 1 }), [
-      'squeeze:ComfyUI ready',
+      'keep:ComfyUI ready',
       'keep:1 needs you',
       'keep:LLM offline',
     ]);
-    assert.deepEqual(parts(idle), ['squeeze:ComfyUI ready', 'first:nothing rendering']);
+    // "ComfyUI ready" is never cut (owner, 4C); "nothing rendering" is left out whole where the
+    // header is tightest, not cut.
+    assert.deepEqual(parts(idle), ['keep:ComfyUI ready', 'drop:nothing rendering']);
+    assert.deepEqual(parts({ ...idle, health: null }), ['keep:Checking ComfyUI…']);
     // Castcut's own server not answering, while this browser still follows its render.
     assert.deepEqual(
       parts({
@@ -232,6 +235,29 @@ describe('the desk line in parts: in a tight header a count stays whole, a name 
       }),
       ['keep:Castcut’s server isn’t answering', 'first:Rendering Shot 3', 'keep:1 waiting', 'first:~4 min left']
     );
+  });
+});
+
+describe('the phone view’s compact form: the dot and one count', () => {
+  const compact = (input: AppStatusInput) => buildAppStatus(input).compact;
+
+  it('the most telling count: waiting, then needs you, then running', () => {
+    assert.equal(
+      compact({ ...idle, running: { label: 'Shot 3', render: true }, waiting: 2, needsYou: 1 }),
+      '2 waiting'
+    );
+    assert.equal(compact({ ...idle, needsYou: 1 }), '1 needs you');
+    assert.equal(
+      compact({ ...idle, running: { label: 'Shot 3', render: true }, alsoRunning: 1 }),
+      '2 running'
+    );
+  });
+
+  it('nothing going: only a problem is said; all well, the dot alone', () => {
+    assert.equal(compact(idle), '');
+    assert.equal(compact({ ...idle, health: { ...ready, comfyOk: false } }), 'Offline');
+    assert.equal(compact({ ...idle, health: appStatusHealth(null) }), 'Offline');
+    assert.equal(compact({ ...idle, health: { ...ready, comfyOk: false }, waiting: 3 }), '3 waiting');
   });
 });
 

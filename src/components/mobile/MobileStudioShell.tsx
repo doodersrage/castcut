@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import BrandMark from '@/components/BrandMark';
+import AppStatusLine from '@/components/AppStatusLine';
 import ReportBugLink from '@/components/ReportBugLink';
 import PlayContinueChip from '@/components/PlayContinueChip';
 import PlayFunnelStrip from '@/components/PlayFunnelStrip';
@@ -139,6 +140,8 @@ export default function MobileStudioShell({ children }: { children: ReactNode })
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2" data-testid="mobile-desk-bridge">
+          {/* The app's status, compact: the dot and one count, opening the jobs panel (3A). */}
+          <AppStatusLine variant="compact" />
           {tab !== 'film' ? <PlayContinueChip variant="secondary" hideWhenHabit /> : null}
           <Link
             href={deskHref}

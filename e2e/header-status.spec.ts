@@ -4,6 +4,13 @@ import { ensureFilmWorkspace } from './helpers/gallery';
 import { seedSettingsCacheOnNextLoad } from './helpers/idb';
 import { gotoStable } from './helpers/navigation';
 import { isolateServerStorage } from './helpers/storage';
+import {
+  busy,
+  expectKeepPartsWhole,
+  LINE_STATES,
+  standInLineState,
+  type LineMode,
+} from './helpers/header-status';
 
 /**
  * The header's one status line (owner's UI brief item 5): ComfyUI connected or not, what is
@@ -50,36 +57,6 @@ async function standInHealth(page: Page, comfyOk: boolean) {
     })
   );
 }
-
-const now = Date.now();
-const busy = {
-  jobs: [
-    {
-      key: '00000000000000a1',
-      kind: 'writer',
-      state: 'running',
-      progress: 0.4,
-      startedAt: now - 60_000,
-      label: 'Writing the episode',
-    },
-    {
-      key: '00000000000000a2',
-      kind: 'cut-render',
-      state: 'queued',
-      progress: null,
-      startedAt: null,
-      label: 'Film render',
-    },
-    {
-      key: '00000000000000a3',
-      kind: 'film',
-      state: 'queued',
-      progress: null,
-      startedAt: null,
-      label: 'Film encode',
-    },
-  ],
-};
 
 async function standInJobs(page: Page, body: unknown) {
   await page.route(/\/api\/jobs(?:\?.*)?$/, (route: Route) => route.fulfill({ json: body }));
@@ -352,109 +329,45 @@ test('ComfyUI offline: the line opens the Queue, and the Queue says so with a wa
   await expect(banner.getByRole('link', { name: /settings/i })).toHaveAttribute('href', /^\/settings/);
 });
 
-/** This browser's own render, timed against two that finished (an ETA the line may show). */
-function renderEtaGallery(t: number) {
-  const entry = (id: string, prompt: string, extra: object) => ({
-    id,
-    promptId: id,
-    prompt,
-    model: 'qwen-image-2512',
-    tool: 'day',
-    comfyUrl: 'http://127.0.0.1:27942',
-    images: [],
-    ...extra,
-  });
-  const done = (i: number) =>
-    entry(`hs-done-${i}`, `Beat: Shot ${i} — she pours the coffee`, {
-      status: 'completed',
-      queuedAt: t - 600_000 + i,
-      completedAt: t - 500_000 + i,
-      renderDurationMs: 150_000,
-    });
-  return [
-    entry('hs-run', 'Beat: Shot 3 — she pours the coffee', {
-      status: 'running',
-      queuedAt: t - 30_000,
-      progressValue: 5,
-      progressMax: 20,
-    }),
-    entry('hs-next', 'Beat: Shot 4 — she reads by the window', {
-      status: 'pending',
-      queuedAt: t - 20_000,
-      queuePosition: 1,
-    }),
-    done(1),
-    done(2),
-  ];
-}
-
 // Nothing in the header overlaps: the film's step, the tab row, the line and Continue, in every
-// state of the line. 1024 waits for the owner's choice (the caption, the tabs and the line don't
-// all fit there yet: #286's open question); 1280 and 1440 hold now.
+// state of the line; ComfyUI's state, a count and a problem show whole. At 1024–1279 the tabs are
+// padded less and "nothing rendering" is left out (owner, 4C).
 for (const width of [1024, 1280, 1440] as const) {
-  test(`desk ${width}: the header's parts don't overlap, and a problem shows whole`, async ({
+  test(`desk ${width}: the header's parts don't overlap, and nothing that is never cut is cut`, async ({
     page,
   }) => {
-    test.fixme(width === 1024, 'Waits for the owner’s fix at 1024 (#286 open question)');
+    test.setTimeout(180_000);
     await page.setViewportSize({ width, height: 800 });
-    type Mode = 'idle' | 'offline' | 'rendering' | 'render-eta' | 'no-answer';
-    let mode: Mode = 'idle';
-    await page.route('**/api/health**', (route: Route) =>
-      mode === 'no-answer'
-        ? route.abort('connectionrefused')
-        : route.fulfill({
-            json: {
-              llm: { ok: true },
-              comfyui: {
-                ok: mode !== 'offline',
-                queuePending: mode === 'render-eta' ? 1 : 0,
-                queueRunning: mode === 'render-eta' ? 1 : 0,
-              },
-              diffusers: { ok: false },
-            },
-          })
-    );
-    await page.route(/\/api\/jobs(?:\?.*)?$/, (route: Route) =>
-      route.fulfill({ json: mode === 'rendering' ? busy : { jobs: [] } })
-    );
+    let mode: LineMode = 'idle';
+    await standInLineState(page, () => mode);
     await seedSettingsCacheOnNextLoad(page, {
       shared: { activeCharacterId: CAST },
       characters: cast,
     });
-    await page.addInitScript(gallery => {
+    await page.addInitScript(() => {
       window.localStorage.setItem(
         'comfy-play-metrics-v1',
         JSON.stringify({ version: 1, firstPlayCampaignAt: Date.now() })
       );
-      window.localStorage.setItem(
-        'comfyui-gallery-v1',
-        window.sessionStorage.getItem('hs-render-eta') === '1' ? gallery : '[]'
-      );
-    }, JSON.stringify(renderEtaGallery(Date.now())));
+    });
     const header = page.locator('header').first();
     const tabs = page.getByRole('navigation', { name: 'Film sections' }).getByRole('link');
-    const line = page.getByTestId('app-status');
+    const wrap = page.getByTestId('app-status');
+    const line = page.getByTestId('app-status-line');
     let loaded = false;
-    for (const [next, tone] of [
-      ['idle', 'ready'],
-      ['offline', 'offline'],
-      ['rendering', 'busy'],
-      ['render-eta', 'busy'],
-      ['no-answer', 'warn'],
-    ] as const) {
-      mode = next;
+    for (const state of LINE_STATES) {
+      mode = state.mode;
       // This browser's render is seeded only for render-eta (the flag is read on load).
       if (loaded) {
         await page.evaluate(
           on => window.sessionStorage.setItem('hs-render-eta', on ? '1' : '0'),
-          next === 'render-eta'
+          state.mode === 'render-eta'
         );
       }
       await gotoStable(page, '/gallery');
       loaded = true;
-      await expect(page.getByTestId('app-status-line')).toHaveAttribute('data-tone', tone, {
-        timeout: 20_000,
-      });
+      await expect(line).toHaveAttribute('data-tone', state.tone, { timeout: 20_000 });
+      await expect(page.getByTestId('app-status-text')).toHaveText(state.text, { timeout: 20_000 });
       const continueChip = header.locator('[data-testid="play-continue-chip"]:visible');
       await expect(continueChip).toHaveCount(1);
       await page.waitForTimeout(300);
@@ -462,28 +375,26 @@ for (const width of [1024, 1280, 1440] as const) {
         page.getByTestId('play-kiosk-progress').boundingBox(),
         tabs.first().boundingBox(),
         tabs.last().boundingBox(),
-        line.boundingBox(),
+        wrap.boundingBox(),
         continueChip.boundingBox(),
       ]);
-      const at = `${width} ${next}`;
+      const at = `${width} ${state.mode}`;
       expect(caption!.x + caption!.width, `${at}: caption left of the Film tab`).toBeLessThan(film!.x);
+      expect(
+        await page.getByTestId('play-kiosk-progress').evaluate(n => n.scrollWidth <= n.clientWidth),
+        `${at}: caption whole`
+      ).toBe(true);
       expect(last!.x + last!.width, `${at}: last tab left of the line`).toBeLessThanOrEqual(
         lineBox!.x + 0.5
       );
       expect(lineBox!.x + lineBox!.width, `${at}: line left of Continue`).toBeLessThanOrEqual(
         cont!.x + 0.5
       );
-      if (next === 'offline' || next === 'no-answer') {
-        const problem = page.getByTestId('app-status-text').locator('span').first();
-        expect(
-          // The text's own width against its box (scrollWidth rounds a fractional width up).
-          await problem.evaluate(n => {
-            const range = document.createRange();
-            range.selectNodeContents(n);
-            return range.getBoundingClientRect().width <= n.getBoundingClientRect().width + 0.5;
-          }),
-          `${at}: "${await problem.textContent()}" whole`
-        ).toBe(true);
+      await expectKeepPartsWhole(line, at);
+      const drop = page.getByTestId('app-status-text').locator('[data-give="drop"]');
+      if (width < 1280 && (await drop.count()) > 0) {
+        // Left out whole, not cut ("nothing rendering": the dot says it).
+        await expect(drop, `${at}: "nothing rendering" left out`).toBeHidden();
       }
     }
   });

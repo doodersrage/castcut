@@ -3,8 +3,7 @@
 import Link from 'next/link';
 import { APP_NAV_SETTINGS_LINK } from '@/lib/app/nav-catalog';
 import NotificationBell from '@/components/NotificationBell';
-import ConnectionHealthChip from '@/components/ConnectionHealthChip';
-import ActiveJobsChip from '@/components/ActiveJobsChip';
+import AppStatusLine from '@/components/AppStatusLine';
 import ReportBugLink from '@/components/ReportBugLink';
 import type { AppNavSidebarViewModel } from '@/components/app-nav/useAppNavSidebar';
 
@@ -45,11 +44,12 @@ export function AppNavSidebarFooter({
   return (
     <div className="space-y-2 border-t border-[var(--border-subtle)] px-3 pt-3">
       {navReady ? (
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <ConnectionHealthChip compact onClick={onNavigate} />
-            <ActiveJobsChip compact trayToggle="bottom" onClick={onNavigate} />
-          </div>
+        // The app's one status line (owner, 3A): it says in words what the dot and the "1 job"
+        // chip only hinted, opens the Queue, and its ▾ opens the jobs panel.
+        <AppStatusLine variant="sidebar" onNavigate={onNavigate} />
+      ) : null}
+      {navReady ? (
+        <div className="flex items-center justify-end gap-2">
           <div className="flex shrink-0 items-center gap-1">
             <NotificationBell />
             {settingsVisible ? (

@@ -56,10 +56,11 @@ export type AppStatusTone = 'checking' | 'ready' | 'busy' | 'warn' | 'offline';
 
 /**
  * A part of the desk's line, and how it gives way when the header is tight (1024 and 1280 px,
- * or a long name): 'keep' never shrinks (a count, a problem); 'squeeze' is cut with "…" a
- * little; 'first' is cut first (a job's name, the time left, "nothing rendering").
+ * or a long name): 'keep' never shrinks (ComfyUI's state, a count, a problem); 'first' is cut
+ * first (a job's name, the time left); 'drop' is left out whole where the header is tightest
+ * (1024–1279 px: "nothing rendering", which the dot already says) and else cut first.
  */
-export type AppStatusPart = { text: string; give: 'keep' | 'squeeze' | 'first' };
+export type AppStatusPart = { text: string; give: 'keep' | 'first' | 'drop' };
 
 export type AppStatus = {
   /** The desk's line. */
@@ -70,6 +71,11 @@ export type AppStatus = {
   short: string;
   /** The phone's line in parts, most important first: a tight header drops whole parts. */
   shortParts: string[];
+  /**
+   * The phone view's compact form beside the dot: one count, the most telling ("2 waiting");
+   * with nothing going, only a problem ("Offline"); '' when all is well (the dot says it).
+   */
+  compact: string;
   /** Read out: the whole line and where it goes. */
   ariaLabel: string;
   tone: AppStatusTone;
@@ -138,12 +144,10 @@ export function buildAppStatus(input: AppStatusInput): AppStatus {
   // The same words in parts: a count or a problem stays whole; a name gives way first.
   const etaWords = running?.ownRender && input.eta ? `${input.eta} left` : '';
   const giveOf = (part: string): AppStatusPart['give'] => {
-    if (part === `${waiting} waiting` || part === `${needsYou} needs you`) return 'keep';
-    if (part === 'ComfyUI offline' || part === 'LLM offline') return 'keep';
-    if (part === 'Castcut’s server isn’t answering') return 'keep';
-    if (part === runningWords || part === etaWords || part === 'nothing rendering') return 'first';
-    if (part === 'Diffusers ready') return 'first';
-    return 'squeeze';
+    if (part === 'nothing rendering') return 'drop';
+    if (part === runningWords || part === etaWords || part === 'Diffusers ready') return 'first';
+    // ComfyUI's state ("ComfyUI ready" too: owner, 4C), a count, a problem: never cut.
+    return 'keep';
   };
   const deskParts = parts
     .flatMap(part => (part === 'ComfyUI offline · Diffusers ready' ? part.split(' · ') : [part]))
@@ -171,6 +175,7 @@ export function buildAppStatus(input: AppStatusInput): AppStatus {
             ? ''
             : 'ComfyUI ready';
   const shortParts = [phoneEngine, ...phoneJobs.slice(0, 2)].filter(Boolean);
+  const compact = phoneJobs[0] ?? (engine === 'offline' || engine === 'no-answer' ? 'Offline' : '');
   const short = shortParts.join(' · ');
 
   const tone: AppStatusTone =
@@ -197,6 +202,7 @@ export function buildAppStatus(input: AppStatusInput): AppStatus {
     deskParts,
     short,
     shortParts,
+    compact,
     ariaLabel: `${spoken.join(', ')}. Open the Queue`,
     tone,
     engine,
