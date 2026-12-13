@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import {
   clampQwenImage21MultiReferenceCfg,
+  qwenImage21StayReason,
   qwenImage21TurboCheckpointFor,
 } from '../engine/qwen-image-21-renderer';
 import { fibo2InventoryFrom } from '../engine/fibo2-renderer';
@@ -655,17 +656,32 @@ function injectPromptsIntoWorkflow(
 }
 
 /**
- * The take's note when Qwen-Image 2.1 was picked but the graph sent still encodes with the Rapid
- * AIO edit encoder (the converter kept a sex-pose duo or a face-down nude solo on Rapid — "Pick
- * the best engine per pose"); null when the still renders on 2.1.
+ * The take's note when Qwen-Image 2.1 (or Fibo, which renders on its graph) was picked but the
+ * graph sent still encodes with the Rapid AIO edit encoder; null when it renders on the pick. The
+ * setting is named only when it was the cause: the per-pose hand-off, with "keep the picked
+ * engine" not set.
  */
-export function qwenImage21HandOffNote(prompt: Record<string, unknown>): string | null {
+export function qwenImage21HandOffNote(
+  prompt: Record<string, unknown>,
+  runtime?: { qwenImage21KeepEngine?: boolean; fibo2?: boolean } | null
+): string | null {
   const types = Object.values(prompt).map(node =>
     String((node as { class_type?: unknown } | null)?.class_type ?? '')
   );
   if (!types.includes('TextEncodeQwenImageEditPlus')) return null;
-  if (types.some(type => /QwenImage21/.test(type))) return null;
-  return 'Rendered on Rapid AIO, not the picked engine: this still was handed to Rapid (Pick the best engine per pose).';
+  if (types.some(type => /QwenImage21|Fibo/i.test(type))) return null;
+  const picked = runtime?.fibo2 ? 'Fibo 2.0 Edit Turbo' : 'Qwen-Image 2.1';
+  const reason = qwenImage21StayReason(prompt);
+  if (reason === 'hand-off' && runtime?.qwenImage21KeepEngine !== true) {
+    return `Rendered on Rapid AIO, not ${picked}: “Pick the best engine per pose” hands this pose to Rapid.`;
+  }
+  if (runtime?.fibo2) {
+    return 'Rendered on Rapid AIO, not Fibo 2.0 Edit Turbo: a nude still renders on Qwen-Image 2.1 Turbo, which isn’t installed here.';
+  }
+  if (reason === 'no-sampler') {
+    return `Rendered on Rapid AIO, not ${picked}: the graph has no main sampler to convert.`;
+  }
+  return `Rendered on Rapid AIO, not ${picked}.`;
 }
 
 async function fetchComfyObjectInfoForPreflight(runtime?: ComfyUiRuntimeConfig) {
@@ -965,7 +981,7 @@ export async function queuePromptToComfyUi(
       // engine's notes the take ends up with.
       const handOffNote =
         runtime?.qwenRenderer === 'qwen-image-2.1'
-          ? qwenImage21HandOffNote(activePromptBody.prompt as Record<string, unknown>)
+          ? qwenImage21HandOffNote(activePromptBody.prompt as Record<string, unknown>, runtime)
           : null;
       const noteFieldsFor = (notes: string[]): { queueNotes?: string[] } => {
         const all = handOffNote ? [handOffNote, ...notes] : notes;

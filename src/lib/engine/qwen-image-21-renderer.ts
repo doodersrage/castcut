@@ -1159,6 +1159,27 @@ export function withDuoPlacementFirst(prompt: string): string {
   return `POSE FIRST: ${placement}${gaze} ${rest}`;
 }
 
+/**
+ * Why a Qwen-Image 2.1 still stayed on the Rapid AIO edit graph it was built from (the converter
+ * returned it unconverted): `hand-off` the profile hands this pose to Rapid ("Pick the best engine
+ * per pose"); `no-sampler` the graph has no main sampler to convert; null: neither (it converts,
+ * or it isn't an edit graph).
+ */
+export function qwenImage21StayReason(
+  input: Record<string, unknown>
+): 'hand-off' | 'no-sampler' | null {
+  const workflow = input as Workflow;
+  const encoderNode = Object.values(workflow).some(
+    node => node?.class_type === 'TextEncodeQwenImageEditPlus'
+  );
+  if (!encoderNode) return null;
+  const samplerId = findPrimarySampler(workflow);
+  if (!samplerId) return 'no-sampler';
+  const encoderId = findEncoder(workflow, workflow[samplerId]!.inputs.positive);
+  const encoder = encoderId ? workflow[encoderId] : undefined;
+  return encoder && keepsOnEngineModel(workflow, encoder) ? 'hand-off' : null;
+}
+
 function keepsOnEngineModel(workflow: Workflow, encoder: WorkflowNode): boolean {
   const attached = [1, 2, 3]
     .map(slot => encoder.inputs[`image${slot}`])

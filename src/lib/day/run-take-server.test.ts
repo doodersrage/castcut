@@ -301,7 +301,17 @@ async function takeOnFirstShot(
   firstOutfit: Record<string, string>,
   pagePlate: (key: string) => Record<string, string>,
   /** What the queue answers each job with as `queueNotes` (ComfyQueueResult). */
-  queueNotes?: string[]
+  queueNotes?: string[],
+  extra?: {
+    /** The Engine picked (shared.model). */
+    model?: string;
+    /** The run's stored Scene tool settings, over the base. */
+    sceneTool?: Record<string, unknown>;
+    /** The take's Scene tool settings as the page holds them: these, not the base + `sceneTool`. */
+    toolSettings?: (base: Record<string, unknown>) => Record<string, unknown>;
+    /** Each request the take sends (the queue's body). */
+    bodies?: unknown[];
+  }
 ) {
   const png = await sharp({ create: { width: 1, height: 1, channels: 4, background: '#000' } })
     .png()
@@ -326,7 +336,11 @@ async function takeOnFirstShot(
     const { loadQueueParamsSettings } = await import('../queue/params-settings');
     const { runServerTake, runTakeState } = await import('./run-take-server');
     const { dayPlateSourceKey, resolveDayPlate } = await import('./plate');
-    const shared = { ...DEFAULT_SHARED_SETTINGS, activeCharacterId: CAST };
+    const shared = {
+      ...DEFAULT_SHARED_SETTINGS,
+      activeCharacterId: CAST,
+      ...(extra?.model ? { model: extra.model } : {}),
+    };
     normalizeSharedSettingsInPlace(shared);
 
     const sourceKey = dayPlateSourceKey(resolveDayPlate({ character: cast[0] as never }));
@@ -335,14 +349,16 @@ async function takeOnFirstShot(
     const [scene] = base.scenes;
     const first = { ...scene!, id: 'scene-first', outfit: firstOutfit };
     const open = { ...scene!, id: 'scene-open', outfit: { ...plate } };
-    const sceneTool = {
+    const stored = {
       ...base,
       ...plate,
       isolateSubject: true,
       referenceIsolated: true,
       scenes: [first, open],
       activeSceneId: open.id,
+      ...(extra?.sceneTool ?? {}),
     };
+    const sceneTool = extra?.toolSettings ? extra.toolSettings(stored) : stored;
     const bundle = {
       version: 1 as const,
       runId: 'run-cutout',
@@ -384,7 +400,8 @@ async function takeOnFirstShot(
         comfyUrl: COMFY,
         images: [{ filename: 'e2e-dress-plate.png', subfolder: '', type: 'output' }],
       }),
-      queue: async () => {
+      queue: async body => {
+        extra?.bodies?.push(JSON.parse(JSON.stringify(body)));
         queued += 1;
         return {
           ok: true,
@@ -462,4 +479,48 @@ describe('what the queue changed reaches the take (#317)', () => {
     const { result } = await takeOnFirstShot({}, finishedCutout);
     assert.equal(result.report?.queueNotes, undefined);
   });
+});
+
+describe('"Pick the best engine per pose" from the run’s own setting (#321)', () => {
+  const MODEL = 'qwen-image-2.1-edit-turbo-8';
+  /** keepEngine on the still each path queued (the last request: the take's still). */
+  async function keepEngineQueued(
+    stored: boolean,
+    toolSettings?: (base: Record<string, unknown>) => Record<string, unknown>
+  ) {
+    const bodies: unknown[] = [];
+    const { result } = await takeOnFirstShot({}, finishedCutout, undefined, {
+      model: MODEL,
+      sceneTool: { bestEnginePerPose: stored },
+      ...(toolSettings ? { toolSettings } : {}),
+      bodies,
+    });
+    assert.equal(result.error, null);
+    const still = bodies.at(-1) as { comfy?: { qwenRenderer?: string; qwenImage21KeepEngine?: boolean } };
+    assert.equal(still.comfy?.qwenRenderer, 'qwen-image-2.1');
+    return still.comfy?.qwenImage21KeepEngine === true;
+  }
+
+  for (const stored of [false, true]) {
+    it(`stored ${stored ? 'on' : 'off'}, the Day tool's flag the opposite: the run's setting wins, page and server alike`, async () => {
+      const { registerAppFlag } = await import('../app/flags');
+      const { DEFAULT_SCENE_TOOL_CACHE } = await import('../play/settings');
+      // The browser's flag (the Day tool's copy) says the opposite of the run's setting.
+      registerAppFlag('render.keepPickedEngine', () => stored);
+      try {
+        // The server: the run's stored Scene tool settings, as runServerTake reads them.
+        const server = await keepEngineQueued(stored);
+        // The page: the same take with its tool settings as the page holds them (defaults under
+        // the stored ones), through the same runDayTake.
+        const page = await keepEngineQueued(stored, base => ({
+          ...DEFAULT_SCENE_TOOL_CACHE,
+          ...base,
+        }));
+        assert.equal(server, !stored, 'per-pose off keeps the picked engine');
+        assert.equal(page, server);
+      } finally {
+        registerAppFlag('render.keepPickedEngine', () => false);
+      }
+    });
+  }
 });

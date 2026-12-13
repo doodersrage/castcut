@@ -5,6 +5,9 @@
  * hands to Rapid (a sex-pose duo) went out on Rapid's edit graph with the setting off — and with
  * 2.1's four pictures, failed on the encoder's image4. Each take now carries its own answer
  * (SendComfyUiOptions.keepPickedEngine), read the same by both paths.
+ *
+ * Needs --experimental-test-module-mocks (the unit runner, scripts/run-unit-tests.mjs, passes
+ * it); plain `npx tsx --test` stops with "mock.module is not a function".
  */
 import assert from 'node:assert/strict';
 import { describe, it, mock } from 'node:test';
@@ -101,12 +104,57 @@ describe('"Pick the best engine per pose" off: page and server queue the same en
     registerAppFlag('render.keepPickedEngine', () => false);
   });
 
-  it('a still handed to Rapid says so on the take', async () => {
+  it('page and server ask the queue runtime the same of a take (one helper)', async () => {
+    const { queueRuntimeOptionsFor } = await import('./queue-runtime-options');
+    assert.deepEqual(queueRuntimeOptionsFor({ keepPickedEngine: true }), { keepPickedEngine: true });
+    assert.deepEqual(queueRuntimeOptionsFor({ keepPickedEngine: false }), {
+      keepPickedEngine: false,
+    });
+    // A caller that says nothing (a single-person edit): the browser flag decides, as before.
+    assert.deepEqual(queueRuntimeOptionsFor(undefined), {});
+  });
+
+  it('a still handed to Rapid by the per-pose setting says so on the take', async () => {
     const { qwenImage21HandOffNote } = await import('../comfyui/client');
     const { convertQwenEditWorkflowToImage21 } = await import('../engine/qwen-image-21-renderer');
     const handedOff = convertQwenEditWorkflowToImage21(duoStill()).workflow;
-    assert.match(qwenImage21HandOffNote(handedOff) ?? '', /^Rendered on Rapid AIO, not the picked engine/);
+    assert.equal(
+      qwenImage21HandOffNote(handedOff, {}),
+      'Rendered on Rapid AIO, not Qwen-Image 2.1: “Pick the best engine per pose” hands this pose to Rapid.'
+    );
     const kept = convertQwenEditWorkflowToImage21(duoStill(), { keepEngine: true }).workflow;
-    assert.equal(qwenImage21HandOffNote(kept), null);
+    assert.equal(qwenImage21HandOffNote(kept, { qwenImage21KeepEngine: true }), null);
+  });
+
+  it('Fibo without 2.1 Turbo: a nude still stays on Rapid, and the note doesn’t blame the setting', async () => {
+    const { qwenImage21HandOffNote } = await import('../comfyui/client');
+    // A nude solo standing (no hand-off pose); the setting off (keep the picked engine).
+    const nudeSolo = {
+      ...duoStill(),
+      '4': {
+        class_type: 'TextEncodeQwenImageEditPlus',
+        inputs: { prompt: 'She stands by the window, nude.', image1: ['900', 0] },
+      },
+    };
+    const note = qwenImage21HandOffNote(nudeSolo, { fibo2: true, qwenImage21KeepEngine: true });
+    assert.equal(
+      note,
+      'Rendered on Rapid AIO, not Fibo 2.0 Edit Turbo: a nude still renders on Qwen-Image 2.1 Turbo, which isn’t installed here.'
+    );
+    assert.doesNotMatch(note ?? '', /Pick the best engine/);
+    // Even a hand-off pose: with the setting off it isn't the cause.
+    assert.doesNotMatch(
+      qwenImage21HandOffNote(duoStill(), { fibo2: true, qwenImage21KeepEngine: true }) ?? '',
+      /Pick the best engine/
+    );
+  });
+
+  it('no main sampler: stayed on Rapid, said plainly', async () => {
+    const { qwenImage21HandOffNote } = await import('../comfyui/client');
+    const { '8': _sampler, ...noSampler } = duoStill();
+    assert.equal(
+      qwenImage21HandOffNote(noSampler, { qwenImage21KeepEngine: true }),
+      'Rendered on Rapid AIO, not Qwen-Image 2.1: the graph has no main sampler to convert.'
+    );
   });
 });
