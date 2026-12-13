@@ -38,18 +38,35 @@ export function isNsfwGeneratorEnabledAnywhere(serverEnv?: ServerEnvSummary): bo
   );
 }
 
-export async function fetchNsfwGeneratorEnabled(): Promise<boolean> {
+/**
+ * Adult (PROMPT_NSFW_GENERATOR_ENABLED) as this install's server says it. `checked` is false when
+ * the answer could not be read: health failed or answered without its env summary (the
+ * signed-out answer). Then `enabled` is false but means "not known", never "off".
+ */
+export type NsfwGeneratorCheck = { enabled: boolean; checked: boolean };
+
+export async function fetchNsfwGeneratorStatus(
+  fetchHealth: (url: string, init: RequestInit) => Promise<Response> = (url, init) =>
+    fetch(url, init)
+): Promise<NsfwGeneratorCheck> {
   if (isNsfwGeneratorEnabledClient() || isNsfwGeneratorEnabledServer()) {
-    return true;
+    return { enabled: true, checked: true };
   }
   try {
-    const response = await fetch('/api/health', { cache: 'no-store' });
+    const response = await fetchHealth('/api/health', { cache: 'no-store' });
     if (!response.ok) {
-      return false;
+      return { enabled: false, checked: false };
     }
     const data = (await response.json()) as { serverEnv?: ServerEnvSummary };
-    return readNsfwGeneratorEnabledFromServerEnv(data.serverEnv);
+    if (!Array.isArray(data?.serverEnv?.groups)) {
+      return { enabled: false, checked: false };
+    }
+    return { enabled: readNsfwGeneratorEnabledFromServerEnv(data.serverEnv), checked: true };
   } catch {
-    return false;
+    return { enabled: false, checked: false };
   }
+}
+
+export async function fetchNsfwGeneratorEnabled(): Promise<boolean> {
+  return (await fetchNsfwGeneratorStatus()).enabled;
 }

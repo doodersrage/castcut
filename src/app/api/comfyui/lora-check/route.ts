@@ -1,4 +1,5 @@
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 import { runLoraCheckRender } from '@/lib/lora/check-server';
 import { comfyReaderOf, refuseUnreadableComfyUrls } from '@/lib/comfyui/file-read-server';
 
@@ -12,7 +13,7 @@ export async function GET() {
  * One "Check on Cast" render: replay a Day still with a LoRA at one strength (0 = without it)
  * and return the image plus its face similarity to the Cast plate.
  */
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   let body: {
     stillUrl?: string;
     referenceUrl?: string;
@@ -57,6 +58,7 @@ export async function POST(request: Request) {
         loraFilename,
         strength,
         comfyUrl: body.comfyUrl,
+        signal: request.signal,
       })
     );
   } catch (error) {
@@ -69,3 +71,5 @@ export async function POST(request: Request) {
     return apiError(message, status);
   }
 }
+
+export const POST = stopsWithPage(handlePost);

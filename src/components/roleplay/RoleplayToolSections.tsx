@@ -1,5 +1,6 @@
 'use client';
 
+import { StoryEndLine } from '@/components/roleplay/StoryOptions';
 import StoryOutlineSheet from '@/components/roleplay/StoryOutlineSheet';
 import { branchRoleplayStory } from '@/lib/story/roleplay-library';
 import { CastMoodBoardMenu } from '@/components/character/CastMoodBoard';
@@ -7,7 +8,6 @@ import StorySheetsMenu from '@/components/roleplay/StorySheetsMenu';
 import { useRenderBackend } from '@/lib/engine/render-backend-status';
 import ClipEngineNote from '@/components/ClipEngineNote';
 import TaskRequirementsCard from '@/components/TaskRequirementsCardLazy';
-import CutProblemsDialog from '@/components/CutProblemsDialog';
 import { TOOL_SETUP_LABELS } from '@/lib/app/tool-page-chrome';
 
 import SharedToolControls from '@/components/SharedToolControls';
@@ -30,7 +30,7 @@ import { useStoryStartOver } from '@/hooks/roleplay/useStoryStartOver';
 import PlaySoftAdvanceBanner from '@/components/PlaySoftAdvanceBanner';
 import { usePlaySoftAdvance } from '@/hooks/usePlaySoftAdvance';
 import type { useRoleplayToolOrchestration } from '@/hooks/useRoleplayToolOrchestration';
-import { Button } from '@/components/ui/Button';
+import { Button, ButtonLink } from '@/components/ui/Button';
 import { ToolActionRow, ToolLayout, ToolSection } from '@/components/ui/ToolPageShell';
 import { useWorkspaceMode } from '@/hooks/useWorkspaceMode';
 import { getCharacter } from '@/lib/character/os';
@@ -134,23 +134,14 @@ export default function RoleplayToolSections({
   const completedShotCount = useMemo(() => countRoleplayCompletedStills(story), [story]);
   const completedClipCount = useMemo(() => countRoleplayCompletedClips(story), [story]);
   const showAnimateCoach =
-    completedShotCount > 0 &&
-    completedClipCount < completedShotCount &&
-    !film.firstCutCelebrate &&
-    !film.assemblingFilm;
+    completedShotCount > 0 && completedClipCount < completedShotCount && !film.assemblingFilm;
 
   // The one solid button (owner's item 4): by the story's state (story-main-action.ts).
   const mainAction = storyMainAction({
     hasCast: Boolean(activeCharacterId),
     phase: storyProgress.phase,
-    busy:
-      busy ||
-      sceneFlow.scenesLoading ||
-      film.assemblingFilm ||
-      Boolean(film.cutChecking) ||
-      storyRenderBusy(story),
+    busy: busy || sceneFlow.scenesLoading || film.assemblingFilm || storyRenderBusy(story),
     dayOpening: story.length === 0 && Boolean(dayOpening),
-    firstCut: Boolean(film.firstCutCelebrate),
   });
 
   const queueBlockReason = useMemo(
@@ -249,7 +240,6 @@ export default function RoleplayToolSections({
     onIsolateStatusChange: reference.setIsolateStatus,
     onError: setError,
     onScanWithVision: () => void reference.scanWithVision(),
-    onRestartStory: startOver.ask,
     hideMoodSection: true as const,
   };
 
@@ -335,6 +325,33 @@ export default function RoleplayToolSections({
       onClick={() => void session.downloadStory()}
     >
       Download story + stills + clips
+    </Button>
+  );
+  // Once the ending is picked: the two things left, under the picture (owner, 2026-12-12).
+  // The same actions as Story options' Download and Start over; Start over asks first.
+  const endLine =
+    storyProgress.phase === 'complete' && story.length > 0 ? (
+      <StoryEndLine
+        busy={busy}
+        download={{
+          onClick: () => void session.downloadStory(),
+          loading: session.exporting,
+          disabled: (!bio && story.length === 0) || (busy && !session.exporting),
+        }}
+        onStartOver={startOver.ask}
+      />
+    ) : null;
+  const posterAction = film.assemblingFilm ? null : (
+    <Button
+      variant="secondary"
+      disabled={busy || story.length === 0}
+      loading={film.posterBusy}
+      loadingLabel="Saving"
+      onClick={() => void film.saveFilmPoster()}
+      data-testid="roleplay-save-poster"
+      title="Save a poster frame from a finished still"
+    >
+      Save poster
     </Button>
   );
 
@@ -423,12 +440,22 @@ export default function RoleplayToolSections({
                 }
               />
             ) : null}
-            {!film.firstCutCelebrate ? (
-              <StoryStatusStrip
-                className="min-w-0 flex-1"
-                statusLine={storyStatusLine}
-                queueBlockReason={queueBlockReason}
-              />
+            <StoryStatusStrip
+              className="min-w-0 flex-1"
+              statusLine={storyStatusLine}
+              queueBlockReason={queueBlockReason}
+            />
+            {/* Cut is the film's own step (options, preview, shot list and the cut live there):
+                by the title, out of the pinned panel, solid once the ending is picked. */}
+            {story.length > 0 ? (
+              <ButtonLink
+                href="/cut?from=story"
+                variant={mainAction === 'open-cut' ? 'primary' : 'secondary'}
+                className="ml-auto"
+                data-testid="story-open-cut"
+              >
+                Open Cut →
+              </ButtonLink>
             ) : null}
           </div>
 
@@ -437,15 +464,10 @@ export default function RoleplayToolSections({
           <div className="ui-section-stack min-w-0" data-testid="story-layout">
             <div className="ui-section-stack min-w-0">
               <StoryRetryFlagged story={story} busy={busy} onRetry={retryStill} />
-              <CutProblemsDialog
-                problems={film.cutProblems}
-                onResolve={action => void film.resolveCutProblems(action, retryStill)}
-              />
-              {story.length > 0 || dayOpening || film.firstCutCelebrate ? (
+              {story.length > 0 || dayOpening ? (
                 <RoleplayStorySection
                   stage
                   cutInComposer
-                  cutChecking={film.cutChecking}
                   beatOutput={beatOutput}
                   autoQueue={autoQueue}
                   assemblingFilm={film.assemblingFilm}
@@ -454,25 +476,14 @@ export default function RoleplayToolSections({
                   bioPresent={Boolean(bio)}
                   castBibleHref={castHomeHref}
                   scenesLoading={sceneFlow.scenesLoading}
-                  filmNeedsCast={film.filmNeedsCast}
-                  filmCharacterId={film.filmCharacterId}
                   filmStatus={film.filmStatus}
                   filmError={film.filmError}
                   filmGuideHref={film.filmGuideHref}
-                  firstCutCelebrate={film.firstCutCelebrate}
-                  onClearFirstCutCelebrate={() => {
-                    film.clearFirstCutCelebrate();
-                  }}
                   downloadAction={downloadAction}
-                  onCutFilm={() => void film.cutRoleplayFilm()}
-                  onSaveToCast={film.saveFilmToCast}
-                  onShareCut={() => void film.shareLastCut()}
                   onSavePoster={() => void film.saveFilmPoster()}
                   posterBusy={film.posterBusy}
-                  canShareCut={Boolean(film.filmStatus && !film.assemblingFilm)}
                   filmCutOptions={film.filmCutOptions}
                   onFilmCutOptionsChange={film.setFilmCutOptions}
-                  previouslyAvailable={film.storyPreviouslyAvailable}
                   onQueue={beat => void beatQueue.queueBeat(beat)}
                   onRetry={beat => void beatQueue.queueBeat(beat, { retry: true })}
                   onRetryClip={beat => void beatQueue.queueBeatMotion(beat, { retry: true })}
@@ -489,6 +500,7 @@ export default function RoleplayToolSections({
                   onRollScenes={() => void sceneFlow.rollScenes()}
                   dayOpening={dayOpening}
                   mainAction={mainAction}
+                  endLine={endLine}
                 />
               ) : null}
               {showAnimateCoach ? (
@@ -510,38 +522,30 @@ export default function RoleplayToolSections({
                   <ClipEngineNote twoPersonAdultPossible story />
                 </ToolSection>
               ) : null}
+              {story.length > 0 ? (
+                <div className="space-y-2" data-testid="story-cut-actions">
+                  <StoryCutActions
+                    hideOpenCut
+                    story={story}
+                    filmCutOptions={film.filmCutOptions}
+                    onFilmCutOptionsChange={film.setFilmCutOptions}
+                    assemblingFilm={film.assemblingFilm}
+                    busy={busy}
+                    filmStatus={film.filmStatus}
+                    filmError={film.filmError}
+                    filmGuideHref={film.filmGuideHref}
+                    downloadAction={null}
+                    mainAction={mainAction}
+                  />
+                </div>
+              ) : null}
               <RoleplayBeatOutputSection
                 composer
                 hideRoll={
                   story.length === 0 && Boolean(dayOpening) && sceneFlow.scenes.length === 0
                 }
-                footer={
-                  story.length > 0 ? (
-                    <StoryCutActions
-                      story={story}
-                      filmCutOptions={film.filmCutOptions}
-                      onFilmCutOptionsChange={film.setFilmCutOptions}
-                      assemblingFilm={film.assemblingFilm}
-                      cutChecking={film.cutChecking}
-                      busy={busy}
-                      filmNeedsCast={film.filmNeedsCast}
-                      filmCharacterId={film.filmCharacterId}
-                      filmStatus={film.filmStatus}
-                      filmError={film.filmError}
-                      filmGuideHref={film.filmGuideHref}
-                      firstCutCelebrate={film.firstCutCelebrate}
-                      previouslyAvailable={film.storyPreviouslyAvailable}
-                      onCutFilm={() => void film.cutRoleplayFilm()}
-                      onSaveToCast={film.saveFilmToCast}
-                      onShareCut={() => void film.shareLastCut()}
-                      onSavePoster={() => void film.saveFilmPoster()}
-                      posterBusy={film.posterBusy}
-                      canShareCut={Boolean(film.filmStatus && !film.assemblingFilm)}
-                      downloadAction={downloadAction}
-                      mainAction={mainAction}
-                    />
-                  ) : null
-                }
+                downloadAction={downloadAction}
+                posterAction={posterAction}
                 mainAction={mainAction}
                 storyProgress={storyProgress}
                 beatOutput={beatOutput}

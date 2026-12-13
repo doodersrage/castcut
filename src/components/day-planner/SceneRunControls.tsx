@@ -1,6 +1,7 @@
 'use client';
 
 import { PLATE_CUTOUT_WAITING } from '@/lib/day/run-start-cutout';
+import { RUN_START_ADULT_WAITING } from '@/lib/day/run-start-adult';
 import { usePathname, useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
 import { RunTwoPeopleOutfits } from '@/components/fitting/TwoPeopleOutfits';
@@ -80,6 +81,7 @@ export default function SceneRunControls({
   onStop,
   clipJob,
   waitingForCutout = false,
+  waitingForAdult = false,
   startVariant = 'primary',
 }: {
   run: SceneRun;
@@ -94,6 +96,8 @@ export default function SceneRunControls({
   onStop: (how: 'pause' | 'cancel') => void;
   /** Start is waiting for the plate's cut-out before it sends the run (run-start-cutout.ts). */
   waitingForCutout?: boolean;
+  /** Start is waiting for this page's Adult status before it sends the run (run-start-adult.ts). */
+  waitingForAdult?: boolean;
   /** Start / Resume's look: solid unless the page's one solid button is another (Short). */
   startVariant?: 'primary' | 'secondary';
 }) {
@@ -188,6 +192,15 @@ export default function SceneRunControls({
             data-testid="scene-run-waiting-cutout"
           >
             {PLATE_CUTOUT_WAITING}
+          </span>
+        ) : null}
+        {waitingForAdult ? (
+          <span
+            className="type-caption text-[var(--text-muted)]"
+            role="status"
+            data-testid="scene-run-waiting-adult"
+          >
+            {RUN_START_ADULT_WAITING}
           </span>
         ) : null}
         {/* An episode run judges each take on the card: it can't hand them all off. Only a run

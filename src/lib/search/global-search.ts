@@ -1,5 +1,6 @@
 import { loadPromptHistoryStore } from '../prompt/history';
 import { loadComfyGallery } from '../gallery/comfyui-gallery';
+import { withoutHiddenGalleryEntries } from '../gallery/adult-check';
 import { loadScenePresets } from '../scene/presets';
 import { mergeNsfwPresetCatalog } from '../adult/nsfw-generator-presets';
 import { loadUserNsfwGeneratorPresets } from '../adult/user-nsfw-generator-presets';
@@ -86,7 +87,9 @@ export function searchGlobal(query: string, limit = 12): GlobalSearchResult[] {
     }
   }
 
-  for (const entry of loadComfyGallery().slice(0, 80)) {
+  // Only entries the Gallery shows (adult-check.ts): a held or withheld one, or one made from it,
+  // is left out — its words as well as its picture.
+  for (const entry of withoutHiddenGalleryEntries(loadComfyGallery()).slice(0, 80)) {
     const score = matchScore(entry.prompt, q);
     if (score > 0) {
       results.push({

@@ -253,6 +253,8 @@ export async function assembleAndStampFilm(input: AssembleAndStampFilmInput): Pr
       })
     : null;
   const assembled = await assembleFilmBlob(framed.shots, { ...options, keepAs });
+  // Sound-only lines raised to sit just under the spoken ones (sound-line-raise.ts): said.
+  if (assembled.soundLineNote) prepared.notes.push(assembled.soundLineNote);
   if ((input.range || input.master) && assembled.encodePath !== 'server') {
     throw new Error(
       input.master

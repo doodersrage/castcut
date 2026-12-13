@@ -9,6 +9,71 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.33.0] - 2026-12-13
+
+- e2e(play): reset from the static manifest, not /api/health
+- e2e(play): the first-film funnel's "not saved" reset holds (main flake)
+- Short: stills first — Quick stills for the rest stays solid until every shot has a still
+- fix(sound-line): cap the raise at +10 dB; guide says the monitor is a close preview
+- fix(cut): say when the server has no ffmpeg to raise sound-only lines
+- e2e(play): the first-film funnel checks Cut counts its kept film (#289)
+- fix(film): a step card with no picture shows its icon, not an empty grey box (#295)
+- fix(cut): monitor raise matches the film's gain; say when it can't raise
+- chore(lint): public-env check treats a parameter defaulting to process.env as an alias; header names what it misses (#297 review)
+- fix(env): read NEXT_PUBLIC_ variables literally so Next builds them into the page (#297)
+- Sound-only lines sit just under the spoken lines, in the film and Cut's monitor
+- fix(cut): a film Cut keeps on the Cast counts as Save to Cast (#289)
+- ci(release): latest=false flavor, X.Y tag per minor line, verify counts as a try
+- ci(release): make the macOS .dmg with hdiutil; desktop-only reruns; :latest only for the newest tag
+- Story: remove "Same look, new short"
+- Short row: title reads "Script: <name> · the board and its shots stay in step"
+- Jobs chip: test two presses before the tray loads (opens once, from the last press)
+- Jobs chip: a press before the tray has loaded opens the panel, not nothing
+- e2e: at the end of a story, check Story options is closed before the end line
+- Story: Escape closes the menu from its button; matching end-line actions
+- Story: Story options as a compact menu; an end line instead of opening it
+- Short row A: phone menu text at the content edge; play-campaign waits on the title
+- Short row A: a title line, one split Render button, and "Short options"
+- Story: keep the picture's size with Story options open; one Start over
+- Story: slim the pinned panel; Story options; picture whole above it
+
+## [v4.32.1] - 2026-12-13
+
+- fix(sound-line): a sigh heard as "Uh..." is a sigh; "Ugh." is not
+- Story: remove the unreachable Save to Cast, Open on Cast and Open in Gallery
+- Test: a sound-only clip made longer replays as the plain H3 graph, no voice (#280)
+- H3 sound-only lines: second voice measured, 0 of 12 leaked (#280)
+- H3: a line made only of sounds goes with no voice recording (#280, owner's choice A)
+- Adult Short: raise-only live update, a 'checking' line while Start waits, the e2e in CI
+- Duo still count throws on an unanswered node lookup; "couldn't check …: why"
+- ComfyUI node lookups: never cache a timeout as "no node" (#294, part 1)
+- Adult Short: never refused because the page hadn't read Adult yet
+- docs: retake the Short, Film and phone screenshots from main
+- Two or more "ha"s are a laugh, not a sigh
+- Story: remove the dead Share cut button
+- A hum heard as "Um", a sigh heard as "Ha!" are the line's sound
+- Test film runner: retry only timeouts, not a dropped connection to the app
+- Test film runner: retry a timed-out ComfyUI idle read up to 3 times, 30 s apart
+- Sound line review: say why on the flag; room tone only under -30 dB
+- Story: remove its dead first-cut card and its own cut path
+- A sound-only line is heard by its level, then by Whisper (owner "B")
+- Silence is not said for any sound line; "Huh?" is a spoken line
+- A sound line heard as its sound is right (#114)
+- Delete rule review: "as it is now" wording, Undo key leaves text fields alone
+- Delete rule, first page: Cut's render queue asks before deleting files
+- Test film: the export waits for the adult check; "Cut anyway" is recorded
+- Avoided tokens: closing the import question no longer replaces your list
+- one-main-action spec: don't let the files check decide Short's pick
+- One main action on Short (desk and phone), plus browser tests for busy states
+- e2e: steps row — count the cards by their ids; read the film line beside the page
+- Film steps row: narrow the step id for the Steps section's click handler
+- Film steps row: re-read the film's script once the browser's store has loaded
+- Film: the steps are a list on the phone (Film item 3, PR 3)
+- Film: the steps row's cards say what they made (Film item 3, PR 2)
+- Film steps row: keep the Short's readers typed for the new step ids
+- wip: PR 2 cards (to be squashed)
+- Film: the steps row follows the film — step machine (Film item 3, PR 1)
+
 ## [v4.32.0] - 2026-12-12
 
 - Server file reads, job controls and Collab follow the access rule

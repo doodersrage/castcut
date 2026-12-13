@@ -136,8 +136,8 @@ function InlineActionMenu({
           (align === 'right') !== flip ? 'right-0' : 'left-0'
         }`}
         onClick={event => {
-          // Picking an item (button or link) closes the menu.
-          if ((event.target as HTMLElement).closest('button, a')) {
+          // Picking an item (button or link) closes the menu; a checkbox item stays open.
+          if (closesMenu(event.target)) {
             if (ref.current) ref.current.open = false;
           }
         }}
@@ -149,6 +149,16 @@ function InlineActionMenu({
 }
 
 const MENU_ITEM_SELECTOR = '[role="menuitem"], button:not([disabled]), a[href], summary';
+
+/**
+ * Picking a button or link in the panel closes the menu — except a `role="menuitemcheckbox"`
+ * item, which toggles in place (Space or a click) so the menu stays open (Short options' One room
+ * a scene, 2026-12-12). No other menu uses that role, so they close as before.
+ */
+function closesMenu(target: EventTarget | null): boolean {
+  const item = (target as HTMLElement | null)?.closest?.('button, a');
+  return Boolean(item) && item!.getAttribute('role') !== 'menuitemcheckbox';
+}
 
 /** Arrow keys / Home / End move focus between the panel's items. */
 function moveMenuFocus(panel: HTMLElement, event: ReactKeyboardEvent) {
@@ -298,8 +308,8 @@ function PortalActionMenu({
               if (panelRef.current) moveMenuFocus(panelRef.current, event);
             }}
             onClick={event => {
-              // Picking an item (button or link) closes the menu.
-              if ((event.target as HTMLElement).closest('button, a')) setOpen(false);
+              // Picking an item (button or link) closes the menu; a checkbox item stays open.
+              if (closesMenu(event.target)) setOpen(false);
             }}
           >
             {children}

@@ -2,6 +2,7 @@ import { test, expect, type Browser, type BrowserContext, type Page } from '@pla
 import { ensureAuthenticated } from './helpers/auth';
 import { gotoStable } from './helpers/navigation';
 import { dismissBlockingOverlays } from './helpers/overlays';
+import { apiPost } from './helpers/read-retry';
 
 /*
  * Collab (2026-12-10): a server setting, off by default — the test server turns it on
@@ -92,7 +93,7 @@ test.describe('Collab with sign-in on: rooms follow accounts and project sharing
       .poll(
         async () =>
           (
-            await context.request.post('/api/auth/login', {
+            await apiPost(context.request, '/api/auth/login', {
               data: { username, password },
               headers: { origin: origin() },
             })
@@ -114,7 +115,7 @@ test.describe('Collab with sign-in on: rooms follow accounts and project sharing
     await ensureAuthenticated(page);
     const stamp = Date.now().toString(36);
     const password = `collab-e2e-${stamp}-password`;
-    const group = await page.request.post('/api/auth/groups', {
+    const group = await apiPost(page.request, '/api/auth/groups', {
       data: { name: `collab-team-${stamp}` },
     });
     expect(group.ok(), await group.text()).toBe(true);
@@ -124,13 +125,13 @@ test.describe('Collab with sign-in on: rooms follow accounts and project sharing
       ['member', [groupId]],
       ['outsider', []],
     ] as const) {
-      const created = await page.request.post('/api/auth/users', {
+      const created = await apiPost(page.request, '/api/auth/users', {
         data: { username: `collab${role}${stamp}`, password, role: 'user', enabled: true, groupIds },
       });
       expect(created.ok(), await created.text()).toBe(true);
       made[role] = ((await created.json()) as { user: { username: string } }).user.username;
     }
-    const projectMade = await page.request.post('/api/shared-projects', {
+    const projectMade = await apiPost(page.request, '/api/shared-projects', {
       data: { name: `collab-film-${stamp}`, groupIds: [groupId] },
     });
     expect(projectMade.ok(), await projectMade.text()).toBe(true);
@@ -167,7 +168,7 @@ test.describe('Collab with sign-in on: rooms follow accounts and project sharing
       await expect(outsider.page.getByRole('button', { name: 'Apply draft' })).toHaveCount(0);
 
       // …it can't write as the member's connection, nor read or write the project's room.
-      const spoof = await outsider.context.request.post('/api/collab', {
+      const spoof = await apiPost(outsider.context.request, '/api/collab', {
         data: { type: 'draft', projectId: 'default', peerId: laptopPeerId, draft: 'spoofed' },
         headers: { origin: origin() },
       });
@@ -177,7 +178,7 @@ test.describe('Collab with sign-in on: rooms follow accounts and project sharing
         { headers: { origin: origin() } }
       );
       expect(projectRead.status()).toBe(403);
-      const projectWrite = await outsider.context.request.post('/api/collab', {
+      const projectWrite = await apiPost(outsider.context.request, '/api/collab', {
         data: { type: 'draft', projectId, peerId: laptopPeerId, draft: 'spoofed' },
         headers: { origin: origin() },
       });

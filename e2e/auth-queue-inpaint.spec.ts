@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { e2eCredentials, ensureAuthenticated } from './helpers/auth';
+import { apiPost } from './helpers/read-retry';
 import { seedFailedGalleryFixture } from './helpers/gallery';
 import { gotoStable } from './helpers/navigation';
 import { dismissBlockingOverlays } from './helpers/overlays';
@@ -17,7 +18,7 @@ test.describe('Auth login chrome', () => {
 
   test('API login succeeds with admin credentials when auth is enabled', async ({ page }) => {
     const { username, password } = e2eCredentials();
-    const response = await page.request.post('/api/auth/login', {
+    const response = await apiPost(page.request, '/api/auth/login', {
       data: { username, password },
     });
     // Auth may be off in local LAN defaults — accept either a session or the explicit disabled path.

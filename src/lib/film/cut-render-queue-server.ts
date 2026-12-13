@@ -28,6 +28,7 @@ import {
 } from '../video/assemble-jobs';
 import {
   CUT_RENDER_KEEP_MS,
+  cutRenderDoneProgress,
   cutRendersAfterRestart,
   expiredCutRenders,
   isCutRenderId,
@@ -174,7 +175,8 @@ export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
     patch(entry.id, {
       status: 'done',
       ratio: 1,
-      progress: 'Ready to download',
+      // What the sound-only raise did, as an in-page render says it (kept in progress: no new field).
+      progress: cutRenderDoneProgress(job.soundLineNote),
       finishedAt: deps.now(),
       extension,
       byteLength: size,

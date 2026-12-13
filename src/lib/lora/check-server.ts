@@ -33,6 +33,8 @@ export async function runLoraCheckRender(input: {
   strength: number;
   comfyUrl?: string;
   timeoutMs?: number;
+  /** The request's signal: aborted, this check's own prompt is taken off ComfyUI's queue. */
+  signal?: AbortSignal;
 }): Promise<LoraCheckRenderResult> {
   const stillRef = parseComfyViewRef(input.stillUrl);
   if (!stillRef) {
@@ -51,6 +53,7 @@ export async function runLoraCheckRender(input: {
     baseUrl,
     label: 'lora-check',
     timeoutMs: input.timeoutMs ?? 300_000,
+    signal: input.signal,
     prompt,
     read: entry => {
       for (const id of saveIds.length > 0 ? saveIds : Object.keys(entry.outputs ?? {})) {
@@ -74,6 +77,7 @@ export async function runLoraCheckRender(input: {
       referenceUrl: input.referenceUrl,
       imageUrl,
       comfyUrl: input.comfyUrl,
+      signal: input.signal,
     });
     if (!match.available) {
       return { available: false, reason: match.reason };

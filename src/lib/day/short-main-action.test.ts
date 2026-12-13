@@ -21,13 +21,16 @@ describe('Short picks one main action by state', () => {
     assert.equal(pick({}), 'quick-stills');
     assert.equal(pick({ slotTotal: 12 }), 'quick-stills');
   });
-  it('stills but not ready: Animate all', () => {
-    assert.equal(pick({ stills: 4, canAnimate: true }), 'animate-all');
-    assert.equal(pick({ stills: 2, canAnimate: true }), 'animate-all');
-    assert.equal(pick({ stills: 4, clips: 2, canAnimate: true }), 'animate-all');
-  });
-  it('some stills, each with its clip (nothing to animate): Quick stills for the rest', () => {
+  it('some stills, not every shot (stills first): Quick stills for the rest', () => {
+    assert.equal(pick({ stills: 2, canAnimate: true }), 'quick-stills');
+    assert.equal(pick({ stills: 3, clips: 1, canAnimate: true }), 'quick-stills');
+    assert.equal(pick({ stills: 2, clips: 2, canAnimate: true }), 'quick-stills');
     assert.equal(pick({ stills: 2, clips: 2 }), 'quick-stills');
+    assert.equal(pick({ stills: 11, slotTotal: 12, canAnimate: true }), 'quick-stills');
+  });
+  it('every shot has its still, not every clip: Animate all', () => {
+    assert.equal(pick({ stills: 4, canAnimate: true }), 'animate-all');
+    assert.equal(pick({ stills: 4, clips: 2, canAnimate: true }), 'animate-all');
   });
   it('ready (every still and every clip): Open Cut', () => {
     assert.equal(pick({ stills: 4, clips: 4 }), 'open-cut');

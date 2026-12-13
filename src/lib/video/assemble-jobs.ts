@@ -73,6 +73,11 @@ export type FilmAssembleJob = {
   kept?: FilmKept;
   /** Why it couldn't be kept here (the page then tries, as before). */
   keepError?: string;
+  /**
+   * What the sound-only raise did (sound-line-raise.ts soundLineRaiseNote), for the cut's notes.
+   * Live answer only: never journaled.
+   */
+  soundLineNote?: string;
 };
 
 /** What a film was made of, for the adult check when it is downloaded (never in the job's answer). */
@@ -209,7 +214,7 @@ function publicJob(job: InternalJob): FilmAssembleJob {
 
 /** Record a job as it is now, with whose it is; its stems stay in memory, so a recorded one has none. */
 function record(job: InternalJob): void {
-  const { hasStems: _hasStems, ...rest } = publicJob(job);
+  const { hasStems: _hasStems, soundLineNote: _soundLineNote, ...rest } = publicJob(job);
   journalServerJob('film', {
     ...rest,
     ...(job.owner ? { owner: job.owner } : {}),
@@ -528,6 +533,7 @@ async function runJob(id: string, input: StartFilmAssembleInput): Promise<void> 
     current.outputRelativePath = relative;
     if (result.subtitlesSrt) current.subtitlesSrt = result.subtitlesSrt;
     if (result.chapters?.length) current.chapters = result.chapters;
+    if (result.soundLineNote) current.soundLineNote = result.soundLineNote;
     if (outputProbe) current.outputProbe = outputProbe;
     current.buffer = result.buffer;
     if (result.stemsZip) current.stemsZip = result.stemsZip;
