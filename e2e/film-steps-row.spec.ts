@@ -4,6 +4,7 @@ import { gotoStable } from './helpers/navigation';
 import { putAppKv, seedSettingsCacheOnNextLoad } from './helpers/idb';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
+import { NORA as DEMO_NORA, SETTINGS as DEMO_SETTINGS } from './helpers/demo-install';
 
 /**
  * Film item 3 (owner, 2026-12-10): the steps row follows the film. With no script the row is the
@@ -179,6 +180,26 @@ test('a Cast with a script: its own row, what each step made, and where each ope
   await expect(page.getByTestId('script-speakers')).toBeInViewport();
 });
 
+// #295: once one card has a picture, every card has a picture area. A step with no picture of
+// its own showed it as an empty grey box; it shows the step's icon now. The demo install (the
+// README's film.png): Cast and Short have pictures, Outfit, Cut and Story have none.
+test('a card with no picture shows its step’s icon, not an empty box', async ({ page }) => {
+  await seedSettingsCacheOnNextLoad(page, DEMO_SETTINGS);
+  await gotoStable(page, `/play?character=${DEMO_NORA}`);
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('play-campaign-steps')).toHaveAttribute('data-row', 'short', {
+    timeout: 30_000,
+  });
+  const cast = page.getByTestId('play-campaign-step-character');
+  await expect(cast.locator('img').first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('play-campaign-step-character-icon')).toHaveCount(0);
+  for (const id of ['fitting', 'cut', 'roleplay']) {
+    const icon = page.getByTestId(`play-campaign-step-${id}-icon`);
+    await expect(icon, id).toBeVisible();
+    await expect(icon.locator('svg'), id).toHaveCount(1);
+  }
+});
+
 // The phone (owner's answer 1): a list, one 56 px row per step, no button in the rows (the one
 // Continue is above). Runs in CI with the rest of e2e/.
 test('phone: the steps are a list of 56 px rows that open the phone pages', async ({ browser }) => {
@@ -232,6 +253,10 @@ test('phone: the steps are a list of 56 px rows that open the phone pages', asyn
   // No button in the rows: each whole row is the link.
   await expect(list.getByRole('button')).toHaveCount(0);
   await expect(list.getByRole('link')).toHaveCount(5);
+  // #295: no row has a picture here (no plates), so each shows its step's icon.
+  await expect(list.locator('[data-testid^="play-steps-row-"][data-testid$="-icon"] svg')).toHaveCount(
+    5
+  );
   // Five rows of 56 px fit the phone's width, about half the old two-column grid's height.
   for (let index = 0; index < 5; index += 1) {
     const box = await rows.nth(index).boundingBox();

@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { filmStepMade, type ShortRowFacts } from './film-step-cards';
-import { filmStepHref, type PlayFilmScript, type PlayJourneyStepId } from './step-machine';
+import { FILM_DOCK_TABS } from './film-dock-tabs';
+import { FILM_STEP_ICON, filmStepMade, type ShortRowFacts } from './film-step-cards';
+import {
+  derivePlayJourney,
+  filmStepHref,
+  type PlayFilmScript,
+  type PlayJourneyStepId,
+} from './step-machine';
 
 /** Film item 3: each card says what it made, and opens the right place. */
 
@@ -144,5 +150,29 @@ describe('each card opens the right place', () => {
       '/cut?character=nora&from=scenes&script=s1'
     );
     assert.equal(filmStepHref('fitting', { characterId: 'nora', film: f }), '/fitting?character=nora');
+  });
+});
+
+// #295: a step with no picture showed an empty grey box; it shows its page's icon now.
+describe('a step with no picture shows its icon', () => {
+  const shortRow = derivePlayJourney({ campaign: null }).steps.map(step => step.id);
+  const scriptRow: PlayJourneyStepId[] = ['character', 'fitting', 'script', 'run', 'cut'];
+  const dockIcon = (href: string) =>
+    FILM_DOCK_TABS.find(tab => tab.href === new URL(href, 'http://x').pathname)?.icon;
+
+  it('every step on both rows has one', () => {
+    for (const id of [...shortRow, ...scriptRow]) assert.ok(FILM_STEP_ICON[id], id);
+  });
+
+  it('the icon is the dock tab’s of the page the step opens', () => {
+    for (const id of shortRow) {
+      if (id === 'character') continue; // Cast is not on the dock: a person.
+      assert.equal(FILM_STEP_ICON[id], dockIcon(filmStepHref(id, { characterId: 'nora' })), id);
+    }
+    assert.equal(FILM_STEP_ICON.character, 'person');
+    const f = film();
+    assert.equal(FILM_STEP_ICON.script, dockIcon(filmStepHref('script', { film: f })));
+    // Run opens the phone's Shot page (/m/scene): Shot's camera.
+    assert.equal(FILM_STEP_ICON.run, FILM_DOCK_TABS.find(tab => tab.href === '/scene')?.icon);
   });
 });
