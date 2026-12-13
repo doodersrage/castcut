@@ -3,6 +3,7 @@ import { test, expect, type APIRequestContext, type Page, type Route } from '@pl
 import { ensureAuthenticated } from './helpers/auth';
 import { gotoStable } from './helpers/navigation';
 import { isolateServerStorage } from './helpers/storage';
+import { apiPost } from './helpers/read-retry';
 
 /**
  * "On the server" on the Queue page (App-wide item 2, PR 4): the server's live jobs, then what
@@ -152,7 +153,7 @@ test('the jobs panel’s line for what went wrong leads to the Queue page', asyn
 
 /** A job of the lines read aloud (its reads go to a port where nothing answers: it ends fast). */
 async function startLines(request: APIRequestContext, origin?: string): Promise<void> {
-  const response = await request.post('/api/film/read-lines/job', {
+  const response = await apiPost(request, '/api/film/read-lines/job', {
     data: {
       label: `${MARK} episode`,
       lines: [{ key: `e2e-jobsq-${Date.now()}`, input: { line: `${MARK} says`, speaker: 'woman' } }],
@@ -181,7 +182,7 @@ test('signed in: an administrator’s Queue shows whose job; the account’s own
   test.skip(process.env.PROMPT_AUTH_ENABLED !== 'true', 'whose job matters with sign-in on');
   const baseURL = test.info().project.use.baseURL!;
   const password = randomBytes(16).toString('hex');
-  const created = await page.request.post('/api/auth/users', {
+  const created = await apiPost(page.request, '/api/auth/users', {
     data: { username: `jobsq${Date.now().toString(36)}`, password, role: 'user', enabled: true },
   });
   expect(created.ok(), await created.text()).toBe(true);
@@ -190,7 +191,7 @@ test('signed in: an administrator’s Queue shows whose job; the account’s own
   const browser = page.context().browser()!;
   const theirs = await browser.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
   try {
-    const login = await theirs.request.post('/api/auth/login', {
+    const login = await apiPost(theirs.request, '/api/auth/login', {
       data: { username: user.username, password },
       headers: { origin: baseURL },
     });

@@ -1639,6 +1639,13 @@ export async function runSceneRunOnServer(
       emit({ scene: sceneOf(sceneId) });
       return runOf()!;
     }
+    // What the take was queued with (its prompt as sent, the engine it ran on): on its Gallery
+    // entry whether it landed or failed — a failed take is the one looked into (#318).
+    const engine = runTierEngine(runOf()) ?? bundle.queue?.shared.model;
+    const provenance: Pick<RunPatchTake, 'prompt' | 'model'> = {
+      ...(report?.prompt ? { prompt: report.prompt } : {}),
+      ...(engine ? { model: engine } : {}),
+    };
     let imageUrl = landed.status === 'completed' ? comfyOutputViewUrl(landed) : null;
     if (!imageUrl) {
       let why = landed.statusMessage?.trim() || landed.status || 'it timed out';
@@ -1663,7 +1670,7 @@ export async function runSceneRunOnServer(
           );
           emit({
             scene: sceneOf(sceneId),
-            takes: [{ promptId, sceneId, status: 'error', comfyUrl: deps.comfyUrl }],
+            takes: [{ promptId, sceneId, status: 'error', comfyUrl: deps.comfyUrl, ...provenance }],
           });
           oomAlsoLoaded.set(
             sceneId,
@@ -1688,7 +1695,7 @@ export async function runSceneRunOnServer(
       });
       emit({
         scene: sceneOf(sceneId),
-        takes: [{ promptId, sceneId, status: 'error', comfyUrl: deps.comfyUrl }],
+        takes: [{ promptId, sceneId, status: 'error', comfyUrl: deps.comfyUrl, ...provenance }],
       });
       return runOf()!;
     }
@@ -1882,12 +1889,17 @@ export async function runSceneRunOnServer(
       } else {
         const cause = decision.cause ?? 'age';
         state.sceneTool = withoutSceneTake(state.sceneTool, sceneId, promptId);
+        // Filed hidden for good, with what it was queued with (its prompt, the engine) as a kept
+        // take is — what the owner looks into on a withheld one (#326).
+        const withheldEngine = runTierEngine(runOf()) ?? bundle.queue?.shared.model;
         const withheld: RunPatchTake = {
           promptId,
           sceneId,
           status: 'completed',
           imageUrl,
           comfyUrl: deps.comfyUrl,
+          ...(report?.prompt ? { prompt: report.prompt } : {}),
+          ...(withheldEngine ? { model: withheldEngine } : {}),
           adultCheck: { state: 'withheld', reason: decision.reason, cause, ...marks },
         };
         if (decision.verdict === 'requeue') {
@@ -2017,10 +2029,7 @@ export async function runSceneRunOnServer(
       status: 'completed',
       imageUrl,
       comfyUrl: deps.comfyUrl,
-      ...(report?.prompt ? { prompt: report.prompt } : {}),
-      ...((runTierEngine(runOf()) ?? bundle.queue?.shared.model)
-        ? { model: runTierEngine(runOf()) ?? bundle.queue?.shared.model }
-        : {}),
+      ...provenance,
       ...(state.checks[promptId] ? { playChecks: state.checks[promptId] } : {}),
       ...(adultCheck ? { adultCheck } : {}),
     };

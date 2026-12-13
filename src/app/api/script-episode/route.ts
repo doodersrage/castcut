@@ -1,4 +1,5 @@
 import { apiError } from '@/lib/api/response';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { scriptEpisodeStep } from '@/lib/day/script-episode-server';
@@ -11,7 +12,7 @@ export const runtime = 'nodejs';
  *   a short's count, over the minutes)
  * - `{ step: 'scene', outline, index, lead, cast[], before?, tone? }` → `{ text }` (Fountain)
  */
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   const user = isAuthEnabled() ? resolveRequestUser(request) : null;
   if (isAuthEnabled() && !user?.enabled) return apiError('Authentication required.', 401);
   let body: Record<string, unknown>;
@@ -22,3 +23,5 @@ export async function POST(request: Request) {
   }
   return scriptEpisodeStep(body);
 }
+
+export const POST = stopsWithPage(handlePost);

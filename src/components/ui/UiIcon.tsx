@@ -19,7 +19,9 @@ export type UiIconName =
   | 'hanger'
   | 'book'
   | 'page'
-  | 'more';
+  | 'more'
+  // The Cast step on the Film page's steps row (film-step-cards.ts).
+  | 'person';
 
 const common = {
   fill: 'none',
@@ -153,6 +155,12 @@ export default function UiIcon({
           <path d="M9.25 2.25V5H12" />
           <path d="M6 8.25h4" />
           <path d="M6 10.75h4" />
+        </>
+      ) : null}
+      {name === 'person' ? (
+        <>
+          <circle cx="8" cy="5.25" r="2.5" />
+          <path d="M3 13.25c.5-2.6 2.6-4.25 5-4.25s4.5 1.65 5 4.25" />
         </>
       ) : null}
       {name === 'more' ? (

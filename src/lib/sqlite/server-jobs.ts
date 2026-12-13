@@ -24,7 +24,9 @@ export type ServerJobKind =
   | 'lines'
   | 'autopilot'
   /** A run done with "cut when done": its lines read ahead, then ready to cut (cut-ready-server.ts). */
-  | 'cut-ready';
+  | 'cut-ready'
+  /** The Storage page's scan (storage/usage-job-server.ts): sizes only, deletes nothing. */
+  | 'storage-scan';
 
 /** How long a finished or stopped job's row is kept. */
 export const SERVER_JOB_KEEP_MS = 7 * 24 * 60 * 60 * 1000;

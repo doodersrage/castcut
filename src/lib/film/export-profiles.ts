@@ -9,6 +9,7 @@ import type { FilmCutOptionsValue } from '@/components/FilmCutOptionsControls';
 import type { FilmOutputProbe } from '../video/output-probe';
 import { FILM_PRESET_SIZE, filmResolutionForCutOptions, type FilmShape } from '../video/resolution';
 import { heardEffects } from '../video/cut-sound';
+import { lowSpaceCheck, lowSpaceLine } from '../storage/usage';
 import { LOUDNESS_TARGETS, loudnessNotes, loudnessSummary, type LoudnessTarget } from './loudness';
 
 export type ExportProfileId = 'review' | 'master' | 'vertical' | 'square';
@@ -201,15 +202,23 @@ export function cutPreflight(input: {
     const quality = input.options.quality === '1080p' ? '1080p' : '720p';
     const needed = Math.max(50e6, input.durationSec * BYTES_PER_SEC[quality] * WORK_FACTOR);
     const free = input.server.freeBytes;
+    // Room for the encode itself blocks, as before (M4 F6); below twice that, or under 10 GB, it
+    // only warns (App-wide item 3), with the numbers.
+    const low =
+      free === null
+        ? null
+        : lowSpaceLine(lowSpaceCheck({ freeBytes: free, estimateBytes: needed }), 'The encode', {
+            diskLabel: 'the server',
+          });
     add(
       'space',
       'Disk space',
-      free === null ? 'warn' : free < needed ? 'fail' : 'ok',
+      free === null ? 'warn' : free < needed ? 'fail' : low ? 'warn' : 'ok',
       free === null
         ? 'Couldn’t read the free space on the server.'
         : free < needed
           ? `${megabytes(free)} free; the encode needs about ${megabytes(needed)}.`
-          : `${megabytes(free)} free.`
+          : (low ?? `${megabytes(free)} free.`)
     );
   }
   return {
