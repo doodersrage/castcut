@@ -419,3 +419,62 @@ for (const width of [1024, 1280, 1440] as const) {
     }
   });
 }
+
+// The Film header at phone width (390), every state: the counts by the same rule, what never
+// drops there, nothing cut or clipped (a hidden second row fails), all inside the header and
+// beside Continue and More.
+test('phone 390: every state of the line, whole, inside the header', async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.setViewportSize(PHONE);
+  let mode: LineMode = 'idle';
+  await standInLineState(page, () => mode);
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: CAST },
+    characters: cast,
+  });
+  await page.addInitScript(() => {
+    window.localStorage.setItem(
+      'comfy-play-metrics-v1',
+      JSON.stringify({ version: 1, firstPlayCampaignAt: Date.now() })
+    );
+  });
+  const header = page.locator('header').first();
+  const line = page.getByTestId('app-status-line');
+  const short = page.getByTestId('app-status-short');
+  let loaded = false;
+  let headerHeight: number | undefined;
+  for (const state of LINE_STATES) {
+    mode = state.mode;
+    if (loaded) {
+      await page.evaluate(
+        on => window.sessionStorage.setItem('hs-render-eta', on ? '1' : '0'),
+        ownRender(state)
+      );
+    }
+    await gotoStable(page, '/gallery');
+    loaded = true;
+    const at = `phone ${state.mode}`;
+    await expect(line).toHaveAttribute('data-full-text', state.text, { timeout: 20_000 });
+    await expect(header.locator('[data-testid="play-continue-chip"]:visible')).toHaveCount(1);
+    await page.waitForTimeout(300);
+    await expectLineRules(line, short, state.phoneNever, at);
+    const [lineBox, headerBox, more] = await Promise.all([
+      line.boundingBox(),
+      header.boundingBox(),
+      page.getByTestId('play-kiosk-more').boundingBox(),
+    ]);
+    // Inside the header, up and down as well as across.
+    expect.soft(lineBox!.y, `${at}: line inside the header (top)`).toBeGreaterThanOrEqual(headerBox!.y - 0.5);
+    expect
+      .soft(lineBox!.y + lineBox!.height, `${at}: line inside the header (bottom)`)
+      .toBeLessThanOrEqual(headerBox!.y + headerBox!.height + 0.5);
+    expect.soft(lineBox!.x, `${at}: line on screen`).toBeGreaterThanOrEqual(0);
+    expect.soft(more!.x + more!.width, `${at}: More on screen`).toBeLessThanOrEqual(PHONE.width);
+    headerHeight ??= headerBox!.height;
+    expect.soft(headerBox!.height, `${at}: the header's height`).toBe(headerHeight);
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+    );
+    expect.soft(overflow, `${at}: nothing wider than the phone`).toBeLessThanOrEqual(1);
+  }
+});

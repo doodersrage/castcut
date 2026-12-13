@@ -91,7 +91,8 @@ export const needsYouAndWaitingJobs = {
 
 /**
  * Every state of the line, with all its words (the line's data-full-text: what the widest
- * header shows), what may never drop, and the phone view's compact piece.
+ * header shows), what may never drop (`never`: the desk's words; `phoneNever`: the Film header's
+ * phone-width words), and the phone view's compact piece.
  */
 export const LINE_STATES = [
   {
@@ -99,6 +100,7 @@ export const LINE_STATES = [
     tone: 'ready',
     text: 'ComfyUI ready · nothing rendering',
     never: [],
+    phoneNever: [],
     compact: '',
   },
   {
@@ -106,6 +108,7 @@ export const LINE_STATES = [
     tone: 'offline',
     text: 'ComfyUI offline',
     never: ['ComfyUI offline'],
+    phoneNever: ['ComfyUI offline'],
     compact: 'Offline',
   },
   {
@@ -113,6 +116,7 @@ export const LINE_STATES = [
     tone: 'warn',
     text: 'ComfyUI offline · Diffusers ready',
     never: ['ComfyUI offline'],
+    phoneNever: ['ComfyUI offline'],
     compact: 'Offline',
   },
   {
@@ -120,6 +124,7 @@ export const LINE_STATES = [
     tone: 'offline',
     text: 'ComfyUI offline · 2 waiting',
     never: ['ComfyUI offline'],
+    phoneNever: ['Offline'],
     compact: 'Offline',
   },
   {
@@ -127,6 +132,7 @@ export const LINE_STATES = [
     tone: 'busy',
     text: 'ComfyUI ready · Writing the episode · 2 waiting',
     never: [],
+    phoneNever: [],
     compact: '2 waiting',
   },
   {
@@ -134,6 +140,7 @@ export const LINE_STATES = [
     tone: 'busy',
     text: 'ComfyUI ready · 1 needs you',
     never: ['1 needs you'],
+    phoneNever: ['1 needs you'],
     compact: '1 needs you',
   },
   {
@@ -141,6 +148,7 @@ export const LINE_STATES = [
     tone: 'busy',
     text: 'ComfyUI ready · 2 waiting · 1 needs you',
     never: ['1 needs you'],
+    phoneNever: ['1 needs you'],
     compact: '1 needs you',
   },
   {
@@ -148,6 +156,7 @@ export const LINE_STATES = [
     tone: 'warn',
     text: 'ComfyUI ready · nothing rendering · LLM offline',
     never: ['LLM offline'],
+    phoneNever: [],
     compact: '',
   },
   {
@@ -155,6 +164,7 @@ export const LINE_STATES = [
     tone: 'warn',
     text: 'Castcut’s server isn’t answering',
     never: ['Castcut’s server isn’t answering'],
+    phoneNever: ['Server offline'],
     compact: 'Offline',
   },
   {
@@ -162,6 +172,7 @@ export const LINE_STATES = [
     tone: 'warn',
     text: 'ComfyUI ready · 1 needs you · LLM offline',
     never: ['1 needs you', 'LLM offline'],
+    phoneNever: ['1 needs you'],
     compact: '1 needs you',
   },
   // Last: this browser's render, once seeded, is kept by the app past the next load.
@@ -170,6 +181,7 @@ export const LINE_STATES = [
     tone: 'busy',
     text: 'Rendering Shot 3 · 1 waiting · ~4 min left',
     never: [],
+    phoneNever: [],
     compact: '1 waiting',
     ownRender: true,
   },
@@ -178,6 +190,7 @@ export const LINE_STATES = [
     tone: 'warn',
     text: 'Castcut’s server isn’t answering · Rendering Shot 3 · 1 waiting · ~4 min left',
     never: ['Castcut’s server isn’t answering'],
+    phoneNever: ['Server offline'],
     compact: 'Offline',
     ownRender: true,
     // At 1024, beside the ▾, "Castcut’s server isn’t answering" is wider than one row and
@@ -264,6 +277,23 @@ export async function expectLineRules(
           full: piece.dataset.full ?? '',
           whole: words.width <= own.width + 0.5 && piece.scrollWidth <= piece.clientWidth + 1,
           inside: own.right <= edge.right + 0.5 && own.left >= edge.left - 0.5,
+          // Up and down too, and inside whatever clips it (a row hidden by overflow fails).
+          upright: own.top >= edge.top - 0.5 && own.bottom <= edge.bottom + 0.5,
+          unclipped: (() => {
+            for (let up = piece.parentElement; up && up !== link; up = up.parentElement) {
+              if (getComputedStyle(up).overflow === 'visible') continue;
+              const clip = up.getBoundingClientRect();
+              if (
+                own.top < clip.top - 0.5 ||
+                own.bottom > clip.bottom + 0.5 ||
+                own.left < clip.left - 0.5 ||
+                own.right > clip.right + 0.5
+              ) {
+                return false;
+              }
+            }
+            return true;
+          })(),
         };
       });
     },
@@ -272,6 +302,8 @@ export async function expectLineRules(
   for (const piece of facts) {
     expect.soft(piece.whole, `${at}: "${piece.shown}" whole`).toBe(true);
     expect.soft(piece.inside, `${at}: "${piece.shown}" inside the line`).toBe(true);
+    expect.soft(piece.upright, `${at}: "${piece.shown}" inside the line, up and down`).toBe(true);
+    expect.soft(piece.unclipped, `${at}: "${piece.shown}" not clipped`).toBe(true);
     if (piece.shown.endsWith('…') && piece.shown !== piece.full) {
       const kept = piece.shown.slice(0, -1);
       expect
