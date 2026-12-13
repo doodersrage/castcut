@@ -58,7 +58,13 @@ import {
 import type { FilmPlaylistShot } from '@/lib/media/kind';
 import { cutShuttleTimeAt, nextCutShuttle, type CutShuttle } from '@/lib/film/cut-shuttle';
 import { FILM_FPS } from '@/lib/video/film-fps';
-import { playMetered, resumeCutMeter } from '@/lib/film/cut-meter';
+import { playMetered, resumeCutMeter, setCutElementRaise } from '@/lib/film/cut-meter';
+import {
+  cutShotRaise,
+  fetchSoundLineRaises,
+  soundLineRaisesKey,
+} from '@/lib/film/cut-sound-line-raise';
+import type { SoundLineRaise } from '@/lib/clip/sound-line-raise';
 import { loadStoredLut, lutFitMatrix } from '@/lib/video/cut-lut';
 import {
   captionOpacity,
@@ -902,6 +908,29 @@ export function useCutPreview(input: {
     ]
   );
 
+  /**
+   * Each shot's sound-only raise (sound-line-raise.ts), from the server as the film build works
+   * it out, for the cut as it is now (`key`): asked again only when a clip or its line changes.
+   */
+  const raisesRef = useRef<{ key: string; raises: Array<SoundLineRaise | null> }>({
+    key: '',
+    raises: [],
+  });
+  useEffect(() => {
+    const shots = loaded?.shots ?? [];
+    const key = soundLineRaisesKey(shots);
+    if (key === raisesRef.current.key) return;
+    if (!key) {
+      raisesRef.current = { key, raises: [] };
+      return;
+    }
+    const controller = new AbortController();
+    void fetchSoundLineRaises(shots, controller.signal).then(raises => {
+      if (!controller.signal.aborted) raisesRef.current = { key, raises };
+    });
+    return () => controller.abort();
+  }, [loaded]);
+
   /** J / L clip players, by shot. */
   const overlapAudio = useRef(new Map<number, HTMLAudioElement>());
   /** A clip's J / L cut, clamped to the sound its file has (as the render clamps it). */
@@ -956,6 +985,9 @@ export function useCutPreview(input: {
           ),
           local
         );
+        // A sound-only line raised as the film raises it (Web Audio: a volume stops at 1).
+        const raise = cutShotRaise(raisesRef.current.raises[item.shot]);
+        setCutElementRaise(video, raise.linear, raise.limitDbtp);
         // A J / L clip's sound comes from its own player (below), so the picture plays silent.
         video.volume = overlapOf(item)
           ? 0
@@ -997,6 +1029,8 @@ export function useCutPreview(input: {
         const to = item.startSec + item.durSec + overlap.tailSec;
         if (t >= from && t < to) {
           overlapping = true;
+          const raise = cutShotRaise(raisesRef.current.raises[item.shot]);
+          setCutElementRaise(audio, raise.linear, raise.limitDbtp);
           const own = shot.volume ?? 1;
           audio.volume = Math.min(
             1,

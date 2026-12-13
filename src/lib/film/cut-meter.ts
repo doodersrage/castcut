@@ -18,6 +18,17 @@ type Bus = {
 
 let bus: Bus | null = null;
 const tapped = new WeakSet<HTMLMediaElement>();
+/** Each routed element's source node, so a raise can be put between it and the bus. */
+const sources = new WeakMap<HTMLMediaElement, AudioNode>();
+/** A sound-only line's raise (sound-line-raise.ts) on an element: its gain and limiter nodes. */
+type RaiseChain = {
+  gain: GainNode;
+  limiter: DynamicsCompressorNode | null;
+  limitDbtp: number | null;
+};
+const chains = new WeakMap<HTMLMediaElement, RaiseChain>();
+/** The raise asked for on each element (gain factor and limiter ceiling), applied once routed. */
+const raises = new WeakMap<HTMLMediaElement, { linear: number; limitDbtp: number | null }>();
 // Played before the bus was running (the Play click resumes it a moment later): tapped then.
 const waiting = new Set<HTMLMediaElement>();
 
@@ -77,12 +88,80 @@ export function tapCutMeter(element: HTMLMediaElement): void {
   }
   if (!readable(element)) return;
   try {
-    bus.context.createMediaElementSource(element).connect(bus.input);
+    const source = bus.context.createMediaElementSource(element);
+    sources.set(element, source);
     tapped.add(element);
+    route(element);
   } catch {
     // Already owned by another source node, or the browser refused: it keeps playing as is.
     tapped.add(element);
   }
+}
+
+/**
+ * Connect a routed element to the bus: straight, or through its raise (a gain, then a limiter
+ * when the raise asks for one). Never throws: a node the browser refuses leaves it as it was.
+ */
+function route(element: HTMLMediaElement): void {
+  const source = sources.get(element);
+  if (!bus || !source) return;
+  const want = raises.get(element);
+  const chain = chains.get(element);
+  const limitDbtp = want && want.linear !== 1 ? want.limitDbtp : null;
+  try {
+    if (chain && want && want.linear !== 1 && chain.limitDbtp === limitDbtp) {
+      chain.gain.gain.value = want.linear;
+      return;
+    }
+    source.disconnect();
+    chain?.gain.disconnect();
+    chain?.limiter?.disconnect();
+    chains.delete(element);
+    if (!want || want.linear === 1) {
+      source.connect(bus.input);
+      return;
+    }
+    const gain = bus.context.createGain();
+    gain.gain.value = want.linear;
+    // A limiter at the raise's ceiling, as the film's true-peak limiter (film-finish.ts).
+    const limiter = limitDbtp !== null ? bus.context.createDynamicsCompressor() : null;
+    if (limiter) {
+      limiter.threshold.value = limitDbtp!;
+      limiter.knee.value = 0;
+      limiter.ratio.value = 20;
+      limiter.attack.value = 0.001;
+      limiter.release.value = 0.06;
+    }
+    source.connect(gain);
+    if (limiter) {
+      gain.connect(limiter);
+      limiter.connect(bus.input);
+    } else {
+      gain.connect(bus.input);
+    }
+    chains.set(element, { gain, limiter, limitDbtp });
+  } catch {
+    // Left as the browser has it: the element plays at its own level.
+  }
+}
+
+/**
+ * A sound-only line's raise on an element (sound-line-raise.ts soundLineLinearGain, and the
+ * limiter's ceiling): the monitor plays it as the film will. Only an element routed through the
+ * bus can be raised over its own level (an element's volume stops at 1); one that can't be (no
+ * Web Audio, another origin, the bus not started yet) plays as it is — never an error.
+ */
+export function setCutElementRaise(
+  element: HTMLMediaElement,
+  linear: number,
+  limitDbtp: number | null
+): void {
+  const value = Number.isFinite(linear) && linear > 0 ? linear : 1;
+  const before = raises.get(element);
+  if (before && before.linear === value && before.limitDbtp === limitDbtp) return;
+  if (!before && value === 1) return;
+  raises.set(element, { linear: value, limitDbtp });
+  route(element);
 }
 
 /** Play an element through the meters (what the monitor's `.play()` calls go through). */
