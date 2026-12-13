@@ -506,7 +506,7 @@ export default function RoleplayToolSections({
                         <StoryTakeToScript
                           toolSettings={toolSettings}
                           updateToolSettings={updateToolSettings}
-                          castId={film.filmCharacterId?.trim() || activeCharacterId}
+                          castId={activeCharacterId}
                           adultEnabled={adultEnabled}
                           busy={busy}
                         />
