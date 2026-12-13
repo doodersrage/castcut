@@ -502,7 +502,7 @@ test.describe('Play dogfood glue', () => {
     //   with an empty gallery pulls them over the local ones. Cut this test off from it now;
     // - a page's pending write, journaled to localStorage as it hides and replayed on the next
     //   load (and its in-memory copy, written again with any other counter);
-    // so leave Cut, reset from a page that runs none of the app (the health JSON), clearing the
+    // so leave Cut, reset from a page that runs none of the app (a static file), clearing the
     // journals, and check the reset held after the reload before reading the CTA.
     await page.route(/\/api\/storage(?:\?.*)?$/, route =>
       route.request().method() === 'POST'
@@ -510,7 +510,7 @@ test.describe('Play dogfood glue', () => {
         : route.fulfill({ json: { data: null } })
     );
     await gotoStable(page, '/dashboard');
-    await page.goto('/api/health');
+    await page.goto('/manifest.json');
     const notSaved = {
       version: 1,
       firstPlayCampaign: 1,
