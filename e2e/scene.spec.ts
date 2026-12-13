@@ -2940,18 +2940,35 @@ test('engine lost the job mid-run: the run stops with why, and nothing else is q
   await expect
     .poll(
       async () =>
-        page.evaluate(() => {
-          const items = JSON.parse(localStorage.getItem('comfyui-gallery-v1') || '[]') as Array<{
-            tool?: string;
-            prompt?: string;
-            model?: string;
-          }>;
-          const stills = items.filter(item => item.tool === 'day');
-          return stills.length > 0 && stills.every(item => Boolean(item.prompt?.trim() && item.model));
-        }),
+        page.evaluate(
+          () =>
+            new Promise<string>(resolve => {
+              const request = indexedDB.open('comfy-prompt-studio-v1');
+              request.onerror = () => resolve('no db');
+              request.onsuccess = () => {
+                const db = request.result;
+                if (!db.objectStoreNames.contains('galleryEntries')) {
+                  db.close();
+                  resolve('no store');
+                  return;
+                }
+                const all = db.transaction('galleryEntries', 'readonly').objectStore('galleryEntries').getAll();
+                all.onsuccess = () => {
+                  db.close();
+                  const stills = (all.result as Array<{ tool?: string; prompt?: string; model?: string }>).filter(
+                    item => item.tool === 'day'
+                  );
+                  if (!stills.length) return resolve('no stills');
+                  const bare = stills.filter(item => !item.prompt?.trim() || !item.model);
+                  resolve(bare.length ? `${bare.length} of ${stills.length} without prompt or model` : 'ok');
+                };
+                all.onerror = () => resolve('read failed');
+              };
+            })
+        ),
       { timeout: 30_000 }
     )
-    .toBe(true);
+    .toBe('ok');
 });
 
 // H1 (ROADMAP §10): ComfyUI refuses the job — a model it doesn't have. The error says which,
