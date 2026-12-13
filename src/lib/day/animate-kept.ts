@@ -117,6 +117,13 @@ export type ClipHearingVerdict = {
   transcript?: string;
   lineEndSec?: number;
   talksAtSec?: number;
+  /**
+   * A sound-only line's measured level ("sound −34.2 dB, 32.4 dB over its floor"): said in the
+   * run log, never stored on the take (hear-server.ts ClipHearing.soundLevel).
+   */
+  soundLevel?: string;
+  /** A sound-only line not said, and why ("too quiet", "only room tone"): the flag says it. */
+  notSaid?: string;
 } | null;
 
 /** A hearing as /api/clip/hear answers it (hear-server.ts ClipHearing), or as JSON-parsed. */
@@ -127,6 +134,8 @@ export type ClipHearingAnswer = {
   transcript?: string;
   lineEndSec?: number;
   talksAtSec?: number;
+  soundLevel?: string;
+  notSaid?: string;
 } | null;
 
 /**
@@ -135,11 +144,21 @@ export type ClipHearingAnswer = {
  */
 export function clipHearingVerdict(answer: ClipHearingAnswer | undefined): ClipHearingVerdict {
   // Not heard (or no answer: the route failed, hearClip threw): why, listed to check (#240).
+  const soundLevel =
+    typeof answer?.soundLevel === 'string' && answer.soundLevel.trim()
+      ? { soundLevel: answer.soundLevel.trim().slice(0, 120) }
+      : {};
   if (!answer?.heard) {
-    return { wrong: false, unheard: answer?.why?.trim() || 'the hearing failed' };
+    return { wrong: false, unheard: answer?.why?.trim() || 'the hearing failed', ...soundLevel };
   }
+  const notSaid =
+    answer.wrong && typeof answer.notSaid === 'string' && answer.notSaid.trim()
+      ? { notSaid: answer.notSaid.trim().slice(0, 60) }
+      : {};
   return {
     wrong: Boolean(answer.wrong),
+    ...soundLevel,
+    ...notSaid,
     ...(typeof answer.transcript === 'string' ? { transcript: answer.transcript } : {}),
     ...(typeof answer.lineEndSec === 'number' ? { lineEndSec: answer.lineEndSec } : {}),
     ...(typeof answer.talksAtSec === 'number' ? { talksAtSec: answer.talksAtSec } : {}),
@@ -204,9 +223,17 @@ export async function animateKeptWithChecks(input: {
   };
   let ok = await animateOnce();
   let heardWrong = '';
+  // A sound-only line's measured level, as last heard: said in the run log (never stored).
+  let levelSaid = '';
+  // A sound-only line not said, as last heard ("too quiet", "only room tone"): the flag says why.
+  let notSaid = '';
   let driftUnchecked: CheckNotRun | null = null;
   for (let attempt = 0; ok && attempt <= CLIP_HEAR_RETRIES; attempt += 1) {
     const hearing = await steps.hear(steps.kept(), line, partner);
+    notSaid = (hearing?.wrong && hearing.notSaid) || '';
+    levelSaid = hearing?.soundLevel
+      ? ` (${notSaid ? `${notSaid}: ` : ''}${hearing.soundLevel})`
+      : '';
     if (hearing?.unheard) {
       // Not heard: its drift is still checked (never skipped), and the hearing goes on the clip
       // as its speech check ("couldn’t be heard — …"). Not animated again: nothing was heard
@@ -237,7 +264,7 @@ export async function animateKeptWithChecks(input: {
         ok,
         flag: `not heard — ${hearing.unheard}`,
         event: 'flagged',
-        detail: `${name}: its clip couldn’t be heard (${hearing.unheard})${driftSaid ? `; ${driftSaid}` : ''} — kept to check`,
+        detail: `${name}: its clip couldn’t be heard (${hearing.unheard})${levelSaid}${driftSaid ? `; ${driftSaid}` : ''} — kept to check`,
         ...(driftNotRun ? { unchecked: driftNotRun } : {}),
       };
     }
@@ -281,7 +308,10 @@ export async function animateKeptWithChecks(input: {
       break;
     }
     if (attempt < CLIP_HEAR_RETRIES) {
-      steps.log('redo', `${name}: its clip said “${heardWrong.slice(0, 80)}” — animated again`);
+      steps.log(
+        'redo',
+        `${name}: its clip said “${heardWrong.slice(0, 80)}”${levelSaid} — animated again`
+      );
     }
     if (attempt === CLIP_HEAR_RETRIES) {
       const kept = steps.kept();
@@ -316,14 +346,19 @@ export async function animateKeptWithChecks(input: {
   if (ok && heardWrong && line) {
     return {
       ok,
-      flag: `its clip says “${heardWrong.slice(0, 80)}”`,
+      flag: notSaid ? `not said — ${notSaid}` : `its clip says “${heardWrong.slice(0, 80)}”`,
       event: 'flagged',
-      detail: `${name}: its clip still doesn’t say its line — kept for review`,
+      detail: `${name}: its clip still doesn’t say its line${levelSaid} — kept for review`,
     };
   }
   // The LLM off by choice: counted (the run's one "Checks are off" line), not flagged to check.
   if (ok && driftUnchecked && checksOffByChoice(driftUnchecked.unchecked)) {
-    return { ok, event: 'animated', detail: `${name}: animated`, unchecked: driftUnchecked };
+    return {
+      ok,
+      event: 'animated',
+      detail: `${name}: animated${levelSaid}`,
+      unchecked: driftUnchecked,
+    };
   }
   if (ok && driftUnchecked) {
     const said = uncheckedCheckPhrase({
@@ -339,7 +374,7 @@ export async function animateKeptWithChecks(input: {
       unchecked: driftUnchecked,
     };
   }
-  if (ok) return { ok, event: 'animated', detail: `${name}: animated` };
+  if (ok) return { ok, event: 'animated', detail: `${name}: animated${levelSaid}` };
   const reason = failure || clipFailedReason('unknown');
   const said = clipFailedText(reason, Boolean(steps.kept()?.clipUrl?.trim()));
   return { ok, flag: said, event: 'flagged', detail: `${name}: ${said}`, clipFailed: reason };

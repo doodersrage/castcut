@@ -14,7 +14,7 @@ Top to bottom, the way a short is made:
 | **Idea** | Start from words: one idea box with **Write it** (the short as moments here: a title, a beat and a place each, all close together in time — one stretch of the story, not a tour of the day) and **Write it as a script →** (scenes with lines, any length, on [Script](guide-script.md)); a short or one event; **Import a script… (on Script)** |
 | **Plan bar** | Stills (2, 3, 4, 6, 8 — or − and + for any count from 2 to 12) · **Time** (every moment at one time of day — a short is one stretch of time, so its stills cut together; *Mixed* when they differ) · Mood · People · Weather · Quality · Advanced (the clip engine is in there too) |
 | **Slot cards** | One per moment, all the same size — tap a card to open its **slot sheet**; hover for **Retry**, **Animate** and **Edit** |
-| **As a script** | Once the short has its script: in step or not, how its run is going, **Its script →** · **Cut this short →** · **Its next short →** |
+| **Short row** | Under the cards: the title (**Script:** its name **· the board and its shots stay in step**, or **Script: none yet**), **Render the short** with what it makes (Stills, Animate the lines, Animate every shot), how its run is going, and **Short options ▾**: **Its script →** · **Cut this short →** · **Add to a cut →** · **Write its next short →** (or **These moments as a script →** before it has one) · **One room a scene** |
 | **Action bar** | Kept at the bottom of the screen: how far the short is (**Ready to cut · 3 of 4 stills**, **Details** for what's checked and left out) · Suggest moments · Quick stills for the rest · **Render the short** (stills, or animate the lines or every moment) · **These moments as a script →** (before it has its script) · Animate all · **Open Cut →** — quick stills with Queue, or the short with its checks, best takes and cut with Render the short |
 | **Reel** | The finished stills and clips, from the first frame |
 
@@ -94,7 +94,7 @@ silly / raunchy.
     last take**), and the board's edits (Suggest moments, One event, a beat, a template) go into the
     script's shots a moment later, each keeping its takes and kept take; a new moment gets a
     Shot. A moment changed away from Short — **Send to a Short moment** on Shot, a pose from
-    Pose, an outfit from Fitting — goes into the script too, a moment later, with Short closed. The link reads **Its script →**. In Cut, a short with its script is in once — through Short; the shots source
+    Pose, an outfit from Fitting — goes into the script too, a moment later, with Short closed. **Its script →**, first in **Short options ▾**, opens it. In Cut, a short with its script is in once — through Short; the shots source
     leaves that script's shots out while Short is on. A Cast keeps 24 scripts on its list besides the
     ones its shots use: a short's script never counts and is never archived, so Short can always
     make another. Keeping a 25th plain script on Script asks first, naming the one it would archive
@@ -119,7 +119,7 @@ silly / raunchy.
     run, state and **Start** / **Pause** / **Cancel** as its panel on Script; **The whole run on
     Script →** goes there), and when it's done Cut cuts the short. Without server storage (no
     `PROMPT_DATA_DIR`) the run can't start, and Short says why. Each kept take becomes its moment's still, and **Cut this short →**
-    opens Cut on its shots only, in its order. **Its next short →** writes the one after it — how
+    opens Cut on its shots only, in its order. **Write its next short →** (in **Short options ▾**) writes the one after it — how
     it ended, as many scenes, the same mood — on Script's writer. It won't
     start over a run already listed, going or paused: finish or cancel that one first (on Script).
 

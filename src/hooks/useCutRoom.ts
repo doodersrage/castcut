@@ -3631,11 +3631,10 @@ export function useCutRoom() {
           withStory: sources.includes('story'),
           persisted: result.persisted,
         });
-        void import('@/lib/server/local-observability').then(({ noteFilmCutSourceMetric }) => {
-          for (const source of sources) {
-            // Scenes are optional, outside the film's steps: not a Play source metric.
-            if (source !== 'scenes') noteFilmCutSourceMetric(source === 'day' ? 'day' : 'roleplay');
-          }
+        // A film kept on the Cast counts as Save to Cast (issue #289).
+        const keptOnCast = Boolean(cast && result.persisted);
+        void import('@/lib/server/local-observability').then(({ noteCutFilmMetrics }) => {
+          noteCutFilmMetrics({ sources, keptOnCast });
         });
         if (cast) {
           for (const source of sources) {

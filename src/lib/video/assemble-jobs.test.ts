@@ -333,6 +333,26 @@ describe("video-assemble-jobs", async () => {
     });
   });
 
+  describe("what the sound-only raise did (sound-line-raise.ts)", () => {
+    it("is on the job's live answer, and never reaches the journal", async () => {
+      encodeImpl = async () => ({
+        buffer: Buffer.from("film-with-a-sigh"),
+        mimeType: "video/mp4",
+        extension: "mp4",
+        width: 640,
+        height: 360,
+        soundLineNote: "raised 1 sound-only line to sit just under the spoken lines (−13.9 LUFS)",
+      });
+      const job = await startFilmAssembleJob({ shots: [{ id: "shot-1" }] as never });
+      await waitUntil(() => getFilmAssembleJob(job.id)?.status === "completed");
+      assert.match(getFilmAssembleJob(job.id)?.soundLineNote ?? "", /raised 1 sound-only line/);
+      const { readJournaledServerJob } = await import("../sqlite/server-jobs");
+      const journaled = readJournaledServerJob<{ status: string; soundLineNote?: string }>("film", job.id);
+      assert.equal(journaled?.status, "completed");
+      assert.equal("soundLineNote" in (journaled ?? {}), false);
+    });
+  });
+
   // #177: the folder was read when the film was written, after the encode, so a folder change
   // mid-encode sent the film (and its "can't write" reason) to the new folder.
   describe("the data folder is the one the job started with (#177)", () => {

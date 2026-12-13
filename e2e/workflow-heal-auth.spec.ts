@@ -419,8 +419,24 @@ test.describe('Play dogfood glue', () => {
       .catch(() => false);
     if (cutSucceeded) {
       const watch = page.getByTestId('cut-watch-cast');
-      if ((await watch.count()) > 0) {
+      const keptOnCast = (await watch.count()) > 0;
+      if (keptOnCast) {
         await expect(watch).toHaveAttribute('href', /media=films/);
+        // A film Cut kept on the Cast counts as Save to Cast, once (issue #289).
+        await expect
+          .poll(
+            () =>
+              page.evaluate(() => {
+                try {
+                  const raw = window.localStorage.getItem('comfy-local-observability-v1');
+                  return raw ? ((JSON.parse(raw) as { saveToCast?: number }).saveToCast ?? 0) : 0;
+                } catch {
+                  return -1;
+                }
+              }),
+            { timeout: 15_000 }
+          )
+          .toBe(1);
       }
       // Cut checks the shots' files first, so the cut lands a moment after the click.
       await expect
@@ -440,20 +456,28 @@ test.describe('Play dogfood glue', () => {
         .toBe(true);
     }
 
+    // From here: a film cut but not kept on the Cast. The cut above may have counted a Save to
+    // Cast (#289): leave Cut first so its pending storage writes land, then set the counters in
+    // both places they are kept (IndexedDB and the localStorage mirror).
+    await gotoStable(page, '/dashboard');
+    const notSaved = {
+      version: 1,
+      firstPlayCampaign: 1,
+      firstFilmCut: 1,
+      keepTryOn: 1,
+      saveToCast: 0,
+      campaignMaxStep: 4,
+    };
+    await page.evaluate(value => {
+      window.localStorage.setItem('comfy-local-observability-v1', JSON.stringify(value));
+    }, notSaved);
     await putAppKv(page, {
       'comfy-play-metrics-v1': {
         version: 1,
         firstPlayCampaignAt: Date.now() - 120_000,
         firstFilmCutAt: Date.now(),
       },
-      'comfy-local-observability-v1': {
-        version: 1,
-        firstPlayCampaign: 1,
-        firstFilmCut: 1,
-        keepTryOn: 1,
-        saveToCast: 0,
-        campaignMaxStep: 4,
-      },
+      'comfy-local-observability-v1': notSaved,
       'play-campaign-v1': {
         version: 1,
         characterId,

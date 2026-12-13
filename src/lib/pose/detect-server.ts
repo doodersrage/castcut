@@ -15,12 +15,15 @@ import {
   recordCastcutFallback,
 } from '@/lib/castcut/routes-server';
 import {
+  checkComfyNode,
   comfyBaseUrl,
+  comfyNodeAbsentReason,
   fillComfyNodeInputs,
+  foundComfyNode,
   parseComfyViewRef,
-  resolveComfyNode,
   runComfyUtilityGraph,
   stageComfyImageAsInput,
+  type ComfyNodeCheck,
   type ComfyNodeInfo,
 } from '@/lib/comfyui/comfy-utility-graph-server';
 import {
@@ -57,6 +60,15 @@ async function refuseUnreadableStill(
 
 /** Preferred first: DWPose is far more reliable on rendered bodies than the old OpenPose net. */
 const DETECTOR_NODES = ['DWPreprocessor', 'OpenposePreprocessor'] as const;
+
+/** DWPose not installed — or not checked, when ComfyUI didn't answer (#294). */
+function dwposeAbsentReason(check: ComfyNodeCheck): string {
+  return comfyNodeAbsentReason(
+    check,
+    'DWPose',
+    'DWPose not installed in ComfyUI (comfyui_controlnet_aux).'
+  );
+}
 
 /**
  * Fill every required widget from object_info defaults, then pin body + hands (the gesture check
@@ -101,13 +113,9 @@ export async function detectPoseInComfyStill(input: {
       recordCastcutFallback('pose');
     }
   }
-  const detector = await resolveComfyNode(baseUrl, DETECTOR_NODES);
-  if (!detector) {
-    return {
-      available: false,
-      reason: 'DWPose not installed in ComfyUI (comfyui_controlnet_aux).',
-    };
-  }
+  const detectorCheck = await checkComfyNode(baseUrl, DETECTOR_NODES);
+  const detector = foundComfyNode(detectorCheck);
+  if (!detector) return { available: false, reason: dwposeAbsentReason(detectorCheck) };
   const imageName = await stageComfyImageAsInput(baseUrl, ref, 'pose-check');
   const run = await runComfyUtilityGraph({
     baseUrl,
@@ -173,16 +181,20 @@ export async function detectPeopleInComfyStill(input: {
       recordCastcutFallback('person-poses');
     }
   }
-  const detector = await resolveComfyNode(baseUrl, DETECTOR_NODES);
-  if (!detector) {
-    return {
-      available: false,
-      reason: 'DWPose not installed in ComfyUI (comfyui_controlnet_aux).',
-    };
-  }
+  const detectorCheck = await checkComfyNode(baseUrl, DETECTOR_NODES);
+  const detector = foundComfyNode(detectorCheck);
+  if (!detector) return { available: false, reason: dwposeAbsentReason(detectorCheck) };
   for (const node of PERSON_READ_NODES) {
-    if (!(await resolveComfyNode(baseUrl, [node]))) {
-      return { available: false, reason: `${node} not installed in ComfyUI (Impact Pack).` };
+    const check = await checkComfyNode(baseUrl, [node]);
+    if (check.state !== 'found') {
+      return {
+        available: false,
+        reason: comfyNodeAbsentReason(
+          check,
+          node,
+          `${node} not installed in ComfyUI (Impact Pack).`
+        ),
+      };
     }
   }
   const imageName = await stageComfyImageAsInput(baseUrl, ref, 'pose-people');

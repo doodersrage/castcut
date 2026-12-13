@@ -5,7 +5,13 @@ import AxeBuilder from '@axe-core/playwright';
 import { routeScriptEpisode, routeScriptShots } from './helpers/fake-writer';
 import { ensureAuthenticated } from './helpers/auth';
 import { editStoredTools, putAppKv, seedSettingsCacheOnNextLoad } from './helpers/idb';
-import { closeDaySheets, openDaySlotSheet, openShortSetup } from './helpers/day';
+import {
+  clickShortOptionUntilAt,
+  closeDaySheets,
+  openDaySlotSheet,
+  openShortOptions,
+  openShortSetup,
+} from './helpers/day';
 import { gotoStable, waitForHydrated } from './helpers/navigation';
 import { startRun } from './helpers/scene-run';
 import { dismissBlockingOverlays } from './helpers/overlays';
@@ -3223,7 +3229,7 @@ test('This Day as a script: a scene per moment, its still kept, the Day unchange
   }, { once: true });
   await gotoStable(page, `/day?character=${CAST}`);
   await dismissBlockingOverlays(page);
-  await clickUntilAt(page, page.getByTestId('day-as-short').first(), /\/script\?.*script=/);
+  await clickShortOptionUntilAt(page, 'day-as-short', /\/script\?.*script=/);
   const reading = page.getByTestId('script-reading');
   await expect(reading).toBeVisible({ timeout: 60_000 });
   await expect(reading).toContainText('SMALL KITCHEN');
@@ -3244,7 +3250,10 @@ test('This Day as a script: a scene per moment, its still kept, the Day unchange
   // The Day is as it was.
   await gotoStable(page, `/day?character=${CAST}`);
   await expect(page.getByTestId('day-progress-scene-evening').first()).toContainText('laughing', { timeout: 30_000 });
-  // Its one short: the button opens it again — no second copy.
+  // Its one short: Short options' first item opens it again — no second copy.
+  await openShortOptions(page);
+  const firstOption = page.getByTestId('day-short-options-panel').getByRole('menuitem').first();
+  await expect(firstOption).toHaveAttribute('data-testid', 'day-as-short');
   await expect(page.getByTestId('day-as-short').first()).toHaveText('Its script →');
   // Cut this short: Cut on its Scenes only.
   await expect(page.getByTestId('day-cut-short').first()).toHaveAttribute(
@@ -3252,7 +3261,7 @@ test('This Day as a script: a scene per moment, its still kept, the Day unchange
     new RegExp(`^/cut\\?from=scenes&character=${CAST}&script=${script!.id}$`)
   );
   // After a page load: a click before hydration is lost, so click until it opens.
-  await clickUntilAt(page, page.getByTestId('day-as-short').first(), new RegExp(`script=${script!.id}`));
+  await clickShortOptionUntilAt(page, 'day-as-short', new RegExp(`script=${script!.id}`));
   const again = JSON.parse((await storedSceneTool(page)) || '{}') as typeof tool;
   expect(again.scripts?.filter(entry => entry.name === 'Scene Cast’s short')).toHaveLength(1);
   expect((again.scenes ?? []).filter(scene => scene.fromScript?.scriptId === script!.id)).toHaveLength(3);
@@ -3305,7 +3314,7 @@ test('a short sent to Cut by the router shows its own Scenes only', async ({ pag
   );
   await gotoStable(page, `/day?character=${CAST}`);
   await dismissBlockingOverlays(page);
-  await clickUntilAt(page, page.getByTestId('day-as-short').first(), /\/script\?.*script=/);
+  await clickShortOptionUntilAt(page, 'day-as-short', /\/script\?.*script=/);
   await expect(page.getByTestId('script-reading')).toBeVisible({ timeout: 60_000 });
   const tool = JSON.parse((await storedSceneTool(page)) || '{}') as {
     scripts?: Array<{ id: string; name: string }>;
@@ -3323,7 +3332,7 @@ test('a short sent to Cut by the router shows its own Scenes only', async ({ pag
     return Boolean(w.next?.router ?? w.nd?.router);
   });
   // Once, on a settled page: a second push while /cut still compiles cancels the first.
-  await expect(page.getByTestId('day-as-short').first()).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId('day-short-options-trigger').first()).toBeVisible({ timeout: 60_000 });
   await page.waitForTimeout(3000);
   await page.evaluate(url => {
     type Router = { push: (href: string) => void };
@@ -3365,7 +3374,7 @@ test('Short and its short stay in step: kept takes back, beats out', async ({ pa
   );
   await gotoStable(page, `/day?character=${CAST}`);
   await dismissBlockingOverlays(page);
-  await clickUntilAt(page, page.getByTestId('day-as-short').first(), /\/script\?.*script=/);
+  await clickShortOptionUntilAt(page, 'day-as-short', /\/script\?.*script=/);
   await expect(page.getByTestId('script-reading')).toBeVisible({ timeout: 60_000 });
 
   // On Scene, the night's Scene gets a take, kept (as a run would) — written with no app page open.

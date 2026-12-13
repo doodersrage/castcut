@@ -63,6 +63,34 @@ nudge is desk-only on the Film page (the phone shell already owns it).
 
 Deep links: `/play?character=<id>` · `/m/film?character=<id>`.
 
+#### The steps row follows the film {#steps-row}
+
+The Steps row has two forms. Which one you see depends on whether the Cast's film has a script.
+
+| No script | With a script |
+| --- | --- |
+| **Cast** — the Cast's name; opens their Cast page | **Cast** — *3 people · 1 not in the Cast* (everyone in the script's Who's who, with their faces); opens that script's Who's who on Script |
+| **Outfit** (optional) — *Kept: <outfit>* or *Not dressed yet* | **Outfit** (optional) — *2 of 3 dressed*: how many people in Who's who keep an outfit |
+| **Short** — *3 of 4 stills · 2 clips* | **Script** — *6 scenes · 24 shots planned · 10 made*; opens the script |
+| **Cut** — *Cut 2 Dec*, *Ready to cut* or *Waiting for stills*; opens Cut | **Run** — *Running 7 of 24 · 2 to check* (warning colour, with a bar), *Paused*, *Done · 1 failed*, *Not started · 24 shots*, or *Another run is going (<name>)*; opens Script's run panel for this script |
+| **Story** (optional) — *After a full short* until then | **Cut** — *14 of 24 shots kept*; opens Cut on this script's shots |
+
+The film's script is the run's script, when the run is this Cast's and is not the Short's.
+Otherwise it is the Cast's newest script that is not archived. The board's current Short script
+is always left out, so making a short doesn't switch the row. An older short's script can't be
+told apart from a written one, though, so it can switch the row. When a film names its own script,
+this rule will go.
+
+With a script, the header counts its four steps (*Film · 3 of 4 · Run*). Cut is never marked done
+on that row, because nothing records that a script was cut. The Outfit count comes from each
+person's kept outfit; a wardrobe plan comes with a later Outfit change. If the scripts can't be
+read, the row stays the Short's and says so.
+
+On a phone the steps are a list, one 56 px row per step: its picture, its name and what it
+made. The whole row is the link and has no button. The one **Continue** is above the list. The
+current step has an accent edge, a done step has a tick, and a locked one is dimmed with the
+reason. From `sm` up the steps are cards, five across from `lg`.
+
 ### 2. Outfit (`/fitting`)
 
 Lock a character plate, browse wardrobe kits, queue try-ons.
@@ -165,7 +193,7 @@ Deep links: `/day?character=<id>&wardrobe=<kit>`.
 - **A man as the lead** — Story's own lines and built-in scenes are worded for him when the Cast record or the bible's look says he is a man.
 - **Part** comes from the Cast. A Cast with no Part is written from its own name, look and notes — there's no default archetype, and a previous Cast's Part doesn't carry over.
 - **Beats** show queue position and progress (*#2 in queue*, *Rendering · 45%*, *Animating · 30%*). **Retry N flagged** redoes every failed still and every pose or face miss in one tap. **Restart story** asks first — stills and clips stay in the Gallery.
-- **Reel** — **Open Cut →** is the primary action (the cut's options live on Cut), Download beside it; the player is compact and beats sit three to a row.
+- **Reel** — **Open Cut →** (the cut's options live on Cut), Download beside it; **Roll four scenes** (or **Roll four endings** in the finale) is the solid button while the story grows, and **Open Cut →** once the ending is picked; the player is compact and beats sit three to a row.
 - Phase strip: Stills → Animate → Cut. After stills, an **Animate → Cut** coach nudges clips before the cut.
 - Lightbox: beat-to-beat prev/next + requeue chrome (same pattern as Short).
 - **Outfit for stills** — one row (kit or your photo, and the shoes) with **Choose…** opening the shared Clothing sheet (desk + phone); the pick rides as Image 2, and photo stills also get an Image 3 pose wireframe from the beat text (intimate + social layouts). Story has no check switches — its pose and face checks always run — so Quality is the Engine's Good / Best.
@@ -238,7 +266,7 @@ Durable keys: `play-campaign-v1` (Film resume), `comfy-play-metrics-v1`, `play-s
 | **Habit nudge** | Dashboard, desk Film page, Phone view (not remounted on `/m/film`) | ~24h after latest cut → “Tomorrow’s day” / same-look remix; dismiss stores `comfy-play-habit-nudge-v1`. Off with **Guide me through the steps** |
 | **Persistence triad** | Film page (compact) | This session’s look · saved on Cast · resume step |
 | **Soft-advance** | Outfit → Short, Short → Story | 3s cancellable countdown — Go now / Go to Short instead / Stay here. With the guide off: no countdown, *Next: Short* and a **Go to Short** button |
-| **Celebrate · manual Watch** | Short / Story after first Cut | Celebrate owns Watch / Save — no auto soft-advance to Cast. With the guide off: no celebrate screen (or burst); the film's own buttons (Watch on Cast, Save to Cast, Story) show as after any cut |
+| **Celebrate · manual Watch** | Short / Story after first Cut | Celebrate owns Watch / Save — no auto soft-advance to Cast. With the guide off: no celebrate screen (or burst); Short's own buttons (Watch on Cast, Save to Cast, Story) show as after any cut; Story saves to Cast by itself and has no such buttons |
 | **Guide me off note** | Film page (desk + phone) | After 3 cut films, once: *turn off the step-by-step guide?* **Turn it off** / **Keep it on** — either answer closes it for good |
 | **Cast home readiness** | Character home + roster | Status strip (plate · looks · films); No plate chips; plate upload soft-advances to Outfit |
 | **Film handoff glue** | Outfit → Short; Short/Story chrome | Adult boards realign on handoff; Short/Story status strips; Capture→Outfit soft-advance |
