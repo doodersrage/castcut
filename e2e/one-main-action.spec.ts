@@ -146,9 +146,12 @@ const SHORT: State[] = [
     solid: { desk: { testId: 'day-queue-all' }, phone: { testId: 'day-queue-all' } },
   },
   {
-    name: 'some stills, not ready: Animate all',
+    // Stills first (owner, 2026-12-13): Quick stills for the rest until every shot has its
+    // still; Animate all is shown, outlined.
+    name: 'some stills, not every shot: Quick stills for the rest',
     settings: () => demo(tools => dayStills(tools, 2)),
-    solid: { desk: { testId: 'day-animate-all' }, phone: { testId: 'day-animate-all' } },
+    shows: 'day-animate-all',
+    solid: { desk: { testId: 'day-queue-all' }, phone: { testId: 'day-queue-all' } },
   },
   {
     name: 'every still, no clips: Animate all',
