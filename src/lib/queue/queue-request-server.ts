@@ -74,6 +74,10 @@ export async function buildServerQueueRequest(
       : {}),
     settings,
     inventory: ctx.inventory ?? null,
+    // The take's own "per-pose" answer: the server has no browser flag (#321).
+    ...(typeof options?.keepPickedEngine === 'boolean'
+      ? { keepPickedEngine: options.keepPickedEngine }
+      : {}),
   });
   const vramGuard = await guardQueueQualityForVram({
     profile: options?.qualityProfile ?? baseRuntime.queueQualityProfile,

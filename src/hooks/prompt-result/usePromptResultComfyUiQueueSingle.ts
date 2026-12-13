@@ -154,6 +154,9 @@ export function usePromptResultComfyUiQueueSingle(
             ...(typeof options?.kleinColorAnchorMax === 'number'
               ? { kleinColorAnchorMax: options.kleinColorAnchorMax }
               : {}),
+            ...(typeof options?.keepPickedEngine === 'boolean'
+              ? { keepPickedEngine: options.keepPickedEngine }
+              : {}),
           });
           vramGuard = await guardQueueQualityForVram({
             profile: options?.qualityProfile ?? baseRuntime.queueQualityProfile,

@@ -654,6 +654,20 @@ function injectPromptsIntoWorkflow(
   );
 }
 
+/**
+ * The take's note when Qwen-Image 2.1 was picked but the graph sent still encodes with the Rapid
+ * AIO edit encoder (the converter kept a sex-pose duo or a face-down nude solo on Rapid — "Pick
+ * the best engine per pose"); null when the still renders on 2.1.
+ */
+export function qwenImage21HandOffNote(prompt: Record<string, unknown>): string | null {
+  const types = Object.values(prompt).map(node =>
+    String((node as { class_type?: unknown } | null)?.class_type ?? '')
+  );
+  if (!types.includes('TextEncodeQwenImageEditPlus')) return null;
+  if (types.some(type => /QwenImage21/.test(type))) return null;
+  return 'Rendered on Rapid AIO, not the picked engine: this still was handed to Rapid (Pick the best engine per pose).';
+}
+
 async function fetchComfyObjectInfoForPreflight(runtime?: ComfyUiRuntimeConfig) {
   try {
     return await fetchComfyObjectInfoPayload(runtime);
@@ -946,6 +960,17 @@ export async function queuePromptToComfyUi(
       // No picture link on an edit encoder input this ComfyUI's node lacks (core's
       // TextEncodeQwenImageEditPlus: image1–3): ComfyUI fails the job on one. What was taken off
       // goes back with the result (queueNotes), for the take's notes and the Gallery entry.
+      // Qwen-Image 2.1 picked, but the still went out on the Rapid AIO edit graph it was built
+      // from (the per-pose hand-off): said on the take, never silently (#321). It leads whichever
+      // engine's notes the take ends up with.
+      const handOffNote =
+        runtime?.qwenRenderer === 'qwen-image-2.1'
+          ? qwenImage21HandOffNote(activePromptBody.prompt as Record<string, unknown>)
+          : null;
+      const noteFieldsFor = (notes: string[]): { queueNotes?: string[] } => {
+        const all = handOffNote ? [handOffNote, ...notes] : notes;
+        return all.length > 0 ? { queueNotes: all } : {};
+      };
       // A Diffusers job is capped on its own copy, at that engine's limit, in the Diffusers branch
       // below; the graph itself is capped at ComfyUI's only if it falls back to ComfyUI. The
       // node list: an object when it was read (an encoder it doesn't list: "not listed"), null
@@ -956,7 +981,7 @@ export async function queuePromptToComfyUi(
           'comfyui',
           comfyEncoderSlots
         );
-        if (notes.length > 0) queueNoteFields = { queueNotes: notes };
+        queueNoteFields = noteFieldsFor(notes);
       }
       // Then a cfg-1 Qwen-Image 2.1 encode reads its pictures once (Castcut nodes 1.10.0+).
       if (!preferDiffusers) {
@@ -990,7 +1015,7 @@ export async function queuePromptToComfyUi(
       // What Diffusers gets: a copy capped at its own four pictures (its notes for this job).
       const forDiffusers = capQwenEditEncoderForEngine(graph, 'diffusers');
       const diffusersGraph = forDiffusers.workflow;
-      queueNoteFields = forDiffusers.notes.length > 0 ? { queueNotes: forDiffusers.notes } : {};
+      queueNoteFields = noteFieldsFor(forDiffusers.notes);
       const classified = await classifyDiffusersWorkflow(diffusersGraph, options?.diffusersUrl);
       let diffusersFallbackReason: string | undefined;
       if (classified?.supported) {
@@ -1090,7 +1115,7 @@ export async function queuePromptToComfyUi(
         'comfyui',
         comfyEncoderSlots
       );
-      queueNoteFields = comfyNotes.length > 0 ? { queueNotes: comfyNotes } : {};
+      queueNoteFields = noteFieldsFor(comfyNotes);
 
       // Fall through to Comfy with an explicit fallback tag for UI honesty.
       const comfyFallbackMeta = {
