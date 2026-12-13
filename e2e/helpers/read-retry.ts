@@ -22,7 +22,8 @@ import type { APIRequestContext, APIResponse } from '@playwright/test';
  * (`apiPost` and friends), so the write goes out on a connection that was just used. The server
  * only closes connections idle for about 6 s, and Playwright's agent hands out the most recently
  * used pooled connection first, so the write never meets a connection the server is closing. If
- * the read itself meets one, its retry opens a fresh connection and the write then reuses that.
+ * the read itself meets one, its retry goes out on another pooled connection or a new one, and
+ * the write then reuses whichever connection that retry just used.
  * The read's answer (even a 401 before sign-in) is not looked at: only the connection matters.
  * The write itself is still sent exactly once and never retried.
  *
@@ -193,7 +194,7 @@ function apiWrite(
   );
 }
 
-/** POST, sent once; after a pause, a retried read goes first so it uses a fresh connection. */
+/** POST, sent once; after a pause, a retried read goes first, so it uses a just-checked connection. */
 export function apiPost(
   request: APIRequestContext,
   url: string,
@@ -202,7 +203,7 @@ export function apiPost(
   return apiWrite('POST', request, url, options);
 }
 
-/** PUT, sent once; after a pause, a retried read goes first so it uses a fresh connection. */
+/** PUT, sent once; after a pause, a retried read goes first, so it uses a just-checked connection. */
 export function apiPut(
   request: APIRequestContext,
   url: string,
@@ -211,7 +212,7 @@ export function apiPut(
   return apiWrite('PUT', request, url, options);
 }
 
-/** DELETE, sent once; after a pause, a retried read goes first so it uses a fresh connection. */
+/** DELETE, sent once; after a pause, a retried read goes first, so it uses a just-checked connection. */
 export function apiDelete(
   request: APIRequestContext,
   url: string,

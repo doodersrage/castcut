@@ -89,7 +89,7 @@ test('signed in: your own jobs; an administrator sees everyone’s, with whose',
     extraHTTPHeaders: {},
   });
   try {
-    const login = await second.post('/api/auth/login', {
+    const login = await apiPost(second, '/api/auth/login', {
       data: { username: user.username, password },
       headers: { origin: baseURL },
     });

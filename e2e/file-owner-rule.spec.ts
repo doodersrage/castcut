@@ -470,7 +470,7 @@ test('6. a second account is refused what it can’t be traced to (404)', async 
     extraHTTPHeaders: {},
   });
   try {
-    const login = await second.post('/api/auth/login', {
+    const login = await apiPost(second, '/api/auth/login', {
       data: { username: user.username, password },
       headers: { origin: test.info().project.use.baseURL! },
     });
@@ -545,19 +545,19 @@ test('7. the second account is refused the server’s other readers and the job 
     extraHTTPHeaders: {},
   });
   try {
-    const login = await second.post('/api/auth/login', {
+    const login = await apiPost(second, '/api/auth/login', {
       data: { username: user.username, password },
       headers: { origin },
     });
     expect(login.ok(), await login.text()).toBe(true);
     const get = async (path: string) => (await second.get(path, { headers: { origin } })).status();
     const post = async (path: string, data: unknown) =>
-      (await second.post(path, { data, headers: { origin } })).status();
+      (await apiPost(second, path, { data, headers: { origin } })).status();
     await expect.poll(async () => get('/api/comfyui/history?limit=1'), { timeout: 30_000 }).toBe(200);
     const theirs = await queueThroughAppAs(second, 'the second account’s own picture');
     /** The Pictures backup as `who` asks for it: does the tar hold `name`? */
     const backupHolds = async (who: import('@playwright/test').APIRequestContext, name: string) => {
-      const started = await who.post('/api/storage/media-backup', {
+      const started = await apiPost(who, '/api/storage/media-backup', {
         data: { comfyFiles: [{ filename: name, subfolder: '', type: 'output' }] },
         headers: { origin },
       });
@@ -661,7 +661,7 @@ test('8. a second account: no graph loads the admin’s file, no live id or disk
     extraHTTPHeaders: {},
   });
   try {
-    const login = await second.post('/api/auth/login', {
+    const login = await apiPost(second, '/api/auth/login', {
       data: { username: user.username, password },
       headers: { origin },
     });

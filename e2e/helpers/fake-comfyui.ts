@@ -9,6 +9,7 @@ import http from 'node:http';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import type { Page } from '@playwright/test';
+import { apiPost } from './read-retry';
 
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
@@ -267,7 +268,7 @@ export const FAKE_COMFY_URL = process.env.COMFYUI_API_URL?.trim() || 'http://127
  */
 export async function allowOnTestServer(page: Page, url: string): Promise<void> {
   const origin = process.env.PROMPT_API_URL ?? 'http://127.0.0.1:47832';
-  const response = await page.request.post('/api/engine-addresses', {
+  const response = await apiPost(page.request, '/api/engine-addresses', {
     // auth.ts's e2eApiHeaders, inline: importing auth.ts here closes an import cycle through
     // gallery.ts, which reads FAKE_COMFY_URL as it loads.
     headers: {
