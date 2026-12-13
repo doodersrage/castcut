@@ -195,6 +195,12 @@ describe('a film’s raises', () => {
     );
     assert.equal(normalizeSoundLineRaise({ raised: true, gainDb: 99 }), null);
     assert.equal(normalizeSoundLineRaise({ raised: false, held: 'too-quiet' }), null);
+    // Only a raise that says it is one: a held answer carrying a gain stays unraised.
+    assert.equal(
+      normalizeSoundLineRaise({ raised: false, held: 'too-quiet', gainDb: 3, limitDbtp: null }),
+      null
+    );
+    assert.equal(normalizeSoundLineRaise({ raised: 'yes', gainDb: 3, limitDbtp: null }), null);
     assert.deepEqual(soundLineRaisesFromAnswer({ raises: 'x' }, 2), [null, null]);
     assert.equal(soundLineLinearGain(null), 1);
   });

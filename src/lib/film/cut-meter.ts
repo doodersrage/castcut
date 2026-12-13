@@ -214,14 +214,18 @@ export function setCutElementRaise(
 }
 
 /** The monitor's note for clips that play at their own level, and why; null when none. */
-export function cutRaiseMissNote(count: number, reason: CutRaiseBlocked | 'server'): string | null {
+export function cutRaiseMissNote(
+  count: number,
+  reason: CutRaiseBlocked | 'server' | 'no-ffmpeg'
+): string | null {
   if (count <= 0) return null;
-  const why: Record<CutRaiseBlocked | 'server', string> = {
+  const why: Record<CutRaiseBlocked | 'server' | 'no-ffmpeg', string> = {
     'no-web-audio': 'this browser has no Web Audio',
     'other-origin': 'their clips come from another address',
     refused: 'the browser wouldn’t route their sound',
     'not-started': 'the sound didn’t start (press Play again)',
     server: 'the server couldn’t work out their level',
+    'no-ffmpeg': 'the server has no ffmpeg to measure them',
   };
   return `${count} sound-only line${count === 1 ? '' : 's'} play${count === 1 ? 's' : ''} at ${count === 1 ? 'its' : 'their'} recorded level here (couldn’t be raised): ${why[reason]}`;
 }

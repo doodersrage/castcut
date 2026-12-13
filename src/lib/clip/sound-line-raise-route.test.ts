@@ -1,7 +1,8 @@
 /**
  * POST /api/film/sound-line-raises (Cut's monitor, sound-line-raise.ts): sign-in on and nobody
  * signed in is 401; more shots than SOUND_LINE_LEVELS_MAX_SHOTS, or none, is 400 — before any
- * clip is fetched. The signed-in user and sign-in itself are stand-ins.
+ * clip is fetched. With no ffmpeg it says so (`unraised: 'no-ffmpeg'`), not a silent all-none.
+ * The signed-in user, sign-in itself and the ffmpeg lookup are stand-ins.
  */
 import assert from 'node:assert/strict';
 import { after, before, describe, it, mock } from 'node:test';
@@ -21,6 +22,10 @@ before(async () => {
   });
   mock.module('../auth/store', {
     namedExports: { ...store, isAuthEnabled: () => true },
+  });
+  const encode = await import('../video/server-encode');
+  mock.module('../video/server-encode', {
+    namedExports: { ...encode, resolveFfmpegBinary: async () => null },
   });
   ({ POST } = await import('../../app/api/film/sound-line-raises/route'));
   ({ SOUND_LINE_LEVELS_MAX_SHOTS } = await import('./sound-line-raise'));
@@ -53,5 +58,14 @@ describe('POST /api/film/sound-line-raises', () => {
     assert.equal((await ask({ shots: many })).status, 400);
     assert.equal((await ask({ shots: [] })).status, 400);
     assert.equal((await ask({})).status, 400);
+  });
+
+  it('says when the server has no ffmpeg, rather than answering all-none', async () => {
+    asking = { id: 'u1', username: 'ada', role: 'user', enabled: true };
+    const response = await ask({ shots: [shot, { ...shot, spoken: 'Hello there.' }] });
+    assert.equal(response.status, 200);
+    const body = (await response.json()) as { raises: unknown[]; unraised?: string };
+    assert.deepEqual(body.raises, [null, null]);
+    assert.equal(body.unraised, 'no-ffmpeg');
   });
 });

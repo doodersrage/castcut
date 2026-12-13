@@ -6,6 +6,7 @@
  */
 
 import {
+  SOUND_LINE_RAISES_NO_FFMPEG,
   normalizeSoundLineRaise,
   soundLineLinearGain,
   soundLineRole,
@@ -38,6 +39,9 @@ export function soundLineRaisesFromAnswer(
 /** How long the monitor waits after an edit before asking (ms). */
 export const SOUND_LINE_RAISES_DEBOUNCE_MS = 1000;
 
+/** Why the server gave no raises: it couldn't be asked or failed, or it has no ffmpeg. */
+export type SoundLineRaisesFailure = 'server' | 'no-ffmpeg';
+
 /**
  * Each shot's raise for the monitor; all none when it can't be had, with `failed` saying why —
  * never an error. Skipped (no request) when the cut has no sound-only line.
@@ -45,7 +49,7 @@ export const SOUND_LINE_RAISES_DEBOUNCE_MS = 1000;
 export async function fetchSoundLineRaises(
   shots: ReadonlyArray<RaiseShot>,
   signal?: AbortSignal
-): Promise<{ raises: Array<SoundLineRaise | null>; failed?: string }> {
+): Promise<{ raises: Array<SoundLineRaise | null>; failed?: SoundLineRaisesFailure }> {
   const none = shots.map(() => null);
   if (!soundLineRaisesKey(shots)) return { raises: none };
   try {
@@ -63,13 +67,15 @@ export async function fetchSoundLineRaises(
       }),
       signal,
     });
-    if (!response.ok) return { raises: none, failed: `HTTP ${response.status}` };
-    return { raises: soundLineRaisesFromAnswer(await response.json(), shots.length) };
+    if (!response.ok) return { raises: none, failed: 'server' };
+    const answer: unknown = await response.json();
+    if ((answer as { unraised?: unknown } | null)?.unraised === SOUND_LINE_RAISES_NO_FFMPEG) {
+      return { raises: none, failed: 'no-ffmpeg' };
+    }
+    return { raises: soundLineRaisesFromAnswer(answer, shots.length) };
   } catch (error) {
-    return {
-      raises: none,
-      failed: error instanceof Error && error.message ? error.message : 'no answer',
-    };
+    if (signal?.aborted) throw error;
+    return { raises: none, failed: 'server' };
   }
 }
 

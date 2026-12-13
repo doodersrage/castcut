@@ -274,3 +274,6 @@ export function normalizeSoundLineRaise(raw: unknown): SoundLineRaise | null {
     targetLufs: Number.isFinite(Number(value.targetLufs)) ? Number(value.targetLufs) : 0,
   };
 }
+
+/** The levels route's `unraised` when the server has no ffmpeg to measure the clips with. */
+export const SOUND_LINE_RAISES_NO_FFMPEG = 'no-ffmpeg';

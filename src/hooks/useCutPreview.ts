@@ -71,6 +71,7 @@ import {
   fetchSoundLineRaises,
   soundLineRaisesKey,
   soundLineShotCount,
+  type SoundLineRaisesFailure,
 } from '@/lib/film/cut-sound-line-raise';
 import type { SoundLineRaise } from '@/lib/clip/sound-line-raise';
 import { loadStoredLut, lutFitMatrix } from '@/lib/video/cut-lut';
@@ -931,9 +932,9 @@ export function useCutPreview(input: {
    */
   const [raiseNote, setRaiseNote] = useState<string | null>(null);
   const raiseMissRef = useRef<{
-    server: number;
+    server: { count: number; reason: SoundLineRaisesFailure } | null;
     shots: Map<number, { reason: CutRaiseBlocked; since: number }>;
-  }>({ server: 0, shots: new Map() });
+  }>({ server: null, shots: new Map() });
   const sayRaiseMiss = useCallback(() => {
     const miss = raiseMissRef.current;
     // A clip waiting for the sound to start is only counted once it has waited a while.
@@ -942,7 +943,7 @@ export function useCutPreview(input: {
       entry => entry.reason !== 'not-started' || now - entry.since > 2000
     );
     const note = miss.server
-      ? cutRaiseMissNote(miss.server, 'server')
+      ? cutRaiseMissNote(miss.server.count, miss.server.reason)
       : blocked.length
         ? cutRaiseMissNote(blocked.length, blocked[0]!.reason)
         : null;
@@ -952,7 +953,7 @@ export function useCutPreview(input: {
     const shots = loaded?.shots ?? [];
     const key = soundLineRaisesKey(shots);
     if (key === raisesRef.current.key) return;
-    raiseMissRef.current = { server: 0, shots: new Map() };
+    raiseMissRef.current = { server: null, shots: new Map() };
     if (!key) {
       raisesRef.current = { key, raises: [] };
       sayRaiseMiss();
@@ -961,12 +962,16 @@ export function useCutPreview(input: {
     // Asked a moment after the last edit, not on every rebuild.
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      void fetchSoundLineRaises(shots, controller.signal).then(({ raises, failed }) => {
-        if (controller.signal.aborted) return;
-        raisesRef.current = { key, raises };
-        raiseMissRef.current.server = failed ? soundLineShotCount(shots) : 0;
-        sayRaiseMiss();
-      });
+      void fetchSoundLineRaises(shots, controller.signal)
+        .then(({ raises, failed }) => {
+          if (controller.signal.aborted) return;
+          raisesRef.current = { key, raises };
+          raiseMissRef.current.server = failed
+            ? { count: soundLineShotCount(shots), reason: failed }
+            : null;
+          sayRaiseMiss();
+        })
+        .catch(() => undefined);
     }, SOUND_LINE_RAISES_DEBOUNCE_MS);
     return () => {
       window.clearTimeout(timer);

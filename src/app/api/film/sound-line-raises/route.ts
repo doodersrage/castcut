@@ -4,7 +4,7 @@ import path from 'node:path';
 import { apiError, apiJson, apiOptions } from '@/lib/api/response';
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
-import { soundLineLevelsShots } from '@/lib/clip/sound-line-raise';
+import { SOUND_LINE_RAISES_NO_FFMPEG, soundLineLevelsShots } from '@/lib/clip/sound-line-raise';
 import { fetchedShotFiles, planFilmSoundLineRaises } from '@/lib/clip/sound-line-raise-server';
 import { filmTempOsDir, resolveFfmpegBinary } from '@/lib/video/server-encode';
 import { stopsWithPage } from '@/lib/server/request-abort-server';
@@ -34,8 +34,15 @@ async function handlePost(request: Request) {
   const shots = soundLineLevelsShots((body as { shots?: unknown } | null)?.shots);
   if (!shots) return apiError('Include the cut’s shots.', 400);
   const ffmpeg = await resolveFfmpegBinary();
-  // No ffmpeg: nothing is raised (the film build has none to raise with either).
-  if (!ffmpeg) return apiJson({ ok: true, raises: shots.map(() => null) });
+  // No ffmpeg: nothing can be measured or raised. Said (`unraised`), so the monitor's line counts
+  // these clips rather than playing them at their recorded level without a word.
+  if (!ffmpeg) {
+    return apiJson({
+      ok: true,
+      raises: shots.map(() => null),
+      unraised: SOUND_LINE_RAISES_NO_FFMPEG,
+    });
+  }
   const dir = path.join(
     /* turbopackIgnore: true */ filmTempOsDir(),
     `sound-levels-${randomUUID()}`
