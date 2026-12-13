@@ -7,6 +7,7 @@ import {
   loadLocalObservability,
   LOCAL_OBSERVABILITY_KEY,
   noteCampaignMaxStepMetric,
+  noteCutFilmMetrics,
   noteFilmCutSourceMetric,
   noteQueueFailureMetric,
   summarizeLocalReliability,
@@ -82,5 +83,59 @@ describe('local-observability', () => {
     assert.equal(rates.dayShare, 0.5);
     assert.equal(rates.roleplayShare, 0.5);
     assert.equal(rates.maxStep, 3);
+  });
+
+  // Issue #289: Cut keeps the film on the Cast itself; that is a Save to Cast.
+  describe('noteCutFilmMetrics', () => {
+    function freshStorage(): void {
+      const storage = new Map<string, string>();
+      Object.defineProperty(globalThis, 'window', {
+        configurable: true,
+        value: {
+          localStorage: {
+            getItem: (key: string) => storage.get(key) ?? null,
+            setItem: (key: string, value: string) => storage.set(key, value),
+            removeItem: (key: string) => storage.delete(key),
+          },
+          dispatchEvent: () => true,
+        },
+      });
+      resetBrowserStorageCache();
+    }
+
+    it('counts one Save to Cast when the cut film was kept on the Cast', () => {
+      freshStorage();
+      noteCutFilmMetrics({ sources: ['story'], keptOnCast: true });
+      const snap = loadLocalObservability();
+      assert.equal(snap.saveToCast, 1);
+      assert.equal(snap.filmCutRoleplay, 1);
+      assert.equal(snap.filmCutDay, 0);
+    });
+
+    it('counts no Save to Cast when the film was only downloaded', () => {
+      freshStorage();
+      noteCutFilmMetrics({ sources: ['day'], keptOnCast: false });
+      const snap = loadLocalObservability();
+      assert.equal(snap.saveToCast, 0);
+      assert.equal(snap.filmCutDay, 1);
+    });
+
+    it('counts the save once per cut, not once per source', () => {
+      freshStorage();
+      noteCutFilmMetrics({ sources: ['day', 'story', 'scenes'], keptOnCast: true });
+      const snap = loadLocalObservability();
+      assert.equal(snap.saveToCast, 1);
+      assert.equal(snap.filmCutDay, 1);
+      assert.equal(snap.filmCutRoleplay, 1);
+    });
+
+    it('counts a Scenes-only film kept on the Cast as a save but not as a source cut', () => {
+      freshStorage();
+      noteCutFilmMetrics({ sources: ['scenes'], keptOnCast: true });
+      const snap = loadLocalObservability();
+      assert.equal(snap.saveToCast, 1);
+      assert.equal(snap.filmCutDay, 0);
+      assert.equal(snap.filmCutRoleplay, 0);
+    });
   });
 });

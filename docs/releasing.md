@@ -19,12 +19,16 @@ Clone from [github.com/doodersrage/castcut](https://github.com/doodersrage/castc
    - runs lint, unit tests, and `next build`
    - bumps `package.json` / `package-lock.json` and pushes `Release vX.Y.Z` plus tag `vX.Y.Z`
    - creates the GitHub Release with generated notes
-   - builds and pushes `ghcr.io/doodersrage/castcut:X.Y.Z` and `:latest`
+   - builds and pushes `ghcr.io/doodersrage/castcut:X.Y.Z` and `:latest` (`:latest` only for the newest tag)
    - builds desktop installers and attaches them to the GitHub Release
 
 Use **dry run** to print the next version without tagging.
 
 If the GitHub Release was created but Docker/desktop did not run (for example `gh release create` hit a GitHub 503), re-run Actions → Release with **existing_tag** set to `vX.Y.Z`. That skips the version bump and publishes installers and the container image for the tag that already exists.
+
+To rebuild only the desktop installers of a tag (for example a missing `.dmg`), also set **only** to `desktop`. That skips the checks, the release notes and the container image, and rebuilds every installer (`.dmg`, `.deb`, `.AppImage`, `.exe`), replacing the ones already on the GitHub Release. The container image's `:latest` only moves when the tag being published is the newest `vX.Y.Z` tag, and its `X.Y` tag only when the tag is the newest patch of that minor line, so republishing an older tag never points either back at it.
+
+The macOS `.dmg` is made with `hdiutil` in the workflow (Tauri builds only `Castcut.app`); Tauri's own `bundle_dmg.sh` failed on the macOS 26.7.3 runner image without saying why.
 
 Releases must be cut from **`main`**. `GITHUB_TOKEN` cannot start a second workflow, so the same run both tags and publishes.
 

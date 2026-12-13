@@ -10,7 +10,7 @@ import {
 } from './helpers/day';
 import { gotoStable, waitForHydrated } from './helpers/navigation';
 import { closeOutfitSheets, openOutfitAdvanced, openOutfitClothing } from './helpers/outfit';
-import { closeStorySheets, openStoryBeatSheet } from './helpers/story';
+import { closeStorySheets, openStoryBeatSheet, openStoryOptions } from './helpers/story';
 import {
   ensureFilmWorkspace,
   seedGalleryFixture,
@@ -1162,6 +1162,8 @@ test('story mid-flow: Roll leads, settings fold, no default Part', async ({ page
   const picker = page.getByTestId('story-beat-picker');
   await expect(picker).toBeVisible({ timeout: 30_000 });
   await expect(picker.getByTestId('story-roll-scenes')).toBeVisible();
+  // Set-and-forget settings are behind Story options (the pinned panel stays slim).
+  await openStoryOptions(page);
   const settings = picker.getByTestId('story-settings');
   await expect(settings).toContainText(/Story settings · .* · any setting/);
   await expect(settings).not.toHaveAttribute('open', '');
@@ -1180,12 +1182,14 @@ test('story mid-flow: start the story over after changing its settings', async (
   const picker = page.getByTestId('story-beat-picker');
   await expect(picker).toBeVisible({ timeout: 30_000 });
   // The settings say when they take effect, and offer the way back to scene one.
+  await openStoryOptions(page);
   await picker.getByTestId('story-settings').locator('summary').click();
   await expect(picker.getByTestId('story-settings-midway')).toContainText(
     'Changes apply from the next scene'
   );
   // The question is asked in the page (no browser dialog): what goes, what stays, two ways on.
   const dialog = page.getByTestId('story-start-over-dialog');
+  await openStoryOptions(page);
   await picker.getByTestId('story-start-over').click();
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText('This clears 2 scenes from the reel');
@@ -1195,10 +1199,13 @@ test('story mid-flow: start the story over after changing its settings', async (
   // Cancel keeps the story.
   await dialog.getByTestId('story-start-over-cancel').click();
   await expect(dialog).toHaveCount(0);
+  // The menu closed for the question; the story and its Start over are still there.
+  await openStoryOptions(page);
   await expect(picker.getByTestId('story-start-over')).toBeVisible();
   // Visible ones only: the title is also in the folded Cut options shot list.
   await expect(page.getByText('The letter').filter({ visible: true }).first()).toBeVisible();
   // Keep the bible: the scenes go, the character stays.
+  await openStoryOptions(page);
   await picker.getByTestId('story-start-over').click();
   await dialog.getByTestId('story-start-over-keep').click();
   await expect(dialog).toHaveCount(0);
@@ -1243,6 +1250,7 @@ test('story mid-flow: start over with a new bible for the same Cast lead', async
   const picker = page.getByTestId('story-beat-picker');
   await expect(picker).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText('The letter').filter({ visible: true }).first()).toBeVisible();
+  await openStoryOptions(page);
   await picker.getByTestId('story-start-over').click();
   await page
     .getByTestId('story-start-over-dialog')
@@ -1672,6 +1680,7 @@ test('phone story: start over — keep the bible, or a new bible for the same le
 
   // Asked in the page, as on desk; Cancel keeps the story.
   const dialog = page.getByTestId('story-start-over-dialog');
+  await openStoryOptions(page);
   await picker.getByTestId('story-start-over').click();
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText('This clears 2 scenes from the reel');
@@ -1680,6 +1689,7 @@ test('phone story: start over — keep the bible, or a new bible for the same le
   await expect(page.getByText('The letter').filter({ visible: true }).first()).toBeVisible();
 
   // A new bible: written for the same lead, and the story opens again from it.
+  await openStoryOptions(page);
   await picker.getByTestId('story-start-over').click();
   await dialog.getByTestId('story-start-over-new-bible').click();
   await expect.poll(() => bioRequest?.characterName).toBe('Story Mid');
@@ -1687,6 +1697,7 @@ test('phone story: start over — keep the bible, or a new bible for the same le
   await expect(page.getByText('The letter')).toHaveCount(0);
 
   // Keep the bible: the scenes go, the bible stays.
+  await openStoryOptions(page);
   await picker.getByTestId('story-start-over').click();
   await dialog.getByTestId('story-start-over-keep').click();
   await expect(dialog).toHaveCount(0);
@@ -3816,7 +3827,8 @@ test('two takes: a pick, and a swap, made after the board became a short stay', 
   await openTwoTakesDay(page);
   const pair = page.getByTestId('day-two-takes-morning');
   await expect(pair).toHaveAttribute('data-ready', 'true', { timeout: 30_000 });
-  await expect(page.locator('a[href*="script=script-"]').first()).toBeAttached({ timeout: 30_000 });
+  // The board is a short: the Short row's title names its script (its links are in Short options).
+  await expect(page.getByTestId('day-short-sync').first()).toBeVisible({ timeout: 30_000 });
 
   await pair.getByTestId('day-two-takes-morning-keep-second').click();
   await expect(pair).toHaveCount(0);
