@@ -221,6 +221,17 @@ describe('the desk line in parts: in a tight header a count stays whole, a name 
       'keep:LLM offline',
     ]);
     assert.deepEqual(parts(idle), ['squeeze:ComfyUI ready', 'first:nothing rendering']);
+    // Castcut's own server not answering, while this browser still follows its render.
+    assert.deepEqual(
+      parts({
+        ...idle,
+        health: appStatusHealth(null),
+        running: { label: 'Shot 3', render: true, ownRender: true },
+        waiting: 1,
+        eta: '~4 min',
+      }),
+      ['keep:Castcut’s server isn’t answering', 'first:Rendering Shot 3', 'keep:1 waiting', 'first:~4 min left']
+    );
   });
 });
 

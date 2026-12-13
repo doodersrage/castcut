@@ -140,6 +140,7 @@ export function buildAppStatus(input: AppStatusInput): AppStatus {
   const giveOf = (part: string): AppStatusPart['give'] => {
     if (part === `${waiting} waiting` || part === `${needsYou} needs you`) return 'keep';
     if (part === 'ComfyUI offline' || part === 'LLM offline') return 'keep';
+    if (part === 'Castcut’s server isn’t answering') return 'keep';
     if (part === runningWords || part === etaWords || part === 'nothing rendering') return 'first';
     if (part === 'Diffusers ready') return 'first';
     return 'squeeze';

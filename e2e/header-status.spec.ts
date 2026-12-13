@@ -434,6 +434,7 @@ for (const width of [1024, 1280, 1440] as const) {
     const header = page.locator('header').first();
     const tabs = page.getByRole('navigation', { name: 'Film sections' }).getByRole('link');
     const line = page.getByTestId('app-status');
+    let loaded = false;
     for (const [next, tone] of [
       ['idle', 'ready'],
       ['offline', 'offline'],
@@ -442,9 +443,15 @@ for (const width of [1024, 1280, 1440] as const) {
       ['no-answer', 'warn'],
     ] as const) {
       mode = next;
+      // This browser's render is seeded only for render-eta (the flag is read on load).
+      if (loaded) {
+        await page.evaluate(
+          on => window.sessionStorage.setItem('hs-render-eta', on ? '1' : '0'),
+          next === 'render-eta'
+        );
+      }
       await gotoStable(page, '/gallery');
-      await page.evaluate(on => window.sessionStorage.setItem('hs-render-eta', on ? '1' : '0'), next === 'render-eta');
-      if (next === 'render-eta') await gotoStable(page, '/gallery');
+      loaded = true;
       await expect(page.getByTestId('app-status-line')).toHaveAttribute('data-tone', tone, {
         timeout: 20_000,
       });
