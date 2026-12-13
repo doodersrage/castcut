@@ -84,19 +84,111 @@ export const needsYouJobs = {
   ],
 };
 
-/** Every state of the line the header must hold, with the words it shows (textContent). */
+/** A ComfyUI job of another session's waiting, beside a person-waiting autopilot. */
+export const needsYouAndWaitingJobs = {
+  jobs: [...needsYouJobs.jobs, ...busy.jobs.filter(job => job.state === 'queued')],
+};
+
+/**
+ * Every state of the line, with all its words (the line's data-full-text: what the widest
+ * header shows), what may never drop, and the phone view's compact piece.
+ */
 export const LINE_STATES = [
-  { mode: 'idle', tone: 'ready', text: 'ComfyUI ready · nothing rendering' },
-  { mode: 'offline', tone: 'offline', text: 'ComfyUI offline' },
-  { mode: 'offline-diffusers', tone: 'warn', text: 'ComfyUI offline · Diffusers ready' },
-  { mode: 'rendering', tone: 'busy', text: 'ComfyUI ready · Writing the episode · 2 waiting' },
-  { mode: 'render-eta', tone: 'busy', text: /^Rendering .+\s·\s1 waiting\s·\s.+ left$/ },
-  { mode: 'needs-you', tone: 'busy', text: 'ComfyUI ready · 1 needs you' },
-  { mode: 'llm-offline', tone: 'warn', text: 'ComfyUI ready · nothing rendering · LLM offline' },
-  { mode: 'no-answer', tone: 'warn', text: 'Castcut’s server isn’t answering' },
-  { mode: 'needs-you-llm', tone: 'warn', text: 'ComfyUI ready · 1 needs you · LLM offline' },
+  {
+    mode: 'idle',
+    tone: 'ready',
+    text: 'ComfyUI ready · nothing rendering',
+    never: [],
+    compact: '',
+  },
+  {
+    mode: 'offline',
+    tone: 'offline',
+    text: 'ComfyUI offline',
+    never: ['ComfyUI offline'],
+    compact: 'Offline',
+  },
+  {
+    mode: 'offline-diffusers',
+    tone: 'warn',
+    text: 'ComfyUI offline · Diffusers ready',
+    never: ['ComfyUI offline'],
+    compact: 'Offline',
+  },
+  {
+    mode: 'offline-waiting',
+    tone: 'offline',
+    text: 'ComfyUI offline · 2 waiting',
+    never: ['ComfyUI offline'],
+    compact: 'Offline',
+  },
+  {
+    mode: 'rendering',
+    tone: 'busy',
+    text: 'ComfyUI ready · Writing the episode · 2 waiting',
+    never: [],
+    compact: '2 waiting',
+  },
+  {
+    mode: 'needs-you',
+    tone: 'busy',
+    text: 'ComfyUI ready · 1 needs you',
+    never: ['1 needs you'],
+    compact: '1 needs you',
+  },
+  {
+    mode: 'needs-you-waiting',
+    tone: 'busy',
+    text: 'ComfyUI ready · 2 waiting · 1 needs you',
+    never: ['1 needs you'],
+    compact: '1 needs you',
+  },
+  {
+    mode: 'llm-offline',
+    tone: 'warn',
+    text: 'ComfyUI ready · nothing rendering · LLM offline',
+    never: ['LLM offline'],
+    compact: '',
+  },
+  {
+    mode: 'no-answer',
+    tone: 'warn',
+    text: 'Castcut’s server isn’t answering',
+    never: ['Castcut’s server isn’t answering'],
+    compact: 'Offline',
+  },
+  {
+    mode: 'needs-you-llm',
+    tone: 'warn',
+    text: 'ComfyUI ready · 1 needs you · LLM offline',
+    never: ['1 needs you', 'LLM offline'],
+    compact: '1 needs you',
+  },
+  // Last: this browser's render, once seeded, is kept by the app past the next load.
+  {
+    mode: 'render-eta',
+    tone: 'busy',
+    text: 'Rendering Shot 3 · 1 waiting · ~4 min left',
+    never: [],
+    compact: '1 waiting',
+    ownRender: true,
+  },
+  {
+    mode: 'no-answer-render',
+    tone: 'warn',
+    text: 'Castcut’s server isn’t answering · Rendering Shot 3 · 1 waiting · ~4 min left',
+    never: ['Castcut’s server isn’t answering'],
+    compact: 'Offline',
+    ownRender: true,
+    // At 1024, beside the ▾, "Castcut’s server isn’t answering" is wider than one row and
+    // never drops: it takes a second row rather than be cut.
+    twoRowsBelow: 1280,
+  },
 ] as const;
 export type LineMode = (typeof LINE_STATES)[number]['mode'];
+
+/** States with this browser's own render seeded (sessionStorage `hs-render-eta` '1'). */
+export const ownRender = (state: (typeof LINE_STATES)[number]) => 'ownRender' in state;
 
 /**
  * /api/health and /api/jobs answer as `mode()` says; this browser's render (render-eta) is
@@ -105,12 +197,12 @@ export type LineMode = (typeof LINE_STATES)[number]['mode'];
 export async function standInLineState(page: Page, mode: () => LineMode) {
   await page.route('**/api/health**', (route: Route) => {
     const m = mode();
-    if (m === 'no-answer') return route.abort('connectionrefused');
+    if (m === 'no-answer' || m === 'no-answer-render') return route.abort('connectionrefused');
     return route.fulfill({
       json: {
         llm: { ok: m !== 'llm-offline' && m !== 'needs-you-llm' },
         comfyui: {
-          ok: m !== 'offline' && m !== 'offline-diffusers',
+          ok: !m.startsWith('offline'),
           queuePending: m === 'render-eta' ? 1 : 0,
           queueRunning: m === 'render-eta' ? 1 : 0,
         },
@@ -120,13 +212,18 @@ export async function standInLineState(page: Page, mode: () => LineMode) {
   });
   await page.route(/\/api\/jobs(?:\?.*)?$/, (route: Route) => {
     const m = mode();
+    const queued = { jobs: busy.jobs.filter(job => job.state === 'queued') };
     return route.fulfill({
       json:
         m === 'rendering'
           ? busy
           : m === 'needs-you' || m === 'needs-you-llm'
             ? needsYouJobs
-            : { jobs: [] },
+            : m === 'needs-you-waiting'
+              ? needsYouAndWaitingJobs
+              : m === 'offline-waiting'
+                ? queued
+                : { jobs: [] },
     });
   });
   await page.addInitScript(
@@ -141,35 +238,53 @@ export async function standInLineState(page: Page, mode: () => LineMode) {
 }
 
 /**
- * Every part that is never cut (ComfyUI's state, a count, a problem) shows whole and inside the
- * line, and the line's words don't spill past it.
+ * The owner's rule for a narrow line (#286 1B/2B/3B; app-status.ts fitAppStatusParts), on what
+ * actually shows in `text` (an app-status-text or app-status-short):
+ * - every shown piece is whole (no CSS "…") and inside the line;
+ * - a piece that ends in "…" ends there at a word of its full words (never "Renderi…", "~4 …");
+ * - what never drops (who needs you, an offline service, "isn't answering") shows.
+ * Soft: every state's misses are listed, not only the first.
  */
-export async function expectKeepPartsWhole(line: Locator, at: string) {
-  const facts = await line.evaluate(link => {
-    const box = link.getBoundingClientRect();
-    const parts = [...link.querySelectorAll<HTMLElement>('[data-give]')].filter(
-      n => n.getClientRects().length > 0
-    );
-    return {
-      spill: link.scrollWidth - link.clientWidth,
-      keep: parts
-        .filter(n => n.dataset.give === 'keep')
-        .map(n => {
-          const range = document.createRange();
-          range.selectNodeContents(n);
-          const words = range.getBoundingClientRect();
-          const own = n.getBoundingClientRect();
-          return {
-            text: n.textContent ?? '',
-            whole: words.width <= own.width + 0.5,
-            inside: own.right <= box.right + 0.5 && own.left >= box.left - 0.5,
-          };
-        }),
-    };
-  });
-  expect(facts.spill, `${at}: the words spill past the line`).toBeLessThanOrEqual(1);
-  for (const part of facts.keep) {
-    expect(part.whole, `${at}: "${part.text}" whole`).toBe(true);
-    expect(part.inside, `${at}: "${part.text}" inside the line`).toBe(true);
+export async function expectLineRules(
+  line: Locator,
+  text: Locator,
+  never: readonly string[],
+  at: string
+) {
+  const facts = await text.evaluate(
+    (node, link) => {
+      const edge = (link as HTMLElement).getBoundingClientRect();
+      return [...node.querySelectorAll<HTMLElement>('[data-role]')].map(piece => {
+        const range = document.createRange();
+        range.selectNodeContents(piece);
+        const words = range.getBoundingClientRect();
+        const own = piece.getBoundingClientRect();
+        return {
+          shown: piece.dataset.shown ?? '',
+          full: piece.dataset.full ?? '',
+          whole: words.width <= own.width + 0.5 && piece.scrollWidth <= piece.clientWidth + 1,
+          inside: own.right <= edge.right + 0.5 && own.left >= edge.left - 0.5,
+        };
+      });
+    },
+    await line.elementHandle()
+  );
+  for (const piece of facts) {
+    expect.soft(piece.whole, `${at}: "${piece.shown}" whole`).toBe(true);
+    expect.soft(piece.inside, `${at}: "${piece.shown}" inside the line`).toBe(true);
+    if (piece.shown.endsWith('…') && piece.shown !== piece.full) {
+      const kept = piece.shown.slice(0, -1);
+      expect
+        .soft(
+          piece.full.startsWith(`${kept} `) && /[\p{L}\p{N}]$/u.test(kept),
+          `${at}: "${piece.shown}" ends at a word of "${piece.full}"`
+        )
+        .toBe(true);
+    }
+    expect.soft(piece.shown, `${at}: a piece that is only "…"`).not.toMatch(/^[.…\s~\d]*…$/);
+  }
+  const shown = facts.map(piece => piece.shown);
+  for (const words of never) {
+    expect.soft(shown, `${at}: "${words}" never drops`).toContain(words);
   }
 }

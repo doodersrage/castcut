@@ -55,25 +55,40 @@ export type AppStatusInput = {
 export type AppStatusTone = 'checking' | 'ready' | 'busy' | 'warn' | 'offline';
 
 /**
- * A part of the desk's line, and how it gives way when the header is tight (1024 and 1280 px,
- * or a long name): 'keep' never shrinks (ComfyUI's state, a count, a problem); 'first' is cut
- * first (a job's name, the time left); 'drop' is left out whole where the header is tightest
- * (1024–1279 px: "nothing rendering", which the dot already says) and else cut first.
+ * What a piece of the line is, for the one rule of how the line gives way when it is narrow
+ * (fitAppStatusParts).
+ *
+ * - 'eta': the time left.
+ * - 'nothing': "nothing rendering".
+ * - 'ready': "ComfyUI ready" (also "Checking ComfyUI…" and "Diffusers ready").
+ * - 'name': the job's name ("Rendering Shot 3", "Writing the episode").
+ * - 'count': how many wait or run.
+ * - 'never': who needs you, an offline service, Castcut's server not answering.
  */
-export type AppStatusPart = { text: string; give: 'keep' | 'first' | 'drop' };
+export type AppStatusRole = 'eta' | 'nothing' | 'ready' | 'name' | 'count' | 'never';
+
+export type AppStatusPart = {
+  text: string;
+  role: AppStatusRole;
+  /**
+   * A name's own words, without its "(+1 more)": what it shortens from. Unset: the text.
+   */
+  words?: string;
+};
 
 export type AppStatus = {
   /** The desk's line. */
   text: string;
-  /** The desk's line in parts, in reading order, each with how it gives way. */
+  /** The desk's line in parts, in reading order (fitAppStatusParts decides what shows). */
   deskParts: AppStatusPart[];
   /** The phone's (fits beside the logo and the header's buttons at 390 px). */
   short: string;
-  /** The phone's line in parts, most important first: a tight header drops whole parts. */
-  shortParts: string[];
+  /** The phone's line in parts, the most telling first (the same rule decides what shows). */
+  shortParts: AppStatusPart[];
   /**
-   * The phone view's compact form beside the dot: one count, the most telling ("2 waiting");
-   * with nothing going, only a problem ("Offline"); '' when all is well (the dot says it).
+   * The phone view's compact form beside the dot, one piece, the first there is of: who needs
+   * you, "Offline" (ComfyUI, or Castcut's server not answering), how many wait, how many run.
+   * '' when all is well and nothing is going (the dot says it).
    */
   compact: string;
   /** Read out: the whole line and where it goes. */
@@ -83,14 +98,104 @@ export type AppStatus = {
   engine: 'checking' | 'ready' | 'offline' | 'no-answer';
 };
 
-/** A label longer than this is cut with "…" (the full one stays in the read-out label). */
+/**
+ * A label longer than this is shortened at a word with "…" (the full one stays in the
+ * read-out label).
+ */
 export const APP_STATUS_LABEL_MAX = 40;
 
+/** Never mid-word: the words that fit in `max` characters, then "…" (one long word: whole). */
 function cut(label: string): string {
   const clean = label.replace(/\s+/g, ' ').trim();
-  return clean.length > APP_STATUS_LABEL_MAX
-    ? `${clean.slice(0, APP_STATUS_LABEL_MAX - 1).trimEnd()}…`
-    : clean;
+  if (clean.length <= APP_STATUS_LABEL_MAX) return clean;
+  const words = clean.split(' ');
+  let kept = words[0]!;
+  for (const word of words.slice(1)) {
+    if (`${kept} ${word}`.length > APP_STATUS_LABEL_MAX - 1) break;
+    kept = `${kept} ${word}`;
+  }
+  return `${kept}…`;
+}
+
+/**
+ * How the line gives way when it is narrow (owner, #286 1B/2B/3B), at every width and in every
+ * place it shows (the Film header, the Studio, the phone): whole pieces drop out in a fixed
+ * order and nothing is ever shown cut mid-word. First to go first:
+ *
+ * 1. the time left;
+ * 2. "nothing rendering";
+ * 3. "ComfyUI ready" (only when something else shows);
+ * 4. the job's name, shortened at a word with "…" ("Rendering Shot 3…", never "Renderi…"), a
+ *    word at a time; when not even its first word fits, the name drops out whole.
+ *
+ * "Needs you", an offline service and "isn't answering" never drop. Not in the owner's order, so
+ * last of all (a header too narrow for everything else): how many wait or run, the last first.
+ * What never drops still shows whole when it doesn't fit: the line then takes a second row
+ * rather than cut it.
+ *
+ * `fits` says whether the pieces' words, in a row, fit the room there is.
+ */
+export function fitAppStatusParts(
+  parts: readonly AppStatusPart[],
+  fits: (texts: readonly string[]) => boolean
+): AppStatusPart[] {
+  let shown = [...parts];
+  const ok = (next: readonly AppStatusPart[]) => fits(next.map(part => part.text));
+  if (ok(shown)) return shown;
+  for (const role of ['eta', 'nothing'] as const) {
+    shown = shown.filter(part => part.role !== role);
+    if (ok(shown)) return shown;
+  }
+  if (shown.some(part => part.role !== 'ready')) {
+    shown = shown.filter(part => part.role !== 'ready');
+    if (ok(shown)) return shown;
+  }
+  const at = shown.findIndex(part => part.role === 'name');
+  if (at >= 0) {
+    const name = shown[at]!;
+    for (const text of appStatusNameShortenings(name)) {
+      const next = shown.map((part, index) => (index === at ? { ...part, text } : part));
+      if (ok(next)) return next;
+    }
+    shown = shown.filter((_, index) => index !== at);
+    if (ok(shown)) return shown;
+  }
+  for (let index = shown.length - 1; index >= 0; index -= 1) {
+    if (shown[index]!.role !== 'count') continue;
+    shown = shown.filter((_, i) => i !== index);
+    if (ok(shown)) return shown;
+  }
+  return shown;
+}
+
+/**
+ * Where the pieces wrap onto rows (the Studio sidebar) none needs to drop: only a name wider
+ * than a whole row is shortened, by the same words-and-"…" rule (or left out when no word fits).
+ */
+export function fitAppStatusPartsWrapped(
+  parts: readonly AppStatusPart[],
+  fits: (text: string) => boolean
+): AppStatusPart[] {
+  return parts.flatMap(part => {
+    if (part.role !== 'name' || fits(part.text)) return [part];
+    const text = appStatusNameShortenings(part).find(fits);
+    return text ? [{ ...part, text }] : [];
+  });
+}
+
+/** A name's shorter forms, longest first: its words, one fewer at a time, then "…". */
+export function appStatusNameShortenings(part: AppStatusPart): string[] {
+  const own = (part.words ?? part.text).replace(/…$/, '').trim();
+  const words = own.split(/\s+/).filter(Boolean);
+  // A name with "(+1 more)" first drops that, keeping all its words.
+  const longest = part.words && part.words !== part.text ? words.length : words.length - 1;
+  const forms: string[] = [];
+  for (let n = longest; n >= 1; n -= 1) {
+    // Never end on a dash or a lone mark ("Shot 3 —…"): only on a word.
+    if (!/[\p{L}\p{N}]/u.test(words[n - 1]!)) continue;
+    forms.push(`${words.slice(0, n).join(' ')}…`);
+  }
+  return forms;
 }
 
 const count = (n: number) => Math.max(0, Math.floor(Number.isFinite(n) ? n : 0));
@@ -112,71 +217,73 @@ export function buildAppStatus(input: AppStatusInput): AppStatus {
           : 'offline';
   const llmDown = engine !== 'no-answer' && health != null && !health.llmOk && !health.llmOff;
 
-  // ComfyUI's state: left out while a render runs on it (it plainly answers then).
-  const engineWords =
-    engine === 'checking'
-      ? 'Checking ComfyUI…'
-      : engine === 'no-answer'
-        ? 'Castcut’s server isn’t answering'
-        : engine === 'offline'
-          ? health?.diffusersOk
-            ? 'ComfyUI offline · Diffusers ready'
-            : 'ComfyUI offline'
-          : running?.render
-            ? ''
-            : 'ComfyUI ready';
-
+  const ownName = running ? `${running.render ? 'Rendering ' : ''}${cut(running.label)}` : '';
   const runningWords = running
-    ? `${running.render ? 'Rendering ' : ''}${cut(running.label)}${alsoRunning > 0 ? ` (+${alsoRunning} more)` : ''}`
+    ? `${ownName}${alsoRunning > 0 ? ` (+${alsoRunning} more)` : ''}`
     : '';
-  const jobs = [
-    runningWords,
-    waiting > 0 ? `${waiting} waiting` : '',
-    needsYou > 0 ? `${needsYou} needs you` : '',
-    running?.ownRender && input.eta ? `${input.eta} left` : '',
-  ].filter(Boolean);
+  const etaWords = running?.ownRender && input.eta ? `${input.eta} left` : '';
+  // ComfyUI's state: left out while a render runs on it (it plainly answers then).
+  const engineParts: AppStatusPart[] =
+    engine === 'checking'
+      ? [{ text: 'Checking ComfyUI…', role: 'ready' }]
+      : engine === 'no-answer'
+        ? [{ text: 'Castcut’s server isn’t answering', role: 'never' }]
+        : engine === 'offline'
+          ? [
+              { text: 'ComfyUI offline', role: 'never' },
+              ...(health?.diffusersOk ? [{ text: 'Diffusers ready', role: 'ready' } as const] : []),
+            ]
+          : running?.render
+            ? []
+            : [{ text: 'ComfyUI ready', role: 'ready' }];
+  const jobParts: AppStatusPart[] = [
+    ...(runningWords ? [{ text: runningWords, role: 'name' as const, words: ownName }] : []),
+    ...(waiting > 0 ? [{ text: `${waiting} waiting`, role: 'count' as const }] : []),
+    ...(needsYou > 0 ? [{ text: `${needsYou} needs you`, role: 'never' as const }] : []),
+    ...(etaWords ? [{ text: etaWords, role: 'eta' as const }] : []),
+  ];
   // "Nothing rendering" only when it is known (and ComfyUI answers: offline says enough).
-  if (jobs.length === 0 && input.jobsKnown && engine === 'ready') jobs.push('nothing rendering');
-
-  const parts = [engineWords, ...jobs, llmDown ? 'LLM offline' : ''].filter(Boolean);
+  if (jobParts.length === 0 && input.jobsKnown && engine === 'ready') {
+    jobParts.push({ text: 'nothing rendering', role: 'nothing' });
+  }
+  const deskParts: AppStatusPart[] = [
+    ...engineParts,
+    ...jobParts,
+    ...(llmDown ? [{ text: 'LLM offline', role: 'never' as const }] : []),
+  ];
+  const parts = deskParts.map(part => part.text);
   const text = parts.join(' · ');
 
-  // The same words in parts: a count or a problem stays whole; a name gives way first.
-  const etaWords = running?.ownRender && input.eta ? `${input.eta} left` : '';
-  const giveOf = (part: string): AppStatusPart['give'] => {
-    if (part === 'nothing rendering') return 'drop';
-    if (part === runningWords || part === etaWords || part === 'Diffusers ready') return 'first';
-    // ComfyUI's state ("ComfyUI ready" too: owner, 4C), a count, a problem: never cut.
-    return 'keep';
-  };
-  const deskParts = parts
-    .flatMap(part => (part === 'ComfyUI offline · Diffusers ready' ? part.split(' · ') : [part]))
-    .map(part => ({ text: part, give: giveOf(part) }));
-
-  // The phone: counts, not names (the name is a tap away, on the Queue page). Most telling
-  // first, as a tight header keeps only the first: the pulsing dot already says something runs,
-  // so how many wait (or need you) comes before how many run.
+  // The phone: counts, not names (the name is a tap away, on the Queue page), the most telling
+  // first: who needs you, then ComfyUI's state, then how many wait, then how many run.
   const runningCount = running ? 1 + alsoRunning : 0;
   const phoneJobs = [
     waiting > 0 ? `${waiting} waiting` : '',
-    needsYou > 0 ? `${needsYou} needs you` : '',
     runningCount > 0 ? `${runningCount} running` : '',
   ].filter(Boolean);
-  const phoneEngine =
+  const needsYouWords = needsYou > 0 ? `${needsYou} needs you` : '';
+  const anyJobs = phoneJobs.length > 0 || needsYouWords !== '';
+  const phoneEngine: AppStatusPart | null =
     engine === 'checking'
-      ? 'Checking…'
+      ? { text: 'Checking…', role: 'ready' }
       : engine === 'no-answer'
-        ? 'Server offline'
+        ? { text: 'Server offline', role: 'never' }
         : engine === 'offline'
-          ? phoneJobs.length > 0
-            ? 'Offline'
-            : 'ComfyUI offline'
-          : phoneJobs.length > 0
-            ? ''
-            : 'ComfyUI ready';
-  const shortParts = [phoneEngine, ...phoneJobs.slice(0, 2)].filter(Boolean);
-  const compact = phoneJobs[0] ?? (engine === 'offline' || engine === 'no-answer' ? 'Offline' : '');
-  const short = shortParts.join(' · ');
+          ? { text: anyJobs ? 'Offline' : 'ComfyUI offline', role: 'never' }
+          : anyJobs
+            ? null
+            : { text: 'ComfyUI ready', role: 'ready' };
+  const shortParts: AppStatusPart[] = [
+    ...(needsYouWords ? [{ text: needsYouWords, role: 'never' as const }] : []),
+    ...(phoneEngine ? [phoneEngine] : []),
+    ...phoneJobs.map(text => ({ text, role: 'count' as const })),
+  ];
+  const compact =
+    needsYouWords ||
+    (engine === 'offline' || engine === 'no-answer' ? 'Offline' : '') ||
+    phoneJobs[0] ||
+    '';
+  const short = shortParts.map(part => part.text).join(' · ');
 
   const tone: AppStatusTone =
     engine === 'checking'

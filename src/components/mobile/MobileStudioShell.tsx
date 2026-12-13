@@ -132,7 +132,12 @@ export default function MobileStudioShell({ children }: { children: ReactNode })
       >
         <div className="flex min-w-0 items-center gap-2">
           <BrandMark size={28} />
-          <div className="min-w-0">
+          {/* The icon alone while the status beside it shows words (owner, #286 3B): the name
+              and film line were squeezed to "C…". */}
+          <div
+            className="min-w-0 [html[data-status-compact]_&]:hidden"
+            data-testid="mobile-studio-brand"
+          >
             <p className="type-brand type-heading truncate tracking-tight">Castcut</p>
             {/* One truncated line — hint + Report a bug wrapped to four lines on a phone.
                 Report a bug lives in the More menu. */}

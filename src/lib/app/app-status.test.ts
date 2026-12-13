@@ -9,6 +9,9 @@ import type { ServerJobRow, ServerJobsSnapshot } from './server-jobs-poll';
 import {
   APP_STATUS_LABEL_MAX,
   appStatusHealth,
+  appStatusNameShortenings,
+  fitAppStatusParts,
+  fitAppStatusPartsWrapped,
   appStatusJobs,
   buildAppStatus,
   type AppStatusInput,
@@ -102,7 +105,10 @@ describe('the status line, in words', () => {
     // Most telling first: a tight phone header keeps "2 waiting" whole (the pulsing dot says
     // something runs) and drops "1 running".
     assert.equal(status.short, '2 waiting · 1 running');
-    assert.deepEqual(status.shortParts, ['2 waiting', '1 running']);
+    assert.deepEqual(
+      status.shortParts.map(part => part.text),
+      ['2 waiting', '1 running']
+    );
     assert.equal(status.tone, 'busy');
     assert.equal(
       status.ariaLabel,
@@ -148,8 +154,11 @@ describe('the status line, in words', () => {
     const long = 'A very long beat that goes on and on about the morning light in the kitchen';
     const status = buildAppStatus({ ...idle, running: { label: long, render: true }, alsoRunning: 1 });
     const shown = status.text.replace(/^Rendering /, '').replace(/ \(\+1 more\)$/, '');
-    assert.equal(shown.length, APP_STATUS_LABEL_MAX);
+    // Shortened at a word, never mid-word.
+    assert.ok(shown.length <= APP_STATUS_LABEL_MAX);
     assert.ok(shown.endsWith('…'));
+    assert.ok(long.startsWith(shown.slice(0, -1)));
+    assert.equal(long[shown.length - 1], ' ');
     assert.ok(status.text.endsWith('(+1 more)'));
     assert.ok(status.ariaLabel.includes(long));
     assert.equal(status.short, '2 running');
@@ -175,9 +184,9 @@ describe('the status line, in words', () => {
   });
 });
 
-describe('the desk line in parts: in a tight header a count stays whole, a name gives way first', () => {
+describe('the line in parts, each with its place in the drop order', () => {
   const parts = (input: AppStatusInput) =>
-    buildAppStatus(input).deskParts.map(part => `${part.give}:${part.text}`);
+    buildAppStatus(input).deskParts.map(part => `${part.role}:${part.text}`);
 
   it('the parts read as the line does', () => {
     for (const input of [
@@ -191,14 +200,11 @@ describe('the desk line in parts: in a tight header a count stays whole, a name 
     }
   });
 
-  it('a server job and waiting: the name is cut first, the count never', () => {
+  it('a name, a count, the time left, and what never drops', () => {
     assert.deepEqual(
       parts({ ...idle, running: { label: 'Writing the episode', render: false }, waiting: 2 }),
-      ['keep:ComfyUI ready', 'first:Writing the episode', 'keep:2 waiting']
+      ['ready:ComfyUI ready', 'name:Writing the episode', 'count:2 waiting']
     );
-  });
-
-  it('this browser’s render with an ETA: the name and the time left give way, the count stays', () => {
     assert.deepEqual(
       parts({
         ...idle,
@@ -206,58 +212,172 @@ describe('the desk line in parts: in a tight header a count stays whole, a name 
         waiting: 1,
         eta: '~4 min',
       }),
-      ['first:Rendering Shot 3', 'keep:1 waiting', 'first:~4 min left']
+      ['name:Rendering Shot 3', 'count:1 waiting', 'eta:~4 min left']
     );
-  });
-
-  it('a problem stays whole: ComfyUI offline, the LLM offline, and who needs you', () => {
     assert.deepEqual(
       parts({ ...idle, health: { ...ready, comfyOk: false, diffusersOk: true }, waiting: 1 }),
-      ['keep:ComfyUI offline', 'first:Diffusers ready', 'keep:1 waiting']
+      ['never:ComfyUI offline', 'ready:Diffusers ready', 'count:1 waiting']
     );
     assert.deepEqual(parts({ ...idle, health: { ...ready, llmOk: false }, needsYou: 1 }), [
-      'keep:ComfyUI ready',
-      'keep:1 needs you',
-      'keep:LLM offline',
+      'ready:ComfyUI ready',
+      'never:1 needs you',
+      'never:LLM offline',
     ]);
-    // "ComfyUI ready" is never cut (owner, 4C); "nothing rendering" is left out whole where the
-    // header is tightest, not cut.
-    assert.deepEqual(parts(idle), ['keep:ComfyUI ready', 'drop:nothing rendering']);
-    assert.deepEqual(parts({ ...idle, health: null }), ['keep:Checking ComfyUI…']);
-    // Castcut's own server not answering, while this browser still follows its render.
+    assert.deepEqual(parts(idle), ['ready:ComfyUI ready', 'nothing:nothing rendering']);
+    assert.deepEqual(parts({ ...idle, health: null }), ['ready:Checking ComfyUI…']);
+    assert.deepEqual(parts({ ...idle, health: appStatusHealth(null) }), [
+      'never:Castcut’s server isn’t answering',
+    ]);
+  });
+});
+
+describe('a narrow line: whole pieces drop in the owner’s order, nothing cut mid-word', () => {
+  /** Fits when the words, joined as the line joins them, are at most `room` characters. */
+  const within = (room: number) => (texts: readonly string[]) => texts.join(' · ').length <= room;
+  const fit = (input: AppStatusInput, room: number) =>
+    fitAppStatusParts(buildAppStatus(input).deskParts, within(room)).map(part => part.text);
+  const render = {
+    ...idle,
+    running: { label: 'Shot 3 — she pours the coffee', render: true, ownRender: true },
+    waiting: 1,
+    eta: '~4 min',
+  };
+  // "Rendering Shot 3 — she pours the coffee · 1 waiting · ~4 min left"
+
+  it('room for all: nothing drops', () => {
+    assert.deepEqual(fit(render, 200), [
+      'Rendering Shot 3 — she pours the coffee',
+      '1 waiting',
+      '~4 min left',
+    ]);
+  });
+
+  it('1: the time left goes first', () => {
+    assert.deepEqual(fit(render, 51), ['Rendering Shot 3 — she pours the coffee', '1 waiting']);
+  });
+
+  it('2: then "nothing rendering"', () => {
+    const llm = { ...idle, health: { ...ready, llmOk: false } };
+    // "ComfyUI ready · nothing rendering · LLM offline" (47)
+    assert.deepEqual(fit(llm, 46), ['ComfyUI ready', 'LLM offline']);
+  });
+
+  it('3: then "ComfyUI ready", only when something else shows', () => {
+    const needs = { ...idle, health: { ...ready, llmOk: false }, needsYou: 1 };
+    // "ComfyUI ready · 1 needs you · LLM offline" (41): the 1024 case.
+    assert.deepEqual(fit(needs, 40), ['1 needs you', 'LLM offline']);
+    // Alone it stays (nothing else would show).
+    assert.deepEqual(fit(idle, 5), ['ComfyUI ready']);
+  });
+
+  it('4: then the name, shortened at a word with "…", a word at a time', () => {
+    const room = (name: string) => `${name} · 1 waiting`.length;
+    assert.deepEqual(fit(render, room('Rendering Shot 3 — she pours…')), [
+      'Rendering Shot 3 — she pours…',
+      '1 waiting',
+    ]);
+    assert.deepEqual(fit(render, room('Rendering Shot 3 — she…')), [
+      'Rendering Shot 3 — she…',
+      '1 waiting',
+    ]);
+    // Never on the dash: "Rendering Shot 3 —…" is skipped.
+    assert.deepEqual(fit(render, room('Rendering Shot 3 —…')), ['Rendering Shot 3…', '1 waiting']);
+    assert.deepEqual(fit(render, room('Rendering Shot…')), ['Rendering Shot…', '1 waiting']);
+  });
+
+  it('4: when not even its first word fits, the name drops out whole', () => {
+    // "Rendering… · 1 waiting" is 22: below that, no form of the name fits.
+    assert.deepEqual(fit(render, 21), ['1 waiting']);
+  });
+
+  it('a "(+1 more)" goes before any of the name’s words', () => {
+    const two = { ...idle, running: { label: 'Shot 3', render: true }, alsoRunning: 1 };
+    assert.deepEqual(fit(two, 26), ['Rendering Shot 3 (+1 more)']);
+    assert.deepEqual(fit(two, 25), ['Rendering Shot 3…']);
+  });
+
+  it('no shown piece ever ends cut mid-word', () => {
+    for (let room = 0; room <= 70; room += 1) {
+      for (const part of fit(render, room)) {
+        if (!part.endsWith('…')) continue;
+        const words = part.slice(0, -1);
+        assert.ok(
+          'Rendering Shot 3 — she pours the coffee'.startsWith(`${words} `),
+          `${room}: "${part}"`
+        );
+      }
+    }
+  });
+
+  it('who needs you, an offline service and "isn’t answering" never drop', () => {
+    const offline = {
+      ...idle,
+      health: { ...ready, comfyOk: false, llmOk: false },
+      needsYou: 1,
+      waiting: 2,
+    };
+    assert.deepEqual(fit(offline, 0), ['ComfyUI offline', '1 needs you', 'LLM offline']);
+    assert.deepEqual(fit({ ...idle, health: appStatusHealth(null) }, 0), [
+      'Castcut’s server isn’t answering',
+    ]);
+  });
+
+  it('last of all (not in the owner’s order) the counts, the last first', () => {
+    const busy = {
+      ...idle,
+      running: { label: 'Shot 3', render: true },
+      waiting: 2,
+      needsYou: 1,
+    };
+    // "Rendering Shot 3 · 2 waiting · 1 needs you"
+    assert.deepEqual(fit(busy, 23), ['2 waiting', '1 needs you']);
+    assert.deepEqual(fit(busy, 11), ['1 needs you']);
+  });
+
+  it('wrapped rows (the Studio sidebar): only a name wider than a row is shortened', () => {
+    const parts = buildAppStatus(render).deskParts;
+    const row = (room: number) =>
+      fitAppStatusPartsWrapped(parts, text => text.length <= room).map(part => part.text);
+    assert.deepEqual(row(40), ['Rendering Shot 3 — she pours the coffee', '1 waiting', '~4 min left']);
+    assert.deepEqual(row(20), ['Rendering Shot 3…', '1 waiting', '~4 min left']);
+    // No word of the name fits a row: it is left out; the rest stay whole.
+    assert.deepEqual(row(9), ['1 waiting', '~4 min left']);
+  });
+
+  it('the name’s shorter forms, longest first', () => {
     assert.deepEqual(
-      parts({
-        ...idle,
-        health: appStatusHealth(null),
-        running: { label: 'Shot 3', render: true, ownRender: true },
-        waiting: 1,
-        eta: '~4 min',
-      }),
-      ['keep:Castcut’s server isn’t answering', 'first:Rendering Shot 3', 'keep:1 waiting', 'first:~4 min left']
+      appStatusNameShortenings({ text: 'Writing the episode', role: 'name' }),
+      ['Writing the…', 'Writing…']
     );
   });
 });
 
-describe('the phone view’s compact form: the dot and one count', () => {
+describe('the phone: needs you, then offline, then waiting, then running', () => {
   const compact = (input: AppStatusInput) => buildAppStatus(input).compact;
 
-  it('the most telling count: waiting, then needs you, then running', () => {
+  it('the compact form shows one piece, the first there is', () => {
+    const rendering = { label: 'Shot 3', render: true };
+    assert.equal(compact({ ...idle, needsYou: 1, waiting: 2 }), '1 needs you');
     assert.equal(
-      compact({ ...idle, running: { label: 'Shot 3', render: true }, waiting: 2, needsYou: 1 }),
-      '2 waiting'
+      compact({ ...idle, health: { ...ready, comfyOk: false }, needsYou: 1, waiting: 2 }),
+      '1 needs you'
     );
-    assert.equal(compact({ ...idle, needsYou: 1 }), '1 needs you');
-    assert.equal(
-      compact({ ...idle, running: { label: 'Shot 3', render: true }, alsoRunning: 1 }),
-      '2 running'
-    );
+    assert.equal(compact({ ...idle, health: { ...ready, comfyOk: false }, waiting: 3 }), 'Offline');
+    assert.equal(compact({ ...idle, health: appStatusHealth(null), waiting: 3 }), 'Offline');
+    assert.equal(compact({ ...idle, running: rendering, waiting: 2 }), '2 waiting');
+    assert.equal(compact({ ...idle, running: rendering, alsoRunning: 1 }), '2 running');
   });
 
   it('nothing going: only a problem is said; all well, the dot alone', () => {
     assert.equal(compact(idle), '');
     assert.equal(compact({ ...idle, health: { ...ready, comfyOk: false } }), 'Offline');
     assert.equal(compact({ ...idle, health: appStatusHealth(null) }), 'Offline');
-    assert.equal(compact({ ...idle, health: { ...ready, comfyOk: false }, waiting: 3 }), '3 waiting');
+  });
+
+  it('the phone line in the same order', () => {
+    const short = (input: AppStatusInput) => buildAppStatus(input).short;
+    assert.equal(short({ ...idle, health: { ...ready, comfyOk: false }, needsYou: 1, waiting: 2 }), '1 needs you · Offline · 2 waiting');
+    assert.equal(short({ ...idle, health: { ...ready, comfyOk: false }, waiting: 2 }), 'Offline · 2 waiting');
   });
 });
 

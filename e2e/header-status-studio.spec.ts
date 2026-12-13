@@ -4,8 +4,9 @@ import { ensureStudioWorkspace } from './helpers/gallery';
 import { gotoStable } from './helpers/navigation';
 import { isolateServerStorage } from './helpers/storage';
 import {
-  expectKeepPartsWhole,
+  expectLineRules,
   LINE_STATES,
+  ownRender,
   standInLineState,
   type LineMode,
 } from './helpers/header-status';
@@ -35,7 +36,7 @@ async function eachState(
     if (loaded) {
       await page.evaluate(
         on => window.sessionStorage.setItem('hs-render-eta', on ? '1' : '0'),
-        state.mode === 'render-eta'
+        ownRender(state)
       );
     }
     await gotoStable(page, path);
@@ -44,7 +45,7 @@ async function eachState(
   }
 }
 
-for (const width of [1440, 1024] as const) {
+for (const width of [1440, 1280, 1024] as const) {
   test(`studio ${width}: the sidebar's status line says it in words, whole, inside the sidebar`, async ({
     page,
   }) => {
@@ -56,9 +57,9 @@ for (const width of [1440, 1024] as const) {
     await eachState(page, '/gallery', async state => {
       const at = `studio ${width} ${state.mode}`;
       await expect(line).toHaveAttribute('data-tone', state.tone, { timeout: 20_000 });
-      await expect(sidebar.getByTestId('app-status-text')).toHaveText(state.text, {
-        timeout: 20_000,
-      });
+      await expect(line).toHaveAttribute('data-full-text', state.text, { timeout: 20_000 });
+      // Rows enough for every piece: nothing drops in the sidebar.
+      await expect(sidebar.getByTestId('app-status-text')).toHaveText(state.text);
       // The old dot and jobs chip are gone: one place says it.
       await expect(page.getByTestId('connection-health-chip')).toHaveCount(0);
       await page.waitForTimeout(300);
@@ -72,10 +73,7 @@ for (const width of [1440, 1024] as const) {
         side!.x + side!.width + 0.5
       );
       expect(wrap!.y + wrap!.height, `${at}: above Settings`).toBeLessThanOrEqual(settings!.y + 0.5);
-      await expectKeepPartsWhole(line, at);
-      // Every part shows (the sidebar wraps between parts; nothing is left out there).
-      const drop = sidebar.locator('[data-give="drop"]');
-      if ((await drop.count()) > 0) await expect(drop, at).toBeVisible();
+      await expectLineRules(line, sidebar.getByTestId('app-status-text'), state.never, at);
     });
   });
 }
@@ -109,18 +107,6 @@ test('studio: the sidebar line opens the Queue; its ▾ opens the jobs panel', a
 test.describe('phone view: the compact status', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
-  const COMPACT: Partial<Record<LineMode, string>> = {
-    idle: '',
-    offline: 'Offline',
-    'offline-diffusers': 'Offline',
-    rendering: '2 waiting',
-    'render-eta': '1 waiting',
-    'needs-you': '1 needs you',
-    'llm-offline': '',
-    'no-answer': 'Offline',
-    'needs-you-llm': '1 needs you',
-  };
-
   test('the dot and one count, in the header beside Desk, in every state', async ({ page }) => {
     test.setTimeout(180_000);
     const header = page.getByTestId('mobile-studio-header');
@@ -128,10 +114,15 @@ test.describe('phone view: the compact status', () => {
     await eachState(page, '/m', async state => {
       const at = `phone ${state.mode}`;
       await expect(compact).toHaveAttribute('data-tone', state.tone, { timeout: 20_000 });
-      const want = COMPACT[state.mode] ?? '';
+      // Needs you, then offline (or not answering), then waiting, then running.
+      const want = state.compact;
       const count = compact.getByTestId('app-status-compact-count');
       if (want) await expect(count, at).toHaveText(want);
       else await expect(count, at).toHaveCount(0);
+      // A count beside the dot: the icon alone, no name or film line (owner, 3B).
+      const brand = header.getByTestId('mobile-studio-brand');
+      if (want) await expect(brand, `${at}: the icon alone`).toBeHidden();
+      else await expect(brand, `${at}: the name back`).toBeVisible();
       // The whole line is read out (and is the tooltip).
       await expect(compact).toHaveAccessibleName(/\. Show jobs$/);
       await page.waitForTimeout(300);

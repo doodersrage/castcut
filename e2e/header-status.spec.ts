@@ -6,8 +6,9 @@ import { gotoStable } from './helpers/navigation';
 import { isolateServerStorage } from './helpers/storage';
 import {
   busy,
-  expectKeepPartsWhole,
+  expectLineRules,
   LINE_STATES,
+  ownRender,
   standInLineState,
   type LineMode,
 } from './helpers/header-status';
@@ -175,17 +176,15 @@ for (const [name, size] of [
         const [scroll, client] = await text.evaluate(el => [el.scrollWidth, el.clientWidth]);
         expect(scroll).toBeLessThanOrEqual(client);
       } else {
-        await expect(page.getByTestId('app-status-short')).toHaveText('2 waiting · 1 running');
-        // Beside Continue and More, the first part shows whole: how many wait (the pulsing dot
-        // already says something runs).
-        const first = page.getByTestId('app-status-short').locator('span').first();
-        await expect(first).toHaveText('2 waiting');
-        const [part, line] = await Promise.all([
-          first.evaluate(el => [el.scrollWidth, el.clientWidth]),
-          page.getByTestId('app-status-line').boundingBox(),
-        ]);
-        expect(part[0]).toBeLessThanOrEqual(part[1]!);
-        expect(line!.width).toBeGreaterThan(60);
+        // Beside Continue and More, how many wait shows first and whole (the pulsing dot
+        // already says something runs); "1 running" shows only where it fits whole (the rule:
+        // whole pieces drop, never a word cut).
+        const short = page.getByTestId('app-status-short');
+        await expect(short).toHaveText(/^2 waiting( · 1 running)?$/);
+        await expect(short.locator('[data-role]').first()).toHaveAttribute('data-shown', '2 waiting');
+        await expectLineRules(line, short, [], 'phone running + waiting');
+        const box = await line.boundingBox();
+        expect(box!.width).toBeGreaterThan(60);
         // One place says it: the corner's count badge steps aside for the header.
         await expect(page.getByTestId('system-tray-count')).toBeHidden();
       }
@@ -281,7 +280,7 @@ for (const width of [1024, 1280, 1440] as const) {
       ).toBe(true);
       if (next === 'rendering') {
         // How many wait shows whole, inside the line; the job's name is what gives way.
-        const count = page.getByTestId('app-status-text').locator('[data-give="keep"]', {
+        const count = page.getByTestId('app-status-text').locator('[data-role="count"]', {
           hasText: '2 waiting',
         });
         await expect(count).toBeVisible();
@@ -355,19 +354,20 @@ for (const width of [1024, 1280, 1440] as const) {
     const wrap = page.getByTestId('app-status');
     const line = page.getByTestId('app-status-line');
     let loaded = false;
+    let headerHeight: number | undefined;
     for (const state of LINE_STATES) {
       mode = state.mode;
       // This browser's render is seeded only for render-eta (the flag is read on load).
       if (loaded) {
         await page.evaluate(
           on => window.sessionStorage.setItem('hs-render-eta', on ? '1' : '0'),
-          state.mode === 'render-eta'
+          ownRender(state)
         );
       }
       await gotoStable(page, '/gallery');
       loaded = true;
       await expect(line).toHaveAttribute('data-tone', state.tone, { timeout: 20_000 });
-      await expect(page.getByTestId('app-status-text')).toHaveText(state.text, { timeout: 20_000 });
+      await expect(line).toHaveAttribute('data-full-text', state.text, { timeout: 20_000 });
       const continueChip = header.locator('[data-testid="play-continue-chip"]:visible');
       await expect(continueChip).toHaveCount(1);
       await page.waitForTimeout(300);
@@ -379,23 +379,43 @@ for (const width of [1024, 1280, 1440] as const) {
         continueChip.boundingBox(),
       ]);
       const at = `${width} ${state.mode}`;
-      expect(caption!.x + caption!.width, `${at}: caption left of the Film tab`).toBeLessThan(film!.x);
-      expect(
-        await page.getByTestId('play-kiosk-progress').evaluate(n => n.scrollWidth <= n.clientWidth),
-        `${at}: caption whole`
-      ).toBe(true);
-      expect(last!.x + last!.width, `${at}: last tab left of the line`).toBeLessThanOrEqual(
-        lineBox!.x + 0.5
-      );
-      expect(lineBox!.x + lineBox!.width, `${at}: line left of Continue`).toBeLessThanOrEqual(
-        cont!.x + 0.5
-      );
-      await expectKeepPartsWhole(line, at);
-      const drop = page.getByTestId('app-status-text').locator('[data-give="drop"]');
-      if (width < 1280 && (await drop.count()) > 0) {
-        // Left out whole, not cut ("nothing rendering": the dot says it).
-        await expect(drop, `${at}: "nothing rendering" left out`).toBeHidden();
-      }
+      // Soft: every state that misses is listed (6f8e020d: 1024 spilled).
+      expect
+        .soft(caption!.x + caption!.width, `${at}: caption left of the Film tab`)
+        .toBeLessThan(film!.x);
+      expect
+        .soft(
+          await page.getByTestId('play-kiosk-progress').evaluate(n => n.scrollWidth <= n.clientWidth),
+          `${at}: caption whole`
+        )
+        .toBe(true);
+      expect
+        .soft(last!.x + last!.width, `${at}: last tab left of the line`)
+        .toBeLessThanOrEqual(lineBox!.x + 0.5);
+      expect
+        .soft(lineBox!.x + lineBox!.width, `${at}: line left of Continue`)
+        .toBeLessThanOrEqual(cont!.x + 0.5);
+      const text = page.getByTestId('app-status-text');
+      await expectLineRules(line, text, state.never, at);
+      // One row, but for what never drops when it alone is wider than the room: then a
+      // second row, never a cut word. Either way the line stays inside the header.
+      const twoRows = 'twoRowsBelow' in state && width < state.twoRowsBelow;
+      const [textBox, headerBox] = await Promise.all([text.boundingBox(), header.boundingBox()]);
+      // One row's height: the line's own.
+      const rowHeight = await text.evaluate(n => {
+        const style = getComputedStyle(n.querySelector('[data-role]') ?? n);
+        const line = parseFloat(style.lineHeight);
+        return Number.isFinite(line) ? line : parseFloat(style.fontSize) * 1.2;
+      });
+      expect
+        .soft(Math.round(textBox!.height / rowHeight), `${at}: rows`)
+        .toBe(twoRows ? 2 : 1);
+      expect
+        .soft(textBox!.y + textBox!.height, `${at}: inside the header`)
+        .toBeLessThanOrEqual(headerBox!.y + headerBox!.height);
+      // The header's height never changes with the line's words.
+      headerHeight ??= headerBox!.height;
+      expect.soft(headerBox!.height, `${at}: the header's height`).toBe(headerHeight);
     }
   });
 }

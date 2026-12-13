@@ -21,7 +21,7 @@
 
 import Link from 'next/link';
 import { Button } from '@/components/ui/Button';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 import { refreshSharedHealth, subscribeSharedHealth } from '@/lib/storage/shared-health-poll';
 import { useSystemTrayState } from '@/hooks/useSystemTrayState';
@@ -33,6 +33,8 @@ import {
   appStatusHealth,
   appStatusJobs,
   buildAppStatus,
+  fitAppStatusParts,
+  fitAppStatusPartsWrapped,
   type AppStatusHealth,
   type AppStatusPart,
   type AppStatusTone,
@@ -41,23 +43,127 @@ import {
 /** The same interval the header's health chip asked at (the shared poll runs the fastest asked). */
 const HEALTH_POLL_MS = 60_000;
 
-/**
- * How each part of the desk's line gives way (app-status.ts): ComfyUI's state, a count and a
- * problem never shrink; a name is cut first; "nothing rendering" is left out whole at 1024–1279
- * px, where the Film header's tab row leaves the line least room (owner, 4C).
- */
-const GIVE: Record<AppStatusPart['give'], string> = {
-  keep: 'shrink-0',
-  first: 'min-w-0 shrink-[40] truncate',
-  drop: 'min-w-0 shrink-[40] truncate lg:max-xl:hidden',
-};
+/** Between two pieces of the line (a no-break space: a piece never starts a row with "·"). */
+const SEP = '\u00a0· ';
 
-/** In the sidebar the line wraps between parts (a part stays whole; a long name is cut). */
-const GIVE_SIDEBAR: Record<AppStatusPart['give'], string> = {
-  keep: 'whitespace-nowrap',
-  first: 'min-w-0 max-w-full truncate',
-  drop: 'whitespace-nowrap',
-};
+/**
+ * The line's pieces, as many as fit the room there is, by the one rule in app-status.ts
+ * (fitAppStatusParts): whole pieces drop out in a fixed order, a name shortens only at a word,
+ * and nothing is ever cut mid-word. 'line': one row (it takes a second only when what never
+ * drops can't fit one). 'wrap': rows, as many as it needs (the Studio sidebar).
+ *
+ * The room is measured, not guessed. Where the line's frame has a set width (the Film header
+ * from 1024 px), the room is what the frame leaves, and the chip hugs what shows. Elsewhere an
+ * invisible copy of every piece sizes the box as the whole line would, the header's layout
+ * squeezes that box, and the pieces that fit its width show.
+ */
+function FittedParts({
+  parts,
+  layout,
+  className,
+  testId,
+  frame,
+}: {
+  parts: readonly AppStatusPart[];
+  layout: 'line' | 'wrap';
+  className: string;
+  testId: string;
+  /** The line's frame: room it leaves beside the chip is room for the words too. */
+  frame?: RefObject<HTMLDivElement | null>;
+}) {
+  const box = useRef<HTMLSpanElement>(null);
+  const meter = useRef<HTMLSpanElement>(null);
+  const sizer = useRef<HTMLSpanElement>(null);
+  const [shown, setShown] = useState<readonly AppStatusPart[]>(parts);
+  // What never drops is wider than one row: its words wrap onto a second (never cut).
+  const [rows, setRows] = useState(false);
+
+  useLayoutEffect(() => {
+    const room = box.current;
+    const ruler = meter.current;
+    if (!room || !ruler) return;
+    const width = (text: string) => {
+      ruler.textContent = text;
+      return ruler.getBoundingClientRect().width;
+    };
+    const sized = () =>
+      sizer.current ? getComputedStyle(sizer.current).display !== 'none' : false;
+    const fit = () => {
+      // The frame's free room (it has a set width): only where no invisible copy sizes the box.
+      const outer = frame?.current;
+      const free =
+        outer && !sized()
+          ? outer.clientWidth -
+            [...outer.children].reduce((sum, child) => sum + (child as HTMLElement).offsetWidth, 0)
+          : 0;
+      const available = room.clientWidth + Math.max(0, free) + 0.5;
+      const fits = (texts: readonly string[]) => width(texts.join(SEP)) <= available;
+      const next =
+        layout === 'wrap'
+          ? // With the "·" that may end its row.
+            fitAppStatusPartsWrapped(parts, text => width(`${text}\u00a0·`) <= available)
+          : fitAppStatusParts(parts, fits);
+      setRows(layout === 'line' && !fits(next.map(part => part.text)));
+      setShown(prev =>
+        prev.length === next.length && prev.every((part, i) => part.text === next[i]!.text)
+          ? prev
+          : next
+      );
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(room);
+    if (frame?.current) observer.observe(frame.current);
+    // Widths change once the web font is in, with the box the same size.
+    void document.fonts?.ready.then(fit);
+    return () => observer.disconnect();
+  }, [parts, layout, frame]);
+
+  return (
+    <span
+      ref={box}
+      aria-hidden
+      // Two rows sit in the header's own height (it never grows).
+      className={`relative min-w-0 overflow-hidden ${rows ? 'leading-tight' : ''} ${className}`}
+      data-rows={rows ? '2' : undefined}
+    >
+      {layout === 'line' ? (
+        // Sizes the box as the whole line would be; never seen. Not where the frame has a set
+        // width (from lg in the Film header): there the chip hugs what shows.
+        <span
+          ref={sizer}
+          className={`invisible block h-0 whitespace-nowrap ${frame ? 'lg:hidden' : ''}`}
+        >
+          {parts.map(part => part.text).join(SEP)}
+        </span>
+      ) : null}
+      <span className="flex flex-wrap" data-testid={testId}>
+        {shown.map((part, index) => (
+          <span
+            key={`${part.role}-${index}`}
+            data-role={part.role}
+            data-shown={part.text}
+            // What the piece says in full (a shortened name's whole words), for checks.
+            data-full={part.role === 'name' ? parts.find(p => p.role === 'name')?.text : part.text}
+            className={
+              rows ? 'min-w-0' : `whitespace-nowrap ${layout === 'wrap' ? 'mr-[0.25em]' : ''}`
+            }
+          >
+            {layout === 'wrap'
+              ? // Rows: the "·" ends a row, never starts one.
+                index < shown.length - 1
+                ? `${part.text}\u00a0· `
+                : part.text
+              : index > 0
+                ? `${SEP}${part.text}`
+                : part.text}
+          </span>
+        ))}
+      </span>
+      <span ref={meter} className="invisible absolute left-0 top-0 whitespace-nowrap" />
+    </span>
+  );
+}
 
 /** Set on <html> while a ▾ is in the frame: the tray's corner badge then steps aside. */
 export const JOBS_IN_HEADER_ATTR = 'data-jobs-in-header';
@@ -75,6 +181,12 @@ function markJobsInHeader(): () => void {
 }
 
 export type AppStatusLineVariant = 'header' | 'sidebar' | 'compact';
+
+/**
+ * Set on <html> while the phone view's compact status shows words beside its dot: the header
+ * then shows the app's icon alone, without its name and film line (owner, #286 3B).
+ */
+export const STATUS_COMPACT_ATTR = 'data-status-compact';
 
 const DOT: Record<AppStatusTone, string> = {
   checking: 'bg-[var(--text-muted)]',
@@ -105,6 +217,7 @@ export default function AppStatusLine({
   onNavigate?: () => void;
 }) {
   const [health, setHealth] = useState<AppStatusHealth | null>(null);
+  const frameRef = useRef<HTMLDivElement>(null);
   const {
     activeGalleryJobs,
     heldJobs,
@@ -163,6 +276,13 @@ export default function AppStatusLine({
     return markJobsInHeader();
   }, [showPanelToggle]);
 
+  const compactWords = variant === 'compact' ? status.compact : '';
+  useEffect(() => {
+    if (!compactWords) return;
+    document.documentElement.setAttribute(STATUS_COMPACT_ATTR, '');
+    return () => document.documentElement.removeAttribute(STATUS_COMPACT_ATTR);
+  }, [compactWords]);
+
   // The sidebar sits at the foot of the screen: its panel opens from the bottom, as before.
   const panelAnchor = variant === 'sidebar' ? 'bottom' : 'top';
   const openPanel = () => {
@@ -202,7 +322,6 @@ export default function AppStatusLine({
   }
 
   const sidebar = variant === 'sidebar';
-  const give = sidebar ? GIVE_SIDEBAR : GIVE;
 
   return (
     // From lg the header's tab row sits beside this line: a fixed width here (the chip hugs its
@@ -217,6 +336,7 @@ export default function AppStatusLine({
           : 'flex min-w-0 items-stretch justify-end lg:w-[13.5rem] xl:w-[23rem]'
       }
       data-testid="app-status"
+      ref={frameRef}
       data-variant={variant}
     >
       <Link
@@ -225,47 +345,41 @@ export default function AppStatusLine({
         data-testid="app-status-line"
         data-tone={status.tone}
         data-engine={status.engine}
+        data-full-text={status.text}
         title={status.ariaLabel}
-        className={`${chipBase} min-w-0 gap-1.5 px-2 py-1.5 sm:gap-2 sm:px-2.5 ${sidebar ? 'flex-1' : ''} ${CHIP[status.tone]} ${
+        className={`${chipBase} min-w-0 gap-1.5 px-2 py-1.5 has-[[data-rows]]:py-0.5 sm:gap-2 sm:px-2.5 ${sidebar ? 'flex-1' : ''} ${CHIP[status.tone]} ${
           showPanelToggle
             ? 'rounded-l-[var(--radius-lg)] rounded-r-none'
             : 'rounded-[var(--radius-lg)]'
         }`}
       >
         <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT[status.tone]}`} aria-hidden />
-        {/* One line: the full words from 640 px, counts only on a phone. A screen reader
-            hears the full line at every width (a cut name included), then where it goes.
-            When the header is tight (1024, 1280 px, or a long name) the name is cut first and
-            a count is never cut: "ComfyUI ready · Writing t… · 2 waiting". */}
-        <span
-          aria-hidden
-          className={
-            sidebar
-              ? 'flex min-w-0 flex-wrap'
-              : 'hidden min-w-0 max-w-[17rem] whitespace-nowrap sm:flex lg:max-w-none'
-          }
-          data-testid="app-status-text"
-        >
-          {status.deskParts.map((part, index) => (
-            <span key={`${index}-${part.text}`} data-give={part.give} className={give[part.give]}>
-              {index > 0 ? `\u00a0· ${part.text}` : part.text}
-            </span>
-          ))}
-        </span>
-        {/* A row one line high that wraps and clips: when Continue and More leave little room,
-            the later parts ("· 2 waiting") drop out whole instead of being cut mid-word. */}
-        {sidebar ? null : (
-          <span
-            aria-hidden
-            className="flex h-[1lh] min-w-0 flex-wrap overflow-hidden whitespace-nowrap sm:hidden"
-            data-testid="app-status-short"
-          >
-            {status.shortParts.map((part, index) => (
-              <span key={part} className={index === 0 ? 'truncate' : undefined}>
-                {index > 0 ? `\u00a0· ${part}` : part}
-              </span>
-            ))}
-          </span>
+        {/* The full words from 640 px, counts only on a phone; a narrow line drops whole
+            pieces by the one rule (app-status.ts), never cutting a word. A screen reader hears
+            the full line at every width, then where it goes. */}
+        {sidebar ? (
+          <FittedParts
+            parts={status.deskParts}
+            layout="wrap"
+            className="flex-1"
+            testId="app-status-text"
+          />
+        ) : (
+          <>
+            <FittedParts
+              parts={status.deskParts}
+              layout="line"
+              className="hidden max-w-[17rem] sm:block lg:max-w-none"
+              testId="app-status-text"
+              frame={frameRef}
+            />
+            <FittedParts
+              parts={status.shortParts}
+              layout="line"
+              className="block sm:hidden"
+              testId="app-status-short"
+            />
+          </>
         )}
         <span className="sr-only">{status.ariaLabel}</span>
       </Link>
