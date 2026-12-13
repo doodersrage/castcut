@@ -18,6 +18,7 @@ import {
 import { locateFaceInComfy } from '@/lib/face/locate-server';
 import { FaceMatchNoFaceError, measureFaceMatchInComfy } from '@/lib/face/match-server';
 import { IMAGE_SIZE_HEADER_BYTES, readImageSize, type ImageSize } from '@/lib/media/image-size';
+import { rethrowIfAbandoned } from '@/lib/server/request-abort';
 import {
   judgeReference,
   type ReferenceCheckResponse,
@@ -89,7 +90,8 @@ async function readComfyImageHeader(
 async function similarityTo(
   referenceUrl: string | undefined,
   imageUrl: string,
-  comfyUrl: string | undefined
+  comfyUrl: string | undefined,
+  signal: AbortSignal | undefined
 ): Promise<number | null | undefined> {
   const reference = referenceUrl?.trim();
   if (!reference) return undefined;
@@ -99,9 +101,12 @@ async function similarityTo(
       imageUrl,
       comfyUrl,
       timeoutMs: 60_000,
+      signal,
     });
     return match.available ? match.similarity : null;
   } catch (error) {
+    // The page went away: no answer for it, and nothing to warn about.
+    rethrowIfAbandoned(error);
     if (!(error instanceof FaceMatchNoFaceError)) {
       console.warn(
         'Reference check: face match did not run:',
@@ -120,6 +125,8 @@ export async function checkReferenceInComfy(input: {
   partnerReferenceUrl?: string;
   leadReferenceUrl?: string;
   subject?: string;
+  /** The request's signal: aborted, this check's own ComfyUI prompts are taken off the queue. */
+  signal?: AbortSignal;
 }): Promise<ReferenceCheckResponse> {
   const started = Date.now();
   const filename = input.filename?.trim();
@@ -194,6 +201,7 @@ export async function checkReferenceInComfy(input: {
     width: header.size.width,
     height: header.size.height,
     comfyUrl: input.comfyUrl,
+    signal: input.signal,
   });
   if (!located.available) return unavailable(located.reason);
   const facts: ReferenceFacts = {
@@ -204,8 +212,8 @@ export async function checkReferenceInComfy(input: {
   };
   if (input.role === 'partner-face' && located.face && (partnerRef || leadRef)) {
     const [partner, lead] = await Promise.all([
-      similarityTo(partnerRef || undefined, viewUrl, input.comfyUrl),
-      similarityTo(leadRef || undefined, viewUrl, input.comfyUrl),
+      similarityTo(partnerRef || undefined, viewUrl, input.comfyUrl, input.signal),
+      similarityTo(leadRef || undefined, viewUrl, input.comfyUrl, input.signal),
     ]);
     facts.similarity = {
       ...(partner !== undefined ? { partner } : {}),
