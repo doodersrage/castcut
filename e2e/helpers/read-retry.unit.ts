@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { connectionResetOf, readRetryEnabled, sendReadWithOneRetry } from './read-retry';
+import {
+  connectionResetOf,
+  readRetryEnabled,
+  sendReadWithOneRetry,
+  sendWriteAfterFreshRead,
+} from './read-retry';
 
 /** A send that fails with each error in turn, then answers 'ok'; counts its calls. */
 function sender(...errors: Error[]) {
@@ -99,4 +104,88 @@ test('what counts as a connection reset', () => {
     null
   );
   assert.equal(connectionResetOf(new Error('read ETIMEDOUT')), null);
+});
+
+/** A write's send and its read-before, recording the order of calls. */
+function writeParts(readErrors: Error[] = [], writeError?: Error) {
+  const calls: string[] = [];
+  const write = async () => {
+    calls.push('write');
+    if (writeError) throw writeError;
+    return 'written';
+  };
+  const warmup = async () => {
+    calls.push('read');
+    const error = readErrors.shift();
+    if (error) throw error;
+    return 'read';
+  };
+  return { calls, write, warmup };
+}
+
+test('a write after a pause goes after one fresh read; a reset on that read is retried', async () => {
+  const { calls, write, warmup } = writeParts([reset()]);
+  const lines: string[] = [];
+  const got = await sendWriteAfterFreshRead('POST', '/api/comfyui', write, warmup, {
+    log: line => lines.push(line),
+    enabled: true,
+    now: () => 10_000,
+    lastFinishedAt: () => 5_000,
+  });
+  assert.equal(got, 'written');
+  assert.deepEqual(calls, ['read', 'read', 'write']);
+  assert.deepEqual(lines, ['[e2e-retry] GET /manifest.json after ECONNRESET']);
+});
+
+test('a write straight after another request sends no read first', async () => {
+  const { calls, write, warmup } = writeParts();
+  await sendWriteAfterFreshRead('POST', '/x', write, warmup, {
+    enabled: true,
+    now: () => 10_000,
+    lastFinishedAt: () => 9_500,
+  });
+  assert.deepEqual(calls, ['write']);
+});
+
+test('a write is sent once: a reset on the write itself is thrown, never retried', async () => {
+  const { calls, write, warmup } = writeParts([], reset());
+  await assert.rejects(
+    sendWriteAfterFreshRead('POST', '/x', write, warmup, {
+      log: () => {},
+      enabled: true,
+      now: () => 10_000,
+      lastFinishedAt: () => 0,
+    }),
+    /ECONNRESET/
+  );
+  assert.deepEqual(calls, ['read', 'write']);
+});
+
+test('a read before a write that fails twice fails the step before the write is sent', async () => {
+  const { calls, write, warmup } = writeParts([reset(), reset()]);
+  await assert.rejects(
+    sendWriteAfterFreshRead('PUT', '/x', write, warmup, {
+      log: () => {},
+      enabled: true,
+      now: () => 10_000,
+      lastFinishedAt: () => 0,
+    }),
+    /ECONNRESET/
+  );
+  assert.deepEqual(calls, ['read', 'read']);
+});
+
+test('E2E_READ_RETRY=off: no read before a write, and a read is never sent through it', async () => {
+  const { calls, write, warmup } = writeParts();
+  await sendWriteAfterFreshRead('DELETE', '/x', write, warmup, {
+    enabled: false,
+    now: () => 10_000,
+    lastFinishedAt: () => 0,
+  });
+  assert.deepEqual(calls, ['write']);
+  await assert.rejects(
+    // @ts-expect-error: only writes are accepted.
+    sendWriteAfterFreshRead('GET', '/x', write, warmup, { enabled: true }),
+    /only writes/
+  );
 });
