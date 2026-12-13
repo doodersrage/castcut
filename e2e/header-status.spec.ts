@@ -469,7 +469,12 @@ for (const width of [1024, 1280, 1440] as const) {
       if (next === 'offline' || next === 'no-answer') {
         const problem = page.getByTestId('app-status-text').locator('span').first();
         expect(
-          await problem.evaluate(n => n.scrollWidth <= n.clientWidth),
+          // The text's own width against its box (scrollWidth rounds a fractional width up).
+          await problem.evaluate(n => {
+            const range = document.createRange();
+            range.selectNodeContents(n);
+            return range.getBoundingClientRect().width <= n.getBoundingClientRect().width + 0.5;
+          }),
           `${at}: "${await problem.textContent()}" whole`
         ).toBe(true);
       }
