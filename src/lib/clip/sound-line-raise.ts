@@ -1,7 +1,8 @@
 /**
  * A sound-only line ("Haaah...", "Mmm...") raised to sit just under the film's spoken lines
  * (owner 2026-12-12: "raise sound-only clips to sit just under the character's spoken level";
- * then "closer" than 2 LU under, and the +15 dB cap kept). H3 makes a sound-only line without the
+ * then "closer" than 2 LU under; after listening, 1 LU under with the cap lowered to +10 dB,
+ * 2026-12-13, "1a A, 1b B"). H3 makes a sound-only line without the
  * voice recording (#280), and those sounds came out 3–15 LU under the spoken lines.
  *
  * Applied where the film is put together (server-encode.ts, each clip's own sound) and, the same
@@ -22,8 +23,12 @@ export const SOUND_LINE_SPOKEN_FALLBACK_LUFS = -14;
  */
 export const SOUND_LINE_UNDER_LU = 1;
 
-/** The most a sound is raised (dB): more would bring the room's hiss up with it (owner, "2b a"). */
-export const SOUND_LINE_MAX_RAISE_DB = 15;
+/**
+ * The most a sound is raised (dB): more brings the room's hiss up with it. The owner first kept
+ * +15 ("2b a"), then lowered it to +10 after listening (2026-12-13, "1b B"); a sound that needs
+ * more stays under its target.
+ */
+export const SOUND_LINE_MAX_RAISE_DB = 10;
 
 /** The raised sound's true-peak ceiling (dBTP), as the scene lines' and dubs' own. */
 export const SOUND_LINE_PEAK_DBTP = -1.5;
@@ -201,7 +206,7 @@ const HELD_WORDS: Record<Exclude<SoundLineHeld, 'at-target'>, string> = {
 /**
  * The raise in a sentence for the render's notes; null when the film has no sound-only clip.
  * "raised 2 sound-only lines to sit just under the spoken lines (−13.7 LUFS): 1 limited, 1 at
- * the +15 dB cap; 1 not raised: too quiet".
+ * the +10 dB cap; 1 not raised: too quiet".
  */
 export function soundLineRaiseNote(counts: SoundLineRaiseCounts): string | null {
   const heldTotal = Object.values(counts.held).reduce((sum, value) => sum + value, 0);

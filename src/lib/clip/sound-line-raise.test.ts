@@ -58,9 +58,10 @@ describe('a sound-only clip’s raise', () => {
     const raise = soundLineRaise(reading(-19, -5.7), -13.7);
     assert.equal(raise.raised && raise.limitDbtp, SOUND_LINE_PEAK_DBTP);
     assert.match(soundLineRaiseFilter(raise), /^volume=4\.30dB,aresample=192000,alimiter=limit=0\.8414:/);
-    const quiet = soundLineRaise(reading(-28, -19.6), -14);
+    // −12 + 9 = −3 dBTP: under the ceiling, gain only.
+    const quiet = soundLineRaise(reading(-24, -12), -14);
     assert.equal(quiet.raised && quiet.limitDbtp, null);
-    assert.equal(soundLineRaiseFilter(quiet), 'volume=13.00dB,');
+    assert.equal(soundLineRaiseFilter(quiet), 'volume=9.00dB,');
   });
 
   it('never lowers a clip at or over its target', () => {
@@ -70,6 +71,8 @@ describe('a sound-only clip’s raise', () => {
   });
 
   it(`raises at most ${SOUND_LINE_MAX_RAISE_DB} dB, and says it was capped`, () => {
+    // The owner's cap (2026-12-13, "1b B").
+    assert.equal(SOUND_LINE_MAX_RAISE_DB, 10);
     const raise = soundLineRaise(reading(-40, -30), -13);
     assert.equal(raise.raised && raise.gainDb, SOUND_LINE_MAX_RAISE_DB);
     assert.equal(raise.raised && raise.capped, true);
@@ -172,7 +175,7 @@ describe('a film’s raises', () => {
     );
     assert.equal(
       soundLineRaiseNote(plan.counts),
-      'raised 2 sound-only lines to sit just under the spoken lines (−14.0 LUFS, no spoken clip to read): 1 limited, 1 at the +15 dB cap'
+      'raised 2 sound-only lines to sit just under the spoken lines (−14.0 LUFS, no spoken clip to read): 1 limited, 1 at the +10 dB cap'
     );
   });
 
@@ -244,7 +247,7 @@ describe('a film’s clips read and raised with ffmpeg', { skip: !hasFfmpeg && '
   const files = {
     spokenA: make('spoken-a.wav', tone(0.32, 0.3, 3.7)),
     spokenB: make('spoken-b.wav', tone(0.28, 0.3, 3.7)),
-    sound: make('sound.wav', tone(0.05, 1, 2.2)),
+    sound: make('sound.wav', tone(0.1, 1, 2.2)),
     silent: make('silent.wav', hiss(0.0004)),
     room: make('room.wav', hiss(0.08)),
   };
