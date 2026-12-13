@@ -326,6 +326,10 @@ test('ComfyUI offline: the line opens the Queue, and the Queue says so with a wa
   page,
 }) => {
   await page.setViewportSize(DESK);
+  // e2e builds hide the app's offline notice unless a test asks for it (render-backend-status.ts).
+  await page.addInitScript(() => {
+    (window as unknown as { __castcutRenderOffline: boolean }).__castcutRenderOffline = true;
+  });
   await page.route('**/api/health**', (route: Route) =>
     route.fulfill({
       json: {
