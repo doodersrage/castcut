@@ -66,6 +66,15 @@ describe('architecture: NEXT_PUBLIC_ variables are read literally (#296, #297)',
     assert.deepEqual(await reads(source), []);
   });
 
+  it('a parameter defaulting to process.env is an alias', async () => {
+    const source = [
+      `export function a(env = process.env) { return env.NEXT_PUBLIC_A; }`,
+      `export function b(env: NodeJS.ProcessEnv = process.env) { return env['NEXT_PUBLIC_B']; }`,
+      `export function c(env = process.env) { return env.PROMPT_C; }`,
+    ].join('\n');
+    assert.deepEqual(await reads(source), ['env.NEXT_PUBLIC_A', "env['NEXT_PUBLIC_B']"]);
+  });
+
   it('aliasing or destructuring process.env for a public name fails', async () => {
     const source = [
       `const env = process.env;`,

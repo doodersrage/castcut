@@ -3,9 +3,9 @@
  * Public env reads must be literal (`npm run lint:public-env`, part of `npm run lint` in CI).
  *
  * Next builds a `NEXT_PUBLIC_…` variable into the page only where the code says
- * `process.env.NEXT_PUBLIC_X` literally. Any other form — `process.env[name]`, a template key,
- * `const env = process.env; env.NEXT_PUBLIC_X`, `const { NEXT_PUBLIC_X } = process.env` — is a
- * run-time read of an empty `process.env` in the browser, so the value is silently missing.
+ * `process.env.NEXT_PUBLIC_X` literally. Other forms — `process.env[name]`, a template key,
+ * `const env = process.env; env.NEXT_PUBLIC_X`, `const { NEXT_PUBLIC_X } = process.env` — are
+ * run-time reads of an empty `process.env` in the browser, so the value is silently missing.
  * That hid the Adult flag (#296) and the desktop flag (#297) from every page.
  *
  * The rule, over every src/ .ts/.tsx file except *.test.* files:
@@ -15,9 +15,15 @@
  *   2. `process.env[KEY]` with a KEY it cannot resolve (a parameter, a loop variable) fails when
  *      the same file has any string or template text containing `NEXT_PUBLIC_`: the key may be
  *      one of them. Read the public name literally and pass the value in instead.
- *   3. `process.env` assigned to a name or destructured: a `NEXT_PUBLIC_` name destructured from
- *      it, or read from the alias (`alias.NEXT_PUBLIC_X`, or `alias[KEY]` by rules 1–2), fails.
+ *   3. `process.env` assigned to a name (`const env = process.env`, or a parameter defaulting to
+ *      it, `function f(env = process.env)`) or destructured: a `NEXT_PUBLIC_` name destructured
+ *      from it, or read from the alias (`alias.NEXT_PUBLIC_X`, or `alias[KEY]` by rules 1–2),
+ *      fails. Aliases are tracked by name across the whole file.
  * Server-only names (no `NEXT_PUBLIC_` prefix) may be read by key; the browser never has them.
+ *
+ * Not caught (keep these out by hand): a key list defined in another file and read through a
+ * loop variable here, and `process.env` passed as an argument to, or returned from, a helper
+ * (`processEnv()`) and read there.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -80,6 +86,14 @@ export function findComputedPublicEnvReads(fileName, source, publicConstants = n
       const value = stringValue(node.initializer);
       if (value != null) localConstants.set(node.name.text, value);
       if (node.initializer && isProcessEnv(node.initializer)) aliases.add(node.name.text);
+    }
+    if (
+      ts.isParameter(node) &&
+      ts.isIdentifier(node.name) &&
+      node.initializer &&
+      isProcessEnv(node.initializer)
+    ) {
+      aliases.add(node.name.text);
     }
     if (
       (ts.isStringLiteral(node) ||
