@@ -23,7 +23,6 @@ export type RoleplayStorySectionProps = {
   story: RoleplayStoryBeat[];
   bioPresent?: boolean;
   scenesLoading?: boolean;
-  filmCharacterId: string | null | undefined;
   filmStatus: string | null | undefined;
   filmError?: string | null;
   filmGuideHref?: string | null;
@@ -77,7 +76,6 @@ export default function RoleplayStorySection({
   story,
   bioPresent = false,
   scenesLoading = false,
-  filmCharacterId,
   filmStatus,
   filmError,
   filmGuideHref,
@@ -114,7 +112,6 @@ export default function RoleplayStorySection({
       onFilmCutOptionsChange={onFilmCutOptionsChange}
       assemblingFilm={assemblingFilm}
       busy={busy}
-      filmCharacterId={filmCharacterId}
       filmStatus={filmStatus}
       filmError={filmError}
       filmGuideHref={filmGuideHref}
@@ -182,7 +179,6 @@ type StoryCutActionsProps = Pick<
   | 'onFilmCutOptionsChange'
   | 'assemblingFilm'
   | 'busy'
-  | 'filmCharacterId'
   | 'filmStatus'
   | 'filmError'
   | 'filmGuideHref'
@@ -199,7 +195,6 @@ export function StoryCutActions({
   onFilmCutOptionsChange,
   assemblingFilm,
   busy,
-  filmCharacterId,
   filmStatus,
   filmError,
   filmGuideHref,
@@ -222,7 +217,6 @@ export function StoryCutActions({
       assemblingFilm={assemblingFilm}
       busy={busy}
       storyEmpty={story.length === 0}
-      filmCharacterId={filmCharacterId}
       filmStatus={filmStatus}
       filmError={filmError}
       filmGuideHref={filmGuideHref}
