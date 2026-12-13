@@ -17,7 +17,10 @@ import {
 } from '@/lib/castcut/routes-server';
 import { uploadComfyInputContent } from '@/lib/comfyui/comfy-input-upload-server';
 import {
+  checkComfyNode,
   comfyBaseUrl,
+  comfyNodeAbsentReason,
+  foundComfyNode,
   parseComfyViewRef,
   resolveComfyNode,
   runComfyUtilityGraph,
@@ -134,16 +137,20 @@ export async function locateFaceInComfy(input: {
   const baseUrl = comfyBaseUrl(input.comfyUrl);
   const direct = await locateFaceDirect(baseUrl, input);
   if (direct) return direct;
-  const [models, box, preview, rotate] = await Promise.all([
-    resolveComfyNode(baseUrl, ['FaceAnalysisModels']),
-    resolveComfyNode(baseUrl, ['FaceBoundingBox']),
-    resolveComfyNode(baseUrl, ['PreviewAny']),
-    resolveComfyNode(baseUrl, ['ImageRotate']),
-  ]);
+  const checks = await Promise.all(
+    ['FaceAnalysisModels', 'FaceBoundingBox', 'PreviewAny', 'ImageRotate'].map(name =>
+      checkComfyNode(baseUrl, [name])
+    )
+  );
+  const [models, box, preview, rotate] = checks.map(foundComfyNode);
   if (!models || !box || !preview) {
     return {
       available: false,
-      reason: 'Finding the face needs ComfyUI_FaceAnalysis (cubiq) with insightface in ComfyUI.',
+      reason: comfyNodeAbsentReason(
+        checks.slice(0, 3),
+        'the face-finding nodes',
+        'Finding the face needs ComfyUI_FaceAnalysis (cubiq) with insightface in ComfyUI.'
+      ),
     };
   }
   let imageName: string;

@@ -438,13 +438,11 @@ export default function RoleplayToolSections({
                   bioPresent={Boolean(bio)}
                   castBibleHref={castHomeHref}
                   scenesLoading={sceneFlow.scenesLoading}
-                  filmNeedsCast={film.filmNeedsCast}
                   filmCharacterId={film.filmCharacterId}
                   filmStatus={film.filmStatus}
                   filmError={film.filmError}
                   filmGuideHref={film.filmGuideHref}
                   downloadAction={downloadAction}
-                  onSaveToCast={film.saveFilmToCast}
                   onSavePoster={() => void film.saveFilmPoster()}
                   posterBusy={film.posterBusy}
                   filmCutOptions={film.filmCutOptions}
@@ -499,12 +497,10 @@ export default function RoleplayToolSections({
                       onFilmCutOptionsChange={film.setFilmCutOptions}
                       assemblingFilm={film.assemblingFilm}
                       busy={busy}
-                      filmNeedsCast={film.filmNeedsCast}
                       filmCharacterId={film.filmCharacterId}
                       filmStatus={film.filmStatus}
                       filmError={film.filmError}
                       filmGuideHref={film.filmGuideHref}
-                      onSaveToCast={film.saveFilmToCast}
                       onSavePoster={() => void film.saveFilmPoster()}
                       posterBusy={film.posterBusy}
                       downloadAction={downloadAction}

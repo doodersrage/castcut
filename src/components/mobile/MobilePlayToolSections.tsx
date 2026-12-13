@@ -84,9 +84,7 @@ export default function MobilePlayToolSections({ description: _description, ...v
     tone,
     assemblingFilm,
     filmStatus,
-    filmNeedsCast,
     filmCharacterId,
-    saveFilmToCast,
     filmError,
     filmGuideHref,
     hasReferenceImage,
@@ -653,40 +651,6 @@ export default function MobilePlayToolSections({ description: _description, ...v
             busy={bioLoading}
             block
           />
-        ) : null}
-        {/* Only once there is a cut to save — a greyed button sat under every empty Story. */}
-        {filmNeedsCast || filmStatus ? (
-          <Button
-            variant="secondary"
-            disabled={bioLoading || assemblingFilm}
-            onClick={saveFilmToCast}
-            className="w-full justify-center"
-            data-testid="roleplay-save-film-cast"
-          >
-            Save to Cast
-          </Button>
-        ) : null}
-        {filmCharacterId && filmStatus && !assemblingFilm ? (
-          <Link
-            href={toMobileStudioHref(
-              `/characters/${encodeURIComponent(filmCharacterId)}?media=films`
-            )}
-            className="ui-btn-ghost w-full justify-center text-center text-sm"
-            data-testid="roleplay-open-cast-film"
-          >
-            Open on Cast
-          </Link>
-        ) : null}
-        {filmCharacterId && filmStatus && !assemblingFilm ? (
-          <Link
-            href={toMobileStudioHref(
-              `/gallery?character=${encodeURIComponent(filmCharacterId)}&derivedKind=film`
-            )}
-            className="ui-btn-ghost w-full justify-center text-center text-sm"
-            data-testid="roleplay-open-gallery"
-          >
-            Open in Gallery
-          </Link>
         ) : null}
         {filmCharacterId && filmStatus && !assemblingFilm ? (
           <Link

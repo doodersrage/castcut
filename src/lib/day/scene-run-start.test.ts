@@ -15,20 +15,26 @@ import { renderToString } from 'react-dom/server';
 import { useSceneRun } from '@/hooks/day-planner/useSceneRun';
 import type { SceneRun } from '@/lib/day/scene-run';
 import { plateCutoutWait } from '@/lib/day/run-start-cutout';
+import { pageAdultBundleSetting } from '@/lib/day/run-bundle';
 
 type Hook = ReturnType<typeof useSceneRun>;
 type Pending = { url: string; resolve: (response: Response) => void };
 
 const realFetch = globalThis.fetch;
 let posts: string[] = [];
+let bodies: string[] = [];
 let pending: Pending[] = [];
 
 beforeEach(() => {
   posts = [];
+  bodies = [];
   pending = [];
   globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
-    if (init?.method === 'POST') posts.push(url);
+    if (init?.method === 'POST') {
+      posts.push(url);
+      bodies.push(typeof init.body === 'string' ? init.body : '');
+    }
     return new Promise<Response>(resolve => pending.push({ url, resolve }));
   }) as typeof fetch;
 });
@@ -54,7 +60,11 @@ async function answerAll(status = 200) {
 
 type Cutout = { isolateSubject?: boolean; isolatePending?: boolean; isolateBusy?: boolean };
 
-function render(run: SceneRun, cutout: Cutout = {}): { hook: Hook; saved: SceneRun[] } {
+function render(
+  run: SceneRun,
+  cutout: Cutout = {},
+  capture: () => unknown = () => ({ run: { id: run.id } })
+): { hook: Hook; saved: SceneRun[] } {
   const saved: SceneRun[] = [];
   const page = {
     run,
@@ -64,7 +74,7 @@ function render(run: SceneRun, cutout: Cutout = {}): { hook: Hook; saved: SceneR
   } as unknown as Parameters<typeof useSceneRun>[1];
   // The same object the hook reads through its vm ref: a test changes `cutout` and Start sees it.
   const vm = Object.assign(cutout, {
-    captureRunBundle: () => ({ run: { id: run.id } }),
+    captureRunBundle: capture,
   }) as unknown as Parameters<
     typeof useSceneRun
   >[0];
@@ -206,5 +216,36 @@ describe('Start on a Scene run', () => {
         assert.equal(startPosts(), 1, JSON.stringify(cutout));
       }
     });
+  });
+});
+
+// Render the short mounts its runner (ShortRun) and starts the run at once, before that runner's
+// Adult status (read from /api/health) has answered: the bundle said Adult off, and the server
+// refused every take of an Adult Short on an install with Adult on (2026-12-12).
+describe('Start on an adult run before the page’s Adult status loaded', () => {
+  const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+  const sentBundles = () =>
+    posts
+      .map((url, i) => (url === '/api/scene-runs/bundle' ? JSON.parse(bodies[i]).bundle : null))
+      .filter(Boolean) as Array<{ settings: { intimateEnabled: boolean; intimateUnknown?: true } }>;
+
+  it('waits for the status, then sends what the server said', async () => {
+    const status = { enabled: false, ready: false, checked: false };
+    const vmState: Cutout & { adultReady?: boolean } = { adultReady: false };
+    const { hook } = render(prepared(), vmState, () => ({
+      settings: { dayMood: 'intimate', ...pageAdultBundleSetting(status) },
+      scenes: [],
+    }));
+    hook.start();
+    await wait(50);
+    // Nothing sent while the status loads.
+    assert.equal(bundlePosts(), 0);
+    Object.assign(status, { enabled: true, ready: true, checked: true });
+    vmState.adultReady = true;
+    await wait(300);
+    await answerAll();
+    assert.equal(bundlePosts(), 1);
+    assert.equal(sentBundles()[0].settings.intimateEnabled, true);
+    assert.equal(startPosts(), 1);
   });
 });
