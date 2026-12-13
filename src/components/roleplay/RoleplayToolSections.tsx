@@ -438,7 +438,6 @@ export default function RoleplayToolSections({
                   bioPresent={Boolean(bio)}
                   castBibleHref={castHomeHref}
                   scenesLoading={sceneFlow.scenesLoading}
-                  filmCharacterId={film.filmCharacterId}
                   filmStatus={film.filmStatus}
                   filmError={film.filmError}
                   filmGuideHref={film.filmGuideHref}
@@ -497,7 +496,6 @@ export default function RoleplayToolSections({
                       onFilmCutOptionsChange={film.setFilmCutOptions}
                       assemblingFilm={film.assemblingFilm}
                       busy={busy}
-                      filmCharacterId={film.filmCharacterId}
                       filmStatus={film.filmStatus}
                       filmError={film.filmError}
                       filmGuideHref={film.filmGuideHref}
