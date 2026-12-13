@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { convertQwenEditWorkflowToImage21 } from '../engine/qwen-image-21-renderer';
 import {
+  capQwenEditEncoderImageInputs,
   disconnectQwenEditReferenceImagesForTxt2Img,
   ensureQwenEditReferenceImagesForImg2Img,
   ensureQwenReferenceLatentWiringInWorkflow,
@@ -8,6 +10,7 @@ import {
   nextLightningWorkflowNodeId,
   prepareQwenEditReferenceImagesForQueue,
   pruneUnresolvedQwenEditFigureLoaders,
+  qwenEditEncoderOverflowNote,
   scaleQwenEditReferenceImagesToLatentSize,
 } from './lightning-qwen-edit-queue';
 
@@ -820,5 +823,156 @@ describe('prepareQwenEditReferenceImagesForQueue', () => {
     );
     // image1 is already wired to a node ref -> left alone since forceRewire is false.
     assert.deepEqual(nodeAt(result, '2').inputs.image1, ['1', 0]);
+  });
+});
+
+/** An Edit 2511 / Rapid still graph as the queue builds it, before its references are wired. */
+function editStillGraph(): Record<string, unknown> {
+  return {
+    '1': { class_type: 'CheckpointLoaderSimple', inputs: { ckpt_name: 'qwen.safetensors' } },
+    '4': { class_type: 'CLIPTextEncode', inputs: { text: '', clip: ['1', 1] } },
+    '5': { class_type: 'EmptySD3LatentImage', inputs: { width: 1104, height: 1472, batch_size: 1 } },
+    '6': {
+      class_type: 'KSampler',
+      inputs: { model: ['1', 0], positive: ['9', 0], negative: ['4', 0], latent_image: ['5', 0] },
+    },
+    '7': { class_type: 'VAEDecode', inputs: { samples: ['6', 0], vae: ['1', 2] } },
+    '8': { class_type: 'SaveImage', inputs: { images: ['7', 0], filename_prefix: 'Castcut' } },
+    '9': {
+      class_type: 'TextEncodeQwenImageEditPlus',
+      inputs: { prompt: 'Day photo', clip: ['1', 1], vae: ['1', 2] },
+    },
+  };
+}
+
+/** Every `imageN` input number on the graph's TextEncodeQwenImageEditPlus nodes. */
+function editEncoderSlots(workflow: Record<string, unknown>): number[] {
+  return (Object.values(workflow) as NodeShape[])
+    .filter(node => node.class_type === 'TextEncodeQwenImageEditPlus')
+    .flatMap(node => Object.keys(node.inputs))
+    .map(key => /^image(\d+)$/.exec(key)?.[1])
+    .filter((slot): slot is string => Boolean(slot))
+    .map(Number)
+    .sort((a, b) => a - b);
+}
+
+/** The file a ReferenceLatent's VAEEncode reads (through its resize / crop nodes). */
+function latentFiles(workflow: Record<string, unknown>): string[] {
+  const nodes = workflow as Record<string, NodeShape>;
+  const fileOf = (id: string | undefined): string | null => {
+    for (let hops = 0; id && hops < 8; hops += 1) {
+      const node = nodes[id];
+      if (!node) return null;
+      if (node.class_type === 'LoadImage') return String(node.inputs.image);
+      const up = (node.inputs.image ?? node.inputs.pixels) as [string, number] | undefined;
+      id = up?.[0];
+    }
+    return null;
+  };
+  return Object.values(nodes)
+    .filter(node => node.class_type === 'ReferenceLatent')
+    .map(node => fileOf(ref(node.inputs.latent)[0]))
+    .filter((name): name is string => Boolean(name));
+}
+
+describe('edit encoder picture inputs (ComfyUI: image1–image3 on TextEncodeQwenImageEditPlus)', () => {
+  // ComfyUI hands every linked input to execute(), declared or not: a link on image4 failed the
+  // take with "TextEncodeQwenImageEditPlus.execute() got an unexpected keyword argument 'image4'".
+  it('Edit 2511, a three-person still with its room photo: image4 is taken off, the room stays a latent', () => {
+    const queued = prepareQwenEditReferenceImagesForQueue(editStillGraph(), 'qwen-image-edit-2511', {
+      inputImageFilenames: [
+        'day-vacation-face-1.png',
+        'day-partner-vl-1.png',
+        'day-group-third-1.png',
+        'day-place-room-1.png',
+      ],
+      width: 1104,
+      height: 1472,
+    });
+    // The builders wire every slot (the 2.1 converter reads them all) …
+    assert.deepEqual(editEncoderSlots(queued), [1, 2, 3, 4]);
+    // … and the last stop before /prompt sends only what the encoder declares.
+    const detached = capQwenEditEncoderImageInputs(queued);
+    assert.deepEqual(editEncoderSlots(queued), [1, 2, 3]);
+    assert.deepEqual(
+      detached.map(({ slot, filename, keptAsLatent }) => ({ slot, filename, keptAsLatent })),
+      [{ slot: 4, filename: 'day-place-room-1.png', keptAsLatent: true }]
+    );
+    assert.ok(latentFiles(queued).includes('day-place-room-1.png'));
+  });
+
+  it('Rapid, a pose map past Image 3: taken off and reported as reaching the model no other way', () => {
+    const queued = prepareQwenEditReferenceImagesForQueue(editStillGraph(), 'qwen-rapid-aio-edit', {
+      inputImageFilenames: [
+        'lead.png',
+        'day-partner-vl-1.png',
+        'day-group-third-1.png',
+        'day-pose-guide-walk-1.png',
+        'day-place-room-1.png',
+      ],
+      width: 1104,
+      height: 1472,
+    });
+    assert.deepEqual(editEncoderSlots(queued), [1, 2, 3, 4, 5]);
+    const detached = capQwenEditEncoderImageInputs(queued);
+    assert.deepEqual(editEncoderSlots(queued), [1, 2, 3]);
+    assert.deepEqual(
+      detached.map(({ slot, keptAsLatent }) => ({ slot, keptAsLatent })),
+      [
+        { slot: 4, keptAsLatent: false },
+        { slot: 5, keptAsLatent: true },
+      ]
+    );
+  });
+
+  it('Qwen-Image 2.1 keeps all five pictures (its encoder reads 16): nothing is taken off', () => {
+    const queued = prepareQwenEditReferenceImagesForQueue(editStillGraph(), 'qwen-rapid-aio-edit', {
+      inputImageFilenames: ['lead.png', 'day-partner-vl-1.png', 'third.png', 'fourth.png', 'room.png'],
+      width: 1104,
+      height: 1472,
+    });
+    const { workflow, converted } = convertQwenEditWorkflowToImage21(queued, {
+      eightStep: true,
+      eightStepTurbo: true,
+    });
+    assert.equal(converted, true);
+    assert.deepEqual(capQwenEditEncoderImageInputs(workflow), []);
+    const nodes = workflow as Record<string, NodeShape>;
+    const encoder = Object.values(nodes).find(node => node.class_type === 'TextEncodeQwenImage21')!;
+    const fifth = ref(encoder.inputs['images.image_5']);
+    assert.equal(nodes[fifth[0]]!.inputs.image, 'room.png');
+  });
+
+  it('leaves image1–image3 and other encoders alone', () => {
+    const graph = {
+      '1': { class_type: 'TextEncodeQwenImageEditPlus', inputs: { image1: ['9', 0], image3: ['9', 0] } },
+      '2': { class_type: 'TextEncodeBooguEdit', inputs: { 'images.image_4': ['9', 0] } },
+      '9': { class_type: 'LoadImage', inputs: { image: 'a.png' } },
+    };
+    const before = structuredClone(graph);
+    assert.deepEqual(capQwenEditEncoderImageInputs(graph), []);
+    assert.deepEqual(graph, before);
+  });
+
+  it('the take note says where each picture past the third went', () => {
+    assert.equal(
+      qwenEditEncoderOverflowNote({
+        engine: 'Edit 2511',
+        pictures: ['image-1', 'day-partner-vl-1.png', 'third.png', 'room.png'],
+      }),
+      "Image 4 reached Edit 2511 as a reference latent only (Edit 2511's text encoder reads three pictures)."
+    );
+    // Gaps close up in the queue, as the encoder numbers them; identity plates never ride it.
+    assert.equal(
+      qwenEditEncoderOverflowNote({
+        engine: 'Rapid',
+        pictures: ['image-1', '', 'third.png', 'day-identity-rl-1.png', 'day-pose-guide-sit-1.png'],
+      }),
+      "Image 4 was left out (Rapid's text encoder reads three pictures, and it has no other way in)."
+    );
+    assert.equal(
+      qwenEditEncoderOverflowNote({ engine: 'Edit 2511', pictures: ['image-1', 'b.png', 'c.png'] }),
+      null
+    );
   });
 });

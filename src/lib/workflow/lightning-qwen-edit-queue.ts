@@ -30,7 +30,11 @@ import {
 } from './lightning-queue';
 import type { WorkflowParamValues } from '../comfyui/config';
 import { isEditCapableModel, isBooguEditModel } from '../model/denoise-defaults';
-import { normalizeInputImageFilenames, QWEN_EDIT_ENCODE_IMAGE_KEYS } from './load-image-bindings';
+import {
+  normalizeInputImageFilenames,
+  QWEN_EDIT_ENCODE_IMAGE_KEYS,
+  QWEN_EDIT_ENCODER_IMAGE_SLOTS,
+} from './load-image-bindings';
 
 export function disconnectQwenEditReferenceImagesForTxt2Img(
   workflow: Record<string, unknown>,
@@ -851,4 +855,129 @@ export function prepareQwenEditReferenceImagesForQueue(
 
   next = pruneUnresolvedQwenEditFigureLoaders(next).workflow;
   return next;
+}
+
+/** A picture link taken off an edit encoder input it does not declare. */
+export type QwenEditEncoderDetachedPicture = {
+  nodeId: string;
+  /** N of the `imageN` input it was on. */
+  slot: number;
+  /** The LoadImage file behind the link, when it leads to one. */
+  filename: string | null;
+  /** The picture still reaches the sampler as a ReferenceLatent (only its text-encoder view went). */
+  keptAsLatent: boolean;
+};
+
+/** The node a link (or a chain of resizes / crops) starts from: walks `image` / `pixels` up. */
+function pictureSourceId(
+  workflow: Record<string, WorkflowNodeRecord>,
+  startId: string | null
+): string | null {
+  let cursor = startId;
+  for (let hops = 0; cursor && hops < 8; hops += 1) {
+    const node = workflow[cursor];
+    if (!node) return cursor;
+    if (LOAD_IMAGE_TYPES.has(node.class_type ?? '')) return cursor;
+    const up = getLinkedNodeId(node.inputs?.image) ?? getLinkedNodeId(node.inputs?.pixels);
+    if (!up) return cursor;
+    cursor = up;
+  }
+  return cursor;
+}
+
+/**
+ * Last step before /prompt: take every `imageN` link off an edit text encoder that does not
+ * declare `imageN` (QWEN_EDIT_ENCODER_IMAGE_SLOTS — Edit 2511 / Rapid's TextEncodeQwenImageEditPlus
+ * reads image1–image3). ComfyUI passes linked inputs to execute() whether declared or not, so one
+ * extra link fails the whole job. Image 1–3 stay (slot order is the queue's priority: Image 1 is
+ * the lead). A picture past them keeps its ReferenceLatent, when it has one; the list says which
+ * went and whether they still reach the sampler, so the caller can say so. Mutates `workflow`.
+ * Must run after the Qwen-Image 2.1 conversion, which reads every slot off the edit encoder.
+ */
+export function capQwenEditEncoderImageInputs(
+  workflow: Record<string, unknown>
+): QwenEditEncoderDetachedPicture[] {
+  const graph = workflow as Record<string, WorkflowNodeRecord>;
+  const detached: QwenEditEncoderDetachedPicture[] = [];
+  for (const [nodeId, node] of Object.entries(graph)) {
+    const limit = QWEN_EDIT_ENCODER_IMAGE_SLOTS[node?.class_type ?? ''];
+    if (limit === undefined || !node?.inputs) continue;
+    for (const key of Object.keys(node.inputs)) {
+      const match = /^image(\d+)$/.exec(key);
+      if (!match || Number(match[1]) <= limit) continue;
+      const sourceId = pictureSourceId(graph, getLinkedNodeId(node.inputs[key]));
+      delete node.inputs[key];
+      const source = sourceId ? graph[sourceId] : undefined;
+      const filename =
+        source &&
+        LOAD_IMAGE_TYPES.has(source.class_type ?? '') &&
+        typeof source.inputs?.image === 'string'
+          ? source.inputs.image
+          : null;
+      const keptAsLatent = Boolean(
+        sourceId &&
+        Object.values(graph).some(
+          other =>
+            other?.class_type === 'ReferenceLatent' &&
+            (() => {
+              const encodeId = getLinkedNodeId(other.inputs?.latent);
+              const encode = encodeId ? graph[encodeId] : undefined;
+              return (
+                encode?.class_type === 'VAEEncode' &&
+                pictureSourceId(graph, getLinkedNodeId(encode.inputs?.pixels)) === sourceId
+              );
+            })()
+        )
+      );
+      detached.push({ nodeId, slot: Number(match[1]), filename, keptAsLatent });
+    }
+  }
+  return detached.sort((a, b) => a.slot - b.slot);
+}
+
+const SLOT_COUNT_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'];
+
+/**
+ * A take's words for the pictures an Edit 2511 / Rapid still sends past its text encoder's
+ * three (capQwenEditEncoderImageInputs takes those links off at the queue): which still reach it
+ * as a reference latent, which are left out. `pictures` in slot order, gaps allowed — the queue
+ * closes them up (resolveQueueParams) before the encoder's slots are numbered. Null when none.
+ */
+export function qwenEditEncoderOverflowNote(input: {
+  engine: string;
+  pictures: ReadonlyArray<string | null | undefined>;
+  encoderClass?: string;
+}): string | null {
+  const limit = QWEN_EDIT_ENCODER_IMAGE_SLOTS[input.encoderClass ?? 'TextEncodeQwenImageEditPlus'];
+  if (limit === undefined) return null;
+  const sent = input.pictures.map(name => name?.trim() ?? '').filter(Boolean);
+  const latentOnly: number[] = [];
+  const leftOut: number[] = [];
+  sent.forEach((name, index) => {
+    const slot = index + 1;
+    // Identity plates never ride the encoder (a ReferenceLatent only).
+    if (slot <= limit || isDayIdentityLatentFilename(name)) return;
+    // VL-only pictures (pose maps, partner face crops…) have no latent; a face-break crop has
+    // its head-only latent (ensureQwenReferenceLatentWiringInWorkflow).
+    if (isPoseGuideReferenceFilename(name) && !isDayFaceBreakCropFilename(name)) leftOut.push(slot);
+    else latentOnly.push(slot);
+  });
+  if (latentOnly.length === 0 && leftOut.length === 0) return null;
+  const images = (slots: number[]) =>
+    `Image${slots.length > 1 ? 's' : ''} ${slots.join(slots.length > 2 ? ', ' : ' and ')}`;
+  const reads = `${input.engine}'s text encoder reads ${SLOT_COUNT_WORDS[limit] ?? limit} pictures`;
+  const parts: string[] = [];
+  if (latentOnly.length > 0) {
+    parts.push(
+      `${images(latentOnly)} reached ${input.engine} as a reference latent only (${reads}).`
+    );
+  }
+  if (leftOut.length > 0) {
+    parts.push(
+      `${images(leftOut)} ${leftOut.length > 1 ? 'were' : 'was'} left out (${reads}, and ${
+        leftOut.length > 1 ? 'these have' : 'it has'
+      } no other way in).`
+    );
+  }
+  return parts.join(' ');
 }

@@ -137,9 +137,14 @@ export function countFigureLoadImageSlots(
 /**
  * Reference pictures a queue carries (Image 1 … Image N). Qwen-Image 2.1's encoder takes up to 16;
  * eight leaves room for a four-person still plus its room photo (Turbo 2026-10-17: the room as
- * Image 5 — the exact room 3/3, four distinct people, ~7 s more). Engines whose encoder reads
- * fewer simply ignore the extra inputs (Edit 2511 / Rapid read image1–image3; image4 already rode
- * along this way).
+ * Image 5 — the exact room 3/3, four distinct people, ~7 s more).
+ *
+ * The queue builders wire every slot as `image1` … `imageN` on the edit encoder (the 2.1 converter
+ * reads them all off it). An encoder that declares fewer does NOT ignore the rest: ComfyUI hands
+ * every linked input to the node's execute(), declared or not, and Edit 2511 / Rapid's
+ * TextEncodeQwenImageEditPlus takes image1–image3 only — a link on image4 failed the job ("got an
+ * unexpected keyword argument 'image4'"). capQwenEditEncoderImageInputs takes those links off
+ * before /prompt (QWEN_EDIT_ENCODER_IMAGE_SLOTS).
  */
 export const MAX_INPUT_IMAGE_FILENAMES = 8;
 
@@ -148,6 +153,16 @@ export const QWEN_EDIT_ENCODE_IMAGE_KEYS: readonly string[] = Array.from(
   { length: MAX_INPUT_IMAGE_FILENAMES },
   (_, i) => `image${i + 1}`
 );
+
+/**
+ * The `imageN` inputs each edit text encoder declares, by node class. ComfyUI 0.48.2
+ * (comfy_extras/nodes_qwen.py, unchanged since the node's V3 rewrite in 2025-09): `image1`,
+ * `image2`, `image3` — /object_info/TextEncodeQwenImageEditPlus answers the same.
+ * TextEncodeQwenImage21 (up to 16) is not listed: its pictures are not capped here.
+ */
+export const QWEN_EDIT_ENCODER_IMAGE_SLOTS: Readonly<Record<string, number>> = {
+  TextEncodeQwenImageEditPlus: 3,
+};
 
 /** Normalize figure filenames: prefer array; fall back to single primary. */
 export function normalizeInputImageFilenames(

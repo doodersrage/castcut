@@ -57,6 +57,7 @@ import { runWorkflowPreflightSync } from '../workflow/preflight-sync';
 import { resolveActiveLoraStack } from '../lora/stack';
 import { fetchComfyObjectInfoPayload } from './object-info';
 import { withCastcutQwen21Encode } from '../castcut/nodes';
+import { capQwenEditEncoderImageInputs } from '../workflow/lightning-qwen-edit-queue';
 import { formatComfyUiQueueValidationError } from './queue-validation-error';
 import { workflowContentHash } from '../workflow/content-hash';
 import {
@@ -935,6 +936,9 @@ export async function queuePromptToComfyUi(
     // still with two or more references must sample at cfg 1 — above it ComfyUI segfaults.
     if (activePromptBody.prompt && typeof activePromptBody.prompt === 'object') {
       clampQwenImage21MultiReferenceCfg(activePromptBody.prompt);
+      // No picture link on an edit encoder input it lacks (Edit 2511 / Rapid read image1–3):
+      // ComfyUI fails the job on one. The take's notes say what went (qwenEditEncoderOverflowNote).
+      capQwenEditEncoderImageInputs(activePromptBody.prompt);
       // Then a cfg-1 Qwen-Image 2.1 encode reads its pictures once (Castcut nodes 1.10.0+).
       if (!preferDiffusers) {
         activePromptBody = {
