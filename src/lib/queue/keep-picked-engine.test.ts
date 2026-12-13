@@ -149,12 +149,16 @@ describe('"Pick the best engine per pose" off: page and server queue the same en
     );
   });
 
-  it('no main sampler: stayed on Rapid, said plainly', async () => {
+  it('no main sampler: stayed on Rapid, said plainly — on Fibo too, never "Turbo isn’t installed"', async () => {
     const { qwenImage21HandOffNote } = await import('../comfyui/client');
     const { '8': _sampler, ...noSampler } = duoStill();
     assert.equal(
       qwenImage21HandOffNote(noSampler, { qwenImage21KeepEngine: true }),
       'Rendered on Rapid AIO, not Qwen-Image 2.1: the graph has no main sampler to convert.'
+    );
+    assert.equal(
+      qwenImage21HandOffNote(noSampler, { fibo2: true, qwenImage21KeepEngine: true }),
+      'Rendered on Rapid AIO, not Fibo 2.0 Edit Turbo: the graph has no main sampler to convert.'
     );
   });
 });

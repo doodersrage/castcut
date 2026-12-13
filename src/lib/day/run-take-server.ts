@@ -9,6 +9,7 @@
  *
  * Not yet on the server (the take says so and the run pauses there): an event's later moments.
  */
+import type { SendComfyUiOptions } from '@/hooks/prompt-result/comfy-ui-types';
 import { testSeedRandom } from '../comfyui/test-seed';
 import type { StillPoseExpectation } from './still-review';
 import type { DayPlate } from './plate';
@@ -109,6 +110,8 @@ export type ServerTakeDeps = {
   queue?: Parameters<typeof serverDressPlateDeps>[0]['queue'];
   /** Tests replace the picture steps (face crops, uploads) wholesale. */
   steps?: Partial<DayTakeSteps>;
+  /** Each send the take makes, as runDayTake hands it over (tests compare it with the page's). */
+  onSend?: (prompt: string, options: SendComfyUiOptions | undefined) => void;
 };
 
 export type ServerTakeResult = {
@@ -344,6 +347,7 @@ export async function runServerTake(
     sceneCacheRef: scenesRef as DayTakeContext['sceneCacheRef'],
     actions: {
       sendComfyUi: (async (prompt: string, ...rest: unknown[]) => {
+        deps.onSend?.(prompt, rest[2] as SendComfyUiOptions | undefined);
         lastPrompt = prompt;
         queueNotes = [];
         const options = rest[2] as { onQueueNotes?: (notes: string[]) => void } | undefined;

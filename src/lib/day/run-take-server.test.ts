@@ -311,6 +311,8 @@ async function takeOnFirstShot(
     toolSettings?: (base: Record<string, unknown>) => Record<string, unknown>;
     /** Each request the take sends (the queue's body). */
     bodies?: unknown[];
+    /** Each send as runDayTake hands it over (its options). */
+    onSend?: (prompt: string, options: unknown) => void;
   }
 ) {
   const png = await sharp({ create: { width: 1, height: 1, channels: 4, background: '#000' } })
@@ -400,6 +402,7 @@ async function takeOnFirstShot(
         comfyUrl: COMFY,
         images: [{ filename: 'e2e-dress-plate.png', subfolder: '', type: 'output' }],
       }),
+      ...(extra?.onSend ? { onSend: extra.onSend } : {}),
       queue: async body => {
         extra?.bodies?.push(JSON.parse(JSON.stringify(body)));
         queued += 1;
@@ -483,41 +486,42 @@ describe('what the queue changed reaches the take (#317)', () => {
 
 describe('"Pick the best engine per pose" from the run’s own setting (#321)', () => {
   const MODEL = 'qwen-image-2.1-edit-turbo-8';
-  /** keepEngine on the still each path queued (the last request: the take's still). */
-  async function keepEngineQueued(
-    stored: boolean,
-    toolSettings?: (base: Record<string, unknown>) => Record<string, unknown>
-  ) {
-    const bodies: unknown[] = [];
-    const { result } = await takeOnFirstShot({}, finishedCutout, undefined, {
-      model: MODEL,
-      sceneTool: { bestEnginePerPose: stored },
-      ...(toolSettings ? { toolSettings } : {}),
-      bodies,
-    });
-    assert.equal(result.error, null);
-    const still = bodies.at(-1) as { comfy?: { qwenRenderer?: string; qwenImage21KeepEngine?: boolean } };
-    assert.equal(still.comfy?.qwenRenderer, 'qwen-image-2.1');
-    return still.comfy?.qwenImage21KeepEngine === true;
-  }
 
   for (const stored of [false, true]) {
-    it(`stored ${stored ? 'on' : 'off'}, the Day tool's flag the opposite: the run's setting wins, page and server alike`, async () => {
+    it(`stored ${stored ? 'on' : 'off'}, the Day tool's flag the opposite: page and server queue the run's setting`, async () => {
       const { registerAppFlag } = await import('../app/flags');
-      const { DEFAULT_SCENE_TOOL_CACHE } = await import('../play/settings');
+      const { resolveRuntimeForQueue } = await import('../comfyui/runtime-for-model');
+      const { queueRuntimeOptionsFor } = await import('../queue/queue-runtime-options');
       // The browser's flag (the Day tool's copy) says the opposite of the run's setting.
       registerAppFlag('render.keepPickedEngine', () => stored);
       try {
-        // The server: the run's stored Scene tool settings, as runServerTake reads them.
-        const server = await keepEngineQueued(stored);
-        // The page: the same take with its tool settings as the page holds them (defaults under
-        // the stored ones), through the same runDayTake.
-        const page = await keepEngineQueued(stored, base => ({
-          ...DEFAULT_SCENE_TOOL_CACHE,
-          ...base,
-        }));
+        const bodies: unknown[] = [];
+        const sends: Array<{ prompt: string; options: Record<string, unknown> | undefined }> = [];
+        const { result } = await takeOnFirstShot({}, finishedCutout, undefined, {
+          model: MODEL,
+          sceneTool: { bestEnginePerPose: stored },
+          bodies,
+          onSend: (prompt, options) =>
+            sends.push({ prompt, options: options as Record<string, unknown> | undefined }),
+        });
+        assert.equal(result.error, null);
+        // The server leg: the still's request as buildServerQueueRequest built it.
+        const still = bodies.at(-1) as {
+          comfy?: { qwenRenderer?: string; qwenImage21KeepEngine?: boolean };
+        };
+        assert.equal(still.comfy?.qwenRenderer, 'qwen-image-2.1');
+        const server = still.comfy?.qwenImage21KeepEngine === true;
+        // The page leg: the options runDayTake handed the still's send, resolved as the page's
+        // queue (usePromptResultComfyUiQueueSingle) resolves them — its own settings, the flag.
+        const options = sends.at(-1)!.options as Parameters<typeof queueRuntimeOptionsFor>[0];
+        const page = resolveRuntimeForQueue(
+          (options?.queueModel ?? MODEL) as never,
+          options?.queueTool ?? 'day',
+          queueRuntimeOptionsFor(options)
+        );
+        assert.equal(page.qwenRenderer, 'qwen-image-2.1');
         assert.equal(server, !stored, 'per-pose off keeps the picked engine');
-        assert.equal(page, server);
+        assert.equal(page.qwenImage21KeepEngine === true, server, 'the page queues what the server does');
       } finally {
         registerAppFlag('render.keepPickedEngine', () => false);
       }

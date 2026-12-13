@@ -675,11 +675,11 @@ export function qwenImage21HandOffNote(
   if (reason === 'hand-off' && runtime?.qwenImage21KeepEngine !== true) {
     return `Rendered on Rapid AIO, not ${picked}: “Pick the best engine per pose” hands this pose to Rapid.`;
   }
-  if (runtime?.fibo2) {
-    return 'Rendered on Rapid AIO, not Fibo 2.0 Edit Turbo: a nude still renders on Qwen-Image 2.1 Turbo, which isn’t installed here.';
-  }
   if (reason === 'no-sampler') {
     return `Rendered on Rapid AIO, not ${picked}: the graph has no main sampler to convert.`;
+  }
+  if (runtime?.fibo2) {
+    return 'Rendered on Rapid AIO, not Fibo 2.0 Edit Turbo: a nude still renders on Qwen-Image 2.1 Turbo, which isn’t installed here.';
   }
   return `Rendered on Rapid AIO, not ${picked}.`;
 }
@@ -971,22 +971,24 @@ export async function queuePromptToComfyUi(
     // still with two or more references must sample at cfg 1 — above it ComfyUI segfaults.
     let queueNoteFields: { queueNotes?: string[] } = {};
     const comfyEncoderSlots = objectInfo ? (objectInfo.editEncoderImageSlots ?? null) : null;
+    // Qwen-Image 2.1 picked, but the still went out on the Rapid AIO edit graph it was built
+    // from (the per-pose hand-off): said on the take, never silently (#321). It leads whichever
+    // engine's notes the take ends up with.
+    const handOffNote =
+      runtime?.qwenRenderer === 'qwen-image-2.1' &&
+      activePromptBody.prompt &&
+      typeof activePromptBody.prompt === 'object'
+        ? qwenImage21HandOffNote(activePromptBody.prompt as Record<string, unknown>, runtime)
+        : null;
+    const noteFieldsFor = (notes: string[]): { queueNotes?: string[] } => {
+      const all = handOffNote ? [handOffNote, ...notes] : notes;
+      return all.length > 0 ? { queueNotes: all } : {};
+    };
     if (activePromptBody.prompt && typeof activePromptBody.prompt === 'object') {
       clampQwenImage21MultiReferenceCfg(activePromptBody.prompt);
       // No picture link on an edit encoder input this ComfyUI's node lacks (core's
       // TextEncodeQwenImageEditPlus: image1–3): ComfyUI fails the job on one. What was taken off
       // goes back with the result (queueNotes), for the take's notes and the Gallery entry.
-      // Qwen-Image 2.1 picked, but the still went out on the Rapid AIO edit graph it was built
-      // from (the per-pose hand-off): said on the take, never silently (#321). It leads whichever
-      // engine's notes the take ends up with.
-      const handOffNote =
-        runtime?.qwenRenderer === 'qwen-image-2.1'
-          ? qwenImage21HandOffNote(activePromptBody.prompt as Record<string, unknown>, runtime)
-          : null;
-      const noteFieldsFor = (notes: string[]): { queueNotes?: string[] } => {
-        const all = handOffNote ? [handOffNote, ...notes] : notes;
-        return all.length > 0 ? { queueNotes: all } : {};
-      };
       // A Diffusers job is capped on its own copy, at that engine's limit, in the Diffusers branch
       // below; the graph itself is capped at ComfyUI's only if it falls back to ComfyUI. The
       // node list: an object when it was read (an encoder it doesn't list: "not listed"), null
