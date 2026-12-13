@@ -4,6 +4,7 @@
  * row reads the Day (stills, clips), the kept outfit and the Cast's latest film; the script's row
  * reads the film's script (film-script.ts). Pure.
  */
+import type { NavTabIcon } from '@/lib/app/mobile-studio';
 import {
   filmScriptRunDone,
   type PlayFilmScript,
@@ -146,3 +147,23 @@ export function filmStepMade(
 ): FilmStepMade {
   return input.film ? scriptRowMade(step.id, input.film) : shortRowMade(step.id, input.short);
 }
+
+/** A step card's icon (UiIcon): the page's dock icon, and a person for Cast, which has none. */
+export type FilmStepIcon = NavTabIcon | 'person';
+
+/**
+ * What a step's picture area shows when the step has no picture of its own (#295: it was an
+ * empty grey box). Each step that opens a dock page has that tab's icon (film-step-cards.test.ts);
+ * Run opens the phone's Shot page, so it has Shot's camera.
+ */
+export const FILM_STEP_ICON: Readonly<Record<PlayJourneyStepId, FilmStepIcon>> = {
+  character: 'person',
+  // Retired Look: never a step on the row now (step-machine.ts), read as Short.
+  moodboard: 'board',
+  fitting: 'hanger',
+  day: 'board',
+  roleplay: 'book',
+  cut: 'scissors',
+  script: 'page',
+  run: 'camera',
+};
