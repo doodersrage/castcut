@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { test, expect, type APIRequestContext } from '@playwright/test';
 import { ensureAuthenticated, e2eApiHeaders } from './helpers/auth';
 import { isolateServerStorage } from './helpers/storage';
+import { apiPost } from './helpers/read-retry';
 
 /**
  * GET /api/jobs (App-wide item 2, PR 1: the endpoint): the server's long jobs summed up for the
@@ -25,7 +26,7 @@ const keyOf = (kind: string, id: string) =>
 type Summary = { key: string; kind: string; state: string; label: string; user?: string };
 
 async function startLines(request: APIRequestContext, origin?: string): Promise<string> {
-  const response = await request.post('/api/film/read-lines/job', {
+  const response = await apiPost(request, '/api/film/read-lines/job', {
     data: {
       label: `${MARK} episode`,
       lines: [{ key: `e2e-jobs-${Date.now()}`, input: { line: `${MARK} says a line`, speaker: 'woman' } }],
@@ -77,7 +78,7 @@ test('signed in: your own jobs; an administrator sees everyone’s, with whose',
   test.skip(process.env.PROMPT_AUTH_ENABLED !== 'true', 'whose job matters with sign-in on');
   const baseURL = test.info().project.use.baseURL!;
   const password = randomBytes(16).toString('hex');
-  const created = await page.request.post('/api/auth/users', {
+  const created = await apiPost(page.request, '/api/auth/users', {
     data: { username: `jobs${Date.now().toString(36)}`, password, role: 'user', enabled: true },
   });
   expect(created.ok(), await created.text()).toBe(true);

@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { e2eCredentials, ensureAuthenticated } from './helpers/auth';
+import { apiPost } from './helpers/read-retry';
 import { seedGalleryFixture } from './helpers/gallery';
 import { putAppKv, seedSettingsCacheOnNextLoad } from './helpers/idb';
 import { gotoStable, waitForHydrated } from './helpers/navigation';
@@ -133,7 +134,7 @@ test.describe('Auth-on optional', () => {
   test('login API responds when auth is enabled; skips cleanly when off', async ({ page }) => {
     const authRequired = process.env.PROMPT_E2E_AUTH === '1';
     const { username, password } = e2eCredentials();
-    const response = await page.request.post('/api/auth/login', {
+    const response = await apiPost(page.request, '/api/auth/login', {
       data: { username, password },
     });
     if (response.status() === 404 || response.status() === 503) {

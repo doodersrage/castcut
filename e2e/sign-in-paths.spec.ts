@@ -9,7 +9,7 @@ import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
 import { FAKE_COMFY_URL, isStillJob, allowOnTestServer, startFakeComfyUi } from './helpers/fake-comfyui';
 import { startFakeLuma } from './helpers/fake-luma';
-import { apiGet } from './helpers/read-retry';
+import { apiGet, apiPost } from './helpers/read-retry';
 
 /**
  * The main paths, from pictures kept on the server (/api/gallery/media/…): render a still, a run
@@ -45,7 +45,7 @@ async function picture(rgb: [number, number, number]): Promise<Buffer> {
 
 /** A picture kept on the server, as the signed-in user (or the shared area, sign-in off). */
 async function keep(page: Page, bytes: Buffer, name: string): Promise<string> {
-  const response = await page.request.post('/api/gallery/media/persist', {
+  const response = await apiPost(page.request, '/api/gallery/media/persist', {
     multipart: {
       kind: 'original',
       galleryEntryId: randomUUID(),
@@ -440,7 +440,7 @@ test('cut a film on the server from kept stills (original and thumbnail)', async
   expect(status.available, 'the server needs ffmpeg to cut a film').toBe(true);
   const a = await keep(page, await picture([220, 90, 60]), 'a');
   const b = await keep(page, await picture([60, 90, 220]), 'b');
-  const response = await page.request.post('/api/film/assemble', {
+  const response = await apiPost(page.request, '/api/film/assemble', {
     data: {
       shots: [
         { key: 'a', title: 'A', url: a, kind: 'still', holdSec: 1 },
@@ -473,7 +473,7 @@ test('export for an editor from kept stills', async ({ page }) => {
   test.setTimeout(180_000);
   const a = await keep(page, await picture([200, 200, 60]), 'a');
   const b = await keep(page, await picture([60, 200, 200]), 'b');
-  const response = await page.request.post('/api/film/export', {
+  const response = await apiPost(page.request, '/api/film/export', {
     data: {
       name: 'Sign-in film',
       recipe: {
@@ -500,7 +500,7 @@ test('export for an editor from kept stills', async ({ page }) => {
 
 /** A start picture handed to the app's Luma route, as the page does; its name there. */
 async function lumaStartPicture(page: Page, bytes: Buffer): Promise<string> {
-  const response = await page.request.post('/api/luma/upload', {
+  const response = await apiPost(page.request, '/api/luma/upload', {
     multipart: { image: { name: 'start.png', mimeType: 'image/png', buffer: bytes } },
   });
   expect(response.ok(), await response.text()).toBe(true);
@@ -508,7 +508,7 @@ async function lumaStartPicture(page: Page, bytes: Buffer): Promise<string> {
 }
 
 async function queueLuma(page: Page, body: Record<string, unknown>) {
-  const response = await page.request.post('/api/luma', {
+  const response = await apiPost(page.request, '/api/luma', {
     data: { tool: 'video', lumaApiKey: 'luma-api-e2e', params: { width: 1280, height: 720 }, ...body },
   });
   return { status: response.status(), body: (await response.json()) as Record<string, unknown> };
