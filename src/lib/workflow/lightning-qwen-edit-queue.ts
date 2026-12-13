@@ -969,52 +969,56 @@ export function capQwenEditEncoderImageInputs(
 }
 
 /**
- * What a taken-off picture is, from the name the take uploaded it under (a server run's own
- * uploads — a Cast plate, a room photo — carry no such name: null, and the note says "Image N").
- */
-function pictureKind(filename: string | null): string | null {
-  const name = String(filename ?? '')
-    .trim()
-    .split(/[/\\]/)
-    .pop();
-  if (!name) return null;
-  if (/^(?:day|story)-pose-guide/i.test(name)) return 'the pose map';
-  if (/^day-partner(?:-vl)?[-_]/i.test(name)) return 'the partner’s face';
-  if (/^day-outfit-(?:vl|cut)[-_]/i.test(name)) return 'the outfit picture';
-  if (
-    isDayIdentityLatentFilename(name) ||
-    /^day-(?:dress-plate|plate|vacation-keep)[-_]/i.test(name)
-  ) {
-    return 'the body plate';
-  }
-  if (/^day-(?:nude-face|vacation-face|face-id-ref)[-_]/i.test(name)) return 'a face crop';
-  if (/^day-vacation-id-vl[-_]/i.test(name)) return 'a face crop';
-  return null;
-}
-
-/**
  * What the queue took off the edit encoder, in words for a take's notes, the Gallery entry and a
- * run's record: one sentence per picture. Built from what was taken off the graph sent — the
- * picture named from its upload name where that tells (pictureKind), else by its number.
+ * run's record: one sentence per picture, by its number (Image N) — the page and a server run
+ * upload the same picture under different names, so a name would say different things for the
+ * same take. Built from what was taken off the graph sent.
+ *
+ * A picture kept as a ReferenceLatent still conditions the render on its look (its VAE latent),
+ * but the text encoder never sees it, so the prompt's "Image N" has nothing to point to. The
+ * Diffusers engine (castcut-diffusers v1.0.1, _trace_qwen_edit) reads ReferenceLatent pictures
+ * only when the encoder has no picture links: there, a picture past its four is left out.
  */
 export function qwenEditEncoderCapNotes(
   detached: readonly QwenEditEncoderDetachedPicture[]
 ): string[] {
   return detached.map(entry => {
-    const kind = pictureKind(entry.filename);
-    const picture = kind
-      ? `${kind.charAt(0).toUpperCase()}${kind.slice(1)} (Image ${entry.slot})`
-      : `Image ${entry.slot}`;
+    const picture = `Image ${entry.slot}`;
     const reads =
       entry.limitFrom === 'diffusers'
         ? `the Diffusers engine reads ${entry.limit} pictures`
         : entry.limitFrom === 'comfyui'
           ? `the edit model here reads ${entry.limit} pictures`
           : entry.limitFrom === 'not-listed'
-            ? `the edit model here is taken to read ${entry.limit} pictures (ComfyUI’s node list doesn’t show its picture inputs)`
-            : `the edit model here is taken to read ${entry.limit} pictures (ComfyUI’s node list wasn’t read for this job)`;
-    return entry.keptAsLatent
-      ? `${picture} reached the model as a reference latent only: ${reads}.`
-      : `${picture} was left out: ${reads}, and it has no other way in.`;
+            ? `the edit model here is assumed to read ${entry.limit} pictures (ComfyUI didn’t list its picture inputs)`
+            : `the edit model here is assumed to read ${entry.limit} pictures (ComfyUI didn’t say)`;
+    return entry.keptAsLatent && entry.limitFrom !== 'diffusers'
+      ? `${picture} was still used as a visual reference, but not one the prompt can name: ${reads}.`
+      : `${picture} was left out: ${reads}.`;
   });
+}
+
+/**
+ * The edit encoder cap for the engine a job goes to, with its notes. Diffusers: a capped copy at
+ * that engine's four (the graph itself is left for a ComfyUI fallback); ComfyUI: the graph capped
+ * in place at the install's limit (`declared`: its node list, null when none was read).
+ */
+export function capQwenEditEncoderForEngine(
+  workflow: Record<string, unknown>,
+  engine: 'diffusers' | 'comfyui',
+  declared?: Readonly<Record<string, number>> | null
+): { workflow: Record<string, unknown>; notes: string[] } {
+  if (engine === 'diffusers') {
+    const copy = structuredClone(workflow);
+    const notes = qwenEditEncoderCapNotes(
+      capQwenEditEncoderImageInputs(copy, DIFFUSERS_EDIT_ENCODER_IMAGE_SLOTS, {
+        limitFrom: 'diffusers',
+      })
+    );
+    return { workflow: copy, notes };
+  }
+  return {
+    workflow,
+    notes: qwenEditEncoderCapNotes(capQwenEditEncoderImageInputs(workflow, declared ?? null)),
+  };
 }

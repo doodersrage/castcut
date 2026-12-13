@@ -29,7 +29,7 @@ Object.defineProperty(globalThis, 'window', {
 });
 
 const NOTE =
-  'Image 4 reached the model as a reference latent only: the edit model here reads 3 pictures.';
+  'Image 4 was still used as a visual reference, but not one the prompt can name: the edit model here reads 3 pictures.';
 
 const originalFetch = globalThis.fetch;
 afterEach(() => {

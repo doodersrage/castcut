@@ -447,7 +447,7 @@ describe('a run’s Shot saved on the uncut picture (#264)', () => {
 
 describe('what the queue changed reaches the take (#317)', () => {
   const note =
-    'Image 4 reached the model as a reference latent only: the edit model here reads 3 pictures.';
+    'Image 4 was still used as a visual reference, but not one the prompt can name: the edit model here reads 3 pictures.';
 
   it('runServerTake reports the queue’s notes, and the take’s reference note says them', async () => {
     const { result, runState, queued } = await takeOnFirstShot({}, finishedCutout, [note]);
@@ -455,7 +455,7 @@ describe('what the queue changed reaches the take (#317)', () => {
     assert.deepEqual(result.report?.queueNotes, [note]);
     // The take's still (the last job queued) says it, in the run and in the page's patch.
     const still = runState.sceneTool.stills?.find(entry => entry.promptId === `e2e-cutout-${queued}`);
-    assert.match(String(still?.referenceNote ?? ''), /Image 4 reached the model as a reference latent only/);
+    assert.match(String(still?.referenceNote ?? ''), /Image 4 was still used as a visual reference/);
   });
 
   it('nothing changed: no notes on the report', async () => {

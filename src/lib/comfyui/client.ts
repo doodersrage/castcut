@@ -57,11 +57,7 @@ import { runWorkflowPreflightSync } from '../workflow/preflight-sync';
 import { resolveActiveLoraStack } from '../lora/stack';
 import { fetchComfyObjectInfoPayload } from './object-info';
 import { withCastcutQwen21Encode } from '../castcut/nodes';
-import {
-  capQwenEditEncoderImageInputs,
-  DIFFUSERS_EDIT_ENCODER_IMAGE_SLOTS,
-  qwenEditEncoderCapNotes,
-} from '../workflow/lightning-qwen-edit-queue';
+import { capQwenEditEncoderForEngine } from '../workflow/lightning-qwen-edit-queue';
 import { formatComfyUiQueueValidationError } from './queue-validation-error';
 import { workflowContentHash } from '../workflow/content-hash';
 import {
@@ -944,27 +940,24 @@ export async function queuePromptToComfyUi(
     // Last stop before /prompt (after sampler overrides and plugin hooks): a Qwen-Image 2.1
     // still with two or more references must sample at cfg 1 — above it ComfyUI segfaults.
     let queueNoteFields: { queueNotes?: string[] } = {};
+    const comfyEncoderSlots = objectInfo ? (objectInfo.editEncoderImageSlots ?? null) : null;
     if (activePromptBody.prompt && typeof activePromptBody.prompt === 'object') {
       clampQwenImage21MultiReferenceCfg(activePromptBody.prompt);
       // No picture link on an edit encoder input this ComfyUI's node lacks (core's
       // TextEncodeQwenImageEditPlus: image1–3): ComfyUI fails the job on one. What was taken off
       // goes back with the result (queueNotes), for the take's notes and the Gallery entry.
-      // A Diffusers job: that engine's own limit (image1–image4); ComfyUI's is applied again
-      // below if the job falls back to ComfyUI. The node list: an object when it was read (an
-      // encoder it doesn't list: "not listed"), null when it wasn't.
-      const queueNotes = qwenEditEncoderCapNotes(
-        preferDiffusers
-          ? capQwenEditEncoderImageInputs(
-              activePromptBody.prompt,
-              DIFFUSERS_EDIT_ENCODER_IMAGE_SLOTS,
-              { limitFrom: 'diffusers' }
-            )
-          : capQwenEditEncoderImageInputs(
-              activePromptBody.prompt,
-              objectInfo ? (objectInfo.editEncoderImageSlots ?? null) : null
-            )
-      );
-      if (queueNotes.length > 0) queueNoteFields = { queueNotes };
+      // A Diffusers job is capped on its own copy, at that engine's limit, in the Diffusers branch
+      // below; the graph itself is capped at ComfyUI's only if it falls back to ComfyUI. The
+      // node list: an object when it was read (an encoder it doesn't list: "not listed"), null
+      // when it wasn't.
+      if (!preferDiffusers) {
+        const { notes } = capQwenEditEncoderForEngine(
+          activePromptBody.prompt as Record<string, unknown>,
+          'comfyui',
+          comfyEncoderSlots
+        );
+        if (notes.length > 0) queueNoteFields = { queueNotes: notes };
+      }
       // Then a cfg-1 Qwen-Image 2.1 encode reads its pictures once (Castcut nodes 1.10.0+).
       if (!preferDiffusers) {
         activePromptBody = {
@@ -994,14 +987,18 @@ export async function queuePromptToComfyUi(
       const { classifyDiffusersWorkflow, queueDiffusersWorkflow } =
         await import('../engine/diffusers-client');
       const graph = activePromptBody.prompt as Record<string, unknown>;
-      const classified = await classifyDiffusersWorkflow(graph, options?.diffusersUrl);
+      // What Diffusers gets: a copy capped at its own four pictures (its notes for this job).
+      const forDiffusers = capQwenEditEncoderForEngine(graph, 'diffusers');
+      const diffusersGraph = forDiffusers.workflow;
+      queueNoteFields = forDiffusers.notes.length > 0 ? { queueNotes: forDiffusers.notes } : {};
+      const classified = await classifyDiffusersWorkflow(diffusersGraph, options?.diffusersUrl);
       let diffusersFallbackReason: string | undefined;
       if (classified?.supported) {
         const { freeComfyUiMemoryServer } = await import('./free-server');
         await freeComfyUiMemoryServer();
         const queued = await queueDiffusersWorkflow(
           {
-            prompt: graph,
+            prompt: diffusersGraph,
             client_id: clientId,
           },
           options?.diffusersUrl
@@ -1012,7 +1009,7 @@ export async function queuePromptToComfyUi(
             negativePrompt: activeRequest.negativePrompt,
             promptId: queued.promptId,
             comfyUrl: queued.engineUrl ?? options?.diffusersUrl ?? '',
-            workflow: graph,
+            workflow: diffusersGraph,
           });
           // Whose job this is (the owner rule: comfy-file-owners.ts).
           await noteQueuedComfyJob(queued.promptId, queued.engineUrl ?? options?.diffusersUrl);
@@ -1030,7 +1027,7 @@ export async function queuePromptToComfyUi(
           void dispatchServerQueuePost({
             request: activeRequest,
             result: success,
-            workflow: graph,
+            workflow: diffusersGraph,
           });
           return success;
         }
@@ -1049,7 +1046,7 @@ export async function queuePromptToComfyUi(
           void dispatchServerQueuePost({
             request: activeRequest,
             result: failure,
-            workflow: graph,
+            workflow: diffusersGraph,
           });
           return failure;
         }
@@ -1071,7 +1068,7 @@ export async function queuePromptToComfyUi(
         void dispatchServerQueuePost({
           request: activeRequest,
           result: failure,
-          workflow: graph,
+          workflow: diffusersGraph,
         });
         return failure;
       } else {
@@ -1086,16 +1083,14 @@ export async function queuePromptToComfyUi(
         }${nodes}`;
       }
 
-      // Falling back to ComfyUI: its own edit encoder limit, on top of Diffusers' (image1–4).
-      const comfyNotes = qwenEditEncoderCapNotes(
-        capQwenEditEncoderImageInputs(
-          graph,
-          objectInfo ? (objectInfo.editEncoderImageSlots ?? null) : null
-        )
+      // Falling back to ComfyUI: the graph capped at ComfyUI's own limit, with its latent rule;
+      // the notes are this job's on ComfyUI (Diffusers' copy and its notes are not what ran).
+      const { notes: comfyNotes } = capQwenEditEncoderForEngine(
+        graph,
+        'comfyui',
+        comfyEncoderSlots
       );
-      if (comfyNotes.length > 0) {
-        queueNoteFields = { queueNotes: [...(queueNoteFields.queueNotes ?? []), ...comfyNotes] };
-      }
+      queueNoteFields = comfyNotes.length > 0 ? { queueNotes: comfyNotes } : {};
 
       // Fall through to Comfy with an explicit fallback tag for UI honesty.
       const comfyFallbackMeta = {

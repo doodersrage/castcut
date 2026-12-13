@@ -216,7 +216,7 @@ describe('a Scene run on the server (Phase 3, step 8)', () => {
 
   it('what the queue changed: on the run’s "queued" line and on the take the page files (#317)', async () => {
     const note =
-      'Image 4 reached the model as a reference latent only: the edit model here reads 3 pictures.';
+      'Image 4 was still used as a visual reference, but not one the prompt can name: the edit model here reads 3 pictures.';
     const original = globalThis.fetch;
     const { bundle, deps, queued, patches } = await harness();
     globalThis.fetch = deps.fetchImpl;
@@ -373,6 +373,8 @@ describe('a Scene run on the server (Phase 3, step 8)', () => {
       tool.dayMood = 'suggestive';
       Object.assign(tool.run, { items: [{ sceneId: 's1', include: true }] });
     });
+    // What the queue changed in each still's graph (#317): filed with the withheld take too.
+    const capNote = 'Image 4 was left out: the edit model here reads 3 pictures.';
     globalThis.fetch = deps.fetchImpl;
     try {
       const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
@@ -380,6 +382,10 @@ describe('a Scene run on the server (Phase 3, step 8)', () => {
       const asked: Array<{ clothed: boolean; coveredTake: boolean }> = [];
       const run = await runSceneRunOnServer(bundle as never, state, {
         ...deps,
+        queue: async (_body: unknown, prompt: string) => {
+          queued.push(prompt);
+          return { ok: true, promptId: `job-${queued.length}`, queueNotes: [capNote] } as never;
+        },
         checkTake: async () => ({ face: 0.8 }),
         // The first take shows bare skin; the covered one passes.
         adultGate: async (input: { clothed: boolean; coveredTake: boolean }) => {
@@ -415,6 +421,7 @@ describe('a Scene run on the server (Phase 3, step 8)', () => {
       assert.ok(withheldTake!.prompt && stills[0]!.includes(withheldTake!.prompt), 'its prompt as queued');
       assert.ok(keptTake!.prompt && keptTake!.model, 'the kept take carries both');
       assert.equal(withheldTake!.model, keptTake!.model, 'the model the kept take is filed with');
+      assert.deepEqual((withheldTake as { queueNotes?: string[] }).queueNotes, [capNote]);
       assert.equal(state.gateRedo?.s1, undefined);
     } finally {
       globalThis.fetch = original;
