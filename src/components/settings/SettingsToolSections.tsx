@@ -4,7 +4,7 @@ import dynamic from 'next/dynamic';
 import ChangedSettingsPanel from '@/components/settings/ChangedSettingsPanel';
 import SettingsSubNav from '@/components/settings/SettingsSubNav';
 import ToolSetupBanner from '@/components/ToolSetupBanner';
-import { ToolLayout } from '@/components/ui/ToolPageShell';
+import { ToolLayout, ToolSection } from '@/components/ui/ToolPageShell';
 import { ToolPageSkeleton } from '@/components/ui/ViewState';
 import { Button } from '@/components/ui/Button';
 import { TOOL_SETUP_LABELS } from '@/lib/app/tool-page-chrome';
@@ -38,6 +38,10 @@ const SettingsAutomationTab = dynamic(
 );
 const SettingsDataTab = dynamic(() => import('@/components/settings/tabs/SettingsDataTab'), {
   loading: () => <ToolPageSkeleton label="Loading data settings" />,
+});
+
+const StoragePanel = dynamic(() => import('@/components/settings/StoragePanel'), {
+  loading: () => <ToolPageSkeleton label="Loading the Storage page" />,
 });
 
 const ACCENT = 'neutral' as const;
@@ -336,6 +340,12 @@ export default function SettingsToolSections(vm: SettingsToolViewModel) {
               updateSettings={updateSettings}
               setStatus={setStatus}
             />
+          )}
+
+          {tab === 'storage' && (
+            <ToolSection title="Storage" data-testid="settings-storage-section">
+              <StoragePanel />
+            </ToolSection>
           )}
 
           {tab === 'advanced' && <SettingsAdvancedPanel />}
