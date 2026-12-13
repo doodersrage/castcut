@@ -351,3 +351,128 @@ test('ComfyUI offline: the line opens the Queue, and the Queue says so with a wa
   await expect(banner).toBeVisible({ timeout: 20_000 });
   await expect(banner.getByRole('link', { name: /settings/i })).toHaveAttribute('href', /^\/settings/);
 });
+
+/** This browser's own render, timed against two that finished (an ETA the line may show). */
+function renderEtaGallery(t: number) {
+  const entry = (id: string, prompt: string, extra: object) => ({
+    id,
+    promptId: id,
+    prompt,
+    model: 'qwen-image-2512',
+    tool: 'day',
+    comfyUrl: 'http://127.0.0.1:27942',
+    images: [],
+    ...extra,
+  });
+  const done = (i: number) =>
+    entry(`hs-done-${i}`, `Beat: Shot ${i} — she pours the coffee`, {
+      status: 'completed',
+      queuedAt: t - 600_000 + i,
+      completedAt: t - 500_000 + i,
+      renderDurationMs: 150_000,
+    });
+  return [
+    entry('hs-run', 'Beat: Shot 3 — she pours the coffee', {
+      status: 'running',
+      queuedAt: t - 30_000,
+      progressValue: 5,
+      progressMax: 20,
+    }),
+    entry('hs-next', 'Beat: Shot 4 — she reads by the window', {
+      status: 'pending',
+      queuedAt: t - 20_000,
+      queuePosition: 1,
+    }),
+    done(1),
+    done(2),
+  ];
+}
+
+// Nothing in the header overlaps: the film's step, the tab row, the line and Continue, in every
+// state of the line. 1024 waits for the owner's choice (the caption, the tabs and the line don't
+// all fit there yet: #286's open question); 1280 and 1440 hold now.
+for (const width of [1024, 1280, 1440] as const) {
+  test(`desk ${width}: the header's parts don't overlap, and a problem shows whole`, async ({
+    page,
+  }) => {
+    test.fixme(width === 1024, 'Waits for the owner’s fix at 1024 (#286 open question)');
+    await page.setViewportSize({ width, height: 800 });
+    type Mode = 'idle' | 'offline' | 'rendering' | 'render-eta' | 'no-answer';
+    let mode: Mode = 'idle';
+    await page.route('**/api/health**', (route: Route) =>
+      mode === 'no-answer'
+        ? route.abort('connectionrefused')
+        : route.fulfill({
+            json: {
+              llm: { ok: true },
+              comfyui: {
+                ok: mode !== 'offline',
+                queuePending: mode === 'render-eta' ? 1 : 0,
+                queueRunning: mode === 'render-eta' ? 1 : 0,
+              },
+              diffusers: { ok: false },
+            },
+          })
+    );
+    await page.route(/\/api\/jobs(?:\?.*)?$/, (route: Route) =>
+      route.fulfill({ json: mode === 'rendering' ? busy : { jobs: [] } })
+    );
+    await seedSettingsCacheOnNextLoad(page, {
+      shared: { activeCharacterId: CAST },
+      characters: cast,
+    });
+    await page.addInitScript(gallery => {
+      window.localStorage.setItem(
+        'comfy-play-metrics-v1',
+        JSON.stringify({ version: 1, firstPlayCampaignAt: Date.now() })
+      );
+      window.localStorage.setItem(
+        'comfyui-gallery-v1',
+        window.sessionStorage.getItem('hs-render-eta') === '1' ? gallery : '[]'
+      );
+    }, JSON.stringify(renderEtaGallery(Date.now())));
+    const header = page.locator('header').first();
+    const tabs = page.getByRole('navigation', { name: 'Film sections' }).getByRole('link');
+    const line = page.getByTestId('app-status');
+    for (const [next, tone] of [
+      ['idle', 'ready'],
+      ['offline', 'offline'],
+      ['rendering', 'busy'],
+      ['render-eta', 'busy'],
+      ['no-answer', 'warn'],
+    ] as const) {
+      mode = next;
+      await gotoStable(page, '/gallery');
+      await page.evaluate(on => window.sessionStorage.setItem('hs-render-eta', on ? '1' : '0'), next === 'render-eta');
+      if (next === 'render-eta') await gotoStable(page, '/gallery');
+      await expect(page.getByTestId('app-status-line')).toHaveAttribute('data-tone', tone, {
+        timeout: 20_000,
+      });
+      const continueChip = header.locator('[data-testid="play-continue-chip"]:visible');
+      await expect(continueChip).toHaveCount(1);
+      await page.waitForTimeout(300);
+      const [caption, film, last, lineBox, cont] = await Promise.all([
+        page.getByTestId('play-kiosk-progress').boundingBox(),
+        tabs.first().boundingBox(),
+        tabs.last().boundingBox(),
+        line.boundingBox(),
+        continueChip.boundingBox(),
+      ]);
+      const at = `${width} ${next}`;
+      expect(caption!.x + caption!.width, `${at}: caption left of the Film tab`).toBeLessThan(film!.x);
+      expect(last!.x + last!.width, `${at}: last tab left of the line`).toBeLessThanOrEqual(
+        lineBox!.x + 0.5
+      );
+      expect(lineBox!.x + lineBox!.width, `${at}: line left of Continue`).toBeLessThanOrEqual(
+        cont!.x + 0.5
+      );
+      if (next === 'offline' || next === 'no-answer') {
+        const problem = page.getByTestId('app-status-text').locator('span').first();
+        expect(
+          await problem.evaluate(n => n.scrollWidth <= n.clientWidth),
+          `${at}: "${await problem.textContent()}" whole`
+        ).toBe(true);
+      }
+    }
+  });
+}
