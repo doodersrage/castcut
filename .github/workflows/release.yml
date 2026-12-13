@@ -188,7 +188,7 @@ jobs:
 
           Desktop installers (\`.dmg\`, \`.exe\`, \`.deb\`, \`.AppImage\`) attach after the desktop job finishes.
 
-          \`latest\` tracks this tag after a successful image publish. Configuration: [docs/configuration.md](https://github.com/${{ github.repository }}/blob/main/docs/configuration.md). Desktop: [docs/desktop.md](https://github.com/${{ github.repository }}/blob/main/docs/desktop.md). Cutting releases: [docs/releasing.md](https://github.com/${{ github.repository }}/blob/main/docs/releasing.md).
+          \`latest\` tracks the newest release. Configuration: [docs/configuration.md](https://github.com/${{ github.repository }}/blob/main/docs/configuration.md). Desktop: [docs/desktop.md](https://github.com/${{ github.repository }}/blob/main/docs/desktop.md). Cutting releases: [docs/releasing.md](https://github.com/${{ github.repository }}/blob/main/docs/releasing.md).
           EOF
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Release ${TAG} already exists — leaving notes unchanged."
@@ -230,13 +230,23 @@ jobs:
         run: |
           set -euo pipefail
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          NEWEST="$(git ls-remote --tags --refs origin 'v*' | awk '{sub("refs/tags/", "", $2); print $2}' \
-            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)"
+          TAGS="$(git ls-remote --tags --refs origin 'v*' | awk '{sub("refs/tags/", "", $2); print $2}' \
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V)"
+          NEWEST="$(printf '%s\n' "$TAGS" | tail -n 1)"
           if [ "$NEWEST" = "$TAG" ]; then
             echo "latest=true" >> "$GITHUB_OUTPUT"
           else
             echo "latest=false" >> "$GITHUB_OUTPUT"
             echo "::notice::${TAG} is not the newest release (${NEWEST}): not tagging :latest."
+          fi
+          # The X.Y image tag follows the newest patch of its own minor line.
+          MINOR="${TAG%.*}."
+          NEWEST_MINOR="$(printf '%s\n' "$TAGS" | awk -v p="$MINOR" 'index($0, p) == 1' | tail -n 1)"
+          if [ "$NEWEST_MINOR" = "$TAG" ]; then
+            echo "minor_latest=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "minor_latest=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::${TAG} is not the newest ${MINOR}x (${NEWEST_MINOR}): not moving the ${MINOR#v} image tag."
           fi
 
       - uses: docker/setup-buildx-action@v3
@@ -275,9 +285,12 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ${{ steps.images.outputs.list }}
+          # latest=auto would add :latest from the semver lines; only the raw line below may add it.
+          flavor: |
+            latest=false
           tags: |
             type=semver,pattern={{version}},value=v${{ needs.release.outputs.version }}
-            type=semver,pattern={{major}}.{{minor}},value=v${{ needs.release.outputs.version }}
+            type=semver,pattern={{major}}.{{minor}},value=v${{ needs.release.outputs.version }},enable=${{ steps.src.outputs.minor_latest }}
             type=raw,value=latest,enable=${{ steps.src.outputs.latest }}
           labels: |
             org.opencontainers.image.title=Castcut
@@ -446,15 +459,17 @@ jobs:
             rm -f "$OUT"
             if hdiutil create -verbose -volname Castcut -srcfolder "$STAGE" \
                 -fs HFS+ -format UDZO -imagekey zlib-level=9 -ov "$OUT"; then
-              hdiutil verify "$OUT"
-              ls -lh "$OUT"
-              exit 0
+              if hdiutil verify "$OUT"; then
+                ls -lh "$OUT"
+                exit 0
+              fi
+              echo "hdiutil verify failed (attempt ${attempt})."
             fi
             echo "hdiutil create failed (attempt ${attempt}); open images:"
             hdiutil info || true
             sleep $((attempt * 15))
           done
-          echo "::error::hdiutil create failed 4 times."
+          echo "::error::No verified .dmg after 4 tries (hdiutil create or verify failed)."
           exit 1
 
       - name: Attach installers
