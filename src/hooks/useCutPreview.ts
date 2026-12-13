@@ -58,11 +58,19 @@ import {
 import type { FilmPlaylistShot } from '@/lib/media/kind';
 import { cutShuttleTimeAt, nextCutShuttle, type CutShuttle } from '@/lib/film/cut-shuttle';
 import { FILM_FPS } from '@/lib/video/film-fps';
-import { playMetered, resumeCutMeter, setCutElementRaise } from '@/lib/film/cut-meter';
 import {
+  cutRaiseMissNote,
+  playMetered,
+  resumeCutMeter,
+  setCutElementRaise,
+  type CutRaiseBlocked,
+} from '@/lib/film/cut-meter';
+import {
+  SOUND_LINE_RAISES_DEBOUNCE_MS,
   cutShotRaise,
   fetchSoundLineRaises,
   soundLineRaisesKey,
+  soundLineShotCount,
 } from '@/lib/film/cut-sound-line-raise';
 import type { SoundLineRaise } from '@/lib/clip/sound-line-raise';
 import { loadStoredLut, lutFitMatrix } from '@/lib/video/cut-lut';
@@ -916,20 +924,73 @@ export function useCutPreview(input: {
     key: '',
     raises: [],
   });
+  /**
+   * Sound-only lines the monitor plays at their own level, and why (the server couldn't work out
+   * their raise, or the browser couldn't route a clip): said under the monitor, never a silent
+   * difference from the film.
+   */
+  const [raiseNote, setRaiseNote] = useState<string | null>(null);
+  const raiseMissRef = useRef<{
+    server: number;
+    shots: Map<number, { reason: CutRaiseBlocked; since: number }>;
+  }>({ server: 0, shots: new Map() });
+  const sayRaiseMiss = useCallback(() => {
+    const miss = raiseMissRef.current;
+    // A clip waiting for the sound to start is only counted once it has waited a while.
+    const now = performance.now();
+    const blocked = [...miss.shots.values()].filter(
+      entry => entry.reason !== 'not-started' || now - entry.since > 2000
+    );
+    const note = miss.server
+      ? cutRaiseMissNote(miss.server, 'server')
+      : blocked.length
+        ? cutRaiseMissNote(blocked.length, blocked[0]!.reason)
+        : null;
+    setRaiseNote(prev => (prev === note ? prev : note));
+  }, []);
   useEffect(() => {
     const shots = loaded?.shots ?? [];
     const key = soundLineRaisesKey(shots);
     if (key === raisesRef.current.key) return;
+    raiseMissRef.current = { server: 0, shots: new Map() };
     if (!key) {
       raisesRef.current = { key, raises: [] };
+      sayRaiseMiss();
       return;
     }
+    // Asked a moment after the last edit, not on every rebuild.
     const controller = new AbortController();
-    void fetchSoundLineRaises(shots, controller.signal).then(raises => {
-      if (!controller.signal.aborted) raisesRef.current = { key, raises };
-    });
-    return () => controller.abort();
-  }, [loaded]);
+    const timer = window.setTimeout(() => {
+      void fetchSoundLineRaises(shots, controller.signal).then(({ raises, failed }) => {
+        if (controller.signal.aborted) return;
+        raisesRef.current = { key, raises };
+        raiseMissRef.current.server = failed ? soundLineShotCount(shots) : 0;
+        sayRaiseMiss();
+      });
+    }, SOUND_LINE_RAISES_DEBOUNCE_MS);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [loaded, sayRaiseMiss]);
+  /** What a raise on a shot's element came to: a miss is kept for the note, a success clears it. */
+  const noteRaise = useCallback(
+    (shot: number, state: ReturnType<typeof setCutElementRaise>) => {
+      const misses = raiseMissRef.current.shots;
+      const was = misses.get(shot);
+      if (state === 'raised' || state === 'none') {
+        if (!was) return;
+        misses.delete(shot);
+      } else if (!was || was.reason !== state) {
+        misses.set(shot, { reason: state, since: performance.now() });
+      } else if (state !== 'not-started') {
+        return;
+      }
+      // (A clip still waiting for the sound is looked at again: it is said once it has waited.)
+      sayRaiseMiss();
+    },
+    [sayRaiseMiss]
+  );
 
   /** J / L clip players, by shot. */
   const overlapAudio = useRef(new Map<number, HTMLAudioElement>());
@@ -987,7 +1048,9 @@ export function useCutPreview(input: {
         );
         // A sound-only line raised as the film raises it (Web Audio: a volume stops at 1).
         const raise = cutShotRaise(raisesRef.current.raises[item.shot]);
-        setCutElementRaise(video, raise.linear, raise.limitDbtp);
+        const raiseState = setCutElementRaise(video, raise.linear, raise.limitDbtp);
+        // Only while it plays: a paused monitor hasn't started its sound yet.
+        if (running) noteRaise(item.shot, raiseState);
         // A J / L clip's sound comes from its own player (below), so the picture plays silent.
         video.volume = overlapOf(item)
           ? 0
@@ -1030,7 +1093,9 @@ export function useCutPreview(input: {
         if (t >= from && t < to) {
           overlapping = true;
           const raise = cutShotRaise(raisesRef.current.raises[item.shot]);
-          setCutElementRaise(audio, raise.linear, raise.limitDbtp);
+          const raiseState = setCutElementRaise(audio, raise.linear, raise.limitDbtp);
+          // Only while it plays: a paused monitor hasn't started its sound yet.
+          if (running) noteRaise(item.shot, raiseState);
           const own = shot.volume ?? 1;
           audio.volume = Math.min(
             1,
@@ -1140,7 +1205,16 @@ export function useCutPreview(input: {
         }
       }
     },
-    [loaded, overlapOf, value.musicLevel, value.voiceLevel, value.sound, value.shotEdits, solo]
+    [
+      loaded,
+      overlapOf,
+      value.musicLevel,
+      value.voiceLevel,
+      value.sound,
+      value.shotEdits,
+      solo,
+      noteRaise,
+    ]
   );
 
   /** Every playing medium at the monitor's speed (pitch kept). */
@@ -1449,6 +1523,8 @@ export function useCutPreview(input: {
     loop,
     setLoop,
     skim,
+    /** Sound-only lines playing here at their own level, and why (null: none). */
+    raiseNote,
   };
 }
 

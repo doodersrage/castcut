@@ -20,10 +20,16 @@ let bus: Bus | null = null;
 const tapped = new WeakSet<HTMLMediaElement>();
 /** Each routed element's source node, so a raise can be put between it and the bus. */
 const sources = new WeakMap<HTMLMediaElement, AudioNode>();
-/** A sound-only line's raise (sound-line-raise.ts) on an element: its gain and limiter nodes. */
+/** Routed elements the browser refused a source node for (owned by another, or an error). */
+const refused = new WeakSet<HTMLMediaElement>();
+/**
+ * A sound-only line's raise (sound-line-raise.ts) on an element: its gain, and with a ceiling the
+ * limiter and the gain that takes back the limiter's own make-up gain.
+ */
 type RaiseChain = {
   gain: GainNode;
   limiter: DynamicsCompressorNode | null;
+  makeUp: GainNode | null;
   limitDbtp: number | null;
 };
 const chains = new WeakMap<HTMLMediaElement, RaiseChain>();
@@ -95,73 +101,129 @@ export function tapCutMeter(element: HTMLMediaElement): void {
   } catch {
     // Already owned by another source node, or the browser refused: it keeps playing as is.
     tapped.add(element);
+    refused.add(element);
   }
 }
 
 /**
- * Connect a routed element to the bus: straight, or through its raise (a gain, then a limiter
- * when the raise asks for one). Never throws: a node the browser refuses leaves it as it was.
+ * The make-up gain a Web Audio compressor adds on its own (dB), which the monitor takes back so a
+ * limited sound plays at the film's level: the spec's (1 / full-range gain)^0.6, the full-range
+ * gain being the curve at 0 dBFS — with no knee, threshold + (0 − threshold) / ratio. Pure.
+ */
+export function compressorMakeUpDb(thresholdDb: number, ratio: number): number {
+  const fullRangeDb = thresholdDb * (1 - 1 / ratio);
+  return -0.6 * fullRangeDb;
+}
+
+/** The monitor's limiter: a hard knee at the ceiling, fast, as the film's alimiter. */
+export const CUT_LIMITER = { knee: 0, ratio: 20, attack: 0.001, release: 0.06 } as const;
+
+/**
+ * Connect a routed element to the bus: straight, or through its raise (a gain; with a ceiling, a
+ * limiter and the gain that cancels its make-up). Never throws: a node the browser refuses
+ * leaves it as it was.
  */
 function route(element: HTMLMediaElement): void {
   const source = sources.get(element);
   if (!bus || !source) return;
   const want = raises.get(element);
   const chain = chains.get(element);
-  const limitDbtp = want && want.linear !== 1 ? want.limitDbtp : null;
+  const raising = Boolean(want && want.linear !== 1);
+  const limitDbtp = raising ? want!.limitDbtp : null;
   try {
-    if (chain && want && want.linear !== 1 && chain.limitDbtp === limitDbtp) {
-      chain.gain.gain.value = want.linear;
+    if (chain && raising && chain.limitDbtp === limitDbtp) {
+      chain.gain.gain.value = want!.linear;
       return;
     }
     source.disconnect();
     chain?.gain.disconnect();
     chain?.limiter?.disconnect();
+    chain?.makeUp?.disconnect();
     chains.delete(element);
-    if (!want || want.linear === 1) {
+    if (!raising) {
       source.connect(bus.input);
       return;
     }
     const gain = bus.context.createGain();
-    gain.gain.value = want.linear;
-    // A limiter at the raise's ceiling, as the film's true-peak limiter (film-finish.ts).
-    const limiter = limitDbtp !== null ? bus.context.createDynamicsCompressor() : null;
-    if (limiter) {
-      limiter.threshold.value = limitDbtp!;
-      limiter.knee.value = 0;
-      limiter.ratio.value = 20;
-      limiter.attack.value = 0.001;
-      limiter.release.value = 0.06;
+    gain.gain.value = want!.linear;
+    let limiter: DynamicsCompressorNode | null = null;
+    let makeUp: GainNode | null = null;
+    if (limitDbtp !== null) {
+      limiter = bus.context.createDynamicsCompressor();
+      limiter.threshold.value = limitDbtp;
+      limiter.knee.value = CUT_LIMITER.knee;
+      limiter.ratio.value = CUT_LIMITER.ratio;
+      limiter.attack.value = CUT_LIMITER.attack;
+      limiter.release.value = CUT_LIMITER.release;
+      makeUp = bus.context.createGain();
+      makeUp.gain.value = 10 ** (-compressorMakeUpDb(limitDbtp, CUT_LIMITER.ratio) / 20);
     }
     source.connect(gain);
-    if (limiter) {
+    if (limiter && makeUp) {
       gain.connect(limiter);
-      limiter.connect(bus.input);
+      limiter.connect(makeUp);
+      makeUp.connect(bus.input);
     } else {
       gain.connect(bus.input);
     }
-    chains.set(element, { gain, limiter, limitDbtp });
+    chains.set(element, { gain, limiter, makeUp, limitDbtp });
   } catch {
     // Left as the browser has it: the element plays at its own level.
   }
+}
+
+/** Why a raise isn't playing on an element (the monitor says so). */
+export type CutRaiseBlocked = 'no-web-audio' | 'other-origin' | 'refused' | 'not-started';
+
+/** What a raise on an element came to: playing, nothing to raise, or why it can't. */
+export type CutRaiseState = 'raised' | 'none' | CutRaiseBlocked;
+
+function webAudioAvailable(): boolean {
+  if (typeof window === 'undefined') return false;
+  return Boolean(
+    window.AudioContext ??
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+  );
 }
 
 /**
  * A sound-only line's raise on an element (sound-line-raise.ts soundLineLinearGain, and the
  * limiter's ceiling): the monitor plays it as the film will. Only an element routed through the
  * bus can be raised over its own level (an element's volume stops at 1); one that can't be (no
- * Web Audio, another origin, the bus not started yet) plays as it is — never an error.
+ * Web Audio, another origin, the bus not started yet) plays as it is — never an error — and the
+ * answer says why, for the monitor's note.
  */
 export function setCutElementRaise(
   element: HTMLMediaElement,
   linear: number,
   limitDbtp: number | null
-): void {
+): CutRaiseState {
   const value = Number.isFinite(linear) && linear > 0 ? linear : 1;
   const before = raises.get(element);
-  if (before && before.linear === value && before.limitDbtp === limitDbtp) return;
-  if (!before && value === 1) return;
-  raises.set(element, { linear: value, limitDbtp });
-  route(element);
+  const changed = !before || before.linear !== value || before.limitDbtp !== limitDbtp;
+  if (changed && (before || value !== 1)) {
+    raises.set(element, { linear: value, limitDbtp });
+    route(element);
+  }
+  if (value === 1) return 'none';
+  if (chains.has(element)) return 'raised';
+  if (!webAudioAvailable()) return 'no-web-audio';
+  if (refused.has(element)) return 'refused';
+  if (bus && bus.context.state === 'running' && !readable(element)) return 'other-origin';
+  return 'not-started';
+}
+
+/** The monitor's note for clips that play at their own level, and why; null when none. */
+export function cutRaiseMissNote(count: number, reason: CutRaiseBlocked | 'server'): string | null {
+  if (count <= 0) return null;
+  const why: Record<CutRaiseBlocked | 'server', string> = {
+    'no-web-audio': 'this browser has no Web Audio',
+    'other-origin': 'their clips come from another address',
+    refused: 'the browser wouldn’t route their sound',
+    'not-started': 'the sound didn’t start (press Play again)',
+    server: 'the server couldn’t work out their level',
+  };
+  return `${count} sound-only line${count === 1 ? '' : 's'} play${count === 1 ? 's' : ''} at ${count === 1 ? 'its' : 'their'} recorded level here (couldn’t be raised): ${why[reason]}`;
 }
 
 /** Play an element through the meters (what the monitor's `.play()` calls go through). */

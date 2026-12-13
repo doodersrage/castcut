@@ -35,13 +35,19 @@ export function soundLineRaisesFromAnswer(
   );
 }
 
-/** Each shot's raise for the monitor; all none when it can't be had (no raise, never an error). */
+/** How long the monitor waits after an edit before asking (ms). */
+export const SOUND_LINE_RAISES_DEBOUNCE_MS = 1000;
+
+/**
+ * Each shot's raise for the monitor; all none when it can't be had, with `failed` saying why —
+ * never an error. Skipped (no request) when the cut has no sound-only line.
+ */
 export async function fetchSoundLineRaises(
   shots: ReadonlyArray<RaiseShot>,
   signal?: AbortSignal
-): Promise<Array<SoundLineRaise | null>> {
+): Promise<{ raises: Array<SoundLineRaise | null>; failed?: string }> {
   const none = shots.map(() => null);
-  if (!soundLineRaisesKey(shots)) return none;
+  if (!soundLineRaisesKey(shots)) return { raises: none };
   try {
     const response = await fetch('/api/film/sound-line-raises', {
       method: 'POST',
@@ -57,11 +63,19 @@ export async function fetchSoundLineRaises(
       }),
       signal,
     });
-    if (!response.ok) return none;
-    return soundLineRaisesFromAnswer(await response.json(), shots.length);
-  } catch {
-    return none;
+    if (!response.ok) return { raises: none, failed: `HTTP ${response.status}` };
+    return { raises: soundLineRaisesFromAnswer(await response.json(), shots.length) };
+  } catch (error) {
+    return {
+      raises: none,
+      failed: error instanceof Error && error.message ? error.message : 'no answer',
+    };
   }
+}
+
+/** How many of the shots are sound-only lines (soundLineRole). */
+export function soundLineShotCount(shots: ReadonlyArray<RaiseShot>): number {
+  return shots.filter(shot => soundLineRole(shot) === 'sound').length;
 }
 
 /** A shot's raise as the monitor applies it: the gain factor and the limiter's ceiling. */

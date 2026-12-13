@@ -260,6 +260,28 @@ describe('a film’s clips read and raised with ffmpeg', { skip: !hasFfmpeg && '
     return Number(summary.match(/I:\s*(-?[\d.]+)\s*LUFS/)?.[1]);
   };
 
+  it('a clip that is refused (held for the adult check, gone) gets no raise and is left out of the reference', async () => {
+    const { planFilmSoundLineRaises } = await import('./sound-line-raise-server');
+    // The quieter spoken clip and a second sound are refused: as fetchedShotFiles throws for a
+    // held clip (shot-fetch.ts), or a file that can't be had.
+    const refusedAt = new Set([2, 3]);
+    const plan = await planFilmSoundLineRaises({
+      ffmpeg: 'ffmpeg',
+      shots: [...shots.slice(0, 3), { kind: 'clip', spoken: 'Haaah...' }],
+      fileOf: async index => {
+        if (refusedAt.has(index)) throw new Error('This clip is held for the adult check.');
+        return byIndex[index] ?? null;
+      },
+    });
+    assert.deepEqual(plan.raises[3], { raised: false, held: 'unreadable' });
+    assert.equal(plan.counts.held.unreadable, 1);
+    // The reference is the one spoken clip that was read, not the refused one.
+    assert.ok(Math.abs(plan.counts.referenceLufs - lufsOf(files.spokenA)) < 0.15);
+    const raise = plan.raises[1];
+    assert.ok(raise?.raised);
+    assert.ok(Math.abs(raise.targetLufs - (lufsOf(files.spokenA) - SOUND_LINE_UNDER_LU)) < 0.15);
+  });
+
   it('raises the sound to about its target under the spoken median, holds silence and room tone, leaves spoken clips alone, and the monitor plays the same gain', async () => {
     const { planFilmSoundLineRaises } = await import('./sound-line-raise-server');
     const plan = await planFilmSoundLineRaises({
