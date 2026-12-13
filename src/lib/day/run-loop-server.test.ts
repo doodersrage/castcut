@@ -2226,6 +2226,61 @@ describe('a take ComfyUI ran out of memory on (the LLM unloaded, tried once more
     }
   });
 
+  it('a failed still is filed with the prompt and model it was queued with, as a landed one (#318)', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps, queued, patches } = await harness(tool => {
+      tool.run.items = [{ sceneId: 's1', include: true }];
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      // job-1 out of memory (the retry path), job-2 another error (the "stopped there" path).
+      const run = await runSceneRunOnServer(bundle as never, serverRunState(bundle as never)!, {
+        ...deps,
+        checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+        jobStatus: landedOr(promptId =>
+          promptId === 'job-1' ? OOM : 'VAEDecode #8: CUDA error: an illegal memory access was encountered'
+        ),
+        freeLlmForOom: async () => undefined,
+      } as never);
+      assert.equal(run?.state, 'paused');
+      assert.equal(queued.length, 2);
+      const takes = patches.flatMap(
+        patch =>
+          (patch as { takes?: Array<{ promptId: string; status: string; prompt?: string; model?: string }> })
+            .takes ?? []
+      );
+      const failed = takes.filter(take => take.status === 'error');
+      assert.deepEqual(
+        failed.map(take => take.promptId),
+        ['job-1', 'job-2']
+      );
+      // The same Scene landing: what its take is filed with (the report's prompt, the engine).
+      const ok = await harness(tool => {
+        tool.run.items = [{ sceneId: 's1', include: true }];
+      });
+      await runSceneRunOnServer(ok.bundle as never, serverRunState(ok.bundle as never)!, {
+        ...ok.deps,
+        checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+      } as never);
+      const landed = ok.patches
+        .flatMap(
+          patch =>
+            (patch as { takes?: Array<{ promptId: string; status: string; prompt?: string; model?: string }> })
+              .takes ?? []
+        )
+        .find(take => take.promptId === 'job-1' && take.status === 'completed');
+      assert.ok(landed?.prompt && landed.model, 'a landed take carries both');
+      for (const [index, take] of failed.entries()) {
+        assert.ok(take.prompt && queued[index]!.includes(take.prompt), `${take.promptId}: its prompt as queued`);
+        assert.equal(take.prompt, landed.prompt, `${take.promptId}: the prompt a landed take is filed with`);
+        assert.equal(take.model, landed.model, `${take.promptId}: the model a landed take is filed with`);
+      }
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
   it('a clip: queued again once after the LLM is unloaded, filed on the kept take', async () => {
     const original = globalThis.fetch;
     const { bundle, deps } = await harness(tool => {

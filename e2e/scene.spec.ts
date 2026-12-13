@@ -2936,6 +2936,22 @@ test('engine lost the job mid-run: the run stops with why, and nothing else is q
   await expect(page.getByTestId('scene-run-stop-reason')).toBeVisible();
   // Each Shot's take tried, never queued twice past its retry.
   expect(takes().length).toBeLessThanOrEqual(4);
+  // #318: the failed take is in the Gallery with the prompt and model it was queued with.
+  await expect
+    .poll(
+      async () =>
+        page.evaluate(() => {
+          const items = JSON.parse(localStorage.getItem('comfyui-gallery-v1') || '[]') as Array<{
+            tool?: string;
+            prompt?: string;
+            model?: string;
+          }>;
+          const stills = items.filter(item => item.tool === 'day');
+          return stills.length > 0 && stills.every(item => Boolean(item.prompt?.trim() && item.model));
+        }),
+      { timeout: 30_000 }
+    )
+    .toBe(true);
 });
 
 // H1 (ROADMAP §10): ComfyUI refuses the job — a model it doesn't have. The error says which,
