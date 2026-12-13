@@ -87,6 +87,8 @@ type Waiting = {
   attempt: number;
   timer: { cancel: () => void } | null;
   running: Promise<AdultGateVisionResult> | null;
+  /** A page got the running try's result itself: it isn't kept for another ask. */
+  handedOut: boolean;
 };
 
 type Answer = { result: AdultGateVisionResult; at: number };
@@ -115,6 +117,10 @@ export function createAdultCheckRetry(overrides: Partial<AdultCheckRetryDeps> = 
   const deps: AdultCheckRetryDeps = { ...defaultDeps(), ...overrides };
   const waiting = new Map<string, Waiting>();
   const answers = new Map<string, Answer>();
+  /** A background try is asking now: one at a time across every picture (one model load). */
+  let backgroundRunning = false;
+  /** Asks answered from a kept answer since the server started (shows the retry is used). */
+  let hits = 0;
 
   const dropOldAnswers = () => {
     const now = deps.now();
@@ -139,10 +145,19 @@ export function createAdultCheckRetry(overrides: Partial<AdultCheckRetryDeps> = 
   };
 
   /** One try now; settles the question (an answer kept) or schedules the next. */
-  const tryNow = (item: Waiting, pageGone: () => boolean): Promise<AdultGateVisionResult> => {
-    if (item.running) return item.running;
+  const tryNow = (
+    item: Waiting,
+    pageGone: () => boolean,
+    forPage: boolean
+  ): Promise<AdultGateVisionResult> => {
+    if (item.running) {
+      // A page waits for the try already running: it gets the result, so it isn't kept.
+      if (forPage) item.handedOut = true;
+      return item.running;
+    }
     item.timer?.cancel();
     item.timer = null;
+    item.handedOut = forPage;
     item.running = (async () => {
       let result: AdultGateVisionResult;
       try {
@@ -155,9 +170,9 @@ export function createAdultCheckRetry(overrides: Partial<AdultCheckRetryDeps> = 
         if (waiting.get(item.key) === item) scheduleNext(item);
       } else {
         waiting.delete(item.key);
-        // An answer (any — a pass, a refusal, an unreadable reply, the LLM off): the next ask
-        // gets it. Only a reply is worth keeping; the rest the page asks again as before.
-        if (result.reply) answers.set(item.key, { result, at: deps.now() });
+        // A reply no page has had yet: the next ask about this picture gets it. Anything else
+        // (the LLM off, an unreadable reply) the page asks again as before.
+        if (result.reply && !item.handedOut) answers.set(item.key, { result, at: deps.now() });
       }
       return result;
     })().finally(() => {
@@ -169,14 +184,20 @@ export function createAdultCheckRetry(overrides: Partial<AdultCheckRetryDeps> = 
   const backgroundTry = async (item: Waiting) => {
     item.timer = null;
     if (waiting.get(item.key) !== item) return;
-    // The LLM is working (a run's checks, the writer): this try waits its turn, backing off.
-    if (deps.llmBusy()) {
+    // The LLM is working (a run's checks, the writer), or another picture's try is: this try
+    // waits its turn, backing off — never two model loads at once from here.
+    if (backgroundRunning || deps.llmBusy()) {
       item.attempt += 1;
       scheduleNext(item);
       return;
     }
-    // In the background nobody leaves: only a failed call counts as one.
-    await tryNow(item, () => false);
+    backgroundRunning = true;
+    try {
+      // In the background nobody leaves: only a failed call counts as one.
+      await tryNow(item, () => false, false);
+    } finally {
+      backgroundRunning = false;
+    }
   };
 
   return {
@@ -197,10 +218,14 @@ export function createAdultCheckRetry(overrides: Partial<AdultCheckRetryDeps> = 
       const kept = answers.get(key);
       if (kept) {
         answers.delete(key);
+        hits += 1;
+        deps.log(
+          `[adult-check] answered from the server's retry (${hits} since start), no model load`
+        );
         return kept.result;
       }
       const known = waiting.get(key);
-      if (known) return tryNow(known, pageGone);
+      if (known) return tryNow(known, pageGone, true);
       let result: AdultGateVisionResult;
       try {
         result = await ask();
@@ -222,6 +247,7 @@ export function createAdultCheckRetry(overrides: Partial<AdultCheckRetryDeps> = 
           attempt: 0,
           timer: null,
           running: null,
+          handedOut: false,
         };
         waiting.set(key, item);
         scheduleNext(item);
@@ -232,9 +258,9 @@ export function createAdultCheckRetry(overrides: Partial<AdultCheckRetryDeps> = 
       return result;
     },
     /** Tests and status: how many questions wait for a try, and answers kept. */
-    counts(): { waiting: number; answers: number } {
+    counts(): { waiting: number; answers: number; hits: number } {
       dropOldAnswers();
-      return { waiting: waiting.size, answers: answers.size };
+      return { waiting: waiting.size, answers: answers.size, hits };
     },
     /** Tests: wait for any try running now. */
     async idle(): Promise<void> {
@@ -245,6 +271,7 @@ export function createAdultCheckRetry(overrides: Partial<AdultCheckRetryDeps> = 
       for (const item of waiting.values()) item.timer?.cancel();
       waiting.clear();
       answers.clear();
+      hits = 0;
     },
   };
 }

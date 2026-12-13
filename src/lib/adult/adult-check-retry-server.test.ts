@@ -124,11 +124,11 @@ describe('adult check retry timing (issue #276)', () => {
     assert.equal(await time.fireNext(), 60_000);
     assert.equal(calls, 4);
     assert.deepEqual(time.pending(), [], 'answered: no more tries');
-    assert.deepEqual(retry.counts(), { waiting: 0, answers: 1 });
+    assert.deepEqual(retry.counts(), { waiting: 0, answers: 1, hits: 0 });
     // The next ask (the re-check, any page) gets the answer without asking the model.
     const next = await retry.ask(QUESTION, async () => assert.fail('asked again'), () => false);
     assert.equal(next, PASSED);
-    assert.deepEqual(retry.counts(), { waiting: 0, answers: 0 });
+    assert.deepEqual(retry.counts(), { waiting: 0, answers: 0, hits: 1 });
   });
 
   it('a check the page left is kept and tried again in the background', async () => {
@@ -172,6 +172,48 @@ describe('adult check retry timing (issue #276)', () => {
     assert.equal(again, PASSED);
     assert.equal(calls, 2);
     assert.deepEqual(time.pending(), [], 'the scheduled try was taken off');
+    // The page had the answer itself: it is not handed out a second time.
+    assert.deepEqual(retry.counts(), { waiting: 0, answers: 0, hits: 0 });
+  });
+
+  it('a page waiting on a running background try gets it once, not again later', async () => {
+    const { time, retry } = setUp();
+    let release: (result: AdultGateVisionResult) => void = () => undefined;
+    let calls = 0;
+    const ask = () => {
+      calls += 1;
+      return calls === 1 ? Promise.resolve(FAILED) : new Promise<AdultGateVisionResult>(r => (release = r));
+    };
+    await retry.ask(QUESTION, ask, () => false);
+    await time.fireNext(); // the background try starts and hangs
+    const page = retry.ask(QUESTION, ask, () => false);
+    release(PASSED);
+    assert.equal(await page, PASSED);
+    assert.equal(calls, 2);
+    assert.deepEqual(retry.counts(), { waiting: 0, answers: 0, hits: 0 });
+  });
+
+  it('one background try at a time across pictures: the others back off', async () => {
+    const { time, retry } = setUp();
+    let release: (result: AdultGateVisionResult) => void = () => undefined;
+    const asked: string[] = [];
+    const askFor = (name: string) => {
+      let calls = 0;
+      return () => {
+        calls += 1;
+        if (calls > 1) asked.push(name);
+        return calls === 1
+          ? Promise.resolve(FAILED)
+          : new Promise<AdultGateVisionResult>(r => (release = r));
+      };
+    };
+    await retry.ask({ imageDataUrl: 'data:a' }, askFor('a'), () => false);
+    await retry.ask({ imageDataUrl: 'data:b' }, askFor('b'), () => false);
+    await time.fireNext(); // a's try starts and hangs
+    await time.fireNext(); // b's timer fires while a's try runs: backs off
+    assert.deepEqual(asked, ['a']);
+    assert.ok(time.pending().includes(30_000), 'b waits its next backoff');
+    release(FAILED);
   });
 
   it('gives up after an hour and says so; nothing is answered, nothing released', async () => {
@@ -189,7 +231,7 @@ describe('adult check retry timing (issue #276)', () => {
     while (time.pending().length > 0) waited += await time.fireNext();
     assert.ok(waited <= ADULT_CHECK_RETRY_GIVE_UP_MS);
     assert.ok(calls > 10, `tried ${calls} times`);
-    assert.deepEqual(retry.counts(), { waiting: 0, answers: 0 });
+    assert.deepEqual(retry.counts(), { waiting: 0, answers: 0, hits: 0 });
     assert.ok(logs.some(line => /stopped retrying/.test(line)));
   });
 
