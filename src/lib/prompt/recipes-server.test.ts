@@ -12,11 +12,7 @@ import { featureForPath } from '../auth/features';
 import { compactPromptToLimit } from './compact-prompt';
 import { fixPromptRules } from './fix';
 import { RecipeStepError } from './recipe-steps';
-import {
-  RECIPE_QUEUE_NOT_ON_SERVER,
-  runPromptRecipeOnServer,
-  serverRecipeSteps,
-} from './recipes-server';
+import { runPromptRecipeOnServer, serverRecipeSteps } from './recipes-server';
 import { POST } from '../../app/api/recipes/run/route';
 
 const LONG_PROMPT = Array.from(
@@ -72,12 +68,11 @@ describe('runPromptRecipeOnServer', () => {
     );
   });
 
-  it('the queue step is refused on the server and says why', async () => {
+  it('a blank prompt reaching the queue step is refused as /api/comfyui refuses it', async () => {
     await assert.rejects(
-      runPromptRecipeOnServer('a red door', ['queue'], 'sdxl'),
+      runPromptRecipeOnServer('   ', ['queue'], 'sdxl'),
       (error: unknown) =>
-        error instanceof RecipeStepError &&
-        error.message === `Queue failed: ${RECIPE_QUEUE_NOT_ON_SERVER}`
+        error instanceof RecipeStepError && error.message === 'Queue failed: Prompt is required.'
     );
   });
 
@@ -94,7 +89,7 @@ describe('runPromptRecipeOnServer', () => {
   it('never imports the page recipe code (browser storage, the Gallery poller, the page queue)', () => {
     const source = fs.readFileSync(path.join(process.cwd(), 'src/lib/prompt/recipes-server.ts'), 'utf8');
     assert.doesNotMatch(source, /from '\.\/recipes'/);
-    assert.doesNotMatch(source, /browser-storage|comfyui-gallery|queue-request/);
+    assert.doesNotMatch(source, /browser-storage|comfyui-gallery|queue-request|render-backend-status/);
   });
 });
 
@@ -127,14 +122,6 @@ describe('POST /api/recipes/run', () => {
       assert.equal(response.status, 400, JSON.stringify(body).slice(0, 60));
       assert.match(((await response.json()) as { error: string }).error, reason);
     }
-  });
-
-  it('a recipe with a queue step is refused (501) before any step runs', async () => {
-    const response = await post({ prompt: 'a red door', steps: ['lint', 'queue'] });
-    assert.equal(response.status, 501);
-    const body = (await response.json()) as { error: string; log?: unknown };
-    assert.equal(body.error, RECIPE_QUEUE_NOT_ON_SERVER);
-    assert.equal(body.log, undefined);
   });
 
   it('is gated by the llm-api feature, like lint, fix and compact', () => {
