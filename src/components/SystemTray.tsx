@@ -16,7 +16,7 @@ import { COMFY_ASSET_JOBS_UPDATED_EVENT } from '@/lib/comfyui/comfy-asset-events
 import { cancelComfyGalleryJob, toastCancelOutcome } from '@/lib/comfyui/queue-cancel';
 import { TrayNotice } from '@/components/system-tray/TrayNotice';
 import { SystemTrayActivityCard } from '@/components/system-tray/SystemTrayActivityCard';
-import { SYSTEM_TRAY_PANEL_EVENT, type SystemTrayPanelAnchor } from '@/lib/app/system-tray-panel';
+import { listenSystemTrayPanel, type SystemTrayPanelAnchor } from '@/lib/app/system-tray-panel';
 import { Button } from '@/components/ui/Button';
 
 /** Space the floating Engine button keeps above this tray. Published on <html>. */
@@ -99,15 +99,15 @@ export default function SystemTray() {
     return () => window.removeEventListener(RETRY_LAST_FAILED_QUEUE_EVENT, onRetryLastFailed);
   }, []);
 
-  useEffect(() => {
-    const onOpen = (event: Event) => {
-      const next = (event as CustomEvent<{ anchor?: SystemTrayPanelAnchor }>).detail?.anchor;
-      setAnchor(next === 'top' ? 'top' : 'bottom');
-      setExpanded(value => !value);
-    };
-    window.addEventListener(SYSTEM_TRAY_PANEL_EVENT, onOpen);
-    return () => window.removeEventListener(SYSTEM_TRAY_PANEL_EVENT, onOpen);
-  }, []);
+  useEffect(
+    // A chip pressed before this tray loaded is handed over here, not lost.
+    () =>
+      listenSystemTrayPanel(next => {
+        setAnchor(next);
+        setExpanded(value => !value);
+      }),
+    []
+  );
 
   useEffect(() => {
     if (!expanded) {
