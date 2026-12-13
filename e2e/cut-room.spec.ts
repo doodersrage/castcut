@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ensureAuthenticated } from './helpers/auth';
 import { gotoStable } from './helpers/navigation';
+import { clickShortOptionUntilAt, openShortOptions } from './helpers/day';
 import { replaceGalleryIdb, seedSettingsCacheOnNextLoad } from './helpers/idb';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
@@ -119,7 +120,7 @@ test('Day and Story hand off to Cut', async ({ page }) => {
   // The Day is now a Short: wait for its script before leaving.
   const sync = page.getByTestId('day-short-sync').first();
   await expect(sync).toContainText('stay in step', { timeout: 30_000 });
-  const scriptName = (await sync.textContent())?.match(/Its script: “([^”]+)”/)?.[1];
+  const scriptName = (await page.getByTestId('day-short-script-name').first().textContent())?.trim();
   expect(scriptName, 'the Short names its script').toBeTruthy();
   const open = page.getByTestId('day-cut-coach-cut');
   await expect(open).toHaveAttribute('href', '/cut?from=day', { timeout: 30_000 });
@@ -143,7 +144,9 @@ test('a Day with no Short hands off to Cut as the Short chip, on', async ({ page
   await seed(page, false, false, { shortLinkedFor: [CAST] });
   await gotoStable(page, '/day');
   await dismissBlockingOverlays(page);
-  await expect(page.getByTestId('day-as-short')).toBeVisible({ timeout: 30_000 });
+  await openShortOptions(page);
+  await expect(page.getByTestId('day-as-short')).toHaveText('These moments as a script →', { timeout: 30_000 });
+  await page.keyboard.press('Escape');
   const open = page.getByTestId('day-cut-coach-cut');
   await expect(open).toHaveAttribute('href', '/cut?from=day', { timeout: 30_000 });
   await open.click();
@@ -1315,11 +1318,7 @@ test('a short packaged with its media restores on an empty machine: script, Scen
   // The short made as a user makes it: Short → These moments as a script.
   await gotoStable(page, `/day?character=${CAST}`);
   await dismissBlockingOverlays(page);
-  await expect(async () => {
-    if (/\/script\?.*script=/.test(page.url())) return;
-    await page.getByTestId('day-as-short').first().click({ timeout: 10_000 });
-    await expect(page).toHaveURL(/\/script\?.*script=/, { timeout: 10_000 });
-  }).toPass({ timeout: 90_000 });
+  await clickShortOptionUntilAt(page, 'day-as-short', /\/script\?.*script=/);
   const SCRIPT = new URL(page.url()).searchParams.get('script')!;
   await expect(page.getByTestId('script-reading')).toContainText('ROOFTOP BAR', { timeout: 60_000 });
   await gotoStable(page, `/cut?from=scenes&character=${CAST}&script=${SCRIPT}`);
@@ -1391,6 +1390,7 @@ test('a short packaged with its media restores on an empty machine: script, Scen
   await expect(elsewhere.getByTestId('day-progress-scene-evening').first()).toContainText('laughing', {
     timeout: 60_000,
   });
+  await openShortOptions(elsewhere);
   await expect(elsewhere.getByTestId('day-as-short').first()).toHaveText('Its script →');
   await expect(elsewhere.getByTestId('day-cut-short').first()).toHaveAttribute(
     'href',

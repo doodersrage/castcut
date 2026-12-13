@@ -140,7 +140,6 @@ export function useMobilePlayToolOrchestrationCore() {
   const {
     assemblingFilm,
     filmStatus,
-    filmCharacterId,
     filmError,
     filmGuideHref,
     filmCutOptions,
@@ -452,7 +451,6 @@ export function useMobilePlayToolOrchestrationCore() {
     beatOutput,
     assemblingFilm,
     filmStatus,
-    filmCharacterId,
     filmError,
     filmGuideHref,
     filmCutOptions,
