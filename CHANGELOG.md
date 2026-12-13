@@ -9,6 +9,34 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.33.0] - 2026-12-13
+
+- e2e(play): reset from the static manifest, not /api/health
+- e2e(play): the first-film funnel's "not saved" reset holds (main flake)
+- Short: stills first — Quick stills for the rest stays solid until every shot has a still
+- fix(sound-line): cap the raise at +10 dB; guide says the monitor is a close preview
+- fix(cut): say when the server has no ffmpeg to raise sound-only lines
+- e2e(play): the first-film funnel checks Cut counts its kept film (#289)
+- fix(film): a step card with no picture shows its icon, not an empty grey box (#295)
+- fix(cut): monitor raise matches the film's gain; say when it can't raise
+- chore(lint): public-env check treats a parameter defaulting to process.env as an alias; header names what it misses (#297 review)
+- fix(env): read NEXT_PUBLIC_ variables literally so Next builds them into the page (#297)
+- Sound-only lines sit just under the spoken lines, in the film and Cut's monitor
+- fix(cut): a film Cut keeps on the Cast counts as Save to Cast (#289)
+- ci(release): latest=false flavor, X.Y tag per minor line, verify counts as a try
+- ci(release): make the macOS .dmg with hdiutil; desktop-only reruns; :latest only for the newest tag
+- Story: remove "Same look, new short"
+- Short row: title reads "Script: <name> · the board and its shots stay in step"
+- Jobs chip: test two presses before the tray loads (opens once, from the last press)
+- Jobs chip: a press before the tray has loaded opens the panel, not nothing
+- e2e: at the end of a story, check Story options is closed before the end line
+- Story: Escape closes the menu from its button; matching end-line actions
+- Story: Story options as a compact menu; an end line instead of opening it
+- Short row A: phone menu text at the content edge; play-campaign waits on the title
+- Short row A: a title line, one split Render button, and "Short options"
+- Story: keep the picture's size with Story options open; one Start over
+- Story: slim the pinned panel; Story options; picture whole above it
+
 ## [v4.32.1] - 2026-12-13
 
 - fix(sound-line): a sigh heard as "Uh..." is a sigh; "Ugh." is not
