@@ -1881,12 +1881,17 @@ export async function runSceneRunOnServer(
       } else {
         const cause = decision.cause ?? 'age';
         state.sceneTool = withoutSceneTake(state.sceneTool, sceneId, promptId);
+        // Filed hidden for good, with what it was queued with (its prompt, the engine) as a kept
+        // take is — what the owner looks into on a withheld one (#326).
+        const withheldEngine = runTierEngine(runOf()) ?? bundle.queue?.shared.model;
         const withheld: RunPatchTake = {
           promptId,
           sceneId,
           status: 'completed',
           imageUrl,
           comfyUrl: deps.comfyUrl,
+          ...(report?.prompt ? { prompt: report.prompt } : {}),
+          ...(withheldEngine ? { model: withheldEngine } : {}),
           adultCheck: { state: 'withheld', reason: decision.reason, cause, ...marks },
         };
         if (decision.verdict === 'requeue') {
