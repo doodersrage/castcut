@@ -141,10 +141,13 @@ export function countFigureLoadImageSlots(
  *
  * The queue builders wire every slot as `image1` … `imageN` on the edit encoder (the 2.1 converter
  * reads them all off it). An encoder that declares fewer does NOT ignore the rest: ComfyUI hands
- * every linked input to the node's execute(), declared or not, and Edit 2511 / Rapid's
- * TextEncodeQwenImageEditPlus takes image1–image3 only — a link on image4 failed the job ("got an
- * unexpected keyword argument 'image4'"). capQwenEditEncoderImageInputs takes those links off
- * before /prompt (QWEN_EDIT_ENCODER_IMAGE_SLOTS).
+ * every linked input to the node's execute(), declared or not, so a link on an input the node
+ * lacks fails the job ("got an unexpected keyword argument 'image4'"). Core's
+ * TextEncodeQwenImageEditPlus (Edit 2511, Rapid) declares image1–image3; live runs on 2026-10-17
+ * took the room as Image 4 on an install since removed, which can't be checked now. So the queue
+ * reads each install's own count from /object_info and capQwenEditEncoderImageInputs takes links
+ * past it off before /prompt, saying so on the take (QWEN_EDIT_ENCODER_IMAGE_SLOTS when the node
+ * list can't be read).
  */
 export const MAX_INPUT_IMAGE_FILENAMES = 8;
 
@@ -155,10 +158,10 @@ export const QWEN_EDIT_ENCODE_IMAGE_KEYS: readonly string[] = Array.from(
 );
 
 /**
- * The `imageN` inputs each edit text encoder declares, by node class. ComfyUI 0.48.2
- * (comfy_extras/nodes_qwen.py, unchanged since the node's V3 rewrite in 2025-09): `image1`,
- * `image2`, `image3` — /object_info/TextEncodeQwenImageEditPlus answers the same.
- * TextEncodeQwenImage21 (up to 16) is not listed: its pictures are not capped here.
+ * The `imageN` inputs each edit text encoder is assumed to declare when the install's
+ * /object_info can't be read (readEditEncoderImageSlots answers otherwise). Core ComfyUI 0.48.2
+ * (comfy_extras/nodes_qwen.py): `image1`, `image2`, `image3`. TextEncodeQwenImage21 (up to 16)
+ * is not listed: its pictures are not capped.
  */
 export const QWEN_EDIT_ENCODER_IMAGE_SLOTS: Readonly<Record<string, number>> = {
   TextEncodeQwenImageEditPlus: 3,

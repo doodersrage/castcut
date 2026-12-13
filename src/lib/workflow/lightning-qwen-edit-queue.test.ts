@@ -10,7 +10,7 @@ import {
   nextLightningWorkflowNodeId,
   prepareQwenEditReferenceImagesForQueue,
   pruneUnresolvedQwenEditFigureLoaders,
-  qwenEditEncoderOverflowNote,
+  qwenEditEncoderCapNotes,
   scaleQwenEditReferenceImagesToLatentSize,
 } from './lightning-qwen-edit-queue';
 
@@ -954,25 +954,53 @@ describe('edit encoder picture inputs (ComfyUI: image1–image3 on TextEncodeQwe
     assert.deepEqual(graph, before);
   });
 
-  it('the take note says where each picture past the third went', () => {
-    assert.equal(
-      qwenEditEncoderOverflowNote({
-        engine: 'Edit 2511',
-        pictures: ['image-1', 'day-partner-vl-1.png', 'third.png', 'room.png'],
-      }),
-      "Image 4 reached Edit 2511 as a reference latent only (Edit 2511's text encoder reads three pictures)."
+  it('an install whose encoder declares image4 keeps image4 (the limit is read from ComfyUI)', () => {
+    const queued = prepareQwenEditReferenceImagesForQueue(editStillGraph(), 'qwen-image-edit-2511', {
+      inputImageFilenames: ['lead.png', 'day-partner-vl-1.png', 'third.png', 'room.png', 'fifth.png'],
+      width: 1104,
+      height: 1472,
+    });
+    const detached = capQwenEditEncoderImageInputs(queued, { TextEncodeQwenImageEditPlus: 4 });
+    assert.deepEqual(editEncoderSlots(queued), [1, 2, 3, 4]);
+    assert.deepEqual(
+      detached.map(({ slot, limit, limitFrom }) => ({ slot, limit, limitFrom })),
+      [{ slot: 5, limit: 4, limitFrom: 'comfyui' }]
     );
-    // Gaps close up in the queue, as the encoder numbers them; identity plates never ride it.
-    assert.equal(
-      qwenEditEncoderOverflowNote({
-        engine: 'Rapid',
-        pictures: ['image-1', '', 'third.png', 'day-identity-rl-1.png', 'day-pose-guide-sit-1.png'],
-      }),
-      "Image 4 was left out (Rapid's text encoder reads three pictures, and it has no other way in)."
+  });
+
+  it('with no node list, the limit is core’s three and the result says it was assumed', () => {
+    const queued = prepareQwenEditReferenceImagesForQueue(editStillGraph(), 'qwen-image-edit-2511', {
+      inputImageFilenames: ['lead.png', 'day-partner-vl-1.png', 'third.png', 'room.png'],
+      width: 1104,
+      height: 1472,
+    });
+    const detached = capQwenEditEncoderImageInputs(queued, null);
+    assert.deepEqual(
+      detached.map(({ slot, limit, limitFrom }) => ({ slot, limit, limitFrom })),
+      [{ slot: 4, limit: 3, limitFrom: 'assumed' }]
     );
-    assert.equal(
-      qwenEditEncoderOverflowNote({ engine: 'Edit 2511', pictures: ['image-1', 'b.png', 'c.png'] }),
-      null
+  });
+
+  it('the take note is built from what was taken off, not from file names', () => {
+    const base = { nodeId: '9', nodeType: 'TextEncodeQwenImageEditPlus', limit: 3 } as const;
+    // A pose map sent by URL (no telling file name): still said, because the cap found it.
+    assert.deepEqual(
+      qwenEditEncoderCapNotes([
+        { ...base, slot: 4, limitFrom: 'comfyui', filename: null, keptAsLatent: false },
+      ]),
+      [
+        'Image 4 was left out: this ComfyUI’s TextEncodeQwenImageEditPlus takes image1–image3, and it has no reference latent.',
+      ]
     );
+    assert.deepEqual(
+      qwenEditEncoderCapNotes([
+        { ...base, slot: 4, limitFrom: 'assumed', filename: 'room.png', keptAsLatent: true },
+        { ...base, slot: 5, limitFrom: 'assumed', filename: 'x.png', keptAsLatent: true },
+      ]),
+      [
+        'Images 4 and 5 reached the model as a reference latent only: the TextEncodeQwenImageEditPlus takes image1–image3 (assumed: ComfyUI’s node list couldn’t be read).',
+      ]
+    );
+    assert.deepEqual(qwenEditEncoderCapNotes([]), []);
   });
 });

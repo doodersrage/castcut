@@ -73,7 +73,10 @@ async function queueGraph(page: Page, graph: Record<string, unknown>) {
       },
     });
     expect(response.ok(), await response.text()).toBe(true);
-    const { promptId } = (await response.json()) as { promptId: string };
+    const { promptId, queueNotes } = (await response.json()) as {
+      promptId: string;
+      queueNotes?: string[];
+    };
     let status = '';
     await expect
       .poll(
@@ -88,7 +91,11 @@ async function queueGraph(page: Page, graph: Record<string, unknown>) {
       )
       .toBe(true);
     const job = fake.jobs.find(entry => entry.id === promptId);
-    return { status, prompt: job?.prompt as Record<string, { inputs: Record<string, unknown> }> };
+    return {
+      status,
+      queueNotes: queueNotes ?? [],
+      prompt: job?.prompt as Record<string, { inputs: Record<string, unknown> }>,
+    };
   } finally {
     await fresh.dispose();
   }
@@ -102,8 +109,31 @@ test('the stand-in fails a link on an input the encoder lacks, as ComfyUI does',
   ).toBe("TextEncodeQwenImageEditPlus.execute() got an unexpected keyword argument 'image4'");
 });
 
+/** The encoder's picture inputs as the stand-in received them. */
+const encoderSlots = (prompt: Record<string, { inputs: Record<string, unknown> }>) =>
+  Object.keys(prompt['4']!.inputs).filter(key => /^image\d+$/.test(key));
+
+/** An Edit Plus encoder with `count` pictures linked. */
+const editEncoder = (count: number) => ({
+  class_type: 'TextEncodeQwenImageEditPlus',
+  inputs: {
+    clip: ['1', 1],
+    prompt: 'Image 4 is the room',
+    ...Object.fromEntries(
+      Array.from({ length: count }, (_, index) => [`image${index + 1}`, ['2', 0]])
+    ),
+  },
+});
+
+/** What the stand-in's /object_info answers from now on, read fresh by the app's server. */
+async function installDeclares(page: Page, objectInfo: Record<string, unknown> | null) {
+  fake.setObjectInfo(objectInfo);
+  const origin = test.info().project.use.baseURL!;
+  await page.request.get(`/api/comfyui/object-info?forceRefresh=1`, { headers: { origin } });
+}
+
 test('Edit 2511: a fourth picture on the encoder no longer fails the take', async ({ page }) => {
-  const { status, prompt } = await queueGraph(
+  const { status, prompt, queueNotes } = await queueGraph(
     page,
     stillGraph({
       class_type: 'TextEncodeQwenImageEditPlus',
@@ -126,6 +156,42 @@ test('Edit 2511: a fourth picture on the encoder no longer fails the take', asyn
   ]);
   // The picture still reaches the sampler through its reference latent.
   expect(prompt['5']!.inputs.latent).toEqual(['3', 0]);
+  // … and the queue answer says so (no node list here: the limit was assumed).
+  expect(queueNotes).toEqual([expect.stringMatching(/^Image 4 .*image1–image3 \(assumed/)]);
+});
+
+test('the limit is the install’s: its node list read, image4 kept where it is declared', async ({
+  page,
+}) => {
+  // ComfyUI's own node: image1–image3 (the stand-in's repo node list declares them).
+  await installDeclares(page, {});
+  try {
+    const core = await queueGraph(page, stillGraph(editEncoder(4)));
+    expect(core.status).toBe('completed');
+    expect(encoderSlots(core.prompt)).toEqual(['image1', 'image2', 'image3']);
+    expect(core.queueNotes).toEqual([
+      expect.stringMatching(/^Image 4 .*this ComfyUI’s TextEncodeQwenImageEditPlus takes image1–image3\.$/),
+    ]);
+
+    // An install whose encoder takes four: image4 stays, only image5 comes off.
+    await installDeclares(page, {
+      TextEncodeQwenImageEditPlus: {
+        input: {
+          required: { clip: ['CLIP'], prompt: ['STRING'] },
+          optional: Object.fromEntries(
+            ['vae', 'image1', 'image2', 'image3', 'image4'].map(name => [name, ['*']])
+          ),
+        },
+        output: ['CONDITIONING'],
+      },
+    });
+    const wider = await queueGraph(page, stillGraph(editEncoder(5)));
+    expect(wider.status).toBe('completed');
+    expect(encoderSlots(wider.prompt)).toEqual(['image1', 'image2', 'image3', 'image4']);
+    expect(wider.queueNotes).toEqual([expect.stringMatching(/^Image 5 .*image1–image4\.$/)]);
+  } finally {
+    await installDeclares(page, null);
+  }
 });
 
 test('Qwen-Image 2.1: the fifth picture (a room photo) still reaches its encoder', async ({

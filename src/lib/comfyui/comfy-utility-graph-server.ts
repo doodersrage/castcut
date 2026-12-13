@@ -8,6 +8,12 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import { readEditEncoderImageSlots } from '@/lib/comfyui/object-info';
+import { QWEN_EDIT_ENCODER_IMAGE_SLOTS } from '@/lib/workflow/load-image-bindings';
+import {
+  capQwenEditEncoderImageInputs,
+  qwenEditEncoderCapNotes,
+} from '@/lib/workflow/lightning-qwen-edit-queue';
 import { uploadComfyInputContent } from '@/lib/comfyui/comfy-input-upload-server';
 import {
   castcutPngPrompt,
@@ -322,6 +328,21 @@ export async function stageComfyImageAsInput(
   }
 }
 
+/** A link on an edit encoder's `imageN` past core's count (only then is the install asked). */
+function hasEditEncoderPicturePast(prompt: Record<string, unknown>): boolean {
+  return Object.values(prompt).some(node => {
+    const { class_type: type, inputs } = (node ?? {}) as {
+      class_type?: string;
+      inputs?: Record<string, unknown>;
+    };
+    const limit = type ? QWEN_EDIT_ENCODER_IMAGE_SLOTS[type] : undefined;
+    return (
+      limit !== undefined &&
+      Object.keys(inputs ?? {}).some(key => Number(/^image(\d+)$/.exec(key)?.[1] ?? 0) > limit)
+    );
+  });
+}
+
 /**
  * Queue a utility graph at the front, poll history until `read` finds its result (or the run
  * completes without one), then delete the history entry.
@@ -357,6 +378,18 @@ export async function runComfyUtilityGraph<T>(input: {
 }): Promise<{ result: T } | { result: undefined; completed: true }> {
   const { baseUrl, label } = input;
   throwIfAbandoned(input.signal, label);
+  // No picture link on an edit encoder input this ComfyUI's node lacks (ComfyUI fails the job on
+  // one). The utility graphs (relight, reframe, Face finish) wire image1–image2 only, so nothing
+  // is expected here; anything taken off is said in the server log.
+  if (hasEditEncoderPicturePast(input.prompt)) {
+    const check = await checkComfyNode(baseUrl, Object.keys(QWEN_EDIT_ENCODER_IMAGE_SLOTS));
+    const declared =
+      check.state === 'found'
+        ? readEditEncoderImageSlots({ [check.node]: check.info as unknown })
+        : null;
+    const notes = qwenEditEncoderCapNotes(capQwenEditEncoderImageInputs(input.prompt, declared));
+    if (notes.length > 0) console.warn(`[${label}] ${notes.join(' ')}`);
+  }
   const queued = await fetch(`${baseUrl}/prompt`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

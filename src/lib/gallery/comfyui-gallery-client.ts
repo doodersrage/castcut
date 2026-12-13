@@ -1,3 +1,4 @@
+import { takeQueueNotes } from '../queue/queue-notes';
 import { normalizeRenderStages } from '../comfyui/stage-timing';
 import { noteComfyLiveJobState } from '@/lib/comfyui/websocket';
 import type { ComfyHistoryImportItem } from '../comfyui/status';
@@ -333,6 +334,7 @@ export function registerComfyGalleryJob(input: RegisterComfyGalleryJobInput): Co
     ? loadComfyGallery().find(galleryEntry => galleryEntry.id === parentId)
     : undefined;
   const adultCheck = input.adultCheck ?? registeredJobAdultCheck(input, parent);
+  const queueNotes = takeQueueNotes(input.promptId);
   const entry = addComfyGalleryEntry({
     promptId: input.promptId,
     prompt: input.prompt,
@@ -369,6 +371,7 @@ export function registerComfyGalleryJob(input: RegisterComfyGalleryJobInput): Co
     status: 'pending',
     statusMessage: 'Queued',
     ...(adultCheck ? { adultCheck } : {}),
+    ...(queueNotes ? { queueNotes } : {}),
   });
   if (isGalleryEntryHidden(entry) && !isGalleryEntryAwaitingPictureCheck(entry)) {
     // Held by the adult-appearance gate: no live frames while it renders either. (Held only for

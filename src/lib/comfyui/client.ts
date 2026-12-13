@@ -57,7 +57,10 @@ import { runWorkflowPreflightSync } from '../workflow/preflight-sync';
 import { resolveActiveLoraStack } from '../lora/stack';
 import { fetchComfyObjectInfoPayload } from './object-info';
 import { withCastcutQwen21Encode } from '../castcut/nodes';
-import { capQwenEditEncoderImageInputs } from '../workflow/lightning-qwen-edit-queue';
+import {
+  capQwenEditEncoderImageInputs,
+  qwenEditEncoderCapNotes,
+} from '../workflow/lightning-qwen-edit-queue';
 import { formatComfyUiQueueValidationError } from './queue-validation-error';
 import { workflowContentHash } from '../workflow/content-hash';
 import {
@@ -98,6 +101,11 @@ export type ComfyQueueResult = {
   /** Why Diffusers classify/queue declined before Comfy accepted the job. */
   diffusersFallbackReason?: string;
   replacements?: { positive: number; negative: number };
+  /**
+   * What the queue changed in the graph that the take should say (capQwenEditEncoderImageInputs:
+   * a picture past the edit encoder's inputs, sent as a reference latent only or left out).
+   */
+  queueNotes?: string[];
   /** How a multi-host pool pick routed this queue (when COMFYUI_POOL is set). */
   poolRouting?: ComfyUiPoolRoutingMeta;
   /**
@@ -934,11 +942,16 @@ export async function queuePromptToComfyUi(
 
     // Last stop before /prompt (after sampler overrides and plugin hooks): a Qwen-Image 2.1
     // still with two or more references must sample at cfg 1 — above it ComfyUI segfaults.
+    let queueNoteFields: { queueNotes?: string[] } = {};
     if (activePromptBody.prompt && typeof activePromptBody.prompt === 'object') {
       clampQwenImage21MultiReferenceCfg(activePromptBody.prompt);
-      // No picture link on an edit encoder input it lacks (Edit 2511 / Rapid read image1–3):
-      // ComfyUI fails the job on one. The take's notes say what went (qwenEditEncoderOverflowNote).
-      capQwenEditEncoderImageInputs(activePromptBody.prompt);
+      // No picture link on an edit encoder input this ComfyUI's node lacks (core's
+      // TextEncodeQwenImageEditPlus: image1–3): ComfyUI fails the job on one. What was taken off
+      // goes back with the result (queueNotes), for the take's notes and the Gallery entry.
+      const queueNotes = qwenEditEncoderCapNotes(
+        capQwenEditEncoderImageInputs(activePromptBody.prompt, objectInfo?.editEncoderImageSlots)
+      );
+      if (queueNotes.length > 0) queueNoteFields = { queueNotes };
       // Then a cfg-1 Qwen-Image 2.1 encode reads its pictures once (Castcut nodes 1.10.0+).
       if (!preferDiffusers) {
         activePromptBody = {
@@ -999,6 +1012,7 @@ export async function queuePromptToComfyUi(
             engineId: 'diffusers',
             family: classified.family,
             replacements: activePromptBody.replacements,
+            ...queueNoteFields,
           };
           void dispatchServerQueuePost({
             request: activeRequest,
@@ -1017,6 +1031,7 @@ export async function queuePromptToComfyUi(
             engineId: 'diffusers',
             family: classified.family,
             replacements: activePromptBody.replacements,
+            ...queueNoteFields,
           };
           void dispatchServerQueuePost({
             request: activeRequest,
@@ -1038,6 +1053,7 @@ export async function queuePromptToComfyUi(
           engineId: 'diffusers',
           family: classified?.family,
           replacements: activePromptBody.replacements,
+          ...queueNoteFields,
         };
         void dispatchServerQueuePost({
           request: activeRequest,
@@ -1116,6 +1132,7 @@ export async function queuePromptToComfyUi(
           ...comfyFallbackMeta,
           engineId: 'comfyui',
           replacements: activePromptBody.replacements,
+          ...queueNoteFields,
           poolRouting,
         };
         void dispatchServerQueuePost({
@@ -1152,6 +1169,7 @@ export async function queuePromptToComfyUi(
         ...comfyFallbackMeta,
         engineId: 'comfyui',
         replacements: activePromptBody.replacements,
+        ...queueNoteFields,
         poolRouting,
       };
       void dispatchServerQueuePost({
@@ -1214,6 +1232,7 @@ export async function queuePromptToComfyUi(
         workflowSource: activePromptBody.workflowSource,
         engineId: 'comfyui',
         replacements: activePromptBody.replacements,
+        ...queueNoteFields,
         poolRouting,
       };
       void dispatchServerQueuePost({
@@ -1257,6 +1276,7 @@ export async function queuePromptToComfyUi(
       workflowSource: activePromptBody.workflowSource,
       engineId: 'comfyui',
       replacements: activePromptBody.replacements,
+      ...queueNoteFields,
       poolRouting,
     };
     void dispatchServerQueuePost({

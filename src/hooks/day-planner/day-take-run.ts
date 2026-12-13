@@ -43,7 +43,6 @@ import {
 
 import { fetchComfyObjectInfoNodeTypesCached } from '@/lib/comfyui/object-info-cache';
 import { poseModelFamily, poseProfileForModel } from '@/lib/pose/pose-model-profile';
-import { qwenEditEncoderOverflowNote } from '@/lib/workflow/lightning-qwen-edit-queue';
 import { anatomyCastFromPrompt, withAnatomyRedoLine } from '@/lib/adult/anatomy-check';
 
 import { activeDayEvent } from '@/lib/day/event';
@@ -2024,23 +2023,6 @@ export async function runDayTake(
     const hasExtras =
       extraUrls.some((url, index) => index > 0 && Boolean(url)) ||
       extraFilenames.some((name, index) => index > 0 && Boolean(name.trim()));
-    // Edit 2511 / Rapid's text encoder reads three pictures: the queue takes a fourth's encoder
-    // link off (ComfyUI failed the job on it), so the take says where each extra picture went.
-    const stillFamily = poseModelFamily(stillModel);
-    const overflowNote =
-      stillFamily === 'qwen-edit-2511' || stillFamily === 'rapid-aio'
-        ? qwenEditEncoderOverflowNote({
-            engine: stillFamily === 'rapid-aio' ? 'Rapid' : 'Edit 2511',
-            pictures: [
-              'image-1',
-              ...extraFilenames
-                .map((name, index) => name?.trim() || extraUrls[index] || '')
-                .slice(1),
-              ...extraUrls.slice(extraFilenames.length),
-            ],
-          })
-        : null;
-    if (overflowNote) referenceNotes.push(overflowNote);
     // Image 1 meant as a face crop, and the clothing image, checked against their roles
     // (cached per picture: the same crop goes out with every still of the Day).
     const plainReferenceNote = await steps.checkStillReferences({
@@ -2373,16 +2355,25 @@ export async function runDayTake(
           })
         : null;
     const firstSeed = sameSeed ?? keptSeed ?? undefined;
+    // What the queue changed in the graph (a picture past the edit encoder's inputs, sent as a
+    // reference latent only or left out): said on the take, as the queue took it off.
+    const onQueueNotes = (notes: string[]) => {
+      for (const note of notes) if (!referenceNotes.includes(note)) referenceNotes.push(note);
+    };
     const promptId = await actions.sendComfyUi(queuedPrompt, undefined, undefined, {
       ...sendOptions,
       ...(firstSeed ? { seed: firstSeed } : {}),
+      onQueueNotes,
     });
     // Two takes: the second right behind the first (same engine, so the model-aware queue
     // keeps them together), on a new seed. If it can't be queued the first stands alone.
     let secondPromptId: string | undefined;
     if (twoTakes && typeof promptId === 'string') {
       try {
-        const second = await actions.sendComfyUi(queuedPrompt, undefined, undefined, sendOptions);
+        const second = await actions.sendComfyUi(queuedPrompt, undefined, undefined, {
+          ...sendOptions,
+          onQueueNotes,
+        });
         if (typeof second === 'string' && second.trim() && second !== promptId) {
           secondPromptId = second.trim();
         }

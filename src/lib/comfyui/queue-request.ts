@@ -6,6 +6,7 @@
  */
 
 import { parseEngineId } from '../engine/capabilities';
+import { rememberQueueNotes } from '../queue/queue-notes';
 import { registerAppComfyJob } from './comfy-model-turn';
 import { loadComfyUiSettings } from './settings';
 import { assertRenderBackendReachable } from '../engine/render-backend-status';
@@ -27,6 +28,8 @@ export type ComfyUiQueueRequestResult = {
   engineId?: import('../engine/types').EngineId;
   family?: string;
   diffusersFallbackReason?: string;
+  /** What the server's queue changed that the take should say (ComfyQueueResult.queueNotes). */
+  queueNotes?: string[];
   raw: Record<string, unknown>;
   /** Call after registerComfyGalleryJob + scheduleComfyGalleryPoll. */
   releaseLiveSocket: () => void;
@@ -41,6 +44,15 @@ function resolveComfyUrlHint(body: Record<string, unknown>): string | undefined 
     }
   }
   return loadComfyUiSettings().apiUrl?.trim() || undefined;
+}
+
+/** `queueNotes` from a queue answer: its non-empty strings, or undefined. */
+export function readQueueNotes(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const notes = value.filter(
+    (note): note is string => typeof note === 'string' && note.trim().length > 0
+  );
+  return notes.length > 0 ? notes : undefined;
 }
 
 /** Pure success check for single-prompt and batch /api/comfyui responses. */
@@ -135,6 +147,9 @@ export async function postComfyUiPrompt(
     }
     // Model-aware queue: the app's own jobs, told apart from everyone else's in ComfyUI.
     registerAppComfyJob(promptId);
+    const queueNotes = readQueueNotes(raw.queueNotes);
+    // Kept for the Gallery entry this job gets (registerComfyGalleryJob), whichever page queued it.
+    if (promptId && queueNotes) rememberQueueNotes(promptId, queueNotes);
     for (const entry of batchResults ?? []) {
       if (typeof entry?.promptId === 'string') registerAppComfyJob(entry.promptId);
     }
@@ -154,6 +169,7 @@ export async function postComfyUiPrompt(
       family: typeof raw.family === 'string' ? raw.family : undefined,
       diffusersFallbackReason:
         typeof raw.diffusersFallbackReason === 'string' ? raw.diffusersFallbackReason : undefined,
+      ...(queueNotes ? { queueNotes } : {}),
       raw,
       releaseLiveSocket,
     };

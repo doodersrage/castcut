@@ -1591,7 +1591,15 @@ export async function runSceneRunOnServer(
       setRun(
         withRunLog(
           { ...runOf()!, current: { sceneId, promptId, at: now() } },
-          { at: now(), sceneId, event: 'queued', detail: promptId }
+          {
+            at: now(),
+            sceneId,
+            event: 'queued',
+            // What the queue changed in its graph, said where the run records the take.
+            detail: report?.queueNotes?.length
+              ? `${promptId} — ${report.queueNotes.join(' ')}`
+              : promptId,
+          }
         )
       );
       emit({ scene: sceneOf(sceneId) });
