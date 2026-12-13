@@ -2244,7 +2244,13 @@ test('render queue: Remove and Clear finished ask before deleting files, in the 
   });
   let renders = [
     entry('rdone00001', { byteLength: 412e6, hasStems: true }),
-    entry('rdone00002', { label: 'ProRes master', extension: 'mov', byteLength: 0.8e9 }),
+    entry('rdone00002', {
+      label: 'ProRes master',
+      extension: 'mov',
+      byteLength: 0.8e9,
+      // What the encode's sound-only raise did (#313), as an in-page render says it.
+      progress: 'raised 1 sound-only line to sit just under the spoken lines (−14.0 LUFS); 1 not raised: 1 too quiet',
+    }),
     entry('rfail00001', { label: 'Vertical social', status: 'error', error: 'The encode failed.' }),
     entry('rwait00001', { label: 'Audio-described', status: 'waiting', ratio: 0 }),
   ];
@@ -2269,6 +2275,11 @@ test('render queue: Remove and Clear finished ask before deleting files, in the 
   const queue = page.getByTestId('cut-render-queue');
   const row = (label: string) => queue.getByTestId('cut-queue-item').filter({ hasText: label });
   await expect(row('Review copy')).toHaveAttribute('data-status', 'done', { timeout: 30_000 });
+  // A finished render shows what the sound-only raise did; one with nothing to say shows nothing.
+  await expect(row('ProRes master').getByTestId('cut-queue-sound-note')).toContainText(
+    '1 not raised: 1 too quiet'
+  );
+  await expect(row('Review copy').getByTestId('cut-queue-sound-note')).toHaveCount(0);
 
   // Styles: the deleting buttons are danger-styled, apart from the routine links and add buttons.
   const remove = row('Review copy').getByTestId('cut-queue-remove');

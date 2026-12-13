@@ -88,7 +88,10 @@ description: Run Castcut's Playwright e2e specs safely — on their own server a
   once, only on a connection reset (`ECONNRESET`, `socket hang up`), never on a timeout or an HTTP
   error. Each retry prints `[e2e-retry] GET /api/... after ECONNRESET`, and the run ends with
   `e2e read retries: N` (`e2e/helpers/read-retry-reporter.ts`). A count that rises from run to run
-  is worth a look. **Writes are never retried**: the helper only sends GET and HEAD. Reads inside
+  is worth a look. **Writes are never retried.** A test write goes through `apiPost` / `apiPut` /
+  `apiDelete`: when no helper request finished in the last 2 s, it first sends one retried read
+  (`GET /manifest.json`), so the write goes out on a connection that was just used (if the read
+  hit a reset, the one its retry used); the write itself is sent exactly once. Reads inside
   `expect.poll` need it less (the poll tries again), one-off reads after a wait need it.
   `E2E_READ_RETRY=off` turns the retry off, to see the resets.
 - **Connection log:** `E2E_CONNECTION_LOG=<file>` plus `NODE_OPTIONS="--import <repo>/e2e/helpers/connection-log.mjs"`

@@ -2936,6 +2936,39 @@ test('engine lost the job mid-run: the run stops with why, and nothing else is q
   await expect(page.getByTestId('scene-run-stop-reason')).toBeVisible();
   // Each Shot's take tried, never queued twice past its retry.
   expect(takes().length).toBeLessThanOrEqual(4);
+  // #318: the failed take is in the Gallery with the prompt and model it was queued with.
+  await expect
+    .poll(
+      async () =>
+        page.evaluate(
+          () =>
+            new Promise<string>(resolve => {
+              const request = indexedDB.open('comfy-prompt-studio-v1');
+              request.onerror = () => resolve('no db');
+              request.onsuccess = () => {
+                const db = request.result;
+                if (!db.objectStoreNames.contains('galleryEntries')) {
+                  db.close();
+                  resolve('no store');
+                  return;
+                }
+                const all = db.transaction('galleryEntries', 'readonly').objectStore('galleryEntries').getAll();
+                all.onsuccess = () => {
+                  db.close();
+                  const stills = (all.result as Array<{ tool?: string; prompt?: string; model?: string }>).filter(
+                    item => item.tool === 'day'
+                  );
+                  if (!stills.length) return resolve('no stills');
+                  const bare = stills.filter(item => !item.prompt?.trim() || !item.model);
+                  resolve(bare.length ? `${bare.length} of ${stills.length} without prompt or model` : 'ok');
+                };
+                all.onerror = () => resolve('read failed');
+              };
+            })
+        ),
+      { timeout: 30_000 }
+    )
+    .toBe('ok');
 });
 
 // H1 (ROADMAP §10): ComfyUI refuses the job — a model it doesn't have. The error says which,
