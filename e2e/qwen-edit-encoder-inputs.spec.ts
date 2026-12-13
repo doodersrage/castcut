@@ -160,6 +160,36 @@ test('Edit 2511: a fourth picture on the encoder no longer fails the take', asyn
   expect(queueNotes).toEqual([expect.stringMatching(/^Image 4 .*image1–image3 \(assumed/)]);
 });
 
+test('Qwen-Image 2.1: the fifth picture (a room photo) still reaches its encoder', async ({
+  page,
+}) => {
+  const { status, prompt } = await queueGraph(
+    page,
+    stillGraph({
+      class_type: 'TextEncodeQwenImage21',
+      inputs: {
+        clip: ['1', 1],
+        prompt: 'the room in <image5>',
+        negative_prompt: '',
+        resolution: 1024,
+        'images.image_1': ['2', 0],
+        'images.image_2': ['2', 0],
+        'images.image_3': ['2', 0],
+        'images.image_4': ['2', 0],
+        'images.image_5': ['2', 0],
+      },
+    })
+  );
+  expect(status).toBe('completed');
+  // On the core node or, where ComfyUI lists the Castcut pack's, its cfg-1 encode (image_5).
+  expect(
+    Object.values(prompt).some(node => {
+      const inputs = node.inputs ?? {};
+      return inputs['images.image_5'] !== undefined || inputs.image_5 !== undefined;
+    })
+  ).toBe(true);
+});
+
 test('the limit is the install’s: its node list read, image4 kept where it is declared', async ({
   page,
 }) => {
@@ -192,30 +222,4 @@ test('the limit is the install’s: its node list read, image4 kept where it is 
   } finally {
     await installDeclares(page, null);
   }
-});
-
-test('Qwen-Image 2.1: the fifth picture (a room photo) still reaches its encoder', async ({
-  page,
-}) => {
-  const { status, prompt } = await queueGraph(
-    page,
-    stillGraph({
-      class_type: 'TextEncodeQwenImage21',
-      inputs: {
-        clip: ['1', 1],
-        prompt: 'the room in <image5>',
-        negative_prompt: '',
-        resolution: 1024,
-        'images.image_1': ['2', 0],
-        'images.image_2': ['2', 0],
-        'images.image_3': ['2', 0],
-        'images.image_4': ['2', 0],
-        'images.image_5': ['2', 0],
-      },
-    })
-  );
-  expect(status).toBe('completed');
-  expect(
-    Object.values(prompt).some(node => (node.inputs ?? {})['images.image_5'] !== undefined)
-  ).toBe(true);
 });
