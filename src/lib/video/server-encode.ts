@@ -1133,7 +1133,13 @@ export function buildFilterComplex(input: {
         : voiceGain;
     // A sound-only line raised to sit just under the spoken lines (sound-line-raise.ts): on the
     // clip's own sound, as it was measured, before the cleanup, the levels and Even out the voices.
-    const raise = soundLineRaiseFilter(input.soundLineRaises?.[index]);
+    // A sound sharing its clip with a spoken line (#307): only its part, in file seconds from the
+    // trimmed start.
+    const raise = soundLineRaiseFilter(
+      input.soundLineRaises?.[index],
+      Math.max(0, from - lead),
+      `sl${index}`
+    );
     parts.push(
       `[${input.clipAudioInputs?.[index] ?? index}:a]${stereo},atrim=${Math.max(0, from - lead)}:${from + holdSec * speed + tail},asetpts=PTS-STARTPTS,${raise}${cleanup}${paced}${gain}${keyed}${edgeFades}adelay=${Math.max(0, delayMs - Math.round(lead * 1000))}:all=1[s${index}]`
     );

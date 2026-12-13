@@ -9,15 +9,20 @@ import {
   SOUND_LINE_RAISES_NO_FFMPEG,
   normalizeSoundLineRaise,
   soundLineLinearGain,
+  soundLineRaisable,
+  soundLineRaiseOpenAt,
   soundLineRole,
   type SoundLineRaise,
 } from '../clip/sound-line-raise';
 
 type RaiseShot = { url: string; kind: string; spoken?: string; entryId?: string };
 
-/** What the raises depend on (each clip's file and line); '' when no shot is a sound-only line. */
+/**
+ * What the raises depend on (each clip's file and line); '' when no shot is a sound-only line,
+ * alone or sharing its clip with a spoken one (#307).
+ */
 export function soundLineRaisesKey(shots: ReadonlyArray<RaiseShot>): string {
-  if (!shots.some(shot => soundLineRole(shot) === 'sound')) return '';
+  if (!shots.some(soundLineRaisable)) return '';
   return JSON.stringify(
     shots.map(shot =>
       soundLineRole(shot) ? [shot.url, shot.spoken?.trim() ?? '', shot.entryId ?? ''] : null
@@ -79,18 +84,27 @@ export async function fetchSoundLineRaises(
   }
 }
 
-/** How many of the shots are sound-only lines (soundLineRole). */
+/** How many of the shots are sound-only lines, alone or sharing a clip (soundLineRaisable). */
 export function soundLineShotCount(shots: ReadonlyArray<RaiseShot>): number {
-  return shots.filter(shot => soundLineRole(shot) === 'sound').length;
+  return shots.filter(soundLineRaisable).length;
 }
 
-/** A shot's raise as the monitor applies it: the gain factor and the limiter's ceiling. */
-export function cutShotRaise(raise: SoundLineRaise | null | undefined): {
+/**
+ * A shot's raise as the monitor applies it: the gain factor, the limiter's ceiling, and whether
+ * it applies at `fileSec` (the clip's playing position, file seconds) — a sound sharing its clip
+ * with a spoken line is raised only inside its window (#307), the spoken part plays as recorded.
+ */
+export function cutShotRaise(
+  raise: SoundLineRaise | null | undefined,
+  fileSec?: number
+): {
   linear: number;
   limitDbtp: number | null;
+  open: boolean;
 } {
   return {
     linear: soundLineLinearGain(raise),
     limitDbtp: raise?.raised ? raise.limitDbtp : null,
+    open: soundLineRaiseOpenAt(raise, fileSec),
   };
 }

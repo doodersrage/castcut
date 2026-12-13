@@ -11,6 +11,7 @@
  * (sound-line-raise-server.ts) both work out each clip's raise here, so the two can't differ.
  */
 
+import { speechBursts } from '../audio/line-fit';
 import { loudnessPassFilter } from '../video/film-finish';
 import { lineSounds, soundLevelSays, type SoundLevel } from './sound-line';
 
@@ -43,13 +44,35 @@ const NO_LOUDNESS_LUFS = -69.9;
 export type ClipLoudness = { lufs: number; truePeakDbtp: number };
 
 /**
- * What the film build reads of a clip: its loudness and, for a sound-only line, its level as the
- * heard check reads it (sound-line.ts soundLevel). Null parts: it couldn't be read.
+ * Where in a clip's file a shared clip's sound is (issue #307): file seconds, `endSec` null to the
+ * end of the file. Worked out from the clip's sound each time it is read, never stored.
  */
-export type SoundLineReading = { loudness: ClipLoudness | null; level: SoundLevel | null };
+export type SoundLineWindow = { startSec: number; endSec: number | null };
 
-/** Why a sound-only clip was not raised. */
-export type SoundLineHeld = 'too-quiet' | 'room-tone' | 'unreadable' | 'at-target';
+/** A shared clip's sound part, read on its own (sharedSoundWindow). */
+export type SharedSoundReading = {
+  window: SoundLineWindow;
+  loudness: ClipLoudness | null;
+  level: SoundLevel | null;
+};
+
+/**
+ * What the film build reads of a clip: its loudness and, for a sound-only line, its level as the
+ * heard check reads it (sound-line.ts soundLevel). Null parts: it couldn't be read. A shared clip
+ * (soundLineRole 'shared') also has its sound part read on its own: `shared`, null when the clip's
+ * sound couldn't be split into the line and its reply, unset when its samples couldn't be read.
+ */
+export type SoundLineReading = {
+  loudness: ClipLoudness | null;
+  level: SoundLevel | null;
+  shared?: SharedSoundReading | null;
+};
+
+/**
+ * Why a sound-only clip was not raised. `unsplit`: the sound shares its clip with a spoken line
+ * and the two couldn't be told apart by time (sharedSoundWindow), so neither is raised.
+ */
+export type SoundLineHeld = 'too-quiet' | 'room-tone' | 'unreadable' | 'unsplit' | 'at-target';
 
 /** A sound-only clip's raise, or why it has none. */
 export type SoundLineRaise =
@@ -62,22 +85,119 @@ export type SoundLineRaise =
       /** The gain hit SOUND_LINE_MAX_RAISE_DB (the sound stays under its target). */
       capped: boolean;
       targetLufs: number;
+      /**
+       * Only this part of the clip (a sound sharing its clip with a spoken line, #307); unset:
+       * the whole clip.
+       */
+      window?: SoundLineWindow;
     }
   | { raised: false; held: SoundLineHeld };
 
 /** A shot as the raise reads it (FilmPlaylistShot's own fields). */
 export type SoundLineShot = { kind: string; spoken?: string };
 
+/** How a line and its reply are joined in a shot's `spoken` (planner.ts dayWatchPlaylist). */
+const LINE_AND_REPLY_RE = /\s+—\s+/;
+
+/**
+ * Which part of a line and its reply ("Mmm... — Yes.", "Yes. — Haaah...") is only a sound
+ * (lineSounds): 'first' or 'last'; null when it isn't exactly a line and a reply, one only a
+ * sound and the other spoken.
+ */
+export function sharedSoundSide(spoken: string): 'first' | 'last' | null {
+  const parts = spoken.trim().split(LINE_AND_REPLY_RE);
+  if (parts.length !== 2) return null;
+  const [first, last] = parts.map(part => Boolean(lineSounds(part)));
+  if (first && !last) return 'first';
+  if (last && !first) return 'last';
+  return null;
+}
+
 /**
  * A shot's part in the raise: `sound` — a clip whose line is only a sound (lineSounds), raised;
- * `spoken` — a clip with a spoken line, the reference; null — neither (a still, a clip with no
- * line). A line and its reply together ("Mmm... — Yes.") are spoken: the sound shares its clip.
+ * `spoken` — a clip with a spoken line, the reference; `shared` — a line and its reply, one only a
+ * sound (sharedSoundSide): the reference as a spoken clip, and its sound part raised on its own
+ * when it can be found by time (#307); null — neither (a still, a clip with no line).
  */
-export function soundLineRole(shot: SoundLineShot): 'sound' | 'spoken' | null {
+export function soundLineRole(shot: SoundLineShot): 'sound' | 'spoken' | 'shared' | null {
   if (shot.kind !== 'clip') return null;
   const spoken = shot.spoken?.trim() ?? '';
   if (!spoken) return null;
-  return lineSounds(spoken) ? 'sound' : 'spoken';
+  if (lineSounds(spoken)) return 'sound';
+  return sharedSoundSide(spoken) ? 'shared' : 'spoken';
+}
+
+/** A shot whose sound (all of it, or its sound part) may be raised. */
+export function soundLineRaisable(shot: SoundLineShot): boolean {
+  const role = soundLineRole(shot);
+  return role === 'sound' || role === 'shared';
+}
+
+/**
+ * The sound side's stretch must be at least this much quieter than the spoken side's (dB, mean
+ * power over each stretch). H3's sound-only lines came out 3–15 LU under the spoken ones (#280),
+ * while two halves of one spoken line, split by a pause, are about as loud as each other: a
+ * "sound" as loud as the speech is more likely speech, its own sound lost under the burst gate.
+ */
+export const SHARED_SOUND_UNDER_DB = 3;
+
+/**
+ * The spoken side's stretch must last at least this long per word of its text (s). Fast speech
+ * runs about 0.25 s a word; a stretch shorter than this can't be the whole spoken line — it is
+ * half of it, the other half taken for the sound.
+ */
+export const SHARED_SPOKEN_MIN_SEC_PER_WORD = 0.15;
+
+/** Mean power over a stretch of mono samples (dBFS). */
+function stretchDb(
+  samples: ArrayLike<number>,
+  rate: number,
+  stretch: { startSec: number; endSec: number }
+): number {
+  const from = Math.max(0, Math.floor(stretch.startSec * rate));
+  const to = Math.min(samples.length, Math.ceil(stretch.endSec * rate));
+  let sum = 0;
+  for (let i = from; i < to; i += 1) sum += samples[i]! * samples[i]!;
+  return 10 * Math.log10(sum / Math.max(1, to - from) + 1e-12);
+}
+
+const wordCount = (text: string) => text.split(/[^\p{L}\p{N}’']+/u).filter(Boolean).length;
+
+/**
+ * Where a shared clip's sound part is in its file (mono samples, −1…1), for its `spoken` text
+ * ("Mmm... — Yes."): only when the clip's sound is exactly two stretches of speech (line-fit.ts
+ * speechBursts: apart by at least 0.45 s, each at least 0.3 s) that fit the text — the sound's
+ * stretch at least SHARED_SOUND_UNDER_DB quieter than the spoken one, and the spoken one at least
+ * SHARED_SPOKEN_MIN_SEC_PER_WORD a word long. The window runs from the file's start to the middle
+ * of the pause between them (sound first), or from there to the end (sound last), so the gain
+ * steps in the pause. Anything else — one stretch (said straight into each other), three or more
+ * (a pause inside a line, talk after it), none, or two that don't fit the text (a soft sound lost
+ * under the burst gate and the spoken line split by a pause) — is null: the sound can't be told
+ * apart by time and is left unraised rather than guessed.
+ */
+export function sharedSoundWindow(
+  samples: ArrayLike<number>,
+  rate: number,
+  spoken: string
+): SoundLineWindow | null {
+  const side = sharedSoundSide(spoken);
+  if (!side) return null;
+  const bursts = speechBursts(samples, rate);
+  if (bursts.length !== 2) return null;
+  const [line, reply] = bursts as [
+    { startSec: number; endSec: number },
+    { startSec: number; endSec: number },
+  ];
+  const [sound, said] = side === 'first' ? [line, reply] : [reply, line];
+  const saidText = spoken.trim().split(LINE_AND_REPLY_RE)[side === 'first' ? 1 : 0] ?? '';
+  if (stretchDb(samples, rate, said) - stretchDb(samples, rate, sound) < SHARED_SOUND_UNDER_DB) {
+    return null;
+  }
+  if (said.endSec - said.startSec < wordCount(saidText) * SHARED_SPOKEN_MIN_SEC_PER_WORD) {
+    return null;
+  }
+  const cut = Number(((line.endSec + reply.startSec) / 2).toFixed(3));
+  return side === 'first' ? { startSec: 0, endSec: cut } : { startSec: cut, endSec: null };
 }
 
 const readable = (loudness: ClipLoudness | null | undefined): loudness is ClipLoudness =>
@@ -152,8 +272,9 @@ export function planSoundLineRaises(
   readings: ReadonlyArray<SoundLineReading | null | undefined>
 ): SoundLinePlan {
   const roles = shots.map(soundLineRole);
+  // A shared clip is a spoken clip for the reference, read whole as before (#307).
   const spoken = roles.flatMap((role, i) =>
-    role === 'spoken' ? [readings[i]?.loudness ?? null] : []
+    role === 'spoken' || role === 'shared' ? [readings[i]?.loudness ?? null] : []
   );
   const fallback = !spoken.some(readable);
   const referenceLufs = spokenReferenceLufs(spoken);
@@ -161,14 +282,25 @@ export function planSoundLineRaises(
     raised: 0,
     capped: 0,
     limited: 0,
-    held: { 'too-quiet': 0, 'room-tone': 0, unreadable: 0 },
+    held: { 'too-quiet': 0, 'room-tone': 0, unreadable: 0, unsplit: 0 },
     atTarget: 0,
     referenceLufs,
     fallback,
   };
+  const raiseOf = (role: 'sound' | 'shared', i: number): SoundLineRaise => {
+    const reading = readings[i];
+    if (role === 'sound')
+      return soundLineRaise(reading ?? { loudness: null, level: null }, referenceLufs);
+    // A shared clip: only its sound part, read on its own; the spoken part is never raised.
+    // Its sound not read (the file, or its samples): unreadable, not "couldn't be told apart".
+    if (!reading || reading.shared === undefined) return { raised: false, held: 'unreadable' };
+    if (reading.shared === null) return { raised: false, held: 'unsplit' };
+    const raise = soundLineRaise(reading.shared, referenceLufs);
+    return raise.raised ? { ...raise, window: reading.shared.window } : raise;
+  };
   const raises = roles.map((role, i): SoundLineRaise | null => {
-    if (role !== 'sound') return null;
-    const raise = soundLineRaise(readings[i] ?? { loudness: null, level: null }, referenceLufs);
+    if (role !== 'sound' && role !== 'shared') return null;
+    const raise = raiseOf(role, i);
     if (raise.raised) {
       counts.raised += 1;
       if (raise.capped) counts.capped += 1;
@@ -186,10 +318,46 @@ export function planSoundLineRaises(
 /**
  * The raise as an ffmpeg chain (comma-terminated, for a clip's sound in a filter_complex): the
  * film's own gain-and-limiter pass (film-finish.ts loudnessPassFilter); '' with no raise.
+ *
+ * A windowed raise (#307) — `offsetSec`: the file second the chain's t = 0 is at (the clip's sound
+ * is trimmed before the raise); `label`: unique in the graph. The sound is split: one copy as it
+ * is, one through the gain and limiter, each muted where the other plays (on the same frames,
+ * before the raise, so the two mutes meet exactly; timeline `enable` switches per frame, so the
+ * step lands within a frame of the window's edge, in the pause), then summed — inside
+ * the window the raised copy, outside it the sound sample for sample as recorded (the limiter's
+ * lookahead and the resampling only ever touch the raised copy; a limiter switched off by
+ * `enable` instead moved the rest of the clip by its 1 ms lookahead, measured).
  */
-export function soundLineRaiseFilter(raise: SoundLineRaise | null | undefined): string {
+export function soundLineRaiseFilter(
+  raise: SoundLineRaise | null | undefined,
+  offsetSec = 0,
+  label = 'sl'
+): string {
   if (!raise?.raised) return '';
-  return `${loudnessPassFilter(raise.gainDb, raise.limitDbtp)},`;
+  const pass = loudnessPassFilter(raise.gainDb, raise.limitDbtp);
+  if (!raise.window) return `${pass},`;
+  const at = (sec: number) => Math.max(0, Number((sec - Math.max(0, offsetSec)).toFixed(3)));
+  const { startSec, endSec } = raise.window;
+  const inside =
+    endSec === null ? `gte(t,${at(startSec)})` : `between(t,${at(startSec)},${at(endSec)})`;
+  const [kept, raised] = [`${label}k`, `${label}r`];
+  return (
+    `asplit=2[${kept}][${raised}];` +
+    `[${kept}]volume=0:enable='${inside}'[${kept}2];` +
+    `[${raised}]volume=0:enable='not(${inside})',${pass}[${raised}2];` +
+    `[${kept}2][${raised}2]amix=inputs=2:normalize=0:duration=first,`
+  );
+}
+
+/** Whether a file second is inside a raise's window (a raise with no window: always). */
+export function soundLineRaiseOpenAt(
+  raise: SoundLineRaise | null | undefined,
+  fileSec: number | undefined
+): boolean {
+  if (!raise?.raised) return false;
+  if (!raise.window || fileSec === undefined || !Number.isFinite(fileSec)) return true;
+  const { startSec, endSec } = raise.window;
+  return fileSec >= startSec && (endSec === null || fileSec <= endSec);
 }
 
 /** The raise as a gain factor (Web Audio's GainNode in Cut's monitor); 1 with no raise. */
@@ -201,6 +369,7 @@ const HELD_WORDS: Record<Exclude<SoundLineHeld, 'at-target'>, string> = {
   'too-quiet': 'too quiet',
   'room-tone': 'only room tone',
   unreadable: 'its sound couldn’t be read',
+  unsplit: 'shares its clip with a spoken line and couldn’t be told apart from it',
 };
 
 /**
@@ -271,12 +440,28 @@ export function normalizeSoundLineRaise(raw: unknown): SoundLineRaise | null {
   const gainDb = Number(value.gainDb);
   if (!Number.isFinite(gainDb) || gainDb <= 0 || gainDb > SOUND_LINE_MAX_RAISE_DB) return null;
   const limit = value.limitDbtp === null ? null : Number(value.limitDbtp);
+  // A windowed raise whose window can't be read is no raise: the whole clip would be raised.
+  let window: SoundLineWindow | undefined;
+  if (value.window !== undefined) {
+    const raw = (value.window ?? {}) as Record<string, unknown>;
+    const startSec = Number(raw.startSec);
+    const endSec = raw.endSec === null ? null : Number(raw.endSec);
+    if (
+      !Number.isFinite(startSec) ||
+      startSec < 0 ||
+      (endSec !== null && !(Number.isFinite(endSec) && endSec > startSec))
+    ) {
+      return null;
+    }
+    window = { startSec, endSec };
+  }
   return {
     raised: true,
     gainDb,
     limitDbtp: limit !== null && Number.isFinite(limit) ? limit : null,
     capped: value.capped === true,
     targetLufs: Number.isFinite(Number(value.targetLufs)) ? Number(value.targetLufs) : 0,
+    ...(window ? { window } : {}),
   };
 }
 
