@@ -1,6 +1,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  CUT_RENDER_READY,
+  cutRenderDoneProgress,
+  cutRenderSoundNote,
   CUT_RENDER_KEEP_MS,
   cutRenderFilename,
   cutRenderKeptUntil,
@@ -121,5 +124,20 @@ describe('cut render queue', () => {
     const shown = publicCutRender(list[0]!);
     assert.equal('origin' in shown, false);
     assert.equal('userId' in shown, false);
+  });
+
+  it('a finished render shows the sound-only raise note; anything else shows none (#313)', () => {
+    const note = 'raised 1 sound-only line to sit just under the spoken lines (−14.0 LUFS)';
+    assert.equal(cutRenderDoneProgress(note), note);
+    assert.equal(cutRenderDoneProgress(`  ${note}  `), note);
+    assert.equal(cutRenderDoneProgress(undefined), CUT_RENDER_READY);
+    assert.equal(cutRenderDoneProgress('   '), CUT_RENDER_READY);
+    assert.equal(cutRenderDoneProgress('x'.repeat(500)).length, 300);
+    assert.equal(cutRenderSoundNote({ status: 'done', progress: note }), note);
+    assert.equal(cutRenderSoundNote({ status: 'done', progress: CUT_RENDER_READY }), null);
+    assert.equal(cutRenderSoundNote({ status: 'done', progress: '' }), null);
+    // Earlier versions' finished entries read as before.
+    assert.equal(cutRenderSoundNote({ status: 'running', progress: 'Encoding shot 3 of 12…' }), null);
+    assert.equal(cutRenderSoundNote({ status: 'waiting', progress: 'Waiting' }), null);
   });
 });
