@@ -2288,6 +2288,9 @@ export async function runDayTake(
             ...(plateQueueModel ? { queueModel: plateQueueModel } : {}),
           }
         : {}),
+      // This take's own "Pick the best engine per pose" (the tool running it — a Scene or Short
+      // run's, not the Day tool's): the page and a server run queue the same engine (#321).
+      keepPickedEngine: toolSettings.bestEnginePerPose !== true,
       characterId: shared.activeCharacterId,
       lookId: slotLook.lookId ?? shared.activeLookId ?? character?.activeLookId,
       ...(faceQueueParams || poseUnlockDenoise != null || castcutPoseGuide

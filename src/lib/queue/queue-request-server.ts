@@ -15,6 +15,7 @@ import type { ComfyImageModel } from '../comfy-models/client';
 import { parseWorkflowJson } from '../comfyui/config';
 import type { ComfyUiQueueRequest } from '../comfyui/queue-take-server';
 import { resolveRuntimeForQueueAsync } from '../comfyui/runtime-for-model';
+import { queueRuntimeOptionsFor } from './queue-runtime-options';
 import { injectLoraTriggers } from '../lora/prompt-injection';
 import { MAX_INPUT_IMAGE_FILENAMES } from '../workflow/load-image-bindings';
 import type { ResolveQueueParamsOptions } from './params-settings';
@@ -61,17 +62,9 @@ export async function buildServerQueueRequest(
   const requestedModel = (options?.queueModel ?? config.model) as ComfyImageModel;
   const queueModel = resolveModelForQueueTool(requestedModel, effectiveTool);
 
+  // The same runtime asks as the page's (queue-runtime-options.ts), from this server's settings.
   const baseRuntime = await resolveRuntimeForQueueAsync(requestedModel, effectiveTool, {
-    ...(options?.sessionActiveLoraIds
-      ? { sessionActiveLoraIds: options.sessionActiveLoraIds }
-      : {}),
-    ...(options?.sessionLoraStrengthOverrides
-      ? { sessionLoraStrengthOverrides: options.sessionLoraStrengthOverrides }
-      : {}),
-    ...(options?.identityLock ? { skipFaceChangingLoras: true } : {}),
-    ...(typeof options?.kleinColorAnchorMax === 'number'
-      ? { kleinColorAnchorMax: options.kleinColorAnchorMax }
-      : {}),
+    ...queueRuntimeOptionsFor(options),
     settings,
     inventory: ctx.inventory ?? null,
   });
