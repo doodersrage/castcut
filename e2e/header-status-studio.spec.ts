@@ -150,6 +150,7 @@ test.describe('phone view: the compact status', () => {
       expect(box!.height, `${at}: a thumb's tap area`).toBeGreaterThanOrEqual(44);
       expect(box!.width, `${at}: a thumb's tap area`).toBeGreaterThanOrEqual(44);
       expect(box!.x + box!.width, `${at}: left of Desk`).toBeLessThanOrEqual(desk!.x + 0.5);
+      expect(desk!.x + desk!.width, `${at}: Desk on screen`).toBeLessThanOrEqual(390);
       expect(box!.y, `${at}: inside the header`).toBeGreaterThanOrEqual(headerBox!.y - 0.5);
       expect(box!.y + box!.height, `${at}: inside the header`).toBeLessThanOrEqual(
         headerBox!.y + headerBox!.height + 0.5

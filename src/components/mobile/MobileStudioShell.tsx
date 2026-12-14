@@ -144,9 +144,10 @@ export default function MobileStudioShell({ children }: { children: ReactNode })
             <p className="type-caption truncate text-[var(--text-muted)]">Film · {hint}</p>
           </div>
         </div>
-        {/* The status is the one part that gives way (whole pieces drop, by the one rule). */}
+        {/* While the status shows words it is the one part that gives way (whole pieces drop, by
+            the one rule); else the name beside the icon does, as before. */}
         <div
-          className="flex min-w-0 items-center gap-2 [&>*]:shrink-0 [&>[data-testid=app-status-compact]]:shrink"
+          className="flex shrink-0 items-center gap-2 [html[data-status-compact]_&]:min-w-0 [html[data-status-compact]_&]:shrink [&>*]:shrink-0 [&>[data-testid=app-status-compact]]:shrink"
           data-testid="mobile-desk-bridge"
         >
           {/* The app's status, compact: the dot and what fits of its words, opening the jobs
