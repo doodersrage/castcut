@@ -119,14 +119,22 @@ export default function SystemTray() {
     anchor: SystemTrayPanelAnchor;
     waitMs: number;
   } | null>(null);
+  // A press made on one page never opens the panel on another: a new page drops it.
+  const [prevPathname, setPrevPathname] = useState(pathname);
+  const pageChanged = prevPathname !== pathname;
+  const held = pageChanged ? null : deferred;
+  if (pageChanged) {
+    setPrevPathname(pathname);
+    if (deferred) setDeferred(null);
+  }
   // When the panel can't open any more (the jobs ended, or the Queue page), it closes; a
-  // deferred press opens it as soon as it can.
+  // held press opens it as soon as it can.
   const [prevCanOpen, setPrevCanOpen] = useState(panelCanOpen);
   if (prevCanOpen !== panelCanOpen) {
     setPrevCanOpen(panelCanOpen);
     if (!panelCanOpen) setExpanded(false);
-    else if (deferred) {
-      setAnchor(deferred.anchor);
+    else if (held) {
+      setAnchor(held.anchor);
       setExpanded(true);
       setDeferred(null);
     }

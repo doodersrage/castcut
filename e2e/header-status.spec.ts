@@ -602,13 +602,10 @@ test.describe('390: the jobs panel never opens by itself', () => {
     // else asking for the panel is ignored too.
     await expect.soft(compact).toHaveAttribute('data-opens', 'queue');
     await compact.tap();
-    await page.waitForTimeout(500);
-    if (new URL(page.url()).pathname === '/queue') {
-      await page.goBack();
-      await expect(page).toHaveURL(/\/gallery$/);
-      // Only once the status has gone to the Queue: a second press would just undo the first.
-      await askForPanel(page);
-    }
+    await expect.poll(() => new URL(page.url()).pathname, { timeout: 10_000 }).toBe('/queue');
+    await page.goBack();
+    await expect(page).toHaveURL(/\/gallery$/);
+    await askForPanel(page);
     await expect(page.getByTestId('server-jobs-section')).toBeHidden();
     // A job starts: its card is there, closed.
     mode = 'rendering';
@@ -645,30 +642,37 @@ test.describe('390: the jobs panel never opens by itself', () => {
 
   // On the Queue page (which lists every job itself) the tray shows no jobs card: the status
   // there is the link to that same page (chosen over a press that does nothing), and leaving the
-  // page does not open the panel.
-  test('on the Queue page with jobs running: the status is the link to it; leaving does not open the panel', async ({
-    page,
-  }) => {
-    await page.setViewportSize(PHONE);
-    await standInLineState(page, () => 'rendering');
-    await gotoStable(page, '/m/queue');
-    const compact = page.locator('header').first().getByTestId('app-status-compact');
-    await expect(compact).toHaveAttribute('data-tone', 'busy', { timeout: 20_000 });
-    await expect.soft(compact).toHaveAttribute('data-opens', 'queue');
-    await expect.soft(compact).toHaveAttribute('href', '/m/queue');
-    await compact.tap();
-    await page.waitForTimeout(500);
-    expect(new URL(page.url()).pathname).toBe('/m/queue');
-    await expect(page.getByTestId('system-tray-toggle')).toHaveCount(0);
-    // Off the Queue page (in the app, the tray stays): the card is there, closed.
-    // By the keyboard: a pointer press outside the tray would close the panel by itself.
-    await page.getByTestId('mobile-tab-film').focus();
-    await page.keyboard.press('Enter');
-    await expect(page).toHaveURL(/\/m\/film$/);
-    const toggle = page.getByTestId('system-tray-toggle');
-    await expect(toggle).toBeAttached({ timeout: JOBS_ARRIVE });
-    await page.waitForTimeout(500);
-    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    await expect(page.getByTestId('server-jobs-section')).toBeHidden();
-  });
+  // page does not open the panel. Two tests: the status's press, and a request for the panel
+  // from anything else (each alone: on the old code a second press undid the first).
+  for (const how of ['the status', 'a request for the panel'] as const) {
+    test(`on the Queue page with jobs running, ${how}: leaving does not open the panel`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(PHONE);
+      await standInLineState(page, () => 'rendering');
+      await gotoStable(page, '/m/queue');
+      const compact = page.locator('header').first().getByTestId('app-status-compact');
+      await expect(compact).toHaveAttribute('data-tone', 'busy', { timeout: 20_000 });
+      if (how === 'the status') {
+        await expect.soft(compact).toHaveAttribute('data-opens', 'queue');
+        await expect.soft(compact).toHaveAttribute('href', '/m/queue');
+        await compact.tap();
+        await page.waitForTimeout(500);
+        expect(new URL(page.url()).pathname).toBe('/m/queue');
+      } else {
+        await askForPanel(page);
+      }
+      await expect(page.getByTestId('system-tray-toggle')).toHaveCount(0);
+      // Off the Queue page (in the app, the tray stays): the card is there, closed.
+      // By the keyboard: a pointer press outside the tray would close the panel by itself.
+      await page.getByTestId('mobile-tab-film').focus();
+      await page.keyboard.press('Enter');
+      await expect(page).toHaveURL(/\/m\/film$/);
+      const toggle = page.getByTestId('system-tray-toggle');
+      await expect(toggle).toBeAttached({ timeout: JOBS_ARRIVE });
+      await page.waitForTimeout(500);
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      await expect(page.getByTestId('server-jobs-section')).toBeHidden();
+    });
+  }
 });
