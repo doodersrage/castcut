@@ -4,6 +4,8 @@ import {
   listenSystemTrayPanel,
   openSystemTrayPanel,
   SYSTEM_TRAY_PENDING_OPEN_MS,
+  systemTrayHasContent,
+  systemTrayPanelCanOpen,
   type SystemTrayPanelAnchor,
 } from './system-tray-panel';
 
@@ -71,5 +73,45 @@ describe('a jobs chip opens the tray’s panel', () => {
     const second: SystemTrayPanelAnchor[] = [];
     listen(second, 5_100);
     assert.deepEqual(second, ['bottom']);
+  });
+});
+
+describe('the jobs panel opens only where it can show', () => {
+  const job = { kind: 'queue' };
+  it('jobs going, off the Queue page: it can open', () => {
+    assert.equal(systemTrayPanelCanOpen({ hasActivity: true, primary: job, pathname: '/gallery' }), true);
+    assert.equal(systemTrayPanelCanOpen({ hasActivity: true, primary: job, pathname: '/m' }), true);
+  });
+  it('a notice only, no jobs: it cannot (the tray shows, but not the panel)', () => {
+    assert.equal(systemTrayPanelCanOpen({ hasActivity: false, primary: null, pathname: '/gallery' }), false);
+    assert.equal(systemTrayHasContent({ hasActivity: false, trayMessages: [{}] }), true);
+  });
+  it('activity with no job to name: it cannot', () => {
+    assert.equal(systemTrayPanelCanOpen({ hasActivity: true, primary: null, pathname: '/gallery' }), false);
+  });
+  it('on the Queue page (desk or phone): it cannot', () => {
+    for (const pathname of ['/queue', '/m/queue']) {
+      assert.equal(systemTrayPanelCanOpen({ hasActivity: true, primary: job, pathname }), false);
+    }
+  });
+});
+
+describe('a press handed over says how long it may wait for the jobs', () => {
+  beforeEach(() => {
+    g.window = new EventTarget();
+  });
+  afterEach(() => {
+    delete g.window;
+  });
+  it('a live press waits 0; a handed-over one the rest of its few seconds', () => {
+    openSystemTrayPanel('top', 1_000);
+    const seen: Array<[SystemTrayPanelAnchor, number]> = [];
+    const stop = listenSystemTrayPanel((anchor, waitMs) => seen.push([anchor, waitMs]), 3_000);
+    openSystemTrayPanel('bottom');
+    stop();
+    assert.deepEqual(seen, [
+      ['top', SYSTEM_TRAY_PENDING_OPEN_MS - 2_000],
+      ['bottom', 0],
+    ]);
   });
 });

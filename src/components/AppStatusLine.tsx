@@ -21,6 +21,7 @@
  */
 
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
@@ -29,7 +30,7 @@ import { useSystemTrayState } from '@/hooks/useSystemTrayState';
 import { loadComfyGallery } from '@/lib/gallery/comfyui-gallery';
 import { galleryCardCaption } from '@/lib/gallery/card-caption';
 import { estimateQueueEta, formatEta } from '@/lib/queue/eta';
-import { openSystemTrayPanel, systemTrayHasContent } from '@/lib/app/system-tray-panel';
+import { openSystemTrayPanel, systemTrayPanelCanOpen } from '@/lib/app/system-tray-panel';
 import {
   appStatusHealth,
   appStatusJobs,
@@ -256,11 +257,12 @@ export default function AppStatusLine({
     serverActiveCount,
     totalActiveCount,
     hasActivity,
-    trayMessages,
+    primary,
   } = useSystemTrayState({ pollAssets: false });
-  // The jobs panel shows only when the tray has something (its own rule): else a press on the
-  // compact form would do nothing, so it goes to the Queue instead.
-  const panelHasContent = systemTrayHasContent({ hasActivity, trayMessages });
+  // A press on the compact form opens the jobs panel only where the panel can show (the tray's
+  // own rule: jobs going, off the Queue page); else it goes to the Queue instead.
+  const pathname = usePathname();
+  const panelCanOpen = systemTrayPanelCanOpen({ hasActivity, primary, pathname });
 
   useEffect(() => {
     const unsubscribe = subscribeSharedHealth(data => {
@@ -351,7 +353,7 @@ export default function AppStatusLine({
     </>
   );
   const compactButton = (extra = '') =>
-    panelHasContent ? (
+    panelCanOpen ? (
       <Button
         variant="outline"
         type="button"
@@ -367,8 +369,8 @@ export default function AppStatusLine({
         {compactInside}
       </Button>
     ) : (
-      // Nothing for the jobs panel to show (all well, or only a problem): the Queue, where
-      // ComfyUI's state and the way to Settings are.
+      // No jobs panel to open (all well, only a problem or a notice, or on the Queue page): the
+      // Queue, where ComfyUI's state and the way to Settings are.
       <Link
         href={queueHref}
         onClick={onNavigate}

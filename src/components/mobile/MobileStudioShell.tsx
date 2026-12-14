@@ -152,7 +152,7 @@ export default function MobileStudioShell({ children }: { children: ReactNode })
         >
           {/* The app's status, compact: the dot and what fits of its words, opening the jobs
               panel (3A); a problem is always named in words. */}
-          <AppStatusLine variant="compact" />
+          <AppStatusLine variant="compact" queueHref="/m/queue" />
           {tab !== 'film' ? <PlayContinueChip variant="secondary" hideWhenHabit /> : null}
           <Link
             href={deskHref}

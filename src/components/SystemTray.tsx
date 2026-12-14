@@ -19,6 +19,7 @@ import { SystemTrayActivityCard } from '@/components/system-tray/SystemTrayActiv
 import {
   listenSystemTrayPanel,
   systemTrayHasContent,
+  systemTrayPanelCanOpen,
   type SystemTrayPanelAnchor,
 } from '@/lib/app/system-tray-panel';
 import { Button } from '@/components/ui/Button';
@@ -103,20 +104,47 @@ export default function SystemTray() {
     return () => window.removeEventListener(RETRY_LAST_FAILED_QUEUE_EVENT, onRetryLastFailed);
   }, []);
 
-  // Read by the panel listener below: a press while there's nothing to show is ignored (it
-  // flipped `expanded`, and the panel then opened on its own when the next job started).
+  // The jobs panel opens only where it can show (its jobs card is up): the one rule, shared with
+  // the status's press (systemTrayPanelCanOpen). A press otherwise is ignored: it used to flip
+  // `expanded`, and the panel then opened by itself when the next job started.
   const hasContent = systemTrayHasContent({ hasActivity, trayMessages });
-  const hasContentRef = useRef(hasContent);
+  const panelCanOpen = systemTrayPanelCanOpen({ hasActivity, primary, pathname });
+  const canOpenRef = useRef(panelCanOpen);
   useLayoutEffect(() => {
-    hasContentRef.current = hasContent;
-  }, [hasContent]);
+    canOpenRef.current = panelCanOpen;
+  }, [panelCanOpen]);
+  // A press handed over from before the tray listened, waiting for the jobs to arrive (the
+  // chip pressed while the page loaded still opens the panel, within the same few seconds).
+  const [deferred, setDeferred] = useState<{
+    anchor: SystemTrayPanelAnchor;
+    waitMs: number;
+  } | null>(null);
+  // When the panel can't open any more (the jobs ended, or the Queue page), it closes; a
+  // deferred press opens it as soon as it can.
+  const [prevCanOpen, setPrevCanOpen] = useState(panelCanOpen);
+  if (prevCanOpen !== panelCanOpen) {
+    setPrevCanOpen(panelCanOpen);
+    if (!panelCanOpen) setExpanded(false);
+    else if (deferred) {
+      setAnchor(deferred.anchor);
+      setExpanded(true);
+      setDeferred(null);
+    }
+  }
+
+  useEffect(() => {
+    if (!deferred) return;
+    const timer = window.setTimeout(() => setDeferred(null), deferred.waitMs);
+    return () => window.clearTimeout(timer);
+  }, [deferred]);
 
   useEffect(
     // A chip pressed before this tray loaded is handed over here, not lost.
     () =>
-      listenSystemTrayPanel(next => {
-        if (!hasContentRef.current) {
+      listenSystemTrayPanel((next, waitMs) => {
+        if (!canOpenRef.current) {
           setExpanded(false);
+          setDeferred(waitMs > 0 ? { anchor: next, waitMs } : null);
           return;
         }
         setAnchor(next);
@@ -132,7 +160,11 @@ export default function SystemTray() {
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Element | null;
       // The header chip toggles it itself.
-      if (target?.closest?.('[data-testid="active-jobs-chip"]')) return;
+      if (
+        target?.closest?.('[data-testid="active-jobs-chip"], [data-testid="app-status-compact"]')
+      ) {
+        return;
+      }
       if (!rootRef.current?.contains(target as Node)) {
         setExpanded(false);
       }
@@ -186,8 +218,7 @@ export default function SystemTray() {
   const hiddenNoticeCount = trayMessages.length - visibleNotices.length;
 
   // The Queue page lists every job itself — the floating card only covered its row buttons.
-  const onQueuePage = pathname === '/queue' || pathname === '/m/queue';
-  const showActivityCard = hasActivity && primary && !onQueuePage;
+  const showActivityCard = panelCanOpen && primary;
 
   // Floats just above whatever bar is pinned to the bottom (see useBottomDockRef) — the old
   // fixed 5.5rem lift covered the mobile Queue button when a tool's bar grew, and the Play
