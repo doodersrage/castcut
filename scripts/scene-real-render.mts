@@ -6561,6 +6561,28 @@ const phases: Record<string, Phase> = {
           row.still = relative(OUT, file);
           take(measureColour(file), colour => (row.colour = colour));
         }
+        // The pose read the app runs on every take (DWPose on the CPU, #121), timed end to end.
+        const started = performance.now();
+        await page.request
+          .post(new URL('/api/pose-detect', BASE).toString(), {
+            headers: appAuth(),
+            data: { imageUrl: shot.imageUrl },
+            timeout: 120_000,
+          })
+          .then(async response => {
+            const ms = Math.round(performance.now() - started);
+            const body = (await response.json().catch(() => null)) as {
+              available?: boolean;
+              reason?: string;
+            } | null;
+            if (!response.ok()) missing.push(`pose read: ${response.status()}`);
+            else if (body?.available !== true)
+              missing.push(`pose read: ${body?.reason ?? 'not available'}`);
+            else row.poseReadMs = ms;
+          })
+          .catch((cause: unknown) =>
+            missing.push(`pose read: ${cause instanceof Error ? cause.message : String(cause)}`)
+          );
       } else if (shot.takeId) missing.push('still: the take has no picture');
       if (shot.clipUrl) {
         const file = await fetchTo(shot.clipUrl, join(OUT, 'clips', `${shot.shotId}.mp4`)).catch(

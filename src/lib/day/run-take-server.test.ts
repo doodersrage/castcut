@@ -299,7 +299,9 @@ describe('a run’s take on the server (Phase 3)', () => {
  */
 async function takeOnFirstShot(
   firstOutfit: Record<string, string>,
-  pagePlate: (key: string) => Record<string, string>
+  pagePlate: (key: string) => Record<string, string>,
+  /** What the queue answers each job with as `queueNotes` (ComfyQueueResult). */
+  queueNotes?: string[]
 ) {
   const png = await sharp({ create: { width: 1, height: 1, channels: 4, background: '#000' } })
     .png()
@@ -384,7 +386,11 @@ async function takeOnFirstShot(
       }),
       queue: async () => {
         queued += 1;
-        return { ok: true, promptId: `e2e-cutout-${queued}` } as never;
+        return {
+          ok: true,
+          promptId: `e2e-cutout-${queued}`,
+          ...(queueNotes ? { queueNotes } : {}),
+        } as never;
       },
     });
     return { result, runState, queued, sourceKey, firstId: first.id };
@@ -436,5 +442,24 @@ describe('a run’s Shot saved on the uncut picture (#264)', () => {
     assert.equal(sourceKey, 'cast:e2e-scene.png');
     assert.match(result.error ?? '', /still has its original background/);
     assert.equal(queued, 0, 'nothing was queued');
+  });
+});
+
+describe('what the queue changed reaches the take (#317)', () => {
+  const note =
+    'Image 4 was still used as a visual reference, but not one the prompt can name: the edit model here reads 3 pictures.';
+
+  it('runServerTake reports the queue’s notes, and the take’s reference note says them', async () => {
+    const { result, runState, queued } = await takeOnFirstShot({}, finishedCutout, [note]);
+    assert.equal(result.error, null);
+    assert.deepEqual(result.report?.queueNotes, [note]);
+    // The take's still (the last job queued) says it, in the run and in the page's patch.
+    const still = runState.sceneTool.stills?.find(entry => entry.promptId === `e2e-cutout-${queued}`);
+    assert.match(String(still?.referenceNote ?? ''), /Image 4 was still used as a visual reference/);
+  });
+
+  it('nothing changed: no notes on the report', async () => {
+    const { result } = await takeOnFirstShot({}, finishedCutout);
+    assert.equal(result.report?.queueNotes, undefined);
   });
 });

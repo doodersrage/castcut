@@ -244,6 +244,48 @@ describe('abandoned requests release the LLM (issue #142)', () => {
     assert.notEqual(decision.verdict, 'pass');
   });
 
+  // The routes #142's audit found still holding the LLM after their page went (2026-12-13).
+  const LATER_ROUTES: { route: string; body: Record<string, unknown> }[] = [
+    { route: 'format', body: { input: 'a woman in a kitchen', smartFormat: true } },
+    {
+      route: 'script-episode',
+      body: { step: 'outline', premise: 'Two friends open a bakery.', lead: 'Lead', minutes: 5 },
+    },
+    { route: 'pet', body: { input: 'a dog in a garden', llmEnabled: true } },
+    { route: 'background', body: { input: 'a quiet harbour', llmEnabled: true } },
+  ];
+  for (const { route, body } of LATER_ROUTES) {
+    it(`an abandoned /api/${route} call frees its LLM slot, answers 499 and logs nothing`, async () => {
+      const warnings = mock.method(console, 'warn', () => undefined);
+      const errors = mock.method(console, 'error', () => undefined);
+      const { POST } = (await import(`@/app/api/${route}/route`)) as {
+        POST: (request: Request) => Promise<Response>;
+      };
+      const page = new AbortController();
+      const reply = POST(
+        new Request(`http://castcut.test/api/${route}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+          signal: page.signal,
+        })
+      );
+      await until(() => standIn.calls.length === 1);
+      assert.equal(getLlmInflightCount(), 1, 'the slot is held while the LLM works');
+      page.abort();
+      // Before the fix the route held its slot for the stand-in's whole hold (60 s).
+      await until(() => getLlmInflightCount() === 0, RELEASE_WAIT_MS);
+      const response = await reply;
+      assert.equal(response.status, 499);
+      assert.equal(await response.text(), '');
+      await until(() => standIn.calls[0]!.closedByCaller !== undefined, RELEASE_WAIT_MS);
+      assert.equal(standIn.calls.length, 1, 'no second LLM call (no retry, no next attempt)');
+      assert.equal(standIn.calls[0]!.answered, undefined);
+      assert.equal(warnings.mock.callCount(), 0, 'nothing logged as a warning');
+      assert.equal(errors.mock.callCount(), 0, 'nothing logged as an error');
+    });
+  }
+
   it('a vision call inside a wrapped route stops with the page too', async () => {
     const page = new AbortController();
     const handler = stopsWithPage(async (_request: Request) => {
@@ -342,6 +384,13 @@ const INLINE_LLM_ROUTES = [
   'nsfw-generate',
   'hooks/generate',
   'compose/transfer-scan',
+  // Found by the 2026-12-13 audit of routes still without the page's signal.
+  'format',
+  'pet',
+  'background',
+  'batch',
+  'aesthetic/score',
+  'script-episode',
 ];
 
 describe('the inline LLM routes are wrapped (issue #142)', () => {

@@ -153,6 +153,8 @@ export type RunPatchTake = {
   playChecks?: GalleryPlayChecks;
   /** The adult-appearance gate's verdict on an adult-mood take (withheld: hidden for good). */
   adultCheck?: Omit<GalleryAdultCheck, 'at'>;
+  /** What the queue changed in the take's graph (ServerTakeReport.queueNotes): its Gallery entry's. */
+  queueNotes?: string[];
   /**
    * A clip the run made (2026-12-08): filed in the page's Gallery as a page run's clip is — a
    * video made from its still (`stillPromptId`), with what it was queued with and its checks (its
@@ -164,6 +166,21 @@ export type RunPatchTake = {
   /** The clip's output, so the entry is filed finished without asking ComfyUI again. */
   images?: Array<{ filename: string; subfolder: string; type: string }>;
 };
+
+/** A run's "queued" line: the job, then what the queue changed in its graph, if anything. */
+function queuedDetail(
+  promptId: string,
+  report: { queueNotes?: string[] } | null | undefined
+): string {
+  return report?.queueNotes?.length ? `${promptId} — ${report.queueNotes.join(' ')}` : promptId;
+}
+
+/** A take patch's `queueNotes`, from its server take's report (nothing when it has none). */
+function queueNotesOf(report: { queueNotes?: string[] } | null | undefined): {
+  queueNotes?: string[];
+} {
+  return report?.queueNotes?.length ? { queueNotes: [...report.queueNotes] } : {};
+}
 
 /** What the page applies from a server run (in order): the Scene, the run, the takes. */
 /** What the partner's face finish did: the finished picture (when kept), their score, a note. */
@@ -1261,7 +1278,12 @@ export async function runSceneRunOnServer(
     setRun(
       withRunLog(
         { ...rest, ahead: { sceneId: nextId, promptId: queued, at: now() } },
-        { at: now(), sceneId: nextId, event: 'queued', detail: queued }
+        {
+          at: now(),
+          sceneId: nextId,
+          event: 'queued',
+          detail: queuedDetail(queued, result.report),
+        }
       )
     );
     emit({ scene: sceneOf(nextId) });
@@ -1591,7 +1613,13 @@ export async function runSceneRunOnServer(
       setRun(
         withRunLog(
           { ...runOf()!, current: { sceneId, promptId, at: now() } },
-          { at: now(), sceneId, event: 'queued', detail: promptId }
+          {
+            at: now(),
+            sceneId,
+            event: 'queued',
+            // What the queue changed in its graph, said where the run records the take.
+            detail: queuedDetail(promptId, report),
+          }
         )
       );
       emit({ scene: sceneOf(sceneId) });
@@ -1631,6 +1659,13 @@ export async function runSceneRunOnServer(
       emit({ scene: sceneOf(sceneId) });
       return runOf()!;
     }
+    // What the take was queued with (its prompt as sent, the engine it ran on): on its Gallery
+    // entry whether it landed or failed — a failed take is the one looked into (#318).
+    const engine = runTierEngine(runOf()) ?? bundle.queue?.shared.model;
+    const provenance: Pick<RunPatchTake, 'prompt' | 'model'> = {
+      ...(report?.prompt ? { prompt: report.prompt } : {}),
+      ...(engine ? { model: engine } : {}),
+    };
     let imageUrl = landed.status === 'completed' ? comfyOutputViewUrl(landed) : null;
     if (!imageUrl) {
       let why = landed.statusMessage?.trim() || landed.status || 'it timed out';
@@ -1655,7 +1690,16 @@ export async function runSceneRunOnServer(
           );
           emit({
             scene: sceneOf(sceneId),
-            takes: [{ promptId, sceneId, status: 'error', comfyUrl: deps.comfyUrl }],
+            takes: [
+              {
+                promptId,
+                sceneId,
+                status: 'error',
+                comfyUrl: deps.comfyUrl,
+                ...provenance,
+                ...queueNotesOf(report),
+              },
+            ],
           });
           oomAlsoLoaded.set(
             sceneId,
@@ -1680,7 +1724,16 @@ export async function runSceneRunOnServer(
       });
       emit({
         scene: sceneOf(sceneId),
-        takes: [{ promptId, sceneId, status: 'error', comfyUrl: deps.comfyUrl }],
+        takes: [
+          {
+            promptId,
+            sceneId,
+            status: 'error',
+            comfyUrl: deps.comfyUrl,
+            ...provenance,
+            ...queueNotesOf(report),
+          },
+        ],
       });
       return runOf()!;
     }
@@ -1874,13 +1927,19 @@ export async function runSceneRunOnServer(
       } else {
         const cause = decision.cause ?? 'age';
         state.sceneTool = withoutSceneTake(state.sceneTool, sceneId, promptId);
+        // Filed hidden for good, with what it was queued with (its prompt, the engine) as a kept
+        // take is — what the owner looks into on a withheld one (#326).
+        const withheldEngine = runTierEngine(runOf()) ?? bundle.queue?.shared.model;
         const withheld: RunPatchTake = {
           promptId,
           sceneId,
           status: 'completed',
           imageUrl,
           comfyUrl: deps.comfyUrl,
+          ...(report?.prompt ? { prompt: report.prompt } : {}),
+          ...(withheldEngine ? { model: withheldEngine } : {}),
           adultCheck: { state: 'withheld', reason: decision.reason, cause, ...marks },
+          ...queueNotesOf(report),
         };
         if (decision.verdict === 'requeue') {
           state.gateRedo = { ...(state.gateRedo ?? {}), [sceneId]: cause };
@@ -2009,10 +2068,8 @@ export async function runSceneRunOnServer(
       status: 'completed',
       imageUrl,
       comfyUrl: deps.comfyUrl,
-      ...(report?.prompt ? { prompt: report.prompt } : {}),
-      ...((runTierEngine(runOf()) ?? bundle.queue?.shared.model)
-        ? { model: runTierEngine(runOf()) ?? bundle.queue?.shared.model }
-        : {}),
+      ...provenance,
+      ...queueNotesOf(report),
       ...(state.checks[promptId] ? { playChecks: state.checks[promptId] } : {}),
       ...(adultCheck ? { adultCheck } : {}),
     };

@@ -9,6 +9,7 @@ import http from 'node:http';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import type { Page } from '@playwright/test';
+import { apiPost } from './read-retry';
 
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
@@ -61,7 +62,10 @@ export async function startFakeComfyUi(
   const done = (job: FakeComfyJob) => !held(job) && Date.now() - job.at >= renderMs;
   const failed = (id: string) => {
     const job = jobs.find(entry => entry.id === id);
-    const why = control.fail ?? (job && isClipJob(job) ? control.failClips : null);
+    const why =
+      control.fail ??
+      (job ? undeclaredLinkedInput(job.prompt, objectInfo) : null) ??
+      (job && isClipJob(job) ? control.failClips : null);
     return why
       ? {
           [id]: {
@@ -201,6 +205,52 @@ export async function startFakeComfyUi(
   };
 }
 
+/**
+ * Inputs real ComfyUI nodes declare, for the classes whose extra inputs have failed a job. ComfyUI
+ * hands every *linked* input to the node's execute(), declared or not (execution.py
+ * get_input_data), so a link on an input the node lacks ends the job with Python's TypeError.
+ * ComfyUI 0.48.2, comfy_extras/nodes_qwen.py.
+ */
+const DECLARED_INPUTS: Record<string, readonly string[]> = {
+  TextEncodeQwenImageEditPlus: ['clip', 'prompt', 'vae', 'image1', 'image2', 'image3'],
+};
+
+/** A node's input names as an /object_info entry declares them (required and optional). */
+function declaredInputNames(info: unknown): string[] | null {
+  const input = (info as { input?: Record<string, unknown> } | undefined)?.input;
+  if (!input) return null;
+  return [input.required, input.optional].flatMap(group =>
+    group && typeof group === 'object' ? Object.keys(group) : []
+  );
+}
+
+/**
+ * The execution error ComfyUI ends this graph with for a linked undeclared input, or null. A
+ * node's inputs are what this stand-in's /object_info declares for it, when it declares any
+ * (a test's install with a wider encoder); else the real node's (DECLARED_INPUTS).
+ */
+export function undeclaredLinkedInput(
+  prompt: unknown,
+  objectInfo?: Record<string, unknown> | null
+): string | null {
+  if (!prompt || typeof prompt !== 'object') return null;
+  for (const node of Object.values(prompt as Record<string, unknown>)) {
+    const { class_type: type, inputs } = (node ?? {}) as {
+      class_type?: string;
+      inputs?: Record<string, unknown>;
+    };
+    const fromInfo = type && objectInfo ? declaredInputNames(objectInfo[type]) : null;
+    const declared = fromInfo?.length ? fromInfo : type ? DECLARED_INPUTS[type] : undefined;
+    if (!declared || !inputs) continue;
+    for (const [name, value] of Object.entries(inputs)) {
+      if (Array.isArray(value) && typeof value[0] === 'string' && !declared.includes(name)) {
+        return `${type}.execute() got an unexpected keyword argument '${name}'`;
+      }
+    }
+  }
+  return null;
+}
+
 /** Every name in src/lib that could be a node type, as an empty node: a full ComfyUI's list. */
 function repoNodeTypes(): Record<string, unknown> {
   const out: Record<string, unknown> = {};
@@ -219,6 +269,13 @@ function repoNodeTypes(): Record<string, unknown> {
     }
   };
   walk(path.join(process.cwd(), 'src', 'lib'));
+  // The nodes whose inputs a job is checked against answer with those inputs, as ComfyUI does.
+  for (const [type, names] of Object.entries(DECLARED_INPUTS)) {
+    out[type] = {
+      input: { required: {}, optional: Object.fromEntries(names.map(name => [name, ['*']])) },
+      output: [],
+    };
+  }
   return out;
 }
 
@@ -267,7 +324,7 @@ export const FAKE_COMFY_URL = process.env.COMFYUI_API_URL?.trim() || 'http://127
  */
 export async function allowOnTestServer(page: Page, url: string): Promise<void> {
   const origin = process.env.PROMPT_API_URL ?? 'http://127.0.0.1:47832';
-  const response = await page.request.post('/api/engine-addresses', {
+  const response = await apiPost(page.request, '/api/engine-addresses', {
     // auth.ts's e2eApiHeaders, inline: importing auth.ts here closes an import cycle through
     // gallery.ts, which reads FAKE_COMFY_URL as it loads.
     headers: {
