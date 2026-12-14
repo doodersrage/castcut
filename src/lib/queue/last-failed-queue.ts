@@ -73,24 +73,49 @@ export function requestRetryLastFailedQueue(now = Date.now()): void {
 
 /**
  * The tray listens for Retry; one pressed before it listened (within a few seconds) runs at
- * once, and only once (several presses then are one retry). Returns the way to stop listening.
+ * once, and only once (several presses then are one retry). One pressed longer ago is not run:
+ * `onExpired` is told, so the person can be asked to press again. Returns the way to stop
+ * listening.
  */
-export function listenRetryLastFailedQueue(onRetry: () => void, now = Date.now()): () => void {
+export function listenRetryLastFailedQueue(
+  onRetry: () => void,
+  options: { onExpired?: () => void; now?: number } = {}
+): () => void {
   if (typeof window === 'undefined') {
     return () => {};
   }
+  const now = options.now ?? Date.now();
   const handler = () => onRetry();
   window.addEventListener(RETRY_LAST_FAILED_QUEUE_EVENT, handler);
   retryListening += 1;
   const asked = pendingRetryAt;
   pendingRetryAt = null;
-  if (asked !== null && now - asked <= RETRY_PENDING_MS) {
-    onRetry();
+  if (asked !== null) {
+    if (now - asked <= RETRY_PENDING_MS) onRetry();
+    else options.onExpired?.();
   }
   return () => {
     retryListening = Math.max(0, retryListening - 1);
     window.removeEventListener(RETRY_LAST_FAILED_QUEUE_EVENT, handler);
   };
+}
+
+type RetryOutcome = { ok: boolean; message: string };
+let retryInFlight: Promise<RetryOutcome> | null = null;
+
+/**
+ * Runs the retry unless one is already running: overlapping presses make one requeue, not two.
+ * Returns null while one runs. `run` is for tests.
+ */
+export function retryLastFailedQueueOnce(
+  run: () => Promise<RetryOutcome> = () => retryLastFailedQueue()
+): Promise<RetryOutcome> | null {
+  if (retryInFlight) return null;
+  const running = run().finally(() => {
+    retryInFlight = null;
+  });
+  retryInFlight = running;
+  return running;
 }
 
 /** Re-queue the last failed prompt (gallery entry preferred, else rebuilt job). */
