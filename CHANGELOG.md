@@ -9,6 +9,12 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.36.0] - 2026-12-14
+
+- test: a pair's take that can't be let go is said in What it did
+- Two takes on Scene runs: hold, redo line and take limit details
+- Scene runs make and check both takes (Two takes)
+
 ## [v4.35.0] - 2026-12-14
 
 - fix(notes): the Checks link never goes dead, keeps the page's params, and spares a run in this tab
