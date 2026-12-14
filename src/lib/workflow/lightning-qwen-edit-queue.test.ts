@@ -15,6 +15,14 @@ import {
   qwenEditEncoderCapNotes,
   scaleQwenEditReferenceImagesToLatentSize,
 } from './lightning-qwen-edit-queue';
+import { MAX_INPUT_IMAGE_FILENAMES } from './load-image-bindings';
+import {
+  QUEUE_PICTURE_ROLES,
+  queuePictureRolesByFilename,
+  queuePictureRolesReordered,
+  readQueuePictureRoles,
+  type QueuePictureRole,
+} from './picture-roles';
 
 type NodeShape = {
   class_type?: string;
@@ -1019,8 +1027,8 @@ describe('edit encoder picture inputs (ComfyUI: image1–image3 on TextEncodeQwe
     });
     assert.deepEqual(editEncoderSlots(fallback.workflow), [1, 2, 3]);
     assert.deepEqual(fallback.notes, [
-      'Image 4 was still used as a visual reference, but not one the prompt can name: the edit model here reads 3 pictures.',
-      'Image 5 was still used as a visual reference, but not one the prompt can name: the edit model here reads 3 pictures.',
+      'Image 4 still guided the picture, but the prompt can’t refer to it: the edit model here reads 3 pictures.',
+      'Image 5 still guided the picture, but the prompt can’t refer to it: the edit model here reads 3 pictures.',
     ]);
   });
 
@@ -1041,31 +1049,114 @@ describe('edit encoder picture inputs (ComfyUI: image1–image3 on TextEncodeQwe
         note({ slot: 5, limit: 4, limitFrom: 'diffusers', keptAsLatent: true }),
       ],
       [
-        'Image 4 was still used as a visual reference, but not one the prompt can name: the edit model here reads 3 pictures.',
+        'Image 4 still guided the picture, but the prompt can’t refer to it: the edit model here reads 3 pictures.',
         'Image 4 was left out: the edit model here reads 3 pictures.',
-        'Image 4 was still used as a visual reference, but not one the prompt can name: the edit model here is assumed to read 3 pictures (ComfyUI didn’t list its picture inputs).',
-        'Image 4 was left out: the edit model here is assumed to read 3 pictures (ComfyUI didn’t list its picture inputs).',
-        'Image 4 was still used as a visual reference, but not one the prompt can name: the edit model here is assumed to read 3 pictures (ComfyUI didn’t say).',
-        'Image 4 was left out: the edit model here is assumed to read 3 pictures (ComfyUI didn’t say).',
+        'Image 4 still guided the picture, but the prompt can’t refer to it: the edit model here is assumed to read 3 pictures; ComfyUI didn’t report its limit.',
+        'Image 4 was left out: the edit model here is assumed to read 3 pictures; ComfyUI didn’t report its limit.',
+        'Image 4 still guided the picture, but the prompt can’t refer to it: the edit model here is assumed to read 3 pictures; ComfyUI didn’t report its limit.',
+        'Image 4 was left out: the edit model here is assumed to read 3 pictures; ComfyUI didn’t report its limit.',
         'Image 5 was left out: the Diffusers engine reads 4 pictures.',
       ]
     );
     assert.deepEqual(qwenEditEncoderCapNotes([]), []);
   });
 
-  it('page and server name the same picture the same way (by its number, not its upload name)', () => {
+  it('a picture whose role the job carries is named by it; one without stays "Image N"', () => {
     const base = {
       nodeId: '9',
       nodeType: 'TextEncodeQwenImageEditPlus',
       slot: 4,
       limit: 3,
       limitFrom: 'comfyui',
-      keptAsLatent: true,
+      keptAsLatent: false,
     } as const;
-    // The page uploads a dressed plate as day-dress-plate-…, a server run as castcut-run-….
+    const roles = { 'castcut-run-1797-3-cd.png': 'room' } as const;
     assert.deepEqual(
-      qwenEditEncoderCapNotes([{ ...base, filename: 'day-dress-plate-1797.png' }]),
-      qwenEditEncoderCapNotes([{ ...base, filename: 'castcut-run-1797-2-ab.png' }])
+      qwenEditEncoderCapNotes(
+        [
+          { ...base, filename: 'castcut-run-1797-3-cd.png [input]' },
+          { ...base, slot: 5, filename: 'castcut-run-1797-4-ef.png', keptAsLatent: true },
+        ],
+        roles
+      ),
+      [
+        'The room photo was left out: the edit model here reads 3 pictures.',
+        'Image 5 still guided the picture, but the prompt can’t refer to it: the edit model here reads 3 pictures.',
+      ]
     );
+    // Every role's name, in the app's own words (never a Cast member's name).
+    const named = (role: QueuePictureRole) =>
+      qwenEditEncoderCapNotes([{ ...base, filename: 'x.png' }], { 'x.png': role })[0];
+    assert.deepEqual(QUEUE_PICTURE_ROLES.map(named), [
+      'The face close-up was left out: the edit model here reads 3 pictures.',
+      'The lead’s plate was left out: the edit model here reads 3 pictures.',
+      'The partner’s face picture was left out: the edit model here reads 3 pictures.',
+      'The partner’s plate was left out: the edit model here reads 3 pictures.',
+      'The outfit reference was left out: the edit model here reads 3 pictures.',
+      'The pose map was left out: the edit model here reads 3 pictures.',
+      'The room photo was left out: the edit model here reads 3 pictures.',
+      'The third person’s face picture was left out: the edit model here reads 3 pictures.',
+      'The fourth person’s face picture was left out: the edit model here reads 3 pictures.',
+    ]);
+  });
+
+  it('roles sent with a job are checked: unknown roles and odd values are dropped', () => {
+    assert.deepEqual(
+      readQueuePictureRoles({
+        'a.png': 'room',
+        'b.png': 'villain',
+        '': 'room',
+        'c.png [input]': 'pose-map',
+        'd.png': 7,
+      }),
+      { 'a.png': 'room', 'c.png': 'pose-map' }
+    );
+    assert.equal(readQueuePictureRoles(['room']), undefined);
+    assert.equal(readQueuePictureRoles('room'), undefined);
+    assert.equal(readQueuePictureRoles({ 'b.png': 'villain' }), undefined);
+  });
+
+  it('pictures put in a new order (cloud face-ref) keep their own roles', () => {
+    // Before: Image 1 the lead's plate, then the outfit reference and the pose map. The cloud
+    // face-ref route puts the session face first and keeps Image 1 and the pose map.
+    assert.deepEqual(
+      queuePictureRolesReordered(
+        ['plate.png', 'outfit.png', 'pose.png'],
+        ['lead-plate', 'clothing', 'pose-map'],
+        ['session-face.png', 'plate.png', 'pose.png']
+      ),
+      [undefined, 'lead-plate', 'pose-map']
+    );
+    // And as the queue params key them: each name with its own role, none for the session face.
+    const after = ['session-face.png', 'plate.png', 'pose.png'];
+    assert.deepEqual(
+      queuePictureRolesByFilename(
+        after,
+        queuePictureRolesReordered(
+          ['plate.png', 'outfit.png', 'pose.png'],
+          ['lead-plate', 'clothing', 'pose-map'],
+          after
+        )
+      ),
+      { 'plate.png': 'lead-plate', 'pose.png': 'pose-map' }
+    );
+    assert.equal(queuePictureRolesReordered(['a.png'], undefined, ['a.png']), undefined);
+  });
+
+  it('a job carries no more roles than pictures (eight)', () => {
+    const many = Object.fromEntries(
+      Array.from({ length: 40 }, (_, index) => [`p${index}.png`, 'room'])
+    );
+    const read = readQueuePictureRoles(many) ?? {};
+    assert.equal(Object.keys(read).length, MAX_INPUT_IMAGE_FILENAMES);
+    assert.equal(MAX_INPUT_IMAGE_FILENAMES, 8);
+    assert.deepEqual(Object.keys(read), Array.from({ length: 8 }, (_, index) => `p${index}.png`));
+    // Positional roles past the eighth picture are dropped too.
+    const files = Array.from({ length: 12 }, (_, index) => `f${index}.png`);
+    const byFile = queuePictureRolesByFilename(
+      files,
+      files.map(() => 'room')
+    );
+    assert.equal(Object.keys(byFile ?? {}).length, 8);
   });
 });

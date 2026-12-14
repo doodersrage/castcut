@@ -1,10 +1,17 @@
 import fs from 'node:fs';
 import {
   clampQwenImage21MultiReferenceCfg,
+  convertQwenEditWorkflowToImage21,
+  hasQwenImage21TurboCheckpoint,
+  isNudePrompt,
   qwenImage21StayReason,
   qwenImage21TurboCheckpointFor,
 } from '../engine/qwen-image-21-renderer';
-import { fibo2InventoryFrom } from '../engine/fibo2-renderer';
+import {
+  fibo2InventoryFrom,
+  fibo2RendersStill,
+  hasQwenImage21TurboLoraRoute,
+} from '../engine/fibo2-renderer';
 import path from 'node:path';
 import {
   type ComfyUiRuntimeConfig,
@@ -59,6 +66,13 @@ import { resolveActiveLoraStack } from '../lora/stack';
 import { fetchComfyObjectInfoPayload } from './object-info';
 import { withCastcutQwen21Encode } from '../castcut/nodes';
 import { capQwenEditEncoderForEngine } from '../workflow/lightning-qwen-edit-queue';
+import { readQueuePictureRoles } from '../workflow/picture-roles';
+import {
+  UI_LABELS,
+  bestEngineSwitchPages,
+  bestEngineSwitchPath,
+  getModelsPath,
+} from '../app/ui-labels';
 import { formatComfyUiQueueValidationError } from './queue-validation-error';
 import { workflowContentHash } from '../workflow/content-hash';
 import {
@@ -663,7 +677,12 @@ function injectPromptsIntoWorkflow(
  */
 export function qwenImage21HandOffNote(
   prompt: Record<string, unknown>,
-  runtime?: { qwenImage21KeepEngine?: boolean; fibo2?: boolean } | null
+  runtime?: { qwenImage21KeepEngine?: boolean; fibo2?: boolean } | null,
+  /**
+   * Whether this ComfyUI has Qwen-Image 2.1 Turbo (as config.ts's Fibo pass checks it: the
+   * checkpoint, or the base + Turbo LoRA); null when its node list wasn't read.
+   */
+  turboInstalled?: boolean | null
 ): string | null {
   const types = Object.values(prompt).map(node =>
     String((node as { class_type?: unknown } | null)?.class_type ?? '')
@@ -673,13 +692,54 @@ export function qwenImage21HandOffNote(
   const picked = runtime?.fibo2 ? 'Fibo 2.0 Edit Turbo' : 'Qwen-Image 2.1';
   const reason = qwenImage21StayReason(prompt);
   if (reason === 'hand-off' && runtime?.qwenImage21KeepEngine !== true) {
-    return `Rendered on Rapid AIO, not ${picked}: “Pick the best engine per pose” hands this pose to Rapid.`;
+    // Where the switch is, in the menus' own labels (ui-labels.ts): Short or Shot page →
+    // Quality → Advanced → Checks (DayPlanBar, DayAdvancedDrawer).
+    const handedOff = `Rendered on Rapid AIO, not ${picked}: “${UI_LABELS.bestEnginePerPose}” hands this pose to Rapid.`;
+    const pages = bestEngineSwitchPages();
+    const path = bestEngineSwitchPath();
+    const where = `${pages}, ${path}`;
+    if (!runtime?.fibo2) {
+      return `${handedOff} To keep Qwen-Image 2.1, turn it off on the ${pages}, under ${path}.`;
+    }
+    // Fibo: with the switch off, config.ts runs the 2.1 pass keeping the engine and gives the
+    // result to Fibo unless it is a nude still (fibo2RendersStill); a nude one renders on 2.1
+    // Turbo when this ComfyUI has it, else stays on Rapid. The same check here, on the same graph.
+    const kept = convertQwenEditWorkflowToImage21(structuredClone(prompt), {
+      eightStep: true,
+      eightStepTurbo: true,
+      keepEngine: true,
+    });
+    const fiboDrawsIt = kept.converted
+      ? fibo2RendersStill(kept.workflow)
+      : !isNudePrompt(
+          String(
+            (
+              Object.values(prompt).find(
+                node =>
+                  (node as { class_type?: unknown } | null)?.class_type ===
+                  'TextEncodeQwenImageEditPlus'
+              ) as { inputs?: { prompt?: unknown } } | undefined
+            )?.inputs?.prompt ?? ''
+          )
+        );
+    if (fiboDrawsIt) {
+      return `${handedOff} To keep Fibo 2.0 Edit Turbo, turn it off on the ${pages}, under ${path}.`;
+    }
+    if (turboInstalled === true) {
+      return `${handedOff} If you turn that off (${where}), this pose renders on Qwen-Image 2.1 Turbo instead, because Fibo doesn’t draw nude stills.`;
+    }
+    if (turboInstalled === false) {
+      return `${handedOff} Turning that off (${where}) won’t change it yet: Fibo doesn’t draw nude stills, and Qwen-Image 2.1 Turbo isn’t installed. To install it, go to ${getModelsPath()} and choose “Qwen-Image 2.1 Turbo (8-step)”.`;
+    }
+    return `${handedOff} If you turn that off (${where}), this pose renders on Qwen-Image 2.1 Turbo if it’s installed, or stays on Rapid if not, because Fibo doesn’t draw nude stills.`;
   }
   if (reason === 'no-sampler') {
-    return `Rendered on Rapid AIO, not ${picked}: the graph has no main sampler to convert.`;
+    return `Rendered on Rapid AIO, not ${picked}: this engine’s workflow couldn’t be adapted for this shot.`;
   }
   if (runtime?.fibo2) {
-    return 'Rendered on Rapid AIO, not Fibo 2.0 Edit Turbo: a nude still renders on Qwen-Image 2.1 Turbo, which isn’t installed here.';
+    // Where it installs, in the menus' own labels: Settings → ComfyUI → Models → Get models, under the
+    // registry's name for it (qwen-image-2.1-edit-turbo-8).
+    return `Rendered on Rapid AIO, not Fibo 2.0 Edit Turbo: a nude still renders on Qwen-Image 2.1 Turbo, which isn’t installed here. Install “Qwen-Image 2.1 Turbo (8-step)” from ${getModelsPath()}.`;
   }
   return `Rendered on Rapid AIO, not ${picked}.`;
 }
@@ -971,6 +1031,8 @@ export async function queuePromptToComfyUi(
     // still with two or more references must sample at cfg 1 — above it ComfyUI segfaults.
     let queueNoteFields: { queueNotes?: string[] } = {};
     const comfyEncoderSlots = objectInfo ? (objectInfo.editEncoderImageSlots ?? null) : null;
+    // What each picture is, when the job says (picture-roles.ts): the notes name it.
+    const pictureRoles = readQueuePictureRoles(activeRequest.params?.inputImageRoles);
     // Qwen-Image 2.1 picked, but the still went out on the Rapid AIO edit graph it was built
     // from (the per-pose hand-off): said on the take, never silently (#321). It leads whichever
     // engine's notes the take ends up with.
@@ -978,7 +1040,17 @@ export async function queuePromptToComfyUi(
       runtime?.qwenRenderer === 'qwen-image-2.1' &&
       activePromptBody.prompt &&
       typeof activePromptBody.prompt === 'object'
-        ? qwenImage21HandOffNote(activePromptBody.prompt as Record<string, unknown>, runtime)
+        ? qwenImage21HandOffNote(
+            activePromptBody.prompt as Record<string, unknown>,
+            runtime,
+            objectInfo
+              ? hasQwenImage21TurboCheckpoint({ unets: objectInfo.models.unets }) ||
+                  hasQwenImage21TurboLoraRoute({
+                    unets: objectInfo.models.unets,
+                    loras: objectInfo.models.loras,
+                  })
+              : null
+          )
         : null;
     const noteFieldsFor = (notes: string[]): { queueNotes?: string[] } => {
       const all = handOffNote ? [handOffNote, ...notes] : notes;
@@ -997,7 +1069,8 @@ export async function queuePromptToComfyUi(
         const { notes } = capQwenEditEncoderForEngine(
           activePromptBody.prompt as Record<string, unknown>,
           'comfyui',
-          comfyEncoderSlots
+          comfyEncoderSlots,
+          pictureRoles
         );
         queueNoteFields = noteFieldsFor(notes);
       }
@@ -1031,7 +1104,7 @@ export async function queuePromptToComfyUi(
         await import('../engine/diffusers-client');
       const graph = activePromptBody.prompt as Record<string, unknown>;
       // What Diffusers gets: a copy capped at its own four pictures (its notes for this job).
-      const forDiffusers = capQwenEditEncoderForEngine(graph, 'diffusers');
+      const forDiffusers = capQwenEditEncoderForEngine(graph, 'diffusers', null, pictureRoles);
       const diffusersGraph = forDiffusers.workflow;
       queueNoteFields = noteFieldsFor(forDiffusers.notes);
       const classified = await classifyDiffusersWorkflow(diffusersGraph, options?.diffusersUrl);
@@ -1131,7 +1204,8 @@ export async function queuePromptToComfyUi(
       const { notes: comfyNotes } = capQwenEditEncoderForEngine(
         graph,
         'comfyui',
-        comfyEncoderSlots
+        comfyEncoderSlots,
+        pictureRoles
       );
       queueNoteFields = noteFieldsFor(comfyNotes);
 

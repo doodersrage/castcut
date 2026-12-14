@@ -257,6 +257,7 @@ export function usePromptResultComfyUiQueueSingle(
           controlImageFilename,
           controlImageFilenames,
           cloudFaceRefPromptInstruction,
+          inputImageRoles: reorderedRoles,
         } = await resolveQueueSingleInputs({
           options,
           queueModel,
@@ -278,7 +279,8 @@ export function usePromptResultComfyUiQueueSingle(
 
         const queueParams = await buildQueueSingleParams({
           config: { tool: config.tool },
-          options,
+          // Pictures this route reordered (cloud face-ref) keep their roles in the new order.
+          options: reorderedRoles ? { ...options, inputImageRoles: reorderedRoles } : options,
           queueModel,
           effectiveTool,
           workflow,

@@ -4,6 +4,7 @@ import { loadSettingsCache } from '@/lib/settings/cache';
 import { resolveQueueParams } from '@/lib/queue/params-settings';
 import type { SendComfyUiOptions } from '@/hooks/prompt-result/comfy-ui-types';
 import { PLAY_FACE_CROP_CANVAS } from '@/lib/plate/render-size';
+import { queuePictureRolesByFilename } from '@/lib/workflow/picture-roles';
 
 export async function buildQueueSingleParams(input: {
   config: { tool: string };
@@ -69,6 +70,14 @@ export async function buildQueueSingleParams(input: {
     castPlateReference: options?.castPlateReference,
     ...(input.settings ? { settings: input.settings } : {}),
   });
+
+  // What each picture is (runDayTake's roles, positional like the pictures), by the name it was
+  // uploaded under: the same map on the page and in a server run.
+  const pictureRoles = queuePictureRolesByFilename(
+    [inputImageFilename, ...inputImageFilenames.slice(1)],
+    options?.inputImageRoles
+  );
+  if (pictureRoles) queueParams.inputImageRoles = pictureRoles;
 
   if (pluginDenoise != null && pluginDenoise.toString().trim() !== '') {
     const { resolveUserSamplerDenoiseOverride } = await import('@/lib/model/sampler-defaults');
