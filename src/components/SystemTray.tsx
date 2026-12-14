@@ -4,7 +4,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { toastQueueOutcome } from '@/lib/app/toast';
 import type { ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery';
-import { RETRY_LAST_FAILED_QUEUE_EVENT, retryLastFailedQueue } from '@/lib/queue/last-failed-queue';
+import { listenRetryLastFailedQueue, retryLastFailedQueue } from '@/lib/queue/last-failed-queue';
 import {
   clearSystemTrayMessages,
   dismissSystemTrayMessage,
@@ -90,19 +90,20 @@ export default function SystemTray() {
       });
   };
 
-  useEffect(() => {
-    const onRetryLastFailed = () => {
-      void retryLastFailedQueue().then(result => {
-        toastQueueOutcome({
-          ok: result.ok,
-          text: result.message,
-          href: result.ok ? '/gallery' : '/queue',
+  useEffect(
+    // A Retry pressed before this tray loaded is handed over here, not lost.
+    () =>
+      listenRetryLastFailedQueue(() => {
+        void retryLastFailedQueue().then(result => {
+          toastQueueOutcome({
+            ok: result.ok,
+            text: result.message,
+            href: result.ok ? '/gallery' : '/queue',
+          });
         });
-      });
-    };
-    window.addEventListener(RETRY_LAST_FAILED_QUEUE_EVENT, onRetryLastFailed);
-    return () => window.removeEventListener(RETRY_LAST_FAILED_QUEUE_EVENT, onRetryLastFailed);
-  }, []);
+      }),
+    []
+  );
 
   // The jobs panel opens only where it can show (its jobs card is up): the one rule, shared with
   // the status's press (systemTrayPanelCanOpen). A press otherwise is ignored: it used to flip

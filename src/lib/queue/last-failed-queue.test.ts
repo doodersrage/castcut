@@ -42,6 +42,8 @@ describe('last-failed-queue', async () => {
     loadLastFailedQueue,
     clearLastFailedQueue,
     requestRetryLastFailedQueue,
+    listenRetryLastFailedQueue,
+    RETRY_PENDING_MS,
     retryLastFailedQueue,
   } = await import('./last-failed-queue');
 
@@ -118,11 +120,62 @@ describe('last-failed-queue', async () => {
       assert.doesNotThrow(() => requestRetryLastFailedQueue());
     });
 
-    it('dispatches the retry event on window', () => {
-      const { dispatched } = installWindowStub();
-      requestRetryLastFailedQueue();
-      assert.equal(dispatched.length, 1);
-      assert.equal(dispatched[0]?.type, RETRY_LAST_FAILED_QUEUE_EVENT);
+    it('with the tray listening: dispatches the retry event on window', () => {
+      const win = new EventTarget();
+      Object.defineProperty(globalThis, 'window', { configurable: true, value: win });
+      const dispatched: string[] = [];
+      win.addEventListener(RETRY_LAST_FAILED_QUEUE_EVENT, event => dispatched.push(event.type));
+      const runs: number[] = [];
+      const stop = listenRetryLastFailedQueue(() => runs.push(1));
+      try {
+        requestRetryLastFailedQueue();
+        assert.deepEqual(dispatched, [RETRY_LAST_FAILED_QUEUE_EVENT]);
+        assert.equal(runs.length, 1);
+      } finally {
+        stop();
+      }
+    });
+  });
+
+  describe('a Retry pressed before the tray listens', () => {
+    const listen = (runs: number[], now: number) =>
+      listenRetryLastFailedQueue(() => runs.push(now), now);
+
+    it('is not lost: it runs once when the tray listens, never twice', () => {
+      Object.defineProperty(globalThis, 'window', {
+        configurable: true,
+        value: new EventTarget(),
+      });
+      requestRetryLastFailedQueue(1_000);
+      const runs: number[] = [];
+      listen(runs, 1_400)();
+      assert.equal(runs.length, 1);
+      // Listening again (a remount) does not run it a second time.
+      listen(runs, 1_500)();
+      assert.equal(runs.length, 1);
+    });
+
+    it('two presses before the tray listens are one retry', () => {
+      Object.defineProperty(globalThis, 'window', {
+        configurable: true,
+        value: new EventTarget(),
+      });
+      requestRetryLastFailedQueue(1_000);
+      requestRetryLastFailedQueue(1_200);
+      const runs: number[] = [];
+      listen(runs, 1_500)();
+      assert.equal(runs.length, 1);
+    });
+
+    it('one pressed long before the tray listens is dropped', () => {
+      Object.defineProperty(globalThis, 'window', {
+        configurable: true,
+        value: new EventTarget(),
+      });
+      requestRetryLastFailedQueue(1_000);
+      const runs: number[] = [];
+      listen(runs, 1_000 + RETRY_PENDING_MS + 1)();
+      assert.equal(runs.length, 0);
     });
   });
 
