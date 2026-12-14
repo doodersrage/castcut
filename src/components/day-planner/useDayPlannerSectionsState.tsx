@@ -57,6 +57,7 @@ import { useRenderBackend } from '@/lib/engine/render-backend-status';
 import { shortShotRows } from '@/lib/day/short-shot-list';
 import { shortHasMoments, shortSetupSummary } from '@/lib/day/short-setup';
 import { shortTimeOf } from '@/lib/day/planner';
+import { useAdvancedChecksLink } from '@/components/day-planner/useAdvancedChecksLink';
 import { useShortSetupDisclosure } from '@/components/day-planner/ShortSetupLine';
 import { shortMainAction, shortRenderBusy, shortRunPart } from '@/lib/day/short-main-action';
 
@@ -699,6 +700,14 @@ export function useDayPlannerSectionsState({ description, ...vm }: Props) {
   // the plan bar, the held chips and the clothing row fold into one line (ShortSetupLine).
   const setup = useShortSetupDisclosure(
     shortHasMoments({ slots, stills, scriptMoments: shortMoments.moments.length })
+  );
+  // A note's Checks link (NoteText, ?advanced=checks): the setup and the drawer open at Checks.
+  const showSetup = setup.show;
+  useAdvancedChecksLink(
+    useCallback(() => {
+      showSetup();
+      setAdvancedOpen(true);
+    }, [showSetup])
   );
   const setupParts = shortSetupSummary({
     withIdea: true,

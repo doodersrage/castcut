@@ -1,0 +1,157 @@
+/**
+ * The setting paths a note names become links (setting-links.ts, NoteText): the real notes, the
+ * hrefs and params the pages read, and the places notes are shown (take card, status line, run
+ * log). The pages' side (drawer and Get models opening) is in e2e/note-setting-links.spec.ts.
+ *
+ * Needs --experimental-test-module-mocks (the unit runner passes it).
+ */
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, it, mock } from 'node:test';
+
+mock.module('server-only', { defaultExport: {}, namedExports: {} });
+
+import {
+  advancedChecksHref,
+  getModelsHref,
+  hasAdvancedDrawer,
+  noteParts,
+  wantsAdvancedChecks,
+  wantsGetModels,
+  withoutAdvancedParam,
+} from './setting-links';
+import { bestEngineSwitchPath, getModelsPath } from './ui-labels';
+import { directionNotes } from './ui-labels-test-helpers';
+import { normalizeComfyUiSettingsSection } from '../settings/comfyui-nav';
+
+const ROOT = process.cwd();
+
+async function renderNote(text: string): Promise<string> {
+  const { createElement } = await import('react');
+  const { renderToString } = await import('react-dom/server');
+  const NoteText = (await import('@/components/ui/NoteText')).default;
+  return renderToString(createElement(NoteText, { text })).replace(/<!-- -->/g, '');
+}
+
+describe('a note’s setting paths', () => {
+  it('the real notes: each path the note names is one link, the rest stays text', async () => {
+    const notes = await directionNotes();
+    assert.deepEqual(
+      noteParts(notes.qwen21).filter(part => part.link),
+      [{ text: bestEngineSwitchPath(), link: 'advanced-checks' }]
+    );
+    const fibo = noteParts(notes.fiboNoTurbo);
+    assert.deepEqual(
+      fibo.filter(part => part.link),
+      [
+        { text: bestEngineSwitchPath(), link: 'advanced-checks' },
+        { text: getModelsPath(), link: 'get-models' },
+      ]
+    );
+    // Nothing is lost or added: the parts are the note.
+    assert.equal(fibo.map(part => part.text).join(''), notes.fiboNoTurbo);
+    assert.equal(noteParts(notes.qwen21).map(part => part.text).join(''), notes.qwen21);
+  });
+
+  it('a note naming no setting is one plain part', () => {
+    const text = 'Image 4 (the room photo) went only to the reference latent.';
+    assert.deepEqual(noteParts(text), [{ text }]);
+    assert.deepEqual(noteParts(''), []);
+  });
+
+  it('rendered: the paths are links to the setting, the words unchanged', async () => {
+    const notes = await directionNotes();
+    const html = await renderNote(notes.fiboNoTurbo);
+    assert.ok(
+      html.includes(
+        `<a class="ui-text-link" data-testid="note-link-advanced-checks" href="/day?advanced=checks">${bestEngineSwitchPath()}</a>`
+      ),
+      html
+    );
+    assert.ok(
+      html.includes(
+        `<a class="ui-text-link" data-testid="note-link-get-models" href="/settings?tab=comfyui&amp;section=model-assets&amp;models=get">${getModelsPath()}</a>`
+      ),
+      html
+    );
+    assert.equal(html.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&'), notes.fiboNoTurbo);
+    assert.equal(await renderNote('Plain words.'), 'Plain words.');
+  });
+
+  it('the Checks link stays on the page that has the drawer, its params kept', () => {
+    for (const page of ['/day', '/scene', '/m/day', '/m/scene']) {
+      assert.equal(hasAdvancedDrawer(page), true, page);
+      assert.equal(advancedChecksHref(page), `${page}?advanced=checks`);
+    }
+    assert.equal(
+      advancedChecksHref('/scene', '?script=s1&advanced=old'),
+      '/scene?script=s1&advanced=checks'
+    );
+    for (const page of ['/', '/gallery', '/settings', null, undefined]) {
+      assert.equal(hasAdvancedDrawer(page), false, String(page));
+      assert.equal(advancedChecksHref(page, '?x=1'), '/day?advanced=checks');
+    }
+  });
+
+  it('the pages read their params, and the drawer’s is taken off the URL', () => {
+    assert.equal(wantsAdvancedChecks('?advanced=checks'), true);
+    assert.equal(wantsAdvancedChecks('?slot=a&advanced=checks'), true);
+    assert.equal(wantsAdvancedChecks('?advanced=other'), false);
+    assert.equal(wantsAdvancedChecks(''), false);
+    assert.equal(wantsGetModels('?tab=comfyui&section=model-assets&models=get'), true);
+    assert.equal(wantsGetModels('?models=disk'), false);
+    assert.equal(wantsGetModels(''), false);
+    assert.equal(withoutAdvancedParam('/day', '?advanced=checks'), '/day');
+    assert.equal(
+      withoutAdvancedParam('/scene', '?script=s1&advanced=checks', '#x'),
+      '/scene?script=s1#x'
+    );
+  });
+
+  it('Get models opens Settings’ ComfyUI tab at its Models section', () => {
+    const url = new URL(getModelsHref(), 'http://x');
+    assert.equal(url.pathname, '/settings');
+    assert.equal(url.searchParams.get('tab'), 'comfyui');
+    assert.equal(normalizeComfyUiSettingsSection(url.searchParams.get('section')), 'model-assets');
+    assert.equal(wantsGetModels(url.search), true);
+  });
+
+  it('the status line renders its notes with links', async () => {
+    const notes = await directionNotes();
+    const { createElement } = await import('react');
+    const { renderToString } = await import('react-dom/server');
+    const StatusToastStrip = (await import('@/components/ui/StatusToastStrip')).default;
+    const html = renderToString(
+      createElement(StatusToastStrip, {
+        notes: [{ id: 'comfy', text: `prompt_id p1 · ${notes.qwen21}`, tone: 'success' }],
+      })
+    );
+    assert.ok(html.includes('data-testid="note-link-advanced-checks"'), html);
+  });
+
+  it('the take card and the run log show their notes through NoteText', () => {
+    const read = (path: string) => readFileSync(join(ROOT, path), 'utf8');
+    assert.match(
+      read('src/components/day-planner/DaySlotBoard.tsx'),
+      /<NoteText text=\{still\.referenceNote\} \/>/
+    );
+    assert.match(
+      read('src/components/day-planner/SceneRunControls.tsx'),
+      /<NoteText text=\{entry\.detail\} \/>/
+    );
+  });
+
+  it('every page with the drawer opens it from the link', () => {
+    for (const path of [
+      'src/components/day-planner/useDayPlannerSectionsState.tsx',
+      'src/components/day-planner/SceneToolSections.tsx',
+      'src/components/mobile/MobileDayToolSections.tsx',
+      'src/components/mobile/MobileSceneToolSections.tsx',
+    ]) {
+      const source = readFileSync(join(ROOT, path), 'utf8');
+      assert.match(source, /useAdvancedChecksLink\(/, path);
+      assert.match(source, /setAdvancedOpen\(true\)/, path);
+    }
+  });
+});

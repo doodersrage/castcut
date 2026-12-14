@@ -1,5 +1,6 @@
 'use client';
 
+import { useAdvancedChecksLink } from '@/components/day-planner/useAdvancedChecksLink';
 import ShotNeighboursStrip from '@/components/day-planner/ShotNeighboursStrip';
 import { nextShotOf, shotNeighbours, shotScriptOrder } from '@/lib/day/shot-neighbours';
 import { shotClipRendering, shotMainAction, shotShouldMove } from '@/lib/day/shot-main-action';
@@ -7,7 +8,7 @@ import { CastMoodBoardMenu } from '@/components/character/CastMoodBoard';
 import { useLocations } from '@/components/location/useLocations';
 import { ShotRunPart } from '@/components/day-planner/SceneScriptAndRun';
 import type { useSceneRun } from '@/hooks/day-planner/useSceneRun';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import TaskRequirementsCard from '@/components/TaskRequirementsCardLazy';
 import DayAdvancedDrawer, {
   DayQualityStatusLines,
@@ -113,6 +114,8 @@ export default function SceneToolSections({ vm, page, runner }: Props) {
   } = page;
   const { renderOffline, queueBlocked, quality, mediaBusy, engineControls } = views;
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  // A note's Checks link (NoteText, ?advanced=checks): the drawer opens at Checks.
+  useAdvancedChecksLink(useCallback(() => setAdvancedOpen(true), []));
   const locations = useLocations();
   // The list groups a script's Scenes by its scenes (SceneList): the Cast's scripts, read.
   const { scripts } = useSceneScripts({
