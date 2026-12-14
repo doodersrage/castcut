@@ -22,6 +22,7 @@
 
 import { resolveRequestUser } from '@/lib/auth/access';
 import { hasOperatorToken } from '@/lib/auth/server-admin-server';
+import { isConfiguredEngineAddress } from '@/lib/server/engine-addresses';
 import { isAuthEnabled, listUsers } from '@/lib/auth/store';
 import {
   COMFY_OWNER_ADMIN,
@@ -31,6 +32,7 @@ import {
   comfyOwnerBackfillReport,
   recordComfyFileOwner,
   comfyJobsInFlight,
+  settleComfyJob,
   unlandedComfyJobs,
   type ComfyFileOwnerRow,
   type ComfyFileRef,
@@ -122,6 +124,14 @@ async function lookUpJobOutputs(
   for (const job of due) lastJobLookup.set(job.promptId, now);
   await Promise.all(
     due.map(async job => {
+      // Only an engine this server is set up with is asked (a stored address is never trusted).
+      if (
+        job.comfyUrl &&
+        !isConfiguredEngineAddress('comfyui', job.comfyUrl) &&
+        !isConfiguredEngineAddress('diffusers', job.comfyUrl)
+      ) {
+        return;
+      }
       const base = (job.comfyUrl || comfyUrl).replace(/\/+$/, '');
       try {
         const response = await fetchImpl(`${base}/history/${encodeURIComponent(job.promptId)}`, {
@@ -131,11 +141,22 @@ async function lookUpJobOutputs(
         if (!response.ok) return;
         const payload = (await response.json()) as Record<
           string,
-          { outputs?: Record<string, unknown> }
+          {
+            outputs?: Record<string, unknown>;
+            status?: { completed?: boolean; status_str?: string };
+          }
         >;
         const entry = payload?.[job.promptId];
         const files = extractImagesFromOutputs(entry?.outputs);
         if (files.length) noteComfyJobOutputs(job.promptId, files);
+        // Finished with nothing to show, failed or cancelled: no longer in flight.
+        else if (
+          entry?.status?.completed === true ||
+          entry?.status?.status_str === 'error' ||
+          entry?.status?.status_str === 'success'
+        ) {
+          settleComfyJob(job.promptId);
+        }
       } catch {
         // ComfyUI busy or gone: untraced for now
       }

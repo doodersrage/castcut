@@ -2959,7 +2959,7 @@ describe('Two takes on a server run (the owner’s rule, 2026-12-14)', () => {
       kitchen.takes.map(take => take.id),
       ['job-1', 'job-2']
     );
-    assert.equal(run?.planNotes?.[0]?.startsWith('Held: 1 take passed the adult check but stay'), true);
+    assert.equal(run?.planNotes?.[0]?.startsWith('Held: 1 take the run let through stay held'), true);
     assert.ok(
       run?.log.some(
         entry => entry.event === 'flagged' && /its hold couldn’t be let go/.test(entry.detail ?? '')
@@ -3215,6 +3215,25 @@ describe('Two takes on a server run (the owner’s rule, 2026-12-14)', () => {
     assert.equal(run?.pairTakes?.s1, 1);
   });
 
+  it('one Shot, its Scene open on the card: the second take is filed on it once, after its check', async () => {
+    const { state } = await twoTakesRun(
+      tool => {
+        tool.run.items = [{ sceneId: 's1', include: true }];
+      },
+      () => ({
+        adultGate: async () => pass,
+        checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+      })
+    );
+    assert.equal(state.sceneTool.activeSceneId, 's1');
+    const kitchen = state.sceneTool.scenes!.find(entry => entry.id === 's1')!;
+    assert.deepEqual(
+      kitchen.takes.map(take => take.id),
+      ['job-1', 'job-2']
+    );
+    assert.deepEqual(kitchen.renderingTakeIds ?? [], []);
+  });
+
   it('a take you kept by hand always wins: both takes are filed beside it, neither kept', async () => {
     const { run, state } = await twoTakesRun(
       tool => {
@@ -3290,7 +3309,6 @@ describe('Two takes on a server run (the owner’s rule, 2026-12-14)', () => {
 });
 
 describe('a single take on a server run, before its adult check (2026-12-14)', () => {
-  const view = (job: string) => `job-${job}`;
   /** s2 Suggestive: its take goes to the adult check; s1 Everyday. */
   const suggestive = (tool: ReturnType<typeof sceneTool>) => {
     (tool.scenes[1] as { dayMood: string }).dayMood = 'suggestive';
@@ -3407,11 +3425,9 @@ describe('a single take on a server run, before its adult check (2026-12-14)', (
     const window = state.sceneTool.scenes!.find(entry => entry.id === 's2')!;
     assert.equal(window.takes.length, 0);
     assert.deepEqual(window.renderingTakeIds ?? [], []);
-    assert.ok(
-      !(state.sceneTool.stills ?? []).some(
-        still => still.status === 'completed' && window.removedTakeIds?.includes(still.promptId ?? '')
-      )
-    );
-    void view;
+    const last = window.removedTakeIds?.at(-1);
+    assert.ok(last, 'the withheld take is out for good');
+    const card = (state.sceneTool.stills ?? []).find(still => still.promptId === last);
+    assert.deepEqual([card?.status, card?.adultHold, card?.imageUrl], ['error', 'withheld', undefined]);
   });
 });

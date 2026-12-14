@@ -765,6 +765,21 @@ describe('the reader: /api/comfyui/view', () => {
     assert.equal((await view('Castcut_00007_.png', { cookie: cookie.bob! })).status, 200);
   });
 
+  it('a job that failed in ComfyUI stops counting as in flight; an engine address the server isn’t set up with is never asked', async () => {
+    const cookie = signIn('alice', 'bob');
+    m.owners.recordComfyJobOwner('p-failed', 'bob', { comfyUrl: COMFY });
+    history['p-failed'] = { status: { status_str: 'error', completed: false }, outputs: {} };
+    m.owners.recordComfyJobOwner('p-elsewhere', 'bob', { comfyUrl: 'http://10.9.9.9:8188' });
+    files['made_in_comfy_2.png'] = 'an old picture made in ComfyUI';
+    // The failed job settles on this look-up; the other is never asked.
+    await view('made_in_comfy_2.png', { cookie: cookie.alice! });
+    assert.ok(!asked.some(call => call.includes('p-elsewhere')), 'not asked');
+    assert.deepEqual(
+      m.owners.comfyJobsInFlight().map(job => job.promptId),
+      ['p-elsewhere']
+    );
+  });
+
   it('a server run’s job whose owner record is missing: still no one else’s while it renders', async () => {
     const cookie = signIn('alice', 'bob');
     const watch = await import('../sqlite/run-watch-jobs');

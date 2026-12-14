@@ -486,6 +486,18 @@ export function comfyJobsInFlight(
   return [...byId].map(([promptId, comfyUrl]) => ({ promptId, comfyUrl }));
 }
 
+/**
+ * A job ComfyUI has finished with — done with no picture, failed or cancelled — settled: no longer
+ * in flight for the reader (comfyJobsInFlight). A job with pictures settles as they are recorded.
+ */
+export function settleComfyJob(promptId: string, now = Date.now()): void {
+  const id = promptId.trim();
+  if (!id) return;
+  getStudioDb()
+    .prepare('UPDATE comfy_owned_jobs SET landed_at = ? WHERE prompt_id = ? AND landed_at IS NULL')
+    .run(now, id);
+}
+
 /* ------------------------------ the picture check of a file ------------------------------ */
 
 /** What the picture check (and gate) said about these bytes under this name; null: never read. */

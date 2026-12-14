@@ -1345,7 +1345,7 @@ export async function runSceneRunOnServer(
       for (const imageUrl of new Set(urls)) deps.holdTake({ promptId, imageUrl }, hold);
       return true;
     } catch (error) {
-      console.error(`[scene-run] a pair's take (${promptId}) could not be held:`, error);
+      console.error(`[scene-run] a take (${promptId}) could not be held:`, error);
       return false;
     }
   };
@@ -1355,7 +1355,7 @@ export async function runSceneRunOnServer(
    */
   /** A withheld take never filed: its card still failed, and off its Scene's takes rendering. */
   const dropWithheld = (sceneId: string, promptId: string) => {
-    markStill(state, promptId, { status: 'error' });
+    markStill(state, promptId, { status: 'error', adultHold: 'withheld' });
     state.sceneTool = serverRunWriteBack(state.sceneTool, now());
     state.sceneTool = {
       ...state.sceneTool,
@@ -1886,6 +1886,8 @@ export async function runSceneRunOnServer(
     };
     const landed = await waitLanded(promptId);
     if (landed === 'stopped' || landed === 'unresponsive') return pausedInFlight(landed);
+    // A take that failed in ComfyUI is settled too (a landed one is, as it lands).
+    if (landed.status !== 'completed') deps.onJob?.('landed', promptId, sceneId, landed);
     // Two takes: the second take, queued right behind it, is waited for too — both land before
     // either is checked, so a pause never leaves one of the pair checked and the other not.
     const secondId = state.secondTakes?.[promptId];
@@ -1899,6 +1901,9 @@ export async function runSceneRunOnServer(
     const landedSecond = secondId ? await waitLanded(secondId) : undefined;
     if (landedSecond === 'stopped' || landedSecond === 'unresponsive')
       return pausedInFlight(landedSecond);
+    if (secondId && landedSecond && landedSecond.status !== 'completed') {
+      deps.onJob?.('landed', secondId, sceneId, landedSecond);
+    }
     // What the take was queued with (its prompt as sent, the engine it ran on): on its Gallery
     // entry whether it landed or failed — a failed take is the one looked into (#318).
     const engine = runTierEngine(runOf()) ?? bundle.queue?.shared.model;
@@ -2160,7 +2165,7 @@ export async function runSceneRunOnServer(
       if (!second) fileLanded();
       if (!takeHold(promptId, heldUrls, null)) {
         heldAfterPass += 1;
-        const note = `Held: ${heldAfterPass} take${heldAfterPass === 1 ? '' : 's'} passed the adult check but stay held (the hold couldn’t be let go) — films and exports refuse them until they are checked again.`;
+        const note = `Held: ${heldAfterPass} take${heldAfterPass === 1 ? '' : 's'} the run let through stay held (the hold couldn’t be let go) — films and exports refuse them until they are checked again.`;
         const latest = runOf()!;
         setRun(
           withRunLog(
@@ -2175,7 +2180,7 @@ export async function runSceneRunOnServer(
               at: now(),
               sceneId,
               event: 'flagged',
-              detail: `${scene.name}: a take passed the adult check, but its hold couldn’t be let go`,
+              detail: `${scene.name}: a take the run let through stays held — its hold couldn’t be let go`,
             }
           )
         );
@@ -2719,6 +2724,7 @@ function markStill(
   promptId: string,
   patch: {
     status: 'completed' | 'error';
+    adultHold?: 'withheld';
     imageUrl?: string;
     finishedUrl?: string;
     finishedFor?: string;
