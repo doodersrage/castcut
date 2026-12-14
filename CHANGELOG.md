@@ -9,6 +9,33 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.34.0] - 2026-12-14
+
+- Scene runs make one take per still for now (Two takes)
+- LLM: a hosted provider uses only its own settings
+- fix(queue): Diffusers left-out notes, ComfyUI fallback recaps, pictures named by number
+- fix(queue): edit encoder notes reach every route, say where the limit came from, in plain words
+- fix(recipes): a queue step also needs comfyui-api (#134)
+- fix(recipes): queue step runs on the server (#134)
+- test film: time the pose read per take, look past 2 s (#121)
+- e2e: the sign-in set's remaining writes go through apiPost (#75)
+- Eight more routes stop their work when the page goes away (#142)
+- search: skip hidden Gallery entries
+- fix(adult-check): one background try at a time; an answer handed out once
+- fix(server-run): a withheld still is filed with its prompt and model (#326)
+- fix(adult-check): the server retries a vision check that couldn't run (#276)
+- e2e: a write after a pause goes out on a fresh connection (#75, option A)
+- test(e2e): read the run's Gallery entries from IndexedDB (#318)
+- fix(server-run): a failed still is filed with its prompt and model (#318)
+- fix(cut-queue): show the sound-only raise note on finished queued renders (#313)
+- test(e2e): 2.1 room-photo check accepts the pack's cfg-1 encode (image_5)
+- fix(queue): read the edit encoder's picture limit from ComfyUI; say what the cap took off
+- fix(queue): send an edit encoder only the picture inputs it declares (#317)
+- Storage clear: test that the operator token alone may not clear (owner: admin only)
+- Settings → Storage: clear rebuildable caches (App-wide 3, PR 2)
+- e2e: the Storage spec's second account gets a random throwaway sign-in
+- Settings → Storage: a read-only page of where the disk went
+
 ## [v4.33.0] - 2026-12-13
 
 - e2e(play): reset from the static manifest, not /api/health
