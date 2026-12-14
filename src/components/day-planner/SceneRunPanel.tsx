@@ -41,7 +41,7 @@ import { loadComfyGallery } from '@/lib/gallery/comfyui-gallery';
 import { sceneClipTalked } from '@/lib/day/clip-talked';
 import { formatEta, typicalRenderMs } from '@/lib/queue/eta';
 import { shotMoodLine } from '@/lib/day/shot-mood-line';
-import { useNsfwGeneratorEnabled } from '@/hooks/useNsfwGeneratorEnabled';
+import { useNsfwGeneratorStatus } from '@/hooks/useNsfwGeneratorEnabled';
 
 /** ComfyUI has the fast Final's engine (Fibo 2.0), as the model picker resolves it. */
 function hasFastFinal(models: ComfyUiModelLists): boolean {
@@ -106,7 +106,10 @@ export default function SceneRunPanel({
 
   // A typical take's render time here: the Queue's own measure (recent finished jobs).
   const typicalSec = useMemo(() => typicalRenderMs(loadComfyGallery(), engine) / 1000, [engine]);
-  const intimateEnabled = useNsfwGeneratorEnabled();
+  // Adult as the server says it: the rows say an adult Shot won't render only once that answer is
+  // in (false until /api/health answers — then "still checking", never "Adult is off").
+  const adultStatus = useNsfwGeneratorStatus();
+  const intimateEnabled = adultStatus.enabled;
   const twoTakesIntimate = twoTakes?.twoTakesIntimate === true;
   const plan = useMemo(
     () => runQueue(run, scenes, typicalSec, runTakesPerShot({ twoTakesIntimate, intimateEnabled })),
@@ -601,7 +604,7 @@ export default function SceneRunPanel({
                     data-testid={`scene-run-item-mood-${item.sceneId}`}
                     title="This Shot’s own mood and people: what the run renders it with"
                   >
-                    {shotMoodLine(scene, intimateEnabled)}
+                    {shotMoodLine(scene, adultStatus)}
                   </span>
                 ) : null}
                 <span className="type-caption text-[var(--text-muted)]">{status}</span>

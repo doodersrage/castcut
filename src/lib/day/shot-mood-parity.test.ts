@@ -18,8 +18,18 @@ import {
 import { runTakesPerShot } from './scene-run';
 import { dayTwoTakesApplies } from './two-takes';
 import { isDayAdultMood } from './planner';
-import { SHOT_ADULT_OFF_LINE, shotMoodLine } from './shot-mood-line';
-import { dayAdultQueueBlocked } from './still-prompt';
+import {
+  SHOT_ADULT_CHECKING_LINE,
+  SHOT_ADULT_OFF_LINE,
+  SHOT_ADULT_UNKNOWN_LINE,
+  shotMoodLine,
+} from './shot-mood-line';
+import {
+  DAY_ADULT_STATUS_CHECKING_MESSAGE,
+  DAY_ADULT_STATUS_UNKNOWN_MESSAGE,
+  dayAdultQueueBlocked,
+  dayAdultStatusBlocked,
+} from './still-prompt';
 import { dayMoodFlavor } from './mood-flavor';
 
 const slot = { id: 'evening' as const, label: 'Evening', location: 'small kitchen' };
@@ -78,6 +88,29 @@ describe('each Shot’s mood: the page vs the run', () => {
       assert.equal(shotMoodLine(intimate, enabled) === SHOT_ADULT_OFF_LINE, !enabled);
     });
   }
+
+  it('before Adult’s answer is in: an adult Shot is "still checking", never "Adult is off"', () => {
+    // useNsfwGeneratorStatus: enabled is false until /api/health answers.
+    const checking = { enabled: false, ready: false, checked: false };
+    const unread = { enabled: false, ready: true, checked: false };
+    for (const scene of all) {
+      const adult = isDayAdultMood(dayMoodFlavor(scene));
+      for (const [status, line, message] of [
+        [checking, SHOT_ADULT_CHECKING_LINE, DAY_ADULT_STATUS_CHECKING_MESSAGE],
+        [unread, SHOT_ADULT_UNKNOWN_LINE, DAY_ADULT_STATUS_UNKNOWN_MESSAGE],
+      ] as const) {
+        const said = shotMoodLine(scene, status);
+        assert.notEqual(said, SHOT_ADULT_OFF_LINE, scene.id);
+        // The page's own rule for a take asked for meanwhile says the same.
+        assert.equal(said === line, adult, scene.id);
+        assert.equal(dayAdultStatusBlocked(dayMoodFlavor(scene), status) === message, adult, scene.id);
+        // A Shot that isn't adult reads as it will once the answer is in.
+        if (!adult) assert.equal(said, shotMoodLine(scene, false), scene.id);
+      }
+    }
+    // Once the answer is in: off says so.
+    assert.equal(shotMoodLine(intimate, { enabled: false, ready: true, checked: true }), SHOT_ADULT_OFF_LINE);
+  });
 
   it('the words are the plan bar’s', () => {
     assert.equal(shotMoodLine(intimate, true), 'Adult · Playful · Duo · Rain');
