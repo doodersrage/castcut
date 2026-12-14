@@ -15,8 +15,11 @@ import {
   qwenEditEncoderCapNotes,
   scaleQwenEditReferenceImagesToLatentSize,
 } from './lightning-qwen-edit-queue';
+import { MAX_INPUT_IMAGE_FILENAMES } from './load-image-bindings';
 import {
   QUEUE_PICTURE_ROLES,
+  queuePictureRolesByFilename,
+  queuePictureRolesReordered,
   readQueuePictureRoles,
   type QueuePictureRole,
 } from './picture-roles';
@@ -1111,5 +1114,49 @@ describe('edit encoder picture inputs (ComfyUI: image1–image3 on TextEncodeQwe
     assert.equal(readQueuePictureRoles(['room']), undefined);
     assert.equal(readQueuePictureRoles('room'), undefined);
     assert.equal(readQueuePictureRoles({ 'b.png': 'villain' }), undefined);
+  });
+
+  it('pictures put in a new order (cloud face-ref) keep their own roles', () => {
+    // Before: Image 1 the lead's plate, then the outfit reference and the pose map. The cloud
+    // face-ref route puts the session face first and keeps Image 1 and the pose map.
+    assert.deepEqual(
+      queuePictureRolesReordered(
+        ['plate.png', 'outfit.png', 'pose.png'],
+        ['lead-plate', 'clothing', 'pose-map'],
+        ['session-face.png', 'plate.png', 'pose.png']
+      ),
+      [undefined, 'lead-plate', 'pose-map']
+    );
+    // And as the queue params key them: each name with its own role, none for the session face.
+    const after = ['session-face.png', 'plate.png', 'pose.png'];
+    assert.deepEqual(
+      queuePictureRolesByFilename(
+        after,
+        queuePictureRolesReordered(
+          ['plate.png', 'outfit.png', 'pose.png'],
+          ['lead-plate', 'clothing', 'pose-map'],
+          after
+        )
+      ),
+      { 'plate.png': 'lead-plate', 'pose.png': 'pose-map' }
+    );
+    assert.equal(queuePictureRolesReordered(['a.png'], undefined, ['a.png']), undefined);
+  });
+
+  it('a job carries no more roles than pictures (eight)', () => {
+    const many = Object.fromEntries(
+      Array.from({ length: 40 }, (_, index) => [`p${index}.png`, 'room'])
+    );
+    const read = readQueuePictureRoles(many) ?? {};
+    assert.equal(Object.keys(read).length, MAX_INPUT_IMAGE_FILENAMES);
+    assert.equal(MAX_INPUT_IMAGE_FILENAMES, 8);
+    assert.deepEqual(Object.keys(read), Array.from({ length: 8 }, (_, index) => `p${index}.png`));
+    // Positional roles past the eighth picture are dropped too.
+    const files = Array.from({ length: 12 }, (_, index) => `f${index}.png`);
+    const byFile = queuePictureRolesByFilename(
+      files,
+      files.map(() => 'room')
+    );
+    assert.equal(Object.keys(byFile ?? {}).length, 8);
   });
 });

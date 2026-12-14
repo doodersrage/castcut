@@ -7,6 +7,8 @@
  * picture as `castcut-run-…`. A picture with no role is "Image N", as before.
  */
 
+import { MAX_INPUT_IMAGE_FILENAMES } from './load-image-bindings';
+
 export const QUEUE_PICTURE_ROLES = [
   'face',
   'lead-plate',
@@ -57,20 +59,24 @@ export function queuePictureRolesByFilename(
 ): Record<string, QueuePictureRole> | undefined {
   if (!roles?.length) return undefined;
   const byFile: Record<string, QueuePictureRole> = {};
-  roles.forEach((role, index) => {
+  roles.slice(0, MAX_INPUT_IMAGE_FILENAMES).forEach((role, index) => {
     const filename = bareFilename(filenames[index]?.trim() ?? '');
     if (filename && isQueuePictureRole(role)) byFile[filename] = role;
   });
   return Object.keys(byFile).length > 0 ? byFile : undefined;
 }
 
-/** A job's roles as sent (request params are untrusted): known roles on non-empty names only. */
+/**
+ * A job's roles as sent (request params are untrusted): known roles on non-empty names only, and
+ * no more than the pictures a job carries (MAX_INPUT_IMAGE_FILENAMES).
+ */
 export function readQueuePictureRoles(
   value: unknown
 ): Record<string, QueuePictureRole> | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
   const byFile: Record<string, QueuePictureRole> = {};
   for (const [filename, role] of Object.entries(value as Record<string, unknown>)) {
+    if (Object.keys(byFile).length >= MAX_INPUT_IMAGE_FILENAMES) break;
     const name = bareFilename(filename);
     if (name && name.length <= 512 && isQueuePictureRole(role)) byFile[name] = role;
   }
@@ -85,4 +91,19 @@ export function queuePictureRoleFor(
   if (!roles || !filename) return undefined;
   const role = roles[bareFilename(filename)];
   return isQueuePictureRole(role) ? role : undefined;
+}
+
+/**
+ * The roles, positional, for the same pictures put in a new order (the page's cloud face-ref
+ * route puts the session face first and drops some): each picture keeps its own role by name; a
+ * picture that wasn't there before has none.
+ */
+export function queuePictureRolesReordered(
+  before: ReadonlyArray<string | null | undefined>,
+  roles: ReadonlyArray<QueuePictureRole | null | undefined> | undefined,
+  after: ReadonlyArray<string | null | undefined>
+): Array<QueuePictureRole | undefined> | undefined {
+  const byFile = queuePictureRolesByFilename(before, roles);
+  if (!byFile) return undefined;
+  return after.slice(0, MAX_INPUT_IMAGE_FILENAMES).map(name => queuePictureRoleFor(byFile, name));
 }

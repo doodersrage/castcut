@@ -1,10 +1,11 @@
 import fs from 'node:fs';
 import {
   clampQwenImage21MultiReferenceCfg,
+  hasQwenImage21TurboCheckpoint,
   qwenImage21StayReason,
   qwenImage21TurboCheckpointFor,
 } from '../engine/qwen-image-21-renderer';
-import { fibo2InventoryFrom } from '../engine/fibo2-renderer';
+import { fibo2InventoryFrom, hasQwenImage21TurboLoraRoute } from '../engine/fibo2-renderer';
 import path from 'node:path';
 import {
   type ComfyUiRuntimeConfig,
@@ -664,7 +665,12 @@ function injectPromptsIntoWorkflow(
  */
 export function qwenImage21HandOffNote(
   prompt: Record<string, unknown>,
-  runtime?: { qwenImage21KeepEngine?: boolean; fibo2?: boolean } | null
+  runtime?: { qwenImage21KeepEngine?: boolean; fibo2?: boolean } | null,
+  /**
+   * Whether this ComfyUI has Qwen-Image 2.1 Turbo (as config.ts's Fibo pass checks it: the
+   * checkpoint, or the base + Turbo LoRA); null when its node list wasn't read.
+   */
+  turboInstalled?: boolean | null
 ): string | null {
   const types = Object.values(prompt).map(node =>
     String((node as { class_type?: unknown } | null)?.class_type ?? '')
@@ -675,7 +681,21 @@ export function qwenImage21HandOffNote(
   const reason = qwenImage21StayReason(prompt);
   if (reason === 'hand-off' && runtime?.qwenImage21KeepEngine !== true) {
     // Where the switch is: Short or Shot → Quality → Advanced ▾ → Checks (DayAdvancedDrawer).
-    return `Rendered on Rapid AIO, not ${picked}: “Pick the best engine per pose” hands this pose to Rapid. To keep ${picked}, turn it off on the Short or Shot page, under Quality → Advanced → Checks.`;
+    const handedOff = `Rendered on Rapid AIO, not ${picked}: “Pick the best engine per pose” hands this pose to Rapid.`;
+    const where = 'Short or Shot page, Quality → Advanced → Checks';
+    if (!runtime?.fibo2) {
+      return `${handedOff} To keep Qwen-Image 2.1, turn it off on the Short or Shot page, under Quality → Advanced → Checks.`;
+    }
+    // Fibo: only nude stills are handed off (a sex-pose duo, a face-down nude solo), and Fibo
+    // never draws one (fibo2RendersStill). With the switch off, config.ts renders it on 2.1
+    // Turbo when this ComfyUI has it, else it stays on Rapid.
+    if (turboInstalled === true) {
+      return `${handedOff} Turned off (${where}), this pose renders on Qwen-Image 2.1 Turbo instead, since Fibo doesn’t draw nude stills.`;
+    }
+    if (turboInstalled === false) {
+      return `${handedOff} Turned off (${where}), this pose still stays on Rapid until Qwen-Image 2.1 Turbo is installed, since Fibo doesn’t draw nude stills. Install “Qwen-Image 2.1 Turbo (8-step)” from Settings → ComfyUI → Models → Get models.`;
+    }
+    return `${handedOff} Turned off (${where}), this pose renders on Qwen-Image 2.1 Turbo instead when it’s installed, since Fibo doesn’t draw nude stills.`;
   }
   if (reason === 'no-sampler') {
     return `Rendered on Rapid AIO, not ${picked}: this engine’s workflow couldn’t be adapted for this shot.`;
@@ -984,7 +1004,17 @@ export async function queuePromptToComfyUi(
       runtime?.qwenRenderer === 'qwen-image-2.1' &&
       activePromptBody.prompt &&
       typeof activePromptBody.prompt === 'object'
-        ? qwenImage21HandOffNote(activePromptBody.prompt as Record<string, unknown>, runtime)
+        ? qwenImage21HandOffNote(
+            activePromptBody.prompt as Record<string, unknown>,
+            runtime,
+            objectInfo
+              ? hasQwenImage21TurboCheckpoint({ unets: objectInfo.models.unets }) ||
+                  hasQwenImage21TurboLoraRoute({
+                    unets: objectInfo.models.unets,
+                    loras: objectInfo.models.loras,
+                  })
+              : null
+          )
         : null;
     const noteFieldsFor = (notes: string[]): { queueNotes?: string[] } => {
       const all = handOffNote ? [handOffNote, ...notes] : notes;

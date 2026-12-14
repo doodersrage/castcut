@@ -126,6 +126,36 @@ describe('"Pick the best engine per pose" off: page and server queue the same en
     assert.equal(qwenImage21HandOffNote(kept, { qwenImage21KeepEngine: true }), null);
   });
 
+  it('Fibo picked, handed to Rapid: the note says what turning the switch off really does', async () => {
+    const { qwenImage21HandOffNote } = await import('../comfyui/client');
+    const { convertQwenEditWorkflowToImage21 } = await import('../engine/qwen-image-21-renderer');
+    const handedOff = convertQwenEditWorkflowToImage21(duoStill()).workflow;
+    const lead =
+      'Rendered on Rapid AIO, not Fibo 2.0 Edit Turbo: “Pick the best engine per pose” hands this pose to Rapid. Turned off (Short or Shot page, Quality → Advanced → Checks), ';
+    // Turbo installed: off, config.ts's Fibo pass renders this nude still on 2.1 Turbo.
+    assert.equal(
+      qwenImage21HandOffNote(handedOff, { fibo2: true }, true),
+      `${lead}this pose renders on Qwen-Image 2.1 Turbo instead, since Fibo doesn’t draw nude stills.`
+    );
+    // No Turbo: off, it stays on Rapid — so the install step.
+    assert.equal(
+      qwenImage21HandOffNote(handedOff, { fibo2: true }, false),
+      `${lead}this pose still stays on Rapid until Qwen-Image 2.1 Turbo is installed, since Fibo doesn’t draw nude stills. Install “Qwen-Image 2.1 Turbo (8-step)” from Settings → ComfyUI → Models → Get models.`
+    );
+    // The node list wasn't read: whether Turbo is here isn't known.
+    assert.equal(
+      qwenImage21HandOffNote(handedOff, { fibo2: true }, null),
+      `${lead}this pose renders on Qwen-Image 2.1 Turbo instead when it’s installed, since Fibo doesn’t draw nude stills.`
+    );
+    // Never "To keep Fibo": with the switch off Fibo still doesn't render it.
+    for (const turbo of [true, false, null]) {
+      assert.doesNotMatch(
+        qwenImage21HandOffNote(handedOff, { fibo2: true }, turbo) ?? '',
+        /To keep Fibo/
+      );
+    }
+  });
+
   it('Fibo without 2.1 Turbo: a nude still stays on Rapid, and the note doesn’t blame the setting', async () => {
     const { qwenImage21HandOffNote } = await import('../comfyui/client');
     // A nude solo standing (no hand-off pose); the setting off (keep the picked engine).
