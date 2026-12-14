@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
-import { toastQueueOutcome } from '@/lib/app/toast';
+import { shortErrorText, toastQueueOutcome } from '@/lib/app/toast';
 import type { ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery';
 import {
   listenRetryLastFailedQueue,
@@ -109,13 +109,21 @@ export default function SystemTray() {
             });
             return;
           }
-          void running.then(result => {
-            toastQueueOutcome({
-              ok: result.ok,
-              text: result.message,
-              href: result.ok ? '/gallery' : '/queue',
+          void running
+            .then(result => {
+              toastQueueOutcome({
+                ok: result.ok,
+                text: result.message,
+                href: result.ok ? '/gallery' : '/queue',
+              });
+            })
+            .catch((error: unknown) => {
+              toastQueueOutcome({
+                ok: false,
+                text: shortErrorText(error, 'Retry failed.'),
+                href: '/queue',
+              });
             });
-          });
         },
         {
           // Pressed too long before the tray loaded: not run, and said so.

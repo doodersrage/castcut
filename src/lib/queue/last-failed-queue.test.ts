@@ -198,6 +198,21 @@ describe('last-failed-queue', async () => {
   });
 
   describe('overlapping presses', () => {
+    it('a retry that fails releases the guard: the next press requeues again', async () => {
+      let requeues = 0;
+      const run = () => {
+        requeues += 1;
+        return Promise.reject(new Error('ComfyUI refused the job'));
+      };
+      const first = retryLastFailedQueueOnce(run);
+      assert.ok(first);
+      await assert.rejects(first, /ComfyUI refused the job/);
+      const second = retryLastFailedQueueOnce(run);
+      assert.ok(second, 'a new press is not blocked by the failed one');
+      await assert.rejects(second, /ComfyUI refused the job/);
+      assert.equal(requeues, 2);
+    });
+
     it('two presses while the tray listens start exactly one requeue', async () => {
       Object.defineProperty(globalThis, 'window', {
         configurable: true,
