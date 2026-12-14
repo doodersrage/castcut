@@ -21,6 +21,7 @@
  */
 
 import { adultFileKey } from '@/lib/gallery/adult-check';
+import { canonicalServiceAddress } from '@/lib/server/url-safety';
 import { getSchemaMeta, getStudioDb, setSchemaMeta } from './studio-db';
 
 export const COMFY_OWNER_SHARED = '';
@@ -489,9 +490,15 @@ export function comfyJobsInFlight(
       byId.set(row.prompt_id, row.comfy_url);
     }
   }
-  const host = options.comfyUrl?.trim().replace(/\/+$/, '');
+  // Addresses compared as the app compares them (localhost = 127.0.0.1, any case); one that
+  // can't be read either way is kept — in flight, never dropped.
+  const host = options.comfyUrl?.trim() ? canonicalServiceAddress(options.comfyUrl) : '';
   return [...byId]
-    .filter(([, comfyUrl]) => !host || !comfyUrl || comfyUrl.replace(/\/+$/, '') === host)
+    .filter(([, comfyUrl]) => {
+      if (host === '' || !comfyUrl) return true;
+      const own = canonicalServiceAddress(comfyUrl);
+      return host === null || own === null || own === host;
+    })
     .map(([promptId, comfyUrl]) => ({ promptId, comfyUrl }));
 }
 

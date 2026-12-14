@@ -802,6 +802,32 @@ describe('the reader: /api/comfyui/view', () => {
     );
   });
 
+  it('the same ComfyUI under another name (localhost, upper case) still counts; a job with no address is never called gone', async () => {
+    const cookie = signIn('alice', 'bob');
+    m.owners.recordComfyJobOwner('p-alias', 'bob', { comfyUrl: 'http://LOCALHOST:8188/' });
+    running = ['p-alias'];
+    files['Castcut_00011_.png'] = 'a take before its check';
+    assert.equal((await view('Castcut_00011_.png', { cookie: cookie.alice! })).status, 404);
+    // Gone from the queue but recorded with no address: it may be on another engine — kept.
+    resetStores();
+    signIn('alice', 'bob');
+    running = [];
+    m.owners.recordComfyJobOwner('p-nowhere', 'bob');
+    m.access.resetComfyFileAccessMemo();
+    assert.equal((await view('Castcut_00011_.png', { cookie: cookie.alice! })).status, 404);
+    assert.deepEqual(
+      m.owners.comfyJobsInFlight().map(job => job.promptId),
+      ['p-nowhere']
+    );
+  });
+
+  it('the administrator’s own lost job doesn’t keep them from an untraced file', async () => {
+    const cookie = signIn('alice', 'bob');
+    m.owners.recordComfyJobOwner('p-mine-lost', 'alice', { comfyUrl: COMFY });
+    files['made_in_comfy_4.png'] = 'an old picture made in ComfyUI';
+    assert.equal((await view('made_in_comfy_4.png', { cookie: cookie.alice! })).status, 200);
+  });
+
   it('a server run’s job whose owner record is missing: still no one else’s while it renders', async () => {
     const cookie = signIn('alice', 'bob');
     const watch = await import('../sqlite/run-watch-jobs');

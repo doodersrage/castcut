@@ -23,6 +23,7 @@
 import { resolveRequestUser } from '@/lib/auth/access';
 import { hasOperatorToken } from '@/lib/auth/server-admin-server';
 import { isConfiguredEngineAddress } from '@/lib/server/engine-addresses';
+import { canonicalServiceAddress } from '@/lib/server/url-safety';
 import { isAuthEnabled, listUsers } from '@/lib/auth/store';
 import {
   COMFY_OWNER_ADMIN,
@@ -104,7 +105,9 @@ async function traceRecentJobs(
   if (now - last < LOOKUP_EVERY_MS) return;
   lastLookup.set(owner, now);
   if (lastLookup.size > 1000) lastLookup.clear();
-  await lookUpJobOutputs(unlandedComfyJobs(owner, { now }), comfyUrl, fetchImpl);
+  await lookUpJobOutputs(unlandedComfyJobs(owner, { now }), comfyUrl, fetchImpl, now, {
+    settleGone: true,
+  });
 }
 
 /** Each job's history read once more: its outputs recorded under its owners (if it has any). */
@@ -151,7 +154,12 @@ async function lookUpJobOutputs(
         >;
         const entry = payload?.[job.promptId];
         if (!entry) {
-          unanswered.set(base, [...(unanswered.get(base) ?? []), job.promptId]);
+          // Only a job recorded on this ComfyUI can be called gone from it (one with no address
+          // may be on a pool member or another engine: it stays in flight).
+          const recorded = job.comfyUrl ? canonicalServiceAddress(job.comfyUrl) : null;
+          if (recorded && recorded === canonicalServiceAddress(base)) {
+            unanswered.set(base, [...(unanswered.get(base) ?? []), job.promptId]);
+          }
           return;
         }
         const files = extractImagesFromOutputs(entry?.outputs);
@@ -183,26 +191,32 @@ async function lookUpJobOutputs(
           queue_running?: unknown[];
           queue_pending?: unknown[];
         };
-        const live = JSON.stringify([
-          ...(queue.queue_running ?? []),
-          ...(queue.queue_pending ?? []),
-        ]);
+        // Each queue item is [number, prompt id, …]: matched on its id, exactly. A queue that
+        // doesn't read that way settles nothing (a job it hides is never called gone).
+        const items = [...(queue.queue_running ?? []), ...(queue.queue_pending ?? [])];
+        const queuedIds = items.map(item => (Array.isArray(item) ? item[1] : undefined));
+        if (queuedIds.some(id => typeof id !== 'string')) return;
+        const live = new Set(queuedIds as string[]);
         // Not queued any more: finished since the history was read, or gone. Read once more
         // before it is settled, so one that just finished is traced, never called gone.
-        for (const id of ids.filter(entry => !live.includes(entry))) {
-          const again = await fetchImpl(`${base}/history/${encodeURIComponent(id)}`, {
-            signal: AbortSignal.timeout(4000),
-            redirect: 'manual',
-          });
-          if (!again.ok) continue;
-          const payload = (await again.json()) as Record<
-            string,
-            { outputs?: Record<string, unknown> }
-          >;
-          const files = extractImagesFromOutputs(payload?.[id]?.outputs);
-          if (files.length) noteComfyJobOutputs(id, files);
-          else settleComfyJob(id);
-        }
+        await Promise.all(
+          ids
+            .filter(id => !live.has(id))
+            .map(async id => {
+              const again = await fetchImpl(`${base}/history/${encodeURIComponent(id)}`, {
+                signal: AbortSignal.timeout(4000),
+                redirect: 'manual',
+              }).catch(() => null);
+              if (!again?.ok) return;
+              const payload = (await again.json().catch(() => null)) as Record<
+                string,
+                { outputs?: Record<string, unknown> }
+              > | null;
+              const files = extractImagesFromOutputs(payload?.[id]?.outputs);
+              if (files.length) noteComfyJobOutputs(id, files);
+              else settleComfyJob(id);
+            })
+        );
       } catch {
         // ComfyUI busy or gone: still counted as in flight
       }
