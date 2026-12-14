@@ -395,3 +395,15 @@ describe('two takes order (duo-still-check counts)', () => {
     assert.equal(polled.stills[0]!.twoTakes?.likelier, 'second');
   });
 });
+
+describe('Two takes on a server run (2026-12-13)', () => {
+  it('applies to intimate stills with the switch on', async () => {
+    const { serverRunHoldsTwoTakes, SERVER_RUN_ONE_TAKE_NOTE } = await import('./two-takes');
+    assert.equal(serverRunHoldsTwoTakes({ twoTakesIntimate: true, intimateStill: true }), true);
+    assert.equal(serverRunHoldsTwoTakes({ twoTakesIntimate: true, intimateStill: false }), false);
+    assert.equal(serverRunHoldsTwoTakes({ twoTakesIntimate: false, intimateStill: true }), false);
+    assert.equal(serverRunHoldsTwoTakes({ intimateStill: true }), false);
+    assert.match(SERVER_RUN_ONE_TAKE_NOTE, /one take/);
+    assert.match(SERVER_RUN_ONE_TAKE_NOTE, /^Two takes: /);
+  });
+});

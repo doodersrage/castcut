@@ -49,6 +49,7 @@ import type { DayPartnerStandIn } from './partner-stand-in';
 import {
   dayMoodReplacesKeepOutfit,
   dayStillsCachePatch,
+  isDayAdultMood,
   normalizeDaySlotStills,
   upsertDaySlotStill,
   type DaySlot,
@@ -72,6 +73,7 @@ import {
 } from './take-helpers';
 import { sceneScriptSides, screenSideKey, slotWithScreenSide } from './screen-sides';
 import { runTierEngine } from './run-tier';
+import { serverRunHoldsTwoTakes } from './two-takes';
 import { dayAdultQueueBlocked } from './still-prompt';
 
 type Fetch = typeof fetch;
@@ -116,6 +118,8 @@ export type ServerTakeResult = {
   error: string | null;
   /** What the take's checks read (run-checks-server.ts). */
   report?: ServerTakeReport;
+  /** Two takes was on for this intimate still: the run made one (SERVER_RUN_ONE_TAKE_NOTE). */
+  oneTakeForTwoTakes?: true;
 };
 
 /** Queue an edit, wait for it, name its picture (dress-plate-server.ts's steps). */
@@ -338,8 +342,14 @@ export async function runServerTake(
   let queueNotes: string[] = [];
   const poseGuideExpectRef: DayTakeContext['poseGuideExpectRef'] = { current: {} };
 
+  // Server runs make one take for now (Two takes), whatever the mood; said in What it did when
+  // the switch is on for an intimate still (SERVER_RUN_ONE_TAKE_NOTE).
+  const oneTakeForTwoTakes = serverRunHoldsTwoTakes({
+    twoTakesIntimate: toolSettings.twoTakesIntimate,
+    intimateStill: isDayAdultMood(toolSettings.dayMood) && intimateEnabled,
+  });
   const ctx: DayTakeContext = {
-    toolSettings,
+    toolSettings: { ...toolSettings, twoTakesIntimate: false },
     shared,
     sceneCacheRef: scenesRef as DayTakeContext['sceneCacheRef'],
     actions: {
@@ -558,6 +568,7 @@ export async function runServerTake(
   const after = sceneSlotOf(state.sceneTool.slots);
   return {
     error,
+    ...(oneTakeForTwoTakes ? { oneTakeForTwoTakes: true as const } : {}),
     report: {
       ...(lastPrompt ? { prompt: lastPrompt } : {}),
       ...(queueNotes.length > 0 ? { queueNotes } : {}),
