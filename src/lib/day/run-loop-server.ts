@@ -79,6 +79,7 @@ import {
   nextRunStep,
   pausedNotQueued,
   runMasterCuts,
+  runTakesPerShot,
   runTakesTaken,
   withRunClipFailed,
   withRunLog,
@@ -1243,14 +1244,15 @@ export async function runSceneRunOnServer(
    * the run's state so a restart waits for both. Each lands, is checked and is filed on its own.
    */
   const rememberSecondTake = (first: string, sceneId: string) => {
-    const still = activeStill(state);
-    const second = still?.twoTakes?.promptId?.trim();
-    if (!second || second === first || still?.promptId !== first) return;
-    state.secondTakes = { ...(state.secondTakes ?? {}), [first]: second };
+    // The pair's redo is queued (as a pair or not): the next redo of the Shot is one take.
     if (state.pairRedo?.[sceneId]) {
       const { [sceneId]: _queued, ...rest } = state.pairRedo;
       state.pairRedo = rest;
     }
+    const still = activeStill(state);
+    const second = still?.twoTakes?.promptId?.trim();
+    if (!second || second === first || still?.promptId !== first) return;
+    state.secondTakes = { ...(state.secondTakes ?? {}), [first]: second };
     deps.onJob?.('queued', second, sceneId);
     // The second take counts as a take of its own against the run's take limit.
     setRun(withRunPairTake(runOf()!, sceneId));
@@ -1263,12 +1265,43 @@ export async function runSceneRunOnServer(
   const firstTake = (sceneId: string) =>
     !runOf()?.attempts?.[sceneId] || state.pairRedo?.[sceneId] === true;
   /**
+   * One take or a pair: a pair only for a first take, and only while the take limit has room for
+   * both (a pair counts two). Left one take by the limit: said in What it did.
+   */
+  const oneTakeFor = (sceneId: string, asRun: SceneRun) => {
+    if (!firstTake(sceneId)) return true;
+    if (runTakesTaken(asRun) + 2 <= asRun.maxTakes) return false;
+    const shot = sceneOf(sceneId);
+    const pairs = shot
+      ? runTakesPerShot({
+          twoTakesIntimate: state.sceneTool.twoTakesIntimate === true,
+          intimateEnabled: bundle.settings.intimateEnabled === true,
+          toolMood: state.sceneTool.dayMood,
+        })(shot) === 2
+      : false;
+    if (pairs) {
+      setRun(
+        withRunLog(runOf()!, {
+          at: now(),
+          sceneId,
+          event: 'queued',
+          detail: `${shot!.name}: one take, not two — the take limit has room for one`,
+        })
+      );
+    }
+    return true;
+  };
+  /**
    * Two takes: a pair's take held in the adult register (deps.holdTake) while the run checks it —
    * 'pending' from landing, then 'withheld' or let go (null) by its own verdict — so no route
    * sends it out before its check. False when the hold couldn't be written (logged): the take is
    * then never shown.
    */
   const pairHoldBroken = new Set<string>();
+  /** The redo line the pair being checked was queued with (read once, before either verdict). */
+  let pairGateRedo: AdultGateCause | undefined;
+  /** Takes that passed but whose hold couldn't be let go (said in What it did, counted). */
+  let heldAfterPass = 0;
   const pairHold = (
     promptId: string,
     urls: readonly string[],
@@ -1397,7 +1430,12 @@ export async function runSceneRunOnServer(
         ...(gateRedo === 'anatomy' ? { anatomyLine: true } : {}),
       },
       takeReviewHints(state, nextId),
-      { oneTake: !firstTake(nextId) }
+      {
+        oneTake: oneTakeFor(nextId, {
+          ...now0,
+          outcomes: { ...(now0.outcomes ?? {}), [currentScene]: 'landed' },
+        }),
+      }
     ).catch(() => ({ error: 'not queued' }) as Awaited<ReturnType<typeof runServerTake>>);
     const still = activeStill(state);
     const queued =
@@ -1411,7 +1449,6 @@ export async function runSceneRunOnServer(
       return;
     }
     deps.onJob?.('queued', queued, nextId);
-    rememberSecondTake(queued, nextId);
     if (result.report) aheadReports.set(queued, result.report);
     setRun(
       withRunLog(
@@ -1424,6 +1461,8 @@ export async function runSceneRunOnServer(
         }
       )
     );
+    // After the run's record of it: the pair counts against the take limit there.
+    rememberSecondTake(queued, nextId);
     emit({ scene: sceneOf(nextId) });
   };
 
@@ -1723,7 +1762,7 @@ export async function runSceneRunOnServer(
           ...(gateRedo === 'anatomy' ? { anatomyLine: true } : {}),
         },
         takeReviewHints(state, sceneId),
-        { oneTake: !firstTake(sceneId) }
+        { oneTake: oneTakeFor(sceneId, runOf()!) }
       );
       report = result.report;
       const still = activeStill(state);
@@ -1805,6 +1844,14 @@ export async function runSceneRunOnServer(
     // Two takes: the second take, queued right behind it, is waited for too — both land before
     // either is checked, so a pause never leaves one of the pair checked and the other not.
     const secondId = state.secondTakes?.[promptId];
+    // The first of a pair is held from the moment it lands: the second may render a while yet,
+    // or the run be paused while it does.
+    pairHoldBroken.clear();
+    const firstLandedUrl =
+      secondId && landed.status === 'completed' ? comfyOutputViewUrl(landed) : null;
+    if (firstLandedUrl && !pairHold(promptId, [firstLandedUrl], 'pending')) {
+      pairHoldBroken.add(promptId);
+    }
     const landedSecond = secondId ? await waitLanded(secondId) : undefined;
     if (landedSecond === 'stopped' || landedSecond === 'unresponsive')
       return pausedInFlight(landedSecond);
@@ -1980,7 +2027,9 @@ export async function runSceneRunOnServer(
         pictureRead?.flag === 'adult' ||
         pictureRead?.flag === 'unknown'
       ) {
-        const redoneFor = state.gateRedo?.[sceneId];
+        // A pair's takes are both the try they were queued as (its redo line), whatever the
+        // first's verdict did to the Scene's redo since.
+        const redoneFor = paired ? pairGateRedo : state.gateRedo?.[sceneId];
         // The anatomy question, on a nude mood's take (anatomy-check.ts).
         const anatomy: AnatomyAsk | null = dayMoodMustStayClothed(mood)
           ? null
@@ -2061,7 +2110,28 @@ export async function runSceneRunOnServer(
 
       // The second take passed the adult check (or needed none): on the card's pair and its Scene.
       // Passed (or no check asked for it): let go.
-      if (paired) pairHold(promptId, heldUrls, null);
+      if (paired && !pairHold(promptId, heldUrls, null)) {
+        heldAfterPass += 1;
+        const note = `Two takes: ${heldAfterPass} take${heldAfterPass === 1 ? '' : 's'} passed the adult check but stay held (the hold couldn’t be let go) — films and exports refuse them until they are checked again.`;
+        const latest = runOf()!;
+        setRun(
+          withRunLog(
+            {
+              ...latest,
+              planNotes: [
+                note,
+                ...(latest.planNotes ?? []).filter(line => !line.startsWith('Two takes: ')),
+              ],
+            },
+            {
+              at: now(),
+              sceneId,
+              event: 'flagged',
+              detail: `${scene.name}: a take passed the adult check, but its hold couldn’t be let go`,
+            }
+          )
+        );
+      }
       if (second) settleSecondTake(sceneId, promptId, { imageUrl });
       const tier = runOf()?.tier;
       // A preview (run-tier.ts): marked on its Scene, and not checked — the animatic's draft.
@@ -2182,10 +2252,9 @@ export async function runSceneRunOnServer(
       });
       const secondUrl =
         landedSecond.status === 'completed' ? comfyOutputViewUrl(landedSecond) : null;
+      pairGateRedo = state.gateRedo?.[sceneId];
       if (!imageUrl) markStill(state, promptId, { status: 'error' });
       // Both held at once, before either is checked: the second waits while the first is.
-      pairHoldBroken.clear();
-      if (imageUrl && !pairHold(promptId, [imageUrl], 'pending')) pairHoldBroken.add(promptId);
       if (secondUrl && !pairHold(secondId, [secondUrl], 'pending')) pairHoldBroken.add(secondId);
       const one: PairTake = imageUrl
         ? await landTake(promptId, landed, imageUrl, false, true)
@@ -2232,7 +2301,7 @@ export async function runSceneRunOnServer(
         // Neither can be shown: rendered once more as a withheld take is (the stronger line it
         // needs), then on To check — the run carries on with the next shot.
         const first = withheld[0]!;
-        const redone = Boolean(state.gateRedo?.[sceneId]);
+        const redone = Boolean(pairGateRedo);
         if (first.decision.verdict === 'requeue' && !redone) {
           state.gateRedo = { ...(state.gateRedo ?? {}), [sceneId]: first.cause };
           state.pairRedo = { ...(state.pairRedo ?? {}), [sceneId]: true };

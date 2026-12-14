@@ -2945,6 +2945,138 @@ describe('Two takes on a server run (the owner’s rule, 2026-12-14)', () => {
     assert.equal(sent.find(take => take.promptId === 'job-2')?.adultCheck?.state, 'withheld');
   });
 
+  it('paused while the second renders: the first is already held; picked up again, both are waited for and checked', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps, saved } = await harness(intimate());
+    (bundle.settings as { intimateEnabled: boolean }).intimateEnabled = true;
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const holds: string[] = [];
+      const gated: string[] = [];
+      const common = {
+        ...deps,
+        holdTake: (take: { promptId: string }, hold: string | null) =>
+          void holds.push(`${take.promptId}:${hold ?? 'let go'}`),
+        adultGate: async (input: { imageUrl: string }) => {
+          gated.push(jobOf(input.imageUrl));
+          return pass;
+        },
+        checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+      };
+      // The second take is still rendering when the run is paused.
+      const paused = await runSceneRunOnServer(bundle as never, serverRunState(bundle as never)!, {
+        ...common,
+        jobStatus: async (promptId: string) =>
+          promptId === 'job-2'
+            ? { promptId, status: 'running' as const, comfyUrl: COMFY }
+            : await deps.jobStatus(promptId),
+        shouldStop: () => (holds.includes('job-1:pending') ? 'Paused' : undefined),
+      } as never);
+      assert.equal(paused?.state, 'paused');
+      assert.deepEqual(holds, ['job-1:pending'], 'the first is held while it waits');
+      assert.deepEqual(gated, [], 'neither checked before both land');
+      // Picked up again from what the run saved: both waited for, both held, both checked.
+      holds.length = 0;
+      const state = serverRunState(bundle as never, saved())!;
+      assert.deepEqual(state.secondTakes, { 'job-1': 'job-2' });
+      const run = await runSceneRunOnServer(bundle as never, state, common as never);
+      assert.equal(run?.state, 'done');
+      assert.deepEqual(gated.slice(0, 2), ['job-1', 'job-2']);
+      const kitchen = state.sceneTool.scenes!.find(entry => entry.id === 's1')!;
+      assert.deepEqual(kitchen.takes.map(take => take.id).slice(0, 2), ['job-1', 'job-2']);
+      assert.ok(kitchen.keptTakeId);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('a finished picture is held with its take: let go when it passes, withheld with it', async () => {
+    const holds: string[] = [];
+    await twoTakesRun(undefined, () => ({
+      holdTake: (take: { promptId: string; imageUrl: string }, hold: string | null) =>
+        void holds.push(
+          `${take.promptId}:${/-ff/.test(take.imageUrl) ? 'finished' : 'raw'}:${hold ?? 'let go'}`
+        ),
+      finishLead: async (input: { imageUrl: string }) => ({
+        imageUrl: input.imageUrl.replace('.png', '-ff.png'),
+      }),
+      adultGate: async (input: { imageUrl: string }) =>
+        jobOf(input.imageUrl) === 'job-2' ? requeue : pass,
+      checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+    }));
+    for (const line of [
+      'job-1:finished:pending',
+      'job-1:raw:let go',
+      'job-1:finished:let go',
+      'job-2:finished:pending',
+      'job-2:raw:withheld',
+      'job-2:finished:withheld',
+    ]) {
+      assert.ok(holds.includes(line), line);
+    }
+  });
+
+  it('a redo pair is checked as the redo it is: the second take keeps its redo line too', async () => {
+    const asked: Array<{ job: string; strong: boolean }> = [];
+    let tries = 0;
+    await twoTakesRun(undefined, () => ({
+      adultGate: async (input: { imageUrl: string; strongTake: boolean }) => {
+        tries += 1;
+        asked.push({ job: jobOf(input.imageUrl), strong: input.strongTake });
+        // The first pair is held; of the redo pair, the first passes.
+        return tries <= 2 ? requeue : pass;
+      },
+      checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+    }));
+    assert.equal(asked.length, 4);
+    assert.deepEqual(
+      asked.map(entry => entry.strong),
+      [false, false, true, true],
+      'both takes of the redo pair asked with the stronger line'
+    );
+  });
+
+  it('with room for one take under the limit, a first take is one take, and said', async () => {
+    const checked: string[] = [];
+    const { run } = await twoTakesRun(
+      tool => {
+        tool.run.maxTakes = 1;
+      },
+      () => ({
+        adultGate: async () => pass,
+        checkTake: async (input: { promptId: string }) => {
+          checked.push(input.promptId);
+          return { outfitChecked: true, face: 0.8 };
+        },
+      })
+    );
+    assert.deepEqual(checked, ['job-1']);
+    assert.equal(run?.pairTakes, undefined);
+    assert.ok(run?.log.some(entry => /one take, not two — the take limit has room for one/.test(entry.detail ?? '')));
+  });
+
+  it('both Shots intimate: the next Shot’s pair, queued ahead, is remembered and both its takes checked', async () => {
+    const gated: string[] = [];
+    const { run, state } = await twoTakesRun(
+      tool => {
+        (tool.scenes[1] as { dayMood: string }).dayMood = 'intimate';
+      },
+      () => ({
+        adultGate: async (input: { imageUrl: string }) => {
+          gated.push(jobOf(input.imageUrl));
+          return pass;
+        },
+        checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+      })
+    );
+    assert.equal(gated.length, 4);
+    for (const id of ['s1', 's2']) {
+      assert.equal(state.sceneTool.scenes!.find(entry => entry.id === id)!.takes.length, 2, id);
+    }
+    assert.deepEqual(run?.pairTakes, { s1: 1, s2: 1 });
+  });
+
   it('only one passes: that one is kept, the other listed with why, and nothing is rendered again', async () => {
     const { run, state, sent } = await twoTakesRun(undefined, () => ({
       adultGate: async (input: { imageUrl: string }) =>
@@ -3128,7 +3260,9 @@ describe('Two takes on a server run (the owner’s rule, 2026-12-14)', () => {
       patches: [],
       checks: {},
       secondTakes: { 'job-1': 'job-2', bad: 3 },
+      pairRedo: { s1: true, s2: 'yes' },
     };
     assert.deepEqual(serverRunState(bundle as never, saved)?.secondTakes, { 'job-1': 'job-2' });
+    assert.deepEqual(serverRunState(bundle as never, saved)?.pairRedo, { s1: true });
   });
 });
