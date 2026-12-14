@@ -162,3 +162,111 @@ describe('"Pick the best engine per pose" off: page and server queue the same en
     );
   });
 });
+
+describe('a handed-off still that Diffusers turns down and ComfyUI renders', () => {
+  const COMFY = 'http://127.0.0.1:18188';
+  const DIFFUSERS = 'http://127.0.0.1:18190';
+  const ENV_KEYS = ['PROMPT_DATA_DIR', 'COMFYUI_API_URL', 'COMFYUI_POOL'] as const;
+
+  it('its notes: the hand-off once, then ComfyUI’s own limit (not the Diffusers engine’s)', async () => {
+    const fs = await import('node:fs');
+    const os = await import('node:os');
+    const path = await import('node:path');
+    const saved = Object.fromEntries(ENV_KEYS.map(key => [key, process.env[key]]));
+    const realFetch = globalThis.fetch;
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'castcut-keep-engine-'));
+    process.env.PROMPT_DATA_DIR = dataDir;
+    process.env.COMFYUI_API_URL = COMFY;
+    delete process.env.COMFYUI_POOL;
+    const asked: string[] = [];
+    let queuedGraph: Record<string, { inputs?: Record<string, unknown> }> | null = null;
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(typeof input === 'string' ? input : input.toString());
+      asked.push(`${init?.method ?? 'GET'} ${url.origin}${url.pathname}`);
+      if (url.origin === DIFFUSERS && url.pathname === '/v1/workflow/classify') {
+        return Response.json({
+          supported: false,
+          family: 'unsupported',
+          reason: 'Not this graph.',
+          unsupported_nodes: [],
+        });
+      }
+      if (url.origin === COMFY && url.pathname === '/prompt' && init?.method === 'POST') {
+        queuedGraph = JSON.parse(String(init.body)).prompt;
+        return Response.json({ prompt_id: 'p-fallback', number: 1, node_errors: {} });
+      }
+      return Response.json({});
+    }) as typeof fetch;
+    try {
+      const { queuePromptToComfyUi } = await import('../comfyui/client');
+      const { convertQwenEditWorkflowToImage21 } = await import(
+        '../engine/qwen-image-21-renderer'
+      );
+      // The sex-pose duo with its room photo as Image 4; keep-engine unset, so 2.1 hands it to
+      // Rapid's edit graph (TextEncodeQwenImageEditPlus, image1–image3 on stock ComfyUI).
+      const still = duoStill();
+      Object.assign(still['4'].inputs, { image3: ['901', 0], image4: ['902', 0] });
+      Object.assign(still, {
+        '901': { class_type: 'LoadImage', inputs: { image: 'day-partner-face-1.png' } },
+        '902': { class_type: 'LoadImage', inputs: { image: 'day-room-1.png' } },
+      });
+      const handedOff = convertQwenEditWorkflowToImage21(still).workflow;
+      const { parseComfyObjectInfoModelLists } = await import('../comfyui/object-info');
+      // This ComfyUI's node list, read: stock core's encoder declares image1–image3.
+      const objectInfo = {
+        models: parseComfyObjectInfoModelLists({}),
+        nodeTypes: new Set(
+          Object.values(handedOff as Record<string, { class_type: string }>).map(
+            node => node.class_type
+          )
+        ),
+        supportsNeuralUpscaleTileSize: false,
+        webpSaveAdapters: [],
+        editEncoderImageSlots: { TextEncodeQwenImageEditPlus: 3 },
+      };
+      const result = await queuePromptToComfyUi(
+        { prompt: 'Side view. The man lies on top of her.', model: MODEL },
+        {
+          apiUrl: COMFY,
+          workflowJson: JSON.stringify(handedOff),
+          workflowFinal: true,
+          qwenRenderer: 'qwen-image-2.1',
+        },
+        {
+          objectInfo,
+          preferDiffusers: true,
+          allowComfyFallback: true,
+          diffusersUrl: DIFFUSERS,
+        }
+      );
+      assert.equal(result.ok, true, result.error);
+      assert.equal(result.workflowSource, 'comfy-fallback');
+      assert.ok(asked.includes(`POST ${DIFFUSERS}/v1/workflow/classify`), asked.join('\n'));
+      assert.deepEqual(result.queueNotes, [
+        'Rendered on Rapid AIO, not Qwen-Image 2.1: “Pick the best engine per pose” hands this pose to Rapid.',
+        'Image 4 was left out: the edit model here reads 3 pictures.',
+      ]);
+      // What ComfyUI got: image1–image3 only.
+      const sent = queuedGraph as Record<
+        string,
+        { class_type?: string; inputs?: Record<string, unknown> }
+      > | null;
+      const encoder = Object.values(sent ?? {}).find(
+        node => node.class_type === 'TextEncodeQwenImageEditPlus'
+      );
+      assert.deepEqual(
+        Object.keys(encoder?.inputs ?? {})
+          .filter(key => /^image\d+$/.test(key))
+          .sort(),
+        ['image1', 'image2', 'image3']
+      );
+    } finally {
+      globalThis.fetch = realFetch;
+      for (const key of ENV_KEYS) {
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+      }
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+});
