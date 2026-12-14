@@ -154,4 +154,31 @@ describe('a note’s setting paths', () => {
       assert.match(source, /setAdvancedOpen\(true\)/, path);
     }
   });
+
+  it('while a run renders in this tab, links that leave the page open in a new tab', async () => {
+    const { holdPage, pageIsHeld } = await import('./page-hold');
+    const notes = await directionNotes();
+    const release = holdPage();
+    try {
+      assert.equal(pageIsHeld(), true);
+      const html = await renderNote(notes.fiboNoTurbo);
+      // Rendered off the drawer's pages (no pathname here): both links leave it.
+      assert.match(html, /<a [^>]*data-testid="note-link-get-models"[^>]*target="_blank"[^>]*rel="noopener"/);
+      assert.match(html, /<a [^>]*data-testid="note-link-advanced-checks"[^>]*target="_blank"/);
+    } finally {
+      release();
+      release();
+    }
+    assert.equal(pageIsHeld(), false, 'let go once, however often called');
+    const html = await renderNote(notes.fiboNoTurbo);
+    assert.doesNotMatch(html, /target=/);
+  });
+
+  it('the page is held while useSceneRun renders a run in this tab', () => {
+    assert.match(
+      readFileSync(join(ROOT, 'src/hooks/day-planner/useSceneRun.ts'), 'utf8'),
+      /useEffect\(\(\) => \(looping \? holdPage\(\) : undefined\), \[looping\]\)/
+    );
+  });
 });
+

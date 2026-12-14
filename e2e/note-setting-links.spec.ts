@@ -68,6 +68,9 @@ test('a note’s setting paths are links that open the setting', async ({ page }
   await expect(card).toHaveText(NOTE);
   const checks = card.getByTestId('note-link-advanced-checks');
   await expect(checks).toHaveText(bestEngineSwitchPath());
+  // Its href keeps the page's params: a new tab or a copied link lands on the same Cast.
+  await checks.hover();
+  await expect(checks).toHaveAttribute('href', `/day?character=${LEAD_ID}&advanced=checks`);
   await expect(card.getByTestId('note-link-get-models')).toHaveText(getModelsPath());
 
   // Checks: the drawer opens here (no reload, the URL kept) with its Checks row in view.
@@ -96,4 +99,146 @@ test('a note’s setting paths are links that open the setting', async ({ page }
     await expect(page.getByTestId('day-options')).toBeInViewport();
     await expect(page).toHaveURL(new RegExp(`${path}\\?character=${LEAD_ID}$`));
   }
+});
+
+const SHOT_CAST = 'e2e-note-links-shot';
+
+/**
+ * A Shot page: one shot with a take whose card carries the note, open. `open` false: no shot at
+ * all (the page opens a Cast's first shot by itself, so "none open" is a Cast with none yet).
+ */
+function shotPage(open: boolean, run?: Record<string, unknown>) {
+  const slot = { id: 'evening', label: 'Evening', location: 'small kitchen', sceneHints: 'cooking' };
+  return {
+    shared: { activeCharacterId: SHOT_CAST },
+    characters: {
+      version: 1,
+      characters: [
+        {
+          id: SHOT_CAST,
+          name: 'Shot Lead',
+          version: 1,
+          updatedAt: Date.now(),
+          descriptor: 'a woman in her thirties with short dark hair',
+          traits: { sex: 'woman' },
+          ipAdapter: { imageFilename: 'e2e-note-shot.png', imageUrl: '/icon.svg' },
+        },
+      ],
+      removedIds: [],
+    },
+    tools: {
+      scene: {
+        isolateSubject: false,
+        scenes: open
+          ? [
+              {
+                id: 'shot-1',
+                castId: SHOT_CAST,
+                name: 'Kitchen',
+                slot,
+                dayMood: 'everyday',
+                takes: [{ id: 'take-1', promptId: 'take-1', imageUrl: '/icon.svg?take=1', at: 1 }],
+                createdAt: 1,
+                updatedAt: 1,
+              },
+            ]
+          : [],
+        activeSceneId: open ? 'shot-1' : null,
+        slots: [slot],
+        stills: [
+          {
+            slotId: 'evening',
+            promptId: 'take-1',
+            imageUrl: '/icon.svg?take=1',
+            status: 'completed',
+            referenceNote: NOTE,
+          },
+        ],
+        stillsCharacterId: SHOT_CAST,
+        dayMood: 'everyday',
+        ...(run ? { run } : {}),
+      },
+    },
+  };
+}
+
+test('Shot, a shot open: the take card’s Checks link opens the drawer in place', async ({
+  page,
+}) => {
+  await seedSettingsCacheOnNextLoad(page, shotPage(true), { once: true });
+  await gotoStable(page, `/scene?character=${SHOT_CAST}`);
+  await dismissBlockingOverlays(page);
+  const card = page.getByTestId('day-slot-reference-note-evening');
+  await expect(card).toBeVisible({ timeout: 30_000 });
+  const checks = card.getByTestId('note-link-advanced-checks');
+  await checks.hover();
+  await expect(checks).toHaveAttribute('href', `/scene?character=${SHOT_CAST}&advanced=checks`);
+  await expect(page.getByTestId('day-advanced-drawer')).toHaveCount(0);
+  const before = page.url();
+  await checks.click();
+  await expect(page.getByTestId('day-advanced-drawer')).toBeVisible();
+  await expect(page.getByTestId('day-options')).toBeInViewport();
+  expect(page.url()).toBe(before);
+});
+
+test('Shot, no shot open: the run log’s Checks link waits for a shot, and says so', async ({
+  page,
+}) => {
+  // A run from before every run went to the server, rendering in another tab of this browser
+  // (its lock fresh): this page shows its panel and log, and leaves it running.
+  const runId = 'run-note-links';
+  await page.addInitScript(id => {
+    window.localStorage.setItem(
+      'castcut-run-lock-v1',
+      JSON.stringify({ runId: id, holder: 'another-tab', at: Date.now() })
+    );
+  }, runId);
+  await seedSettingsCacheOnNextLoad(
+    page,
+    shotPage(false, {
+      id: runId,
+      castId: SHOT_CAST,
+      label: 'Old run',
+      items: [{ sceneId: 'shot-1', include: true }],
+      maxTakes: 4,
+      maxMinutes: 60,
+      skipKept: true,
+      state: 'running',
+      position: 0,
+      log: [{ at: 1, event: 'queued', sceneId: 'shot-1', detail: `p-1 — ${NOTE}` }],
+      createdAt: 1,
+      updatedAt: 1,
+    }),
+    { once: true }
+  );
+  await gotoStable(page, `/scene?character=${SHOT_CAST}`);
+  await dismissBlockingOverlays(page);
+  const log = page.getByTestId('scene-run-log');
+  await expect(log).toBeVisible({ timeout: 30_000 });
+  await log.locator('summary').click();
+  const checks = log.getByTestId('note-link-advanced-checks');
+  await expect(checks).toBeVisible();
+  const before = page.url();
+  await checks.click();
+  // No drawer to show yet: the page stays, says what to do, and opens it with the shot.
+  await expect(page.getByTestId('scene-checks-link-waiting')).toHaveText(
+    `Open a shot first: ${bestEngineSwitchPath()} opens on it.`
+  );
+  expect(page.url()).toBe(before);
+  await expect(page.getByTestId('day-advanced-drawer')).toHaveCount(0);
+  await page.getByTestId('scene-new').click();
+  await expect(page.getByTestId('scene-shot')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('day-advanced-drawer')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('day-options')).toBeInViewport();
+  await expect(page.getByTestId('scene-checks-link-waiting')).toHaveCount(0);
+});
+
+test('phone Shot page: ?advanced=checks opens the mood sheet at Checks', async ({ page }) => {
+  await seedSettingsCacheOnNextLoad(page, shotPage(true), { once: true });
+  await gotoStable(page, `/m/scene?character=${SHOT_CAST}&advanced=checks`);
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('scene-mood-sheet')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('day-advanced-drawer')).toBeVisible();
+  await expect(page.getByTestId('day-options')).toBeInViewport();
+  await expect(page).toHaveURL(new RegExp(`/m/scene\\?character=${SHOT_CAST}$`));
 });

@@ -1,6 +1,7 @@
 'use client';
 
 import { useAdvancedChecksLink } from '@/components/day-planner/useAdvancedChecksLink';
+import { bestEngineSwitchPath } from '@/lib/app/ui-labels';
 import ShotNeighboursStrip from '@/components/day-planner/ShotNeighboursStrip';
 import { nextShotOf, shotNeighbours, shotScriptOrder } from '@/lib/day/shot-neighbours';
 import { shotClipRendering, shotMainAction, shotShouldMove } from '@/lib/day/shot-main-action';
@@ -115,7 +116,11 @@ export default function SceneToolSections({ vm, page, runner }: Props) {
   const { renderOffline, queueBlocked, quality, mediaBusy, engineControls } = views;
   const [advancedOpen, setAdvancedOpen] = useState(false);
   // A note's Checks link (NoteText, ?advanced=checks): the drawer opens at Checks.
-  useAdvancedChecksLink(useCallback(() => setAdvancedOpen(true), []));
+  const checksLink = useAdvancedChecksLink(
+    useCallback(() => setAdvancedOpen(true), []),
+    // The drawer is the open shot's: with none open, the link waits for one (and says so).
+    { ready: Boolean(active), waitWhenNotReady: true }
+  );
   const locations = useLocations();
   // The list groups a script's Scenes by its scenes (SceneList): the Cast's scripts, read.
   const { scripts } = useSceneScripts({
@@ -850,6 +855,15 @@ export default function SceneToolSections({ vm, page, runner }: Props) {
           </>
         ) : null}
         {/* The run lives on Script (Script brief item 6): here, the open shot's place in it. */}
+        {checksLink.waitingNotReady ? (
+          <p
+            className="type-caption text-[var(--text-secondary)]"
+            role="status"
+            data-testid="scene-checks-link-waiting"
+          >
+            Open a shot first: {bestEngineSwitchPath()} opens on it.
+          </p>
+        ) : null}
         <ShotRunPart vm={vm} page={page} runner={runner} />
         <ToolSection data-testid="scene-script-link" className="!py-3 sm:!py-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
