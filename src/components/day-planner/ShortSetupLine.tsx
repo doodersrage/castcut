@@ -36,6 +36,8 @@ export function useShortSetupDisclosure(hasMoments: boolean) {
     folds: hasMoments,
     controls: ids.join(' '),
     toggle: () => setChoice(!open),
+    /** Open the setup (a note's link to the Advanced drawer inside it). */
+    show: () => setChoice(true),
     regionProps,
   };
 }

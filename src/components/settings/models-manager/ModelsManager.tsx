@@ -1,7 +1,9 @@
 'use client';
 
 import { UI_LABELS } from '@/lib/app/ui-labels';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
+import { wantsGetModels } from '@/lib/app/setting-links';
 import { SegmentedControl } from '@/components/ui/ToolPageShell';
 import { useComfyModelAssets } from '@/components/settings/comfy-model-assets/useComfyModelAssets';
 import ModelDownloadsView from './ModelDownloadsView';
@@ -18,6 +20,10 @@ export default function ModelsManager({
   onInstalled?: () => void;
 }) {
   const [tab, setTab] = useState<Tab>('disk');
+  // A note's "… → Get models" link (NoteText, ?models=get): open on the download view.
+  useEffect(() => {
+    if (wantsGetModels(window.location.search)) scheduleAfterCommit(() => setTab('get'));
+  }, []);
   const vm = useComfyModelAssets({ onStatus, onInstalled });
   const active = vm.activeQueueCount;
   return (

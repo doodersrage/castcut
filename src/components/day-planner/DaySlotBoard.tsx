@@ -1,5 +1,6 @@
 'use client';
 
+import NoteText from '@/components/ui/NoteText';
 import { openClipRestyle, type ClipRestyleChoice } from '@/lib/clip/restyle-open';
 import { useClipJobProgress } from '@/hooks/useClipJobProgress';
 import IdentityMarkChip from '@/components/IdentityMarkChip';
@@ -1117,7 +1118,7 @@ export default function DaySlotBoard({
                     role="status"
                     data-testid={`day-slot-reference-note-${slot.id}`}
                   >
-                    {still.referenceNote}
+                    <NoteText text={still.referenceNote} />
                   </p>
                 ) : null}
                 {/* Outside the edit button: the note opens on its own tap. */}
