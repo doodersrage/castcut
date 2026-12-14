@@ -130,7 +130,7 @@ export default function MobileStudioShell({ children }: { children: ReactNode })
         data-testid="mobile-studio-header"
         className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] ui-phone-bar px-4 py-3 pt-[max(0.75rem,env(safe-area-inset-top))]"
       >
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 items-center gap-2 [html[data-status-compact]_&]:shrink-0">
           <BrandMark size={28} />
           {/* The icon alone while the status beside it shows words (owner, #286 3B): the name
               and film line were squeezed to "C…". */}
@@ -144,8 +144,13 @@ export default function MobileStudioShell({ children }: { children: ReactNode })
             <p className="type-caption truncate text-[var(--text-muted)]">Film · {hint}</p>
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-2" data-testid="mobile-desk-bridge">
-          {/* The app's status, compact: the dot and one count, opening the jobs panel (3A). */}
+        {/* The status is the one part that gives way (whole pieces drop, by the one rule). */}
+        <div
+          className="flex min-w-0 items-center gap-2 [&>*]:shrink-0 [&>[data-testid=app-status-compact]]:shrink"
+          data-testid="mobile-desk-bridge"
+        >
+          {/* The app's status, compact: the dot and what fits of its words, opening the jobs
+              panel (3A); a problem is always named in words. */}
           <AppStatusLine variant="compact" />
           {tab !== 'film' ? <PlayContinueChip variant="secondary" hideWhenHabit /> : null}
           <Link

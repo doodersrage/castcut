@@ -126,7 +126,7 @@ for (const [name, size] of [
       await expect(line).not.toContainText('ComfyUI offline');
       await expect(
         page.getByTestId(name === 'desk' ? 'app-status-text' : 'app-status-short')
-      ).toHaveText(name === 'desk' ? 'Castcut’s server isn’t answering' : 'Server offline');
+      ).toHaveText(name === 'desk' ? 'Castcut’s server isn’t answering' : 'Server not answering');
       if (name === 'phone') {
         const box = await line.boundingBox();
         expect(box!.height).toBeGreaterThanOrEqual(44);
@@ -397,6 +397,12 @@ for (const width of [1024, 1280, 1440] as const) {
         .toBeLessThanOrEqual(cont!.x + 0.5);
       const text = page.getByTestId('app-status-text');
       await expectLineRules(line, text, state.never, at);
+      if (width === 1024 && 'at1024' in state) {
+        const shown = await text
+          .locator('[data-role]')
+          .evaluateAll(nodes => nodes.map(n => (n as HTMLElement).dataset.shown ?? ''));
+        expect.soft(shown, `${at}: what shows`).toEqual(state.at1024);
+      }
       // One row, but for what never drops when it alone is wider than the room: then a
       // second row, never a cut word. Either way the line stays inside the header.
       const twoRows = 'twoRowsBelow' in state && width < state.twoRowsBelow;

@@ -74,6 +74,11 @@ export type AppStatusPart = {
    * A name's own words, without its "(+1 more)": what it shortens from. Unset: the text.
    */
   words?: string;
+  /**
+   * Only for what never drops, and only where even two rows can't hold all of it (a phone's
+   * header): the lowest gives way first. Unset: it never gives way.
+   */
+  yields?: number;
 };
 
 export type AppStatus = {
@@ -86,11 +91,13 @@ export type AppStatus = {
   /** The phone's line in parts, the most telling first (the same rule decides what shows). */
   shortParts: AppStatusPart[];
   /**
-   * The phone view's compact form beside the dot, one piece, the first there is of: who needs
-   * you, "Offline" (ComfyUI, or Castcut's server not answering), how many wait, how many run.
-   * '' when all is well and nothing is going (the dot says it).
+   * The phone view's compact form beside the dot: the phone's line without "ComfyUI ready" or
+   * "Checking…" (the dot says those). A problem is always named in words, never the dot alone;
+   * as many pieces show as fit (compactParts, by the same rule). '' when all is well and nothing
+   * is going.
    */
   compact: string;
+  compactParts: AppStatusPart[];
   /** Read out: the whole line and where it goes. */
   ariaLabel: string;
   tone: AppStatusTone;
@@ -118,26 +125,34 @@ function cut(label: string): string {
 }
 
 /**
- * How the line gives way when it is narrow (owner, #286 1B/2B/3B), at every width and in every
- * place it shows (the Film header, the Studio, the phone): whole pieces drop out in a fixed
- * order and nothing is ever shown cut mid-word. First to go first:
+ * How the line gives way when it is narrow (owner, #286 1B/2B/3B and the answers after), at
+ * every width and in every place it shows (the Film header, the Studio, the phone): whole pieces
+ * drop out in a fixed order and nothing is ever shown cut mid-word. First to go first:
  *
  * 1. the time left;
  * 2. "nothing rendering";
  * 3. "ComfyUI ready" (only when something else shows);
  * 4. the job's name, shortened at a word with "…" ("Rendering Shot 3…", never "Renderi…"), a
- *    word at a time; when not even its first word fits, the name drops out whole.
+ *    word at a time, never down to one word and "…" (appStatusNameShortenings). Then, where the
+ *    name starts with what is being done ("Rendering", "Writing", "Reading"), that word alone,
+ *    with no "…": "Rendering · 2 waiting", "Writing · 1 waiting". Then the name drops out whole.
  *
  * "Needs you", an offline service and "isn't answering" never drop. Not in the owner's order, so
  * last of all (a header too narrow for everything else): how many wait or run, the last first.
  * What never drops still shows whole when it doesn't fit: the line then takes a second row
  * rather than cut it.
  *
+ * Only where even two rows can't hold what never drops (`fitsTwoRows`: a phone's header), it
+ * gives way by its `yields`, lowest first. On the phone "1 needs you" gives way before a problem
+ * (owner: "if there's room for only one thing, the problem shows and the count gives way"); the
+ * jobs panel, one tap on the line or its ▾, still lists who needs you.
+ *
  * `fits` says whether the pieces' words, in a row, fit the room there is.
  */
 export function fitAppStatusParts(
   parts: readonly AppStatusPart[],
-  fits: (texts: readonly string[]) => boolean
+  fits: (texts: readonly string[]) => boolean,
+  fitsTwoRows?: (texts: readonly string[]) => boolean
 ): AppStatusPart[] {
   let shown = [...parts];
   const ok = (next: readonly AppStatusPart[]) => fits(next.map(part => part.text));
@@ -165,6 +180,15 @@ export function fitAppStatusParts(
     shown = shown.filter((_, i) => i !== index);
     if (ok(shown)) return shown;
   }
+  if (!fitsTwoRows) return shown;
+  const inRows = (next: readonly AppStatusPart[]) => fitsTwoRows(next.map(part => part.text));
+  const yielding = shown.filter(part => part.yields != null).sort((a, b) => a.yields! - b.yields!);
+  for (const part of yielding) {
+    if (inRows(shown)) return shown;
+    // Never the last piece: something always shows.
+    if (shown.length <= 1) return shown;
+    shown = shown.filter(other => other !== part);
+  }
   return shown;
 }
 
@@ -183,18 +207,33 @@ export function fitAppStatusPartsWrapped(
   });
 }
 
-/** A name's shorter forms, longest first: its words, one fewer at a time, then "…". */
+/**
+ * The words a name may be left at, alone and with no "…" (owner, #286: "Rendering · 2 waiting",
+ * "Writing · 1 waiting"): what is being done. Every other one-word stub drops the name whole.
+ */
+export const APP_STATUS_ACTIVITY_WORDS: readonly string[] = ['Rendering', 'Writing', 'Reading'];
+
+/** A shortened name never ends on one of these ("Writing the…", "Rendering a…"). */
+const SMALL_WORDS = new Set(['a', 'an', 'the', 'to', 'of', 'and', 'by', 'in', 'on', 'for', 'with']);
+
+/**
+ * A name's shorter forms, longest first: its words, one fewer at a time, then "…", never down
+ * to a single word and "…", nor ending on a dash or a small word; last, its activity word alone
+ * (APP_STATUS_ACTIVITY_WORDS) when it starts with one.
+ */
 export function appStatusNameShortenings(part: AppStatusPart): string[] {
   const own = (part.words ?? part.text).replace(/…$/, '').trim();
   const words = own.split(/\s+/).filter(Boolean);
   // A name with "(+1 more)" first drops that, keeping all its words.
   const longest = part.words && part.words !== part.text ? words.length : words.length - 1;
   const forms: string[] = [];
-  for (let n = longest; n >= 1; n -= 1) {
-    // Never end on a dash or a lone mark ("Shot 3 —…"): only on a word.
-    if (!/[\p{L}\p{N}]/u.test(words[n - 1]!)) continue;
+  for (let n = longest; n >= 2; n -= 1) {
+    const last = words[n - 1]!;
+    // Never end on a dash or a lone mark ("Shot 3 —…"), nor on "the": only on a word.
+    if (!/[\p{L}\p{N}]/u.test(last) || SMALL_WORDS.has(last.toLowerCase())) continue;
     forms.push(`${words.slice(0, n).join(' ')}…`);
   }
+  if (words.length > 1 && APP_STATUS_ACTIVITY_WORDS.includes(words[0]!)) forms.push(words[0]!);
   return forms;
 }
 
@@ -255,7 +294,8 @@ export function buildAppStatus(input: AppStatusInput): AppStatus {
   const text = parts.join(' · ');
 
   // The phone: counts, not names (the name is a tap away, on the Queue page), the most telling
-  // first: who needs you, then ComfyUI's state, then how many wait, then how many run.
+  // first: who needs you, then any problem, named in words (owner, #286: never the dot alone),
+  // then ComfyUI's state when all is well, then how many wait, then how many run.
   const runningCount = running ? 1 + alsoRunning : 0;
   const phoneJobs = [
     waiting > 0 ? `${waiting} waiting` : '',
@@ -263,26 +303,31 @@ export function buildAppStatus(input: AppStatusInput): AppStatus {
   ].filter(Boolean);
   const needsYouWords = needsYou > 0 ? `${needsYou} needs you` : '';
   const anyJobs = phoneJobs.length > 0 || needsYouWords !== '';
-  const phoneEngine: AppStatusPart | null =
+  // Where even two rows can't hold them all: who needs you gives way first, then the LLM, then
+  // ComfyUI (a problem shows; the count gives way). "Server not answering" is alone, never yields.
+  const phoneProblems: AppStatusPart[] =
+    engine === 'no-answer'
+      ? [{ text: 'Server not answering', role: 'never' }]
+      : [
+          ...(engine === 'offline'
+            ? [{ text: 'ComfyUI offline', role: 'never' as const, yields: 3 }]
+            : []),
+          ...(llmDown ? [{ text: 'LLM offline', role: 'never' as const, yields: 2 }] : []),
+        ];
+  const phoneReady: AppStatusPart[] =
     engine === 'checking'
-      ? { text: 'Checking…', role: 'ready' }
-      : engine === 'no-answer'
-        ? { text: 'Server offline', role: 'never' }
-        : engine === 'offline'
-          ? { text: anyJobs ? 'Offline' : 'ComfyUI offline', role: 'never' }
-          : anyJobs
-            ? null
-            : { text: 'ComfyUI ready', role: 'ready' };
+      ? [{ text: 'Checking…', role: 'ready' }]
+      : engine === 'ready' && !anyJobs
+        ? [{ text: 'ComfyUI ready', role: 'ready' }]
+        : [];
   const shortParts: AppStatusPart[] = [
-    ...(needsYouWords ? [{ text: needsYouWords, role: 'never' as const }] : []),
-    ...(phoneEngine ? [phoneEngine] : []),
+    ...(needsYouWords ? [{ text: needsYouWords, role: 'never' as const, yields: 1 }] : []),
+    ...phoneProblems,
+    ...phoneReady,
     ...phoneJobs.map(text => ({ text, role: 'count' as const })),
   ];
-  const compact =
-    needsYouWords ||
-    (engine === 'offline' || engine === 'no-answer' ? 'Offline' : '') ||
-    phoneJobs[0] ||
-    '';
+  const compactParts = shortParts.filter(part => part.role !== 'ready');
+  const compact = compactParts.map(part => part.text).join(' · ');
   const short = shortParts.map(part => part.text).join(' · ');
 
   const tone: AppStatusTone =
@@ -310,6 +355,7 @@ export function buildAppStatus(input: AppStatusInput): AppStatus {
     short,
     shortParts,
     compact,
+    compactParts,
     ariaLabel: `${spoken.join(', ')}. Open the Queue`,
     tone,
     engine,

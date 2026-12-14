@@ -107,18 +107,34 @@ test('studio: the sidebar line opens the Queue; its ▾ opens the jobs panel', a
 test.describe('phone view: the compact status', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
-  test('the dot and one count, in the header beside Desk, in every state', async ({ page }) => {
+  test('the dot and what fits of its words, a problem always named, in every state', async ({
+    page,
+  }) => {
     test.setTimeout(180_000);
     const header = page.getByTestId('mobile-studio-header');
     const compact = header.getByTestId('app-status-compact');
     await eachState(page, '/m', async state => {
       const at = `phone ${state.mode}`;
       await expect(compact).toHaveAttribute('data-tone', state.tone, { timeout: 20_000 });
-      // Needs you, then offline (or not answering), then waiting, then running.
+      // Needs you, then a problem in words, then waiting, then running: as many whole pieces
+      // as fit, in that order; what must show (a problem, never the dot alone) shows.
       const want = state.compact;
       const count = compact.getByTestId('app-status-compact-count');
-      if (want) await expect(count, at).toHaveText(want);
-      else await expect(count, at).toHaveCount(0);
+      if (want) {
+        await expect(count, at).toBeVisible();
+        await page.waitForTimeout(300);
+        const shown = await count
+          .locator('[data-role]')
+          .evaluateAll(nodes => nodes.map(n => (n as HTMLElement).dataset.shown ?? ''));
+        const all = want.split(' · ');
+        expect(shown.length, `${at}: something shows`).toBeGreaterThan(0);
+        expect(
+          shown.every((piece, i) => i === 0 || all.indexOf(piece) > all.indexOf(shown[i - 1]!)) &&
+            shown.every(piece => all.includes(piece)),
+          `${at}: ${JSON.stringify(shown)} are pieces of "${want}", in order`
+        ).toBe(true);
+        await expectLineRules(compact, count, state.compactNever, at);
+      } else await expect(count, at).toHaveCount(0);
       // A count beside the dot: the icon alone, no name or film line (owner, 3B).
       const brand = header.getByTestId('mobile-studio-brand');
       if (want) await expect(brand, `${at}: the icon alone`).toBeHidden();
@@ -138,12 +154,6 @@ test.describe('phone view: the compact status', () => {
       expect(box!.y + box!.height, `${at}: inside the header`).toBeLessThanOrEqual(
         headerBox!.y + headerBox!.height + 0.5
       );
-      if (want) {
-        expect(
-          await count.evaluate(n => n.scrollWidth <= n.clientWidth),
-          `${at}: "${want}" whole`
-        ).toBe(true);
-      }
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth
       );
@@ -155,9 +165,9 @@ test.describe('phone view: the compact status', () => {
     await standInLineState(page, () => 'rendering');
     await gotoStable(page, '/m');
     const compact = page.getByTestId('mobile-studio-header').getByTestId('app-status-compact');
-    await expect(compact.getByTestId('app-status-compact-count')).toHaveText('2 waiting', {
-      timeout: 20_000,
-    });
+    await expect(
+      compact.getByTestId('app-status-compact-count').locator('[data-role]').first()
+    ).toHaveAttribute('data-shown', '2 waiting', { timeout: 20_000 });
     await expect(compact).toHaveAccessibleName(
       'ComfyUI ready, Writing the episode, 2 waiting. Show jobs'
     );

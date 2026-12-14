@@ -92,7 +92,9 @@ export const needsYouAndWaitingJobs = {
 /**
  * Every state of the line, with all its words (the line's data-full-text: what the widest
  * header shows), what may never drop (`never`: the desk's words; `phoneNever`: the Film header's
- * phone-width words), and the phone view's compact piece.
+ * phone-width words, where the line has about 54 px beside the ▾, Continue and More), and the
+ * phone view's compact form (`compact`: all its words; `compactNever`: what must show of them).
+ * A problem is named in words on the phone, never the dot alone (owner, #286).
  */
 export const LINE_STATES = [
   {
@@ -102,6 +104,7 @@ export const LINE_STATES = [
     never: [],
     phoneNever: [],
     compact: '',
+    compactNever: [],
   },
   {
     mode: 'offline',
@@ -109,7 +112,8 @@ export const LINE_STATES = [
     text: 'ComfyUI offline',
     never: ['ComfyUI offline'],
     phoneNever: ['ComfyUI offline'],
-    compact: 'Offline',
+    compact: 'ComfyUI offline',
+    compactNever: ['ComfyUI offline'],
   },
   {
     mode: 'offline-diffusers',
@@ -117,15 +121,17 @@ export const LINE_STATES = [
     text: 'ComfyUI offline · Diffusers ready',
     never: ['ComfyUI offline'],
     phoneNever: ['ComfyUI offline'],
-    compact: 'Offline',
+    compact: 'ComfyUI offline',
+    compactNever: ['ComfyUI offline'],
   },
   {
     mode: 'offline-waiting',
     tone: 'offline',
     text: 'ComfyUI offline · 2 waiting',
     never: ['ComfyUI offline'],
-    phoneNever: ['Offline'],
-    compact: 'Offline',
+    phoneNever: ['ComfyUI offline'],
+    compact: 'ComfyUI offline · 2 waiting',
+    compactNever: ['ComfyUI offline'],
   },
   {
     mode: 'rendering',
@@ -133,7 +139,10 @@ export const LINE_STATES = [
     text: 'ComfyUI ready · Writing the episode · 2 waiting',
     never: [],
     phoneNever: [],
-    compact: '2 waiting',
+    compact: '2 waiting · 1 running',
+    compactNever: [],
+    // Owner, #286: never one word and "…"; what is being done stays, bare.
+    at1024: ['Writing', '2 waiting'],
   },
   {
     mode: 'needs-you',
@@ -142,6 +151,7 @@ export const LINE_STATES = [
     never: ['1 needs you'],
     phoneNever: ['1 needs you'],
     compact: '1 needs you',
+    compactNever: ['1 needs you'],
   },
   {
     mode: 'needs-you-waiting',
@@ -149,31 +159,36 @@ export const LINE_STATES = [
     text: 'ComfyUI ready · 2 waiting · 1 needs you',
     never: ['1 needs you'],
     phoneNever: ['1 needs you'],
-    compact: '1 needs you',
+    compact: '1 needs you · 2 waiting',
+    compactNever: ['1 needs you'],
   },
   {
     mode: 'llm-offline',
     tone: 'warn',
     text: 'ComfyUI ready · nothing rendering · LLM offline',
     never: ['LLM offline'],
-    phoneNever: [],
-    compact: '',
+    phoneNever: ['LLM offline'],
+    compact: 'LLM offline',
+    compactNever: ['LLM offline'],
   },
   {
     mode: 'no-answer',
     tone: 'warn',
     text: 'Castcut’s server isn’t answering',
     never: ['Castcut’s server isn’t answering'],
-    phoneNever: ['Server offline'],
-    compact: 'Offline',
+    phoneNever: ['Server not answering'],
+    compact: 'Server not answering',
+    compactNever: ['Server not answering'],
   },
   {
     mode: 'needs-you-llm',
     tone: 'warn',
     text: 'ComfyUI ready · 1 needs you · LLM offline',
     never: ['1 needs you', 'LLM offline'],
-    phoneNever: ['1 needs you'],
-    compact: '1 needs you',
+    // Not two rows' room for both beside the ▾: the problem stays, "needs you" gives way.
+    phoneNever: ['LLM offline'],
+    compact: '1 needs you · LLM offline',
+    compactNever: ['1 needs you', 'LLM offline'],
   },
   // Last: this browser's render, once seeded, is kept by the app past the next load.
   {
@@ -182,7 +197,9 @@ export const LINE_STATES = [
     text: 'Rendering Shot 3 · 1 waiting · ~4 min left',
     never: [],
     phoneNever: [],
-    compact: '1 waiting',
+    compact: '1 waiting · 1 running',
+    compactNever: [],
+    at1024: ['Rendering', '1 waiting'],
     ownRender: true,
   },
   {
@@ -190,8 +207,9 @@ export const LINE_STATES = [
     tone: 'warn',
     text: 'Castcut’s server isn’t answering · Rendering Shot 3 · 1 waiting · ~4 min left',
     never: ['Castcut’s server isn’t answering'],
-    phoneNever: ['Server offline'],
-    compact: 'Offline',
+    phoneNever: ['Server not answering'],
+    compact: 'Server not answering · 1 waiting · 1 running',
+    compactNever: ['Server not answering'],
     ownRender: true,
     // At 1024, beside the ▾, "Castcut’s server isn’t answering" is wider than one row and
     // never drops: it takes a second row rather than be cut.
@@ -258,6 +276,9 @@ export async function standInLineState(page: Page, mode: () => LineMode) {
  * - what never drops (who needs you, an offline service, "isn't answering") shows.
  * Soft: every state's misses are listed, not only the first.
  */
+/** The words a name may be left at alone (app-status.ts APP_STATUS_ACTIVITY_WORDS). */
+const ACTIVITY_WORDS = ['Rendering', 'Writing', 'Reading'];
+
 export async function expectLineRules(
   line: Locator,
   text: Locator,
@@ -273,6 +294,7 @@ export async function expectLineRules(
         const words = range.getBoundingClientRect();
         const own = piece.getBoundingClientRect();
         return {
+          role: piece.dataset.role ?? '',
           shown: piece.dataset.shown ?? '',
           full: piece.dataset.full ?? '',
           whole: words.width <= own.width + 0.5 && piece.scrollWidth <= piece.clientWidth + 1,
@@ -310,6 +332,16 @@ export async function expectLineRules(
         .soft(
           piece.full.startsWith(`${kept} `) && /[\p{L}\p{N}]$/u.test(kept),
           `${at}: "${piece.shown}" ends at a word of "${piece.full}"`
+        )
+        .toBe(true);
+      // Never down to one word and "…" (owner, #286: "Rendering · 2 waiting").
+      expect.soft(kept, `${at}: "${piece.shown}" keeps two words or more`).toContain(' ');
+    } else if (piece.role === 'name' && piece.shown !== piece.full) {
+      // A name left at one word: what is being done, bare.
+      expect
+        .soft(
+          ACTIVITY_WORDS.includes(piece.shown) && piece.full.startsWith(`${piece.shown} `),
+          `${at}: "${piece.shown}" is the activity word of "${piece.full}"`
         )
         .toBe(true);
     }

@@ -16,7 +16,7 @@
  *
  * One component, three places (owner, 3A): the Film header ('header'), the Studio sidebar's
  * foot ('sidebar', where the health dot and the "1 job" chip were), and the phone view's header
- * ('compact': the dot and one count, opening the jobs panel).
+ * ('compact': the dot and what fits of its words, opening the jobs panel).
  */
 
 import Link from 'next/link';
@@ -45,6 +45,9 @@ const HEALTH_POLL_MS = 60_000;
 
 /** Between two pieces of the line (a no-break space: a piece never starts a row with "·"). */
 const SEP = '\u00a0· ';
+
+/** The most rows a line takes (two fit the header's own height; it never grows). */
+const MAX_ROWS = 2;
 
 /**
  * The line's pieces, as many as fit the room there is, by the one rule in app-status.ts
@@ -98,11 +101,27 @@ function FittedParts({
           : 0;
       const available = room.clientWidth + Math.max(0, free) + 0.5;
       const fits = (texts: readonly string[]) => width(texts.join(SEP)) <= available;
+      // As the rows lay out (the words flow, breaking only at a space): no word wider than the
+      // room, and no more than MAX_ROWS rows.
+      const fitsTwoRows = (texts: readonly string[]) => {
+        let rowCount = 1;
+        let row = '';
+        for (const word of texts.join(SEP).split(' ')) {
+          if (width(word) > available) return false;
+          const longer = row ? `${row} ${word}` : word;
+          if (width(longer) <= available) row = longer;
+          else {
+            rowCount += 1;
+            row = word;
+          }
+        }
+        return rowCount <= MAX_ROWS;
+      };
       const next =
         layout === 'wrap'
           ? // With the "·" that may end its row.
             fitAppStatusPartsWrapped(parts, text => width(`${text}\u00a0·`) <= available)
-          : fitAppStatusParts(parts, fits);
+          : fitAppStatusParts(parts, fits, fitsTwoRows);
       setRows(layout === 'line' && !fits(next.map(part => part.text)));
       setShown(prev =>
         prev.length === next.length && prev.every((part, i) => part.text === next[i]!.text)
@@ -123,8 +142,9 @@ function FittedParts({
     <span
       ref={box}
       aria-hidden
-      // Two rows sit in the header's own height (it never grows).
-      className={`relative min-w-0 overflow-hidden ${rows ? 'leading-tight' : ''} ${className}`}
+      // Two rows sit in the header's own height (it never grows), each tall enough for its
+      // letters' whole height (the box clips: tighter, a row's tops and tails were cut).
+      className={`relative min-w-0 overflow-hidden ${rows ? 'leading-[1.4]' : ''} ${className}`}
       data-rows={rows ? '2' : undefined}
     >
       {layout === 'line' ? (
@@ -137,7 +157,8 @@ function FittedParts({
           {parts.map(part => part.text).join(SEP)}
         </span>
       ) : null}
-      <span className="flex flex-wrap" data-testid={testId}>
+      {/* Rows: the words flow as one text (as fitsTwoRows counts them), breaking at a space. */}
+      <span className={rows ? 'block' : 'flex flex-wrap'} data-testid={testId}>
         {shown.map((part, index) => (
           <span
             key={`${part.role}-${index}`}
@@ -146,7 +167,7 @@ function FittedParts({
             // What the piece says in full (a shortened name's whole words), for checks.
             data-full={part.role === 'name' ? parts.find(p => p.role === 'name')?.text : part.text}
             className={
-              rows ? 'min-w-0' : `whitespace-nowrap ${layout === 'wrap' ? 'mr-[0.25em]' : ''}`
+              rows ? 'inline' : `whitespace-nowrap ${layout === 'wrap' ? 'mr-[0.25em]' : ''}`
             }
           >
             {layout === 'wrap'
@@ -297,8 +318,10 @@ export default function AppStatusLine({
     'inline-flex min-h-11 sm:min-h-8 items-center border text-2xs font-medium transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:relative focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]';
 
   if (variant === 'compact') {
-    // The phone view: the dot and one count, opening the jobs panel (owner, 3A). The full line
-    // is read out and is the tooltip; the Queue is one tab away on the dock.
+    // The phone view: the dot and what fits of its words, opening the jobs panel (owner, 3A). A
+    // problem is named in words, never the dot alone; with room for one thing only, the problem
+    // shows and a count gives way (the one rule, fitAppStatusParts). The full line is read out
+    // and is the tooltip; the Queue is one tab away on the dock.
     return (
       <Button
         variant="outline"
@@ -309,13 +332,16 @@ export default function AppStatusLine({
         title={`${status.text}. Show jobs`}
         aria-label={`${status.ariaLabel.replace(/\. Open the Queue$/, '')}. Show jobs`}
         onClick={openPanel}
-        className={`${chipBase} min-w-11 shrink-0 justify-center gap-1.5 rounded-[var(--radius-lg)] px-2.5 ${CHIP[status.tone]}`}
+        className={`${chipBase} justify-center gap-1.5 rounded-[var(--radius-lg)] px-2.5 has-[[data-rows]]:py-0.5 ${status.compact ? 'min-w-0' : 'min-w-11 shrink-0'} ${CHIP[status.tone]}`}
       >
         <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT[status.tone]}`} aria-hidden />
         {status.compact ? (
-          <span aria-hidden className="whitespace-nowrap" data-testid="app-status-compact-count">
-            {status.compact}
-          </span>
+          <FittedParts
+            parts={status.compactParts}
+            layout="line"
+            className="block text-left"
+            testId="app-status-compact-count"
+          />
         ) : null}
       </Button>
     );
