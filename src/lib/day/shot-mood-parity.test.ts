@@ -18,7 +18,9 @@ import {
 import { runTakesPerShot } from './scene-run';
 import { dayTwoTakesApplies } from './two-takes';
 import { isDayAdultMood } from './planner';
-import { shotMoodLine } from './shot-mood-line';
+import { SHOT_ADULT_OFF_LINE, shotMoodLine } from './shot-mood-line';
+import { dayAdultQueueBlocked } from './still-prompt';
+import { dayMoodFlavor } from './mood-flavor';
 
 const slot = { id: 'evening' as const, label: 'Evening', location: 'small kitchen' };
 const shot = (id: string, mood: Record<string, unknown>, castId = 'lead'): SavedScene =>
@@ -57,9 +59,29 @@ describe('each Shot’s mood: the page vs the run', () => {
     });
   }
 
+  for (const enabled of [true, false]) {
+    it(`a Shot the run won't render says so, and only that one (Adult ${enabled ? 'on' : 'off'})`, () => {
+      for (const open of all) {
+        const page = pageWith(open, all);
+        for (const scene of all) {
+          // What run-take-server checks before it queues: the flavor of the opened working copy.
+          const run = asTheRunOpens(page, scene.id);
+          const blocked = dayAdultQueueBlocked(dayMoodFlavor(run), enabled) !== null;
+          assert.equal(
+            shotMoodLine(scene, enabled) === SHOT_ADULT_OFF_LINE,
+            blocked,
+            `${scene.id} with ${open.id} open`
+          );
+        }
+      }
+      // Adult off: the intimate Shot is the one refused.
+      assert.equal(shotMoodLine(intimate, enabled) === SHOT_ADULT_OFF_LINE, !enabled);
+    });
+  }
+
   it('the words are the plan bar’s', () => {
     assert.equal(shotMoodLine(intimate, true), 'Adult · Playful · Duo · Rain');
-    assert.equal(shotMoodLine(intimate, false), 'Everyday · Duo · Rain');
+    assert.equal(shotMoodLine(intimate, false), SHOT_ADULT_OFF_LINE);
     assert.equal(shotMoodLine(suggestive, true), 'Suggestive · Mixed · Snow');
     assert.equal(shotMoodLine(plain, true), 'Everyday · Solo');
   });
