@@ -88,7 +88,7 @@ describe('a prepared run (M5 W3)', () => {
     const script = scriptWith({ 'int-kitchen-day~1': 'a', 'ext-roof-night~1': 'b', 'ext-roof-night~2': 'c' });
     const scenes = [scene('a', { dayMood: 'intimate' }), scene('b'), scene('c')];
     const run = runFromScript({ script, scenes, now: 5, id: 'r1' });
-    const takesOf = runTakesPerShot({ twoTakesIntimate: true, intimateEnabled: true, toolMood: 'everyday' });
+    const takesOf = runTakesPerShot({ twoTakesIntimate: true, intimateEnabled: true });
     const plan = runQueue(run, scenes, 60, takesOf);
     assert.deepEqual(
       plan.queued.map(entry => [entry.sceneId, entry.estimateSec, entry.endsAtSec, entry.takes]),
@@ -109,8 +109,9 @@ describe('a prepared run (M5 W3)', () => {
     ]) {
       assert.equal(runQueue(run, scenes, 60, runTakesPerShot(off)).totalSec, 180);
     }
-    // A shot with no mood of its own plays as the tool's.
-    assert.equal(runTakesPerShot({ twoTakesIntimate: true, intimateEnabled: true, toolMood: 'raunchy' })(scene('b')), 2);
+    // A shot with no mood of its own renders Everyday (the run opens it over the working copy),
+    // whatever Shot is open (settings-parity audit A4): one take.
+    assert.equal(runTakesPerShot({ twoTakesIntimate: true, intimateEnabled: true })(scene('b')), 1);
   });
 
   it('a pair counts as two against the take limit: in the plan and in the takes taken', () => {

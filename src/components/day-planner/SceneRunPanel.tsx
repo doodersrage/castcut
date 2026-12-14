@@ -40,6 +40,7 @@ import {
 import { loadComfyGallery } from '@/lib/gallery/comfyui-gallery';
 import { sceneClipTalked } from '@/lib/day/clip-talked';
 import { formatEta, typicalRenderMs } from '@/lib/queue/eta';
+import { shotMoodLine } from '@/lib/day/shot-mood-line';
 import { useNsfwGeneratorEnabled } from '@/hooks/useNsfwGeneratorEnabled';
 
 /** ComfyUI has the fast Final's engine (Fibo 2.0), as the model picker resolves it. */
@@ -68,10 +69,10 @@ export default function SceneRunPanel({
   children,
 }: {
   /**
-   * Two takes (Advanced) and the mood an unset shot plays as: an intimate shot's estimate counts
-   * both takes. Unset: one take a shot.
+   * Two takes (Advanced): an intimate shot's estimate counts both takes (each shot by its own
+   * mood). Unset: one take a shot.
    */
-  twoTakes?: { twoTakesIntimate?: boolean; toolMood?: string | null };
+  twoTakes?: { twoTakesIntimate?: boolean };
   /**
    * The engine the run renders on (its takes' typical time, and the summary says which); a
    * tiered run renders on its tier's engine instead.
@@ -107,16 +108,9 @@ export default function SceneRunPanel({
   const typicalSec = useMemo(() => typicalRenderMs(loadComfyGallery(), engine) / 1000, [engine]);
   const intimateEnabled = useNsfwGeneratorEnabled();
   const twoTakesIntimate = twoTakes?.twoTakesIntimate === true;
-  const toolMood = twoTakes?.toolMood;
   const plan = useMemo(
-    () =>
-      runQueue(
-        run,
-        scenes,
-        typicalSec,
-        runTakesPerShot({ twoTakesIntimate, intimateEnabled, toolMood })
-      ),
-    [run, scenes, typicalSec, twoTakesIntimate, intimateEnabled, toolMood]
+    () => runQueue(run, scenes, typicalSec, runTakesPerShot({ twoTakesIntimate, intimateEnabled })),
+    [run, scenes, typicalSec, twoTakesIntimate, intimateEnabled]
   );
   const byId = useMemo(() => new Map(scenes.map(scene => [scene.id, scene])), [scenes]);
   // Takes it will render: two for a shot with Two takes.
@@ -600,6 +594,16 @@ export default function SceneRunPanel({
                 >
                   {scene?.name ?? item.sceneId}
                 </span>
+                {/* Each Shot renders with its own mood and people (audit A4): said per row. */}
+                {scene ? (
+                  <span
+                    className="type-caption shrink-0 text-[var(--text-muted)]"
+                    data-testid={`scene-run-item-mood-${item.sceneId}`}
+                    title="This Shot’s own mood and people: what the run renders it with"
+                  >
+                    {shotMoodLine(scene, intimateEnabled)}
+                  </span>
+                ) : null}
                 <span className="type-caption text-[var(--text-muted)]">{status}</span>
               </li>
             );

@@ -1,0 +1,107 @@
+/**
+ * The Shot page vs a run, for each Shot's mood (settings-parity audit A4, 2026-12-14): a run opens
+ * every Shot over its working copy (openScenePatch, as run-take-server does) and renders it with
+ * that Shot's own mood fields. What the page says of a Shot — its row in the run list, the take
+ * estimate, the mood with no Shot open — must be that, never the mood of the Shot open before.
+ */
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import {
+  createScene,
+  deleteScenePatch,
+  openScenePatch,
+  sceneWorkingPatch,
+  swapSceneForCast,
+  type SavedScene,
+  type SceneToolCache,
+} from './scenes';
+import { runTakesPerShot } from './scene-run';
+import { dayTwoTakesApplies } from './two-takes';
+import { isDayAdultMood } from './planner';
+import { shotMoodLine } from './shot-mood-line';
+
+const slot = { id: 'evening' as const, label: 'Evening', location: 'small kitchen' };
+const shot = (id: string, mood: Record<string, unknown>, castId = 'lead'): SavedScene =>
+  createScene({ castId, name: id, id, slot, mood, now: 1 });
+
+const intimate = shot('intimate', {
+  dayMood: 'intimate',
+  intimatePlayful: true,
+  intimateMix: 'duo',
+  dayWeather: 'rain',
+  allowCompanions: true,
+});
+const suggestive = shot('suggestive', { dayMood: 'suggestive', dayWeather: 'snow', allowCompanions: true });
+const plain = shot('plain', {});
+
+/** The page with `open` open: its working copy holds that Shot's mood. */
+const pageWith = (open: SavedScene, scenes: SavedScene[]): SceneToolCache =>
+  ({ scenes, ...sceneWorkingPatch(open) }) as SceneToolCache;
+
+/** The working copy a run's take reads for `id` (run-take-server: openScenePatch over it). */
+const asTheRunOpens = (cache: SceneToolCache, id: string) => ({ ...cache, ...openScenePatch(cache, id, 5) });
+
+describe('each Shot’s mood: the page vs the run', () => {
+  const all = [intimate, suggestive, plain];
+
+  for (const enabled of [true, false]) {
+    it(`the run list says each Shot's own mood, as the run opens it (Adult ${enabled ? 'on' : 'off'})`, () => {
+      // Whichever Shot is open on the page.
+      for (const open of all) {
+        const page = pageWith(open, all);
+        for (const scene of all) {
+          const run = asTheRunOpens(page, scene.id);
+          assert.equal(shotMoodLine(scene, enabled), shotMoodLine(run, enabled), `${scene.id} with ${open.id} open`);
+        }
+      }
+    });
+  }
+
+  it('the words are the plan bar’s', () => {
+    assert.equal(shotMoodLine(intimate, true), 'Adult · Playful · Duo · Rain');
+    assert.equal(shotMoodLine(intimate, false), 'Everyday · Duo · Rain');
+    assert.equal(shotMoodLine(suggestive, true), 'Suggestive · Mixed · Snow');
+    assert.equal(shotMoodLine(plain, true), 'Everyday · Solo');
+  });
+
+  it('the Two takes estimate counts a Shot as the run renders it, whatever Shot is open', () => {
+    for (const open of all) {
+      const page = pageWith(open, all);
+      // What the page and the run's limit check hand it: the switch, Adult, and (until A4) the
+      // open Shot's mood as a fallback — an extra field the estimate must not read.
+      const estimate = runTakesPerShot({
+        twoTakesIntimate: true,
+        intimateEnabled: true,
+        ...({ toolMood: page.dayMood } as object),
+      });
+      for (const scene of all) {
+        const run = asTheRunOpens(page, scene.id);
+        const runPairs = dayTwoTakesApplies({
+          enabled: true,
+          intimateStill: isDayAdultMood(run.dayMood) && true,
+          sameSeed: false,
+          keepsATake: false,
+        });
+        assert.equal(estimate(scene) === 2, runPairs, `${scene.id} with ${open.id} open`);
+      }
+    }
+  });
+});
+
+describe('no Shot open: no mood on the page', () => {
+  const fields = ['dayMood', 'intimatePlayful', 'intimateMix', 'allowCompanions', 'dayWeather', 'partnerCharacterId'] as const;
+
+  it('after the last Shot is deleted', () => {
+    const page = pageWith(intimate, [intimate]);
+    const after = { ...page, ...deleteScenePatch(page, 'intimate', 9) };
+    assert.equal(after.activeSceneId, undefined);
+    for (const field of fields) assert.equal(after[field], undefined, field);
+  });
+
+  it('after a Cast change to a Cast with no Shot', () => {
+    const page = pageWith(intimate, [intimate]);
+    const after = { ...page, ...swapSceneForCast(page, 'another', 9) };
+    assert.equal(after.activeSceneId, undefined);
+    for (const field of fields) assert.equal(after[field], undefined, field);
+  });
+});

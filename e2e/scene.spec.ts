@@ -4652,6 +4652,113 @@ test('phone: a script imported, a shot made a Scene, and a run prepared and star
   await context.close();
 });
 
+// Settings-parity audit A4 (2026-12-14): a run renders each Shot with its own mood, whatever Shot
+// is open, so the run list says each Shot's — and the run renders what its row says.
+test('the run list shows each Shot’s own mood, and the run renders that mood', async ({ page }) => {
+  test.setTimeout(240_000);
+  await isolateServerStorage(page);
+  await ensureAuthenticated(page);
+  const fake = await startFakeComfyUi({ renderMs: 400 });
+  await allowOnTestServer(page, fake.url);
+  await stubComfyQueue(page);
+  for (const check of ['adult-check', 'play-checks', 'face-match', 'marks-check', 'outfit-check']) {
+    await page.route(`**/api/${check}**`, route =>
+      route.fulfill({ json: { ok: true, skipped: true } })
+    );
+  }
+  const base = sceneWithTakes();
+  const SCRIPT = 'script-moods';
+  const kitchen = {
+    ...base.scenes[0]!,
+    takes: [],
+    dayMood: 'everyday',
+    fromScript: { scriptId: SCRIPT, sceneId: 'int-kitchen-evening', shotId: 'int-kitchen-evening~1' },
+  };
+  const roofSlot = { id: 'night', label: 'Night', location: 'city rooftop terrace', sceneHints: 'looking out over the city' };
+  const roof = {
+    id: 'scene-roof',
+    castId: CAST,
+    name: 'Rooftop',
+    slot: roofSlot,
+    dayMood: 'suggestive',
+    dayWeather: 'rain',
+    allowCompanions: true,
+    takes: [],
+    fromScript: { scriptId: SCRIPT, sceneId: 'ext-rooftop-night', shotId: 'ext-rooftop-night~1' },
+    createdAt: 3,
+    updatedAt: 3,
+  };
+  const planned = (id: string, sceneId: string, madeSceneId: string) => ({
+    id,
+    sceneId,
+    purpose: 'establishing',
+    framing: 'full',
+    who: [],
+    seconds: 3,
+    madeSceneId,
+  });
+  await seedSettingsCacheOnNextLoad(
+    page,
+    {
+      shared: { activeCharacterId: CAST },
+      characters: cast,
+      comfyUi: { apiUrl: fake.url },
+      tools: {
+        scene: {
+          ...base,
+          // The Kitchen is open: the page's working copy is Everyday, alone, no weather.
+          scenes: [kitchen, roof],
+          stills: [],
+          scripts: [
+            {
+              id: SCRIPT,
+              castId: CAST,
+              name: 'Two moods',
+              source: 'INT. KITCHEN - EVENING\n\nShe cooks.\n\nEXT. ROOFTOP - NIGHT\n\nShe looks out.\n',
+              shots: [
+                planned('int-kitchen-evening~1', 'int-kitchen-evening', kitchen.id),
+                planned('ext-rooftop-night~1', 'ext-rooftop-night', roof.id),
+              ],
+              createdAt: 1,
+              updatedAt: 1,
+            },
+          ],
+        },
+      },
+    },
+    { once: true }
+  );
+  // The Shot page shows the open Kitchen's mood: Everyday, no weather.
+  await gotoStable(page, `/scene?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('scene-name')).toHaveValue('Kitchen', { timeout: 60_000 });
+  await expect(page.getByTestId('day-weather')).toHaveValue('');
+  // The run, prepared on Script over the script's two Shots, says each Shot's own.
+  await openScriptPage(page, `character=${CAST}&script=${SCRIPT}`);
+  await page.getByTestId('script-prepare-run').click({ timeout: 60_000 });
+  await expect(page.getByTestId('scene-run')).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId(`scene-run-item-mood-${kitchen.id}`)).toHaveText('Everyday · Solo');
+  await expect(page.getByTestId(`scene-run-item-mood-${roof.id}`)).toHaveText(
+    'Suggestive · Mixed · Rain'
+  );
+
+  await startRun(page);
+  await expect(page.getByTestId('scene-run-state')).toHaveAttribute('data-state', 'done', {
+    timeout: 120_000,
+  });
+  const stills = fake.jobs.filter(isStillJob);
+  const roofJob = stills.find(job => /rooftop terrace/.test(job.text));
+  const kitchenJob = stills.find(job => /risotto/.test(job.text));
+  expect(roofJob, 'the Rooftop still').toBeTruthy();
+  expect(kitchenJob, 'the Kitchen still').toBeTruthy();
+  // Rain and Suggestive where its row says so, and only there.
+  expect(roofJob!.text).toMatch(/rainy day|wet pavement/i);
+  expect(roofJob!.text).toMatch(/suggestive/i);
+  expect(kitchenJob!.text).not.toMatch(/rainy day|wet pavement|rain streaking/i);
+  expect(kitchenJob!.text).not.toMatch(/MOOD: suggestive/i);
+  await fake.close();
+});
+
 // M11 T2: a longer MiniMax-H3 clip's parts each with their own beat and length — written by
 // Write the beats, one edited and one cut short — kept with the clip until it lands.
 test('Animate on MiniMax-H3: each part its own beat and length, written and kept for the clip', async ({
