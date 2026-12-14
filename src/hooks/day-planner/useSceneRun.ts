@@ -21,6 +21,7 @@ import {
 } from '@/lib/day/run-lease-client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { pushSystemTrayMessage } from '@/lib/app/system-tray-messages';
+import { holdPage } from '@/lib/app/page-hold';
 import { chainStartFor } from '@/lib/day/continuous-take-client';
 import { keptClipNeeded } from '@/lib/day/continuous-take';
 import { clipLineStale, keptStaleOfYours } from '@/lib/day/take-made-from';
@@ -229,6 +230,9 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
   const loopingRef = useRef(false);
   const stopRef = useRef<'pause' | 'cancel' | null>(null);
   const [looping, setLooping] = useState(false);
+  // A run rendering in this tab: leaving the page would stop it, so a note's link to another
+  // page opens in a new tab meanwhile (NoteText, page-hold.ts).
+  useEffect(() => (looping ? holdPage() : undefined), [looping]);
   /** Pause or Cancel asked for, waiting for the take in flight. */
   const [stopping, setStopping] = useState<'pause' | 'cancel' | null>(null);
 

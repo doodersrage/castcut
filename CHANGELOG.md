@@ -9,6 +9,19 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.35.0] - 2026-12-14
+
+- fix(notes): the Checks link never goes dead, keeps the page's params, and spares a run in this tab
+- feat(notes): a note's setting paths are links that open the setting
+- fix(notes): build setting paths from the labels the menus show
+- fix(queue): Fibo per-pose note checks the still as Fibo does; plainer wording; hooks test runs
+- fix(queue): Fibo's per-pose note says what turning the switch off does; roles capped and kept through a reorder
+- fix(queue): notes name the picture by what it is, in the owner's words, with the next step
+- test(queue): a handed-off still that Diffusers turns down: notes are the hand-off once, then ComfyUI's limit
+- fix(queue): #321 review — no-sampler reason first, page leg of the parity test through the page's own runtime path
+- fix(queue): #321 review — test from the stored setting, real reason in the Rapid note
+- fix(queue): a take's own "Pick the best engine per pose" reaches the queue on page and server
+
 ## [v4.34.0] - 2026-12-14
 
 - Scene runs make one take per still for now (Two takes)

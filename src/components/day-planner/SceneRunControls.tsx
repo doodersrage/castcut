@@ -1,5 +1,6 @@
 'use client';
 
+import NoteText from '@/components/ui/NoteText';
 import { PLATE_CUTOUT_WAITING } from '@/lib/day/run-start-cutout';
 import { RUN_START_ADULT_WAITING } from '@/lib/day/run-start-adult';
 import { usePathname, useRouter } from 'next/navigation';
@@ -455,7 +456,12 @@ export default function SceneRunControls({
               </span>{' '}
               <span className="font-medium">{entry.event}</span>
               {entry.sceneId ? ` · ${nameOf(entry.sceneId)}` : ''}
-              {entry.detail ? ` · ${entry.detail}` : ''}
+              {entry.detail ? (
+                <>
+                  {' · '}
+                  <NoteText text={entry.detail} />
+                </>
+              ) : null}
             </li>
           ))}
         </ol>

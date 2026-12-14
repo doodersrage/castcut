@@ -47,5 +47,14 @@ describe('renaming a menu label renames the note’s directions with it', () => 
       notes.fiboNoTurbo.includes('go to Settings X → ComfyUI X → Models X → Get models X and choose'),
       notes.fiboNoTurbo
     );
+    // The links in the notes (NoteText) follow the new words.
+    const { noteParts } = await import('./setting-links');
+    assert.deepEqual(
+      noteParts(notes.fiboNoTurbo).filter(part => part.link),
+      [
+        { text: 'Quality X → Advanced X → Checks X', link: 'advanced-checks' },
+        { text: 'Settings X → ComfyUI X → Models X → Get models X', link: 'get-models' },
+      ]
+    );
   });
 });
