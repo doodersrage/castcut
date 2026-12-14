@@ -65,7 +65,13 @@ export default defineConfig({
   globalTeardown: './e2e/global-teardown.ts',
   // Playwright's usual reporter, plus the count of test reads sent again after a dropped
   // connection (e2e/helpers/read-retry.ts, #75): "e2e read retries: N" at the end of each run.
-  reporter: [[process.env.CI ? 'dot' : 'list'], ['./e2e/helpers/read-retry-reporter.ts']],
+  // In CI, each spec file's time as well ("e2e spec time: …", e2e/helpers/spec-time-reporter.ts):
+  // the numbers the e2e shards are balanced by (scripts/e2e-shards.mjs).
+  reporter: [
+    [process.env.CI ? 'dot' : 'list'],
+    ['./e2e/helpers/read-retry-reporter.ts'],
+    ...(process.env.CI ? [['./e2e/helpers/spec-time-reporter.ts'] as [string]] : []),
+  ],
   use: {
     baseURL,
     extraHTTPHeaders: e2eApiHeaders(),
