@@ -73,10 +73,8 @@ async function expectFits(page: Page, width: number) {
   expect(scroll).toBeLessThanOrEqual(width);
 }
 
-for (const [name, size] of [
-  ['desk', DESK],
-  ['phone', PHONE],
-] as const) {
+// The desk's line (the phone's Film header shows the compact form: the tests at the end).
+for (const [name, size] of [['desk', DESK]] as const) {
   test.describe(`header status line (${name})`, () => {
     test.beforeEach(async ({ page }) => {
       await page.setViewportSize(size);
@@ -90,22 +88,14 @@ for (const [name, size] of [
       await gotoStable(page, '/gallery');
       const line = page.getByTestId('app-status-line');
       await expect(line).toHaveAttribute('data-tone', 'ready', { timeout: 20_000 });
-      if (name === 'desk') {
-        await expect(page.getByTestId('app-status-text')).toHaveText(
-          'ComfyUI ready · nothing rendering'
-        );
-      } else {
-        await expect(page.getByTestId('app-status-short')).toHaveText('ComfyUI ready');
-      }
+      await expect(page.getByTestId('app-status-text')).toHaveText(
+        'ComfyUI ready · nothing rendering'
+      );
       await expect(line).toHaveAccessibleName('ComfyUI ready, nothing rendering. Open the Queue');
       // Nothing going: no ▾. Where the film is (Film item 3) stays under the name from sm up;
       // on a phone the bottom tabs mark the step.
       await expect(page.locator('[data-testid="active-jobs-chip"]:visible')).toHaveCount(0);
-      if (name === 'desk') {
-        await expect(page.getByTestId('play-kiosk-progress')).toHaveText(/^Film · /);
-      } else {
-        await expect(page.getByTestId('play-kiosk-progress')).toBeHidden();
-      }
+      await expect(page.getByTestId('play-kiosk-progress')).toHaveText(/^Film · /);
       await expectFits(page, size.width);
 
       await expect(async () => {
@@ -124,13 +114,9 @@ for (const [name, size] of [
       const line = page.getByTestId('app-status-line');
       await expect(line).toHaveAttribute('data-engine', 'no-answer', { timeout: 20_000 });
       await expect(line).not.toContainText('ComfyUI offline');
-      await expect(
-        page.getByTestId(name === 'desk' ? 'app-status-text' : 'app-status-short')
-      ).toHaveText(name === 'desk' ? 'Castcut’s server isn’t answering' : 'Server not answering');
-      if (name === 'phone') {
-        const box = await line.boundingBox();
-        expect(box!.height).toBeGreaterThanOrEqual(44);
-      }
+      await expect(page.getByTestId('app-status-text')).toHaveText(
+        'Castcut’s server isn’t answering'
+      );
       await expectFits(page, size.width);
     });
 
@@ -141,9 +127,7 @@ for (const [name, size] of [
       const line = page.getByTestId('app-status-line');
       await expect(line).toHaveAttribute('data-engine', 'offline', { timeout: 20_000 });
       await expect(line).toHaveAttribute('data-tone', 'offline');
-      await expect(
-        page.getByTestId(name === 'desk' ? 'app-status-text' : 'app-status-short')
-      ).toHaveText('ComfyUI offline');
+      await expect(page.getByTestId('app-status-text')).toHaveText('ComfyUI offline');
       await expectFits(page, size.width);
     });
 
@@ -167,27 +151,13 @@ for (const [name, size] of [
       await gotoStable(page, '/gallery');
       const line = page.getByTestId('app-status-line');
       await expect(line).toHaveAttribute('data-tone', 'busy', { timeout: 20_000 });
-      if (name === 'desk') {
-        await expect(page.getByTestId('app-status-text')).toHaveText(
-          'ComfyUI ready · Writing the episode · 2 waiting'
-        );
-        // Shown whole at 1440, not cut with "…".
-        const text = page.getByTestId('app-status-text');
-        const [scroll, client] = await text.evaluate(el => [el.scrollWidth, el.clientWidth]);
-        expect(scroll).toBeLessThanOrEqual(client);
-      } else {
-        // Beside Continue and More, how many wait shows first and whole (the pulsing dot
-        // already says something runs); "1 running" shows only where it fits whole (the rule:
-        // whole pieces drop, never a word cut).
-        const short = page.getByTestId('app-status-short');
-        await expect(short).toHaveText(/^2 waiting( · 1 running)?$/);
-        await expect(short.locator('[data-role]').first()).toHaveAttribute('data-shown', '2 waiting');
-        await expectLineRules(line, short, [], 'phone running + waiting');
-        const box = await line.boundingBox();
-        expect(box!.width).toBeGreaterThan(60);
-        // One place says it: the corner's count badge steps aside for the header.
-        await expect(page.getByTestId('system-tray-count')).toBeHidden();
-      }
+      await expect(page.getByTestId('app-status-text')).toHaveText(
+        'ComfyUI ready · Writing the episode · 2 waiting'
+      );
+      // Shown whole at 1440, not cut with "…".
+      const text = page.getByTestId('app-status-text');
+      const [scroll, client] = await text.evaluate(el => [el.scrollWidth, el.clientWidth]);
+      expect(scroll).toBeLessThanOrEqual(client);
       await expect(line).toHaveAccessibleName(
         'ComfyUI ready, Writing the episode, 2 waiting. Open the Queue'
       );
@@ -199,13 +169,6 @@ for (const [name, size] of [
       expect(more!.x + more!.width).toBeLessThanOrEqual(size.width);
 
       const toggle = page.locator('[data-testid="active-jobs-chip"]:visible').first();
-      if (name === 'phone') {
-        // A thumb's tap area: at least 44 px for the line and its ▾.
-        const [lineBox, toggleBox] = await Promise.all([line.boundingBox(), toggle.boundingBox()]);
-        expect(lineBox!.height).toBeGreaterThanOrEqual(44);
-        expect(toggleBox!.height).toBeGreaterThanOrEqual(44);
-        expect(toggleBox!.width).toBeGreaterThanOrEqual(44);
-      }
       await expect(toggle).toHaveAccessibleName('Show jobs here, 3 active');
       const section = page.getByTestId('server-jobs-section');
       await expect(async () => {
@@ -426,10 +389,11 @@ for (const width of [1024, 1280, 1440] as const) {
   });
 }
 
-// The Film header at phone width (390), every state: the counts by the same rule, what never
-// drops there, nothing cut or clipped (a hidden second row fails), all inside the header and
-// beside Continue and More.
-test('phone 390: every state of the line, whole, inside the header', async ({ page }) => {
+// The Film header at phone width (390), every state: the compact form (owner, #286 C), as on the
+// phone view: what fits of its words by the same rule, what never drops there (both "1 needs you"
+// and a problem, on two rows), nothing cut or clipped (a hidden second row fails), no ▾, all
+// inside the header and beside Continue and More.
+test('phone 390: every state, the compact form, whole, inside the header, no ▾', async ({ page }) => {
   test.setTimeout(180_000);
   await page.setViewportSize(PHONE);
   let mode: LineMode = 'idle';
@@ -445,8 +409,8 @@ test('phone 390: every state of the line, whole, inside the header', async ({ pa
     );
   });
   const header = page.locator('header').first();
-  const line = page.getByTestId('app-status-line');
-  const short = page.getByTestId('app-status-short');
+  const compact = header.getByTestId('app-status-compact');
+  const count = compact.getByTestId('app-status-compact-count');
   let loaded = false;
   let headerHeight: number | undefined;
   for (const state of LINE_STATES) {
@@ -460,21 +424,27 @@ test('phone 390: every state of the line, whole, inside the header', async ({ pa
     await gotoStable(page, '/gallery');
     loaded = true;
     const at = `phone ${state.mode}`;
-    await expect(line).toHaveAttribute('data-full-text', state.text, { timeout: 20_000 });
+    await expect(compact).toHaveAttribute('title', `${state.text}. Show jobs`, { timeout: 20_000 });
     await expect(header.locator('[data-testid="play-continue-chip"]:visible')).toHaveCount(1);
     await page.waitForTimeout(300);
-    await expectLineRules(line, short, state.phoneNever, at);
-    const [lineBox, headerBox, more] = await Promise.all([
-      line.boundingBox(),
+    // No ▾ at phone width, and no line: the compact form is the one status.
+    await expect.soft(header.locator('[data-testid="active-jobs-chip"]:visible'), at).toHaveCount(0);
+    await expect.soft(header.locator('[data-testid="app-status-line"]:visible'), at).toHaveCount(0);
+    if (state.compact) await expectLineRules(compact, count, state.phoneNever, at);
+    else await expect.soft(count, `${at}: the dot alone`).toHaveCount(0);
+    const [box, headerBox, more] = await Promise.all([
+      compact.boundingBox(),
       header.boundingBox(),
       page.getByTestId('play-kiosk-more').boundingBox(),
     ]);
-    // Inside the header, up and down as well as across.
-    expect.soft(lineBox!.y, `${at}: line inside the header (top)`).toBeGreaterThanOrEqual(headerBox!.y - 0.5);
+    // Inside the header, up and down as well as across; a thumb's tap area.
+    expect.soft(box!.y, `${at}: inside the header (top)`).toBeGreaterThanOrEqual(headerBox!.y - 0.5);
     expect
-      .soft(lineBox!.y + lineBox!.height, `${at}: line inside the header (bottom)`)
+      .soft(box!.y + box!.height, `${at}: inside the header (bottom)`)
       .toBeLessThanOrEqual(headerBox!.y + headerBox!.height + 0.5);
-    expect.soft(lineBox!.x, `${at}: line on screen`).toBeGreaterThanOrEqual(0);
+    expect.soft(box!.x, `${at}: on screen`).toBeGreaterThanOrEqual(0);
+    expect.soft(box!.height, `${at}: a thumb's tap area`).toBeGreaterThanOrEqual(44);
+    expect.soft(box!.width, `${at}: a thumb's tap area`).toBeGreaterThanOrEqual(44);
     expect.soft(more!.x + more!.width, `${at}: More on screen`).toBeLessThanOrEqual(PHONE.width);
     headerHeight ??= headerBox!.height;
     expect.soft(headerBox!.height, `${at}: the header's height`).toBe(headerHeight);
@@ -483,4 +453,65 @@ test('phone 390: every state of the line, whole, inside the header', async ({ pa
     );
     expect.soft(overflow, `${at}: nothing wider than the phone`).toBeLessThanOrEqual(1);
   }
+});
+
+test.describe('phone 390, touch', () => {
+  test.use({ hasTouch: true });
+
+test('phone 390: needs you + LLM offline on two rows; a tap, or Enter, opens the jobs panel', async ({
+  page,
+}) => {
+  await page.setViewportSize(PHONE);
+  await standInLineState(page, () => 'needs-you-llm');
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: CAST },
+    characters: cast,
+  });
+  await page.addInitScript(() => {
+    window.localStorage.setItem(
+      'comfy-play-metrics-v1',
+      JSON.stringify({ version: 1, firstPlayCampaignAt: Date.now() })
+    );
+  });
+  await gotoStable(page, '/gallery');
+  const header = page.locator('header').first();
+  const compact = header.getByTestId('app-status-compact');
+  await expect(compact).toHaveAttribute('data-tone', 'warn', { timeout: 20_000 });
+  await page.waitForTimeout(300);
+  const count = compact.getByTestId('app-status-compact-count');
+  const shown = await count
+    .locator('[data-role]')
+    .evaluateAll(nodes => nodes.map(n => (n as HTMLElement).dataset.shown ?? ''));
+  expect(shown).toEqual(['1 needs you', 'LLM offline']);
+  await expectLineRules(compact, count, ['1 needs you', 'LLM offline'], 'phone needs-you-llm');
+  const rows = await count.evaluate(n => {
+    const line = parseFloat(getComputedStyle(n).lineHeight);
+    return Math.round(n.getBoundingClientRect().height / line);
+  });
+  expect(rows, 'two rows').toBe(2);
+  await expect(header.locator('[data-testid="active-jobs-chip"]:visible')).toHaveCount(0);
+  // Read out in full, and where it goes.
+  await expect(compact).toHaveAccessibleName(
+    'ComfyUI ready, 1 needs you, LLM offline. Show jobs'
+  );
+  // One place says it: the corner's count badge steps aside for the header.
+  await expect(page.getByTestId('system-tray-count')).toBeHidden();
+  const section = page.getByTestId('server-jobs-section');
+  // From the keyboard.
+  await expect(async () => {
+    if (!(await section.isVisible())) {
+      await compact.focus();
+      await page.keyboard.press('Enter');
+    }
+    await expect(section).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 15_000 });
+  await expect(section.getByTestId('server-job-row')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(section).toBeHidden({ timeout: 5_000 });
+  // And a tap.
+  await expect(async () => {
+    if (!(await section.isVisible())) await compact.tap();
+    await expect(section).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 15_000 });
+});
 });

@@ -91,9 +91,9 @@ export const needsYouAndWaitingJobs = {
 
 /**
  * Every state of the line, with all its words (the line's data-full-text: what the widest
- * header shows), what may never drop (`never`: the desk's words; `phoneNever`: the Film header's
- * phone-width words, where the line has about 54 px beside the ▾, Continue and More), and the
- * phone view's compact form (`compact`: all its words; `compactNever`: what must show of them).
+ * header shows), what may never drop (`never`: the desk's words; `phoneNever`: what must show of
+ * the Film header's compact form at phone width, beside Continue and More), and the compact
+ * form's words (`compact`: all of them; `compactNever`: what must show on the phone view, /m).
  * A problem is named in words on the phone, never the dot alone (owner, #286).
  */
 export const LINE_STATES = [
@@ -185,8 +185,8 @@ export const LINE_STATES = [
     tone: 'warn',
     text: 'ComfyUI ready · 1 needs you · LLM offline',
     never: ['1 needs you', 'LLM offline'],
-    // Not two rows' room for both beside the ▾: the problem stays, "needs you" gives way.
-    phoneNever: ['LLM offline'],
+    // Both, on two rows: the Film header's compact form has no ▾ at phone width (owner, C).
+    phoneNever: ['1 needs you', 'LLM offline'],
     compact: '1 needs you · LLM offline',
     compactNever: ['1 needs you', 'LLM offline'],
   },
@@ -334,8 +334,12 @@ export async function expectLineRules(
           `${at}: "${piece.shown}" ends at a word of "${piece.full}"`
         )
         .toBe(true);
-      // Never down to one word and "…" (owner, #286: "Rendering · 2 waiting").
-      expect.soft(kept, `${at}: "${piece.shown}" keeps two words or more`).toContain(' ');
+      // Never down to one word of the name and "…" (owner, #286: "Rendering · 2 waiting"); a
+      // leading "Rendering" isn't a word of the name ("Rendering Shot…" fails).
+      const own = kept.split(' ').slice(ACTIVITY_WORDS.includes(kept.split(' ')[0]!) ? 1 : 0);
+      expect
+        .soft(own.length, `${at}: "${piece.shown}" keeps two words of the name or more`)
+        .toBeGreaterThanOrEqual(2);
     } else if (piece.role === 'name' && piece.shown !== piece.full) {
       // A name left at one word: what is being done, bare.
       expect

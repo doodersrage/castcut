@@ -133,19 +133,28 @@ function cut(label: string): string {
  * 2. "nothing rendering";
  * 3. "ComfyUI ready" (only when something else shows);
  * 4. the job's name, shortened at a word with "…" ("Rendering Shot 3…", never "Renderi…"), a
- *    word at a time, never down to one word and "…" (appStatusNameShortenings). Then, where the
- *    name starts with what is being done ("Rendering", "Writing", "Reading"), that word alone,
- *    with no "…": "Rendering · 2 waiting", "Writing · 1 waiting". Then the name drops out whole.
+ *    word at a time, never down to one word of the name and "…" (appStatusNameShortenings; a
+ *    leading "Rendering", "Writing" or "Reading" is not counted, so never "Rendering Shot…").
+ *    Then, where the name starts with what is being done, that word alone, with no "…":
+ *    "Rendering · 2 waiting", "Writing · 1 waiting". Then the name drops out whole.
  *
  * "Needs you", an offline service and "isn't answering" never drop. Not in the owner's order, so
  * last of all (a header too narrow for everything else): how many wait or run, the last first.
  * What never drops still shows whole when it doesn't fit: the line then takes a second row
  * rather than cut it.
  *
+ * The phone's pieces, in order: who needs you, the problem in words ("Server not answering", or
+ * "ComfyUI offline" then "LLM offline"; never the dot alone), "ComfyUI ready" / "Checking…" when
+ * all is well (the Studio's narrow header only: the compact form, on the phone view and the Film
+ * header at phone width, leaves those to the dot), how many wait, how many run.
+ *
  * Only where even two rows can't hold what never drops (`fitsTwoRows`: a phone's header), it
- * gives way by its `yields`, lowest first. On the phone "1 needs you" gives way before a problem
- * (owner: "if there's room for only one thing, the problem shows and the count gives way"); the
- * jobs panel, one tap on the line or its ▾, still lists who needs you.
+ * gives way by its `yields`, lowest first: "1 needs you", then "LLM offline", then "ComfyUI
+ * offline"; "Server not answering" never yields (it is alone then). On the phone "1 needs you"
+ * gives way before a problem (owner: "if there's room for only one thing, the problem shows and
+ * the count gives way"); the jobs panel, one tap on the status, still lists who needs you. The
+ * compact form has no ▾ beside it, so "1 needs you" and a problem fit on two rows on a 390 px
+ * phone (owner, #286 C). Something always shows: the last piece stays, even when it can't fit.
  *
  * `fits` says whether the pieces' words, in a row, fit the room there is.
  */
@@ -218,8 +227,9 @@ const SMALL_WORDS = new Set(['a', 'an', 'the', 'to', 'of', 'and', 'by', 'in', 'o
 
 /**
  * A name's shorter forms, longest first: its words, one fewer at a time, then "…", never down
- * to a single word and "…", nor ending on a dash or a small word; last, its activity word alone
- * (APP_STATUS_ACTIVITY_WORDS) when it starts with one.
+ * to a single word of the name and "…" (a leading activity word isn't counted), nor ending on a
+ * dash or a small word; last, its activity word alone (APP_STATUS_ACTIVITY_WORDS) when it starts
+ * with one.
  */
 export function appStatusNameShortenings(part: AppStatusPart): string[] {
   const own = (part.words ?? part.text).replace(/…$/, '').trim();
@@ -227,7 +237,10 @@ export function appStatusNameShortenings(part: AppStatusPart): string[] {
   // A name with "(+1 more)" first drops that, keeping all its words.
   const longest = part.words && part.words !== part.text ? words.length : words.length - 1;
   const forms: string[] = [];
-  for (let n = longest; n >= 2; n -= 1) {
+  // At least two words of the name itself: a leading activity word isn't one ("Rendering
+  // Shot…" is one word of "Shot 3" and "…").
+  const lead = APP_STATUS_ACTIVITY_WORDS.includes(words[0]!) ? 1 : 0;
+  for (let n = longest; n >= 2 + lead; n -= 1) {
     const last = words[n - 1]!;
     // Never end on a dash or a lone mark ("Shot 3 —…"), nor on "the": only on a word.
     if (!/[\p{L}\p{N}]/u.test(last) || SMALL_WORDS.has(last.toLowerCase())) continue;

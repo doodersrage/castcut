@@ -230,10 +230,17 @@ const CHIP: Record<AppStatusTone, string> = {
 export default function AppStatusLine({
   queueHref = '/queue',
   variant = 'header',
+  phoneCompact = false,
   onNavigate,
 }: {
   queueHref?: string;
   variant?: AppStatusLineVariant;
+  /**
+   * The header at phone width (below 640 px) shows the compact form instead of the line and its
+   * ▾: one tap on it opens the jobs panel (owner, #286 C: the Film header, where the ▾ left too
+   * little room for "1 needs you" and a problem on two rows).
+   */
+  phoneCompact?: boolean;
   /** Called after the line or its ▾ is pressed (the Studio's phone menu closes). */
   onNavigate?: () => void;
 }) {
@@ -317,39 +324,39 @@ export default function AppStatusLine({
     // A phone's tap area is 44 px (the header's own buttons are about 40); 32 px from 640 px.
     'inline-flex min-h-11 sm:min-h-8 items-center border text-2xs font-medium transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:relative focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]';
 
-  if (variant === 'compact') {
-    // The phone view: the dot and what fits of its words, opening the jobs panel (owner, 3A). A
-    // problem is named in words, never the dot alone; with room for one thing only, the problem
-    // shows and a count gives way (the one rule, fitAppStatusParts). The full line is read out
-    // and is the tooltip; the Queue is one tab away on the dock.
-    return (
-      <Button
-        variant="outline"
-        type="button"
-        data-testid="app-status-compact"
-        data-tone={status.tone}
-        data-engine={status.engine}
-        title={`${status.text}. Show jobs`}
-        aria-label={`${status.ariaLabel.replace(/\. Open the Queue$/, '')}. Show jobs`}
-        onClick={openPanel}
-        className={`${chipBase} justify-center gap-1.5 rounded-[var(--radius-lg)] px-2.5 has-[[data-rows]]:py-0.5 ${status.compact ? 'min-w-0' : 'min-w-11 shrink-0'} ${CHIP[status.tone]}`}
-      >
-        <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT[status.tone]}`} aria-hidden />
-        {status.compact ? (
-          <FittedParts
-            parts={status.compactParts}
-            layout="line"
-            className="block text-left"
-            testId="app-status-compact-count"
-          />
-        ) : null}
-      </Button>
-    );
-  }
+  // The phone view: the dot and what fits of its words, opening the jobs panel (owner, 3A). A
+  // problem is named in words, never the dot alone; with room for one thing only, the problem
+  // shows and a count gives way (the one rule, fitAppStatusParts). The full line is read out
+  // and is the tooltip; the Queue is one tab away on the dock (and in the jobs panel).
+  const compactButton = (extra = '') => (
+    <Button
+      variant="outline"
+      type="button"
+      data-testid="app-status-compact"
+      data-tone={status.tone}
+      data-engine={status.engine}
+      title={`${status.text}. Show jobs`}
+      aria-label={`${status.ariaLabel.replace(/\. Open the Queue$/, '')}. Show jobs`}
+      onClick={openPanel}
+      className={`${chipBase} justify-center gap-1.5 rounded-[var(--radius-lg)] px-2.5 has-[[data-rows]]:py-0.5 ${status.compact ? 'min-w-0' : 'min-w-11 shrink-0'} ${CHIP[status.tone]} ${extra}`}
+    >
+      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT[status.tone]}`} aria-hidden />
+      {status.compact ? (
+        <FittedParts
+          parts={status.compactParts}
+          layout="line"
+          className="block text-left"
+          testId="app-status-compact-count"
+        />
+      ) : null}
+    </Button>
+  );
+
+  if (variant === 'compact') return compactButton();
 
   const sidebar = variant === 'sidebar';
 
-  return (
+  const line = (
     // From lg the header's tab row sits beside this line: a fixed width here (the chip hugs its
     // right edge) keeps the tabs still while the words change (they slid 90 px between idle,
     // offline and rendering). Below lg there is no tab row, so it is as wide as its words.
@@ -359,7 +366,7 @@ export default function AppStatusLine({
       className={
         sidebar
           ? 'flex w-full min-w-0 items-stretch'
-          : 'flex min-w-0 items-stretch justify-end lg:w-[13.5rem] xl:w-[23rem]'
+          : `${phoneCompact ? 'hidden sm:flex' : 'flex'} min-w-0 items-stretch justify-end lg:w-[13.5rem] xl:w-[23rem]`
       }
       data-testid="app-status"
       ref={frameRef}
@@ -424,5 +431,12 @@ export default function AppStatusLine({
         </Button>
       ) : null}
     </div>
+  );
+  if (!phoneCompact) return line;
+  return (
+    <>
+      {compactButton('sm:hidden')}
+      {line}
+    </>
   );
 }

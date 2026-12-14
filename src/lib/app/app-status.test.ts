@@ -282,11 +282,12 @@ describe('a narrow line: whole pieces drop in the owner’s order, nothing cut m
     ]);
     // Never on the dash: "Rendering Shot 3 —…" is skipped.
     assert.deepEqual(fit(render, room('Rendering Shot 3 —…')), ['Rendering Shot 3…', '1 waiting']);
-    assert.deepEqual(fit(render, room('Rendering Shot…')), ['Rendering Shot…', '1 waiting']);
+    // Never one word of the name and "…" ("Rendering Shot…"): "Rendering" isn't the name's.
+    assert.deepEqual(fit(render, room('Rendering Shot…')), ['Rendering', '1 waiting']);
   });
 
   it('4: never down to one word and "…": what is being done, alone, then nothing', () => {
-    // "Rendering Shot… · 1 waiting" is 27; "Rendering… · 1 waiting" is never shown.
+    // "Rendering Shot 3… · 1 waiting" is 29; "Rendering Shot…" and "Rendering…" are never shown.
     assert.deepEqual(fit(render, 26), ['Rendering', '1 waiting']);
     // "Rendering · 1 waiting" is 21: below that, no form of the name fits.
     assert.deepEqual(fit(render, 21), ['Rendering', '1 waiting']);
@@ -391,7 +392,12 @@ describe('a narrow line: whole pieces drop in the owner’s order, nothing cut m
   it('the name’s shorter forms, longest first: two words at least, never ending on "the"', () => {
     const forms = (text: string) => appStatusNameShortenings({ text, role: 'name' });
     assert.deepEqual(forms('Writing the episode'), ['Writing']);
-    assert.deepEqual(forms('Rendering Shot 3'), ['Rendering Shot…', 'Rendering']);
+    assert.deepEqual(forms('Rendering Shot 3'), ['Rendering']);
+    assert.deepEqual(forms('Reading lines aloud'), ['Reading']);
+    assert.deepEqual(
+      appStatusNameShortenings({ text: 'Rendering Shot 3 (+1 more)', role: 'name', words: 'Rendering Shot 3' }),
+      ['Rendering Shot 3…', 'Rendering']
+    );
     assert.deepEqual(forms('Getting ready to cut'), ['Getting ready…']);
     assert.deepEqual(forms('Film render'), []);
     assert.deepEqual(forms('Rendering a ComfyUI job'), ['Rendering a ComfyUI…', 'Rendering']);
