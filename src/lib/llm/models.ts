@@ -134,7 +134,8 @@ function resolveListTarget(input?: ListRemoteLlmModelsInput): {
     return {
       provider,
       baseUrl: preset.baseUrl,
-      apiKey: sessionKey || env.apiKey,
+      // A hosted provider uses the key given for it.
+      apiKey: sessionKey,
     };
   }
   return { provider: 'server', baseUrl: env.baseUrl, apiKey: sessionKey || env.apiKey };

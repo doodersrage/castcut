@@ -463,3 +463,96 @@ describe('what the queue changed reaches the take (#317)', () => {
     assert.equal(result.report?.queueNotes, undefined);
   });
 });
+
+describe('Two takes on a server run (2026-12-13)', () => {
+  it('makes one take for an intimate still, and says so', async () => {
+    const png = await sharp({ create: { width: 1, height: 1, channels: 4, background: '#000' } })
+      .png()
+      .toBuffer();
+    const original = globalThis.fetch;
+    const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input instanceof Request ? input.url : input), 'http://app');
+      if (url.pathname === '/view' || url.host === 'app' || url.origin === serverOwnOrigin()) {
+        return new Response(new Uint8Array(png), { headers: { 'content-type': 'image/png' } });
+      }
+      if (url.pathname === '/upload/image' && init?.method === 'POST') {
+        return Response.json({ name: 'e2e-upload.png', subfolder: '', type: 'input' });
+      }
+      return new Response(null, { status: 404 });
+    }) as typeof fetch;
+    globalThis.fetch = fetchImpl;
+    try {
+      const { DEFAULT_SHARED_SETTINGS, normalizeSharedSettingsInPlace } = await import(
+        '../settings/cache'
+      );
+      const { loadComfyUiSettings } = await import('../comfyui/settings');
+      const { loadQueueParamsSettings } = await import('../queue/params-settings');
+      const { runServerTake, runTakeState } = await import('./run-take-server');
+      const shared = { ...DEFAULT_SHARED_SETTINGS, activeCharacterId: CAST };
+      normalizeSharedSettingsInPlace(shared);
+      const base = sceneWithTakes();
+      const sceneTool = {
+        ...base,
+        dayMood: 'intimate',
+        twoTakesIntimate: true,
+        stills: [],
+        scenes: base.scenes.map(entry => ({ ...entry, dayMood: 'intimate' })),
+      };
+      const bundle = {
+        version: 1 as const,
+        runId: 'run-two-takes',
+        castId: CAST,
+        capturedAt: 1,
+        settings: {
+          model: shared.model,
+          intimateEnabled: true,
+          allowCompanions: false,
+          bestEnginePerPose: false,
+          clothingGender: 'women' as const,
+        },
+        pagePlate: { hasPlate: true },
+        cast: cast as never,
+        scenes: [],
+        metrics: { weakLayouts: [] },
+        queue: {
+          shared,
+          comfyUi: loadComfyUiSettings(),
+          workflowFiles: [],
+          queueParams: loadQueueParamsSettings(),
+          samplerMemory: {},
+        },
+        page: { sceneTool, gallery: [], leanChrome: false, locations: [], poseLibrary: [] },
+      };
+      const prompts: string[] = [];
+      const runState = runTakeState(bundle.page as never);
+      const result = await runServerTake(bundle as never, runState, 'scene-e2e', {
+        comfyUrl: COMFY,
+        appOrigin: 'http://app',
+        inventory: null,
+        catalog: await serverCatalog(),
+        dressPlateStore: { all: () => [], find: () => null, save: () => undefined },
+        fetchImpl,
+        sleep: async () => undefined,
+        status: async promptId => ({
+          promptId,
+          status: 'completed',
+          comfyUrl: COMFY,
+          images: [{ filename: 'e2e-dress-plate.png', subfolder: '', type: 'output' }],
+        }),
+        queue: async (_body, prompt) => {
+          prompts.push(prompt);
+          return { ok: true, promptId: `e2e-two-${prompts.length}` } as never;
+        },
+      });
+      assert.equal(result.error, null);
+      assert.equal(result.oneTakeForTwoTakes, true);
+      const still = runState.sceneTool.stills?.find(entry => entry.slotId === 'evening');
+      assert.equal(still?.promptId, `e2e-two-${prompts.length}`);
+      assert.equal(still?.twoTakes, undefined, 'no second take queued');
+      // The setting stays as saved: only this run's take is made as one.
+      assert.equal(runState.sceneTool.twoTakesIntimate, true);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+});
