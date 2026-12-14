@@ -275,10 +275,15 @@ type PairTake = TakeLanding | { kind: 'failed'; why: string; take: RunPatchTake 
 
 export type ServerRunDeps = ServerTakeDeps & {
   /**
-   * Two takes: a pair's take held in the adult register while the run checks it ('pending'),
-   * withheld by its gate, or let go (null) once it passed (run-clip-adult-server.ts
+   * A take held in the adult register under the run's owner while the run checks it ('pending'
+   * from landing), withheld by its gate, or let go (null) once it passed (run-clip-adult-server.ts
    * serverTakeHold). Throws when the hold can't be written. Unset: nothing is recorded.
    */
+  /**
+   * Is the job recorded as the run's owner's (the owner rule, comfy-file-owners.ts)? Written
+   * again when missing; false when it can't be — said in What it did. Unset: not checked.
+   */
+  jobOwnerRecorded?: (promptId: string) => boolean;
   holdTake?: (
     take: { promptId: string; imageUrl: string },
     hold: 'pending' | 'withheld' | null
@@ -1243,7 +1248,34 @@ export async function runSceneRunOnServer(
    * Two takes (intimate stills): the take runDayTake queued right behind this one, remembered with
    * the run's state so a restart waits for both. Each lands, is checked and is filed on its own.
    */
+  /** Takes whose owner couldn't be recorded (said in What it did, counted). */
+  let ownerUnrecorded = 0;
+  /** A queued take's owner checked: one that couldn't be recorded is said, never only logged. */
+  const checkJobOwner = (promptId: string, sceneId: string) => {
+    if (!deps.jobOwnerRecorded || deps.jobOwnerRecorded(promptId)) return;
+    ownerUnrecorded += 1;
+    const note = `Owner: ${ownerUnrecorded} take${ownerUnrecorded === 1 ? '' : 's'} couldn’t be recorded as yours — each stays held until its check passes, and the administrator may see it after that.`;
+    const latest = runOf()!;
+    setRun(
+      withRunLog(
+        {
+          ...latest,
+          planNotes: [
+            note,
+            ...(latest.planNotes ?? []).filter(line => !line.startsWith('Owner: ')),
+          ],
+        },
+        {
+          at: now(),
+          sceneId,
+          event: 'flagged',
+          detail: `${sceneOf(sceneId)?.name ?? 'A shot'}: whose take ${promptId} is couldn’t be recorded`,
+        }
+      )
+    );
+  };
   const rememberSecondTake = (first: string, sceneId: string) => {
+    checkJobOwner(first, sceneId);
     // The pair's redo is queued (as a pair or not): the next redo of the Shot is one take.
     if (state.pairRedo?.[sceneId]) {
       const { [sceneId]: _queued, ...rest } = state.pairRedo;
@@ -1253,6 +1285,7 @@ export async function runSceneRunOnServer(
     const second = still?.twoTakes?.promptId?.trim();
     if (!second || second === first || still?.promptId !== first) return;
     state.secondTakes = { ...(state.secondTakes ?? {}), [first]: second };
+    checkJobOwner(second, sceneId);
     deps.onJob?.('queued', second, sceneId);
     // The second take counts as a take of its own against the run's take limit.
     setRun(withRunPairTake(runOf()!, sceneId));
@@ -1292,17 +1325,17 @@ export async function runSceneRunOnServer(
     return true;
   };
   /**
-   * Two takes: a pair's take held in the adult register (deps.holdTake) while the run checks it —
+   * A take held in the adult register (deps.holdTake) under its owner while the run checks it —
    * 'pending' from landing, then 'withheld' or let go (null) by its own verdict — so no route
-   * sends it out before its check. False when the hold couldn't be written (logged): the take is
-   * then never shown.
+   * sends it to anyone else before its check. False when the hold couldn't be written (logged):
+   * the take is then never shown.
    */
-  const pairHoldBroken = new Set<string>();
+  const takeHoldBroken = new Set<string>();
   /** The redo line the pair being checked was queued with (read once, before either verdict). */
   let pairGateRedo: AdultGateCause | undefined;
   /** Takes that passed but whose hold couldn't be let go (said in What it did, counted). */
   let heldAfterPass = 0;
-  const pairHold = (
+  const takeHold = (
     promptId: string,
     urls: readonly string[],
     hold: 'pending' | 'withheld' | null
@@ -1320,6 +1353,19 @@ export async function runSceneRunOnServer(
    * Two takes: the second take settled on the card's pair (when the card still shows it) and on
    * its Scene — filed once it passed the adult check, else marked failed or withheld, never filed.
    */
+  /** A withheld take never filed: its card still failed, and off its Scene's takes rendering. */
+  const dropWithheld = (sceneId: string, promptId: string) => {
+    markStill(state, promptId, { status: 'error' });
+    state.sceneTool = serverRunWriteBack(state.sceneTool, now());
+    state.sceneTool = {
+      ...state.sceneTool,
+      scenes: state.sceneTool.scenes?.map(entry =>
+        entry.id === sceneId && entry.renderingTakeIds?.includes(promptId)
+          ? resolveRenderingTakes(entry, [{ promptId, status: 'error' }], now())
+          : entry
+      ),
+    };
+  };
   const settleSecondTake = (
     sceneId: string,
     secondId: string,
@@ -1343,9 +1389,8 @@ export async function runSceneRunOnServer(
       };
       state.sceneTool = serverRunWriteBack(state.sceneTool, now());
     }
-    if (state.sceneTool.activeSceneId === sceneId) return;
-    // Its Scene isn't the open one: it lands there as a take handed off does (or drops out of
-    // the takes still rendering).
+    // On its Scene (open or not): it lands there as a take handed off does, or drops out of the
+    // takes still rendering.
     state.sceneTool = {
       ...state.sceneTool,
       scenes: state.sceneTool.scenes?.map(entry =>
@@ -1844,13 +1889,12 @@ export async function runSceneRunOnServer(
     // Two takes: the second take, queued right behind it, is waited for too — both land before
     // either is checked, so a pause never leaves one of the pair checked and the other not.
     const secondId = state.secondTakes?.[promptId];
-    // The first of a pair is held from the moment it lands: the second may render a while yet,
-    // or the run be paused while it does.
-    pairHoldBroken.clear();
-    const firstLandedUrl =
-      secondId && landed.status === 'completed' ? comfyOutputViewUrl(landed) : null;
-    if (firstLandedUrl && !pairHold(promptId, [firstLandedUrl], 'pending')) {
-      pairHoldBroken.add(promptId);
+    // Held from the moment it lands, before anything else (the second of a pair may render a
+    // while yet, or the run be paused while it does).
+    takeHoldBroken.clear();
+    const firstLandedUrl = landed.status === 'completed' ? comfyOutputViewUrl(landed) : null;
+    if (firstLandedUrl && !takeHold(promptId, [firstLandedUrl], 'pending')) {
+      takeHoldBroken.add(promptId);
     }
     const landedSecond = secondId ? await waitLanded(secondId) : undefined;
     if (landedSecond === 'stopped' || landedSecond === 'unresponsive')
@@ -1875,10 +1919,10 @@ export async function runSceneRunOnServer(
       paired = second
     ): Promise<TakeLanding> => {
       let imageUrl = landedUrl;
-      // A pair's take is held in the adult register from landing (pairHold, below) until its
-      // own verdict: any picture it is finished into is held with it.
+      // Every take is held in the adult register from landing (takeHold) until its own
+      // verdict: any picture it is finished into is held with it.
       const heldUrls = [landedUrl];
-      let holdBroken = paired && pairHoldBroken.has(promptId);
+      let holdBroken = takeHoldBroken.has(promptId);
       // A two-person take: the partner's face finished against the crop they were sent, before the
       // take is filed (its picture is the finished one). A Preview is a draft: left as it is.
       let partnerFace: number | undefined;
@@ -1934,53 +1978,55 @@ export async function runSceneRunOnServer(
         if (finished?.note) logged(`${scene.name}: ${finished.note}`);
       }
 
-      // Landed: on the card, filed on its Scene, checked. A second take is filed once it passed
-      // the adult check (below): never on the card or its Scene before.
+      // Landed. Filed on the card and its Scene only once it passed the adult check (below):
+      // never before, not even in the run's saved state (a throw mid-check saves it).
       deps.onJob?.('landed', promptId, sceneId, landed);
-      if (!second) {
-        markStill(state, promptId, {
-          status: 'completed',
-          imageUrl,
-          // Face-finished (dayStillIsFaceFinished): the page doesn't finish it again.
-          ...(faceFinished ? { finishedUrl: imageUrl, finishedFor: promptId } : {}),
-        });
-        state.sceneTool = serverRunWriteBack(state.sceneTool, now());
-        // Its Scene isn't the open one (a Preview's next take opened another): it lands there, as a
-        // take handed off lands on its Scene (resolveRenderingTakes).
-        if (state.sceneTool.activeSceneId !== sceneId) {
-          state.sceneTool = {
-            ...state.sceneTool,
-            scenes: state.sceneTool.scenes?.map(entry =>
-              entry.id === sceneId
-                ? resolveRenderingTakes(
-                    entry.renderingTakeIds?.includes(promptId)
-                      ? entry
-                      : {
-                          ...entry,
-                          renderingTakeIds: [...(entry.renderingTakeIds ?? []), promptId],
-                        },
-                    [{ promptId, status: 'completed', imageUrl }],
-                    now()
-                  )
-                : entry
-            ),
-          };
+      const fileLanded = () => {
+        if (!second) {
+          markStill(state, promptId, {
+            status: 'completed',
+            imageUrl,
+            // Face-finished (dayStillIsFaceFinished): the page doesn't finish it again.
+            ...(faceFinished ? { finishedUrl: imageUrl, finishedFor: promptId } : {}),
+          });
+          state.sceneTool = serverRunWriteBack(state.sceneTool, now());
+          // Its Scene isn't the open one (a Preview's next take opened another): it lands there, as a
+          // take handed off lands on its Scene (resolveRenderingTakes).
+          if (state.sceneTool.activeSceneId !== sceneId) {
+            state.sceneTool = {
+              ...state.sceneTool,
+              scenes: state.sceneTool.scenes?.map(entry =>
+                entry.id === sceneId
+                  ? resolveRenderingTakes(
+                      entry.renderingTakeIds?.includes(promptId)
+                        ? entry
+                        : {
+                            ...entry,
+                            renderingTakeIds: [...(entry.renderingTakeIds ?? []), promptId],
+                          },
+                      [{ promptId, status: 'completed', imageUrl }],
+                      now()
+                    )
+                  : entry
+              ),
+            };
+          }
         }
-      }
-      // Rendered as saved while another version waits for your choice (3b): said on the take.
-      if (waitingFor.has(sceneId)) {
-        const landedOn = sceneOf(sceneId);
-        const made = landedOn?.takes.find(entry => (entry.promptId ?? entry.id) === promptId);
-        if (landedOn && made && !made.note) {
-          state.sceneTool = {
-            ...state.sceneTool,
-            scenes: upsertScene(
-              state.sceneTool.scenes ?? [],
-              setSceneTakeNotes(landedOn, made.id, { note: VERSION_WAITING_TAKE_NOTE }, now())
-            ),
-          };
+        // Rendered as saved while another version waits for your choice (3b): said on the take.
+        if (waitingFor.has(sceneId)) {
+          const landedOn = sceneOf(sceneId);
+          const made = landedOn?.takes.find(entry => (entry.promptId ?? entry.id) === promptId);
+          if (landedOn && made && !made.note) {
+            state.sceneTool = {
+              ...state.sceneTool,
+              scenes: upsertScene(
+                state.sceneTool.scenes ?? [],
+                setSceneTakeNotes(landedOn, made.id, { note: VERSION_WAITING_TAKE_NOTE }, now())
+              ),
+            };
+          }
         }
-      }
+      };
       // The adult-appearance gate, before anything else looks at the take (useDayAdultGate's rule):
       // an adult-mood take that doesn't read clearly adult — or, on a clothed mood, shows bare
       // skin — is withheld for good, taken off its Scene, and the Scene rendered once more.
@@ -2017,9 +2063,9 @@ export async function runSceneRunOnServer(
               },
             }
           : {};
-      if (paired && imageUrl !== landedUrl) {
+      if (imageUrl !== landedUrl) {
         heldUrls.push(imageUrl);
-        if (!pairHold(promptId, [imageUrl], 'pending')) holdBroken = true;
+        if (!takeHold(promptId, [imageUrl], 'pending')) holdBroken = true;
       }
       if (
         wordsAsk ||
@@ -2103,16 +2149,18 @@ export async function runSceneRunOnServer(
             adultCheck: { state: 'withheld', reason: decision.reason, cause, ...marks },
             ...queueNotesOf(report),
           };
-          if (paired) pairHold(promptId, heldUrls, 'withheld');
+          takeHold(promptId, heldUrls, 'withheld');
+          // Never filed: off the card (and out of its Scene's takes still rendering).
+          if (!second) dropWithheld(sceneId, promptId);
           return { kind: 'withheld', decision, cause, take: withheld };
         }
       }
 
-      // The second take passed the adult check (or needed none): on the card's pair and its Scene.
-      // Passed (or no check asked for it): let go.
-      if (paired && !pairHold(promptId, heldUrls, null)) {
+      // Passed the adult check (or none was asked for it): filed, and its hold let go.
+      if (!second) fileLanded();
+      if (!takeHold(promptId, heldUrls, null)) {
         heldAfterPass += 1;
-        const note = `Two takes: ${heldAfterPass} take${heldAfterPass === 1 ? '' : 's'} passed the adult check but stay held (the hold couldn’t be let go) — films and exports refuse them until they are checked again.`;
+        const note = `Held: ${heldAfterPass} take${heldAfterPass === 1 ? '' : 's'} passed the adult check but stay held (the hold couldn’t be let go) — films and exports refuse them until they are checked again.`;
         const latest = runOf()!;
         setRun(
           withRunLog(
@@ -2120,7 +2168,7 @@ export async function runSceneRunOnServer(
               ...latest,
               planNotes: [
                 note,
-                ...(latest.planNotes ?? []).filter(line => !line.startsWith('Two takes: ')),
+                ...(latest.planNotes ?? []).filter(line => !line.startsWith('Held: ')),
               ],
             },
             {
@@ -2255,7 +2303,7 @@ export async function runSceneRunOnServer(
       pairGateRedo = state.gateRedo?.[sceneId];
       if (!imageUrl) markStill(state, promptId, { status: 'error' });
       // Both held at once, before either is checked: the second waits while the first is.
-      if (secondUrl && !pairHold(secondId, [secondUrl], 'pending')) pairHoldBroken.add(secondId);
+      if (secondUrl && !takeHold(secondId, [secondUrl], 'pending')) takeHoldBroken.add(secondId);
       const one: PairTake = imageUrl
         ? await landTake(promptId, landed, imageUrl, false, true)
         : failedTake(promptId, landed);

@@ -40,7 +40,7 @@ export function serverStillHold(
 }
 
 /**
- * Two takes: a pair's take held while the run checks it (run-loop-server.ts holdTake) — 'pending'
+ * A run's take held while the run checks it (run-loop-server.ts holdTake) — 'pending'
  * from landing, 'withheld' by its gate, let go (null) once it passed — under its file, as a run's
  * clip is held (the Gallery's own verdict takes over once it files the take). Throws when the
  * file can't be named or the hold can't be written: the run then never shows the take.

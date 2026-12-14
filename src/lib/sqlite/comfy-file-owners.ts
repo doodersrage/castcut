@@ -446,6 +446,46 @@ export function unlandedComfyJobs(
   return rows.map(row => ({ promptId: row.prompt_id, comfyUrl: row.comfy_url }));
 }
 
+/** How long a job counts as in flight for the reader (see comfyJobsInFlight). */
+export const COMFY_JOB_IN_FLIGHT_MS = 6 * 3600_000;
+
+/**
+ * Jobs the app queued — anyone's, or a server run's (run_watch_jobs) — not landed yet, queued in
+ * the last `withinMs`: their outputs can be on disk before the app records whose they are. The
+ * reader (file-access-server.ts) looks them up before it calls a file untraced, and while one is
+ * in flight a file it can't trace is no one's to open yet.
+ */
+export function comfyJobsInFlight(
+  options: { withinMs?: number; limit?: number; now?: number } = {}
+): Array<{ promptId: string; comfyUrl: string | null }> {
+  ensureComfyOwnerBackfill();
+  const now = options.now ?? Date.now();
+  const since = now - (options.withinMs ?? COMFY_JOB_IN_FLIGHT_MS);
+  const limit = options.limit ?? 24;
+  const db = getStudioDb();
+  const owned = db
+    .prepare(
+      `SELECT prompt_id, comfy_url FROM comfy_owned_jobs
+       WHERE landed_at IS NULL AND origin = 'queued' AND at >= ?
+       ORDER BY at DESC LIMIT ?`
+    )
+    .all(since, limit) as Array<{ prompt_id: string; comfy_url: string | null }>;
+  const watched = db
+    .prepare(
+      `SELECT prompt_id, comfy_url FROM run_watch_jobs
+       WHERE seen_at >= ? AND landed_at IS NULL AND cancelled_at IS NULL
+       ORDER BY seen_at DESC LIMIT ?`
+    )
+    .all(since, limit) as Array<{ prompt_id: string; comfy_url: string | null }>;
+  const byId = new Map<string, string | null>();
+  for (const row of [...owned, ...watched]) {
+    if (!byId.has(row.prompt_id) || (!byId.get(row.prompt_id) && row.comfy_url)) {
+      byId.set(row.prompt_id, row.comfy_url);
+    }
+  }
+  return [...byId].map(([promptId, comfyUrl]) => ({ promptId, comfyUrl }));
+}
+
 /* ------------------------------ the picture check of a file ------------------------------ */
 
 /** What the picture check (and gate) said about these bytes under this name; null: never read. */

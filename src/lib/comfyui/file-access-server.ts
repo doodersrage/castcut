@@ -30,6 +30,7 @@ import {
   comfyJobOwners,
   comfyOwnerBackfillReport,
   recordComfyFileOwner,
+  comfyJobsInFlight,
   unlandedComfyJobs,
   type ComfyFileOwnerRow,
   type ComfyFileRef,
@@ -101,9 +102,26 @@ async function traceRecentJobs(
   if (now - last < LOOKUP_EVERY_MS) return;
   lastLookup.set(owner, now);
   if (lastLookup.size > 1000) lastLookup.clear();
-  const jobs = unlandedComfyJobs(owner, { now });
+  await lookUpJobOutputs(unlandedComfyJobs(owner, { now }), comfyUrl, fetchImpl);
+}
+
+/** Each job's history read once more: its outputs recorded under its owners (if it has any). */
+const lastJobLookup = new Map<string, number>();
+const JOB_LOOKUP_EVERY_MS = 1_000;
+
+async function lookUpJobOutputs(
+  jobs: ReadonlyArray<{ promptId: string; comfyUrl: string | null }>,
+  comfyUrl: string,
+  fetchImpl: typeof fetch,
+  now = Date.now()
+): Promise<void> {
+  if (lastJobLookup.size > 1000) lastJobLookup.clear();
+  const due = jobs.filter(
+    job => now - (lastJobLookup.get(job.promptId) ?? 0) >= JOB_LOOKUP_EVERY_MS
+  );
+  for (const job of due) lastJobLookup.set(job.promptId, now);
   await Promise.all(
-    jobs.map(async job => {
+    due.map(async job => {
       const base = (job.comfyUrl || comfyUrl).replace(/\/+$/, '');
       try {
         const response = await fetchImpl(`${base}/history/${encodeURIComponent(job.promptId)}`, {
@@ -128,6 +146,7 @@ async function traceRecentJobs(
 /** Test hook. */
 export function resetComfyFileAccessMemo(): void {
   lastLookup.clear();
+  lastJobLookup.clear();
   backfillTold = false;
 }
 
@@ -210,6 +229,23 @@ export async function resolveComfyFileAccessFor(
         options.now ?? Date.now()
       );
       rows = comfyFileOwners(file);
+    }
+    if (rows.length === 0 && requester?.kind === 'user') {
+      // Someone's job still in flight may have written it before its outputs were recorded (a
+      // server run reads its job's status about once a second): looked up, and while any is in
+      // flight a file no one can be traced to is no one's to open yet — never the
+      // administrator's by default.
+      const inFlight = comfyJobsInFlight({ now: options.now ?? Date.now() });
+      if (inFlight.length) {
+        await lookUpJobOutputs(
+          inFlight,
+          options.comfyUrl,
+          options.fetchImpl ?? fetch,
+          options.now ?? Date.now()
+        );
+        rows = comfyFileOwners(file);
+        if (rows.length === 0) return { allowed: false, untraced: false, requester };
+      }
     }
     let untraced = rows.length > 0 && rows.every(row => row.origin === 'untraced');
     if (rows.length === 0) {
