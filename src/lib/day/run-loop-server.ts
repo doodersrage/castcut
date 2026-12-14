@@ -140,6 +140,7 @@ import {
 import { dayMoodMustStayClothed } from '../wardrobe/clothed-coverage';
 import { anatomyCastFromPrompt, type AnatomyAsk } from '../adult/anatomy-check';
 import { dayPlayedMood } from './still-prompt';
+import { SERVER_RUN_ONE_TAKE_NOTE } from './two-takes';
 
 /** A take's gallery entry as the page registers it, and its checks. */
 export type RunPatchTake = {
@@ -623,6 +624,13 @@ export async function runSceneRunOnServer(
     state.sceneTool = { ...state.sceneTool, run };
   };
   const sceneOf = (sceneId: string) => state.sceneTool.scenes?.find(scene => scene.id === sceneId);
+  /** Two takes on: the run made one take, said once on the run panel and in What it did. */
+  const noteOneTakeForTwoTakes = () => {
+    const latest = runOf();
+    if (!latest || latest.planNotes?.includes(SERVER_RUN_ONE_TAKE_NOTE)) return;
+    // First, so the record's cap of RUN_PLAN_NOTES_MAX notes never drops it.
+    setRun({ ...latest, planNotes: [SERVER_RUN_ONE_TAKE_NOTE, ...(latest.planNotes ?? [])] });
+  };
   /**
    * A clip that failed, never silent (the user's rule, 2026-12-08): its take marked "Clip failed,
    * showing the still" with why, and the run's record of it for What it did — or both cleared
@@ -1262,6 +1270,7 @@ export async function runSceneRunOnServer(
       },
       takeReviewHints(state, nextId)
     ).catch(() => ({ error: 'not queued' }) as Awaited<ReturnType<typeof runServerTake>>);
+    if (result.oneTakeForTwoTakes) noteOneTakeForTwoTakes();
     const still = activeStill(state);
     const queued =
       still?.promptId && still.promptId !== before && still.status !== 'error'
@@ -1586,6 +1595,7 @@ export async function runSceneRunOnServer(
         },
         takeReviewHints(state, sceneId)
       );
+      if (result.oneTakeForTwoTakes) noteOneTakeForTwoTakes();
       report = result.report;
       const still = activeStill(state);
       const queued =
