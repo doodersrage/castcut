@@ -1,11 +1,17 @@
 import fs from 'node:fs';
 import {
   clampQwenImage21MultiReferenceCfg,
+  convertQwenEditWorkflowToImage21,
   hasQwenImage21TurboCheckpoint,
+  isNudePrompt,
   qwenImage21StayReason,
   qwenImage21TurboCheckpointFor,
 } from '../engine/qwen-image-21-renderer';
-import { fibo2InventoryFrom, hasQwenImage21TurboLoraRoute } from '../engine/fibo2-renderer';
+import {
+  fibo2InventoryFrom,
+  fibo2RendersStill,
+  hasQwenImage21TurboLoraRoute,
+} from '../engine/fibo2-renderer';
 import path from 'node:path';
 import {
   type ComfyUiRuntimeConfig,
@@ -686,16 +692,37 @@ export function qwenImage21HandOffNote(
     if (!runtime?.fibo2) {
       return `${handedOff} To keep Qwen-Image 2.1, turn it off on the Short or Shot page, under Quality → Advanced → Checks.`;
     }
-    // Fibo: only nude stills are handed off (a sex-pose duo, a face-down nude solo), and Fibo
-    // never draws one (fibo2RendersStill). With the switch off, config.ts renders it on 2.1
-    // Turbo when this ComfyUI has it, else it stays on Rapid.
+    // Fibo: with the switch off, config.ts runs the 2.1 pass keeping the engine and gives the
+    // result to Fibo unless it is a nude still (fibo2RendersStill); a nude one renders on 2.1
+    // Turbo when this ComfyUI has it, else stays on Rapid. The same check here, on the same graph.
+    const kept = convertQwenEditWorkflowToImage21(structuredClone(prompt), {
+      eightStep: true,
+      eightStepTurbo: true,
+      keepEngine: true,
+    });
+    const fiboDrawsIt = kept.converted
+      ? fibo2RendersStill(kept.workflow)
+      : !isNudePrompt(
+          String(
+            (
+              Object.values(prompt).find(
+                node =>
+                  (node as { class_type?: unknown } | null)?.class_type ===
+                  'TextEncodeQwenImageEditPlus'
+              ) as { inputs?: { prompt?: unknown } } | undefined
+            )?.inputs?.prompt ?? ''
+          )
+        );
+    if (fiboDrawsIt) {
+      return `${handedOff} To keep Fibo 2.0 Edit Turbo, turn it off on the Short or Shot page, under Quality → Advanced → Checks.`;
+    }
     if (turboInstalled === true) {
-      return `${handedOff} Turned off (${where}), this pose renders on Qwen-Image 2.1 Turbo instead, since Fibo doesn’t draw nude stills.`;
+      return `${handedOff} If you turn that off (${where}), this pose renders on Qwen-Image 2.1 Turbo instead, because Fibo doesn’t draw nude stills.`;
     }
     if (turboInstalled === false) {
-      return `${handedOff} Turned off (${where}), this pose still stays on Rapid until Qwen-Image 2.1 Turbo is installed, since Fibo doesn’t draw nude stills. Install “Qwen-Image 2.1 Turbo (8-step)” from Settings → ComfyUI → Models → Get models.`;
+      return `${handedOff} Turning that off (${where}) won’t change it yet: Fibo doesn’t draw nude stills, and Qwen-Image 2.1 Turbo isn’t installed. To install it, go to Settings → ComfyUI → Models → Get models and choose “Qwen-Image 2.1 Turbo (8-step)”.`;
     }
-    return `${handedOff} Turned off (${where}), this pose renders on Qwen-Image 2.1 Turbo instead when it’s installed, since Fibo doesn’t draw nude stills.`;
+    return `${handedOff} If you turn that off (${where}), this pose renders on Qwen-Image 2.1 Turbo if it’s installed, or stays on Rapid if not, because Fibo doesn’t draw nude stills.`;
   }
   if (reason === 'no-sampler') {
     return `Rendered on Rapid AIO, not ${picked}: this engine’s workflow couldn’t be adapted for this shot.`;

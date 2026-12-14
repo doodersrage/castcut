@@ -126,32 +126,53 @@ describe('"Pick the best engine per pose" off: page and server queue the same en
     assert.equal(qwenImage21HandOffNote(kept, { qwenImage21KeepEngine: true }), null);
   });
 
-  it('Fibo picked, handed to Rapid: the note says what turning the switch off really does', async () => {
+  it('Fibo picked, a nude still handed to Rapid: the note says what turning the switch off does', async () => {
     const { qwenImage21HandOffNote } = await import('../comfyui/client');
     const { convertQwenEditWorkflowToImage21 } = await import('../engine/qwen-image-21-renderer');
-    const handedOff = convertQwenEditWorkflowToImage21(duoStill()).workflow;
+    const nudeDuo = duoStill();
+    nudeDuo['4'].inputs.prompt =
+      'Side view, both nude. The man lies on top of her, his penis inside her.';
+    const handedOff = convertQwenEditWorkflowToImage21(nudeDuo).workflow;
     const lead =
-      'Rendered on Rapid AIO, not Fibo 2.0 Edit Turbo: “Pick the best engine per pose” hands this pose to Rapid. Turned off (Short or Shot page, Quality → Advanced → Checks), ';
+      'Rendered on Rapid AIO, not Fibo 2.0 Edit Turbo: “Pick the best engine per pose” hands this pose to Rapid.';
     // Turbo installed: off, config.ts's Fibo pass renders this nude still on 2.1 Turbo.
     assert.equal(
       qwenImage21HandOffNote(handedOff, { fibo2: true }, true),
-      `${lead}this pose renders on Qwen-Image 2.1 Turbo instead, since Fibo doesn’t draw nude stills.`
+      `${lead} If you turn that off (Short or Shot page, Quality → Advanced → Checks), this pose renders on Qwen-Image 2.1 Turbo instead, because Fibo doesn’t draw nude stills.`
     );
     // No Turbo: off, it stays on Rapid — so the install step.
     assert.equal(
       qwenImage21HandOffNote(handedOff, { fibo2: true }, false),
-      `${lead}this pose still stays on Rapid until Qwen-Image 2.1 Turbo is installed, since Fibo doesn’t draw nude stills. Install “Qwen-Image 2.1 Turbo (8-step)” from Settings → ComfyUI → Models → Get models.`
+      `${lead} Turning that off (Short or Shot page, Quality → Advanced → Checks) won’t change it yet: Fibo doesn’t draw nude stills, and Qwen-Image 2.1 Turbo isn’t installed. To install it, go to Settings → ComfyUI → Models → Get models and choose “Qwen-Image 2.1 Turbo (8-step)”.`
     );
     // The node list wasn't read: whether Turbo is here isn't known.
     assert.equal(
       qwenImage21HandOffNote(handedOff, { fibo2: true }, null),
-      `${lead}this pose renders on Qwen-Image 2.1 Turbo instead when it’s installed, since Fibo doesn’t draw nude stills.`
+      `${lead} If you turn that off (Short or Shot page, Quality → Advanced → Checks), this pose renders on Qwen-Image 2.1 Turbo if it’s installed, or stays on Rapid if not, because Fibo doesn’t draw nude stills.`
     );
-    // Never "To keep Fibo": with the switch off Fibo still doesn't render it.
     for (const turbo of [true, false, null]) {
       assert.doesNotMatch(
         qwenImage21HandOffNote(handedOff, { fibo2: true }, turbo) ?? '',
         /To keep Fibo/
+      );
+    }
+  });
+
+  it('Fibo picked, a handed-off duo with no nude word outside the locks: off, Fibo draws it', async () => {
+    const { qwenImage21HandOffNote } = await import('../comfyui/client');
+    const { convertQwenEditWorkflowToImage21 } = await import('../engine/qwen-image-21-renderer');
+    const { isNudePrompt } = await import('../engine/qwen-image-21-renderer');
+    // The penetration duo hand-off reads the raw prompt; Fibo's own check (fibo2RendersStill)
+    // reads it with the locks taken out — here, a lock is the only place "nude" appears.
+    const lockedDuo = duoStill();
+    lockedDuo['4'].inputs.prompt =
+      'Side view. The man lies on top of her, his penis inside her. Never a nude crowd.';
+    assert.equal(isNudePrompt(lockedDuo['4'].inputs.prompt), false);
+    const handedOff = convertQwenEditWorkflowToImage21(lockedDuo).workflow;
+    for (const turbo of [true, false, null]) {
+      assert.equal(
+        qwenImage21HandOffNote(handedOff, { fibo2: true }, turbo),
+        'Rendered on Rapid AIO, not Fibo 2.0 Edit Turbo: “Pick the best engine per pose” hands this pose to Rapid. To keep Fibo 2.0 Edit Turbo, turn it off on the Short or Shot page, under Quality → Advanced → Checks.'
       );
     }
   });

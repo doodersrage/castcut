@@ -47,6 +47,9 @@ const scriptTestFiles = [
   join(ROOT, 'scripts', 'e2e-comfyui-guard.test.mjs'),
   join(ROOT, 'e2e', 'helpers', 'read-retry.unit.ts'),
   join(ROOT, 'e2e', 'helpers', 'connection-log-labels.unit.mjs'),
+  // The page's cloud face-ref route keeps each picture's role through its reorder (outside
+  // src/lib; the other tests outside src/lib are not run yet: #338).
+  join(ROOT, 'src', 'hooks', 'prompt-result', 'queue-single-inputs.test.ts'),
 ];
 const allTestFiles = [...desktopTestFiles, ...scriptTestFiles, ...libTestFiles];
 
