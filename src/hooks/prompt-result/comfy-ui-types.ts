@@ -16,6 +16,11 @@ export type ComfyUiDeps = {
 };
 
 export type SendComfyUiOptions = {
+  /**
+   * Told what the queue changed in the graph that the take should say (ComfyQueueResult
+   * queueNotes: a picture past the edit encoder's inputs), once the job is queued.
+   */
+  onQueueNotes?: (notes: string[]) => void;
   explicitNegative?: string;
   inputImage?: File | null;
   inputImageFilename?: string;

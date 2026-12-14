@@ -139,6 +139,11 @@ export type TakeReviewHints = {
 export type ServerTakeReport = {
   /** The still's prompt as queued (its gallery entry's). */
   prompt?: string;
+  /**
+   * What the queue changed in the take's graph (a picture past the edit encoder's inputs, sent as
+   * a reference latent only or left out): its line in What it did.
+   */
+  queueNotes?: string[];
   /** People the drawn pose guide had (none drawn: unknown). */
   drawnPeople?: number;
   /** What the drawn pose guide asked for (Auto-review reads the still's pose against it). */
@@ -329,6 +334,8 @@ export async function runServerTake(
   const weakLayouts = () => new Set(bundle.metrics.weakLayouts);
   const oneRoom = state.sceneTool.run?.auto?.oneRoom === true;
   let lastPrompt: string | undefined;
+  /** What the queue changed in the take's graph (ComfyQueueResult.queueNotes), for What it did. */
+  let queueNotes: string[] = [];
   const poseGuideExpectRef: DayTakeContext['poseGuideExpectRef'] = { current: {} };
 
   const ctx: DayTakeContext = {
@@ -338,6 +345,18 @@ export async function runServerTake(
     actions: {
       sendComfyUi: (async (prompt: string, ...rest: unknown[]) => {
         lastPrompt = prompt;
+        queueNotes = [];
+        const options = rest[2] as { onQueueNotes?: (notes: string[]) => void } | undefined;
+        if (options) {
+          const told = options.onQueueNotes;
+          rest[2] = {
+            ...options,
+            onQueueNotes: (notes: string[]) => {
+              queueNotes = [...new Set([...queueNotes, ...notes])];
+              told?.(notes);
+            },
+          };
+        }
         return (plateDeps.sendComfyUi as (...args: unknown[]) => Promise<unknown>)(prompt, ...rest);
       }) as DayTakeContext['actions']['sendComfyUi'],
       finalizePrompt: async (prompt: string, hints?: string) =>
@@ -541,6 +560,7 @@ export async function runServerTake(
     error,
     report: {
       ...(lastPrompt ? { prompt: lastPrompt } : {}),
+      ...(queueNotes.length > 0 ? { queueNotes } : {}),
       ...(poseGuideExpectRef.current?.[after.id]
         ? {
             drawnPeople: poseGuideExpectRef.current[after.id]!.keypoints.length,

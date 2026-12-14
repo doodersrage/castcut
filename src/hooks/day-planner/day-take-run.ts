@@ -2355,16 +2355,25 @@ export async function runDayTake(
           })
         : null;
     const firstSeed = sameSeed ?? keptSeed ?? undefined;
+    // What the queue changed in the graph (a picture past the edit encoder's inputs, sent as a
+    // reference latent only or left out): said on the take, as the queue took it off.
+    const onQueueNotes = (notes: string[]) => {
+      for (const note of notes) if (!referenceNotes.includes(note)) referenceNotes.push(note);
+    };
     const promptId = await actions.sendComfyUi(queuedPrompt, undefined, undefined, {
       ...sendOptions,
       ...(firstSeed ? { seed: firstSeed } : {}),
+      onQueueNotes,
     });
     // Two takes: the second right behind the first (same engine, so the model-aware queue
     // keeps them together), on a new seed. If it can't be queued the first stands alone.
     let secondPromptId: string | undefined;
     if (twoTakes && typeof promptId === 'string') {
       try {
-        const second = await actions.sendComfyUi(queuedPrompt, undefined, undefined, sendOptions);
+        const second = await actions.sendComfyUi(queuedPrompt, undefined, undefined, {
+          ...sendOptions,
+          onQueueNotes,
+        });
         if (typeof second === 'string' && second.trim() && second !== promptId) {
           secondPromptId = second.trim();
         }
