@@ -140,7 +140,11 @@ test.describe('phone view: the compact status', () => {
       if (want) await expect(brand, `${at}: the icon alone`).toBeHidden();
       else await expect(brand, `${at}: the name back`).toBeVisible();
       // The whole line is read out (and is the tooltip).
-      await expect(compact).toHaveAccessibleName(/\. Show jobs$/);
+      await expect(compact).toHaveAccessibleName(
+        state.opens === 'jobs' ? /\. Show jobs$/ : /\. Open the Queue$/
+      );
+      // Never a press that does nothing: the jobs panel only when it has something to show.
+      await expect(compact).toHaveAttribute('data-opens', state.opens);
       await page.waitForTimeout(300);
       const [box, desk, headerBox] = await Promise.all([
         compact.boundingBox(),

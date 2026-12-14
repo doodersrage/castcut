@@ -94,11 +94,14 @@ export const needsYouAndWaitingJobs = {
  * header shows), what may never drop (`never`: the desk's words; `phoneNever`: what must show of
  * the Film header's compact form at phone width, beside Continue and More), and the compact
  * form's words (`compact`: all of them; `compactNever`: what must show on the phone view, /m).
- * A problem is named in words on the phone, never the dot alone (owner, #286).
+ * A problem is named in words on the phone, never the dot alone (owner, #286). `opens`: what a
+ * press on the compact form does: the jobs panel while the tray has something to show, else the
+ * Queue (the panel would show nothing).
  */
 export const LINE_STATES = [
   {
     mode: 'idle',
+    opens: 'queue',
     tone: 'ready',
     text: 'ComfyUI ready · nothing rendering',
     never: [],
@@ -108,6 +111,7 @@ export const LINE_STATES = [
   },
   {
     mode: 'offline',
+    opens: 'queue',
     tone: 'offline',
     text: 'ComfyUI offline',
     never: ['ComfyUI offline'],
@@ -117,6 +121,7 @@ export const LINE_STATES = [
   },
   {
     mode: 'offline-diffusers',
+    opens: 'queue',
     tone: 'warn',
     text: 'ComfyUI offline · Diffusers ready',
     never: ['ComfyUI offline'],
@@ -126,6 +131,7 @@ export const LINE_STATES = [
   },
   {
     mode: 'offline-waiting',
+    opens: 'jobs',
     tone: 'offline',
     text: 'ComfyUI offline · 2 waiting',
     never: ['ComfyUI offline'],
@@ -135,6 +141,7 @@ export const LINE_STATES = [
   },
   {
     mode: 'rendering',
+    opens: 'jobs',
     tone: 'busy',
     text: 'ComfyUI ready · Writing the episode · 2 waiting',
     never: [],
@@ -146,6 +153,7 @@ export const LINE_STATES = [
   },
   {
     mode: 'needs-you',
+    opens: 'jobs',
     tone: 'busy',
     text: 'ComfyUI ready · 1 needs you',
     never: ['1 needs you'],
@@ -155,6 +163,7 @@ export const LINE_STATES = [
   },
   {
     mode: 'needs-you-waiting',
+    opens: 'jobs',
     tone: 'busy',
     text: 'ComfyUI ready · 2 waiting · 1 needs you',
     never: ['1 needs you'],
@@ -164,6 +173,7 @@ export const LINE_STATES = [
   },
   {
     mode: 'llm-offline',
+    opens: 'queue',
     tone: 'warn',
     text: 'ComfyUI ready · nothing rendering · LLM offline',
     never: ['LLM offline'],
@@ -173,6 +183,7 @@ export const LINE_STATES = [
   },
   {
     mode: 'no-answer',
+    opens: 'queue',
     tone: 'warn',
     text: 'Castcut’s server isn’t answering',
     never: ['Castcut’s server isn’t answering'],
@@ -182,6 +193,7 @@ export const LINE_STATES = [
   },
   {
     mode: 'needs-you-llm',
+    opens: 'jobs',
     tone: 'warn',
     text: 'ComfyUI ready · 1 needs you · LLM offline',
     never: ['1 needs you', 'LLM offline'],
@@ -193,6 +205,7 @@ export const LINE_STATES = [
   // Last: this browser's render, once seeded, is kept by the app past the next load.
   {
     mode: 'render-eta',
+    opens: 'jobs',
     tone: 'busy',
     text: 'Rendering Shot 3 · 1 waiting · ~4 min left',
     never: [],
@@ -204,6 +217,7 @@ export const LINE_STATES = [
   },
   {
     mode: 'no-answer-render',
+    opens: 'jobs',
     tone: 'warn',
     text: 'Castcut’s server isn’t answering · Rendering Shot 3 · 1 waiting · ~4 min left',
     never: ['Castcut’s server isn’t answering'],

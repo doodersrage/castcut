@@ -16,7 +16,8 @@
  *
  * One component, three places (owner, 3A): the Film header ('header'), the Studio sidebar's
  * foot ('sidebar', where the health dot and the "1 job" chip were), and the phone view's header
- * ('compact': the dot and what fits of its words, opening the jobs panel).
+ * ('compact': the dot and what fits of its words, opening the jobs panel, or the Queue when the
+ * panel has nothing to show).
  */
 
 import Link from 'next/link';
@@ -28,7 +29,7 @@ import { useSystemTrayState } from '@/hooks/useSystemTrayState';
 import { loadComfyGallery } from '@/lib/gallery/comfyui-gallery';
 import { galleryCardCaption } from '@/lib/gallery/card-caption';
 import { estimateQueueEta, formatEta } from '@/lib/queue/eta';
-import { openSystemTrayPanel } from '@/lib/app/system-tray-panel';
+import { openSystemTrayPanel, systemTrayHasContent } from '@/lib/app/system-tray-panel';
 import {
   appStatusHealth,
   appStatusJobs,
@@ -254,7 +255,12 @@ export default function AppStatusLine({
     serverJobs,
     serverActiveCount,
     totalActiveCount,
+    hasActivity,
+    trayMessages,
   } = useSystemTrayState({ pollAssets: false });
+  // The jobs panel shows only when the tray has something (its own rule): else a press on the
+  // compact form would do nothing, so it goes to the Queue instead.
+  const panelHasContent = systemTrayHasContent({ hasActivity, trayMessages });
 
   useEffect(() => {
     const unsubscribe = subscribeSharedHealth(data => {
@@ -327,19 +333,12 @@ export default function AppStatusLine({
   // The phone view: the dot and what fits of its words, opening the jobs panel (owner, 3A). A
   // problem is named in words, never the dot alone; with room for one thing only, the problem
   // shows and a count gives way (the one rule, fitAppStatusParts). The full line is read out
-  // and is the tooltip; the Queue is one tab away on the dock (and in the jobs panel).
-  const compactButton = (extra = '') => (
-    <Button
-      variant="outline"
-      type="button"
-      data-testid="app-status-compact"
-      data-tone={status.tone}
-      data-engine={status.engine}
-      title={`${status.text}. Show jobs`}
-      aria-label={`${status.ariaLabel.replace(/\. Open the Queue$/, '')}. Show jobs`}
-      onClick={openPanel}
-      className={`${chipBase} justify-center gap-1.5 rounded-[var(--radius-lg)] px-2.5 has-[[data-rows]]:py-0.5 ${status.compact ? 'min-w-0' : 'min-w-11 shrink-0'} ${CHIP[status.tone]} ${extra}`}
-    >
+  // and is the tooltip. When the jobs panel has nothing to show (the tray's own rule), a press
+  // goes to the Queue instead: the panel would not open, and the press did nothing.
+  const compactClass = (extra: string) =>
+    `${chipBase} justify-center gap-1.5 rounded-[var(--radius-lg)] px-2.5 has-[[data-rows]]:py-0.5 ${status.compact ? 'min-w-0' : 'min-w-11 shrink-0'} ${CHIP[status.tone]} ${extra}`;
+  const compactInside = (
+    <>
       <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT[status.tone]}`} aria-hidden />
       {status.compact ? (
         <FittedParts
@@ -349,8 +348,42 @@ export default function AppStatusLine({
           testId="app-status-compact-count"
         />
       ) : null}
-    </Button>
+    </>
   );
+  const compactButton = (extra = '') =>
+    panelHasContent ? (
+      <Button
+        variant="outline"
+        type="button"
+        data-testid="app-status-compact"
+        data-opens="jobs"
+        data-tone={status.tone}
+        data-engine={status.engine}
+        title={`${status.text}. Show jobs`}
+        aria-label={`${status.ariaLabel.replace(/\. Open the Queue$/, '')}. Show jobs`}
+        onClick={openPanel}
+        className={compactClass(extra)}
+      >
+        {compactInside}
+      </Button>
+    ) : (
+      // Nothing for the jobs panel to show (all well, or only a problem): the Queue, where
+      // ComfyUI's state and the way to Settings are.
+      <Link
+        href={queueHref}
+        onClick={onNavigate}
+        data-testid="app-status-compact"
+        data-opens="queue"
+        data-tone={status.tone}
+        data-engine={status.engine}
+        title={`${status.text}. Open the Queue`}
+        aria-label={status.ariaLabel}
+        // The same look as the button (Button variant="outline").
+        className={`ui-btn-outline ${compactClass(extra)}`}
+      >
+        {compactInside}
+      </Link>
+    );
 
   if (variant === 'compact') return compactButton();
 

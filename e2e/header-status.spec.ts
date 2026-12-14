@@ -424,7 +424,13 @@ test('phone 390: every state, the compact form, whole, inside the header, no ▾
     await gotoStable(page, '/gallery');
     loaded = true;
     const at = `phone ${state.mode}`;
-    await expect(compact).toHaveAttribute('title', `${state.text}. Show jobs`, { timeout: 20_000 });
+    await expect(compact).toHaveAttribute(
+      'title',
+      `${state.text}. ${state.opens === 'jobs' ? 'Show jobs' : 'Open the Queue'}`,
+      { timeout: 20_000 }
+    );
+    // Never a press that does nothing: the jobs panel only when it has something to show.
+    await expect.soft(compact, at).toHaveAttribute('data-opens', state.opens);
     await expect(header.locator('[data-testid="play-continue-chip"]:visible')).toHaveCount(1);
     await page.waitForTimeout(300);
     // No ▾ at phone width, and no line: the compact form is the one status.
@@ -515,3 +521,41 @@ test('phone 390: needs you + LLM offline on two rows; a tap, or Enter, opens the
   }).toPass({ timeout: 15_000 });
 });
 });
+
+// With nothing for the jobs panel to show (all well, or only a problem), the compact form goes to
+// the Queue: a press used to do nothing (the tray renders nothing then). Film header at 390 and
+// the phone view, by a tap and by Enter.
+for (const [where, path] of [
+  ['film 390', '/gallery'],
+  ['phone view', '/m'],
+] as const) {
+  test.describe(`${where}: nothing for the panel, the Queue`, () => {
+    test.use({ hasTouch: true });
+    for (const mode of ['idle', 'offline'] as const) {
+      for (const how of ['tap', 'Enter'] as const) {
+        test(`${where} ${mode}: ${how} on the status opens the Queue`, async ({ page }) => {
+          await page.setViewportSize(PHONE);
+          await standInLineState(page, () => mode);
+          await gotoStable(page, path);
+          const compact = page.locator('header').first().getByTestId('app-status-compact');
+          await expect(compact).toHaveAttribute('data-tone', mode === 'idle' ? 'ready' : 'offline', {
+            timeout: 20_000,
+          });
+          // Soft: what a press does is the hard check below.
+          await expect.soft(compact).toHaveAttribute('data-opens', 'queue');
+          await expect.soft(compact).toHaveAccessibleName(/\. Open the Queue$/);
+          await expect(async () => {
+            if (!/\/(m\/)?queue$/.test(new URL(page.url()).pathname)) {
+              if (how === 'tap') await compact.tap();
+              else {
+                await compact.focus();
+                await page.keyboard.press('Enter');
+              }
+            }
+            await expect(page).toHaveURL(/\/(m\/)?queue$/, { timeout: 3_000 });
+          }).toPass({ timeout: 20_000 });
+        });
+      }
+    }
+  });
+}

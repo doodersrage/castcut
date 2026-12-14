@@ -48,3 +48,15 @@ export function listenSystemTrayPanel(
     window.removeEventListener(SYSTEM_TRAY_PANEL_EVENT, handler);
   };
 }
+
+/**
+ * Whether the tray has anything to show: activity, or a notice. The tray renders nothing
+ * otherwise, so a press asking for its panel would do nothing: a status button then goes to the
+ * Queue instead (AppStatusLine), and the tray ignores the press (SystemTray).
+ */
+export function systemTrayHasContent(state: {
+  hasActivity: boolean;
+  trayMessages: readonly unknown[];
+}): boolean {
+  return state.hasActivity || state.trayMessages.length > 0;
+}

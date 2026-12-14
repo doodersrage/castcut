@@ -16,7 +16,11 @@ import { COMFY_ASSET_JOBS_UPDATED_EVENT } from '@/lib/comfyui/comfy-asset-events
 import { cancelComfyGalleryJob, toastCancelOutcome } from '@/lib/comfyui/queue-cancel';
 import { TrayNotice } from '@/components/system-tray/TrayNotice';
 import { SystemTrayActivityCard } from '@/components/system-tray/SystemTrayActivityCard';
-import { listenSystemTrayPanel, type SystemTrayPanelAnchor } from '@/lib/app/system-tray-panel';
+import {
+  listenSystemTrayPanel,
+  systemTrayHasContent,
+  type SystemTrayPanelAnchor,
+} from '@/lib/app/system-tray-panel';
 import { Button } from '@/components/ui/Button';
 
 /** Space the floating Engine button keeps above this tray. Published on <html>. */
@@ -99,10 +103,22 @@ export default function SystemTray() {
     return () => window.removeEventListener(RETRY_LAST_FAILED_QUEUE_EVENT, onRetryLastFailed);
   }, []);
 
+  // Read by the panel listener below: a press while there's nothing to show is ignored (it
+  // flipped `expanded`, and the panel then opened on its own when the next job started).
+  const hasContent = systemTrayHasContent({ hasActivity, trayMessages });
+  const hasContentRef = useRef(hasContent);
+  useLayoutEffect(() => {
+    hasContentRef.current = hasContent;
+  }, [hasContent]);
+
   useEffect(
     // A chip pressed before this tray loaded is handed over here, not lost.
     () =>
       listenSystemTrayPanel(next => {
+        if (!hasContentRef.current) {
+          setExpanded(false);
+          return;
+        }
         setAnchor(next);
         setExpanded(value => !value);
       }),
@@ -134,7 +150,7 @@ export default function SystemTray() {
     };
   }, [expanded]);
 
-  const trayVisible = hasActivity || trayMessages.length > 0;
+  const trayVisible = hasContent;
 
   // The Engine dock is portaled to <body> (above this shell's stacking context) and shares
   // this corner. Publish the tray's height so that button sits above the cards.
