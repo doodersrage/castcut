@@ -69,6 +69,8 @@ let tempDir = '';
 /** What the stand-in ComfyUI has: files by name, history by job id; every URL asked. */
 let files: Record<string, string> = {};
 let history: Record<string, unknown> = {};
+/** ComfyUI's queue: the jobs running or waiting (their ids). */
+let running: string[] = [];
 let asked: string[] = [];
 /** Picture-check reads, by the bytes read. */
 let reads: string[] = [];
@@ -100,6 +102,7 @@ beforeEach(() => {
   resetStores();
   files = {};
   history = {};
+  running = [];
   asked = [];
   reads = [];
   readAs = () => 'clean';
@@ -139,6 +142,9 @@ beforeEach(() => {
       return Response.json(entry ? { [decodeURIComponent(job)]: entry } : {});
     }
     if (url.pathname === '/history') return Response.json(history);
+    if (url.pathname === '/queue') {
+      return Response.json({ queue_running: running.map(id => [0, id]), queue_pending: [] });
+    }
     if (url.pathname === '/api/jobs') return new Response('no jobs api', { status: 404 });
     return Response.json({});
   }) as typeof fetch;
@@ -743,6 +749,7 @@ describe('the reader: /api/comfyui/view', () => {
     const cookie = signIn('alice', 'bob');
     // Bob's job is rendering: its picture is on disk, its history not written yet.
     m.owners.recordComfyJobOwner('p-run', 'bob', { comfyUrl: COMFY });
+    running = ['p-run'];
     files['Castcut_00007_.png'] = 'a take before its check';
     const early = await view('Castcut_00007_.png', { cookie: cookie.alice! });
     assert.equal(early.status, 404, 'the administrator: not the untraced default');
@@ -780,10 +787,26 @@ describe('the reader: /api/comfyui/view', () => {
     );
   });
 
+  it('only a job on the same ComfyUI counts; one ComfyUI no longer has (lost, never run) settles', async () => {
+    const cookie = signIn('alice', 'bob');
+    // Rendering on another ComfyUI: can't have written this one's file.
+    m.owners.recordComfyJobOwner('p-there', 'bob', { comfyUrl: 'http://127.0.0.1:8189' });
+    // On this one, but neither in its history nor its queue: gone.
+    m.owners.recordComfyJobOwner('p-lost', 'bob', { comfyUrl: COMFY });
+    files['made_in_comfy_3.png'] = 'an old picture made in ComfyUI';
+    assert.equal((await view('made_in_comfy_3.png', { cookie: cookie.alice! })).status, 200);
+    assert.deepEqual(
+      m.owners.comfyJobsInFlight().map(job => job.promptId),
+      ['p-there'],
+      'the lost one settled; the other ComfyUI’s left alone'
+    );
+  });
+
   it('a server run’s job whose owner record is missing: still no one else’s while it renders', async () => {
     const cookie = signIn('alice', 'bob');
     const watch = await import('../sqlite/run-watch-jobs');
     watch.markJobSeen('p-ownerless', { runId: 'run-1', sceneId: 's1', comfyUrl: COMFY });
+    running = ['p-ownerless'];
     files['Castcut_00008_.png'] = 'a take before its check';
     assert.equal((await view('Castcut_00008_.png', { cookie: cookie.alice! })).status, 404);
     // Landed: a file still no one can be traced to is the administrator's, held and checked.

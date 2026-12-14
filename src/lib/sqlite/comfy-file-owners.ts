@@ -456,7 +456,13 @@ export const COMFY_JOB_IN_FLIGHT_MS = 6 * 3600_000;
  * in flight a file it can't trace is no one's to open yet.
  */
 export function comfyJobsInFlight(
-  options: { withinMs?: number; limit?: number; now?: number } = {}
+  options: {
+    withinMs?: number;
+    limit?: number;
+    now?: number;
+    /** Only jobs on this ComfyUI (or on none recorded): a file there can't be another's. */
+    comfyUrl?: string;
+  } = {}
 ): Array<{ promptId: string; comfyUrl: string | null }> {
   ensureComfyOwnerBackfill();
   const now = options.now ?? Date.now();
@@ -473,7 +479,7 @@ export function comfyJobsInFlight(
   const watched = db
     .prepare(
       `SELECT prompt_id, comfy_url FROM run_watch_jobs
-       WHERE seen_at >= ? AND landed_at IS NULL AND cancelled_at IS NULL
+       WHERE seen_at >= ? AND landed_at IS NULL AND cancelled_at IS NULL AND requeued_at IS NULL
        ORDER BY seen_at DESC LIMIT ?`
     )
     .all(since, limit) as Array<{ prompt_id: string; comfy_url: string | null }>;
@@ -483,7 +489,10 @@ export function comfyJobsInFlight(
       byId.set(row.prompt_id, row.comfy_url);
     }
   }
-  return [...byId].map(([promptId, comfyUrl]) => ({ promptId, comfyUrl }));
+  const host = options.comfyUrl?.trim().replace(/\/+$/, '');
+  return [...byId]
+    .filter(([, comfyUrl]) => !host || !comfyUrl || comfyUrl.replace(/\/+$/, '') === host)
+    .map(([promptId, comfyUrl]) => ({ promptId, comfyUrl }));
 }
 
 /**

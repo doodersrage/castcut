@@ -115,9 +115,12 @@ async function lookUpJobOutputs(
   jobs: ReadonlyArray<{ promptId: string; comfyUrl: string | null }>,
   comfyUrl: string,
   fetchImpl: typeof fetch,
-  now = Date.now()
+  now = Date.now(),
+  /** Jobs ComfyUI neither finished nor has queued (lost, cancelled before they ran): settled. */
+  options: { settleGone?: boolean } = {}
 ): Promise<void> {
   if (lastJobLookup.size > 1000) lastJobLookup.clear();
+  const unanswered = new Map<string, string[]>();
   const due = jobs.filter(
     job => now - (lastJobLookup.get(job.promptId) ?? 0) >= JOB_LOOKUP_EVERY_MS
   );
@@ -147,6 +150,10 @@ async function lookUpJobOutputs(
           }
         >;
         const entry = payload?.[job.promptId];
+        if (!entry) {
+          unanswered.set(base, [...(unanswered.get(base) ?? []), job.promptId]);
+          return;
+        }
         const files = extractImagesFromOutputs(entry?.outputs);
         if (files.length) noteComfyJobOutputs(job.promptId, files);
         // Finished with nothing to show, failed or cancelled: no longer in flight.
@@ -159,6 +166,45 @@ async function lookUpJobOutputs(
         }
       } catch {
         // ComfyUI busy or gone: untraced for now
+      }
+    })
+  );
+  if (!options.settleGone || unanswered.size === 0) return;
+  // No history for them: still queued or running — or gone. Each ComfyUI's queue, asked once.
+  await Promise.all(
+    [...unanswered].map(async ([base, ids]) => {
+      try {
+        const response = await fetchImpl(`${base}/queue`, {
+          signal: AbortSignal.timeout(4000),
+          redirect: 'manual',
+        });
+        if (!response.ok) return;
+        const queue = (await response.json()) as {
+          queue_running?: unknown[];
+          queue_pending?: unknown[];
+        };
+        const live = JSON.stringify([
+          ...(queue.queue_running ?? []),
+          ...(queue.queue_pending ?? []),
+        ]);
+        // Not queued any more: finished since the history was read, or gone. Read once more
+        // before it is settled, so one that just finished is traced, never called gone.
+        for (const id of ids.filter(entry => !live.includes(entry))) {
+          const again = await fetchImpl(`${base}/history/${encodeURIComponent(id)}`, {
+            signal: AbortSignal.timeout(4000),
+            redirect: 'manual',
+          });
+          if (!again.ok) continue;
+          const payload = (await again.json()) as Record<
+            string,
+            { outputs?: Record<string, unknown> }
+          >;
+          const files = extractImagesFromOutputs(payload?.[id]?.outputs);
+          if (files.length) noteComfyJobOutputs(id, files);
+          else settleComfyJob(id);
+        }
+      } catch {
+        // ComfyUI busy or gone: still counted as in flight
       }
     })
   );
@@ -256,16 +302,25 @@ export async function resolveComfyFileAccessFor(
       // server run reads its job's status about once a second): looked up, and while any is in
       // flight a file no one can be traced to is no one's to open yet — never the
       // administrator's by default.
-      const inFlight = comfyJobsInFlight({ now: options.now ?? Date.now() });
+      const inFlight = comfyJobsInFlight({
+        now: options.now ?? Date.now(),
+        comfyUrl: options.comfyUrl,
+      });
       if (inFlight.length) {
         await lookUpJobOutputs(
           inFlight,
           options.comfyUrl,
           options.fetchImpl ?? fetch,
-          options.now ?? Date.now()
+          options.now ?? Date.now(),
+          { settleGone: true }
         );
         rows = comfyFileOwners(file);
-        if (rows.length === 0) return { allowed: false, untraced: false, requester };
+        const stillInFlight =
+          comfyJobsInFlight({ now: options.now ?? Date.now(), comfyUrl: options.comfyUrl }).length >
+          0;
+        if (rows.length === 0 && stillInFlight) {
+          return { allowed: false, untraced: false, requester };
+        }
       }
     }
     let untraced = rows.length > 0 && rows.every(row => row.origin === 'untraced');
