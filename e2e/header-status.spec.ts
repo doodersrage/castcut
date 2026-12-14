@@ -592,12 +592,17 @@ test.describe('390: the jobs panel never opens by itself', () => {
     const compact = page.locator('header').first().getByTestId('app-status-compact');
     await expect(compact).toHaveAttribute('data-tone', 'ready', { timeout: 20_000 });
     // A notice in the tray, no jobs ("Retry" with nothing to retry: a sticky failure notice).
-    await page.evaluate(() =>
-      window.dispatchEvent(new Event('comfy-retry-last-failed-queue'))
-    );
-    await expect(page.getByTestId('system-tray')).toContainText('No failed queue to retry', {
-      timeout: 10_000,
-    });
+    // The tray loads in its own chunk after the header: the status can be ready before the tray
+    // listens, and an event sent then is lost (main CI 2026-12-14). Sent again until it shows.
+    const tray = page.getByTestId('system-tray');
+    await expect(async () => {
+      if ((await tray.count()) === 0) {
+        await page.evaluate(() =>
+          window.dispatchEvent(new Event('comfy-retry-last-failed-queue'))
+        );
+      }
+      await expect(tray).toContainText('No failed queue to retry', { timeout: 2_000 });
+    }).toPass({ timeout: 20_000 });
     // The status goes to the Queue (no panel to open); back on the page, a press from anything
     // else asking for the panel is ignored too.
     await expect.soft(compact).toHaveAttribute('data-opens', 'queue');
