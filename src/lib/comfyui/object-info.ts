@@ -296,11 +296,6 @@ export async function fetchComfyObjectInfoPayload(
         return cloneObjectInfoPayload(cached.payload);
       }
     }
-  } else {
-    // A forced read drops the stored inventory first, as the page's cache does
-    // (object-info-cache.ts): one that fails must not leave the old lists in use for five more
-    // minutes (an e2e spec's stand-in inventory checked the next spec's models, 2026-12-14).
-    serverObjectInfoCache.delete(baseUrl);
   }
   const fingerprintPromise = castcutObjectInfoFingerprint(baseUrl).catch(() => null);
 

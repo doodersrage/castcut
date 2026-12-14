@@ -46,9 +46,9 @@ async function openShort(page: Page, settings: Record<string, unknown>): Promise
     }
     await route.fulfill({ response, json: body });
   });
-  // No server notices either: the test server is shared with the specs before this one, and a
-  // notice their data left ("4 films can't be sent out: could not check", films an earlier spec
-  // filed) sat above the cards and pushed them out of the top third (CI's e2e shard 2, 2026-12-14).
+  // No server notices either, a guard against leftovers: the test server is shared with the specs
+  // before this one, and their data can leave notices ("4 films can't be sent out: could not
+  // check", in CI's e2e shard 2, 2026-12-14). That one didn't move the cards; it isn't this test's.
   await page.route(/\/api\/notices(?:\?.*)?$/, route =>
     route.fulfill({ json: { notices: [], seq: 0 } })
   );
