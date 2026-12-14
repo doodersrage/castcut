@@ -19,21 +19,6 @@ import type {
   DayTwoTake,
 } from '@/lib/day/planner';
 
-/**
- * Server runs make one take for now (Two takes, 2026-12-13). Said on the run panel and in What it
- * did, never silently. The setting stays as saved; the page's own takes still make two.
- */
-export const SERVER_RUN_ONE_TAKE_NOTE =
-  'Two takes: this run made one take for each intimate still, because a run can’t check the second take yet.';
-
-/** Would Two takes apply to this still on a server run (the switch on, an intimate still)? */
-export function serverRunHoldsTwoTakes(input: {
-  twoTakesIntimate?: boolean;
-  intimateStill: boolean;
-}): boolean {
-  return input.twoTakesIntimate === true && input.intimateStill;
-}
-
 /** Queue this still as two takes? Only a fresh intimate take (not a same-seed redo or a pair's second). */
 export function dayTwoTakesApplies(input: {
   /** The Advanced switch (off by default). */

@@ -529,8 +529,8 @@ describe('"Pick the best engine per pose" from the run’s own setting (#321)', 
   }
 });
 
-describe('Two takes on a server run (2026-12-13)', () => {
-  it('makes one take for an intimate still, and says so', async () => {
+describe('Two takes on a server run (the owner’s rule, 2026-12-14)', () => {
+  it('queues both takes of an intimate still, the second right behind the first', async () => {
     const png = await sharp({ create: { width: 1, height: 1, channels: 4, background: '#000' } })
       .png()
       .toBuffer();
@@ -610,12 +610,14 @@ describe('Two takes on a server run (2026-12-13)', () => {
         },
       });
       assert.equal(result.error, null);
-      assert.equal(result.oneTakeForTwoTakes, true);
       const still = runState.sceneTool.stills?.find(entry => entry.slotId === 'evening');
-      assert.equal(still?.promptId, `e2e-two-${prompts.length}`);
-      assert.equal(still?.twoTakes, undefined, 'no second take queued');
-      // The setting stays as saved: only this run's take is made as one.
-      assert.equal(runState.sceneTool.twoTakesIntimate, true);
+      // The same prompt, queued twice back to back: the take, then its second.
+      assert.equal(still?.promptId, `e2e-two-${prompts.length - 1}`);
+      assert.deepEqual(still?.twoTakes, {
+        promptId: `e2e-two-${prompts.length}`,
+        status: 'queued',
+      });
+      assert.equal(prompts.at(-1), prompts.at(-2));
     } finally {
       globalThis.fetch = original;
     }

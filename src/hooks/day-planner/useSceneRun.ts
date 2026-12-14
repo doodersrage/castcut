@@ -28,6 +28,7 @@ import { clipLineStale, keptStaleOfYours } from '@/lib/day/take-made-from';
 import { announceRunEnd } from '@/lib/day/run-notice-client';
 import type { useDayPlannerToolOrchestration } from '@/hooks/useDayPlannerToolOrchestration';
 import type { useScenePage } from '@/hooks/day-planner/useScenePage';
+import { useNsfwGeneratorEnabled } from '@/hooks/useNsfwGeneratorEnabled';
 import { waitForGalleryPromptIds } from '@/lib/best-of-n/vision-queue';
 import {
   COMFYUI_GALLERY_UPDATED_EVENT,
@@ -51,6 +52,7 @@ import {
   nextRunStep,
   pausedAfterReload,
   runQueue,
+  runTakesPerShot,
   runTakeSettled,
   runTakesHanded,
   runTakesTaken,
@@ -222,10 +224,13 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
   const runRef = useRef<SceneRun | undefined>(page.run);
   const pageRef = useRef(page);
   const vmRef = useRef(vm);
+  const intimateEnabled = useNsfwGeneratorEnabled();
+  const intimateRef = useRef(intimateEnabled);
   useEffect(() => {
     runRef.current = page.run;
     pageRef.current = page;
     vmRef.current = vm;
+    intimateRef.current = intimateEnabled;
   });
   const loopingRef = useRef(false);
   const stopRef = useRef<'pause' | 'cancel' | null>(null);
@@ -1096,7 +1101,13 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
     const run = runRef.current;
     if (!run || run.state !== 'prepared') return;
     const typicalSec = typicalRenderMs(loadComfyGallery()) / 1000;
-    const sceneIds = runQueue(run, pageRef.current.castScenes, typicalSec).queued.map(
+    // Two takes of an intimate still count twice (the owner's rule, 2026-12-14).
+    const takesOf = runTakesPerShot({
+      twoTakesIntimate: vmRef.current.toolSettings.twoTakesIntimate,
+      intimateEnabled: intimateRef.current,
+      toolMood: vmRef.current.toolSettings.dayMood,
+    });
+    const sceneIds = runQueue(run, pageRef.current.castScenes, typicalSec, takesOf).queued.map(
       entry => entry.sceneId
     );
     if (!sceneIds.length) return;

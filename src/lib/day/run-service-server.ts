@@ -75,7 +75,7 @@ import {
 } from './run-loop-server';
 import type { SceneRun } from './scene-run';
 import { startCutReady } from '@/lib/film/cut-ready-server';
-import { serverClipLanded, serverStillHold } from './run-clip-adult-server';
+import { serverClipLanded, serverStillHold, serverTakeHold } from './run-clip-adult-server';
 import { runAsComfyOwner } from '@/lib/comfyui/file-owner-server';
 import {
   beginRunRecheck,
@@ -365,6 +365,8 @@ async function renderOnServer(
       // A still held for the adult check is not animated; a clip that lands is linked to its
       // still and read by the picture check, a flagged one put to the gate (run-clip-adult.ts).
       stillHeld: still => serverStillHold(userId, still),
+      // Two takes: a pair's take held in the register until its own adult check's verdict.
+      holdTake: (take, hold) => serverTakeHold(userId, take, hold),
       clipLanded: input =>
         serverClipLanded(userId, input, {
           load: async url => new Uint8Array(await (await io.loadBlob([url])).arrayBuffer()),
