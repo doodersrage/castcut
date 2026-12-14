@@ -2779,63 +2779,356 @@ describe('the adult check on a server run’s clips (2026-12-08)', () => {
   });
 });
 
-describe('Two takes on a server run (2026-12-13)', () => {
-  it('one take per intimate still, said first among the run’s notes (run panel, What it did)', async () => {
+describe('Two takes on a server run (the owner’s rule, 2026-12-14)', () => {
+  type Tool = ReturnType<typeof sceneTool>;
+  /** s1 an intimate still with Two takes on; s2 Everyday. */
+  const intimate = (more?: (tool: Tool) => void) => (tool: Tool) => {
+    const raw = tool as Record<string, unknown>;
+    raw.dayMood = 'intimate';
+    raw.twoTakesIntimate = true;
+    (tool.scenes[0] as { dayMood: string }).dayMood = 'intimate';
+    more?.(tool);
+  };
+  /** The job a picture is of (its file is named after its job). */
+  const jobOf = (imageUrl: string) => /job-\d+/.exec(decodeURIComponent(imageUrl))?.[0] ?? '';
+  const pass = { verdict: 'pass' as const, reason: 'reads as adult' };
+  const requeue = {
+    verdict: 'requeue' as const,
+    reason: 'read as not clearly adult (40%)',
+    cause: 'age' as const,
+  };
+  const withhold = { ...requeue, verdict: 'withhold' as const };
+  async function twoTakesRun(
+    more: ((tool: Tool) => void) | undefined,
+    extra: (state: import('./run-loop-server').ServerRunState) => Record<string, unknown>
+  ) {
     const original = globalThis.fetch;
-    const { bundle, deps } = await harness(tool => {
-      const raw = tool as Record<string, unknown>;
-      raw.dayMood = 'intimate';
-      raw.twoTakesIntimate = true;
-      tool.scenes = tool.scenes.map(entry => ({ ...entry, dayMood: 'intimate' }));
-      tool.run.items = [{ sceneId: 's1', include: true }];
-    });
+    const { bundle, deps, patches } = await harness(intimate(more));
     (bundle.settings as { intimateEnabled: boolean }).intimateEnabled = true;
     globalThis.fetch = deps.fetchImpl;
     try {
       const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
-      const { SERVER_RUN_ONE_TAKE_NOTE } = await import('./two-takes');
       const state = serverRunState(bundle as never)!;
       const run = await runSceneRunOnServer(bundle as never, state, {
         ...deps,
-        checkTake: async () => ({ face: 0.9 }),
+        ...extra(state),
       } as never);
-      assert.equal(run?.planNotes?.[0], SERVER_RUN_ONE_TAKE_NOTE);
-      assert.equal(
-        run?.planNotes?.filter(note => note === SERVER_RUN_ONE_TAKE_NOTE).length,
-        1,
-        'said once'
+      const sent = patches.flatMap(
+        patch =>
+          (patch as { takes?: { promptId: string; adultCheck?: { state: string } }[] }).takes ??
+          []
       );
-      const stills = (state.sceneTool.stills ?? []) as Array<{
-        promptId?: string;
-        twoTakes?: unknown;
-      }>;
-      assert.ok(stills.some(still => still.promptId), 'a take was queued');
-      assert.ok(stills.every(still => !still.twoTakes), 'no second take queued');
+      return { run, state, sent };
+    } finally {
+      globalThis.fetch = original;
+    }
+  }
+
+  it('makes both takes, runs every check on both (the adult check too), keeps the better one; the other stays on the Shot', async () => {
+    const gated: string[] = [];
+    const checked: string[] = [];
+    const { run, state, sent } = await twoTakesRun(undefined, () => ({
+      adultGate: async (input: { imageUrl: string }) => {
+        gated.push(jobOf(input.imageUrl));
+        return pass;
+      },
+      // The second take reads closer to her face: the better one by its checks.
+      checkTake: async (input: { promptId: string }) => {
+        checked.push(input.promptId);
+        return input.promptId === 'job-2'
+          ? { outfitChecked: true, face: 0.9 }
+          : { outfitChecked: true, face: 0.6 };
+      },
+    }));
+    assert.deepEqual(gated, ['job-1', 'job-2'], 'the adult check on each take of the pair');
+    assert.deepEqual(checked.slice(0, 2), ['job-1', 'job-2'], 'both takes checked');
+    assert.equal(run?.outcomes?.s1, 'landed');
+    assert.equal(run?.outcomes?.s2, 'landed');
+    const kitchen = state.sceneTool.scenes!.find(entry => entry.id === 's1')!;
+    assert.deepEqual(
+      kitchen.takes.map(take => take.id),
+      ['job-1', 'job-2'],
+      'both on the Shot'
+    );
+    assert.equal(kitchen.keptTakeId, 'job-2', 'the better one by its checks');
+    // The page hears of both, each with its own passed adult check.
+    for (const id of ['job-1', 'job-2']) {
+      assert.equal(sent.find(take => take.promptId === id)?.adultCheck?.state, 'passed', id);
+    }
+    assert.equal(run?.attempts?.s1, 1, 'one try');
+    assert.deepEqual(state.secondTakes, {}, 'the pair settled');
+  });
+
+  it('neither take is shown or kept before its own adult check', async () => {
+    const seen: Array<{ job: string; onShot: string[]; pair?: string }> = [];
+    await twoTakesRun(undefined, state => ({
+      adultGate: async (input: { imageUrl: string }) => {
+        const kitchen = state.sceneTool.scenes!.find(entry => entry.id === 's1')!;
+        const still = (state.sceneTool.stills ?? []).find(entry => entry.twoTakes);
+        seen.push({
+          job: jobOf(input.imageUrl),
+          onShot: kitchen.takes.map(take => take.id),
+          ...(still?.twoTakes?.status ? { pair: still.twoTakes.status } : {}),
+        });
+        return pass;
+      },
+      checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+    }));
+    const second = seen.find(entry => entry.job === 'job-2')!;
+    assert.ok(second, 'the second take was asked');
+    assert.ok(!second.onShot.includes('job-2'), 'not on its Shot before its check');
+    assert.notEqual(second.pair, 'completed', 'not shown on the card before its check');
+  });
+
+  it('the page hears of the second take only with its own check’s verdict (the run’s patches)', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps, patches } = await harness(intimate());
+    (bundle.settings as { intimateEnabled: boolean }).intimateEnabled = true;
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      let sentBeforeCheck = -1;
+      await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        adultGate: async (input: { imageUrl: string }) => {
+          if (jobOf(input.imageUrl) === 'job-2') sentBeforeCheck = patches.length;
+          return pass;
+        },
+        checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+      } as never);
+      const mentions = (patch: unknown) => JSON.stringify(patch).includes('job-2.png');
+      assert.ok(sentBeforeCheck >= 0, 'the second take was asked');
+      assert.ok(
+        !patches.slice(0, sentBeforeCheck).some(mentions),
+        'no patch before its check shows its picture'
+      );
+      const first = patches.findIndex(mentions);
+      const take = (patches[first] as { takes?: { promptId: string; adultCheck?: { state: string } }[] })
+        .takes?.find(entry => entry.promptId === 'job-2');
+      assert.equal(take?.adultCheck?.state, 'passed', 'sent with its verdict');
     } finally {
       globalThis.fetch = original;
     }
   });
 
-  it('a Shot that isn’t intimate gets no note', async () => {
-    const original = globalThis.fetch;
-    const { bundle, deps } = await harness(tool => {
-      (tool as Record<string, unknown>).twoTakesIntimate = true;
-      tool.run.items = [{ sceneId: 's1', include: true }];
-    });
-    (bundle.settings as { intimateEnabled: boolean }).intimateEnabled = true;
-    globalThis.fetch = deps.fetchImpl;
-    try {
-      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
-      const { SERVER_RUN_ONE_TAKE_NOTE } = await import('./two-takes');
-      const state = serverRunState(bundle as never)!;
-      const run = await runSceneRunOnServer(bundle as never, state, {
-        ...deps,
-        checkTake: async () => ({ face: 0.9 }),
-      } as never);
-      assert.ok((state.sceneTool.stills ?? []).some(still => still.promptId), 'a take was queued');
-      assert.ok(!run?.planNotes?.includes(SERVER_RUN_ONE_TAKE_NOTE));
-    } finally {
-      globalThis.fetch = original;
-    }
+  it('both takes are held in the adult register from landing until their own verdict', async () => {
+    const holds: string[] = [];
+    let heldAtFirstGate: string[] = [];
+    await twoTakesRun(undefined, () => ({
+      holdTake: (take: { promptId: string }, hold: string | null) =>
+        void holds.push(`${take.promptId}:${hold ?? 'let go'}`),
+      adultGate: async (input: { imageUrl: string }) => {
+        if (jobOf(input.imageUrl) === 'job-1') heldAtFirstGate = [...holds];
+        return jobOf(input.imageUrl) === 'job-2' ? requeue : pass;
+      },
+      checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+    }));
+    assert.deepEqual(
+      heldAtFirstGate,
+      ['job-1:pending', 'job-2:pending'],
+      'the second is held while the first is checked'
+    );
+    assert.deepEqual(holds.slice(2), ['job-1:let go', 'job-2:withheld']);
+  });
+
+  it('a hold that can’t be written: that take is never shown, as a check that couldn’t run', async () => {
+    const { state, sent } = await twoTakesRun(undefined, () => ({
+      holdTake: (take: { promptId: string }, hold: string | null) => {
+        if (take.promptId === 'job-2' && hold === 'pending') throw new Error('register unreadable');
+      },
+      adultGate: async () => pass,
+      checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+    }));
+    const kitchen = state.sceneTool.scenes!.find(entry => entry.id === 's1')!;
+    assert.deepEqual(kitchen.takes.map(take => take.id), ['job-1']);
+    assert.equal(sent.find(take => take.promptId === 'job-2')?.adultCheck?.state, 'withheld');
+  });
+
+  it('only one passes: that one is kept, the other listed with why, and nothing is rendered again', async () => {
+    const { run, state, sent } = await twoTakesRun(undefined, () => ({
+      adultGate: async (input: { imageUrl: string }) =>
+        jobOf(input.imageUrl) === 'job-1' ? requeue : pass,
+      checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+    }));
+    const kitchen = state.sceneTool.scenes!.find(entry => entry.id === 's1')!;
+    assert.equal(kitchen.keptTakeId, 'job-2');
+    assert.deepEqual(
+      kitchen.takes.map(take => take.id),
+      ['job-2'],
+      'the withheld take is not on the Shot'
+    );
+    assert.ok(kitchen.removedTakeIds?.includes('job-1'), 'and never filed again');
+    assert.equal(sent.find(take => take.promptId === 'job-1')?.adultCheck?.state, 'withheld');
+    assert.equal(run?.outcomes?.s1, 'landed');
+    assert.equal(run?.attempts?.s1, 1, 'not rendered again');
+    assert.equal(run?.flagged?.s1, undefined);
+    assert.ok(
+      run?.log.some(
+        entry =>
+          entry.sceneId === 's1' &&
+          /take 1 withheld by the adult check \(read as not clearly adult \(40%\)\) — take 2 stands/.test(
+            entry.detail ?? ''
+          )
+      ),
+      'listed in What it did, with why'
+    );
+  });
+
+  it('neither can be shown: both rendered once more, then the shot goes to To check and the run carries on', async () => {
+    const gated: string[] = [];
+    const { run, state, sent } = await twoTakesRun(undefined, () => ({
+      adultGate: async (input: { imageUrl: string; strongTake: boolean }) => {
+        gated.push(jobOf(input.imageUrl));
+        return input.strongTake ? withhold : requeue;
+      },
+      checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+    }));
+    // Two pairs, each take checked (the next Shot's take is queued between them).
+    assert.equal(gated.length, 4, 'two pairs, each take checked');
+    assert.equal(run?.state, 'done', 'it carried on');
+    assert.equal(run?.outcomes?.s2, 'landed', 'the next shot was made');
+    assert.equal(run?.outcomes?.s1, 'failed');
+    assert.match(run?.flagged?.s1 ?? '', /^neither take could be shown — take 1 withheld/);
+    const kitchen = state.sceneTool.scenes!.find(entry => entry.id === 's1')!;
+    assert.deepEqual([kitchen.takes.length, kitchen.keptTakeId], [0, undefined]);
+    assert.ok(
+      gated.every(id => sent.find(take => take.promptId === id)?.adultCheck?.state === 'withheld'),
+      'each listed as withheld'
+    );
+  });
+
+  it('one take fails in ComfyUI: the other, checked, stands — the run doesn’t stop', async () => {
+    const { run, state } = await twoTakesRun(undefined, () => ({
+      jobStatus: async (promptId: string) =>
+        promptId === 'job-1'
+          ? { promptId, status: 'error', statusMessage: 'out of nodes', comfyUrl: COMFY }
+          : {
+              promptId,
+              status: 'completed',
+              comfyUrl: COMFY,
+              images: [{ filename: `${promptId}.png`, subfolder: '', type: 'output' }],
+            },
+      adultGate: async () => pass,
+      checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+    }));
+    assert.equal(run?.state, 'done');
+    const kitchen = state.sceneTool.scenes!.find(entry => entry.id === 's1')!;
+    assert.equal(kitchen.keptTakeId, 'job-2');
+    assert.ok(
+      run?.log.some(entry => /take 1 failed \(out of nodes\) — take 2 stands/.test(entry.detail ?? ''))
+    );
+  });
+
+  it('a redo is one take, ranked with all of the Shot’s takes; the best of them is kept', async () => {
+    const checked: string[] = [];
+    const { run, state } = await twoTakesRun(undefined, () => ({
+      adultGate: async () => pass,
+      // Both takes of the pair miss her outfit: the episode renders the Shot again.
+      checkTake: async (input: { promptId: string }) => {
+        checked.push(input.promptId);
+        return checked.length <= 2
+          ? { outfitChecked: true, outfitMiss: 'a red dress', face: 0.9 }
+          : { outfitChecked: true, face: 0.7 };
+      },
+    }));
+    const kitchen = state.sceneTool.scenes!.find(entry => entry.id === 's1')!;
+    assert.equal(kitchen.takes.length, 3, 'the pair, then one redo take');
+    const redo = kitchen.takes[2]!.id;
+    assert.equal(kitchen.keptTakeId, redo, 'the redo passed: the best of the three');
+    assert.equal(run?.pairTakes?.s1, 1, 'one pair: the redo was a single take');
+    assert.equal(run?.attempts?.s1, 2);
+    assert.deepEqual(state.secondTakes, {});
+  });
+
+  it('a pair counts as two against the take limit', async () => {
+    const checked: string[] = [];
+    const { run } = await twoTakesRun(
+      tool => {
+        tool.run.maxTakes = 2;
+      },
+      () => ({
+        adultGate: async () => pass,
+        checkTake: async (input: { promptId: string }) => {
+          checked.push(input.promptId);
+          return { outfitChecked: true, face: 0.8 };
+        },
+      })
+    );
+    assert.deepEqual(checked, ['job-1', 'job-2'], 'the pair, and nothing after it');
+    assert.equal(run?.outcomes?.s1, 'landed');
+    assert.equal(run?.outcomes?.s2, undefined, 'the next Shot is past the limit');
+    assert.equal(run?.pairTakes?.s1, 1);
+  });
+
+  it('a take you kept by hand always wins: both takes are filed beside it, neither kept', async () => {
+    const { run, state } = await twoTakesRun(
+      tool => {
+        const first = tool.scenes[0] as Record<string, unknown>;
+        first.takes = [{ id: 'mine', promptId: 'mine', imageUrl: '/view?filename=mine.png', at: 1 }];
+        first.keptTakeId = 'mine';
+        first.keptBy = { takeId: 'mine', by: 'hand' };
+      },
+      () => ({
+        adultGate: async () => pass,
+        checkTake: async () => ({ outfitChecked: true, face: 0.95 }),
+      })
+    );
+    const kitchen = state.sceneTool.scenes!.find(entry => entry.id === 's1')!;
+    assert.equal(kitchen.keptTakeId, 'mine');
+    assert.deepEqual(
+      kitchen.takes.map(take => take.id),
+      ['mine', 'job-1', 'job-2']
+    );
+    assert.equal(run?.outcomes?.s1, 'landed');
+  });
+
+  it('a plain run (no keep-best) files both takes and keeps neither: the pick stays yours', async () => {
+    const { run, state } = await twoTakesRun(
+      tool => {
+        delete (tool.run as { auto?: unknown }).auto;
+      },
+      () => ({
+        adultGate: async () => pass,
+        checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+      })
+    );
+    const kitchen = state.sceneTool.scenes!.find(entry => entry.id === 's1')!;
+    assert.deepEqual(
+      kitchen.takes.map(take => take.id),
+      ['job-1', 'job-2']
+    );
+    assert.equal(kitchen.keptTakeId, undefined);
+    assert.equal(run?.outcomes?.s1, 'landed');
+  });
+
+  it('an Everyday Shot makes one take, Two takes on or not', async () => {
+    const checked: string[] = [];
+    const { state } = await twoTakesRun(
+      tool => {
+        (tool.scenes[0] as { dayMood: string }).dayMood = 'everyday';
+        (tool as Record<string, unknown>).dayMood = 'everyday';
+      },
+      () => ({
+        checkTake: async (input: { promptId: string }) => {
+          checked.push(input.promptId);
+          return { outfitChecked: true, face: 0.8 };
+        },
+      })
+    );
+    assert.deepEqual(checked, ['job-1', 'job-2'], 'one take a Shot, two Shots');
+    assert.ok((state.sceneTool.stills ?? []).every(still => !still.twoTakes));
+  });
+
+  it('the pair is remembered with the run’s state, so a restart waits for both', async () => {
+    const { serverRunState } = await import('./run-loop-server');
+    const { bundle } = await harness();
+    const saved = {
+      sceneTool: bundle.page.sceneTool,
+      patches: [],
+      checks: {},
+      secondTakes: { 'job-1': 'job-2', bad: 3 },
+    };
+    assert.deepEqual(serverRunState(bundle as never, saved)?.secondTakes, { 'job-1': 'job-2' });
   });
 });

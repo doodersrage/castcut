@@ -18,6 +18,8 @@ import {
   runFromScript,
   runProgress,
   runQueue,
+  withRunPairTake,
+  runTakesPerShot,
   runTakesTaken,
   settleHandedRun,
   shotsToPrepare,
@@ -80,6 +82,51 @@ describe('a prepared run (M5 W3)', () => {
     const short = runQueue({ ...run, maxMinutes: 1 }, scenes, 90);
     assert.equal(short.queued.length, 0, 'a take longer than the time limit is left out');
     assert.deepEqual(runQueue(run, [scene('a')], 60).gone, ['c']);
+  });
+
+  it('the estimate counts both takes of an intimate shot with Two takes on (the owner’s rule, 2026-12-14)', () => {
+    const script = scriptWith({ 'int-kitchen-day~1': 'a', 'ext-roof-night~1': 'b', 'ext-roof-night~2': 'c' });
+    const scenes = [scene('a', { dayMood: 'intimate' }), scene('b'), scene('c')];
+    const run = runFromScript({ script, scenes, now: 5, id: 'r1' });
+    const takesOf = runTakesPerShot({ twoTakesIntimate: true, intimateEnabled: true, toolMood: 'everyday' });
+    const plan = runQueue(run, scenes, 60, takesOf);
+    assert.deepEqual(
+      plan.queued.map(entry => [entry.sceneId, entry.estimateSec, entry.endsAtSec, entry.takes]),
+      [
+        ['a', 120, 120, 2],
+        ['b', 60, 180, undefined],
+        ['c', 60, 240, undefined],
+      ]
+    );
+    assert.equal(plan.totalSec, 240);
+    // Within the time limit with one take a shot, over it with two: left out, not squeezed in.
+    assert.equal(runQueue({ ...run, maxMinutes: 3 }, scenes, 60).queued.length, 3);
+    assert.equal(runQueue({ ...run, maxMinutes: 3 }, scenes, 60, takesOf).queued.length, 2);
+    // Only an intimate shot, with the switch on and adult content on.
+    for (const off of [
+      { twoTakesIntimate: false, intimateEnabled: true },
+      { twoTakesIntimate: true, intimateEnabled: false },
+    ]) {
+      assert.equal(runQueue(run, scenes, 60, runTakesPerShot(off)).totalSec, 180);
+    }
+    // A shot with no mood of its own plays as the tool's.
+    assert.equal(runTakesPerShot({ twoTakesIntimate: true, intimateEnabled: true, toolMood: 'raunchy' })(scene('b')), 2);
+  });
+
+  it('a pair counts as two against the take limit: in the plan and in the takes taken', () => {
+    const script = scriptWith({ 'int-kitchen-day~1': 'a', 'ext-roof-night~1': 'b', 'ext-roof-night~2': 'c' });
+    const scenes = [scene('a', { dayMood: 'intimate' }), scene('b'), scene('c')];
+    const run = runFromScript({ script, scenes, now: 5, id: 'r1' });
+    const takesOf = runTakesPerShot({ twoTakesIntimate: true, intimateEnabled: true });
+    const tight = runQueue({ ...run, maxTakes: 3 }, scenes, 60, takesOf);
+    assert.deepEqual(tight.queued.map(entry => entry.sceneId), ['a', 'b']);
+    assert.deepEqual(tight.left.map(entry => entry.sceneId), ['c']);
+    const taken = { ...run, outcomes: { a: 'landed' as const } };
+    assert.equal(runTakesTaken(taken), 1);
+    const paired = withRunPairTake(taken, 'a');
+    assert.equal(runTakesTaken(paired), 2);
+    assert.deepEqual(normalizeSceneRun(JSON.parse(JSON.stringify(paired)))?.pairTakes, { a: 1 });
+    assert.equal(normalizeSceneRun({ ...paired, pairTakes: { a: 'x' } })?.pairTakes, undefined);
   });
 
   it('prepares a run for one script scene alone', () => {
