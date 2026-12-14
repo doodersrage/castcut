@@ -59,6 +59,7 @@ import { resolveActiveLoraStack } from '../lora/stack';
 import { fetchComfyObjectInfoPayload } from './object-info';
 import { withCastcutQwen21Encode } from '../castcut/nodes';
 import { capQwenEditEncoderForEngine } from '../workflow/lightning-qwen-edit-queue';
+import { readQueuePictureRoles } from '../workflow/picture-roles';
 import { formatComfyUiQueueValidationError } from './queue-validation-error';
 import { workflowContentHash } from '../workflow/content-hash';
 import {
@@ -673,13 +674,16 @@ export function qwenImage21HandOffNote(
   const picked = runtime?.fibo2 ? 'Fibo 2.0 Edit Turbo' : 'Qwen-Image 2.1';
   const reason = qwenImage21StayReason(prompt);
   if (reason === 'hand-off' && runtime?.qwenImage21KeepEngine !== true) {
-    return `Rendered on Rapid AIO, not ${picked}: “Pick the best engine per pose” hands this pose to Rapid.`;
+    // Where the switch is: Short or Shot → Quality → Advanced ▾ → Checks (DayAdvancedDrawer).
+    return `Rendered on Rapid AIO, not ${picked}: “Pick the best engine per pose” hands this pose to Rapid. To keep ${picked}, turn it off on the Short or Shot page, under Quality → Advanced → Checks.`;
   }
   if (reason === 'no-sampler') {
-    return `Rendered on Rapid AIO, not ${picked}: the graph has no main sampler to convert.`;
+    return `Rendered on Rapid AIO, not ${picked}: this engine’s workflow couldn’t be adapted for this shot.`;
   }
   if (runtime?.fibo2) {
-    return 'Rendered on Rapid AIO, not Fibo 2.0 Edit Turbo: a nude still renders on Qwen-Image 2.1 Turbo, which isn’t installed here.';
+    // Where it installs: Settings → ComfyUI → Models → Get models (ModelsManager), under the
+    // registry's name for it (qwen-image-2.1-edit-turbo-8).
+    return 'Rendered on Rapid AIO, not Fibo 2.0 Edit Turbo: a nude still renders on Qwen-Image 2.1 Turbo, which isn’t installed here. Install “Qwen-Image 2.1 Turbo (8-step)” from Settings → ComfyUI → Models → Get models.';
   }
   return `Rendered on Rapid AIO, not ${picked}.`;
 }
@@ -971,6 +975,8 @@ export async function queuePromptToComfyUi(
     // still with two or more references must sample at cfg 1 — above it ComfyUI segfaults.
     let queueNoteFields: { queueNotes?: string[] } = {};
     const comfyEncoderSlots = objectInfo ? (objectInfo.editEncoderImageSlots ?? null) : null;
+    // What each picture is, when the job says (picture-roles.ts): the notes name it.
+    const pictureRoles = readQueuePictureRoles(activeRequest.params?.inputImageRoles);
     // Qwen-Image 2.1 picked, but the still went out on the Rapid AIO edit graph it was built
     // from (the per-pose hand-off): said on the take, never silently (#321). It leads whichever
     // engine's notes the take ends up with.
@@ -997,7 +1003,8 @@ export async function queuePromptToComfyUi(
         const { notes } = capQwenEditEncoderForEngine(
           activePromptBody.prompt as Record<string, unknown>,
           'comfyui',
-          comfyEncoderSlots
+          comfyEncoderSlots,
+          pictureRoles
         );
         queueNoteFields = noteFieldsFor(notes);
       }
@@ -1031,7 +1038,7 @@ export async function queuePromptToComfyUi(
         await import('../engine/diffusers-client');
       const graph = activePromptBody.prompt as Record<string, unknown>;
       // What Diffusers gets: a copy capped at its own four pictures (its notes for this job).
-      const forDiffusers = capQwenEditEncoderForEngine(graph, 'diffusers');
+      const forDiffusers = capQwenEditEncoderForEngine(graph, 'diffusers', null, pictureRoles);
       const diffusersGraph = forDiffusers.workflow;
       queueNoteFields = noteFieldsFor(forDiffusers.notes);
       const classified = await classifyDiffusersWorkflow(diffusersGraph, options?.diffusersUrl);
@@ -1131,7 +1138,8 @@ export async function queuePromptToComfyUi(
       const { notes: comfyNotes } = capQwenEditEncoderForEngine(
         graph,
         'comfyui',
-        comfyEncoderSlots
+        comfyEncoderSlots,
+        pictureRoles
       );
       queueNoteFields = noteFieldsFor(comfyNotes);
 

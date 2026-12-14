@@ -29,6 +29,7 @@ import {
   LOAD_IMAGE_TYPES,
 } from './lightning-queue';
 import type { WorkflowParamValues } from '../comfyui/config';
+import { queuePictureLabel, queuePictureRoleFor, type QueuePictureRole } from './picture-roles';
 import { isEditCapableModel, isBooguEditModel } from '../model/denoise-defaults';
 import {
   normalizeInputImageFilenames,
@@ -970,9 +971,9 @@ export function capQwenEditEncoderImageInputs(
 
 /**
  * What the queue took off the edit encoder, in words for a take's notes, the Gallery entry and a
- * run's record: one sentence per picture, by its number (Image N) — the page and a server run
- * upload the same picture under different names, so a name would say different things for the
- * same take. Built from what was taken off the graph sent.
+ * run's record: one sentence per picture, named by what it is when the job says (`roles`, by
+ * filename: picture-roles.ts — the same on the page and in a server run, whose uploads are all
+ * `castcut-run-…`), else by its number (Image N). Built from what was taken off the graph sent.
  *
  * A picture kept as a ReferenceLatent still conditions the render on its look (its VAE latent),
  * but the text encoder never sees it, so the prompt's "Image N" has nothing to point to. The
@@ -980,20 +981,20 @@ export function capQwenEditEncoderImageInputs(
  * only when the encoder has no picture links: there, a picture past its four is left out.
  */
 export function qwenEditEncoderCapNotes(
-  detached: readonly QwenEditEncoderDetachedPicture[]
+  detached: readonly QwenEditEncoderDetachedPicture[],
+  roles?: Readonly<Record<string, QueuePictureRole>> | null
 ): string[] {
   return detached.map(entry => {
-    const picture = `Image ${entry.slot}`;
+    const role = queuePictureRoleFor(roles, entry.filename);
+    const picture = role ? queuePictureLabel(role) : `Image ${entry.slot}`;
     const reads =
       entry.limitFrom === 'diffusers'
         ? `the Diffusers engine reads ${entry.limit} pictures`
         : entry.limitFrom === 'comfyui'
           ? `the edit model here reads ${entry.limit} pictures`
-          : entry.limitFrom === 'not-listed'
-            ? `the edit model here is assumed to read ${entry.limit} pictures (ComfyUI didn’t list its picture inputs)`
-            : `the edit model here is assumed to read ${entry.limit} pictures (ComfyUI didn’t say)`;
+          : `the edit model here is assumed to read ${entry.limit} pictures; ComfyUI didn’t report its limit`;
     return entry.keptAsLatent && entry.limitFrom !== 'diffusers'
-      ? `${picture} was still used as a visual reference, but not one the prompt can name: ${reads}.`
+      ? `${picture} still guided the picture, but the prompt can’t refer to it: ${reads}.`
       : `${picture} was left out: ${reads}.`;
   });
 }
@@ -1006,19 +1007,24 @@ export function qwenEditEncoderCapNotes(
 export function capQwenEditEncoderForEngine(
   workflow: Record<string, unknown>,
   engine: 'diffusers' | 'comfyui',
-  declared?: Readonly<Record<string, number>> | null
+  declared?: Readonly<Record<string, number>> | null,
+  roles?: Readonly<Record<string, QueuePictureRole>> | null
 ): { workflow: Record<string, unknown>; notes: string[] } {
   if (engine === 'diffusers') {
     const copy = structuredClone(workflow);
     const notes = qwenEditEncoderCapNotes(
       capQwenEditEncoderImageInputs(copy, DIFFUSERS_EDIT_ENCODER_IMAGE_SLOTS, {
         limitFrom: 'diffusers',
-      })
+      }),
+      roles
     );
     return { workflow: copy, notes };
   }
   return {
     workflow,
-    notes: qwenEditEncoderCapNotes(capQwenEditEncoderImageInputs(workflow, declared ?? null)),
+    notes: qwenEditEncoderCapNotes(
+      capQwenEditEncoderImageInputs(workflow, declared ?? null),
+      roles
+    ),
   };
 }

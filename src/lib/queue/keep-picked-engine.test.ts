@@ -120,7 +120,7 @@ describe('"Pick the best engine per pose" off: page and server queue the same en
     const handedOff = convertQwenEditWorkflowToImage21(duoStill()).workflow;
     assert.equal(
       qwenImage21HandOffNote(handedOff, {}),
-      'Rendered on Rapid AIO, not Qwen-Image 2.1: “Pick the best engine per pose” hands this pose to Rapid.'
+      'Rendered on Rapid AIO, not Qwen-Image 2.1: “Pick the best engine per pose” hands this pose to Rapid. To keep Qwen-Image 2.1, turn it off on the Short or Shot page, under Quality → Advanced → Checks.'
     );
     const kept = convertQwenEditWorkflowToImage21(duoStill(), { keepEngine: true }).workflow;
     assert.equal(qwenImage21HandOffNote(kept, { qwenImage21KeepEngine: true }), null);
@@ -139,7 +139,7 @@ describe('"Pick the best engine per pose" off: page and server queue the same en
     const note = qwenImage21HandOffNote(nudeSolo, { fibo2: true, qwenImage21KeepEngine: true });
     assert.equal(
       note,
-      'Rendered on Rapid AIO, not Fibo 2.0 Edit Turbo: a nude still renders on Qwen-Image 2.1 Turbo, which isn’t installed here.'
+      'Rendered on Rapid AIO, not Fibo 2.0 Edit Turbo: a nude still renders on Qwen-Image 2.1 Turbo, which isn’t installed here. Install “Qwen-Image 2.1 Turbo (8-step)” from Settings → ComfyUI → Models → Get models.'
     );
     assert.doesNotMatch(note ?? '', /Pick the best engine/);
     // Even a hand-off pose: with the setting off it isn't the cause.
@@ -154,11 +154,11 @@ describe('"Pick the best engine per pose" off: page and server queue the same en
     const { '8': _sampler, ...noSampler } = duoStill();
     assert.equal(
       qwenImage21HandOffNote(noSampler, { qwenImage21KeepEngine: true }),
-      'Rendered on Rapid AIO, not Qwen-Image 2.1: the graph has no main sampler to convert.'
+      'Rendered on Rapid AIO, not Qwen-Image 2.1: this engine’s workflow couldn’t be adapted for this shot.'
     );
     assert.equal(
       qwenImage21HandOffNote(noSampler, { fibo2: true, qwenImage21KeepEngine: true }),
-      'Rendered on Rapid AIO, not Fibo 2.0 Edit Turbo: the graph has no main sampler to convert.'
+      'Rendered on Rapid AIO, not Fibo 2.0 Edit Turbo: this engine’s workflow couldn’t be adapted for this shot.'
     );
   });
 });
@@ -243,7 +243,7 @@ describe('a handed-off still that Diffusers turns down and ComfyUI renders', () 
       assert.equal(result.workflowSource, 'comfy-fallback');
       assert.ok(asked.includes(`POST ${DIFFUSERS}/v1/workflow/classify`), asked.join('\n'));
       assert.deepEqual(result.queueNotes, [
-        'Rendered on Rapid AIO, not Qwen-Image 2.1: “Pick the best engine per pose” hands this pose to Rapid.',
+        'Rendered on Rapid AIO, not Qwen-Image 2.1: “Pick the best engine per pose” hands this pose to Rapid. To keep Qwen-Image 2.1, turn it off on the Short or Shot page, under Quality → Advanced → Checks.',
         'Image 4 was left out: the edit model here reads 3 pictures.',
       ]);
       // What ComfyUI got: image1–image3 only.
@@ -268,5 +268,71 @@ describe('a handed-off still that Diffusers turns down and ComfyUI renders', () 
       }
       fs.rmSync(dataDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('the next step a Rapid note gives names a real place in the app', () => {
+  const source = async (file: string) =>
+    (await import('node:fs')).readFileSync(
+      (await import('node:path')).join(process.cwd(), file),
+      'utf8'
+    );
+
+  it('“Pick the best engine per pose”: Short or Shot page → Quality → Advanced → Checks', async () => {
+    const { qwenImage21HandOffNote } = await import('../comfyui/client');
+    const { convertQwenEditWorkflowToImage21 } = await import('../engine/qwen-image-21-renderer');
+    const note = qwenImage21HandOffNote(convertQwenEditWorkflowToImage21(duoStill()).workflow, {});
+    assert.match(note ?? '', /turn it off on the Short or Shot page, under Quality → Advanced → Checks\.$/);
+    // The switch, in the "Checks" row of the Advanced drawer…
+    const drawer = await source('src/components/day-planner/DayAdvancedDrawer.tsx');
+    assert.match(drawer, />Checks</);
+    assert.match(drawer, /data-testid="day-best-engine-per-pose"[\s\S]*?Pick the best engine per pose/);
+    // …which opens from "Advanced" beside "Quality" on the plan bar…
+    const bar = await source('src/components/day-planner/DayPlanBar.tsx');
+    assert.match(bar, />Quality</);
+    assert.match(bar, /Advanced \{advancedOpen/);
+    // …on the Short (/day) and Shot (/scene) pages.
+    const nav = await source('src/lib/app/nav-catalog.ts');
+    assert.match(nav, /href: '\/day',\s*label: 'Short'/);
+    assert.match(nav, /href: '\/scene',\s*label: 'Shot'/);
+    assert.match(await source('src/components/day-planner/DayBoardSection.tsx'), /<DayAdvancedDrawer/);
+    assert.match(
+      await source('src/components/day-planner/SceneToolSections.tsx'),
+      /<DayAdvancedDrawer/
+    );
+  });
+
+  it('Qwen-Image 2.1 Turbo: its name, under Settings → ComfyUI → Models → Get models', async () => {
+    const { qwenImage21HandOffNote } = await import('../comfyui/client');
+    const nudeSolo = {
+      ...duoStill(),
+      '4': {
+        class_type: 'TextEncodeQwenImageEditPlus',
+        inputs: { prompt: 'She stands by the window, nude.', image1: ['900', 0] },
+      },
+    };
+    const note = qwenImage21HandOffNote(nudeSolo, { fibo2: true, qwenImage21KeepEngine: true });
+    const [, name] = /Install “([^”]+)” from Settings → ComfyUI → Models → Get models\.$/.exec(note ?? '') ?? [];
+    // The model by that name, and a download for it in the catalog "Get models" lists.
+    const { COMFY_IMAGE_MODELS } = await import('../comfy-models/registry');
+    const model = COMFY_IMAGE_MODELS.find(entry => entry.label === name);
+    assert.equal(model?.id, 'qwen-image-2.1-edit-turbo-8');
+    const { catalogAssetsForModel } = await import('../comfyui/comfy-asset-catalog');
+    assert.ok(catalogAssetsForModel(model?.id ?? '').length > 0);
+    // Settings' "ComfyUI" tab, its "Models" section, the "Get models" view.
+    const { SETTINGS_TABS } = await import('../settings/nav');
+    assert.ok(SETTINGS_TABS.some(tab => tab.id === 'comfyui' && tab.label === 'ComfyUI'));
+    assert.match(
+      await source('src/components/settings/panels/SettingsModelAssetsPanel.tsx'),
+      /title="Models"/
+    );
+    assert.match(
+      await source('src/components/settings/models-manager/ModelsManager.tsx'),
+      /'Get models'/
+    );
+    assert.match(
+      await source('src/components/settings/tabs/SettingsComfyUiTab.tsx'),
+      /SettingsModelAssetsPanel/
+    );
   });
 });
