@@ -4652,6 +4652,119 @@ test('phone: a script imported, a shot made a Scene, and a run prepared and star
   await context.close();
 });
 
+// Settings-parity audit A5 (2026-12-14): a script's new Shots take their mood from the script
+// (its Short's, when it is one), else the defaults — never the Shot open on the page. The run
+// renders each Shot as stored, so the page and the run must agree on that Shot's mood: the open
+// Shot's Rain and Suggestive reached the run before.
+test('a script’s new Shots: the run renders the mood the page shows for them, not the open Shot’s', async ({
+  page,
+}) => {
+  await isolateServerStorage(page);
+  await ensureAuthenticated(page);
+  const fake = await startFakeComfyUi({ renderMs: 400 });
+  await allowOnTestServer(page, fake.url);
+  await stubComfyQueue(page);
+  for (const check of ['adult-check', 'play-checks', 'face-match', 'marks-check', 'outfit-check']) {
+    await page.route(`**/api/${check}**`, route =>
+      route.fulfill({ json: { ok: true, skipped: true } })
+    );
+  }
+  // The open Shot: Suggestive, in the rain, with company — all of it its own.
+  const open = sceneWithTakes();
+  const own = { dayMood: 'suggestive', dayWeather: 'rain', allowCompanions: true };
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: CAST },
+    characters: cast,
+    comfyUi: { apiUrl: fake.url },
+    tools: {
+      scene: { ...open, ...own, scenes: open.scenes.map(scene => ({ ...scene, ...own })) },
+    },
+  }, { once: true });
+  await gotoStable(page, `/scene?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('day-weather')).toHaveValue('rain', { timeout: 60_000 });
+
+  await openScriptPage(page);
+  await page.getByTestId('script-import').click();
+  await page
+    .getByTestId('script-import-text')
+    .fill('Title: Morning\n\nINT. KITCHEN - MORNING\n\nShe pours coffee. She sits down.\n');
+  await page.getByTestId('script-keep').click();
+  await expect(page.getByTestId('script-reading')).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId('script-scene-int-kitchen-morning').locator('summary').click();
+  await page.getByTestId('script-shots-draft-int-kitchen-morning').click();
+  await expect(page.getByTestId('script-shot-int-kitchen-morning~1')).toBeVisible();
+  // One shot made a Shot here ("Make it a Shot"), the rest by Prepare the run.
+  await page.getByTestId('script-shot-make-int-kitchen-morning~1').click();
+  await expect(page.getByTestId('script-shot-int-kitchen-morning~1')).toHaveAttribute(
+    'data-status',
+    'made',
+    { timeout: 30_000 }
+  );
+  await page.getByTestId('script-prepare-run').click({ timeout: 60_000 });
+  const run = page.getByTestId('scene-run');
+  await expect(run).toBeVisible({ timeout: 60_000 });
+
+  const made = async () =>
+    (
+      JSON.parse((await storedSceneTool(page)) || '{}').scenes as Array<Record<string, unknown>>
+    )?.filter(scene => scene.id !== 'scene-e2e') ?? [];
+  await expect.poll(async () => (await made()).length, { timeout: 30_000 }).toBeGreaterThan(0);
+  // The run renders the new Shots without the open Shot's rain: no rain in any still it queues.
+  await page.getByTestId('scene-run-max-takes').fill('1');
+  await startRun(page);
+  await expect(page.getByTestId('scene-run-state')).toHaveAttribute('data-state', 'done', {
+    timeout: 120_000,
+  });
+  const stills = fake.jobs.filter(isStillJob);
+  expect(stills.length).toBeGreaterThan(0);
+  for (const job of stills) {
+    expect(job.text).not.toMatch(/rainy day|rain streaking|umbrella/i);
+    expect(job.text).not.toMatch(/suggestive/i);
+  }
+  // Stored as the page shows them: the script's mood (none: Everyday), no weather, alone.
+  for (const scene of await made()) {
+    expect(scene.dayWeather ?? '', String(scene.name)).toBe('');
+    expect(scene.dayMood ?? 'everyday', String(scene.name)).toBe('everyday');
+    expect(scene.allowCompanions ?? false, String(scene.name)).toBe(false);
+  }
+
+  // And the page shows the same for the Shot it opens: no weather, Everyday.
+  const first = (await made())[0]!;
+  await gotoStable(page, `/scene?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  await page.getByTestId(`scene-list-item-${String(first.id)}`).click({ timeout: 60_000 });
+  await expect(page.getByTestId('day-weather')).toHaveValue('');
+  await expect(page.getByTestId('day-mood')).toHaveValue('everyday');
+  await fake.close();
+});
+
+// New shot with no script starts at the defaults (audit A5), not as the open Shot.
+test('New shot starts at the default mood, not the open Shot’s', async ({ page }) => {
+  const queued = await stubComfyQueue(page);
+  const open = sceneWithTakes();
+  const own = { dayMood: 'suggestive', dayWeather: 'rain', allowCompanions: true };
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: CAST },
+    characters: cast,
+    tools: {
+      scene: { ...open, ...own, scenes: open.scenes.map(scene => ({ ...scene, ...own })) },
+    },
+  });
+  await gotoStable(page, `/scene?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('day-weather')).toHaveValue('rain', { timeout: 60_000 });
+  await page.getByTestId('scene-new').click();
+  await expect(page.getByTestId('scene-name')).not.toHaveValue('Kitchen');
+  await expect(page.getByTestId('day-weather')).toHaveValue('');
+  await expect(page.getByTestId('day-mood')).toHaveValue('everyday');
+  await page.getByTestId('day-slot-location').fill('small kitchen');
+  await page.getByTestId('day-slot-beat').fill('pouring a cup of coffee');
+  await page.getByTestId('scene-queue-take').click();
+  await expect.poll(() => queuedTakes(queued).length, { timeout: 60_000 }).toBeGreaterThan(0);
+  expect(promptOf(queuedTakes(queued)[0]!)).not.toMatch(/rainy day|rain streaking/i);
+});
+
 // Settings-parity audit A4 (2026-12-14): a run renders each Shot with its own mood, whatever Shot
 // is open, so the run list says each Shot's — and the run renders what its row says.
 test('the run list shows each Shot’s own mood, and the run renders that mood', async ({ page }) => {
