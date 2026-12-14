@@ -1886,8 +1886,9 @@ export async function runSceneRunOnServer(
     };
     const landed = await waitLanded(promptId);
     if (landed === 'stopped' || landed === 'unresponsive') return pausedInFlight(landed);
-    // A take that failed in ComfyUI is settled too (a landed one is, as it lands).
-    if (landed.status !== 'completed') deps.onJob?.('landed', promptId, sceneId, landed);
+    // A take ComfyUI said failed is settled too (a landed one is, as it lands); one the run gave
+    // up waiting for is not — ComfyUI may still write it.
+    if (comfyReportedFailure(landed)) deps.onJob?.('landed', promptId, sceneId, landed);
     // Two takes: the second take, queued right behind it, is waited for too — both land before
     // either is checked, so a pause never leaves one of the pair checked and the other not.
     const secondId = state.secondTakes?.[promptId];
@@ -1901,7 +1902,7 @@ export async function runSceneRunOnServer(
     const landedSecond = secondId ? await waitLanded(secondId) : undefined;
     if (landedSecond === 'stopped' || landedSecond === 'unresponsive')
       return pausedInFlight(landedSecond);
-    if (secondId && landedSecond && landedSecond.status !== 'completed') {
+    if (secondId && landedSecond && comfyReportedFailure(landedSecond)) {
       deps.onJob?.('landed', secondId, sceneId, landedSecond);
     }
     // What the take was queued with (its prompt as sent, the engine it ran on): on its Gallery
@@ -2714,6 +2715,14 @@ export async function runSceneRunOnServer(
   }
 }
 
+/** ComfyUI itself reported the job failed (not the run's own wait running out). */
+function comfyReportedFailure(status: ComfyPromptStatus): boolean {
+  return status.status !== 'completed' && status.statusMessage !== RUN_WAIT_TIMED_OUT;
+}
+
+/** Why a take failed when the run stopped waiting for it (waitForJob's deadline). */
+const RUN_WAIT_TIMED_OUT = 'it timed out';
+
 function activeStill(state: RunTakeState) {
   const slot = sceneSlotOf(state.sceneTool.slots);
   return normalizeDaySlotStills(state.sceneTool.stills).find(still => still.slotId === slot.id);
@@ -2792,7 +2801,7 @@ async function waitForJob(
       }
       return last;
     }
-    if (now() >= deadline) return { ...last, status: 'error', statusMessage: 'it timed out' };
+    if (now() >= deadline) return { ...last, status: 'error', statusMessage: RUN_WAIT_TIMED_OUT };
     if (deps.shouldStop?.()) return 'stopped';
     await sleep(deps.pollMs ?? JOB_POLL_MS);
   }

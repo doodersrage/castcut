@@ -3415,6 +3415,22 @@ describe('a single take on a server run, before its adult check (2026-12-14)', (
     );
   });
 
+  it('a take the run gave up waiting for is not settled (ComfyUI may still write it); one ComfyUI failed is', async () => {
+    for (const [name, status, settled] of [
+      ['timed out', { status: 'running' }, false],
+      ['failed in ComfyUI', { status: 'error', statusMessage: 'out of nodes' }, true],
+    ] as const) {
+      const events: string[] = [];
+      await singleRun(() => ({
+        renderTimeoutMs: 0,
+        jobStatus: async (promptId: string) => ({ promptId, comfyUrl: COMFY, ...status }),
+        onJob: (event: string, promptId: string) => void events.push(`${event}:${promptId}`),
+      }));
+      assert.ok(events.includes('queued:job-1'), name);
+      assert.equal(events.includes('landed:job-1'), settled, name);
+    }
+  });
+
   it('withheld: never filed, and its card still is failed rather than shown', async () => {
     const { state } = await singleRun(() => ({
       adultGate: async (input: { strongTake: boolean }) =>
