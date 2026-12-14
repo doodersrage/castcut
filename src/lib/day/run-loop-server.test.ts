@@ -2945,6 +2945,27 @@ describe('Two takes on a server run (the owner’s rule, 2026-12-14)', () => {
     assert.equal(sent.find(take => take.promptId === 'job-2')?.adultCheck?.state, 'withheld');
   });
 
+  it('a hold that can’t be let go is never silent: the take passes and is filed, and What it did says so, counted', async () => {
+    const { run, state } = await twoTakesRun(undefined, () => ({
+      holdTake: (take: { promptId: string }, hold: string | null) => {
+        if (take.promptId === 'job-2' && hold === null) throw new Error('register unreadable');
+      },
+      adultGate: async () => pass,
+      checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+    }));
+    const kitchen = state.sceneTool.scenes!.find(entry => entry.id === 's1')!;
+    assert.deepEqual(
+      kitchen.takes.map(take => take.id),
+      ['job-1', 'job-2']
+    );
+    assert.equal(run?.planNotes?.[0]?.startsWith('Two takes: 1 take passed the adult check but stay'), true);
+    assert.ok(
+      run?.log.some(
+        entry => entry.event === 'flagged' && /its hold couldn’t be let go/.test(entry.detail ?? '')
+      )
+    );
+  });
+
   it('paused while the second renders: the first is already held; picked up again, both are waited for and checked', async () => {
     const original = globalThis.fetch;
     const { bundle, deps, saved } = await harness(intimate());
