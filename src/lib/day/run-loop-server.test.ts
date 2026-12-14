@@ -2778,3 +2778,64 @@ describe('the adult check on a server run’s clips (2026-12-08)', () => {
     }
   });
 });
+
+describe('Two takes on a server run (2026-12-13)', () => {
+  it('one take per intimate still, said first among the run’s notes (run panel, What it did)', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps } = await harness(tool => {
+      const raw = tool as Record<string, unknown>;
+      raw.dayMood = 'intimate';
+      raw.twoTakesIntimate = true;
+      tool.scenes = tool.scenes.map(entry => ({ ...entry, dayMood: 'intimate' }));
+      tool.run.items = [{ sceneId: 's1', include: true }];
+    });
+    (bundle.settings as { intimateEnabled: boolean }).intimateEnabled = true;
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const { SERVER_RUN_ONE_TAKE_NOTE } = await import('./two-takes');
+      const state = serverRunState(bundle as never)!;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => ({ face: 0.9 }),
+      } as never);
+      assert.equal(run?.planNotes?.[0], SERVER_RUN_ONE_TAKE_NOTE);
+      assert.equal(
+        run?.planNotes?.filter(note => note === SERVER_RUN_ONE_TAKE_NOTE).length,
+        1,
+        'said once'
+      );
+      const stills = (state.sceneTool.stills ?? []) as Array<{
+        promptId?: string;
+        twoTakes?: unknown;
+      }>;
+      assert.ok(stills.some(still => still.promptId), 'a take was queued');
+      assert.ok(stills.every(still => !still.twoTakes), 'no second take queued');
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('a Shot that isn’t intimate gets no note', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps } = await harness(tool => {
+      (tool as Record<string, unknown>).twoTakesIntimate = true;
+      tool.run.items = [{ sceneId: 's1', include: true }];
+    });
+    (bundle.settings as { intimateEnabled: boolean }).intimateEnabled = true;
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const { SERVER_RUN_ONE_TAKE_NOTE } = await import('./two-takes');
+      const state = serverRunState(bundle as never)!;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => ({ face: 0.9 }),
+      } as never);
+      assert.ok((state.sceneTool.stills ?? []).some(still => still.promptId), 'a take was queued');
+      assert.ok(!run?.planNotes?.includes(SERVER_RUN_ONE_TAKE_NOTE));
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+});

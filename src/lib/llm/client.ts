@@ -88,18 +88,32 @@ async function resolveAutoTextModel(): Promise<string> {
   return resolveServerTextModel();
 }
 
+/** A hosted provider picked in the page, with no key of its own for this request. */
+export class LlmProviderKeyMissingError extends Error {
+  constructor() {
+    super('No key for this provider: add its API key in Settings → LLM.');
+    this.name = 'LlmProviderKeyMissingError';
+  }
+}
+
 export function getLlmConfig(override?: LlmEndpointOverride): LlmConfig {
   // The built-in LLM, when installed and on, takes the server's place (a hosted provider picked in
   // the browser still wins: that request carries its own base URL).
-  const local = override?.baseUrl?.trim() ? null : localLlmEndpoint();
+  const overrideBaseUrl = override?.baseUrl?.trim();
+  const local = overrideBaseUrl ? null : localLlmEndpoint();
   if (local) {
     return { baseUrl: local.baseUrl, apiKey: '', model: local.model, visionModel: local.model };
   }
   const baseUrl =
-    override?.baseUrl?.replace(/\/$/, '') ||
+    overrideBaseUrl?.replace(/\/$/, '') ||
     process.env.LLM_API_BASE_URL?.replace(/\/$/, '') ||
     'http://localhost:11434/v1';
-  const apiKey = override?.apiKey?.trim() || process.env.LLM_API_KEY || '';
+  // A hosted provider picked in the page uses the key given with the request.
+  const overrideKey = override?.apiKey?.trim();
+  if (overrideBaseUrl && !overrideKey) {
+    throw new LlmProviderKeyMissingError();
+  }
+  const apiKey = overrideKey || process.env.LLM_API_KEY || '';
   const model = process.env.LLM_MODEL?.trim() || 'dolphin-llama3';
   const visionModel =
     process.env.LLM_VISION_MODEL?.trim() || process.env.LLM_MODEL?.trim() || model;
