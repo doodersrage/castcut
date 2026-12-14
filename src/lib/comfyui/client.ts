@@ -67,6 +67,12 @@ import { fetchComfyObjectInfoPayload } from './object-info';
 import { withCastcutQwen21Encode } from '../castcut/nodes';
 import { capQwenEditEncoderForEngine } from '../workflow/lightning-qwen-edit-queue';
 import { readQueuePictureRoles } from '../workflow/picture-roles';
+import {
+  UI_LABELS,
+  bestEngineSwitchPages,
+  bestEngineSwitchPath,
+  getModelsPath,
+} from '../app/ui-labels';
 import { formatComfyUiQueueValidationError } from './queue-validation-error';
 import { workflowContentHash } from '../workflow/content-hash';
 import {
@@ -686,11 +692,14 @@ export function qwenImage21HandOffNote(
   const picked = runtime?.fibo2 ? 'Fibo 2.0 Edit Turbo' : 'Qwen-Image 2.1';
   const reason = qwenImage21StayReason(prompt);
   if (reason === 'hand-off' && runtime?.qwenImage21KeepEngine !== true) {
-    // Where the switch is: Short or Shot → Quality → Advanced ▾ → Checks (DayAdvancedDrawer).
-    const handedOff = `Rendered on Rapid AIO, not ${picked}: “Pick the best engine per pose” hands this pose to Rapid.`;
-    const where = 'Short or Shot page, Quality → Advanced → Checks';
+    // Where the switch is, in the menus' own labels (ui-labels.ts): Short or Shot page →
+    // Quality → Advanced → Checks (DayPlanBar, DayAdvancedDrawer).
+    const handedOff = `Rendered on Rapid AIO, not ${picked}: “${UI_LABELS.bestEnginePerPose}” hands this pose to Rapid.`;
+    const pages = bestEngineSwitchPages();
+    const path = bestEngineSwitchPath();
+    const where = `${pages}, ${path}`;
     if (!runtime?.fibo2) {
-      return `${handedOff} To keep Qwen-Image 2.1, turn it off on the Short or Shot page, under Quality → Advanced → Checks.`;
+      return `${handedOff} To keep Qwen-Image 2.1, turn it off on the ${pages}, under ${path}.`;
     }
     // Fibo: with the switch off, config.ts runs the 2.1 pass keeping the engine and gives the
     // result to Fibo unless it is a nude still (fibo2RendersStill); a nude one renders on 2.1
@@ -714,13 +723,13 @@ export function qwenImage21HandOffNote(
           )
         );
     if (fiboDrawsIt) {
-      return `${handedOff} To keep Fibo 2.0 Edit Turbo, turn it off on the Short or Shot page, under Quality → Advanced → Checks.`;
+      return `${handedOff} To keep Fibo 2.0 Edit Turbo, turn it off on the ${pages}, under ${path}.`;
     }
     if (turboInstalled === true) {
       return `${handedOff} If you turn that off (${where}), this pose renders on Qwen-Image 2.1 Turbo instead, because Fibo doesn’t draw nude stills.`;
     }
     if (turboInstalled === false) {
-      return `${handedOff} Turning that off (${where}) won’t change it yet: Fibo doesn’t draw nude stills, and Qwen-Image 2.1 Turbo isn’t installed. To install it, go to Settings → ComfyUI → Models → Get models and choose “Qwen-Image 2.1 Turbo (8-step)”.`;
+      return `${handedOff} Turning that off (${where}) won’t change it yet: Fibo doesn’t draw nude stills, and Qwen-Image 2.1 Turbo isn’t installed. To install it, go to ${getModelsPath()} and choose “Qwen-Image 2.1 Turbo (8-step)”.`;
     }
     return `${handedOff} If you turn that off (${where}), this pose renders on Qwen-Image 2.1 Turbo if it’s installed, or stays on Rapid if not, because Fibo doesn’t draw nude stills.`;
   }
@@ -728,9 +737,9 @@ export function qwenImage21HandOffNote(
     return `Rendered on Rapid AIO, not ${picked}: this engine’s workflow couldn’t be adapted for this shot.`;
   }
   if (runtime?.fibo2) {
-    // Where it installs: Settings → ComfyUI → Models → Get models (ModelsManager), under the
+    // Where it installs, in the menus' own labels: Settings → ComfyUI → Models → Get models, under the
     // registry's name for it (qwen-image-2.1-edit-turbo-8).
-    return 'Rendered on Rapid AIO, not Fibo 2.0 Edit Turbo: a nude still renders on Qwen-Image 2.1 Turbo, which isn’t installed here. Install “Qwen-Image 2.1 Turbo (8-step)” from Settings → ComfyUI → Models → Get models.';
+    return `Rendered on Rapid AIO, not Fibo 2.0 Edit Turbo: a nude still renders on Qwen-Image 2.1 Turbo, which isn’t installed here. Install “Qwen-Image 2.1 Turbo (8-step)” from ${getModelsPath()}.`;
   }
   return `Rendered on Rapid AIO, not ${picked}.`;
 }

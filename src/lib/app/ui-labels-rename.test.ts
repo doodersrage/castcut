@@ -1,0 +1,51 @@
+/**
+ * Rename every label a note names (ui-labels.ts), then load the menus and the notes: both say the
+ * new words. A menu that went back to its own hard-coded label fails here. Its own file, so the
+ * renamed labels are in place before anything reads them (node --test runs each file alone).
+ *
+ * Needs --experimental-test-module-mocks (the unit runner passes it).
+ */
+import assert from 'node:assert/strict';
+import { describe, it, mock } from 'node:test';
+import { UI_LABELS } from './ui-labels';
+
+mock.module('server-only', { defaultExport: {}, namedExports: {} });
+
+describe('renaming a menu label renames the note’s directions with it', () => {
+  it('every label: the menu and the note both change', async () => {
+    const renamed = Object.fromEntries(
+      Object.entries(UI_LABELS).map(([key, value]) => [key, `${value} X`])
+    ) as typeof UI_LABELS;
+    Object.assign(UI_LABELS, renamed);
+    // Loaded only now, with the new labels in place.
+    const { directionNotes, renderedMenus } = await import('./ui-labels-test-helpers');
+    const menus = await renderedMenus();
+    const notes = await directionNotes();
+    const { APP_NAV_GROUPS, APP_NAV_SETTINGS_LINK } = await import('./nav-catalog');
+    const { SETTINGS_TABS } = await import('../settings/nav');
+    const links = APP_NAV_GROUPS.flatMap(group => group.links);
+
+    // The menus.
+    assert.match(menus.planBar, />Quality X</);
+    assert.match(menus.planBar, />Advanced X ▾</);
+    assert.match(menus.drawer, />Checks X</);
+    assert.ok(menus.drawer.includes('Pick the best engine per pose X'));
+    assert.match(menus.modelsPanel, />Models X</);
+    assert.ok(menus.modelsPanel.includes('Get models X'));
+    assert.equal(APP_NAV_SETTINGS_LINK.label, 'Settings X');
+    assert.equal(SETTINGS_TABS.find(tab => tab.id === 'comfyui')?.label, 'ComfyUI X');
+    assert.equal(links.find(link => link.href === '/day')?.label, 'Short X');
+    assert.equal(links.find(link => link.href === '/scene')?.label, 'Shot X');
+    // The notes.
+    assert.ok(
+      notes.qwen21.includes(
+        '“Pick the best engine per pose X” hands this pose to Rapid. To keep Qwen-Image 2.1, turn it off on the Short X or Shot X page, under Quality X → Advanced X → Checks X.'
+      ),
+      notes.qwen21
+    );
+    assert.ok(
+      notes.fiboNoTurbo.includes('go to Settings X → ComfyUI X → Models X → Get models X and choose'),
+      notes.fiboNoTurbo
+    );
+  });
+});

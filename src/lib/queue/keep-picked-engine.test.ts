@@ -334,18 +334,8 @@ describe('the next step a Rapid note gives names a real place in the app', () =>
     const { convertQwenEditWorkflowToImage21 } = await import('../engine/qwen-image-21-renderer');
     const note = qwenImage21HandOffNote(convertQwenEditWorkflowToImage21(duoStill()).workflow, {});
     assert.match(note ?? '', /turn it off on the Short or Shot page, under Quality → Advanced → Checks\.$/);
-    // The switch, in the "Checks" row of the Advanced drawer…
-    const drawer = await source('src/components/day-planner/DayAdvancedDrawer.tsx');
-    assert.match(drawer, />Checks</);
-    assert.match(drawer, /data-testid="day-best-engine-per-pose"[\s\S]*?Pick the best engine per pose/);
-    // …which opens from "Advanced" beside "Quality" on the plan bar…
-    const bar = await source('src/components/day-planner/DayPlanBar.tsx');
-    assert.match(bar, />Quality</);
-    assert.match(bar, /Advanced \{advancedOpen/);
-    // …on the Short (/day) and Shot (/scene) pages.
-    const nav = await source('src/lib/app/nav-catalog.ts');
-    assert.match(nav, /href: '\/day',\s*label: 'Short'/);
-    assert.match(nav, /href: '\/scene',\s*label: 'Shot'/);
+    // Each label is the menu's own (src/lib/app/ui-labels.test.ts); the drawer with the switch is
+    // on the Short (/day) and Shot (/scene) pages.
     assert.match(await source('src/components/day-planner/DayBoardSection.tsx'), /<DayAdvancedDrawer/);
     assert.match(
       await source('src/components/day-planner/SceneToolSections.tsx'),
@@ -370,17 +360,8 @@ describe('the next step a Rapid note gives names a real place in the app', () =>
     assert.equal(model?.id, 'qwen-image-2.1-edit-turbo-8');
     const { catalogAssetsForModel } = await import('../comfyui/comfy-asset-catalog');
     assert.ok(catalogAssetsForModel(model?.id ?? '').length > 0);
-    // Settings' "ComfyUI" tab, its "Models" section, the "Get models" view.
-    const { SETTINGS_TABS } = await import('../settings/nav');
-    assert.ok(SETTINGS_TABS.some(tab => tab.id === 'comfyui' && tab.label === 'ComfyUI'));
-    assert.match(
-      await source('src/components/settings/panels/SettingsModelAssetsPanel.tsx'),
-      /title="Models"/
-    );
-    assert.match(
-      await source('src/components/settings/models-manager/ModelsManager.tsx'),
-      /'Get models'/
-    );
+    // The labels on the way there are the menus' own (src/lib/app/ui-labels.test.ts); the Models
+    // section is on Settings' ComfyUI tab.
     assert.match(
       await source('src/components/settings/tabs/SettingsComfyUiTab.tsx'),
       /SettingsModelAssetsPanel/

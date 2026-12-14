@@ -1,3 +1,4 @@
+import { UI_LABELS } from '../app/ui-labels';
 import {
   comfyUiSectionRequiresFullSettings,
   normalizeComfyUiSettingsSection,
@@ -36,7 +37,7 @@ export const SETTINGS_TABS: SettingsTabDefinition[] = [
   },
   {
     id: 'comfyui',
-    label: 'ComfyUI',
+    label: UI_LABELS.settingsComfyUiTab,
     description: 'Engine, connection, models and queue.',
   },
   {
