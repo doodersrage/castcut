@@ -17,6 +17,12 @@ export type ComfyUiDeps = {
 
 export type SendComfyUiOptions = {
   /**
+   * "Pick the best engine per pose" off for this take (its own tool settings — a Scene or Short
+   * run's, not the Day tool's): no still leaves the picked engine. Read the same way by the page
+   * queue and a server run's (resolveRuntimeForQueue keepPickedEngine). Unset: the browser's flag.
+   */
+  keepPickedEngine?: boolean;
+  /**
    * Told what the queue changed in the graph that the take should say (ComfyQueueResult
    * queueNotes: a picture past the edit encoder's inputs), once the job is queued.
    */

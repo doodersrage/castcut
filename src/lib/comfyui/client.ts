@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import {
   clampQwenImage21MultiReferenceCfg,
+  qwenImage21StayReason,
   qwenImage21TurboCheckpointFor,
 } from '../engine/qwen-image-21-renderer';
 import { fibo2InventoryFrom } from '../engine/fibo2-renderer';
@@ -654,6 +655,35 @@ function injectPromptsIntoWorkflow(
   );
 }
 
+/**
+ * The take's note when Qwen-Image 2.1 (or Fibo, which renders on its graph) was picked but the
+ * graph sent still encodes with the Rapid AIO edit encoder; null when it renders on the pick. The
+ * setting is named only when it was the cause: the per-pose hand-off, with "keep the picked
+ * engine" not set.
+ */
+export function qwenImage21HandOffNote(
+  prompt: Record<string, unknown>,
+  runtime?: { qwenImage21KeepEngine?: boolean; fibo2?: boolean } | null
+): string | null {
+  const types = Object.values(prompt).map(node =>
+    String((node as { class_type?: unknown } | null)?.class_type ?? '')
+  );
+  if (!types.includes('TextEncodeQwenImageEditPlus')) return null;
+  if (types.some(type => /QwenImage21|Fibo/i.test(type))) return null;
+  const picked = runtime?.fibo2 ? 'Fibo 2.0 Edit Turbo' : 'Qwen-Image 2.1';
+  const reason = qwenImage21StayReason(prompt);
+  if (reason === 'hand-off' && runtime?.qwenImage21KeepEngine !== true) {
+    return `Rendered on Rapid AIO, not ${picked}: “Pick the best engine per pose” hands this pose to Rapid.`;
+  }
+  if (reason === 'no-sampler') {
+    return `Rendered on Rapid AIO, not ${picked}: the graph has no main sampler to convert.`;
+  }
+  if (runtime?.fibo2) {
+    return 'Rendered on Rapid AIO, not Fibo 2.0 Edit Turbo: a nude still renders on Qwen-Image 2.1 Turbo, which isn’t installed here.';
+  }
+  return `Rendered on Rapid AIO, not ${picked}.`;
+}
+
 async function fetchComfyObjectInfoForPreflight(runtime?: ComfyUiRuntimeConfig) {
   try {
     return await fetchComfyObjectInfoPayload(runtime);
@@ -941,6 +971,19 @@ export async function queuePromptToComfyUi(
     // still with two or more references must sample at cfg 1 — above it ComfyUI segfaults.
     let queueNoteFields: { queueNotes?: string[] } = {};
     const comfyEncoderSlots = objectInfo ? (objectInfo.editEncoderImageSlots ?? null) : null;
+    // Qwen-Image 2.1 picked, but the still went out on the Rapid AIO edit graph it was built
+    // from (the per-pose hand-off): said on the take, never silently (#321). It leads whichever
+    // engine's notes the take ends up with.
+    const handOffNote =
+      runtime?.qwenRenderer === 'qwen-image-2.1' &&
+      activePromptBody.prompt &&
+      typeof activePromptBody.prompt === 'object'
+        ? qwenImage21HandOffNote(activePromptBody.prompt as Record<string, unknown>, runtime)
+        : null;
+    const noteFieldsFor = (notes: string[]): { queueNotes?: string[] } => {
+      const all = handOffNote ? [handOffNote, ...notes] : notes;
+      return all.length > 0 ? { queueNotes: all } : {};
+    };
     if (activePromptBody.prompt && typeof activePromptBody.prompt === 'object') {
       clampQwenImage21MultiReferenceCfg(activePromptBody.prompt);
       // No picture link on an edit encoder input this ComfyUI's node lacks (core's
@@ -956,7 +999,7 @@ export async function queuePromptToComfyUi(
           'comfyui',
           comfyEncoderSlots
         );
-        if (notes.length > 0) queueNoteFields = { queueNotes: notes };
+        queueNoteFields = noteFieldsFor(notes);
       }
       // Then a cfg-1 Qwen-Image 2.1 encode reads its pictures once (Castcut nodes 1.10.0+).
       if (!preferDiffusers) {
@@ -990,7 +1033,7 @@ export async function queuePromptToComfyUi(
       // What Diffusers gets: a copy capped at its own four pictures (its notes for this job).
       const forDiffusers = capQwenEditEncoderForEngine(graph, 'diffusers');
       const diffusersGraph = forDiffusers.workflow;
-      queueNoteFields = forDiffusers.notes.length > 0 ? { queueNotes: forDiffusers.notes } : {};
+      queueNoteFields = noteFieldsFor(forDiffusers.notes);
       const classified = await classifyDiffusersWorkflow(diffusersGraph, options?.diffusersUrl);
       let diffusersFallbackReason: string | undefined;
       if (classified?.supported) {
@@ -1090,7 +1133,7 @@ export async function queuePromptToComfyUi(
         'comfyui',
         comfyEncoderSlots
       );
-      queueNoteFields = comfyNotes.length > 0 ? { queueNotes: comfyNotes } : {};
+      queueNoteFields = noteFieldsFor(comfyNotes);
 
       // Fall through to Comfy with an explicit fallback tag for UI honesty.
       const comfyFallbackMeta = {
