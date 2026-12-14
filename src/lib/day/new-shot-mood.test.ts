@@ -65,6 +65,22 @@ describe('a new Shot’s mood (audit A5)', () => {
   });
 });
 
+describe('a Short’s Mood is not copied (5B decides which moments are intimate)', () => {
+  it('an Intimate Short, a script with no mood of its own: no Mood on the new Shot', () => {
+    const short = { dayMood: 'intimate', intimatePlayful: true, intimateMix: 'duo', dayWeather: 'rain' } as const;
+    const mood = newShotMood({ short, people: {} });
+    assert.equal('dayMood' in mood, false);
+    assert.equal(mood.dayWeather, 'rain');
+    assert.equal(mood.intimateMix, 'duo');
+    assert.equal(mood.intimatePlayful, true);
+    assert.equal(createScene({ castId: 'lead', name: 'Shot', mood }).dayMood, undefined);
+  });
+  it('the script’s own Mood still goes on', () => {
+    const short = { dayMood: 'intimate', dayWeather: 'snow' } as const;
+    assert.equal(newShotMood({ scriptMood: 'sport', short }).dayMood, 'sport');
+  });
+});
+
 describe('the Short a script is', () => {
   const day = {
     dayMood: 'intimate',

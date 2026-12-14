@@ -1,6 +1,7 @@
 /**
  * The mood a new Shot starts with (settings-parity audit A5, 2026-12-14): its script's, or its
- * Short's when the script is a Short, else the defaults (Everyday, nobody else, any weather) —
+ * Short's Mix, Playful, Weather and Companions when the script is a Short, else the defaults
+ * (Everyday, nobody else, any weather) — its Mood is the script's alone —
  * never the Shot that happens to be open. Before, "New shot", "Make it a Shot" and "Prepare a run"
  * copied the open Shot's working copy, so its Mix, Playful, Weather and Companions (and its Mood,
  * when the script had none) went into unrelated new Shots, which a run then rendered.
@@ -15,7 +16,7 @@ import { scriptShotCompanions } from './script-shots';
 /** The mood fields of a Short (its board, live or parked under its Cast). */
 export type ShortMood = Pick<
   DayToolCache,
-  'dayMood' | 'intimatePlayful' | 'intimateMix' | 'dayWeather' | 'allowCompanions'
+  'intimatePlayful' | 'intimateMix' | 'dayWeather' | 'allowCompanions'
 >;
 
 /**
@@ -45,8 +46,8 @@ export type NewShotPeople = {
 };
 
 /**
- * The mood fields for createScene: the Short's (when the script is one), the script's own Mood
- * over it, and the script's people. With none of them: {} — the defaults.
+ * The mood fields for createScene: the Short's Mix, Playful, Weather and Companions (when the
+ * script is one), the script's own Mood, and the script's people. With none of them: {} — the defaults.
  */
 export function newShotMood(
   input: {
@@ -61,9 +62,10 @@ export function newShotMood(
   const { short, people } = input;
   const scriptMood = input.scriptMood?.trim();
   return {
+    // Not the Short's Mood: only the script's (as before). Which moments an Intimate Short makes
+    // intimate is its own rule (5B), not a copy onto every new Shot.
     ...(short
       ? {
-          dayMood: short.dayMood,
           intimatePlayful: short.intimatePlayful,
           intimateMix: short.intimateMix,
           dayWeather: short.dayWeather,

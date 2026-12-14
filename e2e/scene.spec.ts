@@ -4718,7 +4718,10 @@ test('a script’s new Shots: the run renders the mood the page shows for them, 
   });
   const stills = fake.jobs.filter(isStillJob);
   expect(stills.length).toBeGreaterThan(0);
-  for (const job of stills) expect(job.text).not.toMatch(/rainy day|rain streaking|umbrella/i);
+  for (const job of stills) {
+    expect(job.text).not.toMatch(/rainy day|rain streaking|umbrella/i);
+    expect(job.text).not.toMatch(/suggestive/i);
+  }
   // Stored as the page shows them: the script's mood (none: Everyday), no weather, alone.
   for (const scene of await made()) {
     expect(scene.dayWeather ?? '', String(scene.name)).toBe('');
