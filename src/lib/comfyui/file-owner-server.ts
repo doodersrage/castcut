@@ -18,6 +18,7 @@ import {
   COMFY_OWNER_SHARED,
   recordComfyFileOwner,
   recordComfyJobOutputs,
+  comfyJobOwners,
   recordComfyJobOwner,
   type ComfyFileRef,
 } from '@/lib/sqlite/comfy-file-owners';
@@ -96,6 +97,27 @@ export async function noteQueuedComfyJob(
     recordComfyJobOwner(promptId, normalizeOwner(who), { comfyUrl: comfyUrl ?? null });
   } catch (error) {
     console.warn('[file-owner] job owner not recorded:', error);
+  }
+}
+
+/**
+ * A server job's owner, checked after it was queued: recorded (or written again when the record
+ * is missing — noteQueuedComfyJob only logs a failure). False when it can't be: the caller says
+ * so where the user sees it, never only a log line. Never throws.
+ */
+export function ensureComfyJobOwner(
+  promptId: string,
+  owner: string | null | undefined,
+  comfyUrl?: string | null
+): boolean {
+  try {
+    const who = normalizeOwner(owner);
+    if (comfyJobOwners(promptId).includes(who)) return true;
+    recordComfyJobOwner(promptId, who, { comfyUrl: comfyUrl ?? null });
+    return comfyJobOwners(promptId).includes(who);
+  } catch (error) {
+    console.error('[file-owner] a server job’s owner could not be recorded:', error);
+    return false;
   }
 }
 

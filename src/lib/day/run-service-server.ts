@@ -76,7 +76,7 @@ import {
 import type { SceneRun } from './scene-run';
 import { startCutReady } from '@/lib/film/cut-ready-server';
 import { serverClipLanded, serverStillHold, serverTakeHold } from './run-clip-adult-server';
-import { runAsComfyOwner } from '@/lib/comfyui/file-owner-server';
+import { ensureComfyJobOwner, runAsComfyOwner } from '@/lib/comfyui/file-owner-server';
 import {
   beginRunRecheck,
   recheckDue,
@@ -367,6 +367,8 @@ async function renderOnServer(
       stillHeld: still => serverStillHold(userId, still),
       // Two takes: a pair's take held in the register until its own adult check's verdict.
       holdTake: (take, hold) => serverTakeHold(userId, take, hold),
+      // Whose each take is, checked after it is queued (written again when missing).
+      jobOwnerRecorded: promptId => ensureComfyJobOwner(promptId, ownerOfRunScope(scope), comfyUrl),
       clipLanded: input =>
         serverClipLanded(userId, input, {
           load: async url => new Uint8Array(await (await io.loadBlob([url])).arrayBuffer()),

@@ -2929,7 +2929,8 @@ describe('Two takes on a server run (the owner’s rule, 2026-12-14)', () => {
       ['job-1:pending', 'job-2:pending'],
       'the second is held while the first is checked'
     );
-    assert.deepEqual(holds.slice(2), ['job-1:let go', 'job-2:withheld']);
+    const after = holds.slice(2).filter(line => /^job-[12]:/.test(line));
+    assert.deepEqual(after, ['job-1:let go', 'job-2:withheld']);
   });
 
   it('a hold that can’t be written: that take is never shown, as a check that couldn’t run', async () => {
@@ -2958,7 +2959,7 @@ describe('Two takes on a server run (the owner’s rule, 2026-12-14)', () => {
       kitchen.takes.map(take => take.id),
       ['job-1', 'job-2']
     );
-    assert.equal(run?.planNotes?.[0]?.startsWith('Two takes: 1 take passed the adult check but stay'), true);
+    assert.equal(run?.planNotes?.[0]?.startsWith('Held: 1 take the run let through stay held'), true);
     assert.ok(
       run?.log.some(
         entry => entry.event === 'flagged' && /its hold couldn’t be let go/.test(entry.detail ?? '')
@@ -3214,6 +3215,25 @@ describe('Two takes on a server run (the owner’s rule, 2026-12-14)', () => {
     assert.equal(run?.pairTakes?.s1, 1);
   });
 
+  it('one Shot, its Scene open on the card: the second take is filed on it once, after its check', async () => {
+    const { state } = await twoTakesRun(
+      tool => {
+        tool.run.items = [{ sceneId: 's1', include: true }];
+      },
+      () => ({
+        adultGate: async () => pass,
+        checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+      })
+    );
+    assert.equal(state.sceneTool.activeSceneId, 's1');
+    const kitchen = state.sceneTool.scenes!.find(entry => entry.id === 's1')!;
+    assert.deepEqual(
+      kitchen.takes.map(take => take.id),
+      ['job-1', 'job-2']
+    );
+    assert.deepEqual(kitchen.renderingTakeIds ?? [], []);
+  });
+
   it('a take you kept by hand always wins: both takes are filed beside it, neither kept', async () => {
     const { run, state } = await twoTakesRun(
       tool => {
@@ -3285,5 +3305,145 @@ describe('Two takes on a server run (the owner’s rule, 2026-12-14)', () => {
     };
     assert.deepEqual(serverRunState(bundle as never, saved)?.secondTakes, { 'job-1': 'job-2' });
     assert.deepEqual(serverRunState(bundle as never, saved)?.pairRedo, { s1: true });
+  });
+});
+
+describe('a single take on a server run, before its adult check (2026-12-14)', () => {
+  /** s2 Suggestive: its take goes to the adult check; s1 Everyday. */
+  const suggestive = (tool: ReturnType<typeof sceneTool>) => {
+    (tool.scenes[1] as { dayMood: string }).dayMood = 'suggestive';
+  };
+  async function singleRun(extra: (state: import('./run-loop-server').ServerRunState) => Record<string, unknown>) {
+    const original = globalThis.fetch;
+    const { bundle, deps, patches } = await harness(suggestive);
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+        ...extra(state),
+      } as never);
+      return { run, state, patches, bundle, deps };
+    } finally {
+      globalThis.fetch = original;
+    }
+  }
+  const jobOf = (imageUrl: string) => /job-\d+/.exec(decodeURIComponent(imageUrl))?.[0] ?? '';
+
+  it('held under its owner from landing, let go once it passed; withheld with its gate', async () => {
+    const holds: string[] = [];
+    let tries = 0;
+    await singleRun(() => ({
+      holdTake: (take: { promptId: string }, hold: string | null) =>
+        void holds.push(`${take.promptId}:${hold ?? 'let go'}`),
+      adultGate: async () => {
+        tries += 1;
+        return tries === 1
+          ? { verdict: 'withhold', reason: 'read as not clearly adult (40%)', cause: 'age' }
+          : { verdict: 'pass', reason: 'reads as adult' };
+      },
+    }));
+    for (const id of ['job-1', 'job-2']) {
+      assert.equal(holds.find(line => line.startsWith(`${id}:`)), `${id}:pending`, `${id} held first`);
+    }
+    assert.ok(holds.includes('job-1:let go'), 'the Everyday take, nothing to check: let go');
+    assert.ok(holds.includes('job-2:withheld'), 'withheld by its gate');
+  });
+
+  it('never on its Shot or the card before its verdict — not even in the state a throw would save; picked up again, filed once, with its verdict', async () => {
+    let atGate: string | null = null;
+    const { bundle, deps } = await harness(suggestive);
+    const original = globalThis.fetch;
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      // A crash at the adult check: the state the server would save then (run-service-server.ts).
+      await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+        adultGate: async (input: { imageUrl: string }) => {
+          atGate ??= JSON.stringify({ ...state, patches: [] });
+          void input;
+          return { verdict: 'pass', reason: 'reads as adult' };
+        },
+      } as never);
+      assert.ok(atGate, 'the gate was asked');
+      const saved = JSON.parse(atGate!) as import('./run-loop-server').ServerRunState;
+      const window = saved.sceneTool.scenes!.find(entry => entry.id === 's2')!;
+      const gated = (saved.sceneTool.run as { current?: { promptId?: string } }).current?.promptId;
+      assert.ok(gated, 'its take was in flight');
+      assert.ok(!window.takes.some(take => take.id === gated), 'not on its Shot');
+      assert.ok(
+        !(saved.sceneTool.stills ?? []).some(
+          still => still.promptId === gated && still.status === 'completed'
+        ),
+        'not on the card'
+      );
+      // Picked up again from that state: checked again, filed once, with its verdict.
+      const asked: string[] = [];
+      const resumed = serverRunState(bundle as never, saved)!;
+      const run = await runSceneRunOnServer(bundle as never, resumed, {
+        ...deps,
+        checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+        adultGate: async (input: { imageUrl: string }) => {
+          asked.push(jobOf(input.imageUrl));
+          return { verdict: 'pass', reason: 'reads as adult' };
+        },
+      } as never);
+      assert.equal(run?.state, 'done');
+      assert.ok(asked.includes(gated!), 'asked again before it was filed');
+      const filed = resumed.sceneTool.scenes!.find(entry => entry.id === 's2')!;
+      assert.equal(filed.takes.filter(take => take.id === gated).length, 1);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('a take whose owner can’t be recorded is said in What it did, counted — never only logged', async () => {
+    const { run } = await singleRun(() => ({
+      jobOwnerRecorded: (promptId: string) => promptId !== 'job-1',
+      adultGate: async () => ({ verdict: 'pass', reason: 'reads as adult' }),
+    }));
+    assert.equal(run?.planNotes?.[0]?.startsWith('Owner: 1 take couldn’t be recorded as yours'), true);
+    assert.ok(
+      run?.log.some(
+        entry => entry.event === 'flagged' && /whose take job-1 is couldn’t be recorded/.test(entry.detail ?? '')
+      )
+    );
+  });
+
+  it('a take the run gave up waiting for is not settled (ComfyUI may still write it); one ComfyUI failed is', async () => {
+    for (const [name, status, settled] of [
+      ['timed out', { status: 'running' }, false],
+      ['failed in ComfyUI', { status: 'error', statusMessage: 'out of nodes' }, true],
+    ] as const) {
+      const events: string[] = [];
+      await singleRun(() => ({
+        renderTimeoutMs: 0,
+        jobStatus: async (promptId: string) => ({ promptId, comfyUrl: COMFY, ...status }),
+        onJob: (event: string, promptId: string) => void events.push(`${event}:${promptId}`),
+      }));
+      assert.ok(events.includes('queued:job-1'), name);
+      assert.equal(events.includes('landed:job-1'), settled, name);
+    }
+  });
+
+  it('withheld: never filed, and its card still is failed rather than shown', async () => {
+    const { state } = await singleRun(() => ({
+      adultGate: async (input: { strongTake: boolean }) =>
+        input.strongTake
+          ? { verdict: 'withhold', reason: 'read as not clearly adult (40%)', cause: 'age' }
+          : { verdict: 'requeue', reason: 'read as not clearly adult (40%)', cause: 'age' },
+    }));
+    const window = state.sceneTool.scenes!.find(entry => entry.id === 's2')!;
+    assert.equal(window.takes.length, 0);
+    assert.deepEqual(window.renderingTakeIds ?? [], []);
+    const last = window.removedTakeIds?.at(-1);
+    assert.ok(last, 'the withheld take is out for good');
+    const card = (state.sceneTool.stills ?? []).find(still => still.promptId === last);
+    assert.deepEqual([card?.status, card?.adultHold, card?.imageUrl], ['error', 'withheld', undefined]);
   });
 });
