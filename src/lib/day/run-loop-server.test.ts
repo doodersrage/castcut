@@ -216,7 +216,7 @@ describe('a Scene run on the server (Phase 3, step 8)', () => {
 
   it('what the queue changed: on the run’s "queued" line and on the take the page files (#317)', async () => {
     const note =
-      'Image 4 was still used as a visual reference, but not one the prompt can name: the edit model here reads 3 pictures.';
+      'Image 4 still guided the picture, but the prompt can’t refer to it: the edit model here reads 3 pictures.';
     const original = globalThis.fetch;
     const { bundle, deps, queued, patches } = await harness();
     globalThis.fetch = deps.fetchImpl;

@@ -1,0 +1,47 @@
+/**
+ * Menu labels a note names as a place to go ("Short or Shot page, Quality → Advanced → Checks",
+ * "Settings → ComfyUI → Models → Get models"). The menus render these and the notes build their
+ * paths from them, so a renamed menu renames the note's directions with it (ui-labels.test.ts).
+ */
+export const UI_LABELS = {
+  /** The app nav's Settings link (nav-catalog APP_NAV_SETTINGS_LINK). */
+  settings: 'Settings',
+  /** Settings' ComfyUI tab (settings/nav.ts). */
+  settingsComfyUiTab: 'ComfyUI',
+  /** That tab's Models section (SettingsModelAssetsPanel). */
+  modelsSection: 'Models',
+  /** The Models section's download view (ModelsManager). */
+  getModels: 'Get models',
+  /** The Short page in the app nav (/day). */
+  shortPage: 'Short',
+  /** The Shot page in the app nav (/scene). */
+  shotPage: 'Shot',
+  /** The plan bar's Quality group (DayPlanBar). */
+  planQuality: 'Quality',
+  /** The plan bar's Advanced drawer toggle (DayPlanBar). */
+  planAdvanced: 'Advanced',
+  /** The Advanced drawer's Checks row (DayAdvancedDrawer). */
+  advancedChecks: 'Checks',
+  /** The per-pose engine switch in that row (DayAdvancedDrawer). */
+  bestEnginePerPose: 'Pick the best engine per pose',
+};
+
+/** Where the per-pose switch is, from the Short or Shot page: "Quality → Advanced → Checks". */
+export function bestEngineSwitchPath(): string {
+  return [UI_LABELS.planQuality, UI_LABELS.planAdvanced, UI_LABELS.advancedChecks].join(' → ');
+}
+
+/** The pages with that switch: "Short or Shot page". */
+export function bestEngineSwitchPages(): string {
+  return `${UI_LABELS.shortPage} or ${UI_LABELS.shotPage} page`;
+}
+
+/** Where models install: "Settings → ComfyUI → Models → Get models". */
+export function getModelsPath(): string {
+  return [
+    UI_LABELS.settings,
+    UI_LABELS.settingsComfyUiTab,
+    UI_LABELS.modelsSection,
+    UI_LABELS.getModels,
+  ].join(' → ');
+}

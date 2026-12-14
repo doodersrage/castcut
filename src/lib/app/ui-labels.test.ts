@@ -1,0 +1,45 @@
+/**
+ * A note's directions ("Short or Shot page, Quality → Advanced → Checks", "Settings → ComfyUI →
+ * Models → Get models") are the labels the menus render: the menus as rendered, the notes as
+ * given, from the same constants (ui-labels.ts). ui-labels-rename.test.ts renames them.
+ *
+ * Needs --experimental-test-module-mocks (the unit runner passes it).
+ */
+import assert from 'node:assert/strict';
+import { describe, it, mock } from 'node:test';
+
+mock.module('server-only', { defaultExport: {}, namedExports: {} });
+
+import { directionNotes, renderedMenus } from './ui-labels-test-helpers';
+
+describe('a note’s directions are the menus’ own labels', () => {
+  it('each step a note names is what its menu renders', async () => {
+    const { UI_LABELS, bestEngineSwitchPath, bestEngineSwitchPages, getModelsPath } = await import(
+      './ui-labels'
+    );
+    const menus = await renderedMenus();
+    const notes = await directionNotes();
+    // The per-pose switch: its page, the plan bar's Quality and Advanced, the drawer's Checks row.
+    assert.ok(notes.qwen21.includes(`on the ${bestEngineSwitchPages()}, under ${bestEngineSwitchPath()}.`));
+    assert.ok(notes.qwen21.includes(`“${UI_LABELS.bestEnginePerPose}”`));
+    assert.match(menus.planBar, new RegExp(`>${UI_LABELS.planQuality}<`));
+    assert.match(menus.planBar, new RegExp(`>${UI_LABELS.planAdvanced} ▾<`));
+    assert.match(menus.drawer, new RegExp(`>${UI_LABELS.advancedChecks}<`));
+    assert.ok(menus.drawer.includes(UI_LABELS.bestEnginePerPose));
+    const { APP_NAV_GROUPS, APP_NAV_SETTINGS_LINK } = await import('./nav-catalog');
+    const links = APP_NAV_GROUPS.flatMap(group => group.links);
+    assert.equal(links.find(link => link.href === '/day')?.label, UI_LABELS.shortPage);
+    assert.equal(links.find(link => link.href === '/scene')?.label, UI_LABELS.shotPage);
+    // The install path: the nav's Settings, its ComfyUI tab, the Models section, Get models.
+    assert.ok(notes.fiboNoTurbo.includes(`go to ${getModelsPath()} and choose`));
+    assert.equal(APP_NAV_SETTINGS_LINK.label, UI_LABELS.settings);
+    const { SETTINGS_TABS } = await import('../settings/nav');
+    assert.equal(SETTINGS_TABS.find(tab => tab.id === 'comfyui')?.label, UI_LABELS.settingsComfyUiTab);
+    assert.match(menus.modelsPanel, new RegExp(`>${UI_LABELS.modelsSection}<`));
+    assert.ok(menus.modelsPanel.includes(UI_LABELS.getModels));
+    // And the words themselves (the owner-approved sentences).
+    assert.equal(getModelsPath(), 'Settings → ComfyUI → Models → Get models');
+    assert.equal(bestEngineSwitchPath(), 'Quality → Advanced → Checks');
+    assert.equal(bestEngineSwitchPages(), 'Short or Shot page');
+  });
+});

@@ -1,5 +1,6 @@
 'use client';
 
+import { UI_LABELS } from '@/lib/app/ui-labels';
 import { useState } from 'react';
 import { SegmentedControl } from '@/components/ui/ToolPageShell';
 import { useComfyModelAssets } from '@/components/settings/comfy-model-assets/useComfyModelAssets';
@@ -27,7 +28,10 @@ export default function ModelsManager({
         onChange={setTab}
         options={[
           { value: 'disk', label: 'On disk' },
-          { value: 'get', label: active ? `Get models (${active} downloading)` : 'Get models' },
+          {
+            value: 'get',
+            label: active ? `${UI_LABELS.getModels} (${active} downloading)` : UI_LABELS.getModels,
+          },
         ]}
       />
       {tab === 'disk' ? (

@@ -120,10 +120,61 @@ describe('"Pick the best engine per pose" off: page and server queue the same en
     const handedOff = convertQwenEditWorkflowToImage21(duoStill()).workflow;
     assert.equal(
       qwenImage21HandOffNote(handedOff, {}),
-      'Rendered on Rapid AIO, not Qwen-Image 2.1: “Pick the best engine per pose” hands this pose to Rapid.'
+      'Rendered on Rapid AIO, not Qwen-Image 2.1: “Pick the best engine per pose” hands this pose to Rapid. To keep Qwen-Image 2.1, turn it off on the Short or Shot page, under Quality → Advanced → Checks.'
     );
     const kept = convertQwenEditWorkflowToImage21(duoStill(), { keepEngine: true }).workflow;
     assert.equal(qwenImage21HandOffNote(kept, { qwenImage21KeepEngine: true }), null);
+  });
+
+  it('Fibo picked, a nude still handed to Rapid: the note says what turning the switch off does', async () => {
+    const { qwenImage21HandOffNote } = await import('../comfyui/client');
+    const { convertQwenEditWorkflowToImage21 } = await import('../engine/qwen-image-21-renderer');
+    const nudeDuo = duoStill();
+    nudeDuo['4'].inputs.prompt =
+      'Side view, both nude. The man lies on top of her, his penis inside her.';
+    const handedOff = convertQwenEditWorkflowToImage21(nudeDuo).workflow;
+    const lead =
+      'Rendered on Rapid AIO, not Fibo 2.0 Edit Turbo: “Pick the best engine per pose” hands this pose to Rapid.';
+    // Turbo installed: off, config.ts's Fibo pass renders this nude still on 2.1 Turbo.
+    assert.equal(
+      qwenImage21HandOffNote(handedOff, { fibo2: true }, true),
+      `${lead} If you turn that off (Short or Shot page, Quality → Advanced → Checks), this pose renders on Qwen-Image 2.1 Turbo instead, because Fibo doesn’t draw nude stills.`
+    );
+    // No Turbo: off, it stays on Rapid — so the install step.
+    assert.equal(
+      qwenImage21HandOffNote(handedOff, { fibo2: true }, false),
+      `${lead} Turning that off (Short or Shot page, Quality → Advanced → Checks) won’t change it yet: Fibo doesn’t draw nude stills, and Qwen-Image 2.1 Turbo isn’t installed. To install it, go to Settings → ComfyUI → Models → Get models and choose “Qwen-Image 2.1 Turbo (8-step)”.`
+    );
+    // The node list wasn't read: whether Turbo is here isn't known.
+    assert.equal(
+      qwenImage21HandOffNote(handedOff, { fibo2: true }, null),
+      `${lead} If you turn that off (Short or Shot page, Quality → Advanced → Checks), this pose renders on Qwen-Image 2.1 Turbo if it’s installed, or stays on Rapid if not, because Fibo doesn’t draw nude stills.`
+    );
+    for (const turbo of [true, false, null]) {
+      assert.doesNotMatch(
+        qwenImage21HandOffNote(handedOff, { fibo2: true }, turbo) ?? '',
+        /To keep Fibo/
+      );
+    }
+  });
+
+  it('Fibo picked, a handed-off duo with no nude word outside the locks: off, Fibo draws it', async () => {
+    const { qwenImage21HandOffNote } = await import('../comfyui/client');
+    const { convertQwenEditWorkflowToImage21 } = await import('../engine/qwen-image-21-renderer');
+    const { isNudePrompt } = await import('../engine/qwen-image-21-renderer');
+    // The penetration duo hand-off reads the raw prompt; Fibo's own check (fibo2RendersStill)
+    // reads it with the locks taken out — here, a lock is the only place "nude" appears.
+    const lockedDuo = duoStill();
+    lockedDuo['4'].inputs.prompt =
+      'Side view. The man lies on top of her, his penis inside her. Never a nude crowd.';
+    assert.equal(isNudePrompt(lockedDuo['4'].inputs.prompt), false);
+    const handedOff = convertQwenEditWorkflowToImage21(lockedDuo).workflow;
+    for (const turbo of [true, false, null]) {
+      assert.equal(
+        qwenImage21HandOffNote(handedOff, { fibo2: true }, turbo),
+        'Rendered on Rapid AIO, not Fibo 2.0 Edit Turbo: “Pick the best engine per pose” hands this pose to Rapid. To keep Fibo 2.0 Edit Turbo, turn it off on the Short or Shot page, under Quality → Advanced → Checks.'
+      );
+    }
   });
 
   it('Fibo without 2.1 Turbo: a nude still stays on Rapid, and the note doesn’t blame the setting', async () => {
@@ -139,7 +190,7 @@ describe('"Pick the best engine per pose" off: page and server queue the same en
     const note = qwenImage21HandOffNote(nudeSolo, { fibo2: true, qwenImage21KeepEngine: true });
     assert.equal(
       note,
-      'Rendered on Rapid AIO, not Fibo 2.0 Edit Turbo: a nude still renders on Qwen-Image 2.1 Turbo, which isn’t installed here.'
+      'Rendered on Rapid AIO, not Fibo 2.0 Edit Turbo: a nude still renders on Qwen-Image 2.1 Turbo, which isn’t installed here. Install “Qwen-Image 2.1 Turbo (8-step)” from Settings → ComfyUI → Models → Get models.'
     );
     assert.doesNotMatch(note ?? '', /Pick the best engine/);
     // Even a hand-off pose: with the setting off it isn't the cause.
@@ -154,11 +205,11 @@ describe('"Pick the best engine per pose" off: page and server queue the same en
     const { '8': _sampler, ...noSampler } = duoStill();
     assert.equal(
       qwenImage21HandOffNote(noSampler, { qwenImage21KeepEngine: true }),
-      'Rendered on Rapid AIO, not Qwen-Image 2.1: the graph has no main sampler to convert.'
+      'Rendered on Rapid AIO, not Qwen-Image 2.1: this engine’s workflow couldn’t be adapted for this shot.'
     );
     assert.equal(
       qwenImage21HandOffNote(noSampler, { fibo2: true, qwenImage21KeepEngine: true }),
-      'Rendered on Rapid AIO, not Fibo 2.0 Edit Turbo: the graph has no main sampler to convert.'
+      'Rendered on Rapid AIO, not Fibo 2.0 Edit Turbo: this engine’s workflow couldn’t be adapted for this shot.'
     );
   });
 });
@@ -243,7 +294,7 @@ describe('a handed-off still that Diffusers turns down and ComfyUI renders', () 
       assert.equal(result.workflowSource, 'comfy-fallback');
       assert.ok(asked.includes(`POST ${DIFFUSERS}/v1/workflow/classify`), asked.join('\n'));
       assert.deepEqual(result.queueNotes, [
-        'Rendered on Rapid AIO, not Qwen-Image 2.1: “Pick the best engine per pose” hands this pose to Rapid.',
+        'Rendered on Rapid AIO, not Qwen-Image 2.1: “Pick the best engine per pose” hands this pose to Rapid. To keep Qwen-Image 2.1, turn it off on the Short or Shot page, under Quality → Advanced → Checks.',
         'Image 4 was left out: the edit model here reads 3 pictures.',
       ]);
       // What ComfyUI got: image1–image3 only.
@@ -268,5 +319,52 @@ describe('a handed-off still that Diffusers turns down and ComfyUI renders', () 
       }
       fs.rmSync(dataDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('the next step a Rapid note gives names a real place in the app', () => {
+  const source = async (file: string) =>
+    (await import('node:fs')).readFileSync(
+      (await import('node:path')).join(process.cwd(), file),
+      'utf8'
+    );
+
+  it('“Pick the best engine per pose”: Short or Shot page → Quality → Advanced → Checks', async () => {
+    const { qwenImage21HandOffNote } = await import('../comfyui/client');
+    const { convertQwenEditWorkflowToImage21 } = await import('../engine/qwen-image-21-renderer');
+    const note = qwenImage21HandOffNote(convertQwenEditWorkflowToImage21(duoStill()).workflow, {});
+    assert.match(note ?? '', /turn it off on the Short or Shot page, under Quality → Advanced → Checks\.$/);
+    // Each label is the menu's own (src/lib/app/ui-labels.test.ts); the drawer with the switch is
+    // on the Short (/day) and Shot (/scene) pages.
+    assert.match(await source('src/components/day-planner/DayBoardSection.tsx'), /<DayAdvancedDrawer/);
+    assert.match(
+      await source('src/components/day-planner/SceneToolSections.tsx'),
+      /<DayAdvancedDrawer/
+    );
+  });
+
+  it('Qwen-Image 2.1 Turbo: its name, under Settings → ComfyUI → Models → Get models', async () => {
+    const { qwenImage21HandOffNote } = await import('../comfyui/client');
+    const nudeSolo = {
+      ...duoStill(),
+      '4': {
+        class_type: 'TextEncodeQwenImageEditPlus',
+        inputs: { prompt: 'She stands by the window, nude.', image1: ['900', 0] },
+      },
+    };
+    const note = qwenImage21HandOffNote(nudeSolo, { fibo2: true, qwenImage21KeepEngine: true });
+    const [, name] = /Install “([^”]+)” from Settings → ComfyUI → Models → Get models\.$/.exec(note ?? '') ?? [];
+    // The model by that name, and a download for it in the catalog "Get models" lists.
+    const { COMFY_IMAGE_MODELS } = await import('../comfy-models/registry');
+    const model = COMFY_IMAGE_MODELS.find(entry => entry.label === name);
+    assert.equal(model?.id, 'qwen-image-2.1-edit-turbo-8');
+    const { catalogAssetsForModel } = await import('../comfyui/comfy-asset-catalog');
+    assert.ok(catalogAssetsForModel(model?.id ?? '').length > 0);
+    // The labels on the way there are the menus' own (src/lib/app/ui-labels.test.ts); the Models
+    // section is on Settings' ComfyUI tab.
+    assert.match(
+      await source('src/components/settings/tabs/SettingsComfyUiTab.tsx'),
+      /SettingsModelAssetsPanel/
+    );
   });
 });

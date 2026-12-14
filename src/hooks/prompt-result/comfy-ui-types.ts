@@ -2,6 +2,7 @@ import type { MutableRefObject } from 'react';
 import type { AthleticSport } from '@/lib/scene/athletic-sport-profiles';
 import type { ComfyImageModel } from '@/lib/comfy-models/client';
 import type { WorkflowParamValues } from '@/lib/comfyui/config';
+import type { QueuePictureRole } from '@/lib/workflow/picture-roles';
 import type { ComfyUiJobTrackerState } from '@/lib/comfyui/job-status';
 import type { PromptResultActionsConfig, WorkflowPreviewResult } from '@/hooks/prompt-result/types';
 
@@ -35,6 +36,11 @@ export type SendComfyUiOptions = {
   inputImages?: Array<File | null | undefined>;
   inputImageUrls?: Array<string | undefined>;
   inputImageFilenames?: string[];
+  /**
+   * What each picture is, positional like the pictures (index 0 is Image 1): the queue's notes
+   * name it ("The room photo was left out…"). Unset slots say "Image N".
+   */
+  inputImageRoles?: Array<QueuePictureRole | undefined>;
   maskImage?: File | null;
   maskImageFilename?: string;
   maskImageUrl?: string;

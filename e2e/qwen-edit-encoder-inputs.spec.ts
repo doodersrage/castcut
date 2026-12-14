@@ -157,7 +157,7 @@ test('Edit 2511: a fourth picture on the encoder no longer fails the take', asyn
   // The picture still reaches the sampler through its reference latent.
   expect(prompt['5']!.inputs.latent).toEqual(['3', 0]);
   // … and the queue answer says so (no node list here: the limit was taken as core's).
-  expect(queueNotes).toEqual([expect.stringMatching(/^Image 4 .*assumed to read 3 pictures \(ComfyUI didn’t say\)\.$/)]);
+  expect(queueNotes).toEqual([expect.stringMatching(/^Image 4 .*assumed to read 3 pictures; ComfyUI didn’t report its limit\.$/)]);
 });
 
 test('Qwen-Image 2.1: the fifth picture (a room photo) still reaches its encoder', async ({

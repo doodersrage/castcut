@@ -1,5 +1,6 @@
 'use client';
 
+import { UI_LABELS } from '@/lib/app/ui-labels';
 import CastcutNodesHint from '@/components/CastcutNodesHint';
 import DayPosePackPicker from '@/components/day-planner/DayPosePackPicker';
 import { ChipButton, FieldLabel, SwitchButton, TextArea } from '@/components/ui/Field';
@@ -235,7 +236,7 @@ export default function DayAdvancedDrawer({
         aria-label="Short options"
         data-testid="day-options"
       >
-        <span className={`${label} pt-1.5`}>Checks</span>
+        <span className={`${label} pt-1.5`}>{UI_LABELS.advancedChecks}</span>
         <div className="flex min-w-0 flex-1 flex-wrap gap-x-2 gap-y-1">
           <SwitchButton
             checked={posePriority}
@@ -365,7 +366,7 @@ export default function DayAdvancedDrawer({
             title="One-person stills whose pose your engine keeps missing on the pose report card (right at most half the time) render on another installed engine that got it right every time — that still only. The card says when it happens. Also sends the stills your engine draws badly to Rapid AIO NSFW: sex-pose duos on Qwen-Image 2.1, nude stills on Edit 2511. Off: every still renders on your engine."
             onChange={onBestEnginePerPoseChange}
           >
-            Pick the best engine per pose
+            {UI_LABELS.bestEnginePerPose}
           </SwitchButton>
         </div>
       </div>
