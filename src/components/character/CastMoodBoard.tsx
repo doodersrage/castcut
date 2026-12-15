@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import ActionMenu from '@/components/ui/ActionMenu';
 import { Button } from '@/components/ui/Button';
 import SideSheet from '@/components/ui/SideSheet';
-import { getCharacter, upsertCharacter, type CharacterRecord } from '@/lib/character/os';
+import { saveCharacterMoodBoard, type CharacterRecord } from '@/lib/character/os';
 import {
   MOOD_BOARD_MAX,
   moodBoardCandidates,
@@ -25,12 +25,7 @@ function saveBoard(
   board: MoodBoardPin[],
   onUpdated?: (c: CharacterRecord) => void
 ) {
-  const fresh = getCharacter(castId);
-  if (!fresh) return;
-  const { moodBoard: _old, ...rest } = fresh;
-  void _old;
-  upsertCharacter(board.length ? { ...rest, moodBoard: board } : rest);
-  const saved = getCharacter(castId);
+  const saved = saveCharacterMoodBoard(castId, board);
   if (saved) onUpdated?.(saved);
 }
 
