@@ -1752,7 +1752,11 @@ function pagePlateWins(
   return plateIsCutout(page) || !plateIsCutout(outfit);
 }
 
-/** The working fields with no scene open. */
+/**
+ * The working fields with no scene open. Its mood fields go too (settings-parity audit A4,
+ * 2026-12-14): kept, the page went on showing the last Shot's mood (another Cast's, even), which no
+ * run renders — each Shot renders with its own.
+ */
 export const NO_SCENE_PATCH: Partial<SceneToolCache> = {
   activeSceneId: undefined,
   workingBase: undefined,
@@ -1761,6 +1765,7 @@ export const NO_SCENE_PATCH: Partial<SceneToolCache> = {
   stillsCharacterId: undefined,
   partnerStandIn: undefined,
   partnerSentFace: undefined,
+  ...Object.fromEntries(SCENE_MOOD_FIELDS.map(field => [field, undefined])),
 };
 
 /** The takes a slot's still holds now: the shown take, and the second of two takes. */

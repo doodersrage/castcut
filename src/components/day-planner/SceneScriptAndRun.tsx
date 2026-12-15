@@ -164,7 +164,6 @@ export function ShotRunPart({ vm, page, runner }: { vm: Vm; page: Page; runner: 
         leadName={getCharacter(vm.shared.activeCharacterId ?? '')?.name}
         twoTakes={{
           twoTakesIntimate: vm.toolSettings.twoTakesIntimate,
-          toolMood: vm.toolSettings.dayMood,
         }}
       />
     );
@@ -284,7 +283,6 @@ export function ScriptRunPanel({
           leadName={getCharacter(vm.shared.activeCharacterId ?? '')?.name}
           twoTakes={{
             twoTakesIntimate: vm.toolSettings.twoTakesIntimate,
-            toolMood: vm.toolSettings.dayMood,
           }}
           {...(onOpenScene ? { onOpenScene } : {})}
         />
@@ -327,7 +325,7 @@ function SceneRunPanelOf({
   runner: Runner;
   model?: string;
   /** Two takes (Advanced): the estimate counts both takes of an intimate shot. */
-  twoTakes?: { twoTakesIntimate?: boolean; toolMood?: string | null };
+  twoTakes?: { twoTakesIntimate?: boolean };
   leadName?: string;
   /** Opening a Shot from the panel (on Script: going to Shot); unset: opened here. */
   onOpenScene?: (sceneId: string) => void;
@@ -453,7 +451,6 @@ export default function SceneScriptAndRun({
           leadName={getCharacter(vm.shared.activeCharacterId ?? '')?.name}
           twoTakes={{
             twoTakesIntimate: vm.toolSettings.twoTakesIntimate,
-            toolMood: vm.toolSettings.dayMood,
           }}
         />
       ) : null}

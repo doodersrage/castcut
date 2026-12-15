@@ -1309,7 +1309,6 @@ export async function runSceneRunOnServer(
       ? runTakesPerShot({
           twoTakesIntimate: state.sceneTool.twoTakesIntimate === true,
           intimateEnabled: bundle.settings.intimateEnabled === true,
-          toolMood: state.sceneTool.dayMood,
         })(shot) === 2
       : false;
     if (pairs) {
