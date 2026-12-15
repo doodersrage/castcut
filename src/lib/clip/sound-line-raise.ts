@@ -49,12 +49,19 @@ export type ClipLoudness = { lufs: number; truePeakDbtp: number };
  */
 export type SoundLineWindow = { startSec: number; endSec: number | null };
 
-/** A shared clip's sound part, read on its own (sharedSoundWindow). */
+/**
+ * A shared clip's sound part, read on its own (sharedSoundWindow), and its spoken part's loudness
+ * (`spoken`: the spoken stretch alone — the sound is never raised over its own line, #328).
+ */
 export type SharedSoundReading = {
   window: SoundLineWindow;
   loudness: ClipLoudness | null;
   level: SoundLevel | null;
+  spoken: ClipLoudness | null;
 };
+
+/** A shared clip's two parts in its file (sharedSoundSplit): the sound's window, the spoken one. */
+export type SharedSoundSplit = { sound: SoundLineWindow; spoken: SoundLineWindow };
 
 /**
  * What the film build reads of a clip: its loudness and, for a sound-only line, its level as the
@@ -148,6 +155,13 @@ export const SHARED_SOUND_UNDER_DB = 3;
  */
 export const SHARED_SPOKEN_MIN_SEC_PER_WORD = 0.15;
 
+/**
+ * A shared clip's window reaches this far past each edge of the sound's own stretch (s), never
+ * over the middle of the pause nor past the file: the room tone around it stays as recorded (the
+ * whole stretch up to the pause was raised before, #328).
+ */
+export const SHARED_SOUND_EDGE_SEC = 0.15;
+
 /** Mean power over a stretch of mono samples (dBFS). */
 function stretchDb(
   samples: ArrayLike<number>,
@@ -168,9 +182,9 @@ const wordCount = (text: string) => text.split(/[^\p{L}\p{N}’']+/u).filter(Boo
  * ("Mmm... — Yes."): only when the clip's sound is exactly two stretches of speech (line-fit.ts
  * speechBursts: apart by at least 0.45 s, each at least 0.3 s) that fit the text — the sound's
  * stretch at least SHARED_SOUND_UNDER_DB quieter than the spoken one, and the spoken one at least
- * SHARED_SPOKEN_MIN_SEC_PER_WORD a word long. The window runs from the file's start to the middle
- * of the pause between them (sound first), or from there to the end (sound last), so the gain
- * steps in the pause. Anything else — one stretch (said straight into each other), three or more
+ * SHARED_SPOKEN_MIN_SEC_PER_WORD a word long. The window is the sound's own stretch and
+ * SHARED_SOUND_EDGE_SEC either side of it, never over the middle of the pause between the two, so
+ * the gain steps in the pause and the room tone further out stays as recorded. Anything else — one stretch (said straight into each other), three or more
  * (a pause inside a line, talk after it), none, or two that don't fit the text (a soft sound lost
  * under the burst gate and the spoken line split by a pause) — is null: the sound can't be told
  * apart by time and is left unraised rather than guessed.
@@ -180,6 +194,18 @@ export function sharedSoundWindow(
   rate: number,
   spoken: string
 ): SoundLineWindow | null {
+  return sharedSoundSplit(samples, rate, spoken)?.sound ?? null;
+}
+
+/**
+ * sharedSoundWindow with the spoken part's stretch too (the same edge, the same limit at the
+ * middle of the pause), for reading the spoken part's loudness on its own.
+ */
+export function sharedSoundSplit(
+  samples: ArrayLike<number>,
+  rate: number,
+  spoken: string
+): SharedSoundSplit | null {
   const side = sharedSoundSide(spoken);
   if (!side) return null;
   const bursts = speechBursts(samples, rate);
@@ -196,8 +222,20 @@ export function sharedSoundWindow(
   if (said.endSec - said.startSec < wordCount(saidText) * SHARED_SPOKEN_MIN_SEC_PER_WORD) {
     return null;
   }
-  const cut = Number(((line.endSec + reply.startSec) / 2).toFixed(3));
-  return side === 'first' ? { startSec: 0, endSec: cut } : { startSec: cut, endSec: null };
+  const cut = (line.endSec + reply.startSec) / 2;
+  const fileEnd = samples.length / rate;
+  const round = (sec: number) => Number(sec.toFixed(3));
+  const firstPart = {
+    startSec: round(Math.max(0, line.startSec - SHARED_SOUND_EDGE_SEC)),
+    endSec: round(Math.min(cut, line.endSec + SHARED_SOUND_EDGE_SEC)),
+  };
+  const lastPart = {
+    startSec: round(Math.max(cut, reply.startSec - SHARED_SOUND_EDGE_SEC)),
+    endSec: round(Math.min(fileEnd, reply.endSec + SHARED_SOUND_EDGE_SEC)),
+  };
+  return side === 'first'
+    ? { sound: firstPart, spoken: lastPart }
+    : { sound: lastPart, spoken: firstPart };
 }
 
 const readable = (loudness: ClipLoudness | null | undefined): loudness is ClipLoudness =>
@@ -295,7 +333,11 @@ export function planSoundLineRaises(
     // Its sound not read (the file, or its samples): unreadable, not "couldn't be told apart".
     if (!reading || reading.shared === undefined) return { raised: false, held: 'unreadable' };
     if (reading.shared === null) return { raised: false, held: 'unsplit' };
-    const raise = soundLineRaise(reading.shared, referenceLufs);
+    // Never over its own line (#328): the target is the lower of the film's and the clip's own
+    // spoken part's, each 1 LU under; that part unread, nothing is raised.
+    const own = reading.shared.spoken;
+    if (!readable(own)) return { raised: false, held: 'unreadable' };
+    const raise = soundLineRaise(reading.shared, Math.min(referenceLufs, own.lufs));
     return raise.raised ? { ...raise, window: reading.shared.window } : raise;
   };
   const raises = roles.map((role, i): SoundLineRaise | null => {

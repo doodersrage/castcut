@@ -229,8 +229,8 @@ describe('talking clips in the cut', () => {
       speech: [false, true, true],
     });
     assert.equal(audioLabel, 'aout');
-    assert.match(filter, /\[1:a\].*adelay=2500:all=1\[s1\]/);
-    assert.match(filter, /\[2:a\].*adelay=7000:all=1\[s2\]/);
+    assert.match(filter, /\[1:a\].*adelay=2500:all=1,asetpts=N\/SR\/TB\[s1\]/);
+    assert.match(filter, /\[2:a\].*adelay=7000:all=1,asetpts=N\/SR\/TB\[s2\]/);
     assert.match(filter, /\[s1\]\[s2\]amix=inputs=2/);
     assert.match(filter, /\[3:a\].*\[bed\]/);
     assert.match(filter, /\[bed\]\[sp1\]sidechaincompress/);
@@ -249,7 +249,7 @@ describe('talking clips in the cut', () => {
       speech: [true, false],
     });
     assert.equal(audioLabel, 'aout');
-    assert.match(filter, /\[s0\]anull,aresample=async=1:first_pts=0,apad=whole_dur=8\[speech\]/);
+    assert.match(filter, /\[s0\]anull,aresample=async=1:first_pts=0,asetpts=N\/SR\/TB,apad=whole_dur=8\[speech\]/);
     assert.doesNotMatch(filter, /sidechaincompress/);
   });
 });

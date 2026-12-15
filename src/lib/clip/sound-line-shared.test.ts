@@ -1,8 +1,9 @@
 /**
  * A sound-only line sharing its clip with a spoken line (issue #307): "Mmm... — Yes." The sound
  * part is found by time (sharedSoundWindow: exactly two stretches of speech, the line then its
- * reply), raised by the same rule as a sound-only clip, and the spoken part is left sample for
- * sample as recorded; a clip that can't be split is left unraised and said. Synthetic audio
+ * reply), raised by the same rule as a sound-only clip — only its own stretch and a little either
+ * side, never over its own line (#328) — and the spoken part and the room tone around the sound
+ * are left sample for sample as recorded; a clip that can't be split is left unraised and said. Synthetic audio
  * throughout; the ffmpeg part reads and raises a made-up clip as the film build does.
  */
 import assert from 'node:assert/strict';
@@ -12,12 +13,14 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, describe, it, mock } from 'node:test';
 import {
+  SHARED_SOUND_EDGE_SEC,
   SHARED_SOUND_UNDER_DB,
   SHARED_SPOKEN_MIN_SEC_PER_WORD,
   SOUND_LINE_UNDER_LU,
   normalizeSoundLineRaise,
   planSoundLineRaises,
   sharedSoundSide,
+  sharedSoundSplit,
   sharedSoundWindow,
   soundLineRaiseFilter,
   soundLineRaiseNote,
@@ -74,28 +77,51 @@ describe('where a shared clip’s sound is', () => {
   const FIRST = 'Mmm... — Yes, I did.';
   const LAST = 'Yes, I did. — Haaah...';
 
-  it('splits in the middle of the pause between exactly two stretches of speech', () => {
-    // A quiet sigh 0.4–1.4 s, the reply 2.2–3.7 s.
-    const first = sharedSoundWindow(
-      clip(4, [
-        [0.4, 1.4, 0.05],
-        [2.2, 3.7, 0.6],
-      ]),
-      RATE,
-      FIRST
-    );
-    assert.ok(first && first.startSec === 0 && first.endSec !== null);
-    assert.ok(Math.abs(first.endSec - 1.8) < 0.05, `cut at ${first.endSec}`);
-    // The line 0.3–1.8 s, then the sigh 2.6–3.6 s.
+  const near = (value: number | null | undefined, want: number) =>
+    typeof value === 'number' && Math.abs(value - want) < 0.05;
+
+  it('is the sound’s own stretch and a little either side, between exactly two stretches of speech (#328)', () => {
+    assert.equal(SHARED_SOUND_EDGE_SEC, 0.15);
+    // A quiet sigh 0.4–1.4 s, the reply 2.2–3.7 s: 0.25–1.55 s, not the room tone from the
+    // file's start to the middle of the pause (1.8 s).
+    const firstClip = clip(4, [
+      [0.4, 1.4, 0.05],
+      [2.2, 3.7, 0.6],
+    ]);
+    const first = sharedSoundWindow(firstClip, RATE, FIRST);
+    assert.ok(near(first?.startSec, 0.25) && near(first?.endSec, 1.55), JSON.stringify(first));
+    // The spoken part, read for the sound's ceiling: the reply and the same edge.
+    const split = sharedSoundSplit(firstClip, RATE, FIRST);
+    assert.ok(near(split?.spoken.startSec, 2.05) && near(split?.spoken.endSec, 3.85));
+    // The line 0.3–1.8 s, then the sigh 2.6–3.6 s: 2.45–3.75 s, not to the file's end.
     const last = sharedSoundWindow(
-      clip(4, [
+      clip(4.5, [
         [0.3, 1.8, 0.6],
         [2.6, 3.6, 0.05],
       ]),
       RATE,
       LAST
     );
-    assert.ok(last && Math.abs(last.startSec - 2.2) < 0.05 && last.endSec === null);
+    assert.ok(near(last?.startSec, 2.45) && near(last?.endSec, 3.75), JSON.stringify(last));
+    // Never before the file's start nor past its end.
+    const edges = sharedSoundWindow(
+      clip(3, [
+        [0.3, 1.5, 0.6],
+        [2.2, 3, 0.05],
+      ]),
+      RATE,
+      LAST
+    );
+    assert.ok(edges && edges.endSec !== null && edges.endSec <= 3, JSON.stringify(edges));
+    const start = sharedSoundWindow(
+      clip(4, [
+        [0.05, 1, 0.05],
+        [2, 3.6, 0.6],
+      ]),
+      RATE,
+      FIRST
+    );
+    assert.equal(start?.startSec, 0);
   });
 
   it('is not guessed when the line and reply run together, or there are more stretches', () => {
@@ -169,6 +195,7 @@ const reading = (lufs: number, truePeakDbtp: number): SoundLineReading => ({
   loudness: { lufs, truePeakDbtp },
   level: SOUNDS,
 });
+const spokenPart = (lufs: number) => ({ spoken: { lufs, truePeakDbtp: -3 } });
 
 describe('a shared clip’s raise', () => {
   const shots = [
@@ -184,7 +211,11 @@ describe('a shared clip’s raise', () => {
       // Whole clip −15 (a reference); its sound part −24.
       {
         ...reading(-15, -2),
-        shared: { window: { startSec: 0, endSec: 1.8 }, ...reading(-24, -14) },
+        shared: {
+          window: { startSec: 0, endSec: 1.8 },
+          ...reading(-24, -14),
+          ...spokenPart(-14),
+        },
       },
       // A sound part the level rules call too quiet: held, as a sound-only clip would be.
       {
@@ -193,6 +224,7 @@ describe('a shared clip’s raise', () => {
           window: { startSec: 2.1, endSec: null },
           loudness: { lufs: -50, truePeakDbtp: -40 },
           level: { loudDb: -52, floorDb: -70 },
+          ...spokenPart(-12),
         },
       },
       // Couldn't be split.
@@ -219,6 +251,56 @@ describe('a shared clip’s raise', () => {
       soundLineRaiseNote(plan.counts),
       'raised 1 sound-only line to sit just under the spoken lines (−14.0 LUFS); 2 not raised: 1 too quiet, 1 shares its clip with a spoken line and couldn’t be told apart from it'
     );
+  });
+
+  it('never takes the sound over its own line: the lower of the film’s target and its spoken part’s (#328)', () => {
+    // The listening check's loud film: spoken lines at −10.2, the shared clip's reply at −14.6,
+    // its sigh at −17.8. The film's target alone (−11.2) put the sigh 1.9 LU over the reply.
+    const loud = [
+      { kind: 'clip', spoken: 'You lied to me.' },
+      { kind: 'clip', spoken: 'Haaah... — You always say that.' },
+      { kind: 'clip', spoken: 'You lied to me.' },
+    ];
+    const sharedPart = (sound: number, spoken: number | null): SoundLineReading => ({
+      ...reading(-14, -2),
+      shared: {
+        window: { startSec: 0.8, endSec: 1.75 },
+        ...reading(sound, -22),
+        spoken: spoken === null ? null : { lufs: spoken, truePeakDbtp: -3 },
+      },
+    });
+    const plan = planSoundLineRaises(loud, [
+      reading(-10.1, -0.1),
+      sharedPart(-17.8, -14.6),
+      reading(-10.3, -0.5),
+    ]);
+    assert.equal(plan.counts.referenceLufs, -10.3);
+    const raise = plan.raises[1];
+    assert.ok(raise?.raised);
+    assert.equal(raise.targetLufs, -15.6);
+    assert.ok(raise.targetLufs <= -15.6);
+    assert.equal(raise.gainDb, 2.2);
+    // A quieter film: the film's target is the lower, and stays.
+    const quiet = planSoundLineRaises(loud, [
+      reading(-20, -8),
+      sharedPart(-30, -14.6),
+      reading(-20, -8),
+    ]);
+    assert.ok(quiet.raises[1]?.raised && quiet.raises[1].targetLufs === -21);
+    // Already as loud as its own line less 1 LU: left as it is.
+    const level = planSoundLineRaises(loud, [
+      reading(-10, -1),
+      sharedPart(-15.5, -14.6),
+      reading(-10, -1),
+    ]);
+    assert.deepEqual(level.raises[1], { raised: false, held: 'at-target' });
+    // Its spoken part unread: not raised (no ceiling to keep it under).
+    const unread = planSoundLineRaises(loud, [
+      reading(-10, -1),
+      sharedPart(-17.8, null),
+      reading(-10, -1),
+    ]);
+    assert.deepEqual(unread.raises[1], { raised: false, held: 'unreadable' });
   });
 
   it('a windowed raise gains only inside its window, in the film and in the monitor', () => {
@@ -393,14 +475,16 @@ describe('a shared clip read and raised with ffmpeg', { skip: !hasFfmpeg && 'no 
     assert.deepEqual(plan.raises[2], { raised: false, held: 'unsplit' });
     const raise = plan.raises[1];
     assert.ok(raise?.raised && raise.window && !raise.capped, `windowed raise (${JSON.stringify(raise)})`);
-    assert.equal(raise.window.startSec, 0);
-    assert.ok(Math.abs((raise.window.endSec ?? 0) - 1.8) < 0.05);
+    // The sigh 0.4–1.4 s and 0.15 s either side; the pause's middle is at 1.8 s.
+    assert.ok(Math.abs(raise.window.startSec - 0.25) < 0.05, JSON.stringify(raise.window));
+    assert.ok(Math.abs((raise.window.endSec ?? 0) - 1.55) < 0.05, JSON.stringify(raise.window));
 
     const before = render(files.shared, '');
     const raised = render(files.shared, soundLineRaiseFilter(raise, 0.2, 'sl1'));
-    // In the rendered (trimmed) sound the cut is at window end − 0.2.
+    // In the rendered (trimmed) sound the window is 0.2 s earlier.
+    const open = raise.window.startSec - 0.2;
     const cut = (raise.window.endSec ?? 0) - 0.2;
-    const sigh = { before: measure(before, 0, cut), after: measure(raised, 0, cut) };
+    const sigh = { before: measure(before, open, cut), after: measure(raised, open, cut) };
     const reply = { before: measure(before, cut, 3.8), after: measure(raised, cut, 3.8) };
     t.diagnostic(
       `reference ${plan.counts.referenceLufs} LUFS, target ${raise.targetLufs}; gain ${raise.gainDb} dB; ` +
@@ -413,15 +497,25 @@ describe('a shared clip read and raised with ffmpeg', { skip: !hasFfmpeg && 'no 
     );
     assert.equal(reply.after.lufs, reply.before.lufs);
     assert.equal(reply.after.peak, reply.before.peak);
-    // Sample for sample from 0.1 s after the cut — still in the pause; the gain steps on a frame
-    // edge just after the cut — to the end (the limiter's lookahead never moves the reply).
+    // Sample for sample from 0.1 s after the window — the room tone in the pause, then the reply;
+    // the gain steps on a frame edge just after the window's end — to the end (the limiter's
+    // lookahead never moves the reply), and before the window opens: the room tone around the
+    // sigh is never raised (#328).
     const a = pcm(before);
     const b = pcm(raised);
     assert.equal(a.length, b.length);
-    const from = Math.ceil((cut + 0.1) * 48000) * 2;
-    let worst = 0;
-    for (let i = from; i < a.length; i += 1) worst = Math.max(worst, Math.abs(a[i]! - b[i]!));
-    assert.equal(worst, 0, `the reply moved by up to ${worst}`);
+    const worstOver = (from: number, to: number) => {
+      let worst = 0;
+      for (let i = from; i < to; i += 1) worst = Math.max(worst, Math.abs(a[i]! - b[i]!));
+      return worst;
+    };
+    const pauseFrom = Math.ceil((cut + 0.1) * 48000) * 2;
+    assert.equal(worstOver(pauseFrom, a.length), 0, 'the room tone in the pause and the reply moved');
+    assert.equal(worstOver(0, Math.floor(open * 48000) * 2), 0, 'the room tone before the sigh moved');
+    // The room tone between the window and the pause's middle (the old window's end, 1.8 s):
+    // still as recorded.
+    const pauseRoom = { before: measure(before, cut + 0.1, 1.6), after: measure(raised, cut + 0.1, 1.6) };
+    assert.equal(pauseRoom.after.peak, pauseRoom.before.peak);
 
     // The film's graph puts the same split on that clip's own sound, from its trimmed start.
     const { buildFilterComplex } = await import('../video/server-encode');

@@ -1141,8 +1141,13 @@ export function buildFilterComplex(input: {
       Math.max(0, from - lead),
       `sl${index}`
     );
+    // Timestamps counted again after the delay (#328): adelay stamps the silence it pads with
+    // from its first input frame, and when that frame comes late (the raise's limiter holds it
+    // back) the padding goes out with no timestamps, then huge negative ones, into the mix. The
+    // padding and the clip run on unbroken from 0, so counting samples gives the same times
+    // whenever they were right.
     parts.push(
-      `[${input.clipAudioInputs?.[index] ?? index}:a]${stereo},atrim=${Math.max(0, from - lead)}:${from + holdSec * speed + tail},asetpts=PTS-STARTPTS,${raise}${cleanup}${paced}${gain}${keyed}${edgeFades}adelay=${Math.max(0, delayMs - Math.round(lead * 1000))}:all=1[s${index}]`
+      `[${input.clipAudioInputs?.[index] ?? index}:a]${stereo},atrim=${Math.max(0, from - lead)}:${from + holdSec * speed + tail},asetpts=PTS-STARTPTS,${raise}${cleanup}${paced}${gain}${keyed}${edgeFades}adelay=${Math.max(0, delayMs - Math.round(lead * 1000))}:all=1,asetpts=N/SR/TB[s${index}]`
     );
   }
   // Narration: a voice-over from its shot's start, mixed with the lines (it ducks the music too).
@@ -1172,8 +1177,13 @@ export function buildFilterComplex(input: {
       // From 0, filled with silence before the first line (first_pts=0): when the film opens on
       // shots with nothing said (a title card, a quiet establishing shot) the mix began at the
       // first line with a timestamp offset, which a piece's join dropped — every line then played
-      // seconds early (the flagship's straight cut, 2026-11-17).
-      `${speechLabels}${speechCount > 1 ? `amix=inputs=${speechCount}:duration=longest:normalize=0` : 'anull'},aresample=async=1:first_pts=0,${input.sound?.evenVoices === true ? EVEN_VOICES_FILTERS : ''}apad=whole_dur=${end}${input.stems ? '[speech0]' : '[speech]'}`
+      // seconds early (the flagship's straight cut, 2026-11-17). Then counted again from 0
+      // (#328): amix can lose its timestamps when its first input ends — every frame after it
+      // went out with none (whether it does hangs on which input's frames come first: a raised
+      // shot's limiter made it happen every time), and the film's closing afade, placed by
+      // time, never came. From first_pts=0 the mix runs on unbroken, so counting samples gives
+      // the same times whenever they were right.
+      `${speechLabels}${speechCount > 1 ? `amix=inputs=${speechCount}:duration=longest:normalize=0` : 'anull'},aresample=async=1:first_pts=0,asetpts=N/SR/TB,${input.sound?.evenVoices === true ? EVEN_VOICES_FILTERS : ''}apad=whole_dur=${end}${input.stems ? '[speech0]' : '[speech]'}`
     );
     if (input.stems) stemTap('speech0', 'speech', 'dialogue', true);
   }

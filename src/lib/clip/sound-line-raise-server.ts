@@ -18,7 +18,7 @@ import { parseEbur128Summary } from '../video/output-probe';
 import { soundLevel } from './sound-line';
 import {
   planSoundLineRaises,
-  sharedSoundWindow,
+  sharedSoundSplit,
   soundLineRaisable,
   soundLineRaiseNote,
   soundLineRole,
@@ -109,8 +109,9 @@ async function readLoudness(
 }
 
 /**
- * A shared clip's sound part (#307): where it is (sharedSoundWindow, from the clip's mono 16 kHz
- * sound), then its loudness and level read on that part alone; null when it can't be split.
+ * A shared clip's sound part (#307): where it is (sharedSoundSplit, from the clip's mono 16 kHz
+ * sound), then its loudness and level read on that part alone, and the spoken part's loudness on
+ * its own (the sound's target never goes over it, #328); null when it can't be split.
  */
 async function readSharedSound(
   ffmpeg: string,
@@ -118,19 +119,23 @@ async function readSharedSound(
   samples: Int16Array,
   spoken: string
 ): Promise<SharedSoundReading | null> {
-  const window = sharedSoundWindow(
+  const split = sharedSoundSplit(
     Float32Array.from(samples, value => value / 32768),
     LEVEL_RATE,
     spoken
   );
-  if (!window) return null;
+  if (!split) return null;
+  const window = split.sound;
   const from = Math.round(window.startSec * LEVEL_RATE);
   const to = window.endSec === null ? samples.length : Math.round(window.endSec * LEVEL_RATE);
   const part = samples.subarray(from, to);
   const level =
     part.length >= LEVEL_RATE / 10 ? soundLevel(Int16Array.from(part), LEVEL_RATE) : null;
-  const loudness = await readLoudness(ffmpeg, file, window);
-  return { window, loudness, level };
+  const [loudness, spokenLoudness] = await Promise.all([
+    readLoudness(ffmpeg, file, window),
+    readLoudness(ffmpeg, file, split.spoken),
+  ]);
+  return { window, loudness, level, spoken: spokenLoudness };
 }
 
 /**
@@ -176,7 +181,9 @@ export async function readSoundLineClip(
   if (shared && samples) reading.shared = await readSharedSound(ffmpeg, file, samples, shared);
   // Kept only when whole: a shared part that splits but can't be read is asked again next time.
   const sharedWhole =
-    !shared || reading.shared === null || Boolean(reading.shared?.loudness && reading.shared.level);
+    !shared ||
+    reading.shared === null ||
+    Boolean(reading.shared?.loudness && reading.shared.level && reading.shared.spoken);
   if (loudness && level && samples && sharedWhole) keep(key, reading);
   return reading;
 }
