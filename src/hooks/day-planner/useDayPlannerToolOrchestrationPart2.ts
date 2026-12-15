@@ -517,9 +517,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
               endImageFilename ? ' (ending on its end pose)' : ''
             } — motion reel prefers clips when ready.${endPoseNote}${
               // Its line not read in the kept voice: said, never silent (issue #281).
-              voiceReadNote
-                ? ` ${voiceReadNote.charAt(0).toUpperCase()}${voiceReadNote.slice(1)}.`
-                : ''
+              voiceReadNote ? ` ${voiceReadNote}.` : ''
             }`
           );
         }
