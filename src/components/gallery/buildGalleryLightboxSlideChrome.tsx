@@ -15,6 +15,7 @@ import { comfyUiJobProgressPercent, comfyUiJobStatusLabel } from '@/lib/comfyui/
 import { formatComfyHostLabel } from '@/lib/queue/status-notes';
 import { filmsUsingEntry } from '@/lib/gallery/used-in';
 import GalleryWhereUsed from '@/components/gallery/GalleryWhereUsed';
+import GalleryQueueNotes from '@/components/gallery/GalleryQueueNotes';
 import { galleryEntryViewUrls } from '@/lib/gallery/comfyui-gallery';
 import { galleryNeedsLookReasons } from '@/lib/gallery/needs-look';
 import { galleryDerivedKindLabel } from '@/lib/gallery/derived-kind';
@@ -367,6 +368,14 @@ export function buildGalleryLightboxSlideChrome({
       needsLook: galleryNeedsLookReasons(entry).join('; ') || undefined,
       // Every place it's used, with links (Gallery item 3).
       whereUsed: compact => <GalleryWhereUsed entry={entry} compact={compact} />,
+      // What the queue changed in its job's graph (#336); nothing when it changed nothing.
+      ...(entry.queueNotes?.length
+        ? {
+            queueNotes: (compact: boolean) => (
+              <GalleryQueueNotes notes={entry.queueNotes} compact={compact} />
+            ),
+          }
+        : {}),
     },
     onCopyPrompt: entry.prompt
       ? () => {

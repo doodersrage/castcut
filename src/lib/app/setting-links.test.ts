@@ -142,6 +142,44 @@ describe('a note’s setting paths', () => {
     );
   });
 
+  it('the Gallery shows a picture’s queue notes through NoteText, and nothing without (#336)', async () => {
+    const notes = await directionNotes();
+    const { createElement } = await import('react');
+    const { renderToString } = await import('react-dom/server');
+    const GalleryQueueNotes = (await import('@/components/gallery/GalleryQueueNotes')).default;
+    const render = (props: { notes?: string[]; compact?: boolean }) =>
+      renderToString(createElement(GalleryQueueNotes, props)).replace(
+        /<!-- -->/g,
+        ''
+      );
+    const left = 'The room photo was left out: the edit model here reads 3 pictures.';
+    const html = render({ notes: [left, notes.qwen21] });
+    assert.ok(html.includes('data-testid="gallery-queue-notes"'), html);
+    assert.ok(html.includes('>Notes</p>'), html);
+    assert.equal(html.match(/data-testid="gallery-queue-note"/g)?.length, 2, html);
+    assert.ok(html.includes(left), html);
+    // Off the drawer's pages (the Gallery), the Checks link goes to the Short page's drawer.
+    assert.ok(
+      html.includes(
+        `<a class="ui-text-link" data-testid="note-link-advanced-checks" href="/day?advanced=checks">${bestEngineSwitchPath()}</a>`
+      ),
+      html
+    );
+    assert.equal(render({ notes: undefined }), '');
+    assert.equal(render({ notes: [] }), '');
+    assert.equal(render({ notes: ['  '] }), '');
+    // The desk lightbox's Details and the phone's Selected panel show them.
+    const read = (path: string) => readFileSync(join(ROOT, path), 'utf8');
+    assert.match(
+      read('src/components/gallery/buildGalleryLightboxSlideChrome.tsx'),
+      /<GalleryQueueNotes notes=\{entry\.queueNotes\} compact=\{compact\} \/>/
+    );
+    assert.match(
+      read('src/components/mobile/MobileGalleryTool.tsx'),
+      /<GalleryQueueNotes notes=\{selected\.queueNotes\} \/>/
+    );
+  });
+
   it('every page with the drawer opens it from the link', () => {
     for (const path of [
       'src/components/day-planner/useDayPlannerSectionsState.tsx',
