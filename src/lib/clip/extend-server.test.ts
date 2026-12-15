@@ -143,3 +143,49 @@ describe('a Make it 30 s part that couldn’t be heard is never passed (#240 rev
     assert.deepEqual(stored, { id: 'j3', status: 'completed', done: 1, total: 1 });
   });
 });
+
+describe('the Extend restore check reads ComfyUI with a time limit (#367)', () => {
+  it('a ComfyUI that never answers is "not installed" within the limit, not a hang', async () => {
+    const { createServer } = await import('node:http');
+    const held: import('node:http').ServerResponse[] = [];
+    const server = createServer((_request, response) => {
+      held.push(response); // never answered
+    });
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const port = (server.address() as import('node:net').AddressInfo).port;
+    try {
+      const { seedVrInstalled } = await import('./extend-server');
+      const started = Date.now();
+      assert.equal(await seedVrInstalled(`http://127.0.0.1:${port}`, 300), false);
+      assert.ok(Date.now() - started < 5_000, 'gave up at the limit');
+      assert.equal(held.length, 1, 'the read reached the stand-in');
+    } finally {
+      for (const response of held) response.destroy();
+      server.closeAllConnections();
+      await new Promise<void>(resolve => server.close(() => resolve()));
+    }
+  });
+
+  it('reads the SeedVR2 model from the UNETLoader list', async () => {
+    const { createServer } = await import('node:http');
+    const { CLIP_FINISH_MODELS } = await import('./finish');
+    let names: string[] = [];
+    const server = createServer((request, response) => {
+      assert.equal(request.url, '/object_info/UNETLoader');
+      response.setHeader('content-type', 'application/json');
+      response.end(JSON.stringify({ UNETLoader: { input: { required: { unet_name: [names] } } } }));
+    });
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${(server.address() as import('node:net').AddressInfo).port}`;
+    try {
+      const { seedVrInstalled } = await import('./extend-server');
+      names = ['other.safetensors'];
+      assert.equal(await seedVrInstalled(base), false);
+      names = ['other.safetensors', CLIP_FINISH_MODELS.seedvr];
+      assert.equal(await seedVrInstalled(base), true);
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>(resolve => server.close(() => resolve()));
+    }
+  });
+});
