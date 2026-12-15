@@ -41,16 +41,16 @@ export async function POST(request: Request) {
   }
   const entryId = typeof body.entryId === 'string' ? body.entryId.trim() : '';
   if (!entryId) return apiError('entryId is required.', 400);
-  // Only a film this account has a kept copy of (the link plays that file).
-  if (!readGalleryOriginalFile({ userId: who, entryId })) {
-    return apiError('That film has no kept copy on the server to share.', 404);
-  }
   // A shot no one could be traced to waits for its picture check (untraced-egress-server.ts).
   const waiting = await untracedFilmShareRefusal(who, entryId);
   if (waiting) return waiting;
   // A film with a shot the adult check hasn't passed is never shared (adult-held-server.ts).
   const held = adultHeldFilmRefusal(who, entryId, 'review link');
   if (held) return held;
+  // Only a film this account has a kept copy of (the link plays that file).
+  if (!readGalleryOriginalFile({ userId: who, entryId })) {
+    return apiError('That film has no kept copy on the server to share.', 404);
+  }
   const review = createFilmReview({
     entryId,
     ownerId: who,
