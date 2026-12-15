@@ -17,7 +17,7 @@ import PlayPersistenceTriad from '@/components/PlayPersistenceTriad';
 import PlayIdentityReadyBanner from '@/components/PlayIdentityReadyBanner';
 import type { usePlayCampaignWizardOrchestration } from '@/hooks/usePlayCampaignWizardOrchestration';
 
-import { startStarterPlayFilm } from '@/lib/play/starter';
+import { startStarterFilmAsking } from '@/components/play/startStarterFilmAsking';
 import { hasCompletedFirstFilm, loadPlayMetrics } from '@/lib/play/metrics';
 import { welcomeSampleFilmShots } from '@/lib/film/welcome-sample-film';
 import { useState, useSyncExternalStore } from 'react';
@@ -145,10 +145,11 @@ export default function PlayCampaignWizardSections(props: PlayCampaignWizardView
   };
 
   const runStarter = (existingCharacterId?: string) => {
-    const result = startStarterPlayFilm({
+    void startStarterFilmAsking({
       existingCharacterId: existingCharacterId || undefined,
+    }).then(result => {
+      if (result) props.pushPlay(result.href);
     });
-    props.pushPlay(result.href);
   };
 
   const characterBlock = (

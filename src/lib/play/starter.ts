@@ -29,12 +29,20 @@ import {
 import { resolvePlayStepHref } from './step-machine';
 import { markOnboardingFirstPlayCampaign } from './onboarding';
 import { noteStarterFilmMetric } from '../server/local-observability';
-import { loadSettingsCache, saveSharedSettings, saveToolSettings } from '../settings/cache';
+import {
+  loadSettingsCache,
+  loadToolSettings,
+  saveSharedSettings,
+  saveToolSettings,
+} from '../settings/cache';
 import {
   DEFAULT_DAY_TOOL_CACHE,
   DEFAULT_MOODBOARD_TOOL_CACHE,
   type DayToolCache,
+  type MoodboardToolCache,
 } from './settings';
+import { loadSceneScriptStore } from '../day/scene-script-store-client';
+import { scriptsCacheOf } from '../day/scene-script-store';
 
 const STARTER_LOOK_BASE: Omit<LookPack, 'characterId' | 'savedAt'> = {
   version: 1,
@@ -47,6 +55,151 @@ const STARTER_LOOK_BASE: Omit<LookPack, 'characterId' | 'savedAt'> = {
   vibePrompt: 'a quiet day-in-the-life film for one Cast lead',
   instruction: 'natural candid framing, subject clear, environment readable',
 };
+
+/** The notes the app writes on a board itself (the starter's, a remix's): not the player's work. */
+const STARTER_DAY_NOTE =
+  'Starter day — Look & Outfit skipped. Queue stills (or use demo stills), then Cut film.';
+const NEW_OUTFIT_DAY_NOTE = 'Same short · new outfit — pick a new Outfit, then Continue to Short.';
+const NEW_DAY_NOTE = 'Same look · new short — queue fresh stills, then Cut film.';
+const themeDayNote = (label: string) => `${label} day — queue fresh stills, then Cut film.`;
+
+function isAppWrittenDayNote(notes: string): boolean {
+  return (
+    notes === STARTER_DAY_NOTE ||
+    notes === NEW_OUTFIT_DAY_NOTE ||
+    notes === NEW_DAY_NOTE ||
+    /^.+ day — queue fresh stills, then Cut film\.$/.test(notes)
+  );
+}
+
+/**
+ * What a starter film would replace (the owner's choice A, 2026-12-11): the Short board's work —
+ * its stills, the player's notes, its link to a short — and a mood board with something on it.
+ * Null when there is nothing to lose (a first run, an empty board, the starter's own fresh board):
+ * the starter then starts without asking. Whether it asks comes from this, never from which
+ * button was pressed.
+ */
+export type StarterReplaceList = {
+  /** The board's moments (said with the board, when the board has work on it). */
+  moments: number;
+  /** Stills on the board: made, or rendering. */
+  stills: number;
+  /** Notes the player wrote (not one the app wrote). */
+  notes: boolean;
+  /**
+   * Moments that differ from a blank board's, on a board the app didn't write (a starter's or a
+   * remix's fresh moments are the app's: their notes say so, and they don't count).
+   */
+  momentsEdited: boolean;
+  /** The board is a short's: its name, or null when the script isn't here to name. */
+  short: { name: string | null } | null;
+  moodPictures: number;
+  moodInstruction: boolean;
+};
+
+export function starterWouldReplace(input: {
+  day: Partial<DayToolCache> | null | undefined;
+  moodboard: Partial<MoodboardToolCache> | null | undefined;
+  /** The linked short's name, when it is here. */
+  shortName?: string | null;
+}): StarterReplaceList | null {
+  const day = input.day ?? {};
+  const stills = (Array.isArray(day.stills) ? day.stills : []).filter(
+    still =>
+      Boolean(still?.imageUrl?.trim()) || still?.status === 'queued' || still?.status === 'running'
+  ).length;
+  const noteText = typeof day.notes === 'string' ? day.notes.trim() : '';
+  const appBoard = Boolean(noteText) && isAppWrittenDayNote(noteText);
+  const notes = Boolean(noteText) && !appBoard;
+  const link = day.shortLink;
+  const short = link?.scriptId?.trim()
+    ? { name: input.shortName?.trim() ? input.shortName.trim() : null }
+    : null;
+  const moments = Array.isArray(day.slots) ? normalizeDaySlots(day.slots, day.dayLength).length : 0;
+  const momentsEdited =
+    !appBoard &&
+    Array.isArray(day.slots) &&
+    JSON.stringify(normalizeDaySlots(day.slots, day.dayLength)) !==
+      JSON.stringify(normalizeDaySlots(DEFAULT_DAY_SLOTS, day.dayLength));
+  const mood = input.moodboard ?? {};
+  const moodPictures = Array.isArray(mood.tiles) ? mood.tiles.length : 0;
+  const moodInstruction = Boolean(typeof mood.instruction === 'string' && mood.instruction.trim());
+  const board = stills > 0 || notes || momentsEdited || short !== null;
+  if (!board && !moodPictures && !moodInstruction) return null;
+  return {
+    moments: board ? moments : 0,
+    stills,
+    notes,
+    momentsEdited,
+    short,
+    moodPictures,
+    moodInstruction,
+  };
+}
+
+/** {@link starterWouldReplace} on this install's board and mood board, now. */
+export function starterWouldReplaceNow(): StarterReplaceList | null {
+  const day = loadDayBoard();
+  const link = day.shortLink;
+  let shortName: string | null = null;
+  if (link?.scriptId) {
+    try {
+      shortName =
+        scriptsCacheOf(loadSceneScriptStore()).scripts.find(
+          script => script.id === link.scriptId && script.castId === link.castId
+        )?.name ?? null;
+    } catch {
+      shortName = null;
+    }
+  }
+  return starterWouldReplace({
+    day,
+    moodboard: loadToolSettings('moodboard', DEFAULT_MOODBOARD_TOOL_CACHE),
+    shortName,
+  });
+}
+
+const plural = (count: number, one: string, many = `${one}s`) =>
+  `${count} ${count === 1 ? one : many}`;
+
+/** The question a starter asks before it replaces {@link StarterReplaceList}'s work. */
+export function starterReplaceQuestion(list: StarterReplaceList): {
+  title: string;
+  body: string;
+  confirmLabel: string;
+} {
+  const board = list.stills > 0 || list.notes || list.momentsEdited || list.short !== null;
+  const mood = list.moodPictures > 0 || list.moodInstruction;
+  const counts = [
+    list.moments > 0 ? plural(list.moments, 'moment') : '',
+    list.stills > 0 ? plural(list.stills, 'still') : '',
+    list.notes ? 'your notes' : '',
+  ].filter(Boolean);
+  const short = board ? `Replace your Short${counts.length ? ` (${counts.join(', ')})` : ''}` : '';
+  const title = board
+    ? `${short}${mood ? ' and clear the mood board' : ''}?`
+    : 'Clear the mood board?';
+  const lines: string[] = [];
+  if (board) lines.push('A starter film puts four new moments on the Short board.');
+  if (list.short) {
+    lines.push(
+      list.short.name
+        ? `The board stops being the short “${list.short.name}”. That short keeps its script, Shots and takes.`
+        : 'The board is no longer linked to its short. That short keeps its script, Shots and takes.'
+    );
+  }
+  if (mood) {
+    const pictures = list.moodPictures > 0 ? plural(list.moodPictures, 'picture') : '';
+    const what = list.moodInstruction
+      ? pictures
+        ? `${pictures} and its instruction are`
+        : 'instruction is'
+      : `${pictures} ${list.moodPictures === 1 ? 'is' : 'are'}`;
+    lines.push(`The mood board’s ${what} cleared.`);
+  }
+  lines.push('This can’t be undone. Pictures in the Gallery stay.');
+  return { title, body: lines.join('\n'), confirmLabel: 'Replace and start' };
+}
 
 export type PlayStarterResult = {
   characterId: string;
@@ -104,7 +257,10 @@ export function startStarterPlayFilm(input?: {
     // Clear prior Day stills/clips so auto-cut cannot reuse the last run's film.
     stills: [],
     stillsCharacterId: undefined,
-    notes: 'Starter day — Look & Outfit skipped. Queue stills (or use demo stills), then Cut film.',
+    // A starter board is no short's: left on it, the old short's link had the board's write-
+    // through put the starter's moments into that short's script (report 2026-12-10).
+    shortLink: undefined,
+    notes: STARTER_DAY_NOTE,
   };
   saveToolSettings('day', dayCache);
 
@@ -174,7 +330,7 @@ export function applyRemixDayFilmState(options?: {
       customGarmentImageUrl: undefined,
       customGarmentImageFilename: undefined,
       customGarmentDescription: undefined,
-      notes: 'Same short · new outfit — pick a new Outfit, then Continue to Short.',
+      notes: NEW_OUTFIT_DAY_NOTE,
     });
     // The shared kit lock would otherwise put the old outfit back on every slot.
     saveSharedSettings({ ...loadSettingsCache().shared, lockedWardrobeId: undefined });
@@ -186,7 +342,7 @@ export function applyRemixDayFilmState(options?: {
       ...base,
       slots: applyDayTheme(normalizeDaySlots(previousSlots), theme.id),
       dayMood: 'everyday',
-      notes: `${theme.label} day — queue fresh stills, then Cut film.`,
+      notes: themeDayNote(theme.label),
     });
     return;
   }
@@ -201,7 +357,7 @@ export function applyRemixDayFilmState(options?: {
   saveToolSettings('day', {
     ...base,
     slots: reseeds,
-    notes: 'Same look · new short — queue fresh stills, then Cut film.',
+    notes: NEW_DAY_NOTE,
   });
 }
 
