@@ -404,7 +404,9 @@ export async function runDayAnimate(input: DayAnimateInput): Promise<DayAnimateR
   const voiceMissed =
     speaking && !conversation && isH3Model(videoModel) && !voiceReadFile
       ? voiceReadNote({
-          // Whose kept voice it would have been (a partner's line with no partner Cast: the lead's).
+          // Whose kept voice it would have been, as voiceOf picks it: the partner's id on their
+          // line whenever one is set (an invented partner has no Cast name: "a kept voice"),
+          // else the lead's.
           who: lookup(voiceOf || undefined)?.name ?? '',
           why:
             (voiceRead && typeof voiceRead === 'object' && voiceRead.notRead.trim()) ||
