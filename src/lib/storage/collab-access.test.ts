@@ -394,6 +394,39 @@ describe('collab on, sign-in off: one room for the install', () => {
     );
     assert.equal((await join(one, 'some-project')).status, 403);
   });
+
+  /** Streams listening to the install's room (the helper isn't on main before #357). */
+  function listeners(): number {
+    const count = (m.collab as { collabSubscriberCountForTests?: (key: string) => number })
+      .collabSubscriberCountForTests;
+    assert.ok(count, 'collabSubscriberCountForTests is exported');
+    return count('user:local');
+  }
+
+  it('a page gone before its room is read leaves no listener behind', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const response = await m.route.GET(request('/api/collab', {}, { signal: controller.signal }));
+    assert.equal(response.status, 200);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(listeners(), 0);
+  });
+
+  it('a room that cannot be read closes the stream and leaves no listener behind', async () => {
+    // A damaged room (as a foreign Redis record could be): reading it throws.
+    await m.collab.updateCollabRoom('user:local', () => ({
+      peers: null as unknown as [],
+    }));
+    const controller = new AbortController();
+    const response = await m.route.GET(request('/api/collab', {}, { signal: controller.signal }));
+    assert.equal(response.status, 200);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(listeners(), 0);
+    const reader = response.body!.getReader();
+    let done = false;
+    while (!done) done = (await reader.read()).done;
+    controller.abort();
+  });
 });
 
 describe('a draft never carries anything from a held or pending picture', () => {
