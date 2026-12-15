@@ -115,9 +115,11 @@ export default function CharacterAppearanceSection({
     Boolean(character.descriptor?.trim()) &&
     character.descriptor?.trim() === character.bio?.look?.trim();
 
-  // A description no trait made (none are set): Short, Look and Outfit read it, and it can only
-  // be cleared here — e.g. a copy of an old Story bible's look.
+  // A description no trait made (none are set): Short, Look and Outfit read it — e.g. a copy of
+  // an old Story bible's look. With a picture it can be cleared (the picture shows the person);
+  // without one, Save appearance replaces it with the traits (unset ones picked once at random).
   const loneDescription = !character.traits && Boolean(character.descriptor?.trim());
+  const clearable = loneDescription && hasPicture;
   const clearDescription = async () => {
     if (
       !(await confirmAction({
@@ -361,7 +363,7 @@ export default function CharacterAppearanceSection({
           ? `Description: ${character.descriptor.trim()}`
           : 'No description — the picture alone shows this person.'}
       </p>
-      {loneDescription ? (
+      {clearable ? (
         <div className="mt-2">
           <Button
             type="button"
@@ -378,8 +380,12 @@ export default function CharacterAppearanceSection({
         <Button
           type="button"
           size="sm"
-          variant={changed || madeUp || fromBible ? 'primary' : 'secondary'}
-          disabled={!changed && !madeUp && !fromBible}
+          variant={
+            changed || madeUp || fromBible || (loneDescription && !hasPicture)
+              ? 'primary'
+              : 'secondary'
+          }
+          disabled={!changed && !madeUp && !fromBible && !(loneDescription && !hasPicture)}
           data-testid="cast-appearance-save"
           onClick={save}
         >

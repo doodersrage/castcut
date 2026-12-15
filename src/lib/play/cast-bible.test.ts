@@ -128,6 +128,7 @@ describe('Cast bible: stays the bible', () => {
 describe('Cast bible: a rewrite is told the Cast look, not the old bible', () => {
   it('a description copied from the bible is not passed as the fixed appearance', () => {
     const appearance = castBibleWriterAppearance({
+      id: 'cast-a',
       descriptor: bible.look,
       bio: bible,
       hints: 'woman',
@@ -139,6 +140,7 @@ describe('Cast bible: a rewrite is told the Cast look, not the old bible', () =>
   it('the description the Cast traits built is passed as fixed', () => {
     assert.match(
       castBibleWriterAppearance({
+        id: 'cast-a',
         descriptor: 'a tall man, 40',
         traits: { sex: 'man' },
         bio: bible,
@@ -147,14 +149,22 @@ describe('Cast bible: a rewrite is told the Cast look, not the old bible', () =>
     );
   });
 
-  it('a copy of an older bible look (no traits) is not passed as fixed', () => {
-    // The bible was rewritten since its look was copied in, so the copy no longer matches it.
+  it('a Story-made Cast whose description is an older bible look (no traits) is not fixed', () => {
+    // The bible was rewritten since, so the description no longer matches it.
     const appearance = castBibleWriterAppearance({
+      id: 'char-rp-session-1',
       descriptor: 'a crimson corset and feathered headdress',
       bio: bible,
       hints: 'woman',
     });
     assert.equal(appearance, 'woman');
+  });
+
+  it('a description typed with no traits stays fixed', () => {
+    assert.match(
+      castBibleWriterAppearance({ id: 'cast-typed', descriptor: 'a tall man, 40', bio: bible }),
+      /^Appearance \(fixed.*a tall man, 40$/
+    );
   });
 });
 

@@ -3211,6 +3211,14 @@ test('Appearance clears a description no trait made (an old bible copy); the bib
             updatedAt: Date.now(),
             descriptor: copied,
             bio: { name: 'Lone', look: 'a grey wool coat', personality: 'calm' },
+            ipAdapter: { imageFilename: 'e2e-face.png', imageUrl: '/icon.svg' },
+          },
+          {
+            id: 'e2e-lone-no-picture',
+            name: 'Unpictured',
+            version: 1,
+            updatedAt: Date.now(),
+            descriptor: copied,
           },
         ],
         removedIds: [],
@@ -3234,6 +3242,15 @@ test('Appearance clears a description no trait made (an old bible copy); the bib
   await expect(page.getByTestId('cast-appearance-description')).toContainText('No description', {
     timeout: 30_000,
   });
+  // No picture: nothing would show the person, so no Clear — Save appearance replaces it instead.
+  await gotoStable(page, '/characters/e2e-lone-no-picture');
+  await dismissBlockingOverlays(page);
+  await page.getByText('Bible', { exact: true }).first().click();
+  await expect(page.getByTestId('cast-appearance-description')).toContainText(copied, {
+    timeout: 30_000,
+  });
+  await expect(page.getByTestId('cast-appearance-clear-description')).toHaveCount(0);
+  await expect(page.getByTestId('cast-appearance-save')).toBeEnabled();
 });
 
 test('Appearance locks who the Cast is after the first plate; Start over unlocks it', async ({ page }) => {
