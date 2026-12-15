@@ -91,6 +91,8 @@ import {
   type ClipFailure,
   type ClipHearingAnswer,
   type ClipHearingVerdict,
+  type ClipLanded,
+  withVoiceNote,
 } from '@/lib/day/animate-kept';
 import { loadSettingsCache } from '@/lib/settings/cache';
 
@@ -322,7 +324,7 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
       const animateOnce = async (
         direction?: string,
         holdShot?: boolean
-      ): Promise<true | ClipFailure> => {
+      ): Promise<true | ClipFailure | ClipLanded> => {
         const clipBefore = pageRef.current.still?.clipPromptId;
         // A continuous take starts on the shot before's last frame (continuous-take.ts); the run
         // animates in script order, so that shot's clip is there first.
@@ -332,7 +334,8 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
           scenes,
           note => pushSystemTrayMessage({ text: note, tone: 'info' })
         );
-        await vmRef.current.animateSlot(pageRef.current.slot, {
+        // Its line not read in the kept voice: What it did says so, as a server run's does (#281).
+        const said = await vmRef.current.animateSlot(pageRef.current.slot, {
           manageBusy: false,
           ...(direction ? { direction } : {}),
           ...(chain ? { chain } : {}),
@@ -365,7 +368,7 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
               pageRef.current.kept?.clipPromptId === pageRef.current.still?.clipPromptId,
             OPEN_TIMEOUT_MS
           );
-          return true;
+          return withVoiceNote(true, said?.voiceReadNote);
         }
         const cause =
           queued !== 'queued' && queued !== 'running' && queued !== 'completed'
@@ -373,7 +376,7 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
             : landed
               ? 'comfy-error'
               : 'timed-out';
-        return { ok: false, reason: clipFailedReason(cause) };
+        return withVoiceNote({ ok: false, reason: clipFailedReason(cause) }, said?.voiceReadNote);
       };
       const ownLine = normalizeSpokenLine(pageRef.current.slot.line);
       const line = ownLine || normalizeSpokenLine(pageRef.current.slot.partnerLine);

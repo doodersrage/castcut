@@ -4765,6 +4765,41 @@ test('New shot starts at the default mood, not the open Shot’s', async ({ page
   expect(promptOf(queuedTakes(queued)[0]!)).not.toMatch(/rainy day|rain streaking/i);
 });
 
+// Mood plan step 3a (2026-12-15): a mood field you change on the Shot page is recorded on that
+// Shot as set by hand, per field; the fields you didn't touch aren't. Nothing reads it yet.
+test('a mood change on the Shot page records that field on the Shot as set by hand', async ({
+  page,
+}) => {
+  await stubComfyQueue(page);
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: CAST },
+    characters: cast,
+    tools: { scene: sceneWithTakes() },
+  });
+  await gotoStable(page, `/scene?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('day-mood')).toHaveValue('everyday', { timeout: 60_000 });
+  const stored = async () =>
+    (
+      (JSON.parse((await storedSceneTool(page)) || '{}').scenes ?? []) as Array<
+        Record<string, unknown>
+      >
+    ).find(scene => scene.id === 'scene-e2e');
+  // Opened as it was saved: no record.
+  expect((await stored())?.moodByHand).toBeUndefined();
+  await page.getByTestId('day-weather').selectOption('rain');
+  await expect
+    .poll(async () => (await stored())?.moodByHand, { timeout: 30_000 })
+    .toEqual(['dayWeather']);
+  await page.getByTestId('day-mood').selectOption('sport');
+  await expect
+    .poll(async () => (await stored())?.moodByHand, { timeout: 30_000 })
+    .toEqual(['dayMood', 'intimatePlayful', 'dayWeather']);
+  const shot = await stored();
+  expect(shot?.dayMood).toBe('sport');
+  expect(shot?.dayWeather).toBe('rain');
+});
+
 // Settings-parity audit A4 (2026-12-14): a run renders each Shot with its own mood, whatever Shot
 // is open, so the run list says each Shot's — and the run renders what its row says.
 test('the run list shows each Shot’s own mood, and the run renders that mood', async ({ page }) => {

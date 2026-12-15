@@ -135,6 +135,28 @@ describe('the monitor’s raise on an element', () => {
     assert.deepEqual(path(source), ['gain']);
   });
 
+  it('outside a shared clip’s window (#307): the chain stays, at unity with the limiter out of the way', () => {
+    const source = sourceOf();
+    assert.equal(meter.setCutElementRaise(el, 3, -1.5, true), 'raised');
+    const raise = source.out[0]!;
+    const limiter = raise.out[0]!;
+    const makeUp = limiter.out[0]!;
+    const built = { gain: count('gain'), compressor: count('compressor') };
+    // The spoken part: unity, the threshold at 0 dBFS, no make-up — nothing rebuilt.
+    assert.equal(meter.setCutElementRaise(el, 3, -1.5, false), 'raised');
+    assert.deepEqual({ gain: count('gain'), compressor: count('compressor') }, built);
+    assert.deepEqual(path(source), ['gain', 'compressor', 'gain', 'gain']);
+    assert.equal(raise.gain!.value, 1);
+    assert.equal(limiter.threshold!.value, 0);
+    assert.equal(makeUp.gain!.value, 1);
+    // Back into the window: the raise again.
+    meter.setCutElementRaise(el, 3, -1.5, true);
+    assert.equal(raise.gain!.value, 3);
+    assert.equal(limiter.threshold!.value, -1.5);
+    assert.ok(Math.abs(20 * Math.log10(makeUp.gain!.value) + 0.855) < 1e-9);
+    assert.deepEqual({ gain: count('gain'), compressor: count('compressor') }, built);
+  });
+
   it('an element from another address can’t be raised, and says why', () => {
     const other = element('http://elsewhere/clip.mp4', null);
     meter.tapCutMeter(other);

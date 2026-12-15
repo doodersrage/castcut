@@ -52,7 +52,37 @@ export type RunBundleScene = {
   partnerCharacterId?: string;
   outfit?: Record<string, string>;
   fromScript?: { scriptId: string; sceneId?: string; shotId?: string };
+  /**
+   * The mood fields set by hand on its Shot page (SavedScene.moodByHand, mood plan step 3a).
+   * Carried with the Shot; nothing in a run reads it yet. Absent: no record.
+   */
+  moodByHand?: string[];
 };
+
+/** A run's Shot as the bundle keeps it (captured at Start from the stored Shot). */
+export function runBundleSceneOf(scene: {
+  id: string;
+  slot: DaySlot;
+  dayMood?: string;
+  intimateMix?: unknown;
+  allowCompanions?: boolean;
+  partnerCharacterId?: string;
+  outfit?: object;
+  fromScript?: RunBundleScene['fromScript'];
+  moodByHand?: readonly string[];
+}): RunBundleScene {
+  return {
+    id: scene.id,
+    slot: scene.slot,
+    ...(scene.dayMood !== undefined ? { dayMood: scene.dayMood } : {}),
+    ...(scene.intimateMix !== undefined ? { intimateMix: scene.intimateMix } : {}),
+    ...(scene.allowCompanions !== undefined ? { allowCompanions: scene.allowCompanions } : {}),
+    ...(scene.partnerCharacterId ? { partnerCharacterId: scene.partnerCharacterId } : {}),
+    ...(scene.outfit ? { outfit: scene.outfit as Record<string, string> } : {}),
+    ...(scene.fromScript ? { fromScript: scene.fromScript } : {}),
+    ...(scene.moodByHand?.length ? { moodByHand: [...scene.moodByHand] } : {}),
+  };
+}
 
 export type RunBundle = {
   version: typeof RUN_BUNDLE_VERSION;

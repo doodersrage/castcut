@@ -54,6 +54,18 @@ const HEARD: Record<string, Verdict[]> = {
 const DRIFT: Record<string, { drifted: boolean; reasons: string[] }> = {
   s3: { drifted: false, reasons: [] },
 };
+/**
+ * Its line not read in the kept voice (day-animate-run.ts voiceReadNote, issue #281): what each
+ * try's Animate answers for the shot with a line — the same on every try, so said once.
+ */
+const VOICE_NOTE: Record<string, string> = {
+  s2: 'line not read in Parity’s kept voice — the voice engine is not running; its delivery (“softly”) wasn’t used',
+};
+/** What it did's lines about the voice read, as each path logged them. */
+const voiceLines = (log: ReadonlyArray<{ sceneId?: string; event: string; detail?: string }>) =>
+  log
+    .filter(entry => entry.detail?.includes('line not read'))
+    .map(entry => ({ sceneId: entry.sceneId, event: entry.event, detail: entry.detail }));
 
 const scene = (id: string, name: string, line = '') => ({
   id,
@@ -100,13 +112,14 @@ async function recordChecksInto(gallery: Map<string, Entry>, promptId: string, c
 
 /** The page's path: the shared loop with the page's writers. */
 async function pageRun() {
-  const { animateKeptWithChecks } = await import('./animate-kept');
+  const { animateKeptWithChecks, withVoiceNote } = await import('./animate-kept');
   const { normalizeSavedScenes, withTakeClipFailed, withTakeClipRejected } = await import('./scenes');
   const { comfyOutputViewUrl } = await import('../comfyui/job-wait-server');
   const { mergeGalleryPlayChecks } = await import('../gallery/play-checks');
   const gallery = galleryWithStills();
   let scenes = normalizeSavedScenes(SCENES);
   const flagged: Record<string, string> = {};
+  const log: Array<{ sceneId?: string; event: string; detail?: string }> = [];
   for (const original of SCENES) {
     const sceneId = original.id;
     const heard = [...HEARD[sceneId]!];
@@ -149,7 +162,8 @@ async function pageRun() {
                 }
               : entry
           );
-          return true;
+          // useSceneRun: what the page's Animate said of the read, with the try's answer.
+          return withVoiceNote(true, VOICE_NOTE[sceneId]);
         },
         kept: () => ({ clipUrl: keptTake().clipUrl, clipPromptId: keptTake().clipPromptId }),
         hear: async () => heard.shift() ?? { wrong: false },
@@ -158,7 +172,7 @@ async function pageRun() {
           const entry = gallery.get(clipId);
           if (entry) entry.playChecks = mergeGalleryPlayChecks(entry.playChecks as never, checks, 0) as never;
         },
-        log: () => undefined,
+        log: (event, detail) => void log.push({ sceneId, event, detail }),
       },
     });
     // useScenePage.markTakeClipFailed, as useSceneRun calls it.
@@ -169,7 +183,7 @@ async function pageRun() {
     });
     if (outcome.flag) flagged[sceneId] = outcome.flag;
   }
-  return { gallery, scenes, flagged };
+  return { gallery, scenes, flagged, log };
 }
 
 /** The server's path: run-loop-server.ts, its patches filed in a Gallery as the page files them. */
@@ -285,6 +299,7 @@ async function serverRun() {
         return {
           promptId: `clip-${sceneId}-${tries[sceneId]}`,
           endPoseNote: '',
+          ...(VOICE_NOTE[sceneId] ? { voiceReadNote: VOICE_NOTE[sceneId] } : {}),
           queued: serverClipQueued(CLIP_PROMPT, CLIP_OPTIONS),
         };
       },
@@ -318,6 +333,7 @@ async function serverRun() {
       gallery,
       scenes: normalizeSavedScenes(state.sceneTool.scenes),
       flagged: run?.flagged ?? {},
+      log: run?.log ?? [],
       patches,
     };
   } finally {
@@ -384,6 +400,11 @@ describe('a server run and a page run of the same shots leave the same record', 
       assert.deepEqual(takeRecord(theirs as never), takeRecord(mine as never), sceneId);
     }
     assert.deepEqual(server.flagged, page.flagged, 'To check');
+    // What it did: a line not read in the kept voice, said alike, once (#281).
+    assert.deepEqual(voiceLines(server.log), voiceLines(page.log), 'What it did');
+    assert.deepEqual(voiceLines(page.log), [
+      { sceneId: 's2', event: 'animated', detail: `Door: ${VOICE_NOTE.s2}` },
+    ]);
 
     // What the records say (so the two can't agree on nothing).
     assert.equal(page.flagged.s1, 'talked on every try');

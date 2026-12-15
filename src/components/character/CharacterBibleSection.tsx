@@ -3,7 +3,7 @@
 import CastMoodBoard from '@/components/character/CastMoodBoard';
 import { FILM_STYLES, normalizeFilmStyle } from '@/lib/character/film-style';
 import dynamic from 'next/dynamic';
-import { clearCharacterBio } from '@/lib/play/cast';
+import { castBibleWriterAppearance, clearCharacterBio } from '@/lib/play/cast';
 import { useState } from 'react';
 import RoleplayBibleEditor from '@/components/RoleplayBibleEditor';
 import { Button } from '@/components/ui/Button';
@@ -23,6 +23,7 @@ import { FieldLabel, SelectInput, TextInput } from '@/components/ui/Field';
 import { buildRoleplayRequestBody, type RoleplayApiPayload } from '@/lib/story/roleplay-play-core';
 import {
   clearRoleplayLibraryBioFromCharacter,
+  clearStorySessionBioForCast,
   syncRoleplayLibraryBioFromCharacter,
 } from '@/lib/story/roleplay-library';
 import {
@@ -33,8 +34,7 @@ import {
   normalizeRoleplayTone,
   type RoleplayBio,
 } from '@/lib/story/roleplay';
-import { loadSettingsCache, loadToolSettings, saveToolSettings } from '@/lib/settings/cache';
-import { DEFAULT_ROLEPLAY_TOOL_CACHE } from '@/lib/play/settings';
+import { loadSettingsCache } from '@/lib/settings/cache';
 
 const ACCENT = 'sky' as const;
 
@@ -75,20 +75,6 @@ function castReferenceImage(character: CharacterRecord): { filename: string; ima
       character.reference?.originalUrl?.trim() ||
       '',
   };
-}
-
-function clearActiveStorySessionBio(characterId: string) {
-  const shared = loadSettingsCache().shared;
-  if (shared.activeCharacterId?.trim() !== characterId.trim()) {
-    return;
-  }
-  const previous = loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
-  saveToolSettings('roleplay', {
-    ...previous,
-    bio: undefined,
-    story: [],
-    rejectedScenes: [],
-  });
 }
 
 /**
@@ -174,7 +160,7 @@ export default function CharacterBibleSection({
       return;
     }
     clearRoleplayLibraryBioFromCharacter(cleared);
-    clearActiveStorySessionBio(cleared.id);
+    clearStorySessionBioForCast(cleared.id);
     setSavedBio(undefined);
     setEditorOpen(true);
     onUpdated?.(cleared);
@@ -204,12 +190,7 @@ export default function CharacterBibleSection({
             customPersona: character.customPersona,
             characterName: character.characterName || character.name,
             // Appearance (the traits) is who this person is: the bible's look agrees with it.
-            extraHints: [
-              character.descriptor?.trim()
-                ? `Appearance (fixed — the look must agree with it, never contradict it): ${character.descriptor.trim()}`
-                : character.hints?.trim(),
-              character.notes?.trim(),
-            ]
+            extraHints: [castBibleWriterAppearance(character), character.notes?.trim()]
               .filter(Boolean)
               .join('\n'),
             setting: character.setting,
@@ -226,6 +207,12 @@ export default function CharacterBibleSection({
       const data = (await response.json()) as RoleplayApiPayload;
       if (!response.ok || !data.bio) {
         throw new Error(data.error ?? 'Could not rewrite the bible.');
+      }
+      // The built-in bible is the same text every time: never saved over the Cast's as a rewrite.
+      if (data.provider === 'template') {
+        throw new Error(
+          'The writer (LLM) gave no bible — it is off, busy, or its answer was incomplete. The bible was not changed; try Rewrite again.'
+        );
       }
       persistBio(data.bio);
       setStatus('Bible rewritten on Cast — Story will continue from this.');

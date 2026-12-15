@@ -55,7 +55,9 @@ import {
   type ClipFailedCause,
   type ClipFailure,
   type ClipHearingVerdict,
+  type ClipLanded,
   type KeptClip,
+  withVoiceNote,
 } from './animate-kept';
 import { normalizeSpokenLine } from '../video/ltx25-renderer';
 import { keptTakeNeedsClip } from './scene-run';
@@ -861,7 +863,9 @@ export async function runSceneRunOnServer(
     name: string,
     card: SavedScene,
     options: DayAnimateOptions,
-    log: (event: 'redo' | 'animated' | 'flagged', detail: string) => void
+    log: (event: 'redo' | 'animated' | 'flagged', detail: string) => void,
+    /** Filled with what the queued try had to say (its line not read in the kept voice, #281). */
+    said?: { voiceNote?: string }
   ): Promise<true | ClipFailure> => {
     const failed = (cause: ClipFailedCause, detail?: string): ClipFailure => ({
       ok: false,
@@ -913,6 +917,7 @@ export async function runSceneRunOnServer(
         return failed('not-queued', queued.error);
       }
       const clipPromptId = queued.promptId;
+      if (said) said.voiceNote = queued.voiceReadNote;
       // Filed in the page's Gallery as a page run's clip is (sent with its checks: clipTakesOut).
       const stillPromptId = activeStill(state)?.promptId;
       const clipTake = (status: 'completed' | 'error', extra: Partial<RunPatchTake> = {}) => {
@@ -1116,14 +1121,16 @@ export async function runSceneRunOnServer(
     const animateOnce = async (
       direction?: string,
       holdShot?: boolean
-    ): Promise<true | ClipFailure> => {
+    ): Promise<true | ClipFailure | ClipLanded> => {
       const scene = sceneOf(sceneId);
       if (!scene) return { ok: false, reason: clipFailedReason('unknown', 'the shot is gone') };
       if (!deps.animate) return { ok: false, reason: clipFailedReason('no-animate') };
       const chain = deps.chainStart
         ? await deps.chainStart(scene, state.sceneTool.scenes ?? [scene]).catch(() => undefined)
         : undefined;
-      return clipOfCard(
+      // Its line not read in the kept voice: What it did says so, as the page's run does (#281).
+      const said: { voiceNote?: string } = {};
+      const result = await clipOfCard(
         sceneId,
         name,
         scene,
@@ -1132,8 +1139,10 @@ export async function runSceneRunOnServer(
           ...(chain ? { chain } : {}),
           ...(holdShot && !chain ? { holdShot: true } : {}),
         },
-        log
+        log,
+        said
       );
+      return withVoiceNote(result, said.voiceNote);
     };
     const scene = sceneOf(sceneId);
     const ownLine = normalizeSpokenLine(scene?.slot.line);

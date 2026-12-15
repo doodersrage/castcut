@@ -35,6 +35,8 @@ export async function startFakeComfyUi(
   const renderMs = options.renderMs ?? 500;
   const jobs: FakeComfyJob[] = [];
   let uploads = 0;
+  /** Each `/interrupt` ComfyUI received (its JSON body; `{}` for none). */
+  const interrupts: unknown[] = [];
   /** What each /upload/image carried (multipart, as sent): a test can find a picture's bytes in it. */
   const uploaded: Buffer[] = [];
   /**
@@ -130,6 +132,17 @@ export async function startFakeComfyUi(
         }
         return json(res, 200, out);
       }
+      if (req.method === 'POST' && url.pathname === '/interrupt') {
+        // Recorded only: which job a real ComfyUI stops is not modelled here.
+        let parsed: unknown = {};
+        try {
+          parsed = JSON.parse(body.toString('utf8') || '{}');
+        } catch {
+          parsed = {};
+        }
+        interrupts.push(parsed);
+        return json(res, 200, {});
+      }
       if (url.pathname === '/queue') {
         const pending = jobs
           .filter(job => !done(job))
@@ -184,6 +197,7 @@ export async function startFakeComfyUi(
     url: `http://127.0.0.1:${port}`,
     jobs,
     control,
+    interrupts,
     uploaded,
     uploadedImages,
     /**
