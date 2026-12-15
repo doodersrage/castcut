@@ -383,52 +383,52 @@ export async function readFixAreaJob(input: {
   const response = await fetch(`${baseUrl}/history/${encodeURIComponent(promptId)}`, {
     signal: AbortSignal.timeout(8000),
   });
-  if (response.ok) {
-    const payload = (await response.json()) as Record<string, ComfyHistoryEntry>;
-    const entry = payload[promptId];
-    if (entry) {
-      if (entry.status?.status_str === 'error') {
-        const detail = comfyRunErrorMessage(entry);
+  // A history or queue that didn't answer is not a gone job (#294): the route says 502 and the
+  // page asks again (fix-area-client.ts), never "missing".
+  if (!response.ok) throw new Error(`ComfyUI's history didn't answer (HTTP ${response.status}).`);
+  const payload = (await response.json()) as Record<string, ComfyHistoryEntry>;
+  const entry = payload[promptId];
+  if (entry) {
+    if (entry.status?.status_str === 'error') {
+      const detail = comfyRunErrorMessage(entry);
+      return {
+        status: 'error',
+        message: `The fix failed in ComfyUI${detail ? ` — ${detail}` : ''}.`,
+      };
+    }
+    for (const output of Object.values(entry.outputs ?? {})) {
+      const image = (output as { images?: ComfyImageRef[] }).images?.[0];
+      if (image?.filename) {
+        // Keep the history entry: a lost status reply after deleting it left a rendered take
+        // "missing" forever (user report 2026-10-05: both takes rendered, neither shown).
+        noteComfyJobOutputs(promptId, [image]);
         return {
-          status: 'error',
-          message: `The fix failed in ComfyUI${detail ? ` — ${detail}` : ''}.`,
+          status: 'done',
+          image: {
+            filename: image.filename,
+            subfolder: image.subfolder ?? '',
+            type: image.type ?? 'output',
+          },
         };
       }
-      for (const output of Object.values(entry.outputs ?? {})) {
-        const image = (output as { images?: ComfyImageRef[] }).images?.[0];
-        if (image?.filename) {
-          // Keep the history entry: a lost status reply after deleting it left a rendered take
-          // "missing" forever (user report 2026-10-05: both takes rendered, neither shown).
-          noteComfyJobOutputs(promptId, [image]);
-          return {
-            status: 'done',
-            image: {
-              filename: image.filename,
-              subfolder: image.subfolder ?? '',
-              type: image.type ?? 'output',
-            },
-          };
-        }
-      }
-      if (entry.status?.completed) {
-        return { status: 'error', message: 'The fix produced no image.' };
-      }
+    }
+    if (entry.status?.completed) {
+      return { status: 'error', message: 'The fix produced no image.' };
     }
   }
   const queue = await fetch(`${baseUrl}/queue`, {
     signal: AbortSignal.timeout(COMFY_RUN_READ_MS),
   });
-  if (queue.ok) {
-    const data = (await queue.json()) as {
-      queue_running?: unknown[][];
-      queue_pending?: unknown[][];
-    };
-    if ((data.queue_running ?? []).some(item => item?.[1] === promptId)) {
-      return { status: 'running' };
-    }
-    if ((data.queue_pending ?? []).some(item => item?.[1] === promptId)) {
-      return { status: 'pending' };
-    }
+  if (!queue.ok) throw new Error(`ComfyUI's queue didn't answer (HTTP ${queue.status}).`);
+  const data = (await queue.json()) as {
+    queue_running?: unknown[][];
+    queue_pending?: unknown[][];
+  };
+  if ((data.queue_running ?? []).some(item => item?.[1] === promptId)) {
+    return { status: 'running' };
+  }
+  if ((data.queue_pending ?? []).some(item => item?.[1] === promptId)) {
+    return { status: 'pending' };
   }
   return { status: 'missing' };
 }

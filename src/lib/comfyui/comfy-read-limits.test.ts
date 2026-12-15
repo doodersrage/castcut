@@ -212,6 +212,52 @@ describe('ComfyUI reads in run paths wait for a slow answer (#294)', () => {
     });
   });
 
+  it('Fix an area: a 5xx history or queue is never "missing"', async () => {
+    standIn(url =>
+      url.pathname === '/queue'
+        ? { status: 500, body: {} }
+        : url.pathname.startsWith('/history')
+          ? { body: {} }
+          : undefined
+    );
+    await assert.rejects(
+      run(() => readFixAreaJob({ promptId: 'fix-2', comfyUrl: BASE })),
+      /queue didn't answer/
+    );
+    mock.timers.reset();
+    mock.restoreAll();
+    fakeClock();
+    standIn(url => (url.pathname.startsWith('/history') ? { status: 502, body: {} } : undefined));
+    await assert.rejects(
+      run(() => readFixAreaJob({ promptId: 'fix-2', comfyUrl: BASE })),
+      /history didn't answer/
+    );
+  });
+
+  it('a pool member whose queue gives no counts is not picked as idle', async () => {
+    standIn(url =>
+      url.pathname === '/queue'
+        ? { status: 500, body: {} }
+        : url.pathname === '/system_stats'
+          ? { body: { devices: [{ vram_free: 8e9, vram_total: 12e9 }] } }
+          : undefined
+    );
+    const { value } = await run(() =>
+      ensureComfyUiPoolStatsForQueue({ poolUrls: [POOL], maxCacheAgeMs: 0 })
+    );
+    assert.equal(value?.find(stat => stat.url.startsWith(POOL))?.ok, false);
+  });
+
+  it('a Phantom shot is never called lost on an unreadable queue answer', async () => {
+    mock.method(globalThis, 'fetch', async (input: string | URL | Request) => {
+      const path = new URL(String(input instanceof Request ? input.url : input)).pathname;
+      return path === '/queue'
+        ? new Response('<html>busy</html>', { status: 200 })
+        : new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+    });
+    await assert.rejects(run(() => phantomShotStatus('phantom-3', BASE)));
+  });
+
   it('a Phantom shot is never called lost when the queue answers with an error', async () => {
     standIn(url =>
       url.pathname === '/queue'

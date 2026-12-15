@@ -156,7 +156,7 @@ export async function phantomShotStatus(
   const queue = await fetch(`${baseUrl}/queue`, { signal: AbortSignal.timeout(COMFY_RUN_READ_MS) });
   // A queue that didn't answer is not an empty one (#294): asked again, never called lost.
   if (!queue.ok) throw new Error(`ComfyUI's queue didn't answer (HTTP ${queue.status}).`);
-  const lists = (await queue.json().catch(() => ({}))) as {
+  const lists = (await queue.json()) as {
     queue_running?: unknown[][];
     queue_pending?: unknown[][];
   };

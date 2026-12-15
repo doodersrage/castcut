@@ -167,7 +167,8 @@ async function fetchComfyUiPoolEndpointStat(url: string): Promise<ComfyUiPoolEnd
       }),
     ]);
 
-    let ok = statsResponse.ok;
+    // No queue counts is not an idle member (#294): it isn't picked on a guess.
+    let ok = statsResponse.ok && queueResponse.ok;
     let queuePending: number | undefined;
     let queueRunning: number | undefined;
     let vram: ComfyUiPoolEndpointStat['vram'];
