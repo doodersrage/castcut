@@ -76,7 +76,7 @@ async function blobToDataUrl(blob: Blob): Promise<string> {
  * What a Cast file may not carry (adult-check.ts): a picture of a take the adult check holds,
  * withheld or never passed, or one made from it — matched by address against this gallery.
  */
-type HeldFilter = { held(url: string): boolean; leftOut: number };
+type HeldFilter = { held(url: string): Promise<boolean>; leftOut: number };
 
 async function heldFilter(): Promise<HeldFilter> {
   const [{ loadComfyGallery }, { adultHeldIndexFromEntries }] = await Promise.all([
@@ -86,16 +86,41 @@ async function heldFilter(): Promise<HeldFilter> {
   const index = adultHeldIndexFromEntries(loadComfyGallery());
   const filter: HeldFilter = {
     leftOut: 0,
-    held: url => {
-      if (!url || !index.held({ url })) return false;
-      filter.leftOut += 1;
-      return true;
+    held: async url => {
+      if (!url) return false;
+      if (index.held({ url }) || (await serverHolds(url))) {
+        filter.leftOut += 1;
+        return true;
+      }
+      return false;
     },
   };
   return filter;
 }
 
-const NOTHING_HELD: HeldFilter = { held: () => false, leftOut: 0 };
+/**
+ * Does the server's list hold this address (/api/adult-check/held)? It knows holds this page
+ * doesn't — a file no one could be traced to waits there for its picture check. No answer: held
+ * (left out; fail closed).
+ */
+async function serverHolds(url: string): Promise<boolean> {
+  if (url.startsWith('data:') || url.startsWith('blob:')) return false;
+  try {
+    const response = await fetch('/api/adult-check/held', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ urls: [url] }),
+    });
+    if (!response.ok) return true;
+    const body = (await response.json()) as { held?: unknown };
+    return !Array.isArray(body.held) || body.held.length > 0;
+  } catch {
+    return true;
+  }
+}
+
+const NOTHING_HELD: HeldFilter = { held: async () => false, leftOut: 0 };
 
 async function pictureAt(
   url: string,
@@ -103,7 +128,7 @@ async function pictureAt(
   held: HeldFilter = NOTHING_HELD
 ): Promise<{ name: string; dataUrl: string } | null> {
   if (!url) return null;
-  if (held.held(url)) return null;
+  if (await held.held(url)) return null;
   try {
     const response = await fetch(url, { credentials: 'same-origin' });
     if (!response.ok) return null;
@@ -131,7 +156,7 @@ async function outfitPictures(
   const pictures: CastFileOutfitPicture[] = [];
   let missing = 0;
   for (const ref of castOutfitPhotoRefs(character)) {
-    if (held.held(ref.url ?? '')) continue;
+    if (await held.held(ref.url ?? '')) continue;
     try {
       const blob = await loadImageBlobFromUrls(
         collectIsolateSourceUrls({ imageUrl: ref.url, filename: ref.filename, comfyUrl })
@@ -285,7 +310,7 @@ export async function exportCast(characterId: string): Promise<{
   );
   const held = await heldFilter();
   const activeUrl = lookPictureUrl(activeLook(character)) || castPictureUrl(character);
-  const activeHeld = Boolean(activeUrl) && held.held(activeUrl);
+  const activeHeld = Boolean(activeUrl) && (await held.held(activeUrl));
   const picture = activeHeld
     ? null
     : await pictureAt(activeUrl, `${slugCharacterName(character.name) || 'cast'}.png`, held);
