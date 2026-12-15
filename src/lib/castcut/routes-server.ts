@@ -90,13 +90,15 @@ async function postJson<T>(
   url: string,
   body: unknown,
   timeoutMs: number,
-  fetchImpl: FetchLike
+  fetchImpl: FetchLike,
+  signal?: AbortSignal
 ): Promise<T> {
+  const timeout = AbortSignal.timeout(timeoutMs);
   const response = await fetchImpl(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(timeoutMs),
+    signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
   });
   const payload = (await response.json().catch(() => null)) as (T & { error?: string }) | null;
   if (!response.ok || !payload) {
@@ -122,7 +124,13 @@ function sourceBody(source: CastcutImageSource): Record<string, string> {
  */
 export async function castcutFaceDistances(
   baseUrl: string,
-  input: { reference: CastcutImageSource; images: CastcutImageSource[]; timeoutMs?: number },
+  input: {
+    reference: CastcutImageSource;
+    images: CastcutImageSource[];
+    timeoutMs?: number;
+    /** The request's signal: aborted, the call stops (issue #142). */
+    signal?: AbortSignal;
+  },
   fetchImpl: FetchLike = fetch
 ): Promise<number[] | null> {
   const result = await postJson<{ distances?: unknown; error?: string }>(
@@ -135,7 +143,8 @@ export async function castcutFaceDistances(
       images: input.images.map(sourceBody),
     },
     input.timeoutMs ?? 30_000,
-    fetchImpl
+    fetchImpl,
+    input.signal
   );
   if (result.error === 'no-face-in-reference') return null;
   if (!Array.isArray(result.distances)) throw new Error('Castcut analyze returned no distances.');
@@ -153,7 +162,13 @@ export type CastcutFaceBoxTurn = {
  */
 export async function castcutFaceBoxes(
   baseUrl: string,
-  input: { image: CastcutImageSource; rotations: readonly string[]; timeoutMs?: number },
+  input: {
+    image: CastcutImageSource;
+    rotations: readonly string[];
+    timeoutMs?: number;
+    /** The request's signal: aborted, the call stops (issue #142). */
+    signal?: AbortSignal;
+  },
   fetchImpl: FetchLike = fetch
 ): Promise<CastcutFaceBoxTurn[]> {
   const result = await postJson<{ results?: unknown }>(
@@ -166,7 +181,8 @@ export async function castcutFaceBoxes(
       stopAtFirst: true,
     },
     input.timeoutMs ?? 30_000,
-    fetchImpl
+    fetchImpl,
+    input.signal
   );
   if (!Array.isArray(result.results)) throw new Error('Castcut analyze returned no boxes.');
   return result.results as CastcutFaceBoxTurn[];

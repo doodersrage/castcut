@@ -25,6 +25,9 @@ type Module = typeof import('./comfy-utility-graph-server');
 let runComfyUtilityGraph: Module['runComfyUtilityGraph'];
 let sketchPost: (request: Request) => Promise<Response>;
 let loraCheckPost: (request: Request) => Promise<Response>;
+let measureFaceMatchInComfy: typeof import('../face/match-server')['measureFaceMatchInComfy'];
+let locateFaceInComfy: typeof import('../face/locate-server')['locateFaceInComfy'];
+let castcutFallbackCounts: typeof import('../castcut/routes-server')['castcutFallbackCounts'];
 
 type Logged = { method: string; path: string; body: unknown; at: number };
 /** A log entry without its time, for comparing. */
@@ -49,6 +52,8 @@ class StandInComfy {
   afterHistory: ((id: string) => void) | null = null;
   /** With the Castcut pack's png-text route: the graph a still was made with (else no pack). */
   pngPrompt: string | null = null;
+  /** With the Castcut pack's face route: /castcut/analyze calls, which it never answers. */
+  analyze: { op: unknown; closedByCaller?: number }[] | null = null;
   private next = 0;
 
   async start(): Promise<void> {
@@ -86,6 +91,24 @@ class StandInComfy {
               : {}
           );
           this.afterHistory?.(id);
+          return;
+        }
+        if (this.analyze !== null && url.pathname === '/castcut/info') {
+          return json(200, {
+            version: '1.8.0',
+            routes: ['analyze'],
+            analyze: { faceAnalysis: true, ops: ['face-distance', 'face-boxes'] },
+          });
+        }
+        if (this.analyze !== null && url.pathname === '/castcut/analyze') {
+          // Held: only the caller hanging up ends it.
+          const call: { op: unknown; closedByCaller?: number } = {
+            op: (body as { op?: unknown } | null)?.op,
+          };
+          this.analyze.push(call);
+          res.on('close', () => {
+            call.closedByCaller = Date.now();
+          });
           return;
         }
         if (this.pngPrompt !== null && url.pathname === '/castcut/info') {
@@ -187,6 +210,9 @@ before(async () => {
   ({ runComfyUtilityGraph } = await import('./comfy-utility-graph-server'));
   ({ POST: sketchPost } = await import('../../app/api/still/sketch/route'));
   ({ POST: loraCheckPost } = await import('../../app/api/comfyui/lora-check/route'));
+  ({ measureFaceMatchInComfy } = await import('../face/match-server'));
+  ({ locateFaceInComfy } = await import('../face/locate-server'));
+  ({ castcutFallbackCounts } = await import('../castcut/routes-server'));
 });
 
 after(() => {
@@ -513,6 +539,70 @@ describe('an abandoned ComfyUI wait (issue #142)', () => {
       warnings.mock.restore();
     }
   });
+});
+
+/**
+ * reference-check (and face-match, face-locate) hand the request's signal to the face checks. With
+ * the Castcut pack, those first ask its /castcut/analyze route directly (no queue): that call
+ * must stop with the page too, and must not fall back to queueing the face graph for nobody.
+ */
+describe("an abandoned Castcut pack face call (issue #142)", () => {
+  const plate = '/api/comfyui/view?filename=plate.png&subfolder=&type=input';
+  const still = '/api/comfyui/view?filename=still.png&subfolder=&type=output';
+
+  const cases: Array<{ op: string; run: (signal: AbortSignal) => Promise<unknown> }> = [
+    {
+      op: 'face-distance',
+      run: signal =>
+        measureFaceMatchInComfy({
+          referenceUrl: plate,
+          imageUrl: still,
+          comfyUrl: comfy.url,
+          // reference-check's own limit: before the fix the call was held this long.
+          timeoutMs: 60_000,
+          signal,
+        }),
+    },
+    {
+      op: 'face-boxes',
+      run: signal =>
+        locateFaceInComfy({ imageUrl: plate, width: 64, height: 64, comfyUrl: comfy.url, signal }),
+    },
+  ];
+
+  for (const { op, run } of cases) {
+    it(`${op}: the page goes away, the pack call is closed and nothing is queued instead`, async () => {
+      const errors = mock.method(console, 'error', () => undefined);
+      const warnings = mock.method(console, 'warn', () => undefined);
+      try {
+        comfy.analyze = [];
+        const fallbacksBefore = castcutFallbackCounts()[op] ?? 0;
+        const controller = new AbortController();
+        const result = run(controller.signal).then(
+          () => null,
+          (error: unknown) => error
+        );
+        await comfy.waitFor(() => comfy.analyze!.length === 1);
+        assert.equal(comfy.analyze[0]!.op, op);
+        controller.abort();
+        // Before the fix the call ran to its own limit (30-60 s); only the abort closes it here.
+        await comfy.waitFor(() => comfy.analyze![0]!.closedByCaller !== undefined, 5_000);
+        const error = await result;
+        assert.ok(error instanceof RequestAbandonedError, `stopped as abandoned (got ${String(error)})`);
+        assert.equal(
+          comfy.log.filter(entry => entry.path === '/prompt' || entry.path === '/upload/image').length,
+          0,
+          'no fallback graph queued'
+        );
+        assert.equal(castcutFallbackCounts()[op] ?? 0, fallbacksBefore, 'not counted as a fallback');
+        assert.equal(errors.mock.callCount(), 0, 'an abandoned request logs no error');
+        assert.equal(warnings.mock.callCount(), 0, 'nor a warning');
+      } finally {
+        errors.mock.restore();
+        warnings.mock.restore();
+      }
+    });
+  }
 });
 
 /**

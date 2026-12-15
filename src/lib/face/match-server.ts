@@ -31,6 +31,7 @@ import {
   parseFaceDistance,
   type FaceMatchResult,
 } from '@/lib/face/match';
+import { RequestAbandonedError } from '@/lib/server/request-abort';
 
 export type { FaceMatchResult };
 
@@ -63,7 +64,8 @@ async function measureFaceMatchDirect(
   baseUrl: string,
   reference: ComfyImageRef,
   image: ComfyImageRef,
-  timeoutMs?: number
+  timeoutMs?: number,
+  signal?: AbortSignal
 ): Promise<FaceMatchResult | null> {
   const routes = await castcutRoutes(baseUrl);
   if (!castcutCanAnalyze(routes, 'face-distance')) return null;
@@ -73,8 +75,11 @@ async function measureFaceMatchDirect(
       reference,
       images: [image],
       timeoutMs,
+      signal,
     });
   } catch (error) {
+    // The page went away: stop here, with no warning and no fallback graph queued for nobody.
+    if (signal?.aborted) throw new RequestAbandonedError('The face check');
     console.warn('Castcut face check failed; queueing the face graph instead:', error);
     recordCastcutFallback('face-distance');
     return null;
@@ -108,7 +113,13 @@ export async function measureFaceMatchInComfy(input: {
     return { available: false, reason: 'Reference or still is not a ComfyUI image.' };
   }
   const baseUrl = comfyBaseUrl(input.comfyUrl);
-  const direct = await measureFaceMatchDirect(baseUrl, referenceRef, imageRef, input.timeoutMs);
+  const direct = await measureFaceMatchDirect(
+    baseUrl,
+    referenceRef,
+    imageRef,
+    input.timeoutMs,
+    input.signal
+  );
   if (direct) return direct;
   const checks = await Promise.all(
     ['FaceAnalysisModels', 'FaceEmbedDistance', 'PreviewAny'].map(name =>
