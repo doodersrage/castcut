@@ -19,4 +19,16 @@ describe('a Cast member for the writer', () => {
     assert.equal(episodeCastAbout({ id: 'x' }, lena), '');
     assert.equal(episodeCastAbout(null), '');
   });
+
+  it("names the relationship with the lead's own pronoun, not always 'her'", () => {
+    const sam = { id: 'sam', descriptor: 'a woman in her thirties' };
+    const tag = (lead: Parameters<typeof episodeCastAbout>[1]) => episodeCastAbout(sam, lead);
+    const rel = [{ castId: 'sam', kind: 'best-friend' as const }];
+    // The Cast's picked sex wins, then the description; with neither, "her" as before (the app's
+    // default lead).
+    assert.equal(tag({ id: 'ben', relationships: rel, traits: { sex: 'man' } }), 'a woman in her thirties; his best friend');
+    assert.equal(tag({ id: 'ben', relationships: rel, descriptor: 'a tall man, forties' }), 'a woman in her thirties; his best friend');
+    assert.equal(tag({ id: 'ana', relationships: rel, traits: { sex: 'woman' } }), 'a woman in her thirties; her best friend');
+    assert.equal(tag({ id: 'kit', relationships: rel }), 'a woman in her thirties; her best friend');
+  });
 });

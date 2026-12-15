@@ -1,5 +1,7 @@
 import type { CharacterRecord } from '@/lib/character/os';
 
+import { dayPartnerNoun } from './partner';
+
 /**
  * Who a Cast member is, in one line for the script writer (2026-11-08): the writer had only
  * names, so everyone sounded alike and the places were invented. From what the Cast already
@@ -10,7 +12,7 @@ export function episodeCastAbout(
     | Pick<CharacterRecord, 'id' | 'descriptor' | 'relationships' | 'props' | 'speech'>
     | null
     | undefined,
-  lead?: Pick<CharacterRecord, 'id' | 'relationships'> | null
+  lead?: Pick<CharacterRecord, 'id' | 'relationships' | 'descriptor' | 'hints' | 'traits'> | null
 ): string {
   if (!member) return '';
   const parts: string[] = [];
@@ -20,7 +22,10 @@ export function episodeCastAbout(
     const kind =
       lead.relationships?.find(entry => entry.castId === member.id)?.kind ??
       member.relationships?.find(entry => entry.castId === lead.id)?.kind;
-    if (kind) parts.push(`her ${kind.replace('-', ' ')}`);
+    // The lead's own pronoun: a man lead's friend was "her best friend" (Cast item 1, 2026-12-15).
+    // Unknown stays "her", the app's default lead.
+    const pronoun = dayPartnerNoun(lead) === 'man' ? 'his' : 'her';
+    if (kind) parts.push(`${pronoun} ${kind.replace('-', ' ')}`);
   }
   // Not the accent or a catchphrase: told them, the writer put dialect and the phrase at the head
   // of nearly every line he spoke (34 'Aye's in nine scenes). The voice reads the accent.
