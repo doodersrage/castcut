@@ -74,6 +74,37 @@ test.describe('Shared-project collab', () => {
       await other.close();
     }
   });
+
+  // #350: a page re-rendering with its own text unchanged hasn't edited anything; a draft that
+  // arrives meanwhile is still offered (it was dropped as "within 250 ms of a local edit").
+  test('sign-in off: a draft reaches a page that keeps re-rendering', async ({ page, browser }) => {
+    test.skip(
+      process.env.PROMPT_AUTH_ENABLED === 'true',
+      'sign-in on: the two-account test below covers it'
+    );
+    await ensureAuthenticated(page);
+    const other = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+    try {
+      const second = await other.newPage();
+      await ensureAuthenticated(second);
+      await gotoStable(second, '/compose');
+      await expect(second.getByPlaceholder(INSTRUCTION)).toBeVisible({ timeout: 15_000 });
+      // Re-render Compose every 50 ms without changing its text: a settings-cache refresh
+      // (what another part of the page saving a setting sends).
+      await second.evaluate(() => {
+        window.setInterval(() => window.dispatchEvent(new Event('settings-cache-updated')), 50);
+      });
+      await gotoStable(page, '/compose');
+      await expect(page.getByTestId('collab-open').or(page.getByTestId('collab-bar'))).toBeVisible(
+        { timeout: 15_000 }
+      );
+      const draft = `busy draft ${Date.now().toString(36)}`;
+      await typeInstruction(page, draft);
+      await expectDraftArrives(second, draft);
+    } finally {
+      await other.close();
+    }
+  });
 });
 
 test.describe('Collab with sign-in on: rooms follow accounts and project sharing', () => {

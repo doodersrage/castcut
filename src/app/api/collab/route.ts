@@ -107,13 +107,14 @@ export async function GET(request: Request) {
         displayName: member.displayName,
         projectId: access.projectId,
       });
+      // Listen first, then send the room as it is: a draft posted while the room is read still
+      // arrives (at worst twice, which the page shows once).
+      const unsubscribe = subscribeCollabRoom(roomKey, send);
       const room = await getCollabRoom(roomKey);
       send('presence', { peers: pruneStalePeers(room.peers) });
       if (room.draft) {
         send('draft', room.draft);
       }
-
-      const unsubscribe = subscribeCollabRoom(roomKey, send);
 
       const timer = setInterval(async () => {
         const current = await getCollabRoom(roomKey);
