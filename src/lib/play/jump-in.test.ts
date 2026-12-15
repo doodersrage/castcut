@@ -98,4 +98,45 @@ describe('play jump-in helpers', () => {
     assert.equal(day.shortLink, undefined);
     assert.deepEqual(writeBoardIntoShort(), { wrote: false, why: 'no link' });
   });
+
+  it('startStarterPlayFilm keeps the board switches the player set', () => {
+    installFakeWindow();
+    // Each switch set the other way from its default (report 2026-12-10 §7: keep them).
+    const switches = {
+      faceFinish: false,
+      redoPoseMisses: false,
+      bestEnginePerPose: false,
+      isolateSubject: false,
+      hideStickyCutCoach: true,
+      allowCompanions: true,
+      dayMood: 'suggestive',
+      intimateMix: 'duo',
+    } as const;
+    for (const [key, value] of Object.entries(switches)) {
+      assert.notEqual(DEFAULT_DAY_TOOL_CACHE[key as keyof typeof switches], value, key);
+    }
+    saveToolSettings('day', {
+      ...DEFAULT_DAY_TOOL_CACHE,
+      ...switches,
+      notes: 'OWNER SHORT',
+    });
+    startStarterPlayFilm({ name: 'Nova' });
+    const day = loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE);
+    for (const [key, value] of Object.entries(switches)) {
+      assert.equal(day[key as keyof typeof switches], value, key);
+    }
+    // The board itself is still the starter's.
+    assert.notEqual(day.notes, 'OWNER SHORT');
+    assert.ok((day.slots ?? []).length > 0);
+  });
+
+  it('startStarterPlayFilm on a first run stores the default switches', () => {
+    installFakeWindow();
+    startStarterPlayFilm({ name: 'Nova' });
+    const day = loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE);
+    assert.equal(day.faceFinish, true);
+    assert.equal(day.isolateSubject, true);
+    assert.equal(day.dayMood, 'everyday');
+    assert.equal(day.intimateMix, 'mixed');
+  });
 });

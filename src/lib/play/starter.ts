@@ -207,6 +207,32 @@ export type PlayStarterResult = {
   href: string;
 };
 
+/**
+ * The board's switches the starter keeps (report 2026-12-10 §7: "Keep them, or the check lists
+ * them"): engine and quality choices, the sticky-coach hint, and the mood switches. Everything
+ * else in {@link DEFAULT_DAY_TOOL_CACHE} is the board itself (moments, notes), which it replaces.
+ */
+const STARTER_KEPT_SWITCHES = [
+  'faceFinish',
+  'redoPoseMisses',
+  'bestEnginePerPose',
+  'isolateSubject',
+  'hideStickyCutCoach',
+  'allowCompanions',
+  'dayMood',
+  'intimateMix',
+] as const satisfies readonly (keyof DayToolCache)[];
+
+/** The kept switches as the board has them now (its defaults where a switch was never set). */
+function keptDaySwitches(): Pick<DayToolCache, (typeof STARTER_KEPT_SWITCHES)[number]> {
+  const current = loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE);
+  const kept: Pick<DayToolCache, (typeof STARTER_KEPT_SWITCHES)[number]> = {};
+  for (const key of STARTER_KEPT_SWITCHES) {
+    (kept as Record<string, unknown>)[key] = current[key] ?? DEFAULT_DAY_TOOL_CACHE[key];
+  }
+  return kept;
+}
+
 /** Fresh distinct Setting + Beat per daypart from the Day preset pools. */
 function starterSlots(): DaySlot[] {
   return diversifyDaySlotScenes(DEFAULT_DAY_SLOTS, {
@@ -253,6 +279,8 @@ export function startStarterPlayFilm(input?: {
 
   const dayCache: DayToolCache = {
     ...DEFAULT_DAY_TOOL_CACHE,
+    // The player's switches stay; only the board is replaced.
+    ...keptDaySwitches(),
     slots: starterSlots(),
     // Clear prior Day stills/clips so auto-cut cannot reuse the last run's film.
     stills: [],
