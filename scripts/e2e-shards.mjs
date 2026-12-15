@@ -62,6 +62,7 @@ export const SHARDS = {
     'fast-final-offer.spec.ts',
     'film-steps-row.spec.ts',
     'gallery-lightbox.spec.ts',
+    'gallery-queue-notes.spec.ts',
     'gallery-take-marks.spec.ts',
     'gallery-where-used.spec.ts',
     'guide-me.spec.ts',

@@ -56,6 +56,8 @@ export type ImageLightboxSlideMeta = {
   needsLook?: string;
   /** Where the file is used, rendered by the Gallery (GalleryWhereUsed.tsx). */
   whereUsed?: (compact: boolean) => import('react').ReactNode;
+  /** What the queue changed in its job's graph, rendered by the Gallery (GalleryQueueNotes.tsx). */
+  queueNotes?: (compact: boolean) => import('react').ReactNode;
 };
 
 export type ImageLightboxJobChrome = {

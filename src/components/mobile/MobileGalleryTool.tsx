@@ -43,6 +43,7 @@ import {
 import { DEFAULT_ROLEPLAY_TOOL_CACHE } from '@/lib/play/settings';
 import { ToolPageSkeleton } from '@/components/ui/ViewState';
 import GalleryWhereUsed from '@/components/gallery/GalleryWhereUsed';
+import GalleryQueueNotes from '@/components/gallery/GalleryQueueNotes';
 import { confirmGalleryRemove } from '@/components/gallery/galleryRemoveCheck';
 import { useGalleryUsageState } from '@/hooks/gallery/useGalleryUsage';
 import {
@@ -585,6 +586,7 @@ function MobileGalleryStills() {
             </Button>
           </div>
           <GalleryWhereUsed entry={selected} />
+          <GalleryQueueNotes notes={selected.queueNotes} />
           <Button
             variant="ghost"
             className="text-[var(--tint-danger-text)]"
