@@ -2,12 +2,16 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
-import { toastQueueOutcome } from '@/lib/app/toast';
+import { shortErrorText, toastQueueOutcome } from '@/lib/app/toast';
 import type { ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery';
-import { RETRY_LAST_FAILED_QUEUE_EVENT, retryLastFailedQueue } from '@/lib/queue/last-failed-queue';
+import {
+  listenRetryLastFailedQueue,
+  retryLastFailedQueueOnce,
+} from '@/lib/queue/last-failed-queue';
 import {
   clearSystemTrayMessages,
   dismissSystemTrayMessage,
+  pushSystemTrayMessage,
   type SystemTrayMessage,
 } from '@/lib/app/system-tray-messages';
 import { useSystemTrayState } from '@/hooks/useSystemTrayState';
@@ -90,19 +94,50 @@ export default function SystemTray() {
       });
   };
 
-  useEffect(() => {
-    const onRetryLastFailed = () => {
-      void retryLastFailedQueue().then(result => {
-        toastQueueOutcome({
-          ok: result.ok,
-          text: result.message,
-          href: result.ok ? '/gallery' : '/queue',
-        });
-      });
-    };
-    window.addEventListener(RETRY_LAST_FAILED_QUEUE_EVENT, onRetryLastFailed);
-    return () => window.removeEventListener(RETRY_LAST_FAILED_QUEUE_EVENT, onRetryLastFailed);
-  }, []);
+  useEffect(
+    // A Retry pressed before this tray loaded is handed over here, not lost.
+    () =>
+      listenRetryLastFailedQueue(
+        () => {
+          const running = retryLastFailedQueueOnce();
+          if (!running) {
+            pushSystemTrayMessage({
+              text: 'Retry already running.',
+              tone: 'warning',
+              href: '/queue',
+              ttlMs: 5000,
+            });
+            return;
+          }
+          void running
+            .then(result => {
+              toastQueueOutcome({
+                ok: result.ok,
+                text: result.message,
+                href: result.ok ? '/gallery' : '/queue',
+              });
+            })
+            .catch((error: unknown) => {
+              toastQueueOutcome({
+                ok: false,
+                text: shortErrorText(error, 'Retry failed.'),
+                href: '/queue',
+              });
+            });
+        },
+        {
+          // Pressed too long before the tray loaded: not run, and said so.
+          onExpired: () =>
+            pushSystemTrayMessage({
+              text: 'Retry last failed was not run: the page was still loading. Press it again.',
+              tone: 'warning',
+              href: '/gallery',
+              ttlMs: 0,
+            }),
+        }
+      ),
+    []
+  );
 
   // The jobs panel opens only where it can show (its jobs card is up): the one rule, shared with
   // the status's press (systemTrayPanelCanOpen). A press otherwise is ignored: it used to flip

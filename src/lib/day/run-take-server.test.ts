@@ -623,3 +623,55 @@ describe('Two takes on a server run (the owner’s rule, 2026-12-14)', () => {
     }
   });
 });
+
+describe('an adult Shot with Adult off: the run refuses it, and its run-list row says so (audit A4)', () => {
+  type Tool = Record<string, unknown> & { scenes: Array<Record<string, unknown>> };
+  /** The page's settings with each Shot's own mood set (`moods` by Shot id), Adult off. */
+  const withMoods =
+    (moods: Record<string, Record<string, unknown>>, working: Record<string, unknown> = {}) =>
+    (base: Record<string, unknown>) => {
+      const tool = base as Tool;
+      return {
+        ...tool,
+        ...working,
+        scenes: tool.scenes.map(entry => ({ ...entry, ...(moods[String(entry.id)] ?? {}) })),
+      };
+    };
+  const firstOf = (tool: Record<string, unknown>) =>
+    (tool as Tool).scenes.find(entry => entry.id === 'scene-first') as never;
+
+  it('the adult Shot: refused before anything is queued, its row "Won’t render: Adult is off"', async () => {
+    const { DAY_ADULT_OFF_QUEUE_BLOCKED_MESSAGE } = await import('./still-prompt');
+    const { SHOT_ADULT_OFF_LINE, shotMoodLine } = await import('./shot-mood-line');
+    let page: Record<string, unknown> = {};
+    const { result, queued } = await takeOnFirstShot({}, finishedCutout, undefined, {
+      // The open Shot is Everyday: only the run's own Shot's mood counts.
+      toolSettings: base => {
+        page = withMoods({ 'scene-first': { dayMood: 'intimate', intimatePlayful: true } })(base);
+        return page;
+      },
+    });
+    assert.equal(result.error, DAY_ADULT_OFF_QUEUE_BLOCKED_MESSAGE);
+    assert.equal(queued, 0, 'nothing was queued');
+    assert.equal(shotMoodLine(firstOf(page), false), SHOT_ADULT_OFF_LINE);
+  });
+
+  it('an Everyday Shot while an adult Shot is open: rendered, and its row says its own mood', async () => {
+    const { SHOT_ADULT_OFF_LINE, shotMoodLine } = await import('./shot-mood-line');
+    let page: Record<string, unknown> = {};
+    const { result, queued } = await takeOnFirstShot({}, finishedCutout, undefined, {
+      toolSettings: base => {
+        page = withMoods(
+          { 'scene-open': { dayMood: 'intimate' }, 'scene-first': { dayMood: 'everyday' } },
+          { dayMood: 'intimate' }
+        )(base);
+        return page;
+      },
+    });
+    assert.equal(result.error, null);
+    assert.ok(queued > 0, 'the take was queued');
+    const line = shotMoodLine(firstOf(page), false);
+    assert.notEqual(line, SHOT_ADULT_OFF_LINE);
+    assert.match(line, /^Everyday/);
+  });
+});

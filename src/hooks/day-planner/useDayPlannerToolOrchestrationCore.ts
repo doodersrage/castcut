@@ -1,5 +1,6 @@
 'use client';
 
+import { shotPeople } from '@/lib/day/shot-mood-line';
 import { normalizeDayClipVideoSettings } from '@/lib/day/clip-engine';
 import { DEFAULT_VIDEO_TOOL_CACHE, loadToolSettings } from '@/lib/settings/cache';
 import { loadLocations } from '@/lib/location/records';
@@ -1780,12 +1781,8 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     // People (Solo / Mixed / Duo) — one control for every mood. Clothed moods: Solo = no
     // companion, Mixed = some stills with a friend / partner, Duo = every still. Adult moods: the
     // Solo / Mixed / Duo mix. Both settings move together so switching mood keeps the choice.
-    people: ((): import('@/lib/day/planner').DayIntimateMix => {
-      const mix = normalizeDayIntimateMix(toolSettings.intimateMix);
-      if (isDayAdultMood(toolSettings.dayMood) && intimateEnabled) return mix;
-      if (toolSettings.allowCompanions !== true) return 'solo';
-      return mix === 'solo' ? 'mixed' : mix;
-    })(),
+    // One rule with the run list's rows (shot-mood-line.ts).
+    people: shotPeople(toolSettings, intimateEnabled),
     setPeople: (next: import('@/lib/day/planner').DayIntimateMix) => {
       const mix = normalizeDayIntimateMix(next);
       const rawMood =

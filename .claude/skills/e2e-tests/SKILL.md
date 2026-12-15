@@ -107,8 +107,9 @@ description: Run Castcut's Playwright e2e specs safely — on their own server a
   In CI it is on by default while #75 is open, and switchable without a code change: set the
   repository variable `E2E_CONNECTION_LOG` to `0` to turn it off (delete the variable, or set
   anything else, to turn it back on). A run started by hand (Actions → CI → Run workflow) with
-  **connection_log** ticked has it on even while the variable is `0`. The report is printed at the end
-  of the e2e job and the log uploaded as the `e2e-connection-log` artifact.
+  **connection_log** ticked has it on even while the variable is `0`. CI's e2e tests run in four
+  shards (jobs `e2e-shard-1` … `e2e-shard-4`, split in `scripts/e2e-shards.mjs`); each shard
+  prints its own report at its end and uploads its log as `e2e-connection-log-shard-N`.
   With `E2E_PAGE_LOG=1` as well (off in CI), the test workers add each page's navigation start
   and commit, page and context closes, and the browser's failed requests (`net::ERR_ABORTED`)
   to the same file (`e2e/helpers/page-event-log.mjs`), and the report lines each browser reset

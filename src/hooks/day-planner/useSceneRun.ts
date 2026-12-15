@@ -1105,7 +1105,6 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
     const takesOf = runTakesPerShot({
       twoTakesIntimate: vmRef.current.toolSettings.twoTakesIntimate,
       intimateEnabled: intimateRef.current,
-      toolMood: vmRef.current.toolSettings.dayMood,
     });
     const sceneIds = runQueue(run, pageRef.current.castScenes, typicalSec, takesOf).queued.map(
       entry => entry.sceneId

@@ -874,17 +874,18 @@ export function runQueue(
 /**
  * How many takes a run renders of each shot: two for an intimate still with Two takes on (both
  * made and checked — the owner's rule, 2026-12-14: the estimate counts both), else one. The
- * shot's own mood, else the tool's, as runDayTake reads it.
+ * shot's own mood, as a run's take reads it: the Shot is opened over the working copy
+ * (openScenePatch), so a Shot with no mood renders Everyday whatever Shot was open before
+ * (settings-parity audit A4 — the estimate used to count it as the open Shot's mood).
  */
 export function runTakesPerShot(input: {
   twoTakesIntimate?: boolean;
   intimateEnabled?: boolean;
-  toolMood?: string | null;
 }): (scene: Pick<SavedScene, 'dayMood'>) => 1 | 2 {
   return scene =>
     input.twoTakesIntimate === true &&
     input.intimateEnabled === true &&
-    isDayAdultMood(scene.dayMood ?? input.toolMood)
+    isDayAdultMood(scene.dayMood)
       ? 2
       : 1;
 }

@@ -42,6 +42,9 @@ describe('last-failed-queue', async () => {
     loadLastFailedQueue,
     clearLastFailedQueue,
     requestRetryLastFailedQueue,
+    listenRetryLastFailedQueue,
+    retryLastFailedQueueOnce,
+    RETRY_PENDING_MS,
     retryLastFailedQueue,
   } = await import('./last-failed-queue');
 
@@ -118,11 +121,131 @@ describe('last-failed-queue', async () => {
       assert.doesNotThrow(() => requestRetryLastFailedQueue());
     });
 
-    it('dispatches the retry event on window', () => {
-      const { dispatched } = installWindowStub();
-      requestRetryLastFailedQueue();
-      assert.equal(dispatched.length, 1);
-      assert.equal(dispatched[0]?.type, RETRY_LAST_FAILED_QUEUE_EVENT);
+    it('with the tray listening: dispatches the retry event on window', () => {
+      const win = new EventTarget();
+      Object.defineProperty(globalThis, 'window', { configurable: true, value: win });
+      const dispatched: string[] = [];
+      win.addEventListener(RETRY_LAST_FAILED_QUEUE_EVENT, event => dispatched.push(event.type));
+      const runs: number[] = [];
+      const stop = listenRetryLastFailedQueue(() => runs.push(1));
+      try {
+        requestRetryLastFailedQueue();
+        assert.deepEqual(dispatched, [RETRY_LAST_FAILED_QUEUE_EVENT]);
+        assert.equal(runs.length, 1);
+      } finally {
+        stop();
+      }
+    });
+  });
+
+  describe('a Retry pressed before the tray listens', () => {
+    const listen = (runs: number[], now: number, onExpired?: () => void) =>
+      listenRetryLastFailedQueue(() => runs.push(now), { now, onExpired });
+
+    it('is not lost: it runs once when the tray listens, never twice', () => {
+      Object.defineProperty(globalThis, 'window', {
+        configurable: true,
+        value: new EventTarget(),
+      });
+      requestRetryLastFailedQueue(1_000);
+      const runs: number[] = [];
+      listen(runs, 1_400)();
+      assert.equal(runs.length, 1);
+      // Listening again (a remount) does not run it a second time.
+      listen(runs, 1_500)();
+      assert.equal(runs.length, 1);
+    });
+
+    it('two presses before the tray listens are one retry', () => {
+      Object.defineProperty(globalThis, 'window', {
+        configurable: true,
+        value: new EventTarget(),
+      });
+      requestRetryLastFailedQueue(1_000);
+      requestRetryLastFailedQueue(1_200);
+      const runs: number[] = [];
+      listen(runs, 1_500)();
+      assert.equal(runs.length, 1);
+    });
+
+    it('one pressed long before the tray listens is not run, and is reported', () => {
+      Object.defineProperty(globalThis, 'window', {
+        configurable: true,
+        value: new EventTarget(),
+      });
+      requestRetryLastFailedQueue(1_000);
+      const runs: number[] = [];
+      let expired = 0;
+      listen(runs, 1_000 + RETRY_PENDING_MS + 1, () => (expired += 1))();
+      assert.equal(runs.length, 0);
+      assert.equal(expired, 1);
+      // Reported once: a later listen hears nothing.
+      listen(runs, 1_000 + RETRY_PENDING_MS + 2, () => (expired += 1))();
+      assert.equal(expired, 1);
+    });
+
+    it('one handed over in time is not reported as expired', () => {
+      Object.defineProperty(globalThis, 'window', {
+        configurable: true,
+        value: new EventTarget(),
+      });
+      requestRetryLastFailedQueue(1_000);
+      const runs: number[] = [];
+      let expired = 0;
+      listen(runs, 1_500, () => (expired += 1))();
+      assert.deepEqual([runs.length, expired], [1, 0]);
+    });
+  });
+
+  describe('overlapping presses', () => {
+    it('a retry that fails releases the guard: the next press requeues again', async () => {
+      let requeues = 0;
+      const run = () => {
+        requeues += 1;
+        return Promise.reject(new Error('ComfyUI refused the job'));
+      };
+      const first = retryLastFailedQueueOnce(run);
+      assert.ok(first);
+      await assert.rejects(first, /ComfyUI refused the job/);
+      const second = retryLastFailedQueueOnce(run);
+      assert.ok(second, 'a new press is not blocked by the failed one');
+      await assert.rejects(second, /ComfyUI refused the job/);
+      assert.equal(requeues, 2);
+    });
+
+    it('two presses while the tray listens start exactly one requeue', async () => {
+      Object.defineProperty(globalThis, 'window', {
+        configurable: true,
+        value: new EventTarget(),
+      });
+      let requeues = 0;
+      let finish: () => void = () => {};
+      const run = () => {
+        requeues += 1;
+        return new Promise<{ ok: boolean; message: string }>(resolve => {
+          finish = () => resolve({ ok: true, message: 'Retried last failed queue.' });
+        });
+      };
+      const busy: boolean[] = [];
+      // As SystemTray's handler: run once, or hear that one is running.
+      const stop = listenRetryLastFailedQueue(() => {
+        busy.push(retryLastFailedQueueOnce(run) === null);
+      });
+      try {
+        requestRetryLastFailedQueue();
+        requestRetryLastFailedQueue();
+        assert.equal(requeues, 1);
+        assert.deepEqual(busy, [false, true]);
+        // Once it is done, a new press retries again.
+        finish();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        requestRetryLastFailedQueue();
+        assert.equal(requeues, 2);
+        finish();
+        await new Promise(resolve => setTimeout(resolve, 0));
+      } finally {
+        stop();
+      }
     });
   });
 

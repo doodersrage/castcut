@@ -9,6 +9,38 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.37.0] - 2026-12-15
+
+- Header status e2e: send the tray notice again until the tray listens
+- A new Shot's Mood is its script's alone, not its Short's (review)
+- New Shots take their mood from the script or Short, never the open Shot
+- File reader: compare ComfyUI addresses as the app does; settle only jobs recorded there
+- File reader: only jobs on the same ComfyUI count as rendering; gone ones settle
+- Scene runs: a take the run stopped waiting for isn't settled
+- Scene runs: settle failed jobs for the file reader; withheld card state
+- Scene runs: every take is held and filed only after its checks
+- Status: a held press is dropped on a new page; the panel tests can't skip
+- Status: the jobs panel opens only where it can show (one rule)
+- Compact status: the Queue when the jobs panel has nothing to show
+- Film header at phone width: the compact form, no ▾ (owner C); names
+- Phone view: Desk stays on screen while the status is the dot alone
+- Status line: phone problems in words, names never one word and "…"
+- e2e: the Film header at 390 in all 12 states, checked up and down too
+- Status line: whole pieces drop in the owner's order, never a word cut (#286 1B 2B 3B)
+- Status line: owner's 4C at 1024 and 3A in Studio and the phone view (WIP, not pushed)
+- Header status: Castcut's server not answering stays whole beside a render
+- Header status e2e: a problem is whole when its text fits its box (scrollWidth rounds up)
+- Header status e2e: nothing in the header overlaps, a problem shows whole (1280, 1440; 1024 pending)
+- Header status e2e: ask for the app's offline notice (e2e builds hide it unless a test does)
+- Header status: a count is never cut at 1024 and 1280; offline opens the Queue's offline notice
+- Header status: keep where the film is (Film item 3) under the name, beside the line
+- Header status: full width at 1440 (xl), shorter phone words when the server doesn't answer
+- Header status: the tab row stays still while the line's words change
+- Header status: tighter phone padding so "2 waiting" shows whole beside Continue and More
+- Header status: review changes
+- Header status: one spoken line at every width; phone parts drop whole
+- Header: one status line (ComfyUI, what runs, how many wait) that opens the Queue
+
 ## [v4.36.0] - 2026-12-14
 
 - test: a pair's take that can't be let go is said in What it did
