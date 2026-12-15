@@ -1052,8 +1052,9 @@ export function useCutPreview(input: {
           local
         );
         // A sound-only line raised as the film raises it (Web Audio: a volume stops at 1).
-        const raise = cutShotRaise(raisesRef.current.raises[item.shot]);
-        const raiseState = setCutElementRaise(video, raise.linear, raise.limitDbtp);
+        // A sound sharing its clip with a spoken line: only inside its window (#307).
+        const raise = cutShotRaise(raisesRef.current.raises[item.shot], video.currentTime);
+        const raiseState = setCutElementRaise(video, raise.linear, raise.limitDbtp, raise.open);
         // Only while it plays: a paused monitor hasn't started its sound yet.
         if (running) noteRaise(item.shot, raiseState);
         // A J / L clip's sound comes from its own player (below), so the picture plays silent.
@@ -1097,8 +1098,8 @@ export function useCutPreview(input: {
         const to = item.startSec + item.durSec + overlap.tailSec;
         if (t >= from && t < to) {
           overlapping = true;
-          const raise = cutShotRaise(raisesRef.current.raises[item.shot]);
-          const raiseState = setCutElementRaise(audio, raise.linear, raise.limitDbtp);
+          const raise = cutShotRaise(raisesRef.current.raises[item.shot], audio.currentTime);
+          const raiseState = setCutElementRaise(audio, raise.linear, raise.limitDbtp, raise.open);
           // Only while it plays: a paused monitor hasn't started its sound yet.
           if (running) noteRaise(item.shot, raiseState);
           const own = shot.volume ?? 1;

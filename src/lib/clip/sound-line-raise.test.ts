@@ -108,13 +108,13 @@ describe('a film’s raises', () => {
     { kind: 'clip' },
   ];
 
-  it('reads each shot’s part: a sound-only clip, a spoken one (a sound sharing a line is spoken), or none', () => {
+  it('reads each shot’s part: a sound-only clip, a spoken one, a sound sharing its clip with a spoken line, or none', () => {
     assert.deepEqual(shots.map(soundLineRole), [
       'spoken',
       'sound',
       'spoken',
       'sound',
-      'spoken',
+      'shared',
       null,
       null,
     ]);
@@ -143,11 +143,14 @@ describe('a film’s raises', () => {
       reading(-19, -5.7),
       reading(-14.2, -0.3),
       reading(-26, -20, { loudDb: -50, floorDb: -70 }),
-      reading(-16, -4),
+      // The shared clip: read, but its sound couldn't be split.
+      { ...reading(-16, -4), shared: null },
       null,
       null,
     ]);
-    for (const i of [0, 2, 4, 5, 6]) assert.equal(plan.raises[i], null, `shot ${i}`);
+    for (const i of [0, 2, 5, 6]) assert.equal(plan.raises[i], null, `shot ${i}`);
+    // The shared clip couldn't be split: not raised, and said.
+    assert.deepEqual(plan.raises[4], { raised: false, held: 'unsplit' });
     // Reference: the middle of −13.2, −14.2 and −16 → −14.2; target −15.2.
     assert.deepEqual(plan.raises[1], {
       raised: true,
@@ -159,9 +162,10 @@ describe('a film’s raises', () => {
     assert.deepEqual(plan.raises[3], { raised: false, held: 'too-quiet' });
     assert.equal(plan.counts.raised, 1);
     assert.equal(plan.counts.held['too-quiet'], 1);
+    assert.equal(plan.counts.held.unsplit, 1);
     assert.equal(
       soundLineRaiseNote(plan.counts),
-      'raised 1 sound-only line to sit just under the spoken lines (−14.2 LUFS); 1 not raised: 1 too quiet'
+      'raised 1 sound-only line to sit just under the spoken lines (−14.2 LUFS); 2 not raised: 1 too quiet, 1 shares its clip with a spoken line and couldn’t be told apart from it'
     );
   });
 
@@ -343,7 +347,7 @@ describe('a film’s clips read and raised with ffmpeg', { skip: !hasFfmpeg && '
     // Page / server parity: the route answers with this plan as JSON; the monitor reads it and
     // plays the gain the film build's filter applies, with the same limiter.
     const answer = JSON.parse(JSON.stringify({ ok: true, raises: plan.raises })) as unknown;
-    const monitor = soundLineRaisesFromAnswer(answer, shots.length).map(cutShotRaise);
+    const monitor = soundLineRaisesFromAnswer(answer, shots.length).map(raise => cutShotRaise(raise));
     plan.raises.forEach((planned, i) => {
       const filmDb = Number(soundLineRaiseFilter(planned).match(/^volume=(-?[\d.]+)dB/)?.[1] ?? 0);
       assert.ok(Math.abs(monitor[i]!.linear - 10 ** (filmDb / 20)) < 1e-9, `shot ${i} gain`);

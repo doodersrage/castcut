@@ -18,12 +18,17 @@ import { parseEbur128Summary } from '../video/output-probe';
 import { soundLevel } from './sound-line';
 import {
   planSoundLineRaises,
+  sharedSoundSplit,
+  soundLineRaisable,
   soundLineRaiseNote,
   soundLineRole,
+  type ClipLoudness,
+  type SharedSoundReading,
   type SoundLinePlan,
   type SoundLineRaise,
   type SoundLineReading,
   type SoundLineShot,
+  type SoundLineWindow,
 } from './sound-line-raise';
 import { stopIfPageGone } from '../server/page-child-server';
 
@@ -71,11 +76,83 @@ function keep(key: string, reading: SoundLineReading): void {
 /** How many clips were read, and how many came from the kept readings (for the cost check). */
 export const soundLineReadStats = { read: 0, kept: 0 };
 
-/** A clip file's loudness and level; parts it couldn't read are null. Kept by its hash. */
-export async function readSoundLineClip(ffmpeg: string, file: string): Promise<SoundLineReading> {
+/** ebur128's loudness and true peak over a clip's sound, or a part of it; null: unreadable. */
+async function readLoudness(
+  ffmpeg: string,
+  file: string,
+  window?: SoundLineWindow
+): Promise<ClipLoudness | null> {
+  const trim = window
+    ? `atrim=start=${window.startSec}${window.endSec === null ? '' : `:end=${window.endSec}`},`
+    : '';
+  const loud = await runFfmpeg(
+    ffmpeg,
+    [
+      '-hide_banner',
+      '-nostats',
+      '-i',
+      file,
+      '-map',
+      '0:a:0?',
+      '-filter:a',
+      `${trim}ebur128=peak=true`,
+      '-f',
+      'null',
+      '-',
+    ],
+    false
+  );
+  const summary = loud.code === 0 ? parseEbur128Summary(loud.stderr) : null;
+  return summary && summary.truePeakDbtp !== undefined
+    ? { lufs: summary.integratedLufs, truePeakDbtp: summary.truePeakDbtp }
+    : null;
+}
+
+/**
+ * A shared clip's sound part (#307): where it is (sharedSoundSplit, from the clip's mono 16 kHz
+ * sound), then its loudness and level read on that part alone, and the spoken part's loudness on
+ * its own (the sound's target never goes over it, #328); null when it can't be split.
+ */
+async function readSharedSound(
+  ffmpeg: string,
+  file: string,
+  samples: Int16Array,
+  spoken: string
+): Promise<SharedSoundReading | null> {
+  const split = sharedSoundSplit(
+    Float32Array.from(samples, value => value / 32768),
+    LEVEL_RATE,
+    spoken
+  );
+  if (!split) return null;
+  const window = split.sound;
+  const from = Math.round(window.startSec * LEVEL_RATE);
+  const to = window.endSec === null ? samples.length : Math.round(window.endSec * LEVEL_RATE);
+  const part = samples.subarray(from, to);
+  const level =
+    part.length >= LEVEL_RATE / 10 ? soundLevel(Int16Array.from(part), LEVEL_RATE) : null;
+  const [loudness, spokenLoudness] = await Promise.all([
+    readLoudness(ffmpeg, file, window),
+    readLoudness(ffmpeg, file, split.spoken),
+  ]);
+  return { window, loudness, level, spoken: spokenLoudness };
+}
+
+/**
+ * A clip file's loudness and level; parts it couldn't read are null. Kept by its hash. `shared`:
+ * a line and its reply, one only a sound (soundLineRole 'shared') — that part is read on its own
+ * too (sharedSoundWindow, which reads the text).
+ */
+export async function readSoundLineClip(
+  ffmpeg: string,
+  file: string,
+  shared?: string | null
+): Promise<SoundLineReading> {
   const bytes = await fs.readFile(/* turbopackIgnore: true */ file).catch(() => null);
   if (!bytes?.length) return { loudness: null, level: null };
-  const key = createHash('sha256').update(bytes).digest('hex');
+  const hash = createHash('sha256').update(bytes);
+  if (shared) hash.update(`\0${shared}`);
+  const key = hash.digest('hex');
   const known = readings.get(key);
   if (known) {
     soundLineReadStats.kept += 1;
@@ -83,46 +160,31 @@ export async function readSoundLineClip(ffmpeg: string, file: string): Promise<S
     return known;
   }
   soundLineReadStats.read += 1;
-  const [loud, pcm] = await Promise.all([
-    runFfmpeg(
-      ffmpeg,
-      [
-        '-hide_banner',
-        '-nostats',
-        '-i',
-        file,
-        '-map',
-        '0:a:0?',
-        '-filter:a',
-        'ebur128=peak=true',
-        '-f',
-        'null',
-        '-',
-      ],
-      false
-    ),
+  const [loudness, pcm] = await Promise.all([
+    readLoudness(ffmpeg, file),
     runFfmpeg(
       ffmpeg,
       ['-v', 'error', '-i', file, '-vn', '-ac', '1', '-ar', String(LEVEL_RATE), '-f', 's16le', '-'],
       true
     ),
   ]);
-  const summary = loud.code === 0 ? parseEbur128Summary(loud.stderr) : null;
-  const loudness =
-    summary && summary.truePeakDbtp !== undefined
-      ? { lufs: summary.integratedLufs, truePeakDbtp: summary.truePeakDbtp }
-      : null;
   let level = null;
+  let samples: Int16Array | null = null;
   if (pcm.code === 0 && pcm.stdout.length >= LEVEL_RATE / 10) {
-    const samples = new Int16Array(
-      pcm.stdout.buffer,
-      pcm.stdout.byteOffset,
-      Math.floor(pcm.stdout.length / 2)
+    samples = Int16Array.from(
+      new Int16Array(pcm.stdout.buffer, pcm.stdout.byteOffset, Math.floor(pcm.stdout.length / 2))
     );
-    level = soundLevel(Int16Array.from(samples), LEVEL_RATE);
+    level = soundLevel(samples, LEVEL_RATE);
   }
-  const reading = { loudness, level };
-  if (loudness && level) keep(key, reading);
+  const reading: SoundLineReading = { loudness, level };
+  // Samples not read: `shared` left unset (unreadable), not null (couldn't be split).
+  if (shared && samples) reading.shared = await readSharedSound(ffmpeg, file, samples, shared);
+  // Kept only when whole: a shared part that splits but can't be read is asked again next time.
+  const sharedWhole =
+    !shared ||
+    reading.shared === null ||
+    Boolean(reading.shared?.loudness && reading.shared.level && reading.shared.spoken);
+  if (loudness && level && samples && sharedWhole) keep(key, reading);
   return reading;
 }
 
@@ -139,15 +201,19 @@ export async function planFilmSoundLineRaises(input: {
 }): Promise<SoundLinePlan> {
   const wanted = input.shots.flatMap((shot, index) => (soundLineRole(shot) ? [index] : []));
   const read: Array<SoundLineReading | null> = input.shots.map(() => null);
-  // Only a film with a sound-only line needs anything read.
-  if (wanted.some(index => soundLineRole(input.shots[index]!) === 'sound')) {
+  // Only a film with a sound-only line (alone, or sharing its clip) needs anything read.
+  if (wanted.some(index => soundLineRaisable(input.shots[index]!))) {
     let next = 0;
     const worker = async () => {
       while (next < wanted.length) {
         const index = wanted[next++]!;
         if (input.stopWithPage) stopIfPageGone();
         const file = await input.fileOf(index).catch(() => null);
-        read[index] = file ? await readSoundLineClip(input.ffmpeg, file).catch(() => null) : null;
+        const shot = input.shots[index]!;
+        const shared = soundLineRole(shot) === 'shared' ? (shot.spoken?.trim() ?? null) : null;
+        read[index] = file
+          ? await readSoundLineClip(input.ffmpeg, file, shared).catch(() => null)
+          : null;
       }
     };
     await Promise.all(Array.from({ length: READ_AT_ONCE }, worker));
@@ -196,7 +262,7 @@ export async function filmSoundLineRaises(input: {
   if (input.given) {
     return { raises: input.shots.map((_, i) => input.given![i] ?? null), note: null };
   }
-  if (!input.clipSound || !input.shots.some(shot => soundLineRole(shot) === 'sound')) {
+  if (!input.clipSound || !input.shots.some(soundLineRaisable)) {
     return { raises: input.shots.map(() => null), note: null };
   }
   input.onProgress?.(0.41, 'Reading the sound-only lines’ level…');
