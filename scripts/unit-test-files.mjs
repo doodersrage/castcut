@@ -60,6 +60,9 @@ export function listRepoFiles(root) {
       .filter(Boolean)
       .filter(path => existsSync(join(root, path)));
   }
+  console.warn(
+    `git not available; collected tests by walking ${FALLBACK_ROOTS.join(', ')} (other folders are not searched).`
+  );
   const results = [];
   for (const top of FALLBACK_ROOTS) {
     const dir = join(root, top);
