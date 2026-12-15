@@ -71,6 +71,7 @@ export const SHARDS = {
     'jobs-status-tray.spec.ts',
     'note-setting-links.spec.ts',
     'pose-guide-parity.spec.ts',
+    'queue-interrupt-confirm.spec.ts',
     'release-2-5.spec.ts',
     'scene-layout.spec.ts',
     'short-moments-first.spec.ts',
