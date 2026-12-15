@@ -151,7 +151,8 @@ describe('saveStoryAsScript', () => {
     assert.equal(scenes[0]!.keptTakeId, undefined);
     assert.equal(scenes[1]!.keptTakeId, undefined);
     assert.deepEqual(scenes[1]!.takes, []);
-    assert.ok(!JSON.stringify(scenes).includes('p2'), 'the withheld still is nowhere');
+    // As a whole value: generated ids are built from the time and may contain "p2".
+    assert.ok(!JSON.stringify(scenes).includes('"p2"'), 'the withheld still is nowhere');
     assert.deepEqual(
       result.notCarried.map(item => [item.title, item.why]),
       [['Scene 2', 'withheld']]
