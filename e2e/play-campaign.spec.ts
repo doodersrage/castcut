@@ -19,7 +19,7 @@ import {
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
 import { FAKE_COMFY_URL } from './helpers/fake-comfyui';
-import { apiGet } from './helpers/read-retry';
+import { apiGet, routeFetchRead } from './helpers/read-retry';
 
 function seedFirstFilmDone(page: Page) {
   return page.addInitScript(() => {
@@ -3671,7 +3671,7 @@ test('a best-of-two pair shows the kept take and can switch to the other one', a
 /** Report Intimate as switched on (PROMPT_NSFW_GENERATOR_ENABLED) in the health answer. */
 async function reportIntimateOn(page: Page) {
   await page.route('**/api/health', async route => {
-    const response = await route.fetch().catch(() => null);
+    const response = await routeFetchRead(route).catch(() => null);
     const body = (response ? await response.json().catch(() => ({})) : {}) as Record<
       string,
       unknown
