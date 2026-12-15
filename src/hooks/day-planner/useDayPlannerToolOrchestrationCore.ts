@@ -48,7 +48,7 @@ import {
 import { SAME_SHOT_MAX_DIFF } from '@/lib/search/image-similarity';
 import { pictureGreyDifference } from '@/lib/search/image-similarity-client';
 import { buildDayEndPoseEditPrompt, DAY_END_POSE_EDIT_NEGATIVE } from '@/lib/day/end-pose';
-import { resolveCastPlatePrepareModel } from '@/lib/cast/plate-prepare';
+import { resolveCastPlatePrepareModelFetched } from '@/lib/cast/plate-prepare';
 import { poseMissRedoInEffect } from '@/lib/day/pose-redo';
 import { normalizeDayThread } from '@/lib/day/thread';
 import { useWorkspaceMode } from '@/hooks/useWorkspaceMode';
@@ -1158,7 +1158,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
         {
           inputImageUrl: imageUrl,
           identityLock: false,
-          queueModel: resolveCastPlatePrepareModel(shared.model),
+          queueModel: await resolveCastPlatePrepareModelFetched(shared.model),
           queueTool: 'fitting',
           turboEditStrength: 'balanced',
           preserveInputAspect: true,
@@ -1240,7 +1240,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
         {
           inputImageUrl: imageUrl,
           identityLock: false,
-          queueModel: resolveCastPlatePrepareModel(shared.model),
+          queueModel: await resolveCastPlatePrepareModelFetched(shared.model),
           queueTool: 'fitting',
           turboEditStrength: 'balanced',
           preserveInputAspect: true,

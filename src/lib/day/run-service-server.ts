@@ -28,7 +28,7 @@ import {
 } from './run-bundle';
 import { isNsfwGeneratorEnabledServer } from '@/lib/adult/nsfw-generator-env';
 import { checkServerTake, repairServerMarks, roomReferenceFor } from './run-checks-server';
-import { resolveCastPlatePrepareModel } from '@/lib/cast/plate-prepare';
+import { installedModelCheckFrom, resolveCastPlatePrepareModel } from '@/lib/cast/plate-prepare';
 import { resolveDayVacationFaceBreakPlate } from './vacation-face-crop';
 import { serverFacePlateOps } from './face-plate-ops-server';
 import { planFaceFinishInComfy, runFaceFinishInComfy } from '@/lib/face/finish-server';
@@ -518,7 +518,10 @@ async function renderOnServer(
           report,
           shared: bundle.queue!.shared,
           io,
-          model: resolveCastPlatePrepareModel(bundle.queue!.shared.model, null),
+          model: resolveCastPlatePrepareModel(
+            bundle.queue!.shared.model,
+            installedModelCheckFrom(inventory, bundle.queue!.shared.modelCheckpointMap)
+          ),
           serverLlmOnly,
         });
       },

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { DayPlannerToolOrchestrationCore } from '@/hooks/day-planner/useDayPlannerToolOrchestrationCore';
 import { waitForGalleryPromptIds } from '@/lib/best-of-n/vision-queue';
-import { resolveCastPlatePrepareModel } from '@/lib/cast/plate-prepare';
+import { resolveCastPlatePrepareModelFetched } from '@/lib/cast/plate-prepare';
 import { probeImageUrlDimensions } from '@/lib/storage/browser-image-dimensions';
 import { fetchComfyObjectInfoNodeTypesCached } from '@/lib/comfyui/object-info-cache';
 import { galleryEntryPrimaryViewUrl, loadComfyGallery } from '@/lib/gallery/comfyui-gallery';
@@ -144,7 +144,7 @@ export function useDayEndPose(ctx: DayPlannerToolOrchestrationCore) {
           {
             inputImageUrl: imageUrl,
             identityLock: false,
-            queueModel: resolveCastPlatePrepareModel(shared.model),
+            queueModel: await resolveCastPlatePrepareModelFetched(shared.model),
             queueTool: 'fitting',
             turboEditStrength: 'balanced',
             preserveInputAspect: true,
