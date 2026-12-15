@@ -613,7 +613,7 @@ export function h3Dialogue(
   everyTone = false
 ): string | null {
   // "says, …", "says clearly, …" (Day's talking clips), "says softly …", "says clearly in Spanish, …".
-  const quoted = prompt.match(everyTone ? SAID_LINE : SAYS_LINE);
+  const quoted = prompt.match(everyTone ? SAID_LINE : /\b(says\b[^"]{0,32})"([^"]+)"/);
   const words = quoted?.[2]?.trim();
   if (!quoted || !words) return null;
   const how = quoted[1]!.replace(/[,\s]+$/, '');
@@ -664,9 +664,6 @@ function withoutH3Dialogue<T extends Record<string, WorkflowNode | undefined>>(g
     .trim();
   return { ...graph, [id]: { ...node, inputs: { ...node.inputs, prompt: plain } } };
 }
-
-/** "says", how (up to 32 characters), then the line in quotes: h3Dialogue's line, by default. */
-const SAYS_LINE = /\b(says\b[^"]{0,32})"([^"]+)"/;
 
 /** How a spoken line is said (spokenLineVerb, every tone), then the line in quotes. */
 const SAID_LINE =
@@ -805,6 +802,27 @@ export const H3_GUIDE_NODE = 'MiniMaxH3AddGuide';
 export const H3_VOICE_CLIP_FRAMES = 39;
 
 /**
+ * What a one-speaker Make longer part sends {@link withH3VoiceAnchor} (extend-server): its voice,
+ * the Cast's pictures and look. A line made only of sounds ("Haaah...", "Mmm...": lineSounds)
+ * goes with no recording at all (#302), as a first clip's does ({@link withH3VoiceLine}, #280):
+ * with nothing to say, H3 filled the sound with the recording's own words. Not measured on
+ * Make longer parts. Two-person parts (withH3Conversation, withH3PartSpeaker) are not changed.
+ */
+export function h3PartVoiceAnchor(
+  line: string | undefined,
+  voice: { voiceClip?: string; clipWords?: string; voiceAudio?: string },
+  rest: {
+    pictures?: ReadonlyArray<{ image: string; shows: string }>;
+    look?: string;
+    who?: 'She' | 'He';
+  }
+): Parameters<typeof withH3VoiceAnchor>[1] {
+  return lineSounds(line?.trim() ?? '') !== null
+    ? { noVoice: true, ...rest }
+    : { ...voice, ...rest };
+}
+
+/**
  * A talking part on the reference model with her voice (M11 T16): `voiceClip` — a short clip of
  * her speaking, with its sound, from the first clip — is <Video 1> / <Audio 1>, the Cast's
  * pictures (if any) come before it, and the part's own first and last frames stay pinned
@@ -863,13 +881,6 @@ export function withH3VoiceAnchor(
   if (!input.noVoice && !voiceClip && !voiceSound && !voiceAudio) return null;
   const [id, node] = h3;
   const old = node.inputs!;
-  // A line made only of sounds goes with no recording (#280, #302): with nothing to say, H3
-  // filled a sigh with the recording's own words. A Make longer part comes here with its line in
-  // its prompt. Not a reading of the line itself (readLine): that recording is the line.
-  // One speaker only: the two-person paths (withH3Speakers) still send both voices (#302).
-  const noVoice =
-    input.noVoice === true ||
-    (!input.readLine && lineSounds(String(old.prompt ?? '').match(SAYS_LINE)?.[2] ?? '') !== null);
   unet.inputs.unet_name = H3_REF_FILES.transformer;
   if (lora?.inputs) lora.inputs.lora_name = H3_REF_FILES.turboLora;
   if (scheduler?.inputs) scheduler.inputs.steps = H3_REF_STEPS;
@@ -879,7 +890,7 @@ export function withH3VoiceAnchor(
     graph[`h3ref${k + 1}`] = { class_type: 'LoadImage', inputs: { image: picture.image } };
     refs[`ref_images.ref_image_${k + 1}`] = [`h3ref${k + 1}`, 0];
   });
-  if (noVoice) {
+  if (input.noVoice) {
     // No voice node and no ref audio.
   } else if (voiceClip) {
     graph.h3voice = { class_type: 'LoadVideo', inputs: { file: voiceClip } };
@@ -904,7 +915,7 @@ export function withH3VoiceAnchor(
     // The reading anchors as a voice, its words unnamed: told to say it "exactly as heard in
     // <Audio 1>", H3 said those very words aloud before the line on 5 of the flagship's 30 clips,
     // three tries each; as a voice, 7 of 8 on those clips said the line alone (2026-11-16).
-    noVoice
+    input.noVoice
       ? ''
       : !voiceClip && input.readLine
         ? `<Audio 1> is ${who === 'He' ? 'his' : 'her'} voice: ${speaker} speaks in exactly that voice — the same person, pitch, tone, accent and pace.`

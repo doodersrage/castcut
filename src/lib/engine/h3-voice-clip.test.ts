@@ -190,6 +190,22 @@ describe('one speaker in a kept voice: the line on the timeline, the voice as so
     }
   });
 
+  it('a spoken line said in any tone keeps its recording and <Audio 1> (#301 path, #302)', () => {
+    for (const positive of [
+      'She snaps, "Get out of here." Her lips move.',
+      'She leans in and whispers, "Come closer." Her lips move.',
+      'She laughs and says, "You did not." Her lips move.',
+      'She shouts, "Wait for me!" Her lips move.',
+    ]) {
+      for (const params of [both, { videoVoiceSample: 'sample.wav' }]) {
+        const { graph, inputs, prompt } = refOf(params, positive);
+        const [from] = inputs['ref_audios.ref_audio_1'] as [string, number];
+        assert.ok(graph[from], positive);
+        assert.match(prompt, /<Audio 1>/, positive);
+      }
+    }
+  });
+
   it('is in MiniMax’s six sections, in order, the line timed and then a quiet pause', () => {
     const { prompt } = refOf(
       both,
