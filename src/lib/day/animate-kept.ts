@@ -26,8 +26,27 @@ export const CLIP_HEAR_RETRIES = 2;
 
 export type KeptClip = { clipUrl?: string; clipPromptId?: string } | null | undefined;
 
+/**
+ * A try's line not read in the speaker's kept voice (day-animate-run.ts voiceReadNote): the clip
+ * went ahead without it — said once in What it did, never silent (issue #281).
+ */
+type VoiceReadSaid = { voiceNote?: string };
+
 /** A clip that didn't land, and why — one short reason per cause ({@link clipFailedReason}). */
-export type ClipFailure = { ok: false; reason: string };
+export type ClipFailure = { ok: false; reason: string } & VoiceReadSaid;
+
+/** A clip that landed, with what its try had to say ({@link VoiceReadSaid}). */
+export type ClipLanded = { ok: true } & VoiceReadSaid;
+
+/** A try's answer with its voice note, if any: `true` stays `true` when there is none. */
+export function withVoiceNote(
+  result: true | ClipFailure,
+  voiceNote: string | undefined
+): true | ClipFailure | ClipLanded {
+  const note = voiceNote?.trim();
+  if (!note) return result;
+  return result === true ? { ok: true, voiceNote: note } : { ...result, voiceNote: note };
+}
 
 /** Why a run's clip didn't land, as said on the shot and in What it did. */
 export type ClipFailedCause =
@@ -167,10 +186,13 @@ export function clipHearingVerdict(answer: ClipHearingAnswer | undefined): ClipH
 
 export type AnimateKeptSteps = {
   /**
-   * Render the clip (again): true when it landed; false or a {@link ClipFailure} (with why) when
-   * it didn't. `holdShot` pins it to its own still.
+   * Render the clip (again): true (or a {@link ClipLanded}) when it landed; false or a
+   * {@link ClipFailure} (with why) when it didn't. `holdShot` pins it to its own still.
    */
-  animateOnce: (direction?: string, holdShot?: boolean) => Promise<boolean | ClipFailure>;
+  animateOnce: (
+    direction?: string,
+    holdShot?: boolean
+  ) => Promise<boolean | ClipFailure | ClipLanded>;
   /** The kept take's clip as it is now. */
   kept: () => KeptClip;
   /** `partner`: the line is the partner's (heard a bit leniently, lineHeardWrong). */
@@ -215,9 +237,16 @@ export async function animateKeptWithChecks(input: {
   const { name, line, steps } = input;
   const partner = Boolean(line) && input.partner === true;
   let failure = '';
+  // Its line not read in the kept voice: said in What it did, once while it says the same.
+  let voiceSaid = '';
   const animateOnce = async (direction?: string, holdShot?: boolean) => {
     const result = await steps.animateOnce(direction, holdShot);
-    if (result === true) return true;
+    const voiceNote = typeof result === 'object' ? result.voiceNote?.trim() : '';
+    if (voiceNote && voiceNote !== voiceSaid) {
+      voiceSaid = voiceNote;
+      steps.log('animated', `${name}: ${voiceNote}`);
+    }
+    if (result === true || (typeof result === 'object' && result.ok)) return true;
     failure = (result && result.reason?.trim()) || clipFailedReason('unknown');
     return false;
   };

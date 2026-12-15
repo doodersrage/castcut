@@ -13,6 +13,7 @@ import {
   clipFailedText,
   HOLD_THE_SHOT_DIRECTION,
   type AnimateKeptSteps,
+  withVoiceNote,
 } from './animate-kept';
 
 function steps(input: {
@@ -326,5 +327,38 @@ describe('the page and server runs read a hearing the same way (#240 review, par
     }
     assert.equal(outs[0].flag, 'not heard — ComfyUI has no Whisper (transcribe) node');
     assert.deepEqual(outs[0], outs[1]);
+  });
+});
+
+describe('a try’s line not read in the kept voice, in What it did (#281)', () => {
+  const note = 'line not read in Oriel’s kept voice — the voice engine is not running';
+
+  it('said once while each try says the same; a landed clip is still landed', async () => {
+    const { s, logs } = steps({ hearings: [{ wrong: true, transcript: 'Hi' }, { wrong: false }] });
+    const plain = s.animateOnce;
+    s.animateOnce = async (direction, holdShot) => {
+      const result = await plain(direction, holdShot);
+      return result === true ? withVoiceNote(true, note) : result;
+    };
+    const out = await animateKeptWithChecks({ name: 'Kitchen', line: 'Hello.', steps: s });
+    assert.equal(out.ok, true);
+    assert.equal(out.detail, 'Kitchen: animated');
+    assert.deepEqual(
+      logs.filter(entry => entry.includes('line not read')),
+      [`animated: Kitchen: ${note}`]
+    );
+  });
+
+  it('a try that failed after its read was missed: both said', async () => {
+    const { s, logs } = steps({});
+    s.animateOnce = async () => withVoiceNote({ ok: false, reason: 'ComfyUI failed it' }, note);
+    const out = await animateKeptWithChecks({ name: 'Kitchen', line: 'Hello.', steps: s });
+    assert.equal(out.clipFailed, 'ComfyUI failed it');
+    assert.deepEqual(logs, [`animated: Kitchen: ${note}`]);
+  });
+
+  it('no note: the answer is as it was', () => {
+    assert.equal(withVoiceNote(true, undefined), true);
+    assert.deepEqual(withVoiceNote({ ok: false, reason: 'x' }, ' '), { ok: false, reason: 'x' });
   });
 });
