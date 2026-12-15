@@ -189,3 +189,158 @@ describe('the Extend restore check reads ComfyUI with a time limit (#367)', () =
     }
   });
 });
+
+describe('a start frame left unrestored is said once per job, with why (#373)', () => {
+  // A flat frame against an unreachable target: always "soft", so the restore is always tried.
+  const soft = { full: 1e12, half: 1e12 };
+  const frame = async () => {
+    const sharp = (await import('sharp')).default;
+    return sharp({ create: { width: 64, height: 48, channels: 3, background: '#808080' } })
+      .png()
+      .toBuffer();
+  };
+  /** A stand-in ComfyUI answering /object_info/UNETLoader with `answer`. */
+  const standIn = async (answer: (response: import('node:http').ServerResponse) => void) => {
+    const { createServer } = await import('node:http');
+    const server = createServer((_request, response) => answer(response));
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    return {
+      base: `http://127.0.0.1:${(server.address() as import('node:net').AddressInfo).port}`,
+      close: async () => {
+        server.closeAllConnections();
+        await new Promise<void>(resolve => server.close(() => resolve()));
+      },
+    };
+  };
+
+  it('SeedVR2 not installed: "not-installed"', async () => {
+    const comfy = await standIn(response => {
+      response.setHeader('content-type', 'application/json');
+      response.end(
+        JSON.stringify({ UNETLoader: { input: { required: { unet_name: [['other.safetensors']] } } } })
+      );
+    });
+    try {
+      const { restoreStartFrame, seedVrCheck } = await import('./extend-server');
+      assert.equal(await seedVrCheck(comfy.base), 'missing');
+      assert.deepEqual(await restoreStartFrame(comfy.base, await frame(), soft), {
+        skipped: 'not-installed',
+      });
+    } finally {
+      await comfy.close();
+    }
+  });
+
+  it('the UNETLoader read fails: "unchecked", not "not installed"', async () => {
+    const comfy = await standIn(response => {
+      response.statusCode = 500;
+      response.end('boom');
+    });
+    try {
+      const { restoreStartFrame, seedVrCheck } = await import('./extend-server');
+      assert.equal(await seedVrCheck(comfy.base), 'unchecked');
+      assert.deepEqual(await restoreStartFrame(comfy.base, await frame(), soft), {
+        skipped: 'unchecked',
+      });
+    } finally {
+      await comfy.close();
+    }
+  });
+
+  it('the UNETLoader read times out: "unchecked"', async () => {
+    const held: import('node:http').ServerResponse[] = [];
+    const comfy = await standIn(response => {
+      held.push(response); // never answered
+    });
+    try {
+      const { seedVrCheck } = await import('./extend-server');
+      assert.equal(await seedVrCheck(comfy.base, 300), 'unchecked');
+    } finally {
+      for (const response of held) response.destroy();
+      await comfy.close();
+    }
+  });
+
+  it('the restore run fails or gives nothing back: "failed"', async () => {
+    const { restoreStartFrame } = await import('./extend-server');
+    const check = async () => 'installed' as const;
+    const warn = mock.method(console, 'warn', () => undefined);
+    try {
+      assert.deepEqual(
+        await restoreStartFrame('http://x', await frame(), soft, {
+          check,
+          restore: async () => {
+            throw new Error('upload refused');
+          },
+        }),
+        { skipped: 'failed' }
+      );
+      assert.deepEqual(
+        await restoreStartFrame('http://x', await frame(), soft, { check, restore: async () => null }),
+        { skipped: 'failed' }
+      );
+    } finally {
+      warn.mock.restore();
+    }
+  });
+
+  it('a job stopped through its signal is rethrown, never a failed restore', async () => {
+    const { restoreStartFrame, extendStartFrame } = await import('./extend-server');
+    const { RequestAbandonedError } = await import('../server/request-abort');
+    const deps = {
+      check: async () => 'installed' as const,
+      restore: async (): Promise<Buffer | null> => {
+        throw new RequestAbandonedError('extend-restore');
+      },
+    };
+    await assert.rejects(restoreStartFrame('http://x', await frame(), soft, deps), RequestAbandonedError);
+    const job: { restoreSkipped?: 'not-installed' | 'unchecked' | 'failed' } = {};
+    await assert.rejects(extendStartFrame('http://x', await frame(), soft, job, deps), RequestAbandonedError);
+    assert.equal(job.restoreSkipped, undefined, 'nothing recorded');
+  });
+
+  it('one note per job, not per part: the first reason, said once', async () => {
+    const { extendStartFrame, extendJobNotice, storedExtendJob } = await import('./extend-server');
+    const job: { restoreSkipped?: 'not-installed' | 'unchecked' | 'failed' } = {};
+    const reasons = ['unchecked', 'missing', 'unchecked'] as const;
+    for (const reason of reasons) {
+      const next = await extendStartFrame('http://x', await frame(), soft, job, {
+        check: async () => reason,
+      });
+      assert.ok(Buffer.isBuffer(next), 'the part goes on with the frame sharpened');
+    }
+    assert.equal(job.restoreSkipped, 'unchecked');
+    const done = {
+      id: 'j373',
+      status: 'completed',
+      done: 3,
+      total: 3,
+      url: '/x.mp4',
+      ...job,
+    } as ClipExtendJob;
+    const notice = extendJobNotice(done);
+    assert.equal(notice.tone, 'success');
+    assert.equal(
+      notice.body,
+      'Detail between parts wasn’t restored: ComfyUI couldn’t be checked for the SeedVR2 model. The start frames were sharpened instead.'
+    );
+    assert.equal(notice.body?.match(/wasn’t restored/g)?.length, 1);
+    // Live answer only: the journal's stored shape doesn't change.
+    assert.deepEqual(storedExtendJob(done), {
+      id: 'j373',
+      status: 'completed',
+      done: 3,
+      total: 3,
+      url: '/x.mp4',
+    });
+  });
+
+  it('says each reason in words', async () => {
+    const { extendRestoreSkippedNote } = await import('./extend');
+    assert.match(extendRestoreSkippedNote('not-installed'), /this ComfyUI has no SeedVR2 model\./);
+    assert.match(extendRestoreSkippedNote('unchecked'), /couldn’t be checked for the SeedVR2 model\./);
+    assert.match(extendRestoreSkippedNote('failed'), /the SeedVR2 restore failed\./);
+    assert.equal(extendRestoreSkippedNote(undefined), '');
+    assert.equal(extendRestoreSkippedNote('other'), '');
+  });
+});

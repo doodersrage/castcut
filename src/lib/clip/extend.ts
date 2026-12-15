@@ -781,6 +781,25 @@ export function extendFacesNote(faces: ReadonlyArray<number | null> | undefined)
 }
 
 /**
+ * Why a start frame between parts went on without its detail restored (#373): this ComfyUI has
+ * no SeedVR2 model, ComfyUI couldn't be checked for it (the read failed or timed out), or the
+ * restore itself failed. The frame is then sharpened instead, as before.
+ */
+export type ExtendRestoreSkip = 'not-installed' | 'unchecked' | 'failed';
+
+const RESTORE_SKIP_WHY: Record<ExtendRestoreSkip, string> = {
+  'not-installed': 'this ComfyUI has no SeedVR2 model',
+  unchecked: 'ComfyUI couldn’t be checked for the SeedVR2 model',
+  failed: 'the SeedVR2 restore failed',
+};
+
+/** What a longer clip's notice says about a skipped restore (#373), or '' when none was. */
+export function extendRestoreSkippedNote(reason: unknown): string {
+  if (typeof reason !== 'string' || !(reason in RESTORE_SKIP_WHY)) return '';
+  return `Detail between parts wasn’t restored: ${RESTORE_SKIP_WHY[reason as ExtendRestoreSkip]}. The start frames were sharpened instead.`;
+}
+
+/**
  * The longer clip's keyframe check for its Gallery entry (M12 T3): every part whose keyframe failed
  * all its drafts, or '' (a check that ran and passed — clears an earlier miss when merged).
  */
@@ -1110,6 +1129,12 @@ export type ClipExtendJob = {
    * notice, never passed. Live answer only: never journaled (storedExtendJob).
    */
   linesUnheard?: string[];
+  /**
+   * Why a part's start frame went on without its detail restored (#373): SeedVR2 not installed,
+   * ComfyUI couldn't be checked for it, or the restore failed. Once per job, the first reason. Live
+   * answer only: never journaled (storedExtendJob), so no stored job changes shape.
+   */
+  restoreSkipped?: ExtendRestoreSkip;
   error?: string;
 };
 

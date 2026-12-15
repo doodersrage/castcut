@@ -80,6 +80,8 @@ import {
   scoreKeyframeDraft,
   type KeyframeCheckAnswer,
   type KeyframeDraftScore,
+  extendRestoreSkippedNote,
+  type ExtendRestoreSkip,
 } from './extend';
 import {
   hearSoundLine,
@@ -134,6 +136,7 @@ import { CLIP_FINISH_MODELS } from './finish';
 import { COMFY_RUN_READ_MS } from '../comfyui/read-limits';
 import { journalServerJob, readJournaledServerJob } from '../sqlite/server-jobs';
 import { addServerNotice } from '../sqlite/server-notices';
+import { rethrowIfAbandoned } from '../server/request-abort';
 
 /**
  * Shared by every route module: dev builds can load this file more than once, and a second copy
@@ -199,7 +202,7 @@ async function frameDetail(input: Buffer | string, width?: number): Promise<numb
 }
 
 /** The first clip's detail at full size and at DETAIL_HALF_WIDTH: what a start frame is held to. */
-type DetailTarget = { full: number; half: number };
+export type DetailTarget = { full: number; half: number };
 const DETAIL_HALF_WIDTH = 512;
 
 async function detailTarget(file: string): Promise<DetailTarget> {
@@ -524,108 +527,169 @@ const RESTORE_LONG_SIDE = 2048;
 /** How much of the restored frame goes into the start frame. */
 const RESTORE_MIX = 0.5;
 
+/** What the SeedVR2 check found: listed, not listed, or ComfyUI couldn't be read (#373). */
+export type SeedVrCheck = 'installed' | 'missing' | 'unchecked';
+
 /**
  * Whether ComfyUI lists the SeedVR2 model the restore step uses. Read with a time limit (#367):
  * a ComfyUI that stalled on this read held the Make it 30 s job until the socket gave up. A read
- * that fails or times out is "couldn't check" (#294): the part is left unrestored.
+ * that fails, times out or isn't OK is "couldn't check" (#294): the part is left unrestored, and
+ * the job says which (#373).
  */
-export async function seedVrInstalled(
+export async function seedVrCheck(
   baseUrl: string,
   timeoutMs: number = COMFY_RUN_READ_MS
-): Promise<boolean> {
+): Promise<SeedVrCheck> {
   try {
     const response = await fetch(`${baseUrl}/object_info/UNETLoader`, {
       signal: AbortSignal.timeout(timeoutMs),
     });
-    if (!response.ok) return false;
+    if (!response.ok) return 'unchecked';
     const unets = (await response.json()) as Record<
       string,
       { input?: { required?: Record<string, unknown[]> } }
     >;
     const names = unets?.UNETLoader?.input?.required?.unet_name?.[0];
-    return Array.isArray(names) && names.includes(CLIP_FINISH_MODELS.seedvr);
+    return Array.isArray(names) && names.includes(CLIP_FINISH_MODELS.seedvr)
+      ? 'installed'
+      : 'missing';
   } catch {
-    return false;
+    return 'unchecked';
   }
 }
+
+/** Whether ComfyUI lists the SeedVR2 model (seedVrCheck; "couldn't check" is false). */
+export async function seedVrInstalled(
+  baseUrl: string,
+  timeoutMs: number = COMFY_RUN_READ_MS
+): Promise<boolean> {
+  return (await seedVrCheck(baseUrl, timeoutMs)) === 'installed';
+}
+
+/** The parts restoreStartFrame calls, swapped in tests (#373). */
+export type StartFrameRestoreDeps = {
+  check?: (baseUrl: string) => Promise<SeedVrCheck>;
+  restore?: (baseUrl: string, png: Buffer, width: number, height: number) => Promise<Buffer | null>;
+};
 
 /**
  * A part's start frame with its fine detail restored (SeedVR2, the one-step restore Sharpen &
  * smooth and Upscale use, at 2× and set back to its size): each part starts from a frame of the
  * last, and over five or six parts skin went waxy and hair soft (live, a 30 s H3 chain) — an
- * unsharp mask brings back edges but not texture. Null when SeedVR2 is not installed or fails
- * (the frame is then sharpened as before).
+ * unsharp mask brings back edges but not texture. When it isn't restored, why (#373): SeedVR2 not
+ * installed, ComfyUI couldn't be checked, or the restore failed — or null, too large to restore
+ * (not a skip). The frame is then sharpened as before. A job stopped through its signal
+ * (RequestAbandonedError, #142) is rethrown, never a failed restore.
  */
-async function restoreStartFrame(
+export async function restoreStartFrame(
   baseUrl: string,
   png: Buffer,
-  target: DetailTarget
-): Promise<Buffer | null> {
+  target: DetailTarget,
+  deps: StartFrameRestoreDeps = {}
+): Promise<Buffer | { skipped: ExtendRestoreSkip | null }> {
   try {
     // Only once the frame has lost detail against the first clip's: restored every part, the
     // restorer's own texture compounded (sand turned blotchy, skin oily by the fourth part).
     if (!(await startFrameSoft(png, target))) return png;
     const sharp = (await import('sharp')).default;
     const meta = await sharp(png).metadata();
-    if (!meta.width || !meta.height) return null;
-    if (!(await seedVrInstalled(baseUrl))) return null;
-    const scale = Math.min(2, RESTORE_LONG_SIDE / Math.max(meta.width, meta.height));
-    if (scale <= 1) return null;
-    const even = (value: number) => Math.max(2, Math.round((value * scale) / 2) * 2);
-    const uploaded = await uploadComfyInputContent({
-      baseUrl,
-      bytes: new Uint8Array(png),
-      filename: 'castcut-extend-restore.png',
-      mimeType: 'image/png',
-    });
-    const graph = buildStillUpscaleGraph({
-      image: uploaded.name,
-      width: even(meta.width),
-      height: even(meta.height),
-      seed: 7,
-      prefix: 'Castcut-extend-restore',
-    });
-    // A preview (ComfyUI's temp folder), not a saved picture: one per part would pile up.
-    graph[STILL_UPSCALE_SAVE_NODE] = {
-      class_type: 'PreviewImage',
-      inputs: {
-        images: (graph[STILL_UPSCALE_SAVE_NODE] as { inputs: { images: unknown } }).inputs.images,
-      },
-    };
-    const run = await runComfyUtilityGraph<ComfyImageRef>({
-      baseUrl,
-      label: 'extend-restore',
-      priority: 'queue',
-      timeoutMs: 10 * 60_000,
-      prompt: graph,
-      read: entry =>
-        (entry.outputs?.[STILL_UPSCALE_SAVE_NODE] as { images?: ComfyImageRef[] } | undefined)
-          ?.images?.[0],
-    });
-    if (!run.result) return null;
-    const view = await fetch(
-      `${baseUrl}/view?${new URLSearchParams({
-        filename: run.result.filename,
-        subfolder: run.result.subfolder ?? '',
-        type: run.result.type || 'temp',
-      }).toString()}`,
-      { signal: AbortSignal.timeout(60_000) }
-    );
-    if (!view.ok) return null;
-    const restored = await sharp(Buffer.from(await view.arrayBuffer()))
-      .resize(meta.width, meta.height, { kernel: 'lanczos3' })
-      .png()
-      .toBuffer();
-    // Half restored, half as it was: enough detail back, little of the restorer's own.
-    const half = await sharp(restored).ensureAlpha(RESTORE_MIX).png().toBuffer();
-    return await sharp(png)
-      .composite([{ input: half, blend: 'over' }])
-      .png()
-      .toBuffer();
+    if (!meta.width || !meta.height) return { skipped: 'failed' };
+    const check = await (deps.check ?? seedVrCheck)(baseUrl);
+    if (check !== 'installed') {
+      return { skipped: check === 'missing' ? 'not-installed' : 'unchecked' };
+    }
+    if (Math.max(meta.width, meta.height) >= RESTORE_LONG_SIDE) return { skipped: null };
+    const restored = await (deps.restore ?? seedVrRestore)(baseUrl, png, meta.width, meta.height);
+    return restored ?? { skipped: 'failed' };
   } catch (error) {
+    rethrowIfAbandoned(error);
     console.warn('[extend] start-frame restore failed; sharpening instead:', error);
-    return null;
+    return { skipped: 'failed' };
   }
+}
+
+/**
+ * A part's start frame restored (SeedVR2 at up to 2×, set back to its size, half mixed in), or
+ * null when the run gave nothing back. Throws on a failed upload or run.
+ */
+async function seedVrRestore(
+  baseUrl: string,
+  png: Buffer,
+  width: number,
+  height: number
+): Promise<Buffer | null> {
+  const sharp = (await import('sharp')).default;
+  const scale = Math.min(2, RESTORE_LONG_SIDE / Math.max(width, height));
+  if (scale <= 1) return null;
+  const even = (value: number) => Math.max(2, Math.round((value * scale) / 2) * 2);
+  const uploaded = await uploadComfyInputContent({
+    baseUrl,
+    bytes: new Uint8Array(png),
+    filename: 'castcut-extend-restore.png',
+    mimeType: 'image/png',
+  });
+  const graph = buildStillUpscaleGraph({
+    image: uploaded.name,
+    width: even(width),
+    height: even(height),
+    seed: 7,
+    prefix: 'Castcut-extend-restore',
+  });
+  // A preview (ComfyUI's temp folder), not a saved picture: one per part would pile up.
+  graph[STILL_UPSCALE_SAVE_NODE] = {
+    class_type: 'PreviewImage',
+    inputs: {
+      images: (graph[STILL_UPSCALE_SAVE_NODE] as { inputs: { images: unknown } }).inputs.images,
+    },
+  };
+  const run = await runComfyUtilityGraph<ComfyImageRef>({
+    baseUrl,
+    label: 'extend-restore',
+    priority: 'queue',
+    timeoutMs: 10 * 60_000,
+    prompt: graph,
+    read: entry =>
+      (entry.outputs?.[STILL_UPSCALE_SAVE_NODE] as { images?: ComfyImageRef[] } | undefined)
+        ?.images?.[0],
+  });
+  if (!run.result) return null;
+  const view = await fetch(
+    `${baseUrl}/view?${new URLSearchParams({
+      filename: run.result.filename,
+      subfolder: run.result.subfolder ?? '',
+      type: run.result.type || 'temp',
+    }).toString()}`,
+    { signal: AbortSignal.timeout(60_000) }
+  );
+  if (!view.ok) return null;
+  const restored = await sharp(Buffer.from(await view.arrayBuffer()))
+    .resize(width, height, { kernel: 'lanczos3' })
+    .png()
+    .toBuffer();
+  // Half restored, half as it was: enough detail back, little of the restorer's own.
+  const half = await sharp(restored).ensureAlpha(RESTORE_MIX).png().toBuffer();
+  return await sharp(png)
+    .composite([{ input: half, blend: 'over' }])
+    .png()
+    .toBuffer();
+}
+
+/**
+ * A part's start frame as the next part gets it: restored where it can be (restoreStartFrame),
+ * else sharpened back toward the first clip's detail. A skipped restore is recorded on `job` once,
+ * with the first reason (#373): one note per job, not one per part.
+ */
+export async function extendStartFrame(
+  baseUrl: string,
+  png: Buffer,
+  target: DetailTarget,
+  job: { restoreSkipped?: ExtendRestoreSkip },
+  deps?: StartFrameRestoreDeps
+): Promise<Buffer> {
+  const restored = await restoreStartFrame(baseUrl, png, target, deps);
+  if (Buffer.isBuffer(restored)) return restored;
+  if (restored.skipped) job.restoreSkipped ??= restored.skipped;
+  return sharpenStartFrame(png, target);
 }
 
 /**
@@ -1607,12 +1671,18 @@ export async function planClipExtend(input: ClipExtendInput): Promise<{
 
 /**
  * A job as the journal keeps it (sqlite/server-jobs.ts): its stored shape, without the live
- * answer's linesHeardWrong and linesUnheard (#240), so no stored job record gains a field.
+ * answer's linesHeardWrong and linesUnheard (#240) or restoreSkipped (#373), so no stored job
+ * record gains a field.
  */
 export function storedExtendJob(
   job: ClipExtendJob
-): Omit<ClipExtendJob, 'linesHeardWrong' | 'linesUnheard'> {
-  const { linesHeardWrong: _heard, linesUnheard: _unheard, ...stored } = job;
+): Omit<ClipExtendJob, 'linesHeardWrong' | 'linesUnheard' | 'restoreSkipped'> {
+  const {
+    linesHeardWrong: _heard,
+    linesUnheard: _unheard,
+    restoreSkipped: _restore,
+    ...stored
+  } = job;
   return stored;
 }
 
@@ -1637,17 +1707,21 @@ export function extendJobNotice(job: ClipExtendJob): {
       body: [
         extendLinesHeardWrongNote(job.linesHeardWrong, job.linesUnheard),
         extendDoneNoticeBody(job),
+        extendRestoreSkippedNote(job.restoreSkipped),
       ]
         .filter(Boolean)
         .join(' '),
       tone: 'danger',
     };
   }
+  // The Cast's pictures it was made without (2026-12-09), said here too: the page that started
+  // it may be closed. And a start frame left unrestored, with why (#373).
+  const body = [extendDoneNoticeBody(job), extendRestoreSkippedNote(job.restoreSkipped)]
+    .filter(Boolean)
+    .join(' ');
   return {
     title: 'Your longer clip is ready',
-    // The Cast's pictures it was made without (2026-12-09), said here too: the page
-    // that started it may be closed.
-    ...(extendDoneNoticeBody(job) ? { body: extendDoneNoticeBody(job) } : {}),
+    ...(body ? { body } : {}),
     tone: 'success',
   };
 }
@@ -1703,6 +1777,7 @@ export async function extendClip(
   referenceModelMissing?: boolean;
   linesHeardWrong?: string[];
   linesUnheard?: string[];
+  restoreSkipped?: ExtendRestoreSkip;
 }> {
   const ffmpeg = await resolveFfmpegBinary();
   if (!ffmpeg) throw new Error('ffmpeg is not available on this server.');
@@ -1899,6 +1974,8 @@ export async function extendClip(
     // Parts whose keyframe a check couldn't look at: said, never "clean" (2026-12-06).
     const keyframeUnchecked: string[] = [];
     let keyframeUncheckedReason: LlmFallbackReason | undefined;
+    // A start frame left unrestored, and why: once per job, the first reason (#373).
+    const restore: { restoreSkipped?: ExtendRestoreSkip } = {};
     // Each voice clip's pitch, read once (two people talking: whose voice a part spoke in).
     const voicePitch: Record<string, number> = {};
     for (let k = 0; k < renders; k += 1) {
@@ -1981,8 +2058,7 @@ export async function extendClip(
       // softened ones, waxy. Their parts see the first clip's own look instead (DUO_LOOK_VIDEO).
       const startBytes =
         (wan || h3) && !(keyframes && k > 0) && !duoFaces
-          ? ((await restoreStartFrame(baseUrl, matched, referenceDetail)) ??
-            (await sharpenStartFrame(matched, referenceDetail)))
+          ? await extendStartFrame(baseUrl, matched, referenceDetail, restore)
           : matched;
       const lastFrame = await uploadComfyInputContent({
         baseUrl,
@@ -2482,6 +2558,7 @@ export async function extendClip(
             ...(keyframeUncheckedReason ? { keyframeUncheckedReason } : {}),
           }
         : {}),
+      ...(restore.restoreSkipped ? { restoreSkipped: restore.restoreSkipped } : {}),
     };
   } finally {
     await fs
