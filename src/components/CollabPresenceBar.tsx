@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   buildCollabShareUrl,
+  collabDraftSignature,
   normalizeCollabProjectId,
   readCollabProjectIdFromSearch,
   shouldWarnRemoteDraft,
@@ -61,6 +62,7 @@ export default function CollabPresenceBar({
     return readCollabProjectIdFromSearch(window.location.search);
   });
   const localDraftAtRef = useRef<number | undefined>(undefined);
+  const localDraftSignatureRef = useRef<string | undefined>(undefined);
   const selfPeerId = self?.peerId ?? '';
   const selfPeerIdRef = useRef('');
   useEffect(() => {
@@ -191,7 +193,12 @@ export default function CollabPresenceBar({
     if (draft == null && !draftFields) {
       return;
     }
-    localDraftAtRef.current = Date.now();
+    // Only a change of text is a local edit: a re-render (new `draftFields` object) is not (#350).
+    const signature = collabDraftSignature(draft, draftFields);
+    if (signature !== localDraftSignatureRef.current) {
+      localDraftSignatureRef.current = signature;
+      localDraftAtRef.current = Date.now();
+    }
     if (!selfPeerId) {
       return;
     }

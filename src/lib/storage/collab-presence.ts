@@ -111,6 +111,18 @@ export function upsertPresencePeer(
   return pruneStalePeers([...without, next]);
 }
 
+/**
+ * A page's own draft as one comparable value. The page's last draft change is when this changed,
+ * not when it re-rendered: a re-render with the same text is no edit, and a remote draft arriving
+ * then is still offered (#350).
+ */
+export function collabDraftSignature(
+  draft: string | undefined,
+  fields: CollabDraftFields | undefined
+): string {
+  return JSON.stringify([draft ?? null, fields ?? null]);
+}
+
 export function shouldWarnRemoteDraft(
   localUpdatedAt: number | undefined,
   remote: CollabDraftPayload,
