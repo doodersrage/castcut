@@ -1355,6 +1355,20 @@ export function upsertCharacter(record: CharacterRecord): CharacterRecord[] {
   return saveCharacters([nextRecord, ...without]);
 }
 
+/**
+ * Save a Cast's mood board. An empty board is saved as empty: left out, the update kept the old
+ * board (mergeCharacterUpdate spreads the stored record first) and the last pin never unpinned.
+ */
+export function saveCharacterMoodBoard(
+  characterId: string,
+  board: NonNullable<CharacterRecord['moodBoard']>
+): CharacterRecord | undefined {
+  const character = getCharacter(characterId.trim());
+  if (!character) return undefined;
+  upsertCharacter({ ...character, moodBoard: board.length ? board : undefined });
+  return getCharacter(character.id);
+}
+
 /** Remember the last "Picture this bible" still on the Cast. */
 export function saveCharacterBiblePicture(
   characterId: string,
