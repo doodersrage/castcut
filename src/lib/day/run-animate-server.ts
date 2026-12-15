@@ -24,6 +24,7 @@ import {
 } from '@/lib/comfyui/object-info';
 import { writeLineDeliveries } from '@/lib/film/line-delivery-server';
 import { renderNarration } from '@/lib/film/narration-server';
+import { voiceInputReadableNow } from '@/lib/cast/voice-input-access-server';
 import { speakerSeed } from '@/lib/film/still-lines';
 import {
   FILM_WIDE_CANVAS,
@@ -245,6 +246,11 @@ export async function runServerAnimate(
           const id = input.castId?.trim();
           const voice = castVoiceOf(id, lookup);
           if (!id || !voice?.sample) return undefined;
+          // The saved Cast names the voice: read aloud only if the run's owner may have that file
+          // (the ComfyUI owner rule, voice-input-access-server.ts) — else not read, as a failed read.
+          if (!(await voiceInputReadableNow(voice.sample, deps.comfyUrl))) {
+            return undefined;
+          }
           const read = await renderNarration({
             line: input.line,
             speaker: input.speaker,

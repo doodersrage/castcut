@@ -1,5 +1,7 @@
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { resolveRequestUser } from '@/lib/auth/access';
+import { comfyReaderOf } from '@/lib/comfyui/file-access-server';
+import { VOICE_INPUT_REFUSED, voiceInputReadableBy } from '@/lib/cast/voice-input-access-server';
 import { isAuthEnabled } from '@/lib/auth/store';
 import {
   extractVoiceSample,
@@ -85,6 +87,18 @@ async function handlePost(request: Request) {
     ).replace(/\/+$/, '');
   } catch (error) {
     return apiError(error instanceof Error ? error.message : 'Invalid ComfyUI URL.', 400);
+  }
+
+  // A kept sample or voice clip named by the request is read only if the asker may have it (the
+  // ComfyUI owner rule): another account's voice is not found, never pitched or transcribed.
+  const reader = comfyReaderOf(request);
+  for (const name of [
+    ...(shift && sample ? [sample] : []),
+    ...((wordsOnly || shift) && voiceClip ? [voiceClip] : []),
+  ]) {
+    if (!(await voiceInputReadableBy(reader, name, comfyUrl))) {
+      return apiError(VOICE_INPUT_REFUSED, 404);
+    }
   }
 
   // What a kept voice clip says, for a voice kept before its words were (H3 never says them).
