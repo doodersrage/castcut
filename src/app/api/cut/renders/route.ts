@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { refuseUntracedWaitingShots } from '@/lib/adult/untraced-egress-server';
 import { Readable } from 'node:stream';
 import { NextResponse } from 'next/server';
 import { apiError, apiJson, apiMethodNotAllowed, apiOptions } from '@/lib/api/response';
@@ -109,6 +110,13 @@ export async function POST(request: Request) {
     { url: film.logo?.url },
   ]);
   if (held) return held;
+  // One no one could be traced to waits for its picture check first (untraced-egress-server.ts).
+  const waiting = await refuseUntracedWaitingShots(
+    [...film.shots, { url: film.logo?.url }],
+    { userId: who.userId, requestOrigin: new URL(request.url).origin },
+    'film'
+  );
+  if (waiting) return waiting;
   if (!(await isServerFilmEncodeAvailable())) {
     return apiError(
       'The render queue needs the server encode (ffmpeg), and it isn’t available.',

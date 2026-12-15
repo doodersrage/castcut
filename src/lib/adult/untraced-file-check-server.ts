@@ -76,6 +76,9 @@ type Waiting = {
   id: string;
   file: Required<ComfyFileRef>;
   fileKey: string;
+  /** Its own record: the hold's id in the register and the check's key (scoped by engine). */
+  holdId: string;
+  checkKey: string;
   sha256: string;
   mime: string;
   load: () => Promise<Uint8Array>;
@@ -85,9 +88,20 @@ const queue: Waiting[] = [];
 const waiting = new Set<string>();
 let draining: Promise<void> | null = null;
 
-/** The register's record id of an untraced file. */
-export function untracedHoldId(fileKey: string): string {
-  return `untraced:${fileKey}`;
+/**
+ * The register's record id of an untraced file. Another engine's output (Fal, Luma, Diffusers…)
+ * carries its engine: file keys don't name the engine, so a ComfyUI file and an engine's under
+ * the same name keep their own holds, and one's check never takes the other's hold off.
+ */
+export function untracedHoldId(fileKey: string, engine?: string | null): string {
+  const scope = engine?.trim();
+  return scope ? `untraced:${scope}:${fileKey}` : `untraced:${fileKey}`;
+}
+
+/** The key an untraced file's check is kept under (comfy_file_checks), scoped as its hold. */
+export function untracedCheckKey(fileKey: string, engine?: string | null): string {
+  const scope = engine?.trim();
+  return scope ? `${scope}:${fileKey}` : fileKey;
 }
 
 /** A hold that couldn't be written: the file isn't shown (the reader answers 503). */
@@ -114,13 +128,13 @@ export function untracedHoldFailureCount(): number {
  * (the first, every 100th, and when the reason changes) and thrown, so nothing is served on it.
  */
 function hold(
-  item: Pick<Waiting, 'file' | 'fileKey'>,
+  item: Pick<Waiting, 'file' | 'holdId'>,
   state: 'pending' | 'withheld' | null,
   sha256: string
 ) {
   try {
     // '' : the shared register — held for every user's routes out.
-    recordAdultHeldFile('', untracedHoldId(item.fileKey), { file: item.file, sha256 }, state);
+    recordAdultHeldFile('', item.holdId, { file: item.file, sha256 }, state);
   } catch (error) {
     holdFailures += 1;
     const failed = new UntracedHoldFailed(error);
@@ -144,16 +158,20 @@ export function ensureUntracedFileCheck(input: {
   mime?: string;
   load: () => Promise<Uint8Array>;
   now?: number;
+  /** Another engine's output: its engine id (its own hold and check record). Unset: ComfyUI's. */
+  engine?: string | null;
 }): ComfyFileCheckState {
   // Switched off: nothing reads it and nothing holds it (the owner rule still applies).
   if (!nudityClassifierEnabled()) return 'clear';
   const fileKey = adultFileKey(input.file);
   if (!fileKey || !input.sha256) return 'pending';
   const now = input.now ?? Date.now();
-  const id = `${fileKey}|${input.sha256}`;
+  const holdId = untracedHoldId(fileKey, input.engine);
+  const checkKey = untracedCheckKey(fileKey, input.engine);
+  const id = `${checkKey}|${input.sha256}`;
   let known: ReturnType<typeof readComfyFileCheck> = null;
   try {
-    known = readComfyFileCheck(fileKey, input.sha256);
+    known = readComfyFileCheck(checkKey, input.sha256);
   } catch {
     known = null;
   }
@@ -167,9 +185,9 @@ export function ensureUntracedFileCheck(input: {
   };
   // Held from this moment, before the reader sends a byte; a hold that can't be written throws
   // (UntracedHoldFailed), and the reader doesn't send it.
-  hold({ file, fileKey }, 'pending', input.sha256);
+  hold({ file, holdId }, 'pending', input.sha256);
   try {
-    writeComfyFileCheck(fileKey, input.sha256, 'pending', 'waiting for the picture check', now);
+    writeComfyFileCheck(checkKey, input.sha256, 'pending', 'waiting for the picture check', now);
   } catch {
     // read again on the next open
   }
@@ -179,6 +197,8 @@ export function ensureUntracedFileCheck(input: {
     id,
     file,
     fileKey,
+    holdId,
+    checkKey,
     sha256: input.sha256,
     mime: input.mime ?? 'image/png',
     load: input.load,
@@ -222,7 +242,7 @@ async function runOne(item: Waiting, deps: UntracedCheckDeps): Promise<UntracedF
     passes: deps.passes,
   });
   try {
-    writeComfyFileCheck(item.fileKey, item.sha256, verdict.state, verdict.reason);
+    writeComfyFileCheck(item.checkKey, item.sha256, verdict.state, verdict.reason);
   } catch {
     // the hold stands; read again on a later open
   }

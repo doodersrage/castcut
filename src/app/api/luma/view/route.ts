@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { engineViewAdultCheck } from '@/lib/gallery/adult-view-server';
 import { apiError, apiMethodNotAllowed } from '@/lib/api/response';
-import { engineFileAllowedFor } from '@/lib/engine/engine-file-owner-server';
+import { engineFileAllowedFor, engineFileUntraced } from '@/lib/engine/engine-file-owner-server';
 import {
   contentTypeForViewBytes,
   isAnimatedImageBytes,
@@ -53,7 +53,23 @@ export async function GET(request: Request) {
       return apiError('Luma video is not available yet.', 404);
     }
     // The adult check, as /api/comfyui/view gives it (adult-view-server.ts).
-    const adult = engineViewAdultCheck(request, { filename, subfolder }, file.bytes);
+    // No owner record: held for its picture check from this open (adult-view-server.ts).
+    const adult = engineViewAdultCheck(
+      request,
+      { filename, subfolder },
+      file.bytes,
+      engineFileUntraced('luma', { filename, subfolder })
+        ? {
+            engine: 'luma',
+            contentType: file.mimeType,
+            load: async () => {
+              const again = await ensureLumaOutput({ promptId, filename, subfolder });
+              if (!again) throw new Error('the file is gone');
+              return again.bytes;
+            },
+          }
+        : null
+    );
     if (adult.refused) return adult.refused;
 
     const contentType = contentTypeForViewBytes(filename, file.mimeType, file.bytes);

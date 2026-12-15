@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { refuseUntracedWaitingShots } from '@/lib/adult/untraced-egress-server';
 import { Readable } from 'node:stream';
 import { apiError, apiMethodNotAllowed } from '@/lib/api/response';
 import { resolveRequestUser } from '@/lib/auth/access';
@@ -59,6 +60,13 @@ async function handlePost(request: Request) {
   // An editor project never carries a shot the adult check hasn't passed (adult-held-server.ts).
   const held = refuseAdultHeldShots(adultHeldIndexFor(user?.id ?? null), shots, 'editor project');
   if (held) return held;
+  // One no one could be traced to waits for its picture check first (untraced-egress-server.ts).
+  const waiting = await refuseUntracedWaitingShots(
+    shots,
+    { userId: user?.id ?? null, requestOrigin: new URL(request.url).origin },
+    'editor project'
+  );
+  if (waiting) return waiting;
   const name =
     (typeof body.name === 'string' ? body.name.trim().slice(0, 80) : '') || 'Castcut film';
   const music =

@@ -1,3 +1,4 @@
+import { untracedFilmShareRefusal } from '@/lib/adult/untraced-egress-server';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
@@ -43,6 +44,9 @@ export async function POST(request: Request) {
   // A film with a shot the adult check hasn't passed is never shared (adult-held-server.ts).
   const held = adultHeldFilmRefusal(who, entryId, 'review link');
   if (held) return held;
+  // A shot no one could be traced to waits for its picture check (untraced-egress-server.ts).
+  const waiting = await untracedFilmShareRefusal(who, entryId);
+  if (waiting) return waiting;
   // Only a film this account has a kept copy of (the link plays that file).
   if (!readGalleryOriginalFile({ userId: who, entryId })) {
     return apiError('That film has no kept copy on the server to share.', 404);

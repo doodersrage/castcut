@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import { refuseUntracedWaitingShots } from '@/lib/adult/untraced-egress-server';
 import { NextResponse } from 'next/server';
 import { resolvePromptDataDir } from '@/lib/prompt/data-paths';
 import { apiError, apiJson, apiMethodNotAllowed, apiOptions } from '@/lib/api/response';
@@ -149,6 +150,13 @@ export async function POST(request: Request) {
     { url: input.logo?.url },
   ]);
   if (held) return held;
+  // One no one could be traced to waits for its picture check first (untraced-egress-server.ts).
+  const waiting = await refuseUntracedWaitingShots(
+    [...input.shots, { url: input.logo?.url }],
+    { userId: input.userId, requestOrigin: new URL(request.url).origin },
+    'film'
+  );
+  if (waiting) return waiting;
 
   try {
     const job = await startFilmAssembleJob(input);

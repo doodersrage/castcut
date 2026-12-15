@@ -55,12 +55,18 @@ import { getComfyUiBaseUrl } from './client';
 import { isConfiguredComfyUiAddress } from '@/lib/server/engine-addresses';
 import { stripEmptyComfyUiRuntime } from './config';
 
+/**
+ * Why a read was refused. 'waiting': a file no one could be traced to, read to leave the app (an
+ * export, a package, an upload to another engine) before its picture check let it go.
+ */
+export type ComfyFileRefusal = 'owner' | 'adult' | 'waiting';
+
 /** A refused read: answered as a plain 404, with no other text. */
 export class ComfyFileRefused extends Error {
   readonly status = 404;
   /** For the caller's counts only (a backup's left-out tally); never sent. */
-  readonly reason: 'owner' | 'adult';
-  constructor(reason: 'owner' | 'adult') {
+  readonly reason: ComfyFileRefusal;
+  constructor(reason: ComfyFileRefusal) {
     super('Not found.');
     this.name = 'ComfyFileRefused';
     this.reason = reason;
@@ -116,7 +122,15 @@ export type ComfyFileLoaded = {
 export async function readComfyFileFor<T extends ComfyFileLoaded>(
   reader: ComfyReader,
   file: ComfyFileRef,
-  options: { comfyUrl: string; fetchImpl?: typeof fetch },
+  options: {
+    comfyUrl: string;
+    fetchImpl?: typeof fetch;
+    /**
+     * Read to leave the app (an export, a package, a backup, an upload to another engine): a
+     * file no one could be traced to goes only once its picture check let it go ('waiting').
+     */
+    leaving?: boolean;
+  },
   load: () => Promise<T | null>
 ): Promise<T | null> {
   const ref: NamedComfyFile = {
@@ -131,9 +145,12 @@ export async function readComfyFileFor<T extends ComfyFileLoaded>(
   if (!access.allowed) throw new ComfyFileRefused('owner');
   const loaded = await load();
   if (!loaded) return null;
-  if (!comfyFileContentAllowed(reader, ref, loaded, { untraced: access.untraced, load })) {
-    throw new ComfyFileRefused('adult');
-  }
+  const verdict = comfyFileContentVerdict(reader, ref, loaded, {
+    untraced: access.untraced,
+    load,
+    leaving: options.leaving === true,
+  });
+  if (verdict !== 'serve') throw new ComfyFileRefused(verdict);
   return loaded;
 }
 
@@ -142,12 +159,16 @@ export async function readComfyFileFor<T extends ComfyFileLoaded>(
  * held for its picture check (a hold that can't be written: refused), then the verdict for this
  * reader. Never throws.
  */
-function comfyFileContentAllowed(
+function comfyFileContentVerdict(
   reader: ComfyReader,
   file: NamedComfyFile,
   loaded: ComfyFileLoaded,
-  context: { untraced: boolean; load: () => Promise<ComfyFileLoaded | null> }
-): boolean {
+  context: {
+    untraced: boolean;
+    load: () => Promise<ComfyFileLoaded | null>;
+    leaving: boolean;
+  }
+): 'serve' | 'adult' | 'waiting' {
   try {
     const adultActive = adultFileChecksActive();
     const sha256 = sha256Hex(loaded.bytes);
@@ -158,39 +179,67 @@ function comfyFileContentAllowed(
         // best-effort: judged on the next read
       }
     }
-    if (context.untraced && pictureCheckApplies(file.filename, loaded.contentType)) {
-      try {
-        const kept = keepableBytes(loaded.bytes);
-        ensureUntracedFileCheck({
-          file,
-          sha256,
-          mime: loaded.contentType || 'image/png',
-          load: kept
-            ? async () => kept
-            : async () => {
-                const again = await context.load();
-                if (!again) throw new Error('the file is gone');
-                return again.bytes;
-              },
-        });
-      } catch (error) {
-        // Its hold couldn't be written, or its check couldn't start: not read until it can be.
-        if (!(error instanceof UntracedHoldFailed)) {
-          console.error(
-            `[file-owner] an untraced file's check could not start: ${error instanceof Error ? error.message : String(error)}`
-          );
-        }
-        return false;
-      }
+    if (context.untraced) {
+      const state = untracedFileState({
+        file,
+        sha256,
+        contentType: loaded.contentType ?? null,
+        bytes: loaded.bytes,
+        load: async () => {
+          const again = await context.load();
+          if (!again) throw new Error('the file is gone');
+          return again.bytes;
+        },
+      });
+      // Its hold couldn't be written, or its check couldn't start: not read until it can be.
+      if (state === 'unheld') return 'adult';
+      if (context.leaving && state !== null && state !== 'clear') return 'waiting';
     }
-    if (!adultActive && !adultFileChecksActive()) return true;
+    if (!adultActive && !adultFileChecksActive()) return 'serve';
     const userId = reader?.kind === 'user' ? reader.id : null;
     // Whose the file is when the adult record can't be read: sign-in off, the local user's.
     const ownedBy = isAuthEnabled() ? {} : { ownedBy: null };
-    return adultFileVerdict(userId, { file, sha256, ...ownedBy }).verdict === 'serve';
+    return adultFileVerdict(userId, { file, sha256, ...ownedBy }).verdict === 'serve'
+      ? 'serve'
+      : 'adult';
   } catch (error) {
     console.error('[file-owner] a file read could not be judged:', error);
-    return false;
+    return 'adult';
+  }
+}
+
+/**
+ * A file no one could be traced to (a ComfyUI file, or another engine's output with no owner
+ * record), read: held for its picture check from now (untraced-file-check-server.ts), its state
+ * returned. Null: the check doesn't apply (not a picture or a clip). 'unheld': its hold couldn't
+ * be written or its check couldn't start (refuse it). Never throws.
+ */
+export function untracedFileState(input: {
+  file: NamedComfyFile;
+  sha256: string;
+  contentType: string | null;
+  bytes: Uint8Array;
+  load: () => Promise<Uint8Array>;
+  /** Another engine's output: its engine id. */
+  engine?: string;
+}): 'clear' | 'pending' | 'withheld' | 'unheld' | null {
+  if (!pictureCheckApplies(input.file.filename, input.contentType)) return null;
+  try {
+    const kept = keepableBytes(input.bytes);
+    return ensureUntracedFileCheck({
+      file: input.file,
+      sha256: input.sha256,
+      mime: input.contentType || 'image/png',
+      load: kept ? async () => kept : input.load,
+      ...(input.engine ? { engine: input.engine } : {}),
+    });
+  } catch (error) {
+    if (!(error instanceof UntracedHoldFailed)) {
+      console.error(
+        `[file-owner] an untraced file's check could not start: ${error instanceof Error ? error.message : String(error)}`
+      );
+    }
+    return 'unheld';
   }
 }
 
@@ -204,9 +253,38 @@ function comfyFileContentAllowed(
 export function assertEngineFileServable(
   reader: ComfyReader,
   file: { filename: string; subfolder: string; type?: string },
-  bytes: Uint8Array
+  bytes: Uint8Array,
+  untraced?: {
+    /** The engine whose output it is (its own hold: untraced-file-check-server.ts). */
+    engine: string;
+    contentType?: string | null;
+    /** Its bytes again, for a check that runs after a big file's bytes were let go. */
+    load?: () => Promise<Uint8Array>;
+    /** Read to leave the app: refused ('waiting') until its picture check let it go. */
+    leaving?: boolean;
+  } | null
 ): void {
   if (isAuthEnabled() && !reader) throw new ComfyFileRefused('owner');
+  // No owner record (made before Castcut kept who made engine files): an unknown source — held
+  // for its picture check as an untraced ComfyUI file is (2026-12-08 rule), on use.
+  if (untraced) {
+    const state = untracedFileState({
+      file: { filename: file.filename, subfolder: file.subfolder, type: file.type || 'output' },
+      sha256: sha256Hex(bytes),
+      contentType: untraced.contentType ?? null,
+      bytes,
+      load:
+        untraced.load ??
+        (async () => {
+          throw new Error('the file is gone');
+        }),
+      engine: untraced.engine,
+    });
+    if (state === 'unheld') throw new ComfyFileRefused('adult');
+    if (untraced.leaving && state !== null && state !== 'clear') {
+      throw new ComfyFileRefused('waiting');
+    }
+  }
   let allowed = false;
   try {
     if (!adultFileChecksActive()) return;

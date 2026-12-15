@@ -2,10 +2,14 @@ import 'server-only';
 
 import { randomUUID } from 'node:crypto';
 
-import { engineFileAllowed, recordEngineJobOwner } from '@/lib/engine/engine-file-owner-server';
+import {
+  engineFileAllowed,
+  engineFileUntraced,
+  recordEngineJobOwner,
+} from '@/lib/engine/engine-file-owner-server';
 import { comfyReaderForOwner } from '@/lib/comfyui/file-access-server';
 import { currentComfyOwner } from '@/lib/comfyui/file-owner-server';
-import { assertParentClipNotHeld } from './parent-clip-server';
+import { assertParentClipNotHeld, parentClipWaitingError } from './parent-clip-server';
 import { downloadPublicUrl } from '../server/url-safety-server';
 
 import { LUMA_API_HOST } from '../engine/capabilities';
@@ -325,6 +329,28 @@ async function lumaParentRefusal(
       error: error instanceof Error ? error.message : 'This clip can’t go to Luma.',
       raw: {},
     };
+  }
+  // A Luma clip no one could be traced to (made before Castcut kept who made engine files): its
+  // picture check runs on it first, and Luma carries it on only once that check let it go — Luma
+  // is sent only the clip's id, so this is the one read that can check it.
+  if (engineFileUntraced('luma', { filename })) {
+    try {
+      const { fetchFilmShotBytes } = await import('@/lib/video/shot-fetch');
+      const subfolder =
+        new URL(videoUrl, 'http://castcut.invalid').searchParams.get('subfolder') ?? '';
+      const view = new URLSearchParams({ filename, subfolder, type: 'output' });
+      await fetchFilmShotBytes({ url: `/api/luma/view?${view}`, reader, leaving: true });
+    } catch (error) {
+      const waiting = parentClipWaitingError(error);
+      return {
+        ok: false,
+        status: waiting ? 409 : 400,
+        error: waiting
+          ? waiting.message
+          : "This clip can't go to Luma: its picture check couldn't be run. Try again later.",
+        raw: {},
+      };
+    }
   }
   return null;
 }

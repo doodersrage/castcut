@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { refuseUntracedWaitingShots } from '@/lib/adult/untraced-egress-server';
 import { Readable } from 'node:stream';
 import { randomUUID } from 'node:crypto';
 import { apiError, apiJson, apiOptions } from '@/lib/api/response';
@@ -68,6 +69,13 @@ async function handlePost(request: Request) {
     [{ url: body.recipe.logo?.url }]
   );
   if (held) return held;
+  // One no one could be traced to waits for its picture check first (untraced-egress-server.ts).
+  const waiting = await refuseUntracedWaitingShots(
+    [...body.recipe.shots, { url: body.recipe.logo?.url }],
+    { userId: isAuthEnabled() ? who : null, requestOrigin: new URL(request.url).origin },
+    'editor package'
+  );
+  if (waiting) return waiting;
   const name =
     typeof body.name === 'string' && body.name.trim()
       ? body.name.trim().slice(0, 80)

@@ -1,3 +1,4 @@
+import { untracedWaitingAddresses } from '@/lib/adult/untraced-egress-server';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
@@ -42,11 +43,21 @@ export async function POST(request: Request) {
       adultRegisterUnreadable: true,
     });
   }
-  const held = urls.flatMap(url => {
+  const held: { url: string; why?: string }[] = urls.flatMap(url => {
     if (!index.held({ url })) return [];
     const [why] = [...adultComputedHoldCounts(index, [{ url }]).keys()];
     return [{ url, ...(why ? { why } : {}) }];
   });
+  // One no one could be traced to waits for its picture check before it may leave
+  // (untraced-egress-server.ts): read here once, which starts its check if it hasn't run.
+  const asked = new Set(held.map(item => item.url));
+  const waiting = await untracedWaitingAddresses(
+    urls.filter(url => !asked.has(url)),
+    { userId }
+  );
+  for (const url of waiting) {
+    held.push({ url, why: 'waiting for the picture check (the app couldn’t tell who made it)' });
+  }
   return apiJson({ held });
 }
 

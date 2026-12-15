@@ -1,3 +1,4 @@
+import { untracedFilmShareRefusal } from '@/lib/adult/untraced-egress-server';
 import { adultHeldFilmRefusal } from '@/lib/gallery/adult-held-server';
 import { apiError, apiJson } from '@/lib/api/response';
 import { addFilmReviewComment, liveFilmReview } from '@/lib/film/review-store';
@@ -16,6 +17,13 @@ export async function GET(_request: Request, context: { params: Promise<{ token:
     // The adult check record can't be read (503): said as it is — the link may play again.
     if (refused.status === 503) return refused;
     return apiError('This film is withheld and can no longer be shared.', 410);
+  }
+  // A shot no one could be traced to waits for its picture check before the film plays here.
+  if (await untracedFilmShareRefusal(review.ownerId, review.entryId)) {
+    return apiError(
+      'This film can’t be shared yet: a shot in it is waiting for the picture check.',
+      409
+    );
   }
   return apiJson({
     title: review.title,
