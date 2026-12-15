@@ -193,7 +193,8 @@ function comfyFileContentVerdict(
       });
       // Its hold couldn't be written, or its check couldn't start: not read until it can be.
       if (state === 'unheld') return 'adult';
-      if (context.leaving && state !== null && state !== 'clear') return 'waiting';
+      if (context.leaving && state === 'withheld') return 'adult';
+      if (context.leaving && state === 'pending') return 'waiting';
     }
     if (!adultActive && !adultFileChecksActive()) return 'serve';
     const userId = reader?.kind === 'user' ? reader.id : null;
@@ -281,9 +282,8 @@ export function assertEngineFileServable(
       engine: untraced.engine,
     });
     if (state === 'unheld') throw new ComfyFileRefused('adult');
-    if (untraced.leaving && state !== null && state !== 'clear') {
-      throw new ComfyFileRefused('waiting');
-    }
+    if (untraced.leaving && state === 'withheld') throw new ComfyFileRefused('adult');
+    if (untraced.leaving && state === 'pending') throw new ComfyFileRefused('waiting');
   }
   let allowed = false;
   try {

@@ -57,16 +57,17 @@ async function handlePost(request: Request) {
       ];
     });
   if (shots.length === 0) return apiError('No shots to export.', 400);
-  // An editor project never carries a shot the adult check hasn't passed (adult-held-server.ts).
-  const held = refuseAdultHeldShots(adultHeldIndexFor(user?.id ?? null), shots, 'editor project');
-  if (held) return held;
-  // One no one could be traced to waits for its picture check first (untraced-egress-server.ts).
+  // One no one could be traced to waits for its picture check first (untraced-egress-server.ts):
+  // asked before the held list, so the refusal says why.
   const waiting = await refuseUntracedWaitingShots(
     shots,
     { userId: user?.id ?? null, requestOrigin: new URL(request.url).origin },
     'editor project'
   );
   if (waiting) return waiting;
+  // An editor project never carries a shot the adult check hasn't passed (adult-held-server.ts).
+  const held = refuseAdultHeldShots(adultHeldIndexFor(user?.id ?? null), shots, 'editor project');
+  if (held) return held;
   const name =
     (typeof body.name === 'string' ? body.name.trim().slice(0, 80) : '') || 'Castcut film';
   const music =

@@ -103,7 +103,7 @@ async function heldFilter(): Promise<HeldFilter> {
  * doesn't — a file no one could be traced to waits there for its picture check. No answer: held
  * (left out; fail closed).
  */
-async function serverHolds(url: string): Promise<boolean> {
+export async function serverHolds(url: string): Promise<boolean> {
   if (url.startsWith('data:') || url.startsWith('blob:')) return false;
   try {
     const response = await fetch('/api/adult-check/held', {

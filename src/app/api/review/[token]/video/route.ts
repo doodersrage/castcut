@@ -14,6 +14,13 @@ export async function GET(request: Request, context: { params: Promise<{ token: 
   const { token } = await context.params;
   const review = liveFilmReview(token);
   if (!review) return apiError('This review link has expired or was stopped.', 404);
+  // A shot no one could be traced to waits for its picture check before the film plays here.
+  if (await untracedFilmShareRefusal(review.ownerId, review.entryId)) {
+    return apiError(
+      'This film can’t be shared yet: a shot in it is waiting for the picture check.',
+      409
+    );
+  }
   // Withheld since the link was made (a shot of it, or the film): the link stops playing it —
   // its cut's shots read now, so a shot held after the film was cut stops it too.
   const refused = adultHeldFilmRefusal(review.ownerId, review.entryId, 'review link');
@@ -21,13 +28,6 @@ export async function GET(request: Request, context: { params: Promise<{ token: 
     // The adult check record can't be read (503): said as it is — the link may play again.
     if (refused.status === 503) return refused;
     return apiError('This film is withheld and can no longer be shared.', 410);
-  }
-  // A shot no one could be traced to waits for its picture check before the film plays here.
-  if (await untracedFilmShareRefusal(review.ownerId, review.entryId)) {
-    return apiError(
-      'This film can’t be shared yet: a shot in it is waiting for the picture check.',
-      409
-    );
   }
   const file = readGalleryOriginalFile({ userId: review.ownerId, entryId: review.entryId });
   if (!file) return apiError('The film is no longer on the server.', 404);

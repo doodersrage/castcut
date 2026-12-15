@@ -145,18 +145,19 @@ export async function POST(request: Request) {
     input.logo?.url,
   ]);
   if (unreadable) return unreadable;
-  // A shot the adult check hasn't passed never goes into a film (adult-held-server.ts).
-  const held = refuseAdultHeldShots(adultHeldIndexFor(input.userId), input.shots, 'film', [
-    { url: input.logo?.url },
-  ]);
-  if (held) return held;
-  // One no one could be traced to waits for its picture check first (untraced-egress-server.ts).
+  // One no one could be traced to waits for its picture check first (untraced-egress-server.ts):
+  // asked before the held list, so the refusal says why.
   const waiting = await refuseUntracedWaitingShots(
     [...input.shots, { url: input.logo?.url }],
     { userId: input.userId, requestOrigin: new URL(request.url).origin },
     'film'
   );
   if (waiting) return waiting;
+  // A shot the adult check hasn't passed never goes into a film (adult-held-server.ts).
+  const held = refuseAdultHeldShots(adultHeldIndexFor(input.userId), input.shots, 'film', [
+    { url: input.logo?.url },
+  ]);
+  if (held) return held;
 
   try {
     const job = await startFilmAssembleJob(input);

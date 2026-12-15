@@ -176,6 +176,16 @@ function putLumaOutput(subfolder: string, filename: string, bytes: Buffer, mimeT
   outputs.set(outputCacheKey(subfolder, filename), { bytes, mimeType, createdAt: Date.now() });
 }
 
+/** Tests: a Luma clip as if it had been downloaded. */
+export function putLumaOutputForTests(
+  subfolder: string,
+  filename: string,
+  bytes: Buffer,
+  mimeType = 'video/mp4'
+): void {
+  putLumaOutput(subfolder, filename, bytes, mimeType);
+}
+
 async function lumaFetchJson(
   url: string,
   apiKey: string,
