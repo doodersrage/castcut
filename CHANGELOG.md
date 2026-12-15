@@ -9,6 +9,10 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.41.0] - 2026-12-15
+
+- Shots: record which mood fields were set by hand on the Shot page (mood step 3a)
+
 ## [v4.40.0] - 2026-12-15
 
 - Gallery notes: wrap long tokens; phone Checks link and held-picture e2e
