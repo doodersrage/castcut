@@ -24,7 +24,7 @@ export default function GalleryQueueNotes({
         Notes
       </p>
       <ul
-        className={`space-y-0.5 text-[12px] leading-relaxed ${
+        className={`space-y-0.5 text-[12px] leading-relaxed [overflow-wrap:anywhere] ${
           compact ? 'text-white/85' : 'text-[var(--text-secondary)]'
         }`}
       >
