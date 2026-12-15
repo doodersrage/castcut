@@ -13,6 +13,12 @@ import {
   type ComfyReader,
 } from '../comfyui/file-read-server';
 import { lastModifiedMs } from '../gallery/adult-seal-server';
+import {
+  assertEngineFileOwned,
+  engineJobIdOfFilename,
+  engineJobIdOfPromptId,
+  isOwnedEngineId,
+} from './engine-file-owner-server';
 
 export type FetchedEngineBuffer = { buffer: Buffer; contentType: string };
 
@@ -25,12 +31,28 @@ export async function fetchEngineOutputBuffer(input: {
   type: 'output' | 'input' | 'temp';
   /**
    * Who reads: on a ComfyUI file the owner rule and the adult verdict apply to them; on another
-   * engine's output, the adult verdict (assertEngineFileServable)
+   * engine's output, its owner rule (engine-file-owner-server.ts) and the adult verdict
+   * (assertEngineFileServable)
    * (file-read-server.ts; a refusal throws ComfyFileRefused). Null with sign-in on: refused.
    */
   reader: ComfyReader;
 }): Promise<FetchedEngineBuffer | null> {
   const engineId = input.engineId?.trim() || 'comfyui';
+  // Another engine's file: the owner rule its view route gives (engine-file-owner-server.ts),
+  // before anything is read or a provider asked. A refusal throws ComfyFileRefused. The file names
+  // its job; the prompt id here comes from a Gallery entry, not from the file, so it is judged by
+  // the file alone and passed on only when it names the file's own job.
+  let promptId = input.promptId;
+  if (isOwnedEngineId(engineId)) {
+    assertEngineFileOwned(input.reader, engineId, {
+      filename: input.filename,
+      subfolder: input.subfolder,
+      type: input.type,
+    });
+    if (engineJobIdOfPromptId(promptId) !== engineJobIdOfFilename(input.filename)) {
+      promptId = undefined;
+    }
+  }
 
   if (engineId === 'fal' || engineId === 'replicate') {
     const file =
@@ -38,14 +60,14 @@ export async function fetchEngineOutputBuffer(input: {
         ? await (
             await import('@/lib/cloud/fal-client')
           ).ensureFalOutput({
-            promptId: input.promptId,
+            promptId,
             filename: input.filename,
             subfolder: input.subfolder,
           })
         : await (
             await import('@/lib/cloud/replicate-client')
           ).ensureReplicateOutput({
-            promptId: input.promptId,
+            promptId,
             filename: input.filename,
             subfolder: input.subfolder,
           });

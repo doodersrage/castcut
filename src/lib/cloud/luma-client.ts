@@ -1,4 +1,11 @@
 import 'server-only';
+
+import { randomUUID } from 'node:crypto';
+
+import { engineFileAllowed, recordEngineJobOwner } from '@/lib/engine/engine-file-owner-server';
+import { comfyReaderForOwner } from '@/lib/comfyui/file-access-server';
+import { currentComfyOwner } from '@/lib/comfyui/file-owner-server';
+import { assertParentClipNotHeld } from './parent-clip-server';
 import { downloadPublicUrl } from '../server/url-safety-server';
 
 import { LUMA_API_HOST } from '../engine/capabilities';
@@ -137,7 +144,7 @@ export function storeLumaUpload(input: { bytes: Buffer; mimeType?: string }): {
       : input.mimeType === 'image/webp'
         ? 'webp'
         : 'png';
-  const name = `luma-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+  const name = `luma-${Date.now().toString(36)}-${randomUUID().replace(/-/g, '')}.${ext}`;
   uploads.set(name, {
     bytes: input.bytes,
     mimeType: input.mimeType?.startsWith('image/') ? input.mimeType : `image/${ext}`,
@@ -292,6 +299,36 @@ async function lumaStartFrame(
   return { file_id: await uploadLumaFile(apiKey, picture) };
 }
 
+/**
+ * Luma's extend names a clip Luma made by its generation, so the clip never passes through
+ * readParentClip: the same rules are checked here. Another account's clip is not found (the owner
+ * rule, engine-file-owner-server.ts); a clip the adult check holds never goes to Luma.
+ */
+async function lumaParentRefusal(
+  videoUrl: string,
+  generationId: string
+): Promise<LumaQueueResult | null> {
+  const owner = await currentComfyOwner();
+  const reader = owner === null ? null : comfyReaderForOwner(owner);
+  const filename =
+    new URL(videoUrl, 'http://castcut.invalid').searchParams.get('filename') ??
+    `${generationId}.mp4`;
+  if (!engineFileAllowed(reader, 'luma', { filename })) {
+    return { ok: false, status: 404, error: 'Not found.', raw: {} };
+  }
+  try {
+    await assertParentClipNotHeld(videoUrl, reader?.kind === 'user' ? reader.id : null);
+  } catch (error) {
+    return {
+      ok: false,
+      status: 400,
+      error: error instanceof Error ? error.message : 'This clip can’t go to Luma.',
+      raw: {},
+    };
+  }
+  return null;
+}
+
 export async function queueLumaImage(input: {
   prompt: string;
   model?: string;
@@ -340,6 +377,10 @@ export async function queueLumaImage(input: {
       error: 'Luma can extend only a clip Luma made. Use Continue from last frame for this clip.',
       raw: {},
     };
+  }
+  if (parentGeneration) {
+    const refused = await lumaParentRefusal(input.videoUrl ?? '', parentGeneration);
+    if (refused) return refused;
   }
   if (clipMode === 'i2v' && !hasImage) {
     return { ok: false, status: 400, error: 'Cloud image-to-video needs a first frame.', raw: {} };
@@ -400,6 +441,8 @@ export async function queueLumaImage(input: {
       };
     }
     const promptId = encodeLumaPromptId(modelId, generationId);
+    // Whose job it is (engine-file-owner-server.ts): its outputs are served to them alone.
+    await recordEngineJobOwner('luma', promptId);
     pruneMap(jobKeys, OUTPUT_TTL_MS, MAX_CACHED_OUTPUTS);
     jobKeys.set(promptId, { key: apiKey, createdAt: Date.now() });
     return {

@@ -32,6 +32,7 @@ import {
   readComfyFileFor,
   type ComfyReader,
 } from '../comfyui/file-read-server';
+import { assertEngineFileOwned, isOwnedEngineId } from '../engine/engine-file-owner-server';
 
 export type FilmShotFetchResult = {
   buffer: Buffer;
@@ -144,8 +145,9 @@ function directComfyView(parsed: URL): URLSearchParams | 'refused' | null {
 }
 
 /**
- * A cloud engine's output by its view address (Fal, Replicate, Runway, Luma), read in-process:
- * the adult verdict its own view route gives, for `reader` (assertEngineFileServable). A refusal
+ * An engine's output by its view address (Diffusers and the cloud engines), read in-process: the
+ * owner rule and the adult verdict its own view route gives, for `reader`
+ * (assertEngineFileOwned, assertEngineFileServable). A refusal
  * throws ComfyFileRefused, which the caller never falls back from.
  */
 async function fetchNamedEngineViewBytes(
@@ -155,12 +157,54 @@ async function fetchNamedEngineViewBytes(
 ): Promise<FilmShotFetchResult> {
   const filename = sanitizeComfyViewFilename(searchParams.get('filename') ?? '');
   const subfolder = sanitizeComfyViewSubfolder(searchParams.get('subfolder') ?? '');
+  const type = normalizeComfyViewType(searchParams.get('type') ?? 'output');
+  const promptId = searchParams.get('promptId')?.trim() || undefined;
+  // The owner rule its view route gives (engine-file-owner-server.ts), before anything is read or
+  // a provider asked: another account's file is refused (ComfyFileRefused), never fetched another
+  // way.
+  if (isOwnedEngineId(engine)) {
+    assertEngineFileOwned(reader, engine, { filename, subfolder, type, promptId });
+  }
 
+  if (engine === 'diffusers') {
+    const { getDiffusersBaseUrl } = await import('../engine/diffusers-client');
+    const engineUrl = getDiffusersBaseUrl(
+      searchParams.get('engineUrl')?.trim() || searchParams.get('comfyUrl')?.trim() || undefined
+    );
+    const upstream = new URL(`${engineUrl}/v1/view`);
+    upstream.searchParams.set('filename', filename);
+    upstream.searchParams.set('subfolder', subfolder);
+    upstream.searchParams.set('type', type);
+    const response = await fetch(upstream.toString(), {
+      signal: AbortSignal.timeout(60_000),
+      redirect: 'manual',
+    });
+    if (!response.ok) {
+      throw new Error(`Diffusers output not found for stitch (${response.status}).`);
+    }
+    const bytes = Buffer.from(await response.arrayBuffer());
+    assertEngineFileServable(reader, { filename, subfolder, type }, bytes);
+    return {
+      buffer: bytes,
+      contentType: response.headers.get('content-type') ?? undefined,
+      filenameHint: filename,
+    };
+  }
+  if (engine === 'openai' || engine === 'gemini' || engine === 'grok') {
+    const file = await (
+      await import('../llm/image-client')
+    ).ensureLlmImageOutput({ engineId: engine, filename, subfolder });
+    if (!file) {
+      throw new Error(`${engine} output not found for stitch.`);
+    }
+    assertEngineFileServable(reader, { filename, subfolder }, file.bytes);
+    return { buffer: Buffer.from(file.bytes), contentType: file.mimeType, filenameHint: filename };
+  }
   if (engine === 'fal') {
     const file = await (
       await import('../cloud/fal-client')
     ).ensureFalOutput({
-      promptId: searchParams.get('promptId') ?? undefined,
+      promptId,
       filename,
       subfolder,
     });
@@ -174,7 +218,7 @@ async function fetchNamedEngineViewBytes(
     const file = await (
       await import('../cloud/replicate-client')
     ).ensureReplicateOutput({
-      promptId: searchParams.get('promptId') ?? undefined,
+      promptId,
       filename,
       subfolder,
     });
@@ -188,7 +232,7 @@ async function fetchNamedEngineViewBytes(
     const file = await (
       await import('../cloud/runway-client')
     ).ensureRunwayOutput({
-      promptId: searchParams.get('promptId') ?? undefined,
+      promptId,
       filename,
       subfolder,
     });
@@ -202,7 +246,7 @@ async function fetchNamedEngineViewBytes(
     const file = await (
       await import('../cloud/luma-client')
     ).ensureLumaOutput({
-      promptId: searchParams.get('promptId') ?? undefined,
+      promptId,
       filename,
       subfolder,
     });
