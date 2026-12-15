@@ -52,7 +52,10 @@ can work on in [Script](guide-script.md). Nothing is rendered again.
   and Sultry, Explicit or Raunchy is Intimate (Raunchy with Playful). An adult story needs adult
   content on.
 - A picture still at the adult check joins its shot if the check passes. A picture withheld by the
-  check, or not in the Gallery, is left out, and the page says which ones.
+  check is left out, and the page says which ones.
+- A picture with no Gallery entry stays a **Story still** beside its shot (see
+  [Story stills beside a shot](guide-script.md#story-stills-beside-a-shot)). It isn't a take, and
+  it's in no film until you check and keep it.
 - The story itself is left as it is. From then on the button reads **Open its script →**, and
   taking it again never makes a second script. Scenes you play after that aren't added to the
   script by themselves: the page says *N scenes aren't in its script yet*. Starting the story over,

@@ -24,6 +24,7 @@ import {
   SceneTakeCard,
   SceneTakeList,
 } from '@/components/day-planner/SceneTakes';
+import StoryStillsFold from '@/components/day-planner/StoryStillsFold';
 import { SCENE_ACCENT, useSceneToolViews } from '@/components/day-planner/useSceneToolViews';
 import PlayGetStartedCard from '@/components/play/PlayGetStartedCard';
 import SceneList from '@/components/day-planner/SceneList';
@@ -617,6 +618,8 @@ export default function SceneToolSections({ vm, page, runner }: Props) {
                     }
                   />
                   <SceneTakeList page={page} />
+                  {/* Story stills this shot came from that didn't come over (Story brief item 1). */}
+                  <StoryStillsFold scene={active} view={page.storyStills} />
                 </ToolSection>
 
                 <ToolSection
