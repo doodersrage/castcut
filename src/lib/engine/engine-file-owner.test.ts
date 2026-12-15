@@ -12,6 +12,11 @@ import path from 'node:path';
 import { after, afterEach, before, beforeEach, describe, it, mock } from 'node:test';
 
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
+/** The request a route is answering, as next/headers gives it (currentComfyOwner reads it). */
+let requestHeaders = new Headers();
+mock.module('next/headers', {
+  namedExports: { headers: async () => requestHeaders },
+});
 
 type Mods = {
   db: typeof import('../sqlite/studio-db');
@@ -32,6 +37,17 @@ type Mods = {
   replicateView: typeof import('../../app/api/replicate/view/route');
   lumaView: typeof import('../../app/api/luma/view/route');
   runwayView: typeof import('../../app/api/runway/view/route');
+  replicateStatus: typeof import('../../app/api/replicate/status/route');
+  lumaStatus: typeof import('../../app/api/luma/status/route');
+  runwayStatus: typeof import('../../app/api/runway/status/route');
+  openaiView: typeof import('../../app/api/openai/view/route');
+  openaiStatus: typeof import('../../app/api/openai/status/route');
+  falQueue: typeof import('../../app/api/fal/route');
+  diffusersQueue: typeof import('../../app/api/diffusers/route');
+  luma: typeof import('../cloud/luma-client');
+  llmCache: typeof import('../llm/image-cache');
+  held: typeof import('../sqlite/adult-held');
+  seal: typeof import('../gallery/adult-seal-server');
 };
 let m: Mods;
 
@@ -55,10 +71,22 @@ before(async () => {
     replicateView: await import('../../app/api/replicate/view/route'),
     lumaView: await import('../../app/api/luma/view/route'),
     runwayView: await import('../../app/api/runway/view/route'),
+    replicateStatus: await import('../../app/api/replicate/status/route'),
+    lumaStatus: await import('../../app/api/luma/status/route'),
+    runwayStatus: await import('../../app/api/runway/status/route'),
+    openaiView: await import('../../app/api/openai/view/route'),
+    openaiStatus: await import('../../app/api/openai/status/route'),
+    falQueue: await import('../../app/api/fal/route'),
+    diffusersQueue: await import('../../app/api/diffusers/route'),
+    luma: await import('../cloud/luma-client'),
+    llmCache: await import('../llm/image-cache'),
+    held: await import('../sqlite/adult-held'),
+    seal: await import('../gallery/adult-seal-server'),
   };
 });
 
 const DIFFUSERS = 'http://127.0.0.1:7861';
+const JOB_ID_FOR_QUEUE = 'aaaaaaaa-1111-4222-8333-444444444444';
 const ENV_KEYS = [
   'PROMPT_DATA_DIR',
   'PROMPT_AUTH_ENABLED',
@@ -67,6 +95,10 @@ const ENV_KEYS = [
   'PROMPT_ADMIN_PASSWORD',
   'DIFFUSERS_API_URL',
   'FAL_KEY',
+  'LUMA_API_KEY',
+  'REPLICATE_API_TOKEN',
+  'RUNWAY_API_KEY',
+  'OPENAI_API_KEY',
   'PROMPT_NSFW_GENERATOR_ENABLED',
 ] as const;
 const savedEnv: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {};
@@ -82,6 +114,8 @@ function resetStores() {
   m.owners.resetComfyOwnerBackfillMemo();
   m.access.resetComfyFileAccessMemo();
   m.auth.invalidateAuthStoreCache();
+  m.held.resetAdultHeldRegisterCache();
+  m.seal.resetAdultSealCaches();
 }
 
 beforeEach(() => {
@@ -90,6 +124,11 @@ beforeEach(() => {
   process.env.PROMPT_DATA_DIR = tempDir;
   process.env.DIFFUSERS_API_URL = DIFFUSERS;
   process.env.FAL_KEY = 'test-fal-key';
+  process.env.LUMA_API_KEY = 'test-luma-key';
+  process.env.REPLICATE_API_TOKEN = 'test-replicate-key';
+  process.env.RUNWAY_API_KEY = 'test-runway-key';
+  process.env.OPENAI_API_KEY = 'test-openai-key';
+  requestHeaders = new Headers();
   delete process.env.PROMPT_AUTH_ENABLED;
   delete process.env.PROMPT_API_TOKEN;
   delete process.env.PROMPT_ADMIN_PASSWORD;
@@ -109,9 +148,14 @@ beforeEach(() => {
     if (url.pathname === '/v1/txt2img' || url.pathname === '/v1/workflow') {
       return Response.json({ prompt_id: 'aaaaaaaa-1111-4222-8333-444444444444' });
     }
+    if (url.pathname === '/v1/health') {
+      return Response.json({ status: 'ok', device: 'cpu', model: 'test' });
+    }
     if (url.pathname.startsWith('/v1/jobs/')) {
       return Response.json({ status: 'running' });
     }
+    // A provider taking a job (Fal's queue): its id.
+    if (init?.method === 'POST') return Response.json({ request_id: JOB_ID_FOR_QUEUE });
     // A provider asked about a job: nothing to give.
     return new Response('nope', { status: 404 });
   }) as typeof fetch;
@@ -451,5 +495,174 @@ describe('in-process reads: a Gallery copy and a film’s shot', () => {
     // The owner's Diffusers shot is read in-process (no self-fetch that a signed-in server can't make).
     const own = await shot(`/api/diffusers/view?filename=${JOB}.png&subfolder=&type=output`, 'bob');
     assert.equal(own.buffer.toString(), 'bob picture');
+  });
+});
+
+describe('more of the rule (review, 2026-12-14)', () => {
+  it('a ComfyUI file’s owner never opens a Diffusers file of the same name', async () => {
+    const cookie = signIn('alice', 'bob');
+    engineFiles['ComfyUI_00001_.png'] = 'a diffusers picture';
+    m.owners.recordComfyJobOwner('p-bob', 'bob');
+    m.owners.recordComfyJobOutputs('p-bob', [
+      { filename: 'ComfyUI_00001_.png', subfolder: '', type: 'output' },
+    ]);
+    const refused = await diffusersView('ComfyUI_00001_.png', { cookie: cookie.bob! });
+    assert.equal(refused.status, 404);
+  });
+
+  it('Luma extend: another account’s clip is not found, and Luma is never asked', async () => {
+    signIn('alice', 'bob');
+    const clip = `/api/luma/view?filename=${JOB}.mp4&subfolder=ray-3_dot_2`;
+    await m.engine.recordEngineJobOwner('luma', `ray-3.2::${JOB}`, 'bob');
+    asked = [];
+    const refused = await m.ownerCtx.runAsComfyOwner('alice', () =>
+      m.luma.queueLumaImage({ prompt: 'go on', tool: 'video', clipMode: 'extend', videoUrl: clip })
+    );
+    assert.equal(refused.ok, false);
+    assert.equal(refused.status, 404);
+    assert.deepEqual(asked, []);
+  });
+
+  it('Luma extend: a clip the adult check holds never goes to Luma, its owner’s too', async () => {
+    signIn('alice', 'bob');
+    const clip = `/api/luma/view?filename=${JOB}.mp4&subfolder=ray-3_dot_2`;
+    await m.engine.recordEngineJobOwner('luma', `ray-3.2::${JOB}`, 'bob');
+    m.held.recordAdultHeldFile(
+      'bob',
+      'held-luma',
+      { file: { filename: `${JOB}.mp4`, subfolder: 'ray-3_dot_2', type: 'output' } },
+      'pending'
+    );
+    asked = [];
+    const refused = await m.ownerCtx.runAsComfyOwner('bob', () =>
+      m.luma.queueLumaImage({ prompt: 'go on', tool: 'video', clipMode: 'extend', videoUrl: clip })
+    );
+    assert.equal(refused.ok, false);
+    assert.match(refused.error ?? '', /adult check/);
+    assert.deepEqual(asked, []);
+  });
+
+  it('a film’s shot the adult check withheld (Diffusers, OpenAI) is refused in-process, never fetched another way', async () => {
+    signIn('alice', 'bob');
+    engineFiles[`${JOB}.png`] = 'bob picture';
+    await m.engine.recordEngineJobOwner('diffusers', JOB, 'bob');
+    await m.engine.recordEngineJobOwner('openai', `gpt-image::${OTHER_JOB}`, 'bob');
+    m.llmCache.putLlmImageOutput({
+      engineId: 'openai',
+      subfolder: 'gpt-image',
+      filename: `${OTHER_JOB}.png`,
+      bytes: Buffer.from('bob openai picture'),
+      mimeType: 'image/png',
+    });
+    m.held.recordAdultHeldFile(
+      'bob',
+      'held-diffusers',
+      { file: { filename: `${JOB}.png`, subfolder: '', type: 'output' } },
+      'withheld'
+    );
+    m.held.recordAdultHeldFile(
+      'bob',
+      'held-openai',
+      { file: { filename: `${OTHER_JOB}.png`, subfolder: 'gpt-image', type: 'output' } },
+      'withheld'
+    );
+    for (const url of [
+      `/api/diffusers/view?filename=${JOB}.png&subfolder=&type=output`,
+      `/api/openai/view?filename=${OTHER_JOB}.png&subfolder=gpt-image`,
+    ]) {
+      asked = [];
+      await assert.rejects(
+        m.shotFetch.fetchFilmShotBytes({ url, reader: { kind: 'user', id: 'bob' } }),
+        (error: unknown) => m.readServer.isComfyFileRefused(error),
+        url
+      );
+      // Only the engine itself was read (Diffusers), never this app's own view route over HTTP.
+      assert.ok(
+        (asked as string[]).every(line => !line.includes('/api/')),
+        `${url}: ${asked.join(', ')}`
+      );
+    }
+  });
+
+  it('recorded from a real request: the signed-in user who queued (Fal, Diffusers) is the owner', async () => {
+    const cookie = signIn('alice', 'bob');
+    requestHeaders = new Headers({ cookie: cookie.bob! });
+    const fal = await m.falQueue.POST(
+      new Request('http://castcut.test/api/fal', {
+        method: 'POST',
+        headers: { cookie: cookie.bob!, 'content-type': 'application/json' },
+        body: JSON.stringify({ prompt: 'a test', model: FAL_MODEL }),
+      })
+    );
+    assert.equal(fal.status, 200, await fal.clone().text());
+    const { promptId } = (await fal.json()) as { promptId: string };
+    const diffusers = await m.diffusersQueue.POST(
+      new Request('http://castcut.test/api/diffusers', {
+        method: 'POST',
+        headers: { cookie: cookie.bob!, 'content-type': 'application/json' },
+        body: JSON.stringify({ prompt: 'a test', engineUrl: DIFFUSERS }),
+      })
+    );
+    assert.equal(diffusers.status, 200, await diffusers.clone().text());
+    requestHeaders = new Headers();
+    const falStatus = (who: string) =>
+      m.falStatus.GET(
+        req(`/api/fal/status?promptId=${encodeURIComponent(promptId)}`, { cookie: cookie[who]! })
+      );
+    assert.equal((await falStatus('alice')).status, 404);
+    assert.notEqual((await falStatus('bob')).status, 404);
+    engineFiles[`${JOB}.png`] = 'bob picture';
+    assert.equal((await diffusersView(`${JOB}.png`, { cookie: cookie.bob! })).status, 200);
+    assert.equal((await diffusersView(`${JOB}.png`, { cookie: cookie.alice! })).status, 404);
+  });
+
+  it('the other status routes and the OpenAI/Gemini/Grok handlers: another account gets 404 and the provider is never asked', async () => {
+    const cookie = signIn('alice', 'bob');
+    const cases = [
+      ['replicate', m.replicateStatus.GET],
+      ['luma', m.lumaStatus.GET],
+      ['runway', m.runwayStatus.GET],
+      ['openai', m.openaiStatus.GET],
+    ] as const;
+    for (const [engine, GET] of cases) {
+      const promptId = `some-model::${JOB}`;
+      await m.engine.recordEngineJobOwner(engine, promptId, 'bob');
+      asked = [];
+      const refused = await GET(
+        req(`/api/${engine}/status?promptId=${encodeURIComponent(promptId)}`, {
+          cookie: cookie.alice!,
+        })
+      );
+      assert.equal(refused.status, 404, engine);
+      assert.deepEqual(asked, [], engine);
+    }
+    m.llmCache.putLlmImageOutput({
+      engineId: 'openai',
+      subfolder: 'gpt-image',
+      filename: `${JOB}.png`,
+      bytes: Buffer.from('bob openai picture'),
+      mimeType: 'image/png',
+    });
+    const openaiView = (who: string) =>
+      m.openaiView.GET(
+        req(`/api/openai/view?filename=${JOB}.png&subfolder=gpt-image`, { cookie: cookie[who]! })
+      );
+    assert.equal((await openaiView('alice')).status, 404);
+    assert.equal((await openaiView('bob')).status, 200);
+  });
+
+  it('Replicate, Luma and Runway views let the owner through to the provider', async () => {
+    const cookie = signIn('alice', 'bob');
+    for (const [engine, route] of [
+      ['replicate', m.replicateView],
+      ['luma', m.lumaView],
+      ['runway', m.runwayView],
+    ] as const) {
+      await m.engine.recordEngineJobOwner(engine, `some-model::${JOB}`, 'bob');
+      const own = await route.GET(
+        req(`/api/${engine}/view?filename=${JOB}.mp4&subfolder=some-model`, { cookie: cookie.bob! })
+      );
+      assert.notEqual(await errorOf(own), 'Not found.', engine);
+    }
   });
 });

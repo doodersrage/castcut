@@ -62,6 +62,8 @@ export function isOwnedEngineId(value: string | null | undefined): value is Owne
 export const ENGINE_JOB_KEY_PREFIX = 'engine:';
 
 const JOB_ID = /^[A-Za-z0-9_.-]{1,160}$/;
+/** A Diffusers job id (the engine's uuid4): the only shape looked up in ComfyUI's records too. */
+const DIFFUSERS_JOB_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** A job's record key; null when the id isn't one an engine gives. */
 export function engineJobKey(
@@ -218,7 +220,10 @@ export function engineFileOwners(engine: OwnedEngineId, file: EngineFileRef): st
   if (!jobId) return [];
   if (file.promptId?.trim() && engineJobIdOfPromptId(file.promptId) !== jobId) return null;
   const owners = new Set(ownersOfKey(engineJobKey(engine, jobId)));
-  if (engine === 'diffusers') {
+  // ComfyUI's own records name files and jobs in the same space as ComfyUI's: consulted only for
+  // the name Diffusers gives its outputs (`<prompt id>.png`, a UUID), never for a name a ComfyUI
+  // file could also have.
+  if (engine === 'diffusers' && DIFFUSERS_JOB_ID.test(jobId) && file.filename === `${jobId}.png`) {
     for (const owner of comfyJobOwners(jobId)) owners.add(owner);
     for (const row of comfyFileOwners({
       filename: file.filename,
@@ -278,7 +283,8 @@ export function engineJobAllowed(
     const owners = new Set(ownersOfKey(key));
     if (engine === 'diffusers') {
       const bare = engineJobIdOfPromptId(promptId);
-      if (bare) for (const owner of comfyJobOwners(bare)) owners.add(owner);
+      if (bare && DIFFUSERS_JOB_ID.test(bare))
+        for (const owner of comfyJobOwners(bare)) owners.add(owner);
     }
     return comfyJobAllowed(reader, [...owners], safeAdminId());
   } catch (error) {
