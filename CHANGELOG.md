@@ -9,6 +9,23 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.42.0] - 2026-12-15
+
+- Cast description: narrower fixed-look rule; Clear only with a picture (#374 review)
+- Cast: Clear description for one no trait made; rewrites take only a traits-built look as fixed
+- Voice read: pass the engine's own reason through once, wrap only bare errors (#366 review)
+- Voice read: say the engine failed when it ran and failed, not 'not running' (#366)
+- Extend: the SeedVR2 restore check reads ComfyUI with a time limit (#367)
+- Cast bible: no repeated built-in bible, no copy left in Short after Clear, last mood-board pin unpins
+- Queue: Interrupt queue asks first, naming what runs
+- Fix an area, pool, Phantom: an unanswered read is never "missing" or idle (#294 review)
+- Starter film: edited moments ask too; plainer wording; one question at a time
+- Talking clips: the voice note's comment says whose voice as voiceOf picks it (#281 review)
+- Talking clips: a voice read that fails or returns nothing is said, not dropped (#281)
+- ComfyUI reads: run paths wait 15 s; a read that fails is "couldn't check" (#294)
+- Starter film: ask before it replaces a Short or a mood board
+- e2e: route.fetch reads in page.route handlers retry once on a reset (#75)
+
 ## [v4.41.0] - 2026-12-15
 
 - Shots: record which mood fields were set by hand on the Shot page (mood step 3a)
