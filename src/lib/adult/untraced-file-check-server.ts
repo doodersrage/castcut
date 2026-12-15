@@ -247,7 +247,7 @@ async function runOne(item: Waiting, deps: UntracedCheckDeps): Promise<UntracedF
     // the hold stands; read again on a later open
   }
   if (verdict.state !== 'clear') {
-    deps.log(`[file-owner] an untraced ComfyUI file is ${verdict.state}: ${verdict.reason}`);
+    deps.log(`[file-owner] an untraced file is ${verdict.state}: ${verdict.reason}`);
   }
   return verdict;
 }

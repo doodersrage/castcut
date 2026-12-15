@@ -1,4 +1,4 @@
-import { untracedFilmShareRefusal } from '@/lib/adult/untraced-egress-server';
+import { untracedReviewRefusal } from '@/lib/adult/untraced-egress-server';
 import { adultHeldFilmRefusal } from '@/lib/gallery/adult-held-server';
 import { apiError, apiJson } from '@/lib/api/response';
 import { addFilmReviewComment, liveFilmReview } from '@/lib/film/review-store';
@@ -11,7 +11,10 @@ export async function GET(_request: Request, context: { params: Promise<{ token:
   const review = liveFilmReview(token);
   if (!review) return apiError('This review link has expired or was stopped.', 404);
   // A shot no one could be traced to waits for its picture check before the film plays here.
-  if (await untracedFilmShareRefusal(review.ownerId, review.entryId)) {
+  const waiting = await untracedReviewRefusal(review.ownerId, review.entryId);
+  if (waiting) {
+    // The film couldn't be read (503): said as it is — the link may play again.
+    if (waiting.status === 503) return waiting;
     return apiError(
       'This film can’t be shared yet: a shot in it is waiting for the picture check.',
       409

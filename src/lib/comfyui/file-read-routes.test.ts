@@ -467,8 +467,14 @@ describe('the Gallery ZIP and the Pictures backup', () => {
     assert.match(tar, /"adultHeldLeftOut": 1/);
   });
 
-  it('sign-in off: unchanged, the backup has the file', async () => {
+  it('sign-in off: a file no one could be traced to waits for its picture check, then goes', async () => {
     files['plain.png'] = text('plain');
+    // Read for the backup, its check starts: left out until it lets it go, and counted.
+    const first = await backupTar(undefined, ['plain.png']);
+    assert.doesNotMatch(first, /comfy\/output\/plain\.png/);
+    assert.match(first, /"untracedWaitingLeftOut": 1/);
+    await m.untraced.untracedChecksIdle();
+    m.held.resetAdultHeldRegisterCache();
     const tar = await backupTar(undefined, ['plain.png']);
     assert.match(tar, /comfy\/output\/plain\.png/);
   });
@@ -477,6 +483,15 @@ describe('the Gallery ZIP and the Pictures backup', () => {
 describe('the Pictures backup restore', () => {
   /** A backup holding these ComfyUI input files, as an export would write it. */
   async function backupOf(content: Record<string, string>): Promise<Buffer> {
+    // Files no one could be traced to wait for their picture check before a backup carries them:
+    // the export runs once to start those checks, then again once they let the files go.
+    await exportOnce(content);
+    await m.untraced.untracedChecksIdle();
+    m.held.resetAdultHeldRegisterCache();
+    return exportOnce(content);
+  }
+
+  async function exportOnce(content: Record<string, string>): Promise<Buffer> {
     const source = Object.fromEntries(
       Object.entries(content).map(([name, body]) => [name, text(body)])
     );

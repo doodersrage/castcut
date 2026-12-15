@@ -1,3 +1,4 @@
+import { isOwnedEngineId } from '@/lib/engine/engine-file-owner-server';
 import { mayBeUntracedAddress } from '@/lib/adult/untraced-egress-server';
 import { recordAdultKeptCopy } from '@/lib/sqlite/adult-held';
 import { sha256Hex } from '@/lib/gallery/adult-seal-server';
@@ -225,7 +226,10 @@ async function persistAutoFromViewParams(
   // A file no one could be traced to: its kept copy is held by its entry while the file waits for
   // its picture check (or is withheld), and let go when the check lets it go (adult-held.ts).
   // Linked before the copy is written: one that can't be linked isn't kept.
-  const sourceUrl = `/api/${body.engineId?.trim() || 'comfyui'}/view?${new URLSearchParams({ filename, subfolder, type })}`;
+  // The engine the read used (output-fetch.ts): a known one, else ComfyUI — never the page's word.
+  const readEngine = body.engineId?.trim() ?? '';
+  const sourceEngine = isOwnedEngineId(readEngine) ? readEngine : 'comfyui';
+  const sourceUrl = `/api/${sourceEngine}/view?${new URLSearchParams({ filename, subfolder, type })}`;
   if (mayBeUntracedAddress(sourceUrl)) {
     try {
       recordAdultKeptCopy(userId ?? '', entryId, {

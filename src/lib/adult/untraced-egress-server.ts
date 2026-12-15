@@ -124,19 +124,55 @@ export async function refuseUntracedWaitingShots(
 export async function untracedFilmShareRefusal(
   userId: string | null | undefined,
   entryId: string,
-  what = 'review link'
+  what = 'review link',
+  /** Tests: the Gallery read. */
+  readEntry: typeof readGalleryEntryById = readGalleryEntryById
 ): Promise<Response | null> {
   let shots: readonly AdultShotLike[] = [];
   try {
     const owner = userId?.trim() && userId !== '_global' ? userId.trim() : '';
-    const film =
-      readGalleryEntryById(owner, entryId) ?? (owner ? readGalleryEntryById('', entryId) : null);
+    const film = readEntry(owner, entryId) ?? (owner ? readEntry('', entryId) : null);
     shots = film?.cutRecipe?.shots ?? [];
-  } catch {
-    shots = [];
+  } catch (error) {
+    // The film can't be read: what it holds can't be told, so it isn't shared (fail closed).
+    console.error('[file-owner] a film to share could not be read:', error);
+    return apiError(
+      `This ${what} can't be made right now: the film could not be read. Try again later; the server log says why.`,
+      503
+    );
   }
   if (shots.length === 0) return null;
   return refuseUntracedWaitingShots(shots, { userId: userId ?? null }, what);
+}
+
+/** How long a review link's answer is kept (its film's shots are read to give it). */
+export const REVIEW_SHARE_ANSWER_MS = 60_000;
+const reviewAnswers = new Map<string, { at: number; refused: Response | null }>();
+
+/**
+ * untracedFilmShareRefusal for a public review link: the answer kept for a minute per film, so a
+ * player's many requests (each range of the video) don't read every such shot again each time.
+ */
+export async function untracedReviewRefusal(
+  ownerId: string | null | undefined,
+  entryId: string,
+  now = Date.now()
+): Promise<Response | null> {
+  const key = `${ownerId ?? ''}\u0000${entryId}`;
+  const known = reviewAnswers.get(key);
+  if (known && now - known.at < REVIEW_SHARE_ANSWER_MS) return known.refused?.clone() ?? null;
+  const refused = await untracedFilmShareRefusal(ownerId, entryId);
+  // A film that couldn't be read is asked about again next time (not kept).
+  if (refused?.status !== 503) {
+    if (reviewAnswers.size > 500) reviewAnswers.clear();
+    reviewAnswers.set(key, { at: now, refused: refused?.clone() ?? null });
+  }
+  return refused;
+}
+
+/** Tests: forget the kept review answers. */
+export function resetUntracedReviewAnswersForTests(): void {
+  reviewAnswers.clear();
 }
 
 /**

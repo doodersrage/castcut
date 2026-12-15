@@ -498,3 +498,151 @@ describe('fail closed', () => {
     assert.ok(m.held.adultPendingCountForUser('alice') >= 1);
   });
 });
+
+/** A links row that won't decode (the store corrupted): AdultRegisterUnreadable on read. */
+function breakLinks(userId: string | null) {
+  m.db
+    .getStudioDb()
+    .prepare('INSERT OR REPLACE INTO kv (scope, key, json, updated_at) VALUES (?, ?, ?, ?)')
+    .run(userId ? `user:${userId}` : 'global', 'adult-derived-links', '{not json', Date.now());
+  m.held.resetAdultHeldRegisterCache();
+}
+
+describe('reviewer follow-ups', () => {
+  for (const mode of MODES) {
+    it(`${mode}: a kept copy whose link can't be written isn't kept`, async () => {
+      const who = as(mode);
+      engineFiles[OLD_CLIP] = 'old clip bytes';
+      breakLinks(who.userId);
+      const refused = await m.persist.POST(
+        req('/api/gallery/media/persist', who.headers, {
+          galleryEntryId: 'kept-2',
+          engineId: 'diffusers',
+          filename: OLD_CLIP,
+          subfolder: '',
+          type: 'output',
+        })
+      );
+      // Refused, never kept: 503 at the link (sign-in on), or earlier — with sign-in off the shared
+      // list is the one whose links won't read, so the file's own hold can't be written (refused).
+      assert.ok([503, 404].includes(refused.status), String(refused.status));
+      const stored = path.join(tempDir, 'gallery-media');
+      const kept = fs.existsSync(stored)
+        ? fs.readdirSync(stored, { recursive: true }).map(String).filter(name => name.includes('kept-2'))
+        : [];
+      assert.deepEqual(kept, []);
+    });
+
+    it(`${mode}: the page's engine name isn't trusted — an unknown one is read, and linked, as ComfyUI's`, async () => {
+      const who = as(mode);
+      comfyFiles[COMFY_STILL] = 'untraced still';
+      const kept = await m.persist.POST(
+        req('/api/gallery/media/persist', who.headers, {
+          galleryEntryId: 'kept-3',
+          engineId: 'not-an-engine',
+          filename: COMFY_STILL,
+          subfolder: '',
+          type: 'output',
+        })
+      );
+      assert.equal(kept.status, 200, JSON.stringify(await bodyOf(kept)));
+      assert.equal(m.heldServer.adultHeldIndexFor(who.userId).held({ entryId: 'kept-3' }), true);
+    });
+
+    it(`${mode}: a Gallery ZIP with a just-read untraced take doesn't leave`, async () => {
+      const who = as(mode);
+      engineFiles[OLD_CLIP] = 'old clip bytes';
+      await m.diffusersView.GET(req(OLD_URL, who.headers));
+      const refused = m.heldServer.refuseHeldZipDownload(who.userId, {
+        entries: [{ entryId: 'zip-1', urls: [OLD_URL] }],
+      });
+      assert.equal(refused?.status, 409);
+    });
+
+    it(`${mode}: a film to share that can't be read isn't shared (503), here and in the held check`, async () => {
+      const who = as(mode);
+      const unreadable = () => {
+        throw new Error('the store is gone');
+      };
+      const { untracedFilmShareRefusal } = await import('./untraced-egress-server');
+      assert.equal(
+        (await untracedFilmShareRefusal(who.userId, 'film-x', 'review link', unreadable))?.status,
+        503
+      );
+      // The held check, with something on the list (an empty list asks nothing).
+      engineFiles[OLD_CLIP] = 'old clip bytes';
+      await m.diffusersView.GET(req(OLD_URL, who.headers));
+      assert.equal(
+        m.heldServer.adultHeldFilmRefusal(who.userId, 'film-x', 'review link', {
+          readEntries: unreadable,
+        })?.status,
+        503
+      );
+    });
+
+    it(`${mode}: a review link's answer is kept a minute, not read again for each request`, async () => {
+      const who = as(mode);
+      engineFiles[OLD_CLIP] = 'old clip bytes';
+      m.gallery.upsertGalleryEntries(who.userId ?? '', [
+        {
+          id: 'film-2',
+          promptId: 'film-2',
+          createdAt: Date.now(),
+          status: 'completed',
+          images: [],
+          cutRecipe: recipe(OLD_URL),
+        },
+      ]);
+      const { untracedReviewRefusal, resetUntracedReviewAnswersForTests } = await import(
+        './untraced-egress-server'
+      );
+      resetUntracedReviewAnswersForTests();
+      const now = Date.now();
+      assert.equal((await untracedReviewRefusal(who.userId, 'film-2', now))?.status, 409);
+      const reads = () => asked.filter(line => line.includes('/v1/view')).length;
+      const before = reads();
+      assert.equal((await untracedReviewRefusal(who.userId, 'film-2', now + 1000))?.status, 409);
+      assert.equal(reads(), before, 'not read again within the minute');
+      await untracedReviewRefusal(who.userId, 'film-2', now + 61_000);
+      assert.ok(reads() > before, 'read again after it');
+    });
+  }
+
+  it('sign-in on: links that can’t be read hold everything a route would send out', async () => {
+    signIn();
+    engineFiles[OLD_CLIP] = 'old clip bytes';
+    const cookie = signIn();
+    // Something on the shared list (the untraced hold), so this user's links are followed into it.
+    await m.diffusersView.GET(req(OLD_URL, { cookie: cookie.alice! }));
+    breakLinks('alice');
+    const index = m.heldServer.adultHeldIndexFor('alice');
+    assert.equal(index.unreadable, true);
+    assert.equal(index.held({ url: '/api/comfyui/view?filename=anything.png' }), true);
+  });
+
+  it('ComfyUI files keep their hold id and check record (no change for them)', async () => {
+    const file = { filename: COMFY_STILL, subfolder: '', type: 'output' };
+    const key = m.check.adultFileKey(file)!;
+    const sha = m.seal.sha256Hex(new TextEncoder().encode('untraced still'));
+    // Read clean before this release, under the bare file key: still clear, no new hold.
+    m.owners.writeComfyFileCheck(key, sha, 'clear', 'clean');
+    const state = m.untraced.ensureUntracedFileCheck({
+      file,
+      sha256: sha,
+      load: async () => new TextEncoder().encode('untraced still'),
+    });
+    assert.equal(state, 'clear');
+    assert.deepEqual(Object.keys(m.held.readAdultHeldRegister('').entries), []);
+    // A new one is held under `untraced:<key>`, as before.
+    const other = { filename: 'ComfyUI_00043_.png', subfolder: '', type: 'output' };
+    const otherKey = m.check.adultFileKey(other)!;
+    m.untraced.ensureUntracedFileCheck({
+      file: other,
+      sha256: sha,
+      load: async () => new TextEncoder().encode('untraced still'),
+    });
+    assert.deepEqual(Object.keys(m.held.readAdultHeldRegister('').entries), [
+      `untraced:${otherKey}`,
+    ]);
+  });
+});
