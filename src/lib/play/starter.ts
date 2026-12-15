@@ -86,6 +86,11 @@ export type StarterReplaceList = {
   stills: number;
   /** Notes the player wrote (not one the app wrote). */
   notes: boolean;
+  /**
+   * Moments that differ from a blank board's, on a board the app didn't write (a starter's or a
+   * remix's fresh moments are the app's: their notes say so, and they don't count).
+   */
+  momentsEdited: boolean;
   /** The board is a short's: its name, or null when the script isn't here to name. */
   short: { name: string | null } | null;
   moodPictures: number;
@@ -104,21 +109,28 @@ export function starterWouldReplace(input: {
       Boolean(still?.imageUrl?.trim()) || still?.status === 'queued' || still?.status === 'running'
   ).length;
   const noteText = typeof day.notes === 'string' ? day.notes.trim() : '';
-  const notes = Boolean(noteText) && !isAppWrittenDayNote(noteText);
+  const appBoard = Boolean(noteText) && isAppWrittenDayNote(noteText);
+  const notes = Boolean(noteText) && !appBoard;
   const link = day.shortLink;
   const short = link?.scriptId?.trim()
     ? { name: input.shortName?.trim() ? input.shortName.trim() : null }
     : null;
   const moments = Array.isArray(day.slots) ? normalizeDaySlots(day.slots, day.dayLength).length : 0;
+  const momentsEdited =
+    !appBoard &&
+    Array.isArray(day.slots) &&
+    JSON.stringify(normalizeDaySlots(day.slots, day.dayLength)) !==
+      JSON.stringify(normalizeDaySlots(DEFAULT_DAY_SLOTS, day.dayLength));
   const mood = input.moodboard ?? {};
   const moodPictures = Array.isArray(mood.tiles) ? mood.tiles.length : 0;
   const moodInstruction = Boolean(typeof mood.instruction === 'string' && mood.instruction.trim());
-  const board = stills > 0 || notes || short !== null;
+  const board = stills > 0 || notes || momentsEdited || short !== null;
   if (!board && !moodPictures && !moodInstruction) return null;
   return {
     moments: board ? moments : 0,
     stills,
     notes,
+    momentsEdited,
     short,
     moodPictures,
     moodInstruction,
@@ -156,12 +168,12 @@ export function starterReplaceQuestion(list: StarterReplaceList): {
   body: string;
   confirmLabel: string;
 } {
-  const board = list.stills > 0 || list.notes || list.short !== null;
+  const board = list.stills > 0 || list.notes || list.momentsEdited || list.short !== null;
   const mood = list.moodPictures > 0 || list.moodInstruction;
   const counts = [
     list.moments > 0 ? plural(list.moments, 'moment') : '',
     list.stills > 0 ? plural(list.stills, 'still') : '',
-    list.notes ? 'notes' : '',
+    list.notes ? 'your notes' : '',
   ].filter(Boolean);
   const short = board ? `Replace your Short${counts.length ? ` (${counts.join(', ')})` : ''}` : '';
   const title = board
@@ -173,7 +185,7 @@ export function starterReplaceQuestion(list: StarterReplaceList): {
     lines.push(
       list.short.name
         ? `The board stops being the short “${list.short.name}”. That short keeps its script, Shots and takes.`
-        : 'The board stops being its short’s. That short keeps its script, Shots and takes.'
+        : 'The board is no longer linked to its short. That short keeps its script, Shots and takes.'
     );
   }
   if (mood) {

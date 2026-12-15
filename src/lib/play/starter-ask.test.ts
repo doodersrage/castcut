@@ -91,10 +91,41 @@ describe('starterWouldReplace: when to ask', () => {
       moments: 0,
       stills: 0,
       notes: false,
+      momentsEdited: false,
       short: null,
       moodPictures: 1,
       moodInstruction: true,
     });
+  });
+});
+
+describe('starterWouldReplace: edited moments', () => {
+  it('moments that differ from a blank board ask, with no stills or notes', () => {
+    const slots = DEFAULT_DAY_SLOTS.map(slot =>
+      slot.id === 'morning' ? { ...slot, location: 'rooftop', sceneHints: 'waits for the sun' } : slot
+    );
+    const list = starterWouldReplace({
+      day: { ...DEFAULT_DAY_TOOL_CACHE, slots, notes: '' },
+      moodboard: blankMood,
+    });
+    assert.equal(list?.momentsEdited, true);
+    assert.equal(list?.moments, 4);
+    assert.equal(starterReplaceQuestion(list!).title, 'Replace your Short (4 moments)?');
+  });
+
+  it("a starter or remix board's moments are the app's: no question", () => {
+    const slots = DEFAULT_DAY_SLOTS.map(slot => ({ ...slot, location: 'café', sceneHints: 'reads' }));
+    assert.equal(
+      starterWouldReplace({
+        day: {
+          ...DEFAULT_DAY_TOOL_CACHE,
+          slots,
+          notes: 'Same look · new short — queue fresh stills, then Cut film.',
+        },
+        moodboard: blankMood,
+      }),
+      null
+    );
   });
 });
 
@@ -103,6 +134,7 @@ describe('starterReplaceQuestion: what is named', () => {
     moments: 0,
     stills: 0,
     notes: false,
+    momentsEdited: false,
     short: null,
     moodPictures: 0,
     moodInstruction: false,
@@ -124,7 +156,7 @@ describe('starterReplaceQuestion: what is named', () => {
     const question = starterReplaceQuestion(
       list({ moments: 6, stills: 1, notes: true, short: { name: 'Rooftop' } })
     );
-    assert.equal(question.title, 'Replace your Short (6 moments, 1 still, notes)?');
+    assert.equal(question.title, 'Replace your Short (6 moments, 1 still, your notes)?');
     assert.match(question.body, /The board stops being the short “Rooftop”\. That short keeps its script, Shots and takes\./);
     assert.doesNotMatch(question.body, /mood board/);
   });
@@ -132,7 +164,7 @@ describe('starterReplaceQuestion: what is named', () => {
   it('a short not here to name, and the mood board alone', () => {
     assert.match(
       starterReplaceQuestion(list({ moments: 4, short: { name: null } })).body,
-      /The board stops being its short’s\./
+      /The board is no longer linked to its short\./
     );
     const mood = starterReplaceQuestion(list({ moodPictures: 1 }));
     assert.equal(mood.title, 'Clear the mood board?');
@@ -147,6 +179,7 @@ describe('starterReplaceQuestion: the mood board instruction alone', () => {
       moments: 0,
       stills: 0,
       notes: false,
+      momentsEdited: false,
       short: null,
       moodPictures: 0,
       moodInstruction: true,

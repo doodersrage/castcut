@@ -104,7 +104,7 @@ test('Starter short asks before replacing a Short with work on it; Cancel keeps 
   const question = page.getByTestId('starter-replace-confirm');
   await expect(question).toBeVisible({ timeout: 10_000 });
   await expect(question).toContainText(
-    'Replace your Short (4 moments, 2 stills, notes) and clear the mood board?'
+    'Replace your Short (4 moments, 2 stills, your notes) and clear the mood board?'
   );
   await expect(question).toContainText('The mood board’s 1 picture and its instruction are cleared.');
   // A danger question: Cancel has the focus, so Enter is never a slip into replacing.

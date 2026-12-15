@@ -14,19 +14,30 @@ import {
   type PlayStarterResult,
 } from '@/lib/play/starter';
 
-/** The starter film, asked first when it would replace work. Null: the player said Cancel. */
+// The question is open: a second click (a double click) is ignored, so two never stack.
+let asking = false;
+
+/**
+ * The starter film, asked first when it would replace work. Null: the player said Cancel, or
+ * the question was already open.
+ */
 export async function startStarterFilmAsking(
   input?: Parameters<typeof startStarterPlayFilm>[0]
 ): Promise<PlayStarterResult | null> {
+  if (asking) return null;
   const list = starterWouldReplaceNow();
   if (list) {
-    const question = starterReplaceQuestion(list);
-    const go = await confirmAction({
-      ...question,
-      tone: 'danger',
-      testId: 'starter-replace-confirm',
-    });
-    if (!go) return null;
+    asking = true;
+    try {
+      const go = await confirmAction({
+        ...starterReplaceQuestion(list),
+        tone: 'danger',
+        testId: 'starter-replace-confirm',
+      });
+      if (!go) return null;
+    } finally {
+      asking = false;
+    }
   }
   return startStarterPlayFilm(input);
 }
