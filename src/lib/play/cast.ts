@@ -388,15 +388,22 @@ export function clearCharacterBio(characterId: string): CharacterRecord | undefi
 }
 
 /**
- * What a bible rewrite is told about how the Cast looks: its own description, as fixed — not one
- * that is only the old bible's look (the writer was told to agree with it, and wrote the same
- * bible again).
+ * What a bible rewrite is told about how the Cast looks: its own description, as fixed. Not one
+ * that is only a bible's look — this bible's, a Story-made Cast's (its description is its
+ * session's bible look), or one rolled at random before 2.3: told as fixed, the writer agreed
+ * with it and wrote much the same bible again. A description typed or imported with no traits
+ * stays fixed; a stale copy of an older bible can be cleared in Appearance.
  */
 export function castBibleWriterAppearance(
-  character: Pick<CharacterRecord, 'descriptor' | 'hints' | 'bio'>
+  character: Pick<CharacterRecord, 'id' | 'descriptor' | 'hints' | 'bio' | 'traits'>
 ): string {
   const descriptor = character.descriptor?.trim();
-  if (descriptor && descriptor !== character.bio?.look?.trim()) {
+  const bibleCopy =
+    !descriptor ||
+    descriptor === character.bio?.look?.trim() ||
+    (!character.traits &&
+      (isRolledAppearanceDescriptor(descriptor) || character.id.startsWith('char-rp-')));
+  if (!bibleCopy) {
     return `Appearance (fixed — the look must agree with it, never contradict it): ${descriptor}`;
   }
   return character.hints?.trim() || '';
