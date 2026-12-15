@@ -2388,8 +2388,10 @@ export async function runSceneRunOnServer(
         // needs), then on To check — the run carries on with the next shot.
         const first = withheld[0]!;
         const redone = Boolean(pairGateRedo);
-        // One of the pair failed in ComfyUI (stopped from the Queue page, say): the shot isn't
-        // rendered again at once (the owner's rule, 2026-12-15) — flagged, the run goes on.
+        // One of the pair failed in ComfyUI — any failure: stopped from the Queue page, out of
+        // memory, timed out. The shot isn't rendered again at once (the owner's rule,
+        // 2026-12-15): flagged, its withheld take kept held and not kept, and the run pauses
+        // there as for a failed take; Resume renders it again (with the withheld take's line).
         const oneFailed = both.some(entry => entry.kind === 'failed');
         if (first.decision.verdict === 'requeue' && !redone && !oneFailed) {
           state.gateRedo = { ...(state.gateRedo ?? {}), [sceneId]: first.cause };
@@ -2403,29 +2405,43 @@ export async function runSceneRunOnServer(
             )
           );
         } else {
+          // The withheld take's line is kept for Resume (gateRedo survives a pause, as a server
+          // run's state); one already redone, or a take withheld for good, has none.
           const { [sceneId]: _done, ...rest } = state.gateRedo ?? {};
-          state.gateRedo = rest;
+          state.gateRedo =
+            oneFailed && first.decision.verdict === 'requeue' && !redone
+              ? { ...rest, [sceneId]: first.cause }
+              : rest;
           const failedRun = runOf()!;
-          const flag = `neither take could be shown — ${both.map(entry => `${label(entry)} ${why(entry)}`).join('; ')}`;
-          setRun(
-            withRunOutcome(
-              withRunLog(
-                {
-                  ...failedRun,
-                  attempts: {
-                    ...(failedRun.attempts ?? {}),
-                    [sceneId]: (failedRun.attempts?.[sceneId] ?? 0) + 1,
-                  },
-                  flagged: { ...(failedRun.flagged ?? {}), [sceneId]: flag },
+          const reasons = both.map(entry => `${label(entry)} ${why(entry)}`).join('; ');
+          const flag = `neither take could be shown — ${reasons}`;
+          const flaggedRun = withRunOutcome(
+            withRunLog(
+              {
+                ...failedRun,
+                attempts: {
+                  ...(failedRun.attempts ?? {}),
+                  [sceneId]: (failedRun.attempts?.[sceneId] ?? 0) + 1,
                 },
-                { at: now(), sceneId, event: 'flagged', detail: `${scene.name}: ${flag}` }
-              ),
-              sceneId,
-              'failed',
-              `${scene.name}: ${flag}`,
-              now()
-            )
+                flagged: { ...(failedRun.flagged ?? {}), [sceneId]: flag },
+              },
+              { at: now(), sceneId, event: 'flagged', detail: `${scene.name}: ${flag}` }
+            ),
+            sceneId,
+            'failed',
+            `${scene.name}: ${flag}`,
+            now()
           );
+          if (oneFailed) {
+            setRun({
+              ...flaggedRun,
+              state: 'paused',
+              stopReason: `${scene.name}’s take failed (${reasons}) — the run stopped there.`,
+            });
+            emit({ scene: sceneOf(sceneId), takes: pairTakes });
+            return runOf()!;
+          }
+          setRun(flaggedRun);
         }
         emit({ scene: sceneOf(sceneId), takes: pairTakes });
         continue;

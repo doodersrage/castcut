@@ -345,10 +345,6 @@ function hasEditEncoderPicturePast(prompt: Record<string, unknown>): boolean {
 }
 
 /**
- * Queue a utility graph at the front, poll history until `read` finds its result (or the run
- * completes without one), then delete the history entry.
- */
-/**
  * A utility job someone stopped in ComfyUI (its history says `execution_interrupted`): not a
  * failure of the graph, so a caller can stop where it is instead of trying something else at once.
  */
@@ -371,6 +367,10 @@ function comfyRanInterrupted(entry: ComfyHistoryEntry): boolean {
   );
 }
 
+/**
+ * Queue a utility graph at the front, poll history until `read` finds its result (or the run
+ * completes without one), then delete the history entry.
+ */
 export async function runComfyUtilityGraph<T>(input: {
   baseUrl: string;
   prompt: Record<string, unknown>;

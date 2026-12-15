@@ -3238,9 +3238,9 @@ describe('Two takes on a server run (the owner’s rule, 2026-12-14)', () => {
     assert.deepEqual(gated, ['job-2'], 'only take 2 (the next shot is Everyday)');
   });
 
-  it('one take interrupted, the other withheld: flagged and the run goes on — never both rendered again at once (2026-12-15)', async () => {
+  it('one take interrupted, the other withheld: flagged, held, and the run pauses — never both rendered again at once (2026-12-15)', async () => {
     const gated: string[] = [];
-    const { run, state } = await twoTakesRun(undefined, () => ({
+    const { run, state, sent } = await twoTakesRun(undefined, () => ({
       jobStatus: interruptedFirst,
       adultGate: async (input: { imageUrl: string }) => {
         gated.push(jobOf(input.imageUrl));
@@ -3253,11 +3253,21 @@ describe('Two takes on a server run (the owner’s rule, 2026-12-14)', () => {
     assert.equal(run?.attempts?.s1, 1, 'not rendered again');
     assert.equal(run?.pairTakes?.s1, 1, 'one pair');
     assert.equal(run?.outcomes?.s1, 'failed');
-    assert.match(run?.flagged?.s1 ?? '', /^neither take could be shown — take 1 failed \(error\); take 2 withheld/);
-    assert.equal(run?.state, 'done', 'it carried on');
-    assert.equal(run?.outcomes?.s2, 'landed', 'the next shot was made');
+    assert.match(
+      run?.flagged?.s1 ?? '',
+      /^neither take could be shown — take 1 failed \(error\); take 2 withheld/
+    );
+    assert.equal(run?.state, 'paused', 'stopped there, as a failed take does');
+    assert.match(
+      run?.stopReason ?? '',
+      /^Kitchen’s take failed \(take 1 failed \(error\); take 2 withheld .*\) — the run stopped there\.$/
+    );
+    assert.equal(run?.outcomes?.s2, undefined, 'the next shot not made');
     const kitchen = state.sceneTool.scenes!.find(entry => entry.id === 's1')!;
-    assert.equal(kitchen.keptTakeId, undefined);
+    assert.equal(kitchen.keptTakeId, undefined, 'no take kept');
+    assert.equal(sent.find(take => take.promptId === 'job-2')?.adultCheck?.state, 'withheld');
+    // The withheld take's line is kept for Resume.
+    assert.equal(state.gateRedo?.s1, 'age');
   });
 
   it('a redo is one take, ranked with all of the Shot’s takes; the best of them is kept', async () => {
