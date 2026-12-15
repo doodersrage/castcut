@@ -48,6 +48,7 @@ export const SHARDS = {
     'scene-run-engine-pin.spec.ts',
     'scene-versions.spec.ts',
     'smoke.spec.ts',
+    'starter-ask-first.spec.ts',
     'talked-every-try.spec.ts',
     'workflow-heal-auth.spec.ts',
   ],
