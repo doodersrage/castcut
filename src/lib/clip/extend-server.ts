@@ -131,6 +131,7 @@ import { buildRelightGraph, RELIGHT_SAVE_NODE, relightSize } from '../edit/relig
 import { pickRelightCheckpoint } from '../edit/relight-server';
 import { countDuoStillInComfy } from '../checks/duo-still-check-server';
 import { CLIP_FINISH_MODELS } from './finish';
+import { COMFY_RUN_READ_MS } from '../comfyui/read-limits';
 import { journalServerJob, readJournaledServerJob } from '../sqlite/server-jobs';
 import { addServerNotice } from '../sqlite/server-notices';
 
@@ -524,6 +525,31 @@ const RESTORE_LONG_SIDE = 2048;
 const RESTORE_MIX = 0.5;
 
 /**
+ * Whether ComfyUI lists the SeedVR2 model the restore step uses. Read with a time limit (#367):
+ * a ComfyUI that stalled on this read held the Make it 30 s job until the socket gave up. A read
+ * that fails or times out is "couldn't check" (#294): the part is left unrestored.
+ */
+export async function seedVrInstalled(
+  baseUrl: string,
+  timeoutMs: number = COMFY_RUN_READ_MS
+): Promise<boolean> {
+  try {
+    const response = await fetch(`${baseUrl}/object_info/UNETLoader`, {
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!response.ok) return false;
+    const unets = (await response.json()) as Record<
+      string,
+      { input?: { required?: Record<string, unknown[]> } }
+    >;
+    const names = unets?.UNETLoader?.input?.required?.unet_name?.[0];
+    return Array.isArray(names) && names.includes(CLIP_FINISH_MODELS.seedvr);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * A part's start frame with its fine detail restored (SeedVR2, the one-step restore Sharpen &
  * smooth and Upscale use, at 2× and set back to its size): each part starts from a frame of the
  * last, and over five or six parts skin went waxy and hair soft (live, a 30 s H3 chain) — an
@@ -542,12 +568,7 @@ async function restoreStartFrame(
     const sharp = (await import('sharp')).default;
     const meta = await sharp(png).metadata();
     if (!meta.width || !meta.height) return null;
-    const unets = await fetch(`${baseUrl}/object_info/UNETLoader`).then(response =>
-      response.json()
-    );
-    const names = (unets as Record<string, { input?: { required?: Record<string, unknown[]> } }>)
-      ?.UNETLoader?.input?.required?.unet_name?.[0];
-    if (!Array.isArray(names) || !names.includes(CLIP_FINISH_MODELS.seedvr)) return null;
+    if (!(await seedVrInstalled(baseUrl))) return null;
     const scale = Math.min(2, RESTORE_LONG_SIDE / Math.max(meta.width, meta.height));
     if (scale <= 1) return null;
     const even = (value: number) => Math.max(2, Math.round((value * scale) / 2) * 2);
