@@ -236,6 +236,23 @@ export function engineFileOwners(engine: OwnedEngineId, file: EngineFileRef): st
   return [...owners];
 }
 
+/**
+ * No one could be traced to this engine output (made before Castcut kept who made engine files,
+ * or its record couldn't be written): an unknown source, held for its picture check on use
+ * (file-read-server.ts untracedFileState). With sign-in off, work recorded since is the shared
+ * owner's ('') and traced; older work is untraced too. An answer that can't be had counts as
+ * untraced (checked). Inputs and names that aren't the file's own: false (refused elsewhere).
+ */
+export function engineFileUntraced(engine: OwnedEngineId, file: EngineFileRef): boolean {
+  try {
+    const owners = engineFileOwners(engine, file);
+    return owners !== null && owners.length === 0;
+  } catch (error) {
+    console.error("[file-owner] an engine file's owner could not be read:", error);
+    return true;
+  }
+}
+
 function safeAdminId(): string | null {
   try {
     return installAdministratorId();

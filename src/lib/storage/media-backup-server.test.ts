@@ -11,10 +11,12 @@ let appendMediaRestoreChunk: Server['appendMediaRestoreChunk'];
 let mediaBackupTar: Server['mediaBackupTar'];
 let runMediaRestore: Server['runMediaRestore'];
 let startMediaRestoreUpload: Server['startMediaRestoreUpload'];
+let recordComfyFileOwner: typeof import('../sqlite/comfy-file-owners')['recordComfyFileOwner'];
 
 before(async () => {
   ({ appendMediaRestoreChunk, mediaBackupTar, runMediaRestore, startMediaRestoreUpload } =
     await import('./media-backup-server'));
+  ({ recordComfyFileOwner } = await import('../sqlite/comfy-file-owners'));
 });
 
 let dir = '';
@@ -76,6 +78,14 @@ describe('media-backup-server', () => {
       ['output/cast/ref.png', new TextEncoder().encode('REFPNG')],
     ]);
 
+    // On record (as uploads and the app's own jobs are): a file no one could be traced to waits
+    // for its picture check before a backup carries it (untraced-egress.test.ts).
+    for (const file of [
+      { filename: 'lock.png', subfolder: '', type: 'input' },
+      { filename: 'ref.png', subfolder: 'cast', type: 'output' },
+    ]) {
+      recordComfyFileOwner(file, '', 'upload');
+    }
     const tar = await collect(
       mediaBackupTar({
         owner: 'user-admin-default',
@@ -148,6 +158,7 @@ describe('media-backup-server', () => {
     write('gallery-media/u/other/original', 'OTHER');
     write('identity/u/lock', 'LOCK');
     const comfy = new Map<string, Uint8Array>([['input//plate.png', new TextEncoder().encode('P')]]);
+    recordComfyFileOwner({ filename: 'plate.png', subfolder: '', type: 'input' }, '', 'upload');
     const tar = await collect(
       mediaBackupTar({
         owner: 'u',

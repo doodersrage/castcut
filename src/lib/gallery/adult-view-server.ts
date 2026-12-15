@@ -7,6 +7,7 @@
 import { apiError } from '@/lib/api/response';
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
+import { untracedFileState } from '@/lib/comfyui/file-read-server';
 import { adultFileChecksActive, adultFileVerdict, sha256Hex } from './adult-seal-server';
 
 function viewUserId(request: Request): string | null {
@@ -25,8 +26,38 @@ export type EngineViewAdultCheck = {
 export function engineViewAdultCheck(
   request: Request,
   file: { filename: string; subfolder: string; type?: string },
-  bytes: Uint8Array
+  bytes: Uint8Array,
+  /**
+   * No one could be traced to it (engine-file-owner-server.ts engineFileUntraced): held for its
+   * picture check from this open, as /api/comfyui/view holds an untraced ComfyUI file — the
+   * reader the owner rule let in (the administrator; with sign-in off, the local user) still sees
+   * it; nothing sends it out until the check lets it go.
+   */
+  untraced?: {
+    engine: string;
+    contentType?: string | null;
+    load: () => Promise<Uint8Array>;
+  } | null
 ): EngineViewAdultCheck {
+  if (untraced) {
+    const state = untracedFileState({
+      file: { filename: file.filename, subfolder: file.subfolder, type: file.type || 'output' },
+      sha256: sha256Hex(bytes),
+      contentType: untraced.contentType ?? null,
+      bytes,
+      load: untraced.load,
+      engine: untraced.engine,
+    });
+    if (state === 'unheld') {
+      return {
+        refused: apiError(
+          "This file can't be shown right now: its adult check could not be started or recorded. Try again later; the server log says why.",
+          503
+        ),
+        cacheControl: () => 'private, no-store',
+      };
+    }
+  }
   if (!adultFileChecksActive()) {
     return { refused: null, cacheControl: unmarked => unmarked };
   }

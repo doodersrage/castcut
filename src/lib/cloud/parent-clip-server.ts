@@ -22,8 +22,31 @@ export async function readParentClip(
   }
   await assertParentClipNotHeld(url, userId);
   const { fetchFilmShotBytes } = await import('@/lib/video/shot-fetch');
-  const fetched = await fetchFilmShotBytes({ url, requestOrigin, userId: userId ?? null });
-  return { bytes: fetched.buffer, contentType: fetched.contentType };
+  try {
+    // Leaving the app: a clip no one could be traced to waits for its picture check.
+    const fetched = await fetchFilmShotBytes({
+      url,
+      requestOrigin,
+      userId: userId ?? null,
+      leaving: true,
+    });
+    return { bytes: fetched.buffer, contentType: fetched.contentType };
+  } catch (error) {
+    throw parentClipWaitingError(error) ?? error;
+  }
+}
+
+/** Why a parent clip waits: the app couldn't tell who made it, and its picture check hasn't passed. */
+export const PARENT_CLIP_WAITING =
+  "This clip can't go to a cloud engine yet: it is waiting for the picture check (the app couldn’t tell who made it). It can go once the check passes.";
+
+/** A read refused because the clip waits for its picture check, as an Error saying so; else null. */
+export function parentClipWaitingError(error: unknown): Error | null {
+  return error instanceof Error &&
+    error.name === 'ComfyFileRefused' &&
+    (error as { reason?: string }).reason === 'waiting'
+    ? new Error(PARENT_CLIP_WAITING)
+    : null;
 }
 
 /**

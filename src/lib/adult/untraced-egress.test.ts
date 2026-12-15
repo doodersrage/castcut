@@ -1,0 +1,648 @@
+/**
+ * Files no one could be traced to — a ComfyUI file, or another engine's output with no owner
+ * record (made before Castcut kept who made engine files) — are an unknown source (2026-12-08):
+ * held for their picture check on use, and sent out of the app only once it lets them go. The
+ * reader the owner rule lets in (the administrator; with sign-in off, the local user) still sees
+ * and uses them in the app. Each route out, with sign-in off and on.
+ */
+
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, afterEach, before, beforeEach, describe, it, mock } from 'node:test';
+
+mock.module('server-only', { defaultExport: {}, namedExports: {} });
+let requestHeaders = new Headers();
+mock.module('next/headers', {
+  namedExports: { headers: async () => requestHeaders },
+});
+
+type Mods = {
+  db: typeof import('../sqlite/studio-db');
+  owners: typeof import('../sqlite/comfy-file-owners');
+  auth: typeof import('../auth/store');
+  session: typeof import('../auth/session');
+  ownerCtx: typeof import('../comfyui/file-owner-server');
+  access: typeof import('../comfyui/file-access-server');
+  engine: typeof import('../engine/engine-file-owner-server');
+  held: typeof import('../sqlite/adult-held');
+  heldServer: typeof import('../gallery/adult-held-server');
+  seal: typeof import('../gallery/adult-seal-server');
+  check: typeof import('../gallery/adult-check');
+  untraced: typeof import('./untraced-file-check-server');
+  parentClip: typeof import('../cloud/parent-clip-server');
+  luma: typeof import('../cloud/luma-client');
+  backup: typeof import('../storage/media-backup-server');
+  gallery: typeof import('../sqlite/gallery');
+  diffusersView: typeof import('../../app/api/diffusers/view/route');
+  exportProject: typeof import('../../app/api/cut/export-project/route');
+  filmExport: typeof import('../../app/api/film/export/route');
+  assemble: typeof import('../../app/api/film/assemble/route');
+  renders: typeof import('../../app/api/cut/renders/route');
+  heldRoute: typeof import('../../app/api/adult-check/held/route');
+  filmReview: typeof import('../../app/api/film/review/route');
+  persist: typeof import('../../app/api/gallery/media/persist/route');
+};
+let m: Mods;
+
+before(async () => {
+  m = {
+    db: await import('../sqlite/studio-db'),
+    owners: await import('../sqlite/comfy-file-owners'),
+    auth: await import('../auth/store'),
+    session: await import('../auth/session'),
+    ownerCtx: await import('../comfyui/file-owner-server'),
+    access: await import('../comfyui/file-access-server'),
+    engine: await import('../engine/engine-file-owner-server'),
+    held: await import('../sqlite/adult-held'),
+    heldServer: await import('../gallery/adult-held-server'),
+    seal: await import('../gallery/adult-seal-server'),
+    check: await import('../gallery/adult-check'),
+    untraced: await import('./untraced-file-check-server'),
+    parentClip: await import('../cloud/parent-clip-server'),
+    luma: await import('../cloud/luma-client'),
+    backup: await import('../storage/media-backup-server'),
+    gallery: await import('../sqlite/gallery'),
+    diffusersView: await import('../../app/api/diffusers/view/route'),
+    exportProject: await import('../../app/api/cut/export-project/route'),
+    filmExport: await import('../../app/api/film/export/route'),
+    assemble: await import('../../app/api/film/assemble/route'),
+    renders: await import('../../app/api/cut/renders/route'),
+    heldRoute: await import('../../app/api/adult-check/held/route'),
+    filmReview: await import('../../app/api/film/review/route'),
+    persist: await import('../../app/api/gallery/media/persist/route'),
+  };
+});
+
+const DIFFUSERS = 'http://127.0.0.1:7861';
+const COMFY = 'http://127.0.0.1:8188';
+const ENV_KEYS = [
+  'PROMPT_DATA_DIR',
+  'PROMPT_AUTH_ENABLED',
+  'PROMPT_SESSION_SECRET',
+  'PROMPT_API_TOKEN',
+  'PROMPT_ADMIN_PASSWORD',
+  'DIFFUSERS_API_URL',
+  'COMFYUI_API_URL',
+  'LUMA_API_KEY',
+  'PROMPT_SERVER_STORAGE',
+] as const;
+const savedEnv: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {};
+const realFetch = globalThis.fetch;
+let tempDir = '';
+/** Every address asked of the stand-in engines and Luma. */
+let asked: string[] = [];
+/** The stand-in Diffusers engine's and ComfyUI's files, by name. */
+let engineFiles: Record<string, string> = {};
+let comfyFiles: Record<string, string> = {};
+
+/** The picture check's reads: each held open until `letGo` answers them all. */
+let waitingReads: Array<(flag: 'clean' | 'flagged') => void> = [];
+/** After the test: every read answers at once (clean). */
+let released = false;
+function letGo(flag: 'clean' | 'flagged') {
+  const reads = waitingReads;
+  waitingReads = [];
+  for (const answer of reads) answer(flag);
+}
+
+function checkWaits() {
+  released = false;
+  waitingReads = [];
+  m.untraced.setUntracedCheckDepsForTests({
+    classify: () =>
+      new Promise(resolve => {
+        const answer = (flag: 'clean' | 'flagged') =>
+          resolve(flag === 'clean' ? { flag: 'clean', score: 0.01 } : { flag: 'adult', score: 0.99 });
+        if (released) answer('clean');
+        else waitingReads.push(answer);
+      }),
+    ask: async () => ({ reply: 'FAIL', ok: false }) as never,
+    askClip: async () => null,
+    passes: () => false,
+    log: () => {},
+  });
+}
+
+async function checkPasses() {
+  // Every read queued now or after reads clean (the reads run one at a time).
+  released = true;
+  letGo('clean');
+  await m.untraced.untracedChecksIdle();
+  m.held.resetAdultHeldRegisterCache();
+  m.seal.resetAdultSealCaches();
+}
+
+function resetStores() {
+  m.db.closeStudioDb();
+  m.owners.resetComfyOwnerBackfillMemo();
+  m.access.resetComfyFileAccessMemo();
+  m.auth.invalidateAuthStoreCache();
+  m.held.resetAdultHeldRegisterCache();
+  m.seal.resetAdultSealCaches();
+}
+
+beforeEach(() => {
+  for (const key of ENV_KEYS) savedEnv[key] = process.env[key];
+  tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'castcut-untraced-egress-'));
+  process.env.PROMPT_DATA_DIR = tempDir;
+  process.env.DIFFUSERS_API_URL = DIFFUSERS;
+  process.env.COMFYUI_API_URL = COMFY;
+  process.env.LUMA_API_KEY = 'test-luma-key';
+  process.env.PROMPT_SERVER_STORAGE = 'true';
+  delete process.env.PROMPT_AUTH_ENABLED;
+  delete process.env.PROMPT_API_TOKEN;
+  delete process.env.PROMPT_ADMIN_PASSWORD;
+  process.env.PROMPT_SESSION_SECRET = 'a-test-secret-that-is-long-enough-0123456789';
+  requestHeaders = new Headers();
+  resetStores();
+  checkWaits();
+  asked = [];
+  engineFiles = {};
+  comfyFiles = {};
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(typeof input === 'string' ? input : input.toString());
+    asked.push(`${init?.method ?? 'GET'} ${url.host}${url.pathname}`);
+    const name = url.searchParams.get('filename') ?? '';
+    if (url.host === '127.0.0.1:7861' && url.pathname === '/v1/view') {
+      const body = engineFiles[name];
+      if (body === undefined) return new Response('nope', { status: 404 });
+      return new Response(body, { status: 200, headers: { 'content-type': 'video/mp4' } });
+    }
+    if (url.host === '127.0.0.1:8188') {
+      if (url.pathname === '/view') {
+        const body = comfyFiles[name];
+        if (body === undefined) return new Response('nope', { status: 404 });
+        return new Response(body, { status: 200, headers: { 'content-type': 'image/png' } });
+      }
+      if (url.pathname === '/queue') return Response.json({ queue_running: [], queue_pending: [] });
+      if (url.pathname.startsWith('/history')) return Response.json({});
+    }
+    return new Response('nope', { status: 404 });
+  }) as typeof fetch;
+});
+
+afterEach(async () => {
+  released = true;
+  letGo('clean');
+  await m.untraced.untracedChecksIdle();
+  m.untraced.setUntracedCheckDepsForTests(null);
+  globalThis.fetch = realFetch;
+  resetStores();
+  for (const key of ENV_KEYS) {
+    if (savedEnv[key] === undefined) delete process.env[key];
+    else process.env[key] = savedEnv[key];
+  }
+  fs.rmSync(tempDir, { recursive: true, force: true });
+});
+
+after(() => {
+  m.db.closeStudioDb();
+});
+
+/** Sign-in on: the administrator "alice" and an account "bob"; their session cookies. */
+function signIn(): Record<string, string> {
+  process.env.PROMPT_AUTH_ENABLED = 'true';
+  m.auth.invalidateAuthStoreCache();
+  const cookies: Record<string, string> = {};
+  for (const [index, name] of ['alice', 'bob'].entries()) {
+    const user = m.auth.upsertUser({
+      id: name,
+      username: name,
+      password: `${name}-password-long-enough`,
+      role: index === 0 ? 'admin' : 'user',
+      groupIds: [],
+      blockedFeatures: [],
+      enabled: true,
+    });
+    const token = m.session.createSessionToken({
+      userId: user.id,
+      username: user.username,
+      role: user.role,
+    });
+    cookies[name] = `prompt-studio-session=${token}`;
+  }
+  return cookies;
+}
+
+/** Sign-in off, or on as the administrator: who asks, as a cookie header and a user id. */
+type Who = { mode: 'sign-in off' | 'sign-in on'; headers: Record<string, string>; userId: string | null };
+function as(mode: Who['mode']): Who {
+  if (mode === 'sign-in off') return { mode, headers: {}, userId: null };
+  const cookie = signIn();
+  return { mode, headers: { cookie: cookie.alice! }, userId: 'alice' };
+}
+
+const MODES: Who['mode'][] = ['sign-in off', 'sign-in on'];
+
+/** An old Diffusers clip: no owner record. */
+const OLD = 'aaaaaaaa-1111-4222-8333-444444444444';
+const OLD_CLIP = `${OLD}.mp4`;
+const OLD_URL = `/api/diffusers/view?filename=${OLD_CLIP}&subfolder=&type=output`;
+/** An untraced ComfyUI still. */
+const COMFY_STILL = 'ComfyUI_00042_.png';
+const COMFY_URL = `/api/comfyui/view?filename=${COMFY_STILL}&subfolder=&type=output`;
+
+const req = (url: string, headers: Record<string, string> = {}, body?: unknown) =>
+  new Request(`http://castcut.test${url}`, {
+    ...(body !== undefined
+      ? {
+          method: 'POST',
+          headers: { ...headers, 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        }
+      : { headers }),
+  });
+
+async function bodyOf(response: Response): Promise<Record<string, unknown>> {
+  return ((await response.clone().json().catch(() => ({}))) ?? {}) as Record<string, unknown>;
+}
+
+const recipe = (url: string) => ({
+  version: 1,
+  shots: [{ url, kind: 'clip', title: 'old clip', durSec: 2 }],
+});
+
+describe('an engine output no one can be traced to', () => {
+  for (const mode of MODES) {
+    it(`${mode}: opened, it is still shown here, held for its check; it may leave once the check lets it go`, async () => {
+      const who = as(mode);
+      engineFiles[OLD_CLIP] = 'old clip bytes';
+      assert.equal(m.engine.engineFileUntraced('diffusers', { filename: OLD_CLIP }), true);
+      const shown = await m.diffusersView.GET(req(OLD_URL, who.headers));
+      assert.equal(shown.status, 200);
+      const index = () => m.heldServer.adultHeldIndexFor(who.userId);
+      assert.equal(index().held({ url: OLD_URL }), true, 'held while its check runs');
+      await checkPasses();
+      assert.equal(index().held({ url: OLD_URL }), false, 'let go once the check passes');
+    });
+  }
+
+  it('sign-in on: another account still gets 404, and nothing is held for them to read', async () => {
+    const cookie = signIn();
+    engineFiles[OLD_CLIP] = 'old clip bytes';
+    const refused = await m.diffusersView.GET(req(OLD_URL, { cookie: cookie.bob! }));
+    assert.equal(refused.status, 404);
+  });
+
+  it('each engine’s view address names the file its hold is kept under', () => {
+    const file = { filename: OLD_CLIP, subfolder: 'some-model', type: 'output' };
+    const key = m.check.adultFileKey(file);
+    for (const engine of ['fal', 'replicate', 'runway', 'luma', 'diffusers', 'grok', 'gemini', 'openai']) {
+      const url = `/api/${engine}/view?filename=${OLD_CLIP}&subfolder=some-model`;
+      assert.ok(m.check.adultRefKeys({ url }).includes(key!), engine);
+    }
+    // Its hold carries the engine: a ComfyUI file of the same name keeps its own.
+    assert.notEqual(
+      m.untraced.untracedHoldId(key!, 'diffusers'),
+      m.untraced.untracedHoldId(key!)
+    );
+  });
+});
+
+describe('routes out: refused while the check runs, with how many and why', () => {
+  for (const mode of MODES) {
+    it(`${mode}: Cut project export (an engine's clip and a ComfyUI still)`, async () => {
+      const who = as(mode);
+      engineFiles[OLD_CLIP] = 'old clip bytes';
+      comfyFiles[COMFY_STILL] = 'untraced still';
+      const refused = await m.exportProject.POST(
+        req('/api/cut/export-project', who.headers, {
+          shots: [
+            { url: OLD_URL, kind: 'clip', durSec: 2 },
+            { url: COMFY_URL, kind: 'still', durSec: 2 },
+          ],
+        })
+      );
+      assert.equal(refused.status, 409);
+      assert.equal((await bodyOf(refused)).untracedWaiting, 2);
+      assert.match(String((await bodyOf(refused)).error), /waiting for the picture check/);
+      await checkPasses();
+      const again = await m.exportProject.POST(
+        req('/api/cut/export-project', who.headers, {
+          shots: [{ url: OLD_URL, kind: 'clip', durSec: 2 }],
+        })
+      );
+      assert.notEqual((await bodyOf(again)).untracedWaiting, 1);
+    });
+
+    it(`${mode}: editor package`, async () => {
+      const who = as(mode);
+      engineFiles[OLD_CLIP] = 'old clip bytes';
+      const refused = await m.filmExport.POST(
+        req('/api/film/export', who.headers, { recipe: recipe(OLD_URL), name: 'x' })
+      );
+      assert.equal(refused.status, 409);
+      assert.equal((await bodyOf(refused)).untracedWaiting, 1);
+    });
+
+    it(`${mode}: Film render and the Cut render queue`, async () => {
+      const who = as(mode);
+      engineFiles[OLD_CLIP] = 'old clip bytes';
+      const film = { shots: [{ url: OLD_URL, kind: 'clip', durationSec: 2 }] };
+      const assembled = await m.assemble.POST(req('/api/film/assemble', who.headers, film));
+      assert.equal(assembled.status, 409, JSON.stringify(await bodyOf(assembled)));
+      assert.equal((await bodyOf(assembled)).untracedWaiting, 1);
+      const queued = await m.renders.POST(req('/api/cut/renders', who.headers, { request: film }));
+      assert.equal(queued.status, 409, JSON.stringify(await bodyOf(queued)));
+      assert.equal((await bodyOf(queued)).untracedWaiting, 1, JSON.stringify(await bodyOf(queued)));
+    });
+
+    it(`${mode}: a finished film's download, once a shot of it is held for its check`, async () => {
+      const who = as(mode);
+      engineFiles[OLD_CLIP] = 'old clip bytes';
+      // The encode read the shot in the app (its check started); the download asks again.
+      await m.diffusersView.GET(req(OLD_URL, who.headers));
+      const refused = m.heldServer.refuseHeldFilmDownload(who.userId, {
+        shots: [{ url: OLD_URL }],
+      } as never);
+      assert.equal(refused?.status, 409);
+    });
+
+    it(`${mode}: Runway / Grok extend — the parent clip`, async () => {
+      const who = as(mode);
+      engineFiles[OLD_CLIP] = 'old clip bytes';
+      await assert.rejects(
+        () => m.parentClip.readParentClip(OLD_URL, 'http://castcut.test', who.userId),
+        (error: Error) => error.message === m.parentClip.PARENT_CLIP_WAITING
+      );
+      await checkPasses();
+      const read = await m.parentClip.readParentClip(OLD_URL, 'http://castcut.test', who.userId);
+      assert.equal(Buffer.from(read.bytes).toString(), 'old clip bytes');
+    });
+
+    it(`${mode}: Luma extend — Luma is never asked while its clip waits`, async () => {
+      const who = as(mode);
+      const sub = 'ray-3_dot_2';
+      m.luma.putLumaOutputForTests(sub, OLD_CLIP, Buffer.from('old luma clip'));
+      const clip = `/api/luma/view?filename=${OLD_CLIP}&subfolder=${sub}`;
+      asked = [];
+      const refused = await m.ownerCtx.runAsComfyOwner(who.userId ?? '', () =>
+        m.luma.queueLumaImage({ prompt: 'go on', tool: 'video', clipMode: 'extend', videoUrl: clip })
+      );
+      assert.equal(refused.ok, false);
+      assert.equal(refused.status, 409);
+      assert.equal(refused.error, m.parentClip.PARENT_CLIP_WAITING);
+      assert.deepEqual(asked.filter(line => line.includes('luma')), []);
+    });
+
+    it(`${mode}: a page-built package and the server's ask the same: the shot waits`, async () => {
+      const who = as(mode);
+      engineFiles[OLD_CLIP] = 'old clip bytes';
+      const answer = await m.heldRoute.POST(
+        req('/api/adult-check/held', who.headers, { urls: [OLD_URL] })
+      );
+      const held = (await bodyOf(answer)).held as { url: string; why?: string }[];
+      assert.deepEqual(held.map(item => item.url), [OLD_URL]);
+      assert.match(held[0]!.why ?? '', /waiting for the picture check/);
+      // The server's own package of the same shot: refused too.
+      const server = await m.filmExport.POST(
+        req('/api/film/export', who.headers, { recipe: recipe(OLD_URL), name: 'x' })
+      );
+      assert.equal(server.status, 409);
+    });
+
+    it(`${mode}: a media backup leaves an untraced ComfyUI file out, counted`, async () => {
+      const who = as(mode);
+      comfyFiles[COMFY_STILL] = 'untraced still';
+      const chunks: Uint8Array[] = [];
+      for await (const chunk of m.backup.mediaBackupTar({
+        owner: m.backup.mediaBackupOwner(who.userId),
+        comfyUrl: COMFY,
+        comfyFiles: [{ filename: COMFY_STILL, subfolder: '', type: 'output' }],
+        reader: who.userId ? { kind: 'user', id: who.userId } : { kind: 'local' },
+      })) {
+        chunks.push(chunk);
+      }
+      const text = Buffer.concat(chunks.map(chunk => Buffer.from(chunk))).toString('latin1');
+      assert.doesNotMatch(text, /untraced still/);
+      assert.match(text, /"untracedWaitingLeftOut": 1/);
+    });
+
+    it(`${mode}: a review link of a kept film with such a shot`, async () => {
+      const who = as(mode);
+      engineFiles[OLD_CLIP] = 'old clip bytes';
+      m.gallery.upsertGalleryEntries(who.userId ?? '', [
+        {
+          id: 'film-1',
+          promptId: 'film-1',
+          createdAt: Date.now(),
+          status: 'completed',
+          images: [],
+          cutRecipe: recipe(OLD_URL),
+        },
+      ]);
+      const { untracedFilmShareRefusal } = await import('./untraced-egress-server');
+      const refused = await untracedFilmShareRefusal(who.userId, 'film-1');
+      assert.equal(refused?.status, 409);
+    });
+  }
+});
+
+describe('what is made from it, and its kept copy', () => {
+  for (const mode of MODES) {
+    it(`${mode}: media made from it (Continue last frame) is held with it, and let go with it`, async () => {
+      const who = as(mode);
+      engineFiles[OLD_CLIP] = 'old clip bytes';
+      await m.diffusersView.GET(req(OLD_URL, who.headers));
+      const frame = { filename: 'last-frame_00001_.png', subfolder: '', type: 'input' };
+      m.held.recordAdultHeldDerived(who.userId, { url: OLD_URL }, [frame]);
+      const frameUrl = `/api/comfyui/view?filename=${frame.filename}&subfolder=&type=input`;
+      const index = () => m.heldServer.adultHeldIndexFor(who.userId);
+      assert.equal(index().held({ url: frameUrl }), true);
+      await checkPasses();
+      assert.equal(index().held({ url: frameUrl }), false);
+    });
+
+    it(`${mode}: kept in the Gallery, the copy is held by its entry until the check lets it go`, async () => {
+      const who = as(mode);
+      engineFiles[OLD_CLIP] = 'old clip bytes';
+      const kept = await m.persist.POST(
+        req('/api/gallery/media/persist', who.headers, {
+          galleryEntryId: 'kept-1',
+          engineId: 'diffusers',
+          filename: OLD_CLIP,
+          subfolder: '',
+          type: 'output',
+        })
+      );
+      assert.equal(kept.status, 200, JSON.stringify(await bodyOf(kept)));
+      const index = () => m.heldServer.adultHeldIndexFor(who.userId);
+      // Asked by its entry alone (a ZIP, a backup, a review link): no address, no content hash.
+      assert.equal(index().held({ entryId: 'kept-1' }), true);
+      await checkPasses();
+      assert.equal(index().held({ entryId: 'kept-1' }), false);
+    });
+  }
+});
+
+describe('fail closed', () => {
+  it('a check that can’t run stays held and is counted for the administrator', async () => {
+    signIn();
+    m.untraced.setUntracedCheckDepsForTests({
+      classify: async () => ({ flag: 'unknown', why: 'no model' }) as never,
+      ask: async () => {
+        throw new Error('no vision model');
+      },
+      askClip: async () => null,
+      passes: () => false,
+      log: () => {},
+    });
+    engineFiles[OLD_CLIP] = 'old clip bytes';
+    const cookie = signIn();
+    await m.diffusersView.GET(req(OLD_URL, { cookie: cookie.alice! }));
+    await m.untraced.untracedChecksIdle();
+    m.held.resetAdultHeldRegisterCache();
+    assert.equal(m.heldServer.adultHeldIndexFor('alice').held({ url: OLD_URL }), true);
+    assert.ok(m.held.adultPendingCountForUser('alice') >= 1);
+  });
+});
+
+/** A links row that won't decode (the store corrupted): AdultRegisterUnreadable on read. */
+function breakLinks(userId: string | null) {
+  m.db
+    .getStudioDb()
+    .prepare('INSERT OR REPLACE INTO kv (scope, key, json, updated_at) VALUES (?, ?, ?, ?)')
+    .run(userId ? `user:${userId}` : 'global', 'adult-derived-links', '{not json', Date.now());
+  m.held.resetAdultHeldRegisterCache();
+}
+
+describe('reviewer follow-ups', () => {
+  for (const mode of MODES) {
+    it(`${mode}: a kept copy whose link can't be written isn't kept`, async () => {
+      const who = as(mode);
+      engineFiles[OLD_CLIP] = 'old clip bytes';
+      breakLinks(who.userId);
+      const refused = await m.persist.POST(
+        req('/api/gallery/media/persist', who.headers, {
+          galleryEntryId: 'kept-2',
+          engineId: 'diffusers',
+          filename: OLD_CLIP,
+          subfolder: '',
+          type: 'output',
+        })
+      );
+      // Refused, never kept: 503 at the link (sign-in on), or earlier — with sign-in off the shared
+      // list is the one whose links won't read, so the file's own hold can't be written (refused).
+      assert.ok([503, 404].includes(refused.status), String(refused.status));
+      const stored = path.join(tempDir, 'gallery-media');
+      const kept = fs.existsSync(stored)
+        ? fs.readdirSync(stored, { recursive: true }).map(String).filter(name => name.includes('kept-2'))
+        : [];
+      assert.deepEqual(kept, []);
+    });
+
+    it(`${mode}: the page's engine name isn't trusted — an unknown one is read, and linked, as ComfyUI's`, async () => {
+      const who = as(mode);
+      comfyFiles[COMFY_STILL] = 'untraced still';
+      const kept = await m.persist.POST(
+        req('/api/gallery/media/persist', who.headers, {
+          galleryEntryId: 'kept-3',
+          engineId: 'not-an-engine',
+          filename: COMFY_STILL,
+          subfolder: '',
+          type: 'output',
+        })
+      );
+      assert.equal(kept.status, 200, JSON.stringify(await bodyOf(kept)));
+      assert.equal(m.heldServer.adultHeldIndexFor(who.userId).held({ entryId: 'kept-3' }), true);
+    });
+
+    it(`${mode}: a Gallery ZIP with a just-read untraced take doesn't leave`, async () => {
+      const who = as(mode);
+      engineFiles[OLD_CLIP] = 'old clip bytes';
+      await m.diffusersView.GET(req(OLD_URL, who.headers));
+      const refused = m.heldServer.refuseHeldZipDownload(who.userId, {
+        entries: [{ entryId: 'zip-1', urls: [OLD_URL] }],
+      });
+      assert.equal(refused?.status, 409);
+    });
+
+    it(`${mode}: a film to share that can't be read isn't shared (503), here and in the held check`, async () => {
+      const who = as(mode);
+      const unreadable = () => {
+        throw new Error('the store is gone');
+      };
+      const { untracedFilmShareRefusal } = await import('./untraced-egress-server');
+      assert.equal(
+        (await untracedFilmShareRefusal(who.userId, 'film-x', 'review link', unreadable))?.status,
+        503
+      );
+      // The held check, with something on the list (an empty list asks nothing).
+      engineFiles[OLD_CLIP] = 'old clip bytes';
+      await m.diffusersView.GET(req(OLD_URL, who.headers));
+      assert.equal(
+        m.heldServer.adultHeldFilmRefusal(who.userId, 'film-x', 'review link', {
+          readEntries: unreadable,
+        })?.status,
+        503
+      );
+    });
+
+    it(`${mode}: a review link's answer is kept a minute, not read again for each request`, async () => {
+      const who = as(mode);
+      engineFiles[OLD_CLIP] = 'old clip bytes';
+      m.gallery.upsertGalleryEntries(who.userId ?? '', [
+        {
+          id: 'film-2',
+          promptId: 'film-2',
+          createdAt: Date.now(),
+          status: 'completed',
+          images: [],
+          cutRecipe: recipe(OLD_URL),
+        },
+      ]);
+      const { untracedReviewRefusal, resetUntracedReviewAnswersForTests } = await import(
+        './untraced-egress-server'
+      );
+      resetUntracedReviewAnswersForTests();
+      const now = Date.now();
+      assert.equal((await untracedReviewRefusal(who.userId, 'film-2', now))?.status, 409);
+      const reads = () => asked.filter(line => line.includes('/v1/view')).length;
+      const before = reads();
+      assert.equal((await untracedReviewRefusal(who.userId, 'film-2', now + 1000))?.status, 409);
+      assert.equal(reads(), before, 'not read again within the minute');
+      await untracedReviewRefusal(who.userId, 'film-2', now + 61_000);
+      assert.ok(reads() > before, 'read again after it');
+    });
+  }
+
+  it('sign-in on: links that can’t be read hold everything a route would send out', async () => {
+    signIn();
+    engineFiles[OLD_CLIP] = 'old clip bytes';
+    const cookie = signIn();
+    // Something on the shared list (the untraced hold), so this user's links are followed into it.
+    await m.diffusersView.GET(req(OLD_URL, { cookie: cookie.alice! }));
+    breakLinks('alice');
+    const index = m.heldServer.adultHeldIndexFor('alice');
+    assert.equal(index.unreadable, true);
+    assert.equal(index.held({ url: '/api/comfyui/view?filename=anything.png' }), true);
+  });
+
+  it('ComfyUI files keep their hold id and check record (no change for them)', async () => {
+    const file = { filename: COMFY_STILL, subfolder: '', type: 'output' };
+    const key = m.check.adultFileKey(file)!;
+    const sha = m.seal.sha256Hex(new TextEncoder().encode('untraced still'));
+    // Read clean before this release, under the bare file key: still clear, no new hold.
+    m.owners.writeComfyFileCheck(key, sha, 'clear', 'clean');
+    const state = m.untraced.ensureUntracedFileCheck({
+      file,
+      sha256: sha,
+      load: async () => new TextEncoder().encode('untraced still'),
+    });
+    assert.equal(state, 'clear');
+    assert.deepEqual(Object.keys(m.held.readAdultHeldRegister('').entries), []);
+    // A new one is held under `untraced:<key>`, as before.
+    const other = { filename: 'ComfyUI_00043_.png', subfolder: '', type: 'output' };
+    const otherKey = m.check.adultFileKey(other)!;
+    m.untraced.ensureUntracedFileCheck({
+      file: other,
+      sha256: sha,
+      load: async () => new TextEncoder().encode('untraced still'),
+    });
+    assert.deepEqual(Object.keys(m.held.readAdultHeldRegister('').entries), [
+      `untraced:${otherKey}`,
+    ]);
+  });
+});

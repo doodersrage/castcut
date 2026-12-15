@@ -3,7 +3,11 @@ import { arriveEngineUpload } from '@/lib/media/arrival-upload-server';
 
 import { NextResponse } from 'next/server';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
-import { engineFileAllowedFor, engineJobAllowedFor } from '@/lib/engine/engine-file-owner-server';
+import {
+  engineFileAllowedFor,
+  engineFileUntraced,
+  engineJobAllowedFor,
+} from '@/lib/engine/engine-file-owner-server';
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { parseEngineUploadRequest } from '@/lib/engine/upload-parse';
@@ -264,7 +268,23 @@ export function llmImageViewHandlers(engineId: LlmImageEngineId) {
         }
         // The adult check, as /api/comfyui/view gives it (adult-view-server.ts).
         const { engineViewAdultCheck } = await import('@/lib/gallery/adult-view-server');
-        const adult = engineViewAdultCheck(request, { filename, subfolder }, file.bytes);
+        // No owner record: held for its picture check from this open (adult-view-server.ts).
+        const adult = engineViewAdultCheck(
+          request,
+          { filename, subfolder },
+          file.bytes,
+          engineFileUntraced(engineId, { filename, subfolder })
+            ? {
+                engine: engineId,
+                contentType: file.mimeType,
+                load: async () => {
+                  const again = await ensureLlmImageOutput({ engineId, filename, subfolder });
+                  if (!again) throw new Error('the file is gone');
+                  return again.bytes;
+                },
+              }
+            : null
+        );
         if (adult.refused) return adult.refused;
         const contentType = contentTypeForViewBytes(filename, file.mimeType, file.bytes);
         const isVideo = isHtmlVideoContentType(contentType);

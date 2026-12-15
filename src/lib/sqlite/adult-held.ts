@@ -448,6 +448,15 @@ export function adultHeldIndexForUser(userId: string | null | undefined): AdultH
     index = shared === own ? adultHeldIndex(own) : adultHeldIndex(own, shared);
     byShared.set(shared, index);
   }
+  // This user's links (media made from a source: a Continue last frame, a master cut, a kept
+  // copy) followed into the shared list as well: a source held only there — a file no one could
+  // be traced to, waiting for its picture check — holds what was made from it, and lets it go
+  // when it is let go. (Their own list's links are applied when it is written.)
+  const crossed =
+    !sharedOnly && Object.keys(shared.entries).length > 0
+      ? linksAcrossShared(userId, own, shared)
+      : null;
+  if (crossed) index = adultHeldIndex(own, shared, crossed);
   // Films the server can't check from their clips ("could not check"): this owner's, and the
   // shared ones a signed-in user's gallery also shows. Rows that can't be read throw
   // AdultRegisterUnreadable, as an unreadable register does (adultHeldIndexFor holds everything).
@@ -469,10 +478,34 @@ export function adultHeldIndexForUser(userId: string | null | undefined): AdultH
   const cachedKey = legacyOwn;
   let combined = byLegacy.get(cachedKey);
   if (!combined) {
-    combined = shared === own ? adultHeldIndex(own, legacy) : adultHeldIndex(own, shared, legacy);
+    combined =
+      shared === own
+        ? adultHeldIndex(own, legacy)
+        : adultHeldIndex(own, shared, legacy, ...(crossed ? [crossed] : []));
     byLegacy.set(cachedKey, combined);
   }
   return combined;
+}
+
+/**
+ * A signed-in user's links resolved against their list and the shared one together: the link
+ * records that hold something only because of a shared hold, or null when there are none.
+ * Throws AdultRegisterUnreadable when the links can't be read (as the registers do).
+ */
+function linksAcrossShared(
+  userId: string | null | undefined,
+  own: AdultHeldRegister,
+  shared: AdultHeldRegister
+): AdultHeldRegister | null {
+  const links = readAdultDerivedLinks(userId);
+  if (Object.keys(links.links).length === 0) return null;
+  const both: AdultHeldRegister = { v: 1, entries: { ...shared.entries, ...own.entries } };
+  const linked = withAdultDerivedLinks(both, links);
+  const entries: AdultHeldRegister['entries'] = {};
+  for (const [id, record] of Object.entries(linked.entries)) {
+    if (id.startsWith('link:') && !(id in own.entries)) entries[`shared-${id}`] = record;
+  }
+  return Object.keys(entries).length ? { v: 1, entries } : null;
 }
 
 /**
@@ -624,7 +657,36 @@ function reported<A extends unknown[], R>(where: string, write: (...args: A) => 
   };
 }
 
+/**
+ * A Gallery copy kept on the server of a file no one could be traced to (held for its picture
+ * check in the shared list, untraced-file-check-server.ts): linked by its entry to that file, so
+ * every route that names the entry (its kept copy at /api/gallery/media/[id], a ZIP, a backup, a
+ * review link) holds it while the file is held, and lets it go when the check does. Throws
+ * AdultRegisterUnreadable, writing nothing, when the links or the register can't be read.
+ */
+function recordAdultKeptCopyUnreported(
+  owner: string | null | undefined,
+  entryId: string,
+  source: { file: { filename?: string; subfolder?: string; type?: string }; sha256?: string | null }
+): void {
+  const id = entryId.trim();
+  const key = adultFileKey(source.file);
+  if (!id || !key) return;
+  const src = [key];
+  const sha = normalizeAdultSha256(source.sha256);
+  if (sha) src.push(`h:${sha}`);
+  const links = withAdultDerivedLink(readAdultDerivedLinks(owner), `kept:${id}`, {
+    k: [`e:${id}`],
+    src,
+    t: Date.now(),
+  });
+  writeKv(ownerScope(owner), ADULT_LINKS_KEY, links);
+  const previous = readAdultHeldRegister(owner);
+  writeAdultHeldRegister(owner, previous, previous, links);
+}
+
 export const recordAdultHeldPush = reported('a gallery push', recordAdultHeldPushUnreported);
+export const recordAdultKeptCopy = reported('a kept copy', recordAdultKeptCopyUnreported);
 export const recordAdultHeldDerived = reported(
   'media made from a picture',
   recordAdultHeldDerivedUnreported
