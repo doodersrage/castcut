@@ -7,7 +7,12 @@
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { runDayAnimate, type DayAnimateSteps } from '@/hooks/day-planner/day-animate-run';
+import {
+  runDayAnimate,
+  voiceReadNote,
+  type DayAnimateSteps,
+} from '@/hooks/day-planner/day-animate-run';
+import { VOICE_READ_FAILED, VOICE_READ_NO_VOICE } from '@/lib/cast/voice-read-url';
 import type { CharacterRecord } from '@/lib/character/os';
 import type { DaySlot, DaySlotStill } from './planner';
 import type { DayToolCache } from '@/lib/play/settings';
@@ -92,14 +97,14 @@ async function animate(input: {
 describe('a talking clip whose line wasn’t read in the kept voice says so (#281)', () => {
   it('the voice engine not running: the clip goes ahead, and the note names the unused delivery', async () => {
     const { result, reads, queued } = await animate({
-      read: async () => ({ notRead: 'the voice engine is not running' }),
+      read: async () => ({ notRead: 'the voice engine failed' }),
     });
     assert.equal(result.promptId, 'clip-job');
     assert.equal(reads[0]?.delivery, 'whispering, close to tears');
     assert.equal(queued.videoVoiceRead, undefined);
     assert.equal(
       result.voiceReadNote,
-      'line not read in Oriel’s kept voice — the voice engine is not running; its delivery (“whispering, close to tears”) wasn’t used'
+      'Oriel’s kept voice wasn’t used for this line — the voice engine failed; the written delivery (“whispering, close to tears”) went unused'
     );
   });
 
@@ -111,34 +116,48 @@ describe('a talking clip whose line wasn’t read in the kept voice says so (#28
 
   it('a reader that answers nothing (an older one): said, as the engine giving back nothing', async () => {
     const { result } = await animate({ read: async () => undefined });
-    assert.match(result.voiceReadNote ?? '', /— the voice engine gave back nothing;/);
+    assert.match(result.voiceReadNote ?? '', /— the voice engine gave back nothing; the written delivery/);
   });
 
   it('a tone set by hand: the note has no delivery to name (the tone reaches the prompt)', async () => {
     const { result, asked } = await animate({
       slot: { lineTone: 'angry' } as Partial<DaySlot>,
-      read: async () => ({ notRead: 'voice engine failed (500)' }),
+      read: async () => ({ notRead: 'this account can’t use the voice sample' }),
     });
     assert.deepEqual(asked, []);
     assert.equal(
       result.voiceReadNote,
-      'line not read in Oriel’s kept voice — voice engine failed (500)'
+      'Oriel’s kept voice wasn’t used for this line — this account can’t use the voice sample'
     );
   });
 
   it('no kept voice: no delivery is written for it, and the note says why', async () => {
     const { result, asked } = await animate({
       lead: 'cast-quiet',
-      read: async () => ({ notRead: 'no voice kept' }),
+      read: async () => ({ notRead: VOICE_READ_NO_VOICE }),
     });
     assert.deepEqual(asked, [], 'the LLM is not asked for a delivery nobody reads');
-    assert.equal(result.voiceReadNote, 'line not read in Wren’s kept voice — no voice kept');
+    assert.equal(
+      result.voiceReadNote,
+      'Wren has no kept voice, so the line used the clip’s own voice'
+    );
+  });
+
+  it('no Cast name known: the note says “The speaker”', () => {
+    assert.equal(
+      voiceReadNote({ who: ' ', why: VOICE_READ_FAILED, delivery: 'softly' }),
+      'The speaker’s kept voice wasn’t used for this line — the voice engine failed; the written delivery (“softly”) went unused'
+    );
+    assert.equal(
+      voiceReadNote({ why: VOICE_READ_NO_VOICE }),
+      'The speaker has no kept voice, so the line used the clip’s own voice'
+    );
   });
 
   it('not MiniMax-H3: no read is tried, so nothing to say', async () => {
     const { result, reads, asked } = await animate({
       engine: 'ltx-video-2.5',
-      read: async () => ({ notRead: 'the voice engine is not running' }),
+      read: async () => ({ notRead: VOICE_READ_FAILED }),
     });
     assert.equal(reads.length, 0);
     assert.deepEqual(asked, []);

@@ -59,12 +59,12 @@ const DRIFT: Record<string, { drifted: boolean; reasons: string[] }> = {
  * try's Animate answers for the shot with a line — the same on every try, so said once.
  */
 const VOICE_NOTE: Record<string, string> = {
-  s2: 'line not read in Parity’s kept voice — the voice engine is not running; its delivery (“softly”) wasn’t used',
+  s2: 'Parity’s kept voice wasn’t used for this line — the voice engine failed; the written delivery (“softly”) went unused',
 };
 /** What it did's lines about the voice read, as each path logged them. */
 const voiceLines = (log: ReadonlyArray<{ sceneId?: string; event: string; detail?: string }>) =>
   log
-    .filter(entry => entry.detail?.includes('line not read'))
+    .filter(entry => entry.detail?.includes('kept voice'))
     .map(entry => ({ sceneId: entry.sceneId, event: entry.event, detail: entry.detail }));
 
 const scene = (id: string, name: string, line = '') => ({

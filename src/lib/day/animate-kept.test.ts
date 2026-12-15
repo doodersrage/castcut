@@ -331,7 +331,7 @@ describe('the page and server runs read a hearing the same way (#240 review, par
 });
 
 describe('a try’s line not read in the kept voice, in What it did (#281)', () => {
-  const note = 'line not read in Oriel’s kept voice — the voice engine is not running';
+  const note = 'Oriel’s kept voice wasn’t used for this line — the voice engine failed';
 
   it('said once while each try says the same; a landed clip is still landed', async () => {
     const { s, logs } = steps({ hearings: [{ wrong: true, transcript: 'Hi' }, { wrong: false }] });
@@ -344,7 +344,7 @@ describe('a try’s line not read in the kept voice, in What it did (#281)', () 
     assert.equal(out.ok, true);
     assert.equal(out.detail, 'Kitchen: animated');
     assert.deepEqual(
-      logs.filter(entry => entry.includes('line not read')),
+      logs.filter(entry => entry.includes('kept voice')),
       [`animated: Kitchen: ${note}`]
     );
   });
