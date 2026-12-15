@@ -12,7 +12,7 @@ mock.module('../audio/voice-engine-server', {
     forgetVoiceEngineHealth: () => {},
     readLineWithVoiceEngine: async () => {
       reads += 1;
-      throw new Error('CUDA out of memory.');
+      throw new Error("The voice engine couldn't read that line: OutOfMemoryError: CUDA out of memory.");
     },
   },
 });
@@ -26,7 +26,7 @@ describe('an engine-only read says why it gave nothing (#366)', () => {
     try {
       await assert.rejects(
         renderNarration({ line: 'Hello there.', voiceSample: 'voice/a.wav', engineOnly: true }),
-        { message: 'The voice engine failed: CUDA out of memory.' }
+        { message: "The voice engine couldn't read that line: OutOfMemoryError: CUDA out of memory." }
       );
     } finally {
       warn.mock.restore();
@@ -49,5 +49,17 @@ describe('an engine-only read says why it gave nothing (#366)', () => {
     const { voiceEngineFailure } = await import('./narration-server');
     assert.equal(voiceEngineFailure(true, undefined), 'The voice engine failed to read the line.');
     assert.equal(voiceEngineFailure(false, new Error('x')), 'The voice engine is not running.');
+  });
+
+  it('a bare low-level error gets named; the app’s own wording is never wrapped twice', async () => {
+    const { voiceEngineFailure } = await import('./narration-server');
+    assert.equal(
+      voiceEngineFailure(true, new TypeError('fetch failed')),
+      'The voice engine failed: fetch failed.'
+    );
+    assert.equal(
+      voiceEngineFailure(true, new Error('That voice sample is gone from ComfyUI — keep a voice again.')),
+      'That voice sample is gone from ComfyUI — keep a voice again.'
+    );
   });
 });

@@ -50,7 +50,10 @@ export function voiceEngineFailure(engineReached: boolean, error: unknown): stri
     .replace(/\s+/g, ' ')
     .trim()
     .replace(/\.+$/, '');
-  return said ? `The voice engine failed: ${said}.` : 'The voice engine failed to read the line.';
+  if (!said) return 'The voice engine failed to read the line.';
+  // Already in the app's words (voice-engine-server.ts): passed on as said, not wrapped again.
+  if (/^(The voice engine|That voice sample)\b/.test(said)) return `${said}.`;
+  return `The voice engine failed: ${said}.`;
 }
 
 export async function renderNarration(input: {
