@@ -82,6 +82,7 @@ import {
   type KeyframeDraftScore,
   extendRestoreSkippedNote,
   type ExtendRestoreSkip,
+  type ExtendRestoreReport,
 } from './extend';
 import {
   hearSoundLine,
@@ -594,11 +595,12 @@ export async function restoreStartFrame(
     const sharp = (await import('sharp')).default;
     const meta = await sharp(png).metadata();
     if (!meta.width || !meta.height) return { skipped: 'failed' };
+    // Too large to restore: never would have been, whatever ComfyUI has — not a skip.
+    if (Math.max(meta.width, meta.height) >= RESTORE_LONG_SIDE) return { skipped: null };
     const check = await (deps.check ?? seedVrCheck)(baseUrl);
     if (check !== 'installed') {
       return { skipped: check === 'missing' ? 'not-installed' : 'unchecked' };
     }
-    if (Math.max(meta.width, meta.height) >= RESTORE_LONG_SIDE) return { skipped: null };
     const restored = await (deps.restore ?? seedVrRestore)(baseUrl, png, meta.width, meta.height);
     return restored ?? { skipped: 'failed' };
   } catch (error) {
@@ -676,19 +678,24 @@ async function seedVrRestore(
 
 /**
  * A part's start frame as the next part gets it: restored where it can be (restoreStartFrame),
- * else sharpened back toward the first clip's detail. A skipped restore is recorded on `job` once,
- * with the first reason (#373): one note per job, not one per part.
+ * else sharpened back toward the first clip's detail. Counted on `job` (#373): every join that
+ * went through here (restoreJoins), the ones whose restore was skipped (restoreSkippedParts), and
+ * the first skip's reason (restoreSkipped) — one note per job, not one per part.
  */
 export async function extendStartFrame(
   baseUrl: string,
   png: Buffer,
   target: DetailTarget,
-  job: { restoreSkipped?: ExtendRestoreSkip },
+  job: ExtendRestoreReport,
   deps?: StartFrameRestoreDeps
 ): Promise<Buffer> {
   const restored = await restoreStartFrame(baseUrl, png, target, deps);
+  job.restoreJoins = (job.restoreJoins ?? 0) + 1;
   if (Buffer.isBuffer(restored)) return restored;
-  if (restored.skipped) job.restoreSkipped ??= restored.skipped;
+  if (restored.skipped) {
+    job.restoreSkipped ??= restored.skipped;
+    job.restoreSkippedParts = (job.restoreSkippedParts ?? 0) + 1;
+  }
   return sharpenStartFrame(png, target);
 }
 
@@ -1671,16 +1678,18 @@ export async function planClipExtend(input: ClipExtendInput): Promise<{
 
 /**
  * A job as the journal keeps it (sqlite/server-jobs.ts): its stored shape, without the live
- * answer's linesHeardWrong and linesUnheard (#240) or restoreSkipped (#373), so no stored job
+ * answer's linesHeardWrong and linesUnheard (#240) or the restore counts (#373), so no stored job
  * record gains a field.
  */
 export function storedExtendJob(
   job: ClipExtendJob
-): Omit<ClipExtendJob, 'linesHeardWrong' | 'linesUnheard' | 'restoreSkipped'> {
+): Omit<ClipExtendJob, 'linesHeardWrong' | 'linesUnheard' | keyof ExtendRestoreReport> {
   const {
     linesHeardWrong: _heard,
     linesUnheard: _unheard,
     restoreSkipped: _restore,
+    restoreSkippedParts: _restoreParts,
+    restoreJoins: _restoreJoins,
     ...stored
   } = job;
   return stored;
@@ -1707,7 +1716,7 @@ export function extendJobNotice(job: ClipExtendJob): {
       body: [
         extendLinesHeardWrongNote(job.linesHeardWrong, job.linesUnheard),
         extendDoneNoticeBody(job),
-        extendRestoreSkippedNote(job.restoreSkipped),
+        extendRestoreSkippedNote(job),
       ]
         .filter(Boolean)
         .join(' '),
@@ -1716,9 +1725,7 @@ export function extendJobNotice(job: ClipExtendJob): {
   }
   // The Cast's pictures it was made without (2026-12-09), said here too: the page that started
   // it may be closed. And a start frame left unrestored, with why (#373).
-  const body = [extendDoneNoticeBody(job), extendRestoreSkippedNote(job.restoreSkipped)]
-    .filter(Boolean)
-    .join(' ');
+  const body = [extendDoneNoticeBody(job), extendRestoreSkippedNote(job)].filter(Boolean).join(' ');
   return {
     title: 'Your longer clip is ready',
     ...(body ? { body } : {}),
@@ -1778,6 +1785,8 @@ export async function extendClip(
   linesHeardWrong?: string[];
   linesUnheard?: string[];
   restoreSkipped?: ExtendRestoreSkip;
+  restoreSkippedParts?: number;
+  restoreJoins?: number;
 }> {
   const ffmpeg = await resolveFfmpegBinary();
   if (!ffmpeg) throw new Error('ffmpeg is not available on this server.');
@@ -1975,7 +1984,7 @@ export async function extendClip(
     const keyframeUnchecked: string[] = [];
     let keyframeUncheckedReason: LlmFallbackReason | undefined;
     // A start frame left unrestored, and why: once per job, the first reason (#373).
-    const restore: { restoreSkipped?: ExtendRestoreSkip } = {};
+    const restore: ExtendRestoreReport = {};
     // Each voice clip's pitch, read once (two people talking: whose voice a part spoke in).
     const voicePitch: Record<string, number> = {};
     for (let k = 0; k < renders; k += 1) {
@@ -2558,7 +2567,13 @@ export async function extendClip(
             ...(keyframeUncheckedReason ? { keyframeUncheckedReason } : {}),
           }
         : {}),
-      ...(restore.restoreSkipped ? { restoreSkipped: restore.restoreSkipped } : {}),
+      ...(restore.restoreSkipped
+        ? {
+            restoreSkipped: restore.restoreSkipped,
+            restoreSkippedParts: restore.restoreSkippedParts,
+            restoreJoins: restore.restoreJoins,
+          }
+        : {}),
     };
   } finally {
     await fs

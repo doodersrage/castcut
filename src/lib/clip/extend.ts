@@ -793,10 +793,37 @@ const RESTORE_SKIP_WHY: Record<ExtendRestoreSkip, string> = {
   failed: 'the SeedVR2 restore failed',
 };
 
-/** What a longer clip's notice says about a skipped restore (#373), or '' when none was. */
-export function extendRestoreSkippedNote(reason: unknown): string {
-  if (typeof reason !== 'string' || !(reason in RESTORE_SKIP_WHY)) return '';
-  return `Detail between parts wasn’t restored: ${RESTORE_SKIP_WHY[reason as ExtendRestoreSkip]}. The start frames were sharpened instead.`;
+/**
+ * A job's skipped restores (#373): the first reason, how many part joins were skipped, of how
+ * many went through the restore step. Live answer only: never journaled (storedExtendJob).
+ */
+export type ExtendRestoreReport = {
+  restoreSkipped?: ExtendRestoreSkip;
+  restoreSkippedParts?: number;
+  restoreJoins?: number;
+};
+
+/**
+ * What a longer clip's notice says about its skipped restores (#373), or '' when none was:
+ * "Detail wasn’t restored at 2 of 5 part joins: <why>. Those start frames were sharpened instead."
+ */
+export function extendRestoreSkippedNote(job: ExtendRestoreReport): string {
+  const reason: unknown = job.restoreSkipped;
+  if (typeof reason !== 'string' || !Object.hasOwn(RESTORE_SKIP_WHY, reason)) return '';
+  const why = RESTORE_SKIP_WHY[reason as ExtendRestoreSkip];
+  const skipped = job.restoreSkippedParts;
+  const joins = job.restoreJoins;
+  if (
+    typeof skipped === 'number' &&
+    typeof joins === 'number' &&
+    Number.isInteger(skipped) &&
+    Number.isInteger(joins) &&
+    skipped >= 1 &&
+    joins >= skipped
+  ) {
+    return `Detail wasn’t restored at ${skipped} of ${joins} part ${joins === 1 ? 'join' : 'joins'}: ${why}. Those start frames were sharpened instead.`;
+  }
+  return `Detail between parts wasn’t restored: ${why}. The start frames were sharpened instead.`;
 }
 
 /**
@@ -1135,6 +1162,9 @@ export type ClipExtendJob = {
    * answer only: never journaled (storedExtendJob), so no stored job changes shape.
    */
   restoreSkipped?: ExtendRestoreSkip;
+  /** How many part joins skipped the restore, of restoreJoins that went through it (#373). Live only. */
+  restoreSkippedParts?: number;
+  restoreJoins?: number;
   error?: string;
 };
 

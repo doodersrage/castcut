@@ -301,20 +301,26 @@ describe('a start frame left unrestored is said once per job, with why (#373)', 
 
   it('one note per job, not per part: the first reason, said once', async () => {
     const { extendStartFrame, extendJobNotice, storedExtendJob } = await import('./extend-server');
-    const job: { restoreSkipped?: 'not-installed' | 'unchecked' | 'failed' } = {};
-    const reasons = ['unchecked', 'missing', 'unchecked'] as const;
+    const RESTORED = Buffer.from('restored');
+    const job: import('./extend').ExtendRestoreReport = {};
+    // Five joins: two restored, three skipped (the first one's reason is the one said).
+    const reasons = ['unchecked', 'installed', 'missing', 'installed', 'unchecked'] as const;
     for (const reason of reasons) {
       const next = await extendStartFrame('http://x', await frame(), soft, job, {
         check: async () => reason,
+        restore: async () => RESTORED,
       });
-      assert.ok(Buffer.isBuffer(next), 'the part goes on with the frame sharpened');
+      assert.ok(Buffer.isBuffer(next), 'the part goes on with a frame');
+      if (reason === 'installed') assert.equal(next, RESTORED);
     }
     assert.equal(job.restoreSkipped, 'unchecked');
+    assert.equal(job.restoreSkippedParts, 3);
+    assert.equal(job.restoreJoins, 5);
     const done = {
       id: 'j373',
       status: 'completed',
-      done: 3,
-      total: 3,
+      done: 5,
+      total: 5,
       url: '/x.mp4',
       ...job,
     } as ClipExtendJob;
@@ -322,25 +328,55 @@ describe('a start frame left unrestored is said once per job, with why (#373)', 
     assert.equal(notice.tone, 'success');
     assert.equal(
       notice.body,
-      'Detail between parts wasn’t restored: ComfyUI couldn’t be checked for the SeedVR2 model. The start frames were sharpened instead.'
+      'Detail wasn’t restored at 3 of 5 part joins: ComfyUI couldn’t be checked for the SeedVR2 model. Those start frames were sharpened instead.'
     );
     assert.equal(notice.body?.match(/wasn’t restored/g)?.length, 1);
-    // Live answer only: the journal's stored shape doesn't change.
+    // Live answer only: the journal's stored shape doesn't change (no reason, no counts).
     assert.deepEqual(storedExtendJob(done), {
       id: 'j373',
       status: 'completed',
-      done: 3,
-      total: 3,
+      done: 5,
+      total: 5,
       url: '/x.mp4',
     });
   });
 
+  it('a frame too large to restore is not a skip, even without SeedVR2', async () => {
+    const { extendStartFrame } = await import('./extend-server');
+    const sharp = (await import('sharp')).default;
+    const large = await sharp({
+      create: { width: 2048, height: 1152, channels: 3, background: '#808080' },
+    })
+      .png()
+      .toBuffer();
+    let checked = 0;
+    const job: import('./extend').ExtendRestoreReport = {};
+    await extendStartFrame('http://x', large, soft, job, {
+      check: async () => {
+        checked += 1;
+        return 'missing';
+      },
+    });
+    assert.equal(job.restoreSkipped, undefined);
+    assert.equal(job.restoreSkippedParts, undefined);
+    assert.equal(checked, 0, 'ComfyUI isn’t asked about a frame it wouldn’t restore');
+  });
+
   it('says each reason in words', async () => {
     const { extendRestoreSkippedNote } = await import('./extend');
-    assert.match(extendRestoreSkippedNote('not-installed'), /this ComfyUI has no SeedVR2 model\./);
-    assert.match(extendRestoreSkippedNote('unchecked'), /couldn’t be checked for the SeedVR2 model\./);
-    assert.match(extendRestoreSkippedNote('failed'), /the SeedVR2 restore failed\./);
-    assert.equal(extendRestoreSkippedNote(undefined), '');
-    assert.equal(extendRestoreSkippedNote('other'), '');
+    const note = (restoreSkipped: unknown, restoreSkippedParts?: number, restoreJoins?: number) =>
+      extendRestoreSkippedNote({ restoreSkipped, restoreSkippedParts, restoreJoins } as never);
+    assert.match(note('not-installed', 1, 1), /^Detail wasn’t restored at 1 of 1 part join: this ComfyUI has no SeedVR2 model\./);
+    assert.match(note('unchecked', 2, 4), /at 2 of 4 part joins: ComfyUI couldn’t be checked for the SeedVR2 model\./);
+    assert.match(note('failed', 1, 3), /at 1 of 3 part joins: the SeedVR2 restore failed\./);
+    // Without counts (or nonsense ones): the reason alone.
+    assert.equal(
+      note('failed'),
+      'Detail between parts wasn’t restored: the SeedVR2 restore failed. The start frames were sharpened instead.'
+    );
+    assert.match(note('failed', 5, 2), /^Detail between parts wasn’t restored/);
+    assert.equal(note(undefined), '');
+    assert.equal(note('other'), '');
+    assert.equal(note('toString', 1, 1), '', 'only its own reasons, not inherited keys');
   });
 });
