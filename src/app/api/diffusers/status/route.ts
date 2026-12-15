@@ -1,5 +1,6 @@
 import { fetchDiffusersJobStatus, getDiffusersBaseUrl } from '@/lib/engine/diffusers-client';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
+import { engineJobAllowedFor } from '@/lib/engine/engine-file-owner-server';
 import { NextResponse } from 'next/server';
 
 export const runtime = 'nodejs';
@@ -9,6 +10,10 @@ export async function GET(request: Request) {
   const promptId = searchParams.get('promptId')?.trim();
   if (!promptId) {
     return apiError('promptId query parameter is required.', 400);
+  }
+  // The owner rule (engine-file-owner-server.ts): another account's job is not found.
+  if (!engineJobAllowedFor(request, 'diffusers', promptId)) {
+    return apiError('Not found.', 404);
   }
 
   const engineUrlHint =

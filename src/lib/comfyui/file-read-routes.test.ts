@@ -1027,6 +1027,9 @@ describe('POST /api/gallery/media/persist: the auto-persist and identity kinds',
   it('another engine’s output (Diffusers) the adult check withheld is not kept (404)', async () => {
     const cookie = signIn('admin', 'alice');
     files['diff_00001_.png'] = text('a diffusers picture');
+    // Hers (the owner rule passes): what refuses them below is the adult check.
+    m.owners.recordComfyFileOwner(file('diff_00001_.png'), 'alice', 'before');
+    m.owners.recordComfyFileOwner(file('diffcopy_00001_.png'), 'alice', 'before');
     m.held.recordAdultHeldFile('alice', 'held-d', { file: file('diff_00001_.png') }, 'withheld');
     for (const kind of [undefined, 'identity']) {
       const refused = await persist(
@@ -1050,8 +1053,15 @@ describe('POST /api/gallery/media/persist: the auto-persist and identity kinds',
     );
     assert.equal(copy.status, 404);
     assert.deepEqual(written(), []);
-    // An unmarked output is kept as before.
+    // An unmarked output of hers is kept as before; one no one can be traced to is the install
+    // administrator's (engine-file-owner-server.ts), not hers.
     files['clean_00001_.png'] = text('clean');
+    const untraced = await persist(
+      { ...auto('clean_00001_.png'), engineId: 'diffusers' },
+      cookie.alice
+    );
+    assert.equal(untraced.status, 404);
+    m.owners.recordComfyFileOwner(file('clean_00001_.png'), 'alice', 'before');
     const clean = await persist(
       { ...auto('clean_00001_.png'), engineId: 'diffusers' },
       cookie.alice

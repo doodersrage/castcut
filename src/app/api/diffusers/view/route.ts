@@ -1,5 +1,6 @@
 import { getDiffusersBaseUrl } from '@/lib/engine/diffusers-client';
 import { apiError, apiMethodNotAllowed } from '@/lib/api/response';
+import { engineFileAllowedFor } from '@/lib/engine/engine-file-owner-server';
 import { engineViewAdultCheck } from '@/lib/gallery/adult-view-server';
 import {
   contentTypeForViewBytes,
@@ -38,6 +39,12 @@ export async function GET(request: Request) {
     type = normalizeComfyViewType(searchParams.get('type') ?? 'output');
   } catch (error) {
     return apiError(error instanceof Error ? error.message : 'Invalid view parameters.', 400);
+  }
+
+  // The owner rule (engine-file-owner-server.ts), before the engine is asked: another account's
+  // file is not found.
+  if (!engineFileAllowedFor(request, 'diffusers', { filename, subfolder, type })) {
+    return apiError('Not found.', 404);
   }
 
   const engineUrlHint =

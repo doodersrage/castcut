@@ -1,4 +1,8 @@
 import 'server-only';
+
+import { randomUUID } from 'node:crypto';
+
+import { recordEngineJobOwner } from '@/lib/engine/engine-file-owner-server';
 import { downloadPublicUrl } from '../server/url-safety-server';
 
 import { LUMA_API_HOST } from '../engine/capabilities';
@@ -137,7 +141,7 @@ export function storeLumaUpload(input: { bytes: Buffer; mimeType?: string }): {
       : input.mimeType === 'image/webp'
         ? 'webp'
         : 'png';
-  const name = `luma-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+  const name = `luma-${Date.now().toString(36)}-${randomUUID().replace(/-/g, '')}.${ext}`;
   uploads.set(name, {
     bytes: input.bytes,
     mimeType: input.mimeType?.startsWith('image/') ? input.mimeType : `image/${ext}`,
@@ -400,6 +404,8 @@ export async function queueLumaImage(input: {
       };
     }
     const promptId = encodeLumaPromptId(modelId, generationId);
+    // Whose job it is (engine-file-owner-server.ts): its outputs are served to them alone.
+    await recordEngineJobOwner('luma', promptId);
     pruneMap(jobKeys, OUTPUT_TTL_MS, MAX_CACHED_OUTPUTS);
     jobKeys.set(promptId, { key: apiKey, createdAt: Date.now() });
     return {
