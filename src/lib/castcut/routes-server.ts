@@ -78,9 +78,12 @@ export async function castcutRoutes(
       signal: AbortSignal.timeout(3000),
       cache: 'no-store',
     });
+    // A server error is not an answer about the pack (#294): asked again next time.
+    if (response.status >= 500) return null;
     info = response.ok ? parseCastcutRoutesInfo(await response.json()) : null;
   } catch {
-    info = null;
+    // No answer in time, or none at all: "couldn't check", never cached as "no pack" (#294).
+    return null;
   }
   infoCache.set(host, { at: Date.now(), info });
   return info;

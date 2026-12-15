@@ -30,6 +30,7 @@ import { noteComfyJobOutputs, noteQueuedComfyJob } from '@/lib/comfyui/file-owne
 import { parseTextChunks } from '@/lib/history/png-metadata';
 import { RequestAbandonedError, throwIfAbandoned } from '@/lib/server/request-abort';
 import { honoursTargetedInterrupt, readComfyVersion } from '@/lib/comfyui/targeted-interrupt';
+import { COMFY_RUN_READ_MS } from '@/lib/comfyui/read-limits';
 
 type NodeInputSpec = [unknown, Record<string, unknown>?];
 
@@ -541,7 +542,7 @@ export async function cancelComfyPrompt(
       signal: AbortSignal.timeout(5000),
     }).catch(() => null);
   const readQueue = () =>
-    fetch(`${baseUrl}/queue`, { signal: AbortSignal.timeout(5000) })
+    fetch(`${baseUrl}/queue`, { signal: AbortSignal.timeout(COMFY_RUN_READ_MS) })
       .then(response =>
         response.ok
           ? (response.json() as Promise<{

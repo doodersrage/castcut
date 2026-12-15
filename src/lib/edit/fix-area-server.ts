@@ -29,6 +29,7 @@ import {
 import { buildFixAreaMasks, fillMaskedGrey, type FixAreaFeather } from '@/lib/edit/fix-area-mask';
 import { locateFaceInComfy } from '@/lib/face/locate-server';
 import { computeFaceBoxCropRect } from '@/lib/face/portrait-face-crop';
+import { COMFY_RUN_READ_MS } from '@/lib/comfyui/read-limits';
 
 /** ComfyUI client id of fix jobs (the queue shows them as the app's). */
 export const FIX_AREA_CLIENT_ID = 'castcut-fix-area';
@@ -414,7 +415,9 @@ export async function readFixAreaJob(input: {
       }
     }
   }
-  const queue = await fetch(`${baseUrl}/queue`, { signal: AbortSignal.timeout(8000) });
+  const queue = await fetch(`${baseUrl}/queue`, {
+    signal: AbortSignal.timeout(COMFY_RUN_READ_MS),
+  });
   if (queue.ok) {
     const data = (await queue.json()) as {
       queue_running?: unknown[][];
