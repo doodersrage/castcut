@@ -341,7 +341,13 @@ export type ServerRunDeps = ServerTakeDeps & {
   cutFromMaster?: (input: {
     masterUrl: string;
     cut: { who: 'both' | 'lead' | 'partner'; shot: 'waist' | 'head' };
-  }) => Promise<{ imageUrl?: string; reason?: string; noDetail?: boolean }>;
+  }) => Promise<{
+    imageUrl?: string;
+    reason?: string;
+    noDetail?: boolean;
+    /** Stopped in ComfyUI (Interrupt queue): the run pauses there, the shot not rendered at once. */
+    interrupted?: boolean;
+  }>;
   /** Does the clip say its line (or nothing): ClipHearing as the page reads it. */
   hearClip?: (kept: KeptClip, line: string, partner: boolean) => Promise<ClipHearingVerdict>;
   /** Does the clip stay on its shot (`{ unchecked: why }`: it couldn't be looked at). */
@@ -1719,7 +1725,12 @@ export async function runSceneRunOnServer(
               error =>
                 ({
                   reason: error instanceof Error ? error.message : 'the cut failed',
-                }) as { imageUrl?: string; reason?: string; noDetail?: boolean }
+                }) as {
+                  imageUrl?: string;
+                  reason?: string;
+                  noDetail?: boolean;
+                  interrupted?: boolean;
+                }
             )
         : { reason: 'its wide has no kept take' };
       const { [sceneId]: _done, ...cutsLeft } = runOf()!.masterCuts ?? {};
@@ -1773,6 +1784,19 @@ export async function runSceneRunOnServer(
           await animateKept(sceneId, scene.name);
         }
         continue;
+      }
+      if (tried.interrupted) {
+        // Stopped in ComfyUI (Interrupt queue): as a stopped take — the shot failed and the run
+        // pauses there, its cut still planned for Resume; never rendered on its own at once
+        // (the owner's rule, 2026-12-15).
+        const why = 'its cut from the wide was stopped in ComfyUI';
+        setRun({
+          ...withRunOutcome(runOf()!, sceneId, 'failed', `${scene.name}: ${why}`, now()),
+          state: 'paused',
+          stopReason: `${scene.name}’s take failed (${why}) — the run stopped there.`,
+        });
+        emit({ scene: sceneOf(sceneId) });
+        return runOf()!;
       }
       const why = tried.noDetail
         ? 'its wide has no Qwen-Image 2.1 settings to give a cut its detail back (a plain cut is softer)'
@@ -2364,7 +2388,10 @@ export async function runSceneRunOnServer(
         // needs), then on To check — the run carries on with the next shot.
         const first = withheld[0]!;
         const redone = Boolean(pairGateRedo);
-        if (first.decision.verdict === 'requeue' && !redone) {
+        // One of the pair failed in ComfyUI (stopped from the Queue page, say): the shot isn't
+        // rendered again at once (the owner's rule, 2026-12-15) — flagged, the run goes on.
+        const oneFailed = both.some(entry => entry.kind === 'failed');
+        if (first.decision.verdict === 'requeue' && !redone && !oneFailed) {
           state.gateRedo = { ...(state.gateRedo ?? {}), [sceneId]: first.cause };
           state.pairRedo = { ...(state.pairRedo ?? {}), [sceneId]: true };
           setRun(

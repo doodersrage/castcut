@@ -348,6 +348,29 @@ function hasEditEncoderPicturePast(prompt: Record<string, unknown>): boolean {
  * Queue a utility graph at the front, poll history until `read` finds its result (or the run
  * completes without one), then delete the history entry.
  */
+/**
+ * A utility job someone stopped in ComfyUI (its history says `execution_interrupted`): not a
+ * failure of the graph, so a caller can stop where it is instead of trying something else at once.
+ */
+export class ComfyJobInterruptedError extends Error {
+  constructor(label: string) {
+    super(`${label} was stopped in ComfyUI.`);
+    this.name = 'ComfyJobInterruptedError';
+  }
+}
+
+export function isComfyJobInterrupted(error: unknown): error is ComfyJobInterruptedError {
+  return error instanceof Error && error.name === 'ComfyJobInterruptedError';
+}
+
+function comfyRanInterrupted(entry: ComfyHistoryEntry): boolean {
+  const messages = entry.status?.messages;
+  return (
+    Array.isArray(messages) &&
+    messages.some(message => Array.isArray(message) && message[0] === 'execution_interrupted')
+  );
+}
+
 export async function runComfyUtilityGraph<T>(input: {
   baseUrl: string;
   prompt: Record<string, unknown>;
@@ -472,6 +495,8 @@ export async function runComfyUtilityGraph<T>(input: {
       const entry = payload[promptId];
       if (!entry) continue;
       if (entry.status?.status_str === 'error') {
+        // Stopped in ComfyUI (Interrupt queue, or its own page): said apart from a failure.
+        if (comfyRanInterrupted(entry)) throw new ComfyJobInterruptedError(label);
         const detail = comfyRunErrorMessage(entry);
         throw new Error(
           `${label} failed in ComfyUI — ${detail ? `${detail} (` : ''}check the ComfyUI log${detail ? ')' : ''}.`
