@@ -16,6 +16,8 @@ import sharp from 'sharp';
 import { createDeterministicRandom } from '../prompt/wildcard-expand';
 import { serverOwnOrigin } from '../server/own-origin';
 import { uploadKind } from '../comfyui/upload-kind-test-helper';
+import { runBundleSceneOf } from './run-bundle';
+import { sceneWorkingBaseOf, settleWorking, withMoodByHand } from './scenes';
 
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'castcut-run-take-'));
@@ -123,7 +125,18 @@ async function serverCatalog() {
 describe('a run’s take on the server (Phase 3)', () => {
   after(() => fs.rmSync(scratch, { recursive: true, force: true }));
 
-  const variants: Array<{ name: string; scene: (base: ReturnType<typeof sceneWithTakes>) => unknown }> = [
+  /** The parity test's run (mood plan step 3a): its Shot as stored, and the bundle as sent. */
+  const setOnShot: { stored?: Record<string, unknown>; scenes?: unknown[] } = {};
+  const variants: Array<{
+    name: string;
+    /** The golden file it must equal (default: its name). */
+    golden?: string;
+    scene: (base: ReturnType<typeof sceneWithTakes>) => unknown;
+    /** The bundle as the server reads it (JSON, normalizeRunBundle), not as the test built it. */
+    asStored?: boolean;
+    /** Checked after the take, on the run's copy of the page. */
+    then?: (sceneTool: Record<string, unknown>) => void;
+  }> = [
     { name: 'lead-alone', scene: base => base },
     {
       name: 'suggestive',
@@ -156,6 +169,38 @@ describe('a run’s take on the server (Phase 3)', () => {
       scene: base => {
         const slot = { id: 'evening', label: 'Evening', location: 'rooftop bar' };
         return { ...base, slots: [slot], scenes: base.scenes.map(entry => ({ ...entry, slot })) };
+      },
+    },
+    {
+      // The parity test (owner's rule 4 B; mood plan step 3a): Mood changed to Suggestive on the
+      // open Shot by the Shot page's setter, saved as the page saves it, sent in the run bundle,
+      // and queued by runServerTake — the same requests as a Shot stored Suggestive.
+      name: 'suggestive-set-on-the-shot',
+      golden: 'suggestive',
+      asStored: true,
+      scene: base => {
+        const open = { ...base, workingBase: sceneWorkingBaseOf(base.scenes[0] as never) };
+        // The mood bar's Mood picker on the Shot page (useDayPlannerToolOrchestrationCore's
+        // setDayMood → updateMoodByHand → withMoodByHand).
+        const page = { ...open, ...withMoodByHand(open as never, { dayMood: 'suggestive' }) };
+        assert.deepEqual(page.moodByHand, ['dayMood', 'intimatePlayful']);
+        const settled = settleWorking(page as never, 5);
+        const tool = { ...page, ...(settled.working ?? {}), scenes: settled.scenes! };
+        const stored = tool.scenes.find(entry => entry.id === 'scene-e2e')!;
+        assert.equal(stored.dayMood, 'suggestive');
+        assert.deepEqual(stored.moodByHand, ['dayMood', 'intimatePlayful']);
+        setOnShot.stored = stored as never;
+        // The run bundle's Shot, as captureRunBundle takes it at Start.
+        setOnShot.scenes = [runBundleSceneOf(stored)];
+        return tool;
+      },
+      then: sceneTool => {
+        // The run's copy of the Shot keeps its record through the take.
+        const shot = (sceneTool.scenes as Array<Record<string, unknown>>).find(
+          entry => entry.id === 'scene-e2e'
+        );
+        assert.equal(shot?.dayMood, 'suggestive');
+        assert.deepEqual(shot?.moodByHand, ['dayMood', 'intimatePlayful']);
       },
     },
   ];
@@ -202,7 +247,8 @@ describe('a run’s take on the server (Phase 3)', () => {
       // The page's fresh settings, as its loadSettingsCache reads them.
       const shared = { ...DEFAULT_SHARED_SETTINGS, activeCharacterId: CAST };
       normalizeSharedSettingsInPlace(shared);
-      const bundle = {
+      const sceneTool = variant.scene(sceneWithTakes());
+      const built = {
         version: 1 as const,
         runId: 'run-golden',
         castId: CAST,
@@ -216,7 +262,7 @@ describe('a run’s take on the server (Phase 3)', () => {
         },
         pagePlate: { hasPlate: true },
         cast: cast as never,
-        scenes: [],
+        scenes: variant.asStored ? (setOnShot.scenes ?? []) : [],
         metrics: { weakLayouts: [] },
         queue: {
           shared,
@@ -226,13 +272,24 @@ describe('a run’s take on the server (Phase 3)', () => {
           samplerMemory: {},
         },
         page: {
-          sceneTool: variant.scene(sceneWithTakes()),
+          sceneTool,
           gallery: [],
           leanChrome: false,
           locations: [],
           poseLibrary: [],
         },
       };
+      const { normalizeRunBundle } = await import('./run-bundle');
+      const stored = variant.asStored ? normalizeRunBundle(JSON.parse(JSON.stringify(built))) : null;
+      if (variant.asStored) {
+        // The bundle carries the record: in its Shot, and in the page's stored Shot.
+        assert.deepEqual(stored?.scenes[0]?.moodByHand, ['dayMood', 'intimatePlayful']);
+        const pageShot = (stored?.page?.sceneTool.scenes as Array<Record<string, unknown>>).find(
+          entry => entry.id === 'scene-e2e'
+        );
+        assert.deepEqual(pageShot?.moodByHand, ['dayMood', 'intimatePlayful']);
+      }
+      const bundle = stored ?? built;
       const bodies: string[] = [];
       const dressPlates = new Set<string>();
       const runState = runTakeState(bundle.page as never);
@@ -270,9 +327,16 @@ describe('a run’s take on the server (Phase 3)', () => {
         runState.patches.some(patch => patch.stills?.some(entry => entry.promptId === last)),
         'the take reaches the page through the patch queue'
       );
+      variant.then?.(runState.sceneTool as Record<string, unknown>);
       const golden = JSON.parse(
         fs.readFileSync(
-          path.join(process.cwd(), 'e2e', 'golden', 'take-requests', `${variant.name}.json`),
+          path.join(
+            process.cwd(),
+            'e2e',
+            'golden',
+            'take-requests',
+            `${variant.golden ?? variant.name}.json`
+          ),
           'utf8'
         )
       );

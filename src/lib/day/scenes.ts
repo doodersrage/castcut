@@ -188,6 +188,15 @@ export type SavedScene = {
   /** Cast member who plays the second person (unset: an invented stranger). */
   partnerCharacterId?: string;
   /**
+   * Which of the mood fields above you set by hand on the Shot page (mood plan step 3a,
+   * 2026-12-15): per field, so a Shot whose weather you changed still has a Mood that isn't
+   * yours. Only a change on the Shot page with this Shot open adds one; a new Shot, a script's
+   * or a Short's sync never does. Missing: no record — "not set by hand" (Shots saved before it
+   * was kept are never guessed at). Nothing acts on it yet (step 3b). Older releases drop it on
+   * their next save of the Shot: the record is lost there, nothing else.
+   */
+  moodByHand?: SceneMoodField[];
+  /**
    * What she wears in this scene and the plate it is made from (Day's page-wide fields, kept per
    * scene so switching scenes switches them: user request 2026-10-24). Missing: a scene saved
    * before it was kept — opening it keeps what is on the page, which it then records.
@@ -281,6 +290,7 @@ export type ScenePendingEdit = Pick<
   | 'allowCompanions'
   | 'dayWeather'
   | 'partnerCharacterId'
+  | 'moodByHand'
 > & {
   baseRev: number;
   at: number;
@@ -316,6 +326,12 @@ export type SceneToolCache = DayToolCache &
      * before it was kept, and with no scene open. Nothing reads it to decide anything yet.
      */
     workingBase?: SceneWorkingBase;
+    /**
+     * The open Shot's {@link SavedScene.moodByHand} as the page has it (a working field, like its
+     * mood): put in when the Shot opens, added to by the Shot page's mood setters
+     * ({@link withMoodByHand}), written back with the shot. Absent with no Shot open.
+     */
+    moodByHand?: SceneMoodField[];
     /** Scenes the writer wrote that you rewrote before keeping them (writer-edits.ts). */
     writerEdits?: import('./writer-edits').WriterEdit[];
     /**
@@ -425,6 +441,61 @@ const SCENE_MOOD_FIELDS = [
 ] as const;
 
 type SceneMoodFields = Pick<SavedScene, (typeof SCENE_MOOD_FIELDS)[number]>;
+
+/** A mood field a Shot keeps ({@link SavedScene.moodByHand} names them). */
+export type SceneMoodField = (typeof SCENE_MOOD_FIELDS)[number];
+
+/**
+ * A stored {@link SavedScene.moodByHand} read back: the known field names only, each once, in
+ * one order. Undefined when missing, not a list, or nothing in it is known.
+ */
+export function normalizeMoodByHand(value: unknown): SceneMoodField[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const fields = SCENE_MOOD_FIELDS.filter(field => value.includes(field));
+  return fields.length ? fields : undefined;
+}
+
+function moodByHandField(value: unknown): Pick<SavedScene, 'moodByHand'> {
+  const moodByHand = normalizeMoodByHand(value);
+  return moodByHand ? { moodByHand } : {};
+}
+
+/** Both records joined: a field set by hand on either stays set by hand. */
+function joinedMoodByHand(a: unknown, b: unknown): SceneMoodField[] | undefined {
+  return normalizeMoodByHand([...(Array.isArray(a) ? a : []), ...(Array.isArray(b) ? b : [])]);
+}
+
+/** A mood field as the page reads it: Mix unset is Mixed, the rest as moodFieldsOf cleans them. */
+function shownMoodField(input: Record<string, unknown>, field: SceneMoodField): unknown {
+  if (field === 'intimateMix') return normalizeDayIntimateMix(input.intimateMix);
+  return moodFieldsOf(input)[field];
+}
+
+/**
+ * A mood change made on the Shot page (`patch`, as its setter writes it over the working fields
+ * `cache`), with the fields it changes added to the open Shot's {@link SavedScene.moodByHand} in
+ * the working copy — written back with the shot when it is saved. Mood and Playful go together
+ * (Playful is part of the Mood). A value set to what it already was isn't a change. With no Shot
+ * open, `patch` as it is. Only the Shot page's setters call it: a new Shot, a run, a script's or a
+ * Short's sync never mark a field. Pure.
+ */
+export function withMoodByHand<P extends Partial<SceneToolCache>>(
+  cache: Partial<SceneToolCache>,
+  patch: P
+): P & Pick<SceneToolCache, 'moodByHand'> {
+  if (!cache.activeSceneId) return patch;
+  // (Read as moodFieldsOf reads them: a written-back 'raunchy' is Intimate with Playful on.)
+  const before = cache as Record<string, unknown>;
+  const after = { ...cache, ...patch } as Record<string, unknown>;
+  const changed = SCENE_MOOD_FIELDS.filter(
+    field => !sameJson(shownMoodField(before, field), shownMoodField(after, field))
+  );
+  if (changed.some(field => field === 'dayMood' || field === 'intimatePlayful')) {
+    changed.push('dayMood', 'intimatePlayful');
+  }
+  if (!changed.length) return patch;
+  return { ...patch, moodByHand: joinedMoodByHand(cache.moodByHand, changed) };
+}
 
 /**
  * Day's page-wide clothing and plate fields a scene keeps: the clothing photo and its words, the
@@ -1111,6 +1182,7 @@ export function normalizeScenePendingEdit(
   return {
     slot: sceneSlotOf([edit.slot as DaySlot]),
     ...moodFieldsOf(edit as Record<string, unknown>),
+    ...moodByHandField(edit.moodByHand),
     ...(edit.outfit && typeof edit.outfit === 'object'
       ? { outfit: sceneOutfitOf(edit.outfit as Record<string, unknown>) }
       : {}),
@@ -1187,6 +1259,7 @@ export function sceneShotWorking(scene: SavedScene): Partial<SceneToolCache> {
   const patch: Partial<SceneToolCache> = {
     slots: [scene.slot],
     workingBase: sceneWorkingBaseOf(scene),
+    moodByHand: scene.moodByHand,
   };
   for (const field of SCENE_MOOD_FIELDS) {
     (patch as Record<string, unknown>)[field] = scene[field];
@@ -1207,6 +1280,7 @@ function pendingEditOf(
   return {
     slot: sceneSlotOf(working.slots),
     ...moodFieldsOf(working as Record<string, unknown>),
+    ...moodByHandField(working.moodByHand),
     outfit: sceneOutfitOf(working as Record<string, unknown>),
     ...meta,
   };
@@ -1214,7 +1288,10 @@ function pendingEditOf(
 
 /** A pending edit as working fields (to record it as the scene's shot). */
 function pendingAsWorking(edit: ScenePendingEdit): Partial<SceneToolCache> {
-  const working: Partial<SceneToolCache> = { slots: [edit.slot] };
+  const working: Partial<SceneToolCache> = {
+    slots: [edit.slot],
+    ...(edit.moodByHand ? { moodByHand: edit.moodByHand } : {}),
+  };
   for (const field of SCENE_MOOD_FIELDS) {
     (working as Record<string, unknown>)[field] = edit[field];
   }
@@ -1413,6 +1490,7 @@ export function normalizeSavedScene(raw: unknown, now = Date.now()): SavedScene 
     name: text(scene.name, 60) || 'Scene',
     slot: sceneSlotOf([scene.slot as DaySlot]),
     ...moodFieldsOf(scene as Record<string, unknown>),
+    ...moodByHandField(scene.moodByHand),
     ...(scene.outfit && typeof scene.outfit === 'object'
       ? { outfit: sceneOutfitOf(scene.outfit as Record<string, unknown>) }
       : {}),
@@ -1681,6 +1759,7 @@ export function sceneWorkingPatch(
     stillsCharacterId: scene.castId,
     partnerStandIn: undefined,
     partnerSentFace: undefined,
+    moodByHand: scene.moodByHand,
   };
   for (const field of SCENE_MOOD_FIELDS) {
     (patch as Record<string, unknown>)[field] = scene[field];
@@ -1765,6 +1844,7 @@ export const NO_SCENE_PATCH: Partial<SceneToolCache> = {
   stillsCharacterId: undefined,
   partnerStandIn: undefined,
   partnerSentFace: undefined,
+  moodByHand: undefined,
   ...Object.fromEntries(SCENE_MOOD_FIELDS.map(field => [field, undefined])),
 };
 
@@ -1919,6 +1999,8 @@ export function recordSceneFromWorking(
   }
   const slot = cardSlot;
   const mood = moodFieldsOf(working as Record<string, unknown>);
+  // Set by hand on the page, or before (a working copy never takes a record away).
+  const moodByHand = joinedMoodByHand(scene.moodByHand, working.moodByHand);
   const takes = withLandedTakes(scene, landed);
   const moodNow: SceneMoodFields = {};
   for (const field of SCENE_MOOD_FIELDS) {
@@ -1929,6 +2011,7 @@ export function recordSceneFromWorking(
   if (
     sameJson(slot, scene.slot) &&
     sameJson(mood, moodNow) &&
+    sameJson(moodByHand, scene.moodByHand) &&
     // (Nothing worn but the defaults is the same as an older scene's none recorded.)
     sameJson(outfit, scene.outfit ?? {}) &&
     takes === scene.takes
@@ -1942,9 +2025,18 @@ export function recordSceneFromWorking(
     allowCompanions: _d,
     dayWeather: _e,
     partnerCharacterId: _f,
+    moodByHand: _g,
     ...rest
   } = scene;
-  return sceneRevised(scene, { ...rest, ...mood, outfit, slot, takes, updatedAt: now });
+  return sceneRevised(scene, {
+    ...rest,
+    ...mood,
+    ...(moodByHand ? { moodByHand } : {}),
+    outfit,
+    slot,
+    takes,
+    updatedAt: now,
+  });
 }
 
 /**
@@ -2304,6 +2396,8 @@ function withYourFields(
 function withShotOf(target: SavedScene, source: SavedScene): SavedScene {
   const next: Record<string, unknown> = { ...target, slot: source.slot };
   for (const field of SCENE_MOOD_FIELDS) next[field] = source[field];
+  // What was set by hand goes with the mood, and stays set on the other copy.
+  next.moodByHand = joinedMoodByHand(target.moodByHand, source.moodByHand);
   next.outfit = source.outfit;
   for (const key of Object.keys(next)) if (next[key] === undefined) delete next[key];
   return next as SavedScene;
@@ -2438,7 +2532,13 @@ export function serverScenePatch(
     return { scenes: list, working: full, decision: merged.decision, ...flagged };
   }
   const working: Record<string, unknown> = { ...full };
-  for (const field of ['slots', 'workingBase', ...SCENE_MOOD_FIELDS, ...SCENE_OUTFIT_FIELDS]) {
+  for (const field of [
+    'slots',
+    'workingBase',
+    'moodByHand',
+    ...SCENE_MOOD_FIELDS,
+    ...SCENE_OUTFIT_FIELDS,
+  ]) {
     delete working[field];
   }
   // A card being edited, and all the run moved of its shot is the screen side (the run's own
@@ -3194,6 +3294,8 @@ export type CastFileScene = Pick<
   'name' | 'slot' | (typeof FILE_MOOD_FIELDS)[number]
 > & {
   createdAt?: number;
+  /** Which of those mood fields were set by hand ({@link SavedScene.moodByHand}). */
+  moodByHand?: SceneMoodField[];
   /** The clothing and shoes (not the plate: it names this install's Cast). */
   outfit?: SceneOutfit;
 };
@@ -3213,6 +3315,11 @@ function fileSceneOf(scene: SavedScene): CastFileScene {
   for (const field of FILE_MOOD_FIELDS) {
     if (scene[field] !== undefined) (out as Record<string, unknown>)[field] = scene[field];
   }
+  // Set by hand, of the mood fields the file carries (not the partner).
+  const byHand = normalizeMoodByHand(
+    scene.moodByHand?.filter(field => (FILE_MOOD_FIELDS as readonly string[]).includes(field))
+  );
+  if (byHand) out.moodByHand = byHand;
   const outfit = fileOutfitOf(scene.outfit);
   if (outfit) out.outfit = outfit;
   return out;
@@ -3245,8 +3352,8 @@ export function placeImportedScenes(
   castId: string,
   now = Date.now()
 ): SavedScene[] {
-  return fileScenes.map((entry, index) =>
-    createScene({
+  return fileScenes.map((entry, index) => ({
+    ...createScene({
       castId,
       name: entry.name,
       slot: entry.slot,
@@ -3254,8 +3361,10 @@ export function placeImportedScenes(
       ...(entry.outfit ? { outfit: fileOutfitOf(sceneOutfitOf(entry.outfit)) } : {}),
       // Their order kept: made one after another.
       now: now + index,
-    })
-  );
+    }),
+    // A copy of a Shot: what was set by hand on it stays so.
+    ...moodByHandField(entry.moodByHand),
+  }));
 }
 
 /** What a continuing scene leaves behind: the beat and the lines belong to the moment just shot. */

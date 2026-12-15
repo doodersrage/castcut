@@ -131,6 +131,7 @@ import { dayOutfitBlock } from '@/lib/day/auto-kit';
 import {
   pageAdultBundleSetting,
   plateGalleryEntries,
+  runBundleSceneOf,
   RUN_BUNDLE_VERSION,
   type RunBundle,
 } from '@/lib/day/run-bundle';
@@ -212,6 +213,7 @@ import {
   sceneScriptRooms,
   sceneSlotOf,
   sceneSlotsPatch,
+  withMoodByHand,
 } from '@/lib/day/scenes';
 
 const TOOL_ID = 'day' as const;
@@ -300,6 +302,21 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     },
     [sceneMode, storeToolSettings]
   );
+  /**
+   * A mood change you made with the mood bar's setters (Mood, Playful, People, Mix, Companions,
+   * Weather, Partner): on the Shot page with a Shot open, the fields it changes are recorded as
+   * set by hand on that Shot (mood plan step 3a, withMoodByHand). The Short page's change, and
+   * any change the page makes itself, records nothing.
+   */
+  const updateMoodByHand = (partial: Parameters<typeof storeToolSettings>[0]) =>
+    updateToolSettings(
+      sceneMode
+        ? (withMoodByHand(
+            storedToolSettings as Partial<SceneToolCache>,
+            partial as Partial<SceneToolCache>
+          ) as typeof partial)
+        : partial
+    );
   useEngineWarmUp({ mounted, model: shared.model });
 
   const [output, setOutput] = useState('');
@@ -963,18 +980,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
       const ids = new Set(run.items.map(item => item.sceneId));
       const scenes = (sceneCacheRef.current.scenes ?? [])
         .filter(scene => ids.has(scene.id))
-        .map(scene => ({
-          id: scene.id,
-          slot: scene.slot,
-          ...(scene.dayMood !== undefined ? { dayMood: scene.dayMood } : {}),
-          ...(scene.intimateMix !== undefined ? { intimateMix: scene.intimateMix } : {}),
-          ...(scene.allowCompanions !== undefined
-            ? { allowCompanions: scene.allowCompanions }
-            : {}),
-          ...(scene.partnerCharacterId ? { partnerCharacterId: scene.partnerCharacterId } : {}),
-          ...(scene.outfit ? { outfit: scene.outfit as Record<string, string> } : {}),
-          ...(scene.fromScript ? { fromScript: scene.fromScript } : {}),
-        }));
+        .map(runBundleSceneOf);
       const castIds = new Set(
         [
           run.castId,
@@ -1583,7 +1589,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
         )
       : baseSlots;
     const kitsChanged = redressed.some((slot, index) => slot !== baseSlots[index]);
-    updateToolSettings({
+    updateMoodByHand({
       dayMood: mood,
       // Intimate ↔ Intimate · Playful: the toggle is part of the mood ('raunchy' flavor is
       // written back as Intimate + Playful on).
@@ -1656,7 +1662,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     platePreviewUrl,
     setIsolateSubject,
     allowCompanions: toolSettings.allowCompanions === true,
-    setAllowCompanions: (next: boolean) => updateToolSettings({ allowCompanions: next }),
+    setAllowCompanions: (next: boolean) => updateMoodByHand({ allowCompanions: next }),
     dayLength: normalizeDayLength(toolSettings.dayLength ?? slots.length),
     setDayLength: (next: number) => {
       const length = normalizeDayLength(next);
@@ -1726,7 +1732,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     leadNoun,
     setPartnerCharacterId: (next: string) => {
       partnerStandInRef.current = null;
-      updateToolSettings({
+      updateMoodByHand({
         partnerCharacterId: next.trim() || undefined,
         partnerStandIn: undefined,
         partnerSentFace: undefined,
@@ -1741,7 +1747,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
         : undefined,
     dayWeather: normalizeDayWeather(toolSettings.dayWeather) ?? '',
     setDayWeather: (next: string) =>
-      updateToolSettings({ dayWeather: normalizeDayWeather(next) ?? undefined }),
+      updateMoodByHand({ dayWeather: normalizeDayWeather(next) ?? undefined }),
     newPartnerStandIn: () => {
       partnerStandInRef.current = null;
       updateToolSettings({ partnerStandIn: undefined });
@@ -1771,7 +1777,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
       });
       upsertCharacter(record);
       partnerStandInRef.current = null;
-      updateToolSettings({
+      updateMoodByHand({
         partnerCharacterId: record.id,
         partnerStandIn: undefined,
         partnerSentFace: undefined,
@@ -1801,7 +1807,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
             keepSettings: sceneMode,
           })
         : alignDaySlotsToPeople(slots, { dayMood: rawMood, people: mix, keepSettings: sceneMode });
-      updateToolSettings({
+      updateMoodByHand({
         intimateMix: mix,
         allowCompanions,
         ...(aligned.changed ? { slots: aligned.slots } : {}),
@@ -1823,7 +1829,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
         allowCompanions: toolSettings.allowCompanions === true,
         keepSettings: sceneMode,
       });
-      updateToolSettings({
+      updateMoodByHand({
         intimateMix: mix,
         ...(aligned.changed ? { slots: aligned.slots } : {}),
       });
