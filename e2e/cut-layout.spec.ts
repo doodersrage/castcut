@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { NORA, SETTINGS } from './helpers/demo-install';
 import { seedSettingsCacheOnNextLoad } from './helpers/idb';
 import { dismissBlockingOverlays } from './helpers/overlays';
+import { routeFetchRead } from './helpers/read-retry';
 import { isolateServerStorage } from './helpers/storage';
 
 /**
@@ -35,7 +36,7 @@ async function openCut(page: Page): Promise<void> {
   // A test server has no ComfyUI or LLM: its "offline" banners would push the page down. Read as a
   // ready install, as the README pictures are taken (scripts/screenshots.mts --ready).
   await page.route('**/api/health', async route => {
-    const response = await route.fetch();
+    const response = await routeFetchRead(route);
     const body = (await response.json()) as Record<string, Record<string, unknown> | undefined>;
     for (const key of ['comfyui', 'llm'] as const) {
       if (body[key]) body[key] = { ...body[key], ok: true, error: undefined };

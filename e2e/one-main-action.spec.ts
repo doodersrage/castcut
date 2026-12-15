@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { NORA, SETTINGS, sample } from './helpers/demo-install';
 import { seedSettingsCacheOnNextLoad } from './helpers/idb';
 import { dismissBlockingOverlays } from './helpers/overlays';
+import { routeFetchRead } from './helpers/read-retry';
 import { isolateServerStorage } from './helpers/storage';
 
 /**
@@ -502,7 +503,7 @@ async function openDemo(
   await isolateServerStorage(page);
   // A ready install: no ComfyUI behind the test server would grey the render buttons.
   await page.route('**/api/health', async route => {
-    const response = await route.fetch();
+    const response = await routeFetchRead(route);
     const body = (await response.json()) as Record<string, Record<string, unknown> | undefined>;
     for (const key of ['comfyui', 'llm'] as const) {
       if (body[key]) body[key] = { ...body[key], ok: true, error: undefined };
