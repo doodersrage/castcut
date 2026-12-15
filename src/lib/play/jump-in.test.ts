@@ -109,7 +109,6 @@ describe('play jump-in helpers', () => {
       isolateSubject: false,
       hideStickyCutCoach: true,
       allowCompanions: true,
-      dayMood: 'suggestive',
       intimateMix: 'duo',
     } as const;
     for (const [key, value] of Object.entries(switches)) {
@@ -118,10 +117,13 @@ describe('play jump-in helpers', () => {
     saveToolSettings('day', {
       ...DEFAULT_DAY_TOOL_CACHE,
       ...switches,
+      dayMood: 'intimate',
       notes: 'OWNER SHORT',
     });
     startStarterPlayFilm({ name: 'Nova' });
     const day = loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE);
+    // The mood is not kept: the starter's moments are Everyday (owner decision 5B).
+    assert.equal(day.dayMood, 'everyday');
     for (const [key, value] of Object.entries(switches)) {
       assert.equal(day[key as keyof typeof switches], value, key);
     }

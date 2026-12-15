@@ -209,8 +209,9 @@ export type PlayStarterResult = {
 
 /**
  * The board's switches the starter keeps (report 2026-12-10 §7: "Keep them, or the check lists
- * them"): engine and quality choices, the sticky-coach hint, and the mood switches. Everything
- * else in {@link DEFAULT_DAY_TOOL_CACHE} is the board itself (moments, notes), which it replaces.
+ * them"): engine and quality choices, the sticky-coach hint, companions and the intimate mix.
+ * Everything else in {@link DEFAULT_DAY_TOOL_CACHE} is the board itself (moments, notes), which it
+ * replaces.
  */
 const STARTER_KEPT_SWITCHES = [
   'faceFinish',
@@ -219,7 +220,7 @@ const STARTER_KEPT_SWITCHES = [
   'isolateSubject',
   'hideStickyCutCoach',
   'allowCompanions',
-  'dayMood',
+  // Not dayMood: it resets to Everyday, as the starter's moments are Everyday (owner decision 5B).
   'intimateMix',
 ] as const satisfies readonly (keyof DayToolCache)[];
 
