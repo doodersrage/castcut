@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
-import { getLlmConfig, getVisionModel, llmIdleTtlBody } from "./client";
+import {
+  chatCompletion,
+  chatCompletionStream,
+  getLlmConfig,
+  getVisionModel,
+  llmIdleTtlBody,
+  LlmProviderKeyMissingError,
+  visionCompletion,
+} from "./client";
+import { resolveRequestLlmEndpoint } from "./request-options";
 
 describe("llm-client config resolution", () => {
   const originalBaseUrl = process.env.LLM_API_BASE_URL;
@@ -76,6 +85,80 @@ describe("llm-client config resolution", () => {
       process.env.LLM_API_KEY = "env-key";
       const config = getLlmConfig({ apiKey: "   " });
       assert.equal(config.apiKey, "env-key");
+    });
+
+    it("a hosted provider needs its own key", () => {
+      process.env.LLM_API_BASE_URL = "https://env.example.com/v1";
+      process.env.LLM_API_KEY = "env-key";
+      assert.throws(
+        () => getLlmConfig({ baseUrl: "https://override.example.com/v1" }),
+        LlmProviderKeyMissingError
+      );
+      assert.throws(
+        () => getLlmConfig({ baseUrl: "https://override.example.com/v1", apiKey: "  " }),
+        /No key for this provider/
+      );
+    });
+
+    for (const provider of ["openrouter", "groq"] as const) {
+      it(`asks for a key before calling ${provider}`, async () => {
+        process.env.LLM_API_BASE_URL = "https://env.example.com/v1";
+        process.env.LLM_API_KEY = "env-key";
+        process.env.LLM_MODEL = "m";
+        const endpoint = resolveRequestLlmEndpoint({ llmProvider: provider });
+        assert.ok(endpoint?.baseUrl);
+        assert.equal(endpoint?.apiKey, undefined);
+        const originalFetch = globalThis.fetch;
+        let calls = 0;
+        globalThis.fetch = (async () => {
+          calls += 1;
+          return new Response("{}", { status: 500 });
+        }) as typeof fetch;
+        try {
+          await assert.rejects(
+            chatCompletion({
+              messages: [{ role: "user", content: "hi" }],
+              maxTokens: 8,
+              model: "m",
+              endpoint,
+            }),
+            LlmProviderKeyMissingError
+          );
+          await assert.rejects(
+            visionCompletion({
+              systemPrompt: "s",
+              textPrompt: "t",
+              imageDataUrl: "data:image/png;base64,AAAA",
+              maxTokens: 8,
+              model: "m",
+              endpoint,
+            }),
+            LlmProviderKeyMissingError
+          );
+          await assert.rejects(async () => {
+            for await (const chunk of chatCompletionStream({
+              messages: [{ role: "user", content: "hi" }],
+              maxTokens: 8,
+              model: "m",
+              endpoint,
+            })) {
+              void chunk;
+            }
+          }, LlmProviderKeyMissingError);
+        } finally {
+          globalThis.fetch = originalFetch;
+        }
+        assert.equal(calls, 0);
+      });
+    }
+
+    it("uses the page's own key for a hosted provider", () => {
+      process.env.LLM_API_KEY = "env-key";
+      const config = getLlmConfig(
+        resolveRequestLlmEndpoint({ llmProvider: "groq", llmApiKey: "page-key" })
+      );
+      assert.equal(config.baseUrl, "https://api.groq.com/openai/v1");
+      assert.equal(config.apiKey, "page-key");
     });
   });
 

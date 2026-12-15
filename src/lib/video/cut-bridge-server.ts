@@ -10,6 +10,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
 import { filmTempOsDir, resolveFfmpegBinary } from './server-encode';
+import { endsWithPage } from '../server/page-child-server';
 
 /** A clip's first or last frame, or the frame at a second (a freeze frame). */
 export type CutBridgeEdge = 'first' | 'last' | { atSec: number };
@@ -17,6 +18,7 @@ export type CutBridgeEdge = 'first' | 'last' | { atSec: number };
 function run(bin: string, args: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = spawn(bin, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+    endsWithPage(child);
     let stderr = '';
     child.stderr.on('data', chunk => {
       stderr += String(chunk);

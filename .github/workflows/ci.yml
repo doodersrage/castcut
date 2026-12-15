@@ -112,8 +112,30 @@ jobs:
           ONNXRUNTIME_NODE_INSTALL: skip
       - run: npm run check:core
 
-  e2e:
+  # The e2e tests, split across four machines that run at once (about 90 minutes in one job before).
+  # Each shard has its own runner, test server and data folder, and runs at one worker as before
+  # (playwright.config.ts says why). The full suite's spec files are split by measured time in
+  # scripts/e2e-shards.mjs; the extra runs (gallery, play, ops, the sign-in runs) each run in one
+  # shard, set below. The check named e2e is the `e2e` job at the end: green only when every shard is.
+  e2e-shard:
+    name: e2e-shard-${{ matrix.shard }}
     runs-on: ubuntu-latest
+    strategy:
+      # Every shard finishes, so one run shows every failure; the e2e job fails if any did.
+      fail-fast: false
+      matrix:
+        include:
+          # Sign-in on: the sign-in paths and the three, without PROMPT_API_TOKEN.
+          - shard: 1
+            signin: true
+          # Sign-in on: the Adult Short, then the sign-in paths and the three with the token.
+          - shard: 2
+            signin_token: true
+            adult: true
+          # Gallery, play and ops first, as before.
+          - shard: 3
+            fast: true
+          - shard: 4
     env:
       # The e2e connection log (issue #75): on unless the repository variable E2E_CONNECTION_LOG
       # is 0 (Settings → Secrets and variables → Actions → Variables), so turning it off or on
@@ -127,6 +149,9 @@ jobs:
         with:
           node-version: '24'
           cache: npm
+      # Every spec file in e2e/ is in exactly one shard: a new one not yet added fails here.
+      - name: Every e2e spec file is in a shard
+        run: node scripts/e2e-shards.mjs check
       # onnxruntime-node's postinstall downloads its CUDA binaries from nuget, which timed out
       # or reset three pushes running (2026-11-05); CI never runs CUDA.
       - run: npm ci
@@ -174,42 +199,66 @@ jobs:
       # how long idle), and a report at the end matches any failed request with its connection.
       # Each step loads e2e/helpers/connection-log.mjs (NODE_OPTIONS: GitHub refuses it through
       # $GITHUB_ENV); it does nothing unless E2E_CONNECTION_LOG names a file, set only here.
+      # Each shard keeps its own log, uploaded as e2e-connection-log-shard-N.
       # Test reads sent again after a reset are counted at the end of each step either way
       # ("e2e read retries: N", e2e/helpers/read-retry.ts).
       - name: Connection log for the e2e steps
         if: env.CONNECTION_LOG_ON == 'true'
         run: |
           echo "E2E_CONNECTION_LOG=$RUNNER_TEMP/connection-log.jsonl" >> "$GITHUB_ENV"
+      # The test server listens on 47832, inside Linux's outgoing-connection range (32768–60999).
+      # An outgoing connection that happens to take 47832 first stops the server starting
+      # (EADDRINUSE, runs 47527626037 and 47876288898, issue #109). Reserving it keeps outgoing
+      # connections off it. The stand-ins moved below the range for the same reason (432ced55).
+      - name: Keep the test server's port out of the outgoing-connection range
+        run: |
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports=47832
       # Gallery reliability specs first for clearer CI signal on exact-replay regressions.
-      - run: npm run test:e2e:gallery
+      - if: matrix.fast
+        run: npm run test:e2e:gallery
         env:
           CI: true
           PROMPT_AUTH_ENABLED: 'false'
           NEXT_PUBLIC_PLAYWRIGHT: '1'
           NODE_OPTIONS: --import ${{ github.workspace }}/e2e/helpers/connection-log.mjs
       # Play campaign loop is the flagship product bet — fail fast on regressions.
-      - run: npm run test:e2e:play
+      - if: matrix.fast
+        run: npm run test:e2e:play
         env:
           CI: true
           PROMPT_AUTH_ENABLED: 'false'
           NEXT_PUBLIC_PLAYWRIGHT: '1'
           NODE_OPTIONS: --import ${{ github.workspace }}/e2e/helpers/connection-log.mjs
       # Auth / Heal / workflow-editor / dogfood metrics — fail fast before full suite.
-      - run: npm run test:e2e:ops
+      - if: matrix.fast
+        run: npm run test:e2e:ops
         env:
           CI: true
           PROMPT_AUTH_ENABLED: 'false'
           NEXT_PUBLIC_PLAYWRIGHT: '1'
           NODE_OPTIONS: --import ${{ github.workspace }}/e2e/helpers/connection-log.mjs
-      - run: npm run test:e2e
+      # This shard's part of the full suite (scripts/e2e-shards.mjs; the four parts are all of
+      # e2e/), e2e/a11y-contrast.spec.ts included in one of them (about 2 minutes): every WCAG 2
+      # A/AA violation axe finds on the main pages, and the text axe can't settle ("needs review",
+      # about 3,000 nodes) measured from the screen, below 4.5:1 (3:1 large) fails. Both themes,
+      # 1440 and 390 wide. Its readings: test-results/a11y-contrast.jsonl (uploaded on failure).
+      - name: Full suite, this shard's spec files
+        run: |
+          specs=$(node scripts/e2e-shards.mjs list "${{ matrix.shard }}")
+          npx playwright test $specs --workers=1
         env:
           CI: true
           PROMPT_AUTH_ENABLED: 'false'
           NEXT_PUBLIC_PLAYWRIGHT: '1'
+          # The golden take requests (e2e/scene.spec.ts, #180): what the page sends ComfyUI for
+          # each kind of take, against the stored files and the server's build of the same
+          # calls. Compare only: UPDATE_GOLDEN is never set here.
+          GOLDEN_TAKES: '1'
           NODE_OPTIONS: --import ${{ github.workspace }}/e2e/helpers/connection-log.mjs
       # A throwaway login and API token for this run's test server only, generated here so no
-      # literal credential sits in this file.
+      # literal credential sits in this file. After the full suite, which runs with none, as before.
       - name: Throwaway sign-in for the e2e server
+        if: matrix.signin || matrix.signin_token || matrix.adult
         run: |
           password=$(openssl rand -hex 16)
           token=$(openssl rand -hex 24)
@@ -221,16 +270,34 @@ jobs:
       # The main paths again with sign-in ON (every step above runs with it off): render a still, a
       # run on Script, Render the short, animate, cut a film, export — from pictures kept on the
       # server, read as the signed-in user. v4.5.1's fix was for a failure only sign-in showed.
-      - run: npm run test:e2e:signin
+      - if: matrix.signin
+        run: npm run test:e2e:signin
         env:
           CI: true
           PROMPT_AUTH_ENABLED: 'true'
           PROMPT_E2E_AUTH: '1'
           NEXT_PUBLIC_PLAYWRIGHT: '1'
           NODE_OPTIONS: --import ${{ github.workspace }}/e2e/helpers/connection-log.mjs
+      # Adult on, sign-in on, the public flag not built in (as in the Docker image): Render the short
+      # on an Adult Short while the page's Adult status is still loading (#296). Its own step, so
+      # Adult stays off for the rest; E2E_EXPECT_ADULT makes the test fail rather than skip. The
+      # public flag is set empty: next.config falls back to PROMPT_NSFW_GENERATOR_ENABLED only when
+      # it is unset, and the build would then have Adult built in (no loading, nothing tested).
+      - if: matrix.adult
+        run: npx playwright test e2e/sign-in-paths.spec.ts -g "Render the short on an Adult Short" --workers=1
+        env:
+          CI: true
+          PROMPT_AUTH_ENABLED: 'true'
+          PROMPT_E2E_AUTH: '1'
+          PROMPT_NSFW_GENERATOR_ENABLED: 'true'
+          NEXT_PUBLIC_PROMPT_NSFW_GENERATOR_ENABLED: ''
+          E2E_EXPECT_ADULT: '1'
+          NEXT_PUBLIC_PLAYWRIGHT: '1'
+          NODE_OPTIONS: --import ${{ github.workspace }}/e2e/helpers/connection-log.mjs
       # Three tests from the full suite again with sign-in on (the owner rule's merge condition,
       # #143): Motion brush, Day and Story hand off to Cut, Animate the previews on the server.
-      - run: npm run test:e2e:signin:three
+      - if: matrix.signin
+        run: npm run test:e2e:signin:three
         env:
           CI: true
           PROMPT_AUTH_ENABLED: 'true'
@@ -240,7 +307,8 @@ jobs:
       # Again with PROMPT_API_TOKEN set as well (installs that set it, as the maintainer's does):
       # the server then refuses any request to its own /api without the token, so a server-side
       # fetch of the app's own media is refused as with sign-in.
-      - run: npm run test:e2e:signin
+      - if: matrix.signin_token
+        run: npm run test:e2e:signin
         env:
           CI: true
           PROMPT_AUTH_ENABLED: 'true'
@@ -249,7 +317,8 @@ jobs:
           NEXT_PUBLIC_PLAYWRIGHT: '1'
           NODE_OPTIONS: --import ${{ github.workspace }}/e2e/helpers/connection-log.mjs
       # The same three with the token set as well.
-      - run: npm run test:e2e:signin:three
+      - if: matrix.signin_token
+        run: npm run test:e2e:signin:three
         env:
           CI: true
           PROMPT_AUTH_ENABLED: 'true'
@@ -263,7 +332,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always() && env.CONNECTION_LOG_ON == 'true'
         with:
-          name: e2e-connection-log
+          name: e2e-connection-log-shard-${{ matrix.shard }}
           path: ${{ env.E2E_CONNECTION_LOG }}
           if-no-files-found: ignore
           retention-days: 14
@@ -271,6 +340,24 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: playwright-test-results
+          name: playwright-test-results-shard-${{ matrix.shard }}
           path: test-results/
           retention-days: 7
+
+  # The check named e2e (merges wait for core, test and e2e): green only when every shard passed.
+  # A shard that failed, was cancelled or was skipped makes it red.
+  e2e:
+    name: e2e
+    needs: e2e-shard
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every e2e shard passed
+        env:
+          SHARDS: ${{ needs.e2e-shard.result }}
+        run: |
+          echo "e2e shards: $SHARDS"
+          if [ "$SHARDS" != "success" ]; then
+            echo "::error title=e2e::an e2e shard did not pass ($SHARDS)"
+            exit 1
+          fi

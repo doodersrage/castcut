@@ -1,4 +1,8 @@
 import 'server-only';
+
+import { randomUUID } from 'node:crypto';
+
+import { recordEngineJobOwner } from '@/lib/engine/engine-file-owner-server';
 import { downloadPublicUrl } from '../server/url-safety-server';
 import { PARENT_CLIP_DATA_REFUSAL, readParentClip } from './parent-clip-server';
 
@@ -127,7 +131,7 @@ export function storeRunwayUpload(input: { bytes: Buffer; mimeType?: string }): 
       : input.mimeType === 'image/webp'
         ? 'webp'
         : 'png';
-  const name = `runway-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+  const name = `runway-${Date.now().toString(36)}-${randomUUID().replace(/-/g, '')}.${ext}`;
   uploads.set(name, {
     bytes: input.bytes,
     mimeType: input.mimeType?.startsWith('image/') ? input.mimeType : `image/${ext}`,
@@ -481,6 +485,8 @@ export async function queueRunwayImage(input: {
       };
     }
     const promptId = encodeRunwayPromptId(modelId, taskId);
+    // Whose job it is (engine-file-owner-server.ts): its outputs are served to them alone.
+    await recordEngineJobOwner('runway', promptId);
     pruneMap(jobKeys, OUTPUT_TTL_MS, MAX_CACHED_OUTPUTS);
     jobKeys.set(promptId, { key: apiKey, createdAt: Date.now() });
     return {

@@ -287,6 +287,22 @@ export function noteFilmCutSourceMetric(source: 'day' | 'roleplay'): void {
   incrementLocalObservability(source === 'day' ? 'filmCutDay' : 'filmCutRoleplay');
 }
 
+/**
+ * Cut's metrics for one finished film: a film cut per Play source (Scenes are optional, outside
+ * the film's steps, so not a source metric), and one Save to Cast when the film was kept on the
+ * Cast — Cut keeps it automatically, as the old in-page Story cut did and Short's still does
+ * (issue #289). Once per cut, so a film kept from several sources counts one save.
+ */
+export function noteCutFilmMetrics(input: {
+  sources: readonly string[];
+  keptOnCast: boolean;
+}): void {
+  for (const source of input.sources) {
+    if (source !== 'scenes') noteFilmCutSourceMetric(source === 'day' ? 'day' : 'roleplay');
+  }
+  if (input.keptOnCast) noteSaveToCastMetric();
+}
+
 export function noteWelcomeShownMetric(): void {
   incrementLocalObservability('welcomeShown');
 }

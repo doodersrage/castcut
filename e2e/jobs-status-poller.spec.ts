@@ -46,8 +46,7 @@ test('a job on the server is counted in the jobs chip, and the open panel asks e
   const chip = page.locator('[data-testid="active-jobs-chip"]:visible').first();
   await expect(chip).toBeVisible({ timeout: 20_000 });
   await expect(chip).toHaveAttribute('data-server-jobs', '1');
-  await expect(chip).toHaveAttribute('title', /1 on the server/);
-  await expect(chip).toContainText('1');
+  await expect(chip).toHaveAttribute('title', /^1 active job \(1 on the server\)/);
   // Idle with one job going: every 10 s, never faster (one poller for the chip and the tray).
   const firstAsks = asks.length;
   await page.waitForTimeout(3_000);

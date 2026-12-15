@@ -10,3 +10,16 @@ describe('a read line as a ComfyUI input file', () => {
     assert.equal(comfyInputFileOfViewUrl(undefined), null);
   });
 });
+
+describe('what came of a talking clip’s read (#281)', () => {
+  it('its file; or why not — the error’s words, the engine giving back nothing', async () => {
+    const { voiceReadOutcome } = await import('./voice-read-url');
+    assert.equal(voiceReadOutcome({ url: '/api/comfyui/view?filename=a.wav&subfolder=&type=input' }), 'a.wav');
+    assert.deepEqual(voiceReadOutcome({ url: undefined }), { notRead: 'the voice engine gave back nothing' });
+    assert.deepEqual(voiceReadOutcome({ error: new Error('The voice engine is not running.') }), {
+      notRead: 'the voice engine is not running',
+    });
+    assert.deepEqual(voiceReadOutcome({ error: new Error('ComfyUI refused it') }), { notRead: 'ComfyUI refused it' });
+    assert.deepEqual(voiceReadOutcome({ error: 'odd' }), { notRead: 'the read failed' });
+  });
+});

@@ -1,13 +1,14 @@
 import { test, expect, type Request } from '@playwright/test';
 import { ensureAuthenticated } from './helpers/auth';
 import { gotoStable, pageMain } from './helpers/navigation';
+import { FAKE_COMFY_URL, startFakeComfyUi } from './helpers/fake-comfyui';
 
 test.beforeEach(async ({ page }) => {
   await ensureAuthenticated(page);
 });
 
-// #134: a recipe's steps are page code (page-relative /api URLs, the page's ComfyUI client), so
-// the Run button runs them in the browser. /api/recipes/run refuses every call.
+// #134: the Run button runs a recipe's steps in the page (page-relative /api URLs, the page's
+// ComfyUI client). /api/recipes/run runs lint, fix, compact and queue on the server (tested below).
 /** Save a lint → fix → compact recipe in Settings → Advanced (no ComfyUI step). */
 async function saveTidyRecipe(page: import('@playwright/test').Page) {
   await gotoStable(page, '/settings?tab=advanced');
@@ -71,3 +72,50 @@ test('settings: a prompt recipe runs its steps from the page', async ({ page }) 
 // Prompt Studio layout: in Castcut the workspace is never 'full', so the result's actions stay
 // compact and the panel isn't on the page. Those buttons are held to the same in-page run by the
 // source check in src/lib/prompt/recipes.test.ts.
+
+// #134 option B: the server runs lint → fix → compact → queue (the CLI's recipes-run posts here).
+// The queue step goes to the test server's own ComfyUI: a stand-in on FAKE_COMFY_URL, never a real one.
+test('server: /api/recipes/run runs lint, fix, compact and queue', async ({ page }) => {
+  const run = await page.request.post('/api/recipes/run', {
+    data: {
+      prompt: 'a woman standing in a sunlit kitchen, soft light, 35mm photo',
+      steps: ['lint', 'fix', 'compact'],
+      model: 'sdxl',
+    },
+  });
+  expect(run.status()).toBe(200);
+  const body = (await run.json()) as { prompt: string; log: string[]; queued: unknown[] };
+  expect(body.prompt.length).toBeGreaterThan(0);
+  expect(body.log).toHaveLength(3);
+  expect(body.log[0]).toMatch(/^Lint (passed|found \d+ issues?)$/);
+  expect(body.log[1]).toMatch(/^(Applied rule fixes|Fix: nothing to change)$/);
+  expect(body.log[2]).toMatch(/^(Compacted prompt|Compact: already short enough)$/);
+  expect(body.queued).toEqual([]);
+
+  const fake = await startFakeComfyUi({ port: Number(new URL(FAKE_COMFY_URL).port) });
+  try {
+    const before = fake.jobs.length;
+    const queue = await page.request.post('/api/recipes/run', {
+      data: { prompt: 'a red door at dusk, recipe e2e', steps: ['lint', 'queue'] },
+    });
+    expect(queue.status()).toBe(200);
+    const queued = (await queue.json()) as {
+      prompt: string;
+      log: string[];
+      queued: Array<{ promptId: string }>;
+    };
+    expect(queued.log.at(-1)).toBe('Queued to ComfyUI');
+    expect(queued.queued).toHaveLength(1);
+    const job = fake.jobs.find(entry => entry.id === queued.queued[0]!.promptId);
+    expect(job, `the stand-in got ${queued.queued[0]!.promptId}`).toBeTruthy();
+    expect(job!.text).toContain('a red door at dusk, recipe e2e');
+    expect(fake.jobs.length).toBe(before + 1);
+  } finally {
+    await fake.close();
+  }
+
+  const bad = await page.request.post('/api/recipes/run', {
+    data: { prompt: 'a red door', steps: ['format'] },
+  });
+  expect(bad.status()).toBe(400);
+});

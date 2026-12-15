@@ -1,5 +1,6 @@
 'use client';
 
+import { confirmAction } from '@/components/ui/ConfirmDialog';
 import { useLayoutEffect, useRef } from 'react';
 import type { GalleryCardActions } from '@/components/gallery/GalleryCardItem';
 import { startAnatomyRepairFromGalleryEntry } from '@/lib/edit/improve-output';
@@ -84,7 +85,29 @@ export function useGalleryCardActions({
   useLayoutEffect(() => {
     galleryCardActionsRef.current = {
       toggleSelected,
-      remove: removeEntry,
+      // A used file warns first and names where it's used (Gallery item 3); an unused one goes
+      // without a question, as before (it is in Trash).
+      remove: (id: string) => {
+        const entry = entriesRef.current.find(item => item.id === id);
+        if (!entry) {
+          removeEntry(id);
+          return;
+        }
+        void import('@/components/gallery/galleryRemoveCheck')
+          .then(({ confirmGalleryRemove }) => confirmGalleryRemove([entry], null))
+          // The check itself failed: ask, saying so — never remove without a word.
+          .catch(() =>
+            confirmAction({
+              title: 'Remove this from the Gallery?',
+              body: 'Couldn’t check where this file is used.',
+              confirmLabel: 'Remove anyway',
+              tone: 'danger',
+            })
+          )
+          .then(ok => {
+            if (ok) removeEntry(id);
+          });
+      },
       toggleFavorite: (id: string) => {
         const entry = entriesRef.current.find(item => item.id === id);
         const willFavorite = entry ? !entry.favorite : false;

@@ -28,7 +28,11 @@
     "upload-e2e-scene-1.png",
     "",
     "upload-day-pose-guide-stand-down-down-2.png"
-   ]
+   ],
+   "inputImageRoles": {
+    "upload-e2e-scene-1.png": "lead-plate",
+    "upload-day-pose-guide-stand-down-down-2.png": "pose-map"
+   }
   },
   "front": true,
   "comfy": {

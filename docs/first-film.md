@@ -13,7 +13,7 @@ On **Film**, give her a name and either:
 - **From photo** — upload a picture of the face you want, or
 - **Traits** — sex, age, ethnicity, height, body, hair.
 
-**Create & continue** makes her **plate**: the full-body picture every still starts from.
+**Create** makes her **plate**: the full-body picture every still starts from.
 
 ## 2. Dress her *(optional)*
 
@@ -27,7 +27,7 @@ On **Film**, give her a name and either:
 
 Queue a try-on and **Keep** the one you like. It becomes the dressed plate for every still.
 
-## 3. Plan the day
+## 3. Plan the Short
 
 **Short** shows four slots, morning to night.
 
@@ -46,7 +46,7 @@ talking clip, lip-synced, in her voice.
 
 ## 5. Cut
 
-Open **Cut** (the tab after Story, or **Open Cut →** on Short). Watch the cut with ▶, then:
+Open **Cut** (the last tab in the Film dock, or **Open Cut →** on Short). Watch the cut with ▶, then:
 
 - **Shots** — drag to reorder, trim, frame, leave a shot out
 - **Shape** — widescreen, vertical (Reels / Shorts) or square

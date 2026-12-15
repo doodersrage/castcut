@@ -1,8 +1,9 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ensureAuthenticated } from './helpers/auth';
 import { gotoStable } from './helpers/navigation';
+import { clickShortOptionUntilAt, openShortOptions } from './helpers/day';
 import { replaceGalleryIdb, seedSettingsCacheOnNextLoad } from './helpers/idb';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
@@ -17,6 +18,13 @@ test.beforeEach(async ({ page }) => {
 
 const CAST = 'e2e-cut-room';
 const thumb = '/wardrobe-thumbs/outfit-cropped-sage-slip-dress.webp';
+
+/** The timeline shows one combined Sound lane by default: open the five lanes (mute, solo). */
+async function showSoundLanes(page: Page): Promise<void> {
+  const toggle = page.getByTestId('cut-sound-lanes-toggle');
+  await toggle.waitFor({ timeout: 30_000 });
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+}
 
 async function seed(
   page: import('@playwright/test').Page,
@@ -112,7 +120,7 @@ test('Day and Story hand off to Cut', async ({ page }) => {
   // The Day is now a Short: wait for its script before leaving.
   const sync = page.getByTestId('day-short-sync').first();
   await expect(sync).toContainText('stay in step', { timeout: 30_000 });
-  const scriptName = (await sync.textContent())?.match(/Its script: “([^”]+)”/)?.[1];
+  const scriptName = (await page.getByTestId('day-short-script-name').first().textContent())?.trim();
   expect(scriptName, 'the Short names its script').toBeTruthy();
   const open = page.getByTestId('day-cut-coach-cut');
   await expect(open).toHaveAttribute('href', '/cut?from=day', { timeout: 30_000 });
@@ -136,7 +144,9 @@ test('a Day with no Short hands off to Cut as the Short chip, on', async ({ page
   await seed(page, false, false, { shortLinkedFor: [CAST] });
   await gotoStable(page, '/day');
   await dismissBlockingOverlays(page);
-  await expect(page.getByTestId('day-as-short')).toBeVisible({ timeout: 30_000 });
+  await openShortOptions(page);
+  await expect(page.getByTestId('day-as-short')).toHaveText('These moments as a script →', { timeout: 30_000 });
+  await page.keyboard.press('Escape');
   const open = page.getByTestId('day-cut-coach-cut');
   await expect(open).toHaveAttribute('href', '/cut?from=day', { timeout: 30_000 });
   await open.click();
@@ -820,6 +830,7 @@ test('tracks: mute and solo in the monitor, and a muted track is kept with the c
   await seed(page, false);
   await gotoStable(page, '/cut');
   await dismissBlockingOverlays(page);
+  await showSoundLanes(page);
   const music = page.getByTestId('cut-track-music');
   await expect(music).toHaveAttribute('data-audible', 'true', { timeout: 30_000 });
   // Solo the narration: only it is heard.
@@ -1018,6 +1029,7 @@ test('effects: a sound placed at the playhead, moved, muted, removed and back wi
   await dismissBlockingOverlays(page);
   const effects = page.getByTestId('cut-effects');
   await expect(effects).toContainText('placed where the playhead is', { timeout: 30_000 });
+  await showSoundLanes(page);
   await expect(page.getByTestId('cut-track-effects')).toBeVisible();
   await page.getByTestId('cut-preview-scrub').fill('1');
   await expect(page.getByTestId('cut-effect-add')).toContainText('0:01');
@@ -1306,11 +1318,7 @@ test('a short packaged with its media restores on an empty machine: script, Scen
   // The short made as a user makes it: Short → These moments as a script.
   await gotoStable(page, `/day?character=${CAST}`);
   await dismissBlockingOverlays(page);
-  await expect(async () => {
-    if (/\/script\?.*script=/.test(page.url())) return;
-    await page.getByTestId('day-as-short').first().click({ timeout: 10_000 });
-    await expect(page).toHaveURL(/\/script\?.*script=/, { timeout: 10_000 });
-  }).toPass({ timeout: 90_000 });
+  await clickShortOptionUntilAt(page, 'day-as-short', /\/script\?.*script=/);
   const SCRIPT = new URL(page.url()).searchParams.get('script')!;
   await expect(page.getByTestId('script-reading')).toContainText('ROOFTOP BAR', { timeout: 60_000 });
   await gotoStable(page, `/cut?from=scenes&character=${CAST}&script=${SCRIPT}`);
@@ -1382,6 +1390,7 @@ test('a short packaged with its media restores on an empty machine: script, Scen
   await expect(elsewhere.getByTestId('day-progress-scene-evening').first()).toContainText('laughing', {
     timeout: 60_000,
   });
+  await openShortOptions(elsewhere);
   await expect(elsewhere.getByTestId('day-as-short').first()).toHaveText('Its script →');
   await expect(elsewhere.getByTestId('day-cut-short').first()).toHaveAttribute(
     'href',
@@ -2189,13 +2198,147 @@ test('render queue: a version renders on the server with the page closed', async
   expect(file.headers()['content-disposition']).toContain(`${mine!.filename}.mp4`);
   expect((await file.body()).byteLength).toBeGreaterThan(1000);
 
-  // Removed: the file goes with it.
+  // Remove asks first (the file can't be put back); Escape and Cancel keep it, file and all.
+  const question = later.getByTestId('cut-queue-remove-question');
   await item.getByTestId('cut-queue-remove').click();
+  await expect(question).toContainText(`delete its file (${mine!.filename}.mp4`);
+  await later.keyboard.press('Escape');
+  await expect(question).toHaveCount(0);
+  await item.getByTestId('cut-queue-remove').click();
+  await later.getByTestId('confirm-dialog-cancel').click();
+  await expect(question).toHaveCount(0);
+  await expect(item).toHaveCount(1);
+  expect(
+    (await apiGet(later.request, `/api/cut/renders?id=${mine!.id}&download=film`)).status()
+  ).toBe(200);
+
+  // Confirmed: the file goes with it.
+  await item.getByTestId('cut-queue-remove').click();
+  await later.getByTestId('confirm-dialog-confirm').click();
   await expect(item).toHaveCount(0);
   expect(
     (await apiGet(later.request, `/api/cut/renders?id=${mine!.id}&download=film`)).status()
   ).toBe(404);
   await later.close();
+});
+
+// The delete rule (owner, 2026-12-11): a finished render's files can't be put back, so Remove and
+// Clear finished ask first, naming the file, its size and the stems, in the danger tone with
+// Cancel focused. Escape and Cancel delete nothing. A waiting or failed render has no file and
+// leaves at once. The queue is the server's, stood in for here (no ffmpeg needed).
+test('render queue: Remove and Clear finished ask before deleting files, in the danger style', async ({
+  page,
+}) => {
+  const now = Date.now();
+  const entry = (id: string, over: Record<string, unknown>) => ({
+    id,
+    label: 'Review copy',
+    filename: 'rae-film-2026-12-11',
+    status: 'done',
+    ratio: 1,
+    progress: '',
+    createdAt: now - 60_000,
+    finishedAt: now - 30_000,
+    extension: 'mp4',
+    ...over,
+  });
+  let renders = [
+    entry('rdone00001', { byteLength: 412e6, hasStems: true }),
+    entry('rdone00002', {
+      label: 'ProRes master',
+      extension: 'mov',
+      byteLength: 0.8e9,
+      // What the encode's sound-only raise did (#313), as an in-page render says it.
+      progress: 'raised 1 sound-only line to sit just under the spoken lines (−14.0 LUFS); 1 not raised: 1 too quiet',
+    }),
+    entry('rfail00001', { label: 'Vertical social', status: 'error', error: 'The encode failed.' }),
+    entry('rwait00001', { label: 'Audio-described', status: 'waiting', ratio: 0 }),
+  ];
+  const deleted: string[] = [];
+  await page.route('**/api/cut/renders**', async route => {
+    const request = route.request();
+    const id = new URL(request.url()).searchParams.get('id');
+    if (request.method() === 'DELETE' && id) {
+      deleted.push(id);
+      renders = renders.filter(item => item.id !== id);
+      return route.fulfill({ json: { ok: true } });
+    }
+    if (request.method() === 'GET' && !id) {
+      return route.fulfill({ json: { renders, keepMs: 7 * 864e5 } });
+    }
+    return route.fallback();
+  });
+  await seed(page, false);
+  await gotoStable(page, '/cut');
+  await dismissBlockingOverlays(page);
+  await page.getByTestId('cut-tab-options').click();
+  const queue = page.getByTestId('cut-render-queue');
+  const row = (label: string) => queue.getByTestId('cut-queue-item').filter({ hasText: label });
+  await expect(row('Review copy')).toHaveAttribute('data-status', 'done', { timeout: 30_000 });
+  // A finished render shows what the sound-only raise did; one with nothing to say shows nothing.
+  await expect(row('ProRes master').getByTestId('cut-queue-sound-note')).toContainText(
+    '1 not raised: 1 too quiet'
+  );
+  await expect(row('Review copy').getByTestId('cut-queue-sound-note')).toHaveCount(0);
+
+  // Styles: the deleting buttons are danger-styled, apart from the routine links and add buttons.
+  const remove = row('Review copy').getByTestId('cut-queue-remove');
+  await expect(remove).toHaveClass(/ui-btn-danger-text/);
+  await expect(remove).toHaveText('Remove…');
+  await expect(queue.getByTestId('cut-queue-clear')).toHaveClass(/ui-btn-danger-text/);
+  await expect(queue.getByTestId('cut-queue-clear')).toHaveText('Clear finished…');
+  await expect(row('Review copy').getByTestId('cut-queue-download')).not.toHaveClass(/danger/);
+  await expect(queue.getByTestId('cut-queue-review')).not.toHaveClass(/danger/);
+
+  // Remove: the question names the file, its size and the stems; Cancel is focused.
+  const question = page.getByTestId('cut-queue-remove-question');
+  await remove.click();
+  await expect(question).toContainText(
+    'Remove this render and delete its file (rae-film-2026-12-11.mp4, 412 MB) and its stems?'
+  );
+  await expect(question).toContainText('Your cut stays; you can render it again as it is now.');
+  await expect(question).not.toContainText(/are you sure/i);
+  await expect(page.getByTestId('confirm-dialog-cancel')).toBeFocused();
+  // The last button of the step is danger, never primary or secondary.
+  await expect(page.getByTestId('confirm-dialog-confirm')).toHaveClass(/ui-btn-danger/);
+  await expect(page.getByTestId('confirm-dialog-confirm')).toHaveText('Delete');
+  await page.keyboard.press('Escape');
+  await expect(question).toHaveCount(0);
+  await remove.click();
+  await page.getByTestId('confirm-dialog-cancel').click();
+  await expect(question).toHaveCount(0);
+  expect(deleted).toEqual([]);
+  await expect(row('Review copy')).toHaveCount(1);
+  await remove.click();
+  await page.getByTestId('confirm-dialog-confirm').click();
+  await expect(row('Review copy')).toHaveCount(0);
+  expect(deleted).toEqual(['rdone00001']);
+
+  // A failed or waiting render has no file: it leaves at once, unasked.
+  await row('Vertical social').getByTestId('cut-queue-remove').click();
+  await expect(row('Vertical social')).toHaveCount(0);
+  await expect(page.getByTestId('confirm-dialog')).toHaveCount(0);
+  expect(deleted).toEqual(['rdone00001', 'rfail00001']);
+  renders.push(entry('rfail00002', { label: 'Vertical social', status: 'error' }));
+
+  // Clear finished: counted, with the size; Escape deletes nothing, confirm deletes the counted ones.
+  // (The waiting render keeps the page reading the queue every 2 s.)
+  await expect(row('Vertical social')).toHaveCount(1, { timeout: 30_000 });
+  const clearQuestion = page.getByTestId('cut-queue-clear-question');
+  await queue.getByTestId('cut-queue-clear').click();
+  await expect(clearQuestion).toContainText('Delete 1 finished render and its file (800 MB)?');
+  await expect(clearQuestion).toContainText(
+    'Your cut stays; you can render it again as it is now. The failed render goes too; it has no file.'
+  );
+  await page.keyboard.press('Escape');
+  await expect(clearQuestion).toHaveCount(0);
+  expect(deleted).toEqual(['rdone00001', 'rfail00001']);
+  await queue.getByTestId('cut-queue-clear').click();
+  await page.getByTestId('confirm-dialog-confirm').click();
+  await expect(row('ProRes master')).toHaveCount(0);
+  await expect(row('Vertical social')).toHaveCount(0);
+  expect([...deleted].sort()).toEqual(['rdone00001', 'rdone00002', 'rfail00001', 'rfail00002']);
+  await expect(row('Audio-described')).toHaveCount(1);
 });
 
 // Stage 1, narration lines: a line Cut needs is read by the server's job and kept there under the

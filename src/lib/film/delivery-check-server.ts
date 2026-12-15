@@ -23,6 +23,7 @@ import {
   CUT_SAMPLE_W,
 } from './delivery-check';
 import { resolvePromptDataDir } from '../prompt/data-paths';
+import { holdWorkFolder } from '../storage/work-folders-server';
 import { fetchFilmShotBytes } from '../video/shot-fetch';
 import { resolveFfmpegBinary } from '../video/server-encode';
 import { freeComfyUiMemoryServer } from '../comfyui/free-server';
@@ -35,6 +36,7 @@ import {
 } from '../llm/request-options';
 import { heldPictureAmong } from '../adult/held-picture-llm-server';
 import { resolveVisionModel } from '../vision/model-auto';
+import { endsWithPage, stopIfPageGone } from '../server/page-child-server';
 
 export type DeliveryCheckShot = {
   key: string;
@@ -61,6 +63,7 @@ function run(
 ): Promise<{ code: number | null; stdout: Buffer; stderr: string }> {
   return new Promise(resolve => {
     const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    endsWithPage(child);
     const out: Buffer[] = [];
     let stderr = '';
     const timer = setTimeout(() => child.kill('SIGKILL'), PROBE_TIMEOUT_MS);
@@ -257,11 +260,20 @@ export async function probeDeliveryShots(
     'film-work',
     `check-${randomUUID()}`
   );
-  await fs.mkdir(/* turbopackIgnore: true */ workDir, { recursive: true });
+  // Held while the check runs: the Storage page's clear-up never offers it.
+  const releaseWork = holdWorkFolder(workDir);
+  try {
+    await fs.mkdir(/* turbopackIgnore: true */ workDir, { recursive: true });
+  } catch (error) {
+    releaseWork();
+    throw error;
+  }
   const results: ShotProbe[] = new Array(shots.length);
   let next = 0;
   const worker = async () => {
     while (next < shots.length) {
+      // The page went away: no next shot for nobody (the work folder still goes, below).
+      stopIfPageGone();
       const index = next;
       next += 1;
       const shot = shots[index]!;
@@ -308,6 +320,7 @@ export async function probeDeliveryShots(
     await fs
       .rm(/* turbopackIgnore: true */ workDir, { recursive: true, force: true })
       .catch(() => undefined);
+    releaseWork();
   }
   return { ffmpeg: Boolean(ffmpeg), results };
 }

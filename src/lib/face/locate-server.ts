@@ -17,7 +17,10 @@ import {
 } from '@/lib/castcut/routes-server';
 import { uploadComfyInputContent } from '@/lib/comfyui/comfy-input-upload-server';
 import {
+  checkComfyNode,
   comfyBaseUrl,
+  comfyNodeAbsentReason,
+  foundComfyNode,
   parseComfyViewRef,
   resolveComfyNode,
   runComfyUtilityGraph,
@@ -33,7 +36,7 @@ import {
   type FaceLocateResult,
   type FaceLocateRotation,
 } from '@/lib/face/locate';
-import { rethrowIfAbandoned } from '@/lib/server/request-abort';
+import { RequestAbandonedError, rethrowIfAbandoned } from '@/lib/server/request-abort';
 
 const BOX_NODES = ['fx', 'fy', 'fw', 'fh'] as const;
 
@@ -83,7 +86,13 @@ function readBoxTexts(entry: ComfyHistoryEntry): unknown[][] | undefined {
  */
 async function locateFaceDirect(
   baseUrl: string,
-  input: { bytes?: Uint8Array; imageUrl?: string; width: number; height: number }
+  input: {
+    bytes?: Uint8Array;
+    imageUrl?: string;
+    width: number;
+    height: number;
+    signal?: AbortSignal;
+  }
 ): Promise<FaceLocateResult | null> {
   const routes = await castcutRoutes(baseUrl);
   if (!castcutCanAnalyze(routes, 'face-boxes')) return null;
@@ -94,8 +103,11 @@ async function locateFaceDirect(
     turns = await castcutFaceBoxes(baseUrl, {
       image: input.bytes ? { data: Buffer.from(input.bytes).toString('base64') } : ref!,
       rotations: FACE_LOCATE_ROTATIONS,
+      signal: input.signal,
     });
   } catch (error) {
+    // The page went away: stop here, with no warning and no fallback graphs queued for nobody.
+    if (input.signal?.aborted) throw new RequestAbandonedError('Finding the face');
     console.warn('Castcut face locate failed; queueing the face graphs instead:', error);
     recordCastcutFallback('face-boxes');
     return null;
@@ -134,16 +146,20 @@ export async function locateFaceInComfy(input: {
   const baseUrl = comfyBaseUrl(input.comfyUrl);
   const direct = await locateFaceDirect(baseUrl, input);
   if (direct) return direct;
-  const [models, box, preview, rotate] = await Promise.all([
-    resolveComfyNode(baseUrl, ['FaceAnalysisModels']),
-    resolveComfyNode(baseUrl, ['FaceBoundingBox']),
-    resolveComfyNode(baseUrl, ['PreviewAny']),
-    resolveComfyNode(baseUrl, ['ImageRotate']),
-  ]);
+  const checks = await Promise.all(
+    ['FaceAnalysisModels', 'FaceBoundingBox', 'PreviewAny', 'ImageRotate'].map(name =>
+      checkComfyNode(baseUrl, [name])
+    )
+  );
+  const [models, box, preview, rotate] = checks.map(foundComfyNode);
   if (!models || !box || !preview) {
     return {
       available: false,
-      reason: 'Finding the face needs ComfyUI_FaceAnalysis (cubiq) with insightface in ComfyUI.',
+      reason: comfyNodeAbsentReason(
+        checks.slice(0, 3),
+        'the face-finding nodes',
+        'Finding the face needs ComfyUI_FaceAnalysis (cubiq) with insightface in ComfyUI.'
+      ),
     };
   }
   let imageName: string;

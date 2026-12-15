@@ -1355,6 +1355,20 @@ export function upsertCharacter(record: CharacterRecord): CharacterRecord[] {
   return saveCharacters([nextRecord, ...without]);
 }
 
+/**
+ * Save a Cast's mood board. An empty board is saved as empty: left out, the update kept the old
+ * board (mergeCharacterUpdate spreads the stored record first) and the last pin never unpinned.
+ */
+export function saveCharacterMoodBoard(
+  characterId: string,
+  board: NonNullable<CharacterRecord['moodBoard']>
+): CharacterRecord | undefined {
+  const character = getCharacter(characterId.trim());
+  if (!character) return undefined;
+  upsertCharacter({ ...character, moodBoard: board.length ? board : undefined });
+  return getCharacter(character.id);
+}
+
 /** Remember the last "Picture this bible" still on the Cast. */
 export function saveCharacterBiblePicture(
   characterId: string,
@@ -1892,6 +1906,27 @@ export function saveCharacterTraits(
     descriptor: physical.descriptor,
     hints: physical.hints,
     looks,
+  });
+  return getCharacter(character.id);
+}
+
+/**
+ * Clear a description that didn't come from the Cast's traits (none are set): one copied from a
+ * Story bible's look before 4.42, or written elsewhere. Short, Look and Outfit read it as the
+ * Cast's look, and Appearance showed it with no way to change it. A Cast with traits keeps its
+ * description (it is built from them; Save appearance rewrites it). The Story bible is left alone.
+ */
+export function clearCharacterDescription(characterId: string): CharacterRecord | undefined {
+  const character = getCharacter(characterId.trim());
+  if (!character || character.traits) return character;
+  const old = character.descriptor?.trim();
+  if (!old) return character;
+  upsertCharacter({
+    ...character,
+    descriptor: undefined,
+    looks: looksOf(character).map(look =>
+      look.descriptor?.trim() === old ? { ...look, descriptor: undefined } : look
+    ),
   });
   return getCharacter(character.id);
 }

@@ -137,6 +137,10 @@ const API_FEATURE_MAP: Array<{ prefix: string; feature: AppFeatureId }> = [
   { prefix: '/api/compose', feature: 'llm-api' },
   { prefix: '/api/fix', feature: 'llm-api' },
   { prefix: '/api/compact', feature: 'llm-api' },
+  // Prompt recipes run lint/fix/compact/queue on the server (#134): llm-api, so a user blocked
+  // from those steps can't reach them through a recipe. A queue step also needs comfyui-api,
+  // checked in the route itself (app/api/recipes/run/route.ts).
+  { prefix: '/api/recipes', feature: 'llm-api' },
 
   // Spawns a local trainer process/command from request input — must never be reachable by an
   // unmapped (always-allowed) route. See requireAdmin() in the route itself for the second gate.

@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { resolvePromptDataDir } from '../prompt/data-paths';
+import { holdWorkFolder } from '../storage/work-folders-server';
 import {
   clampStillHoldSec,
   DEFAULT_STILL_HOLD_SEC,
@@ -146,6 +147,7 @@ import {
   keepFilmEncode,
   takeCachedFilmEncode,
 } from './film-piece-cache';
+import { soundLineRaiseFilter, type SoundLineRaise } from '../clip/sound-line-raise';
 
 export {
   FILM_RESOLUTION_PRESETS,
@@ -227,6 +229,12 @@ export type FilmServerEncodeOptions = {
   filmColour?: FilmColourContext | null;
   /** Read each shot's colour and stop — no encode (the long form's first pass). */
   colourStatsOnly?: boolean;
+  /**
+   * Each shot's sound-only raise (sound-line-raise.ts), worked out over the whole film: a long
+   * film's pieces get theirs from it, so the spoken reference is the film's, not the piece's.
+   * Unset: worked out here from these shots.
+   */
+  soundLineRaises?: ReadonlyArray<SoundLineRaise | null>;
   userId?: string | null;
   onProgress?: (ratio: number, label: string) => void;
 };
@@ -249,6 +257,8 @@ export type FilmServerEncodeResult = {
   leadOffsetSec?: number;
   /** Each shot's colour, with `colourStatsOnly` (the buffer is then empty). */
   colourStats?: Array<ShotColourStats | null>;
+  /** What the sound-only raise did (sound-line-raise.ts soundLineRaiseNote), for the notes. */
+  soundLineNote?: string;
 };
 
 /** The whole film's colour inputs, for one of its pieces. */
@@ -702,6 +712,8 @@ export function buildFilterComplex(input: {
   >;
   /** Per clip: its sound's level (1 = as recorded). */
   volumes?: ReadonlyArray<number | undefined>;
+  /** Per clip: a sound-only line's raise (sound-line-raise.ts), on its own sound before the rest. */
+  soundLineRaises?: ReadonlyArray<SoundLineRaise | null | undefined>;
   /** Per shot: its colour grade as a lut3d filter (film-colour.ts bakeGradeCube), '' = none. */
   grades?: ReadonlyArray<string | undefined>;
   /**
@@ -1120,8 +1132,22 @@ export function buildFilterComplex(input: {
       typeof own === 'number' && own !== 1
         ? `volume=${Number((voiceLevel * own).toFixed(3))},`
         : voiceGain;
+    // A sound-only line raised to sit just under the spoken lines (sound-line-raise.ts): on the
+    // clip's own sound, as it was measured, before the cleanup, the levels and Even out the voices.
+    // A sound sharing its clip with a spoken line (#307): only its part, in file seconds from the
+    // trimmed start.
+    const raise = soundLineRaiseFilter(
+      input.soundLineRaises?.[index],
+      Math.max(0, from - lead),
+      `sl${index}`
+    );
+    // Timestamps counted again after the delay (#328): adelay stamps the silence it pads with
+    // from its first input frame, and when that frame comes late (the raise's limiter holds it
+    // back) the padding goes out with no timestamps, then huge negative ones, into the mix. The
+    // padding and the clip run on unbroken from 0, so counting samples gives the same times
+    // whenever they were right.
     parts.push(
-      `[${input.clipAudioInputs?.[index] ?? index}:a]${stereo},atrim=${Math.max(0, from - lead)}:${from + holdSec * speed + tail},asetpts=PTS-STARTPTS,${cleanup}${paced}${gain}${keyed}${edgeFades}adelay=${Math.max(0, delayMs - Math.round(lead * 1000))}:all=1[s${index}]`
+      `[${input.clipAudioInputs?.[index] ?? index}:a]${stereo},atrim=${Math.max(0, from - lead)}:${from + holdSec * speed + tail},asetpts=PTS-STARTPTS,${raise}${cleanup}${paced}${gain}${keyed}${edgeFades}adelay=${Math.max(0, delayMs - Math.round(lead * 1000))}:all=1,asetpts=N/SR/TB[s${index}]`
     );
   }
   // Narration: a voice-over from its shot's start, mixed with the lines (it ducks the music too).
@@ -1151,8 +1177,13 @@ export function buildFilterComplex(input: {
       // From 0, filled with silence before the first line (first_pts=0): when the film opens on
       // shots with nothing said (a title card, a quiet establishing shot) the mix began at the
       // first line with a timestamp offset, which a piece's join dropped — every line then played
-      // seconds early (the flagship's straight cut, 2026-11-17).
-      `${speechLabels}${speechCount > 1 ? `amix=inputs=${speechCount}:duration=longest:normalize=0` : 'anull'},aresample=async=1:first_pts=0,${input.sound?.evenVoices === true ? EVEN_VOICES_FILTERS : ''}apad=whole_dur=${end}${input.stems ? '[speech0]' : '[speech]'}`
+      // seconds early (the flagship's straight cut, 2026-11-17). Then counted again from 0
+      // (#328): amix can lose its timestamps when its first input ends — every frame after it
+      // went out with none (whether it does hangs on which input's frames come first: a raised
+      // shot's limiter made it happen every time), and the film's closing afade, placed by
+      // time, never came. From first_pts=0 the mix runs on unbroken, so counting samples gives
+      // the same times whenever they were right.
+      `${speechLabels}${speechCount > 1 ? `amix=inputs=${speechCount}:duration=longest:normalize=0` : 'anull'},aresample=async=1:first_pts=0,asetpts=N/SR/TB,${input.sound?.evenVoices === true ? EVEN_VOICES_FILTERS : ''}apad=whole_dur=${end}${input.stems ? '[speech0]' : '[speech]'}`
     );
     if (input.stems) stemTap('speech0', 'speech', 'dialogue', true);
   }
@@ -1358,7 +1389,12 @@ export async function encodeFilmPlaylistServer(
   const crossfadeSec = normalizeFilmCrossfadeSec(options.crossfadeSec);
   const workId = randomUUID();
   const workDir = path.join(/* turbopackIgnore: true */ filmWorkRoot(), workId);
-  await ensureDir(workDir);
+  // Held while the encode runs: the Storage page's clear-up never offers it.
+  const releaseWork = holdWorkFolder(workDir);
+  await ensureDir(workDir).catch(error => {
+    releaseWork();
+    throw error;
+  });
 
   try {
     options.onProgress?.(0.05, 'Downloading shots…');
@@ -1496,6 +1532,17 @@ export async function encodeFilmPlaylistServer(
       };
     }
     trimStarts.splice(0, trimStarts.length, ...joinPlan.trimStarts);
+    // Sound-only lines raised to sit just under the spoken ones: the whole film's raises when a
+    // long film's piece is given them, else worked out from these shots' own files.
+    const { filmSoundLineRaises } = await import('../clip/sound-line-raise-server');
+    const soundLine = await filmSoundLineRaises({
+      ffmpeg,
+      shots,
+      given: options.soundLineRaises,
+      clipSound: options.clipSound !== false,
+      fileOf: async index => localFiles[index] ?? null,
+      onProgress: options.onProgress,
+    });
     soundLeads.splice(0, soundLeads.length, ...joinPlan.soundLeads);
     soundTails.splice(0, soundTails.length, ...joinPlan.soundTails);
     const joinCrossfades = joinPlan.crossfades;
@@ -1672,6 +1719,7 @@ export async function encodeFilmPlaylistServer(
     const graphMotions: Array<'in' | 'out' | 'none' | 'custom' | undefined> = [];
     const graphMoves: Array<{ from: FramePoint; to: FramePoint; box?: PictureBox } | null> = [];
     const graphVolumes: Array<number | undefined> = [];
+    const graphRaises: Array<SoundLineRaise | null> = [];
     const graphGrades: string[] = [];
     const graphColours: Array<InputColour | null> = [];
     const graphSpeeds: number[] = [];
@@ -1815,6 +1863,7 @@ export async function encodeFilmPlaylistServer(
       graphMotions.push(undefined);
       graphMoves.push(null);
       graphVolumes.push(undefined);
+      graphRaises.push(null);
       graphSpeech.push(false);
       graphTrims.push(null);
       graphKinds.push('title');
@@ -1870,6 +1919,7 @@ export async function encodeFilmPlaylistServer(
           : null
       );
       graphVolumes.push(shots[i]?.volume);
+      graphRaises.push(soundLine.raises[i] ?? null);
       graphSpeech.push(speech[i] === true);
       graphTrims.push(trimStarts[i] ?? null);
       graphKinds.push(kinds[i]!);
@@ -1998,6 +2048,7 @@ export async function encodeFilmPlaylistServer(
       graphMotions.push(undefined);
       graphMoves.push(null);
       graphVolumes.push(undefined);
+      graphRaises.push(null);
       graphSpeech.push(false);
       graphTrims.push(null);
       graphKinds.push('title');
@@ -2063,6 +2114,7 @@ export async function encodeFilmPlaylistServer(
       stillMotions: graphMotions,
       stillMoves: graphMoves,
       volumes: graphVolumes,
+      soundLineRaises: graphRaises,
       clipMoves: graphKinds.map((kind, g) => {
         if (kind === 'title') return undefined;
         return shots[titleAt >= 0 && g > titleAt ? g - 1 : g]?.clipMove;
@@ -2320,11 +2372,13 @@ export async function encodeFilmPlaylistServer(
       ...(offsetSec > 0 ? { leadOffsetSec: offsetSec } : {}),
       ...(stemsZip ? { stemsZip } : {}),
       ...(credentials.result ? { contentCredentials: credentials.result } : {}),
+      ...(soundLine.note ? { soundLineNote: soundLine.note } : {}),
     };
   } finally {
     await fs
       .rm(/* turbopackIgnore: true */ workDir, { recursive: true, force: true })
       .catch(() => undefined);
+    releaseWork();
   }
 }
 
@@ -2557,7 +2611,11 @@ export async function encodeFilmLongFormServer(
   const ffmpeg = await resolveFfmpegBinary();
   if (!ffmpeg) throw new Error('ffmpeg is not available on this server.');
   const workDir = path.join(/* turbopackIgnore: true */ filmWorkRoot(), `long-${randomUUID()}`);
-  await ensureDir(workDir);
+  const releaseWork = holdWorkFolder(workDir);
+  await ensureDir(workDir).catch(error => {
+    releaseWork();
+    throw error;
+  });
   const codec = filmCodec(options.master === true);
   const chunks = longFormChunks(shots.length, options.titleCard?.afterShots ?? 0);
   const progress = (from: number, to: number) => (ratio: number, label: string) =>
@@ -2582,6 +2640,20 @@ export async function encodeFilmLongFormServer(
         filmStats.push(...(read.colourStats ?? shots.slice(start, end).map(() => null)));
       }
     }
+    // Sound-only lines (sound-line-raise.ts): planned once over the whole film — the spoken
+    // reference is the film's — and each piece given its own shots' raises.
+    const soundDir = path.join(/* turbopackIgnore: true */ workDir, 'sound-lines');
+    await ensureDir(soundDir);
+    const { fetchedShotFiles, filmSoundLineRaises } =
+      await import('../clip/sound-line-raise-server');
+    const soundLine = await filmSoundLineRaises({
+      ffmpeg,
+      shots,
+      given: options.soundLineRaises,
+      clipSound: options.clipSound !== false,
+      fileOf: fetchedShotFiles({ shots, dir: soundDir, requestOrigin, userId: options.userId }),
+      onProgress: (_ratio, label) => options.onProgress?.(0.02, label),
+    });
     const pieces: Array<{ file: string; seconds: number; srt?: string }> = [];
     let leadOffsetSec = 0;
     for (const [index, [start, end]] of chunks.entries()) {
@@ -2593,6 +2665,7 @@ export async function encodeFilmLongFormServer(
           ...options,
           // A recut renders only the pieces whose shots changed (film-piece-cache.ts).
           cacheEncode: true,
+          soundLineRaises: soundLine.raises.slice(start, end),
           // Matched as one film; matchTo is a whole-film index.
           filmColour: filmStats
             ? {
@@ -2924,11 +2997,13 @@ export async function encodeFilmLongFormServer(
       ...(srtForFile ? { subtitlesSrt: srtForFile } : {}),
       ...(finished.chapters.length ? { chapters: finished.chapters } : {}),
       ...(credentials.result ? { contentCredentials: credentials.result } : {}),
+      ...(soundLine.note ? { soundLineNote: soundLine.note } : {}),
     };
   } finally {
     await fs
       .rm(/* turbopackIgnore: true */ workDir, { recursive: true, force: true })
       .catch(() => undefined);
+    releaseWork();
   }
 }
 

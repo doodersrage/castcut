@@ -1,10 +1,11 @@
 'use client';
 
-import ActionMenu from '@/components/ui/ActionMenu';
-import { useMemo, useState } from 'react';
+import ActionMenu, { ACTION_MENU_ITEM_CLASS } from '@/components/ui/ActionMenu';
+import { useId, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
+import { SplitAction } from '@/components/ui/SplitAction';
 import { useDayShortSync } from '@/components/day-planner/useDayShortSync';
 import type { EpisodeAutopilot } from '@/lib/day/episode-autopilot';
 import { storyArcCheck } from '@/lib/day/story-shape';
@@ -25,7 +26,8 @@ import { formatEta } from '@/lib/queue/eta';
 import { loadSceneScriptStore } from '@/lib/day/scene-script-store-client';
 import { normalizeSavedScenes, sceneScriptPartners, sceneScriptRooms } from '@/lib/day/scenes';
 import { shortReadiness, type ShortReadinessItem } from '@/lib/day/short-readiness';
-import type { CharacterRecord } from '@/lib/character/os';
+import { getCharacter, type CharacterRecord } from '@/lib/character/os';
+import { shortTwoPeople } from '@/lib/fitting/two-people';
 import type { DayToolCache } from '@/lib/play/settings';
 import { DAY_LENGTH_MAX, type DaySlot, type DaySlotStill } from '@/lib/day/planner';
 import {
@@ -37,6 +39,10 @@ import {
 } from '@/lib/day/scene-links';
 
 // The Scene page's records and runner, only while a short's run is live here (ShortRun.tsx).
+const CastPairOutfits = dynamic(
+  () => import('@/components/fitting/TwoPeopleOutfits').then(mod => mod.CastPairOutfits),
+  { ssr: false }
+);
 const ShortRun = dynamic(() => import('@/components/day-planner/ShortRun'), { ssr: false });
 
 /** A run that can still render (listed, going, paused, handed to the engine). */
@@ -44,11 +50,12 @@ const LIVE_RUN = new Set(['prepared', 'running', 'paused', 'handed']);
 
 /**
  * The Day's short on the Short page (day-as-short.ts): one panel under the cards, just above the
- * action bar (which stays one line over the board) — **Render the short** and what it animates,
- * the other way to render these moments (on the script road: checks, the best take kept, a
- * redo, the cut); **This Day as a script →** before there is a short; then **Its short**: in step
- * or not, how its run is going, Its script, Cut this short, Its next short — or the question when
- * both sides changed. The hook (useDayShort) holds it; the Day stays as it is.
+ * action bar (which stays one line over the board) — its title ("Script: <name> · the board and its shots stay in step"),
+ * **Render the short** and what it makes, the other way to render these moments (on the script
+ * road: checks, the best take kept, a redo, the cut); **Short options ▾** with Its script, Cut
+ * this short, Add to a cut, Write its next short (or These moments as a script before there is
+ * one) and One room a scene; then how its run is going. The hook (useDayShort) holds it; the Day
+ * stays as it is.
  */
 export type DayShortView = ReturnType<typeof useDayShort>;
 
@@ -217,6 +224,12 @@ export function useDayShort(input: {
         }
       : null,
     arcNote: arc && !arc.changes ? arc.note : '',
+    twoPeople: shortTwoPeople(
+      toolSettings,
+      loadSettingsCache().shared.lockedWardrobeId,
+      castId,
+      id => Boolean(getCharacter(id))
+    ),
     sync,
     progress,
     animate,
@@ -234,63 +247,165 @@ export function useDayShort(input: {
   };
 }
 
-const SELECT =
-  'rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-base)] px-1 py-0.5 text-xs';
+/** What Render the short makes (the run's `animate`): stills first by default (Step 5d). */
+const RENDER_MAKES = [
+  { value: 'none', label: 'Stills' },
+  { value: 'lines', label: 'Animate the lines' },
+  { value: 'all', label: 'Animate every shot' },
+] as const;
 
 /**
- * The action bar's part: Make the short (and what it animates) — the other way to render these
- * moments. Not held back by what holds Queue day: Scene renders it, and says what stops it.
+ * Render the short, with what it makes joined to its right edge (one split control, Short row A,
+ * 2026-12-12) — the other way to render these moments. Outlined: the page's one solid button is
+ * Short's main action (short-main-action.ts). Not held back by what holds Queue day: Scene renders
+ * it, and says what stops it.
  */
 export function DayShortBarActions({ short, busy }: { short: DayShortView; busy?: boolean }) {
   if (!short.castId) return null;
   return (
-    <span className="inline-flex items-center gap-1">
-      <Button
-        size="sm"
-        variant="secondary"
-        disabled={busy}
-        data-testid="day-make-short"
-        title="Render these moments as a short, here: every shot of each, its best take kept by its checks, one redo, then the cut"
-        onClick={() => short.go(true)}
-      >
-        Render the short
-        {short.shotCount > 1 ? (
-          <span className="text-[var(--text-muted)]" data-testid="day-make-short-shots">
-            {' '}
-            · {short.shotCount} shots
-          </span>
-        ) : null}
-      </Button>
-      <select
-        aria-label="What Make the short animates"
-        className={SELECT}
-        value={short.animate}
-        disabled={busy}
-        data-testid="day-make-short-animate"
-        title="Each kept take animated before the next (a talking clip for a line) — many times longer than stills"
-        onChange={event => short.setAnimate(event.target.value as EpisodeAutopilot['animate'])}
-      >
-        <option value="none">stills</option>
-        <option value="lines">animate the lines</option>
-        <option value="all">animate every shot</option>
-      </select>
-      {/* The run's rarer choices, out of the one-line bar (2026-11-11). */}
-      <ActionMenu label="options" testId="day-make-short-options" summaryClassName="type-caption">
-        <label
-          className="flex items-center gap-2 px-3 py-1.5 text-sm"
-          title="Render each scene's empty room once and set every shot of that scene in it — the same room shot to shot. It takes the pose map's place (the pose is kept in words)."
+    <SplitAction
+      disabled={busy}
+      testId="day-make-short"
+      title="Render these moments as a short, here: every shot of each, its best take kept by its checks, one redo, then the cut"
+      onClick={() => short.go(true)}
+      value={short.animate}
+      options={RENDER_MAKES}
+      onChange={value => short.setAnimate(value as EpisodeAutopilot['animate'])}
+      selectLabel="What Render the short makes"
+      selectTestId="day-make-short-animate"
+      selectTitle="Each kept take animated before the next (a talking clip for a line) — many times longer than stills"
+    >
+      Render the short
+      {short.shotCount > 1 ? (
+        <span
+          // Left out when the row is too narrow for it (the readiness line still counts rooms).
+          className="font-normal text-[var(--text-muted)] @max-[18rem]:hidden"
+          data-testid="day-make-short-shots"
         >
-          <input
-            type="checkbox"
-            checked={short.oneRoom}
+          {' '}
+          ({short.shotCount} shots)
+        </span>
+      ) : null}
+    </SplitAction>
+  );
+}
+
+const SHORT_OPTION_ITEM = `${ACTION_MENU_ITEM_CLASS} max-md:!min-h-11`;
+const SHORT_OPTION_GROUP_LABEL = 'px-3 pt-1 pb-0.5 text-[0.6875rem] text-[var(--text-muted)]';
+
+/**
+ * Short options ▾ (Short row A, 2026-12-12): the row's links and its rarer render choice, out of
+ * the row. Its script first (the owner opens it most), then Cut this short, Add to a cut, Write its
+ * next short; before there is a script, These moments as a script. Then One room a scene, a
+ * checkbox item that toggles with the menu left open. Reachable during a run too.
+ */
+function DayShortOptions({ short, busy }: { short: DayShortView; busy?: boolean }) {
+  const goTo = useId();
+  const whenRenders = useId();
+  const { linked, link } = short;
+  return (
+    <ActionMenu
+      portal
+      align="left"
+      label="Short options"
+      testId="day-short-options"
+      panelTestId="day-short-options-panel"
+      summaryClassName="ui-btn-ghost ui-btn-sm type-caption max-md:!min-h-11"
+      panelClassName="max-md:min-w-[16rem]"
+    >
+      <div role="group" aria-labelledby={goTo} className="flex flex-col gap-0.5">
+        <div id={goTo} className={SHORT_OPTION_GROUP_LABEL}>
+          Go to
+        </div>
+        {linked ? (
+          <>
+            <Button
+              variant="plain"
+              role="menuitem"
+              className={SHORT_OPTION_ITEM}
+              disabled={busy}
+              data-testid="day-as-short"
+              title="Open it on Script (the board’s changes go in first)"
+              onClick={() => short.go(false)}
+            >
+              Its script →
+            </Button>
+            <a
+              role="menuitem"
+              className={SHORT_OPTION_ITEM}
+              href={short.cutPath}
+              data-testid="day-cut-short"
+              title="Cut on this short's shots only, in its order"
+            >
+              Cut this short →
+            </a>
+            {link ? (
+              <a
+                role="menuitem"
+                className={SHORT_OPTION_ITEM}
+                href={`/cut?${new URLSearchParams({ add: link.scriptId }).toString()}`}
+                data-testid="day-add-to-cut"
+                title="Put one of its scenes into the cut you have open on Cut (an episode's), after the scene you pick"
+              >
+                Add to a cut →
+              </a>
+            ) : null}
+            <a
+              role="menuitem"
+              className={SHORT_OPTION_ITEM}
+              href={short.scriptPath({ write: 'next' })}
+              data-testid="day-next-short"
+              title="Write the short that comes after this one — how it ended, as many scenes, its mood"
+            >
+              Write its next short →
+            </a>
+          </>
+        ) : (
+          <Button
+            variant="plain"
+            role="menuitem"
+            className={SHORT_OPTION_ITEM}
             disabled={busy}
-            data-testid="day-make-short-one-room"
-            onChange={event => short.setOneRoom(event.target.checked)}
-          />
+            data-testid="day-as-short"
+            title="Copy these moments into a script on Script — a shot each, any still its kept take — without rendering"
+            onClick={() => short.go(false)}
+          >
+            These moments as a script →
+          </Button>
+        )}
+      </div>
+      <div
+        role="group"
+        aria-labelledby={whenRenders}
+        className="mt-1 flex flex-col gap-0.5 border-t border-[var(--border-subtle)] pt-1"
+      >
+        <div id={whenRenders} className={SHORT_OPTION_GROUP_LABEL}>
+          When it renders
+        </div>
+        <Button
+          variant="plain"
+          role="menuitemcheckbox"
+          aria-checked={short.oneRoom}
+          className={`${SHORT_OPTION_ITEM} gap-2`}
+          disabled={busy}
+          data-testid="day-make-short-one-room"
+          title="Render each scene's empty room once and set every shot of that scene in it — the same room shot to shot. It takes the pose map's place (the pose is kept in words)."
+          onClick={() => short.setOneRoom(!short.oneRoom)}
+        >
+          <span
+            aria-hidden
+            className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[3px] border text-[0.6875rem] leading-none ${
+              short.oneRoom
+                ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]'
+                : 'border-[var(--border-strong)]'
+            }`}
+          >
+            {short.oneRoom ? '✓' : ''}
+          </span>
           One room a scene
-        </label>
-      </ActionMenu>
-    </span>
+        </Button>
+      </div>
+    </ActionMenu>
   );
 }
 
@@ -371,11 +486,17 @@ const READINESS_TONE: Record<ShortReadinessItem['state'], string> = {
  * Before Render the short (UI audit 2026-11-12): her plate, the outfit, a face for each other
  * person on screen, a room for each scene — ✓ ready, ◌ made when the run starts, ⚠ missing.
  */
-function ShortReadinessLine({ items }: { items: readonly ShortReadinessItem[] }) {
+function ShortReadinessLine({
+  items,
+  className = '',
+}: {
+  items: readonly ShortReadinessItem[];
+  className?: string;
+}) {
   if (!items.length) return null;
   return (
     <ul
-      className="type-caption flex flex-wrap gap-x-3 gap-y-0.5"
+      className={`type-caption flex flex-wrap gap-x-3 gap-y-0.5 ${className}`}
       aria-label="What the run needs"
       data-testid="day-short-readiness"
     >
@@ -401,11 +522,17 @@ export function DayShortPanel({
   leadName,
   hasPlate,
   outfit,
+  folded = false,
+  solidRunStart = true,
 }: {
   short: DayShortView;
+  /** Its run's Start / Resume is the page's one solid button (short-main-action.ts). */
+  solidRunStart?: boolean;
   busy?: boolean;
   leadName?: string;
   hasPlate?: boolean;
+  /** The phone: the two people's outfits start folded. */
+  folded?: boolean;
   /** The short's outfit (a kit or photo set for every moment), or unset. */
   outfit?: { set: boolean; summary: string };
 }) {
@@ -441,29 +568,66 @@ export function DayShortPanel({
       className="mt-3 space-y-1 rounded-[var(--radius-md)] border border-[var(--border-subtle)] px-3 py-2"
       data-testid="day-short-panel"
     >
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span className="type-caption font-medium text-[var(--text-secondary)]">As a script</span>
+      {/*
+        Short row A (2026-12-12): the title, then Render the short and what it makes as one split
+        control, Short options ▾ beside it, the readiness line under them. On a phone the menu
+        drops to its own line after the readiness line, at the content edge.
+      */}
+      <div
+        className="@container flex flex-wrap items-center gap-x-3 gap-y-1.5"
+        data-testid="day-short-head"
+      >
+        {linked ? (
+          <p className="type-caption basis-full" data-testid="day-short-sync">
+            <span className="text-[var(--text-secondary)]">Script:</span>{' '}
+            <span
+              className="font-medium text-[var(--text-primary)]"
+              data-testid="day-short-script-name"
+            >
+              {sync.scriptName}
+            </span>
+            <span className="text-[var(--text-muted)]">
+              {' · the board and its shots stay in step'}
+            </span>
+            {sync.cardless ? (
+              <span
+                className="block text-[var(--tint-warning-text,var(--accent-text))]"
+                role="status"
+                data-testid="day-short-cardless"
+              >
+                {sync.cardless === 1 ? 'One scene' : `${sync.cardless} scenes`} of it{' '}
+                {sync.cardless === 1 ? 'has' : 'have'} no card: the board holds {DAY_LENGTH_MAX}{' '}
+                moments. {sync.cardless === 1 ? 'It is' : 'They are'} still in the script — open it
+                on Script.
+              </span>
+            ) : null}
+          </p>
+        ) : (
+          <p className="type-caption basis-full" data-testid="day-short-title">
+            <span className="text-[var(--text-secondary)]">Script:</span>{' '}
+            <span className="font-medium text-[var(--text-primary)]">none yet</span>
+            <span className="text-[var(--text-muted)] max-md:hidden">
+              {' · '}Renders these moments here — the best take of each by its checks — and cuts
+              them; or copy them as a script.
+            </span>
+          </p>
+        )}
         <DayShortBarActions short={short} busy={busy} />
-        {!linked ? (
-          <Button
-            variant="link"
-            size="sm"
-            disabled={busy}
-            data-testid="day-as-short"
-            title="Copy these moments into a script on Script — a shot each, any still its kept take — without rendering"
-            onClick={() => short.go(false)}
-          >
-            These moments as a script →
-          </Button>
-        ) : null}
-        {!linked ? (
-          <span className="type-caption text-[var(--text-muted)] max-md:hidden">
-            Renders these moments here — the best take of each by its checks — and cuts them; or
-            copy them as a script.
-          </span>
-        ) : null}
+        {/* On a phone its text lines up with the title's: the ghost padding and border pulled back. */}
+        <div className="max-md:order-last max-md:-ml-[calc(var(--space-4)+1px)]">
+          <DayShortOptions short={short} busy={busy} />
+        </div>
+        <ShortReadinessLine items={readiness} className="basis-full" />
       </div>
-      <ShortReadinessLine items={readiness} />
+      {/* Before it renders: the lead and the Cast partner side by side (Outfit brief item 6). */}
+      {short.twoPeople && !short.runHere ? (
+        <CastPairOutfits
+          leadId={short.castId}
+          partnerId={short.twoPeople.partnerId}
+          leadShot={short.twoPeople.leadShot}
+          folded={folded}
+        />
+      ) : null}
       {short.review ? <AnimaticReview short={short} /> : null}
       {short.arcNote ? (
         <p
@@ -474,29 +638,13 @@ export function DayShortPanel({
           {short.arcNote}
         </p>
       ) : null}
-      {linked ? (
-        <p className="type-caption" data-testid="day-short-sync">
-          <span className="font-medium">Its script: “{sync.scriptName}”</span>
-          <span className="text-[var(--text-muted)]">
-            {' — the board and its shots stay in step.'}
-          </span>
-          {sync.cardless ? (
-            <span
-              className="block text-[var(--tint-warning-text,var(--accent-text))]"
-              role="status"
-              data-testid="day-short-cardless"
-            >
-              {sync.cardless === 1 ? 'One scene' : `${sync.cardless} scenes`} of it{' '}
-              {sync.cardless === 1 ? 'has' : 'have'} no card: the board holds {DAY_LENGTH_MAX}{' '}
-              moments. {sync.cardless === 1 ? 'It is' : 'They are'} still in the script — open it on
-              Script.
-            </span>
-          ) : null}
-        </p>
-      ) : null}
       {short.runHere && short.link ? (
         // Rendered here: the run's own controls and how far it has got.
-        <ShortRun key={short.startedHere ?? short.link.scriptId} scriptId={short.link.scriptId} />
+        <ShortRun
+          key={short.startedHere ?? short.link.scriptId}
+          scriptId={short.link.scriptId}
+          solidStart={solidRunStart}
+        />
       ) : progress ? (
         <p className="type-caption" role="status" data-testid="day-short-run">
           {progress.state === 'done'
@@ -522,46 +670,6 @@ export function DayShortPanel({
             </a>
           ) : null}
         </p>
-      ) : null}
-      {linked ? (
-        <div className="flex flex-wrap items-center gap-x-3">
-          <Button
-            variant="link"
-            size="sm"
-            disabled={busy}
-            data-testid="day-as-short"
-            title="Open it on Script (the board’s changes go in first)"
-            onClick={() => short.go(false)}
-          >
-            Its script →
-          </Button>
-          <a
-            className="ui-text-link type-caption"
-            href={short.cutPath}
-            data-testid="day-cut-short"
-            title="Cut on this short's shots only, in its order"
-          >
-            Cut this short →
-          </a>
-          {short.link ? (
-            <a
-              className="ui-text-link type-caption"
-              href={`/cut?${new URLSearchParams({ add: short.link.scriptId }).toString()}`}
-              data-testid="day-add-to-cut"
-              title="Put one of its scenes into the cut you have open on Cut (an episode's), after the scene you pick"
-            >
-              Add to a cut →
-            </a>
-          ) : null}
-          <a
-            className="ui-text-link type-caption"
-            href={short.scriptPath({ write: 'next' })}
-            data-testid="day-next-short"
-            title="Write the short that comes after this one — how it ended, as many scenes, its mood"
-          >
-            Its next short →
-          </a>
-        </div>
       ) : null}
       {error || sync.autoError ? (
         <p

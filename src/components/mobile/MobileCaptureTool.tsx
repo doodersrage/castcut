@@ -26,7 +26,7 @@ import {
   upsertCharacterPlate,
   type CharacterPlate,
 } from '@/lib/app/mobile-studio';
-import { startStarterPlayFilm } from '@/lib/play/starter';
+import { startStarterFilmAsking } from '@/components/play/startStarterFilmAsking';
 import { resolveQueueInputImage } from '@/lib/queue/input-image';
 import {
   DEFAULT_MOBILE_STUDIO_TOOL_CACHE,
@@ -325,8 +325,9 @@ export default function MobileCaptureTool() {
             className="w-full justify-center"
             data-testid="mobile-capture-starter-film"
             onClick={() => {
-              const result = startStarterPlayFilm();
-              router.push(toMobileStudioHref(result.href));
+              void startStarterFilmAsking().then(result => {
+                if (result) router.push(toMobileStudioHref(result.href));
+              });
             }}
           >
             Make a starter film
@@ -362,8 +363,9 @@ export default function MobileCaptureTool() {
             className="w-full justify-center"
             data-testid="mobile-capture-starter-film"
             onClick={() => {
-              const result = startStarterPlayFilm();
-              router.push(toMobileStudioHref(result.href));
+              void startStarterFilmAsking().then(result => {
+                if (result) router.push(toMobileStudioHref(result.href));
+              });
             }}
           >
             Make a starter film

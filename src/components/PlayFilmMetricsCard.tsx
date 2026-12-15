@@ -138,18 +138,18 @@ export default function PlayFilmMetricsCard() {
   const days = daysFromCampaignStartToFirstFilmCut(metrics);
   const withinWeek = firstFilmCutWithinDays(7, metrics);
   const value =
-    days === null ? (metrics.firstPlayCampaignAt ? 'Campaign started' : '—') : formatDays(days);
+    days === null ? (metrics.firstPlayCampaignAt ? 'Film started' : '—') : formatDays(days);
   const detail =
     days === null
       ? next.reason
       : withinWeek
-        ? 'First film cut within a week of starting the film campaign.'
-        : 'First film cut after the first film campaign.';
+        ? 'First film cut within a week of starting the film.'
+        : 'First film cut more than a week after starting the film.';
 
   return (
     <ToolSection
       title="Film loop"
-      description="Time and conversion from film campaign start to Cut film / Save to Cast."
+      description="Time and conversion from starting a film to its first cut and Save to Cast."
       data-testid="play-film-metrics"
     >
       {empty ? (
@@ -162,7 +162,7 @@ export default function PlayFilmMetricsCard() {
       ) : (
         // Two across on a phone — eleven cards stacked one per row ran ~1,300 px.
         <div className="grid grid-cols-2 gap-[var(--group-gap)] lg:grid-cols-4">
-          <StatCard label="Film campaign → first cut" value={value} detail={detail} />
+          <StatCard label="Film start → first cut" value={value} detail={detail} />
           <StatCard
             label="First film cut"
             value={metrics.firstFilmCutAt ? 'Done' : 'Not yet'}
@@ -172,7 +172,7 @@ export default function PlayFilmMetricsCard() {
                     dateStyle: 'medium',
                     timeStyle: 'short',
                   })
-                : 'Open Short and Cut film.'
+                : 'Plan a Short, then open Cut.'
             }
           />
           <StatCard label="Cut rate" value={formatRate(rates.cutRate)} detail={rates.headline} />

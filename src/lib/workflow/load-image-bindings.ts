@@ -137,9 +137,17 @@ export function countFigureLoadImageSlots(
 /**
  * Reference pictures a queue carries (Image 1 … Image N). Qwen-Image 2.1's encoder takes up to 16;
  * eight leaves room for a four-person still plus its room photo (Turbo 2026-10-17: the room as
- * Image 5 — the exact room 3/3, four distinct people, ~7 s more). Engines whose encoder reads
- * fewer simply ignore the extra inputs (Edit 2511 / Rapid read image1–image3; image4 already rode
- * along this way).
+ * Image 5 — the exact room 3/3, four distinct people, ~7 s more).
+ *
+ * The queue builders wire every slot as `image1` … `imageN` on the edit encoder (the 2.1 converter
+ * reads them all off it). An encoder that declares fewer does NOT ignore the rest: ComfyUI hands
+ * every linked input to the node's execute(), declared or not, so a link on an input the node
+ * lacks fails the job ("got an unexpected keyword argument 'image4'"). Core's
+ * TextEncodeQwenImageEditPlus (Edit 2511, Rapid) declares image1–image3; live runs on 2026-10-17
+ * took the room as Image 4 on an install since removed, which can't be checked now. So the queue
+ * reads each install's own count from /object_info and capQwenEditEncoderImageInputs takes links
+ * past it off before /prompt, saying so on the take (QWEN_EDIT_ENCODER_IMAGE_SLOTS when the node
+ * list can't be read).
  */
 export const MAX_INPUT_IMAGE_FILENAMES = 8;
 
@@ -148,6 +156,16 @@ export const QWEN_EDIT_ENCODE_IMAGE_KEYS: readonly string[] = Array.from(
   { length: MAX_INPUT_IMAGE_FILENAMES },
   (_, i) => `image${i + 1}`
 );
+
+/**
+ * The `imageN` inputs each edit text encoder is assumed to declare when the install's
+ * /object_info can't be read (readEditEncoderImageSlots answers otherwise). Core ComfyUI 0.48.2
+ * (comfy_extras/nodes_qwen.py): `image1`, `image2`, `image3`. TextEncodeQwenImage21 (up to 16)
+ * is not listed: its pictures are not capped.
+ */
+export const QWEN_EDIT_ENCODER_IMAGE_SLOTS: Readonly<Record<string, number>> = {
+  TextEncodeQwenImageEditPlus: 3,
+};
 
 /** Normalize figure filenames: prefer array; fall back to single primary. */
 export function normalizeInputImageFilenames(

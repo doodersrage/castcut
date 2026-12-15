@@ -15,11 +15,20 @@ import {
 } from '@/hooks/day-planner/day-animate-run';
 import type { CharacterRecord } from '@/lib/character/os';
 import { castVoiceIsBase, castVoiceOf } from '@/lib/cast/voice';
-import { comfyInputFileOfViewUrl } from '@/lib/cast/voice-read-url';
-import { resolveCastPlatePrepareModel } from '@/lib/cast/plate-prepare';
-import { fetchComfyObjectInfoNodeTypes } from '@/lib/comfyui/object-info';
+import {
+  voiceReadOutcome,
+  VOICE_READ_NO_VOICE,
+  VOICE_READ_SAMPLE_UNREADABLE,
+} from '@/lib/cast/voice-read-url';
+import { installedModelCheckFrom, resolveCastPlatePrepareModel } from '@/lib/cast/plate-prepare';
+import {
+  fetchComfyObjectInfoNodeTypes,
+  fetchComfyObjectInfoPayload,
+  type ComfyUiModelLists,
+} from '@/lib/comfyui/object-info';
 import { writeLineDeliveries } from '@/lib/film/line-delivery-server';
 import { renderNarration } from '@/lib/film/narration-server';
+import { voiceInputReadableNow } from '@/lib/cast/voice-input-access-server';
 import { speakerSeed } from '@/lib/film/still-lines';
 import {
   FILM_WIDE_CANVAS,
@@ -127,7 +136,7 @@ export async function runServerAnimate(
   const scene = state.sceneTool.scenes?.find(entry => entry.id === sceneId);
   if (!scene) return { endPoseNote: '', error: 'The Shot is gone.' };
   // The kept take on the card (as the page opens a Scene): the still the clip starts from.
-  const working = sceneWorkingPatch(scene);
+  const working = sceneWorkingPatch(scene, state.sceneTool);
   state.sceneTool = { ...state.sceneTool, ...working, activeSceneId: sceneId };
   state.patches.push({ ...working, activeSceneId: sceneId });
   const slot = sceneSlotOf(state.sceneTool.slots);
@@ -144,6 +153,13 @@ export async function runServerAnimate(
   ) as DayToolCache;
   const tierEngine = runTierEngine(state.sceneTool.run);
   const shared = tierEngine ? { ...queue.shared, model: tierEngine } : queue.shared;
+  // The models of the ComfyUI this run renders on, asked once and only when a widen needs them:
+  // without them Qwen-Image 2.1 Turbo was never counted as installed (2026-12-14).
+  let inventoryOnce: Promise<ComfyUiModelLists | null> | null = null;
+  const inventory = () =>
+    (inventoryOnce ??= fetchComfyObjectInfoPayload({ apiUrl: deps.comfyUrl })
+      .then(payload => payload?.models ?? null)
+      .catch(() => null));
   const castById = new Map(bundle.cast.map(record => [record.id, record]));
   const lookup = (id: string | undefined | null) =>
     (id ? castById.get(id) : undefined) as CharacterRecord | undefined;
@@ -233,7 +249,12 @@ export async function runServerAnimate(
         readLine: async input => {
           const id = input.castId?.trim();
           const voice = castVoiceOf(id, lookup);
-          if (!id || !voice?.sample) return undefined;
+          if (!id || !voice?.sample) return { notRead: VOICE_READ_NO_VOICE };
+          // The saved Cast names the voice: read aloud only if the run's owner may have that file
+          // (the ComfyUI owner rule, voice-input-access-server.ts) — else not read, as a failed read.
+          if (!(await voiceInputReadableNow(voice.sample, deps.comfyUrl))) {
+            return { notRead: VOICE_READ_SAMPLE_UNREADABLE };
+          }
           const read = await renderNarration({
             line: input.line,
             speaker: input.speaker,
@@ -244,8 +265,11 @@ export async function runServerAnimate(
             engineOnly: true,
             acted: true,
             comfyUrl: deps.comfyUrl,
-          }).catch(() => null);
-          return comfyInputFileOfViewUrl(read?.url) ?? undefined;
+          }).then(
+            done => done,
+            (error: unknown) => ({ error })
+          );
+          return voiceReadOutcome(read);
         },
         // A voice kept before voice clips were cut gets its clip on the page (it writes the Cast).
         ensureVoiceClip: async () => null,
@@ -262,7 +286,10 @@ export async function runServerAnimate(
             .sendComfyUi(FILM_WIDEN_PROMPT, null, undefined, {
               inputImageUrl: url,
               identityLock: false,
-              queueModel: resolveCastPlatePrepareModel(shared.model, null),
+              queueModel: resolveCastPlatePrepareModel(
+                shared.model,
+                installedModelCheckFrom(await inventory(), shared.modelCheckpointMap)
+              ),
               queueTool: 'fitting',
               turboEditStrength: 'balanced',
               castPlateReference: true,

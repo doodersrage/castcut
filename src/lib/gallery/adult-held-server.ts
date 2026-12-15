@@ -205,8 +205,10 @@ export function adultHeldFilmRefusal(
     const owner = userId?.trim() && userId !== '_global' ? userId.trim() : '';
     const film = read(owner) ?? (owner ? read('') : undefined);
     shots = film?.cutRecipe?.shots ?? [];
-  } catch {
-    shots = [];
+  } catch (error) {
+    // The film can't be read: its shots can't be checked, so it isn't shared (fail closed).
+    reportAdultRegisterUnreadable(error, 'a film about to be shared');
+    return unreadableRefusal(what);
   }
   return refuseAdultHeldShots(index, shots, what);
 }

@@ -11,10 +11,12 @@ let appendMediaRestoreChunk: Server['appendMediaRestoreChunk'];
 let mediaBackupTar: Server['mediaBackupTar'];
 let runMediaRestore: Server['runMediaRestore'];
 let startMediaRestoreUpload: Server['startMediaRestoreUpload'];
+let recordComfyFileOwner: typeof import('../sqlite/comfy-file-owners')['recordComfyFileOwner'];
 
 before(async () => {
   ({ appendMediaRestoreChunk, mediaBackupTar, runMediaRestore, startMediaRestoreUpload } =
     await import('./media-backup-server'));
+  ({ recordComfyFileOwner } = await import('../sqlite/comfy-file-owners'));
 });
 
 let dir = '';
@@ -76,9 +78,18 @@ describe('media-backup-server', () => {
       ['output/cast/ref.png', new TextEncoder().encode('REFPNG')],
     ]);
 
+    // On record (as uploads and the app's own jobs are): a file no one could be traced to waits
+    // for its picture check before a backup carries it (untraced-egress.test.ts).
+    for (const file of [
+      { filename: 'lock.png', subfolder: '', type: 'input' },
+      { filename: 'ref.png', subfolder: 'cast', type: 'output' },
+    ]) {
+      recordComfyFileOwner(file, '', 'upload');
+    }
     const tar = await collect(
       mediaBackupTar({
         owner: 'user-admin-default',
+        reader: { kind: 'local' },
         comfyUrl: 'http://old:8188',
         comfyFiles: [
           { filename: 'lock.png', subfolder: '', type: 'input' },
@@ -134,7 +145,7 @@ describe('media-backup-server', () => {
   it('fails a truncated upload instead of half-restoring silently', async () => {
     write('gallery-media/_global/e1/original', 'x'.repeat(5000));
     const tar = await collect(
-      mediaBackupTar({ owner: '_global', comfyUrl: 'http://c', comfyFiles: [] })
+      mediaBackupTar({ owner: '_global', comfyUrl: 'http://c', comfyFiles: [], reader: { kind: 'local' } })
     );
     const id = startMediaRestoreUpload();
     appendMediaRestoreChunk(id, 0, tar.subarray(0, 2048));
@@ -147,9 +158,11 @@ describe('media-backup-server', () => {
     write('gallery-media/u/other/original', 'OTHER');
     write('identity/u/lock', 'LOCK');
     const comfy = new Map<string, Uint8Array>([['input//plate.png', new TextEncoder().encode('P')]]);
+    recordComfyFileOwner({ filename: 'plate.png', subfolder: '', type: 'input' }, '', 'upload');
     const tar = await collect(
       mediaBackupTar({
         owner: 'u',
+        reader: { kind: 'local' },
         comfyUrl: 'http://old:8188',
         comfyFiles: [
           { filename: 'plate.png', subfolder: '', type: 'input' },

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   buildCollabShareUrl,
+  collabDraftSignature,
   mergeCollabDraftFields,
   readCollabProjectIdFromSearch,
   resolveCollabFieldValue,
@@ -56,5 +57,24 @@ describe('collab share URL', () => {
       buildCollabShareUrl('/generate?project=old&foo=1', 'default', 'https://studio.example'),
       'https://studio.example/generate?foo=1'
     );
+  });
+});
+
+describe('collabDraftSignature (#350)', () => {
+  it('is the same for a new fields object with the same text (a re-render is no edit)', () => {
+    const first = { instruction: 'keep the face' };
+    const again = { instruction: 'keep the face' };
+    assert.equal(
+      collabDraftSignature('keep the face', first),
+      collabDraftSignature('keep the face', again)
+    );
+  });
+
+  it('changes when the text changes', () => {
+    assert.notEqual(
+      collabDraftSignature('keep the face', { instruction: 'keep the face' }),
+      collabDraftSignature('keep the face.', { instruction: 'keep the face.' })
+    );
+    assert.notEqual(collabDraftSignature(undefined, undefined), collabDraftSignature('', undefined));
   });
 });

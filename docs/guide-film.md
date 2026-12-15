@@ -1,7 +1,7 @@
 # Cut a film
 
-**Cut** is the film's own step — the **Cut** tab, after Short and Story (`/cut`, on a phone
-`/m/cut`). Short's _Ready to cut_ section and Story's **Cut film →** open it with their shots
+**Cut** is the film's own step — the **Cut** tab, last in the Film dock (`/cut`, on a phone
+`/m/cut`). **Open Cut →** on Short's _Ready to cut_ section and on Story opens it with their shots
 picked.
 
 The monitor and the timeline sit together, with one panel beside them — **Shots**, **Options**,
@@ -303,6 +303,18 @@ narration — so a quiet line and a loud one sit closer; in the film, not the mo
 
 **Clean up voices** (Options → Sound): on the clips' sound and the narration, a low cut under the
 voice, noise reduction and a gentle de-esser — applied in the film, not the monitor.
+
+**Sound-only lines** — a clip whose line is only a sound, such as a sigh or a "Mmm…" — are
+raised to sit just under the film's spoken lines: 1 LU under their middle level, by at most
++10 dB, with a limiter when the peaks would go over −1.5 dBTP. A sound already that loud keeps
+its level, and a clip that is silent or only room tone is never raised. The film's notes say how
+many were raised. The take itself keeps its own sound, and the Gallery plays it as recorded.
+
+The monitor is a close preview of the sound. Sound-only lines are raised there as in the film,
+but the film's voice cleanup, Even out voices and the final loudness pass (Hit the loudness
+target) aren't applied. A limited sound can play slightly louder in the monitor than in the
+film. If the monitor can't raise a line, a line under it says how many play at their recorded
+level, and why.
 
 **Foley** (under the effects): the sounds the shots say happen — rain on the street shot, a door,
 footsteps, a phone, a café's murmur, the sea — each with its moment. **Make it** makes one with

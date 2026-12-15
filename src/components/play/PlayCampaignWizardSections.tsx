@@ -12,11 +12,12 @@ import PlayCampaignSavedLookPacksSection from '@/components/play/PlayCampaignSav
 import PlayCampaignStepsSection from '@/components/play/PlayCampaignStepsSection';
 import PlayCampaignActionsSection from '@/components/play/PlayCampaignActionsSection';
 import PlayHabitNudgeBanner from '@/components/PlayHabitNudgeBanner';
+import PlayGuideMeOffNote from '@/components/play/PlayGuideMeOffNote';
 import PlayPersistenceTriad from '@/components/PlayPersistenceTriad';
 import PlayIdentityReadyBanner from '@/components/PlayIdentityReadyBanner';
 import type { usePlayCampaignWizardOrchestration } from '@/hooks/usePlayCampaignWizardOrchestration';
 
-import { startStarterPlayFilm } from '@/lib/play/starter';
+import { startStarterFilmAsking } from '@/components/play/startStarterFilmAsking';
 import { hasCompletedFirstFilm, loadPlayMetrics } from '@/lib/play/metrics';
 import { welcomeSampleFilmShots } from '@/lib/film/welcome-sample-film';
 import { useState, useSyncExternalStore } from 'react';
@@ -25,7 +26,7 @@ import SideSheet from '@/components/ui/SideSheet';
 import {
   PlayCastChip,
   PlayFilmHero,
-  PlayFilmWaiting,
+  PlayFilmWhatNext,
   PlayFilmsShelf,
 } from '@/components/play/PlayFilmHome';
 import { usePlayFilmHome } from '@/hooks/usePlayFilmHome';
@@ -144,10 +145,11 @@ export default function PlayCampaignWizardSections(props: PlayCampaignWizardView
   };
 
   const runStarter = (existingCharacterId?: string) => {
-    const result = startStarterPlayFilm({
+    void startStarterFilmAsking({
       existingCharacterId: existingCharacterId || undefined,
+    }).then(result => {
+      if (result) props.pushPlay(result.href);
     });
-    props.pushPlay(result.href);
   };
 
   const characterBlock = (
@@ -275,6 +277,8 @@ export default function PlayCampaignWizardSections(props: PlayCampaignWizardView
       >
         {/* Shell already mounts habit on /m/* — avoid stacking on phone Film. */}
         {!props.mobileStudio ? <PlayHabitNudgeBanner /> : null}
+        {/* After a few films: offer once to turn the step-by-step guide off (desk and phone). */}
+        <PlayGuideMeOffNote />
         <PlayIdentityReadyBanner />
         {/* The chip names who and which look once there's a Cast. */}
         {showPersistence && !castAsChip ? <PlayPersistenceTriad compact /> : null}
@@ -368,10 +372,13 @@ export default function PlayCampaignWizardSections(props: PlayCampaignWizardView
                 </div>
               }
               aside={
-                <PlayFilmWaiting
+                <PlayFilmWhatNext
+                  castId={props.characterId!}
                   jobs={home.jobs}
                   notes={home.openNotes}
-                  notesHref={props.mapHref('/cut?from=day')}
+                  notesStatus={home.notesStatus}
+                  retryNotes={home.retryNotes}
+                  mapHref={props.mapHref}
                 />
               }
             />

@@ -4,6 +4,7 @@ import { isAuthEnabled } from '@/lib/auth/store';
 import { uploadCutBridgeFrame } from '@/lib/video/cut-bridge-server';
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { stripEmptyComfyUiRuntime } from '@/lib/comfyui/config';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -18,7 +19,7 @@ export async function GET() {
  * rate, for a clip; a still as it is) — or the frame at `atSec`, a freeze frame — uploaded to ComfyUI's
  * input folder, for a bridge clip (cut-bridge.ts) or a freeze frame.
  */
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   const user = isAuthEnabled() ? resolveRequestUser(request) : null;
   if (isAuthEnabled() && !user?.enabled) {
     return apiError('Authentication required.', 401);
@@ -67,3 +68,6 @@ export async function POST(request: Request) {
     return apiError(error instanceof Error ? error.message : 'Could not read that shot.', 502);
   }
 }
+
+/** Stops when the page goes away (issue #142): its ffmpeg runs are killed, their temp files removed. */
+export const POST = stopsWithPage(handlePost);

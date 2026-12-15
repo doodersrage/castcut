@@ -6,6 +6,7 @@ import { playCampaignProgressLabel, type PlayCampaignState } from './campaign';
 import { buildStarterLookPack, startStarterPlayFilm } from './starter';
 import { loadToolSettings, saveToolSettings } from '../settings/cache';
 import { DEFAULT_DAY_TOOL_CACHE } from './settings';
+import { writeBoardIntoShort } from '../day/short-write-through';
 
 function installFakeWindow() {
   const storage = new Map<string, string>();
@@ -80,5 +81,21 @@ describe('play jump-in helpers', () => {
     const locations = (day.slots ?? []).map(slot => slot.location?.trim() || '');
     assert.equal(locations.filter(Boolean).length, 4);
     assert.equal(new Set(locations).size, 4);
+  });
+
+  it('startStarterPlayFilm leaves no old short linked to the starter board', () => {
+    installFakeWindow();
+    saveToolSettings('day', {
+      ...DEFAULT_DAY_TOOL_CACHE,
+      notes: 'OWNER SHORT',
+      stillsCharacterId: 'c1',
+      shortLink: { castId: 'c1', scriptId: 's1', fingerprint: 'owner-board', syncedAt: 1 },
+    });
+    assert.equal(loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE).shortLink?.scriptId, 's1');
+    startStarterPlayFilm({ name: 'Nova' });
+    const day = loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE);
+    // Left on, the board's write-through put the starter's moments into the old short's script.
+    assert.equal(day.shortLink, undefined);
+    assert.deepEqual(writeBoardIntoShort(), { wrote: false, why: 'no link' });
   });
 });

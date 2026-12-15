@@ -8,6 +8,12 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import { readEditEncoderImageSlots } from '@/lib/comfyui/object-info';
+import { QWEN_EDIT_ENCODER_IMAGE_SLOTS } from '@/lib/workflow/load-image-bindings';
+import {
+  capQwenEditEncoderImageInputs,
+  qwenEditEncoderCapNotes,
+} from '@/lib/workflow/lightning-qwen-edit-queue';
 import { uploadComfyInputContent } from '@/lib/comfyui/comfy-input-upload-server';
 import {
   castcutPngPrompt,
@@ -24,6 +30,7 @@ import { noteComfyJobOutputs, noteQueuedComfyJob } from '@/lib/comfyui/file-owne
 import { parseTextChunks } from '@/lib/history/png-metadata';
 import { RequestAbandonedError, throwIfAbandoned } from '@/lib/server/request-abort';
 import { honoursTargetedInterrupt, readComfyVersion } from '@/lib/comfyui/targeted-interrupt';
+import { COMFY_RUN_READ_MS } from '@/lib/comfyui/read-limits';
 
 type NodeInputSpec = [unknown, Record<string, unknown>?];
 
@@ -85,7 +92,16 @@ export function comfyRunErrorMessage(entry: ComfyHistoryEntry): string {
   return typeof text === 'string' ? text.trim().slice(0, 200) : '';
 }
 
-const nodeCache = new Map<string, { node: string; info: ComfyNodeInfo; at: number } | null>();
+/**
+ * A node lookup ComfyUI answered: the node found, or confirmed absent (a good /object_info answer
+ * without it). A lookup ComfyUI didn't answer (a timeout, an error, a non-OK answer) is never
+ * cached: cached as "no node", one slow read made every later check say the node was missing
+ * until the app restarted (#294).
+ */
+const nodeCache = new Map<
+  string,
+  { node: string; info: ComfyNodeInfo; at: number } | { missing: true; at: number }
+>();
 const NODE_CACHE_MS = 5 * 60 * 1000;
 
 export function comfyBaseUrl(comfyUrl?: string): string {
@@ -93,42 +109,115 @@ export function comfyBaseUrl(comfyUrl?: string): string {
 }
 
 /**
- * First installed node among `candidates` (cached per host), or null. `fresh` skips the cache
- * (the readiness check, right after a pack install) and refreshes it for the real checks.
+ * A node lookup: `found`, `missing` (ComfyUI answered, and has none of the candidates) or
+ * `unknown` (ComfyUI couldn't be asked: slow, unreachable or a bad answer), with why.
+ */
+export type ComfyNodeCheck =
+  | { state: 'found'; node: string; info: ComfyNodeInfo }
+  | { state: 'missing' }
+  | { state: 'unknown'; why: string };
+
+/** Why a lookup couldn't be answered, in words for a take or a message. */
+function nodeLookupFailure(error: unknown): string {
+  const name = error instanceof Error ? error.name : '';
+  if (name === 'TimeoutError' || name === 'AbortError') return 'ComfyUI was slow to answer';
+  return 'ComfyUI couldn’t be reached';
+}
+
+/**
+ * First installed node among `candidates` (cached per host), confirmed missing, or unknown when
+ * ComfyUI couldn't be asked. `fresh` skips the cache (the readiness check, right after a pack
+ * install) and refreshes it for the real checks. Only answers are cached, never `unknown`.
+ */
+export async function checkComfyNode(
+  baseUrl: string,
+  candidates: readonly string[],
+  options?: { fresh?: boolean }
+): Promise<ComfyNodeCheck> {
+  const key = `${baseUrl}::${candidates.join('|')}`;
+  const cached = nodeCache.get(key);
+  if (!options?.fresh && cached && Date.now() - cached.at < NODE_CACHE_MS) {
+    return 'missing' in cached
+      ? { state: 'missing' }
+      : { state: 'found', node: cached.node, info: cached.info };
+  }
+  let unknown: string | null = null;
+  for (const node of candidates) {
+    try {
+      const response = await fetch(`${baseUrl}/object_info/${node}`, {
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!response.ok) {
+        unknown ??= `ComfyUI answered ${response.status}`;
+        continue;
+      }
+      let payload: Record<string, ComfyNodeInfo>;
+      try {
+        payload = (await response.json()) as Record<string, ComfyNodeInfo>;
+      } catch (error) {
+        const name = error instanceof Error ? error.name : '';
+        unknown ??=
+          name === 'TimeoutError' || name === 'AbortError'
+            ? nodeLookupFailure(error)
+            : 'ComfyUI’s answer couldn’t be read';
+        continue;
+      }
+      const info = payload?.[node];
+      if (info?.input?.required) {
+        nodeCache.set(key, { node, info, at: Date.now() });
+        return { state: 'found', node, info };
+      }
+    } catch (error) {
+      unknown ??= nodeLookupFailure(error);
+    }
+  }
+  if (unknown) return { state: 'unknown', why: unknown };
+  nodeCache.set(key, { missing: true, at: Date.now() });
+  return { state: 'missing' };
+}
+
+/**
+ * First installed node among `candidates`, or null — when it is missing and when ComfyUI couldn't
+ * be asked (checkComfyNode tells them apart).
  */
 export async function resolveComfyNode(
   baseUrl: string,
   candidates: readonly string[],
   options?: { fresh?: boolean }
 ): Promise<{ node: string; info: ComfyNodeInfo } | null> {
-  const key = `${baseUrl}::${candidates.join('|')}`;
-  const cached = nodeCache.get(key);
-  if (
-    !options?.fresh &&
-    cached !== undefined &&
-    (cached === null || Date.now() - cached.at < NODE_CACHE_MS)
-  ) {
-    return cached;
-  }
-  for (const node of candidates) {
-    try {
-      const response = await fetch(`${baseUrl}/object_info/${node}`, {
-        signal: AbortSignal.timeout(8000),
-      });
-      if (!response.ok) continue;
-      const payload = (await response.json()) as Record<string, ComfyNodeInfo>;
-      const info = payload[node];
-      if (info?.input?.required) {
-        const found = { node, info, at: Date.now() };
-        nodeCache.set(key, found);
-        return found;
-      }
-    } catch {
-      // try the next candidate
-    }
-  }
-  nodeCache.set(key, null);
+  return foundComfyNode(await checkComfyNode(baseUrl, candidates, options));
+}
+
+/** The node a check found, or null. */
+export function foundComfyNode(
+  check: ComfyNodeCheck
+): { node: string; info: ComfyNodeInfo } | null {
+  return check.state === 'found' ? { node: check.node, info: check.info } : null;
+}
+
+/** Why the first of `checks` ComfyUI couldn't answer was unknown; null when all were answered. */
+export function comfyNodeCheckUnknown(checks: readonly ComfyNodeCheck[]): string | null {
+  for (const check of checks) if (check.state === 'unknown') return check.why;
   return null;
+}
+
+/** A node lookup ComfyUI didn't answer, in words: "couldn’t check ComfyUI for X: why". */
+export function comfyNodeUncheckedText(what: string, why: string): string {
+  return `couldn’t check ComfyUI for ${what}: ${why}`;
+}
+
+/**
+ * The reason a check can't run for want of a node: `missing` when ComfyUI answered without it,
+ * "Couldn’t check ComfyUI for `what`: why." when any of `checks` went unanswered — never
+ * "not installed" for a slow ComfyUI (#294).
+ */
+export function comfyNodeAbsentReason(
+  checks: ComfyNodeCheck | readonly ComfyNodeCheck[],
+  what: string,
+  missing: string
+): string {
+  const why = comfyNodeCheckUnknown(Array.isArray(checks) ? checks : [checks as ComfyNodeCheck]);
+  return why ? `Couldn’t check ComfyUI for ${what}: ${why}.` : missing;
 }
 
 /** A combo widget's options: `[[…options]]` (older ComfyUI) or `["COMBO", { options }]`. */
@@ -240,6 +329,21 @@ export async function stageComfyImageAsInput(
   }
 }
 
+/** A link on an edit encoder's `imageN` past core's count (only then is the install asked). */
+function hasEditEncoderPicturePast(prompt: Record<string, unknown>): boolean {
+  return Object.values(prompt).some(node => {
+    const { class_type: type, inputs } = (node ?? {}) as {
+      class_type?: string;
+      inputs?: Record<string, unknown>;
+    };
+    const limit = type ? QWEN_EDIT_ENCODER_IMAGE_SLOTS[type] : undefined;
+    return (
+      limit !== undefined &&
+      Object.keys(inputs ?? {}).some(key => Number(/^image(\d+)$/.exec(key)?.[1] ?? 0) > limit)
+    );
+  });
+}
+
 /**
  * Queue a utility graph at the front, poll history until `read` finds its result (or the run
  * completes without one), then delete the history entry.
@@ -275,6 +379,21 @@ export async function runComfyUtilityGraph<T>(input: {
 }): Promise<{ result: T } | { result: undefined; completed: true }> {
   const { baseUrl, label } = input;
   throwIfAbandoned(input.signal, label);
+  // No picture link on an edit encoder input this ComfyUI's node lacks (ComfyUI fails the job on
+  // one). The utility graphs (relight, reframe, Face finish) wire image1–image2 only, so nothing
+  // is expected here; anything taken off is said in the server log.
+  if (hasEditEncoderPicturePast(input.prompt)) {
+    const check = await checkComfyNode(baseUrl, Object.keys(QWEN_EDIT_ENCODER_IMAGE_SLOTS));
+    // Answered (found, or ComfyUI said it has no such node): the list was read; unknown: not.
+    const declared =
+      check.state === 'found'
+        ? readEditEncoderImageSlots({ [check.node]: check.info as unknown })
+        : check.state === 'missing'
+          ? {}
+          : null;
+    const notes = qwenEditEncoderCapNotes(capQwenEditEncoderImageInputs(input.prompt, declared));
+    if (notes.length > 0) console.warn(`[${label}] ${notes.join(' ')}`);
+  }
   const queued = await fetch(`${baseUrl}/prompt`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -423,7 +542,7 @@ export async function cancelComfyPrompt(
       signal: AbortSignal.timeout(5000),
     }).catch(() => null);
   const readQueue = () =>
-    fetch(`${baseUrl}/queue`, { signal: AbortSignal.timeout(5000) })
+    fetch(`${baseUrl}/queue`, { signal: AbortSignal.timeout(COMFY_RUN_READ_MS) })
       .then(response =>
         response.ok
           ? (response.json() as Promise<{
@@ -491,6 +610,13 @@ export async function readComfyImageGraph(
 
 /** Castcut's Whisper node (comfyui-nodes/castcut 1.8.0). */
 export const COMFY_TRANSCRIBE_NODE = 'CastcutTranscribe';
+
+/** Why a clip couldn't be heard for want of the transcribe node: missing, or not checked. */
+export function transcribeNodeWhy(check: ComfyNodeCheck): string {
+  return check.state === 'unknown'
+    ? comfyNodeUncheckedText('its Whisper (transcribe) node', check.why)
+    : 'ComfyUI has no Whisper (transcribe) node';
+}
 
 /**
  * What a clip says — `file`, a video already in ComfyUI's input folder — transcribed on ComfyUI

@@ -6,6 +6,9 @@
   /* Neutral base — crisp, never pure black */
   --bg-base: #0c0c10;
   --bg-elevated: rgb(20 20 26 / 0.72);
+  /* Notices that float over pictures (tray notices, toasts): solid in dark, where the see-through
+     --bg-elevated let a picture under it take caption text down to 3.98:1 (2026-12-11). */
+  --bg-notice: #14141a;
   --bg-muted: rgb(14 14 18 / 0.88);
   --bg-subtle: rgb(255 255 255 / 0.03);
   --bg-hover: rgb(255 255 255 / 0.05);
@@ -14,8 +17,10 @@
   --text-primary: #ececef;
   --text-secondary: #a1a4ad;
   --text-tertiary: #8f939e;
-  /* ≥4.6:1 on every dark surface (WCAG AA) — #6b6f7a was 3.4–3.9:1. */
-  --text-muted: #80848f;
+  /* ≥4.5:1 on every dark surface measured from the screen (WCAG AA), 5.9:1 on --bg-base.
+     #868a95 measured 4.45:1 on the amber notice once `type-caption text-[var(--text-muted)]`
+     took effect (#260); #80848f 4.55:1 on accent-tinted cards; #6b6f7a was 3.4–3.9:1. */
+  --text-muted: #898d98;
 
   --border-subtle: rgb(255 255 255 / 0.06);
   --border-default: rgb(255 255 255 / 0.1);
@@ -121,75 +126,80 @@
 }
 
 /* ─── Typography hierarchy ──────────────────────────────────────────────── */
-.type-display {
-  font-family: var(--font-display), var(--font-geist-sans), Georgia, serif;
-  font-size: clamp(1.7rem, 3.6vw, 2.1rem);
-  line-height: 1.15;
-  font-weight: 540;
-  letter-spacing: -0.025em;
-  font-optical-sizing: auto;
-  color: var(--text-primary);
-}
+/* In the components layer, under Tailwind's utilities: a colour, size or weight class on the
+   same element (`type-caption text-[var(--accent-text)]`) wins over the type-* default.
+   Unlayered, these beat every utility (2026-12-11 contrast report). */
+@layer components {
+  .type-display {
+    font-family: var(--font-display), var(--font-geist-sans), Georgia, serif;
+    font-size: clamp(1.7rem, 3.6vw, 2.1rem);
+    line-height: 1.15;
+    font-weight: 540;
+    letter-spacing: -0.025em;
+    font-optical-sizing: auto;
+    color: var(--text-primary);
+  }
 
-.type-brand {
-  font-family: var(--font-display), var(--font-geist-sans), Georgia, serif;
-  font-weight: 560;
-  letter-spacing: -0.028em;
-  font-optical-sizing: auto;
-}
+  .type-brand {
+    font-family: var(--font-display), var(--font-geist-sans), Georgia, serif;
+    font-weight: 560;
+    letter-spacing: -0.028em;
+    font-optical-sizing: auto;
+  }
 
-.type-title {
-  font-size: 1.125rem;
-  line-height: 1.35;
-  font-weight: 600;
-  color: var(--text-primary);
-}
+  .type-title {
+    font-size: 1.125rem;
+    line-height: 1.35;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
 
-.type-heading {
-  font-size: 0.875rem;
-  line-height: 1.4;
-  font-weight: 600;
-  color: var(--text-primary);
-}
+  .type-heading {
+    font-size: 0.875rem;
+    line-height: 1.4;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
 
-.type-body {
-  font-size: 0.875rem;
-  line-height: 1.6;
-  font-weight: 400;
-  color: var(--text-secondary);
-}
+  .type-body {
+    font-size: 0.875rem;
+    line-height: 1.6;
+    font-weight: 400;
+    color: var(--text-secondary);
+  }
 
-.type-body-lg {
-  font-size: 1rem;
-  line-height: 1.6;
-  font-weight: 400;
-  color: var(--text-secondary);
-}
+  .type-body-lg {
+    font-size: 1rem;
+    line-height: 1.6;
+    font-weight: 400;
+    color: var(--text-secondary);
+  }
 
-.type-caption {
-  font-size: 0.75rem;
-  line-height: 1.5;
-  font-weight: 400;
-  color: var(--text-tertiary);
-}
+  .type-caption {
+    font-size: 0.75rem;
+    line-height: 1.5;
+    font-weight: 400;
+    color: var(--text-tertiary);
+  }
 
-.type-overline {
-  font-size: 0.6875rem;
-  line-height: 1.4;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-muted);
-}
+  .type-overline {
+    font-size: 0.6875rem;
+    line-height: 1.4;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+  }
 
-.type-code {
-  font-family: var(--font-geist-mono), ui-monospace, monospace;
-  font-size: 0.8125rem;
-  line-height: 1.5;
-  color: var(--accent-text);
-  background: rgb(255 255 255 / 0.06);
-  border-radius: var(--radius-sm);
-  padding: 0.125rem 0.375rem;
+  .type-code {
+    font-family: var(--font-geist-mono), ui-monospace, monospace;
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    color: var(--accent-text);
+    background: rgb(255 255 255 / 0.06);
+    border-radius: var(--radius-sm);
+    padding: 0.125rem 0.375rem;
+  }
 }
 
 /* ─── Base ──────────────────────────────────────────────────────────────── */
@@ -209,6 +219,13 @@ body {
 @media (max-width: 767px) {
   body {
     padding-bottom: min(var(--system-tray-height, 0px), 5rem);
+  }
+}
+/* Desk too (2026-12-11): a notice in the corner covered the page's last controls, with nothing
+   to scroll past it. Capped higher: desk notices run longer. */
+@media (min-width: 768px) {
+  body {
+    padding-bottom: min(var(--system-tray-height, 0px), 10rem);
   }
 }
 
@@ -623,8 +640,10 @@ html[data-density='compact'] {
   --header-offset: 3.4rem;
 }
 
-html[data-density='compact'] .type-display {
-  font-size: var(--type-display-size);
+@layer components {
+  html[data-density='compact'] .type-display {
+    font-size: var(--type-display-size);
+  }
 }
 
 html[data-density='compact'] body {
@@ -641,8 +660,10 @@ html[data-density='compact'] .ui-media-card {
   border-radius: var(--radius-md);
 }
 
-html[data-density='comfortable'] .type-display {
-  font-size: var(--type-display-size);
+@layer components {
+  html[data-density='comfortable'] .type-display {
+    font-size: var(--type-display-size);
+  }
 }
 
 html[data-density='comfortable'] body {
@@ -677,15 +698,14 @@ section:has(details[open] > .ui-menu-panel),
   background: var(--bg-base);
 }
 
-/* A bar kept at the bottom of the screen (Day, Scene, Outfit, Story's composer): keyboard focus
-   and scrollIntoView stop above it instead of under it (2026-11-05). */
+/* A bar kept at the bottom of the screen (Short, Shot on desk and phone, Outfit, Story's
+   composer): keyboard focus and scrollIntoView stop above it instead of under it (2026-11-05).
+   Its height is measured (useStickyBottomBars: --sticky-bottom-height); a fixed 7rem let a
+   taller bar cover the focused control. The fallback is for the first paint. */
 html:has([data-sticky-bottom]) {
-  scroll-padding-bottom: calc(var(--bottom-dock-height, 0px) + 7rem);
-}
-@media (min-width: 1024px) {
-  html:has([data-sticky-bottom='tall']) {
-    scroll-padding-bottom: 19rem;
-  }
+  scroll-padding-bottom: calc(
+    var(--bottom-dock-height, 0px) + var(--sticky-bottom-height, 6.5rem) + 1rem
+  );
 }
 
 /* A card kept in view (Story's composer): the light theme's card mix is translucent, and beat
@@ -744,15 +764,18 @@ html[data-theme='light'] {
   color-scheme: light;
   --bg-base: #f3f4f8;
   --bg-elevated: rgb(255 255 255 / 0.88);
+  /* Light keeps its see-through notices: dark text over a white veil held 4.5:1. */
+  --bg-notice: rgb(255 255 255 / 0.88);
   --bg-muted: rgb(255 255 255 / 0.96);
   --bg-subtle: rgb(15 23 42 / 0.035);
   --bg-hover: rgb(15 23 42 / 0.055);
   --bg-active: rgb(15 23 42 / 0.08);
   --text-primary: #18181f;
   --text-secondary: #4b5563;
-  /* Keep ≥4.5:1 on --bg-base (#f3f4f8) and white for caption/tab chrome */
-  --text-tertiary: #5a6170;
-  --text-muted: #5a6170;
+  /* 6.48:1 on --bg-base (#f3f4f8), 7.13:1 on white and ≥5.0:1 on accent-tinted cards
+     (#d3dae7: 5.07:1), for caption/tab chrome. #5a6170 measured 4.43:1 there (2026-12-11). */
+  --text-tertiary: #525866;
+  --text-muted: #525866;
   --border-subtle: rgb(15 23 42 / 0.07);
   --border-default: rgb(15 23 42 / 0.11);
   --border-strong: rgb(15 23 42 / 0.16);
@@ -766,7 +789,8 @@ html[data-theme='light'] {
   --tint-success-text: #047857;
   --tint-warning-bg: rgb(245 158 11 / 0.12);
   --tint-warning-border: rgb(245 158 11 / 0.3);
-  --tint-warning-text: #b45309;
+  /* #b45309 measured 3.98:1 on its own --tint-warning-bg notice (2026-12-11). */
+  --tint-warning-text: #a34a0c;
   --tint-danger-bg: rgb(244 63 94 / 0.1);
   --tint-danger-border: rgb(244 63 94 / 0.28);
   --tint-danger-text: #be123c;
@@ -1757,6 +1781,22 @@ html[data-theme='light'] .page-canvas::before {
   overflow-x: visible;
 }
 
+/* Cut's panel tabs: one row (2026-12-11; they wrapped onto two). When they don't fit, a thin
+   scrollbar says there are more to the side. */
+.cut-tabs .ui-segmented {
+  scrollbar-width: thin;
+}
+
+/* Cut's combined Sound lane: every track's blocks and waveforms in one row, as a picture of where
+   there is sound; their words would pile on top of each other, so they are hidden here. */
+.cut-sound-combined,
+.cut-sound-combined * {
+  color: transparent;
+}
+.cut-sound-combined [data-lane-label] {
+  display: none;
+}
+
 .ui-segmented-item {
   flex-shrink: 0;
   white-space: nowrap;
@@ -1993,6 +2033,7 @@ html[data-theme='light'] .ui-input:active:not(:disabled) {
 }
 
 .ui-btn-primary,
+.ui-btn-filled,
 .ui-btn-secondary,
 .ui-btn-ghost,
 .ui-btn-danger,
@@ -2018,6 +2059,7 @@ html[data-theme='light'] .ui-input:active:not(:disabled) {
 }
 
 .ui-btn-primary:disabled,
+.ui-btn-filled:disabled,
 .ui-btn-secondary:disabled,
 .ui-btn-ghost:disabled,
 .ui-btn-danger:disabled,
@@ -2031,6 +2073,7 @@ html[data-theme='light'] .ui-input:active:not(:disabled) {
 }
 
 .ui-btn-primary:focus-visible,
+.ui-btn-filled:focus-visible,
 .ui-btn-secondary:focus-visible,
 .ui-btn-ghost:focus-visible,
 .ui-btn-danger:focus-visible,
@@ -2056,6 +2099,20 @@ html[data-theme='light'] .ui-input:active:not(:disabled) {
 
 .ui-btn-primary:active:not(:disabled):not([aria-busy='true']) {
   background: var(--accent-active);
+}
+
+/* Neutral filled (Button variant="filled"): the text colour as the fill and the card colour as the
+   text, for a control that must read as filled without being the page's one accent button (Cut's
+   Play, 2026-12-11). --bg-elevated, not --bg-base: dark surfaces such as .cut-surround re-scope it
+   with --text-primary, so the pair stays inverted there too. */
+.ui-btn-filled {
+  font-weight: 600;
+  color: var(--bg-elevated);
+  background: var(--text-primary);
+}
+
+.ui-btn-filled:hover:not(:disabled):not([aria-busy='true']) {
+  background: color-mix(in oklab, var(--text-primary) 85%, var(--bg-elevated));
 }
 
 .ui-btn-secondary {
@@ -2829,6 +2886,12 @@ summary:focus-visible,
   animation: tray-enter 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+/* Dark: solid (--bg-notice), so a picture under the notice can't lower its text's contrast. */
+html:not([data-theme='light']) .ui-tray-notice,
+html[data-theme='light'] .ui-force-dark .ui-tray-notice {
+  background: var(--bg-notice);
+}
+
 .ui-tray-card {
   border: 1px solid var(--border-default);
   border-radius: var(--radius-xl);
@@ -3018,6 +3081,9 @@ html[data-theme='light'] .ui-force-dark {
   color-scheme: dark;
   --bg-base: #0c0c10;
   --bg-elevated: rgb(20 20 26 / 0.72);
+  /* Notices that float over pictures (tray notices, toasts): solid in dark, where the see-through
+     --bg-elevated let a picture under it take caption text down to 3.98:1 (2026-12-11). */
+  --bg-notice: #14141a;
   --bg-muted: rgb(14 14 18 / 0.88);
   --bg-subtle: rgb(255 255 255 / 0.03);
   --bg-hover: rgb(255 255 255 / 0.05);
@@ -3025,8 +3091,10 @@ html[data-theme='light'] .ui-force-dark {
   --text-primary: #ececef;
   --text-secondary: #a1a4ad;
   --text-tertiary: #8f939e;
-  /* ≥4.6:1 on every dark surface (WCAG AA) — #6b6f7a was 3.4–3.9:1. */
-  --text-muted: #80848f;
+  /* ≥4.5:1 on every dark surface measured from the screen (WCAG AA), 5.9:1 on --bg-base.
+     #868a95 measured 4.45:1 on the amber notice once `type-caption text-[var(--text-muted)]`
+     took effect (#260); #80848f 4.55:1 on accent-tinted cards; #6b6f7a was 3.4–3.9:1. */
+  --text-muted: #898d98;
   --border-subtle: rgb(255 255 255 / 0.06);
   --border-default: rgb(255 255 255 / 0.1);
   --border-strong: rgb(255 255 255 / 0.14);
@@ -3505,6 +3573,45 @@ button.ui-badge:disabled {
     color: #1a4a8a !important;
     text-decoration: underline;
   }
+}
+
+/* ─── Cut monitor surround (CutRoom's `cut-watch` section) ───────────────
+   The monitor and its scopes sit on a fixed dark neutral, the same in both themes, so the picture
+   is judged against grey rather than the page. The theme's text, border and surface tokens are
+   re-scoped to the dark palette inside it (as .ui-force-dark does), so every control and caption
+   keeps ≥4.5:1 on #1b1c1f: text-muted #9a9ea8 is 6.3:1, text-secondary #b4b7bf 8.5:1, accent-text
+   #9eb6e0 8.3:1. `html … .ui-card` matches the light theme's card rule and comes later, so it wins. */
+.cut-surround {
+  color-scheme: dark;
+  --bg-elevated: #1b1c1f;
+  --bg-muted: #141518;
+  --bg-subtle: rgb(255 255 255 / 0.04);
+  --bg-hover: rgb(255 255 255 / 0.07);
+  --bg-active: rgb(255 255 255 / 0.1);
+  --text-primary: #ececef;
+  --text-secondary: #b4b7bf;
+  --text-tertiary: #a3a7b0;
+  --text-muted: #9a9ea8;
+  --border-subtle: rgb(255 255 255 / 0.08);
+  --border-default: rgb(255 255 255 / 0.12);
+  --border-strong: rgb(255 255 255 / 0.18);
+  --accent-muted: rgb(69 104 168 / 0.12);
+  --accent-soft: rgb(69 104 168 / 0.18);
+  --accent-border: rgb(69 104 168 / 0.3);
+  --accent-ring: rgb(69 104 168 / 0.24);
+  --accent-text: #9eb6e0;
+  --tint-danger-text: #fda4af;
+  --tint-warning-text: #fcd34d;
+  --tint-success-text: #86efcb;
+  --tint-info-text: #7dd3fc;
+  --shadow-card: 0 1px 0 rgb(255 255 255 / 0.03) inset, 0 1px 2px rgb(0 0 0 / 0.12);
+  --shadow-card-hover: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 2px 8px rgb(0 0 0 / 0.16);
+  color: var(--text-primary);
+}
+
+.cut-surround,
+html .cut-surround.ui-card {
+  background: #1b1c1f;
 }
 
 /* ─── Cut options panel (components/cut/CutOptionParts.tsx) ─────────────── */

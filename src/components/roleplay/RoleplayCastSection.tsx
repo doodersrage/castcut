@@ -3,7 +3,6 @@
 import { useMemo } from 'react';
 import { ButtonLink } from '@/components/ui/Button';
 import { CollapsibleSection, ToolSection } from '@/components/ui/ToolPageShell';
-import { RoleplayCastActionsSection } from '@/components/roleplay/sections/RoleplayCastActionsSection';
 import { RoleplayCastPhotoSection } from '@/components/roleplay/sections/RoleplayCastPhotoSection';
 import { RoleplayCastToneSettingSection } from '@/components/roleplay/sections/RoleplayCastToneSettingSection';
 import type { RoleplayCastSectionProps } from '@/components/roleplay/roleplay-cast-section-types';
@@ -94,9 +93,6 @@ export default function RoleplayCastSection(props: RoleplayCastSectionProps) {
         <ButtonLink href={filmHref} variant="ghost" size="sm" data-testid="story-back-film">
           Back to Film
         </ButtonLink>
-      </div>
-      <div className="mt-3">
-        <RoleplayCastActionsSection {...props} />
       </div>
       {hideMoodSection ? null : (
         <CollapsibleSection

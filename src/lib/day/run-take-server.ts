@@ -9,6 +9,7 @@
  *
  * Not yet on the server (the take says so and the run pauses there): an event's later moments.
  */
+import type { SendComfyUiOptions } from '@/hooks/prompt-result/comfy-ui-types';
 import { testSeedRandom } from '../comfyui/test-seed';
 import type { StillPoseExpectation } from './still-review';
 import type { DayPlate } from './plate';
@@ -109,6 +110,8 @@ export type ServerTakeDeps = {
   queue?: Parameters<typeof serverDressPlateDeps>[0]['queue'];
   /** Tests replace the picture steps (face crops, uploads) wholesale. */
   steps?: Partial<DayTakeSteps>;
+  /** Each send the take makes, as runDayTake hands it over (tests compare it with the page's). */
+  onSend?: (prompt: string, options: SendComfyUiOptions | undefined) => void;
 };
 
 export type ServerTakeResult = {
@@ -139,6 +142,11 @@ export type TakeReviewHints = {
 export type ServerTakeReport = {
   /** The still's prompt as queued (its gallery entry's). */
   prompt?: string;
+  /**
+   * What the queue changed in the take's graph (a picture past the edit encoder's inputs, sent as
+   * a reference latent only or left out): its line in What it did.
+   */
+  queueNotes?: string[];
   /** People the drawn pose guide had (none drawn: unknown). */
   drawnPeople?: number;
   /** What the drawn pose guide asked for (Auto-review reads the still's pose against it). */
@@ -169,7 +177,12 @@ export async function runServerTake(
   sceneId: string,
   deps: ServerTakeDeps,
   options?: DayTakeOptions,
-  hints?: TakeReviewHints
+  hints?: TakeReviewHints,
+  /**
+   * `oneTake`: a redo — one take, Two takes or not (the owner's rule, 2026-12-14: a redo is a
+   * single take, ranked with the Shot's takes). Unset: as the settings say.
+   */
+  run?: { oneTake?: boolean }
 ): Promise<ServerTakeResult> {
   const { queue, page } = bundle;
   if (!queue || !page) {
@@ -329,15 +342,30 @@ export async function runServerTake(
   const weakLayouts = () => new Set(bundle.metrics.weakLayouts);
   const oneRoom = state.sceneTool.run?.auto?.oneRoom === true;
   let lastPrompt: string | undefined;
+  /** What the queue changed in the take's graph (ComfyQueueResult.queueNotes), for What it did. */
+  let queueNotes: string[] = [];
   const poseGuideExpectRef: DayTakeContext['poseGuideExpectRef'] = { current: {} };
 
   const ctx: DayTakeContext = {
-    toolSettings,
+    toolSettings: run?.oneTake ? { ...toolSettings, twoTakesIntimate: false } : toolSettings,
     shared,
     sceneCacheRef: scenesRef as DayTakeContext['sceneCacheRef'],
     actions: {
       sendComfyUi: (async (prompt: string, ...rest: unknown[]) => {
+        deps.onSend?.(prompt, rest[2] as SendComfyUiOptions | undefined);
         lastPrompt = prompt;
+        queueNotes = [];
+        const options = rest[2] as { onQueueNotes?: (notes: string[]) => void } | undefined;
+        if (options) {
+          const told = options.onQueueNotes;
+          rest[2] = {
+            ...options,
+            onQueueNotes: (notes: string[]) => {
+              queueNotes = [...new Set([...queueNotes, ...notes])];
+              told?.(notes);
+            },
+          };
+        }
         return (plateDeps.sendComfyUi as (...args: unknown[]) => Promise<unknown>)(prompt, ...rest);
       }) as DayTakeContext['actions']['sendComfyUi'],
       finalizePrompt: async (prompt: string, hints?: string) =>
@@ -541,6 +569,7 @@ export async function runServerTake(
     error,
     report: {
       ...(lastPrompt ? { prompt: lastPrompt } : {}),
+      ...(queueNotes.length > 0 ? { queueNotes } : {}),
       ...(poseGuideExpectRef.current?.[after.id]
         ? {
             drawnPeople: poseGuideExpectRef.current[after.id]!.keypoints.length,

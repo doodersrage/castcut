@@ -1,7 +1,18 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { StoryMainAction } from '@/lib/play/story-main-action';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
+import { useStoryStageTop } from '@/hooks/roleplay/useStoryStageTop';
+import { storyStripThumb } from '@/lib/play/story-strip-thumb';
 import type { ImageLightboxState } from '@/components/ui/ImageLightbox';
 import type { ImageLightboxSlideChrome } from '@/components/ui/image-lightbox/types';
 import FilmWatchPlayer from '@/components/FilmWatchPlayer';
@@ -58,6 +69,8 @@ export default function RoleplayStoryReel({
   castBibleHref,
   fixAreaFor,
   layout = 'grid',
+  mainAction = null,
+  endLine = null,
 }: {
   story: RoleplayStoryBeat[];
   /**
@@ -92,6 +105,10 @@ export default function RoleplayStoryReel({
   castBibleHref?: string;
   /** Fix an area (fix-area.ts): the dialog target for a beat's shown still, null when none. */
   fixAreaFor?: (beat: RoleplayStoryBeat) => FixAreaTarget | null;
+  /** Story's one solid button (story-main-action.ts): the Day offer is solid when it is picked. */
+  mainAction?: StoryMainAction | null;
+  /** Stage: under the picture once the ending is picked ("Story finished · Download · Start over"). */
+  endLine?: ReactNode;
 }) {
   const promptIds = useMemo(() => roleplayStoryPromptIds(story), [story]);
   const promptKey = promptIds.join('|');
@@ -103,6 +120,8 @@ export default function RoleplayStoryReel({
   const newestBeatId = story[story.length - 1]?.id ?? null;
   const [stagePick, setStagePick] = useState<{ id: string; newest: string | null } | null>(null);
   const stageBeatId = stagePick && stagePick.newest === newestBeatId ? stagePick.id : null;
+  const stageCardRef = useRef<HTMLOListElement>(null);
+  useStoryStageTop(stageCardRef, layout === 'stage' && story.length > 0);
 
   useEffect(() => {
     const refresh = () => {
@@ -228,7 +247,7 @@ export default function RoleplayStoryReel({
           <div className="mt-3 grid gap-3 sm:grid-cols-2" data-testid="roleplay-day-opening">
             <div className="space-y-2">
               <Button
-                variant="primary"
+                variant={mainAction === 'start-from-short' ? 'primary' : 'secondary'}
                 className="w-full"
                 disabled={busy}
                 data-testid="roleplay-day-opening-use"
@@ -334,21 +353,7 @@ export default function RoleplayStoryReel({
         slideChrome={slideChrome}
       />
       {fixTarget ? <FixAreaDialog target={fixTarget} onClose={() => setFixTarget(null)} /> : null}
-      {watchPlaylist.length > 0 && layout === 'stage' ? (
-        // On the stage the newest scene is already large: watching is one tap away, not a second
-        // big picture above it.
-        <details
-          className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] px-3 py-2"
-          data-testid="story-watch"
-        >
-          <summary className="type-caption cursor-pointer text-[var(--text-secondary)]">
-            Watch the story so far
-          </summary>
-          <div className="mt-2">
-            <FilmWatchPlayer compact shots={watchPlaylist} />
-          </div>
-        </details>
-      ) : watchPlaylist.length > 0 ? (
+      {layout === 'stage' ? null : watchPlaylist.length > 0 ? (
         <div className="space-y-2">
           <p className="type-caption text-[var(--text-muted)]">
             Watch plays completed clips in beat order. Stills hold when a clip is not ready.
@@ -369,165 +374,210 @@ export default function RoleplayStoryReel({
               : null;
           const liveUrl = clipLive ?? (beat.promptId ? (liveUrls[beat.promptId] ?? null) : null);
           return (
-            <div className="space-y-3" data-testid="story-stage">
-              <ol className="mx-auto max-w-[30rem]">
-                <RoleplayStoryBeatCard
-                  key={`${beat.id}-${beat.at}`}
-                  beat={beat}
-                  index={stageIndex}
-                  liveUrl={liveUrl}
-                  busy={busy}
-                  onOpen={() => openStill(beat)}
-                  onQueue={onQueue}
-                  onCopy={onCopy}
-                  onRetry={onRetry}
-                  onRetryClip={onRetryClip}
-                  onAnimate={onAnimate}
-                  onCloseUps={onCloseUps}
-                  closeUpsBusy={closeUpsBeatId === beat.id}
-                  onExtend={onExtend}
-                  onSelectTake={onSelectTake}
-                  onSelectClipTake={onSelectClipTake}
-                  onPoseChange={onPoseChange}
-                  onFixArea={fixAreaFor ? entry => setFixTarget(fixAreaFor(entry)) : undefined}
-                />
-              </ol>
-              {story.length > 1 ? (
-                <ol className="flex gap-2 overflow-x-auto pb-1" data-testid="story-reel">
-                  {story.map((entry, index) => {
-                    // The scene's still (a clip's preview url read as motion, so a scene with a
-                    // clip showed "…" — 2026-11-05); a clip with no still shows its first frame.
-                    const stillThumb =
-                      lastCompletedRoleplayStillUrl(entry) ||
-                      (entry.stillStatus === 'completed' ? entry.imageUrl?.trim() : '') ||
-                      (entry.promptId ? (liveUrls[entry.promptId] ?? null) : null);
-                    const clipThumb = stillThumb ? null : beatMotionUrl(entry);
-                    const on = index === stageIndex;
-                    // Off-stage scenes that need a look: a failed still or clip, or a prompt
-                    // check that could not fix everything.
-                    const rendering =
-                      entry.stillStatus === 'queued' ||
-                      entry.stillStatus === 'running' ||
-                      entry.clipStatus === 'queued' ||
-                      entry.clipStatus === 'running';
-                    const canRedo =
-                      !rendering &&
-                      (entry.stillStatus === 'completed' || entry.stillStatus === 'error');
-                    const canClip =
-                      !rendering &&
-                      entry.stillStatus === 'completed' &&
-                      Boolean(entry.imageUrl?.trim()) &&
-                      entry.clipStatus !== 'completed';
-                    const attention =
-                      entry.stillStatus === 'error' ||
-                      entry.clipStatus === 'error' ||
-                      (entry.promptCheck?.remaining?.length ?? 0) > 0;
-                    return (
-                      <li key={`${entry.id}-${entry.at}`} className="group relative w-20 shrink-0">
-                        <Button
-                          variant="plain"
-                          type="button"
-                          aria-pressed={on}
-                          aria-label={`Show scene ${index + 1}: ${entry.title}`}
-                          data-testid="story-stage-thumb"
-                          data-attention={attention ? 'true' : undefined}
-                          className={`relative block w-full rounded-[var(--radius-md)] border-2 p-0.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)] ${
-                            on
-                              ? 'border-[var(--accent)]'
-                              : attention
-                                ? 'border-[var(--tint-warning-border)]'
-                                : 'border-transparent'
-                          }`}
-                          onClick={() => setStagePick({ id: entry.id, newest: newestBeatId })}
+            <div
+              className="space-y-3 lg:flex lg:flex-row-reverse lg:items-start lg:justify-center lg:gap-6 lg:space-y-0"
+              data-testid="story-stage"
+            >
+              {/* Earlier scenes as a small strip (above the picture on a phone, beside it on a
+                  desk), and Watch: reachable without scrolling past the stage, and the picture
+                  starts high enough to show whole above the pinned panel (owner's UI brief,
+                  2026-12-11). */}
+              <div className="min-w-0 space-y-3 lg:max-w-[28rem] lg:flex-1">
+                {story.length > 1 ? (
+                  <ol
+                    className="mx-auto flex w-fit max-w-full gap-2 overflow-x-auto pb-1 lg:mx-0"
+                    aria-label="Scenes so far"
+                    data-testid="story-reel"
+                  >
+                    {story.map((entry, index) => {
+                      // The scene's still (a clip's preview url read as motion, so a scene with a
+                      // clip showed "…" — 2026-11-05); a clip with no still shows its first frame.
+                      const stillThumb =
+                        lastCompletedRoleplayStillUrl(entry) ||
+                        (entry.stillStatus === 'completed' ? entry.imageUrl?.trim() : '') ||
+                        (entry.promptId ? (liveUrls[entry.promptId] ?? null) : null);
+                      // A .webp still is a picture, not motion (story-strip-thumb.ts).
+                      const thumb = storyStripThumb(stillThumb, beatMotionUrl(entry));
+                      const on = index === stageIndex;
+                      // Off-stage scenes that need a look: a failed still or clip, or a prompt
+                      // check that could not fix everything.
+                      const rendering =
+                        entry.stillStatus === 'queued' ||
+                        entry.stillStatus === 'running' ||
+                        entry.clipStatus === 'queued' ||
+                        entry.clipStatus === 'running';
+                      const canRedo =
+                        !rendering &&
+                        (entry.stillStatus === 'completed' || entry.stillStatus === 'error');
+                      const canClip =
+                        !rendering &&
+                        entry.stillStatus === 'completed' &&
+                        Boolean(entry.imageUrl?.trim()) &&
+                        entry.clipStatus !== 'completed';
+                      const attention =
+                        entry.stillStatus === 'error' ||
+                        entry.clipStatus === 'error' ||
+                        (entry.promptCheck?.remaining?.length ?? 0) > 0;
+                      return (
+                        <li
+                          key={`${entry.id}-${entry.at}`}
+                          className="group relative w-16 shrink-0"
                         >
-                          {stillThumb && !looksLikeMotionUrl(stillThumb) ? (
-                            <StillImage
-                              src={stillThumb}
-                              compact
-                              className="h-24 w-full rounded object-cover"
-                            />
-                          ) : clipThumb ? (
-                            <video
-                              src={`${clipThumb}#t=0.1`}
-                              preload="metadata"
-                              muted
-                              playsInline
-                              className="h-24 w-full rounded bg-black object-cover"
-                            />
-                          ) : (
-                            <span className="flex h-24 w-full items-center justify-center rounded bg-[var(--bg-muted)] text-xs text-[var(--text-muted)]">
-                              {entry.stillStatus === 'error' ? 'Failed' : '…'}
+                          <Button
+                            variant="plain"
+                            type="button"
+                            aria-pressed={on}
+                            aria-label={`Show scene ${index + 1}: ${entry.title}`}
+                            data-testid="story-stage-thumb"
+                            data-attention={attention ? 'true' : undefined}
+                            className={`relative block w-full rounded-[var(--radius-md)] border-2 p-0.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)] ${
+                              on
+                                ? 'border-[var(--accent)]'
+                                : attention
+                                  ? 'border-[var(--tint-warning-border)]'
+                                  : 'border-transparent'
+                            }`}
+                            onClick={() => setStagePick({ id: entry.id, newest: newestBeatId })}
+                          >
+                            {thumb?.kind === 'image' ? (
+                              <StillImage
+                                src={thumb.url}
+                                compact
+                                className="h-12 w-full rounded object-cover"
+                              />
+                            ) : thumb?.kind === 'video' ? (
+                              <video
+                                src={`${thumb.url}#t=0.1`}
+                                preload="metadata"
+                                muted
+                                playsInline
+                                className="h-12 w-full rounded bg-black object-cover"
+                              />
+                            ) : (
+                              <span className="flex h-12 w-full items-center justify-center rounded bg-[var(--bg-muted)] text-xs text-[var(--text-muted)]">
+                                {entry.stillStatus === 'error' ? 'Failed' : '…'}
+                              </span>
+                            )}
+                            <span className="type-caption mt-1 block truncate">
+                              {index + 1}. {entry.title}
                             </span>
-                          )}
-                          <span className="type-caption mt-1 block truncate">
-                            {index + 1}. {entry.title}
-                          </span>
-                          <span className="sr-only">{entry.blurb}</span>
-                          {attention ? (
-                            <span
-                              className="absolute right-1 top-1 rounded-full bg-[var(--tint-warning-bg)] px-1.5 text-xs font-semibold text-[var(--tint-warning-text)]"
-                              title="Needs a look"
-                            >
-                              !<span className="sr-only"> needs a look</span>
-                            </span>
-                          ) : rendering ? (
-                            <span
-                              className="absolute right-1 top-1 h-2.5 w-2.5 animate-pulse rounded-full bg-[var(--accent)]"
-                              title="Rendering"
-                              data-testid="story-stage-thumb-rendering"
-                            >
-                              <span className="sr-only">rendering</span>
-                            </span>
-                          ) : entry.clipStatus === 'completed' ? (
-                            <span
-                              className="absolute right-1 top-1 rounded bg-black/60 px-1 text-[10px] text-white"
-                              title="Has a clip"
-                              data-testid="story-stage-thumb-clip"
-                            >
-                              ▶<span className="sr-only"> has a clip</span>
+                            <span className="sr-only">{entry.blurb}</span>
+                            {attention ? (
+                              <span
+                                className="absolute right-1 top-1 rounded-full bg-[var(--tint-warning-bg)] px-1.5 text-xs font-semibold text-[var(--tint-warning-text)]"
+                                title="Needs a look"
+                              >
+                                !<span className="sr-only"> needs a look</span>
+                              </span>
+                            ) : rendering ? (
+                              <span
+                                className="absolute right-1 top-1 h-2.5 w-2.5 animate-pulse rounded-full bg-[var(--accent)]"
+                                title="Rendering"
+                                data-testid="story-stage-thumb-rendering"
+                              >
+                                <span className="sr-only">rendering</span>
+                              </span>
+                            ) : entry.clipStatus === 'completed' ? (
+                              <span
+                                className="absolute right-1 top-1 rounded bg-black/60 px-1 text-[10px] text-white"
+                                title="Has a clip"
+                                data-testid="story-stage-thumb-clip"
+                              >
+                                ▶<span className="sr-only"> has a clip</span>
+                              </span>
+                            ) : null}
+                          </Button>
+                          {/* On hover or focus: the quick fixes, without opening the scene. Under
+                              the thumb, not over it: on the small thumb they took the click meant
+                              for the scene. */}
+                          {(canRedo && onRetry) || (canClip && onAnimate) ? (
+                            <span className="pointer-events-none mt-0.5 flex justify-center gap-0.5 opacity-0 transition group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
+                              {canRedo && onRetry ? (
+                                <Button
+                                  size="sm"
+                                  variant="overlay"
+                                  className="px-1.5 py-0.5 text-[10px]"
+                                  disabled={busy}
+                                  aria-label={`Redo scene ${index + 1}'s still`}
+                                  data-testid="story-stage-thumb-redo"
+                                  onClick={() => onRetry(entry)}
+                                >
+                                  Redo
+                                </Button>
+                              ) : null}
+                              {canClip && onAnimate ? (
+                                <Button
+                                  size="sm"
+                                  variant="overlay"
+                                  className="px-1.5 py-0.5 text-[10px]"
+                                  disabled={busy}
+                                  aria-label={`Make a clip of scene ${index + 1}`}
+                                  data-testid="story-stage-thumb-clip-make"
+                                  onClick={() => onAnimate(entry)}
+                                >
+                                  Clip
+                                </Button>
+                              ) : null}
                             </span>
                           ) : null}
-                        </Button>
-                        {/* On hover or focus: the quick fixes, without opening the scene. */}
-                        {(canRedo && onRetry) || (canClip && onAnimate) ? (
-                          <span className="pointer-events-none absolute inset-x-0.5 top-[4.6rem] flex justify-center gap-0.5 opacity-0 transition group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
-                            {canRedo && onRetry ? (
-                              <Button
-                                size="sm"
-                                variant="overlay"
-                                className="px-1.5 py-0.5 text-[10px]"
-                                disabled={busy}
-                                aria-label={`Redo scene ${index + 1}'s still`}
-                                data-testid="story-stage-thumb-redo"
-                                onClick={() => onRetry(entry)}
-                              >
-                                Redo
-                              </Button>
-                            ) : null}
-                            {canClip && onAnimate ? (
-                              <Button
-                                size="sm"
-                                variant="overlay"
-                                className="px-1.5 py-0.5 text-[10px]"
-                                disabled={busy}
-                                aria-label={`Make a clip of scene ${index + 1}`}
-                                data-testid="story-stage-thumb-clip-make"
-                                onClick={() => onAnimate(entry)}
-                              >
-                                Clip
-                              </Button>
-                            ) : null}
-                          </span>
-                        ) : null}
-                      </li>
-                    );
-                  })}
+                        </li>
+                      );
+                    })}
+                  </ol>
+                ) : (
+                  <div className="sr-only" data-testid="story-reel">
+                    {beat.title} {beat.blurb}
+                  </div>
+                )}
+                {watchPlaylist.length > 0 ? (
+                  // On the stage the scene is already large: watching is one tap away, not a
+                  // second big picture.
+                  <details
+                    className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] px-3 py-2"
+                    data-testid="story-watch"
+                  >
+                    <summary className="type-caption cursor-pointer text-[var(--text-secondary)]">
+                      Watch the story so far
+                    </summary>
+                    <div className="mt-2">
+                      <FilmWatchPlayer compact shots={watchPlaylist} />
+                    </div>
+                  </details>
+                ) : null}
+              </div>
+              {/* The end line sits under the picture; the picture leaves room for it
+                  (--story-end-line), so both show above the pinned panel. */}
+              <div
+                className="min-w-0 space-y-2 lg:shrink-0"
+                style={endLine ? ({ '--story-end-line': '2.75rem' } as CSSProperties) : undefined}
+              >
+                <ol
+                  ref={stageCardRef}
+                  className="mx-auto max-w-[30rem] lg:mx-0 lg:w-[min(30rem,max(6rem,calc((100dvh-var(--story-stage-top,calc(var(--header-offset,4.35rem)+1.5rem))-var(--story-panel-rest,var(--sticky-bottom-height,0px))-var(--story-end-line,0px)-1rem)*0.8)))] lg:max-w-none lg:shrink-0"
+                >
+                  <RoleplayStoryBeatCard
+                    key={`${beat.id}-${beat.at}`}
+                    beat={beat}
+                    index={stageIndex}
+                    liveUrl={liveUrl}
+                    busy={busy}
+                    onOpen={() => openStill(beat)}
+                    onQueue={onQueue}
+                    onCopy={onCopy}
+                    onRetry={onRetry}
+                    onRetryClip={onRetryClip}
+                    onAnimate={onAnimate}
+                    onCloseUps={onCloseUps}
+                    closeUpsBusy={closeUpsBeatId === beat.id}
+                    onExtend={onExtend}
+                    onSelectTake={onSelectTake}
+                    onSelectClipTake={onSelectClipTake}
+                    onPoseChange={onPoseChange}
+                    onFixArea={fixAreaFor ? entry => setFixTarget(fixAreaFor(entry)) : undefined}
+                    afterFrame={endLine}
+                  />
                 </ol>
-              ) : (
-                <div className="sr-only" data-testid="story-reel">
-                  {beat.title} {beat.blurb}
-                </div>
-              )}
+              </div>
             </div>
           );
         })()

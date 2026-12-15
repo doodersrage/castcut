@@ -55,6 +55,11 @@ import {
 import { deriveDayPhase } from '@/lib/play/step-machine';
 import { useRenderBackend } from '@/lib/engine/render-backend-status';
 import { shortShotRows } from '@/lib/day/short-shot-list';
+import { shortHasMoments, shortSetupSummary } from '@/lib/day/short-setup';
+import { shortTimeOf } from '@/lib/day/planner';
+import { useAdvancedChecksLink } from '@/components/day-planner/useAdvancedChecksLink';
+import { useShortSetupDisclosure } from '@/components/day-planner/ShortSetupLine';
+import { shortMainAction, shortRenderBusy, shortRunPart } from '@/lib/day/short-main-action';
 
 const ACCENT = 'teal' as const;
 const TOOL_ID = 'day' as const;
@@ -407,6 +412,24 @@ export function useDayPlannerSectionsState({ description, ...vm }: Props) {
     ),
     reviewOn: autoReviewStills,
   });
+  // The one solid button (owner's item 4): by the short's state (short-main-action.ts).
+  const shortRun = shortRunPart({ runHere: short.runHere, state: short.progress?.state });
+  const mainAction = shortMainAction({
+    busy:
+      busy ||
+      assemblingFilm ||
+      Boolean(voicingSlotId) ||
+      Boolean(extending) ||
+      Boolean(slotMedia.busy) ||
+      shortRenderBusy(stills) ||
+      shortRun.busy,
+    firstCut: firstCutCelebrate,
+    runWaiting: shortRun.waiting,
+    stills: completedShotCount,
+    slotTotal,
+    clips: completedClipCount,
+    canAnimate: canAnimateAll && !animateFilesMissing && !renderOffline,
+  });
   // Animate opens a sheet: the engine, and the direction to edit (DayAnimateSheet).
   const [animateTarget, setAnimateTarget] = useState<DaySlot | null>(null);
   const galleryFilmHref = character
@@ -673,8 +696,36 @@ export function useDayPlannerSectionsState({ description, ...vm }: Props) {
   const clothingPicker = (scope: 'slot' | 'day' = 'slot') => (
     <DayClothingPicker vm={clothingVm} scope={scope} accent={ACCENT} />
   );
+  // The moments come first (owner brief 2026-12-11): once the short has moments, the idea box,
+  // the plan bar, the held chips and the clothing row fold into one line (ShortSetupLine).
+  const setup = useShortSetupDisclosure(
+    shortHasMoments({ slots, stills, scriptMoments: shortMoments.moments.length })
+  );
+  // A note's Checks link (NoteText, ?advanced=checks): the setup and the drawer open at Checks.
+  const showSetup = setup.show;
+  useAdvancedChecksLink(
+    useCallback(() => {
+      showSetup();
+      setAdvancedOpen(true);
+    }, [showSetup])
+  );
+  const setupParts = shortSetupSummary({
+    withIdea: true,
+    moments: slots.length,
+    time: shortTimeOf(slots),
+    dayMood,
+    people,
+    fromScript: shortMoments.moments.length > 0,
+    weather: dayWeather,
+    quality: quality.preset,
+    hasPlate,
+    faceFinish,
+    clothing: clothingView.day.summary,
+  });
 
   return {
+    setup,
+    setupParts,
     description,
     vm,
     actions,
@@ -710,6 +761,7 @@ export function useDayPlannerSectionsState({ description, ...vm }: Props) {
     bringBackSetAsideDay,
     busy,
     canAnimateAll,
+    mainAction,
     canRedoPlan,
     canUndoPlan,
     cancelSoftAdvance,

@@ -51,6 +51,7 @@ import {
 import { filmDownloadFilename } from '@/lib/film/character-film';
 import { applyCharacterRecord, getCharacter, upsertCharacter } from '@/lib/character/os';
 import { markOnboardingFirstFilmCut, markOnboardingFirstPlayCampaign } from '@/lib/play/onboarding';
+import { isGuideMeOn } from '@/lib/play/guide-me';
 import { loadComfyGallery } from '@/lib/gallery/comfyui-gallery';
 import {
   dayStillShownImage,
@@ -428,7 +429,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
          */
         holdShot?: boolean;
       }
-    ) => {
+    ): Promise<{ voiceReadNote?: string } | undefined> => {
       const manageBusy = options?.manageBusy !== false;
       const still = stillsRef.current.find(entry => entry.slotId === slot.id);
       const imageUrl = still?.status === 'completed' ? still.imageUrl?.trim() : '';
@@ -445,39 +446,46 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
       setActiveSlotId(slot.id);
       actions.resetStatuses();
       try {
-        const { promptId, endImageFilename, endPoseNote, dialogue, clipChain, clipLine } =
-          await runDayAnimate({
-            slot,
-            still: still!,
-            imageUrl,
-            stills: stillsRef.current,
-            slots,
-            toolSettings,
-            shared,
-            character: character ?? undefined,
-            lookup: id => getCharacter(id),
-            ...(options ? { options } : {}),
-            steps: {
-              galleryEntry: id => loadComfyGallery().find(entry => entry.promptId === id),
-              clipEngine: resolveDayClipEngine,
-              videoTool: () => loadToolSettings('video', DEFAULT_VIDEO_TOOL_CACHE),
-              nodeTypes: () => fetchComfyObjectInfoNodeTypesCached(),
-              uploadInput: input => resolveQueueInputImageFilename(input),
-              framing: talkingStillFraming,
-              framedStill: async url => {
-                const file = await framedTalkingStill(url);
-                return file ? { inputImage: file } : null;
-              },
-              stillBody: talkingStillBody,
-              lineDeliveries: requestLineDeliveries,
-              readLine: readLineForClip,
-              ensureVoiceClip: castId => ensureCastVoiceClip(castId),
-              wideStill: wideStillUrl,
-              sendComfyUi: (prompt, queueOptions) =>
-                actions.sendComfyUi(prompt, undefined, undefined, queueOptions),
-              syncIdentity: syncSharedIdentityToCast,
+        const {
+          promptId,
+          endImageFilename,
+          endPoseNote,
+          dialogue,
+          clipChain,
+          clipLine,
+          voiceReadNote,
+        } = await runDayAnimate({
+          slot,
+          still: still!,
+          imageUrl,
+          stills: stillsRef.current,
+          slots,
+          toolSettings,
+          shared,
+          character: character ?? undefined,
+          lookup: id => getCharacter(id),
+          ...(options ? { options } : {}),
+          steps: {
+            galleryEntry: id => loadComfyGallery().find(entry => entry.promptId === id),
+            clipEngine: resolveDayClipEngine,
+            videoTool: () => loadToolSettings('video', DEFAULT_VIDEO_TOOL_CACHE),
+            nodeTypes: () => fetchComfyObjectInfoNodeTypesCached(),
+            uploadInput: input => resolveQueueInputImageFilename(input),
+            framing: talkingStillFraming,
+            framedStill: async url => {
+              const file = await framedTalkingStill(url);
+              return file ? { inputImage: file } : null;
             },
-          });
+            stillBody: talkingStillBody,
+            lineDeliveries: requestLineDeliveries,
+            readLine: readLineForClip,
+            ensureVoiceClip: castId => ensureCastVoiceClip(castId),
+            wideStill: wideStillUrl,
+            sendComfyUi: (prompt, queueOptions) =>
+              actions.sendComfyUi(prompt, undefined, undefined, queueOptions),
+            syncIdentity: syncSharedIdentityToCast,
+          },
+        });
         // The card moved on to another take while this clip was being queued (a quick still, Make
         // the short): the clip is the old take's — it stays in the Gallery, not on the new still.
         const nowStill = stillsRef.current.find(entry => entry.slotId === slot.id);
@@ -507,9 +515,16 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
           setFilmStatus(
             `Queued ${slot.label.toLowerCase()} clip${
               endImageFilename ? ' (ending on its end pose)' : ''
-            } — motion reel prefers clips when ready.${endPoseNote}`
+            } — motion reel prefers clips when ready.${endPoseNote}${
+              // Its line not read in the kept voice: said, never silent (issue #281).
+              voiceReadNote
+                ? ` ${voiceReadNote.charAt(0).toUpperCase()}${voiceReadNote.slice(1)}.`
+                : ''
+            }`
           );
         }
+        // A run's What it did says it too (useSceneRun → animate-kept.ts).
+        return voiceReadNote ? { voiceReadNote } : undefined;
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Could not queue that clip.');
         const nextStills = upsertDaySlotStill(stillsRef.current, {
@@ -914,7 +929,9 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
         if (character) {
           completePlayCampaign({ characterId: character.id, stepId: 'day' });
         }
-        if (firstCut) {
+        // "Guide me through the steps" off: no celebrate screen — the film's own buttons
+        // (Watch, Save to Cast, Story) are the next step.
+        if (firstCut && isGuideMeOn()) {
           void import('@/lib/app/system-tray-celebrate').then(({ celebrateSystemTray }) => {
             celebrateSystemTray('job');
           });

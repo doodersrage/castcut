@@ -1,5 +1,7 @@
 import 'server-only';
 
+import { recordEngineJobOwner } from '@/lib/engine/engine-file-owner-server';
+
 import {
   DEFAULT_GEMINI_IMG2IMG_MODEL,
   DEFAULT_GEMINI_TXT2IMG_MODEL,
@@ -394,6 +396,8 @@ export async function queueLlmImage(
 
   const jobId = newCloudLlmJobId();
   const promptId = encodeCloudLlmPromptId(modelId, jobId);
+  // Whose job it is (engine-file-owner-server.ts): its outputs are served to them alone.
+  await recordEngineJobOwner(engineId, promptId);
   try {
     const generated =
       engineId === 'gemini'

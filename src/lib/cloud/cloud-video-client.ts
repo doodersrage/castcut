@@ -1,4 +1,6 @@
 import 'server-only';
+
+import { recordEngineJobOwner } from '@/lib/engine/engine-file-owner-server';
 import { readParentClip } from './parent-clip-server';
 
 import { GEMINI_API_HOST, GROK_API_HOST, cloudEngineOption } from '../engine/capabilities';
@@ -220,6 +222,8 @@ export async function queueCloudVideo(
     }
     const jobId = newCloudLlmJobId();
     const promptId = encodeCloudLlmPromptId(modelId, jobId);
+    // Whose job it is (engine-file-owner-server.ts): its outputs are served to them alone.
+    await recordEngineJobOwner(engineId, promptId);
     prunePending();
     pending.set(promptId, {
       engineId,

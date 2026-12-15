@@ -2,6 +2,7 @@ import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { stripEmptyComfyUiRuntime } from '@/lib/comfyui/config';
 import { buildComfyQueueDeletePayload } from '@/lib/comfyui/queue-control';
+import { comfyJobFilterFor, comfyQueueWideAllowed } from '@/lib/comfyui/file-access-server';
 
 export const runtime = 'nodejs';
 
@@ -23,6 +24,12 @@ export async function POST(request: Request) {
   if (!promptId && !body.clear) {
     return apiError('promptId (or clear) is required.', 400);
   }
+  // Clearing the queue takes every account's pending jobs: an administrator's (or the operator's)
+  // call. One job: its owner's (an administrator: any), as /api/comfyui/history shows it.
+  if (body.clear && !comfyQueueWideAllowed(request)) {
+    return apiError('Only an administrator can clear the whole queue.', 403);
+  }
+  if (promptId && !comfyJobFilterFor(request)(promptId)) return apiError('Not found.', 404);
 
   const runtime = stripEmptyComfyUiRuntime({ apiUrl: body.comfyUrl });
   let baseUrl: string;

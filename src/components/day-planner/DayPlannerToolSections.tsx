@@ -4,7 +4,8 @@ import {
   useDayPlannerSectionsState,
   type Props,
 } from '@/components/day-planner/useDayPlannerSectionsState';
-import { DayBoardSection } from '@/components/day-planner/DayBoardSection';
+import { DayBoardSection, ShortBoardView } from '@/components/day-planner/DayBoardSection';
+import ShortSetupLine from '@/components/day-planner/ShortSetupLine';
 import { DayReelSection } from '@/components/day-planner/DayReelSection';
 
 import DayTemplatesMenu from '@/components/day-planner/DayTemplatesMenu';
@@ -90,6 +91,7 @@ export default function DayPlannerToolSections(props: Props) {
     keeperStandIn,
     leanChrome,
     locations,
+    mainAction,
     makeStandingPicture,
     openAsScene,
     output,
@@ -217,13 +219,27 @@ export default function DayPlannerToolSections(props: Props) {
         />
         {!firstCutCelebrate ? (
           <div className="mb-3 space-y-2">
-            <DayPlayPhaseStrip
-              activePhase={dayPhase ?? 'queue'}
-              completedStills={completedShotCount}
-              completedClips={completedClipCount}
-              slotTotal={slotTotal}
-              shots={short.progress ? { done: short.progress.done, of: short.progress.of } : null}
-            />
+            {/* The moments come first (2026-12-11): once there are moments, the folded setup's line
+                and the board's view sit on the phase strip's row, so the cards start high. */}
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <DayPlayPhaseStrip
+                activePhase={dayPhase ?? 'queue'}
+                completedStills={completedShotCount}
+                completedClips={completedClipCount}
+                slotTotal={slotTotal}
+                shots={short.progress ? { done: short.progress.done, of: short.progress.of } : null}
+              />
+              {s.setup.folds ? (
+                <>
+                  <ShortSetupLine
+                    className="min-w-[16rem] flex-1 basis-0"
+                    disclosure={s.setup}
+                    parts={s.setupParts}
+                  />
+                  <ShortBoardView s={s} />
+                </>
+              ) : null}
+            </div>
             <PlayGetStartedCard
               hasCharacter={Boolean(character)}
               hasPlate={hasPlate}
@@ -263,7 +279,7 @@ export default function DayPlannerToolSections(props: Props) {
               {filmNeedsCast ? (
                 <Button
                   size="sm"
-                  variant="primary"
+                  variant={mainAction === 'first-cut' ? 'primary' : 'secondary'}
                   disabled={busy || assemblingFilm}
                   onClick={saveFilmToCast}
                   data-testid="day-save-film-cast"
@@ -285,7 +301,7 @@ export default function DayPlannerToolSections(props: Props) {
                 <ButtonLink
                   href={watchCastHref}
                   size="sm"
-                  variant="primary"
+                  variant={mainAction === 'first-cut' ? 'primary' : 'secondary'}
                   data-testid="day-first-cut-watch"
                 >
                   Watch on Cast
@@ -422,7 +438,7 @@ export default function DayPlannerToolSections(props: Props) {
             <ToolActionRow>
               <Button
                 size="sm"
-                variant="primary"
+                variant="secondary"
                 disabled={busy}
                 data-testid="day-error-demo-stills"
                 onClick={seedDemoStills}

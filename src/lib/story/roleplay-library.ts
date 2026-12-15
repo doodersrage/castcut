@@ -11,7 +11,7 @@ import { castBibleLook } from '../play/cast';
 import { upsertCharacterFromRoleplaySession } from '../play/cast';
 import { withRoleplayLookPlateFromCast } from '../fitting/room';
 import { resolvePlayLoopEntryCharacterId } from '../play/campaign';
-import { loadToolSettings } from '../settings/cache';
+import { loadSettingsCache, loadToolSettings, saveToolSettings } from '../settings/cache';
 import { DEFAULT_ROLEPLAY_TOOL_CACHE, type RoleplayToolCache } from '../play/settings';
 import {
   CUSTOM_ROLEPLAY_PERSONA_ID,
@@ -29,6 +29,7 @@ import {
   parseRoleplayAllowGore,
   parseRoleplayBio,
   parseRoleplayScenes,
+  normalizeRoleplayStoryFacts,
   ROLEPLAY_INTRO_SCENE_ID,
   type RoleplayBio,
   type RoleplayStoryBeat,
@@ -304,6 +305,7 @@ export function normalizeRoleplayLibrarySnapshot(value: unknown): RoleplayToolCa
       )
     : [];
   const bio = normalizeBio(record.bio);
+  const storyFacts = normalizeRoleplayStoryFacts(record.storyFacts);
   const rejectedScenes = Array.isArray(record.rejectedScenes)
     ? parseRoleplayScenes(record.rejectedScenes).slice(-MAX_ROLEPLAY_REJECTED_SCENES)
     : [];
@@ -330,6 +332,7 @@ export function normalizeRoleplayLibrarySnapshot(value: unknown): RoleplayToolCa
     bio,
     story,
     ...(rejectedScenes.length > 0 ? { rejectedScenes } : {}),
+    ...(storyFacts ? { storyFacts } : {}),
     autoQueue: record.autoQueue !== false,
     allowGore: parseRoleplayAllowGore(record.allowGore),
     activeSessionId: readString(record.activeSessionId, 80) || undefined,
@@ -694,6 +697,24 @@ export function syncRoleplayLibraryBioFromCharacter(character: CharacterRecord):
       activeSessionId: sessionId,
     },
   });
+}
+
+/**
+ * Clear the bible Story holds open for a Cast (Cast → Clear bible): when Story is on that Cast's
+ * session, or on no session while that Cast is the active one. Matched by the active Cast alone,
+ * Story left on this Cast while another was picked on Film kept the bible, and its next autosave
+ * wrote it back onto the Cast.
+ */
+export function clearStorySessionBioForCast(characterId: string): void {
+  const id = characterId.trim();
+  if (!id) return;
+  const cache = loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
+  const sessionId = cache.activeSessionId?.trim();
+  const onThisCast = sessionId
+    ? sessionId === roleplayLibraryIdForCharacter(id)
+    : loadSettingsCache().shared.activeCharacterId?.trim() === id;
+  if (!onThisCast) return;
+  saveToolSettings('roleplay', { ...cache, bio: undefined, story: [], rejectedScenes: [] });
 }
 
 /** Clear bible on the Cast-linked Story library session after Cast Clear bible. */

@@ -1,5 +1,6 @@
 'use client';
 
+import { useAdvancedChecksLink } from '@/components/day-planner/useAdvancedChecksLink';
 import { useLocations } from '@/components/location/useLocations';
 import DayDubControl from '@/components/day-planner/DayDubControl';
 import { useCommandActions } from '@/hooks/useCommandActions';
@@ -54,8 +55,11 @@ import DayStatusStrip from '@/components/day-planner/DayStatusStrip';
 import PlaySoftAdvanceBanner from '@/components/PlaySoftAdvanceBanner';
 import SharedToolControls from '@/components/SharedToolControls';
 import ActionMenu, { ACTION_MENU_ITEM_CLASS } from '@/components/ui/ActionMenu';
-import { Button, ButtonLink, PrimaryButton } from '@/components/ui/Button';
+import { Button, ButtonLink } from '@/components/ui/Button';
 import DayIdeaRow from '@/components/day-planner/DayIdeaRow';
+import ShortSetupLine, { useShortSetupDisclosure } from '@/components/day-planner/ShortSetupLine';
+import { shortHasMoments, shortSetupSummary } from '@/lib/day/short-setup';
+import { shortMainAction, shortRenderBusy, shortRunPart } from '@/lib/day/short-main-action';
 import { activeDayEvent } from '@/lib/day/event';
 import { ChipButton, FieldError } from '@/components/ui/Field';
 import type { ImageLightboxState } from '@/components/ui/ImageLightbox';
@@ -436,6 +440,26 @@ export default function MobileDayToolSections(vm: ViewModel) {
     campaignCompleted: firstCutCelebrate || firstFilmDone,
     slotCount: slots.length,
   });
+  // The one solid button (owner's item 4): by the short's state, as on the desk page
+  // (short-main-action.ts).
+  const shortRun = shortRunPart({ runHere: short.runHere, state: short.progress?.state });
+  const mainAction = shortMainAction({
+    busy:
+      busy ||
+      assemblingFilm ||
+      Boolean(voicingSlotId) ||
+      Boolean(extending) ||
+      Boolean(slotMedia.busy) ||
+      shortRenderBusy(stills) ||
+      shortRun.busy,
+    firstCut: firstCutCelebrate,
+    runWaiting: shortRun.waiting,
+    stills: completedShotCount,
+    slotTotal,
+    clips: completedClipCount,
+    canAnimate: canAnimateAll && !animateFilesMissing && !renderOffline,
+  });
+  const solid = (action: typeof mainAction) => (mainAction === action ? 'primary' : 'secondary');
   const batchPlan = useDayPlannerBatchPlan({ slots, stills, model: shared.model });
   const cutReadiness = useDayCutReadiness({
     slots,
@@ -462,6 +486,20 @@ export default function MobileDayToolSections(vm: ViewModel) {
     footwearImageUrl: toolSettings.footwearImageUrl,
     labelFor: wardrobeLabelFor,
   });
+  // The moments come first (2026-12-11): with moments, the plan bar, the held chips and the
+  // clothing row fold into one line (the idea box sits under the cards here).
+  const setup = useShortSetupDisclosure(
+    shortHasMoments({ slots, stills, scriptMoments: shortMoments.moments.length })
+  );
+
+  // A note's Checks link (NoteText, ?advanced=checks): the setup and the drawer open at Checks.
+  const showSetup = setup.show;
+  useAdvancedChecksLink(
+    useCallback(() => {
+      showSetup();
+      setAdvancedOpen(true);
+    }, [showSetup])
+  );
 
   const openSlotSheet = useCallback(
     (slotId: DaySlotId) => {
@@ -708,7 +746,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
           <div className="mt-3 grid gap-2">
             {filmNeedsCast ? (
               <Button
-                variant="primary"
+                variant={solid('first-cut')}
                 className="w-full justify-center"
                 disabled={busy || assemblingFilm}
                 onClick={saveFilmToCast}
@@ -729,7 +767,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
             {character && !filmNeedsCast ? (
               <Link
                 href={watchCastHref}
-                className="ui-btn-primary w-full justify-center text-center text-sm"
+                className={`ui-btn-${solid('first-cut')} w-full justify-center text-center text-sm`}
                 data-testid="day-first-cut-watch"
               >
                 Watch on Cast
@@ -838,7 +876,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
             {/* Cut is the film's own step: options, preview and the cut live there. */}
             <ButtonLink
               href="/m/cut?from=day"
-              variant="primary"
+              variant={solid('open-cut')}
               className="w-full justify-center"
               data-testid="day-cut-coach-cut"
             >
@@ -870,29 +908,46 @@ export default function MobileDayToolSections(vm: ViewModel) {
             autoReview: autoReviewStills,
           }}
         />
-        <DayPlanBar
-          busy={busy}
-          dayLength={dayLength}
-          onDayLengthChange={setDayLength}
-          fromScript={shortMoments.moments.length > 0}
-          shortTime={shortTimeOf(slots)}
-          onShortTimeChange={part => updateToolSettings({ slots: slotsAtTime(slots, part) })}
-          dayMood={dayMood}
-          onDayMoodChange={setDayMood}
-          onIntimatePlayfulChange={setIntimatePlayful}
-          intimateEnabled={intimateEnabled}
-          people={people}
-          onPeopleChange={setPeople}
-          leadNoun={leadNoun}
-          dayWeather={dayWeather}
-          onDayWeatherChange={setDayWeather}
-          qualityPreset={quality.preset}
-          onQualityPresetChange={quality.setPreset}
-          qualitySummary={quality.summary}
-          advancedOpen={advancedOpen}
-          onAdvancedToggle={() => setAdvancedOpen(open => !open)}
-          advancedId={advancedId}
+        <ShortSetupLine
+          disclosure={setup}
+          parts={shortSetupSummary({
+            moments: slots.length,
+            time: shortTimeOf(slots),
+            dayMood,
+            people,
+            fromScript: shortMoments.moments.length > 0,
+            weather: dayWeather,
+            quality: quality.preset,
+            hasPlate,
+            faceFinish,
+            clothing: clothingView.day.summary,
+          })}
         />
+        <div {...setup.regionProps('plan', '')}>
+          <DayPlanBar
+            busy={busy}
+            dayLength={dayLength}
+            onDayLengthChange={setDayLength}
+            fromScript={shortMoments.moments.length > 0}
+            shortTime={shortTimeOf(slots)}
+            onShortTimeChange={part => updateToolSettings({ slots: slotsAtTime(slots, part) })}
+            dayMood={dayMood}
+            onDayMoodChange={setDayMood}
+            onIntimatePlayfulChange={setIntimatePlayful}
+            intimateEnabled={intimateEnabled}
+            people={people}
+            onPeopleChange={setPeople}
+            leadNoun={leadNoun}
+            dayWeather={dayWeather}
+            onDayWeatherChange={setDayWeather}
+            qualityPreset={quality.preset}
+            onQualityPresetChange={quality.setPreset}
+            qualitySummary={quality.summary}
+            advancedOpen={advancedOpen}
+            onAdvancedToggle={() => setAdvancedOpen(open => !open)}
+            advancedId={advancedId}
+          />
+        </div>
         <DayPlanUndo
           canUndo={canUndoPlan}
           canRedo={canRedoPlan}
@@ -907,36 +962,38 @@ export default function MobileDayToolSections(vm: ViewModel) {
           onBringBack={bringBackSetAsideDay}
           onDismiss={dismissSetAsideDay}
         />
-        <DayContinuityLocks
-          locks={dayContinuityLocks({
-            eventPlace: activeDayEvent(toolSettings.dayEvent, slots)?.place,
-            cast: character,
-            hasPlate,
-            faceFinish,
-            clothing: {
-              summary: clothingView.day.summary,
-              set: Boolean(shared.lockedWardrobeId?.trim() || hasCustomGarment),
-            },
-            differingSlots: differingSlotIds.length,
-            slots,
-            weather: dayWeather,
-            fromScript: shortMoments.moments.length > 0,
-          })}
-        />
-        <DayOutfitRow
-          character={character}
-          slots={slots}
-          busy={busy}
-          clothingSummary={clothingView.day.summary}
-          clothingThumbs={clothingView.day.thumbs}
-          differingSlotIds={differingSlotIds}
-          handoffKeptSlotIds={handoffKeptSlotIds}
-          onChooseLook={chooseDayLook}
-          onUseForEverySlot={applyDayOutfitEverywhere}
-          onUseHandoffEverywhere={applyHandoffOutfitEverywhere}
-          onDismissHandoff={dismissHandoffNotice}
-          renderClothingPicker={() => clothingPicker('day')}
-        />
+        <div {...setup.regionProps('held', 'space-y-2')}>
+          <DayContinuityLocks
+            locks={dayContinuityLocks({
+              eventPlace: activeDayEvent(toolSettings.dayEvent, slots)?.place,
+              cast: character,
+              hasPlate,
+              faceFinish,
+              clothing: {
+                summary: clothingView.day.summary,
+                set: Boolean(shared.lockedWardrobeId?.trim() || hasCustomGarment),
+              },
+              differingSlots: differingSlotIds.length,
+              slots,
+              weather: dayWeather,
+              fromScript: shortMoments.moments.length > 0,
+            })}
+          />
+          <DayOutfitRow
+            character={character}
+            slots={slots}
+            busy={busy}
+            clothingSummary={clothingView.day.summary}
+            clothingThumbs={clothingView.day.thumbs}
+            differingSlotIds={differingSlotIds}
+            handoffKeptSlotIds={handoffKeptSlotIds}
+            onChooseLook={chooseDayLook}
+            onUseForEverySlot={applyDayOutfitEverywhere}
+            onUseHandoffEverywhere={applyHandoffOutfitEverywhere}
+            onDismissHandoff={dismissHandoffNotice}
+            renderClothingPicker={() => clothingPicker('day')}
+          />
+        </div>
         <DayMoodHints
           dayMood={dayMood}
           intimateMix={intimateMix}
@@ -970,47 +1027,49 @@ export default function MobileDayToolSections(vm: ViewModel) {
           twoTakesIntimate={twoTakesIntimate}
           twoTakesOrderStatus={twoTakesOrderStatus}
         />
-        {advancedOpen ? (
-          <DayAdvancedDrawer
-            id={advancedId}
-            busy={busy}
-            renderQuality={quality.renderQuality}
-            onRenderQualityChange={quality.setRenderQuality}
-            posePriority={posePriority}
-            onPosePriorityChange={setPosePriority}
-            identityBoost={identityBoost}
-            onIdentityBoostChange={setIdentityBoost}
-            faceFinish={faceFinish}
-            onFaceFinishChange={setFaceFinish}
-            checkMarks={checkMarks}
-            onCheckMarksChange={setCheckMarks}
-            widescreenFilm={widescreenFilm}
-            onWidescreenFilmChange={setWidescreenFilm}
-            wideStills={wideStills}
-            onWideStillsChange={setWideStills}
-            autoReviewStills={autoReviewStills}
-            onAutoReviewStillsChange={setAutoReviewStills}
-            redoPoseMisses={redoPoseMisses}
-            onRedoPoseMissesChange={setRedoPoseMisses}
-            poseMissRedo={poseMissRedo}
-            onPoseMissRedoChange={setPoseMissRedo}
-            bestOfTwoHardPoses={bestOfTwoHardPoses}
-            onBestOfTwoHardPosesChange={setBestOfTwoHardPoses}
-            twoTakesIntimate={twoTakesIntimate}
-            onTwoTakesIntimateChange={setTwoTakesIntimate}
-            bestEnginePerPose={bestEnginePerPose}
-            onBestEnginePerPoseChange={setBestEnginePerPose}
-            slots={slots}
-            dayMood={dayMood}
-            intimateEnabled={intimateEnabled}
-            intimateMix={intimateMix}
-            allowCompanions={allowCompanions}
-            model={shared.model}
-            onSlotsChange={next => updateToolSettings({ slots: next })}
-            notes={toolSettings.notes ?? ''}
-            onNotesChange={next => updateToolSettings({ notes: next })}
-          />
-        ) : null}
+        <div {...setup.regionProps('advanced', 'empty:hidden')}>
+          {advancedOpen ? (
+            <DayAdvancedDrawer
+              id={advancedId}
+              busy={busy}
+              renderQuality={quality.renderQuality}
+              onRenderQualityChange={quality.setRenderQuality}
+              posePriority={posePriority}
+              onPosePriorityChange={setPosePriority}
+              identityBoost={identityBoost}
+              onIdentityBoostChange={setIdentityBoost}
+              faceFinish={faceFinish}
+              onFaceFinishChange={setFaceFinish}
+              checkMarks={checkMarks}
+              onCheckMarksChange={setCheckMarks}
+              widescreenFilm={widescreenFilm}
+              onWidescreenFilmChange={setWidescreenFilm}
+              wideStills={wideStills}
+              onWideStillsChange={setWideStills}
+              autoReviewStills={autoReviewStills}
+              onAutoReviewStillsChange={setAutoReviewStills}
+              redoPoseMisses={redoPoseMisses}
+              onRedoPoseMissesChange={setRedoPoseMisses}
+              poseMissRedo={poseMissRedo}
+              onPoseMissRedoChange={setPoseMissRedo}
+              bestOfTwoHardPoses={bestOfTwoHardPoses}
+              onBestOfTwoHardPosesChange={setBestOfTwoHardPoses}
+              twoTakesIntimate={twoTakesIntimate}
+              onTwoTakesIntimateChange={setTwoTakesIntimate}
+              bestEnginePerPose={bestEnginePerPose}
+              onBestEnginePerPoseChange={setBestEnginePerPose}
+              slots={slots}
+              dayMood={dayMood}
+              intimateEnabled={intimateEnabled}
+              intimateMix={intimateMix}
+              allowCompanions={allowCompanions}
+              model={shared.model}
+              onSlotsChange={next => updateToolSettings({ slots: next })}
+              notes={toolSettings.notes ?? ''}
+              onNotesChange={next => updateToolSettings({ notes: next })}
+            />
+          ) : null}
+        </div>
         <DaySlotBoard
           slotFooter={slotId => (
             <>
@@ -1097,15 +1156,18 @@ export default function MobileDayToolSections(vm: ViewModel) {
         <DayShortPanel
           short={short}
           busy={busy}
+          solidRunStart={mainAction === 'run-start'}
           leadName={character?.name}
           hasPlate={hasPlate}
+          folded
           outfit={{
             set: Boolean(shared.lockedWardrobeId?.trim() || hasCustomGarment),
             summary: clothingView.day.summary,
           }}
         />
         <div className="grid gap-2" data-testid="day-queue-actions">
-          <PrimaryButton
+          <Button
+            variant={solid('quick-stills')}
             disabled={busy || queueBlocked || short.runHere}
             loading={busy}
             data-testid="day-queue-all"
@@ -1113,7 +1175,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
             className="w-full justify-center"
           >
             {completedShotCount > 0 ? 'Quick stills for the rest' : 'Quick stills'}
-          </PrimaryButton>
+          </Button>
           {canAnimateAll && animateAllOffersDraft ? (
             <div data-testid="day-animate-all-size">
               <SegmentedControl
@@ -1129,7 +1191,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
           ) : null}
           {canAnimateAll ? (
             <Button
-              variant={dayPhase === 'animate' && !animateFilesMissing ? 'primary' : 'secondary'}
+              variant={solid('animate-all')}
               disabled={busy || renderOffline}
               data-testid="day-animate-all"
               onClick={() => void animateAllClips()}
@@ -1219,6 +1281,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
           input={{ animate: true, adult: isDayAdultMood(dayMood) && intimateEnabled }}
         />
         <FilmWatchPlayer
+          watchVariant="secondary"
           shots={sampleWatch ? sampleShots : watchPlaylist}
           onOpenShot={sampleWatch ? undefined : shot => shot.key && openProgressLightbox(shot.key)}
           emptyLabel="Queue day, then Cut film."
@@ -1241,11 +1304,11 @@ export default function MobileDayToolSections(vm: ViewModel) {
             {!showCutCoach ? (
               <ButtonLink
                 href="/m/cut?from=day"
-                variant="primary"
+                variant={solid('open-cut')}
                 className="w-full justify-center"
                 data-testid="mobile-day-cut"
               >
-                Cut film →
+                Open Cut →
               </ButtonLink>
             ) : null}
             {character && completedShotCount > 0 ? (
@@ -1273,7 +1336,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
           <div className="grid gap-2" data-testid="day-after-cut">
             {filmNeedsCast ? (
               <Button
-                variant="primary"
+                variant="secondary"
                 disabled={busy || assemblingFilm}
                 onClick={saveFilmToCast}
                 className="w-full justify-center"
@@ -1288,7 +1351,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
                   href={toMobileStudioHref(
                     `/characters/${encodeURIComponent(character.id)}?media=films`
                   )}
-                  className={`${filmNeedsCast ? 'ui-btn-secondary' : 'ui-btn-primary'} w-full justify-center text-center text-sm`}
+                  className="ui-btn-secondary w-full justify-center text-center text-sm"
                   data-testid="day-open-cast-film"
                 >
                   Watch on Cast
@@ -1442,7 +1505,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
           <FieldError>{error}</FieldError>
           <div className="grid gap-2">
             <Button
-              variant="primary"
+              variant="secondary"
               disabled={busy}
               data-testid="day-error-demo-stills"
               onClick={seedDemoStills}
@@ -1560,7 +1623,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
             </div>
           ) : null}
           {plateUploadError ? (
-            <p className="type-caption text-[var(--danger-text)]">{plateUploadError}</p>
+            <p className="type-caption text-[var(--tint-danger-text)]">{plateUploadError}</p>
           ) : null}
           {hasPlate ? (
             <div className="flex flex-wrap gap-2">

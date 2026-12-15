@@ -115,4 +115,53 @@ describe('Film Director next actions (M5 W2)', () => {
     assert.match(stale.detail, /Animate it again/);
     assert.equal(nextProductionActions(base, { hasReference: true }).some(action => action.kind === 'stale-take'), false);
   });
+
+  it('lists running clip jobs and open review notes (Film item 2), ranked among the rest', () => {
+    const actions = nextProductionActions(overview(), { hasReference: true }, null, {
+      clipJobs: [{ label: 'Make more realistic · Morning', progress: 'Rendering part 2 of 4' }],
+      reviewNotes: [
+        { name: 'Sam', text: 'The kitchen cut is too long' },
+        { name: 'Ana', text: 'Love the ending' },
+      ],
+      notesHref: '/cut?from=day',
+    });
+    assert.deepEqual(
+      actions.map(action => action.kind),
+      ['retry-jobs', 'clip-running', 'replace-wrong', 'review-takes', 'review-notes', 'continuity', 'first-take', 'cover-gap', 'coverage-findings']
+    );
+    const clip = actions.find(action => action.kind === 'clip-running')!;
+    assert.equal(clip.title, '“Make more realistic · Morning” is still rendering');
+    assert.equal(clip.detail, 'Rendering part 2 of 4');
+    // Nothing to open while it renders: no link, no button label.
+    assert.equal(clip.href, undefined);
+    assert.equal(clip.cta, undefined);
+    const notes = actions.find(action => action.kind === 'review-notes')!;
+    assert.equal(notes.title, '2 review notes to look at');
+    assert.equal(notes.detail, 'Sam: “The kitchen cut is too long”');
+    assert.equal(notes.href, '/cut?from=day');
+    assert.equal(notes.cta, 'Open in Cut');
+  });
+
+  it('one clip-jobs item, its count in the title (so Later on two does not hide a third)', () => {
+    const jobs = (count: number) =>
+      Array.from({ length: count }, (_, index) => ({ label: `Clip ${index + 1}`, progress: `${index}0%` }));
+    const two = nextProductionActions(overview(), { hasReference: true }, null, { clipJobs: jobs(2) });
+    const five = nextProductionActions(overview(), { hasReference: true }, null, { clipJobs: jobs(5) });
+    const clipTwo = two.filter(action => action.kind === 'clip-running');
+    assert.equal(clipTwo.length, 1);
+    assert.equal(clipTwo[0]!.title, '2 clip jobs still rendering');
+    assert.equal(clipTwo[0]!.detail, 'Clip 1 · 00% — Clip 2 · 10%');
+    const clipFive = five.find(action => action.kind === 'clip-running')!;
+    assert.equal(clipFive.title, '5 clip jobs still rendering');
+    assert.match(clipFive.detail, / — and 2 more$/);
+    assert.equal(clipTwo[0]!.id, clipFive.id);
+    assert.notEqual(clipTwo[0]!.title, clipFive.title);
+  });
+
+  it('adds nothing when no clip job runs and no note is open', () => {
+    const plain = nextProductionActions(overview(), { hasReference: true });
+    const empty = nextProductionActions(overview(), { hasReference: true }, null, { clipJobs: [], reviewNotes: [] });
+    assert.deepEqual(empty, plain);
+    assert.equal(plain.some(action => action.kind === 'clip-running' || action.kind === 'review-notes'), false);
+  });
 });

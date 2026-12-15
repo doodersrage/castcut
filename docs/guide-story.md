@@ -8,7 +8,7 @@ clip. Open **Story** (`/story`) — it opens once you've cut your first short.
 The story fills the page — the newest scene large, the earlier ones as a strip under it — and
 **What happens next?** stays at the bottom of the screen like a message box: a bar showing
 *Scene 5 of 10* (then the ending), **Roll four scenes**, **Or write what happens next**, **Each
-scene makes Still / Still + clip**, **Story settings**, and once there are scenes **Cut film →**,
+scene makes Still / Still + clip**, **Story settings**, and once there are scenes **Open Cut →**,
 **Download** and **Save poster**.
 
 1. **Roll four scenes** — four cards, each with a small figure of its pose. With today's short
@@ -16,7 +16,7 @@ scene makes Still / Still + clip**, **Story settings**, and once there are scene
    become the first scenes) or **Roll four scenes**.
 2. **Pick one**, or write your own under **Or write what happens next**.
 3. The scene's still queues (with **Still + clip**, its clip too).
-4. Repeat. **Cut film →** opens [Cut](guide-film.md) with the Story's shots — greyed out, it says
+4. Repeat. **Open Cut →** opens [Cut](guide-film.md) with the Story's shots — greyed out, it says
    why (*Needs a scene first*).
 
 Who the story follows sits above it as a chip — **Lio · Yellow raincoat ▾** — opening the Cast, the

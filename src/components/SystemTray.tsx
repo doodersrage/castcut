@@ -2,20 +2,30 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
-import { toastQueueOutcome } from '@/lib/app/toast';
+import { shortErrorText, toastQueueOutcome } from '@/lib/app/toast';
 import type { ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery';
-import { RETRY_LAST_FAILED_QUEUE_EVENT, retryLastFailedQueue } from '@/lib/queue/last-failed-queue';
+import {
+  listenRetryLastFailedQueue,
+  retryLastFailedQueueOnce,
+} from '@/lib/queue/last-failed-queue';
 import {
   clearSystemTrayMessages,
   dismissSystemTrayMessage,
+  pushSystemTrayMessage,
   type SystemTrayMessage,
 } from '@/lib/app/system-tray-messages';
 import { useSystemTrayState } from '@/hooks/useSystemTrayState';
+import { useServerJobsListed } from '@/hooks/useServerJobsCounts';
 import { COMFY_ASSET_JOBS_UPDATED_EVENT } from '@/lib/comfyui/comfy-asset-events';
 import { cancelComfyGalleryJob, toastCancelOutcome } from '@/lib/comfyui/queue-cancel';
 import { TrayNotice } from '@/components/system-tray/TrayNotice';
 import { SystemTrayActivityCard } from '@/components/system-tray/SystemTrayActivityCard';
-import { SYSTEM_TRAY_PANEL_EVENT, type SystemTrayPanelAnchor } from '@/lib/app/system-tray-panel';
+import {
+  listenSystemTrayPanel,
+  systemTrayHasContent,
+  systemTrayPanelCanOpen,
+  type SystemTrayPanelAnchor,
+} from '@/lib/app/system-tray-panel';
 import { Button } from '@/components/ui/Button';
 
 /** Space the floating Engine button keeps above this tray. Published on <html>. */
@@ -42,7 +52,10 @@ export default function SystemTray() {
     hasActivity,
     trayMessages,
     refresh,
+    serverJobs,
   } = useSystemTrayState({ serverJobsOpen: expanded });
+  // "On the server" in the open panel, where a feature lists the server's jobs (Castcut's Play).
+  const serverJobsListed = useServerJobsListed();
 
   const cancelAssetJob = (jobId: string) => {
     void fetch('/api/comfyui/assets', {
@@ -81,29 +94,107 @@ export default function SystemTray() {
       });
   };
 
-  useEffect(() => {
-    const onRetryLastFailed = () => {
-      void retryLastFailedQueue().then(result => {
-        toastQueueOutcome({
-          ok: result.ok,
-          text: result.message,
-          href: result.ok ? '/gallery' : '/queue',
-        });
-      });
-    };
-    window.addEventListener(RETRY_LAST_FAILED_QUEUE_EVENT, onRetryLastFailed);
-    return () => window.removeEventListener(RETRY_LAST_FAILED_QUEUE_EVENT, onRetryLastFailed);
-  }, []);
+  useEffect(
+    // A Retry pressed before this tray loaded is handed over here, not lost.
+    () =>
+      listenRetryLastFailedQueue(
+        () => {
+          const running = retryLastFailedQueueOnce();
+          if (!running) {
+            pushSystemTrayMessage({
+              text: 'Retry already running.',
+              tone: 'warning',
+              href: '/queue',
+              ttlMs: 5000,
+            });
+            return;
+          }
+          void running
+            .then(result => {
+              toastQueueOutcome({
+                ok: result.ok,
+                text: result.message,
+                href: result.ok ? '/gallery' : '/queue',
+              });
+            })
+            .catch((error: unknown) => {
+              toastQueueOutcome({
+                ok: false,
+                text: shortErrorText(error, 'Retry failed.'),
+                href: '/queue',
+              });
+            });
+        },
+        {
+          // Pressed too long before the tray loaded: not run, and said so.
+          onExpired: () =>
+            pushSystemTrayMessage({
+              text: 'Retry last failed was not run: the page was still loading. Press it again.',
+              tone: 'warning',
+              href: '/gallery',
+              ttlMs: 0,
+            }),
+        }
+      ),
+    []
+  );
+
+  // The jobs panel opens only where it can show (its jobs card is up): the one rule, shared with
+  // the status's press (systemTrayPanelCanOpen). A press otherwise is ignored: it used to flip
+  // `expanded`, and the panel then opened by itself when the next job started.
+  const hasContent = systemTrayHasContent({ hasActivity, trayMessages });
+  const panelCanOpen = systemTrayPanelCanOpen({ hasActivity, primary, pathname });
+  const canOpenRef = useRef(panelCanOpen);
+  useLayoutEffect(() => {
+    canOpenRef.current = panelCanOpen;
+  }, [panelCanOpen]);
+  // A press handed over from before the tray listened, waiting for the jobs to arrive (the
+  // chip pressed while the page loaded still opens the panel, within the same few seconds).
+  const [deferred, setDeferred] = useState<{
+    anchor: SystemTrayPanelAnchor;
+    waitMs: number;
+  } | null>(null);
+  // A press made on one page never opens the panel on another: a new page drops it.
+  const [prevPathname, setPrevPathname] = useState(pathname);
+  const pageChanged = prevPathname !== pathname;
+  const held = pageChanged ? null : deferred;
+  if (pageChanged) {
+    setPrevPathname(pathname);
+    if (deferred) setDeferred(null);
+  }
+  // When the panel can't open any more (the jobs ended, or the Queue page), it closes; a
+  // held press opens it as soon as it can.
+  const [prevCanOpen, setPrevCanOpen] = useState(panelCanOpen);
+  if (prevCanOpen !== panelCanOpen) {
+    setPrevCanOpen(panelCanOpen);
+    if (!panelCanOpen) setExpanded(false);
+    else if (held) {
+      setAnchor(held.anchor);
+      setExpanded(true);
+      setDeferred(null);
+    }
+  }
 
   useEffect(() => {
-    const onOpen = (event: Event) => {
-      const next = (event as CustomEvent<{ anchor?: SystemTrayPanelAnchor }>).detail?.anchor;
-      setAnchor(next === 'top' ? 'top' : 'bottom');
-      setExpanded(value => !value);
-    };
-    window.addEventListener(SYSTEM_TRAY_PANEL_EVENT, onOpen);
-    return () => window.removeEventListener(SYSTEM_TRAY_PANEL_EVENT, onOpen);
-  }, []);
+    if (!deferred) return;
+    const timer = window.setTimeout(() => setDeferred(null), deferred.waitMs);
+    return () => window.clearTimeout(timer);
+  }, [deferred]);
+
+  useEffect(
+    // A chip pressed before this tray loaded is handed over here, not lost.
+    () =>
+      listenSystemTrayPanel((next, waitMs) => {
+        if (!canOpenRef.current) {
+          setExpanded(false);
+          setDeferred(waitMs > 0 ? { anchor: next, waitMs } : null);
+          return;
+        }
+        setAnchor(next);
+        setExpanded(value => !value);
+      }),
+    []
+  );
 
   useEffect(() => {
     if (!expanded) {
@@ -112,7 +203,11 @@ export default function SystemTray() {
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Element | null;
       // The header chip toggles it itself.
-      if (target?.closest?.('[data-testid="active-jobs-chip"]')) return;
+      if (
+        target?.closest?.('[data-testid="active-jobs-chip"], [data-testid="app-status-compact"]')
+      ) {
+        return;
+      }
       if (!rootRef.current?.contains(target as Node)) {
         setExpanded(false);
       }
@@ -130,7 +225,7 @@ export default function SystemTray() {
     };
   }, [expanded]);
 
-  const trayVisible = hasActivity || trayMessages.length > 0;
+  const trayVisible = hasContent;
 
   // The Engine dock is portaled to <body> (above this shell's stacking context) and shares
   // this corner. Publish the tray's height so that button sits above the cards.
@@ -166,8 +261,7 @@ export default function SystemTray() {
   const hiddenNoticeCount = trayMessages.length - visibleNotices.length;
 
   // The Queue page lists every job itself — the floating card only covered its row buttons.
-  const onQueuePage = pathname === '/queue' || pathname === '/m/queue';
-  const showActivityCard = hasActivity && primary && !onQueuePage;
+  const showActivityCard = panelCanOpen && primary;
 
   // Floats just above whatever bar is pinned to the bottom (see useBottomDockRef) — the old
   // fixed 5.5rem lift covered the mobile Queue button when a tool's bar grew, and the Play
@@ -178,8 +272,10 @@ export default function SystemTray() {
       className={`pointer-events-none fixed right-4 z-[90] flex w-[min(24rem,calc(100vw-2rem))] flex-col ui-tray-stack transition-[bottom] duration-200 ${
         anchor === 'top' && expanded
           ? 'top-[calc(4.75rem+env(safe-area-inset-top))] max-h-[calc(100dvh-6rem)] overflow-y-auto'
-          : // Above a page's sticky action bar too (Scene on a phone: --page-action-bar-height).
-            'bottom-[calc(max(var(--bottom-dock-height,0px),env(safe-area-inset-bottom),0.25rem)+var(--page-action-bar-height,0px)+0.75rem)]'
+          : // Above a page's bar pinned at the bottom too: the phone Shot bar
+            // (--page-action-bar-height) and any data-sticky-bottom bar while it is pinned
+            // (--sticky-bottom-pinned, useStickyBottomBars).
+            'bottom-[calc(max(var(--bottom-dock-height,0px),env(safe-area-inset-bottom),0.25rem)+max(var(--page-action-bar-height,0px),var(--sticky-bottom-pinned,0px))+0.75rem)]'
       }`}
       data-testid="system-tray"
       aria-live="polite"
@@ -232,6 +328,7 @@ export default function SystemTray() {
           cancellingGalleryIds={cancellingGalleryIds}
           cancelGalleryJob={cancelGalleryJob}
           cancelAssetJob={cancelAssetJob}
+          serverJobs={serverJobsListed ? serverJobs : null}
         />
       ) : null}
     </div>

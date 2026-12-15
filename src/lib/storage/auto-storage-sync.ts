@@ -566,6 +566,30 @@ export async function autoPushStorageDebounced(): Promise<void> {
   }
 }
 
+export type SavedWorkPushResult =
+  /** Settings and studio extras are on the server as they are now. */
+  | { pushed: true }
+  /**
+   * They may not be: this page has not pulled from the server yet (nothing is pushed before
+   * that), or the push failed. A reader of the server's copy says it may be behind.
+   */
+  | { pushed: false; reason: 'not-synced' | 'failed' };
+
+/**
+ * Push the settings and studio extras now and wait (Gallery "Where it's used", 2026-12-10): a
+ * lookup on the server must see the edit made a moment ago, not wait for the debounce. The
+ * page-exit flush can't be awaited and its keepalive body is capped at 64 KB.
+ */
+export async function pushSavedWorkNow(): Promise<SavedWorkPushResult> {
+  if (!isSettingsSyncedWithServer()) return { pushed: false, reason: 'not-synced' };
+  const [settingsOk, extrasOk] = await Promise.all([
+    syncNamespaceToServer('settings-cache', loadSettingsCache()),
+    syncNamespaceToServer('studio-extras', collectStudioExtras()),
+  ]);
+  if (settingsOk) clearSettingsPushPending();
+  return settingsOk && extrasOk ? { pushed: true } : { pushed: false, reason: 'failed' };
+}
+
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 const PUSH_RETRY_MS = 60_000;
 

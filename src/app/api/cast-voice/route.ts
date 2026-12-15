@@ -1,5 +1,7 @@
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { resolveRequestUser } from '@/lib/auth/access';
+import { comfyReaderOf } from '@/lib/comfyui/file-access-server';
+import { VOICE_INPUT_REFUSED, voiceInputReadableBy } from '@/lib/cast/voice-input-access-server';
 import { isAuthEnabled } from '@/lib/auth/store';
 import {
   extractVoiceSample,
@@ -16,6 +18,7 @@ import {
 import { uploadComfyInputContent } from '@/lib/comfyui/comfy-input-upload-server';
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { stripEmptyComfyUiRuntime } from '@/lib/comfyui/config';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 export const maxDuration = 120;
@@ -37,7 +40,7 @@ export async function GET() {
  * → { sample }: the player's own recording, first ~5 s of speech. A voice clip comes back with
  * what it says (`clipWords`); { clip, wordsOnly: true } → { clipWords } for one kept before.
  */
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   const user = isAuthEnabled() ? resolveRequestUser(request) : null;
   if (isAuthEnabled() && !user?.enabled) {
     return apiError('Authentication required.', 401);
@@ -84,6 +87,18 @@ export async function POST(request: Request) {
     ).replace(/\/+$/, '');
   } catch (error) {
     return apiError(error instanceof Error ? error.message : 'Invalid ComfyUI URL.', 400);
+  }
+
+  // A kept sample or voice clip named by the request is read only if the asker may have it (the
+  // ComfyUI owner rule): another account's voice is not found, never pitched or transcribed.
+  const reader = comfyReaderOf(request);
+  for (const name of [
+    ...(shift && sample ? [sample] : []),
+    ...((wordsOnly || shift) && voiceClip ? [voiceClip] : []),
+  ]) {
+    if (!(await voiceInputReadableBy(reader, name, comfyUrl))) {
+      return apiError(VOICE_INPUT_REFUSED, 404);
+    }
   }
 
   // What a kept voice clip says, for a voice kept before its words were (H3 never says them).
@@ -149,3 +164,6 @@ export async function POST(request: Request) {
     return apiError(error instanceof Error ? error.message : 'ComfyUI upload failed.', 502);
   }
 }
+
+/** Stops when the page goes away (issue #142): its ffmpeg runs are killed, their temp files removed. */
+export const POST = stopsWithPage(handlePost);

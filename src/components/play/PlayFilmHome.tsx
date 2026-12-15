@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import FilmWatchPlayer from '@/components/FilmWatchPlayer';
 import CastChip from '@/components/ui/CastChip';
 import { Button, ButtonLink } from '@/components/ui/Button';
@@ -8,6 +8,8 @@ import { galleryEntryPrimaryViewUrl } from '@/lib/gallery/comfyui-gallery';
 import type { ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery-entry';
 import type { FilmPlaylistShot } from '@/lib/film/character-film';
 import { clipJobProgressText } from '@/lib/clip/clip-jobs';
+import WhatNextList from '@/components/production/WhatNextList';
+import { useProductionNext, useProductionOverview } from '@/hooks/useProductionNext';
 import type { TrackedClipJob } from '@/lib/clip/clip-jobs-tracker';
 import type { CutReviewNote } from '@/lib/film/review-notes';
 
@@ -42,7 +44,7 @@ export function PlayFilmHero({
   reel: readonly string[];
   progress: string;
   actions: ReactNode;
-  /** What's waiting (running jobs, new comments). */
+  /** What next (Film Director's next actions, running jobs, new comments). */
   aside?: ReactNode;
 }) {
   const filmUrl = film ? galleryEntryPrimaryViewUrl(film) : null;
@@ -110,49 +112,70 @@ export function PlayCastChip({
   return <CastChip name={name} detail={look} plateUrl={plate} onOpen={onOpen} testId={testId} />;
 }
 
-/** Long jobs still running and review comments not yet ticked off — one small panel. */
-export function PlayFilmWaiting({
+/**
+ * "What next" on the Film page (Film item 2; it was "Waiting for you"): the top three of Film
+ * Director's next actions for this Cast — running clip jobs and open review notes among them —
+ * then **Show all** opens Film Director, which keeps the full list. **Later** is the same here
+ * and there (one store, per Cast).
+ */
+export function PlayFilmWhatNext({
+  castId,
   jobs,
   notes,
-  notesHref,
+  notesStatus,
+  retryNotes,
+  mapHref,
 }: {
+  castId: string;
   jobs: readonly TrackedClipJob[];
   notes: readonly CutReviewNote[];
-  notesHref: string;
+  notesStatus: 'ready' | 'loading' | 'error';
+  retryNotes: () => void;
+  /** The phone's own pages on /m. */
+  mapHref: (href: string) => string;
 }) {
-  if (!jobs.length && !notes.length) return null;
+  const base = useProductionOverview(castId);
+  const clipJobs = useMemo(
+    () => jobs.map(entry => ({ label: entry.label, progress: clipJobProgressText(entry.job) })),
+    [jobs]
+  );
+  const next = useProductionNext(base, {
+    clipJobs,
+    reviewNotes: notes,
+    notesHref: '/cut?from=day',
+  });
   return (
-    <div
+    <section
+      aria-labelledby="play-film-next-title"
       className="space-y-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3 py-2"
-      data-testid="play-film-waiting"
+      data-testid="play-film-next"
     >
-      <p className="type-overline text-[var(--text-muted)]">Waiting for you</p>
-      {jobs.map(entry => (
-        <p key={entry.jobId} className="type-caption" data-testid="play-film-waiting-job">
-          <span className="text-[var(--text-primary)]">{entry.label}</span>
-          <span className="text-[var(--text-muted)]"> · {clipJobProgressText(entry.job)}</span>
-        </p>
-      ))}
-      {notes.length ? (
+      <h2 id="play-film-next-title" className="type-overline text-[var(--text-muted)]">
+        What next
+      </h2>
+      {!base.mounted ? (
         <p
-          className="type-caption flex flex-wrap items-center gap-x-2"
-          data-testid="play-film-waiting-notes"
+          role="status"
+          className="type-caption text-[var(--text-muted)]"
+          data-testid="play-film-next-loading"
         >
-          <span>
-            {notes.length} review {notes.length === 1 ? 'note' : 'notes'} to look at
-            {notes[0] ? (
-              <span className="text-[var(--text-muted)]">
-                {' '}
-                — {notes[0].name}: “{notes[0].text.slice(0, 60)}”
-              </span>
-            ) : null}
-          </span>
-          <ButtonLink href={notesHref} size="sm" variant="underline">
-            Open in Cut
-          </ButtonLink>
+          Looking for what’s next…
         </p>
-      ) : null}
-    </div>
+      ) : (
+        <WhatNextList
+          testId="play-film-next"
+          listed={next.listed}
+          total={next.actions.length}
+          snoozed={next.snoozed}
+          limit={3}
+          allHref="/production"
+          go={mapHref}
+          onLater={next.later}
+          onShowSnoozed={next.showSnoozed}
+          notes={{ status: notesStatus, retry: retryNotes }}
+        />
+      )}
+    </section>
   );
 }
 

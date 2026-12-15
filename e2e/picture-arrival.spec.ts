@@ -7,7 +7,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { ensureAuthenticated } from './helpers/auth';
 import { seedSettingsCacheOnNextLoad } from './helpers/idb';
 import { gotoStable } from './helpers/navigation';
-import { apiGet } from './helpers/read-retry';
+import { apiGet, apiPost } from './helpers/read-retry';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
 import { FAKE_COMFY_URL, isStillJob, allowOnTestServer, startFakeComfyUi } from './helpers/fake-comfyui';
@@ -74,7 +74,7 @@ async function receivedOfSize(comfy: FakeComfy, width: number, height: number) {
 }
 
 async function upload(page: Page, bytes: Buffer, name: string, mimeType: string) {
-  const response = await page.request.post('/api/comfyui/upload', {
+  const response = await apiPost(page.request, '/api/comfyui/upload', {
     multipart: { image: { name, mimeType, buffer: bytes } },
   });
   expect(response.ok(), await response.text()).toBe(true);
@@ -129,7 +129,7 @@ test('a gallery import re-sent by a server run: the stored original untouched, C
   await allowOnTestServer(page, comfy.url);
   try {
     const p3 = await picture('p3');
-    const imported = await page.request.post('/api/gallery/media/persist', {
+    const imported = await apiPost(page.request, '/api/gallery/media/persist', {
       multipart: {
         kind: 'original',
         galleryEntryId: randomUUID(),

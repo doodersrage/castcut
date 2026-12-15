@@ -4,6 +4,13 @@ import type { CharacterRecord } from '../character/os';
 import { capGalleryEntriesForLocalStorage, isGalleryCapKeeper, type GalleryCapEntry } from './cap';
 import { partitionGalleryForArchivePurge, type GalleryProtectableEntry } from './protected-ids';
 import {
+  changeGalleryTake,
+  galleryEntryIsFilmTake,
+  galleryRatingTeaches,
+  galleryLightboxNoteTarget,
+  galleryTakeChangeMessage,
+  galleryTakeMarksOf,
+  readGalleryTakeMarks,
   galleryTakeKeeperKeys,
   rateGalleryTakes,
   registerGalleryTakeSource,
@@ -150,5 +157,97 @@ describe('a Gallery rating goes to the take (rateGalleryTakes)', () => {
       })
     );
     assert.deepEqual(rateGalleryTakes([entry('a', 1)], 4), { failed: 'quota' });
+  });
+});
+
+describe('a take’s marks and changes from the Gallery (Gallery item 5, PR 1 remainder)', () => {
+  it('finds an entry’s take by its id or prompt id; no source: no entry is a take', () => {
+    assert.equal(readGalleryTakeMarks()?.size, 0);
+    registerGalleryTakeSource(source({ 'p-kept': { kept: true, note: 'good' } }));
+    const marks = readGalleryTakeMarks();
+    assert.deepEqual(galleryTakeMarksOf(entry('kept', 1), marks), { kept: true, note: 'good' });
+    assert.equal(galleryTakeMarksOf(entry('plain', 1), marks), undefined);
+  });
+
+  it('a source that won’t read: null, never "no marks"', () => {
+    registerGalleryTakeSource({
+      marks: () => {
+        throw new Error('bad data');
+      },
+      rate: () => ({ written: 0 }),
+    });
+    assert.equal(readGalleryTakeMarks(), null);
+  });
+
+  it('passes the entry’s keys and the change on; a throw is a failure, said', () => {
+    const seen: Array<[string[], unknown]> = [];
+    registerGalleryTakeSource({
+      ...source({}),
+      change: (keys, change) => {
+        seen.push([[...keys], change]);
+        return { written: 1 };
+      },
+    });
+    assert.deepEqual(changeGalleryTake(entry('a', 1), { kind: 'keep' }), { written: 1 });
+    assert.deepEqual(seen, [[['a', 'p-a'], { kind: 'keep' }]]);
+    registerGalleryTakeSource({
+      ...source({}),
+      change: () => {
+        throw new Error('quota');
+      },
+    });
+    const failed = changeGalleryTake(entry('a', 1), { kind: 'keep' });
+    assert.deepEqual(failed, { failed: 'quota' });
+    assert.match(galleryTakeChangeMessage(failed) ?? '', /could not be updated: quota/);
+  });
+
+  it('says why nothing was written', () => {
+    assert.equal(galleryTakeChangeMessage({ written: 1 }), null);
+    assert.match(galleryTakeChangeMessage({ refused: 'kept' }) ?? '', /kept take/);
+    assert.match(galleryTakeChangeMessage({ refused: 'note-changed', note: 'x' }) ?? '', /nothing was written over it/);
+    assert.match(galleryTakeChangeMessage({ refused: 'run-busy' }) ?? '', /run is working/);
+    assert.match(galleryTakeChangeMessage({ written: 0 }) ?? '', /no longer a take/);
+    // No source that writes: nothing.
+    registerGalleryTakeSource(source({}));
+    assert.deepEqual(changeGalleryTake(entry('a', 1), { kind: 'keep' }), { written: 0 });
+  });
+});
+
+describe('which note the lightbox edits', () => {
+  it('a take’s own, an entry’s own, or none while the Shots would not read', () => {
+    const marks = new Map([['p-kept', { kept: true }]]);
+    assert.equal(galleryLightboxNoteTarget(entry('kept', 1), marks), 'take');
+    assert.equal(galleryLightboxNoteTarget(entry('plain', 1), marks), 'entry');
+    assert.equal(galleryLightboxNoteTarget(entry('plain', 1), new Map()), 'entry');
+    assert.equal(galleryLightboxNoteTarget(entry('kept', 1), null), 'none');
+  });
+});
+
+describe('a film take’s rating teaches nothing unless the setting says so (Gallery item 5, PR 2)', () => {
+  it('a plain picture teaches; a take does not, unless filmTakeRatingsTeach is on', () => {
+    registerGalleryTakeSource(source({ 'p-take': { stars: 4 } }));
+    assert.equal(galleryRatingTeaches(entry('plain', 1), {}), true);
+    assert.equal(galleryRatingTeaches(entry('take', 1), {}), false);
+    assert.equal(galleryRatingTeaches(entry('take', 1), { filmTakeRatingsTeach: false }), false);
+    assert.equal(galleryRatingTeaches(entry('take', 1), { filmTakeRatingsTeach: true }), true);
+    assert.equal(galleryEntryIsFilmTake(entry('take', 1)), true);
+    assert.equal(galleryEntryIsFilmTake(entry('plain', 1)), false);
+  });
+
+  it('no take source (Studio without Play): every rating teaches, as before', () => {
+    assert.equal(galleryRatingTeaches(entry('take', 1), {}), true);
+    assert.equal(galleryEntryIsFilmTake(entry('take', 1)), false);
+  });
+
+  it('Shots that would not read: nothing is taught (a take can’t be told apart)', () => {
+    registerGalleryTakeSource({
+      marks: () => {
+        throw new Error('bad data');
+      },
+      rate: () => ({ written: 0 }),
+    });
+    assert.equal(galleryRatingTeaches(entry('plain', 1), {}), false);
+    assert.equal(galleryRatingTeaches(entry('plain', 1), { filmTakeRatingsTeach: true }), true);
+    assert.equal(galleryEntryIsFilmTake(entry('plain', 1)), true);
   });
 });

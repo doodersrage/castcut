@@ -1,6 +1,11 @@
+import { isOwnedEngineId } from '@/lib/engine/engine-file-owner-server';
+import { mayBeUntracedAddress } from '@/lib/adult/untraced-egress-server';
+import { recordAdultKeptCopy } from '@/lib/sqlite/adult-held';
+import { sha256Hex } from '@/lib/gallery/adult-seal-server';
 import { NextResponse } from 'next/server';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { resolveRequestUser } from '@/lib/auth/access';
+import { jobViewerOf } from '@/lib/auth/job-owner-server';
 import { isAuthEnabled } from '@/lib/auth/store';
 import {
   GALLERY_THUMB_WIDTH,
@@ -20,6 +25,7 @@ import { isAdultRegisterUnreadable } from '@/lib/sqlite/adult-held';
 import { adultRegisterUnreadableSaveMessage } from '@/lib/gallery/adult-check';
 import { keepFinishedFilm } from '@/lib/video/assemble-jobs';
 import { fetchEngineOutputBuffer } from '@/lib/engine/output-fetch';
+import { comfyReaderOf, isComfyFileRefused } from '@/lib/comfyui/file-read-server';
 import {
   normalizeComfyViewType,
   sanitizeComfyViewFilename,
@@ -80,11 +86,20 @@ async function persistServerFilm(request: Request, body: PersistJsonBody): Promi
   if (isAuthEnabled() && !userId) {
     return apiError('Sign in required.', 401);
   }
+  // The asker's own encode (an admin: any), as GET /api/film/assemble reads it.
+  const viewer = jobViewerOf(request);
+  if (viewer instanceof Response) return apiError('Sign in required.', 401);
   const entryId = body.galleryEntryId?.trim() ?? '';
   const jobId = body.jobId?.trim() ?? '';
   if (!entryId || !jobId) return apiError('galleryEntryId and jobId are required.', 400);
-  const kept = await keepFinishedFilm({ jobId, entryId, userId });
-  if (!kept.ok) return apiError(kept.error, kept.status);
+  const kept = await keepFinishedFilm({ jobId, entryId, userId, viewer });
+  if (!kept.ok) {
+    return apiError(
+      kept.error,
+      kept.status,
+      kept.adultRegisterUnreadable ? { adultRegisterUnreadable: true } : undefined
+    );
+  }
   return apiJson({
     url: `/api/gallery/media/${encodeURIComponent(entryId)}?variant=original`,
     originalUrl: `/api/gallery/media/${encodeURIComponent(entryId)}?variant=original`,
@@ -199,12 +214,33 @@ async function persistAutoFromViewParams(
     filename,
     subfolder,
     type,
+    reader: comfyReaderOf(request),
   });
   if (!fetched) {
     return apiJson({ skipped: true, reason: 'not-available' });
   }
   if (fetched.buffer.byteLength > MAX_AUTO_PERSIST_BYTES) {
     return apiJson({ skipped: true, reason: 'too-large' });
+  }
+
+  // A file no one could be traced to: its kept copy is held by its entry while the file waits for
+  // its picture check (or is withheld), and let go when the check lets it go (adult-held.ts).
+  // Linked before the copy is written: one that can't be linked isn't kept.
+  // The engine the read used (output-fetch.ts): a known one, else ComfyUI — never the page's word.
+  const readEngine = body.engineId?.trim() ?? '';
+  const sourceEngine = isOwnedEngineId(readEngine) ? readEngine : 'comfyui';
+  const sourceUrl = `/api/${sourceEngine}/view?${new URLSearchParams({ filename, subfolder, type })}`;
+  if (mayBeUntracedAddress(sourceUrl)) {
+    try {
+      recordAdultKeptCopy(userId ?? '', entryId, {
+        file: { filename, subfolder, type },
+        sha256: sha256Hex(fetched.buffer),
+      });
+    } catch {
+      return apiError(adultRegisterUnreadableSaveMessage('Gallery copy', false), 503, {
+        adultRegisterUnreadable: true,
+      });
+    }
   }
 
   const contentType = contentTypeForViewBytes(filename, fetched.contentType, fetched.buffer);
@@ -256,6 +292,7 @@ async function persistIdentityFromViewParams(
     filename,
     subfolder,
     type,
+    reader: comfyReaderOf(request),
   });
   if (!fetched) {
     return apiJson({ skipped: true, reason: 'not-available' });
@@ -321,6 +358,7 @@ export async function POST(request: Request) {
     }
     return await persistAutoFromViewParams(request, body);
   } catch (error) {
+    if (isComfyFileRefused(error)) return apiError('Not found.', 404);
     return apiError(error instanceof Error ? error.message : 'Persist failed.', 502);
   }
 }

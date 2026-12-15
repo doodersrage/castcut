@@ -1,5 +1,6 @@
 'use client';
 
+import type { OutfitMainAction } from '@/lib/fitting/outfit-main-action';
 import PictureArrivalNote from '@/components/media/PictureArrivalNote';
 import { useState } from 'react';
 import UploadButton from '@/components/ui/UploadButton';
@@ -43,9 +44,12 @@ export type FittingPlateSectionProps = {
   onError: (message: string) => void;
   /** The Cast whose active look plate this is (its stance note). */
   characterId?: string | null;
+  /** Outfit's one solid button (outfit-main-action.ts): Upload plate is solid when picked. */
+  mainAction?: OutfitMainAction | null;
 };
 
 export default function FittingPlateSection({
+  mainAction = null,
   busy,
   referenceUploading,
   isolateSubject,
@@ -170,7 +174,7 @@ export default function FittingPlateSection({
             <UploadButton
               ariaLabel="Upload Cast plate photo"
               label="Upload plate"
-              variant="primary"
+              variant={mainAction === 'upload-plate' ? 'primary' : 'secondary'}
               disabled={busy || referenceUploading}
               onFile={upload}
             />

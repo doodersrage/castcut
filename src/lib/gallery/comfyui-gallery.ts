@@ -113,6 +113,11 @@ export type ComfyGalleryFilter = {
   projectId?: string;
   reviewMode?: boolean;
   unreviewedOnly?: boolean;
+  /**
+   * Only files no place uses (Gallery item 3: a Shot's take, a Cut version, a film, a plate…).
+   * Needs the server's answer (usage-client.ts); applied by useComfyUiGallery, not here.
+   */
+  unusedOnly?: boolean;
   reviewAutoAdvance?: boolean;
   /** Only entries with vision LLM tags. */
   visionTagsOnly?: boolean;
@@ -1382,8 +1387,9 @@ export function setComfyGalleryReviewRatings(
     )
   );
   // A film take's rating is its take's (Gallery item 5): written to the Shot too, from every
-  // place the Gallery rates (desk, phone, Compare's winner, bulk). What a rating triggers is
-  // unchanged.
+  // place the Gallery rates (desk, phone, Compare, bulk). A Compare winner that is a take is not
+  // rated (useGalleryCompareHandlers); what a take's rating starts is decided by its callers
+  // (galleryRatingTeaches).
   const rated = entries.filter(entry => idSet.has(entry.id));
   const result = rateGalleryTakes(rated, reviewRating ?? null);
   if ('failed' in result) {

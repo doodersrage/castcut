@@ -7,7 +7,7 @@ import type { ImageLightboxState } from '@/components/ui/ImageLightbox';
 import { ToolSection } from '@/components/ui/ToolPageShell';
 import { usePromptResultActions } from '@/hooks/usePromptResultActions';
 import { waitForGalleryPromptIds } from '@/lib/best-of-n/vision-queue';
-import { resolveCastPlatePrepareModel, snapshotPlate } from '@/lib/cast/plate-prepare';
+import { resolveCastPlatePrepareModelFetched, snapshotPlate } from '@/lib/cast/plate-prepare';
 import {
   characterCardFacts,
   normalizeReferenceSheet,
@@ -80,7 +80,7 @@ export default function CastReferenceSheetSection({
             inputImageFilename: before.filename,
             inputImageUrl: before.imageUrl,
             identityLock: false,
-            queueModel: resolveCastPlatePrepareModel(model),
+            queueModel: await resolveCastPlatePrepareModelFetched(model),
             queueTool: 'fitting',
             turboEditStrength: 'balanced',
             castPlateReference: true,

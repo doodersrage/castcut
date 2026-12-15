@@ -56,7 +56,8 @@ export default function StoryOwnScene({
         <div className="flex flex-wrap items-center gap-2">
           <Button
             size="sm"
-            variant="primary"
+            // Secondary: Story's one solid button is the roll (story-main-action.ts).
+            variant="secondary"
             disabled={disabled || !scene}
             data-testid="story-own-scene-play"
             onClick={() => {

@@ -20,17 +20,21 @@ import { spawn } from 'node:child_process';
 import { uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
 import {
   extendDoneNoticeBody,
+  extendLinesHeardWrongNote,
   extendReferenceReport,
   gatherH3References,
   type H3ReferenceGathered,
 } from './extend-references';
-import { loudestDb } from './hear-server';
+import { fileSoundLevel, loudestDb } from './hear-server';
 import {
+  checkComfyNode,
   comfyBaseUrl,
   COMFY_TRANSCRIBE_NODE,
+  foundComfyNode,
   resolveComfyNode,
   runComfyUtilityGraph,
   transcribeInComfy,
+  transcribeNodeWhy,
   type ComfyHistoryEntry,
   type ComfyImageRef,
 } from '../comfyui/comfy-utility-graph-server';
@@ -77,6 +81,13 @@ import {
   type KeyframeCheckAnswer,
   type KeyframeDraftScore,
 } from './extend';
+import {
+  hearSoundLine,
+  lineSounds,
+  soundLevelText,
+  soundNotSaidText,
+  type SoundLevel,
+} from './sound-line';
 import { llmFailureReason, type LlmFallbackReason } from '../llm/fallback-tally';
 import {
   buildLtx25ExtendGraph,
@@ -101,6 +112,7 @@ import {
   withH3Dialogue,
   H3_VOICE_CLIP_FRAMES,
   withH3VoiceAnchor,
+  h3PartVoiceAnchor,
   isH3ClipGraph,
   patchH3ReplayGraph,
 } from '../engine/h3-renderer';
@@ -120,12 +132,22 @@ import { buildRelightGraph, RELIGHT_SAVE_NODE, relightSize } from '../edit/relig
 import { pickRelightCheckpoint } from '../edit/relight-server';
 import { countDuoStillInComfy } from '../checks/duo-still-check-server';
 import { CLIP_FINISH_MODELS } from './finish';
+import { COMFY_RUN_READ_MS } from '../comfyui/read-limits';
 import { journalServerJob, readJournaledServerJob } from '../sqlite/server-jobs';
 import { addServerNotice } from '../sqlite/server-notices';
 
-const jobs = new Map<string, ClipExtendJob>();
+/**
+ * Shared by every route module: dev builds can load this file more than once, and a second copy
+ * with its own maps answered a poll from the job's start record, `0/0` and running, for as long
+ * as the real job ran (#240). As clip-jobs-server.ts and assemble-jobs.ts keep theirs.
+ */
+const shared = globalThis as {
+  __castcutClipExtendJobs?: Map<string, ClipExtendJob>;
+  __castcutClipExtendOwners?: Map<string, string | null>;
+};
+const jobs = (shared.__castcutClipExtendJobs ??= new Map<string, ClipExtendJob>());
 /** Who started each held job (the signed-in user's id; null with sign-in off). */
-const owners = new Map<string, string | null>();
+const owners = (shared.__castcutClipExtendOwners ??= new Map<string, string | null>());
 const MAX_JOBS = 20;
 
 /** A job as recorded, with whose it is (`owner`, absent on a row from before owners were kept). */
@@ -504,6 +526,31 @@ const RESTORE_LONG_SIDE = 2048;
 const RESTORE_MIX = 0.5;
 
 /**
+ * Whether ComfyUI lists the SeedVR2 model the restore step uses. Read with a time limit (#367):
+ * a ComfyUI that stalled on this read held the Make it 30 s job until the socket gave up. A read
+ * that fails or times out is "couldn't check" (#294): the part is left unrestored.
+ */
+export async function seedVrInstalled(
+  baseUrl: string,
+  timeoutMs: number = COMFY_RUN_READ_MS
+): Promise<boolean> {
+  try {
+    const response = await fetch(`${baseUrl}/object_info/UNETLoader`, {
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!response.ok) return false;
+    const unets = (await response.json()) as Record<
+      string,
+      { input?: { required?: Record<string, unknown[]> } }
+    >;
+    const names = unets?.UNETLoader?.input?.required?.unet_name?.[0];
+    return Array.isArray(names) && names.includes(CLIP_FINISH_MODELS.seedvr);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * A part's start frame with its fine detail restored (SeedVR2, the one-step restore Sharpen &
  * smooth and Upscale use, at 2× and set back to its size): each part starts from a frame of the
  * last, and over five or six parts skin went waxy and hair soft (live, a 30 s H3 chain) — an
@@ -522,12 +569,7 @@ async function restoreStartFrame(
     const sharp = (await import('sharp')).default;
     const meta = await sharp(png).metadata();
     if (!meta.width || !meta.height) return null;
-    const unets = await fetch(`${baseUrl}/object_info/UNETLoader`).then(response =>
-      response.json()
-    );
-    const names = (unets as Record<string, { input?: { required?: Record<string, unknown[]> } }>)
-      ?.UNETLoader?.input?.required?.unet_name?.[0];
-    if (!Array.isArray(names) || !names.includes(CLIP_FINISH_MODELS.seedvr)) return null;
+    if (!(await seedVrInstalled(baseUrl))) return null;
     const scale = Math.min(2, RESTORE_LONG_SIDE / Math.max(meta.width, meta.height));
     if (scale <= 1) return null;
     const even = (value: number) => Math.max(2, Math.round((value * scale) / 2) * 2);
@@ -910,9 +952,11 @@ async function h3ReferenceModelState(baseUrl: string): Promise<'ready' | 'missin
     return response.json();
   };
   const [unets, loras] = await Promise.all([ask('UNETLoader'), ask('LoraLoaderModelOnly')]);
-  // ComfyUI answered: a node it can't find is not installed. Asked fresh — a lookup cached while
-  // ComfyUI was down stays null, and read every later clip as "not installed".
-  const node = await resolveComfyNode(baseUrl, [H3_REF_NODE], { fresh: true }).catch(() => null);
+  // ComfyUI answered: a node it can't find is not installed. Asked fresh; a lookup ComfyUI didn't
+  // answer throws, like the reads above — never "not installed" (#294).
+  const check = await checkComfyNode(baseUrl, [H3_REF_NODE], { fresh: true });
+  if (check.state === 'unknown') throw new Error(check.why);
+  const node = foundComfyNode(check);
   const names = (info: unknown, loader: string, field: string): string[] => {
     const options = (
       info as Record<string, { input?: { required?: Record<string, unknown[]> } }>
@@ -1045,40 +1089,105 @@ async function soundLongParts(
   return input.out;
 }
 
+/** What a part was heard saying, or why it couldn't be heard (#240: never read as a pass). */
+export type PartHearing = { heard: string } | { unheard: string };
+
 /**
- * What a rendered part (a local MP4) says, transcribed on ComfyUI by CastcutTranscribe; null when
- * the node is missing or the check fails (the part is then kept as it is).
+ * What a rendered part (a local MP4) says, transcribed on ComfyUI by CastcutTranscribe; why not
+ * when the node is missing or the hearing fails.
  */
-async function hearPart(baseUrl: string, file: string): Promise<string | null> {
-  if (!(await resolveComfyNode(baseUrl, [COMFY_TRANSCRIBE_NODE]))) return null;
+async function hearPart(baseUrl: string, file: string): Promise<PartHearing> {
+  const transcriber = await checkComfyNode(baseUrl, [COMFY_TRANSCRIBE_NODE]);
+  if (transcriber.state !== 'found') {
+    // Unknown (ComfyUI slow or down) is "couldn't be heard" too — never a pass (#294).
+    return { unheard: transcribeNodeWhy(transcriber) };
+  }
   const uploaded = await uploadComfyInputContent({
     baseUrl,
     bytes: new Uint8Array(await fs.readFile(/* turbopackIgnore: true */ file)),
     filename: 'castcut-extend-hear.mp4',
     mimeType: 'video/mp4',
-  });
-  return transcribeInComfy(baseUrl, uploaded.name);
+  }).catch(() => null);
+  if (!uploaded) return { unheard: 'its part couldn’t be sent to ComfyUI' };
+  const transcript = await transcribeInComfy(baseUrl, uploaded.name);
+  return transcript === null ? { unheard: 'Whisper gave nothing back' } : { heard: transcript };
 }
+
+/** A part's hearing: heard wrong or not; `unheard` (why) when it couldn't be heard at all. */
+export type PartHearingVerdict = { wrong: boolean; unheard?: string };
 
 /**
  * Whether a part was heard saying the wrong thing: a talking part not its `line` (or more), a
- * wordless one any words at all. False when it can't be heard.
+ * wordless one any words at all. A part that couldn't be heard is `unheard` (why), never a pass:
+ * the job lists it (linesUnheard, #240).
  */
-async function partHeardWrong(
+export async function partHeardWrong(
   ffmpeg: string,
   baseUrl: string,
   file: string,
-  line: string
-): Promise<boolean> {
+  line: string,
+  /** What was heard and the verdict, for the server log (#240). */
+  note: (heard: string, wrong: boolean) => void = () => undefined,
+  hear: (baseUrl: string, file: string) => Promise<PartHearing> = hearPart,
+  /** A sound-only line's level (fileSoundLevel); null when its sound can't be read. */
+  readLevel: (ffmpeg: string, file: string) => Promise<SoundLevel | null> = fileSoundLevel
+): Promise<PartHearingVerdict> {
+  const heardOrWhy = async (): Promise<PartHearing> =>
+    hear(baseUrl, file).catch((error: unknown) => {
+      const said = error instanceof Error ? error.message.replace(/\s+/g, ' ').trim() : '';
+      return {
+        unheard: said ? `the hearing failed (${said.slice(0, 120)})` : 'the hearing failed',
+      };
+    });
+  if (line && lineSounds(line)) {
+    // Only a sound (owner 2026-12-12, "B"): its level, then Whisper, as hearClip hears it.
+    const level = await readLevel(ffmpeg, file).catch(() => null);
+    const hearing = await hearSoundLine({ line, level, transcribe: heardOrWhy });
+    const levelSaid = hearing.level ? ` (${soundLevelText(hearing.level)})` : '';
+    if ('unheard' in hearing) return { wrong: false, unheard: `${hearing.unheard}${levelSaid}` };
+    if ('notSaid' in hearing) {
+      note(`(nothing — ${soundNotSaidText(hearing.notSaid)})${levelSaid}`, true);
+      return { wrong: true };
+    }
+    note(`${hearing.heard}${levelSaid}`, hearing.wrong);
+    return { wrong: hearing.wrong };
+  }
   if (line) {
-    const heard = await hearPart(baseUrl, file);
-    return heard !== null && lineHeardWrong(heard, line);
+    const hearing = await heardOrWhy();
+    if ('unheard' in hearing) return { wrong: false, unheard: hearing.unheard };
+    const wrong = lineHeardWrong(hearing.heard, line);
+    note(hearing.heard, wrong);
+    return { wrong };
   }
   // Loudness first: a quiet part holds no voice, and needs no ComfyUI call.
+  // (No sound read at all is no voice: quiet, as before.)
   const loudest = await loudestDb(ffmpeg, file);
-  if (loudest === null || !(loudest > WORDLESS_SPEECH_DB)) return false;
-  const heard = await hearPart(baseUrl, file);
-  return heard !== null && wordlessSpeaks(heard, loudest);
+  if (loudest === null || !(loudest > WORDLESS_SPEECH_DB)) return { wrong: false };
+  const hearing = await heardOrWhy();
+  if ('unheard' in hearing) return { wrong: false, unheard: hearing.unheard };
+  const wrong = wordlessSpeaks(hearing.heard, loudest);
+  note(hearing.heard, wrong);
+  return { wrong };
+}
+
+/**
+ * One line in the server log for each part heard: which part and render, the line it should say,
+ * what Whisper heard, and the verdict. A part made again three times looked like a stalled job
+ * (#240), and nothing said what was heard.
+ */
+export function partHearingLogLine(input: {
+  part: number;
+  parts: number;
+  render: number;
+  renders: number;
+  line: string;
+  heard: string;
+  wrong: boolean;
+}): string {
+  const clip = (text: string) => (text.length > 160 ? `${text.slice(0, 157)}…` : text);
+  return `[extend] part ${input.part}/${input.parts}, render ${input.render}/${input.renders}: ${
+    input.wrong ? 'heard wrong, made again' : 'heard right'
+  } — line ${JSON.stringify(clip(input.line))}, heard ${JSON.stringify(clip(input.heard))}`;
 }
 
 /** A part where one says a line and the other answers (~6 s, as a conversation's first clip). */
@@ -1497,11 +1606,59 @@ export async function planClipExtend(input: ClipExtendInput): Promise<{
   }
 }
 
+/**
+ * A job as the journal keeps it (sqlite/server-jobs.ts): its stored shape, without the live
+ * answer's linesHeardWrong and linesUnheard (#240), so no stored job record gains a field.
+ */
+export function storedExtendJob(
+  job: ClipExtendJob
+): Omit<ClipExtendJob, 'linesHeardWrong' | 'linesUnheard'> {
+  const { linesHeardWrong: _heard, linesUnheard: _unheard, ...stored } = job;
+  return stored;
+}
+
+/** The notice a finished job leaves (the page that started it may be closed). */
+export function extendJobNotice(job: ClipExtendJob): {
+  title: string;
+  body?: string;
+  tone: 'success' | 'danger';
+} {
+  if (job.status !== 'completed') {
+    return {
+      title: 'Making the clip longer didn’t finish',
+      ...(job.error ? { body: job.error } : {}),
+      tone: 'danger',
+    };
+  }
+  if (job.linesHeardWrong?.length || job.linesUnheard?.length) {
+    return {
+      // Never said as if it passed (#240): which part still says something else, or couldn't
+      // be heard.
+      title: 'Your longer clip is ready — check what it says',
+      body: [
+        extendLinesHeardWrongNote(job.linesHeardWrong, job.linesUnheard),
+        extendDoneNoticeBody(job),
+      ]
+        .filter(Boolean)
+        .join(' '),
+      tone: 'danger',
+    };
+  }
+  return {
+    title: 'Your longer clip is ready',
+    // The Cast's pictures it was made without (2026-12-09), said here too: the page
+    // that started it may be closed.
+    ...(extendDoneNoticeBody(job) ? { body: extendDoneNoticeBody(job) } : {}),
+    tone: 'success',
+  };
+}
+
 /** Start a job; returns at once. Poll with {@link getClipExtendJob}. */
 export function startClipExtendJob(input: ClipExtendInput): ClipExtendJob {
   const job: ClipExtendJob = { id: randomUUID(), status: 'running', done: 0, total: 0 };
   const owner = input.userId?.trim() || null;
-  const record = () => journalServerJob('extend', { ...job, ...(owner ? { owner } : {}) });
+  const record = () =>
+    journalServerJob('extend', { ...storedExtendJob(job), ...(owner ? { owner } : {}) });
   jobs.set(job.id, job);
   owners.set(job.id, owner);
   record();
@@ -1526,19 +1683,7 @@ export function startClipExtendJob(input: ClipExtendInput): ClipExtendJob {
       addServerNotice({
         key: `extend:${job.id}`,
         owner: input.userId,
-        ...(job.status === 'completed'
-          ? {
-              title: 'Your longer clip is ready',
-              // The Cast's pictures it was made without (2026-12-09), said here too: the page
-              // that started it may be closed.
-              ...(extendDoneNoticeBody(job) ? { body: extendDoneNoticeBody(job) } : {}),
-              tone: 'success' as const,
-            }
-          : {
-              title: 'Making the clip longer didn’t finish',
-              ...(job.error ? { body: job.error } : {}),
-              tone: 'danger' as const,
-            }),
+        ...extendJobNotice(job),
       });
     });
   return { ...job };
@@ -1557,6 +1702,8 @@ export async function extendClip(
   referenceDrops?: string[];
   referenceDropsAll?: boolean;
   referenceModelMissing?: boolean;
+  linesHeardWrong?: string[];
+  linesUnheard?: string[];
 }> {
   const ffmpeg = await resolveFfmpegBinary();
   if (!ffmpeg) throw new Error('ffmpeg is not available on this server.');
@@ -1746,6 +1893,9 @@ export async function extendClip(
       faceReference = null;
     }
     const faces: Array<number | null> = [];
+    const linesHeardWrong: string[] = [];
+    // Parts that couldn't be heard at all, and why (#240): listed like linesHeardWrong.
+    const linesUnheard: string[] = [];
     const keyframeMisses: string[] = [];
     // Parts whose keyframe a check couldn't look at: said, never "clean" (2026-12-06).
     const keyframeUnchecked: string[] = [];
@@ -1945,15 +2095,22 @@ export async function extendClip(
         const anchored = twoVoices
           ? twoVoices
           : speaks && !duoTalk
-            ? withH3VoiceAnchor(patched.graph, {
-                ...(voiceAnchor
-                  ? { voiceClip: voiceAnchor.clip, clipWords: voiceAnchor.words }
-                  : { voiceAudio }),
-                pictures: duoFaces?.pictures ?? h3Pictures,
-                // The start frame is pinned here, not sent as <Picture 1>: her pictures start at 1.
-                look: duoFaces?.look ?? h3LookWithoutStartFrame(h3Look),
-                who: input.lead === 'man' ? 'He' : 'She',
-              })
+            ? withH3VoiceAnchor(
+                patched.graph,
+                // A line made only of sounds goes with no voice clip or sample (#302).
+                h3PartVoiceAnchor(
+                  input.lines?.[k],
+                  voiceAnchor
+                    ? { voiceClip: voiceAnchor.clip, clipWords: voiceAnchor.words }
+                    : { voiceAudio },
+                  {
+                    pictures: duoFaces?.pictures ?? h3Pictures,
+                    // The start frame is pinned here, not sent as <Picture 1>: her pictures start at 1.
+                    look: duoFaces?.look ?? h3LookWithoutStartFrame(h3Look),
+                    who: input.lead === 'man' ? 'He' : 'She',
+                  }
+                )
+              )
             : null;
         // The reference model has no end frame of its own: without a voice to keep, keyframed
         // parts keep the first/last-frame one (a talking part pins its frames with guides).
@@ -2072,6 +2229,10 @@ export async function extendClip(
       );
       // Heard still saying something other than its line after the retries: not a voice to keep.
       let lineWrong = false;
+      // What the last try was heard saying (the server log line has every try's).
+      let lastHeard = '';
+      // Why the last try couldn't be heard ('' when it was): listed, never a pass (#240).
+      let lastUnheard = '';
       // Two people talking (M11 T21): said in the other person's voice — re-rendered like a wrong
       // line (live: a part of his opened with her voice clip's words in her voice).
       // (A line and its answer hold both voices: not checked by pitch.)
@@ -2087,11 +2248,35 @@ export async function extendClip(
         : 0;
       for (let retry = 1; h3 && retry <= CUT_RETRIES + 1; retry += 1) {
         const cut = await hasHardCut(ffmpeg, at(`seg${k}.bin`));
+        lastHeard = '';
+        lastUnheard = '';
+        const hearing =
+          !cut && (partLine || wordlessPart)
+            ? await partHeardWrong(
+                ffmpeg,
+                baseUrl,
+                at(`seg${k}.bin`),
+                partLine,
+                (heard, isWrong) => {
+                  lastHeard = heard;
+                  console.info(
+                    partHearingLogLine({
+                      part: k + 1,
+                      parts: renders,
+                      render: retry,
+                      renders: CUT_RETRIES + 1,
+                      line: partLine,
+                      heard,
+                      wrong: isWrong,
+                    })
+                  );
+                }
+              ).catch(() => ({ wrong: false, unheard: 'the hearing failed' }))
+            : null;
+        if (hearing?.unheard) lastUnheard = hearing.unheard;
         const wrong =
           !cut && (partLine || wordlessPart)
-            ? (await partHeardWrong(ffmpeg, baseUrl, at(`seg${k}.bin`), partLine).catch(
-                () => false
-              )) ||
+            ? Boolean(hearing?.wrong) ||
               (speakerHz > 0 &&
                 otherHz > 0 &&
                 spokeInOtherVoice(
@@ -2100,9 +2285,18 @@ export async function extendClip(
                   otherHz
                 ))
             : false;
-        if (!cut && !wrong) break;
+        if (!cut && !wrong) {
+          // Kept, but a part that couldn't be heard is never passed: listed (#240).
+          if (lastUnheard) linesUnheard.push(`part ${k + 1}: couldn’t be heard — ${lastUnheard}`);
+          break;
+        }
         if (retry > CUT_RETRIES) {
           lineWrong = wrong;
+          // A talking part that never said its line is kept, but never as if it passed (#240).
+          if (wrong && partLine && lastHeard) {
+            linesHeardWrong.push(`part ${k + 1}: “${lastHeard.slice(0, 120)}”`);
+          }
+          if (lastUnheard) linesUnheard.push(`part ${k + 1}: couldn’t be heard — ${lastUnheard}`);
           break;
         }
         const again = await runComfyUtilityGraph<ComfyImageRef>({
@@ -2288,6 +2482,8 @@ export async function extendClip(
       ...(gathered ? extendReferenceReport(gathered) : {}),
       ...(gathered?.modelMissing ? { referenceModelMissing: true } : {}),
       ...(keyframeMisses.length ? { keyframeMisses } : {}),
+      ...(linesHeardWrong.length ? { linesHeardWrong } : {}),
+      ...(linesUnheard.length ? { linesUnheard } : {}),
       ...(keyframeUnchecked.length
         ? {
             keyframeUnchecked,

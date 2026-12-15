@@ -180,10 +180,10 @@ setup time, and it's easy to miss when it's scattered across a dozen feature bul
 
 ## Testing and platform
 
-- **The accessibility check covers the Play loop plus high-traffic tools, and only
+- **The accessibility check covers the Film loop plus high-traffic tools, and only
   two severities.** `npm run test:e2e:a11y` (`e2e/accessibility.spec.ts`) checks
-  Generate, Gallery, Compose, Inpaint, Workflow editor, Film, Look, Outfit, Short,
-  Story, Cast, and Mobile Studio routes for `critical`/`serious` axe-core
+  Generate, Gallery, Compose, Inpaint, Workflow editor, Film, Outfit, Short,
+  Story, Cast, and Phone view routes for `critical`/`serious` axe-core
   violations — it does ride along in CI (the catch-all `npm run test:e2e` step
   at the end of the `e2e` job scans all of `e2e/`), but not as its own named,
   isolated gate, and a clean run says nothing about `moderate`/`minor` findings,

@@ -57,7 +57,7 @@ export default function PicturesBackupPanel() {
         setLine(`Restore failed: ${status.message ?? 'unknown error'}`);
       } else {
         setLine(
-          `Restored ${status.galleryFiles} Gallery files, ${status.identityFiles} identity files and ${status.comfyUploaded} ComfyUI pictures (${status.skipped} were already here). Reload the page.`
+          `Restored ${status.galleryFiles} Gallery files, ${status.identityFiles} identity files and ${status.comfyUploaded} ComfyUI pictures (${status.skipped} were already here).${status.notOwned ? ` ${status.notOwned} ComfyUI ${status.notOwned === 1 ? 'picture was' : 'pictures were'} left alone: another account has a picture of that name.` : ''} Reload the page.`
         );
       }
       setErrors(status.errors);

@@ -20,10 +20,15 @@ import { getClothingSelectOptions } from '@/lib/wardrobe/clothing-catalog';
 import { getClothingCatalogFieldCategories } from '@/lib/wardrobe/clothing-catalog-fields';
 import { loadWardrobeGarmentThumbManifest } from '@/lib/wardrobe/garment-thumbs';
 import type { DayDressPlateEntry } from './dress-plate-cache';
-import { normalizeRunBundle, withServerAdultSetting, type RunBundle } from './run-bundle';
+import {
+  adoptResentAdultSetting,
+  normalizeRunBundle,
+  withServerAdultSetting,
+  type RunBundle,
+} from './run-bundle';
 import { isNsfwGeneratorEnabledServer } from '@/lib/adult/nsfw-generator-env';
 import { checkServerTake, repairServerMarks, roomReferenceFor } from './run-checks-server';
-import { resolveCastPlatePrepareModel } from '@/lib/cast/plate-prepare';
+import { installedModelCheckFrom, resolveCastPlatePrepareModel } from '@/lib/cast/plate-prepare';
 import { resolveDayVacationFaceBreakPlate } from './vacation-face-crop';
 import { serverFacePlateOps } from './face-plate-ops-server';
 import { planFaceFinishInComfy, runFaceFinishInComfy } from '@/lib/face/finish-server';
@@ -39,6 +44,7 @@ import { sceneScriptSides, screenSideKey } from './screen-sides';
 import { chainPlanFor } from './continuous-take';
 import { clipEndFrameUrl } from '@/lib/clip/continue-server';
 import { hearClip } from '@/lib/clip/hear-server';
+import { clipHearingVerdict } from './animate-kept';
 import { clipDrift } from '@/lib/clip/drift-server';
 import { llmFailureReason } from '@/lib/llm/fallback-tally';
 import { freeRunLoadedLlm, startRunLlmHold } from '@/lib/llm/run-hold-server';
@@ -62,14 +68,15 @@ import {
 } from '@/lib/llm/request-options';
 import {
   runSceneRunOnServer,
+  savedRunIsAnotherStart,
   serverRunState,
   type RunPatch,
   type ServerRunState,
 } from './run-loop-server';
 import type { SceneRun } from './scene-run';
 import { startCutReady } from '@/lib/film/cut-ready-server';
-import { serverClipLanded, serverStillHold } from './run-clip-adult-server';
-import { runAsComfyOwner } from '@/lib/comfyui/file-owner-server';
+import { serverClipLanded, serverStillHold, serverTakeHold } from './run-clip-adult-server';
+import { ensureComfyJobOwner, runAsComfyOwner } from '@/lib/comfyui/file-owner-server';
 import {
   beginRunRecheck,
   recheckDue,
@@ -81,7 +88,13 @@ import {
 export const SERVER_RUN_HOLDER = 'castcut-server';
 const LEASE_RENEW_MS = 10_000;
 
-type Active = { stop: string | null; done: Promise<SceneRun | null>; startedAt: number };
+type Active = {
+  stop: string | null;
+  done: Promise<SceneRun | null>;
+  startedAt: number;
+  /** The bundle it renders from (its Adult setting can be updated: adoptResentAdultSetting). */
+  bundle: RunBundle;
+};
 const active = new Map<string, Active>();
 /** A run's scope ("user:<id>", or "global" with sign-in off) as the owner of its ComfyUI work. */
 const ownerOfRunScope = (scope: string) =>
@@ -99,7 +112,17 @@ export function startServerRun(
   appOrigin: string
 ): StartServerRun {
   const key = keyOf(scope, runId);
-  if (active.has(key)) return { ok: true, started: false };
+  const running = active.get(key);
+  if (running) {
+    // Already rendering (waiting to try a take again, say): the bundle just sent may say
+    // Adult as the page knows it now — taken for the takes still to come (run-bundle.ts).
+    adoptResentAdultSetting(
+      running.bundle,
+      normalizeRunBundle(readRunBundle(scope, runId)),
+      isNsfwGeneratorEnabledServer()
+    );
+    return { ok: true, started: false };
+  }
   const stored = normalizeRunBundle(readRunBundle(scope, runId));
   if (!stored) return { ok: false, error: 'No bundle for that run.', status: 404 };
   // The server's own adult setting decides Intimate, never the page's (run-bundle.ts).
@@ -111,14 +134,24 @@ export function startServerRun(
       status: 409,
     };
   }
-  const state = serverRunState(bundle, readRunState(scope, runId));
+  const saved = readRunState(scope, runId);
+  const state = serverRunState(bundle, saved);
   if (!state?.sceneTool.run)
     return { ok: false, error: 'The run is not in its bundle.', status: 409 };
   const claim = claimRunLease(scope, runId, SERVER_RUN_HOLDER);
   if (!claim?.held) {
     return { ok: false, error: 'The run is rendering somewhere else.', status: 409 };
   }
-  const entry: Active = { stop: null, done: Promise.resolve(null), startedAt: Date.now() };
+  // Another start under the run's id (#215): saved at once, before anything is fetched, so a
+  // re-check pass of the earlier start stops (its run is no longer the saved one) and a restart
+  // resumes this run, not the one that ended.
+  if (savedRunIsAnotherStart(bundle, saved)) writeRunState(scope, runId, state);
+  const entry: Active = {
+    stop: null,
+    done: Promise.resolve(null),
+    startedAt: Date.now(),
+    bundle,
+  };
   active.set(key, entry);
   // The LLM stays loaded while it renders (run-hold.ts); the last run to stop — done, paused,
   // cancelled or failed — unloads it, and requests go back to the normal idle ttl.
@@ -332,6 +365,10 @@ async function renderOnServer(
       // A still held for the adult check is not animated; a clip that lands is linked to its
       // still and read by the picture check, a flagged one put to the gate (run-clip-adult.ts).
       stillHeld: still => serverStillHold(userId, still),
+      // Two takes: a pair's take held in the register until its own adult check's verdict.
+      holdTake: (take, hold) => serverTakeHold(userId, take, hold),
+      // Whose each take is, checked after it is queued (written again when missing).
+      jobOwnerRecorded: promptId => ensureComfyJobOwner(promptId, ownerOfRunScope(scope), comfyUrl),
       clipLanded: input =>
         serverClipLanded(userId, input, {
           load: async url => new Uint8Array(await (await io.loadBlob([url])).arrayBuffer()),
@@ -442,7 +479,9 @@ async function renderOnServer(
           requestOrigin: appOrigin,
           userId,
         }).catch(() => null);
-        return hearing?.heard ? hearing : null;
+        // Couldn't be heard: why, so the run lists it to check — never read as passing (#240).
+        // Read as the page's run reads the route's answer (clipHearingVerdict).
+        return clipHearingVerdict(hearing);
       },
       // Couldn't look (the LLM busy, off, no vision model, the clip unreadable): why — the run
       // records the clip unchecked and says so, never "held its shot".
@@ -479,7 +518,10 @@ async function renderOnServer(
           report,
           shared: bundle.queue!.shared,
           io,
-          model: resolveCastPlatePrepareModel(bundle.queue!.shared.model, null),
+          model: resolveCastPlatePrepareModel(
+            bundle.queue!.shared.model,
+            installedModelCheckFrom(inventory, bundle.queue!.shared.modelCheckpointMap)
+          ),
           serverLlmOnly,
         });
       },

@@ -13,6 +13,7 @@ import {
 import { parseLlmRequestOptions } from '@/lib/llm/request-options';
 import { llmForPictures } from '@/lib/adult/held-picture-llm-server';
 import { normalizeSpokenLineTone } from '@/lib/video/ltx25-renderer';
+import { comfyReaderOf, refuseUnreadableComfyUrls } from '@/lib/comfyui/file-read-server';
 import { detachedFromPage, stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
@@ -157,6 +158,13 @@ async function handlePost(request: Request) {
     ],
     user?.id ?? null
   );
+  // A clip or reference this account may not have is not there (file-read-server.ts): refused
+  // before any work.
+  const unreadable = await refuseUnreadableComfyUrls(comfyReaderOf(request), [
+    clipUrl,
+    ...(input.references ?? []).map(reference => reference.url),
+  ]);
+  if (unreadable) return unreadable;
   if (body.plan === true) {
     try {
       return apiJson({ plan: await planClipExtend(input) });

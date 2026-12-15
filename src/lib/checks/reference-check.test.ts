@@ -109,9 +109,26 @@ describe('judgeReference — partner face', () => {
     assert.match(verdict.message ?? '', /is the lead's face, not the partner's/);
   });
 
-  it('does not judge similarity it could not measure', () => {
-    const verdict = judgeReference('partner-face', { ...FACE_CROP, similarity: { partner: null, lead: null } });
-    assert.equal(verdict.status, 'ok');
+  // Test film run 1 (2026-12-11): the face match could not read the Cast pictures, and the
+  // partner's face passed unchecked. A similarity asked for and not measured never passes.
+  it('a face match that could not run is "face not checked", never a pass', () => {
+    const verdict = judgeReference(
+      'partner-face',
+      { ...FACE_CROP, similarity: { partner: null, lead: null } },
+      { subject: 'Bram' }
+    );
+    assert.equal(verdict.status, 'unknown');
+    assert.deepEqual(verdict.issues, []);
+    assert.match(verdict.message ?? '', /^Bram's face not checked: the face match did not run\./);
+    // One side measured, the other not: still not a pass.
+    const half = judgeReference('partner-face', { ...FACE_CROP, similarity: { partner: 0.72, lead: null } });
+    assert.equal(half.status, 'unknown');
+    assert.match(half.message ?? '', /^The partner's face not checked/);
+    // What was measured still fails it.
+    const lead = judgeReference('partner-face', { ...FACE_CROP, similarity: { partner: null, lead: 0.8 } });
+    assert.deepEqual(lead.issues, ['lead-face']);
+    // Nothing to compare with (no plate on either Cast): judged as a face, as before.
+    assert.equal(judgeReference('partner-face', FACE_CROP).status, 'ok');
   });
 });
 

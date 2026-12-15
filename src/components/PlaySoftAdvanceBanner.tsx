@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
+import { usePlayGuideMe } from '@/hooks/usePlayGuideMe';
 
 export type PlaySoftAdvanceAlternative = {
   href: string;
@@ -29,13 +30,17 @@ type PlaySoftAdvanceBannerProps = {
   onCancel: () => void;
 };
 
-/** Cancellable countdown before navigating to the next film step. */
+/**
+ * Cancellable countdown before navigating to the next film step. With "Guide me through the
+ * steps" off there is no countdown: the next step waits as a button.
+ */
 export default function PlaySoftAdvanceBanner({ target, onCancel }: PlaySoftAdvanceBannerProps) {
   const router = useRouter();
+  const guided = usePlayGuideMe();
   const [secondsLeft, setSecondsLeft] = useState(DELAY_SEC);
 
   useEffect(() => {
-    if (!target?.href) {
+    if (!target?.href || !guided) {
       return;
     }
     const startedAt = Date.now();
@@ -51,7 +56,7 @@ export default function PlaySoftAdvanceBanner({ target, onCancel }: PlaySoftAdva
     return () => {
       window.clearInterval(timer);
     };
-  }, [router, target?.href, target?.label, target?.message, target?.nonce]);
+  }, [guided, router, target?.href, target?.label, target?.message, target?.nonce]);
 
   if (!target?.href) {
     return null;
@@ -63,10 +68,11 @@ export default function PlaySoftAdvanceBanner({ target, onCancel }: PlaySoftAdva
     <div
       className="rounded-[var(--radius-md)] border border-[var(--accent-border)] bg-[var(--accent-muted)] px-3 py-2"
       data-testid="play-soft-advance"
+      data-guided={guided ? 'true' : 'false'}
       role="status"
     >
       <p className="type-caption text-[var(--text-primary)]">
-        {lead} in {secondsLeft}s…
+        {guided ? `${lead} in ${secondsLeft}s…` : `Next: ${target.label}`}
       </p>
       <div className="mt-2 flex flex-wrap gap-2">
         <Button
@@ -78,7 +84,7 @@ export default function PlaySoftAdvanceBanner({ target, onCancel }: PlaySoftAdva
             router.push(target.href);
           }}
         >
-          Go now
+          {guided ? 'Go now' : `Go to ${target.label}`}
         </Button>
         {(target.alternatives ?? []).map(alt => (
           <Button

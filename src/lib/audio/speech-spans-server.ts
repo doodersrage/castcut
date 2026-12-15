@@ -26,6 +26,7 @@ import {
 } from './line-fit';
 import { fetchFilmShotBytes } from '../video/shot-fetch';
 import { readyFilmTempOsDir, resolveFfmpegBinary } from '../video/server-encode';
+import { endsWithPage, stopIfPageGone } from '../server/page-child-server';
 
 const RATE = 16000;
 
@@ -36,6 +37,7 @@ function monoFromBytes(ffmpeg: string, bytes: Uint8Array): Promise<Float32Array 
       ['-v', 'error', '-i', 'pipe:0', '-vn', '-ac', '1', '-ar', String(RATE), '-f', 's16le', '-'],
       { stdio: ['pipe', 'pipe', 'ignore'] }
     );
+    endsWithPage(child);
     const chunks: Buffer[] = [];
     child.stdout.on('data', chunk => chunks.push(chunk as Buffer));
     child.on('error', () => resolve(null));
@@ -78,6 +80,7 @@ function clipUpTo(ffmpeg: string, source: string, endSec: number, out: string): 
       ],
       { stdio: 'ignore' }
     );
+    endsWithPage(child);
     child.on('error', () => resolve(false));
     child.on('close', code => resolve(code === 0));
   });
@@ -132,6 +135,7 @@ export async function speechSpans(
   const out: Record<string, SpeechSpan | null> = {};
   if (!ffmpeg) return out;
   for (const shot of shots) {
+    stopIfPageGone();
     const fetched = await fetchFilmShotBytes({
       url: shot.url,
       entryId: shot.entryId,

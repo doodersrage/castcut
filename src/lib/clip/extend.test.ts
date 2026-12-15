@@ -463,6 +463,31 @@ describe('a part that says more than its line (M11 T19)', () => {
   });
 });
 
+// #240: a one-person talking Make it 30 s rendered every part three times, each render heard as
+// the wrong line. One suspect is the voice sample's own words coming back (#17). These pin what
+// the check decides for the transcripts that would give.
+describe('a part heard with the voice sample in it (#240)', () => {
+  const line = 'I need you to stay right here.';
+  const sample = 'This is what I sound like.';
+  it('is heard wrong when the sample sentence comes before or after the line, as it should be', () => {
+    assert.equal(lineHeardWrong(`${line} ${sample}`, line), true);
+    assert.equal(lineHeardWrong(`${sample} ${line}`, line), true);
+    assert.equal(lineHeardWrong(`Hi, I'm Sam. ${sample} ${line}`, line), true);
+    // A partner's line is no more lenient here: the sample is not a lead-in.
+    assert.equal(lineHeardWrong(`${line} ${sample}`, line, { partner: true }), true);
+    assert.equal(lineHeardWrong(`Is that a challenge? ${sample}`, 'Is that a challenge?'), true);
+  });
+  it('is heard right when only the line is said, or the line and a hesitation sound', () => {
+    assert.equal(lineHeardWrong(line, line), false);
+    assert.equal(lineHeardWrong(`${line} Mm.`, line), false);
+    assert.equal(lineHeardWrong('Is that a challenge?', 'Is that a challenge?'), false);
+  });
+  it('is heard wrong when the clip talks on after the line, or says it twice', () => {
+    assert.equal(lineHeardWrong(`${line} Okay, so just talk and play your work.`, line), true);
+    assert.equal(lineHeardWrong(`${line} ${line}`, line), true);
+  });
+});
+
 describe('a part that did not say its line (no voice to keep)', () => {
   const line = 'I really need to get back to reading my book.';
   it('is heard wrong when garbled or silent, right when said', () => {

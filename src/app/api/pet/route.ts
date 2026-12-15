@@ -7,6 +7,7 @@ import {
   normalizeSharedGenerationOptions,
 } from '@/lib/specialized/normalize';
 import { apiError, apiJson, apiMethodNotAllowed, apiOptions } from '@/lib/api/response';
+import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 
@@ -29,7 +30,7 @@ export async function GET() {
   return apiMethodNotAllowed(['POST'], '/api/pet');
 }
 
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   try {
     const body = (await request.json()) as PetRequestBody;
     const shared = normalizeSharedGenerationOptions(body);
@@ -57,3 +58,5 @@ export async function POST(request: Request) {
 export function OPTIONS() {
   return apiOptions();
 }
+
+export const POST = stopsWithPage(handlePost);

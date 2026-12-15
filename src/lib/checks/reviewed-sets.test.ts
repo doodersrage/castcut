@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
+import { DEFAULT_MIN_POSE_MATCH } from '../pose/score';
 import {
   NO_FINDING_BAR,
   measureReviewedSet,
@@ -60,6 +61,33 @@ describe('the checks on the reviewed sets (FINISHING_PLAN Phase 4)', () => {
       [],
       'a check that rerolls fell under the bar: raise it, or make it advise (RULE_ACTION)'
     );
+  });
+
+  /**
+   * The pose gold set (docs/consistency/pose-set.json, scripts/pose-gold-to-set.mts): 981 one-person
+   * Short stills judged by eye, scored by the pose skeleton check as it was on 2026-12-10 (main 3f3e21b0) (no
+   * vision questions). MEASURE ONLY: its held-out stills were used up by the pose judge's final
+   * test (2026-11-30, failed); never tune or change a pose check against this set.
+   */
+  it('the pose skeleton check on the pose gold set (a record, measure only)', () => {
+    const pose = measure('pose');
+    assert.deepEqual(counts(pose), { 'pose-miss': [17, 4, 13] });
+    // Every take judged: 4 of 145 wrong stills caught, 13 of 836 right stills flagged.
+    assert.equal(pose.takes, 981);
+    assert.deepEqual([pose.rejected, pose.rejectedUnchecked, pose.rejectedNoFinding], [145, 0, 141]);
+  });
+
+  it('the pose set’s findings are the stills under today’s pose bar: moving the bar moves them', () => {
+    const takes = read<ReviewedTake[]>('pose-set.json');
+    const labels = read<ReviewedLabels>('pose-labels.json');
+    const under = takes
+      .filter(take => typeof take.pose === 'number' && take.pose < DEFAULT_MIN_POSE_MATCH)
+      .map(take => `${take.promptId}:pose-miss`)
+      .sort();
+    assert.deepEqual(labels.findings.map(finding => finding.id).sort(), under);
+    // A higher bar flags more of the same stills: the record above would no longer hold.
+    const higher = takes.filter(take => (take.pose ?? 1) < DEFAULT_MIN_POSE_MATCH + 0.1).length;
+    assert.ok(higher > under.length);
   });
 
   it('reads a take as its checks left it; pose misses from the score at today’s bar', () => {
