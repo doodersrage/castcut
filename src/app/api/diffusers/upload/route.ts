@@ -2,6 +2,8 @@ import { arriveEngineUpload } from '@/lib/media/arrival-upload-server';
 import { getDiffusersBaseUrl } from '@/lib/engine/diffusers-client';
 import { parseEngineUploadRequest } from '@/lib/engine/upload-parse';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
+import { comfyOwnerOfRequest } from '@/lib/comfyui/file-owner-server';
+import { diffusersUploadName, recordEngineInputOwner } from '@/lib/engine/engine-file-owner-server';
 
 export const runtime = 'nodejs';
 
@@ -33,11 +35,14 @@ export async function POST(request: Request) {
       },
       { forCloud: false }
     );
+    // Named by the app, never by the browser: a name another account could guess (or take first,
+    // and so overwrite this one) is a name it could read back (engine-file-owner-server.ts).
+    const uploadName = diffusersUploadName(ready.filename || image.name, ready.mimeType);
     const uploadForm = new FormData();
     uploadForm.append(
       'image',
       new Blob([new Uint8Array(ready.bytes)], { type: ready.mimeType || 'image/png' }),
-      ready.filename || image.name
+      uploadName
     );
 
     const response = await fetch(`${engineUrl}/v1/upload`, {
@@ -60,6 +65,7 @@ export async function POST(request: Request) {
     if (!data.name?.trim()) {
       return apiError('Diffusers upload did not return a filename.', 502);
     }
+    await recordEngineInputOwner('diffusers', data.name.trim(), comfyOwnerOfRequest(request));
 
     return apiJson({
       name: data.name.trim(),

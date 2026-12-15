@@ -20,8 +20,41 @@ export async function readParentClip(
   if (/^data:/i.test(url.trim())) {
     throw new Error(PARENT_CLIP_DATA_REFUSAL);
   }
-  // A clip the adult check hasn't passed (or one made from such a take) never goes to a cloud
-  // engine (adult-held-server.ts).
+  await assertParentClipNotHeld(url, userId);
+  const { fetchFilmShotBytes } = await import('@/lib/video/shot-fetch');
+  try {
+    // Leaving the app: a clip no one could be traced to waits for its picture check.
+    const fetched = await fetchFilmShotBytes({
+      url,
+      requestOrigin,
+      userId: userId ?? null,
+      leaving: true,
+    });
+    return { bytes: fetched.buffer, contentType: fetched.contentType };
+  } catch (error) {
+    throw parentClipWaitingError(error) ?? error;
+  }
+}
+
+/** Why a parent clip waits: the app couldn't tell who made it, and its picture check hasn't passed. */
+export const PARENT_CLIP_WAITING =
+  "This clip can't go to a cloud engine yet: it is waiting for the picture check (the app couldn’t tell who made it). It can go once the check passes.";
+
+/** A read refused because the clip waits for its picture check, as an Error saying so; else null. */
+export function parentClipWaitingError(error: unknown): Error | null {
+  return error instanceof Error &&
+    error.name === 'ComfyFileRefused' &&
+    (error as { reason?: string }).reason === 'waiting'
+    ? new Error(PARENT_CLIP_WAITING)
+    : null;
+}
+
+/**
+ * A clip the adult check hasn't passed (or one made from such a take) never goes to a cloud
+ * engine (adult-held-server.ts): for an extend that sends the clip's bytes (readParentClip) and
+ * for one that names the engine's own clip (Luma's extend). Throws with the reason.
+ */
+export async function assertParentClipNotHeld(url: string, userId?: string | null): Promise<void> {
   const { adultHeldIndexFor } = await import('@/lib/gallery/adult-held-server');
   const heldIndex = adultHeldIndexFor(userId);
   if (heldIndex.unreadable) {
@@ -33,7 +66,4 @@ export async function readParentClip(
       "This clip can't go to a cloud engine: the adult check hasn't passed it, or the picture it was made from."
     );
   }
-  const { fetchFilmShotBytes } = await import('@/lib/video/shot-fetch');
-  const fetched = await fetchFilmShotBytes({ url, requestOrigin, userId: userId ?? null });
-  return { bytes: fetched.buffer, contentType: fetched.contentType };
 }

@@ -16,6 +16,8 @@ import sharp from 'sharp';
 import { createDeterministicRandom } from '../prompt/wildcard-expand';
 import { serverOwnOrigin } from '../server/own-origin';
 import { uploadKind } from '../comfyui/upload-kind-test-helper';
+import { runBundleSceneOf } from './run-bundle';
+import { sceneWorkingBaseOf, settleWorking, withMoodByHand } from './scenes';
 
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'castcut-run-take-'));
@@ -123,7 +125,18 @@ async function serverCatalog() {
 describe('a run’s take on the server (Phase 3)', () => {
   after(() => fs.rmSync(scratch, { recursive: true, force: true }));
 
-  const variants: Array<{ name: string; scene: (base: ReturnType<typeof sceneWithTakes>) => unknown }> = [
+  /** The parity test's run (mood plan step 3a): its Shot as stored, and the bundle as sent. */
+  const setOnShot: { stored?: Record<string, unknown>; scenes?: unknown[] } = {};
+  const variants: Array<{
+    name: string;
+    /** The golden file it must equal (default: its name). */
+    golden?: string;
+    scene: (base: ReturnType<typeof sceneWithTakes>) => unknown;
+    /** The bundle as the server reads it (JSON, normalizeRunBundle), not as the test built it. */
+    asStored?: boolean;
+    /** Checked after the take, on the run's copy of the page. */
+    then?: (sceneTool: Record<string, unknown>) => void;
+  }> = [
     { name: 'lead-alone', scene: base => base },
     {
       name: 'suggestive',
@@ -156,6 +169,38 @@ describe('a run’s take on the server (Phase 3)', () => {
       scene: base => {
         const slot = { id: 'evening', label: 'Evening', location: 'rooftop bar' };
         return { ...base, slots: [slot], scenes: base.scenes.map(entry => ({ ...entry, slot })) };
+      },
+    },
+    {
+      // The parity test (owner's rule 4 B; mood plan step 3a): Mood changed to Suggestive on the
+      // open Shot by the Shot page's setter, saved as the page saves it, sent in the run bundle,
+      // and queued by runServerTake — the same requests as a Shot stored Suggestive.
+      name: 'suggestive-set-on-the-shot',
+      golden: 'suggestive',
+      asStored: true,
+      scene: base => {
+        const open = { ...base, workingBase: sceneWorkingBaseOf(base.scenes[0] as never) };
+        // The mood bar's Mood picker on the Shot page (useDayPlannerToolOrchestrationCore's
+        // setDayMood → updateMoodByHand → withMoodByHand).
+        const page = { ...open, ...withMoodByHand(open as never, { dayMood: 'suggestive' }) };
+        assert.deepEqual(page.moodByHand, ['dayMood', 'intimatePlayful']);
+        const settled = settleWorking(page as never, 5);
+        const tool = { ...page, ...(settled.working ?? {}), scenes: settled.scenes! };
+        const stored = tool.scenes.find(entry => entry.id === 'scene-e2e')!;
+        assert.equal(stored.dayMood, 'suggestive');
+        assert.deepEqual(stored.moodByHand, ['dayMood', 'intimatePlayful']);
+        setOnShot.stored = stored as never;
+        // The run bundle's Shot, as captureRunBundle takes it at Start.
+        setOnShot.scenes = [runBundleSceneOf(stored)];
+        return tool;
+      },
+      then: sceneTool => {
+        // The run's copy of the Shot keeps its record through the take.
+        const shot = (sceneTool.scenes as Array<Record<string, unknown>>).find(
+          entry => entry.id === 'scene-e2e'
+        );
+        assert.equal(shot?.dayMood, 'suggestive');
+        assert.deepEqual(shot?.moodByHand, ['dayMood', 'intimatePlayful']);
       },
     },
   ];
@@ -202,7 +247,8 @@ describe('a run’s take on the server (Phase 3)', () => {
       // The page's fresh settings, as its loadSettingsCache reads them.
       const shared = { ...DEFAULT_SHARED_SETTINGS, activeCharacterId: CAST };
       normalizeSharedSettingsInPlace(shared);
-      const bundle = {
+      const sceneTool = variant.scene(sceneWithTakes());
+      const built = {
         version: 1 as const,
         runId: 'run-golden',
         castId: CAST,
@@ -216,7 +262,7 @@ describe('a run’s take on the server (Phase 3)', () => {
         },
         pagePlate: { hasPlate: true },
         cast: cast as never,
-        scenes: [],
+        scenes: variant.asStored ? (setOnShot.scenes ?? []) : [],
         metrics: { weakLayouts: [] },
         queue: {
           shared,
@@ -226,13 +272,24 @@ describe('a run’s take on the server (Phase 3)', () => {
           samplerMemory: {},
         },
         page: {
-          sceneTool: variant.scene(sceneWithTakes()),
+          sceneTool,
           gallery: [],
           leanChrome: false,
           locations: [],
           poseLibrary: [],
         },
       };
+      const { normalizeRunBundle } = await import('./run-bundle');
+      const stored = variant.asStored ? normalizeRunBundle(JSON.parse(JSON.stringify(built))) : null;
+      if (variant.asStored) {
+        // The bundle carries the record: in its Shot, and in the page's stored Shot.
+        assert.deepEqual(stored?.scenes[0]?.moodByHand, ['dayMood', 'intimatePlayful']);
+        const pageShot = (stored?.page?.sceneTool.scenes as Array<Record<string, unknown>>).find(
+          entry => entry.id === 'scene-e2e'
+        );
+        assert.deepEqual(pageShot?.moodByHand, ['dayMood', 'intimatePlayful']);
+      }
+      const bundle = stored ?? built;
       const bodies: string[] = [];
       const dressPlates = new Set<string>();
       const runState = runTakeState(bundle.page as never);
@@ -270,9 +327,16 @@ describe('a run’s take on the server (Phase 3)', () => {
         runState.patches.some(patch => patch.stills?.some(entry => entry.promptId === last)),
         'the take reaches the page through the patch queue'
       );
+      variant.then?.(runState.sceneTool as Record<string, unknown>);
       const golden = JSON.parse(
         fs.readFileSync(
-          path.join(process.cwd(), 'e2e', 'golden', 'take-requests', `${variant.name}.json`),
+          path.join(
+            process.cwd(),
+            'e2e',
+            'golden',
+            'take-requests',
+            `${variant.golden ?? variant.name}.json`
+          ),
           'utf8'
         )
       );
@@ -299,7 +363,21 @@ describe('a run’s take on the server (Phase 3)', () => {
  */
 async function takeOnFirstShot(
   firstOutfit: Record<string, string>,
-  pagePlate: (key: string) => Record<string, string>
+  pagePlate: (key: string) => Record<string, string>,
+  /** What the queue answers each job with as `queueNotes` (ComfyQueueResult). */
+  queueNotes?: string[],
+  extra?: {
+    /** The Engine picked (shared.model). */
+    model?: string;
+    /** The run's stored Scene tool settings, over the base. */
+    sceneTool?: Record<string, unknown>;
+    /** The take's Scene tool settings as the page holds them: these, not the base + `sceneTool`. */
+    toolSettings?: (base: Record<string, unknown>) => Record<string, unknown>;
+    /** Each request the take sends (the queue's body). */
+    bodies?: unknown[];
+    /** Each send as runDayTake hands it over (its options). */
+    onSend?: (prompt: string, options: unknown) => void;
+  }
 ) {
   const png = await sharp({ create: { width: 1, height: 1, channels: 4, background: '#000' } })
     .png()
@@ -324,7 +402,11 @@ async function takeOnFirstShot(
     const { loadQueueParamsSettings } = await import('../queue/params-settings');
     const { runServerTake, runTakeState } = await import('./run-take-server');
     const { dayPlateSourceKey, resolveDayPlate } = await import('./plate');
-    const shared = { ...DEFAULT_SHARED_SETTINGS, activeCharacterId: CAST };
+    const shared = {
+      ...DEFAULT_SHARED_SETTINGS,
+      activeCharacterId: CAST,
+      ...(extra?.model ? { model: extra.model } : {}),
+    };
     normalizeSharedSettingsInPlace(shared);
 
     const sourceKey = dayPlateSourceKey(resolveDayPlate({ character: cast[0] as never }));
@@ -333,14 +415,16 @@ async function takeOnFirstShot(
     const [scene] = base.scenes;
     const first = { ...scene!, id: 'scene-first', outfit: firstOutfit };
     const open = { ...scene!, id: 'scene-open', outfit: { ...plate } };
-    const sceneTool = {
+    const stored = {
       ...base,
       ...plate,
       isolateSubject: true,
       referenceIsolated: true,
       scenes: [first, open],
       activeSceneId: open.id,
+      ...(extra?.sceneTool ?? {}),
     };
+    const sceneTool = extra?.toolSettings ? extra.toolSettings(stored) : stored;
     const bundle = {
       version: 1 as const,
       runId: 'run-cutout',
@@ -382,9 +466,15 @@ async function takeOnFirstShot(
         comfyUrl: COMFY,
         images: [{ filename: 'e2e-dress-plate.png', subfolder: '', type: 'output' }],
       }),
-      queue: async () => {
+      ...(extra?.onSend ? { onSend: extra.onSend } : {}),
+      queue: async body => {
+        extra?.bodies?.push(JSON.parse(JSON.stringify(body)));
         queued += 1;
-        return { ok: true, promptId: `e2e-cutout-${queued}` } as never;
+        return {
+          ok: true,
+          promptId: `e2e-cutout-${queued}`,
+          ...(queueNotes ? { queueNotes } : {}),
+        } as never;
       },
     });
     return { result, runState, queued, sourceKey, firstId: first.id };
@@ -436,5 +526,216 @@ describe('a run’s Shot saved on the uncut picture (#264)', () => {
     assert.equal(sourceKey, 'cast:e2e-scene.png');
     assert.match(result.error ?? '', /still has its original background/);
     assert.equal(queued, 0, 'nothing was queued');
+  });
+});
+
+describe('what the queue changed reaches the take (#317)', () => {
+  const note =
+    'Image 4 still guided the picture, but the prompt can’t refer to it: the edit model here reads 3 pictures.';
+
+  it('runServerTake reports the queue’s notes, and the take’s reference note says them', async () => {
+    const { result, runState, queued } = await takeOnFirstShot({}, finishedCutout, [note]);
+    assert.equal(result.error, null);
+    assert.deepEqual(result.report?.queueNotes, [note]);
+    // The take's still (the last job queued) says it, in the run and in the page's patch.
+    const still = runState.sceneTool.stills?.find(entry => entry.promptId === `e2e-cutout-${queued}`);
+    assert.match(String(still?.referenceNote ?? ''), /Image 4 still guided the picture/);
+  });
+
+  it('nothing changed: no notes on the report', async () => {
+    const { result } = await takeOnFirstShot({}, finishedCutout);
+    assert.equal(result.report?.queueNotes, undefined);
+  });
+});
+
+describe('"Pick the best engine per pose" from the run’s own setting (#321)', () => {
+  const MODEL = 'qwen-image-2.1-edit-turbo-8';
+
+  for (const stored of [false, true]) {
+    it(`stored ${stored ? 'on' : 'off'}, the Day tool's flag the opposite: page and server queue the run's setting`, async () => {
+      const { registerAppFlag } = await import('../app/flags');
+      const { resolveRuntimeForQueue } = await import('../comfyui/runtime-for-model');
+      const { queueRuntimeOptionsFor } = await import('../queue/queue-runtime-options');
+      // The browser's flag (the Day tool's copy) says the opposite of the run's setting.
+      registerAppFlag('render.keepPickedEngine', () => stored);
+      try {
+        const bodies: unknown[] = [];
+        const sends: Array<{ prompt: string; options: Record<string, unknown> | undefined }> = [];
+        const { result } = await takeOnFirstShot({}, finishedCutout, undefined, {
+          model: MODEL,
+          sceneTool: { bestEnginePerPose: stored },
+          bodies,
+          onSend: (prompt, options) =>
+            sends.push({ prompt, options: options as Record<string, unknown> | undefined }),
+        });
+        assert.equal(result.error, null);
+        // The server leg: the still's request as buildServerQueueRequest built it.
+        const still = bodies.at(-1) as {
+          comfy?: { qwenRenderer?: string; qwenImage21KeepEngine?: boolean };
+        };
+        assert.equal(still.comfy?.qwenRenderer, 'qwen-image-2.1');
+        const server = still.comfy?.qwenImage21KeepEngine === true;
+        // The page leg: the options runDayTake handed the still's send, resolved as the page's
+        // queue (usePromptResultComfyUiQueueSingle) resolves them — its own settings, the flag.
+        const options = sends.at(-1)!.options as Parameters<typeof queueRuntimeOptionsFor>[0];
+        const page = resolveRuntimeForQueue(
+          (options?.queueModel ?? MODEL) as never,
+          options?.queueTool ?? 'day',
+          queueRuntimeOptionsFor(options)
+        );
+        assert.equal(page.qwenRenderer, 'qwen-image-2.1');
+        assert.equal(server, !stored, 'per-pose off keeps the picked engine');
+        assert.equal(page.qwenImage21KeepEngine === true, server, 'the page queues what the server does');
+      } finally {
+        registerAppFlag('render.keepPickedEngine', () => false);
+      }
+    });
+  }
+});
+
+describe('Two takes on a server run (the owner’s rule, 2026-12-14)', () => {
+  it('queues both takes of an intimate still, the second right behind the first', async () => {
+    const png = await sharp({ create: { width: 1, height: 1, channels: 4, background: '#000' } })
+      .png()
+      .toBuffer();
+    const original = globalThis.fetch;
+    const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input instanceof Request ? input.url : input), 'http://app');
+      if (url.pathname === '/view' || url.host === 'app' || url.origin === serverOwnOrigin()) {
+        return new Response(new Uint8Array(png), { headers: { 'content-type': 'image/png' } });
+      }
+      if (url.pathname === '/upload/image' && init?.method === 'POST') {
+        return Response.json({ name: 'e2e-upload.png', subfolder: '', type: 'input' });
+      }
+      return new Response(null, { status: 404 });
+    }) as typeof fetch;
+    globalThis.fetch = fetchImpl;
+    try {
+      const { DEFAULT_SHARED_SETTINGS, normalizeSharedSettingsInPlace } = await import(
+        '../settings/cache'
+      );
+      const { loadComfyUiSettings } = await import('../comfyui/settings');
+      const { loadQueueParamsSettings } = await import('../queue/params-settings');
+      const { runServerTake, runTakeState } = await import('./run-take-server');
+      const shared = { ...DEFAULT_SHARED_SETTINGS, activeCharacterId: CAST };
+      normalizeSharedSettingsInPlace(shared);
+      const base = sceneWithTakes();
+      const sceneTool = {
+        ...base,
+        dayMood: 'intimate',
+        twoTakesIntimate: true,
+        stills: [],
+        scenes: base.scenes.map(entry => ({ ...entry, dayMood: 'intimate' })),
+      };
+      const bundle = {
+        version: 1 as const,
+        runId: 'run-two-takes',
+        castId: CAST,
+        capturedAt: 1,
+        settings: {
+          model: shared.model,
+          intimateEnabled: true,
+          allowCompanions: false,
+          bestEnginePerPose: false,
+          clothingGender: 'women' as const,
+        },
+        pagePlate: { hasPlate: true },
+        cast: cast as never,
+        scenes: [],
+        metrics: { weakLayouts: [] },
+        queue: {
+          shared,
+          comfyUi: loadComfyUiSettings(),
+          workflowFiles: [],
+          queueParams: loadQueueParamsSettings(),
+          samplerMemory: {},
+        },
+        page: { sceneTool, gallery: [], leanChrome: false, locations: [], poseLibrary: [] },
+      };
+      const prompts: string[] = [];
+      const runState = runTakeState(bundle.page as never);
+      const result = await runServerTake(bundle as never, runState, 'scene-e2e', {
+        comfyUrl: COMFY,
+        appOrigin: 'http://app',
+        inventory: null,
+        catalog: await serverCatalog(),
+        dressPlateStore: { all: () => [], find: () => null, save: () => undefined },
+        fetchImpl,
+        sleep: async () => undefined,
+        status: async promptId => ({
+          promptId,
+          status: 'completed',
+          comfyUrl: COMFY,
+          images: [{ filename: 'e2e-dress-plate.png', subfolder: '', type: 'output' }],
+        }),
+        queue: async (_body, prompt) => {
+          prompts.push(prompt);
+          return { ok: true, promptId: `e2e-two-${prompts.length}` } as never;
+        },
+      });
+      assert.equal(result.error, null);
+      const still = runState.sceneTool.stills?.find(entry => entry.slotId === 'evening');
+      // The same prompt, queued twice back to back: the take, then its second.
+      assert.equal(still?.promptId, `e2e-two-${prompts.length - 1}`);
+      assert.deepEqual(still?.twoTakes, {
+        promptId: `e2e-two-${prompts.length}`,
+        status: 'queued',
+      });
+      assert.equal(prompts.at(-1), prompts.at(-2));
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+});
+
+describe('an adult Shot with Adult off: the run refuses it, and its run-list row says so (audit A4)', () => {
+  type Tool = Record<string, unknown> & { scenes: Array<Record<string, unknown>> };
+  /** The page's settings with each Shot's own mood set (`moods` by Shot id), Adult off. */
+  const withMoods =
+    (moods: Record<string, Record<string, unknown>>, working: Record<string, unknown> = {}) =>
+    (base: Record<string, unknown>) => {
+      const tool = base as Tool;
+      return {
+        ...tool,
+        ...working,
+        scenes: tool.scenes.map(entry => ({ ...entry, ...(moods[String(entry.id)] ?? {}) })),
+      };
+    };
+  const firstOf = (tool: Record<string, unknown>) =>
+    (tool as Tool).scenes.find(entry => entry.id === 'scene-first') as never;
+
+  it('the adult Shot: refused before anything is queued, its row "Won’t render: Adult is off"', async () => {
+    const { DAY_ADULT_OFF_QUEUE_BLOCKED_MESSAGE } = await import('./still-prompt');
+    const { SHOT_ADULT_OFF_LINE, shotMoodLine } = await import('./shot-mood-line');
+    let page: Record<string, unknown> = {};
+    const { result, queued } = await takeOnFirstShot({}, finishedCutout, undefined, {
+      // The open Shot is Everyday: only the run's own Shot's mood counts.
+      toolSettings: base => {
+        page = withMoods({ 'scene-first': { dayMood: 'intimate', intimatePlayful: true } })(base);
+        return page;
+      },
+    });
+    assert.equal(result.error, DAY_ADULT_OFF_QUEUE_BLOCKED_MESSAGE);
+    assert.equal(queued, 0, 'nothing was queued');
+    assert.equal(shotMoodLine(firstOf(page), false), SHOT_ADULT_OFF_LINE);
+  });
+
+  it('an Everyday Shot while an adult Shot is open: rendered, and its row says its own mood', async () => {
+    const { SHOT_ADULT_OFF_LINE, shotMoodLine } = await import('./shot-mood-line');
+    let page: Record<string, unknown> = {};
+    const { result, queued } = await takeOnFirstShot({}, finishedCutout, undefined, {
+      toolSettings: base => {
+        page = withMoods(
+          { 'scene-open': { dayMood: 'intimate' }, 'scene-first': { dayMood: 'everyday' } },
+          { dayMood: 'intimate' }
+        )(base);
+        return page;
+      },
+    });
+    assert.equal(result.error, null);
+    assert.ok(queued > 0, 'the take was queued');
+    const line = shotMoodLine(firstOf(page), false);
+    assert.notEqual(line, SHOT_ADULT_OFF_LINE);
+    assert.match(line, /^Everyday/);
   });
 });

@@ -128,6 +128,27 @@ describe('global-search', async () => {
       const results = searchGlobal('mountain');
       assert.equal(results[0]?.subtitle, 'gallery');
     });
+
+    it('leaves out entries the Gallery hides (held, withheld, made from a withheld one)', () => {
+      galleryEntries = [
+        galleryEntry({ id: 'shown', prompt: 'a mountain at dawn' }),
+        galleryEntry({
+          id: 'held',
+          prompt: 'a mountain at noon',
+          adultCheck: { state: 'pending', at: 1 },
+        }),
+        galleryEntry({
+          id: 'withheld',
+          prompt: 'a mountain at dusk',
+          adultCheck: { state: 'withheld', reason: 'r', at: 1 },
+        }),
+        galleryEntry({ id: 'clip', prompt: 'a mountain at night', parentGalleryEntryId: 'withheld' }),
+      ];
+      assert.deepEqual(
+        searchGlobal('mountain').map(result => result.id),
+        ['gallery-shown']
+      );
+    });
   });
 
   describe('scene preset results', () => {

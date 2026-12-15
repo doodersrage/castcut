@@ -1,57 +1,45 @@
 #!/usr/bin/env node
 /**
- * Recursively collects every `*.test.ts` file under src/lib, adds the
- * desktop test target file, and runs them all through Node's built-in
- * test runner (via tsx for TS support).
+ * Runs every unit test in the repository through Node's built-in test runner (via tsx for TS
+ * support): every `*.test.*` and `*.unit.*` file, wherever it sits, except Playwright's specs under
+ * e2e/. scripts/unit-test-files.mjs says which files those are.
  *
- * Replaces a hand-maintained list of test file paths in package.json's
- * `test` script: that list silently stopped growing at some point, so
- * newly added test files (51 of them, as of 2026-08-31, including
- * workflow-lightning-queue.test.ts) were never actually run in `npm test`
- * or CI. This script always reflects what's on disk.
+ * Two hand-kept lists came before this and both stopped growing: the one in package.json's `test`
+ * script (51 files never ran, 2026-08-31), then this script's src/lib-only collection plus a fixed
+ * list, which left the tests under src/hooks out (issue #338). So the runner now collects from the
+ * whole repository, and it fails before running anything if a file named like a test would still
+ * be left out (a `*.spec.ts` outside e2e/, say).
  *
- * Any extra CLI args (e.g. --test-name-pattern=foo) are forwarded to
- * `node --test`.
+ * Any extra CLI args (e.g. --test-name-pattern=foo) are forwarded to `node --test`.
  */
 
-import { mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, relative } from 'node:path';
+import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import {
+  collectUnitTestFiles,
+  findUncollectedTestFiles,
+  listRepoFiles,
+} from './unit-test-files.mjs';
 
 const ROOT = new URL('..', import.meta.url).pathname;
-const LIB_DIR = join(ROOT, 'src', 'lib');
 
-function collectTestFiles(dir) {
-  const results = [];
-  for (const entry of readdirSync(dir)) {
-    const full = join(dir, entry);
-    const stat = statSync(full);
-    if (stat.isDirectory()) {
-      results.push(...collectTestFiles(full));
-    } else if (entry.endsWith('.test.ts')) {
-      results.push(full);
-    }
-  }
-  return results;
+const repoFiles = listRepoFiles(ROOT);
+const uncollected = findUncollectedTestFiles(ROOT, repoFiles);
+if (uncollected.length > 0) {
+  console.error(
+    `${uncollected.length} file(s) are named like tests but neither npm test nor Playwright runs them:\n` +
+      uncollected.map(path => `  ${path}`).join('\n') +
+      '\nName a unit test *.test.ts (or *.unit.ts under e2e/); Playwright specs go in e2e/.'
+  );
+  process.exit(1);
 }
-
-const libTestFiles = collectTestFiles(LIB_DIR).sort();
-const desktopTestFiles = ['targets.test.mjs', 'stage-standalone.test.mjs'].map(name =>
-  join(ROOT, 'desktop', 'scripts', name)
-);
-// The e2e run's ComfyUI guard (scripts/e2e-comfyui-guard.mjs), its read retry
-// (e2e/helpers/read-retry.ts) and connection log labels: outside src/lib. The e2e ones are named
-// .unit.*, not .test.*, so Playwright (testDir e2e) does not load them as specs.
-const scriptTestFiles = [
-  join(ROOT, 'scripts', 'e2e-comfyui-guard.test.mjs'),
-  join(ROOT, 'e2e', 'helpers', 'read-retry.unit.ts'),
-  join(ROOT, 'e2e', 'helpers', 'connection-log-labels.unit.mjs'),
-];
-const allTestFiles = [...desktopTestFiles, ...scriptTestFiles, ...libTestFiles];
+const allTestFiles = collectUnitTestFiles(ROOT, repoFiles);
+const inLib = allTestFiles.filter(path => path.startsWith('src/lib/')).length;
 
 console.log(
-  `Running ${allTestFiles.length} test files (${libTestFiles.length} under src/lib + ${desktopTestFiles.length} desktop + ${scriptTestFiles.length} scripts).`
+  `Running ${allTestFiles.length} test files (${inLib} under src/lib + ${allTestFiles.length - inLib} elsewhere).`
 );
 
 const extraArgs = process.argv.slice(2);
@@ -62,14 +50,7 @@ const secretsDir = mkdtempSync(join(tmpdir(), 'castcut-test-secrets-'));
 const inputStoreDir = mkdtempSync(join(tmpdir(), 'castcut-test-inputs-'));
 const result = spawnSync(
   process.execPath,
-  [
-    '--import',
-    'tsx',
-    '--experimental-test-module-mocks',
-    '--test',
-    ...extraArgs,
-    ...allTestFiles.map(f => relative(ROOT, f)),
-  ],
+  ['--import', 'tsx', '--experimental-test-module-mocks', '--test', ...extraArgs, ...allTestFiles],
   {
     stdio: 'inherit',
     cwd: ROOT,

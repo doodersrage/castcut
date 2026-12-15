@@ -28,7 +28,7 @@ import {
 } from './run-bundle';
 import { isNsfwGeneratorEnabledServer } from '@/lib/adult/nsfw-generator-env';
 import { checkServerTake, repairServerMarks, roomReferenceFor } from './run-checks-server';
-import { resolveCastPlatePrepareModel } from '@/lib/cast/plate-prepare';
+import { installedModelCheckFrom, resolveCastPlatePrepareModel } from '@/lib/cast/plate-prepare';
 import { resolveDayVacationFaceBreakPlate } from './vacation-face-crop';
 import { serverFacePlateOps } from './face-plate-ops-server';
 import { planFaceFinishInComfy, runFaceFinishInComfy } from '@/lib/face/finish-server';
@@ -75,8 +75,8 @@ import {
 } from './run-loop-server';
 import type { SceneRun } from './scene-run';
 import { startCutReady } from '@/lib/film/cut-ready-server';
-import { serverClipLanded, serverStillHold } from './run-clip-adult-server';
-import { runAsComfyOwner } from '@/lib/comfyui/file-owner-server';
+import { serverClipLanded, serverStillHold, serverTakeHold } from './run-clip-adult-server';
+import { ensureComfyJobOwner, runAsComfyOwner } from '@/lib/comfyui/file-owner-server';
 import {
   beginRunRecheck,
   recheckDue,
@@ -365,6 +365,10 @@ async function renderOnServer(
       // A still held for the adult check is not animated; a clip that lands is linked to its
       // still and read by the picture check, a flagged one put to the gate (run-clip-adult.ts).
       stillHeld: still => serverStillHold(userId, still),
+      // Two takes: a pair's take held in the register until its own adult check's verdict.
+      holdTake: (take, hold) => serverTakeHold(userId, take, hold),
+      // Whose each take is, checked after it is queued (written again when missing).
+      jobOwnerRecorded: promptId => ensureComfyJobOwner(promptId, ownerOfRunScope(scope), comfyUrl),
       clipLanded: input =>
         serverClipLanded(userId, input, {
           load: async url => new Uint8Array(await (await io.loadBlob([url])).arrayBuffer()),
@@ -514,7 +518,10 @@ async function renderOnServer(
           report,
           shared: bundle.queue!.shared,
           io,
-          model: resolveCastPlatePrepareModel(bundle.queue!.shared.model, null),
+          model: resolveCastPlatePrepareModel(
+            bundle.queue!.shared.model,
+            installedModelCheckFrom(inventory, bundle.queue!.shared.modelCheckpointMap)
+          ),
           serverLlmOnly,
         });
       },

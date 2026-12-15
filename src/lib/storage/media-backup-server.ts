@@ -125,6 +125,8 @@ export async function* mediaBackupTar(input: {
     input.heldIndex ??
     (await import('../gallery/adult-held-server')).adultHeldIndexFor(input.owner);
   let heldLeftOut = 0;
+  /** Files no one could be traced to, left out until their picture check lets them go. */
+  let waitingLeftOut = 0;
   const bundle = Array.isArray(input.galleryEntryIds);
   const onlyEntries = bundle ? new Set(input.galleryEntryIds) : null;
   if (input.castData) {
@@ -190,7 +192,8 @@ export async function* mediaBackupTar(input: {
       const read = await readComfyFileFor(
         input.reader,
         ref,
-        { comfyUrl: base, fetchImpl: fetchImpl as typeof fetch },
+        // Leaving the app: a file no one could be traced to waits for its picture check.
+        { comfyUrl: base, fetchImpl: fetchImpl as typeof fetch, leaving: true },
         async () => {
           let fetched: Uint8Array | null = null;
           let modifiedMs: number | null = null;
@@ -218,6 +221,10 @@ export async function* mediaBackupTar(input: {
         heldLeftOut += 1;
         continue;
       }
+      if (isComfyFileRefused(error) && error.reason === 'waiting') {
+        waitingLeftOut += 1;
+        continue;
+      }
       // Not this reader's (or unreadable): left out as a file the install doesn't have.
       bytes = null;
     }
@@ -243,6 +250,13 @@ export async function* mediaBackupTar(input: {
         counts: {
           ...counts,
           ...(heldLeftOut ? { adultHeldLeftOut: heldLeftOut } : {}),
+          ...(waitingLeftOut
+            ? {
+                untracedWaitingLeftOut: waitingLeftOut,
+                untracedWaitingNote:
+                  'Left out until the picture check passes: the app couldn’t tell who made them.',
+              }
+            : {}),
           ...(heldIndex.unreadable ? { adultRegisterUnreadable: true } : {}),
         },
         // ComfyUI files the data names that the exporting install no longer had.

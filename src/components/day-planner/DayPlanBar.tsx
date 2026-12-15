@@ -1,5 +1,6 @@
 'use client';
 
+import { UI_LABELS } from '@/lib/app/ui-labels';
 import QualityPresetSegments from '@/components/ui/QualityPresetSegments';
 import { DAY_PARTS, type DayPart } from '@/lib/day/parts';
 import { SelectInput } from '@/components/ui/Field';
@@ -429,9 +430,9 @@ export default function DayPlanBar({
         </label>
         {/* What the preset does is its hover text, not a line under the bar (UI review 2026-10-15). */}
         <div className={group} title={qualitySummary} data-testid="day-quality-summary">
-          <span className={groupLabel}>Quality</span>
+          <span className={groupLabel}>{UI_LABELS.planQuality}</span>
           <QualityPresetSegments
-            label="Quality"
+            label={UI_LABELS.planQuality}
             options={DAY_QUALITY_PRESET_OPTIONS}
             value={qualityPreset}
             disabled={busy}
@@ -447,7 +448,7 @@ export default function DayPlanBar({
           data-testid="day-quality-advanced"
           onClick={onAdvancedToggle}
         >
-          Advanced {advancedOpen ? '▴' : '▾'}
+          {UI_LABELS.planAdvanced} {advancedOpen ? '▴' : '▾'}
         </button>
       </div>
     </div>

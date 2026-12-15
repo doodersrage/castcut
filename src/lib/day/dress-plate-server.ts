@@ -108,6 +108,11 @@ export function serverDressPlateDeps(input: {
       );
       // The page shows why in its status line; the server says it in the error (the run reports it).
       if (!queued.ok) throw new Error(queued.error?.trim() || 'ComfyUI did not take the job.');
+      if (queued.queueNotes?.length) {
+        (options as { onQueueNotes?: (notes: string[]) => void } | undefined)?.onQueueNotes?.(
+          queued.queueNotes
+        );
+      }
       return queued.promptId || undefined;
     },
     waitForPromptIds: wait.waitForPromptIds,

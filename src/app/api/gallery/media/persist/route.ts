@@ -1,3 +1,7 @@
+import { isOwnedEngineId } from '@/lib/engine/engine-file-owner-server';
+import { mayBeUntracedAddress } from '@/lib/adult/untraced-egress-server';
+import { recordAdultKeptCopy } from '@/lib/sqlite/adult-held';
+import { sha256Hex } from '@/lib/gallery/adult-seal-server';
 import { NextResponse } from 'next/server';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { resolveRequestUser } from '@/lib/auth/access';
@@ -217,6 +221,26 @@ async function persistAutoFromViewParams(
   }
   if (fetched.buffer.byteLength > MAX_AUTO_PERSIST_BYTES) {
     return apiJson({ skipped: true, reason: 'too-large' });
+  }
+
+  // A file no one could be traced to: its kept copy is held by its entry while the file waits for
+  // its picture check (or is withheld), and let go when the check lets it go (adult-held.ts).
+  // Linked before the copy is written: one that can't be linked isn't kept.
+  // The engine the read used (output-fetch.ts): a known one, else ComfyUI — never the page's word.
+  const readEngine = body.engineId?.trim() ?? '';
+  const sourceEngine = isOwnedEngineId(readEngine) ? readEngine : 'comfyui';
+  const sourceUrl = `/api/${sourceEngine}/view?${new URLSearchParams({ filename, subfolder, type })}`;
+  if (mayBeUntracedAddress(sourceUrl)) {
+    try {
+      recordAdultKeptCopy(userId ?? '', entryId, {
+        file: { filename, subfolder, type },
+        sha256: sha256Hex(fetched.buffer),
+      });
+    } catch {
+      return apiError(adultRegisterUnreadableSaveMessage('Gallery copy', false), 503, {
+        adultRegisterUnreadable: true,
+      });
+    }
   }
 
   const contentType = contentTypeForViewBytes(filename, fetched.contentType, fetched.buffer);

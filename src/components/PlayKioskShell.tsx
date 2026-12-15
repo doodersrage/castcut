@@ -13,8 +13,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import BrandMark from '@/components/BrandMark';
 import UiIcon from '@/components/ui/UiIcon';
-import ActiveJobsChip from '@/components/ActiveJobsChip';
-import ConnectionHealthChip from '@/components/ConnectionHealthChip';
+import AppStatusLine from '@/components/AppStatusLine';
 import ReportBugLink from '@/components/ReportBugLink';
 import { dockGridColsClass } from '@/lib/play/dock-cols';
 import { FILM_DOCK_TABS } from '@/lib/play/film-dock-tabs';
@@ -145,8 +144,10 @@ export default function PlayKioskShell() {
             <p className="type-brand type-heading hidden truncate tracking-tight sm:block">
               Castcut
             </p>
-            {/* One truncated line from sm up. On a phone it only had room for "Fil…" beside the
-                buttons — the bottom tabs already mark the step. Report a bug lives in More. */}
+            {/* Where the film is (Film item 3), under the name; what the app is doing is the
+                status line on the right (AppStatusLine). One truncated line from sm up. On a
+                phone it only had room for "Fil…" beside the buttons — the bottom tabs already
+                mark the step. Report a bug lives in More. */}
             <p
               className="type-caption hidden truncate whitespace-nowrap text-[var(--text-muted)] sm:block"
               data-testid="play-kiosk-progress"
@@ -167,7 +168,9 @@ export default function PlayKioskShell() {
                 <li
                   key={entry.href}
                   className={
-                    firstAfterSteps ? 'ml-2 border-l border-[var(--border-subtle)] pl-3' : undefined
+                    firstAfterSteps
+                      ? 'ml-2 border-l border-[var(--border-subtle)] pl-3 lg:max-xl:ml-1 lg:max-xl:pl-1.5'
+                      : undefined
                   }
                 >
                   <Link
@@ -175,7 +178,8 @@ export default function PlayKioskShell() {
                     data-active={active ? 'true' : 'false'}
                     aria-current={active ? 'page' : undefined}
                     className={[
-                      'block rounded-[var(--radius-md)] px-3 py-1.5 text-sm font-medium transition',
+                      // Padded less at 1024–1279 px, where the status line needs the room (4C).
+                      'block rounded-[var(--radius-md)] px-3 py-1.5 text-sm font-medium transition lg:max-xl:px-1.5',
                       'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]',
                       active
                         ? 'bg-[var(--accent-muted)] text-[var(--accent-text)]'
@@ -189,13 +193,13 @@ export default function PlayKioskShell() {
             })}
           </ul>
         </nav>
-        <div className="relative flex shrink-0 items-center justify-end gap-2">
-          {/* Desktop only: phones keep the corner card (a wrapper — the chip's own inline-flex
-              beat a passed `hidden`). */}
-          <span className="hidden md:contents">
-            <ActiveJobsChip compact trayToggle />
-          </span>
-          <ConnectionHealthChip compact />
+        {/* The status is the one part that gives way (whole pieces drop, by the one rule) when
+            Continue and More leave it little room on a phone. */}
+        <div className="relative flex min-w-0 items-center justify-end gap-1.5 sm:gap-2 [&>*]:shrink-0 [&>[data-testid=app-status]]:shrink [&>[data-testid=app-status-compact]]:shrink">
+          {/* The one status line (ComfyUI, what renders, how many wait), opening the Queue; its
+              ▾ opens the jobs panel, on a phone too (the corner badge then steps aside). */}
+          {/* On a phone: the compact form, one tap opening the jobs panel, no ▾ (owner, #286 C). */}
+          <AppStatusLine phoneCompact />
           <PlayContinueChip variant="secondary" />
           <ActionMenu
             label="More"

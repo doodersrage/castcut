@@ -1,13 +1,14 @@
 import { test, expect, type Request } from '@playwright/test';
 import { ensureAuthenticated } from './helpers/auth';
 import { gotoStable, pageMain } from './helpers/navigation';
+import { FAKE_COMFY_URL, startFakeComfyUi } from './helpers/fake-comfyui';
 
 test.beforeEach(async ({ page }) => {
   await ensureAuthenticated(page);
 });
 
 // #134: the Run button runs a recipe's steps in the page (page-relative /api URLs, the page's
-// ComfyUI client). /api/recipes/run runs lint, fix and compact on the server (tested below).
+// ComfyUI client). /api/recipes/run runs lint, fix, compact and queue on the server (tested below).
 /** Save a lint → fix → compact recipe in Settings → Advanced (no ComfyUI step). */
 async function saveTidyRecipe(page: import('@playwright/test').Page) {
   await gotoStable(page, '/settings?tab=advanced');
@@ -72,11 +73,9 @@ test('settings: a prompt recipe runs its steps from the page', async ({ page }) 
 // compact and the panel isn't on the page. Those buttons are held to the same in-page run by the
 // source check in src/lib/prompt/recipes.test.ts.
 
-// #134 option B: the server runs lint → fix → compact (the CLI's recipes-run posts here). A
-// recipe with a queue step is refused before any step runs: the queue step is page-only for now.
-test('server: /api/recipes/run runs lint, fix and compact, and refuses a queue step', async ({
-  page,
-}) => {
+// #134 option B: the server runs lint → fix → compact → queue (the CLI's recipes-run posts here).
+// The queue step goes to the test server's own ComfyUI: a stand-in on FAKE_COMFY_URL, never a real one.
+test('server: /api/recipes/run runs lint, fix, compact and queue', async ({ page }) => {
   const run = await page.request.post('/api/recipes/run', {
     data: {
       prompt: 'a woman standing in a sunlit kitchen, soft light, 35mm photo',
@@ -93,11 +92,27 @@ test('server: /api/recipes/run runs lint, fix and compact, and refuses a queue s
   expect(body.log[2]).toMatch(/^(Compacted prompt|Compact: already short enough)$/);
   expect(body.queued).toEqual([]);
 
-  const queue = await page.request.post('/api/recipes/run', {
-    data: { prompt: 'a red door', steps: ['lint', 'queue'] },
-  });
-  expect(queue.status()).toBe(501);
-  expect(((await queue.json()) as { error: string }).error).toMatch(/queue step is not available/);
+  const fake = await startFakeComfyUi({ port: Number(new URL(FAKE_COMFY_URL).port) });
+  try {
+    const before = fake.jobs.length;
+    const queue = await page.request.post('/api/recipes/run', {
+      data: { prompt: 'a red door at dusk, recipe e2e', steps: ['lint', 'queue'] },
+    });
+    expect(queue.status()).toBe(200);
+    const queued = (await queue.json()) as {
+      prompt: string;
+      log: string[];
+      queued: Array<{ promptId: string }>;
+    };
+    expect(queued.log.at(-1)).toBe('Queued to ComfyUI');
+    expect(queued.queued).toHaveLength(1);
+    const job = fake.jobs.find(entry => entry.id === queued.queued[0]!.promptId);
+    expect(job, `the stand-in got ${queued.queued[0]!.promptId}`).toBeTruthy();
+    expect(job!.text).toContain('a red door at dusk, recipe e2e');
+    expect(fake.jobs.length).toBe(before + 1);
+  } finally {
+    await fake.close();
+  }
 
   const bad = await page.request.post('/api/recipes/run', {
     data: { prompt: 'a red door', steps: ['format'] },

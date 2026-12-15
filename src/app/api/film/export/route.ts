@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { refuseUntracedWaitingShots } from '@/lib/adult/untraced-egress-server';
 import { Readable } from 'node:stream';
 import { randomUUID } from 'node:crypto';
 import { apiError, apiJson, apiOptions } from '@/lib/api/response';
@@ -60,6 +61,14 @@ async function handlePost(request: Request) {
     return apiError('This film has no cut recipe to export (cut before 2.6).', 400);
   }
   if (body.recipe.shots.length > 120) return apiError('Too many shots.', 400);
+  // One no one could be traced to waits for its picture check first (untraced-egress-server.ts):
+  // asked before the held list, so the refusal says why.
+  const waiting = await refuseUntracedWaitingShots(
+    [...body.recipe.shots, { url: body.recipe.logo?.url }],
+    { userId: isAuthEnabled() ? who : null, requestOrigin: new URL(request.url).origin },
+    'editor package'
+  );
+  if (waiting) return waiting;
   // An editor package never carries a shot the adult check hasn't passed (adult-held-server.ts).
   const held = refuseAdultHeldShots(
     adultHeldIndexFor(isAuthEnabled() ? who : null),

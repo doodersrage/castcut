@@ -21,6 +21,7 @@
  */
 
 import { adultFileKey } from '@/lib/gallery/adult-check';
+import { canonicalServiceAddress } from '@/lib/server/url-safety';
 import { getSchemaMeta, getStudioDb, setSchemaMeta } from './studio-db';
 
 export const COMFY_OWNER_SHARED = '';
@@ -407,6 +408,23 @@ export function comfyFileOwners(file: ComfyFileRef): ComfyFileOwnerRow[] {
 }
 
 /**
+ * Every file's owners on record, by file key (the Storage page's scan: one read, not one per
+ * file). Read only.
+ */
+export function allComfyFileOwners(): Map<string, string[]> {
+  ensureComfyOwnerBackfill();
+  const out = new Map<string, string[]>();
+  for (const row of getStudioDb()
+    .prepare('SELECT file_key, owner FROM comfy_owned_files')
+    .iterate() as Iterable<{ file_key: string; owner: string }>) {
+    const list = out.get(row.file_key);
+    if (list) list.push(row.owner);
+    else out.set(row.file_key, [row.owner]);
+  }
+  return out;
+}
+
+/**
  * An owner's jobs whose outputs the app hasn't learned yet (queued in the last `withinMs`,
  * newest first): an output opened before its job's status was read is looked up there.
  */
@@ -427,6 +445,73 @@ export function unlandedComfyJobs(
     comfy_url: string | null;
   }>;
   return rows.map(row => ({ promptId: row.prompt_id, comfyUrl: row.comfy_url }));
+}
+
+/** How long a job counts as in flight for the reader (see comfyJobsInFlight). */
+export const COMFY_JOB_IN_FLIGHT_MS = 6 * 3600_000;
+
+/**
+ * Jobs the app queued — anyone's, or a server run's (run_watch_jobs) — not landed yet, queued in
+ * the last `withinMs`: their outputs can be on disk before the app records whose they are. The
+ * reader (file-access-server.ts) looks them up before it calls a file untraced, and while one is
+ * in flight a file it can't trace is no one's to open yet.
+ */
+export function comfyJobsInFlight(
+  options: {
+    withinMs?: number;
+    limit?: number;
+    now?: number;
+    /** Only jobs on this ComfyUI (or on none recorded): a file there can't be another's. */
+    comfyUrl?: string;
+  } = {}
+): Array<{ promptId: string; comfyUrl: string | null }> {
+  ensureComfyOwnerBackfill();
+  const now = options.now ?? Date.now();
+  const since = now - (options.withinMs ?? COMFY_JOB_IN_FLIGHT_MS);
+  const limit = options.limit ?? 24;
+  const db = getStudioDb();
+  const owned = db
+    .prepare(
+      `SELECT prompt_id, comfy_url FROM comfy_owned_jobs
+       WHERE landed_at IS NULL AND origin = 'queued' AND at >= ?
+       ORDER BY at DESC LIMIT ?`
+    )
+    .all(since, limit) as Array<{ prompt_id: string; comfy_url: string | null }>;
+  const watched = db
+    .prepare(
+      `SELECT prompt_id, comfy_url FROM run_watch_jobs
+       WHERE seen_at >= ? AND landed_at IS NULL AND cancelled_at IS NULL AND requeued_at IS NULL
+       ORDER BY seen_at DESC LIMIT ?`
+    )
+    .all(since, limit) as Array<{ prompt_id: string; comfy_url: string | null }>;
+  const byId = new Map<string, string | null>();
+  for (const row of [...owned, ...watched]) {
+    if (!byId.has(row.prompt_id) || (!byId.get(row.prompt_id) && row.comfy_url)) {
+      byId.set(row.prompt_id, row.comfy_url);
+    }
+  }
+  // Addresses compared as the app compares them (localhost = 127.0.0.1, any case); one that
+  // can't be read either way is kept — in flight, never dropped.
+  const host = options.comfyUrl?.trim() ? canonicalServiceAddress(options.comfyUrl) : '';
+  return [...byId]
+    .filter(([, comfyUrl]) => {
+      if (host === '' || !comfyUrl) return true;
+      const own = canonicalServiceAddress(comfyUrl);
+      return host === null || own === null || own === host;
+    })
+    .map(([promptId, comfyUrl]) => ({ promptId, comfyUrl }));
+}
+
+/**
+ * A job ComfyUI has finished with — done with no picture, failed or cancelled — settled: no longer
+ * in flight for the reader (comfyJobsInFlight). A job with pictures settles as they are recorded.
+ */
+export function settleComfyJob(promptId: string, now = Date.now()): void {
+  const id = promptId.trim();
+  if (!id) return;
+  getStudioDb()
+    .prepare('UPDATE comfy_owned_jobs SET landed_at = ? WHERE prompt_id = ? AND landed_at IS NULL')
+    .run(now, id);
 }
 
 /* ------------------------------ the picture check of a file ------------------------------ */

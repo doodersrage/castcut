@@ -142,19 +142,12 @@ export function usePromptResultComfyUiQueueSingle(
 
         if (!cloudEngine) {
           const { resolveRuntimeForQueueAsync } = await import('@/lib/comfyui/runtime-for-model');
-          const baseRuntime = await resolveRuntimeForQueueAsync(requestedModel, effectiveTool, {
-            ...(options?.sessionActiveLoraIds
-              ? { sessionActiveLoraIds: options.sessionActiveLoraIds }
-              : {}),
-            ...(options?.sessionLoraStrengthOverrides
-              ? { sessionLoraStrengthOverrides: options.sessionLoraStrengthOverrides }
-              : {}),
-            // Cast-locked (Day, Story): LoRAs that Check on Cast flagged would pull the face away.
-            ...(options?.identityLock ? { skipFaceChangingLoras: true } : {}),
-            ...(typeof options?.kleinColorAnchorMax === 'number'
-              ? { kleinColorAnchorMax: options.kleinColorAnchorMax }
-              : {}),
-          });
+          const { queueRuntimeOptionsFor } = await import('@/lib/queue/queue-runtime-options');
+          const baseRuntime = await resolveRuntimeForQueueAsync(
+            requestedModel,
+            effectiveTool,
+            queueRuntimeOptionsFor(options)
+          );
           vramGuard = await guardQueueQualityForVram({
             profile: options?.qualityProfile ?? baseRuntime.queueQualityProfile,
             runtime: baseRuntime,
@@ -264,6 +257,7 @@ export function usePromptResultComfyUiQueueSingle(
           controlImageFilename,
           controlImageFilenames,
           cloudFaceRefPromptInstruction,
+          inputImageRoles: reorderedRoles,
         } = await resolveQueueSingleInputs({
           options,
           queueModel,
@@ -285,7 +279,8 @@ export function usePromptResultComfyUiQueueSingle(
 
         const queueParams = await buildQueueSingleParams({
           config: { tool: config.tool },
-          options,
+          // Pictures this route reordered (cloud face-ref) keep their roles in the new order.
+          options: reorderedRoles ? { ...options, inputImageRoles: reorderedRoles } : options,
           queueModel,
           effectiveTool,
           workflow,

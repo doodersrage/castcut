@@ -108,6 +108,12 @@ export type ResolveRuntimeOptions = {
    * browser storage, and the inventory isn't fetched — pass `inventory`.
    */
   settings?: RuntimeSettingsSource;
+  /**
+   * "Pick the best engine per pose" off: no still leaves the picked engine (qwenImage21KeepEngine).
+   * Unset: this browser's answer (appFlag 'render.keepPickedEngine') — which the server, with no
+   * Play features registered, never has: a server run passes its own setting here.
+   */
+  keepPickedEngine?: boolean;
 };
 
 /** What a queue's runtime is resolved from: the shared settings, workflow files, ComfyUI's. */
@@ -557,7 +563,9 @@ export function resolveRuntimeForQueue(
       ? {
           qwenRenderer: 'qwen-image-2.1' as const,
           // "Pick the best engine per pose" off: no still leaves the picked engine.
-          ...(appFlag('render.keepPickedEngine') ? { qwenImage21KeepEngine: true as const } : {}),
+          ...((options?.keepPickedEngine ?? appFlag('render.keepPickedEngine'))
+            ? { qwenImage21KeepEngine: true as const }
+            : {}),
           // Settings → Stronger pose control: the Union on solo custom poses (when installed).
           ...(shared.qwenImage21PoseControl === true
             ? { qwenImage21PoseControl: true as const }

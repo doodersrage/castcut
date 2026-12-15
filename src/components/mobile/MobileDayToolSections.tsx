@@ -1,5 +1,6 @@
 'use client';
 
+import { useAdvancedChecksLink } from '@/components/day-planner/useAdvancedChecksLink';
 import { useLocations } from '@/components/location/useLocations';
 import DayDubControl from '@/components/day-planner/DayDubControl';
 import { useCommandActions } from '@/hooks/useCommandActions';
@@ -489,6 +490,15 @@ export default function MobileDayToolSections(vm: ViewModel) {
   // clothing row fold into one line (the idea box sits under the cards here).
   const setup = useShortSetupDisclosure(
     shortHasMoments({ slots, stills, scriptMoments: shortMoments.moments.length })
+  );
+
+  // A note's Checks link (NoteText, ?advanced=checks): the setup and the drawer open at Checks.
+  const showSetup = setup.show;
+  useAdvancedChecksLink(
+    useCallback(() => {
+      showSetup();
+      setAdvancedOpen(true);
+    }, [showSetup])
   );
 
   const openSlotSheet = useCallback(

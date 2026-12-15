@@ -11,7 +11,7 @@ import {
   type MarksCheckIssue,
 } from '@/lib/cast/marks-check';
 import { checkStillMarks } from '@/lib/cast/marks-check-client';
-import { resolveCastPlatePrepareModel, snapshotPlate } from '@/lib/cast/plate-prepare';
+import { resolveCastPlatePrepareModelFetched, snapshotPlate } from '@/lib/cast/plate-prepare';
 import { galleryEntryPrimaryViewUrl, recordGalleryPlayChecks } from '@/lib/gallery/comfyui-gallery';
 import { loadComfyUiSettings } from '@/lib/comfyui/settings';
 import { dayPartnerNoun } from '@/lib/day/partner';
@@ -65,7 +65,7 @@ export function useFittingMarksCheck(
                 inputImageFilename: before.filename,
                 inputImageUrl: before.imageUrl,
                 identityLock: false,
-                queueModel: resolveCastPlatePrepareModel(input.shared.model),
+                queueModel: await resolveCastPlatePrepareModelFetched(input.shared.model),
                 queueTool: 'fitting',
                 turboEditStrength: 'balanced',
                 preserveInputAspect: true,
