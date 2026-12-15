@@ -112,6 +112,7 @@ import {
   withH3Dialogue,
   H3_VOICE_CLIP_FRAMES,
   withH3VoiceAnchor,
+  h3PartVoiceAnchor,
   isH3ClipGraph,
   patchH3ReplayGraph,
 } from '../engine/h3-renderer';
@@ -2096,15 +2097,22 @@ export async function extendClip(
         const anchored = twoVoices
           ? twoVoices
           : speaks && !duoTalk
-            ? withH3VoiceAnchor(patched.graph, {
-                ...(voiceAnchor
-                  ? { voiceClip: voiceAnchor.clip, clipWords: voiceAnchor.words }
-                  : { voiceAudio }),
-                pictures: duoFaces?.pictures ?? h3Pictures,
-                // The start frame is pinned here, not sent as <Picture 1>: her pictures start at 1.
-                look: duoFaces?.look ?? h3LookWithoutStartFrame(h3Look),
-                who: input.lead === 'man' ? 'He' : 'She',
-              })
+            ? withH3VoiceAnchor(
+                patched.graph,
+                // A line made only of sounds goes with no voice clip or sample (#302).
+                h3PartVoiceAnchor(
+                  input.lines?.[k],
+                  voiceAnchor
+                    ? { voiceClip: voiceAnchor.clip, clipWords: voiceAnchor.words }
+                    : { voiceAudio },
+                  {
+                    pictures: duoFaces?.pictures ?? h3Pictures,
+                    // The start frame is pinned here, not sent as <Picture 1>: her pictures start at 1.
+                    look: duoFaces?.look ?? h3LookWithoutStartFrame(h3Look),
+                    who: input.lead === 'man' ? 'He' : 'She',
+                  }
+                )
+              )
             : null;
         // The reference model has no end frame of its own: without a voice to keep, keyframed
         // parts keep the first/last-frame one (a talking part pins its frames with guides).
