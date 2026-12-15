@@ -40,6 +40,19 @@ export function sceneLineInstruct(delivery: string | undefined): string {
   return `${SCENE_LINE_FRAME}${delivery?.trim() || 'natural and conversational'}`;
 }
 
+/**
+ * Why an engine-only read gave nothing (#366): "not running" only when the engine wasn't up;
+ * when it ran and failed, what it said — a user sent to start a running engine was misled.
+ */
+export function voiceEngineFailure(engineReached: boolean, error: unknown): string {
+  if (!engineReached) return 'The voice engine is not running.';
+  const said = (error instanceof Error ? error.message : typeof error === 'string' ? error : '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/\.+$/, '');
+  return said ? `The voice engine failed: ${said}.` : 'The voice engine failed to read the line.';
+}
+
 export async function renderNarration(input: {
   line: string;
   speaker?: 'woman' | 'man';
@@ -68,7 +81,12 @@ export async function renderNarration(input: {
   // A kept voice: the voice engine reads in it when it's running (seconds a line, voice-engine-
   // server.ts) — else LTX, as below.
   // It exits when idle: a line that meets it going is tried once more after it's started again.
+  // Whether the engine was up for a read, and what its last failed read said (#366): with
+  // engineOnly, "not running" only when it wasn't — else what went wrong.
+  let engineReached = false;
+  let engineError: unknown;
   for (let attempt = 0; attempt < 2 && input.voiceSample && (await voiceEngineReady()); attempt++) {
+    engineReached = true;
     try {
       const readOnce = (seed: number | undefined) =>
         readLineWithVoiceEngine({
@@ -92,11 +110,12 @@ export async function renderNarration(input: {
         ...(lineSoundsCut(line, read.lineSeconds) ? { cutShort: true } : {}),
       };
     } catch (error) {
+      engineError = error;
       forgetVoiceEngineHealth();
       console.warn('[narration] voice engine failed:', error);
     }
   }
-  if (input.engineOnly) throw new Error('The voice engine is not running.');
+  if (input.engineOnly) throw new Error(voiceEngineFailure(engineReached, engineError));
   const voiceSample = input.voiceBase ? undefined : input.voiceSample;
   for (const node of NARRATION_REQUIRED_NODES) {
     const check = await checkComfyNode(baseUrl, [node]);
