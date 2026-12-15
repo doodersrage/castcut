@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  clearCharacterDescription,
   getCharacter,
   saveCharacterMoodBoard,
   upsertCharacter,
@@ -135,11 +136,25 @@ describe('Cast bible: a rewrite is told the Cast look, not the old bible', () =>
     assert.equal(appearance, 'woman');
   });
 
-  it('the Cast own description is passed as fixed', () => {
+  it('the description the Cast traits built is passed as fixed', () => {
     assert.match(
-      castBibleWriterAppearance({ descriptor: 'a tall man, 40', bio: bible }),
+      castBibleWriterAppearance({
+        descriptor: 'a tall man, 40',
+        traits: { sex: 'man' },
+        bio: bible,
+      }),
       /^Appearance \(fixed.*a tall man, 40$/
     );
+  });
+
+  it('a copy of an older bible look (no traits) is not passed as fixed', () => {
+    // The bible was rewritten since its look was copied in, so the copy no longer matches it.
+    const appearance = castBibleWriterAppearance({
+      descriptor: 'a crimson corset and feathered headdress',
+      bio: bible,
+      hints: 'woman',
+    });
+    assert.equal(appearance, 'woman');
   });
 });
 
@@ -151,6 +166,41 @@ describe('Cast mood board', () => {
       assert.equal(getCharacter(cast.id)?.moodBoard?.length, 1);
       saveCharacterMoodBoard(cast.id, []);
       assert.equal(getCharacter(cast.id)?.moodBoard?.length ?? 0, 0);
+    });
+  });
+});
+
+describe('Cast description with no traits behind it', () => {
+  it('Clear description removes it from the Cast and its looks; the bible stays', () => {
+    withMockLocalStorage(() => {
+      upsertCharacter({
+        id: 'cast-lone',
+        name: 'Wren',
+        version: 1,
+        updatedAt: 1,
+        descriptor: 'an old copied look',
+        looks: [{ id: 'look-1', name: 'Default', descriptor: 'an old copied look' }],
+        activeLookId: 'look-1',
+        bio: bible,
+      } as CharacterRecord);
+      const cleared = clearCharacterDescription('cast-lone');
+      assert.equal(cleared?.descriptor?.trim() || '', '');
+      assert.equal(cleared?.looks?.[0]?.descriptor?.trim() || '', '');
+      assert.equal(cleared?.bio?.look, bible.look);
+    });
+  });
+
+  it('a Cast with traits keeps its description (Save appearance rewrites it)', () => {
+    withMockLocalStorage(() => {
+      upsertCharacter({
+        id: 'cast-traits',
+        name: 'Wren',
+        version: 1,
+        updatedAt: 1,
+        traits: { sex: 'woman' },
+        descriptor: 'a woman',
+      } as CharacterRecord);
+      assert.equal(clearCharacterDescription('cast-traits')?.descriptor, 'a woman');
     });
   });
 });
