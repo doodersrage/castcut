@@ -9,6 +9,14 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.39.0] - 2026-12-15
+
+- test: Gallery copies of Diffusers outputs use Diffusers' own file names
+- Engine files: Luma extend, same-name files and Gallery copies
+- Engine files are served to the account that made them
+- Voice files: plain names only; a server Short run's voices too
+- Voice files: used only by the account that made them
+
 ## [v4.38.0] - 2026-12-15
 
 - object-info cache: say what the any-address read is used for
