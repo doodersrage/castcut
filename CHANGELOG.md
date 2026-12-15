@@ -9,6 +9,22 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.40.0] - 2026-12-15
+
+- Gallery notes: wrap long tokens; phone Checks link and held-picture e2e
+- Collab stream: clean up when the page is gone or the room can't be read
+- Gallery: show a picture's queue notes in the lightbox and on the phone (#336)
+- Stop the last two page waits when the page goes (#142)
+- Collab: a page re-rendering isn't a local draft edit (#350)
+- Unit tests: say so when tests are collected by walking folders, not from git
+- Unit tests: run every test file in the repository, and fail on one left out
+- Tests record the owners the app now records; a review link asks the held list first
+- Review links: a held film is refused before the kept-copy check, as before; Luma extend test records its job
+- Refuse a film that can't be read before sharing it; keep a review link's answer a minute
+- test: files no one could be traced to, on each way out of the app
+- Holds on files no one could be traced to reach what was made from them
+- Files no one could be traced to wait for their picture check before they leave
+
 ## [v4.39.0] - 2026-12-15
 
 - test: Gallery copies of Diffusers outputs use Diffusers' own file names
