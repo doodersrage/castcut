@@ -26,7 +26,8 @@ import {
   normalizeSpokenLine,
   talkingClipPrompt,
 } from '@/lib/video/ltx25-renderer';
-import { castConversationVoiceFields, castVoiceSampleFor } from '@/lib/cast/voice';
+import { castConversationVoiceFields, castVoiceOf, castVoiceSampleFor } from '@/lib/cast/voice';
+import { VOICE_READ_NOTHING, type VoiceReadMiss } from '@/lib/cast/voice-read-url';
 import { sharedLlmRequestBody } from '@/lib/llm/request-options';
 import { dayEventClipPrompt, dayEventMomentWords, activeDayEvent } from '@/lib/day/event';
 import { activeDayEndPose, dayEndPoseSupported, type DayEndPose } from '@/lib/day/end-pose';
@@ -87,13 +88,16 @@ export type DayAnimateSteps = {
     lines: Array<{ id: string; speaker: string; text: string; context?: string }>,
     llm: ReturnType<typeof sharedLlmRequestBody>
   ) => Promise<Record<string, string>>;
-  /** The line read in the speaker's kept voice: a ComfyUI input name (none without a voice). */
+  /**
+   * The line read in the speaker's kept voice: a ComfyUI input name, or why it wasn't read (no
+   * kept voice, the voice engine off or failing) — said on the clip's notice and in What it did.
+   */
   readLine: (input: {
     castId: string | null | undefined;
     line: string;
     speaker: 'woman' | 'man';
     delivery?: string;
-  }) => Promise<string | undefined>;
+  }) => Promise<string | VoiceReadMiss | undefined>;
   ensureVoiceClip: (castId: string | null | undefined) => Promise<unknown>;
   /** The still widened to 16:9 (a widescreen film), or null. */
   wideStill: (slotId: DaySlot['id'], imageUrl: string) => Promise<string | null | undefined>;
@@ -157,7 +161,25 @@ export type DayAnimateResult = {
   clipChain?: { sceneId: string; clipUrl: string; atSec: number; frame?: number; fps?: number };
   /** The words this clip says, hashed (take-made-from.ts clipLineHash): kept with the clip. */
   clipLine?: string;
+  /**
+   * The line wasn't read in the speaker's kept voice ({@link voiceReadNote}): the clip went ahead
+   * on the sample, and the delivery written for the read went unused (issue #281). Said on the
+   * page's notice and in a run's What it did; unset when it was read, or no read was tried.
+   */
+  voiceReadNote?: string;
 };
+
+/**
+ * What a talking clip says when its line wasn't read in a kept voice (issue #281), in What it
+ * did's case ("Kitchen: line not read in …"): who, why, and the delivery that went unused.
+ */
+export function voiceReadNote(input: { who?: string; why: string; delivery?: string }): string {
+  const who = input.who?.trim();
+  const delivery = input.delivery?.trim();
+  return `line not read in ${who ? `${who}’s kept voice` : 'a kept voice'} — ${input.why}${
+    delivery ? `; its delivery (“${delivery}”) wasn’t used` : ''
+  }`;
+}
 
 export async function runDayAnimate(input: DayAnimateInput): Promise<DayAnimateResult> {
   const {
@@ -339,8 +361,14 @@ export async function runDayAnimate(input: DayAnimateInput): Promise<DayAnimateR
   // and H3 says it as heard there — one voice across the film (2026-11-16).
   // Directed as Cut directs its read lines (line-delivery.ts): the shot's moment turned into
   // a short delivery by the LLM — a line read with none came out flat (2026-11-16).
+  // Only for a speaker with a kept voice: with none the line is never read, and the delivery
+  // was the LLM's time for nothing (issue #281).
   const readDelivery =
-    speaking && !conversation && isH3Model(videoModel) && !slot.lineTone
+    speaking &&
+    !conversation &&
+    isH3Model(videoModel) &&
+    !slot.lineTone &&
+    castVoiceOf(voiceOf, lookup)
       ? (
           await steps
             .lineDeliveries(
@@ -367,6 +395,21 @@ export async function runDayAnimate(input: DayAnimateInput): Promise<DayAnimateR
           line: pronounceForCast(spokenLine, voiceOf, lookup),
           speaker: (partnerSays ? partnerWho : manLead ? 'He' : 'She') === 'He' ? 'man' : 'woman',
           ...(slot.lineTone || readDelivery ? { delivery: slot.lineTone || readDelivery } : {}),
+        })
+      : undefined;
+  // Not read (no kept voice, the voice engine off or failing): the clip goes ahead on the sample,
+  // and says so — the delivery written for the read never reaches the clip (issue #281). A tone
+  // set by hand still does, through the prompt's wording.
+  const voiceReadFile = typeof voiceRead === 'string' && voiceRead.trim() ? voiceRead : undefined;
+  const voiceMissed =
+    speaking && !conversation && isH3Model(videoModel) && !voiceReadFile
+      ? voiceReadNote({
+          // Whose kept voice it would have been (a partner's line with no partner Cast: the lead's).
+          who: lookup(voiceOf || undefined)?.name ?? '',
+          why:
+            (voiceRead && typeof voiceRead === 'object' && voiceRead.notRead.trim()) ||
+            VOICE_READ_NOTHING,
+          ...(readDelivery ? { delivery: readDelivery } : {}),
         })
       : undefined;
   // A reaction shot (no line): it reacts out loud without words — a laugh — on MiniMax-H3.
@@ -569,7 +612,7 @@ export async function runDayAnimate(input: DayAnimateInput): Promise<DayAnimateR
                   : {}
                 : {
                     ...castVoiceSampleFor(voiceOf, lookup),
-                    ...(voiceRead ? { videoVoiceRead: voiceRead } : {}),
+                    ...(voiceReadFile ? { videoVoiceRead: voiceReadFile } : {}),
                     ...(partnerSays ? { videoVoiceWho: partnerWho } : {}),
                   }),
               // Not cropped chest-up: render larger so the small face holds.
@@ -629,6 +672,9 @@ export async function runDayAnimate(input: DayAnimateInput): Promise<DayAnimateR
     ...(typeof promptId === 'string' && promptId ? { promptId, clipLine: clipLineHash(slot) } : {}),
     ...(endImageFilename ? { endImageFilename } : {}),
     endPoseNote,
+    ...(voiceMissed && typeof promptId === 'string' && promptId
+      ? { voiceReadNote: voiceMissed }
+      : {}),
     ...(dialogue ? { dialogue } : {}),
     ...(options?.chain && promptId
       ? {

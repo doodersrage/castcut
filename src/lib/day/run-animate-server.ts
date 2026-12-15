@@ -15,7 +15,11 @@ import {
 } from '@/hooks/day-planner/day-animate-run';
 import type { CharacterRecord } from '@/lib/character/os';
 import { castVoiceIsBase, castVoiceOf } from '@/lib/cast/voice';
-import { comfyInputFileOfViewUrl } from '@/lib/cast/voice-read-url';
+import {
+  voiceReadOutcome,
+  VOICE_READ_NO_VOICE,
+  VOICE_READ_SAMPLE_UNREADABLE,
+} from '@/lib/cast/voice-read-url';
 import { installedModelCheckFrom, resolveCastPlatePrepareModel } from '@/lib/cast/plate-prepare';
 import {
   fetchComfyObjectInfoNodeTypes,
@@ -245,11 +249,11 @@ export async function runServerAnimate(
         readLine: async input => {
           const id = input.castId?.trim();
           const voice = castVoiceOf(id, lookup);
-          if (!id || !voice?.sample) return undefined;
+          if (!id || !voice?.sample) return { notRead: VOICE_READ_NO_VOICE };
           // The saved Cast names the voice: read aloud only if the run's owner may have that file
           // (the ComfyUI owner rule, voice-input-access-server.ts) — else not read, as a failed read.
           if (!(await voiceInputReadableNow(voice.sample, deps.comfyUrl))) {
-            return undefined;
+            return { notRead: VOICE_READ_SAMPLE_UNREADABLE };
           }
           const read = await renderNarration({
             line: input.line,
@@ -261,8 +265,11 @@ export async function runServerAnimate(
             engineOnly: true,
             acted: true,
             comfyUrl: deps.comfyUrl,
-          }).catch(() => null);
-          return comfyInputFileOfViewUrl(read?.url) ?? undefined;
+          }).then(
+            done => done,
+            (error: unknown) => ({ error })
+          );
+          return voiceReadOutcome(read);
         },
         // A voice kept before voice clips were cut gets its clip on the page (it writes the Cast).
         ensureVoiceClip: async () => null,
