@@ -9,6 +9,23 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.38.0] - 2026-12-15
+
+- object-info cache: say what the any-address read is used for
+- Cast edits: count Qwen-Image 2.1 Turbo as installed when it is
+- Move the object-info fix to its own PR (#349); the notices guard is only a guard
+- ComfyUI: a failed forced refresh no longer keeps the old model lists
+- Retry last failed: a retry that throws says so
+- Retry last failed: say when a held press expired; overlapping presses retry once
+- Retry last failed: a press before the tray listens is kept, not lost
+- Shot page: an adult Shot's row says "still checking" until Adult's answer is in
+- e2e(short): the moments-first layout test leaves the files check unanswered
+- Shot page: an adult Shot with Adult off says it won't render; one People rule
+- Shot page: each Shot's own mood in the run list, none with no Shot open
+- e2e(short): the moments-first layout test reads no server notices
+- ci: balance the e2e shards by measured spec times; a failed forced inventory read keeps nothing stale
+- ci: split the e2e job across four parallel shards
+
 ## [v4.37.0] - 2026-12-15
 
 - Header status e2e: send the tray notice again until the tray listens
