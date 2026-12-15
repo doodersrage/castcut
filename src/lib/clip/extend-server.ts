@@ -1109,7 +1109,9 @@ async function hearPart(baseUrl: string, file: string): Promise<PartHearing> {
   }).catch(() => null);
   if (!uploaded) return { unheard: 'its part couldn’t be sent to ComfyUI' };
   const transcript = await transcribeInComfy(baseUrl, uploaded.name);
-  return transcript === null ? { unheard: 'Whisper gave nothing back' } : { heard: transcript };
+  return transcript === null
+    ? { unheard: 'Whisper gave nothing usable back' }
+    : { heard: transcript };
 }
 
 /** A part's hearing: heard wrong or not; `unheard` (why) when it couldn't be heard at all. */

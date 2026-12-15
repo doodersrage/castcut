@@ -619,9 +619,24 @@ export function transcribeNodeWhy(check: ComfyNodeCheck): string {
 }
 
 /**
+ * Whether a transcript is Whisper stuck on one word ("people people people …", #376), not what a
+ * clip said: at least 12 words, at most 3 different ones, and one of them most of the text. A
+ * Whisper in a bad state answered that for every clip, and it was read as the clip's words.
+ */
+export function transcriptLooksStuck(text: string): boolean {
+  const words = text.toLowerCase().match(/[a-z']+/g) ?? [];
+  if (words.length < 12) return false;
+  const counts = new Map<string, number>();
+  for (const word of words) counts.set(word, (counts.get(word) ?? 0) + 1);
+  const top = Math.max(...counts.values());
+  return counts.size <= 3 && top / words.length >= 0.6;
+}
+
+/**
  * What a clip says — `file`, a video already in ComfyUI's input folder — transcribed on ComfyUI
- * by CastcutTranscribe (Whisper). Null when the node is missing or the run fails; '' when it is
- * silent.
+ * by CastcutTranscribe (Whisper). Null when the node is missing, the run fails, or Whisper is
+ * stuck on one word (transcriptLooksStuck, #376): couldn't be heard, never its words; '' when it
+ * is silent.
  */
 export async function transcribeInComfy(baseUrl: string, file: string): Promise<string | null> {
   if (!(await resolveComfyNode(baseUrl, [COMFY_TRANSCRIBE_NODE]))) return null;
@@ -644,5 +659,12 @@ export async function transcribeInComfy(baseUrl: string, file: string): Promise<
       return typeof text === 'string' ? text : undefined;
     },
   }).catch(() => null);
-  return typeof run?.result === 'string' ? run.result : null;
+  if (typeof run?.result !== 'string') return null;
+  if (transcriptLooksStuck(run.result)) {
+    console.warn(
+      `[hear] Whisper answered one word over and over ("${run.result.slice(0, 40)}…"); read as couldn't hear. Restart ComfyUI if it keeps happening.`
+    );
+    return null;
+  }
+  return run.result;
 }
