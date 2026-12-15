@@ -21,6 +21,8 @@ type Mods = {
   voice: typeof import('../../app/api/cast-voice/route');
   narration: typeof import('../../app/api/film/narration/route');
   lineRead: typeof import('../film/line-read-job-server');
+  voiceAccess: typeof import('./voice-input-access-server');
+  ownerCtx: typeof import('../comfyui/file-owner-server');
 };
 let m: Mods;
 
@@ -34,6 +36,8 @@ before(async () => {
     voice: await import('../../app/api/cast-voice/route'),
     narration: await import('../../app/api/film/narration/route'),
     lineRead: await import('../film/line-read-job-server'),
+    voiceAccess: await import('./voice-input-access-server'),
+    ownerCtx: await import('../comfyui/file-owner-server'),
   };
 });
 
@@ -177,6 +181,48 @@ describe('a voice file named by a request', () => {
     const refused = await narration(cookie.alice!, { line: 'Hello there.', voiceSample: SAMPLE });
     assert.equal(refused.status, 404);
     assert.equal(await errorOf(refused), 'Not found.');
+    // Their owner passes the rule (the read itself may fail here, not as 404).
+    const own = await narration(cookie.bob!, { line: 'Hello there.', voiceSample: SAMPLE });
+    assert.notEqual(own.status, 404);
+  });
+
+  it('a name with a folder or a ComfyUI folder suffix is refused, the administrator’s too', async () => {
+    const cookie = signIn('alice', 'bob');
+    bobsVoice();
+    const voice = post(m.voice, '/api/cast-voice');
+    for (const body of [
+      { sample: `${SAMPLE} [output]`, shift: 'deeper' },
+      { sample: `x/${SAMPLE}`, shift: 'higher', clip: `${CLIP} [output]` },
+      { sample: `${SAMPLE} [temp]`, shift: 'deeper' },
+    ]) {
+      asked = [];
+      const refused = await voice(cookie.alice!, body);
+      assert.equal(refused.status, 404, JSON.stringify(body));
+      assert.ok(
+        (asked as string[]).every(line => !line.includes(SAMPLE) && !line.includes(CLIP)),
+        asked.join(', ')
+      );
+    }
+  });
+
+  it('a server Short run reads a Cast’s voice only if the run’s owner may have it', async () => {
+    signIn('alice', 'bob');
+    bobsVoice();
+    const now = (owner: string) =>
+      m.ownerCtx.runAsComfyOwner(owner, () => m.voiceAccess.voiceInputReadableNow(SAMPLE, COMFY));
+    assert.equal(await now('alice'), false);
+    assert.equal(await now('bob'), true);
+    // The run's line reader asks before it reads (run-animate-server.ts).
+    const source = fs.readFileSync(
+      path.join(process.cwd(), 'src/lib/day/run-animate-server.ts'),
+      'utf8'
+    );
+    const readLine = source.slice(source.indexOf('readLine: async input =>'));
+    assert.ok(
+      readLine.indexOf('voiceInputReadableNow(voice.sample') > 0 &&
+        readLine.indexOf('voiceInputReadableNow(voice.sample') < readLine.indexOf('renderNarration('),
+      'the voice is checked before it is read'
+    );
   });
 
   it('a line-read job: a line in another account’s voice is not read', async () => {
@@ -199,7 +245,7 @@ describe('a voice file named by a request', () => {
     });
     const done = await m.lineRead.lineReadJobSettled(alices.id);
     assert.equal(done?.failed, 1);
-    assert.equal(done?.error, 'Not found.');
+    assert.equal(done?.error, 'That voice sample is gone from ComfyUI — keep a voice again.');
     assert.deepEqual(reads, []);
     const bobs = m.lineRead.startLineReadJob({
       lines: [line(SAMPLE)],

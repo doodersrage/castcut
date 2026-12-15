@@ -20,7 +20,7 @@ import { addServerNotice } from '../sqlite/server-notices';
 import { keepServerLines, readServerLinesKeptSince, READ_LINE_KEY_MAX } from '../sqlite/read-lines';
 import { narrationInputFrom } from './narration-input';
 import { comfyReaderForOwner } from '../comfyui/file-access-server';
-import { VOICE_INPUT_REFUSED, voiceInputReadableBy } from '../cast/voice-input-access-server';
+import { VOICE_INPUT_GONE, voiceInputReadableBy } from '../cast/voice-input-access-server';
 
 /** What /api/film/narration takes (narration route): one line's read. */
 export type LineReadInput = Parameters<typeof renderNarration>[0];
@@ -162,7 +162,7 @@ async function readOne(job: Entry, line: LineToRead): Promise<void> {
         line.input.comfyUrl
       ))
     ) {
-      throw new Error(VOICE_INPUT_REFUSED);
+      throw new Error(VOICE_INPUT_GONE);
     }
     const got = await readLine(line.input);
     const kept: Record<string, string> = { [line.key]: got.url };
