@@ -33,7 +33,8 @@ export function readCachedComfyObjectInfoModels(comfyUrl?: string): ComfyUiModel
 /**
  * The cached model lists whatever URL they were fetched under — including the server-configured
  * default, which {@link readCachedComfyObjectInfoModels} cannot see when no URL is set in the
- * browser. For display decisions only (is this model installed?), not for queue routing.
+ * browser. For "is this model installed?" answers (shown in the picker, and used to pick an
+ * engine: the shoe pass, Cast edits). A cache fetched under a different saved address is not used.
  */
 export function readAnyCachedComfyObjectInfoModels(): ComfyUiModelLists | null {
   if (!memoryCache || Date.now() - memoryCache.fetchedAt > CACHE_TTL_MS) {

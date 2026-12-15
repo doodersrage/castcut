@@ -1,6 +1,7 @@
 import { buildComfyQueueDeletePayload } from './queue-control';
 import { deleteComfyUiHistoryItems } from './status';
 import { honoursTargetedInterrupt, readComfyVersion } from './targeted-interrupt';
+import { COMFY_RUN_READ_MS } from './read-limits';
 
 export type ComfyJobCancelResult = {
   ok: boolean;
@@ -39,7 +40,9 @@ async function promptInQueue(
   promptId: string
 ): Promise<'running' | 'pending' | 'gone' | null> {
   try {
-    const response = await fetch(`${base}/queue`, { signal: AbortSignal.timeout(5000) });
+    const response = await fetch(`${base}/queue`, {
+      signal: AbortSignal.timeout(COMFY_RUN_READ_MS),
+    });
     if (!response.ok) return null;
     const queue = (await response.json()) as {
       queue_running?: unknown[];

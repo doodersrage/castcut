@@ -9,8 +9,10 @@ import {
 } from './run-deliveries-server';
 
 const cast = [
-  { id: 'lena', name: 'Lena', gender: 'woman' },
-  { id: 'rob', name: 'Rob', gender: 'man' },
+  { id: 'lena', name: 'Lena', gender: 'woman', voice: { sample: 'lena.wav' } },
+  { id: 'rob', name: 'Rob', gender: 'man', voice: { sample: 'rob.wav' } },
+  // No kept voice: a line of hers is never read, so never asked (issue #281).
+  { id: 'ida', name: 'Ida', gender: 'woman' },
 ] as never;
 const scene = (id: string, slot: Record<string, unknown>, partnerCharacterId?: string) => ({
   id,
@@ -42,6 +44,24 @@ describe('line delivery written before a run', () => {
     );
     assert.deepEqual(runDeliveryAsks(bundle([scene('a', { line: 'Hi.' })]), { auto: { keep: true, redo: 0, animate: false } } as never), []);
     assert.deepEqual(runDeliveryAsks(bundle([scene('a', { line: 'Hi.' })]), undefined), []);
+  });
+
+  it('not for a speaker with no kept voice: the delivery is only for the read in it (#281)', () => {
+    const asks = runDeliveryAsks(
+      {
+        ...bundle([
+          scene('a', { line: 'Morning.' }),
+          scene('b', { partnerLine: 'Coming!' }, 'rob'),
+          scene('c', { partnerLine: 'Wait for me.' }, 'ida'),
+        ]),
+        castId: 'ida',
+      },
+      animating
+    );
+    assert.deepEqual(
+      asks.map(ask => [ask.speaker, ask.text]),
+      [['Rob', 'Coming!']]
+    );
   });
 
   it('asks in batches of 30; a failed batch is counted with its reason, the rest kept', async () => {

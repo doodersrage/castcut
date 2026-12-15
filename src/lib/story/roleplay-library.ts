@@ -11,7 +11,7 @@ import { castBibleLook } from '../play/cast';
 import { upsertCharacterFromRoleplaySession } from '../play/cast';
 import { withRoleplayLookPlateFromCast } from '../fitting/room';
 import { resolvePlayLoopEntryCharacterId } from '../play/campaign';
-import { loadToolSettings } from '../settings/cache';
+import { loadSettingsCache, loadToolSettings, saveToolSettings } from '../settings/cache';
 import { DEFAULT_ROLEPLAY_TOOL_CACHE, type RoleplayToolCache } from '../play/settings';
 import {
   CUSTOM_ROLEPLAY_PERSONA_ID,
@@ -702,6 +702,30 @@ export function syncRoleplayLibraryBioFromCharacter(character: CharacterRecord):
       customPersona: character.customPersona ?? existing.snapshot.customPersona,
       activeSessionId: sessionId,
     },
+  });
+}
+
+/**
+ * Clear the bible Story holds open for a Cast (Cast → Clear bible): when Story is on that Cast's
+ * session, or on no session while that Cast is the active one. Matched by the active Cast alone,
+ * Story left on this Cast while another was picked on Film kept the bible, and its next autosave
+ * wrote it back onto the Cast.
+ */
+export function clearStorySessionBioForCast(characterId: string): void {
+  const id = characterId.trim();
+  if (!id) return;
+  const cache = loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
+  const sessionId = cache.activeSessionId?.trim();
+  const onThisCast = sessionId
+    ? sessionId === roleplayLibraryIdForCharacter(id)
+    : loadSettingsCache().shared.activeCharacterId?.trim() === id;
+  if (!onThisCast) return;
+  saveToolSettings('roleplay', {
+    ...cache,
+    bio: undefined,
+    story: [],
+    rejectedScenes: [],
+    scriptLink: undefined,
   });
 }
 

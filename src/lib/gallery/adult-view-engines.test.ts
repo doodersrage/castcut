@@ -35,7 +35,9 @@ let upsertGalleryEntries: typeof import('../sqlite/gallery').upsertGalleryEntrie
 let resetAdultHeldRegisterCache: typeof import('../sqlite/adult-held').resetAdultHeldRegisterCache;
 let resetAdultSealCaches: typeof import('./adult-seal-server').resetAdultSealCaches;
 let putLlmImageOutput: typeof import('../llm/image-cache').putLlmImageOutput;
+let recordEngineJobOwner: typeof import('../engine/engine-file-owner-server').recordEngineJobOwner;
 before(async () => {
+  ({ recordEngineJobOwner } = await import('../engine/engine-file-owner-server'));
   ({ galleryEntriesForSync } = await import('./adult-check'));
   ({ closeStudioDb } = await import('../sqlite/studio-db'));
   ({ upsertGalleryEntries } = await import('../sqlite/gallery'));
@@ -82,7 +84,7 @@ describe('engine view routes: the adult check', () => {
   const previousDataDir = process.env.PROMPT_DATA_DIR;
   const realFetch = globalThis.fetch;
   let tempDir = '';
-  beforeEach(() => {
+  beforeEach(async () => {
     closeStudioDb();
     resetAdultHeldRegisterCache();
     resetAdultSealCaches();
@@ -117,6 +119,18 @@ describe('engine view routes: the adult check', () => {
       '',
       galleryEntriesForSync([entry('gone', 'withheld', sha(WITHHELD)), entry('wait', 'pending')])
     );
+    // Each output's job on record (the local user's, as every job queued since owners are
+    // recorded): this is about the adult marks; a file no one could be traced to is
+    // untraced-egress.test.ts's.
+    for (const route of ROUTES) {
+      for (const filename of Object.keys(outputs)) {
+        await recordEngineJobOwner(
+          route.engine as Parameters<typeof recordEngineJobOwner>[0],
+          filename.replace(/\.png$/, ''),
+          ''
+        );
+      }
+    }
   });
   afterEach(() => {
     globalThis.fetch = realFetch;

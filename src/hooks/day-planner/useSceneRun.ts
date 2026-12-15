@@ -21,12 +21,14 @@ import {
 } from '@/lib/day/run-lease-client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { pushSystemTrayMessage } from '@/lib/app/system-tray-messages';
+import { holdPage } from '@/lib/app/page-hold';
 import { chainStartFor } from '@/lib/day/continuous-take-client';
 import { keptClipNeeded } from '@/lib/day/continuous-take';
 import { clipLineStale, keptStaleOfYours } from '@/lib/day/take-made-from';
 import { announceRunEnd } from '@/lib/day/run-notice-client';
 import type { useDayPlannerToolOrchestration } from '@/hooks/useDayPlannerToolOrchestration';
 import type { useScenePage } from '@/hooks/day-planner/useScenePage';
+import { useNsfwGeneratorEnabled } from '@/hooks/useNsfwGeneratorEnabled';
 import { waitForGalleryPromptIds } from '@/lib/best-of-n/vision-queue';
 import {
   COMFYUI_GALLERY_UPDATED_EVENT,
@@ -50,6 +52,7 @@ import {
   nextRunStep,
   pausedAfterReload,
   runQueue,
+  runTakesPerShot,
   runTakeSettled,
   runTakesHanded,
   runTakesTaken,
@@ -88,6 +91,8 @@ import {
   type ClipFailure,
   type ClipHearingAnswer,
   type ClipHearingVerdict,
+  type ClipLanded,
+  withVoiceNote,
 } from '@/lib/day/animate-kept';
 import { loadSettingsCache } from '@/lib/settings/cache';
 
@@ -221,14 +226,20 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
   const runRef = useRef<SceneRun | undefined>(page.run);
   const pageRef = useRef(page);
   const vmRef = useRef(vm);
+  const intimateEnabled = useNsfwGeneratorEnabled();
+  const intimateRef = useRef(intimateEnabled);
   useEffect(() => {
     runRef.current = page.run;
     pageRef.current = page;
     vmRef.current = vm;
+    intimateRef.current = intimateEnabled;
   });
   const loopingRef = useRef(false);
   const stopRef = useRef<'pause' | 'cancel' | null>(null);
   const [looping, setLooping] = useState(false);
+  // A run rendering in this tab: leaving the page would stop it, so a note's link to another
+  // page opens in a new tab meanwhile (NoteText, page-hold.ts).
+  useEffect(() => (looping ? holdPage() : undefined), [looping]);
   /** Pause or Cancel asked for, waiting for the take in flight. */
   const [stopping, setStopping] = useState<'pause' | 'cancel' | null>(null);
 
@@ -313,7 +324,7 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
       const animateOnce = async (
         direction?: string,
         holdShot?: boolean
-      ): Promise<true | ClipFailure> => {
+      ): Promise<true | ClipFailure | ClipLanded> => {
         const clipBefore = pageRef.current.still?.clipPromptId;
         // A continuous take starts on the shot before's last frame (continuous-take.ts); the run
         // animates in script order, so that shot's clip is there first.
@@ -323,7 +334,8 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
           scenes,
           note => pushSystemTrayMessage({ text: note, tone: 'info' })
         );
-        await vmRef.current.animateSlot(pageRef.current.slot, {
+        // Its line not read in the kept voice: What it did says so, as a server run's does (#281).
+        const said = await vmRef.current.animateSlot(pageRef.current.slot, {
           manageBusy: false,
           ...(direction ? { direction } : {}),
           ...(chain ? { chain } : {}),
@@ -356,7 +368,7 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
               pageRef.current.kept?.clipPromptId === pageRef.current.still?.clipPromptId,
             OPEN_TIMEOUT_MS
           );
-          return true;
+          return withVoiceNote(true, said?.voiceReadNote);
         }
         const cause =
           queued !== 'queued' && queued !== 'running' && queued !== 'completed'
@@ -364,7 +376,7 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
             : landed
               ? 'comfy-error'
               : 'timed-out';
-        return { ok: false, reason: clipFailedReason(cause) };
+        return withVoiceNote({ ok: false, reason: clipFailedReason(cause) }, said?.voiceReadNote);
       };
       const ownLine = normalizeSpokenLine(pageRef.current.slot.line);
       const line = ownLine || normalizeSpokenLine(pageRef.current.slot.partnerLine);
@@ -1092,7 +1104,12 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
     const run = runRef.current;
     if (!run || run.state !== 'prepared') return;
     const typicalSec = typicalRenderMs(loadComfyGallery()) / 1000;
-    const sceneIds = runQueue(run, pageRef.current.castScenes, typicalSec).queued.map(
+    // Two takes of an intimate still count twice (the owner's rule, 2026-12-14).
+    const takesOf = runTakesPerShot({
+      twoTakesIntimate: vmRef.current.toolSettings.twoTakesIntimate,
+      intimateEnabled: intimateRef.current,
+    });
+    const sceneIds = runQueue(run, pageRef.current.castScenes, typicalSec, takesOf).queued.map(
       entry => entry.sceneId
     );
     if (!sceneIds.length) return;

@@ -23,6 +23,7 @@ import {
   RUN_DEFAULT_MAX_TAKES,
   RUN_MAX_TAKES,
   runQueue,
+  runTakesPerShot,
   sceneKeptForRun,
   type SceneRun,
 } from '@/lib/day/scene-run';
@@ -39,6 +40,8 @@ import {
 import { loadComfyGallery } from '@/lib/gallery/comfyui-gallery';
 import { sceneClipTalked } from '@/lib/day/clip-talked';
 import { formatEta, typicalRenderMs } from '@/lib/queue/eta';
+import { shotMoodLine } from '@/lib/day/shot-mood-line';
+import { useNsfwGeneratorStatus } from '@/hooks/useNsfwGeneratorEnabled';
 
 /** ComfyUI has the fast Final's engine (Fibo 2.0), as the model picker resolves it. */
 function hasFastFinal(models: ComfyUiModelLists): boolean {
@@ -62,8 +65,14 @@ export default function SceneRunPanel({
   onOpenScene,
   onTalkedClip,
   model,
+  twoTakes,
   children,
 }: {
+  /**
+   * Two takes (Advanced): an intimate shot's estimate counts both takes (each shot by its own
+   * mood). Unset: one take a shot.
+   */
+  twoTakes?: { twoTakesIntimate?: boolean };
   /**
    * The engine the run renders on (its takes' typical time, and the summary says which); a
    * tiered run renders on its tier's engine instead.
@@ -97,8 +106,19 @@ export default function SceneRunPanel({
 
   // A typical take's render time here: the Queue's own measure (recent finished jobs).
   const typicalSec = useMemo(() => typicalRenderMs(loadComfyGallery(), engine) / 1000, [engine]);
-  const plan = useMemo(() => runQueue(run, scenes, typicalSec), [run, scenes, typicalSec]);
+  // Adult as the server says it: the rows say an adult Shot won't render only once that answer is
+  // in (false until /api/health answers — then "still checking", never "Adult is off").
+  const adultStatus = useNsfwGeneratorStatus();
+  const intimateEnabled = adultStatus.enabled;
+  const twoTakesIntimate = twoTakes?.twoTakesIntimate === true;
+  const plan = useMemo(
+    () => runQueue(run, scenes, typicalSec, runTakesPerShot({ twoTakesIntimate, intimateEnabled })),
+    [run, scenes, typicalSec, twoTakesIntimate, intimateEnabled]
+  );
   const byId = useMemo(() => new Map(scenes.map(scene => [scene.id, scene])), [scenes]);
+  // Takes it will render: two for a shot with Two takes.
+  const takeCount = plan.queued.reduce((sum, entry) => sum + (entry.takes ?? 1), 0);
+  const pairShots = plan.queued.filter(entry => entry.takes === 2).length;
   const queuedIds = new Set(plan.queued.map(entry => entry.sceneId));
   const leftIds = new Set(plan.left.map(entry => entry.sceneId));
   const set = (patch: Partial<SceneRun>) => onChange({ ...run, ...patch, updatedAt: Date.now() });
@@ -131,7 +151,7 @@ export default function SceneRunPanel({
           {run.animatePreviews
             ? `Animate the previews: ${previewsWaiting} clip${previewsWaiting === 1 ? '' : 's'} at the Draft size (768 on MiniMax-H3), on this page — no new stills. Keep the page open while it runs.`
             : plan.queued.length
-              ? `${run.tier === 'preview' ? 'Preview: ' : run.tier === 'final' ? 'Final: ' : ''}${plan.queued.length} take${plan.queued.length === 1 ? '' : 's'}, one at a time, about ${formatEta(plan.totalSec).replace('~', '')}${engine ? ` on ${comfyModelLabel(engine as ComfyImageModel)}` : ''}`
+              ? `${run.tier === 'preview' ? 'Preview: ' : run.tier === 'final' ? 'Final: ' : ''}${takeCount} take${takeCount === 1 ? '' : 's'}, one at a time, about ${formatEta(plan.totalSec).replace('~', '')}${engine ? ` on ${comfyModelLabel(engine as ComfyImageModel)}` : ''}`
               : 'Nothing to queue with these limits.'}
           {heldCount && !run.animatePreviews
             ? ` · ${heldCount} held back — you rejected its preview (preview it again, or restore the take)`
@@ -148,6 +168,11 @@ export default function SceneRunPanel({
                 ? ' · it keeps the best take by its checks; any it isn’t sure of are listed for you.'
                 : ' · it never keeps a take: you choose.'}
         </p>
+        {pairShots && !run.animatePreviews ? (
+          <p className="type-caption" data-testid="scene-run-two-takes">
+            {`Two takes is on: ${pairShots} intimate shot${pairShots === 1 ? '' : 's'} get two renders for the first take, both checked, and each pair counts as two against the take limit (the estimate includes them). Redos are one take.`}
+          </p>
+        ) : null}
         <div
           className="flex flex-wrap items-center gap-2 text-sm"
           title="Preview drafts every shot quickly for the animatic; Final renders the shots you didn't reject on the finishing engine, checked, on the server overnight."
@@ -541,7 +566,7 @@ export default function SceneRunPanel({
                     ? // Its kept take was made before the shot changed (stale takes): a new take.
                       `${keptStaleLine(keptTakeStaleness(scene, scenes)).replace(/^Kept take/, 'kept take')} — a new take`
                     : queuedIds.has(item.sceneId)
-                      ? `${entry?.engine} · ${formatEta(entry?.estimateSec ?? 0)}`
+                      ? `${entry?.engine} · ${entry?.takes === 2 ? 'two takes · ' : ''}${formatEta(entry?.estimateSec ?? 0)}`
                       : leftIds.has(item.sceneId)
                         ? 'past the limits'
                         : '';
@@ -572,6 +597,16 @@ export default function SceneRunPanel({
                 >
                   {scene?.name ?? item.sceneId}
                 </span>
+                {/* Each Shot renders with its own mood and people (audit A4): said per row. */}
+                {scene ? (
+                  <span
+                    className="type-caption shrink-0 text-[var(--text-muted)]"
+                    data-testid={`scene-run-item-mood-${item.sceneId}`}
+                    title="This Shot’s own mood and people: what the run renders it with"
+                  >
+                    {shotMoodLine(scene, adultStatus)}
+                  </span>
+                ) : null}
                 <span className="type-caption text-[var(--text-muted)]">{status}</span>
               </li>
             );

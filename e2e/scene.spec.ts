@@ -5,7 +5,13 @@ import AxeBuilder from '@axe-core/playwright';
 import { routeScriptEpisode, routeScriptShots } from './helpers/fake-writer';
 import { ensureAuthenticated } from './helpers/auth';
 import { editStoredTools, putAppKv, seedSettingsCacheOnNextLoad } from './helpers/idb';
-import { closeDaySheets, openDaySlotSheet, openShortSetup } from './helpers/day';
+import {
+  clickShortOptionUntilAt,
+  closeDaySheets,
+  openDaySlotSheet,
+  openShortOptions,
+  openShortSetup,
+} from './helpers/day';
 import { gotoStable, waitForHydrated } from './helpers/navigation';
 import { startRun } from './helpers/scene-run';
 import { dismissBlockingOverlays } from './helpers/overlays';
@@ -2930,6 +2936,39 @@ test('engine lost the job mid-run: the run stops with why, and nothing else is q
   await expect(page.getByTestId('scene-run-stop-reason')).toBeVisible();
   // Each Shot's take tried, never queued twice past its retry.
   expect(takes().length).toBeLessThanOrEqual(4);
+  // #318: the failed take is in the Gallery with the prompt and model it was queued with.
+  await expect
+    .poll(
+      async () =>
+        page.evaluate(
+          () =>
+            new Promise<string>(resolve => {
+              const request = indexedDB.open('comfy-prompt-studio-v1');
+              request.onerror = () => resolve('no db');
+              request.onsuccess = () => {
+                const db = request.result;
+                if (!db.objectStoreNames.contains('galleryEntries')) {
+                  db.close();
+                  resolve('no store');
+                  return;
+                }
+                const all = db.transaction('galleryEntries', 'readonly').objectStore('galleryEntries').getAll();
+                all.onsuccess = () => {
+                  db.close();
+                  const stills = (all.result as Array<{ tool?: string; prompt?: string; model?: string }>).filter(
+                    item => item.tool === 'day'
+                  );
+                  if (!stills.length) return resolve('no stills');
+                  const bare = stills.filter(item => !item.prompt?.trim() || !item.model);
+                  resolve(bare.length ? `${bare.length} of ${stills.length} without prompt or model` : 'ok');
+                };
+                all.onerror = () => resolve('read failed');
+              };
+            })
+        ),
+      { timeout: 30_000 }
+    )
+    .toBe('ok');
 });
 
 // H1 (ROADMAP §10): ComfyUI refuses the job — a model it doesn't have. The error says which,
@@ -3223,7 +3262,7 @@ test('This Day as a script: a scene per moment, its still kept, the Day unchange
   }, { once: true });
   await gotoStable(page, `/day?character=${CAST}`);
   await dismissBlockingOverlays(page);
-  await clickUntilAt(page, page.getByTestId('day-as-short').first(), /\/script\?.*script=/);
+  await clickShortOptionUntilAt(page, 'day-as-short', /\/script\?.*script=/);
   const reading = page.getByTestId('script-reading');
   await expect(reading).toBeVisible({ timeout: 60_000 });
   await expect(reading).toContainText('SMALL KITCHEN');
@@ -3244,7 +3283,10 @@ test('This Day as a script: a scene per moment, its still kept, the Day unchange
   // The Day is as it was.
   await gotoStable(page, `/day?character=${CAST}`);
   await expect(page.getByTestId('day-progress-scene-evening').first()).toContainText('laughing', { timeout: 30_000 });
-  // Its one short: the button opens it again — no second copy.
+  // Its one short: Short options' first item opens it again — no second copy.
+  await openShortOptions(page);
+  const firstOption = page.getByTestId('day-short-options-panel').getByRole('menuitem').first();
+  await expect(firstOption).toHaveAttribute('data-testid', 'day-as-short');
   await expect(page.getByTestId('day-as-short').first()).toHaveText('Its script →');
   // Cut this short: Cut on its Scenes only.
   await expect(page.getByTestId('day-cut-short').first()).toHaveAttribute(
@@ -3252,7 +3294,7 @@ test('This Day as a script: a scene per moment, its still kept, the Day unchange
     new RegExp(`^/cut\\?from=scenes&character=${CAST}&script=${script!.id}$`)
   );
   // After a page load: a click before hydration is lost, so click until it opens.
-  await clickUntilAt(page, page.getByTestId('day-as-short').first(), new RegExp(`script=${script!.id}`));
+  await clickShortOptionUntilAt(page, 'day-as-short', new RegExp(`script=${script!.id}`));
   const again = JSON.parse((await storedSceneTool(page)) || '{}') as typeof tool;
   expect(again.scripts?.filter(entry => entry.name === 'Scene Cast’s short')).toHaveLength(1);
   expect((again.scenes ?? []).filter(scene => scene.fromScript?.scriptId === script!.id)).toHaveLength(3);
@@ -3305,7 +3347,7 @@ test('a short sent to Cut by the router shows its own Scenes only', async ({ pag
   );
   await gotoStable(page, `/day?character=${CAST}`);
   await dismissBlockingOverlays(page);
-  await clickUntilAt(page, page.getByTestId('day-as-short').first(), /\/script\?.*script=/);
+  await clickShortOptionUntilAt(page, 'day-as-short', /\/script\?.*script=/);
   await expect(page.getByTestId('script-reading')).toBeVisible({ timeout: 60_000 });
   const tool = JSON.parse((await storedSceneTool(page)) || '{}') as {
     scripts?: Array<{ id: string; name: string }>;
@@ -3323,7 +3365,7 @@ test('a short sent to Cut by the router shows its own Scenes only', async ({ pag
     return Boolean(w.next?.router ?? w.nd?.router);
   });
   // Once, on a settled page: a second push while /cut still compiles cancels the first.
-  await expect(page.getByTestId('day-as-short').first()).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId('day-short-options-trigger').first()).toBeVisible({ timeout: 60_000 });
   await page.waitForTimeout(3000);
   await page.evaluate(url => {
     type Router = { push: (href: string) => void };
@@ -3365,7 +3407,7 @@ test('Short and its short stay in step: kept takes back, beats out', async ({ pa
   );
   await gotoStable(page, `/day?character=${CAST}`);
   await dismissBlockingOverlays(page);
-  await clickUntilAt(page, page.getByTestId('day-as-short').first(), /\/script\?.*script=/);
+  await clickShortOptionUntilAt(page, 'day-as-short', /\/script\?.*script=/);
   await expect(page.getByTestId('script-reading')).toBeVisible({ timeout: 60_000 });
 
   // On Scene, the night's Scene gets a take, kept (as a run would) — written with no app page open.
@@ -4608,6 +4650,261 @@ test('phone: a script imported, a shot made a Scene, and a run prepared and star
   expect(fake.jobs.filter(job => !/outfit try-on/i.test(job.text))).toHaveLength(1);
   await fake.close();
   await context.close();
+});
+
+// Settings-parity audit A5 (2026-12-14): a script's new Shots take their mood from the script
+// (its Short's, when it is one), else the defaults — never the Shot open on the page. The run
+// renders each Shot as stored, so the page and the run must agree on that Shot's mood: the open
+// Shot's Rain and Suggestive reached the run before.
+test('a script’s new Shots: the run renders the mood the page shows for them, not the open Shot’s', async ({
+  page,
+}) => {
+  await isolateServerStorage(page);
+  await ensureAuthenticated(page);
+  const fake = await startFakeComfyUi({ renderMs: 400 });
+  await allowOnTestServer(page, fake.url);
+  await stubComfyQueue(page);
+  for (const check of ['adult-check', 'play-checks', 'face-match', 'marks-check', 'outfit-check']) {
+    await page.route(`**/api/${check}**`, route =>
+      route.fulfill({ json: { ok: true, skipped: true } })
+    );
+  }
+  // The open Shot: Suggestive, in the rain, with company — all of it its own.
+  const open = sceneWithTakes();
+  const own = { dayMood: 'suggestive', dayWeather: 'rain', allowCompanions: true };
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: CAST },
+    characters: cast,
+    comfyUi: { apiUrl: fake.url },
+    tools: {
+      scene: { ...open, ...own, scenes: open.scenes.map(scene => ({ ...scene, ...own })) },
+    },
+  }, { once: true });
+  await gotoStable(page, `/scene?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('day-weather')).toHaveValue('rain', { timeout: 60_000 });
+
+  await openScriptPage(page);
+  await page.getByTestId('script-import').click();
+  await page
+    .getByTestId('script-import-text')
+    .fill('Title: Morning\n\nINT. KITCHEN - MORNING\n\nShe pours coffee. She sits down.\n');
+  await page.getByTestId('script-keep').click();
+  await expect(page.getByTestId('script-reading')).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId('script-scene-int-kitchen-morning').locator('summary').click();
+  await page.getByTestId('script-shots-draft-int-kitchen-morning').click();
+  await expect(page.getByTestId('script-shot-int-kitchen-morning~1')).toBeVisible();
+  // One shot made a Shot here ("Make it a Shot"), the rest by Prepare the run.
+  await page.getByTestId('script-shot-make-int-kitchen-morning~1').click();
+  await expect(page.getByTestId('script-shot-int-kitchen-morning~1')).toHaveAttribute(
+    'data-status',
+    'made',
+    { timeout: 30_000 }
+  );
+  await page.getByTestId('script-prepare-run').click({ timeout: 60_000 });
+  const run = page.getByTestId('scene-run');
+  await expect(run).toBeVisible({ timeout: 60_000 });
+
+  const made = async () =>
+    (
+      JSON.parse((await storedSceneTool(page)) || '{}').scenes as Array<Record<string, unknown>>
+    )?.filter(scene => scene.id !== 'scene-e2e') ?? [];
+  await expect.poll(async () => (await made()).length, { timeout: 30_000 }).toBeGreaterThan(0);
+  // The run renders the new Shots without the open Shot's rain: no rain in any still it queues.
+  await page.getByTestId('scene-run-max-takes').fill('1');
+  await startRun(page);
+  await expect(page.getByTestId('scene-run-state')).toHaveAttribute('data-state', 'done', {
+    timeout: 120_000,
+  });
+  const stills = fake.jobs.filter(isStillJob);
+  expect(stills.length).toBeGreaterThan(0);
+  for (const job of stills) {
+    expect(job.text).not.toMatch(/rainy day|rain streaking|umbrella/i);
+    expect(job.text).not.toMatch(/suggestive/i);
+  }
+  // Stored as the page shows them: the script's mood (none: Everyday), no weather, alone.
+  for (const scene of await made()) {
+    expect(scene.dayWeather ?? '', String(scene.name)).toBe('');
+    expect(scene.dayMood ?? 'everyday', String(scene.name)).toBe('everyday');
+    expect(scene.allowCompanions ?? false, String(scene.name)).toBe(false);
+  }
+
+  // And the page shows the same for the Shot it opens: no weather, Everyday.
+  const first = (await made())[0]!;
+  await gotoStable(page, `/scene?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  await page.getByTestId(`scene-list-item-${String(first.id)}`).click({ timeout: 60_000 });
+  await expect(page.getByTestId('day-weather')).toHaveValue('');
+  await expect(page.getByTestId('day-mood')).toHaveValue('everyday');
+  await fake.close();
+});
+
+// New shot with no script starts at the defaults (audit A5), not as the open Shot.
+test('New shot starts at the default mood, not the open Shot’s', async ({ page }) => {
+  const queued = await stubComfyQueue(page);
+  const open = sceneWithTakes();
+  const own = { dayMood: 'suggestive', dayWeather: 'rain', allowCompanions: true };
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: CAST },
+    characters: cast,
+    tools: {
+      scene: { ...open, ...own, scenes: open.scenes.map(scene => ({ ...scene, ...own })) },
+    },
+  });
+  await gotoStable(page, `/scene?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('day-weather')).toHaveValue('rain', { timeout: 60_000 });
+  await page.getByTestId('scene-new').click();
+  await expect(page.getByTestId('scene-name')).not.toHaveValue('Kitchen');
+  await expect(page.getByTestId('day-weather')).toHaveValue('');
+  await expect(page.getByTestId('day-mood')).toHaveValue('everyday');
+  await page.getByTestId('day-slot-location').fill('small kitchen');
+  await page.getByTestId('day-slot-beat').fill('pouring a cup of coffee');
+  await page.getByTestId('scene-queue-take').click();
+  await expect.poll(() => queuedTakes(queued).length, { timeout: 60_000 }).toBeGreaterThan(0);
+  expect(promptOf(queuedTakes(queued)[0]!)).not.toMatch(/rainy day|rain streaking/i);
+});
+
+// Mood plan step 3a (2026-12-15): a mood field you change on the Shot page is recorded on that
+// Shot as set by hand, per field; the fields you didn't touch aren't. Nothing reads it yet.
+test('a mood change on the Shot page records that field on the Shot as set by hand', async ({
+  page,
+}) => {
+  await stubComfyQueue(page);
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: CAST },
+    characters: cast,
+    tools: { scene: sceneWithTakes() },
+  });
+  await gotoStable(page, `/scene?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('day-mood')).toHaveValue('everyday', { timeout: 60_000 });
+  const stored = async () =>
+    (
+      (JSON.parse((await storedSceneTool(page)) || '{}').scenes ?? []) as Array<
+        Record<string, unknown>
+      >
+    ).find(scene => scene.id === 'scene-e2e');
+  // Opened as it was saved: no record.
+  expect((await stored())?.moodByHand).toBeUndefined();
+  await page.getByTestId('day-weather').selectOption('rain');
+  await expect
+    .poll(async () => (await stored())?.moodByHand, { timeout: 30_000 })
+    .toEqual(['dayWeather']);
+  await page.getByTestId('day-mood').selectOption('sport');
+  await expect
+    .poll(async () => (await stored())?.moodByHand, { timeout: 30_000 })
+    .toEqual(['dayMood', 'intimatePlayful', 'dayWeather']);
+  const shot = await stored();
+  expect(shot?.dayMood).toBe('sport');
+  expect(shot?.dayWeather).toBe('rain');
+});
+
+// Settings-parity audit A4 (2026-12-14): a run renders each Shot with its own mood, whatever Shot
+// is open, so the run list says each Shot's — and the run renders what its row says.
+test('the run list shows each Shot’s own mood, and the run renders that mood', async ({ page }) => {
+  test.setTimeout(240_000);
+  await isolateServerStorage(page);
+  await ensureAuthenticated(page);
+  const fake = await startFakeComfyUi({ renderMs: 400 });
+  await allowOnTestServer(page, fake.url);
+  await stubComfyQueue(page);
+  for (const check of ['adult-check', 'play-checks', 'face-match', 'marks-check', 'outfit-check']) {
+    await page.route(`**/api/${check}**`, route =>
+      route.fulfill({ json: { ok: true, skipped: true } })
+    );
+  }
+  const base = sceneWithTakes();
+  const SCRIPT = 'script-moods';
+  const kitchen = {
+    ...base.scenes[0]!,
+    takes: [],
+    dayMood: 'everyday',
+    fromScript: { scriptId: SCRIPT, sceneId: 'int-kitchen-evening', shotId: 'int-kitchen-evening~1' },
+  };
+  const roofSlot = { id: 'night', label: 'Night', location: 'city rooftop terrace', sceneHints: 'looking out over the city' };
+  const roof = {
+    id: 'scene-roof',
+    castId: CAST,
+    name: 'Rooftop',
+    slot: roofSlot,
+    dayMood: 'suggestive',
+    dayWeather: 'rain',
+    allowCompanions: true,
+    takes: [],
+    fromScript: { scriptId: SCRIPT, sceneId: 'ext-rooftop-night', shotId: 'ext-rooftop-night~1' },
+    createdAt: 3,
+    updatedAt: 3,
+  };
+  const planned = (id: string, sceneId: string, madeSceneId: string) => ({
+    id,
+    sceneId,
+    purpose: 'establishing',
+    framing: 'full',
+    who: [],
+    seconds: 3,
+    madeSceneId,
+  });
+  await seedSettingsCacheOnNextLoad(
+    page,
+    {
+      shared: { activeCharacterId: CAST },
+      characters: cast,
+      comfyUi: { apiUrl: fake.url },
+      tools: {
+        scene: {
+          ...base,
+          // The Kitchen is open: the page's working copy is Everyday, alone, no weather.
+          scenes: [kitchen, roof],
+          stills: [],
+          scripts: [
+            {
+              id: SCRIPT,
+              castId: CAST,
+              name: 'Two moods',
+              source: 'INT. KITCHEN - EVENING\n\nShe cooks.\n\nEXT. ROOFTOP - NIGHT\n\nShe looks out.\n',
+              shots: [
+                planned('int-kitchen-evening~1', 'int-kitchen-evening', kitchen.id),
+                planned('ext-rooftop-night~1', 'ext-rooftop-night', roof.id),
+              ],
+              createdAt: 1,
+              updatedAt: 1,
+            },
+          ],
+        },
+      },
+    },
+    { once: true }
+  );
+  // The Shot page shows the open Kitchen's mood: Everyday, no weather.
+  await gotoStable(page, `/scene?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('scene-name')).toHaveValue('Kitchen', { timeout: 60_000 });
+  await expect(page.getByTestId('day-weather')).toHaveValue('');
+  // The run, prepared on Script over the script's two Shots, says each Shot's own.
+  await openScriptPage(page, `character=${CAST}&script=${SCRIPT}`);
+  await page.getByTestId('script-prepare-run').click({ timeout: 60_000 });
+  await expect(page.getByTestId('scene-run')).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId(`scene-run-item-mood-${kitchen.id}`)).toHaveText('Everyday · Solo');
+  await expect(page.getByTestId(`scene-run-item-mood-${roof.id}`)).toHaveText(
+    'Suggestive · Mixed · Rain'
+  );
+
+  await startRun(page);
+  await expect(page.getByTestId('scene-run-state')).toHaveAttribute('data-state', 'done', {
+    timeout: 120_000,
+  });
+  const stills = fake.jobs.filter(isStillJob);
+  const roofJob = stills.find(job => /rooftop terrace/.test(job.text));
+  const kitchenJob = stills.find(job => /risotto/.test(job.text));
+  expect(roofJob, 'the Rooftop still').toBeTruthy();
+  expect(kitchenJob, 'the Kitchen still').toBeTruthy();
+  // Rain and Suggestive where its row says so, and only there.
+  expect(roofJob!.text).toMatch(/rainy day|wet pavement/i);
+  expect(roofJob!.text).toMatch(/suggestive/i);
+  expect(kitchenJob!.text).not.toMatch(/rainy day|wet pavement|rain streaking/i);
+  expect(kitchenJob!.text).not.toMatch(/MOOD: suggestive/i);
+  await fake.close();
 });
 
 // M11 T2: a longer MiniMax-H3 clip's parts each with their own beat and length — written by

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ensureAuthenticated } from './helpers/auth';
 import { gotoStable } from './helpers/navigation';
+import { clickShortOptionUntilAt, openShortOptions } from './helpers/day';
 import { replaceGalleryIdb, seedSettingsCacheOnNextLoad } from './helpers/idb';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
@@ -119,7 +120,7 @@ test('Day and Story hand off to Cut', async ({ page }) => {
   // The Day is now a Short: wait for its script before leaving.
   const sync = page.getByTestId('day-short-sync').first();
   await expect(sync).toContainText('stay in step', { timeout: 30_000 });
-  const scriptName = (await sync.textContent())?.match(/Its script: “([^”]+)”/)?.[1];
+  const scriptName = (await page.getByTestId('day-short-script-name').first().textContent())?.trim();
   expect(scriptName, 'the Short names its script').toBeTruthy();
   const open = page.getByTestId('day-cut-coach-cut');
   await expect(open).toHaveAttribute('href', '/cut?from=day', { timeout: 30_000 });
@@ -143,7 +144,9 @@ test('a Day with no Short hands off to Cut as the Short chip, on', async ({ page
   await seed(page, false, false, { shortLinkedFor: [CAST] });
   await gotoStable(page, '/day');
   await dismissBlockingOverlays(page);
-  await expect(page.getByTestId('day-as-short')).toBeVisible({ timeout: 30_000 });
+  await openShortOptions(page);
+  await expect(page.getByTestId('day-as-short')).toHaveText('These moments as a script →', { timeout: 30_000 });
+  await page.keyboard.press('Escape');
   const open = page.getByTestId('day-cut-coach-cut');
   await expect(open).toHaveAttribute('href', '/cut?from=day', { timeout: 30_000 });
   await open.click();
@@ -1315,11 +1318,7 @@ test('a short packaged with its media restores on an empty machine: script, Scen
   // The short made as a user makes it: Short → These moments as a script.
   await gotoStable(page, `/day?character=${CAST}`);
   await dismissBlockingOverlays(page);
-  await expect(async () => {
-    if (/\/script\?.*script=/.test(page.url())) return;
-    await page.getByTestId('day-as-short').first().click({ timeout: 10_000 });
-    await expect(page).toHaveURL(/\/script\?.*script=/, { timeout: 10_000 });
-  }).toPass({ timeout: 90_000 });
+  await clickShortOptionUntilAt(page, 'day-as-short', /\/script\?.*script=/);
   const SCRIPT = new URL(page.url()).searchParams.get('script')!;
   await expect(page.getByTestId('script-reading')).toContainText('ROOFTOP BAR', { timeout: 60_000 });
   await gotoStable(page, `/cut?from=scenes&character=${CAST}&script=${SCRIPT}`);
@@ -1391,6 +1390,7 @@ test('a short packaged with its media restores on an empty machine: script, Scen
   await expect(elsewhere.getByTestId('day-progress-scene-evening').first()).toContainText('laughing', {
     timeout: 60_000,
   });
+  await openShortOptions(elsewhere);
   await expect(elsewhere.getByTestId('day-as-short').first()).toHaveText('Its script →');
   await expect(elsewhere.getByTestId('day-cut-short').first()).toHaveAttribute(
     'href',
@@ -2244,7 +2244,13 @@ test('render queue: Remove and Clear finished ask before deleting files, in the 
   });
   let renders = [
     entry('rdone00001', { byteLength: 412e6, hasStems: true }),
-    entry('rdone00002', { label: 'ProRes master', extension: 'mov', byteLength: 0.8e9 }),
+    entry('rdone00002', {
+      label: 'ProRes master',
+      extension: 'mov',
+      byteLength: 0.8e9,
+      // What the encode's sound-only raise did (#313), as an in-page render says it.
+      progress: 'raised 1 sound-only line to sit just under the spoken lines (−14.0 LUFS); 1 not raised: 1 too quiet',
+    }),
     entry('rfail00001', { label: 'Vertical social', status: 'error', error: 'The encode failed.' }),
     entry('rwait00001', { label: 'Audio-described', status: 'waiting', ratio: 0 }),
   ];
@@ -2269,6 +2275,11 @@ test('render queue: Remove and Clear finished ask before deleting files, in the 
   const queue = page.getByTestId('cut-render-queue');
   const row = (label: string) => queue.getByTestId('cut-queue-item').filter({ hasText: label });
   await expect(row('Review copy')).toHaveAttribute('data-status', 'done', { timeout: 30_000 });
+  // A finished render shows what the sound-only raise did; one with nothing to say shows nothing.
+  await expect(row('ProRes master').getByTestId('cut-queue-sound-note')).toContainText(
+    '1 not raised: 1 too quiet'
+  );
+  await expect(row('Review copy').getByTestId('cut-queue-sound-note')).toHaveCount(0);
 
   // Styles: the deleting buttons are danger-styled, apart from the routine links and add buttons.
   const remove = row('Review copy').getByTestId('cut-queue-remove');

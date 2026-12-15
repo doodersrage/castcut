@@ -52,6 +52,7 @@ import {
   mergeRoleplaySceneOptions,
   normalizeAvoidedRoleplayNames,
   parseRoleplayBio,
+  roleplayBioAnswerComplete,
   pickFreshRoleplayName,
   resolveRoleplayLockedCharacterName,
   parseRoleplayScenes,
@@ -504,7 +505,14 @@ ${storyPhotographableLine(storySetup(options))}`,
   if (!raw) {
     return { bio: fallback, provider: 'template' };
   }
-  let bio = parseRoleplayBio(extractJsonValue(raw), fallback, characterName);
+  const answer = extractJsonValue(raw);
+  if (!roleplayBioAnswerComplete(answer)) {
+    // A field missing: parseRoleplayBio would hand back the built-in bible. Said as that, so the
+    // Cast page doesn't save the same template bible on every rewrite as if it were new.
+    if (!requestGone()) console.warn('[roleplay] The bible answer was incomplete; built-in text.');
+    return { bio: fallback, provider: 'template' };
+  }
+  let bio = parseRoleplayBio(answer, fallback, characterName);
   if (
     !characterName &&
     avoidNames.some(name => name.toLowerCase() === bio.name.trim().toLowerCase())

@@ -107,23 +107,17 @@ export async function GET(request: Request) {
         displayName: member.displayName,
         projectId: access.projectId,
       });
-      const room = await getCollabRoom(roomKey);
-      send('presence', { peers: pruneStalePeers(room.peers) });
-      if (room.draft) {
-        send('draft', room.draft);
-      }
-
+      // Listen first, then send the room as it is: a draft posted while the room is read still
+      // arrives (at worst twice, which the page shows once).
+      let stopped = false;
+      let timer: ReturnType<typeof setInterval> | undefined = undefined;
       const unsubscribe = subscribeCollabRoom(roomKey, send);
-
-      const timer = setInterval(async () => {
-        const current = await getCollabRoom(roomKey);
-        send('presence', { peers: pruneStalePeers(current.peers) });
-        send('ping', { at: Date.now() });
-      }, 4000);
-
-      request.signal.addEventListener('abort', () => {
+      // Set up before the room is read: a page gone by then, or a read that fails, leaves nothing.
+      const stop = () => {
+        if (stopped) return;
+        stopped = true;
         closed = true;
-        clearInterval(timer);
+        if (timer) clearInterval(timer);
         unsubscribe();
         void updateCollabRoom(roomKey, current => ({
           ...current,
@@ -136,7 +130,30 @@ export async function GET(request: Request) {
         } catch {
           // ignore
         }
-      });
+      };
+      request.signal.addEventListener('abort', stop, { once: true });
+      if (request.signal.aborted) {
+        stop();
+        return;
+      }
+      let room: CollabRoomState;
+      try {
+        room = await getCollabRoom(roomKey);
+      } catch {
+        stop();
+        return;
+      }
+      if (stopped) return;
+      send('presence', { peers: pruneStalePeers(room.peers) });
+      if (room.draft) {
+        send('draft', room.draft);
+      }
+
+      timer = setInterval(async () => {
+        const current = await getCollabRoom(roomKey);
+        send('presence', { peers: pruneStalePeers(current.peers) });
+        send('ping', { at: Date.now() });
+      }, 4000);
     },
   });
 

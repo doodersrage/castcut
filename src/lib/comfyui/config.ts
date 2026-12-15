@@ -1,4 +1,5 @@
 import { renderSeed } from './test-seed';
+import { readQueuePictureRoles, type QueuePictureRole } from '../workflow/picture-roles';
 import {
   convertVideoWorkflowToLtx25,
   LTX25_END_GUIDE_NODES,
@@ -230,6 +231,11 @@ export type WorkflowParamValues = {
   inputImageFilename?: string;
   /** Additional reference images for multi-image edit (Figure 1–4). Index 0 mirrors `inputImageFilename`. */
   inputImageFilenames?: string[];
+  /**
+   * What each picture is, by its uploaded filename (picture-roles.ts): the queue's notes name it
+   * ("The room photo was left out…"). Optional; a job without it says "Image N".
+   */
+  inputImageRoles?: Record<string, QueuePictureRole>;
   maskImageFilename?: string;
   controlNetModelFilename?: string;
   controlImageFilename?: string;
@@ -607,6 +613,10 @@ export function resolveQueueParams(
         result.inputImageFilename = filenames[0];
       }
     }
+  }
+  {
+    const roles = readQueuePictureRoles(merged.inputImageRoles);
+    if (roles) result.inputImageRoles = roles;
   }
   if (merged.maskImageFilename?.trim()) {
     result.maskImageFilename = merged.maskImageFilename.trim();

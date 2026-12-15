@@ -53,6 +53,7 @@ export default function QueueToolSections({
   refreshEntries,
   refreshHealth,
   interruptComfyQueue,
+  interruptAsking,
   freeComfyVram,
   restartComfy,
   cancelJob,
@@ -89,17 +90,31 @@ export default function QueueToolSections({
       {queueHealth?.ok || poolQueue.anyOk ? (
         <div className="ui-queue-strip">
           <p className="text-sm text-[var(--text-muted)]">{formatPoolQueueStrip(poolQueue)}</p>
-          {poolQueue.totalRunning + poolQueue.totalPending > 0 ? (
-            <Button size="sm" variant="secondary" onClick={() => void interruptComfyQueue()}>
-              Interrupt queue
-            </Button>
-          ) : null}
           <Button size="sm" variant="secondary" onClick={() => void freeComfyVram()}>
             Free VRAM
           </Button>
           <Button size="sm" variant="secondary" onClick={() => void restartComfy()}>
             Restart ComfyUI
           </Button>
+          {/* Stops whatever ComfyUI runs, whoever queued it: apart from the upkeep buttons, at
+              the strip's end behind a divider, red, and asked first. */}
+          {poolQueue.totalRunning + poolQueue.totalPending > 0 ? (
+            <div
+              className="ml-auto flex items-center border-l border-[var(--border-subtle)] pl-3"
+              data-testid="queue-interrupt-area"
+            >
+              <Button
+                size="sm"
+                variant="danger"
+                data-testid="queue-interrupt"
+                disabled={interruptAsking}
+                aria-busy={interruptAsking || undefined}
+                onClick={() => void interruptComfyQueue()}
+              >
+                Interrupt queue
+              </Button>
+            </div>
+          ) : null}
         </div>
       ) : (
         <ErrorState

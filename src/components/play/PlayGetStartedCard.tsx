@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { Button, ButtonLink } from '@/components/ui/Button';
-import { startStarterPlayFilm } from '@/lib/play/starter';
+import { startStarterFilmAsking } from '@/components/play/startStarterFilmAsking';
 import { toMobileStudioHref } from '@/lib/app/mobile-studio';
 
 /** Scroll to Outfit's Character section and focus its picker. */
@@ -47,8 +47,9 @@ export default function PlayGetStartedCard({
   const testId = tool === 'day' ? 'day-get-started' : 'outfit-get-started';
   const href = (path: string) => (mobile ? toMobileStudioHref(path) : path);
   const startStarter = () => {
-    const result = startStarterPlayFilm({ existingCharacterId: characterId || undefined });
-    router.push(href(result.href));
+    void startStarterFilmAsking({ existingCharacterId: characterId || undefined }).then(result => {
+      if (result) router.push(href(result.href));
+    });
   };
 
   return (

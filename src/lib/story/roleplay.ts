@@ -1889,6 +1889,22 @@ export function applyRoleplayCharacterName(
   return { ...bio, name };
 }
 
+/**
+ * Whether a writer's bio answer holds every field parseRoleplayBio needs — else it hands back
+ * its fallback (the built-in bible), which must not pass for the writer's own.
+ */
+export function roleplayBioAnswerComplete(payload: unknown): boolean {
+  const record =
+    payload && typeof payload === 'object' && !Array.isArray(payload)
+      ? (payload as Record<string, unknown>)
+      : null;
+  return Boolean(
+    readString(record?.name) &&
+    (readString(record?.look) || readString(record?.appearance)) &&
+    (readString(record?.personality) || readString(record?.bio))
+  );
+}
+
 export function parseRoleplayBio(
   payload: unknown,
   fallback?: RoleplayBio,

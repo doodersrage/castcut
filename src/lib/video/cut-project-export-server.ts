@@ -131,6 +131,8 @@ export async function packCutProject(input: {
           entryId: shot.entryId,
           userId: input.userId,
           requestOrigin: input.requestOrigin,
+          // Leaving the app: one no one could be traced to waits for its picture check.
+          leaving: true,
         });
         let ext = extForShot(shot.kind, fetched.contentType, fetched.filenameHint || shot.url);
         const animated = shot.kind === 'clip' && (ext === 'webp' || ext === 'gif');
@@ -197,6 +199,8 @@ export async function packCutProject(input: {
         url: input.music.url,
         userId: input.userId,
         requestOrigin: input.requestOrigin,
+        // Leaving the app: one no one could be traced to waits for its picture check.
+        leaving: true,
       });
       const ext =
         (fetched.filenameHint || input.music.url).match(

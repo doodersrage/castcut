@@ -86,6 +86,22 @@ describe('Castcut node pack routes', () => {
     assert.equal(without.calls.length, 1);
   });
 
+  it('a ComfyUI that did not answer is asked again, never cached as "no pack" (#294)', async () => {
+    let calls = 0;
+    const slow = (async () => {
+      calls += 1;
+      throw new DOMException('The operation timed out.', 'TimeoutError');
+    }) as typeof fetch;
+    assert.equal(await castcutRoutes(BASE, slow), null);
+    const failing = fakeFetch({ '/castcut/info': () => [502, {}] });
+    assert.equal(await castcutRoutes(BASE, failing.impl), null);
+    const withPack = fakeFetch({ '/castcut/info': () => [200, INFO] });
+    assert.equal((await castcutRoutes(BASE, withPack.impl))?.version, '1.2.0');
+    assert.equal(calls, 1);
+    assert.equal(failing.calls.length, 1);
+    assert.equal(withPack.calls.length, 1);
+  });
+
   it('face distances: CPU, both pictures read in place, no face in the reference is null', async () => {
     const { impl, calls } = fakeFetch({
       '/castcut/analyze': body =>

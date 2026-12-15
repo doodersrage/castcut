@@ -131,6 +131,7 @@ export async function postQueueSinglePrompt(input: {
     }
 
     const actualEngineId: EngineId = parseEngineId(queued.engineId) ?? engineAdapter.id;
+    if (queued.queueNotes?.length) options?.onQueueNotes?.(queued.queueNotes);
     const routing = formatDiffusersQueueRouting({
       preferredEngineId: engineAdapter.id,
       actualEngineId,
@@ -147,6 +148,7 @@ export async function postQueueSinglePrompt(input: {
           queued.workflowSource ? `workflow: ${queued.workflowSource}` : null,
           routing.statusNote,
           negativePrompt ? 'with negative' : null,
+          ...(queued.queueNotes ?? []),
           options?.identityLock && cloudEngine
             ? `identity lock · cloud face-ref ${Number(options.identityLockStrength ?? 0.5).toFixed(2)}`
             : options?.identityLock && queueParams.ipAdapterImageFilename

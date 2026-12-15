@@ -5,6 +5,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { e2eApiHeaders } from './helpers/auth';
 import { allowOnTestServer } from './helpers/fake-comfyui';
 import { gotoStable } from './helpers/navigation';
+import { apiPost } from './helpers/read-retry';
 
 /**
  * One browser, two accounts (2026-12-09). public/sw-gallery.js kept /api/comfyui/view answers by
@@ -115,7 +116,7 @@ test.describe('the gallery worker’s picture copy', () => {
     const userB = `e2e-swcache-${Date.now().toString(36)}`;
     const passwordB = randomBytes(12).toString('hex');
     const origin = new URL(process.env.PROMPT_API_URL ?? 'http://127.0.0.1:47832').origin;
-    const made = await page.request.post('/api/auth/users', {
+    const made = await apiPost(page.request, '/api/auth/users', {
       headers: { ...e2eApiHeaders(), Origin: origin },
       data: { username: userB, password: passwordB, role: 'user' },
     });
@@ -142,7 +143,7 @@ test.describe('the gallery worker’s picture copy', () => {
     await page.evaluate(async () => {
       await fetch('/api/auth/logout', { method: 'POST' });
     });
-    const login = await page.request.post('/api/auth/login', {
+    const login = await apiPost(page.request, '/api/auth/login', {
       headers: e2eApiHeaders(),
       data: { username: userB, password: passwordB },
     });
@@ -152,7 +153,7 @@ test.describe('the gallery worker’s picture copy', () => {
     // B can see pictures (the control: one B sent, so B's under the owner rule, #143), so the
     // worker and the route work for B...
     standIn.state.uploadAs = control;
-    const sent = await page.request.post('/api/comfyui/upload', {
+    const sent = await apiPost(page.request, '/api/comfyui/upload', {
       headers: { ...e2eApiHeaders(), Origin: origin },
       data: {
         image: pictureOf(control).toString('base64'),

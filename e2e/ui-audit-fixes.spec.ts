@@ -71,8 +71,9 @@ test('ComfyUI offline: banner, named chip, Queue and Animate disabled', async ({
   await expect(page.getByTestId('render-offline-banner').first()).toContainText(
     'ComfyUI is offline'
   );
-  const chip = page.getByTestId('connection-health-chip').first();
-  await expect(chip).toHaveAttribute('data-state', 'offline');
+  // The app's status line (it replaced the sidebar's health dot) says it in words.
+  const chip = page.locator('[data-testid="app-status-line"]:visible').first();
+  await expect(chip).toHaveAttribute('data-engine', 'offline');
   await expect(chip).toContainText('ComfyUI offline');
   await expect(page.getByTestId('day-queue-all').first()).toBeDisabled();
   await expect(page.getByTestId('day-animate-all').first()).toBeDisabled();

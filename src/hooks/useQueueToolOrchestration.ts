@@ -28,6 +28,9 @@ import { queueJobLists } from '@/lib/queue/queue-lists';
 import { loadCharacters } from '@/lib/character/os';
 import { whenBrowserStorageReady } from '@/lib/storage/browser-storage';
 import { estimateQueueEta } from '@/lib/queue/eta';
+import { interruptConfirmText, readInterruptQueue } from '@/lib/comfyui/interrupt-confirm';
+import { comfyUiJobProgressPercent } from '@/lib/comfyui/job-status';
+import { confirmAction } from '@/components/ui/ConfirmDialog';
 import {
   describeQueueJob,
   groupQueueJobs,
@@ -155,17 +158,6 @@ export function useQueueToolOrchestration() {
     [orphanHostJobs]
   );
 
-  const interruptComfyQueue = useCallback(async () => {
-    setStatus('Sending interrupt to ComfyUI…');
-    const result = await interruptComfyUiQueue(queueHealth?.url);
-    if (!result.ok) {
-      setStatus(result.error ?? 'Interrupt failed.');
-      return;
-    }
-    setStatus('ComfyUI interrupt sent.');
-    void refreshHealth();
-  }, [queueHealth?.url, refreshHealth]);
-
   const freeComfyVram = useCallback(async () => {
     setStatus('Freeing ComfyUI VRAM…');
     const result = await freeComfyUiMemory(queueHealth?.url);
@@ -237,6 +229,46 @@ export function useQueueToolOrchestration() {
     // Re-read the Play context whenever the gallery entries refresh or storage hydrates.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- storageReady gates the reads
   }, [entries, storageReady]);
+
+  // Stops whatever ComfyUI runs, whoever queued it: asked first, naming what runs (by the app's
+  // own label, when it is one of this Gallery's) and how many jobs Castcut didn't start
+  // (lib/comfyui/interrupt-confirm.ts). A failed or slow read still asks, and says so.
+  const [interruptAsking, setInterruptAsking] = useState(false);
+  const interruptComfyQueue = useCallback(async () => {
+    setInterruptAsking(true);
+    let confirmed = false;
+    try {
+      const read = await readInterruptQueue(queueHealth?.url);
+      const byPrompt = new Map(
+        entries.filter(entry => entry.promptId).map(entry => [entry.promptId!, entry])
+      );
+      const text = interruptConfirmText(read, promptId => {
+        const entry = byPrompt.get(promptId);
+        if (!entry) return undefined;
+        return {
+          label: jobLabels.get(entry.id)?.label,
+          percent: comfyUiJobProgressPercent(entry),
+        };
+      });
+      confirmed = await confirmAction({
+        ...text,
+        tone: 'danger',
+        testId: 'queue-interrupt-confirm',
+      });
+    } finally {
+      setInterruptAsking(false);
+    }
+    if (!confirmed) return;
+    setStatus('Sending interrupt to ComfyUI…');
+    const result = await interruptComfyUiQueue(queueHealth?.url);
+    if (!result.ok) {
+      setStatus(result.error ?? 'Interrupt failed.');
+      return;
+    }
+    setStatus('ComfyUI interrupt sent.');
+    void refreshHealth();
+  }, [entries, jobLabels, queueHealth?.url, refreshHealth]);
+
   // Batches are told apart by Cast too: a row without its details is grouped as its take is.
   const pendingGroups = useMemo(
     () =>
@@ -438,6 +470,7 @@ export function useQueueToolOrchestration() {
     refreshEntries,
     refreshHealth,
     interruptComfyQueue,
+    interruptAsking,
     freeComfyVram,
     restartComfy,
     cancelJob,

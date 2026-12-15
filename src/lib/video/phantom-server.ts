@@ -24,6 +24,7 @@ import {
   phantomSize,
   type PhantomShape,
 } from './phantom';
+import { COMFY_RUN_READ_MS } from '../comfyui/read-limits';
 
 async function modelNames(baseUrl: string, folder: string): Promise<string[]> {
   const response = await fetch(`${baseUrl}/models/${folder}`, {
@@ -152,13 +153,13 @@ export async function phantomShotStatus(
     return { status: 'rendering' };
   }
   // Not in the history: still queued or running — or gone (ComfyUI restarted).
-  const queue = await fetch(`${baseUrl}/queue`, { signal: AbortSignal.timeout(10_000) });
-  const lists = queue.ok
-    ? ((await queue.json().catch(() => ({}))) as {
-        queue_running?: unknown[][];
-        queue_pending?: unknown[][];
-      })
-    : {};
+  const queue = await fetch(`${baseUrl}/queue`, { signal: AbortSignal.timeout(COMFY_RUN_READ_MS) });
+  // A queue that didn't answer is not an empty one (#294): asked again, never called lost.
+  if (!queue.ok) throw new Error(`ComfyUI's queue didn't answer (HTTP ${queue.status}).`);
+  const lists = (await queue.json()) as {
+    queue_running?: unknown[][];
+    queue_pending?: unknown[][];
+  };
   const waiting = [...(lists.queue_running ?? []), ...(lists.queue_pending ?? [])].some(
     item => Array.isArray(item) && item[1] === promptId
   );

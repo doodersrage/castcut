@@ -9,6 +9,157 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.41.0] - 2026-12-15
+
+- Shots: record which mood fields were set by hand on the Shot page (mood step 3a)
+
+## [v4.40.0] - 2026-12-15
+
+- Gallery notes: wrap long tokens; phone Checks link and held-picture e2e
+- Collab stream: clean up when the page is gone or the room can't be read
+- Gallery: show a picture's queue notes in the lightbox and on the phone (#336)
+- Stop the last two page waits when the page goes (#142)
+- Collab: a page re-rendering isn't a local draft edit (#350)
+- Unit tests: say so when tests are collected by walking folders, not from git
+- Unit tests: run every test file in the repository, and fail on one left out
+- Tests record the owners the app now records; a review link asks the held list first
+- Review links: a held film is refused before the kept-copy check, as before; Luma extend test records its job
+- Refuse a film that can't be read before sharing it; keep a review link's answer a minute
+- test: files no one could be traced to, on each way out of the app
+- Holds on files no one could be traced to reach what was made from them
+- Files no one could be traced to wait for their picture check before they leave
+
+## [v4.39.0] - 2026-12-15
+
+- test: Gallery copies of Diffusers outputs use Diffusers' own file names
+- Engine files: Luma extend, same-name files and Gallery copies
+- Engine files are served to the account that made them
+- Voice files: plain names only; a server Short run's voices too
+- Voice files: used only by the account that made them
+
+## [v4.38.0] - 2026-12-15
+
+- object-info cache: say what the any-address read is used for
+- Cast edits: count Qwen-Image 2.1 Turbo as installed when it is
+- Move the object-info fix to its own PR (#349); the notices guard is only a guard
+- ComfyUI: a failed forced refresh no longer keeps the old model lists
+- Retry last failed: a retry that throws says so
+- Retry last failed: say when a held press expired; overlapping presses retry once
+- Retry last failed: a press before the tray listens is kept, not lost
+- Shot page: an adult Shot's row says "still checking" until Adult's answer is in
+- e2e(short): the moments-first layout test leaves the files check unanswered
+- Shot page: an adult Shot with Adult off says it won't render; one People rule
+- Shot page: each Shot's own mood in the run list, none with no Shot open
+- e2e(short): the moments-first layout test reads no server notices
+- ci: balance the e2e shards by measured spec times; a failed forced inventory read keeps nothing stale
+- ci: split the e2e job across four parallel shards
+
+## [v4.37.0] - 2026-12-15
+
+- Header status e2e: send the tray notice again until the tray listens
+- A new Shot's Mood is its script's alone, not its Short's (review)
+- New Shots take their mood from the script or Short, never the open Shot
+- File reader: compare ComfyUI addresses as the app does; settle only jobs recorded there
+- File reader: only jobs on the same ComfyUI count as rendering; gone ones settle
+- Scene runs: a take the run stopped waiting for isn't settled
+- Scene runs: settle failed jobs for the file reader; withheld card state
+- Scene runs: every take is held and filed only after its checks
+- Status: a held press is dropped on a new page; the panel tests can't skip
+- Status: the jobs panel opens only where it can show (one rule)
+- Compact status: the Queue when the jobs panel has nothing to show
+- Film header at phone width: the compact form, no ▾ (owner C); names
+- Phone view: Desk stays on screen while the status is the dot alone
+- Status line: phone problems in words, names never one word and "…"
+- e2e: the Film header at 390 in all 12 states, checked up and down too
+- Status line: whole pieces drop in the owner's order, never a word cut (#286 1B 2B 3B)
+- Status line: owner's 4C at 1024 and 3A in Studio and the phone view (WIP, not pushed)
+- Header status: Castcut's server not answering stays whole beside a render
+- Header status e2e: a problem is whole when its text fits its box (scrollWidth rounds up)
+- Header status e2e: nothing in the header overlaps, a problem shows whole (1280, 1440; 1024 pending)
+- Header status e2e: ask for the app's offline notice (e2e builds hide it unless a test does)
+- Header status: a count is never cut at 1024 and 1280; offline opens the Queue's offline notice
+- Header status: keep where the film is (Film item 3) under the name, beside the line
+- Header status: full width at 1440 (xl), shorter phone words when the server doesn't answer
+- Header status: the tab row stays still while the line's words change
+- Header status: tighter phone padding so "2 waiting" shows whole beside Continue and More
+- Header status: review changes
+- Header status: one spoken line at every width; phone parts drop whole
+- Header: one status line (ComfyUI, what runs, how many wait) that opens the Queue
+
+## [v4.36.0] - 2026-12-14
+
+- test: a pair's take that can't be let go is said in What it did
+- Two takes on Scene runs: hold, redo line and take limit details
+- Scene runs make and check both takes (Two takes)
+
+## [v4.35.0] - 2026-12-14
+
+- fix(notes): the Checks link never goes dead, keeps the page's params, and spares a run in this tab
+- feat(notes): a note's setting paths are links that open the setting
+- fix(notes): build setting paths from the labels the menus show
+- fix(queue): Fibo per-pose note checks the still as Fibo does; plainer wording; hooks test runs
+- fix(queue): Fibo's per-pose note says what turning the switch off does; roles capped and kept through a reorder
+- fix(queue): notes name the picture by what it is, in the owner's words, with the next step
+- test(queue): a handed-off still that Diffusers turns down: notes are the hand-off once, then ComfyUI's limit
+- fix(queue): #321 review — no-sampler reason first, page leg of the parity test through the page's own runtime path
+- fix(queue): #321 review — test from the stored setting, real reason in the Rapid note
+- fix(queue): a take's own "Pick the best engine per pose" reaches the queue on page and server
+
+## [v4.34.0] - 2026-12-14
+
+- Scene runs make one take per still for now (Two takes)
+- LLM: a hosted provider uses only its own settings
+- fix(queue): Diffusers left-out notes, ComfyUI fallback recaps, pictures named by number
+- fix(queue): edit encoder notes reach every route, say where the limit came from, in plain words
+- fix(recipes): a queue step also needs comfyui-api (#134)
+- fix(recipes): queue step runs on the server (#134)
+- test film: time the pose read per take, look past 2 s (#121)
+- e2e: the sign-in set's remaining writes go through apiPost (#75)
+- Eight more routes stop their work when the page goes away (#142)
+- search: skip hidden Gallery entries
+- fix(adult-check): one background try at a time; an answer handed out once
+- fix(server-run): a withheld still is filed with its prompt and model (#326)
+- fix(adult-check): the server retries a vision check that couldn't run (#276)
+- e2e: a write after a pause goes out on a fresh connection (#75, option A)
+- test(e2e): read the run's Gallery entries from IndexedDB (#318)
+- fix(server-run): a failed still is filed with its prompt and model (#318)
+- fix(cut-queue): show the sound-only raise note on finished queued renders (#313)
+- test(e2e): 2.1 room-photo check accepts the pack's cfg-1 encode (image_5)
+- fix(queue): read the edit encoder's picture limit from ComfyUI; say what the cap took off
+- fix(queue): send an edit encoder only the picture inputs it declares (#317)
+- Storage clear: test that the operator token alone may not clear (owner: admin only)
+- Settings → Storage: clear rebuildable caches (App-wide 3, PR 2)
+- e2e: the Storage spec's second account gets a random throwaway sign-in
+- Settings → Storage: a read-only page of where the disk went
+
+## [v4.33.0] - 2026-12-13
+
+- e2e(play): reset from the static manifest, not /api/health
+- e2e(play): the first-film funnel's "not saved" reset holds (main flake)
+- Short: stills first — Quick stills for the rest stays solid until every shot has a still
+- fix(sound-line): cap the raise at +10 dB; guide says the monitor is a close preview
+- fix(cut): say when the server has no ffmpeg to raise sound-only lines
+- e2e(play): the first-film funnel checks Cut counts its kept film (#289)
+- fix(film): a step card with no picture shows its icon, not an empty grey box (#295)
+- fix(cut): monitor raise matches the film's gain; say when it can't raise
+- chore(lint): public-env check treats a parameter defaulting to process.env as an alias; header names what it misses (#297 review)
+- fix(env): read NEXT_PUBLIC_ variables literally so Next builds them into the page (#297)
+- Sound-only lines sit just under the spoken lines, in the film and Cut's monitor
+- fix(cut): a film Cut keeps on the Cast counts as Save to Cast (#289)
+- ci(release): latest=false flavor, X.Y tag per minor line, verify counts as a try
+- ci(release): make the macOS .dmg with hdiutil; desktop-only reruns; :latest only for the newest tag
+- Story: remove "Same look, new short"
+- Short row: title reads "Script: <name> · the board and its shots stay in step"
+- Jobs chip: test two presses before the tray loads (opens once, from the last press)
+- Jobs chip: a press before the tray has loaded opens the panel, not nothing
+- e2e: at the end of a story, check Story options is closed before the end line
+- Story: Escape closes the menu from its button; matching end-line actions
+- Story: Story options as a compact menu; an end line instead of opening it
+- Short row A: phone menu text at the content edge; play-campaign waits on the title
+- Short row A: a title line, one split Render button, and "Short options"
+- Story: keep the picture's size with Story options open; one Start over
+- Story: slim the pinned panel; Story options; picture whole above it
+
 ## [v4.32.1] - 2026-12-13
 
 - fix(sound-line): a sigh heard as "Uh..." is a sigh; "Ugh." is not

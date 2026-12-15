@@ -1,5 +1,6 @@
 'use client';
 
+import { UI_LABELS } from '@/lib/app/ui-labels';
 import ModelsManager from '@/components/settings/models-manager/ModelsManager';
 import { ToolSection } from '@/components/ui/ToolPageShell';
 
@@ -13,7 +14,7 @@ export default function SettingsModelAssetsPanel({
   syncLoaderMapsFromComfyInventory,
 }: SettingsModelAssetsPanelProps) {
   return (
-    <ToolSection id="settings-comfyui-model-assets" title="Models">
+    <ToolSection id="settings-comfyui-model-assets" title={UI_LABELS.modelsSection}>
       <ModelsManager
         onStatus={setStatus}
         onInstalled={() => {

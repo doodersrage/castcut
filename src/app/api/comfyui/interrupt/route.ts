@@ -1,8 +1,10 @@
-import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
+import { apiError, apiJson } from '@/lib/api/response';
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { stripEmptyComfyUiRuntime } from '@/lib/comfyui/config';
 import { honoursTargetedInterrupt, readComfyVersion } from '@/lib/comfyui/targeted-interrupt';
 import { comfyJobFilterFor, comfyQueueWideAllowed } from '@/lib/comfyui/file-access-server';
+import { comfyJobOwners } from '@/lib/sqlite/comfy-file-owners';
+import type { InterruptQueueJob } from '@/lib/comfyui/interrupt-confirm';
 
 export const runtime = 'nodejs';
 
@@ -63,6 +65,52 @@ export async function POST(request: Request) {
   }
 }
 
-export async function GET() {
-  return apiMethodNotAllowed(['POST'], '/api/comfyui/interrupt');
+/**
+ * What an untargeted interrupt would stop, for the Queue page's question first
+ * (lib/comfyui/interrupt-confirm.ts): the running job and the waiting ones, each with whether
+ * Castcut queued it (the server's record of its jobs). Read from ComfyUI's `/queue`, which every
+ * version has. The same people as the interrupt itself; 502 when ComfyUI or the record can't be
+ * read, so the page says it couldn't check.
+ */
+export async function GET(request: Request) {
+  if (!comfyQueueWideAllowed(request)) {
+    return apiError('Only an administrator can stop whatever is running.', 403);
+  }
+  const { searchParams } = new URL(request.url);
+  let baseUrl: string;
+  try {
+    baseUrl = getComfyUiBaseUrl(
+      stripEmptyComfyUiRuntime({ apiUrl: searchParams.get('comfyUrl') ?? undefined })
+    ).replace(/\/+$/, '');
+  } catch (error) {
+    return apiError(error instanceof Error ? error.message : 'Invalid ComfyUI URL.', 400);
+  }
+  try {
+    const response = await fetch(`${baseUrl}/queue`, {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(4000),
+      redirect: 'manual',
+    });
+    if (!response.ok) {
+      return apiError(`ComfyUI queue read failed: HTTP ${response.status}`, 502);
+    }
+    const queue = (await response.json()) as {
+      queue_running?: unknown[];
+      queue_pending?: unknown[];
+    };
+    const jobsOf = (items: unknown[] | undefined): InterruptQueueJob[] =>
+      (Array.isArray(items) ? items : [])
+        .map(item => (Array.isArray(item) && typeof item[1] === 'string' ? item[1] : ''))
+        .filter(Boolean)
+        .map(promptId => ({ promptId, castcut: comfyJobOwners(promptId).length > 0 }));
+    const running = jobsOf(queue.queue_running);
+    return apiJson({
+      ok: true,
+      running: running[0] ?? null,
+      // ComfyUI runs one job at a time; any other it lists as running waits like the rest.
+      waiting: [...running.slice(1), ...jobsOf(queue.queue_pending)],
+    });
+  } catch (error) {
+    return apiError(error instanceof Error ? error.message : 'ComfyUI queue read failed.', 502);
+  }
 }

@@ -63,9 +63,9 @@ export async function fetchComfyNodeDefs(
           signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
           redirect: 'manual',
         });
-        const payload = response.ok
-          ? ((await response.json()) as Record<string, ComfyNodeDef | undefined>)
-          : {};
+        // A failed answer is not "no such node" (#294): left out this time, never cached.
+        if (!response.ok) return;
+        const payload = (await response.json()) as Record<string, ComfyNodeDef | undefined>;
         const def = payload[classType] ?? null;
         defCache.set(key, { def, at: Date.now() });
         if (def) defs[classType] = def;

@@ -1,5 +1,6 @@
 'use client';
 
+import { useAdvancedChecksLink } from '@/components/day-planner/useAdvancedChecksLink';
 import ShotNeighboursStrip from '@/components/day-planner/ShotNeighboursStrip';
 import { nextShotOf, shotNeighbours } from '@/lib/day/shot-neighbours';
 import { shotClipRendering, shotMainAction, shotShouldMove } from '@/lib/day/shot-main-action';
@@ -191,6 +192,13 @@ export default function MobileSceneToolSections({ vm, page, runner }: Props) {
   const { queueBlocked, renderOffline, quality, mediaBusy } = views;
   const [sheet, setSheet] = useState<Sheet>(null);
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  // A note's Checks link (NoteText, ?advanced=checks): the mood sheet and its drawer open at Checks.
+  useAdvancedChecksLink(
+    useCallback(() => {
+      setSheet('mood');
+      setAdvancedOpen(true);
+    }, [])
+  );
   // Location records (M8): the Location picker, and the place a Setting photo is kept on.
   const locations = useLocations();
   const [confirmDelete, setConfirmDelete] = useState(false);

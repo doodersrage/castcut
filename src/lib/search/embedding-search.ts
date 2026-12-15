@@ -1,4 +1,5 @@
 import { getLlmConfig } from '../llm/client';
+import { RequestAbandonedError } from '../server/request-abort';
 import { semanticRelevanceScore } from './semantic-search';
 
 export type EmbeddingVector = number[];
@@ -9,9 +10,14 @@ function ollamaEmbedBaseUrl(baseUrl: string): string {
   return baseUrl.replace(/\/v1\/?$/, '');
 }
 
+/**
+ * `signal`: the page request's (issue #142). Aborted, the Ollama call stops and this throws
+ * RequestAbandonedError instead of answering null (which would carry on, item by item, for nobody).
+ */
 export async function embedText(
   text: string,
-  modelOverride?: string
+  modelOverride?: string,
+  signal?: AbortSignal
 ): Promise<EmbeddingVector | null> {
   const trimmed = text.trim();
   if (!trimmed) {
@@ -38,7 +44,9 @@ export async function embedText(
         ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
       },
       body: JSON.stringify({ model, prompt: trimmed }),
-      signal: AbortSignal.timeout(15_000),
+      signal: signal
+        ? AbortSignal.any([AbortSignal.timeout(15_000), signal])
+        : AbortSignal.timeout(15_000),
     });
 
     if (!response.ok) {
@@ -53,6 +61,7 @@ export async function embedText(
     cache.set(trimmed, data.embedding);
     return data.embedding;
   } catch {
+    if (signal?.aborted) throw new RequestAbandonedError('The embedding search');
     return null;
   }
 }
@@ -77,14 +86,15 @@ export async function rankByEmbedding<T>(
   items: T[],
   query: string,
   toCorpus: (item: T) => string,
-  modelOverride?: string
+  modelOverride?: string,
+  signal?: AbortSignal
 ): Promise<Array<{ item: T; score: number; method: 'embedding' | 'token' }>> {
   const trimmed = query.trim();
   if (!trimmed) {
     return items.map(item => ({ item, score: 0, method: 'token' as const }));
   }
 
-  const queryVector = await embedText(trimmed, modelOverride);
+  const queryVector = await embedText(trimmed, modelOverride, signal);
   if (!queryVector) {
     return items
       .map(item => ({
@@ -99,7 +109,7 @@ export async function rankByEmbedding<T>(
   const scored: Array<{ item: T; score: number; method: 'embedding' | 'token' }> = [];
   for (const item of items) {
     const corpus = toCorpus(item);
-    const vector = await embedText(corpus, modelOverride);
+    const vector = await embedText(corpus, modelOverride, signal);
     const score = vector
       ? cosineSimilarity(queryVector, vector)
       : semanticRelevanceScore(trimmed, corpus);

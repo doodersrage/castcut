@@ -467,8 +467,14 @@ describe('the Gallery ZIP and the Pictures backup', () => {
     assert.match(tar, /"adultHeldLeftOut": 1/);
   });
 
-  it('sign-in off: unchanged, the backup has the file', async () => {
+  it('sign-in off: a file no one could be traced to waits for its picture check, then goes', async () => {
     files['plain.png'] = text('plain');
+    // Read for the backup, its check starts: left out until it lets it go, and counted.
+    const first = await backupTar(undefined, ['plain.png']);
+    assert.doesNotMatch(first, /comfy\/output\/plain\.png/);
+    assert.match(first, /"untracedWaitingLeftOut": 1/);
+    await m.untraced.untracedChecksIdle();
+    m.held.resetAdultHeldRegisterCache();
     const tar = await backupTar(undefined, ['plain.png']);
     assert.match(tar, /comfy\/output\/plain\.png/);
   });
@@ -477,6 +483,15 @@ describe('the Gallery ZIP and the Pictures backup', () => {
 describe('the Pictures backup restore', () => {
   /** A backup holding these ComfyUI input files, as an export would write it. */
   async function backupOf(content: Record<string, string>): Promise<Buffer> {
+    // Files no one could be traced to wait for their picture check before a backup carries them:
+    // the export runs once to start those checks, then again once they let the files go.
+    await exportOnce(content);
+    await m.untraced.untracedChecksIdle();
+    m.held.resetAdultHeldRegisterCache();
+    return exportOnce(content);
+  }
+
+  async function exportOnce(content: Record<string, string>): Promise<Buffer> {
     const source = Object.fromEntries(
       Object.entries(content).map(([name, body]) => [name, text(body)])
     );
@@ -1026,34 +1041,45 @@ describe('POST /api/gallery/media/persist: the auto-persist and identity kinds',
 
   it('another engine’s output (Diffusers) the adult check withheld is not kept (404)', async () => {
     const cookie = signIn('admin', 'alice');
-    files['diff_00001_.png'] = text('a diffusers picture');
-    m.held.recordAdultHeldFile('alice', 'held-d', { file: file('diff_00001_.png') }, 'withheld');
+    files['d1d1d1d1-0000-4000-8000-000000000001.png'] = text('a diffusers picture');
+    // Hers (the owner rule passes; Diffusers names an output `<prompt id>.png`): what refuses them
+    // below is the adult check.
+    m.owners.recordComfyFileOwner(file('d1d1d1d1-0000-4000-8000-000000000001.png'), 'alice', 'before');
+    m.owners.recordComfyFileOwner(file('d2d2d2d2-0000-4000-8000-000000000002.png'), 'alice', 'before');
+    m.held.recordAdultHeldFile('alice', 'held-d', { file: file('d1d1d1d1-0000-4000-8000-000000000001.png') }, 'withheld');
     for (const kind of [undefined, 'identity']) {
       const refused = await persist(
-        { ...auto('diff_00001_.png'), engineId: 'diffusers', kind },
+        { ...auto('d1d1d1d1-0000-4000-8000-000000000001.png'), engineId: 'diffusers', kind },
         cookie.alice
       );
       assert.equal(refused.status, 404, await refused.clone().text());
       assert.deepEqual(await refused.json(), { error: 'Not found.' });
     }
     // By content under another name too.
-    files['diffcopy_00001_.png'] = text('a diffusers picture');
+    files['d2d2d2d2-0000-4000-8000-000000000002.png'] = text('a diffusers picture');
     m.held.recordAdultHeldFile(
       'alice',
       'held-d2',
-      { file: file('diff_00001_.png'), sha256: m.seal.sha256Hex(text('a diffusers picture')) },
+      { file: file('d1d1d1d1-0000-4000-8000-000000000001.png'), sha256: m.seal.sha256Hex(text('a diffusers picture')) },
       'withheld'
     );
     const copy = await persist(
-      { ...auto('diffcopy_00001_.png'), engineId: 'diffusers' },
+      { ...auto('d2d2d2d2-0000-4000-8000-000000000002.png'), engineId: 'diffusers' },
       cookie.alice
     );
     assert.equal(copy.status, 404);
     assert.deepEqual(written(), []);
-    // An unmarked output is kept as before.
-    files['clean_00001_.png'] = text('clean');
+    // An unmarked output of hers is kept as before; one no one can be traced to is the install
+    // administrator's (engine-file-owner-server.ts), not hers.
+    files['d3d3d3d3-0000-4000-8000-000000000003.png'] = text('clean');
+    const untraced = await persist(
+      { ...auto('d3d3d3d3-0000-4000-8000-000000000003.png'), engineId: 'diffusers' },
+      cookie.alice
+    );
+    assert.equal(untraced.status, 404);
+    m.owners.recordComfyFileOwner(file('d3d3d3d3-0000-4000-8000-000000000003.png'), 'alice', 'before');
     const clean = await persist(
-      { ...auto('clean_00001_.png'), engineId: 'diffusers' },
+      { ...auto('d3d3d3d3-0000-4000-8000-000000000003.png'), engineId: 'diffusers' },
       cookie.alice
     );
     assert.equal(clean.status, 200, await clean.clone().text());

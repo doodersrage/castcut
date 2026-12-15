@@ -144,6 +144,8 @@ export type AssembledFilmResult = {
   subtitlesSrt?: string;
   /** The finished file read back on the server (M4 F6). */
   outputProbe?: FilmOutputProbe;
+  /** What the server's sound-only raise did (sound-line-raise.ts), for the cut's notes. */
+  soundLineNote?: string;
   /** The server encode's job: the film is kept from the server's copy (M6 D16). */
   serverJobId?: string;
   /** Already kept on its Cast by the server (keepAs). */
@@ -539,6 +541,7 @@ async function assembleFilmBlobOnServer(
           error?: string;
           subtitlesSrt?: string;
           outputProbe?: FilmOutputProbe;
+          soundLineNote?: string;
           chapters?: FilmChapter[];
           hasStems?: boolean;
           contentCredentials?: ContentCredentialsResult;
@@ -604,6 +607,9 @@ async function assembleFilmBlobOnServer(
           ...(job.kept?.entryId && job.kept.originalPath ? { serverKept: job.kept } : {}),
           ...(job.subtitlesSrt ? { subtitlesSrt: job.subtitlesSrt } : {}),
           ...(job.outputProbe ? { outputProbe: job.outputProbe } : {}),
+          ...(typeof job.soundLineNote === 'string' && job.soundLineNote.trim()
+            ? { soundLineNote: job.soundLineNote.trim().slice(0, 300) }
+            : {}),
           ...(job.chapters?.length ? { chapters: job.chapters } : {}),
           ...(job.contentCredentials ? { contentCredentials: job.contentCredentials } : {}),
           ...(stemsZip ? { stemsZip } : {}),

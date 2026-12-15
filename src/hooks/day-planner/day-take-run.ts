@@ -1,4 +1,5 @@
 import { createDeterministicRandom } from '@/lib/prompt/wildcard-expand';
+import type { QueuePictureRole } from '@/lib/workflow/picture-roles';
 import { loadLocations, shotPlacePhoto } from '@/lib/location/records';
 
 import { takeShotGroups } from '@/lib/day/take-made-from';
@@ -1610,6 +1611,8 @@ export async function runDayTake(
     // Image 2 = optional garment packshot; Image 3 = crude pose wireframe.
     const extraUrls: Array<string | undefined> = [undefined];
     const extraFilenames: string[] = [''];
+    // What each picture is, slot for slot (picture-roles.ts): the queue's notes name it.
+    const extraRoles: Array<QueuePictureRole | undefined> = [undefined];
     if (partnerFace) {
       // Clothed stills: the partner face rides VL-only, checked as it goes
       // (take-partner-face.ts); what changed is kept here.
@@ -1627,6 +1630,7 @@ export async function runDayTake(
       });
       extraUrls[1] = sent.url;
       extraFilenames[1] = sent.filename;
+      extraRoles[1] = 'partner-face';
       // Left out (its picture failed the face check): the prompt was written for it as Image 2,
       // which the queue would fill with the pose map. Said as an invented partner instead.
       if (!sent.filename?.trim() && !sent.url) {
@@ -1660,13 +1664,16 @@ export async function runDayTake(
     } else if (garmentReinforce?.imageUrl || garmentReinforce?.imageFilename) {
       extraUrls[1] = garmentReinforce.imageUrl;
       extraFilenames[1] = garmentReinforce.imageFilename?.trim() || '';
+      extraRoles[1] = 'clothing';
     } else {
       extraUrls[1] = undefined;
       extraFilenames[1] = '';
+      extraRoles[1] = undefined;
     }
     if (poseGuideUrl || poseGuideFilename) {
       extraUrls[2] = poseGuideUrl;
       extraFilenames[2] = poseGuideFilename || '';
+      extraRoles[2] = 'pose-map';
     }
     // A photo of the Cast's own room (Cast → Places) for a clothed still set there: it takes
     // Image 3 from the pose map (the pose stays in words), only with Image 2 attached so it
@@ -1733,9 +1740,11 @@ export async function runDayTake(
     if (placePhoto?.asImage === 3) {
       extraUrls[2] = undefined;
       extraFilenames[2] = placePhoto.filename;
+      extraRoles[2] = 'room';
     } else if (placePhoto?.asImage === 2) {
       extraUrls[1] = undefined;
       extraFilenames[1] = placePhoto.filename;
+      extraRoles[1] = 'room';
     }
     // Group still: a third Cast member's face as Image 3, a fourth's as Image 4 (take-group.ts)
     // — clothed two-person stills only; elsewhere the card says why they were left out. The
@@ -1757,10 +1766,12 @@ export async function runDayTake(
     if (group.third) {
       extraUrls[2] = undefined;
       extraFilenames[2] = group.third.filename;
+      extraRoles[2] = 'third-face';
     }
     if (group.fourth) {
       extraUrls[3] = undefined;
       extraFilenames[3] = group.fourth.filename;
+      extraRoles[3] = 'fourth-face';
     }
     // Adult Rapid solo: the pose map moves to Image 2 (where the recipe already says it is —
     // the queue would compact it there) and the room photo rides as Image 3.
@@ -1778,8 +1789,10 @@ export async function runDayTake(
     if (adultPlacePhoto) {
       extraUrls[1] = extraUrls[2];
       extraFilenames[1] = extraFilenames[2] ?? '';
+      extraRoles[1] = extraRoles[2];
       extraUrls[2] = undefined;
       extraFilenames[2] = adultPlacePhoto.filename;
+      extraRoles[2] = 'room';
     }
     // Adult Rapid two-person still: the room takes the pose map's place as Image 3 (the pose
     // is in the recipe's words), or is Image 3 when the layout has no map. Live 2026-10-16
@@ -1800,15 +1813,18 @@ export async function runDayTake(
     if (adultDuoPlacePhoto) {
       extraUrls[2] = undefined;
       extraFilenames[2] = adultDuoPlacePhoto.filename;
+      extraRoles[2] = 'room';
     }
     if (vacationFaceBreak && identityLatentPlate?.filename) {
       extraFilenames[2] = extraFilenames[2] ?? '';
       extraUrls[3] = undefined;
       extraFilenames[3] = identityLatentPlate.filename;
+      extraRoles[3] = undefined;
     } else if (kleinFaceFilename) {
       extraFilenames[2] = extraFilenames[2] ?? '';
       extraUrls[3] = undefined;
       extraFilenames[3] = kleinFaceFilename;
+      extraRoles[3] = 'face';
     }
     // The room photo as Image 4 where Image 3 is spoken for — a group still's third face, or
     // the two-skeleton map of the long adult duo brief. Its ReferenceLatent carries the room
@@ -1830,6 +1846,7 @@ export async function runDayTake(
     if (roomAsImage4) {
       extraUrls[3] = undefined;
       extraFilenames[3] = roomAsImage4.filename;
+      extraRoles[3] = 'room';
     }
     // A four-person still (Image 4 is the fourth face): the room photo as Image 5 — the queue
     // carries up to eight pictures and Qwen-Image 2.1 reads them all. Turbo, the same sofa
@@ -1845,6 +1862,7 @@ export async function runDayTake(
     if (roomAsImage5) {
       extraUrls[4] = undefined;
       extraFilenames[4] = roomAsImage5.filename;
+      extraRoles[4] = 'room';
     }
     // Image 1 of this still (the queue may cut it out on white; it is the same picture).
     const imageOnePlate = omitGarment ? identityPlate : (identityPlate ?? slotQueuePlate);
@@ -1879,6 +1897,7 @@ export async function runDayTake(
       const bodyUrl = nudeBodyPlate.imageUrl?.trim();
       extraUrls[1] = bodyUrl || undefined;
       extraFilenames[1] = bodyUrl ? '' : (nudeBodyPlate.filename?.trim() ?? '');
+      extraRoles[1] = 'lead-plate';
     }
     // A nude two-person still on Qwen-Image 2.1 (sex layouts already went to Rapid): the lead's
     // undressed Cast plate in the next free picture carries her body, as on a nude solo.
@@ -1908,6 +1927,7 @@ export async function runDayTake(
         // By URL, as the solo body plate: a bare output filename is not a loadable input.
         extraUrls[slot] = plateUrl || undefined;
         extraFilenames[slot] = plateUrl ? '' : (plateFile ?? '');
+        extraRoles[slot] = 'lead-plate';
         nudeDuoBodySlot = slot;
       }
     }
@@ -1938,6 +1958,7 @@ export async function runDayTake(
     if (duoBodyAttached) {
       extraUrls[duoBodySlot] = duoBodyUrl || undefined;
       extraFilenames[duoBodySlot] = duoBodyUrl ? '' : (duoBodyFile ?? '');
+      extraRoles[duoBodySlot] = 'lead-plate';
     }
     // The partner Cast's body the same way: their Outfit Keep, else their Cast plate dressed
     // once in their kept outfit (cached like the lead's). An invented partner has no plate.
@@ -2016,6 +2037,7 @@ export async function runDayTake(
           for (let fill = extraFilenames.length; fill < slot; fill += 1) extraFilenames[fill] = '';
           extraUrls[slot] = partnerUrl || undefined;
           extraFilenames[slot] = partnerUrl ? '' : (partnerFile ?? '');
+          extraRoles[slot] = 'partner-plate';
           partnerBodySlot = slot;
         }
       }
@@ -2041,6 +2063,11 @@ export async function runDayTake(
         ? {
             inputImageFilename: imageOnePlate?.filename?.trim() || undefined,
             inputImageUrl: imageOnePlate?.imageUrl?.trim() || undefined,
+            // Image 1 is the face close-up or the lead's plate; then each extra's role.
+            inputImageRoles: [
+              faceOnlyIdentity ? 'face' : 'lead-plate',
+              ...extraRoles.slice(1),
+            ] as Array<QueuePictureRole | undefined>,
             ...(hasExtras
               ? {
                   ...(extraUrls.some(url => Boolean(url)) ? { inputImageUrls: extraUrls } : {}),
@@ -2288,6 +2315,9 @@ export async function runDayTake(
             ...(plateQueueModel ? { queueModel: plateQueueModel } : {}),
           }
         : {}),
+      // This take's own "Pick the best engine per pose" (the tool running it — a Scene or Short
+      // run's, not the Day tool's): the page and a server run queue the same engine (#321).
+      keepPickedEngine: toolSettings.bestEnginePerPose !== true,
       characterId: shared.activeCharacterId,
       lookId: slotLook.lookId ?? shared.activeLookId ?? character?.activeLookId,
       ...(faceQueueParams || poseUnlockDenoise != null || castcutPoseGuide
@@ -2355,16 +2385,25 @@ export async function runDayTake(
           })
         : null;
     const firstSeed = sameSeed ?? keptSeed ?? undefined;
+    // What the queue changed in the graph (a picture past the edit encoder's inputs, sent as a
+    // reference latent only or left out): said on the take, as the queue took it off.
+    const onQueueNotes = (notes: string[]) => {
+      for (const note of notes) if (!referenceNotes.includes(note)) referenceNotes.push(note);
+    };
     const promptId = await actions.sendComfyUi(queuedPrompt, undefined, undefined, {
       ...sendOptions,
       ...(firstSeed ? { seed: firstSeed } : {}),
+      onQueueNotes,
     });
     // Two takes: the second right behind the first (same engine, so the model-aware queue
     // keeps them together), on a new seed. If it can't be queued the first stands alone.
     let secondPromptId: string | undefined;
     if (twoTakes && typeof promptId === 'string') {
       try {
-        const second = await actions.sendComfyUi(queuedPrompt, undefined, undefined, sendOptions);
+        const second = await actions.sendComfyUi(queuedPrompt, undefined, undefined, {
+          ...sendOptions,
+          onQueueNotes,
+        });
         if (typeof second === 'string' && second.trim() && second !== promptId) {
           secondPromptId = second.trim();
         }

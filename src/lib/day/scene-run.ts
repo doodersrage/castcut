@@ -26,6 +26,7 @@ import {
   type RunTier,
 } from './run-tier';
 import { SCENE_LIMIT_PER_CAST, scenesForCast, type SavedScene } from './scenes';
+import { isDayAdultMood } from './planner';
 import type { SavedScript } from './scene-scripts';
 import { shotsForScene, type PlannedShot } from './script-shots';
 
@@ -152,6 +153,11 @@ export type SceneRun = {
   auto?: EpisodeRunAuto;
   /** Takes rendered per Scene so far (an episode run's redos count here). */
   attempts?: Record<string, number>;
+  /**
+   * Two takes (the owner's rule, 2026-12-14): per Scene, the second takes its first takes made —
+   * each counts against the take limit. Missing (a run saved before): none.
+   */
+  pairTakes?: Record<string, number>;
   /** Scenes kept with a take that still failed its checks: what it missed (for review). */
   flagged?: Record<string, string>;
   /**
@@ -802,6 +808,8 @@ export type RunQueueEntry = {
   name: string;
   engine: string;
   estimateSec: number;
+  /** Two takes of this shot (an intimate still with Two takes on): the estimate counts both. */
+  takes?: 2;
   /** Seconds from the run's start to this take landing. */
   endsAtSec: number;
 };
@@ -814,13 +822,16 @@ export type RunQueueEntry = {
 export function runQueue(
   run: SceneRun,
   scenes: readonly SavedScene[],
-  typicalSec: number
+  typicalSec: number,
+  /** Takes each shot renders (runTakesPerShot); unset: one. */
+  takesOf?: (scene: SavedScene) => number
 ): { queued: RunQueueEntry[]; left: RunQueueEntry[]; gone: string[]; totalSec: number } {
   const byId = new Map(scenes.map(scene => [scene.id, scene]));
   const queued: RunQueueEntry[] = [];
   const left: RunQueueEntry[] = [];
   const gone: string[] = [];
   let at = 0;
+  let takesQueued = 0;
   for (const item of run.items) {
     if (!item.include) continue;
     const scene = byId.get(item.sceneId);
@@ -836,22 +847,47 @@ export function runQueue(
       continue;
     // A covered moment's shot cut from its wide: the cut and its detail pass, not a render.
     const cut = runMasterCuts(run)[scene.id];
-    const estimateSec = cut ? MASTER_CUT_SECONDS_GUESS : Math.max(5, Math.round(typicalSec));
+    const takes = cut ? 1 : (takesOf?.(scene) ?? 1);
+    const estimateSec = cut
+      ? MASTER_CUT_SECONDS_GUESS
+      : Math.max(5, Math.round(typicalSec)) * (takes === 2 ? 2 : 1);
     const entry: RunQueueEntry = {
       sceneId: scene.id,
       name: scene.name,
       engine: cut ? 'cut from its wide + detail pass' : (scene.slot.engine ?? 'Short’s engine'),
       estimateSec,
+      ...(takes === 2 ? { takes: 2 as const } : {}),
       endsAtSec: at + estimateSec,
     };
-    if (queued.length < run.maxTakes && entry.endsAtSec <= run.maxMinutes * 60) {
+    // A shot with Two takes counts as two against the take limit (the owner's rule, 2026-12-14).
+    if (takesQueued + takes <= run.maxTakes && entry.endsAtSec <= run.maxMinutes * 60) {
       queued.push(entry);
       at = entry.endsAtSec;
+      takesQueued += takes;
     } else {
       left.push(entry);
     }
   }
   return { queued, left, gone, totalSec: at };
+}
+
+/**
+ * How many takes a run renders of each shot: two for an intimate still with Two takes on (both
+ * made and checked — the owner's rule, 2026-12-14: the estimate counts both), else one. The
+ * shot's own mood, as a run's take reads it: the Shot is opened over the working copy
+ * (openScenePatch), so a Shot with no mood renders Everyday whatever Shot was open before
+ * (settings-parity audit A4 — the estimate used to count it as the open Shot's mood).
+ */
+export function runTakesPerShot(input: {
+  twoTakesIntimate?: boolean;
+  intimateEnabled?: boolean;
+}): (scene: Pick<SavedScene, 'dayMood'>) => 1 | 2 {
+  return scene =>
+    input.twoTakesIntimate === true &&
+    input.intimateEnabled === true &&
+    isDayAdultMood(scene.dayMood)
+      ? 2
+      : 1;
 }
 
 export function normalizeSceneRun(raw: unknown): SceneRun | undefined {
@@ -925,6 +961,9 @@ export function normalizeSceneRun(raw: unknown): SceneRun | undefined {
     ...countsField('attempts', run.attempts, value =>
       typeof value === 'number' && value > 0 ? Math.min(99, Math.round(value)) : null
     ),
+    ...countsField('pairTakes', run.pairTakes, value =>
+      typeof value === 'number' && value > 0 ? Math.min(99, Math.round(value)) : null
+    ),
     ...countsField('flagged', run.flagged, value =>
       typeof value === 'string' && value.trim() ? value.trim().slice(0, 200) : null
     ),
@@ -986,7 +1025,14 @@ function masterCutsField(value: unknown): { masterCuts?: Record<string, MasterCu
 }
 
 function countsField<
-  K extends 'attempts' | 'flagged' | 'keptByHand' | 'staleKept' | 'versionWaiting' | 'clipFailed',
+  K extends
+    | 'attempts'
+    | 'pairTakes'
+    | 'flagged'
+    | 'keptByHand'
+    | 'staleKept'
+    | 'versionWaiting'
+    | 'clipFailed',
 >(
   key: K,
   raw: unknown,
@@ -1027,7 +1073,7 @@ export function withRunLog(run: SceneRun, entry: SceneRunLogEntry): SceneRun {
  * redos count too: a Scene's attempts, where there are more than its one settled take.
  */
 export function runTakesTaken(
-  run: Pick<SceneRun, 'outcomes' | 'handOff'> & Partial<Pick<SceneRun, 'attempts'>>
+  run: Pick<SceneRun, 'outcomes' | 'handOff'> & Partial<Pick<SceneRun, 'attempts' | 'pairTakes'>>
 ): number {
   const outcomes = run.outcomes ?? {};
   const settled = Object.entries(outcomes).filter(([, outcome]) => outcome !== 'skipped');
@@ -1036,7 +1082,17 @@ export function runTakesTaken(
       sum + Math.max(0, tries - (outcomes[sceneId] && outcomes[sceneId] !== 'skipped' ? 1 : 0)),
     0
   );
-  return settled.length + redos + runTakesHanded(run).length;
+  // A pair's second take counts as a take of its own (Two takes).
+  const seconds = Object.values(run.pairTakes ?? {}).reduce((sum, count) => sum + count, 0);
+  return settled.length + redos + seconds + runTakesHanded(run).length;
+}
+
+/** A pair queued for this Scene (Two takes): its second take counted against the take limit. */
+export function withRunPairTake(run: SceneRun, sceneId: string): SceneRun {
+  return {
+    ...run,
+    pairTakes: { ...(run.pairTakes ?? {}), [sceneId]: (run.pairTakes?.[sceneId] ?? 0) + 1 },
+  };
 }
 
 /**

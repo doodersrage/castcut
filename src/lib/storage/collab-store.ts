@@ -250,3 +250,8 @@ export function resetCollabRoomsForTests(): void {
   memoryRooms.clear();
   sseSubscribers.clear();
 }
+
+/** Tests only: how many streams listen to a room. */
+export function collabSubscriberCountForTests(projectId: string): number {
+  return sseSubscribers.get(roomKey(projectId))?.size ?? 0;
+}

@@ -8,6 +8,12 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import { readEditEncoderImageSlots } from '@/lib/comfyui/object-info';
+import { QWEN_EDIT_ENCODER_IMAGE_SLOTS } from '@/lib/workflow/load-image-bindings';
+import {
+  capQwenEditEncoderImageInputs,
+  qwenEditEncoderCapNotes,
+} from '@/lib/workflow/lightning-qwen-edit-queue';
 import { uploadComfyInputContent } from '@/lib/comfyui/comfy-input-upload-server';
 import {
   castcutPngPrompt,
@@ -24,6 +30,7 @@ import { noteComfyJobOutputs, noteQueuedComfyJob } from '@/lib/comfyui/file-owne
 import { parseTextChunks } from '@/lib/history/png-metadata';
 import { RequestAbandonedError, throwIfAbandoned } from '@/lib/server/request-abort';
 import { honoursTargetedInterrupt, readComfyVersion } from '@/lib/comfyui/targeted-interrupt';
+import { COMFY_RUN_READ_MS } from '@/lib/comfyui/read-limits';
 
 type NodeInputSpec = [unknown, Record<string, unknown>?];
 
@@ -322,6 +329,21 @@ export async function stageComfyImageAsInput(
   }
 }
 
+/** A link on an edit encoder's `imageN` past core's count (only then is the install asked). */
+function hasEditEncoderPicturePast(prompt: Record<string, unknown>): boolean {
+  return Object.values(prompt).some(node => {
+    const { class_type: type, inputs } = (node ?? {}) as {
+      class_type?: string;
+      inputs?: Record<string, unknown>;
+    };
+    const limit = type ? QWEN_EDIT_ENCODER_IMAGE_SLOTS[type] : undefined;
+    return (
+      limit !== undefined &&
+      Object.keys(inputs ?? {}).some(key => Number(/^image(\d+)$/.exec(key)?.[1] ?? 0) > limit)
+    );
+  });
+}
+
 /**
  * Queue a utility graph at the front, poll history until `read` finds its result (or the run
  * completes without one), then delete the history entry.
@@ -357,6 +379,21 @@ export async function runComfyUtilityGraph<T>(input: {
 }): Promise<{ result: T } | { result: undefined; completed: true }> {
   const { baseUrl, label } = input;
   throwIfAbandoned(input.signal, label);
+  // No picture link on an edit encoder input this ComfyUI's node lacks (ComfyUI fails the job on
+  // one). The utility graphs (relight, reframe, Face finish) wire image1–image2 only, so nothing
+  // is expected here; anything taken off is said in the server log.
+  if (hasEditEncoderPicturePast(input.prompt)) {
+    const check = await checkComfyNode(baseUrl, Object.keys(QWEN_EDIT_ENCODER_IMAGE_SLOTS));
+    // Answered (found, or ComfyUI said it has no such node): the list was read; unknown: not.
+    const declared =
+      check.state === 'found'
+        ? readEditEncoderImageSlots({ [check.node]: check.info as unknown })
+        : check.state === 'missing'
+          ? {}
+          : null;
+    const notes = qwenEditEncoderCapNotes(capQwenEditEncoderImageInputs(input.prompt, declared));
+    if (notes.length > 0) console.warn(`[${label}] ${notes.join(' ')}`);
+  }
   const queued = await fetch(`${baseUrl}/prompt`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -505,7 +542,7 @@ export async function cancelComfyPrompt(
       signal: AbortSignal.timeout(5000),
     }).catch(() => null);
   const readQueue = () =>
-    fetch(`${baseUrl}/queue`, { signal: AbortSignal.timeout(5000) })
+    fetch(`${baseUrl}/queue`, { signal: AbortSignal.timeout(COMFY_RUN_READ_MS) })
       .then(response =>
         response.ok
           ? (response.json() as Promise<{

@@ -6,7 +6,11 @@ description: Run Castcut's unit tests, type check and lint the way CI does — o
 # Unit tests and checks
 
 `npm test` runs `scripts/run-unit-tests.mjs`, then `npm run compose:validate`. The runner:
-- collects every `*.test.ts` under **`src/lib`** (plus `desktop/scripts/targets.test.mjs`);
+- collects every `*.test.*` and `*.unit.*` file (ts, tsx, mts, mjs …) in the repository, wherever it
+  sits, except Playwright's specs under `e2e/` (`scripts/unit-test-files.mjs`); unit tests in `e2e/`
+  are named `*.unit.*`;
+- fails before running anything if a file named like a test would be left out (a `*.spec.ts`
+  outside `e2e/`, say) — issue #338;
 - runs them with `node --import tsx --experimental-test-module-mocks --test`;
 - points `CASTCUT_SECRETS_DIR` and `CASTCUT_INPUT_STORE_DIR` at throwaway folders, so tests never
   write into the checkout's data.
@@ -20,9 +24,6 @@ Use the runner's flags, or a spec that uses `mock.module` fails with
 node --import tsx --experimental-test-module-mocks --test src/lib/day/scenes.test.ts
 node scripts/run-unit-tests.mjs --test-name-pattern="a shot of the lead alone"   # everything, filtered
 ```
-
-Tests outside `src/lib` (a few in `src/hooks/`) are **not** run by `npm test` or CI; run them by
-path if you touch that code.
 
 ## What CI runs, and what to run before pushing
 

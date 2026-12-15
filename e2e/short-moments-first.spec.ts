@@ -46,6 +46,21 @@ async function openShort(page: Page, settings: Record<string, unknown>): Promise
     }
     await route.fulfill({ response, json: body });
   });
+  // No server notices either, a guard against leftovers: the test server is shared with the specs
+  // before this one, and their data can leave notices ("4 films can't be sent out: could not
+  // check", in CI's e2e shard 2, 2026-12-14). That one didn't move the cards; it isn't this test's.
+  await page.route(/\/api\/notices(?:\?.*)?$/, route =>
+    route.fulfill({ json: { notices: [], seq: 0 } })
+  );
+  // Nor the files check (as one-main-action.spec.ts): an earlier spec's ComfyUI stand-in can leave
+  // its node list cached on the server (fast-final-offer.spec.ts, shard 2), and with no ComfyUI
+  // folder in CI the check then lists face finish's files as missing above the cards. Unanswered,
+  // the check shows nothing, as with no ComfyUI to ask.
+  await page.route('**/api/comfyui/assets**', route =>
+    route.request().method() === 'GET'
+      ? route.fulfill({ status: 503, json: { error: 'Not checked in this spec.' } })
+      : route.fallback()
+  );
   await page.goto('/manifest.json');
   await seedSettingsCacheOnNextLoad(page, settings);
   await page.goto(`/day?character=${NORA}`, { waitUntil: 'domcontentloaded' });

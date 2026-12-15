@@ -1,3 +1,4 @@
+import { takeQueueNotes } from '../queue/queue-notes';
 import { normalizeRenderStages } from '../comfyui/stage-timing';
 import { noteComfyLiveJobState } from '@/lib/comfyui/websocket';
 import type { ComfyHistoryImportItem } from '../comfyui/status';
@@ -89,6 +90,11 @@ export function clampGalleryWorkflowJsonDetailed(
 export type RegisterComfyGalleryJobInput = {
   promptId: string;
   prompt: string;
+  /**
+   * What the queue changed in the job's graph (ComfyQueueResult.queueNotes), when the caller has
+   * them (a server run's take). Unset: the ones this page's queue answer left (takeQueueNotes).
+   */
+  queueNotes?: string[];
   negativePrompt?: string;
   tool?: string;
   model?: string;
@@ -333,6 +339,8 @@ export function registerComfyGalleryJob(input: RegisterComfyGalleryJobInput): Co
     ? loadComfyGallery().find(galleryEntry => galleryEntry.id === parentId)
     : undefined;
   const adultCheck = input.adultCheck ?? registeredJobAdultCheck(input, parent);
+  const remembered = takeQueueNotes(input.promptId);
+  const queueNotes = input.queueNotes?.length ? [...input.queueNotes] : remembered;
   const entry = addComfyGalleryEntry({
     promptId: input.promptId,
     prompt: input.prompt,
@@ -369,6 +377,7 @@ export function registerComfyGalleryJob(input: RegisterComfyGalleryJobInput): Co
     status: 'pending',
     statusMessage: 'Queued',
     ...(adultCheck ? { adultCheck } : {}),
+    ...(queueNotes ? { queueNotes } : {}),
   });
   if (isGalleryEntryHidden(entry) && !isGalleryEntryAwaitingPictureCheck(entry)) {
     // Held by the adult-appearance gate: no live frames while it renders either. (Held only for
