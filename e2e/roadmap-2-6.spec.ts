@@ -182,6 +182,13 @@ test('an episode shows what went into it, and its Day opens again without losing
   await expect(page.getByTestId('day-progress-scene-morning')).toContainText('gym');
   // And the episode's Day can come back again.
   await expect(page.getByTestId('day-set-aside')).toContainText('the episode you opened');
+  // Keep this one lets the kept-aside short go at once, with Undo (the delete rule).
+  await page.getByTestId('day-set-aside-dismiss').click();
+  await expect(page.getByTestId('day-set-aside')).toHaveCount(0);
+  const notice = page.getByTestId('system-tray').getByText('Let go of the short you had');
+  await expect(notice).toBeVisible();
+  await page.getByTestId('system-tray').getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByTestId('day-set-aside')).toContainText('the episode you opened');
 });
 
 test('the Day plan undoes and redoes an edit', async ({ page }) => {
