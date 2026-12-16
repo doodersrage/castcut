@@ -2434,6 +2434,73 @@ describe('a take ComfyUI ran out of memory on (the LLM unloaded, tried once more
       globalThis.fetch = original;
     }
   });
+
+  it('Auto-retry on out of memory off in Settings (audit B8): a still fails as any take, no LLM unloaded, no retry', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps, queued } = await harness(tool => {
+      tool.run.items = [{ sceneId: 's1', include: true }];
+    });
+    bundle.queue.shared.autoRetryOnOom = false;
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      let freed = 0;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+        jobStatus: landedOr(promptId => (promptId === 'job-1' ? OOM : null)),
+        freeLlmForOom: async () => {
+          freed += 1;
+        },
+      } as never);
+      assert.equal(freed, 0, 'the LLM left loaded');
+      assert.equal(queued.length, 1, 'not tried again');
+      assert.equal(run?.state, 'paused');
+      assert.match(run?.stopReason ?? '', /take failed/);
+      assert.equal(run?.outOfMemory, undefined, 'not counted as a retry');
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('Auto-retry on out of memory off: a clip is not queued again either', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps } = await harness(tool => {
+      tool.run.items = [{ sceneId: 's1', include: true }];
+      tool.run.auto = { keep: true, redo: 0, animate: true };
+    });
+    bundle.queue.shared.autoRetryOnOom = false;
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      let clips = 0;
+      let freed = 0;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => ({ outfitChecked: true, face: 0.9 }),
+        jobStatus: landedOr(promptId =>
+          promptId === 'clip-1' ? 'LTXVSampler #40: CUDA out of memory. Tried to allocate 2.00 GiB' : null
+        ),
+        animate: async () => {
+          clips += 1;
+          return { promptId: `clip-${clips}`, endPoseNote: '' };
+        },
+        hearClip: async () => ({ wrong: false }),
+        clipDrift: async () => ({ drifted: false, reasons: [] }),
+        freeLlmForOom: async () => {
+          freed += 1;
+        },
+      } as never);
+      assert.equal(clips, 1, 'one clip, not queued again');
+      assert.equal(freed, 0);
+      assert.equal(run?.outOfMemory, undefined);
+      // On (the default, unset): as before — tried once more (the test above).
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
 });
 
 describe('the adult check on a server run’s clips (2026-12-08)', () => {

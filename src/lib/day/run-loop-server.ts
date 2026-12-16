@@ -685,6 +685,10 @@ export async function runSceneRunOnServer(
   const runOf = () => state.sceneTool.run as SceneRun | undefined;
   /** Per take being retried out of memory: the other models still loaded on the LLM server. */
   const oomAlsoLoaded = new Map<string, string[]>();
+  // Settings → Auto-retry on out of memory, as the run's settings kept it (audit B8): off, a take
+  // or clip out of memory fails as any failed one does — no LLM unloaded, no retry.
+  const freeLlmForOom =
+    bundle.queue?.shared.autoRetryOnOom === false ? undefined : deps.freeLlmForOom;
   const setRun = (run: SceneRun) => {
     state.sceneTool = { ...state.sceneTool, run };
   };
@@ -969,7 +973,7 @@ export async function runSceneRunOnServer(
         if (typeof landed === 'object') clipTake('error', { comfyUrl: landed.comfyUrl });
         if (
           typeof landed === 'object' &&
-          deps.freeLlmForOom &&
+          freeLlmForOom &&
           isComfyOutOfMemory(landed.statusMessage)
         ) {
           const counted = withOomFailure(runOf()!, oomKey);
@@ -979,10 +983,7 @@ export async function runSceneRunOnServer(
               'redo',
               `${name}: ComfyUI ran out of memory on its clip — the LLM was unloaded and the clip tried once more`
             );
-            oomAlsoLoaded.set(
-              oomKey,
-              alsoLoadedOf(await deps.freeLlmForOom().catch(() => undefined))
-            );
+            oomAlsoLoaded.set(oomKey, alsoLoadedOf(await freeLlmForOom().catch(() => undefined)));
             continue;
           }
           // Its retry ran out of memory again: other models loaded (never unloaded by the run) said.
@@ -2465,7 +2466,7 @@ export async function runSceneRunOnServer(
       // Out of memory (the LLM stays loaded for the run): the LLM unloaded and the take tried
       // once more — a new take of the same Scene, queued next; its retry failing again stops the
       // run as any failed take does (run-oom.ts).
-      if (deps.freeLlmForOom && isComfyOutOfMemory(why)) {
+      if (freeLlmForOom && isComfyOutOfMemory(why)) {
         const counted = withOomFailure(runOf()!, sceneId);
         setRun(counted.run);
         if (counted.retry && !deps.shouldStop?.()) {
@@ -2493,10 +2494,7 @@ export async function runSceneRunOnServer(
               },
             ],
           });
-          oomAlsoLoaded.set(
-            sceneId,
-            alsoLoadedOf(await deps.freeLlmForOom().catch(() => undefined))
-          );
+          oomAlsoLoaded.set(sceneId, alsoLoadedOf(await freeLlmForOom().catch(() => undefined)));
           continue;
         }
         // Stopping instead: no retry pending. Other models loaded (never unloaded by the run): said.
