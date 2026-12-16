@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  HELD_PICTURE_TILE,
   absoluteUrl,
   callSheetHtml,
   escapeHtml,
@@ -8,6 +9,7 @@ import {
   scriptFountain,
   scriptHtml,
   storyboardHtml,
+  wardrobePlanSheetHtml,
 } from './print-sheets';
 
 describe('print sheets', () => {
@@ -77,5 +79,56 @@ describe('print sheets', () => {
     assert.match(html, /Rae · Mia/);
     assert.equal((html.match(/<section class="stills"><img/g) ?? []).length, 1);
     assert.equal((html.match(/src="http:\/\/h\/[ab]\.png"/g) ?? []).length, 2);
+  });
+});
+
+describe('held pictures in print (Outfit brief item 2)', () => {
+  it('a storyboard frame held by the adult check shows the held tile, not its picture', () => {
+    const html = storyboardHtml({
+      title: 'Lookbook',
+      origin: 'http://h',
+      frames: [
+        { number: '1', image: '/ok.png', heading: 'Coat', notes: [] },
+        { number: '2', image: '/held.png', held: true, heading: 'Dress', notes: [] },
+      ],
+    });
+    assert.match(html, /src="http:\/\/h\/ok\.png"/);
+    assert.doesNotMatch(html, /held\.png/);
+    assert.equal((html.match(/data-held="1"/g) ?? []).length, 1);
+    assert.ok(html.includes(escapeHtml(HELD_PICTURE_TILE)));
+  });
+
+  it('the wardrobe plan: one table per story day, a column per person, held pictures left out', () => {
+    const html = wardrobePlanSheetHtml({
+      title: 'Three days',
+      people: ['Rae', 'Tom'],
+      origin: 'http://h',
+      days: [
+        {
+          day: 1,
+          rows: [
+            {
+              label: 'Day',
+              cells: [
+                [{ name: 'Jeans and tee', image: '/kit.png', tag: 'worn by the Shots' }],
+                [{ name: 'Grey suit', image: '/plate.png', held: true, tag: 'the Cast’s outfit' }],
+              ],
+            },
+          ],
+          scenes: ['1 · INT. KITCHEN - MORNING'],
+        },
+        { day: 2, rows: [{ label: 'Evening', cells: [[{ name: 'Picked at the first take' }], []] }], scenes: [] },
+      ],
+      ownOutfit: ['Kitchen 1A (scene 1)'],
+      dayDisagrees: [],
+    });
+    assert.equal((html.match(/<section class="day"/g) ?? []).length, 2);
+    assert.equal((html.match(/<table>/g) ?? []).length, 2);
+    assert.match(html, /<th>Rae<\/th><th>Tom<\/th>/);
+    assert.match(html, /src="http:\/\/h\/kit\.png"/);
+    assert.doesNotMatch(html, /plate\.png/);
+    assert.equal((html.match(/data-held="1"/g) ?? []).length, 1);
+    assert.match(html, /Shots that keep their own outfit/);
+    assert.doesNotMatch(html, /Story days that disagree/);
   });
 });
