@@ -381,7 +381,11 @@ describe('a start frame left unrestored is said once per job, with why (#373)', 
     assert.deepEqual(await links(said), [
       { text: 'Settings → ComfyUI → Models → Get models', link: 'get-models' },
     ]);
-    assert.match(await note('not-installed', 1, 1), /^Detail wasn’t restored at 1 of 1 part join: /);
+    // One skipped: that frame, the join (#380 review).
+    assert.equal(
+      await note('not-installed', 1, 1),
+      'Detail wasn’t restored at 1 of 1 part join: this ComfyUI has no SeedVR2 model. That start frame was sharpened instead, so the join may look a little softer. To restore detail, install SeedVR2 from Settings → ComfyUI → Models → Get models, then make it longer again.'
+    );
     assert.equal(
       await note('not-installed'),
       'Detail between parts wasn’t restored: this ComfyUI has no SeedVR2 model. The start frames were sharpened instead, so the joins may look a little softer. To restore detail, install SeedVR2 from Settings → ComfyUI → Models → Get models, then make it longer again.'
@@ -402,10 +406,15 @@ describe('a start frame left unrestored is said once per job, with why (#373)', 
   });
 
   it('restore failed: says so, and to make it longer again (#380)', async () => {
-    const said = await note('failed', 1, 3);
+    const said = await note('failed', 2, 3);
     assert.equal(
       said,
-      'Detail wasn’t restored at 1 of 3 part joins: the SeedVR2 restore failed. Those start frames were sharpened instead. Make it longer again to retry.'
+      'Detail wasn’t restored at 2 of 3 part joins: the SeedVR2 restore failed. Those start frames were sharpened instead. Make it longer again to retry.'
+    );
+    // One skipped: that frame (#380 review).
+    assert.equal(
+      await note('failed', 1, 3),
+      'Detail wasn’t restored at 1 of 3 part joins: the SeedVR2 restore failed. That start frame was sharpened instead. Make it longer again to retry.'
     );
     assert.deepEqual(await links(said), []);
     assert.equal(

@@ -809,9 +809,9 @@ export type ExtendRestoreReport = {
  * Get models — its path built from the menus' own labels (ui-labels.ts), so NoteText makes it a
  * link — or make it longer again to retry.
  */
-function restoreSkipNextStep(reason: ExtendRestoreSkip): string {
+function restoreSkipNextStep(reason: ExtendRestoreSkip, one = false): string {
   return reason === 'not-installed'
-    ? `, so the joins may look a little softer. To restore detail, install SeedVR2 from ${getModelsPath()}, then make it longer again.`
+    ? `, so the ${one ? 'join' : 'joins'} may look a little softer. To restore detail, install SeedVR2 from ${getModelsPath()}, then make it longer again.`
     : '. Make it longer again to retry.';
 }
 
@@ -834,7 +834,9 @@ export function extendRestoreSkippedNote(job: ExtendRestoreReport): string {
     skipped >= 1 &&
     joins >= skipped
   ) {
-    return `Detail wasn’t restored at ${skipped} of ${joins} part ${joins === 1 ? 'join' : 'joins'}: ${why}. Those start frames were sharpened instead${restoreSkipNextStep(reason as ExtendRestoreSkip)}`;
+    // One skipped: "That start frame … so the join may look …" (#380 review).
+    const one = skipped === 1;
+    return `Detail wasn’t restored at ${skipped} of ${joins} part ${joins === 1 ? 'join' : 'joins'}: ${why}. ${one ? 'That start frame was' : 'Those start frames were'} sharpened instead${restoreSkipNextStep(reason as ExtendRestoreSkip, one)}`;
   }
   return `Detail between parts wasn’t restored: ${why}. The start frames were sharpened instead${restoreSkipNextStep(reason as ExtendRestoreSkip)}`;
 }
