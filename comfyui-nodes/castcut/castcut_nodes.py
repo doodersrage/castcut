@@ -1696,8 +1696,8 @@ TRANSCRIBE_SILENT_DB = -50.0
 TRANSCRIBE_TOKENS_PER_SECOND = 8
 TRANSCRIBE_TOKENS_BASE = 24
 TRANSCRIBE_TOKENS_MAX = 440
-#: The longest phrase a loop repeats. Longer, and a line said again and again (a sentence read
-#: four times over) would read as a loop: measured on real speech, a 9-word sentence 8 times.
+#: The longest phrase a loop repeats. Longer, and a whole sentence said again and again would
+#: read as a loop (tests: a 9-word line said 8 times is speech).
 TRANSCRIBE_LOOP_WORDS = 4
 #: A clip longer than Whisper's window is heard in windows this long (seconds).
 TRANSCRIBE_CHUNK_S = 30
