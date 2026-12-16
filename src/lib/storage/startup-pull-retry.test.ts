@@ -45,35 +45,90 @@ async function waitFor(check: () => boolean, ms = 2000): Promise<boolean> {
 }
 
 describe('a failed startup pull is tried again on its own (#411)', () => {
-  it('tries again while the server is unreachable, then pulls once it is back', async () => {
+  it('keeps what the page changed while it was held, sends it, and takes the rest from the server', async () => {
+    const { registerStudioExtrasSection } = await import('../app/studio-extras');
+    const { PLAY_STUDIO_EXTRAS_SECTION } = await import('../play/studio-extras');
+    const { loadPlayCampaignState, savePlayCampaignState } = await import('../play/campaign');
+    const { loadSettingsCache, saveSettingsCache } = await import('../settings/cache');
+    registerStudioExtrasSection('play', PLAY_STUDIO_EXTRAS_SECTION);
     const sync = await import('./auto-storage-sync');
     const { describeSyncStatus, getSyncStatus } = await import('./sync-status');
     (sync as { resetStartupPullRetryForTests?: (delays: number[]) => void })
-      .resetStartupPullRetryForTests?.([20, 40]);
+      .resetStartupPullRetryForTests?.([60, 60]);
 
+    // The first try: the server can't be read.
     await sync.autoPullStorageIfEmpty();
     assert.equal(describeSyncStatus(getSyncStatus()).tone, 'error');
     const first = settingsPulls();
 
-    // Still unreachable: it tries again (twice), and still says it couldn't load the copy.
-    assert.ok(await waitFor(() => settingsPulls() >= first + 2), 'the pull is tried again');
+    // While pushes are held, the user moves the Film campaign on and changes a setting.
+    savePlayCampaignState({
+      version: 1,
+      characterId: 'cast-local',
+      stepIndex: 3,
+      updatedAt: Date.now(),
+    });
+    const before = loadSettingsCache();
+    saveSettingsCache({ ...before, shared: { ...before.shared, lockedLocation: 'local place' } });
+
+    // A retry while the server is still unreachable (it starts after those edits).
+    assert.ok(await waitFor(() => settingsPulls() >= first + 1), 'the pull is tried again');
     assert.equal(describeSyncStatus(getSyncStatus()).tone, 'error');
 
-    // The server is back: the next try pulls, and the page stops saying so.
+    // The server is back, with other values for both, and a setting this page never touched.
+    server.store.set('studio-extras', {
+      updatedAt: 1_700_000_000_000,
+      playCampaignState: { version: 1, characterId: 'cast-server', stepIndex: 1, updatedAt: 1 },
+    });
+    server.store.set('settings-cache', {
+      shared: { lockedLocation: 'server place', lockedVariationSeed: 'server seed' },
+      tools: {},
+      updatedAt: 1_700_000_000_000,
+    });
     server.cutOff.clear();
     assert.ok(
       await waitFor(() => describeSyncStatus(getSyncStatus()).tone !== 'error'),
       'a later try pulls, without a reload'
     );
     await settleSync();
+    sync.flushAutoPushStorage();
+    await settleSync();
+
+    const serverExtras = server.store.get('studio-extras') as {
+      playCampaignState?: { characterId?: string };
+    };
+    const serverSettings = server.store.get('settings-cache') as {
+      shared?: Record<string, unknown>;
+    };
+    assert.deepEqual(
+      {
+        localCampaign: loadPlayCampaignState()?.characterId,
+        localPlace: loadSettingsCache().shared.lockedLocation,
+        serverCampaign: serverExtras.playCampaignState?.characterId,
+        serverPlace: serverSettings.shared?.lockedLocation,
+        localSeed: loadSettingsCache().shared.lockedVariationSeed,
+      },
+      {
+        localCampaign: 'cast-local',
+        localPlace: 'local place',
+        serverCampaign: 'cast-local',
+        serverPlace: 'local place',
+        localSeed: 'server seed',
+      },
+      'both changes survive and reach the server; the untouched setting takes the server’s value'
+    );
+
     const after = settingsPulls();
-    await new Promise(resolve => setTimeout(resolve, 150));
+    await new Promise(resolve => setTimeout(resolve, 200));
     assert.equal(settingsPulls(), after, 'no more tries once a pull succeeded');
   });
 
-  it('the sync line says it tries again on its own', async () => {
+  it('the sync line says it tries again by itself', async () => {
     const { describeSyncStatus } = await import('./sync-status');
     const { text } = describeSyncStatus({ pullFailedAt: Date.now() });
-    assert.match(text, /tries again on its own, waiting longer each time/);
+    assert.match(
+      text,
+      /sent to it yet\. Changes stay in this browser\. It tries again by itself, a little less often each time; reload the page to try now\./
+    );
   });
 });

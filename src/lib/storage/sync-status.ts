@@ -153,7 +153,7 @@ export function describeSyncStatus(
   if (current.pullFailedAt !== undefined) {
     return {
       tone: 'error',
-      text: `Couldn't load the server's copy ${ago(current.pullFailedAt, now)}, so nothing from this browser is sent to it. Changes stay in this browser; it tries again on its own, waiting longer each time (or reload the page).`,
+      text: `Couldn't load the server's copy ${ago(current.pullFailedAt, now)}, so nothing from this browser is sent to it yet. Changes stay in this browser. It tries again by itself, a little less often each time; reload the page to try now.`,
     };
   }
   if (current.failed?.unreadable?.length) {

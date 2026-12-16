@@ -378,10 +378,27 @@ export async function autoPullStorageIfEmpty(): Promise<AutoSyncResult> {
     // A page whose pull failed pushes nothing (#402) — said in Settings → Server storage.
     const pulled = isSettingsSyncedWithServer();
     noteStartupPull(pulled);
-    if (pulled) cancelStartupPullRetry();
-    else scheduleStartupPullRetry();
+    if (pulled) {
+      heldSince = null;
+      cancelStartupPullRetry();
+    } else {
+      // Kept from the FIRST failed try: everything this page wrote since then beats the server
+      // copy a later try brings back (#432 review) — not only what it wrote since that try.
+      heldSince ??= thisTry;
+      scheduleStartupPullRetry();
+    }
   }
 }
+
+/**
+ * A page whose startup pull failed: when its first try started, and its settings then. Every
+ * retry keeps local writes made since `at` and reads settings edits against `settingsBeforePull`
+ * (the user goes on editing while the pushes are held). Cleared once a pull succeeds.
+ */
+type HeldSince = { at: number; settingsBeforePull: SettingsCache };
+let heldSince: HeldSince | null = null;
+/** The try running now (set as it starts). */
+let thisTry: HeldSince | null = null;
 
 /**
  * How long a page whose startup pull failed waits before it tries again (#411), one wait per
@@ -421,12 +438,16 @@ function scheduleStartupPullRetry(): void {
 /** Test hook: the retry waits (ms), and no retry pending. */
 export function resetStartupPullRetryForTests(delaysMs = STARTUP_PULL_RETRY_DELAYS_MS): void {
   cancelStartupPullRetry();
+  heldSince = null;
   startupPullRetryDelaysMs = delaysMs.length ? delaysMs : STARTUP_PULL_RETRY_DELAYS_MS;
 }
 
 async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
-  // Edits made while the pull is in flight beat the server copy it brings back.
-  const pullStartedAt = Date.now();
+  // Edits made while the pull is in flight beat the server copy it brings back — on a retry,
+  // every edit since the first failed try (#411).
+  const pullStartedAt = heldSince?.at ?? Date.now();
+  const settingsBeforePull = heldSince?.settingsBeforePull ?? loadSettingsCache();
+  thisTry = { at: pullStartedAt, settingsBeforePull };
   await initAppDb();
   const health = await fetch('/api/health')
     .then(response => response.json())
@@ -452,7 +473,6 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
     // again until a pull here completes (cleared below).
     markLocalResetPullFirst();
     const synced: StorageNamespace[] = [];
-    const settingsBeforePull = loadSettingsCache();
     // Its result opens the gate too (#410 review): the deletion list this page pushes replaces the
     // server's, so a page that could not read the server's has not pulled.
     const deletedPull = await pullNamespaceFromServerResult<string[] | { ids?: string[] }>(
@@ -506,9 +526,12 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
     }
     const settingsPull = await pullNamespaceFromServerResult<SettingsCache>('settings-cache');
     const serverSettings = settingsPull.data;
+    let keptSettingsEdits = false;
     if (serverSettings?.shared) {
       // Settings changed on this page while the pulls ran are kept (mergeStartupServerSettings).
       const current = loadSettingsCache();
+      keptSettingsEdits =
+        JSON.stringify(settingsBeforePull.shared ?? {}) !== JSON.stringify(current.shared ?? {});
       saveSettingsCache(
         settingsWithLocalSecrets(
           mergeStartupServerSettings(settingsBeforePull, current, serverSettings),
@@ -523,7 +546,7 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
     if (settingsPull.ok && extrasPull.ok && deletedPull.ok) {
       markSettingsSyncedWithServer();
       clearLocalResetPullFirst();
-      if (keptLocalEdits > 0) {
+      if (keptLocalEdits > 0 || keptSettingsEdits) {
         scheduleAutoPushStorage();
       }
     }
