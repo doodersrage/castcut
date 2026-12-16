@@ -4247,11 +4247,16 @@ async function barControlsCovered(page: Page, testIds: string[]): Promise<string
   );
 }
 
-for (const [width, height] of [
-  [360, 780],
-  [390, 844],
+/** A notice long enough to wrap to three lines or more on a phone. */
+const TALL_NOTICE =
+  'A long notice for the layout check: it says enough to take three or four lines in the corner of the screen.';
+
+for (const [width, height, notice] of [
+  [360, 780, 'short'],
+  [390, 844, 'short'],
+  [360, 780, 'tall'],
 ] as const) {
-  test(`phone ${width}×${height}: a notice never covers the Shot bar at the page’s end (#445)`, async ({
+  test(`phone ${width}×${height}, ${notice} notice: it never covers the Shot bar at the page’s end (#445)`, async ({
     browser,
   }) => {
     const context = await browser.newContext({
@@ -4264,8 +4269,15 @@ for (const [width, height] of [
     await isolateServerStorage(page);
     await ensureAuthenticated(page);
     await stubComfyQueue(page);
-    // A notice that stays: a newer release (the test server never asks GitHub, #438).
-    await page.route('**/api/version', route =>
+    // A notice that stays: a newer release (the test server never asks GitHub, #438), or a
+    // server notice long enough to make the tray tall.
+    if (notice === 'tall') {
+      await page.route('**/api/notices?**', route =>
+        route.fulfill({
+          json: { notices: [{ key: `e2e-445-${Date.now()}`, title: TALL_NOTICE, at: Date.now() }], seq: 1 },
+        })
+      );
+    } else await page.route('**/api/version', route =>
       route.fulfill({
         json: {
           enabled: true,
@@ -4292,9 +4304,17 @@ for (const [width, height] of [
     await dismissBlockingOverlays(page);
     await expect(page.getByTestId('scene-take')).toHaveCount(2, { timeout: 60_000 });
     await expect(page.getByTestId('scene-next-shot')).toBeVisible();
-    await expect(page.getByTestId('system-tray').getByText('Castcut 99.0.0 is available')).toBeVisible({
-      timeout: 20_000,
-    });
+    const shown = page
+      .getByTestId('system-tray')
+      .getByText(notice === 'tall' ? TALL_NOTICE : 'Castcut 99.0.0 is available');
+    await expect(shown).toBeVisible({ timeout: 20_000 });
+    if (notice === 'tall') {
+      // Three lines or more: the tray is tall.
+      const lines = await shown.evaluate(
+        el => el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)
+      );
+      expect(lines).toBeGreaterThanOrEqual(2.9);
+    }
     const controls = ['scene-action-edit', 'scene-queue-take', 'scene-next-shot'];
 
     // Scrolling, the bar is pinned above the dock and the notice above it.
@@ -4310,7 +4330,7 @@ for (const [width, height] of [
     // At the page's end the bar sits in the page: still clear of the notice.
     await page.evaluate(() => window.scrollTo(0, document.scrollingElement!.scrollHeight));
     await expect.poll(() => barControlsCovered(page, controls)).toEqual([]);
-    await shot(page, `scene-phone-notice-end-${width}`);
+    await shot(page, `scene-phone-notice-end-${width}-${notice}`);
     // And a tap there opens the shot.
     await page.getByTestId('scene-action-edit').tap();
     await expect(page.getByTestId('scene-shot-sheet')).toBeVisible({ timeout: 30_000 });

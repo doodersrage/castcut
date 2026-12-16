@@ -594,15 +594,18 @@ export default function MobileSceneToolSections({ vm, page, runner }: Props) {
 
       {active ? (
         // In reach while the page scrolls: above the Film dock (its height is published).
-        // Room below it as tall as itself and the notices' 12 px gap (SystemTray): at the page's
-        // end it stops pinning and rides up into the page, while a notice stays where the pinned
-        // bar left room for it — and covered Edit shot and Queue (#445).
+        // At the page's end it stops pinning and rides up into the page, while a notice stays
+        // where the pinned bar left room for it — and covered Edit shot and Queue (#445). Room
+        // below it for itself, the notices (--system-tray-height: 0 with none) and their 12 px
+        // gap (SystemTray), less what the page already leaves for the notices
+        // (--tray-page-room, globals.css): it stops clear of the notice.
         <div
           ref={actionBarRef}
           className="sticky z-20 -mx-4 flex gap-2 border-t border-[var(--border-subtle)] ui-phone-bar px-4 py-2"
           style={{
             bottom: 'calc(var(--bottom-dock-height, 0px) + 0px)',
-            marginBottom: 'calc(var(--page-action-bar-height, 0px) + 0.75rem)',
+            marginBottom:
+              'calc(var(--page-action-bar-height, 0px) + var(--system-tray-height, 0px) - var(--tray-page-room, 0px) + 0.75rem)',
           }}
           // Focus and scrollIntoView stop above it (globals.css), as on the desk Shot page.
           data-sticky-bottom
