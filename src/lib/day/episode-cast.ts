@@ -43,8 +43,6 @@ function fitParts(parts: Array<{ text: string; shrink?: boolean }>, max: number)
   return texts.join('; ').slice(0, max);
 }
 
-import { dayPartnerNoun } from './partner';
-
 /**
  * The lead's possessive for "her best friend" (Cast item 1, 2026-12-15: a man lead's friend was
  * "her best friend"). The picked sex first, as agePhrase (appearance.ts) does: non-binary is
@@ -121,7 +119,7 @@ export function episodeCastAbout(
 /**
  * What a Cast member is to the lead, in words ("his sister"), from either side's People in their
  * life: the story bible's start names it beside each person (script-bible.ts scriptPeopleFromCast).
- * The pronoun is the lead's own; with their sex unknown, "her" (the app's default lead).
+ * The pronoun is the lead's own (episodeLeadPossessive: non-binary "their").
  */
 export function episodeCastRelation(
   member: Pick<CharacterRecord, 'id' | 'relationships'> | null | undefined,
@@ -132,5 +130,5 @@ export function episodeCastRelation(
     lead.relationships?.find(entry => entry.castId === member.id)?.kind ??
     member.relationships?.find(entry => entry.castId === lead.id)?.kind;
   if (!kind) return '';
-  return `${dayPartnerNoun(lead) === 'man' ? 'his' : 'her'} ${kind.replace('-', ' ')}`;
+  return `${episodeLeadPossessive(lead)} ${kind.replace('-', ' ')}`;
 }

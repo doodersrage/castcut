@@ -71,6 +71,15 @@ describe('the cast line', () => {
       }),
       'his best friend'
     );
+    assert.equal(
+      episodeCastRelation(ivo, {
+        id: 'rae',
+        traits: { sex: 'nonbinary' },
+        descriptor: "in his father's coat",
+        relationships: [{ castId: 'ivo', kind: 'friend' }],
+      }),
+      'their friend'
+    );
     assert.equal(episodeCastRelation(ivo, { id: 'ivo' }), '');
   });
 });
