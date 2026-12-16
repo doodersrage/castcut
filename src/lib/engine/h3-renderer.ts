@@ -869,6 +869,14 @@ export function h3RefModelReady(nodeTypes: ReadonlySet<string> | null | undefine
 }
 
 /**
+ * Who talks in a two-person H3 clip, as the queue param names them ("woman|man"): each name
+ * trimmed, or undefined with no param. A conversation is exactly two (config.ts, the note below).
+ */
+export function h3ConversationSpeakers(value: string | undefined): string[] | undefined {
+  return value?.split('|').map(noun => noun.trim());
+}
+
+/**
  * What a talking clip's take says when its kept voice was dropped (issue #393): ComfyUI's node list
  * lacks H3's reference node or guide node, so the clip went on the plain model and H3 made up the
  * voice — the kept voice, a voice-engine read of the line, or a conversation's two voices, all
@@ -891,22 +899,36 @@ export function h3VoiceFallbackNote(
   nodeTypes: ReadonlySet<string> | null | undefined
 ): string | null {
   if (!graph || !nodeTypes || params?.videoSpeech !== 'on') return null;
-  const types = Object.values(graph).map(node =>
-    String((node as { class_type?: unknown } | null)?.class_type ?? '')
-  );
+  const nodesOf = Object.values(graph) as Array<
+    { class_type?: unknown; inputs?: Record<string, unknown> } | null | undefined
+  >;
+  const types = nodesOf.map(node => String(node?.class_type ?? ''));
   if (!types.includes(H3_REQUIRED_NODE) || types.includes(H3_REF_NODE)) return null;
   const missing = [H3_REF_NODE, H3_GUIDE_NODE].filter(type => !nodeTypes.has(type));
   if (missing.length === 0) return null;
   const nodes = `MiniMax-H3’s voice-reference node${missing.length === 1 ? '' : 's'} (${missing.join(', ')})`;
+  const then = 'Update ComfyUI, then make the clip again.';
   const text = (value: string | undefined) => Boolean(value?.trim());
-  const conversation = params.videoConversation?.split('|').filter(text).length === 2;
-  if (conversation) {
+  const speakers = h3ConversationSpeakers(params.videoConversation);
+  if (speakers) {
+    // As config.ts reads it: two names, a conversation; any other count isn't for want of nodes.
+    if (speakers.length !== 2) return null;
     if (!text(params.videoVoiceClip) && !text(params.videoPartnerVoiceClip)) return null;
-    return `Not in their kept voices: this ComfyUI doesn’t have ${nodes}, so MiniMax-H3 made up both voices. Update ComfyUI to use kept voices.`;
+    return `Both voices are ones MiniMax-H3 made up, not their kept voices: this ComfyUI doesn’t have ${nodes}. ${then}`;
   }
   const read = text(params.videoVoiceRead);
-  if (!read && !text(params.videoVoiceClip) && !text(params.videoVoiceSample)) return null;
-  return `Not in the kept voice: this ComfyUI doesn’t have ${nodes}, so MiniMax-H3 made up the voice${read ? ' and the line read in the kept voice went unused' : ''}. Update ComfyUI to use kept voices.`;
+  if (read) {
+    return `The voice is one MiniMax-H3 made up, not the kept voice, and the line read in the kept voice went unused: this ComfyUI doesn’t have ${nodes}. ${then}`;
+  }
+  if (!text(params.videoVoiceClip) && !text(params.videoVoiceSample)) return null;
+  // A line made only of sounds goes with no recording even with the nodes (#280, withH3VoiceLine):
+  // nothing was dropped.
+  const h3 = nodesOf.find(node => node?.class_type === H3_REQUIRED_NODE);
+  const prompt = String(h3?.inputs?.prompt ?? '');
+  const line =
+    prompt.match(SAID_LINE)?.[2] ?? prompt.match(/<d>\[[^\]]*\]\s*([^<]*)<\/d>/)?.[1] ?? '';
+  if (lineSounds(line) !== null) return null;
+  return `The voice is one MiniMax-H3 made up, not the kept voice: this ComfyUI doesn’t have ${nodes}. ${then}`;
 }
 
 /** Frames of the voice reference clip (H3's 17k+5 grid): ~1.6 s at 24 fps. */

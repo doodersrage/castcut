@@ -28,7 +28,7 @@ const STILL_ENTRY = (sceneId: string) => `entry-${sceneId}-t`;
 const CLIP_PROMPT = 'She stays where she is with small natural movements.';
 /** What the queue said of the clip's graph (#393: its kept voice dropped), on both paths' entries. */
 const CLIP_QUEUE_NOTES = [
-  'Not in the kept voice: this ComfyUI doesn’t have MiniMax-H3’s voice-reference node (MiniMaxH3AddGuide), so MiniMax-H3 made up the voice. Update ComfyUI to use kept voices.',
+  'The voice is one MiniMax-H3 made up, not the kept voice: this ComfyUI doesn’t have MiniMax-H3’s voice-reference node (MiniMaxH3AddGuide). Update ComfyUI, then make the clip again.',
 ];
 const CLIP_OPTIONS = {
   queueTool: 'video',

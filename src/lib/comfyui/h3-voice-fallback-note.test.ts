@@ -165,7 +165,7 @@ describe('a kept voice dropped for want of H3’s reference nodes is said on the
     assert.ok(types.includes('MiniMaxH3ImageToVideo'));
     assert.ok(!types.includes('MiniMaxH3ReferenceToVideo'));
     assert.deepEqual(result.queueNotes, [
-      'Not in the kept voice: this ComfyUI doesn’t have MiniMax-H3’s voice-reference nodes (MiniMaxH3ReferenceToVideo, MiniMaxH3AddGuide), so MiniMax-H3 made up the voice. Update ComfyUI to use kept voices.',
+      'The voice is one MiniMax-H3 made up, not the kept voice: this ComfyUI doesn’t have MiniMax-H3’s voice-reference nodes (MiniMaxH3ReferenceToVideo, MiniMaxH3AddGuide). Update ComfyUI, then make the clip again.',
     ]);
   });
 
@@ -175,7 +175,7 @@ describe('a kept voice dropped for want of H3’s reference nodes is said on the
       nodeTypes: without(await allH3Types(), GUIDE),
     });
     assert.deepEqual(result.queueNotes, [
-      'Not in the kept voice: this ComfyUI doesn’t have MiniMax-H3’s voice-reference node (MiniMaxH3AddGuide), so MiniMax-H3 made up the voice and the line read in the kept voice went unused. Update ComfyUI to use kept voices.',
+      'The voice is one MiniMax-H3 made up, not the kept voice, and the line read in the kept voice went unused: this ComfyUI doesn’t have MiniMax-H3’s voice-reference node (MiniMaxH3AddGuide). Update ComfyUI, then make the clip again.',
     ]);
   });
 
@@ -190,7 +190,7 @@ describe('a kept voice dropped for want of H3’s reference nodes is said on the
       nodeTypes: without(await allH3Types(), REF, GUIDE),
     });
     assert.deepEqual(result.queueNotes, [
-      'Not in their kept voices: this ComfyUI doesn’t have MiniMax-H3’s voice-reference nodes (MiniMaxH3ReferenceToVideo, MiniMaxH3AddGuide), so MiniMax-H3 made up both voices. Update ComfyUI to use kept voices.',
+      'Both voices are ones MiniMax-H3 made up, not their kept voices: this ComfyUI doesn’t have MiniMax-H3’s voice-reference nodes (MiniMaxH3ReferenceToVideo, MiniMaxH3AddGuide). Update ComfyUI, then make the clip again.',
     ]);
   });
 
@@ -210,6 +210,17 @@ describe('a kept voice dropped for want of H3’s reference nodes is said on the
     });
     assert.equal(noLine.result.queueNotes, undefined);
   });
+
+  it('a line made only of sounds: no recording is sent even with the nodes (#280), so nothing to say', async () => {
+    const { result, types } = await queueClip({
+      prompt: 'She leans in. She says clearly, "Haaah..." Her lips move with every word.',
+      params: { videoVoiceClip: 'clip.mp4', videoVoiceSample: 'sample.wav' },
+      nodeTypes: without(await allH3Types(), REF, GUIDE),
+    });
+    assert.equal(result.ok, true, JSON.stringify(result).slice(0, 600));
+    assert.ok(!types.includes('MiniMaxH3ReferenceToVideo'));
+    assert.equal(result.queueNotes, undefined);
+  });
 });
 
 describe('h3VoiceFallbackNote', () => {
@@ -218,7 +229,7 @@ describe('h3VoiceFallbackNote', () => {
     const plain = { '1': { class_type: 'MiniMaxH3ImageToVideo' } };
     const ref = { ...plain, '2': { class_type: 'MiniMaxH3ReferenceToVideo' } };
     const voice = { videoSpeech: 'on', videoVoiceSample: 'sample.wav' };
-    assert.match(h3VoiceFallbackNote(plain, voice, new Set(H3_PLAIN)) ?? '', /^Not in the kept voice/);
+    assert.match(h3VoiceFallbackNote(plain, voice, new Set(H3_PLAIN)) ?? '', /^The voice is one MiniMax-H3 made up, not the kept voice:/);
     assert.equal(h3VoiceFallbackNote(ref, voice, new Set(H3_PLAIN)), null);
     assert.equal(h3VoiceFallbackNote(plain, voice, null), null);
     assert.equal(
@@ -233,5 +244,26 @@ describe('h3VoiceFallbackNote', () => {
       null,
       'a conversation with no kept voices: nothing dropped'
     );
+    // Parsed as config.ts parses it: "woman|" is two names (one empty), a conversation all the same.
+    assert.match(
+      h3VoiceFallbackNote(
+        plain,
+        { videoSpeech: 'on', videoConversation: 'woman|', videoVoiceClip: 'her.mp4' },
+        new Set()
+      ) ?? '',
+      /^Both voices/
+    );
+    // Three names isn't a conversation config.ts makes, nor a one-speaker clip: no note.
+    assert.equal(
+      h3VoiceFallbackNote(
+        plain,
+        { videoSpeech: 'on', videoConversation: 'a|b|c', videoVoiceClip: 'her.mp4' },
+        new Set()
+      ),
+      null
+    );
+    // A sound line in the plain model's dialogue syntax: no recording would have gone either.
+    const sound = { '1': { class_type: 'MiniMaxH3ImageToVideo', inputs: { prompt: 'At 00:00.500 she, on-screen, says clearly <d>[English] Mmm...</d>' } } };
+    assert.equal(h3VoiceFallbackNote(sound, voice, new Set()), null);
   });
 });
