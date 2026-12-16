@@ -1,6 +1,7 @@
 'use client';
 
 import CastMoodBoard from '@/components/character/CastMoodBoard';
+import CastCharacterSection from '@/components/character/CastCharacterSection';
 import { FILM_STYLES, normalizeFilmStyle } from '@/lib/character/film-style';
 import dynamic from 'next/dynamic';
 import { castBibleWriterAppearance, clearCharacterBio } from '@/lib/play/cast';
@@ -329,7 +330,12 @@ export default function CharacterBibleSection({
               every picture comes from Appearance above).
             </p>
           ) : null}
-          <div className="mt-3 flex flex-wrap gap-2">
+          {/* Who they are, in this card under the bible text (owner: layout A, 2026-12-15). */}
+          <CastCharacterSection character={character} onUpdated={onUpdated} />
+          <div
+            className="mt-4 flex flex-wrap gap-2 border-t border-[var(--border-subtle)] pt-4"
+            data-testid="cast-bible-actions"
+          >
             <Button
               type="button"
               variant="primary"
@@ -518,6 +524,7 @@ export default function CharacterBibleSection({
             onApply={nextBio => persistBio(nextBio, 'replace')}
             disabled={rewriting}
           />
+          <CastCharacterSection character={character} onUpdated={onUpdated} />
         </>
       )}
       {bio && editorOpen ? (

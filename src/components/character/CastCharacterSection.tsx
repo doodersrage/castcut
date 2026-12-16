@@ -4,12 +4,10 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { confirmAction } from '@/components/ui/ConfirmDialog';
 import { FieldLabel, TextArea, TextInput } from '@/components/ui/Field';
-import { ToolSection } from '@/components/ui/ToolPageShell';
 import {
   CAST_CHARACTER_LABELS,
   CHARACTER_HISTORY_MAX,
   CHARACTER_NEVER_MAX,
-  CHARACTER_PERSONALITY_MAX,
   CHARACTER_SAMPLE_LINE_CHARS,
   CHARACTER_SAMPLE_LINES_MAX,
   CHARACTER_WANTS_MAX,
@@ -25,7 +23,6 @@ import {
   fillCastCharacterFromSuggestion,
   replaceCastCharacterParts,
   saveCastCharacterProfile,
-  saveCastPersonality,
 } from '@/lib/play/cast';
 import { buildRoleplayRequestBody } from '@/lib/story/roleplay-play-core';
 import { normalizeRoleplayContent, normalizeRoleplayTone } from '@/lib/story/roleplay';
@@ -51,10 +48,12 @@ function partText(draft: CastCharacterDraft, key: keyof CastCharacterDraft): str
 }
 
 /**
- * Cast → Bible → Character (Cast item 1): who they are, for the script, Short and Story writers —
- * personality (the bible's), how they talk (How they talk's manner), sample lines, history, wants
- * and what they would never do or say. Never read by still or clip prompts. Each part saves when
- * it loses focus. Suggest fills empty parts only; anything written is replaced only after a yes.
+ * Cast → Bible → Who they are (Cast item 1), inside the Character bible card under the bible text
+ * (owner, 2026-12-15: layout A, one card): sample lines, history, wants and what they would never
+ * do or say, for the script, Short and Story writers. The personality is the bible text's own
+ * (changed with Edit bible) and the manner is How they talk's: Suggest reads both, and fills the
+ * personality only when it is empty. Never read by still or clip prompts. Each part saves when it
+ * loses focus. Suggest fills empty parts only; anything written is replaced only after a yes.
  */
 export default function CastCharacterSection({
   character,
@@ -205,33 +204,16 @@ export default function CastCharacterSection({
   };
 
   return (
-    <ToolSection
-      title="Who they are"
-      description="For the script, Short and Story writers. Pictures and clips never use it."
+    <div
+      id="cast-bible-character"
+      className="mt-4 scroll-mt-32"
       data-testid="cast-character-section"
     >
+      <h3 className="text-sm font-semibold text-[var(--text-primary)]">Who they are</h3>
+      <p className="type-caption mb-2 text-[var(--text-muted)]">
+        For the script, Short and Story writers. Pictures and clips never use it.
+      </p>
       <div className="space-y-3">
-        <label className="block space-y-1.5">
-          <FieldLabel htmlFor="cast-character-personality">Personality</FieldLabel>
-          <TextArea
-            id="cast-character-personality"
-            key={`personality:${draft.personality ?? ''}`}
-            defaultValue={draft.personality ?? ''}
-            rows={3}
-            maxLength={CHARACTER_PERSONALITY_MAX}
-            data-testid="cast-character-personality"
-            onBlur={event => {
-              if (event.target.value.trim() !== (draft.personality ?? '')) {
-                done(saveCastPersonality(character.id, event.target.value));
-              }
-            }}
-          />
-          {/* One home (owner, 2026-12-15): this is bio.personality, the Character bible's own
-              text — never a copy. */}
-          <p className="type-caption text-[var(--text-muted)]">
-            The Character bible&apos;s personality: a change here changes it there.
-          </p>
-        </label>
         <div className="space-y-1.5">
           <FieldLabel>Sample lines</FieldLabel>
           {lines.map((line, index) => (
@@ -308,6 +290,6 @@ export default function CastCharacterSection({
           </p>
         ) : null}
       </div>
-    </ToolSection>
+    </div>
   );
 }

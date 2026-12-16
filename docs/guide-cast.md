@@ -10,8 +10,8 @@ film** and **⋯** (try on outfits, open Short, details, remove) are under it. *
 Past four people, search by name and sort by name or recently changed.
 
 A Cast's page starts with their profile: the plate large (with none, the frame is **Add a plate**),
-a line of facts (*no plate · 1 look · 0 films*), their looks to switch between, their voice
-(**Add a voice** / **Change** opens Bible → Voice), what's next (*2 of 7 done · Next: Plate ready*,
+a line of facts (_no plate · 1 look · 0 films_), their looks to switch between, their voice
+(**Add a voice** / **Change** opens Bible → Voice), what's next (_2 of 7 done · Next: Plate ready_,
 with that step's button; click the line for all seven), and **Start a film** · **or open in Outfit ·
 Short · Shot · Story** · **More**. The tabs stay in reach as you scroll; **Bible** has a row to jump to
 each of its sections; **Film & media** opens on the newest film, playing, with the others as
@@ -42,18 +42,19 @@ uses these pictures yet: stills start from the plate, and clips from the still.
 
 ## Who they are
 
-**Bible → Who they are** is for the writers (the script, Short and Story writers). Pictures and
-clips never use it. It adds four parts of its own — **Sample lines**, **History**, **Wants** and
-**Would never** — and shows the personality, which lives on the Character bible (one home):
+**Who they are** sits inside the **Character bible** card, under the bible text (the **Who they are**
+chip jumps there). It is for the writers (the script, Short and Story writers); pictures and clips
+never use it. It has four parts:
 
-- **Personality** — the Character bible's personality itself, not a copy: a change in either card
-  changes both.
 - **Sample lines** — up to three short things they might say.
 - **History**, **Wants** and **Would never** (what they would never do or say).
 
-Each part saves when you leave it. **Suggest** asks the writer (LLM) for the personality and the four
-parts (it reads **How they talk → For the writer** but never changes it) and fills only the parts
-that are still empty when its answer comes — what you type while it works is kept; when it has new words for a part you wrote, it lists yours and asks first
+The personality is the bible text's own, shown once there and changed with **Edit bible**; how they
+talk is on **How they talk → For the writer**.
+
+Each part saves when you leave it. **Suggest** (on its own row, above the bible's buttons) asks the writer (LLM)
+for the four parts, and for a personality when the bible has none (it reads **How they talk → For the
+writer** but never changes it). It fills only the parts that are still empty when its answer comes — what you type while it works is kept; when it has new words for a part you wrote, it lists yours and asks first
 (**Replace** / **Keep mine**). **Clear** deletes the sample lines, history, wants and would never, after
 naming them; the personality stays.
 
@@ -66,19 +67,19 @@ A personality you have is never replaced or cleared without a question that show
 
 ## What a Cast keeps
 
-| Part | What it does | Where |
-| --- | --- | --- |
-| **Plate** | The full-body picture every still starts from — the face comes from here | Cast page → Looks |
-| **Looks** | Several plates for one person (hair, era, style); each has its own outfit | Cast page → Looks |
-| **Traits** | Sex, age, ethnicity, height, body, hair — used in every prompt | Bible → Appearance |
-| **Marks** | Tattoos, freckles, glasses… kept wherever they would show | Bible → Marks |
-| **Props** | Her phone, bag, car, dog — described once, the same every time | Bible → Props |
-| **Voice** | How she sounds in talking clips | Bible → Voice |
-| **Places** | Her home and workplace, the same rooms in every still | Bible → Places |
+| Part       | What it does                                                              | Where              |
+| ---------- | ------------------------------------------------------------------------- | ------------------ |
+| **Plate**  | The full-body picture every still starts from — the face comes from here  | Cast page → Looks  |
+| **Looks**  | Several plates for one person (hair, era, style); each has its own outfit | Cast page → Looks  |
+| **Traits** | Sex, age, ethnicity, height, body, hair — used in every prompt            | Bible → Appearance |
+| **Marks**  | Tattoos, freckles, glasses… kept wherever they would show                 | Bible → Marks      |
+| **Props**  | Her phone, bag, car, dog — described once, the same every time            | Bible → Props      |
+| **Voice**  | How she sounds in talking clips                                           | Bible → Voice      |
+| **Places** | Her home and workplace, the same rooms in every still                     | Bible → Places     |
 
 !!! tip "Marks need the plate"
-    A tattoo or pair of glasses in words alone rarely shows. Put it on the plate
-    (**Edit plate**) and it carries into every still.
+A tattoo or pair of glasses in words alone rarely shows. Put it on the plate
+(**Edit plate**) and it carries into every still.
 
 ## Photos you upload
 
@@ -94,11 +95,10 @@ engines **upright and in sRGB**, the way your photo viewer shows it:
 - Your **original is kept as it was**, beside the copy the engines get.
 - A photo with no profile and nothing to turn reaches the engines byte for byte as it was.
 
-A plate that was corrected says so under it: *Colour corrected from its Display P3 profile on 4
-Dec 2026; new stills may look slightly more saturated than earlier takes.* That date helps when
+A plate that was corrected says so under it: _Colour corrected from its Display P3 profile on 4
+Dec 2026; new stills may look slightly more saturated than earlier takes._ That date helps when
 earlier and later stills of the same plate don't quite match in a film. A profile that can't be
 converted is never guessed at: the photo is used exactly as stored, and the note says so.
-
 
 1. **Audition voices** — four short clips of her saying hello in different voices.
 2. Keep one, or **Use my own recording** (about 5 s of one person talking).
@@ -107,9 +107,9 @@ converted is never guessed at: the photo is used exactly as stored, and the note
 Talking clips are then steered toward that voice.
 
 Someone in an episode who speaks and has no voice is given one when the episode's run starts (the
-guide to episodes, *Voices before the run*). If they had talking clips made before that, without a
-voice, Voice says so: *Voice given on 7 Dec 2026 for The Spare Key. Clips made before this may
-sound different.*
+guide to episodes, _Voices before the run_). If they had talking clips made before that, without a
+voice, Voice says so: _Voice given on 7 Dec 2026 for The Spare Key. Clips made before this may
+sound different._
 
 **Accent** sets how they speak — American, Southern American, New York, Canadian, British, London,
 Scottish, Irish, Welsh, Australian, New Zealand, South African, Indian, Jamaican, French, Spanish,
@@ -127,15 +127,15 @@ kitchen) uses that place's look, so the rooms match from slot to slot.
 - **Photos of their rooms** — upload a real photo of a living room, kitchen, bedroom,
   bathroom or office. Stills set there are built around it:
 
-| Still | Uses the photo? |
-| --- | --- |
-| Clothed, one person, Edit 2511 | Yes — furniture, colours, walls, windows |
-| Clothed, one person, Rapid | On its short scene recipe, yes; with an Outfit Keep plate's long brief, the place words instead |
-| Clothed, two people (a Cast partner), Edit 2511 | Yes — the photo takes the pose map's place |
-| Clothed, three people (a partner and a friend), Edit 2511 or Qwen-Image 2.1 | Yes — as a fourth picture, after the three faces |
-| Intimate, one person or two, Rapid | Yes (one person: the sofa and plants more than the whole room; two people with the long two-skeleton brief: as a fourth picture) |
-| Clothed, one person, Qwen-Image 2.1 | Yes — furniture, colours, walls, windows |
-| Clothed two people on Rapid or Qwen-Image 2.1, Klein | No — the place words instead |
+| Still                                                                       | Uses the photo?                                                                                                                  |
+| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Clothed, one person, Edit 2511                                              | Yes — furniture, colours, walls, windows                                                                                         |
+| Clothed, one person, Rapid                                                  | On its short scene recipe, yes; with an Outfit Keep plate's long brief, the place words instead                                  |
+| Clothed, two people (a Cast partner), Edit 2511                             | Yes — the photo takes the pose map's place                                                                                       |
+| Clothed, three people (a partner and a friend), Edit 2511 or Qwen-Image 2.1 | Yes — as a fourth picture, after the three faces                                                                                 |
+| Intimate, one person or two, Rapid                                          | Yes (one person: the sofa and plants more than the whole room; two people with the long two-skeleton brief: as a fourth picture) |
+| Clothed, one person, Qwen-Image 2.1                                         | Yes — furniture, colours, walls, windows                                                                                         |
+| Clothed two people on Rapid or Qwen-Image 2.1, Klein                        | No — the place words instead                                                                                                     |
 
 ## Move a Cast
 

@@ -12,7 +12,6 @@ import CastPropsSection from '@/components/character/CastPropsSection';
 import CastReferenceSheetSection from '@/components/character/CastReferenceSheetSection';
 import CastRelationshipsSection from '@/components/character/CastRelationshipsSection';
 import CastSpeechSection from '@/components/character/CastSpeechSection';
-import CastCharacterSection from '@/components/character/CastCharacterSection';
 import { castCharacterSheetNotes } from '@/lib/cast/character-profile';
 import CastWardrobeSection from '@/components/character/CastWardrobeSection';
 import CharacterFilmStudio from '@/components/CharacterFilmStudio';
@@ -381,9 +380,6 @@ export default function CharacterHomeSections(props: CharacterHomeViewModel) {
           </div>
           <div id="cast-bible-persona" className="scroll-mt-32">
             <CharacterPersonaSection character={character} onUpdated={props.persistApply} />
-          </div>
-          <div id="cast-bible-character" className="scroll-mt-32">
-            <CastCharacterSection character={character} onUpdated={props.persistApply} />
           </div>
           <div id="cast-bible-bible" className="scroll-mt-32">
             <CharacterBibleSection character={character} onUpdated={props.persistApply} />
