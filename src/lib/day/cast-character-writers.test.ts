@@ -1,0 +1,240 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+
+import { episodeCastAbout, episodeCastRelation } from './episode-cast';
+import { episodeBibleMessages, episodeOutlineMessages } from './episode-writer';
+import {
+  BIBLE_LEAD_SHARE,
+  BIBLE_PEOPLE_MAX,
+  BIBLE_PERSON_MIN,
+  SAMPLE_LINES_MARK,
+  bibleAfterDraft,
+  scriptBibleFromCast,
+  scriptPeopleFromCast,
+  scriptPeopleShortenedNote,
+} from './script-bible';
+import { buildSpokenLineMessages } from '../audio/spoken-line';
+
+/** Cast item 1, PR 2: the writers read the Cast's Character. Made-up people only. */
+
+const character = {
+  personality: 'Dry, loyal and always late to everything she cares about. Hates being rushed.',
+  manner: 'says little, jokes when nervous',
+  sampleLines: ['Not now, I am counting.', 'Fine. Fine!', 'Third line never sent.'],
+  history:
+    'Grew up over a bakery in a small port town; left at seventeen after a fight with her father and never went back.',
+  wants: 'To be taken seriously by her older sister.',
+  never: 'Lie to a child.',
+};
+
+describe('the cast line', () => {
+  it('adds a trimmed personality and what they want, within the 320 cap', () => {
+    const about = episodeCastAbout(
+      {
+        id: 'ivo',
+        descriptor: 'a tall man in his fifties with a grey beard and a heavy wool coat',
+        speech: { manner: 'slow, says less than he knows' },
+        bio: { name: 'Ivo', look: 'coat', personality: character.personality },
+        characterProfile: { wants: 'To sell the boat before winter.', history: 'Never sent.' },
+        props: [{ id: 'p', name: 'brass compass', looks: 'dented' }],
+      },
+      { id: 'mara', relationships: [{ castId: 'ivo', kind: 'parent' }] }
+    );
+    assert.match(about, /personality: Dry, loyal and always late to everything she cares about\./);
+    assert.match(about, /wants: To sell the boat before winter\./);
+    assert.doesNotMatch(about, /Hates being rushed|Never sent/);
+    assert.ok(about.length <= 320, String(about.length));
+  });
+
+  it("the lead's own description reaches the writer's cast line", () => {
+    const messages = episodeOutlineMessages({
+      premise: 'A boat is sold.',
+      minutes: 5,
+      lead: 'Mara',
+      cast: [
+        { name: 'Mara', sex: 'woman', about: 'a short woman with cropped red hair' },
+        { name: 'Ivo', sex: 'man', about: 'her father' },
+      ],
+    } as Parameters<typeof episodeOutlineMessages>[0]);
+    const text = messages.map(message => message.content).join('\n');
+    assert.match(text, /Mara \(a woman — a short woman with cropped red hair\)/);
+  });
+
+  it('names the relationship with the lead’s pronoun', () => {
+    const ivo = { id: 'ivo' };
+    assert.equal(
+      episodeCastRelation(ivo, {
+        id: 'tom',
+        traits: { sex: 'man' },
+        relationships: [{ castId: 'ivo', kind: 'best-friend' }],
+      }),
+      'his best friend'
+    );
+    assert.equal(episodeCastRelation(ivo, { id: 'ivo' }), '');
+  });
+});
+
+describe('the story bible’s start: the Characters, within the budget', () => {
+  it('keeps the lead first, everyone in, and the owner’s trim order', () => {
+    const cast = [
+      { name: 'Mara', about: 'tall', character },
+      ...Array.from({ length: 7 }, (_, i) => ({
+        name: `Person${i}`,
+        relation: 'her friend',
+        character,
+      })),
+    ];
+    const { people, shortened } = scriptPeopleFromCast('Mara', cast);
+    const lines = people.split('\n');
+    assert.ok(people.length <= BIBLE_PEOPLE_MAX);
+    assert.ok(lines[0]!.startsWith('Mara.'));
+    assert.ok(lines[0]!.length <= BIBLE_LEAD_SHARE);
+    assert.equal(lines.length, 8);
+    for (const line of lines.slice(1)) assert.ok(line.length >= BIBLE_PERSON_MIN, line);
+    // At most two sample lines, marked as how they sound.
+    assert.match(lines[0]!, new RegExp(`${SAMPLE_LINES_MARK.slice(1)}: “Not now, I am counting\\.” / “Fine\\. Fine!”`));
+    assert.doesNotMatch(people, /Third line never sent/);
+    // The others lost, in order: history, the extra sample line(s), would never, wants.
+    const cut = shortened.find(entry => entry.name === 'Person0')!.cut;
+    assert.deepEqual(cut.slice(0, 4), ['history', 'sample lines', 'would never', 'wants']);
+    assert.match(lines[1]!, /^Person0 — her friend\. Dry, loyal/);
+    assert.match(lines[1]!, /Talks: Says little/);
+  });
+
+  it('cuts history first: with a little too little room, only the history goes', () => {
+    const full = scriptPeopleFromCast({ name: 'Mara', character }, []).people;
+    const { people, shortened } = scriptPeopleFromCast({ name: 'Mara', character }, [
+      { name: 'Ivo', relation: 'her father', character },
+    ]);
+    assert.equal(people.split('\n')[0], full);
+    const ivo = shortened.find(entry => entry.name === 'Ivo');
+    // Ivo had more than the lead's share left over: nothing was cut.
+    assert.equal(ivo, undefined);
+    const tight = scriptPeopleFromCast(
+      'Mara',
+      Array.from({ length: 4 }, (_, i) => ({ name: `P${i}`, character }))
+    );
+    for (const entry of tight.shortened) assert.equal(entry.cut[0], 'history');
+    assert.match(tight.people, /Would never: Lie to a child\./);
+    assert.doesNotMatch(tight.people, /History:/);
+  });
+
+  it('with a very large cast, the people furthest down keep their name and relation; nobody goes', () => {
+    const cast = Array.from({ length: 30 }, (_, i) => ({
+      name: `Person${i}`,
+      relation: 'her coworker',
+      character,
+    }));
+    const { people } = scriptPeopleFromCast('Mara', cast);
+    assert.ok(people.length <= BIBLE_PEOPLE_MAX);
+    for (const person of cast) assert.ok(people.includes(person.name), person.name);
+    assert.match(people, /\nPerson29 — her coworker$/);
+  });
+
+  it('a Cast without a Character starts as before', () => {
+    assert.equal(
+      scriptBibleFromCast('Mara', [{ name: 'Jonah', about: 'her brother' }]).people,
+      'Mara\nJonah — her brother'
+    );
+    assert.deepEqual(scriptPeopleFromCast('Mara', [{ name: 'Jonah', about: 'x' }]).shortened, []);
+  });
+
+  it('the script says when its copy was shortened, and that the Cast is unchanged', () => {
+    assert.equal(scriptPeopleShortenedNote([]), '');
+    assert.equal(
+      scriptPeopleShortenedNote([{ name: 'Ivo', cut: ['history', 'wants'] }]),
+      'To fit the writer, this script’s copy of the people is shortened: Ivo (history, wants). The Cast is unchanged.'
+    );
+  });
+});
+
+describe('the bible after the LLM’s draft', () => {
+  const start = { people: 'Mara. Dry.\nIvo — her father. Slow.', happened: [], open: '' };
+  const castNames = ['Mara', 'Ivo'];
+
+  it('keeps the Cast’s lines and adds only people who are not Cast', () => {
+    const { bible, failed } = bibleAfterDraft({
+      start,
+      series: false,
+      castNames,
+      draft: {
+        people: 'Mara: a baker who wants out.\nIvo talks a lot.\nThe buyer — polite, in a hurry.',
+        open: 'Will the boat sell?',
+      },
+      failed: null,
+    });
+    assert.equal(bible.people, `${start.people}\nThe buyer — polite, in a hurry.`);
+    assert.equal(bible.open, 'Will the boat sell?');
+    assert.equal(failed, null);
+  });
+
+  it('a draft that adds no one but answers is not counted as a failure; an empty one is', () => {
+    const none = bibleAfterDraft({
+      start,
+      series: false,
+      castNames,
+      draft: { people: 'none', open: 'Will the boat sell?' },
+      failed: null,
+    });
+    assert.equal(none.bible.people, start.people);
+    assert.equal(none.failed, null);
+    const empty = bibleAfterDraft({ start, series: false, castNames, draft: null, failed: null });
+    assert.equal(empty.bible.people, start.people);
+    assert.ok(empty.failed instanceof Error);
+    const error = new Error('502');
+    assert.equal(
+      bibleAfterDraft({ start, series: false, castNames, draft: null, failed: error }).failed,
+      error
+    );
+  });
+
+  it('a series keeps today’s behaviour: the draft’s people replace the episode before’s', () => {
+    const { bible, failed } = bibleAfterDraft({
+      start,
+      series: true,
+      castNames,
+      draft: { people: 'Mara: older now.', open: '' },
+      failed: null,
+    });
+    assert.equal(bible.people, 'Mara: older now.');
+    assert.equal(failed, null);
+    assert.ok(
+      bibleAfterDraft({ start, series: true, castNames, draft: { open: 'x' }, failed: null })
+        .failed instanceof Error
+    );
+  });
+
+  it('the draft prompt is told to keep the Cast’s people and add only others (not in a series)', () => {
+    const outline = { title: 'The boat', logline: 'A boat is sold.', scenes: [] };
+    const asked = episodeBibleMessages({
+      outline,
+      lead: 'Mara',
+      cast: [],
+      castPeople: start.people,
+    } as unknown as Parameters<typeof episodeBibleMessages>[0]);
+    assert.match(asked[0]!.content, /NOT in "The Cast’s people"/);
+    assert.match(asked[1]!.content, /The Cast’s people \(fixed[^)]*\):\nMara\. Dry\./);
+    const series = episodeBibleMessages({
+      outline,
+      lead: 'Mara',
+      cast: [],
+      castPeople: start.people,
+      before: 'The people:\nMara',
+    } as unknown as Parameters<typeof episodeBibleMessages>[0]);
+    assert.doesNotMatch(series.map(m => m.content).join('\n'), /The Cast’s people/);
+  });
+});
+
+describe('Suggest a line reads how they talk', () => {
+  it('adds the manner and at most two lines, marked as how they sound', () => {
+    const messages = buildSpokenLineMessages({
+      scene: 'She counts the till.',
+      manner: 'says little',
+      sampleLines: ['Not now.', 'Fine.', 'Never sent.'],
+    });
+    const user = messages[1]!.content;
+    assert.match(user, /How they talk: says little/);
+    assert.match(user, /How they sound — don’t reuse these words: “Not now\.” \/ “Fine\.”/);
+    assert.doesNotMatch(user, /Never sent/);
+  });
+});

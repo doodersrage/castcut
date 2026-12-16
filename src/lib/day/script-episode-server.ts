@@ -31,7 +31,12 @@ import {
   type EpisodeOutline,
 } from '@/lib/day/episode-writer';
 import { newCastPartMessages, parseNewCastPart, partCanBeCast } from '@/lib/day/script-new-cast';
-import { BIBLE_PROMPT_MAX, parseBibleDraft, parseSceneNote } from '@/lib/day/script-bible';
+import {
+  BIBLE_PEOPLE_MAX,
+  BIBLE_PROMPT_MAX,
+  parseBibleDraft,
+  parseSceneNote,
+} from '@/lib/day/script-bible';
 import { chatCompletion } from '@/lib/llm/client';
 import { LLM_STEP_SLOT_WAIT_MS } from '@/lib/llm/backpressure';
 import { WRITER_EDIT_CHARS } from '@/lib/day/writer-edits';
@@ -246,6 +251,7 @@ export async function scriptEpisodeStep(body: Record<string, unknown>): Promise<
           lead,
           cast,
           before: text(body.before, BIBLE_PROMPT_MAX) || undefined,
+          castPeople: text(body.castPeople, BIBLE_PEOPLE_MAX) || undefined,
         }),
         500
       );

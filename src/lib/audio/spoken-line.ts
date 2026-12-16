@@ -19,6 +19,12 @@ export type SpokenLineRequest = {
   name?: string;
   /** Personality / catchphrase from the bible, when there is one. */
   personality?: string;
+  /**
+   * How they talk (a manner in a few words) and up to two lines in their voice — marked as how
+   * they sound, never words to reuse (Cast → Bible → Character).
+   */
+  manner?: string;
+  sampleLines?: string[];
   /** 'man' writes him; else her. */
   lead?: 'woman' | 'man';
   /** How hot the scene is (Day mood / Story rating) — see {@link spokenLineHeat}. */
@@ -193,6 +199,13 @@ export function buildSpokenLineMessages(input: SpokenLineRequest) {
     input.when?.trim() ? `When: ${input.when.trim()}` : '',
     input.personality?.trim()
       ? `Personality (tone only, not the topic): ${input.personality.trim().slice(0, 300)}`
+      : '',
+    input.manner?.trim() ? `How they talk: ${input.manner.trim().slice(0, 120)}` : '',
+    input.sampleLines?.length
+      ? `How they sound — don’t reuse these words: ${input.sampleLines
+          .slice(0, 2)
+          .map(line => `“${line.trim().slice(0, 120)}”`)
+          .join(' / ')}`
       : '',
     said.length ? `Said so far, in order: ${said.map(line => `"${line}"`).join(' / ')}` : '',
     input.avoid?.length ? `Do not repeat: ${input.avoid.slice(0, 6).join(' | ')}` : '',

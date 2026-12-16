@@ -9,6 +9,8 @@
  * updated after each scene by the same small call that noted the story so far. Pure.
  */
 
+import type { CastCharacterDraft } from '../cast/character-profile';
+
 export type ScriptBible = {
   /** Who each person is and how they talk — one short paragraph or line each. */
   people: string;
@@ -91,23 +93,246 @@ export function scriptBibleForPrompt(
   return text.slice(0, max);
 }
 
+/** A person the bible's start is built from: a Who's who Cast member (or the lead). */
+export type ScriptBiblePerson = {
+  name: string;
+  /** What they are to the lead ("her sister"); none for the lead. */
+  relation?: string;
+  /** Their cast line (episode-cast.ts): used when they have no Character. */
+  about?: string;
+  /** Cast → Bible → Character (character-profile.ts castCharacterDraft). */
+  character?: CastCharacterDraft;
+};
+
+/** The lead's share of the people text, and the least each other person gets (owner, Cast Q4). */
+export const BIBLE_LEAD_SHARE = 450;
+export const BIBLE_PERSON_MIN = 60;
+
+/** The parts of a person's Character the writer may lose, in the order they go (owner, Cast Q4). */
+export type BiblePersonCut =
+  'history' | 'sample lines' | 'would never' | 'wants' | 'personality' | 'how they talk' | 'about';
+
+/** What a sample line is marked as: how they sound, never words to reuse (owner, Cast Q2). */
+export const SAMPLE_LINES_MARK = 'how they sound — don’t reuse these words';
+
+/** A part ended as a sentence, unless it already ends with a stop, an ellipsis or a quote. */
+const stop = (text: string) => (/[.!?…”]$/.test(text) ? text : `${text}.`);
+
+const sentence = (text: string) => {
+  const t = text
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/[.;,]+$/, '');
+  return t ? `${t[0]!.toUpperCase()}${t.slice(1)}` : '';
+};
+
+function cutTo(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, Math.max(1, max - 1)).replace(/\s+\S*$/, '');
+  return `${cut.replace(/[\s,;:.—-]+$/, '')}…`;
+}
+
+/**
+ * One person's line within `max` characters: their name, what they are to the lead, then their
+ * Character. Too long: history goes first, then the second sample line, would never, wants, the
+ * first sample line; personality and how they talk are shortened last. With no Character, their
+ * cast line as before.
+ */
+function personLine(
+  person: ScriptBiblePerson,
+  max: number
+): { line: string; cut: BiblePersonCut[] } {
+  const name = person.name.trim();
+  const head = [name, person.relation?.trim()].filter(Boolean).join(' — ');
+  const c = person.character ?? {};
+  const lines = (c.sampleLines ?? []).filter(line => line.trim()).slice(0, 2);
+  const hasCharacter = Boolean(
+    c.personality || c.manner || c.wants || c.never || c.history || lines.length
+  );
+  // No room past the name and what they are to the lead: those only.
+  if (max < head.length + 12) {
+    const present: BiblePersonCut[] = hasCharacter
+      ? [
+          ...(c.history ? (['history'] as const) : []),
+          ...(lines.length ? (['sample lines'] as const) : []),
+          ...(c.never ? (['would never'] as const) : []),
+          ...(c.wants ? (['wants'] as const) : []),
+          ...(c.personality ? (['personality'] as const) : []),
+          ...(c.manner ? (['how they talk'] as const) : []),
+        ]
+      : person.about?.trim()
+        ? ['about']
+        : [];
+    return { line: head, cut: present };
+  }
+  if (!hasCharacter) {
+    const about = person.about?.trim();
+    // Their cast line already says what they are to the lead.
+    const full = about ? `${name} — ${about}` : head;
+    if (full.length <= max) return { line: full, cut: [] };
+    return { line: about && max > name.length + 8 ? cutTo(full, max) : head, cut: ['about'] };
+  }
+  let personality = c.personality ? sentence(c.personality) : '';
+  let manner = c.manner ? sentence(c.manner) : '';
+  let keepLines = lines.length;
+  const drop = new Set<BiblePersonCut>();
+  const build = () => {
+    const shown = lines.slice(0, keepLines);
+    const parts = [
+      personality ? stop(personality) : '',
+      manner ? stop(`Talks: ${manner}`) : '',
+      !drop.has('wants') && c.wants ? stop(`Wants: ${sentence(c.wants)}`) : '',
+      !drop.has('would never') && c.never ? stop(`Would never: ${sentence(c.never)}`) : '',
+      shown.length
+        ? `${SAMPLE_LINES_MARK[0]!.toUpperCase()}${SAMPLE_LINES_MARK.slice(1)}: ${shown.map(line => `“${line}”`).join(' / ')}.`
+        : '',
+      !drop.has('history') && c.history ? stop(`History: ${sentence(c.history)}`) : '',
+    ].filter(Boolean);
+    return [`${head}.`, ...parts].join(' ').replace(/\.\./g, '.');
+  };
+  const cut: BiblePersonCut[] = [];
+  const steps: Array<() => boolean> = [
+    () => (c.history ? (drop.add('history'), true) : false),
+    () => (keepLines > 1 ? ((keepLines = 1), true) : false),
+    () => (c.never ? (drop.add('would never'), true) : false),
+    () => (c.wants ? (drop.add('wants'), true) : false),
+    () => (keepLines > 0 ? ((keepLines = 0), true) : false),
+  ];
+  const names: BiblePersonCut[] = [
+    'history',
+    'sample lines',
+    'would never',
+    'wants',
+    'sample lines',
+  ];
+  let line = build();
+  for (let i = 0; i < steps.length && line.length > max; i += 1) {
+    if (steps[i]!()) {
+      if (!cut.includes(names[i]!)) cut.push(names[i]!);
+      line = build();
+    }
+  }
+  if (line.length > max && personality) {
+    const over = line.length - max;
+    personality =
+      personality.length - over >= 20 ? cutTo(personality, personality.length - over) : '';
+    cut.push('personality');
+    line = build();
+  }
+  if (line.length > max && manner) {
+    const over = line.length - max;
+    manner = manner.length - over >= 12 ? cutTo(manner, manner.length - over) : '';
+    cut.push('how they talk');
+    line = build();
+  }
+  if (line.length > max) line = cutTo(line, Math.max(head.length, max));
+  return { line, cut };
+}
+
+/**
+ * Who the people are, built once when a script's bible starts (owner, Cast Q4), within
+ * BIBLE_PEOPLE_MAX: the lead first (up to BIBLE_LEAD_SHARE), then everyone else in Who's who
+ * order sharing the rest, at least BIBLE_PERSON_MIN each; when even that doesn't fit, the people
+ * furthest down get their name and what they are to the lead only. Nobody is dropped. `shortened`
+ * says whose Character the script's copy holds less of (the Cast itself is never changed).
+ */
+export function scriptPeopleFromCast(
+  lead: string | ScriptBiblePerson,
+  cast: readonly ScriptBiblePerson[]
+): { people: string; shortened: Array<{ name: string; cut: BiblePersonCut[] }> } {
+  const leadPerson = typeof lead === 'string' ? { name: lead } : lead;
+  const leadName = leadPerson.name.trim();
+  const own = cast.find(member => member.name.trim() === leadName);
+  const leadFull: ScriptBiblePerson = { ...own, ...leadPerson, relation: undefined };
+  const others = cast.filter(member => member.name.trim() && member.name.trim() !== leadName);
+  const shortened: Array<{ name: string; cut: BiblePersonCut[] }> = [];
+  const note = (name: string, cut: BiblePersonCut[]) => {
+    if (cut.length) shortened.push({ name, cut });
+  };
+  // The lead with no Character and no cast line: just the name, as before.
+  const leadOut = leadName ? personLine(leadFull, BIBLE_LEAD_SHARE) : { line: '', cut: [] };
+  note(leadName, leadOut.cut);
+  const newlines = others.length + (leadOut.line ? 0 : -1);
+  let rest = BIBLE_PEOPLE_MAX - leadOut.line.length - Math.max(0, newlines);
+  const minimal = others.map(person => personLine(person, 0).line);
+  const lines: string[] = [];
+  const cuts: BiblePersonCut[][] = [];
+  const evenShare = others.length ? Math.floor(rest / others.length) : 0;
+  if (evenShare >= BIBLE_PERSON_MIN) {
+    // Each their share; what the short ones leave is shared again among the cut ones.
+    const first = others.map(person => personLine(person, evenShare));
+    const spare = rest - first.reduce((sum, entry) => sum + entry.line.length, 0);
+    const cutCount = first.filter(entry => entry.cut.length).length;
+    const bonus = cutCount ? Math.floor(spare / cutCount) : 0;
+    others.forEach((person, i) => {
+      const entry =
+        first[i]!.cut.length && bonus > 0 ? personLine(person, evenShare + bonus) : first[i]!;
+      lines.push(entry.line);
+      cuts.push(entry.cut);
+    });
+  } else {
+    // Too many for the minimum: from the top of Who's who, BIBLE_PERSON_MIN each while the
+    // others' names still fit; the rest their name and what they are to the lead.
+    others.forEach((person, i) => {
+      const after = minimal.slice(i + 1).reduce((sum, line) => sum + line.length, 0);
+      const room = rest - after;
+      const entry =
+        room >= BIBLE_PERSON_MIN ? personLine(person, BIBLE_PERSON_MIN) : personLine(person, 0);
+      rest -= entry.line.length;
+      lines.push(entry.line);
+      cuts.push(entry.cut);
+    });
+  }
+  others.forEach((person, i) => note(person.name.trim(), cuts[i]!));
+  const people = [leadOut.line, ...lines].filter(Boolean).join('\n');
+  return { people: clean(people, BIBLE_PEOPLE_MAX), shortened };
+}
+
+/** What the script says when its copy of the Characters was shortened to fit; '' when not. */
+export function scriptPeopleShortenedNote(
+  shortened: ReadonlyArray<{ name: string; cut: readonly BiblePersonCut[] }>
+): string {
+  if (!shortened.length) return '';
+  const who = shortened.map(entry => `${entry.name} (${entry.cut.join(', ')})`).join('; ');
+  return `To fit the writer, this script’s copy of the people is shortened: ${who}. The Cast is unchanged.`;
+}
+
 /**
  * A bible with nothing written by the LLM (it is off, or the draft didn't come back): who the
- * people are, from the Cast's own lines.
+ * people are, from the Cast's own lines (scriptPeopleFromCast).
  */
 export function scriptBibleFromCast(
-  lead: string,
-  cast: ReadonlyArray<{ name: string; about?: string }>
+  lead: string | ScriptBiblePerson,
+  cast: readonly ScriptBiblePerson[]
 ): ScriptBible {
-  const people = [
-    lead.trim(),
-    ...cast.map(member =>
-      member.about?.trim() ? `${member.name} — ${member.about.trim()}` : member.name
-    ),
-  ]
-    .filter(Boolean)
-    .join('\n');
-  return { people: clean(people, BIBLE_PEOPLE_MAX), happened: [], open: '' };
+  return { people: scriptPeopleFromCast(lead, cast).people, happened: [], open: '' };
+}
+
+/**
+ * The bible's people after the LLM's draft (owner, Cast Q3: "may add to it, never discards or
+ * overwrites what I wrote on the Cast"): the Cast's lines first and whole, then the draft's lines
+ * for people who are not Cast. A draft line that starts with a Cast member's name is theirs
+ * already and left out; "none" is no one.
+ */
+export function withDraftedPeople(
+  castPeople: string,
+  castNames: readonly string[],
+  draft: string
+): string {
+  const names = castNames.map(name => name.trim().toLowerCase()).filter(Boolean);
+  const startsWithCast = (line: string) => {
+    const lower = line.replace(/^[\s*•\-–—\d.)]+/, '').toLowerCase();
+    return names.some(name => lower.startsWith(name) && !/[a-z]/.test(lower.charAt(name.length)));
+  };
+  const added = draft
+    .split('\n')
+    .map(line => line.trim())
+    .filter(
+      line => line && !/^(none|n\/a|nobody|no one)\b[.!]?$/i.test(line.replace(/^[-*•]\s*/, ''))
+    )
+    .filter(line => !startsWithCast(line));
+  const people = [castPeople.trim(), ...added].filter(Boolean).join('\n');
+  return clean(people, BIBLE_PEOPLE_MAX);
 }
 
 /** What a scene's note adds: what it made true (appended), what is unresolved now (replaced). */
@@ -220,5 +445,35 @@ export function scriptBibleBeforeScene(
   return {
     ...bible,
     happened: bible.happened.slice(0, bible.happened.length - (sceneCount - sceneIndex)),
+  };
+}
+
+/**
+ * A new script's bible once the LLM's draft is back (or not). A series' next episode (`series`)
+ * as before: the draft's people replace the episode before's. Otherwise the Cast's lines stay
+ * first and whole, and the draft only adds people who are not Cast (withDraftedPeople). `failed`
+ * is what the fallback count is told (no silent fallbacks): the error, or an empty reply — and,
+ * with the Cast's lines kept, a draft that adds no one ("PEOPLE: none") but answers what is
+ * unresolved is an answer, not a failure.
+ */
+export function bibleAfterDraft(input: {
+  start: ScriptBible;
+  series: boolean;
+  castNames: readonly string[];
+  draft: { people?: string; open?: string } | null;
+  failed: unknown | null;
+}): { bible: ScriptBible; failed: unknown | null } {
+  const people = input.draft?.people?.trim() ?? '';
+  const open = input.draft?.open?.trim() ?? '';
+  const answered = input.series ? Boolean(people) : Boolean(people || open);
+  return {
+    bible: {
+      people: input.series
+        ? people || input.start.people
+        : withDraftedPeople(input.start.people, input.castNames, people),
+      happened: input.start.happened,
+      open: open || input.start.open,
+    },
+    failed: input.failed ?? (answered ? null : new Error('empty reply')),
   };
 }

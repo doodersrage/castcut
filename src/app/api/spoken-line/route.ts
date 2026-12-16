@@ -13,7 +13,7 @@ const text = (value: unknown, max: number) =>
   typeof value === 'string' ? value.trim().slice(0, max) : '';
 
 /**
- * POST { scene, setting?, when?, name?, personality?, lead?, heat?, avoid?, replyTo?, continues?,
+ * POST { scene, setting?, when?, name?, personality?, manner?, sampleLines?, lead?, heat?, avoid?, replyTo?, continues?,
  * kind? } → { line }. kind 'narration': the film's voice-over over the shot; `continues`: the
  * lines already said in the clip, in order — the next one follows them.
  */
@@ -27,6 +27,14 @@ async function handlePost(request: Request) {
         when: text(body.when, 40) || undefined,
         name: text(body.name, 60) || undefined,
         personality: text(body.personality, 300) || undefined,
+        manner: text(body.manner, 120) || undefined,
+        sampleLines: Array.isArray(body.sampleLines)
+          ? body.sampleLines
+              .filter((entry): entry is string => typeof entry === 'string')
+              .map(entry => entry.trim().slice(0, 120))
+              .filter(Boolean)
+              .slice(0, 2)
+          : undefined,
         lead: body.lead === 'man' ? 'man' : 'woman',
         heat:
           body.heat === 'flirty' || body.heat === 'sensual' || body.heat === 'explicit'

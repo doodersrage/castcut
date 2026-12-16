@@ -212,3 +212,51 @@ export function castCharacterSheetNotes(
   }
   return notes;
 }
+
+/** The Story writer's Character block, at most (characters): ~150 tokens beside the bio. */
+export const STORY_CHARACTER_MAX = 600;
+
+/**
+ * The lead's Character for Story's scene writer (Cast item 1): how they talk, what they want and
+ * would never do, two sample lines marked as how they sound, their history. The personality is
+ * not here (the bio has it). Too long: history goes first, then the second line, would never,
+ * wants, the first line. '' when there is nothing. Read only by the scenes call
+ * (roleplay-generator.ts generateRoleplayScenes), never a still or clip prompt.
+ */
+export function castCharacterStoryBlock(raw: unknown, max = STORY_CHARACTER_MAX): string {
+  const draft = normalizeCastCharacterDraft(raw);
+  const lines = (draft.sampleLines ?? []).slice(0, 2);
+  const drop = new Set<string>();
+  let keep = lines.length;
+  const build = () => {
+    const body = [
+      draft.manner ? `- Talks: ${draft.manner}` : '',
+      !drop.has('wants') && draft.wants ? `- Wants: ${draft.wants}` : '',
+      !drop.has('never') && draft.never ? `- Would never: ${draft.never}` : '',
+      keep
+        ? `- How they sound — don’t reuse these words: ${lines
+            .slice(0, keep)
+            .map(line => `“${line}”`)
+            .join(' / ')}`
+        : '',
+      !drop.has('history') && draft.history ? `- History: ${draft.history}` : '',
+    ].filter(Boolean);
+    return body.length
+      ? `Who they are (from their Cast — keep to it; it is not what happens next):\n${body.join('\n')}`
+      : '';
+  };
+  const steps = [
+    () => drop.add('history'),
+    () => (keep = Math.min(keep, 1)),
+    () => drop.add('never'),
+    () => drop.add('wants'),
+    () => (keep = 0),
+  ];
+  let text = build();
+  for (const step of steps) {
+    if (text.length <= max) break;
+    step();
+    text = build();
+  }
+  return text.slice(0, max);
+}

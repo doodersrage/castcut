@@ -4,8 +4,11 @@ import { useEffect, useRef, useState } from 'react';
 import ScriptBibleFields from '@/components/day-planner/ScriptBibleFields';
 import {
   BIBLE_PROMPT_MAX,
+  bibleAfterDraft,
   scriptBibleForPrompt,
   scriptBibleFromCast,
+  scriptPeopleFromCast,
+  scriptPeopleShortenedNote,
   type ScriptBible,
 } from '@/lib/day/script-bible';
 import { Button } from '@/components/ui/Button';
@@ -168,9 +171,13 @@ export default function EpisodeWriterSheet({
   /** Where the LLM gave up so far (the bible's draft, the scenes' steps): said, and handed on. */
   const [fallbacks, setFallbacks] = useState<LlmFallbackTally[]>([]);
 
+  // The Cast's people for a new script's bible, built once (Cast item 1): what its copy had to
+  // shorten to fit the writer is said under the bible. A series starts from the episode before's.
+  const [shortenedNote, setShortenedNote] = useState('');
   const base = {
     lead,
-    cast,
+    // Their Character and relation are the bible's start, not sent with every step.
+    cast: cast.map(({ relation: _relation, character: _character, ...member }) => member),
     tone: tone.trim() || undefined,
     ...llmBody,
     ...(adult ? { adult: true } : {}),
@@ -201,30 +208,32 @@ export default function EpisodeWriterSheet({
       }
       // Its story bible, drafted from the outline: who they are, how they talk, what is open.
       setBusy('Drafting the story bible…');
+      const castPeople = seed?.bible ? null : scriptPeopleFromCast(lead, cast);
       const start = seed?.bible ?? scriptBibleFromCast(lead, cast);
+      setShortenedNote(castPeople ? scriptPeopleShortenedNote(castPeople.shortened) : '');
       let bibleFailed: unknown = null;
       const draft = await post<{ people?: string; open?: string }>({
         ...base,
         step: 'bible',
         outline: data.outline,
-        ...(seed?.bible ? { before: scriptBibleForPrompt(seed.bible, BIBLE_PROMPT_MAX) } : {}),
+        ...(seed?.bible
+          ? { before: scriptBibleForPrompt(seed.bible, BIBLE_PROMPT_MAX) }
+          : { castPeople: start.people }),
       }).catch(error => {
         bibleFailed = error ?? new Error('failed');
         return null;
       });
-      // The bible's draft: counted, so a fallback to the Cast's notes is said (no silent ones).
-      setFallbacks(
-        countWriterFallback(
-          [],
-          'bible',
-          bibleFailed ?? (draft?.people?.trim() ? null : new Error('empty reply'))
-        )
-      );
-      setBible({
-        people: draft?.people?.trim() || start.people,
-        happened: start.happened,
-        open: draft?.open?.trim() || start.open,
+      // The Cast's lines are kept; the draft adds people who are not Cast (owner, Cast Q3).
+      const after = bibleAfterDraft({
+        start,
+        series: Boolean(seed?.bible),
+        castNames: [lead, ...cast.map(member => member.name)],
+        draft,
+        failed: bibleFailed,
       });
+      // The bible's draft: counted, so a fallback to the Cast's notes is said (no silent ones).
+      setFallbacks(countWriterFallback([], 'bible', after.failed));
+      setBible(after.bible);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not write the outline.');
     } finally {
@@ -601,6 +610,14 @@ export default function EpisodeWriterSheet({
             onChange={setBible}
             testId="episode-bible"
           />
+        ) : null}
+        {outline && shortenedNote ? (
+          <p
+            className="type-caption text-[var(--text-muted)]"
+            data-testid="episode-bible-shortened"
+          >
+            {shortenedNote}
+          </p>
         ) : null}
         {outline ? (
           <section className="space-y-2" data-testid="episode-outline">

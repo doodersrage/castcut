@@ -1621,7 +1621,11 @@ test('Write an episode: an outline, scenes written one by one, kept as a script'
   // Its story bible, drafted from the outline, to read and edit before the scenes are written.
   const bibleBox = sheet.getByTestId('episode-bible');
   await bibleBox.locator('summary').click();
-  await expect(sheet.getByTestId('episode-bible-people')).toHaveValue('NORA — dry, few words.');
+  // The Cast's own line stays first and whole; the draft adds people who are not Cast (Cast item 1).
+  await expect(sheet.getByTestId('episode-bible-people')).toHaveValue(
+    'Scene Cast — a woman in her thirties with short dark hair\nNORA — dry, few words.'
+  );
+  await expect(sheet.getByTestId('episode-bible-shortened')).toHaveCount(0);
   await expect(sheet.getByTestId('episode-bible-open')).toHaveValue('Who sent the letter?');
   await sheet.getByTestId('episode-bible-people').fill('NORA — dry, few words. Never says sorry.');
   // A scene changed in the outline is the one written.
