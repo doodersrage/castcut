@@ -25,12 +25,19 @@ describe('end pose Clear with Undo', () => {
     assert.deepEqual(b.poses.get('morning'), repose);
   });
 
-  it('Undo leaves a newer end pose alone', () => {
+  it('Undo leaves a newer end pose alone, and says so', () => {
     const b = board(repose);
-    const steps = endPoseClearSteps({ slotId: 'morning', read: b.read, save: b.save });
+    let skipped = 0;
+    const steps = endPoseClearSteps({
+      slotId: 'morning',
+      read: b.read,
+      save: b.save,
+      onSkipped: () => (skipped += 1),
+    });
     steps.act();
     b.save('morning', picked);
     steps.undo();
     assert.deepEqual(b.poses.get('morning'), picked);
+    assert.equal(skipped, 1);
   });
 });

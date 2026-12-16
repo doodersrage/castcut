@@ -16,7 +16,12 @@ import {
 } from '@/lib/day/end-pose';
 import { dayPartnerNoun } from '@/lib/day/partner';
 import { endPoseClearSteps } from '@/lib/day/end-pose-clear';
-import { CLEAR_END_POSE_QUESTION, CLEARED_END_POSE_NOTICE } from '@/lib/day/short-loss-questions';
+import {
+  CLEAR_END_POSE_QUESTION,
+  CLEARED_END_POSE_NOTICE,
+  NEWER_END_POSE_NOTICE,
+} from '@/lib/day/short-loss-questions';
+import { pushAppToast } from '@/lib/app/toast';
 import { loseWithUndo } from '@/components/ui/confirm-loss';
 import { dayStillsCachePatch, upsertDaySlotStill, type DaySlotId } from '@/lib/day/planner';
 import { DEFAULT_VIDEO_TOOL_CACHE, loadToolSettings } from '@/lib/settings/cache';
@@ -119,6 +124,7 @@ export function useDayEndPose(ctx: DayPlannerToolOrchestrationCore) {
           slotId,
           read: id => stillsRef.current.find(entry => entry.slotId === id)?.endPose,
           save,
+          onSkipped: () => void pushAppToast({ text: NEWER_END_POSE_NOTICE }),
         }),
         text: CLEARED_END_POSE_NOTICE,
         ask: CLEAR_END_POSE_QUESTION,

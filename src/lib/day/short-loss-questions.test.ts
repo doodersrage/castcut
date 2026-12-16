@@ -7,6 +7,7 @@ import {
   CLEAR_SKETCH_QUESTION,
   CLEARED_END_POSE_NOTICE,
   letGoWaitingEpisodeQuestion,
+  setAsideUndoTarget,
   forgetWriterEditsQuestion,
   letGoSetAsideQuestion,
   newOutlineQuestion,
@@ -67,5 +68,12 @@ describe('Short: the question before a step that loses work names what and how m
   it('Clearing the end pose asks only when notices are off, and says what it did', () => {
     assert.equal(title(CLEAR_END_POSE_QUESTION), 'Clear the end pose?');
     assert.equal(CLEARED_END_POSE_NOTICE, 'Cleared the end pose');
+  });
+
+  it('Keep this one’s Undo puts the short back only when nothing newer was set aside', () => {
+    const letGo = { id: 'old' };
+    assert.equal(setAsideUndoTarget(undefined, letGo), 'restore');
+    assert.equal(setAsideUndoTarget(letGo, letGo), 'restore');
+    assert.equal(setAsideUndoTarget({ id: 'newer' }, letGo), 'newer');
   });
 });
