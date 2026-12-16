@@ -1,10 +1,10 @@
 /**
  * Old names the docs no longer use (docs/glossary.md): the owner chose Film for Play, Shot for the
  * Scene tool, "run" for a Scene run, Move director for the pose Director, Cut for the Cut step,
- * Phone view for the phone version and Film Director on the phone too. Only exact phrases
- * that can mean nothing else are listed — bare "Play" is also the name of a code layer
- * (docs/architecture-boundaries.md), "Play checks" is still a Settings label, and "scene" is
- * still a part of a script.
+ * Phone view for the phone version, Film Director on the phone too, and Checks for the Settings
+ * list once called Play checks. Only exact phrases that can mean nothing else are listed — bare
+ * "Play" is also the name of a code layer (docs/architecture-boundaries.md), and "scene" is still
+ * a part of a script.
  *
  * Checked over the docs only (scripts/check-docs-words.mts), not the app's own text, stored keys,
  * routes or anything sent to an LLM. History keeps its words: see RETIRED_WORDS_ALLOWED_FILES.
@@ -34,6 +34,8 @@ export const RETIRED_WORDS: readonly RetiredWord[] = [
   { pattern: /→ Look\b|\bLook →/, use: 'Cast → Outfit → Short → Cut (the Look step is retired)' },
   { pattern: /\bfilm campaign\b/i, use: 'film' },
   { pattern: /\bCut film →/, use: 'Open Cut → (only the encode button on Cut says Cut film)' },
+  // App-wide 6, the owner's accepted names (2026-12-11): the Settings list is Checks.
+  { pattern: /\bPlay[- ]checks?\b/, use: 'Checks (Settings → Overview → Checks)' },
 ];
 
 /**

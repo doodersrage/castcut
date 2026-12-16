@@ -208,7 +208,7 @@ LLM uses; it just stays running.
 | None (CPU)           | `ghcr.io/ggml-org/llama.cpp:server`        | drop `-ngl 99` — slow, but it works   |
 
 **Check it:** `curl http://<llm host>:8080/v1/models` lists `castcut-local`; in Castcut,
-**Settings → Overview → Play checks** shows the LLM and the vision model as ready.
+**Settings → Overview → Checks** shows the LLM and the vision model as ready.
 
 !!! tip "Sharing the GPU with ComfyUI"
 The model holds about 6–7 GB of VRAM while the container runs. On a 24 GB card that is

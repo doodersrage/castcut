@@ -120,7 +120,7 @@ and each Story beat card has a **Pose guide** drawer showing the guide its lates
 
 ### Did the still follow its guide? (pose check)
 
-**Settings → ComfyUI → Heal & ready** shows a **Play checks** list — pose check (DWPose), face
+**Settings → ComfyUI → Heal & ready** shows a **Checks** list — pose check (DWPose), face
 check (FaceAnalysis) and Cut titles (server ffmpeg + font) — with the pack to install for any
 that are off and a **Re-check** button. Short shows the same summary under the plan bar while
 Auto-review (or another pose check) is on. After installing a pack, restart ComfyUI, Re-check, then reload Short / Story.
