@@ -4953,7 +4953,7 @@ test('Animate on MiniMax-H3: each part its own beat and length, written and kept
   expect(asked).toBe(3);
   await sheet.getByTestId('day-animate-part-beat-1').fill('She sits on the sill.');
   await sheet.getByTestId('day-animate-part-0-sec-3').click();
-  await expect(sheet.getByTestId('day-animate-part-0-sec-3')).toHaveAttribute('aria-selected', 'true');
+  await expect(sheet.getByTestId('day-animate-part-0-sec-3')).toHaveAttribute('aria-checked', 'true');
   // A part can say a line; the other stays wordless.
   await sheet.getByTestId('day-animate-part-line-1').fill('The view never gets old.');
   await expect(sheet.getByTestId('day-animate-part-tone-0')).toBeDisabled();

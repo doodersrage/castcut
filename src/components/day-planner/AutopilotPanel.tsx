@@ -1,7 +1,6 @@
 'use client';
 
-import { Button } from '@/components/ui/Button';
-import { confirmLoss } from '@/components/ui/confirm-loss';
+import { CardAction, DangerAction, MainButton, StepButton } from '@/components/ui/clickables';
 import type { AutopilotJob } from '@/lib/day/autopilot-job-client';
 import { clockOf, scriptRunningTime } from '@/lib/day/script-read';
 import { fallbackLines } from '@/lib/llm/fallback-tally';
@@ -102,24 +101,22 @@ export function AutopilotPanel({
             again when you start.
           </p>
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="primary" data-testid="script-autopilot-go" onClick={onGo}>
+            <MainButton size="sm" testId="script-autopilot-go" onClick={onGo}>
               {review.toCast.length
                 ? `Make ${names(review.toCast)} ${review.toCast.length === 1 ? 'a Cast member' : 'Cast members'} and start the run`
                 : 'Start the run'}
-            </Button>
+            </MainButton>
             {review.scriptId && !script ? (
-              <Button
+              <StepButton
                 size="sm"
-                variant="ghost"
-                data-testid="script-autopilot-open"
+
+                testId="script-autopilot-open"
                 onClick={() => onOpenScript(review.scriptId!)}
               >
                 Open the script
-              </Button>
+              </StepButton>
             ) : null}
-            <Button size="sm" variant="ghost" data-testid="script-autopilot-stop" onClick={onStop}>
-              Don’t render it
-            </Button>
+            <CardAction label="Don’t render it" testId="script-autopilot-stop" onClick={onStop} />
           </div>
         </div>
       ) : null}
@@ -131,26 +128,22 @@ export function AutopilotPanel({
             hasn’t begun.
           </p>
           <div className="flex flex-wrap gap-2">
-            <Button
+            <MainButton
               size="sm"
-              variant="primary"
-              data-testid="script-autopilot-carry-on"
+
+              testId="script-autopilot-carry-on"
               onClick={onCarryOn}
             >
               Choose one to archive…
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              data-testid="script-autopilot-stop"
-              onClick={() =>
-                void confirmLoss(letGoWaitingEpisodeQuestion(review.title)).then(
-                  yes => yes && onStop()
-                )
-              }
+            </MainButton>
+            <DangerAction
+              confirm={letGoWaitingEpisodeQuestion(review.title)}
+              onClick={onStop}
+
+              testId="script-autopilot-stop"
             >
               Don’t make it
-            </Button>
+            </DangerAction>
           </div>
         </div>
       ) : null}
@@ -161,17 +154,15 @@ export function AutopilotPanel({
             hasn’t begun.
           </p>
           <div className="flex flex-wrap gap-2">
-            <Button
+            <MainButton
               size="sm"
-              variant="primary"
-              data-testid="script-autopilot-carry-on"
+
+              testId="script-autopilot-carry-on"
               onClick={onCarryOn}
             >
               Carry on
-            </Button>
-            <Button size="sm" variant="ghost" data-testid="script-autopilot-stop" onClick={onStop}>
-              Leave it
-            </Button>
+            </MainButton>
+            <CardAction label="Leave it" testId="script-autopilot-stop" onClick={onStop} />
           </div>
         </div>
       ) : null}

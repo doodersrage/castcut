@@ -1,7 +1,7 @@
 'use client';
 
 import PictureArrivalNote from '@/components/media/PictureArrivalNote';
-import { Button, ButtonLink } from '@/components/ui/Button';
+import { MainButton, NavLink } from '@/components/ui/clickables';
 import { ChipButton } from '@/components/ui/Field';
 import { ToolSection } from '@/components/ui/ToolPageShell';
 import type { DayPlate } from '@/lib/day/plate';
@@ -143,15 +143,14 @@ export default function DayPlateSection({
       {!previewUrl || onUploadPlate ? (
         <div className="mt-3 flex flex-wrap gap-2">
           {onMakePlate && characterId && !previewUrl ? (
-            <Button
+            <MainButton
               size="sm"
-              variant="primary"
-              disabled={busy || uploading}
-              data-testid="day-plate-make"
+              busy={busy || uploading}
+              testId="day-plate-make"
               onClick={onMakePlate}
             >
               Make a plate from the description
-            </Button>
+            </MainButton>
           ) : null}
           {onUploadPlate && characterId ? (
             <>
@@ -163,19 +162,15 @@ export default function DayPlateSection({
                 testId="day-plate-upload"
                 onFile={onUploadPlate}
               />
-              <ButtonLink
-                href={galleryPickPath('cast', { characterId })}
-                variant="secondary"
-                size="sm"
-              >
+              <NavLink href={galleryPickPath('cast', { characterId })} className="self-center">
                 Choose from Gallery
-              </ButtonLink>
+              </NavLink>
             </>
           ) : null}
           {!previewUrl ? (
-            <ButtonLink href={outfitHref} variant="ghost" size="sm">
+            <NavLink href={outfitHref} className="self-center">
               Open Outfit
-            </ButtonLink>
+            </NavLink>
           ) : null}
         </div>
       ) : null}

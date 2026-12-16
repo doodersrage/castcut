@@ -1,10 +1,12 @@
 'use client';
 
 import { useState } from 'react';
-import { Button, ButtonLink } from '@/components/ui/Button';
+import { Choice, CardAction, NavLink, StepButton } from '@/components/ui/clickables';
+
+/** Why Write it waits: nothing typed yet. */
+const IDEA_FIRST = 'Type an idea first.';
 import { useNsfwGeneratorEnabled } from '@/hooks/useNsfwGeneratorEnabled';
 import { TextInput } from '@/components/ui/Field';
-import { SegmentedControl } from '@/components/ui/ToolPageShell';
 import { DAY_EVENT_MAX_LENGTH, type DayEvent } from '@/lib/day/event';
 import { DAY_PREMISE_MAX_LENGTH, dayPremiseAvailable } from '@/lib/day/premise';
 import { dayShortMoodAvailable, dayShortSeed, episodeWriteHref } from '@/lib/day/episode-writer';
@@ -117,7 +119,7 @@ export default function DayIdeaRow({
       }}
     >
       {onWriteEvent && writeDay ? (
-        <SegmentedControl<IdeaMode>
+        <Choice<IdeaMode>
           aria-label="Plan the short as"
           value={mode}
           onChange={next => {
@@ -146,12 +148,11 @@ export default function DayIdeaRow({
             {event.time.toLowerCase()}. Clips run into each other in Cut.
           </span>
           {onLeaveEvent ? (
-            <Button
+            <StepButton
               type="button"
               size="sm"
-              variant="ghost"
-              disabled={busy || writing}
-              data-testid="day-event-leave"
+              busy={busy || writing}
+              testId="day-event-leave"
               onClick={() => {
                 onLeaveEvent();
                 setMode('day');
@@ -159,7 +160,7 @@ export default function DayIdeaRow({
               }}
             >
               Back to a whole short
-            </Button>
+            </StepButton>
           ) : null}
         </div>
       ) : null}
@@ -184,12 +185,12 @@ export default function DayIdeaRow({
           onChange={changeEvent => setPremise(changeEvent.target.value)}
         />
         {writeDay ? (
-          <Button
+          <StepButton
             type="submit"
             size="sm"
-            variant="secondary"
-            disabled={busy || writing || !premise.trim()}
-            data-testid="day-idea-write"
+            busy={busy || writing}
+            disabledReason={premise.trim() ? null : IDEA_FIRST}
+            testId="day-idea-write"
             title={
               eventMode
                 ? 'The LLM writes the event as consecutive moments in one place — one per moment'
@@ -197,7 +198,7 @@ export default function DayIdeaRow({
             }
           >
             {writing ? 'Writing…' : eventMode ? 'Write the event' : 'Write it'}
-          </Button>
+          </StepButton>
         ) : null}
         {writeDay && dialogue && !eventMode ? (
           <label
@@ -220,23 +221,16 @@ export default function DayIdeaRow({
           // The idea as a script: Scene's Write an episode, a scene per moment (as many as you
           // like there), then its run and Cut — or Make the whole episode for me. Beside Write
           // the day, the same kind of button: the same idea, written another way.
-          premise.trim() ? (
-            <ButtonLink
-              size="sm"
-              variant="secondary"
-              href={episodeWriteHref(
-                castId,
-                dayShortSeed({ premise, mood: dayMood, moments: slotCount, adult: adultAllowed })
-              )}
-              data-testid="day-idea-short"
-            >
-              Write it as a script →
-            </ButtonLink>
-          ) : (
-            <Button type="button" size="sm" variant="secondary" disabled>
-              Write it as a script →
-            </Button>
-          )
+          <NavLink
+            href={episodeWriteHref(
+              castId,
+              dayShortSeed({ premise, mood: dayMood, moments: slotCount, adult: adultAllowed })
+            )}
+            disabledReason={premise.trim() ? null : IDEA_FIRST}
+            testId="day-idea-short"
+          >
+            Write it as a script →
+          </NavLink>
         ) : null}
       </div>
       {dialogue?.writing ? (
@@ -246,15 +240,7 @@ export default function DayIdeaRow({
           data-testid="day-idea-dialogue-progress"
         >
           Writing the dialogue — moment {dialogue.writing.done + 1} of {dialogue.writing.of}…
-          <Button
-            type="button"
-            size="sm"
-            variant="link"
-            onClick={dialogue.stop}
-            data-testid="day-idea-dialogue-stop"
-          >
-            Stop
-          </Button>
+          <CardAction label="Stop" testId="day-idea-dialogue-stop" onClick={dialogue.stop} />
         </p>
       ) : dialogue?.note ? (
         <p

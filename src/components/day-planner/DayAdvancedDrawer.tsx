@@ -1,10 +1,10 @@
 'use client';
 
+import { Choice } from '@/components/ui/clickables';
 import { UI_LABELS } from '@/lib/app/ui-labels';
 import CastcutNodesHint from '@/components/CastcutNodesHint';
 import DayPosePackPicker from '@/components/day-planner/DayPosePackPicker';
 import { ChipButton, FieldLabel, SwitchButton, TextArea } from '@/components/ui/Field';
-import { SegmentedControl } from '@/components/ui/ToolPageShell';
 import { usePlayChecksReadiness } from '@/hooks/usePlayChecksReadiness';
 import type { DayRenderQuality } from '@/lib/day/quality-preset';
 import {
@@ -296,7 +296,7 @@ export default function DayAdvancedDrawer({
               title="16:9: each still shot wide to begin with (the pose drawn wide too), used by a widescreen cut as it is. Portrait: a tall still — more of the picture on one person; widened after for a widescreen cut."
             >
               <span className="type-caption text-[var(--text-muted)]">Frame</span>
-              <SegmentedControl<'wide' | 'portrait'>
+              <Choice<'wide' | 'portrait'>
                 aria-label="Frame"
                 value={wideStills === false ? 'portrait' : 'wide'}
                 onChange={next => {

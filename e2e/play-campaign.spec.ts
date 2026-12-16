@@ -1005,9 +1005,9 @@ test("day end pose: pick another still as the clip's last frame, warn on framing
   await expect(endPose.getByTestId('day-end-pose-preview')).toBeVisible();
   await expect(endPose).toContainText(/different camera framing makes the clip cut/);
   // Re-pose needs words before it can queue.
-  await expect(endPose.getByTestId('day-end-pose-repose')).toBeDisabled();
+  await expect(endPose.getByTestId('day-end-pose-repose')).toHaveAttribute('aria-disabled', 'true');
   await endPose.getByTestId('day-end-pose-words').fill('arms raised');
-  await expect(endPose.getByTestId('day-end-pose-repose')).toBeEnabled();
+  await expect(endPose.getByTestId('day-end-pose-repose')).not.toHaveAttribute('aria-disabled');
   await endPose.getByTestId('day-end-pose-clear').click();
   await expect(endPose.getByTestId('day-end-pose-preview')).toHaveCount(0);
   // Clear can be put back (the delete rule): its notice's Undo links the end pose again.
@@ -5488,7 +5488,7 @@ test('day Intimate · Playful: a Raunchy Day opens as Intimate with Playful on, 
   await dismissBlockingOverlays(page);
 
   // Rating (2026-11-12, once the Mood list): Adult is the one adult choice, no Raunchy entry.
-  await expect(page.getByTestId('day-rating-adult')).toHaveAttribute('aria-pressed', 'true', {
+  await expect(page.getByTestId('day-rating-adult')).toHaveAttribute('aria-checked', 'true', {
     timeout: 30_000,
   });
   await expect(page.getByTestId('day-rating-adult')).toHaveCount(1);
@@ -5529,12 +5529,12 @@ test('day Intimate · Playful: a Raunchy Day opens as Intimate with Playful on, 
 
   // On again, then away and back: Playful is only shown on Intimate, and is remembered.
   await page.getByTestId('day-intimate-playful').click();
-  await expect(page.getByTestId('day-intimate-playful')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('day-intimate-playful')).toHaveAttribute('aria-checked', 'true');
   await expect.poll(storedDay, { timeout: 15_000 }).toEqual({ dayMood: 'intimate', intimatePlayful: true });
   await page.getByTestId('day-rating-general').click();
   await expect(page.getByTestId('day-intimate-playful')).toHaveCount(0);
   await page.getByTestId('day-rating-adult').click();
-  await expect(page.getByTestId('day-intimate-playful')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('day-intimate-playful')).toHaveAttribute('aria-checked', 'true');
 
   // Phone: the same toggle beside People.
   await page.setViewportSize({ width: 390, height: 844 });

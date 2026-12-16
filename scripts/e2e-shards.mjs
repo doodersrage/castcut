@@ -127,6 +127,7 @@ export const SHARDS = {
     'roleplay-video-extend.spec.ts',
     'scene.spec.ts',
     'server-run-clip.spec.ts',
+    'short-clickables.spec.ts',
     'sign-in-paths.spec.ts',
     'stale-takes.spec.ts',
     'storage-page.spec.ts',
