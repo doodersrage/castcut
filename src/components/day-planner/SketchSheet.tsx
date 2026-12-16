@@ -189,7 +189,7 @@ function SketchSheetOpen({
           <StepButton
             loading={busy}
             loadingLabel="Rendering"
-            disabledReason={ready ? null : 'The still is still loading.'}
+            disabledReason={ready ? null : 'The still is loading.'}
             testId={`${testId}-render`}
             onClick={() => void render()}
           >

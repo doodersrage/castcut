@@ -4,7 +4,7 @@ import { Choice } from '@/components/ui/clickables';
 import { UI_LABELS } from '@/lib/app/ui-labels';
 import CastcutNodesHint from '@/components/CastcutNodesHint';
 import DayPosePackPicker from '@/components/day-planner/DayPosePackPicker';
-import { ChipButton, FieldLabel, SwitchButton, TextArea } from '@/components/ui/Field';
+import { FieldLabel, SwitchButton, TextArea } from '@/components/ui/Field';
 import { usePlayChecksReadiness } from '@/hooks/usePlayChecksReadiness';
 import type { DayRenderQuality } from '@/lib/day/quality-preset';
 import {
@@ -208,24 +208,26 @@ export default function DayAdvancedDrawer({
         aria-label="Render quality"
       >
         <span className={label}>Render</span>
-        <ChipButton
-          active={renderQuality === 'good'}
-          disabled={busy}
-          title="Everyday keepers — stronger sampler, medium or larger canvas."
-          data-testid="day-render-quality-good"
-          onClick={() => onRenderQualityChange('good')}
-        >
-          Good
-        </ChipButton>
-        <ChipButton
-          active={renderQuality === 'best'}
-          disabled={busy}
-          title="Full sampler, largest canvas, and extra polish."
-          data-testid="day-render-quality-best"
-          onClick={() => onRenderQualityChange('best')}
-        >
-          Best
-        </ChipButton>
+        <Choice
+          aria-label="Render"
+          busy={busy}
+          value={renderQuality}
+          onChange={next => onRenderQualityChange(next as DayRenderQuality)}
+          options={[
+            {
+              value: 'good',
+              label: 'Good',
+              title: 'Everyday keepers — stronger sampler, medium or larger canvas.',
+              testId: 'day-render-quality-good',
+            },
+            {
+              value: 'best',
+              label: 'Best',
+              title: 'Full sampler, largest canvas, and extra polish.',
+              testId: 'day-render-quality-best',
+            },
+          ]}
+        />
         <span className="type-caption text-[var(--text-muted)]">
           The Engine&rsquo;s quality for Short stills — set by the Quality preset.
         </span>

@@ -91,7 +91,12 @@ export function NavLink({
       }}
     >
       {children}
-      {endsWithArrow ? null : <span aria-hidden> →</span>}
+      {/* inline-block: the underline stays one clean line under the words, not under the arrow. */}
+      {endsWithArrow ? null : (
+        <span aria-hidden className="ml-1 inline-block">
+          →
+        </span>
+      )}
     </Link>
   );
   if (!inert) return link;

@@ -109,7 +109,6 @@ export function AutopilotPanel({
             {review.scriptId && !script ? (
               <StepButton
                 size="sm"
-
                 testId="script-autopilot-open"
                 onClick={() => onOpenScript(review.scriptId!)}
               >
@@ -128,18 +127,12 @@ export function AutopilotPanel({
             hasn’t begun.
           </p>
           <div className="flex flex-wrap gap-2">
-            <MainButton
-              size="sm"
-
-              testId="script-autopilot-carry-on"
-              onClick={onCarryOn}
-            >
+            <MainButton size="sm" testId="script-autopilot-carry-on" onClick={onCarryOn}>
               Choose one to archive…
             </MainButton>
             <DangerAction
               confirm={letGoWaitingEpisodeQuestion(review.title)}
               onClick={onStop}
-
               testId="script-autopilot-stop"
             >
               Don’t make it
@@ -154,12 +147,7 @@ export function AutopilotPanel({
             hasn’t begun.
           </p>
           <div className="flex flex-wrap gap-2">
-            <MainButton
-              size="sm"
-
-              testId="script-autopilot-carry-on"
-              onClick={onCarryOn}
-            >
+            <MainButton size="sm" testId="script-autopilot-carry-on" onClick={onCarryOn}>
               Carry on
             </MainButton>
             <CardAction label="Leave it" testId="script-autopilot-stop" onClick={onStop} />

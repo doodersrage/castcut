@@ -2,7 +2,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 import { ensureAuthenticated } from './helpers/auth';
 import { gotoStable } from './helpers/navigation';
 import { seedSettingsCacheOnNextLoad } from './helpers/idb';
-import { openShortSetup } from './helpers/day';
+import { openDayAdvanced, openShortSetup } from './helpers/day';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
 
@@ -103,6 +103,12 @@ test('Short: pickers are radio groups with one Tab stop; Cards / Shot list are t
   await expect(rating).toBeVisible({ timeout: 30_000 });
   await expect(rating.getByRole('radio', { checked: true })).toHaveCount(1);
   await expect(rating.locator('[role="radio"][tabindex="0"]')).toHaveCount(1);
+  // The Advanced drawer's Render Good / Best is a picker too.
+  await openDayAdvanced(page);
+  const render = page.getByRole('radiogroup', { name: 'Render' }).first();
+  await expect(render).toBeVisible();
+  await expect(render.getByRole('radio', { checked: true })).toHaveCount(1);
+  await expect(render.locator('[role="radio"][tabindex="0"]')).toHaveCount(1);
 
   const views = page.getByRole('tablist', { name: 'Board view' }).first();
   await expect(views.getByRole('tab', { selected: true })).toHaveCount(1);
