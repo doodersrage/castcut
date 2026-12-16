@@ -4223,6 +4223,101 @@ for (const [width, height] of [
   });
 }
 
+/** The bar's controls that something else covers at their centre or lower edge (a notice). */
+async function barControlsCovered(page: Page, testIds: string[]): Promise<string[]> {
+  return page.evaluate(
+    ids =>
+      ids.flatMap(id => {
+        const el = document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+        if (!el) return [`no ${id}`];
+        const box = el.getBoundingClientRect();
+        return (
+          [
+            ['centre', box.top + box.height / 2],
+            ['lower edge', box.bottom - 2],
+          ] as const
+        ).flatMap(([where, y]) => {
+          const hit = document.elementFromPoint(box.left + box.width / 2, y);
+          if (hit && el.contains(hit)) return [];
+          const over = hit?.closest<HTMLElement>('[data-testid]')?.dataset.testid ?? hit?.tagName;
+          return [`${id} ${where}: under ${over}`];
+        });
+      }),
+    testIds
+  );
+}
+
+for (const [width, height] of [
+  [360, 780],
+  [390, 844],
+] as const) {
+  test(`phone ${width}×${height}: a notice never covers the Shot bar at the page’s end (#445)`, async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      viewport: { width, height },
+      isMobile: true,
+      hasTouch: true,
+      storageState: undefined,
+    });
+    const page = await context.newPage();
+    await isolateServerStorage(page);
+    await ensureAuthenticated(page);
+    await stubComfyQueue(page);
+    // A notice that stays: a newer release (the test server never asks GitHub, #438).
+    await page.route('**/api/version', route =>
+      route.fulfill({
+        json: {
+          enabled: true,
+          currentVersion: '1.0.0',
+          latestVersion: '99.0.0',
+          updateAvailable: true,
+          releaseUrl: null,
+          releaseName: 'v99.0.0',
+          publishedAt: null,
+          checkedAt: Date.now(),
+          error: null,
+        },
+      })
+    );
+    // A second shot, so the bar has Next shot too.
+    const scene = sceneWithTakes();
+    const next = { ...scene.scenes[0], id: 'scene-e2e-next', name: 'Hallway', takes: [], createdAt: 3 };
+    await seedSettingsCacheOnNextLoad(page, {
+      shared: { activeCharacterId: CAST },
+      characters: cast,
+      tools: { scene: { ...scene, scenes: [...scene.scenes, next] } },
+    });
+    await gotoStable(page, `/m/scene?character=${CAST}`);
+    await dismissBlockingOverlays(page);
+    await expect(page.getByTestId('scene-take')).toHaveCount(2, { timeout: 60_000 });
+    await expect(page.getByTestId('scene-next-shot')).toBeVisible();
+    await expect(page.getByTestId('system-tray').getByText('Castcut 99.0.0 is available')).toBeVisible({
+      timeout: 20_000,
+    });
+    const controls = ['scene-action-edit', 'scene-queue-take', 'scene-next-shot'];
+
+    // Scrolling, the bar is pinned above the dock and the notice above it.
+    const floor = await page.evaluate(
+      () =>
+        window.innerHeight -
+        (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--bottom-dock-height')) || 0)
+    );
+    const pinned = await page.getByTestId('scene-action-bar').boundingBox();
+    expect(Math.abs(pinned!.y + pinned!.height - floor)).toBeLessThanOrEqual(1);
+    expect(await barControlsCovered(page, controls)).toEqual([]);
+
+    // At the page's end the bar sits in the page: still clear of the notice.
+    await page.evaluate(() => window.scrollTo(0, document.scrollingElement!.scrollHeight));
+    await expect.poll(() => barControlsCovered(page, controls)).toEqual([]);
+    await shot(page, `scene-phone-notice-end-${width}`);
+    // And a tap there opens the shot.
+    await page.getByTestId('scene-action-edit').tap();
+    await expect(page.getByTestId('scene-shot-sheet')).toBeVisible({ timeout: 30_000 });
+    await context.close();
+  });
+}
+
 test('queue: the Scene page’s jobs are labelled Scene, not Day', async ({ page }) => {
   const scene = sceneWithTakes();
   await seedSettingsCacheOnNextLoad(page, {
