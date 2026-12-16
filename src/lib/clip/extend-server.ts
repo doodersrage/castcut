@@ -1009,10 +1009,12 @@ export async function readFirstClipGraph(
   promptId: string | undefined
 ): Promise<{ graph: Graph; missing?: undefined } | { graph: null; missing: string }> {
   const id = promptId?.trim();
-  if (!id) return { graph: null, missing: 'it has no ComfyUI job to read its graph from' };
+  if (!id) {
+    return { graph: null, missing: 'the first clip has no ComfyUI job to read its graph from' };
+  }
   const gone = {
     graph: null,
-    missing: 'its graph isn’t in ComfyUI’s history any more (ComfyUI may have restarted since)',
+    missing: 'ComfyUI no longer has the first clip’s graph (it may have restarted since)',
   } as const;
   let response: Response;
   try {
@@ -1020,32 +1022,39 @@ export async function readFirstClipGraph(
       signal: AbortSignal.timeout(COMFY_RUN_READ_MS),
     });
   } catch (error) {
-    const why =
-      error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')
-        ? 'it didn’t answer in time'
-        : error instanceof Error && error.message
-          ? error.message
-          : 'it couldn’t be reached';
-    throw new Error(firstClipGraphUnreadable(why));
+    throw new Error(firstClipGraphUnreadable(unreachableWhy(error)));
   }
   if (response.status === 404) return gone;
-  if (!response.ok) throw new Error(firstClipGraphUnreadable(`HTTP ${response.status}`));
+  if (!response.ok) {
+    throw new Error(firstClipGraphUnreadable(`it answered HTTP ${response.status}`));
+  }
   let body: Record<string, { prompt?: unknown[] }>;
   try {
     body = (await response.json()) as typeof body;
-  } catch {
-    throw new Error(firstClipGraphUnreadable('its answer wasn’t readable'));
+  } catch (error) {
+    throw new Error(
+      firstClipGraphUnreadable(
+        isTimedOut(error) ? 'it didn’t answer in time' : 'its answer wasn’t readable'
+      )
+    );
   }
   const graph = body?.[id]?.prompt?.[2];
   return graph && typeof graph === 'object' ? { graph: graph as Graph } : gone;
 }
+
+const isTimedOut = (error: unknown) =>
+  error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
+
+/** Why ComfyUI couldn't be read, in plain words (as nodeLookupFailure says it): never the raw error. */
+const unreachableWhy = (error: unknown) =>
+  isTimedOut(error) ? 'it didn’t answer in time' : 'it couldn’t be reached';
 
 const firstClipGraphUnreadable = (why: string) =>
   `Couldn’t read the first clip’s graph from ComfyUI (${why}), so nothing was made. Try again when ComfyUI answers.`;
 
 /** Said when the parts fall back to LTX-2.5 because the first clip's graph is missing (#389). */
 export function extendEngineFallbackLine(missing: string): string {
-  return `Made with LTX-2.5, not the first clip’s own engine: ${missing}.`;
+  return `The added parts were made with LTX-2.5, not the first clip’s engine: ${missing}.`;
 }
 
 /**

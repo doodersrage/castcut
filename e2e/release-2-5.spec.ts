@@ -186,7 +186,7 @@ test('Make it 30 s: parts made with LTX-2.5 because the first clip’s graph was
   page,
 }) => {
   const fallback =
-    'Made with LTX-2.5, not the first clip’s own engine: its graph isn’t in ComfyUI’s history any more (ComfyUI may have restarted since).';
+    'The added parts were made with LTX-2.5, not the first clip’s engine: ComfyUI no longer has the first clip’s graph (it may have restarted since).';
   let polls = 0;
   await page.route('**/api/clip/extend**', async route => {
     const request = route.request();

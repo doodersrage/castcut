@@ -229,14 +229,14 @@ describe('Make it 30 s: the parts’ engine when the first clip’s graph can’
       assert.equal(read.engine, 'ltx');
       assert.equal(
         read.engineFallback,
-        'Made with LTX-2.5, not the first clip’s own engine: its graph isn’t in ComfyUI’s history any more (ComfyUI may have restarted since).'
+        'The added parts were made with LTX-2.5, not the first clip’s engine: ComfyUI no longer has the first clip’s graph (it may have restarted since).'
       );
     }
     const noId = await firstClipEngine(base, undefined);
     assert.equal(noId.engine, 'ltx');
     assert.equal(
       noId.engineFallback,
-      'Made with LTX-2.5, not the first clip’s own engine: it has no ComfyUI job to read its graph from.'
+      'The added parts were made with LTX-2.5, not the first clip’s engine: the first clip has no ComfyUI job to read its graph from.'
     );
   });
 
@@ -253,11 +253,11 @@ describe('Make it 30 s: the parts’ engine when the first clip’s graph can’
     answer = { status: 500 };
     await assert.rejects(
       readFirstClipGraph(base, 'p-first'),
-      /^Error: Couldn’t read the first clip’s graph from ComfyUI \(HTTP 500\), so nothing was made\. Try again when ComfyUI answers\.$/
+      /^Error: Couldn’t read the first clip’s graph from ComfyUI \(it answered HTTP 500\), so nothing was made\. Try again when ComfyUI answers\.$/
     );
     await assert.rejects(
       readFirstClipGraph(deadBase, 'p-first'),
-      /Couldn’t read the first clip’s graph from ComfyUI \(.+\), so nothing was made/
+      /^Error: Couldn’t read the first clip’s graph from ComfyUI \(it couldn’t be reached\), so nothing was made\. Try again when ComfyUI answers\.$/
     );
   });
 
@@ -286,7 +286,7 @@ describe('Make it 30 s: the parts’ engine when the first clip’s graph can’
     const { extendJobNotice, storedExtendJob } = await import('./extend-server');
     const { extendGalleryQueueNotes } = await import('./extend-references');
     const engineFallback =
-      'Made with LTX-2.5, not the first clip’s own engine: its graph isn’t in ComfyUI’s history any more (ComfyUI may have restarted since).';
+      'The added parts were made with LTX-2.5, not the first clip’s engine: ComfyUI no longer has the first clip’s graph (it may have restarted since).';
     const job = {
       id: 'j9',
       status: 'completed' as const,
