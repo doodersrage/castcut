@@ -3627,13 +3627,28 @@ describe('Check poses with Auto-review off on a server run (settings-parity B3, 
       globalThis.fetch = deps.fetchImpl;
       try {
         const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
-        const { UI_LABELS } = await import('@/lib/app/ui-labels');
+        const { UI_LABELS, checksRowPath } = await import('@/lib/app/ui-labels');
+        const { noteParts } = await import('@/lib/app/setting-links');
         const run = await runSceneRunOnServer(bundle as never, serverRunState(bundle as never)!, {
           ...deps,
           checkTake: async () => undefined,
         } as never);
-        const line = `${UI_LABELS.checkPoses} doesn’t run on runs yet; turn on ${UI_LABELS.autoReviewStills} to check poses on a run.`;
-        assert.equal(line, 'Check poses doesn’t run on runs yet; turn on Auto-review stills to check poses on a run.');
+        const line = `${UI_LABELS.checkPoses} doesn’t run on runs yet. To check poses on a run, turn on ${UI_LABELS.autoReviewStills} (${checksRowPath()}).`;
+        assert.equal(
+          line,
+          'Check poses doesn’t run on runs yet. To check poses on a run, turn on Auto-review stills (Quality → Advanced → Checks).'
+        );
+        // What it did renders the path as the Checks link (NoteText → noteParts).
+        assert.ok(noteParts(line).some(part => part.link === 'advanced-checks'));
+        const fs = await import('node:fs');
+        const controls = fs.readFileSync(
+          new URL('../../components/day-planner/SceneRunControls.tsx', import.meta.url),
+          'utf8'
+        );
+        assert.match(
+          controls,
+          /\(run\.planNotes \?\? \[\]\)\.map\(note => \([\s\S]*?<NoteText text=\{note\} \/>/
+        );
         assert.equal((run?.planNotes ?? []).filter(entry => entry === line).length, said ? 1 : 0);
       } finally {
         globalThis.fetch = original;

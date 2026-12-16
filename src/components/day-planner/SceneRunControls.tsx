@@ -304,7 +304,8 @@ export default function SceneRunControls({
         <ul className="space-y-0.5" data-testid="scene-run-plan-notes">
           {(run.planNotes ?? []).map(note => (
             <li key={note} className="type-caption ui-status-warning">
-              {note}
+              {/* A setting path it names (Quality → Advanced → Checks) is a link. */}
+              <NoteText text={note} />
             </li>
           ))}
           {checkLine ? (

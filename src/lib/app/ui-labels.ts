@@ -34,9 +34,14 @@ export const UI_LABELS = {
   checksSection: 'Checks',
 };
 
-/** Where the per-pose switch is, from the Short or Shot page: "Quality → Advanced → Checks". */
-export function bestEngineSwitchPath(): string {
+/** The Advanced drawer's Checks row, from the Short or Shot page: "Quality → Advanced → Checks". */
+export function checksRowPath(): string {
   return [UI_LABELS.planQuality, UI_LABELS.planAdvanced, UI_LABELS.advancedChecks].join(' → ');
+}
+
+/** Where the per-pose switch is: the Checks row ({@link checksRowPath}). */
+export function bestEngineSwitchPath(): string {
+  return checksRowPath();
 }
 
 /** The pages with that switch: "Short or Shot page". */
